@@ -492,6 +492,8 @@ function buildBridgeScript(
   expectedSha256: string,
   ports: readonly number[],
   portFile: string,
+  scriptFile: string,
+  pidFile: string,
 ): string {
   return [
     'import http from "node:http";',
@@ -504,31 +506,38 @@ function buildBridgeScript(
     `const EXPECT_SHA=${JSON.stringify(expectedSha256)};`,
     `const PORTS=${JSON.stringify(ports)};`,
     `const PORT_FILE=${JSON.stringify(portFile)};`,
+    `const SCRIPT_FILE=${JSON.stringify(scriptFile)};`,
+    `const PID_FILE=${JSON.stringify(pidFile)};`,
+    "try{fs.rmSync(SCRIPT_FILE,{force:true});}catch{}",
+    "try{fs.writeFileSync(PID_FILE,String(process.pid)+'\\n',{mode:0o600});}catch{}",
     "let done=false;",
-    "const finish=()=>{if(done)return;done=true;clearTimeout(idle);server.close(()=>process.exit(0));};",
-    `const idle=setTimeout(()=>{if(MODE==="GET")fs.rmSync(TARGET,{force:true});finish();},${BRIDGE_IDLE_MS});`,
+    "const finish=()=>{if(done)return;done=true;clearTimeout(idle);try{fs.rmSync(PID_FILE,{force:true});}catch{}try{fs.rmSync(PORT_FILE,{force:true});}catch{}server.close(()=>process.exit(0));};",
+    `const idle=setTimeout(()=>{if(!done)fs.rmSync(TARGET,{force:true});finish();},${BRIDGE_IDLE_MS});`,
     "idle.unref?.();",
     "const eq=(v)=>{if(typeof v!=='string')return false;const b=Buffer.from(v,'utf8');return b.length===SECRET.length&&crypto.timingSafeEqual(b,SECRET);};",
     "const server=http.createServer((req,res)=>{",
     "const uid=req.headers['x-exedev-userid'];",
-    "if(done||req.method!==MODE||req.url!=='/xfer'||typeof uid!=='string'||!uid||!eq(req.headers['x-pol-bridge-token'])){res.writeHead(403).end();return;}",
+    "if(done||req.method!==MODE||req.url!=='/xfer'||typeof uid!=='string'||!uid||!eq(req.headers['x-pol-bridge-token'])){res.writeHead(403,{'connection':'close'}).end();return;}",
     "if(MODE==='PUT'){",
+    "let fd=-1;try{fd=fs.openSync(TARGET,fs.constants.O_WRONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));if(!fs.fstatSync(fd).isFile()){fs.closeSync(fd);fd=-1;throw new Error('not file');}fs.ftruncateSync(fd,0);}catch{if(fd>=0)try{fs.closeSync(fd);}catch{}res.writeHead(422,{'connection':'close'}).end('',finish);return;}",
     "const h=crypto.createHash('sha256');let n=0;let bad=false;",
-    "const out=fs.createWriteStream(TARGET,{mode:0o600,flags:'w'});",
-    "req.on('data',(c)=>{n+=c.length;if(n>EXPECT_LEN){bad=true;req.destroy();return;}h.update(c);if(!out.write(c))req.pause();});",
+    "const out=fs.createWriteStream('',{fd,autoClose:true});",
+    "const fail=()=>{if(bad)return;bad=true;out.destroy();fs.rmSync(TARGET,{force:true});if(!res.headersSent)res.writeHead(422,{'connection':'close'}).end('',finish);else finish();};",
+    "req.on('data',(c)=>{if(bad)return;n+=c.length;if(n>EXPECT_LEN){fail();req.destroy();return;}h.update(c);if(!out.write(c))req.pause();});",
     "out.on('drain',()=>req.resume());",
-    "req.on('error',()=>{out.destroy();fs.rmSync(TARGET,{force:true});if(!res.headersSent)res.writeHead(422).end();});",
-    "req.on('end',()=>{out.end(()=>{if(bad||n!==EXPECT_LEN||h.digest('hex')!==EXPECT_SHA){fs.rmSync(TARGET,{force:true});res.writeHead(422).end();}else{res.writeHead(200,{'content-type':'application/json'}).end('{\"ok\":true}');finish();}});});",
+    "out.on('error',()=>fail());",
+    "req.on('error',()=>fail());",
+    "req.on('end',()=>{if(bad)return;out.end(()=>{if(bad||n!==EXPECT_LEN||h.digest('hex')!==EXPECT_SHA){fail();}else{res.writeHead(200,{'content-type':'application/json','connection':'close'}).end('{\"ok\":true}',finish);}});});",
     "return;}",
-    "let st;try{st=fs.statSync(TARGET);}catch{res.writeHead(404).end();finish();return;}",
-    "res.writeHead(200,{'content-type':'application/octet-stream','content-length':String(st.size)});",
-    "const inp=fs.createReadStream(TARGET);",
+    "let fd=-1;let st;try{fd=fs.openSync(TARGET,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));st=fs.fstatSync(fd);if(!st.isFile()){fs.closeSync(fd);fd=-1;throw new Error('not file');}}catch{if(fd>=0)try{fs.closeSync(fd);}catch{}res.writeHead(404,{'connection':'close'}).end('',finish);return;}",
+    "res.writeHead(200,{'content-type':'application/octet-stream','content-length':String(st.size),'connection':'close'});",
+    "const inp=fs.createReadStream('',{fd,autoClose:true});",
     "inp.on('error',()=>{res.destroy();fs.rmSync(TARGET,{force:true});finish();});",
     "res.on('finish',()=>{fs.rmSync(TARGET,{force:true});finish();});",
     "inp.pipe(res);",
     "});",
     "let idx=0;",
-    "const listen=()=>{if(idx>=PORTS.length){process.exit(1);}const p=PORTS[idx++];server.once('error',(e)=>{if(e?.code==='EADDRINUSE')listen();else process.exit(1);});server.listen(p,'0.0.0.0',()=>{fs.writeFileSync(PORT_FILE,String(p)+'\\n',{mode:0o600});});};",
+    "const listen=()=>{if(idx>=PORTS.length){finish();return;}const p=PORTS[idx++];server.once('error',(e)=>{if(e?.code==='EADDRINUSE')listen();else finish();});server.listen(p,'0.0.0.0',()=>{fs.writeFileSync(PORT_FILE,String(p)+'\\n',{mode:0o600});});};",
     "listen();",
   ].join("");
 }
@@ -1320,48 +1329,95 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       cwd: WORKSPACE_ROOT,
     });
 
-  const execRemoteSh = async (
+  const isLostRemoteError = (error: unknown): boolean =>
+    isConnectionLost(error) || (error instanceof Error && isConnectionLost(error.cause));
+
+  const execViaConnection = async (
+    connection: Connection,
+    argv: readonly string[],
+    optsExec: {
+      readonly signal: AbortSignal;
+      readonly timeoutMs: number;
+      readonly maxBytes?: number;
+      readonly env?: Readonly<Record<string, string>>;
+    },
+  ): Promise<
+    | { readonly ok: true; readonly reply: ExeReply }
+    | { readonly ok: false; readonly error: Error; readonly connectionLost: boolean; readonly timedOut: boolean }
+  > => {
+    const maxBytes = optsExec.maxBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+    const timeoutSec = Math.max(1, Math.ceil(optsExec.timeoutMs / 1_000));
+    const controller = new AbortController();
+    let timedOut = false;
+    const onAbort = () => controller.abort(optsExec.signal.reason);
+    if (optsExec.signal.aborted) {
+      controller.abort(optsExec.signal.reason);
+    } else {
+      optsExec.signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      if (controller.signal.aborted) return;
+      timedOut = true;
+      controller.abort();
+    }, timeoutSec * 1_000);
+    timer.unref?.();
+    let stdout = "";
+    let stderr = "";
+    try {
+      const { json } = await connection.request(
+        "exec",
+        {
+          argv: [...argv],
+          cwd: "/",
+          inheritEnv: true,
+          ...(optsExec.env ? { env: { ...optsExec.env } } : {}),
+          timeoutMs: timeoutSec * 1_000,
+        },
+        {
+          signal: controller.signal,
+          onEvent: (event, payload) => {
+            if (event.kind !== "output") return;
+            const text = Buffer.from(payload.buffer, payload.byteOffset, payload.length).toString("utf8");
+            if (event.stream === "stderr") {
+              if (stderr.length <= maxBytes) stderr += text;
+            } else if (stdout.length <= maxBytes) {
+              stdout += text;
+            }
+          },
+        },
+      );
+      return {
+        ok: true,
+        reply: {
+          status: 200,
+          exitCode: typeof json.exitCode === "number" ? json.exitCode : 0,
+          stdout,
+          stderr,
+        },
+      };
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      const code = asObject(err)?.code;
+      const didTimeout = timedOut || code === "timeout";
+      return {
+        ok: false,
+        error: err,
+        connectionLost: !didTimeout && !optsExec.signal.aborted && isLostRemoteError(err),
+        timedOut: didTimeout,
+      };
+    } finally {
+      clearTimeout(timer);
+      optsExec.signal.removeEventListener("abort", onAbort);
+    }
+  };
+
+  const execRemoteSh = (
     remote: RemoteExecutionEnv,
     cmd: string,
     signal: AbortSignal,
     timeoutMs: number,
     maxBytes = DEFAULT_MAX_OUTPUT_BYTES,
-  ): Promise<
-    { readonly ok: true; readonly reply: ExeReply } | { readonly ok: false; readonly error: Error; readonly connectionLost: boolean }
-  > => {
-    const ctx = withAbortSignal(signal, BACKGROUND_CONTEXT);
-    let stdout = "";
-    let stderr = "";
-    const res = await remote.exec(
-      ["sh", "-c", cmd],
-      {
-        cwd: "/",
-        timeout: Math.max(1, Math.ceil(timeoutMs / 1_000)),
-        onOutput: (chunk, _ctx, info) => {
-          if (info.stream === "stderr") {
-            if (stderr.length <= maxBytes) stderr += chunk;
-          } else if (stdout.length <= maxBytes) {
-            stdout += chunk;
-          }
-        },
-      },
-      ctx,
-    );
-    if (!res.ok) {
-      const code = res.error.code;
-      const lost = code === "unknown" || (code === "aborted" && !signal.aborted) || isConnectionLost(res.error);
-      return { ok: false, error: res.error, connectionLost: lost };
-    }
-    return {
-      ok: true,
-      reply: {
-        status: 200,
-        exitCode: res.value.exitCode,
-        stdout,
-        stderr,
-      },
-    };
-  };
+  ) => execViaConnection(remote.connection, ["sh", "-c", cmd], { signal, timeoutMs, maxBytes });
 
   const ensureVmToken = async (
     entry: SessionEntry,
@@ -1420,6 +1476,19 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     }
   };
 
+  const cleanupBridge = async (
+    vmName: string,
+    token: string,
+    files: { readonly portFile: string; readonly pidFile: string; readonly scriptFile: string; readonly targetPath?: string },
+  ): Promise<void> => {
+    const qPort = shellQuote(files.portFile);
+    const qPid = shellQuote(files.pidFile);
+    const qScript = shellQuote(files.scriptFile);
+    const rmTarget = files.targetPath ? ` ${shellQuote(files.targetPath)}` : "";
+    const cmd = `if [ -f ${qPid} ]; then pid="$(cat ${qPid} 2>/dev/null | tr -d ' \\n')"; case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM "$pid" 2>/dev/null || true; sleep 0.05; kill -KILL "$pid" 2>/dev/null || true ;; esac; fi; rm -f ${qPort} ${qPid} ${qScript}${rmTarget}`;
+    await execute(cmd, token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), vmName).catch(() => undefined);
+  };
+
   const launchBridge = async (
     entry: SessionEntry,
     cfg: ReturnType<typeof readVmConfig>,
@@ -1428,31 +1497,50 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     expectedBytes: number,
     expectedSha256: string,
     signal: AbortSignal,
-  ): Promise<{ readonly url: string; readonly secret: string; readonly vmToken: string; readonly portFile: string } | undefined> => {
+  ): Promise<
+    | {
+        readonly url: string;
+        readonly secret: string;
+        readonly vmToken: string;
+        readonly portFile: string;
+        readonly pidFile: string;
+        readonly scriptFile: string;
+      }
+    | undefined
+  > => {
     const vmToken = await ensureVmToken(entry, cfg, signal);
     if (!vmToken) return undefined;
     const secret = randomBytes(32).toString("hex");
     const bridgeId = randomUUID().replace(/-/g, "").slice(0, 12);
     const portFile = `/tmp/.pol-br-${bridgeId}.port`;
+    const pidFile = `/tmp/.pol-br-${bridgeId}.pid`;
+    const scriptFile = `/tmp/.pol-br-${bridgeId}.mjs`;
+    const qPort = shellQuote(portFile);
+    const qPid = shellQuote(pidFile);
+    const qScript = shellQuote(scriptFile);
     const ports = Array.from({ length: 5 }, () => 3_100 + randomInt(6_800));
     const scriptB64 = Buffer.from(
-      buildBridgeScript(mode, targetPath, secret, expectedBytes, expectedSha256, ports, portFile),
+      buildBridgeScript(mode, targetPath, secret, expectedBytes, expectedSha256, ports, portFile, scriptFile, pidFile),
       "utf8",
     ).toString("base64");
-    const launchCmd = `rm -f ${shellQuote(portFile)} && node --input-type=module -e "$(printf %s ${shellQuote(scriptB64)} | base64 -d)" </dev/null >/dev/null 2>&1 & i=0; while [ ! -s ${shellQuote(portFile)} ] && [ $i -lt 40 ]; do sleep 0.05; i=$((i+1)); done; cat ${shellQuote(portFile)} && rm -f ${shellQuote(portFile)}`;
+    const launchCmd = `umask 077 && test ! -L ${qPort} && test ! -L ${qPid} && test ! -L ${qScript} && rm -f ${qPort} ${qPid} ${qScript} && (set -C && printf %s ${shellQuote(scriptB64)} | base64 -d > ${qScript}) && { node ${qScript} </dev/null >/dev/null 2>&1 & printf '%s\\n' "$!" > ${qPid}; i=0; while [ ! -s ${qPort} ] && [ $i -lt 40 ]; do sleep 0.05; i=$((i+1)); done; cat ${qPort} && rm -f ${qPort}; }`;
     const reply = await execute(launchCmd, cfg.token, signal, entry.vmName).catch((err) => {
       signal.throwIfAborted();
       return { status: 500, exitCode: 1, stdout: "", stderr: err instanceof Error ? err.message : String(err) };
     });
-    if (reply.status >= 400 || reply.exitCode !== 0) return undefined;
     const portText = reply.stdout.trim();
-    if (!/^\d{4,5}$/.test(portText)) return undefined;
+    if (reply.status >= 400 || reply.exitCode !== 0 || !/^\d{4,5}$/.test(portText)) {
+      await cleanupBridge(entry.vmName, cfg.token, { portFile, pidFile, scriptFile });
+      return undefined;
+    }
     const domain = opts.sshDomain ?? "exe.xyz";
     return {
       url: `https://${entry.vmName}.${domain}:${portText}/xfer`,
       secret,
       vmToken,
       portFile,
+      pidFile,
+      scriptFile,
     };
   };
 
@@ -1466,6 +1554,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   ): Promise<boolean> => {
     const bridge = await launchBridge(entry, cfg, "PUT", targetPath, bytes.byteLength, expectedSha256, signal);
     if (!bridge) return false;
+    let ok = false;
     try {
       const res = await fetcher(bridge.url, {
         method: "PUT",
@@ -1478,12 +1567,24 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         redirect: "error",
         signal,
       });
-      if (res.ok) return true;
+      if (res.ok) {
+        ok = true;
+        return true;
+      }
       await res.body?.cancel().catch(() => undefined);
       return false;
     } catch {
       signal.throwIfAborted();
       return false;
+    } finally {
+      if (!ok) {
+        await cleanupBridge(entry.vmName, cfg.token, {
+          portFile: bridge.portFile,
+          pidFile: bridge.pidFile,
+          scriptFile: bridge.scriptFile,
+          targetPath,
+        });
+      }
     }
   };
 
@@ -1495,6 +1596,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   ): Promise<Uint8Array | undefined> => {
     const bridge = await launchBridge(entry, cfg, "GET", targetPath, 0, "", signal);
     if (!bridge) return undefined;
+    let ok = false;
     try {
       const res = await fetcher(bridge.url, {
         method: "GET",
@@ -1511,10 +1613,20 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       }
       const data = new Uint8Array(await res.arrayBuffer());
       if (!data.byteLength || data.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) return undefined;
+      ok = true;
       return data;
     } catch {
       signal.throwIfAborted();
       return undefined;
+    } finally {
+      if (!ok) {
+        await cleanupBridge(entry.vmName, cfg.token, {
+          portFile: bridge.portFile,
+          pidFile: bridge.pidFile,
+          scriptFile: bridge.scriptFile,
+          targetPath,
+        });
+      }
     }
   };
 
@@ -1529,12 +1641,20 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const id = randomUUID().replace(/-/g, "").slice(0, 12);
     const ext = req.language === "js" ? "mjs" : req.language === "py" ? "py" : "sh";
     const bin = req.language === "js" ? "node" : req.language === "py" ? "python3" : "sh";
+    const runDir = `/tmp/.pol-d-${id}`;
     const scriptPath = `/tmp/.pol-d-${id}.${ext}`;
-    const outPath = `/tmp/.pol-d-${id}.out`;
-    const errPath = `/tmp/.pol-d-${id}.err`;
-    const rcPath = `/tmp/.pol-d-${id}.rc`;
+    const outPath = `${runDir}/run.out`;
+    const errPath = `${runDir}/run.err`;
+    const rcPath = `${runDir}/rc`;
     const rcTmp = `${rcPath}.tmp`;
-    const pidPath = `/tmp/.pol-d-${id}.pid`;
+    const pidPath = `${runDir}/pid`;
+    const qRunDir = shellQuote(runDir);
+    const qScript = shellQuote(scriptPath);
+    const qOut = shellQuote(outPath);
+    const qErr = shellQuote(errPath);
+    const qRc = shellQuote(rcPath);
+    const qRcTmp = shellQuote(rcTmp);
+    const qPid = shellQuote(pidPath);
     const b64 = Buffer.from(req.code, "utf8").toString("base64");
     const exports = Object.entries(mergedEnv)
       .filter(([k]) => ENV_KEY.test(k))
@@ -1542,26 +1662,35 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       .join("; ");
     const cwd = req.cwd ?? WORKSPACE_ROOT;
     const prefix = exports ? `${exports}; ` : "";
-    const runnerBody = `${prefix}${ENSURE_WORKSPACE_SH} && cd ${shellQuote(cwd)} && ${bin} ${shellQuote(scriptPath)}`;
-    const launchCmd = `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(scriptPath)} && nohup sh -c ${shellQuote(`${runnerBody} > ${shellQuote(outPath)} 2> ${shellQuote(errPath)}; printf %s $? > ${shellQuote(rcTmp)} && mv -f ${shellQuote(rcTmp)} ${shellQuote(rcPath)}; rm -f ${shellQuote(scriptPath)}`)} </dev/null >/dev/null 2>&1 & echo $! > ${shellQuote(pidPath)}`;
+    const runnerBody = `${prefix}${ENSURE_WORKSPACE_SH} && cd ${shellQuote(cwd)} && ${bin} ${qScript}`;
+    const innerRunner = [
+      "__done=0",
+      `write_rc() { if [ "$__done" = "0" ]; then __done=1; printf %s "$1" > ${qRcTmp} && mv -f ${qRcTmp} ${qRc}; rm -f ${qScript}; fi; }`,
+      "trap 'write_rc 143; exit 143' TERM",
+      "trap 'write_rc 130; exit 130' INT",
+      "trap '__rc=$?; write_rc \"$__rc\"' EXIT",
+      `{ ${runnerBody}; } > ${qOut} 2> ${qErr}`,
+      "__rc=$?",
+      'write_rc "$__rc"',
+      'exit "$__rc"',
+    ].join("; ");
+    const qInner = shellQuote(innerRunner);
+    const launchCmd = `umask 077 && test ! -L ${qRunDir} && mkdir -m 700 ${qRunDir} && test ! -L ${qScript} && rm -f ${qScript} && (set -C && printf %s ${shellQuote(b64)} | base64 -d > ${qScript}) && { if command -v setsid >/dev/null 2>&1; then setsid sh -c ${qInner} </dev/null >/dev/null 2>&1 & __pid=$!; else set -m; nohup sh -c ${qInner} </dev/null >/dev/null 2>&1 & __pid=$!; set +m; fi; printf '%s\\n' "$__pid" > ${qPid}; }`;
+    let completed = false;
     try {
       const started = await execute(launchCmd, token, guard.signal, vmName);
       if (started.status >= 400 || started.exitCode !== 0) throw startFailure("command", started);
       for (;;) {
-        const poll = await execute(
-          `if [ -f ${shellQuote(rcPath)} ]; then echo "DONE:$(cat ${shellQuote(rcPath)})"; else echo "RUN"; fi`,
-          token,
-          guard.signal,
-          vmName,
-        );
+        const poll = await execute(`if [ -f ${qRc} ]; then echo "DONE:$(cat ${qRc})"; else echo "RUN"; fi`, token, guard.signal, vmName);
         if (poll.status >= 400 || poll.exitCode !== 0) throw startFailure("command", poll);
         const line = poll.stdout.trim();
         if (line.startsWith("DONE:")) {
           const exitCode = Number.parseInt(line.slice(5), 10) || 0;
           const [outRes, errRes] = await Promise.all([
-            execute(`head -c ${maxBytes + 1} ${shellQuote(outPath)} 2>/dev/null || true`, token, guard.signal, vmName),
-            execute(`head -c ${maxBytes + 1} ${shellQuote(errPath)} 2>/dev/null || true`, token, guard.signal, vmName),
+            execute(`head -c ${maxBytes + 1} ${qOut} 2>/dev/null || true`, token, guard.signal, vmName),
+            execute(`head -c ${maxBytes + 1} ${qErr} 2>/dev/null || true`, token, guard.signal, vmName),
           ]);
+          completed = true;
           return {
             stdout: clampOutput(outRes.stdout, maxBytes),
             stderr: clampOutput(errRes.stdout, maxBytes),
@@ -1572,7 +1701,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         await delay(DETACHED_POLL_INTERVAL_MS, undefined, { signal: guard.signal });
       }
     } finally {
-      const cleanupCmd = `if [ -f ${shellQuote(pidPath)} ]; then kill -TERM "$(cat ${shellQuote(pidPath)})" 2>/dev/null || true; fi; rm -f ${shellQuote(scriptPath)} ${shellQuote(outPath)} ${shellQuote(errPath)} ${shellQuote(rcPath)} ${shellQuote(rcTmp)} ${shellQuote(pidPath)}`;
+      const killPart = completed
+        ? ""
+        : `if [ -f ${qPid} ]; then pid="$(cat ${qPid} 2>/dev/null | tr -d ' \\n')"; case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" "$pid" 2>/dev/null || true; sleep 0.1; kill -KILL -- "-$pid" "$pid" 2>/dev/null || true ;; esac; fi; `;
+      const cleanupCmd = `${killPart}rm -rf ${qRunDir} ${qScript}`;
       await execute(cleanupCmd, token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), vmName).catch(() => undefined);
     }
   };
@@ -1702,43 +1834,35 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const wrote = await remote.writeFile(scriptPath, req.code, ctx);
           if (!wrote.ok) {
             if (guard.didTimeout() || (wrote.error.code === "aborted" && !req.signal?.aborted)) return timedOut(vmName);
-            await closeSshDaemonConnection(vmName);
+            if (isLostRemoteError(wrote.error)) await closeSshDaemonConnection(vmName);
             throw wrote.error;
           }
           const cwd = req.cwd ?? WORKSPACE_ROOT;
-          let stdout = "";
-          let stderr = "";
-          const runRes = await remote.exec(
+          const runRes = await execViaConnection(
+            remote.connection,
             [
               "sh",
               "-c",
               `${ENSURE_WORKSPACE_SH} && cd ${shellQuote(cwd)} && { ${bin} ${shellQuote(scriptPath)}; __rc=$?; rm -f ${shellQuote(scriptPath)}; exit $__rc; }`,
             ],
             {
-              cwd: "/",
               env: mergedEnv,
-              timeout: Math.max(1, Math.ceil(req.timeoutMs / 1_000)),
-              onOutput: (chunk, _ctx, info) => {
-                if (info.stream === "stderr") {
-                  if (stderr.length <= maxBytes) stderr += chunk;
-                } else if (stdout.length <= maxBytes) {
-                  stdout += chunk;
-                }
-              },
+              signal: guard.signal,
+              timeoutMs: req.timeoutMs,
+              maxBytes,
             },
-            ctx,
           );
           if (!runRes.ok) {
             await remote.remove(scriptPath, { force: true }, BACKGROUND_CONTEXT).catch(() => undefined);
-            if (runRes.error.code === "timeout" || guard.didTimeout()) return timedOut(vmName);
-            if (runRes.error.code === "aborted" && req.signal?.aborted) throw req.signal.reason ?? runRes.error;
-            await closeSshDaemonConnection(vmName);
+            if (runRes.timedOut || guard.didTimeout()) return timedOut(vmName);
+            if (asObject(runRes.error)?.code === "aborted" && req.signal?.aborted) throw req.signal.reason ?? runRes.error;
+            if (runRes.connectionLost) await closeSshDaemonConnection(vmName);
             throw runRes.error;
           }
           return {
-            stdout: clampOutput(stdout, maxBytes),
-            stderr: clampOutput(stderr, maxBytes),
-            exitCode: runRes.value.exitCode,
+            stdout: clampOutput(runRes.reply.stdout, maxBytes),
+            stderr: clampOutput(runRes.reply.stderr, maxBytes),
+            exitCode: runRes.reply.exitCode,
             sandboxId: vmName,
           };
         }
@@ -1839,8 +1963,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               const res = await execRemoteSh(remote, cmd, guard.signal, timeoutMs);
               if (res.ok) return { remote, reply: res.reply };
               if (guard.signal.aborted) throw guard.signal.reason ?? res.error;
-              await closeSshDaemonConnection(entry.vmName);
               if (!res.connectionLost) return undefined;
+              await closeSshDaemonConnection(entry.vmName);
             }
             return undefined;
           };
@@ -1954,7 +2078,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const guards = stageGuards([item.absPath, stage, upload]);
           const guardedSend = (script: string, activeSignal = guard.signal) => send(`${guards} && ${script}`, activeSignal);
           const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
-          const partDir = `/tmp/.pol-parts-${item.digest.slice(0, 32)}${gzipped ? "-gz" : ""}`;
+          const partKey = sha256HexOf(Buffer.from(`${item.absPath}\0${item.digest}`, "utf8")).slice(0, 32);
+          const partDir = `/tmp/.pol-parts-${partKey}${gzipped ? "-gz" : ""}`;
           const pdir = shellQuote(partDir);
           let assembling = false;
           try {
@@ -1996,7 +2121,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               bytes.subarray(index * rawChunkBytes, (index + 1) * rawChunkBytes),
             );
             const listParts = await guardedSend(
-              `umask 077 && test ! -L ${pdir} && mkdir -p ${pdir} && for f in ${pdir}/[0-9][0-9][0-9][0-9][0-9][0-9]; do [ -f "$f" ] && printf '%s %s\\n' "\${f##*/}" "$(wc -c < "$f" | tr -d ' ')"; done; true`,
+              `umask 077 && test ! -L ${pdir} && mkdir -p ${pdir} && for f in ${pdir}/* ${pdir}/.[!.]* ${pdir}/..?*; do [ -e "$f" ] || [ -L "$f" ] || continue; case "\${f##*/}" in [0-9][0-9][0-9][0-9][0-9][0-9]) if [ -f "$f" ] && [ ! -L "$f" ]; then printf '%s %s\\n' "\${f##*/}" "$(wc -c < "$f" | tr -d ' ')"; else rm -rf -- "$f"; fi ;; *) rm -rf -- "$f" ;; esac; done; true`,
             );
             const existingSizes = new Map<string, number>();
             for (const line of listParts.stdout.split("\n")) {
@@ -2008,14 +2133,15 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               .filter(({ name, chunk }) => existingSizes.get(name) !== chunk.byteLength);
             const uploadGuards = `${stageGuards([item.absPath])} && test ! -L ${pdir}`;
             if (missing.length > 0) {
-              await transferBatch(missing, Math.max(1, perFileLimit), ({ name, chunk }) =>
-                send(
-                  `${uploadGuards} && printf %s ${shellQuote(chunk.toString("base64"))} | base64 -d | dd of=${shellQuote(`${partDir}/${name}`)} bs=${rawChunkBytes} seek=0 conv=notrunc 2>/dev/null`,
-                ),
-              );
+              await transferBatch(missing, Math.max(1, perFileLimit), ({ name, chunk }) => {
+                const qPart = shellQuote(`${partDir}/${name}`);
+                return send(
+                  `${uploadGuards} && test ! -L ${qPart} && rm -f ${qPart} && (umask 077 && set -C && printf %s ${shellQuote(chunk.toString("base64"))} | base64 -d > ${qPart})`,
+                );
+              });
             }
             assembling = true;
-            const assemble = `test "$(ls -1 ${pdir} | wc -l | tr -d ' ')" = "${parts.length}" && cat ${pdir}/[0-9][0-9][0-9][0-9][0-9][0-9] > ${dest}`;
+            const assemble = `test "$(ls -1 ${pdir} | wc -l | tr -d ' ')" = "${parts.length}" && for f in ${pdir}/[0-9][0-9][0-9][0-9][0-9][0-9]; do [ -f "$f" ] && [ ! -L "$f" ] || exit 1; done && cat ${pdir}/[0-9][0-9][0-9][0-9][0-9][0-9] > ${dest}`;
             await guardedSend(
               `${setup} && test ! -L ${pdir} && ${assemble} && ${gzipped ? `gzip -dc ${dest} > ${temp} && rm -f ${dest} && ` : ""}${commit} && rm -rf ${pdir}`,
             );

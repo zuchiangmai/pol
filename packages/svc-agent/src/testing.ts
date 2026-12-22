@@ -357,10 +357,16 @@ function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSs
       const pdirQuoted = parseShellQuoted(rest, 10);
       const pdirLocal = resolveVmTarget(dirs, pdirQuoted.value);
       const countMatch =
-        /^ && test "\$\(ls -1 '([^']+)' \| wc -l \| tr -d ' '\)" = "(\d+)" && cat '([^']+)'\/\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\] > '/.exec(
+        /^ && test "\$\(ls -1 '([^']+)' \| wc -l \| tr -d ' '\)" = "(\d+)" && for f in '([^']+)'\/\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]; do \[ -f "\$f" \] && \[ ! -L "\$f" \] \|\| exit 1; done && cat '([^']+)'\/\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\] > '/.exec(
           rest.slice(pdirQuoted.end),
         );
-      if (pdirLocal && countMatch && countMatch[1] === pdirQuoted.value && countMatch[3] === pdirQuoted.value) {
+      if (
+        pdirLocal &&
+        countMatch &&
+        countMatch[1] === pdirQuoted.value &&
+        countMatch[3] === pdirQuoted.value &&
+        countMatch[4] === pdirQuoted.value
+      ) {
         const expectedCount = Number.parseInt(countMatch[2] ?? "0", 10);
         const destStart = pdirQuoted.end + countMatch[0].length - 1;
         const destQuoted = parseShellQuoted(rest, destStart);
@@ -392,11 +398,16 @@ function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSs
         if (lstatSync(pdirLocal, { throwIfNoEntry: false })?.isSymbolicLink() || !existsSync(pdirLocal)) {
           return { stdout: "", stderr: "missing parts directory", exitCode: 1 };
         }
-        const names = readdirSync(pdirLocal)
-          .filter((name) => /^\d{6}$/.test(name))
-          .sort();
-        if (names.length !== expectedCount) {
+        const allEntries = readdirSync(pdirLocal);
+        const names = allEntries.filter((name) => /^\d{6}$/.test(name)).sort();
+        if (allEntries.length !== expectedCount || names.length !== expectedCount) {
           return { stdout: "", stderr: "incomplete parts", exitCode: 1 };
+        }
+        for (const name of names) {
+          const st = lstatSync(join(pdirLocal, name), { throwIfNoEntry: false });
+          if (!st || st.isSymbolicLink() || !st.isFile()) {
+            return { stdout: "", stderr: "invalid part entry", exitCode: 1 };
+          }
         }
         const assembled = Buffer.concat(names.map((name) => readFileSync(join(pdirLocal, name))));
         try {
@@ -515,7 +526,34 @@ function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSs
     }
   }
 
-  if (raw.startsWith("umask 077 && test ! -L '") && raw.includes("/[0-9][0-9][0-9][0-9][0-9][0-9]; do")) {
+  if (raw.startsWith("rm -f '") && raw.includes(" && (umask 077 && set -C && printf %s '")) {
+    const rmQuoted = parseShellQuoted(raw, 6);
+    const mid = " && (umask 077 && set -C && printf %s '";
+    if (raw.startsWith(mid, rmQuoted.end)) {
+      const b64Quoted = parseShellQuoted(raw, rmQuoted.end + mid.length - 1);
+      const redir = " | base64 -d > ";
+      if (raw.startsWith(redir, b64Quoted.end)) {
+        const destQuoted = parseShellQuoted(raw, b64Quoted.end + redir.length);
+        if (destQuoted.value === rmQuoted.value && raw.slice(destQuoted.end) === ")") {
+          const destLocal = resolveVmTarget(dirs, destQuoted.value);
+          if (destLocal) {
+            if (lstatSync(destLocal, { throwIfNoEntry: false })?.isSymbolicLink()) {
+              return { stdout: "", stderr: "", exitCode: 1 };
+            }
+            rmSync(destLocal, { force: true });
+            try {
+              writeFileSync(destLocal, Buffer.from(b64Quoted.value, "base64"), { mode: 0o600, flag: "wx" });
+              return { stdout: "", stderr: "", exitCode: 0 };
+            } catch (err) {
+              return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (raw.startsWith("umask 077 && test ! -L '") && raw.includes('case "${f##*/}" in [0-9][0-9][0-9][0-9][0-9][0-9])')) {
     const pdirQuoted = parseShellQuoted(raw, 23);
     const pdirLocal = resolveVmTarget(dirs, pdirQuoted.value);
     if (pdirLocal) {
@@ -525,9 +563,13 @@ function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSs
       mkdirSync(pdirLocal, { recursive: true, mode: 0o700 });
       const lines: string[] = [];
       for (const name of readdirSync(pdirLocal).sort()) {
-        if (!/^\d{6}$/.test(name)) continue;
-        const st = lstatSync(join(pdirLocal, name), { throwIfNoEntry: false });
-        if (st?.isFile()) lines.push(`${name} ${st.size}`);
+        const entryPath = join(pdirLocal, name);
+        const st = lstatSync(entryPath, { throwIfNoEntry: false });
+        if (!/^\d{6}$/.test(name) || !st || st.isSymbolicLink() || !st.isFile()) {
+          rmSync(entryPath, { recursive: true, force: true });
+          continue;
+        }
+        lines.push(`${name} ${st.size}`);
       }
       return { stdout: lines.length ? `${lines.join("\n")}\n` : "", stderr: "", exitCode: 0 };
     }

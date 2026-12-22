@@ -1,13 +1,13 @@
 import { execFile, spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { Connection, localDaemon } from "@earendil-works/pi-env";
+import { Connection, localDaemon, RemoteError } from "@earendil-works/pi-env";
 import { createVolatile, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
 import {
@@ -325,7 +325,7 @@ test("a scoped presentation transfers in one authenticated read and retries reus
     fetcher: async (_, init) => {
       const body = String(init?.body);
       if (!body.startsWith("ssh ")) return new Response("ok", { headers: { "x-exe-exit": "0" } });
-      if (body.includes("dd of=")) {
+      if (body.includes("dd of=") || (body.includes(".pol-parts-") && body.includes("base64 -d > "))) {
         parts++;
         if (parts > 8) return new Response('{"exit_code":1}\n', { headers: { "content-type": "application/x-ndjson" } });
       }
@@ -468,7 +468,7 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
     expect(maxWriting).toBeGreaterThan(1);
     expect(maxWriting).toBeLessThanOrEqual(8);
     maxWriting = 0;
-    const stageCalls = sshBodies.filter((b) => b.includes("dd of="));
+    const stageCalls = sshBodies.filter((b) => b.includes("dd of=") || (b.includes(".pol-parts-") && b.includes("base64 -d > ")));
     expect(stageCalls.length).toBeGreaterThanOrEqual(3);
     for (const body of stageCalls) {
       expect(body.length).toBeLessThan(STAGE_BASE64_CHUNK_BYTES + 512);
@@ -1489,7 +1489,7 @@ test("Tier 2 HTTPS bridge uses VM tokens, enforces auth headers, falls back to T
     expect(bridgeRequests[0]?.auth).toBe("Bearer exe1_vm_scoped_tok");
     expect(bridgeRequests[0]?.secret).toMatch(/^[a-f0-9]{64}$/);
     expect(Buffer.compare(bridgeStore, payload)).toBe(0);
-    expect(controlCalls.filter((c) => c.includes("dd of="))).toHaveLength(0);
+    expect(controlCalls.filter((c) => c.includes("dd of=") || (c.includes(".pol-parts-") && c.includes("base64 -d > ")))).toHaveLength(0);
 
     const exported = await sandbox.exportWorkspace?.("t2-1", 10_000);
     expect(exported && Buffer.compare(exported, archive) === 0).toBe(true);
@@ -1532,7 +1532,9 @@ test("Tier 2 HTTPS bridge uses VM tokens, enforces auth headers, falls back to T
   try {
     await fallbackSandbox.stageFiles?.("t2-fallback", [{ path: "inputs/photo.bin", bytes: payload }], 10_000);
     expect(controlCalls.filter((c) => c.startsWith("ssh-key generate-api-key "))).toHaveLength(1);
-    expect(controlCalls.filter((c) => c.includes("dd of=")).length).toBeGreaterThan(0);
+    expect(
+      controlCalls.filter((c) => c.includes("dd of=") || (c.includes(".pol-parts-") && c.includes("base64 -d > "))).length,
+    ).toBeGreaterThan(0);
     await fallbackSandbox.stageFiles?.("t2-fallback", [{ path: "inputs/photo2.bin", bytes: randomBytes(120_000) }], 10_000);
     expect(controlCalls.filter((c) => c.startsWith("ssh-key generate-api-key "))).toHaveLength(1);
   } finally {
@@ -1570,7 +1572,7 @@ test("Tier 3 uses 60KB gzipped resumable parts, resumes only missing chunks, wip
         return new Response("unsupported", { status: 403, headers: { "x-exe-exit": "1" } });
       }
       if (body.startsWith("ssh ")) {
-        if (body.includes("dd of=")) {
+        if (body.includes(".pol-parts-") && body.includes("base64 -d > ")) {
           const partMatch = /\.pol-parts-[0-9a-f-]+(?:\/|'%2F')(\d{6})/.exec(body);
           if (partMatch?.[1]) {
             uploadedParts.push(partMatch[1]);
@@ -1613,7 +1615,7 @@ test("Tier 3 uses 60KB gzipped resumable parts, resumes only missing chunks, wip
               { status: 200, headers: { "content-type": "application/x-ndjson" } },
             );
           }
-          if (raw.includes("rm -f ") && raw.includes(".pol-d-")) {
+          if (raw.includes("rm -rf ") && raw.includes(".pol-d-")) {
             return new Response(JSON.stringify({ exit_code: 0 }), {
               status: 200,
               headers: { "content-type": "application/x-ndjson" },
@@ -1722,3 +1724,499 @@ test("exeDevSandbox retries 422 host is busy on cp and classifies host is busy a
     await sandbox.dispose?.();
   }
 });
+
+test("Tier 3 isolates concurrent identical-digest stageFiles part directories on a shared VM", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-t3-race-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const seenPartDirs = new Map<string, string>();
+  let releaseFirstAssemble!: () => void;
+  let firstAssembleArrived!: () => void;
+  let firstAssembleSeen = false;
+  const firstAssembleGate = new Promise<void>((resolve) => {
+    releaseFirstAssemble = resolve;
+  });
+  const firstAssembleReady = new Promise<void>((resolve) => {
+    firstAssembleArrived = resolve;
+  });
+  let secondDone = false;
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_race_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        const vmName = /--name\s+([a-z0-9-]+)/i.exec(body)?.[1] ?? "pol-sbx-race";
+        mkdirSync(join(vmRoot, vmName, "workspace"), { recursive: true });
+        mkdirSync(join(vmRoot, vmName, "tmp"), { recursive: true });
+        vmDirs.set(vmName, { workspace: join(vmRoot, vmName, "workspace"), tmp: join(vmRoot, vmName, "tmp") });
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh-key ")) {
+        return new Response("unsupported", { status: 403, headers: { "x-exe-exit": "1" } });
+      }
+      if (body.startsWith("ssh ")) {
+        const vmName = /^ssh\s+([a-z0-9-]+)\s+/i.exec(body)?.[1];
+        const dirs = vmName ? vmDirs.get(vmName) : undefined;
+        const pdirMatch = /\/tmp\/\.pol-parts-[a-f0-9-]+/.exec(body);
+        if (pdirMatch?.[0]) {
+          const target = body.includes("bots/a/inputs/deck.pdf") ? "a" : body.includes("bots/b/inputs/deck.pdf") ? "b" : undefined;
+          if (target) seenPartDirs.set(target, pdirMatch[0]);
+        }
+        const isAssemble = body.includes("cat ") && body.includes(".pol-parts-");
+        if (isAssemble && body.includes("bots/a/inputs/deck.pdf") && !firstAssembleSeen) {
+          firstAssembleSeen = true;
+          firstAssembleArrived();
+          await firstAssembleGate;
+        }
+        const remapped = dirs ? body.replaceAll("/tmp/.pol-parts-", `${dirs.tmp}/.pol-parts-`) : body;
+        const res = runVmCommand(remapped, vmDirs);
+        if (isAssemble && body.includes("bots/b/inputs/deck.pdf")) {
+          secondDone = true;
+          releaseFirstAssemble();
+        }
+        return res;
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+
+  try {
+    const sharedBytes = randomBytes(120_000);
+    await sandbox.ensureSession?.("shared-race", 10_000);
+    const taskA = sandbox.stageFiles?.("shared-race", [{ path: "bots/a/inputs/deck.pdf", bytes: sharedBytes }], 10_000);
+    await firstAssembleReady;
+    const taskB = sandbox.stageFiles?.("shared-race", [{ path: "bots/b/inputs/deck.pdf", bytes: sharedBytes }], 10_000);
+    setTimeout(() => {
+      if (!secondDone) releaseFirstAssemble();
+    }, 3_000);
+    await Promise.all([taskA, taskB]);
+    expect(seenPartDirs.get("a")).toBeDefined();
+    expect(seenPartDirs.get("b")).toBeDefined();
+    expect(seenPartDirs.get("a")).not.toBe(seenPartDirs.get("b"));
+    const vm = [...vmDirs.values()][0];
+    if (!vm) throw new Error("expected vm");
+    expect(readFileSync(join(vm.workspace, "bots/a/inputs/deck.pdf")).equals(sharedBytes)).toBe(true);
+    expect(readFileSync(join(vm.workspace, "bots/b/inputs/deck.pdf")).equals(sharedBytes)).toBe(true);
+  } finally {
+    releaseFirstAssemble();
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+}, 20_000);
+
+test("Tier 3 rejects and removes symlink part files without touching symlink victims", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-t3-sym-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const victimPath = join(vmRoot, "victim.txt");
+  writeFileSync(victimPath, "KEEP-INTACT", "utf8");
+  let mode: "before-list" | "before-write" | "before-assemble" = "before-list";
+  let injected = false;
+  let capturedPartDir = "";
+  let writeExitCode: number | undefined;
+  let assembleExitCode: number | undefined;
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_sym_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        const vmName = /--name\s+([a-z0-9-]+)/i.exec(body)?.[1] ?? "pol-sbx-sym";
+        mkdirSync(join(vmRoot, vmName, "workspace"), { recursive: true });
+        mkdirSync(join(vmRoot, vmName, "tmp"), { recursive: true });
+        vmDirs.set(vmName, { workspace: join(vmRoot, vmName, "workspace"), tmp: join(vmRoot, vmName, "tmp") });
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh-key ")) {
+        return new Response("unsupported", { status: 403, headers: { "x-exe-exit": "1" } });
+      }
+      if (body.startsWith("ssh ")) {
+        const vmName = /^ssh\s+([a-z0-9-]+)\s+/i.exec(body)?.[1];
+        const dirs = vmName ? vmDirs.get(vmName) : undefined;
+        const pdirMatch = /\/tmp\/\.pol-parts-[a-f0-9-]+/.exec(body);
+        if (pdirMatch?.[0] && dirs) {
+          const localPdir = pdirMatch[0].replace("/tmp/", `${dirs.tmp}/`);
+          capturedPartDir = localPdir;
+          if (mode === "before-list" && body.includes("mkdir -p") && !injected) {
+            injected = true;
+            mkdirSync(localPdir, { recursive: true });
+            symlinkSync(victimPath, join(localPdir, "000000"));
+            writeFileSync(join(localPdir, "stray.tmp"), "junk");
+          }
+          if (mode === "before-write" && body.includes("base64 -d") && body.includes("000000") && !injected) {
+            injected = true;
+            rmSync(join(localPdir, "000000"), { force: true });
+            symlinkSync(victimPath, join(localPdir, "000000"));
+          }
+          if (mode === "before-assemble" && body.includes("cat ") && !injected) {
+            injected = true;
+            rmSync(join(localPdir, "000000"), { force: true });
+            symlinkSync(victimPath, join(localPdir, "000000"));
+          }
+        }
+        const remapped = dirs ? body.replaceAll("/tmp/.pol-parts-", `${dirs.tmp}/.pol-parts-`) : body;
+        const res = runVmCommand(remapped, vmDirs);
+        if (injected && mode === "before-write" && body.includes("base64 -d") && body.includes("000000")) {
+          const parsed = JSON.parse((await res.clone().text()).split("\n").at(-1) ?? "{}");
+          writeExitCode = parsed.exit_code;
+        }
+        if (injected && mode === "before-assemble" && body.includes("cat ")) {
+          const parsed = JSON.parse((await res.clone().text()).split("\n").at(-1) ?? "{}");
+          assembleExitCode = parsed.exit_code;
+        }
+        return res;
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+
+  try {
+    const payload = randomBytes(100_000);
+    await sandbox.stageFiles?.("sym-s", [{ path: "inputs/a.bin", bytes: payload }], 10_000);
+    expect(readFileSync(victimPath, "utf8")).toBe("KEEP-INTACT");
+    expect(existsSync(capturedPartDir)).toBe(false);
+
+    mode = "before-write";
+    injected = false;
+    await expect(sandbox.stageFiles?.("sym-s", [{ path: "inputs/b.bin", bytes: randomBytes(100_000) }], 10_000)).rejects.toThrow();
+    expect(writeExitCode).toBe(1);
+    expect(readFileSync(victimPath, "utf8")).toBe("KEEP-INTACT");
+
+    mode = "before-assemble";
+    injected = false;
+    await expect(sandbox.stageFiles?.("sym-s", [{ path: "inputs/c.bin", bytes: randomBytes(100_000) }], 10_000)).rejects.toThrow();
+    expect(assembleExitCode).toBe(1);
+    expect(readFileSync(victimPath, "utf8")).toBe("KEEP-INTACT");
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+}, 20_000);
+
+test("execDetachedViaHttp fails immediately on setup error and kills grandchild processes on timeout", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-detached-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  let failSetup = true;
+  let pollCalls = 0;
+  let grandchildPid = 0;
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_det_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        const vmName = /--name\s+([a-z0-9-]+)/i.exec(body)?.[1] ?? "pol-sbx-det";
+        mkdirSync(join(vmRoot, vmName, "workspace"), { recursive: true });
+        mkdirSync(join(vmRoot, vmName, "tmp"), { recursive: true });
+        vmDirs.set(vmName, { workspace: join(vmRoot, vmName, "workspace"), tmp: join(vmRoot, vmName, "tmp") });
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh-key ")) {
+        return new Response("unsupported", { status: 403, headers: { "x-exe-exit": "1" } });
+      }
+      if (body.startsWith("ssh ")) {
+        const vmName = /^ssh\s+([a-z0-9-]+)\s+/i.exec(body)?.[1];
+        const dirs = vmName ? vmDirs.get(vmName) : undefined;
+        if (body.includes("DONE:") && body.includes("RUN")) pollCalls += 1;
+        let remapped = dirs ? body.replaceAll("/tmp/.pol-d-", `${dirs.tmp}/.pol-d-`) : body;
+        if (failSetup && body.includes("base64 -d >")) {
+          remapped = remapped.replace("base64 -d >", "false >");
+        }
+        const res = runVmCommand(remapped, vmDirs);
+        if (!failSetup && body.includes("DONE:") && body.includes("RUN") && dirs) {
+          const pidFile = join(dirs.workspace, "gc.pid");
+          if (existsSync(pidFile)) {
+            grandchildPid = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10) || 0;
+          }
+        }
+        return res;
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+
+  try {
+    await expect(sandbox.exec({ language: "sh", code: "echo never", timeoutMs: 800, sessionId: "det-s", detached: true })).rejects.toThrow(
+      /cloud computer stopped/i,
+    );
+    expect(pollCalls).toBe(0);
+
+    failSetup = false;
+    pollCalls = 0;
+    const cancel = new AbortController();
+    const runPromise = sandbox.exec({
+      language: "sh",
+      code: "sleep 60 & echo $! > gc.pid; wait",
+      timeoutMs: 10_000,
+      signal: cancel.signal,
+      sessionId: "det-s",
+      detached: true,
+    });
+    const dirs = [...vmDirs.values()][0];
+    if (!dirs) throw new Error("expected dirs");
+    const pidFile = join(dirs.workspace, "gc.pid");
+    for (let i = 0; i < 60 && !existsSync(pidFile); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(existsSync(pidFile)).toBe(true);
+    grandchildPid = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10) || 0;
+    expect(grandchildPid).toBeGreaterThan(0);
+    cancel.abort(new Error("stop detached"));
+    await expect(runPromise).rejects.toThrow(/aborted|stop detached/i);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    let alive = true;
+    try {
+      process.kill(grandchildPid, 0);
+    } catch {
+      alive = false;
+    }
+    if (alive) {
+      try {
+        process.kill(grandchildPid, "SIGKILL");
+      } catch {}
+    }
+    expect(alive).toBe(false);
+    expect(readdirSync(dirs.tmp).filter((name) => name.startsWith(".pol-d-"))).toEqual([]);
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+}, 20_000);
+
+test("shared pi-env SSH Connection stays open on non-connection-lost errors and closes only when lost", async () => {
+  let closeCount = 0;
+  let errorCode: "ENOENT" | "unknown" = "ENOENT";
+  let lost = false;
+  let shouldThrow = true;
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_conn_tok",
+    image: "exeuntu",
+    egress: "none",
+    sshIdentityFile: "/tmp/id_ed25519",
+    sshKnownHostsFile: "/tmp/known_hosts",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh ")) {
+        return new Response(JSON.stringify({ exit_code: 0 }), {
+          status: 200,
+          headers: { "content-type": "application/x-ndjson" },
+        });
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+    createSshConnection: () =>
+      ({
+        async info() {
+          return {
+            protocol: 1,
+            version: "1",
+            os: "linux",
+            arch: "x86_64",
+            home: "/home/exedev",
+            tmpdir: "/tmp",
+            separator: "/",
+            cwd: "/workspace",
+            driveCwds: {},
+            pid: 1,
+          };
+        },
+        async session() {
+          return 1;
+        },
+        async request() {
+          if (shouldThrow) {
+            throw new RemoteError({ code: errorCode, message: `simulated ${errorCode}`, lost });
+          }
+          return { json: { exitCode: 0 }, payload: new Uint8Array(), session: 1 };
+        },
+        kill() {},
+        async close() {
+          closeCount += 1;
+        },
+      }) as unknown as Connection,
+  });
+
+  try {
+    await sandbox.ensureSession?.("conn-s", 5_000);
+    await expect(sandbox.exec({ language: "sh", code: "echo hi", timeoutMs: 5_000, sessionId: "conn-s" })).rejects.toThrow(/simulated/);
+    expect(closeCount).toBe(0);
+
+    await sandbox.stageFiles?.("conn-s", [{ path: "inputs/small.txt", bytes: Buffer.from("ok") }], 5_000);
+    expect(closeCount).toBe(0);
+
+    errorCode = "unknown";
+    lost = true;
+    await expect(sandbox.exec({ language: "sh", code: "echo lost", timeoutMs: 5_000, sessionId: "conn-s" })).rejects.toThrow(/simulated/);
+    expect(closeCount).toBe(1);
+    shouldThrow = false;
+  } finally {
+    await sandbox.dispose?.();
+  }
+});
+
+test("Tier 2 bridge hides secret from argv, enforces O_NOFOLLOW on PUT/GET, deletes script, and cleans up on failure", async () => {
+  const workDir = mkdtempSync(join(tmpdir(), "pol-t2-sec-"));
+  const targetFile = join(workDir, "target.bin");
+  const victimFile = join(workDir, "victim.txt");
+  const linkFile = join(workDir, "link.bin");
+  writeFileSync(victimFile, "SECRET-VICTIM", "utf8");
+  symlinkSync(victimFile, linkFile);
+
+  const launchCmds: string[] = [];
+  const cleanupCmds: string[] = [];
+  let bridgeSecret = "";
+  let bridgeMode: "normal" | "http-500" = "normal";
+  let lastScriptPath = "";
+  let lastPidPath = "";
+  let lastPortPath = "";
+  let decodedBridgeSrc = "";
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_t2sec_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes(".exe.xyz:")) {
+        bridgeSecret = new Headers(init?.headers).get("x-pol-bridge-token") ?? "";
+        if (bridgeMode === "http-500") return new Response("boom", { status: 500 });
+        return Response.json({ ok: true });
+      }
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh-key generate-api-key ")) {
+        return Response.json({ token: "exe1_vm_sec_tok" });
+      }
+      if (body.startsWith("ssh ")) {
+        const inner = body
+          .replace(/^ssh [a-z0-9-]+ '/, "")
+          .slice(0, -1)
+          .replace(/'"'"'/g, "'");
+        if (inner.includes(".pol-br-") && inner.includes("node ")) {
+          launchCmds.push(inner);
+          const b64Match = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d/.exec(inner);
+          if (b64Match?.[1]) {
+            decodedBridgeSrc = Buffer.from(b64Match[1], "base64").toString("utf8");
+          }
+          const scriptMatch = /\/tmp\/\.pol-br-[a-f0-9]+\.mjs/.exec(inner);
+          const pidMatch = /\/tmp\/\.pol-br-[a-f0-9]+\.pid/.exec(inner);
+          const portMatch = /\/tmp\/\.pol-br-[a-f0-9]+\.port/.exec(inner);
+          lastScriptPath = scriptMatch?.[0] ?? "";
+          lastPidPath = pidMatch?.[0] ?? "";
+          lastPortPath = portMatch?.[0] ?? "";
+          return new Response(
+            JSON.stringify({ stdout: Buffer.from("4567\n").toString("base64") }) + "\n" + JSON.stringify({ exit_code: 0 }),
+            {
+              status: 200,
+              headers: { "content-type": "application/x-ndjson" },
+            },
+          );
+        }
+        if (inner.includes(".pol-br-") && inner.includes("kill -TERM")) {
+          cleanupCmds.push(inner);
+        }
+        return new Response(JSON.stringify({ exit_code: 0 }), {
+          status: 200,
+          headers: { "content-type": "application/x-ndjson" },
+        });
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+
+  const runLocalBridge = async (mode: "PUT" | "GET", target: string, data: Buffer) => {
+    const id = randomBytes(4).toString("hex");
+    const scriptLocal = join(workDir, `br-${id}.mjs`);
+    const pidLocal = join(workDir, `br-${id}.pid`);
+    const portLocal = join(workDir, `br-${id}.port`);
+    const sha = createHash("sha256").update(data).digest("hex");
+    const src = decodedBridgeSrc
+      .replace(/const MODE="[^"]+";/, `const MODE=${JSON.stringify(mode)};`)
+      .replace(/const TARGET="[^"]+";/, `const TARGET=${JSON.stringify(target)};`)
+      .replace(/const EXPECT_LEN=\d+;/, `const EXPECT_LEN=${data.byteLength};`)
+      .replace(/const EXPECT_SHA="[^"]*";/, `const EXPECT_SHA=${JSON.stringify(sha)};`)
+      .replace(/const PORT_FILE="[^"]+";/, `const PORT_FILE=${JSON.stringify(portLocal)};`)
+      .replace(/const SCRIPT_FILE="[^"]+";/, `const SCRIPT_FILE=${JSON.stringify(scriptLocal)};`)
+      .replace(/const PID_FILE="[^"]+";/, `const PID_FILE=${JSON.stringify(pidLocal)};`)
+      .replace("'0.0.0.0'", "'127.0.0.1'");
+    writeFileSync(scriptLocal, src, { mode: 0o600 });
+    const proc = execFile(process.execPath, [scriptLocal]);
+    try {
+      for (let i = 0; i < 40 && !existsSync(portLocal); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const port = readFileSync(portLocal, "utf8").trim();
+      const secretMatch = /const SECRET=Buffer\.from\("([a-f0-9]+)"/.exec(decodedBridgeSrc);
+      const res = await fetch(`http://127.0.0.1:${port}/xfer`, {
+        method: mode,
+        headers: {
+          "x-exedev-userid": "u-1",
+          "x-pol-bridge-token": secretMatch?.[1] ?? "",
+        },
+        ...(mode === "PUT" ? { body: new Uint8Array(data) } : {}),
+      });
+      const body = await res.text();
+      await new Promise<void>((resolve) => proc.once("exit", () => resolve()));
+      return { status: res.status, body, scriptExists: existsSync(scriptLocal), pidExists: existsSync(pidLocal) };
+    } finally {
+      proc.kill("SIGKILL");
+    }
+  };
+
+  try {
+    bridgeMode = "http-500";
+    await sandbox.stageFiles?.("t2s", [{ path: "inputs/fail.bin", bytes: randomBytes(120_000) }], 10_000);
+    expect(launchCmds).toHaveLength(1);
+    const launchCmd = launchCmds[0];
+    if (!launchCmd) throw new Error("expected launchCmd");
+    expect(launchCmd).not.toContain("--input-type=module -e");
+    expect(launchCmd).not.toContain(bridgeSecret);
+    expect(launchCmd).toContain(`node '${lastScriptPath}'`);
+    expect(decodedBridgeSrc).toContain("O_NOFOLLOW");
+    expect(cleanupCmds).toHaveLength(1);
+    expect(cleanupCmds[0]).toContain(lastPidPath);
+    expect(cleanupCmds[0]).toContain(lastPortPath);
+    expect(cleanupCmds[0]).toContain(lastScriptPath);
+    expect(cleanupCmds[0]).toContain("/workspace/inputs/.pol-stage-");
+
+    const goodData = Buffer.from("verified-bridge-bytes", "utf8");
+    const putLink = await runLocalBridge("PUT", linkFile, goodData);
+    expect(putLink.status).toBe(422);
+    expect(putLink.scriptExists).toBe(false);
+    expect(putLink.pidExists).toBe(false);
+    expect(readFileSync(victimFile, "utf8")).toBe("SECRET-VICTIM");
+
+    const getLink = await runLocalBridge("GET", linkFile, Buffer.alloc(0));
+    expect(getLink.status).toBe(404);
+    expect(getLink.body).toBe("");
+    expect(getLink.scriptExists).toBe(false);
+    expect(getLink.pidExists).toBe(false);
+
+    writeFileSync(targetFile, "", { mode: 0o600 });
+    const putOk = await runLocalBridge("PUT", targetFile, goodData);
+    expect(putOk.status).toBe(200);
+    expect(putOk.scriptExists).toBe(false);
+    expect(putOk.pidExists).toBe(false);
+    expect(readFileSync(targetFile).equals(goodData)).toBe(true);
+    expect(lstatSync(targetFile).isFile()).toBe(true);
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}, 20_000);
