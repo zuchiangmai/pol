@@ -1254,11 +1254,28 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       blocks.push({ id: `${d.id}-b-0`, kind: "paragraph", text: d.summary.trim() });
     }
 
+    let finalLead = lead;
+    const firstBlock = blocks[0];
+    if (
+      !isRecapBody &&
+      finalLead.trim() !== "" &&
+      firstBlock?.kind === "paragraph" &&
+      firstBlock.text !== undefined &&
+      firstBlock.text.trim() !== "" &&
+      firstBlock.text.trim().replace(/\s+/gu, " ") === finalLead.trim().replace(/\s+/gu, " ")
+    ) {
+      if (blocks.length === 1 || !explicitLead) {
+        finalLead = "";
+      } else if (!firstBlock.marks && !firstBlock.timeLabel) {
+        blocks.shift();
+      }
+    }
+
     return {
       kind: "post_article",
       title,
-      ...(subtitle && subtitle !== lead ? { subtitle } : {}),
-      lead,
+      ...(subtitle && subtitle !== finalLead ? { subtitle } : {}),
+      lead: finalLead,
       blocks,
       ...(transcriptSlides ? { transcriptSlides } : {}),
     };
@@ -1410,6 +1427,7 @@ export interface DemosSnapshot {
   readonly city: string | null;
   readonly cityClosed: boolean;
   readonly canManageCity: boolean;
+  readonly canUseAssistant?: boolean;
   readonly waitingForWorkflow?: boolean;
   readonly scope: DemosScope;
   readonly activeBot: DemosBot;

@@ -12,7 +12,7 @@ import { decode, type Header, resolvePath, SEAT_STEP_TYPES } from "@pol/zu";
 import { CityEditorial } from "./city-editorial.ts";
 import { createPublicCalendarReader, requiresPublicProjection } from "./host-reads.ts";
 import { recapVersion } from "./recap-sources.ts";
-import { classifyRecordScope } from "./record-scope.ts";
+import { canReadRecordScope, classifyStoredRecordScope } from "./record-scope.ts";
 import { isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner } from "./roles.ts";
 import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, routineSlot, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { AgentRunner } from "./runner.ts";
@@ -88,6 +88,7 @@ function scanCityRecordsForEventType(
   eventType: string,
   calendar?: CalendarSnapshot,
   cursor?: EventWatermark,
+  isCoordinator?: (did: string) => boolean,
 ) {
   const out: ScannedCityRecord[] = [];
   let missingAt = Infinity;
@@ -150,12 +151,14 @@ function scanCityRecordsForEventType(
           continue;
         }
         const bodyObj = asObject(decoded);
-        const classified = classifyRecordScope({
+        const classified = classifyStoredRecordScope(storage, {
           by: did,
           type: recType,
+          key: recKey,
+          city,
           ...(bodyObj ? { body: bodyObj } : {}),
         });
-        if (classified.readers !== "public" && !classified.readers.has(asker)) {
+        if (!canReadRecordScope(classified, asker, isCoordinator)) {
           continue;
         }
         out.push({ ...record, body: decoded });
@@ -198,6 +201,7 @@ export interface RoutineSchedulerOptions {
   readonly storage?: Storage;
   readonly runner: AgentRunner;
   readonly isCoordinator: (did: string) => boolean;
+  readonly canUsePersonal?: (did: string) => boolean;
   readonly now?: () => number;
 }
 
@@ -208,6 +212,7 @@ export class RoutineScheduler {
   private readonly readCalendar?: ReturnType<typeof createPublicCalendarReader>;
   private readonly runner: AgentRunner;
   private readonly isCoordinator: (did: string) => boolean;
+  private readonly canUsePersonal: (did: string) => boolean;
   private readonly now: () => number;
   private unsubscribe?: () => void;
   private readonly waits = new Map<TaskId, { type: string; asker: string; wake: () => void }>();
@@ -225,6 +230,7 @@ export class RoutineScheduler {
     }
     this.runner = opts.runner;
     this.isCoordinator = opts.isCoordinator;
+    this.canUsePersonal = opts.canUsePersonal ?? opts.isCoordinator;
     this.now = opts.now ?? Date.now;
     if (opts.storage && opts.is && opts.editorialEnabled)
       this.editorial = new CityEditorial(
@@ -404,7 +410,7 @@ export class RoutineScheduler {
   }
 
   private authorized(row: AgentRoutineRow) {
-    if (isPersonalBotOwner(this.city, row.asker, row.owner, this.isCoordinator)) return true;
+    if (isPersonalBotOwner(this.city, row.asker, row.owner, this.canUsePersonal)) return true;
     if (draftSchedule(row.schedule)) {
       this.store.updateRoutineRun(this.city, row.id, { enabled: false, lastStatus: "unavailable", updatedAt: this.now() });
       this.runner.cancelRevokedAssignment(row.id);
@@ -417,7 +423,7 @@ export class RoutineScheduler {
   }
 
   save(asker: string, input: RoutineSaveRpcInput): AgentRoutineRow {
-    const owner = requirePersonalBotOwner(this.city, asker, input.owner, this.isCoordinator);
+    const owner = requirePersonalBotOwner(this.city, asker, input.owner, this.canUsePersonal);
     const existing = input.id?.trim() ? this.store.getRoutine(this.city, input.id.trim()) : undefined;
     if (existing && existing.owner !== owner) {
       throw new SvcFailure("deny", "routine belongs to another owner");
@@ -516,7 +522,7 @@ export class RoutineScheduler {
   }
 
   delete(asker: string, id: string, requestedOwner?: string): boolean {
-    const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.isCoordinator);
+    const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.canUsePersonal);
     const row = this.store.getRoutine(this.city, id);
     if (row?.owner === owner && draftSchedule(row.schedule)) this.stopDraft(row);
     return this.store.deleteRoutine(this.city, owner, id);
@@ -546,7 +552,7 @@ export class RoutineScheduler {
         latest.lastCursor === row.lastCursor &&
         latest.plugins?.includes("archive") &&
         latest.plugins.includes("post") &&
-        isPersonalBotOwner(this.city, row.asker, row.owner, this.isCoordinator)
+        isPersonalBotOwner(this.city, row.asker, row.owner, this.canUsePersonal)
       );
     };
     if (!rule || !current()) return { ...result, status: "unavailable" };
@@ -641,7 +647,7 @@ export class RoutineScheduler {
       if (
         routine.eventType !== "ev/event" ||
         !routine.plugins?.includes("events") ||
-        !isPersonalBotOwner(this.city, routine.asker, routine.owner, this.isCoordinator)
+        !isPersonalBotOwner(this.city, routine.asker, routine.owner, this.canUsePersonal)
       )
         throw new SvcFailure("deny", "Connect Events to run this routine.");
       if (!calendar?.current()) throw new SvcFailure("busy", "Public calendar data is incomplete. Try again later.");
@@ -653,6 +659,7 @@ export class RoutineScheduler {
       routine.eventType,
       calendar,
       parseWatermark(routine.lastCursor),
+      this.isCoordinator,
     );
     const ready = missingAt === Infinity ? records : records.filter((r) => r.at <= missingAt);
     if (ready.length > EVENT_BATCH_LIMIT) return { records: ready.slice(0, EVENT_BATCH_LIMIT), recheckMs: 0 };
@@ -731,7 +738,7 @@ export class RoutineScheduler {
     readonly skipped?: boolean;
     readonly reason?: string;
   }> {
-    const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.isCoordinator);
+    const owner = requirePersonalBotOwner(this.city, asker, requestedOwner, this.canUsePersonal);
     const saved = this.store.getRoutine(this.city, id);
     if (saved?.owner === owner && draftSchedule(saved.schedule)) {
       if (saved.enabled) throw new SvcFailure("bad", "Pause automatic drafts before previewing.");
@@ -762,7 +769,7 @@ export class RoutineScheduler {
   private runDue(snapshot: AgentRoutineRow, nowMs: number, calendar: CalendarSnapshot): RoutineTickOutcome | undefined {
     const routine = this.store.getRoutine(this.city, snapshot.id);
     if (!routine?.enabled || routine.lastCursor !== snapshot.lastCursor || routine.updatedAt !== snapshot.updatedAt) return;
-    if (!isPersonalBotOwner(this.city, routine.asker, routine.owner, this.isCoordinator)) return;
+    if (!isPersonalBotOwner(this.city, routine.asker, routine.owner, this.canUsePersonal)) return;
     const base = { id: routine.id, bot: routine.bot };
     const skip = (status: string) => {
       this.store.updateRoutineRun(this.city, routine.id, { lastRunAt: nowMs, lastStatus: status, updatedAt: nowMs });

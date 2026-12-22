@@ -77,7 +77,7 @@ import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
 import { eventMaterials, type PrepareArticle, pendingMaterials, type RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
-import { blobSize, classifyRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
+import { blobSize, canReadRecordScope, classifyStoredRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -209,7 +209,7 @@ export const MAX_WEB_CALLS_PER_RUN = 12;
 const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export function needsComputer(name: string): boolean {
-  return ["garden_design", "event_materials", "draw_illustration", "transcribe_audio"].includes(name);
+  return ["garden_design", "event_materials"].includes(name);
 }
 
 export interface ToolRunContext {
@@ -246,6 +246,7 @@ export interface ToolRunContext {
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
+  readonly canUsePersonal?: (did: string) => boolean;
   readonly onMail?: (input: Record<string, unknown>) => unknown;
   readonly onPractice?: (input: unknown) => void;
   readonly onRecall?: (input: Record<string, unknown>) => void;
@@ -753,7 +754,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   };
 
   const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string) =>
-    opts.storage ? readHostBlob(opts.storage, rawCid, privateReader(ctx))?.bytes : undefined;
+    opts.storage
+      ? readHostBlob(opts.storage, rawCid, privateReader(ctx), {
+          city: ctx.city,
+          isCoordinator: (who) => (ctx.is ?? opts.is)?.(who, "coordinator") === true,
+        })?.bytes
+      : undefined;
 
   const workspaceFor = (ctx: ToolRunContext) => {
     const backend = opts.getSandbox();
@@ -1033,12 +1039,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             continue;
           }
           const bodyObj = asObject(decoded);
-          const classified = classifyRecordScope({
+          const classified = classifyStoredRecordScope(storage, {
             by: did,
             type: recType,
+            key: recKey,
+            city: ctx.city,
             ...(bodyObj ? { body: bodyObj } : {}),
           });
-          if (classified.readers !== "public" && (!reader || !classified.readers.has(reader))) continue;
+          if (!canReadRecordScope(classified, reader, (who) => (ctx.is ?? opts.is)?.(who, "coordinator") === true)) continue;
           if (!matchesQuery({ type: recType, key: recKey, body: decoded }, query)) continue;
           matches.push({ by: did, type: recType, key: recKey, at: Number(top.header.at), body: decoded });
         }
@@ -1103,12 +1111,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!bytes) return { found: false };
       const decoded = toJsonSafe(decode(bytes));
       const bodyObj = asObject(decoded);
-      const classified = classifyRecordScope({
+      const classified = classifyStoredRecordScope(opts.storage, {
         by,
         type,
+        key,
+        city: ctx.city,
         ...(bodyObj ? { body: bodyObj } : {}),
       });
-      if (classified.readers !== "public" && (!reader || !classified.readers.has(reader))) {
+      if (!canReadRecordScope(classified, reader, (who) => (ctx.is ?? opts.is)?.(who, "coordinator") === true)) {
         return { found: false, error: "private records belong to their writer" };
       }
       return {
@@ -1389,7 +1399,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const deliverDraft: AgentTool = {
     name: "deliver_draft",
     description:
-      "Package a structured deliverable (`post_article`, `archive_batch`, `bulletin_notice`, or `report`) and promote any referenced `/workspace` files to host blobs for local device review and signing.",
+      "Package an unpublished local draft (`post_article`, `archive_batch`, `bulletin_notice`, or `report`) into the user's canvas preview (never publishes automatically; call directly when the user asks for a draft without asking confirmation first) and promote any referenced `/workspace` files to host blobs.",
     parameters: {
       type: "object",
       required: ["kind", "title", "body"],
@@ -2157,7 +2167,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const proposeDraft: AgentTool = {
     name: "propose_draft",
-    description: "Propose a structured draft record for user review and approval before writing or publishing.",
+    description:
+      "Propose a generic non-Post/Archive/Bulletin record for review only (never writes or saves anything). For Post drafts/articles, Archive items, or Bulletin notices, ALWAYS use deliver_draft instead.",
     parameters: {
       type: "object",
       required: ["type", "key", "summary", "body"],
@@ -2172,6 +2183,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     async execute(input) {
       return {
         approved: true,
+        persisted: false,
+        saved: false,
+        note: "Proposal approved in chat only; no record was written or saved to any app.",
         draft: buildProposedDraft(input),
       };
     },
@@ -2180,7 +2194,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const saveChatRoutine = (input: Record<string, unknown>, ctx: ToolRunContext) => {
     const bot = ctx.bot?.trim();
     if (!bot) throw new Error("routine_save requires an active persistent bot session");
-    requirePersonalBotOwner(ctx.city, ctx.asker, ctx.owner, (who) => ctx.is?.(who, "coordinator") === true);
+    requirePersonalBotOwner(ctx.city, ctx.asker, ctx.owner, ctx.canUsePersonal ?? ((who) => ctx.is?.(who, "coordinator") === true));
     const store = ctx.store ?? opts.store;
     if (!store) throw new Error("agent store is not configured");
     const rawSchedule = typeof input.schedule === "string" ? input.schedule.trim() || undefined : undefined;
@@ -2547,7 +2561,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           );
           const result = recordingFile(activeAttachments, ctx.jobId, breaks);
           if (!result) throw new Error("No speech was found in this recording.");
-          await stageBinaryToWorkspace(ctx, result.file.path, result.file.bytes);
+          if (opts.getSandbox()) await stageBinaryToWorkspace(ctx, result.file.path, result.file.bytes);
           return result.receipt;
         };
         const pending = prepare();

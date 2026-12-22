@@ -735,7 +735,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const readVmConfig = (allowNet?: boolean) => {
     const token = readToken();
     if (!token) throw new Error("exe.dev sandbox token is not configured");
-    const configuredEgress = readLive(opts.egress) ?? "integrations";
+    const configuredEgress = readLive(opts.egress) ?? "none";
     if (configuredEgress !== "integrations" && configuredEgress !== "none" && configuredEgress !== "all") {
       throw new Error(`unsupported exe.dev egress policy: ${String(configuredEgress)}`);
     }
@@ -917,7 +917,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       );
     const entry = sessions.get(sessionId);
     if (entry && !entry.closed) {
-      if (entry.egress === cfg.egress || entry.egress === "none") {
+      if (entry.egress === cfg.egress) {
         beginUse(entry);
         try {
           await ensureResumed(entry, cfg.token, signal);
@@ -1009,7 +1009,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         guard.signal.throwIfAborted();
         if (pending.closing || entry.closed || disposed || sessions.get(sessionId) !== entry)
           throw new Error("The cloud computer has closed.");
-        if (entry.egress !== cfg.egress && entry.egress !== "none") throw new SandboxCapacityError();
+        if (entry.egress !== cfg.egress) throw new SandboxCapacityError();
         entry.lastToken = cfg.token;
         beginUse(entry);
         return entry;
@@ -1098,8 +1098,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
   const hasSession = (sessionId: string, allowNet?: boolean): boolean => {
     const entry = sessions.get(sessionId.trim());
-    const egress = allowNet === false ? "none" : (readLive(opts.egress) ?? "integrations");
-    return !!entry && !entry.closed && !disposed && (entry.egress === egress || entry.egress === "none");
+    const egress = allowNet === false ? "none" : (readLive(opts.egress) ?? "none");
+    return !!entry && !entry.closed && !disposed && entry.egress === egress;
   };
   async function openExecutionEnv(envOpts: SandboxOpenEnvOptions, root?: string): Promise<ExecutionEnv> {
     const identityFile = typeof opts.sshIdentityFile === "function" ? opts.sshIdentityFile() : opts.sshIdentityFile;

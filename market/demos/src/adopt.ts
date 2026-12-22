@@ -1011,6 +1011,7 @@ export async function adoptDeliverable(input: {
   readonly task: DemosTaskDetail;
   readonly deliverable: DemosDeliverable;
   readonly slides?: SlideSource;
+  readonly canUseAssistant?: boolean;
   readonly stillAllowed?: () => boolean;
   readonly target?: AdoptTarget;
   readonly onLocalReceipt?: (receipt: DemosReceipt) => void;
@@ -1043,6 +1044,7 @@ export async function adoptDeliverable(input: {
   const cityDid = city.did;
   const cityClosed = city.closed !== undefined;
   const isCoordinator = me !== "" && city.holders.coordinator.includes(me);
+  const canUseAssistant = isCoordinator || input.canUseAssistant === true;
 
   if (!me || !cityDid) {
     return {
@@ -1064,7 +1066,7 @@ export async function adoptDeliverable(input: {
       },
     };
   }
-  if (!isCoordinator || task.scope !== "self" || task.owner !== me) {
+  if (!canUseAssistant || task.scope !== "self" || task.owner !== me) {
     return {
       ok: false,
       error: {

@@ -149,6 +149,8 @@ const summary = {
   endText: s.string(),
   tz: s.optional(s.string()),
   state: s.string(),
+  eventReviewStatus: s.oneOf("approved"),
+  rsvpApprovalRequired: s.boolean(),
   tags: s.array(s.string()),
 };
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
@@ -206,13 +208,24 @@ export function publicEventIndex(happenings: readonly Happening[]) {
       }
       const end = e.body.end > start ? e.body.end : start + EVENT_SPAN_MS;
       const cancelled = e.standing === "cancelled" || state === "cancelled" || e.body.cancelled === true;
+      const rsvpApprovalRequired = e.body.approve === true;
       return {
         key: e.key,
         at: e.at,
         about,
         cancelled,
         state,
-        summary: { ...identity, title, place, start, end, ...(tz ? { tz } : {}), tags: [...(tags ?? [])] },
+        summary: {
+          ...identity,
+          title,
+          place,
+          start,
+          end,
+          ...(tz ? { tz } : {}),
+          eventReviewStatus: "approved" as const,
+          rsvpApprovalRequired,
+          tags: [...(tags ?? [])],
+        },
       };
     })
     .sort((a, b) => a.summary.start - b.summary.start || a.summary.id.localeCompare(b.summary.id));
@@ -260,7 +273,7 @@ export function publicEventCommands(load: () => Promise<{ at: number; events: re
     { list: Infer<typeof listResult>; show: Infer<typeof showResult> }
   >({
     list: {
-      doc: "List public city events by start time, excluding cancellations. Use week=current for this week, or from (inclusive) and until (exclusive). Follow nextCursor.",
+      doc: "List approved public city events by start time, excluding cancellations. All returned events are already approved for the public calendar; rsvpApprovalRequired only indicates whether attendee sign-ups require host approval. Use week=current for this week, or from (inclusive) and until (exclusive). Follow nextCursor.",
       effect: "read",
       args: listArgs,
       ret: listResult,
@@ -322,7 +335,7 @@ export function publicEventCommands(load: () => Promise<{ at: number; events: re
       },
     },
     show: {
-      doc: "Check one public city event, including a cancelled event.",
+      doc: "Check one approved public city event, including a cancelled event. rsvpApprovalRequired only indicates whether attendee sign-ups require host approval, not event review status.",
       effect: "read",
       args: showArgs,
       ret: showResult,

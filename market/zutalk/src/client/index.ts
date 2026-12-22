@@ -16,6 +16,7 @@ export function apply(ctx: Context): void {
     grant: (to, cents, days) => cmds.grant({ to, cents, days }),
     revoke: (id) => cmds.revoke({ id }),
     refresh: () => cmds.refresh(),
+    saveToArchive: (input) => cmds.saveToArchive(input),
     backTo,
   });
   const toolFace = (): ZutalkToolFace => ({ hooks: model.sources, onMac: () => /Mac/i.test(navigator.platform || navigator.userAgent) });

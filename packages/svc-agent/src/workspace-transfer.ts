@@ -1132,6 +1132,8 @@ async function readTransferBinary(req: Request, maxBytes: number): Promise<Uint8
 
 export interface WorkspaceTransferServerOptions {
   readonly storage?: Storage;
+  readonly city?: string;
+  readonly isCoordinator?: (did: string) => boolean;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
 }
 
@@ -1266,7 +1268,11 @@ export class WorkspaceTransferServer {
       throw new TransferHttpError(400, "invalid blob cid");
     }
     const storage = this.opts.storage;
-    if (storage && blobAccess(storage, cid, entry.reader) === "denied") {
+    const blobOpts = {
+      ...(this.opts.city ? { city: this.opts.city } : {}),
+      ...(this.opts.isCoordinator ? { isCoordinator: this.opts.isCoordinator } : {}),
+    };
+    if (storage && blobAccess(storage, cid, entry.reader, blobOpts) === "denied") {
       throw new TransferHttpError(403, "blob belongs to another user's private record");
     }
     const size = storage && blobSize(storage.root, cid);
@@ -1316,7 +1322,11 @@ export class WorkspaceTransferServer {
         const cid = rawCidFromSha256Hex(rec.sha256);
         const cidStr = cid.toString();
         const storage = this.opts.storage;
-        const access = storage && blobAccess(storage, cid, entry.reader);
+        const blobOpts = {
+          ...(this.opts.city ? { city: this.opts.city } : {}),
+          ...(this.opts.isCoordinator ? { isCoordinator: this.opts.isCoordinator } : {}),
+        };
+        const access = storage && blobAccess(storage, cid, entry.reader, blobOpts);
         const knownForOwner = entry.reader && this.ownerExternalizedCids.get(entry.reader)?.has(cidStr);
         const authorized = access === "public" || access === "personal" || (access === "unlinked" && knownForOwner);
         const alreadyHeld = !!(authorized && storage && blobSize(storage.root, cid) !== undefined);

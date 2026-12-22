@@ -1,5 +1,6 @@
 import {
   type ActionOutcome,
+  ARCHIVE_TEXT_LIMIT,
   type CommandData,
   type CommandDefinition,
   defineCommands,
@@ -32,11 +33,27 @@ import {
 } from "./model.ts";
 import { isGrantDid } from "./units.ts";
 
+export interface SaveToArchiveInput {
+  readonly job?: string;
+  readonly text?: string;
+  readonly title?: string;
+  readonly channel?: string;
+  readonly private?: boolean;
+}
+
 export interface ZutalkCommandOps {
   readDesk(): Promise<ZutalkDesk>;
   issueGrant(to: string, cents: number, days: number): Promise<{ readonly id: string; readonly key: string; readonly until: number }>;
   revokeGrant(id: string): Promise<{ readonly removed: boolean }>;
   refreshRemote(): Promise<void>;
+  saveToArchive?: (input: SaveToArchiveInput) => Promise<{
+    readonly archiveId: string;
+    readonly code: string;
+    readonly channelId: string;
+    readonly title: string;
+    readonly private: boolean;
+    readonly demosHref: string;
+  }>;
 }
 
 const citySchema = s.object({
@@ -457,6 +474,43 @@ export function zutalkCommands(ops: ZutalkCommandOps) {
         };
       },
     }),
+    saveToArchive: cmd({
+      doc: "Save a completed ZuTalk transcription job or transcript text into Archive (private by default) and return a Demos Assistant link.",
+      effect: "write",
+      args: s.object({
+        job: s.optional(s.doc(s.text(128), "Completed ZuTalk transcription job ID")),
+        text: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "Transcript text when saving directly without a job ID")),
+        title: s.optional(s.doc(s.string(120), "Optional Archive item title")),
+        channel: s.optional(s.doc(s.string(256), "Optional Archive channel ID or short code")),
+        private: s.optional(s.doc(s.boolean(), "Mark Archive item private to the author (default true)")),
+      }),
+      ret: s.object({
+        archiveId: s.string(),
+        code: s.string(),
+        channelId: s.string(),
+        title: s.string(),
+        private: s.boolean(),
+        demosHref: s.string(),
+      }),
+      errs: {
+        invalid: "Provide a completed ZuTalk job ID or transcript text.",
+        forbidden: "Sign in to save transcripts to Archive.",
+        unavailable: "Archive or ZuTalk service is unavailable.",
+      },
+      nextStep: "Wait for transcription to finish or paste the transcript text, then retry zutalk.saveToArchive.",
+      async run(input) {
+        if (!ops.saveToArchive) {
+          return refused("unavailable", "Archive save is unavailable in this environment.");
+        }
+        if (!input.job?.trim() && !input.text?.trim()) {
+          return refused("invalid", "Provide a completed ZuTalk job ID or transcript text.", "job");
+        }
+        return runCommand(
+          () => ops.saveToArchive!(input),
+          "Verify you are signed in and Archive is enabled, then retry zutalk.saveToArchive.",
+        );
+      },
+    }),
   };
   return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }
@@ -465,3 +519,4 @@ export type ZutalkCommands = ReturnType<typeof zutalkCommands>;
 export type GrantZutalkOutput = CommandData<ZutalkCommands["grant"]>;
 export type RevokeZutalkOutput = CommandData<ZutalkCommands["revoke"]>;
 export type RefreshZutalkOutput = CommandData<ZutalkCommands["refresh"]>;
+export type SaveToArchiveOutput = CommandData<ZutalkCommands["saveToArchive"]>;

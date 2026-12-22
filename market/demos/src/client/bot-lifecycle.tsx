@@ -81,7 +81,7 @@ export function useBotLifecycle({
   const duplicate = (bot: DemosBot) => {
     if (
       bot.scope !== "self" ||
-      !snap.canManageCity ||
+      !(snap.canManageCity || snap.canUseAssistant === true) ||
       !snap.bots.some((entry) => entry.id === bot.id && entry.updatedAt === bot.updatedAt)
     ) {
       toast(t("This Bot has changed. Reopen it and try again."), true);

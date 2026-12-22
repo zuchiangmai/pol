@@ -504,7 +504,15 @@ export function HomeChatStage({
   );
 
   const pendingTool = activeForCurrentBot?.pending?.tool;
-  const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
+  const rawPendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
+  const pendingReview =
+    pendingTool === "propose_draft" &&
+    isPlainRecord(rawPendingReview) &&
+    typeof rawPendingReview.type === "string" &&
+    typeof rawPendingReview.key === "string" &&
+    "draft" in rawPendingReview
+      ? Object.fromEntries(Object.entries(rawPendingReview).filter(([key]) => key !== "draft"))
+      : rawPendingReview;
   const steps =
     question &&
     activeForCurrentBot?.scope === "self" &&

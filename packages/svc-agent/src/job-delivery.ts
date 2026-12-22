@@ -17,7 +17,7 @@ import { privateTurn, taskProject } from "./turn-context.ts";
 export function createDelivery(
   { store, city, storage, is: isFn }: Pick<AgentProviderOptions, "store" | "city" | "storage" | "is">,
   assignments: ReturnType<typeof createAssignments>,
-  isCoordinator: (asker: string) => boolean,
+  canUsePersonal: (asker: string) => boolean,
   now: () => number,
 ) {
   function check(
@@ -52,7 +52,7 @@ export function createDelivery(
       ? async (postCkptJob: AgentJobRow): Promise<ReturnType<typeof check>> => {
           if (
             !storage ||
-            !isPersonalBotOwner(city, postCkptJob.asker, postCkptJob.owner, isCoordinator) ||
+            !isPersonalBotOwner(city, postCkptJob.asker, postCkptJob.owner, canUsePersonal) ||
             (postCkptJob.payer === city &&
               postCkptJob.owner !== city &&
               !(await assignments.assignedToEditor(postCkptJob, recap.event, recap))) ||

@@ -21,7 +21,7 @@ export function useEventDrafts(
     snap.ready &&
     snap.me &&
     snap.city &&
-    snap.canManageCity &&
+    (snap.canManageCity || snap.canUseAssistant === true) &&
     !snap.cityClosed &&
     !inGroup &&
     snap.activeBot.scope === "self" &&

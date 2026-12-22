@@ -18577,6 +18577,30 @@
     },
     {
       "s": "Speech or AI keys aren’t set up for this city yet."
+    },
+    {
+      "s": "Sign in to save transcripts to Archive."
+    },
+    {
+      "s": "Archive command bus is unavailable."
+    },
+    {
+      "s": "ZuTalk transcription service is unavailable."
+    },
+    {
+      "s": "ZuTalk returned an unreadable transcription job."
+    },
+    {
+      "s": "This transcription job has no transcript text."
+    },
+    {
+      "s": "Provide a completed ZuTalk job ID or transcript text."
+    },
+    {
+      "s": "Could not open or create an Archive channel."
+    },
+    {
+      "s": "Archive did not return a saved record ID."
     }
   ],
   "pol-said": [
