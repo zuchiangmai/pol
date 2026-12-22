@@ -1602,7 +1602,7 @@ test("Tier 3 uses 60KB gzipped resumable parts, resumes only missing chunks, wip
         const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
         if (dirs && m?.[2]) {
           const raw = m[2].trim().slice(1, -1).replace(/'"'"'/g, "'");
-          if (raw.includes(".pol-d-") && raw.includes("nohup")) {
+          if (raw.includes(".pol-d-") && raw.includes("base64 -d >")) {
             return new Response(JSON.stringify({ exit_code: 0 }), {
               status: 200,
               headers: { "content-type": "application/x-ndjson" },
@@ -1971,12 +1971,16 @@ test("execDetachedViaHttp fails immediately on setup error and kills grandchild 
     expect(grandchildPid).toBeGreaterThan(0);
     cancel.abort(new Error("stop detached"));
     await expect(runPromise).rejects.toThrow(/aborted|stop detached/i);
-    await new Promise((resolve) => setTimeout(resolve, 250));
     let alive = true;
-    try {
-      process.kill(grandchildPid, 0);
-    } catch {
-      alive = false;
+    for (let i = 0; i < 80 && alive; i++) {
+      try {
+        process.kill(grandchildPid, 0);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ESRCH") {
+          alive = false;
+        }
+      }
     }
     if (alive) {
       try {

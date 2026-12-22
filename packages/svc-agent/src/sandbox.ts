@@ -1675,7 +1675,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       'exit "$__rc"',
     ].join("; ");
     const qInner = shellQuote(innerRunner);
-    const launchCmd = `umask 077 && test ! -L ${qRunDir} && mkdir -m 700 ${qRunDir} && test ! -L ${qScript} && rm -f ${qScript} && (set -C && printf %s ${shellQuote(b64)} | base64 -d > ${qScript}) && { if command -v setsid >/dev/null 2>&1; then setsid sh -c ${qInner} </dev/null >/dev/null 2>&1 & __pid=$!; else set -m; nohup sh -c ${qInner} </dev/null >/dev/null 2>&1 & __pid=$!; set +m; fi; printf '%s\\n' "$__pid" > ${qPid}; }`;
+    const spawnJs = `const{spawn}=require("node:child_process"),fs=require("node:fs");const c=spawn("sh",["-c",process.argv[1]],{detached:true,stdio:"ignore"});if(!c.pid)process.exit(1);try{fs.writeFileSync(process.argv[2],c.pid+"\\n",{flag:"wx",mode:0o600})}catch(e){try{process.kill(-c.pid,"SIGKILL")}catch{}throw e}c.unref();`;
+    const launchCmd = `umask 077 && test ! -L ${qRunDir} && mkdir -m 700 ${qRunDir} && test ! -L ${qScript} && rm -f ${qScript} && (set -C && printf %s ${shellQuote(b64)} | base64 -d > ${qScript}) && node -e ${shellQuote(spawnJs)} ${qInner} ${qPid}`;
     let completed = false;
     try {
       const started = await execute(launchCmd, token, guard.signal, vmName);
@@ -1701,9 +1702,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         await delay(DETACHED_POLL_INTERVAL_MS, undefined, { signal: guard.signal });
       }
     } finally {
-      const killPart = completed
-        ? ""
-        : `if [ -f ${qPid} ]; then pid="$(cat ${qPid} 2>/dev/null | tr -d ' \\n')"; case "$pid" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$pid" "$pid" 2>/dev/null || true; sleep 0.1; kill -KILL -- "-$pid" "$pid" 2>/dev/null || true ;; esac; fi; `;
+      const killJs = `const fs=require("node:fs");const raw=fs.readFileSync(process.argv[1],"utf8").trim();if(/^[0-9]+$/.test(raw)){const p=Number(raw);if(Number.isSafeInteger(p)&&p>1){for(const s of ["SIGTERM","SIGKILL"]){try{process.kill(-p,s)}catch{}try{process.kill(p,s)}catch{}if(s==="SIGTERM")Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100)}}}`;
+      const killPart = completed ? "" : `if [ -f ${qPid} ]; then node -e ${shellQuote(killJs)} ${qPid} 2>/dev/null || true; fi; `;
       const cleanupCmd = `${killPart}rm -rf ${qRunDir} ${qScript}`;
       await execute(cleanupCmd, token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), vmName).catch(() => undefined);
     }
