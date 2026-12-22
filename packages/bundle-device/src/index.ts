@@ -30,6 +30,7 @@ export const bundle = {
       },
     },
     { op: "insert", row: { id: "link", name: "@pol/device/link", config: { origin: "http://127.0.0.1:4100" } } },
+    { op: "insert", row: { id: "identity-session", name: "@pol/device/identity-session" } },
     { op: "insert", row: { id: "host", name: "@pol/device/host-link", config: { origin: "http://127.0.0.1:4100" } } },
     { op: "insert", row: { id: "store", name: "@pol/device/store", config: { directory: "https://plc.zuzalu.ink", dev: false } } },
     { op: "insert", row: { id: "sync", name: "@pol/device/sync" } },

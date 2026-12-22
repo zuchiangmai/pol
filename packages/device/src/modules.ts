@@ -6,6 +6,7 @@ export const deviceModules = {
   "@pol/device/services": async () => (await import("./services.ts")).ServiceTable,
   "@pol/device/env": async () => (await import("./env.ts")).VariableStore,
   "@pol/device/link": async () => (await import("./link.ts")).LinkService,
+  "@pol/device/identity-session": async () => (await import("./identity-session.ts")).IdentitySession,
   "@pol/device/host-link": async () => (await import("./host-link.ts")).HostLink,
   "@pol/device/confirm": async () => (await import("./confirm.ts")).ConfirmService,
   "@pol/device/data": async () => (await import("./data.ts")).DataService,

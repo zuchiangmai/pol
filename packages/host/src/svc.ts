@@ -77,8 +77,16 @@ function authOf(opts: Pick<HandlerOptions, "keys" | "nonces" | "origins" | "dev"
   };
 }
 
+export const SVC_MISSING_HEADER = "x-zu-svc-missing";
+
 function failure(word: string, status: number, text?: string): Response {
   const res = drisl(text === undefined ? { err: word } : { err: word, text }, status);
+  return res;
+}
+
+function missingEndpointFailure(): Response {
+  const res = failure("none", COMMON_ERRORS.none);
+  res.headers.set(SVC_MISSING_HEADER, "1");
   return res;
 }
 
@@ -155,7 +163,7 @@ export const svcCall: Endpoint<
     const [service, call, extra] = rest.split("/");
     const services = opts.services;
     if (extra !== undefined || !service || !call || !isServiceName(service) || !isCallName(call) || !services) {
-      return failure("none", COMMON_ERRORS.none);
+      return missingEndpointFailure();
     }
     const to = new URL(req.url).searchParams.get("to");
     const city = services.city(to);
@@ -163,7 +171,7 @@ export const svcCall: Endpoint<
       return failure("bad", COMMON_ERRORS.bad, to === null ? "give to: this host runs several cities" : "no such city here");
     const provider = services.get(city, service);
     const d = provider?.description;
-    if (!provider || !d || !Object.hasOwn(d.calls, call)) return failure("none", COMMON_ERRORS.none);
+    if (!provider || !d || !Object.hasOwn(d.calls, call)) return missingEndpointFailure();
 
     const caller = await askingAuth(req, authOf(opts), { allowPass: true });
     let effectiveAsker: string | undefined;
@@ -214,7 +222,7 @@ export const svcCall: Endpoint<
             : { asker: effectiveAsker, to: city };
       if (service === "agent" && call === "get" && req.headers.get("accept") === "text/event-stream") {
         const watch = provider.watch?.bind(provider);
-        if (!watch || !caller) return failure("none", COMMON_ERRORS.none);
+        if (!watch || !caller) return missingEndpointFailure();
         const args = input;
         return serviceWatch(
           req,

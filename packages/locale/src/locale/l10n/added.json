@@ -9207,6 +9207,54 @@
     },
     {
       "s": "Space for {n} people"
+    },
+    {
+      "s": "Connecting…"
+    },
+    {
+      "s": "Verifying account…"
+    },
+    {
+      "s": "Reconnecting…"
+    },
+    {
+      "s": "Sign in again to continue."
+    },
+    {
+      "s": "You don’t have access to this service."
+    },
+    {
+      "s": "Service is temporarily unavailable."
+    },
+    {
+      "s": "This city hasn’t enabled this service."
+    },
+    {
+      "s": "Sign in again"
+    },
+    {
+      "s": "No permission"
+    },
+    {
+      "s": "Service temporarily unavailable"
+    },
+    {
+      "s": "Message not sent"
+    },
+    {
+      "s": "Checking delivery…"
+    },
+    {
+      "s": "Delivered · Working…"
+    },
+    {
+      "s": "Sending…"
+    },
+    {
+      "s": "Retry"
+    },
+    {
+      "s": "Loading…"
     }
   ],
   "echo": [
@@ -18629,6 +18677,9 @@
       "s": "The city’s records just changed. Try again."
     },
     {
+      "s": "Idempotency key already used with different input."
+    },
+    {
       "s": "You’ve used up your storage in this city."
     },
     {
@@ -21504,6 +21555,9 @@
     }
   ],
   "demos": [
+    {
+      "s": "Couldn’t send message. Try again."
+    },
     {
       "s": "Use public information only. This assistant can refer to its six latest active notes."
     },

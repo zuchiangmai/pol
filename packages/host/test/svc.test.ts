@@ -95,6 +95,42 @@ test("failures carry svc.md's words and statuses", async () => {
   expect(await fails(callService(host, "stt", "start", { ref: fromJson(ref) as never, pad: "x".repeat(2000) }))).toBe("big 413");
 });
 
+test("marks missing service or call endpoints with x-zu-svc-missing while business SvcFailure('none') omits it", async () => {
+  services.load(CITY, {
+    description: stt,
+    async call() {
+      throw new SvcFailure("none", "job missing");
+    },
+  });
+  await start();
+
+  const missingSvc = await fetch(`${host}/.well-known/zu-svc/tts/start`, {
+    method: "POST",
+    headers: { "content-type": "application/cbor" },
+    body: encode({}).slice(),
+  });
+  expect(missingSvc.status).toBe(404);
+  expect(missingSvc.headers.get("x-zu-svc-missing")).toBe("1");
+  expect(missingSvc.headers.get("access-control-expose-headers")).toContain("x-zu-svc-missing");
+
+  const missingCall = await fetch(`${host}/.well-known/zu-svc/stt/nonexistent`, {
+    method: "POST",
+    headers: { "content-type": "application/cbor" },
+    body: encode({}).slice(),
+  });
+  expect(missingCall.status).toBe(404);
+  expect(missingCall.headers.get("x-zu-svc-missing")).toBe("1");
+
+  const businessNone = await fetch(`${host}/.well-known/zu-svc/stt/get`, {
+    method: "POST",
+    headers: { "content-type": "application/cbor" },
+    body: encode({ job: "j-missing" }).slice(),
+  });
+  expect(businessNone.status).toBe(404);
+  expect(businessNone.headers.get("x-zu-svc-missing")).toBeNull();
+  expect(businessNone.headers.get("access-control-expose-headers")).toContain("x-zu-svc-missing");
+});
+
 test("a service only some may call: 401 without a statement, deny for others, and listed only for them", async () => {
   services.load(
     CITY,

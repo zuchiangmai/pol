@@ -1,8 +1,16 @@
-import { CORS, problem, readLimited, TooLarge } from "@pol/boot/http";
+import { CORS as BASE_CORS, problem, readLimited, TooLarge } from "@pol/boot/http";
 import type { NonceStore } from "@pol/zu";
 import { encode, type ValueMap } from "@pol/zu";
 
-export { CORS, problem, readLimited, TooLarge };
+export { problem, readLimited, TooLarge };
+
+export const CORS: {
+  readonly "access-control-allow-origin": "*";
+  readonly "access-control-expose-headers": "x-zu-svc-missing";
+} = {
+  ...BASE_CORS,
+  "access-control-expose-headers": "x-zu-svc-missing",
+};
 
 import type { HostOptions } from "./deliver.ts";
 import type { DiffOptions } from "./diff.ts";

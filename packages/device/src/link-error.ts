@@ -30,6 +30,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   timeout: "The city’s server didn’t respond in time.",
   busy: "The city’s server is busy. It will try again automatically.",
   stale: "The city’s records just changed. Try again.",
+  conflict: "Idempotency key already used with different input.",
   full: "You’ve used up your storage in this city.",
   big: "This is too large for the city to accept.",
   auth: "Sign in first.",

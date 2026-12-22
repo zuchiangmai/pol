@@ -1,8 +1,21 @@
 import { appSurface } from "@pol/boot/sandbox";
 import type { AppServices } from "@pol/contract/app";
+import {
+  type IdentityAuthState,
+  type ResolveServiceReadinessOptions,
+  resolveServiceReadiness,
+  type ServiceDirectoryMode,
+  type ServiceDirectorySnapshot,
+  type ServiceDiscoveryPhase,
+  type ServiceReadinessState,
+} from "@pol/contract/service-readiness";
+import { type Cell, cell, type Source as ReactiveSource } from "@pol/contract/source";
 import { argsOf, type Cid, type Description, retOf, type ValueMap, valueProblem } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
+import type {} from "./identity-session.ts";
+import type {} from "./link.ts";
 import { ServiceError } from "./link-error.ts";
+import { deviceClockNow } from "./now.ts";
 import { VERSION } from "./version.ts";
 
 export { ServiceError };
@@ -10,6 +23,7 @@ export { ServiceError };
 declare module "cordis" {
   interface Context {
     services: ServiceTable;
+    "domain.services": ReactiveSource<ServiceDirectorySnapshot>;
   }
   interface Events {
     "services/changed"(name: string): void;
@@ -24,6 +38,19 @@ export interface SvcBridge {
   readonly description: Description | undefined;
   call(call: string, input: ValueMap): Promise<ValueMap>;
   readonly watch?: NonNullable<AppServices["svc.agent"]["watch"]>;
+}
+
+export interface ServiceDirectoryUpdate {
+  readonly phase?: ServiceDiscoveryPhase | undefined;
+  readonly directoryMode?: ServiceDirectoryMode | undefined;
+  readonly authState?: IdentityAuthState | undefined;
+  readonly did?: string | undefined;
+  readonly city?: string | undefined;
+  readonly ownerEpoch?: number | undefined;
+  readonly credentialGeneration?: number | undefined;
+  readonly services?: readonly string[] | undefined;
+  readonly retryAt?: number | undefined;
+  readonly errorWord?: string | undefined;
 }
 
 export async function checkedCall(service: string, bridge: SvcBridge, call: string, input: ValueMap): Promise<ValueMap> {
@@ -75,19 +102,124 @@ export function pick(sources: readonly Source[], chosen: string | undefined): st
 export class ServiceTable extends Service {
   static readonly about = { title: "Service Registry", summary: "Track which provider backs each service", version: VERSION };
 
+  readonly directorySource: ReactiveSource<ServiceDirectorySnapshot>;
   private readonly home: Context;
   private readonly offers = new Map<string, Source[]>();
   private readonly choices = new Map<string, string>();
   private readonly active = new Map<string, { source: Source; fiber: Fiber }>();
+  private readonly directoryCell: Cell<ServiceDirectorySnapshot>;
+  private hasLoadedDirectory = false;
   private pending: Promise<void> = Promise.resolve();
 
   constructor(ctx: Context) {
     super(ctx, "services");
     this.home = ctx;
+    const linkState = ctx.get("link")?.state;
+    const session = ctx.get("identitySession")?.snapshot();
+    const keys = ctx.get("keys");
+    const did = session ? session.did : keys?.did?.();
+    const cityFromService = ctx.get("city")?.now().did;
+    const city = session?.city ?? (cityFromService ? cityFromService : undefined);
+    const initial: ServiceDirectorySnapshot = freezeDirectorySnapshot({
+      phase: linkState === "down" ? "offline" : "discovering",
+      directoryMode: "anonymous",
+      authState: session?.state ?? (did === undefined ? "anonymous" : "authenticating"),
+      did,
+      city,
+      ownerEpoch: session?.ownerEpoch ?? 0,
+      credentialGeneration: session?.credentialGeneration ?? 0,
+      services: [],
+      active: {},
+      updatedAt: deviceClockNow(ctx),
+      ...(session?.retryAt !== undefined ? { retryAt: session.retryAt } : {}),
+    });
+    this.directoryCell = cell<ServiceDirectorySnapshot>(initial);
+    const directorySource: ReactiveSource<ServiceDirectorySnapshot> & { readonly [appSurface]: readonly string[] } = Object.freeze({
+      getSnapshot: (): ServiceDirectorySnapshot => this.directoryCell.getSnapshot(),
+      subscribe: (listener: () => void): (() => void) => this.directoryCell.subscribe(listener),
+      [appSurface]: Object.freeze(["getSnapshot", "subscribe"]),
+    });
+    this.directorySource = directorySource;
+    ctx.provide("domain.services", this.directorySource);
+
+    ctx.on("link/state", (state, _was, origin) => {
+      if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
+      if (state === "down") {
+        this.updateDirectory({ phase: "offline", errorWord: "offline" });
+      } else if (state === "up" && this.directoryCell.getSnapshot().phase === "offline") {
+        this.updateDirectory({ phase: this.hasLoadedDirectory ? "ready" : "discovering", errorWord: undefined });
+      }
+    });
+
+    ctx.on("identity/changed", (snap) => {
+      this.updateDirectory({
+        authState: snap.state,
+        did: snap.did,
+        ...(snap.city !== undefined ? { city: snap.city } : {}),
+        ownerEpoch: snap.ownerEpoch,
+        credentialGeneration: snap.credentialGeneration,
+        retryAt: snap.retryAt,
+      });
+    });
+  }
+
+  directory(): ServiceDirectorySnapshot {
+    return this.directoryCell.getSnapshot();
+  }
+
+  readiness(name: string, options?: ResolveServiceReadinessOptions): ServiceReadinessState {
+    return resolveServiceReadiness(this.directoryCell.getSnapshot(), name, options);
+  }
+
+  updateDirectory(update: ServiceDirectoryUpdate): void {
+    if (update.phase === "ready") this.hasLoadedDirectory = true;
+    const prev = this.directoryCell.getSnapshot();
+    const phase = update.phase ?? prev.phase;
+    const directoryMode = update.directoryMode ?? prev.directoryMode;
+    const authState = update.authState ?? prev.authState;
+    const did = Object.hasOwn(update, "did") ? update.did : prev.did;
+    const city = Object.hasOwn(update, "city") ? update.city : prev.city;
+    const ownerEpoch = update.ownerEpoch ?? prev.ownerEpoch;
+    const credentialGeneration = update.credentialGeneration ?? prev.credentialGeneration;
+    const services = update.services !== undefined ? [...update.services] : [...prev.services];
+    const retryAt = Object.hasOwn(update, "retryAt") ? update.retryAt : prev.retryAt;
+    const errorWord = Object.hasOwn(update, "errorWord") ? update.errorWord : prev.errorWord;
+    const active = this.snapshotActive();
+    if (
+      prev.phase === phase &&
+      prev.directoryMode === directoryMode &&
+      prev.authState === authState &&
+      prev.did === did &&
+      prev.city === city &&
+      prev.ownerEpoch === ownerEpoch &&
+      prev.credentialGeneration === credentialGeneration &&
+      prev.retryAt === retryAt &&
+      prev.errorWord === errorWord &&
+      sameStringList(prev.services, services) &&
+      sameStringRecord(prev.active, active)
+    ) {
+      return;
+    }
+    this.directoryCell.set(
+      freezeDirectorySnapshot({
+        phase,
+        directoryMode,
+        authState,
+        did,
+        city,
+        ownerEpoch,
+        credentialGeneration,
+        services,
+        active,
+        updatedAt: deviceClockNow(this.home),
+        ...(retryAt !== undefined ? { retryAt } : {}),
+        ...(errorWord !== undefined ? { errorWord } : {}),
+      }),
+    );
   }
 
   /** Offers a source for a service for as long as the calling plugin stays loaded. */
-  offer(name: string, source: Source) {
+  offer(name: string, source: Source): () => Promise<void> {
     return this.ctx.effect(() => {
       const list = this.offers.get(name) ?? [];
       if (list.some((s) => s.id === source.id)) throw new Error(`source ${source.id} already offers ${name}`);
@@ -133,7 +265,32 @@ export class ServiceTable extends Service {
   }
 
   private async apply(name: string): Promise<void> {
-    if (await this.change(name)) this.home.emit("services/changed", name);
+    if (await this.change(name)) {
+      this.publishActiveChange();
+      this.home.emit("services/changed", name);
+    }
+  }
+
+  private publishActiveChange(): void {
+    const prev = this.directoryCell.getSnapshot();
+    const active = this.snapshotActive();
+    if (sameStringRecord(prev.active, active)) return;
+    this.directoryCell.set(
+      freezeDirectorySnapshot({
+        ...prev,
+        active,
+        updatedAt: deviceClockNow(this.home),
+      }),
+    );
+  }
+
+  private snapshotActive(): Readonly<Record<string, string>> {
+    const entries = [...this.active.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const record: Record<string, string> = {};
+    for (const [name, entry] of entries) {
+      record[name] = entry.source.id;
+    }
+    return Object.freeze(record);
   }
 
   private async change(name: string): Promise<boolean> {
@@ -166,4 +323,30 @@ export class ServiceTable extends Service {
     await fiber;
     return true;
   }
+}
+
+function freezeDirectorySnapshot(snapshot: ServiceDirectorySnapshot): ServiceDirectorySnapshot {
+  return Object.freeze({
+    ...snapshot,
+    services: Object.freeze([...snapshot.services]),
+    active: Object.freeze({ ...snapshot.active }),
+  });
+}
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameStringRecord(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.hasOwn(b, key) || a[key] !== b[key]) return false;
+  }
+  return true;
 }
