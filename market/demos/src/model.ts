@@ -1470,12 +1470,26 @@ export interface DemosSnapshot {
   readonly mainBot?: string;
   readonly botGroups?: Readonly<Record<string, string>>;
   readonly libraryTasks: readonly DemosTaskDetail[];
+  readonly pendingSends?: readonly DemosPendingSend[];
   readonly starredItems: readonly string[];
   readonly eventReminders?: EventReminderSettings;
   readonly tasks: readonly DemosTaskSummary[];
   readonly receipts: readonly DemosReceipt[];
   readonly active?: DemosTaskDetail;
   readonly error?: string;
+}
+
+export interface DemosPendingSend {
+  readonly clientNonce: string;
+  readonly cityDid: string;
+  readonly owner: string;
+  readonly botId: string;
+  readonly job?: string;
+  readonly afterSeq: number;
+  readonly text: string;
+  readonly attachments: readonly string[];
+  readonly localContext: boolean;
+  readonly createdAt: number;
 }
 
 export interface DemosLocalStore {

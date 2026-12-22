@@ -379,8 +379,11 @@ export async function collectGrantedPluginSchemasFromBus(
   const contextAttachments: DemosAttachment[] = [];
   const updatedSummaries: AppCommandSummary[] = [];
 
-  for (const pluginName of eligiblePlugins) {
-    const desc = await bus.describeApp(pluginName).catch(() => undefined);
+  const described = await Promise.all(
+    eligiblePlugins.map(async (pluginName) => [pluginName, await bus.describeApp(pluginName).catch(() => undefined)] as const),
+  );
+
+  for (const [pluginName, desc] of described) {
     if (!desc) continue;
     updatedSummaries.push(desc);
     schemaMap[pluginName] = desc.commands;

@@ -85,6 +85,7 @@ import {
   type DemosLocalStore,
   type DemosMemoryItem,
   type DemosModel,
+  type DemosPendingSend,
   type DemosPendingSubmission,
   type DemosReceipt,
   type DemosRoutineItem,
@@ -97,6 +98,7 @@ import {
   RETIRED_PRESET_BOT_IDS,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
+  stripStandingInstructionsPrefix,
 } from "./model.ts";
 import { naturalDelegation } from "./natural-delegation.ts";
 import {
@@ -220,6 +222,7 @@ interface LocalDemosState {
   readonly imChannels: ReadonlyMap<string, DemosImChannel>;
   readonly managedTelegramBotUsername?: string;
   readonly plugins: readonly AppCommandSummary[];
+  readonly pendingSends: readonly DemosPendingSend[];
   readonly personalAccess?: { readonly scope: string; readonly allowed: boolean };
   readonly error?: string;
 }
@@ -303,6 +306,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     routines: new Map(),
     imChannels: new Map(),
     plugins: [],
+    pendingSends: [],
   });
 
   const localState = cell(initialLocal());
@@ -400,6 +404,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     },
   });
+  let pluginsLoadedBus: DemosCtx["commandBus"];
+  let pluginsLoadedRevision = -1;
+  let pluginsInFlight: Promise<readonly AppCommandSummary[]> | undefined;
+  const cleanPendingAttachmentName = (raw: string): string => {
+    const trimmed = raw.trim();
+    const slash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+    return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+  };
+  const isPendingSendSatisfied = (p: DemosPendingSend, task: DemosTaskDetail): boolean => {
+    if (!p.job || p.job !== task.job || p.owner !== task.owner) return false;
+    if (!isRunning(task)) return true;
+    if (p.afterSeq === 0 && task.events.length === 0 && stripStandingInstructionsPrefix(task.ask).trim() === p.text) return true;
+    return task.events.some((e) => (e.kind === "user" || e.kind === "steer") && e.seq > p.afterSeq);
+  };
   const childReports = new Map<string, string>();
   const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
@@ -511,30 +529,66 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     mergePluginSummaries(fetched);
   };
 
+  const removePendingSend = (clientNonce: string): void => {
+    const cur = localState.getSnapshot().pendingSends;
+    if (!cur.some((p) => p.clientNonce === clientNonce)) return;
+    updateLocal({ pendingSends: cur.filter((p) => p.clientNonce !== clientNonce) });
+  };
+
+  const bindPendingSendJob = (clientNonce: string, job: string, afterSeq: number): void => {
+    const cur = localState.getSnapshot().pendingSends;
+    if (!cur.some((p) => p.clientNonce === clientNonce)) return;
+    updateLocal({
+      pendingSends: cur.map((p) => (p.clientNonce === clientNonce ? { ...p, job, afterSeq } : p)),
+    });
+  };
+
   const listPlugins = async (): Promise<readonly AppCommandSummary[]> => {
     const revision = revisionId;
     if (!requireMember().ok) return [];
     const bus = ctx.commandBus;
-    if (!bus) return localState.getSnapshot().plugins;
-    const listed = await bus.listApps().catch(() => [] as readonly AppCommandSummary[]);
-    if (revision !== revisionId) return [];
-    const filtered = listed.filter((entry) => !SYSTEM_PLUGIN_APPS.has(entry.app));
-    if (!disposed) {
-      const prevKey = localState
-        .getSnapshot()
-        .plugins.map((entry) => entry.app)
-        .sort()
-        .join(",");
-      const nextKey = filtered
-        .map((entry) => entry.app)
-        .sort()
-        .join(",");
-      if (prevKey !== "" && prevKey !== nextKey) {
-        invalidatePluginSchemaCache(bus);
-      }
-      updateLocal({ plugins: filtered });
+    if (!bus) {
+      pluginsLoadedBus = bus;
+      pluginsLoadedRevision = revision;
+      return localState.getSnapshot().plugins;
     }
-    return filtered;
+    const run = (async () => {
+      const listed = await bus.listApps().catch(() => [] as readonly AppCommandSummary[]);
+      if (revision !== revisionId) return [];
+      const filtered = listed.filter((entry) => !SYSTEM_PLUGIN_APPS.has(entry.app));
+      if (!disposed) {
+        pluginsLoadedBus = bus;
+        pluginsLoadedRevision = revision;
+        const prevKey = localState
+          .getSnapshot()
+          .plugins.map((entry) => entry.app)
+          .sort()
+          .join(",");
+        const nextKey = filtered
+          .map((entry) => entry.app)
+          .sort()
+          .join(",");
+        if (prevKey !== "" && prevKey !== nextKey) {
+          invalidatePluginSchemaCache(bus);
+        }
+        updateLocal({ plugins: filtered });
+      }
+      return filtered;
+    })();
+    pluginsInFlight = run;
+    try {
+      return await run;
+    } finally {
+      if (pluginsInFlight === run) pluginsInFlight = undefined;
+    }
+  };
+
+  const ensurePluginsLoaded = async (force = false): Promise<readonly AppCommandSummary[]> => {
+    if (!force && pluginsLoadedBus === ctx.commandBus && pluginsLoadedRevision === revisionId) {
+      return localState.getSnapshot().plugins;
+    }
+    if (!force && pluginsInFlight) return pluginsInFlight;
+    return listPlugins();
   };
 
   const groupChats = createGroups(
@@ -599,7 +653,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       status?.job === task.job
         ? new Map(cur.botStatuses).set(statusKey, { ...status, state: task.state, updatedAt: task.updatedAt })
         : undefined;
-    updateLocal({ byJob: nextMap, ...(updatedStatus ? { botStatuses: updatedStatus } : {}) });
+    const prunedPending =
+      cur.pendingSends.length > 0 && cur.pendingSends.some((p) => isPendingSendSatisfied(p, task))
+        ? cur.pendingSends.filter((p) => !isPendingSendSatisfied(p, task))
+        : undefined;
+    updateLocal({
+      byJob: nextMap,
+      ...(updatedStatus ? { botStatuses: updatedStatus } : {}),
+      ...(prunedPending ? { pendingSends: prunedPending } : {}),
+    });
     learning.observed(task);
     void ensureDeliverablePluginsDescribed(task.deliverables);
   };
@@ -765,6 +827,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       selectionRevision++;
       agentCheck++;
       subscriptions.cancelAll();
+      pluginsLoadedRevision = -1;
+      pluginsInFlight = undefined;
       pendingTurns.clear();
       childReports.clear();
       jobGrants.clear();
@@ -920,6 +984,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const mergedReceipts = [...local.localReceipts.values()]
         .filter((receipt) => receipt.by === me && receipt.scope === "self")
         .sort((a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      const pendingSends = local.pendingSends.filter((p) => p.cityDid === cityDid && p.owner === me && visibleBotIds.has(p.botId));
 
       let readiness: ServiceReadinessState = agentStatus.readiness;
       let connection: DemosSnapshot["connection"];
@@ -1014,6 +1079,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         libraryTasks: visibleBotIds.has(activeBot.id)
           ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
           : [],
+        ...(pendingSends.length > 0 ? { pendingSends } : {}),
         starredItems: visibleBotIds.has(activeBot.id) ? (local.stars.get(libraryKey(cityDid, me, activeBot.id)) ?? []) : [],
         ...(eventReminders ? { eventReminders } : {}),
         residents: view.loaded && view.residents.includes(me) ? view.residents : [],
@@ -1349,7 +1415,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!agent) return cached;
     if (cached) {
       const session = revisionId;
-      const raced = await raceClockPause(refreshTask(agent, job, current), ctx.clock.pause);
+      const pause = isRunning(cached) && state.getSnapshot().connection === "ready" ? undefined : ctx.clock.pause;
+      const raced = await raceClockPause(refreshTask(agent, job, current), pause);
       if (disposed || session !== revisionId || localState.getSnapshot().deletedJobs.has(job)) return;
       const latest = raced.ok ? raced.value : localState.getSnapshot().byJob.get(job);
       if (latest && needsWatch(latest) && !subscriptions.has(job)) void followJob(job);
@@ -1985,7 +2052,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const chatAccess = async (target: DemosTaskDetail, includeLocalContext = false) => {
     const revision = revisionId;
     const view = state.getSnapshot();
-    if (!localState.getSnapshot().plugins.length) await listPlugins();
+    if (pluginsLoadedBus !== ctx.commandBus || pluginsLoadedRevision !== revisionId) await ensurePluginsLoaded();
     if (revision !== revisionId || disposed) return;
     const localOnly = includeLocalContext;
     const grants = currentGrants(target.bot, localOnly);
@@ -2279,48 +2346,70 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const project = selectedProject(snap.learning, botId);
     const sameProject = () => selectedProject(state.getSnapshot().learning, botId)?.id === project?.id;
     if (options.fromJob && !canContinueProject(project, jobGrants.get(options.fromJob)?.projectId, options.fromJob)) return changedTask();
-    if (
-      project &&
-      (historyLoad || projectLoad?.pending) &&
-      options.keepSelection &&
-      options.continueBot &&
-      !options.fromJob &&
-      !options.includeLocalPluginContext
-    ) {
-      await historyLoad;
-      await projectLoad?.pending;
-      const restored = state.getSnapshot();
-      if (!sameProject() || disposed || restored.me !== owner || restored.city !== auth.cityDid || restored.activeBot.id !== botId) {
-        return changedTask();
-      }
-      const parent = restored.active;
-      if (parent && parent.bot === botId && canContinueTask(parent) && !parent.events.some((e) => e.kind === "routine")) {
-        const sent = await steer({
-          job: parent.job,
-          text: options.ask,
-          ...(options.collaborators?.length ? { collaborators: options.collaborators } : {}),
-          ...(options.selectedApps?.length ? { selectedApps: options.selectedApps } : {}),
-          ...(options.uiLang ? { uiLang: options.uiLang } : {}),
-          ...(options.attachments ? { attachments: options.attachments } : {}),
-        });
-        if (!sent.ok) return sent;
-        return { ok: true, data: { job: sent.data.job, state: sent.data.state, bot: botId, owner, scope: "self", role, mode: "agent" } };
-      }
-    }
-    const continueBotFlag = !project && (options.continueBot ?? true);
-    const localOnly = options.includeLocalPluginContext === true;
-
     const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
-    updateLocal({ busy: true, ...(selected ? { activeBotId: botId, clearError: true } : {}) });
-    const selection = selectionRevision;
+    const clientNonce = `ps_${hexId(ctx.random.bytes(8))}`;
+    const pendingEntry: DemosPendingSend = {
+      clientNonce,
+      cityDid: auth.cityDid,
+      owner,
+      botId,
+      afterSeq: 0,
+      text: stripStandingInstructionsPrefix(options.ask).trim(),
+      attachments: (options.attachments ?? []).map((a) => cleanPendingAttachmentName(a.name)).filter(Boolean),
+      localContext: options.includeLocalPluginContext === true,
+      createdAt: ctx.clock.now(),
+    };
+    updateLocal({
+      pendingSends: [...localState.getSnapshot().pendingSends, pendingEntry],
+      ...(selected ? { activeBotId: botId, clearError: true } : {}),
+    });
     const botScope = formatOutboxScope(auth.cityDid, auth.me, `bot:${botId}`);
     let wireId: string | undefined;
+    let keepPendingSend = false;
 
     try {
-      if (options.selectedApps?.length || localState.getSnapshot().plugins.length === 0) {
-        await listPlugins();
+      if (
+        project &&
+        (historyLoad || projectLoad?.pending) &&
+        options.keepSelection &&
+        options.continueBot &&
+        !options.fromJob &&
+        !options.includeLocalPluginContext
+      ) {
+        await historyLoad;
+        await projectLoad?.pending;
+        const restored = state.getSnapshot();
+        if (!sameProject() || disposed || restored.me !== owner || restored.city !== auth.cityDid || restored.activeBot.id !== botId) {
+          return changedTask();
+        }
+        const parent = restored.active;
+        if (parent && parent.bot === botId && canContinueTask(parent) && !parent.events.some((e) => e.kind === "routine")) {
+          removePendingSend(clientNonce);
+          const sent = await steer({
+            job: parent.job,
+            text: options.ask,
+            ...(options.collaborators?.length ? { collaborators: options.collaborators } : {}),
+            ...(options.selectedApps?.length ? { selectedApps: options.selectedApps } : {}),
+            ...(options.uiLang ? { uiLang: options.uiLang } : {}),
+            ...(options.attachments ? { attachments: options.attachments } : {}),
+          });
+          if (!sent.ok) return sent;
+          return { ok: true, data: { job: sent.data.job, state: sent.data.state, bot: botId, owner, scope: "self", role, mode: "agent" } };
+        }
       }
-      if (options.selectedApps?.length && !peers.current()) return changedGrants();
+      const continueBotFlag = !project && (options.continueBot ?? true);
+      const localOnly = options.includeLocalPluginContext === true;
+      const selection = selectionRevision;
+      if (options.selectedApps?.length) {
+        await listPlugins();
+        if (!peers.current()) return changedGrants();
+      } else if (
+        localState.getSnapshot().plugins.length === 0 ||
+        pluginsLoadedBus !== ctx.commandBus ||
+        pluginsLoadedRevision !== revisionId
+      ) {
+        await ensurePluginsLoaded(localState.getSnapshot().plugins.length === 0);
+      }
       const grants = currentGrants(botId, localOnly, options.web);
       if (!grants) {
         return changedTask();
@@ -2501,9 +2590,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
       const activate = () => sameProject() && selectionRevision === selection && state.getSnapshot().activeBot.id === botId;
       const existing = localState.getSnapshot().byJob.get(job);
-      rememberTurn(job, sentAt, eventCursor(existing?.events));
+      const priorCursor = eventCursor(existing?.events);
+      bindPendingSendJob(clientNonce, job, priorCursor);
+      keepPendingSend = true;
+      rememberTurn(job, sentAt, priorCursor);
       if (started.state === "done") {
         await openTask(job, activate());
+        removePendingSend(clientNonce);
       } else {
         await upsertTask(
           existing
@@ -2547,7 +2640,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return outcome;
     } finally {
-      if (!disposed) updateLocal({ busy: false });
+      if (!keepPendingSend && !disposed) removePendingSend(clientNonce);
     }
   };
 
@@ -3010,7 +3103,27 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const isMidRun = isRunning(target);
     const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
     let reqId: string | undefined;
-    updateLocal({ busy: true, clearError: true });
+    const clientNonce = `ps_${hexId(ctx.random.bytes(8))}`;
+    const pendingEntry: DemosPendingSend = {
+      clientNonce,
+      cityDid: auth.cityDid,
+      owner: auth.me,
+      botId: target.bot,
+      job: target.job,
+      afterSeq: eventCursor(target.events),
+      text: stripStandingInstructionsPrefix(input.text).trim(),
+      attachments: [
+        ...(input.draftRef ? ["Selected-draft.md"] : []),
+        ...(input.attachments ?? []).map((a) => cleanPendingAttachmentName(a.name)).filter(Boolean),
+      ],
+      localContext: input.includeLocalPluginContext === true,
+      createdAt: ctx.clock.now(),
+    };
+    updateLocal({
+      pendingSends: [...localState.getSnapshot().pendingSends, pendingEntry],
+      clearError: true,
+    });
+    let keepPendingSend = false;
     let declinedState: string | undefined;
     try {
       if (input.selectedApps?.length) {
@@ -3086,6 +3199,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!access.direct || separateAccess(target)) {
         if (hasOpenTask(target.state) && separateAccess(target)) return changedGrants();
         if (!access.current()) return changedGrants();
+        removePendingSend(clientNonce);
         const next = await dispatch({
           bot: target.bot,
           ask: input.text,
@@ -3228,7 +3342,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
       await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
       feedback?.ack();
-      if (!isMidRun && !recoveredFromReceipt) rememberTurn(res.job, sentAt, res.job === target.job ? eventCursor(target.events) : 0);
+      const priorCursor = res.job === target.job ? eventCursor(target.events) : 0;
+      if (recoveredFromReceipt && !needsWatch(res)) {
+        removePendingSend(clientNonce);
+      } else {
+        bindPendingSendJob(clientNonce, res.job, priorCursor);
+        keepPendingSend = true;
+      }
+      if (!isMidRun && !recoveredFromReceipt) rememberTurn(res.job, sentAt, priorCursor);
       declinedState = undefined;
       if (recoveredFromReceipt) {
         access.remember();
@@ -3253,11 +3374,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed && !uncertain) updateLocal({ error: outcome.error.messageKey });
       return outcome;
     } finally {
+      if (!keepPendingSend && !disposed) removePendingSend(clientNonce);
       if (declinedState && !disposed && resolveTargetTask(target.job) === target) {
         await upsertTask(accepted(target, declinedState));
         void followJob(target.job);
       }
-      if (!disposed) updateLocal({ busy: false });
     }
   };
 
@@ -3567,7 +3688,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     subscriptions.cancel(target.job);
     const session = revisionId;
-    let expected = target;
+    const optimisticStopped: DemosTaskDetail = {
+      ...accepted(target, "stopped"),
+      stopReason: "stopped by user",
+    };
+    let expected: DemosTaskDetail = optimisticStopped;
+    await upsertTask(optimisticStopped);
     const current = () =>
       !disposed && session === revisionId && !subscriptions.has(target.job) && resolveTargetTask(target.job) === expected;
     const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
@@ -3645,6 +3771,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         uncertain,
       });
       if (current()) {
+        await upsertTask(target);
         if (!uncertain) updateLocal({ error: outcome.error.messageKey });
         void followJob(target.job);
       }
@@ -3677,10 +3804,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const rawDeleted = new Map(cur.deletedJobs);
     rawDeleted.set(jobId, now);
     const nextDeleted = boundDeletedMap(rawDeleted.entries());
+    const nextPendingSends = cur.pendingSends.some((p) => p.job === jobId) ? cur.pendingSends.filter((p) => p.job !== jobId) : undefined;
 
     updateLocal({
       byJob: nextMap,
       deletedJobs: nextDeleted,
+      ...(nextPendingSends ? { pendingSends: nextPendingSends } : {}),
       ...(cur.activeJobId === jobId ? { clearActiveJob: true } : {}),
     });
     writeDeletedJobs(auth.cityDid, auth.me, nextDeleted);
@@ -4135,6 +4264,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       rosterSync.reset();
       learning.dispose();
       subscriptions.cancelAll();
+      pluginsLoadedRevision = -1;
+      pluginsInFlight = undefined;
       pendingTurns.clear();
       stopAgentClient?.();
       stopServices?.();
