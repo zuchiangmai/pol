@@ -1289,7 +1289,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (detail.state === "waiting_approval") void resumeConnectedTask(detail);
     for (const job of children) {
       const known = localState.getSnapshot().byJob.get(job);
-      if ((known && !known.summaryOnly) || subscriptions.has(job)) continue;
+      if (subscriptions.has(job)) continue;
+      if (known && !known.summaryOnly) {
+        if (needsWatch(known)) void followJob(job);
+        continue;
+      }
       void openTask(job, false, () => !disposed && revision === revisionId);
     }
     const nextExec = executionForJobState(detail.state);

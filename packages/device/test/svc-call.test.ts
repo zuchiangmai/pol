@@ -509,3 +509,17 @@ test("an answer for another job never reaches the app", async () => {
   await expect(done).resolves.toMatchObject({ word: "bad" });
   expect(next).not.toHaveBeenCalled();
 });
+
+test.each(["queued", "running", "waiting_approval", "empty"] as const)(
+  "SSE event: end while %s emits offline so clients reconnect",
+  async (mode) => {
+    const state = mode === "empty" ? undefined : { job: "j", state: mode, steps: 0, tokens: 0, events: [] };
+    const fetch = vi.fn(async () => {
+      const body = [...(state ? [`data: ${JSON.stringify([["r", state]])}\n\n`] : []), "event: end\n\n"].join("");
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    });
+    const next = vi.fn();
+    const watch = agentWatch(() => ({ origin: ORIGIN, statement: async () => "signed", lifetime: new AbortController().signal, fetch }));
+    await expect(new Promise((end) => watch("get", { job: "j" }, next, end))).resolves.toMatchObject({ word: "offline" });
+  },
+);

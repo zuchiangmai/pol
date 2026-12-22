@@ -838,6 +838,15 @@ test("WorkspaceTransferServer authenticates single-use push/pull/blob tokens, re
   if (prevEnv === undefined) delete process.env.EXE_TOKEN;
   else process.env.EXE_TOKEN = prevEnv;
 
+  const keyOnlyDir = mkdtempSync(join(tmpdir(), "pol-exe-key-only-"));
+  writeFileSync(join(keyOnlyDir, "exe-agent.key"), "not-an-openssh-key\n");
+  expect(resolveExeSandboxToken({ exeTokenEnv: "EXE_TOKEN" }, keyOnlyDir, CITY)).toBeUndefined();
+  const sampleKey =
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZWQyNTUxOQ==\n-----END OPENSSH PRIVATE KEY-----\n";
+  writeFileSync(join(keyOnlyDir, "exe-agent.key"), sampleKey);
+  expect(resolveExeSandboxToken({ exeTokenEnv: "EXE_TOKEN" }, keyOnlyDir, CITY)).toBe(sampleKey);
+  rmSync(keyOnlyDir, { recursive: true, force: true });
+
   const transfers = new WorkspaceTransferServer();
   const gateUrl = "https://polis.exe.xyz/.well-known/pol-agent-gate";
 

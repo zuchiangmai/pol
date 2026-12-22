@@ -87,6 +87,7 @@ export async function prepareRecapDeck(
     sessionId: job,
     cwd: "/workspace",
     allowNet: false,
+    detached: true,
     timeoutMs,
     signal,
     maxOutputBytes: maxManifestBytes,
