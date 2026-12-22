@@ -41,7 +41,7 @@ export function Agents({ panel, openEditorial }: { panel: Panel; openEditorial: 
       <section className="cb-panel">
         <div className="cb-head">
           <h3>{t("Main assistant")}</h3>
-          <Evidence go={go} href="/demos?work=1">
+          <Evidence go={go} href="/demos">
             {t("Open Assistant")}
           </Evidence>
         </div>

@@ -1,5 +1,5 @@
 import { type DemosTaskDetail, isPlainRecord } from "./model.ts";
-import { type DemosHomeTurn, isMessageTool, parseEventJson, QUIET_TOOLS, toolActivity } from "./turns.ts";
+import { type DemosHomeTurn, isMailTool, isMessageTool, parseEventJson, QUIET_TOOLS, toolActivity } from "./turns.ts";
 
 export type WorkKind = "command" | "search" | "read" | "app" | "draft" | "other";
 
@@ -93,9 +93,18 @@ function readLog(
     if (!tool || QUIET_TOOLS.has(tool) || isMessageTool(tool)) continue;
     const activity = toolActivity(tool, payload, knownApps);
     const command = COMMAND_TOOLS.has(tool);
-    const labelKey = command ? "Run a command" : tool === "subagents" ? "Ask other Bots" : (activity?.labelKey ?? "Working on it");
+    const rawInput = readRecord(payload.input ?? payload.args);
+    const externalMailDraft =
+      isMailTool(tool) && rawInput?.action === "draft" && typeof rawInput.to === "string" && Boolean(rawInput.to.trim()) && !rawInput.bot;
+    const labelKey = command
+      ? "Run a command"
+      : tool === "subagents" || (isMailTool(tool) && !externalMailDraft)
+        ? "Ask other Bots"
+        : externalMailDraft
+          ? "Preparing draft"
+          : (activity?.labelKey ?? "Working on it");
     const kind = command ? "command" : (KINDS[labelKey] ?? "other");
-    const detail = details && kind !== "app" ? stepDetail(readRecord(payload.input ?? payload.args)) : undefined;
+    const detail = details && kind !== "app" && !isMailTool(tool) ? stepDetail(rawInput) : undefined;
     if (callId) calls.set(callId, steps.length);
     steps.push({
       seq,

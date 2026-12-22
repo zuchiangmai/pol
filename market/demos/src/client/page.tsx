@@ -4,11 +4,12 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { buildArchiveHandoffPrompt, parseArchiveHandoffParams } from "../archive-handoff.ts";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
-import { selectedDraft } from "../chat.ts";
+import { assignedRecaps, selectedDraft } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import { deliverableToMarkdown, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { type PaletteActionId, projectRosterShortcutTargets } from "../palette-model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
+import { resolvePrimaryBotId } from "../work.ts";
 import { ActionDrafts } from "./action-drafts.tsx";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock, DockTools } from "./agent-roster.tsx";
@@ -39,7 +40,7 @@ import type { DemosShortcutHandlers } from "./shortcuts.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
 import { Versions } from "./versions.tsx";
-import { useWorkPanel } from "./work.tsx";
+import { renderInlineBotHandoffCards, useDemosHandoffs, useWorkPanel, WorkRoomStage } from "./work.tsx";
 import type { ZuPostVerifyInput } from "./zupost-client.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
@@ -323,6 +324,72 @@ function Workspace(props: DemosProps): ReactNode {
   const mast = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const [roomId, setRoomId] = useState<string>();
+  const [workRoomId, setWorkRoomId] = useState<string>();
+  const [focusedEventRef, setFocusedEventRef] = useState<string>();
+  const urlWorkSyncedRef = useRef<string | undefined>(undefined);
+  const handoffs = useDemosHandoffs({
+    work: props.work,
+    snap,
+    ready: ready && signedIn,
+    openedWorkRoomId: workRoomId,
+    focusedEventRef,
+  });
+
+  useEffect(() => {
+    const route = `${move}:${search}`;
+    if (!ready || !signedIn || urlWorkSyncedRef.current === route) return;
+    urlWorkSyncedRef.current = route;
+    const params = new URLSearchParams(search);
+    const urlRoom = params.get("room")?.trim();
+    const urlEvent = params.get("eventRef")?.trim();
+    if (urlRoom && snap.canManageCity && !snap.cityClosed) {
+      setRoomId(undefined);
+      setFocusedEventRef(undefined);
+      setWorkRoomId(urlRoom);
+      uiActions.setDrawerOpen(false);
+      uiActions.setAllAgentsOpen(false);
+      uiActions.setShareMenuOpen(false);
+      return;
+    }
+    if (!urlRoom) setWorkRoomId(undefined);
+    if (urlEvent) {
+      const mainId = resolvePrimaryBotId(snap);
+      setRoomId(undefined);
+      setWorkRoomId(undefined);
+      setFocusedEventRef(urlEvent);
+      uiActions.setDrawerOpen(false);
+      uiActions.setAllAgentsOpen(false);
+      uiActions.setShareMenuOpen(false);
+      if (mainId && mainId !== snap.activeBot.id) {
+        uiActions.syncDraftBot(mainId);
+        void configure({ bot: mainId });
+      }
+    }
+  }, [move, search, ready, signedIn, snap, configure, uiActions]);
+
+  useEffect(() => {
+    if (!focusedEventRef || !handoffs.primaryBotId || !snap.me) return;
+    const links = assignedRecaps(snap.libraryTasks, snap.me, handoffs.primaryBotId, focusedEventRef);
+    const firstHref = links[0]?.href;
+    const msgKey = firstHref ? new URLSearchParams(firstHref.split("?")[1] ?? "").get("message") : null;
+    if (msgKey) {
+      setTarget((prev) =>
+        prev?.bot === handoffs.primaryBotId && prev.key === msgKey ? prev : { bot: handoffs.primaryBotId, key: msgKey },
+      );
+    }
+  }, [focusedEventRef, handoffs.primaryBotId, snap.libraryTasks, snap.me]);
+
+  const dispatchWithHandoffs: DemosFace["dispatch"] = async (input) => {
+    const res = await dispatch(input);
+    if (res.ok) void handoffs.refreshMail();
+    return res;
+  };
+  const steerWithHandoffs: DemosFace["steer"] = async (input) => {
+    const res = await steer(input);
+    if (res.ok) void handoffs.refreshMail();
+    return res;
+  };
+
   const telegram = useTelegramGuide(snap, props, (bot) => {
     uiActions.setConnectorsOpen(false);
     uiActions.closeBotEditor();
@@ -330,6 +397,8 @@ function Workspace(props: DemosProps): ReactNode {
     uiActions.setAllAgentsOpen(false);
     uiActions.setShareMenuOpen(false);
     setRoomId(undefined);
+    setWorkRoomId(undefined);
+    setFocusedEventRef(undefined);
     setTarget(undefined);
     visit.current += 1;
     if (snap.activeBot.id !== bot) {
@@ -342,15 +411,34 @@ function Workspace(props: DemosProps): ReactNode {
   const roomKey = JSON.stringify(["room", roomId, "draft"]);
   const roomDraft = draftFor(state, roomKey);
   const inGroup = !!props.groupChat && (roomId === "" || !!room);
-  const { toggle: toggleDrafts, dialog: draftDialog } = useEventDrafts(snap, inGroup, saveRoutine, runRoutine, toast, t);
+  const inWorkRoom = Boolean(workRoomId) && snap.canManageCity && !snap.cityClosed;
+  const activeWorkRoom = inWorkRoom ? handoffs.workData?.items.find((item) => item.id === workRoomId) : undefined;
+  const { toggle: toggleDrafts, dialog: draftDialog } = useEventDrafts(snap, inGroup || inWorkRoom, saveRoutine, runRoutine, toast, t);
+  const clearWorkQueryParams = () => {
+    const params = new URLSearchParams(search);
+    if (params.has("room") || params.has("eventRef")) go(home ? "/" : "/demos");
+  };
   const openGroup = (id: string) => {
+    setWorkRoomId(undefined);
+    setFocusedEventRef(undefined);
     setRoomId(id === "exit" ? undefined : id);
     uiActions.setShareMenuOpen(false);
     uiActions.setDrawerOpen(false);
     uiActions.setAllAgentsOpen(false);
+    clearWorkQueryParams();
+  };
+  const openWorkRoom = (id: string | undefined) => {
+    setRoomId(undefined);
+    setFocusedEventRef(undefined);
+    setWorkRoomId(id);
+    uiActions.setShareMenuOpen(false);
+    uiActions.setDrawerOpen(false);
+    uiActions.setAllAgentsOpen(false);
+    if (!id) clearWorkQueryParams();
   };
   const allowFind =
     !inGroup &&
+    !inWorkRoom &&
     ready &&
     signedIn &&
     snap.bots.length > 0 &&
@@ -377,21 +465,27 @@ function Workspace(props: DemosProps): ReactNode {
 
   const selectBot = (botId: string) => {
     setRoomId(undefined);
+    setWorkRoomId(undefined);
+    setFocusedEventRef(undefined);
     visit.current += 1;
     setTarget(undefined);
     uiActions.setShareMenuOpen(false);
     if (botId !== snap.activeBot.id) uiActions.syncDraftBot(botId);
     void configure({ bot: botId });
+    clearWorkQueryParams();
   };
 
   const selectChatHit = (botId: string, turnKey: string) => {
     setRoomId(undefined);
+    setWorkRoomId(undefined);
+    setFocusedEventRef(undefined);
     visit.current += 1;
     uiActions.setDrawerOpen(false);
     uiActions.setShareMenuOpen(false);
     setTarget({ bot: botId, key: turnKey });
     if (botId !== snap.activeBot.id) uiActions.syncDraftBot(botId);
     void configure({ bot: botId });
+    clearWorkQueryParams();
   };
 
   const handleToggleCurrentBotUnread = () => {
@@ -437,12 +531,6 @@ function Workspace(props: DemosProps): ReactNode {
         return;
       case "check-updates":
         void handleCheckForUpdates();
-        return;
-      case "inbox":
-        work.showInbox?.();
-        return;
-      case "city-work":
-        work.showWork?.();
         return;
     }
   };
@@ -523,9 +611,17 @@ function Workspace(props: DemosProps): ReactNode {
     t,
     onSelectApps: (plugins: string[]) => void lifecycle.save({ id: snap.activeBot.id, name: snap.activeBot.name, plugins }),
   };
-  const mobileRoom = home && compact && inGroup;
+  const mobileRoom = home && compact && (inGroup || inWorkRoom);
   const roomMembers = room ? room.members.flatMap((m) => snap.bots.filter((b) => b.scope === "self" && b.id === m.bot)) : [];
-  const roomSummary = (
+  const workRoomMembers = activeWorkRoom?.bot ? snap.bots.filter((b) => b.scope === "self" && b.id === activeWorkRoom.bot) : [];
+  const roomSummary = inWorkRoom ? (
+    <>
+      {workRoomMembers.length ? <BotAvatarStack bots={workRoomMembers} /> : null}
+      <span className="dm-capsule-name" dir="auto">
+        {activeWorkRoom?.title || t("Work Group")}
+      </span>
+    </>
+  ) : (
     <>
       {room ? <BotAvatarStack bots={roomMembers} /> : null}
       <span className="dm-capsule-name" dir="auto">
@@ -534,36 +630,31 @@ function Workspace(props: DemosProps): ReactNode {
       {room ? <small className="dm-room-count">{formatGroupBotCount(room.members.length, t)}</small> : null}
     </>
   );
-  const chatActions = inGroup ? (
-    <>
-      {mobileRoom ? (
-        <span className="dm-agent-capsule dm-room-back">{roomSummary}</span>
-      ) : (
-        <button
-          type="button"
-          className="dm-agent-capsule dm-room-back"
-          aria-label={t("Back")}
-          title={t("Back")}
-          onClick={() => openGroup("exit")}
-        >
-          <DrawerIcon icon="chevron" />
-          {roomSummary}
-        </button>
-      )}
-      <button type="button" className="dm-share-pill" aria-label={t("All Bots")} onClick={() => uiActions.setAllAgentsOpen(true)}>
-        <DrawerIcon icon="bots" />
-      </button>
-    </>
-  ) : ready && signedIn && snap.bots.length ? (
-    <ChatHeader key={owner} snap={snap} ui={ui} uiActions={uiActions} t={t} />
-  ) : undefined;
-  const header =
-    chatActions || work.notice ? (
+  const chatActions =
+    inGroup || inWorkRoom ? (
       <>
-        {work.notice}
-        {chatActions}
+        {mobileRoom ? (
+          <span className="dm-agent-capsule dm-room-back">{roomSummary}</span>
+        ) : (
+          <button
+            type="button"
+            className="dm-agent-capsule dm-room-back"
+            aria-label={t("Back")}
+            title={t("Back")}
+            onClick={() => (inWorkRoom ? openWorkRoom(undefined) : openGroup("exit"))}
+          >
+            <DrawerIcon icon="chevron" />
+            {roomSummary}
+          </button>
+        )}
+        <button type="button" className="dm-share-pill" aria-label={t("All Bots")} onClick={() => uiActions.setAllAgentsOpen(true)}>
+          <DrawerIcon icon="bots" />
+        </button>
       </>
+    ) : ready && signedIn && snap.bots.length ? (
+      <ChatHeader key={owner} snap={snap} ui={ui} uiActions={uiActions} t={t} />
     ) : undefined;
+  const header = chatActions;
   const plain = <PageBar title={title} picture={null} back={backTarget} named={!compact || !header} actions={header} />;
   const bar =
     renderFactorySlot(
@@ -625,7 +716,7 @@ function Workspace(props: DemosProps): ReactNode {
       className="dm-home-apps"
       aria-label={launcherLabel}
       title={launcherLabel}
-      onClick={() => (mobileRoom ? openGroup("exit") : go("/?apps=1"))}
+      onClick={() => (mobileRoom ? (inWorkRoom ? openWorkRoom(undefined) : openGroup("exit")) : go("/?apps=1"))}
     >
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="currentColor">
         {[4, 10, 16].map((y) => [4, 10, 16].map((x) => <circle key={x + y * 20} cx={x} cy={y} r="1.65" />))}
@@ -770,24 +861,31 @@ function Workspace(props: DemosProps): ReactNode {
               wideWidth={dockSize.wide}
               toolsInHeader={toolsInHeader}
               onConnectApps={() => uiActions.setConnectorsOpen(true)}
-              onInbox={work.showInbox}
-              onCityWork={work.showWork}
               activeBot={snap.activeBot}
+              {...(inGroup && room ? { activeGroupId: room.id } : {})}
+              {...(inWorkRoom && workRoomId ? { activeWorkRoomId: workRoomId } : {})}
               bots={snap.bots}
               onDeleteBot={lifecycle.requestDelete}
               locked={locked}
               pinnedBots={snap.pinnedBots}
               hiddenBots={snap.hiddenBots}
               unreadBots={snap.unreadBots}
+              attentionBots={handoffs.attentionBots}
               botOrder={snap.botOrder}
               mainBot={snap.mainBot ?? ""}
               botGroups={snap.botGroups ?? {}}
+              {...(snap.groups !== undefined ? { groups: snap.groups } : {})}
+              groupChatEnabled={Boolean(props.groupChat)}
+              workRooms={handoffs.visibleWorkRooms}
+              ownerDisplay={ownerDisplay}
               currentDraft={ui.draft}
               draftsByBot={Object.fromEntries(Object.entries(ui.draftsByBot).map(([id, draft]) => [id, draft.draft]))}
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
               configure={configure}
               onSelectBot={selectBot}
+              onSelectGroup={openGroup}
+              onSelectWorkRoom={(id) => openWorkRoom(id)}
               onDuplicateBot={lifecycle.duplicate}
               onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
@@ -795,7 +893,7 @@ function Workspace(props: DemosProps): ReactNode {
               t={t}
             />
 
-            {!inGroup && ui.shareMenuOpen && snap.bots.length > 0 ? (
+            {!inGroup && !inWorkRoom && ui.shareMenuOpen && snap.bots.length > 0 ? (
               <BotManagement
                 reminders={context?.reminders.open}
                 onProject={props.learning ? switchProject : undefined}
@@ -817,7 +915,21 @@ function Workspace(props: DemosProps): ReactNode {
                 t={t}
               />
             ) : null}
-            {inGroup && props.groupChat ? (
+            {inWorkRoom && workRoomId ? (
+              <WorkRoomStage
+                key={`work-room:${workRoomId}`}
+                roomId={workRoomId}
+                data={handoffs.workData}
+                waiting={handoffs.workWaiting}
+                failed={handoffs.workFailed}
+                onRetry={handoffs.retryWorkRead}
+                actWork={handoffs.actWork}
+                snap={snap}
+                names={names}
+                go={go}
+                t={t}
+              />
+            ) : inGroup && props.groupChat ? (
               <GroupStage
                 key={roomId}
                 room={room}
@@ -841,6 +953,25 @@ function Workspace(props: DemosProps): ReactNode {
                 names={names}
                 cards={props.cards}
                 telegram={telegram.node}
+                handoffs={
+                  !snap.cityClosed
+                    ? renderInlineBotHandoffCards({
+                        snap,
+                        names,
+                        primaryBotId: handoffs.primaryBotId,
+                        mailItems: handoffs.routedMail.filter((entry) => entry.botId === snap.activeBot.id),
+                        roomlessTasks: handoffs.roomlessTasks,
+                        editorialItems: handoffs.visibleEditorial,
+                        focusedEventRef,
+                        coordinators: handoffs.workData?.coordinators ?? [],
+                        actMail: handoffs.actMail,
+                        dismissCheck: handoffs.dismissCheck,
+                        actWork: handoffs.actWork,
+                        go,
+                        t,
+                      })
+                    : null
+                }
                 saveBot={saveBot}
                 onTelegram={props.guideChannel ? telegram.onTelegram : undefined}
                 cityName={cityName}
@@ -862,10 +993,10 @@ function Workspace(props: DemosProps): ReactNode {
                 ui={ui}
                 uiActions={uiActions}
                 configure={configure}
-                dispatch={dispatch}
+                dispatch={dispatchWithHandoffs}
                 answer={answer}
                 resume={resume}
-                steer={steer}
+                steer={steerWithHandoffs}
                 learning={props.learning}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
@@ -1007,23 +1138,30 @@ function Workspace(props: DemosProps): ReactNode {
             deletedBots={snap.deletedBots}
             activeBot={snap.activeBot}
             {...(inGroup && room ? { activeRoomId: room.id } : {})}
+            {...(inWorkRoom && workRoomId ? { activeWorkRoomId: workRoomId } : {})}
             pinnedBots={snap.pinnedBots}
             hiddenBots={snap.hiddenBots}
             unreadBots={snap.unreadBots}
+            attentionBots={handoffs.attentionBots}
             botOrder={snap.botOrder}
             botGroups={snap.botGroups ?? {}}
             botStatuses={snap.botStatuses}
             tasks={snap.tasks}
             {...(snap.groups !== undefined ? { groups: snap.groups } : {})}
+            workRooms={handoffs.visibleWorkRooms.map(({ room: wr, needsAttention }) => ({
+              id: wr.id,
+              title: wr.title,
+              ...(wr.bot ? { bot: wr.bot } : {}),
+              needsAttention,
+            }))}
             groupChatEnabled={Boolean(props.groupChat)}
             ownerDisplay={ownerDisplay}
             {...(props.search !== undefined ? { searchMessages: props.search } : {})}
-            hasInbox={Boolean(work.showInbox)}
-            hasCityWork={Boolean(work.showWork)}
             locked={locked}
             onClose={() => uiActions.setAllAgentsOpen(false)}
             onSelectBot={selectBot}
             onSelectGroup={openGroup}
+            onSelectWorkRoom={(id) => openWorkRoom(id)}
             onSelectChatHit={(botId, turnKey) => selectChatHit(botId, turnKey)}
             onAction={handlePaletteAction}
             onOpenSettings={(tab) => uiActions.openSettings(tab)}
@@ -1046,6 +1184,17 @@ function Workspace(props: DemosProps): ReactNode {
             onClose={() => uiActions.closeSettings()}
             configure={configure}
             onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
+            workConsent={handoffs.workData?.consent}
+            onToggleWorkConsent={
+              props.work && handoffs.workData
+                ? async (nextEnabled) => {
+                    const mainId = handoffs.workData?.primary || handoffs.primaryBotId;
+                    if (!mainId) return false;
+                    const res = await handoffs.actWork({ action: "consent", id: mainId, enabled: nextEnabled });
+                    return res.ok;
+                  }
+                : undefined
+            }
             go={go}
             toast={toast}
             t={t}

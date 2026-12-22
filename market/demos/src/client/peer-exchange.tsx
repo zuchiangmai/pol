@@ -43,6 +43,7 @@ export function PeerExchange({
     <div className="dm-participants">
       {turn.participants.map(({ bot, name, status }) => {
         const member = snap.bots.find((b) => b.scope === "self" && b.id === bot);
+        const displayName = name && name !== bot ? name : member ? botTitleOf(member, t) : name;
         const source = botTitleOf(current, t);
         const exchange = member && !member.restored && !current.restored ? turn.read(bot, viewer) : undefined;
         const statusText =
@@ -60,7 +61,7 @@ export function PeerExchange({
         const label = (
           <>
             {member && <BotAvatar bot={member} className="dm-participant-avatar" />}
-            <bdi>{name}</bdi>
+            <bdi>{displayName}</bdi>
             {statusText}
           </>
         );
@@ -84,7 +85,7 @@ export function PeerExchange({
             {opened === bot && (
               <Sheet
                 open
-                title={[source, name].join(" · ")}
+                title={[source, displayName].join(" · ")}
                 closeLabel={t("Close")}
                 onOpenChange={(open) => {
                   if (!open) setOpened(undefined);
@@ -104,7 +105,7 @@ export function PeerExchange({
                   <section>
                     <strong>
                       {member && <BotAvatar bot={member} className="dm-participant-avatar" />}
-                      <bdi>{name}</bdi>
+                      <bdi>{displayName}</bdi>
                     </strong>
                     <p dir="auto">{exchange.answer || statusText}</p>
                   </section>

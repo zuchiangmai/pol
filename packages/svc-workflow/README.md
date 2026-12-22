@@ -19,7 +19,7 @@ The host bundle leaves the service disabled by default. The preview and producti
 ```
 
 1. Configure the existing agent service and city allowance. Use a current coordinator account to open City Board. Verify with a second, ordinary resident that neither service discovery nor direct access returns board data.
-2. In Demos, select the main assistant. In City Work or the board’s Agents tab, allow replies to public questions. This consent is specific to the current assistant binding. A change of binding requires fresh consent.
+2. In Demos Settings or the board’s Agents tab, select the main assistant and allow replies to public questions. This consent is specific to the current assistant binding. A change of binding requires fresh consent.
 3. Open My Skills, choose an example from completed work or write a method, save, and test its private routine. A private test can incur a personal charge. Pause the routine before reviewing the exact copy and sharing it. Only the name, steps, checks and exception instructions are shared. The city records who contributed the copy.
 4. In Rules, select the copy, choose two different agents, a coordinator and an optional backup. Start with suggestions and review enabled. A test run checks the current public inventory, planned actions and spending ceiling without calling the model or writing to Archive.
 5. Check the examples, then enable the tested version. A new write permission, a higher limit or removing mandatory review for automatic attachment requires separate approval. The same protection applies when restoring an earlier version. Saving another draft leaves the active version in place.
