@@ -48,6 +48,7 @@ const EVENT_SHAPE = {
     },
     at: { type: "integer", doc: "Timestamp in epoch milliseconds." },
     data: { type: "string", doc: "JSON-encoded event payload." },
+    requestId: { type: "string", doc: "Client idempotency key that produced this event, when supplied." },
   },
 } as const satisfies FieldShape;
 
@@ -371,6 +372,7 @@ export const description = service({
         req: ["ask"],
         fields: {
           id: { type: "string", doc: "Optional client-chosen idempotency key." },
+          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
           bot: { type: "string", doc: "Optional persistent Demos bot identifier." },
           soul: { type: "string", doc: "Optional system-layer bot persona and standing rules." },
           ...TURN_CONTEXT,
@@ -414,6 +416,7 @@ export const description = service({
           profile: { type: "string" },
         },
       },
+      errs: { conflict: "The requestId was already used with different arguments." },
     },
     get: {
       doc: "Returns current job state, structured deliverables, checkpoints, and incremental events after `after`.",
@@ -466,6 +469,7 @@ export const description = service({
         req: ["job", "callId", "allow"],
         fields: {
           ...CHAT_ACCESS,
+          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
           job: { type: "string" },
           callId: { type: "string" },
           allow: { type: "boolean" },
@@ -480,6 +484,7 @@ export const description = service({
           state: { type: "string" },
         },
       },
+      errs: { conflict: "The requestId was already used with different arguments." },
     },
     say: {
       doc: "Injects a mid-run steering message or starts a follow-up turn on a finished job.",
@@ -488,6 +493,7 @@ export const description = service({
         req: ["job", "text"],
         fields: {
           ...CHAT_ACCESS,
+          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
           job: { type: "string" },
           text: { type: "string" },
           ...TURN_CONTEXT,
@@ -504,6 +510,7 @@ export const description = service({
           state: { type: "string" },
         },
       },
+      errs: { conflict: "The requestId was already used with different arguments." },
     },
     stop: {
       doc: "Requests cancellation of an active or paused job.",
@@ -511,6 +518,7 @@ export const description = service({
         type: "map",
         req: ["job"],
         fields: {
+          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
           job: { type: "string" },
         },
       },
@@ -522,6 +530,7 @@ export const description = service({
           state: { type: "string" },
         },
       },
+      errs: { conflict: "The requestId was already used with different arguments." },
     },
     list: {
       doc: "Lists recent cloud agent jobs owned by the caller or by the city (for coordinators).",
@@ -566,6 +575,7 @@ export const description = service({
         req: ["job", "seq"],
         fields: {
           ...CHAT_ACCESS,
+          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
           job: { type: "string" },
           seq: { type: "integer" },
           ask: { type: "string", doc: "Optional new instruction to execute immediately after restoring." },
@@ -578,6 +588,31 @@ export const description = service({
           job: { type: "string" },
           state: { type: "string" },
           restoredSeq: { type: "integer" },
+        },
+      },
+      errs: { conflict: "The requestId was already used with different arguments." },
+    },
+    receipt: {
+      doc: "Looks up the recorded outcome of a prior mutation by its client requestId.",
+      args: {
+        type: "map",
+        req: ["requestId"],
+        fields: {
+          requestId: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["found"],
+        fields: {
+          found: { type: "boolean" },
+          operation: { type: "string" },
+          job: { type: "string" },
+          state: { type: "string" },
+          seq: { type: "integer" },
+          restoredSeq: { type: "integer" },
+          item: MAIL_SHAPE,
+          createdAt: { type: "integer" },
         },
       },
     },
@@ -637,7 +672,7 @@ export const description = service({
         req: ["action"],
         fields: {
           action: { type: "string", doc: "send, approve, accept, decline, withdraw or reply." },
-          requestId: { type: "string", doc: "Stable identifier for send." },
+          requestId: { type: "string", doc: "Optional client-chosen idempotency key for any mail action." },
           id: { type: "string" },
           to: { type: "string", doc: "Recipient DID in this city." },
           kind: { type: "string" },
@@ -646,6 +681,7 @@ export const description = service({
         },
       },
       ret: { type: "map", req: ["item"], fields: { item: MAIL_SHAPE } },
+      errs: { conflict: "The requestId was already used with different arguments." },
     },
     "roster-read": {
       doc: "Read the signed-in coordinator's private assistant profiles, groups and main assistant.",

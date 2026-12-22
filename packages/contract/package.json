@@ -23,6 +23,7 @@
     "./records": "./src/records.ts",
     "./refusal": "./src/refusal.ts",
     "./routes": "./src/routes.ts",
+    "./service-readiness": "./src/service-readiness.ts",
     "./source": "./src/source.ts",
     "./svc/*": "./src/svc/*.ts",
     "./table": "./src/table.ts",

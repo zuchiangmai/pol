@@ -79,6 +79,44 @@ describe("actionErrorOf", () => {
       nextStep: "pol events list",
     });
   });
+
+  test("maps conflict word, SvcError err, and HTTP 409 status deterministically to non-retryable conflict", () => {
+    const svcError = Object.assign(new Error("raw conflict"), { name: "SvcError", err: "conflict", status: 400 });
+    const serviceError = Object.assign(new Error("raw conflict"), {
+      name: "ServiceError",
+      word: "conflict",
+      err: "conflict",
+      status: 400,
+      service: "agent",
+      call: "say",
+    });
+    const link409 = Object.assign(new Error("bad"), { name: "LinkError", word: "bad", status: 409 });
+    const svc409 = Object.assign(new Error("deny"), { name: "SvcError", err: "deny", status: 409 });
+
+    for (const err of [worded("conflict"), { err: "conflict" }, { status: 409 }, svcError, serviceError, link409, svc409]) {
+      expect(actionErrorOf(err)).toEqual({
+        code: "conflict",
+        retryable: false,
+        messageKey: "Idempotency key already used with different input.",
+      });
+    }
+
+    expect(actionErrorOf(Object.assign(worded("stale"), { status: 409 }))).toEqual({
+      code: "conflict",
+      retryable: true,
+      messageKey: "The city’s records just changed. Try again.",
+    });
+    expect(actionErrorOf({ err: "timeout", status: 408 })).toEqual({
+      code: "offline",
+      retryable: true,
+      messageKey: "The city’s server didn’t respond in time.",
+    });
+    expect(actionErrorOf({ err: "registering", status: 503 })).toEqual({
+      code: "unavailable",
+      retryable: true,
+      messageKey: "Registering with PLC. Try again in a moment.",
+    });
+  });
 });
 
 describe("CommandSpec, isModel, toJsonSchema, and commandToolsJsonSchema", () => {

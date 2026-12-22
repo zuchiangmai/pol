@@ -201,6 +201,7 @@ const SAID: Readonly<Record<string, string>> = {
   timeout: "The city’s server didn’t respond in time.",
   busy: "The city’s server is busy. It will try again automatically.",
   stale: "The city’s records just changed. Try again.",
+  conflict: "Idempotency key already used with different input.",
   full: "You’ve used up your storage in this city.",
   big: "This is too large for the city to accept.",
   auth: "Sign in first.",
@@ -221,6 +222,7 @@ const CODE: Readonly<Record<string, ActionErrorCode>> = {
   busy: "unavailable",
   registering: "unavailable",
   stale: "conflict",
+  conflict: "conflict",
   full: "unavailable",
   big: "invalid",
   bad: "invalid",
@@ -235,8 +237,13 @@ const BROKEN = "Something went wrong here.";
 const SERVICE_FULL = "This service has reached its usage limit. Try again later.";
 
 const wordOf = (err: object): string | undefined => {
-  const word = (err as { readonly word?: unknown }).word;
-  return typeof word === "string" && word !== "" ? word : undefined;
+  const rawWord = (err as { readonly word?: unknown }).word;
+  const rawErr = (err as { readonly err?: unknown }).err;
+  const status = (err as { readonly status?: unknown }).status;
+  const word = typeof rawWord === "string" && rawWord !== "" ? rawWord : typeof rawErr === "string" && rawErr !== "" ? rawErr : undefined;
+  if (word === "conflict") return "conflict";
+  if (status === 409 && word !== "stale") return "conflict";
+  return word;
 };
 
 const nextStepOf = (err: object): string | undefined => {
