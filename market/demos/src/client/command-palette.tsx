@@ -9,6 +9,7 @@ import {
   type PaletteActionId,
   type PaletteItem,
   type PaletteSettingIcon,
+  type PaletteWorkRoomInput,
   projectCommandPalette,
 } from "../palette-model.ts";
 import type { MessageHit } from "../search.ts";
@@ -23,23 +24,25 @@ interface CommandPaletteProps {
   readonly deletedBots: readonly DemosBot[];
   readonly activeBot: DemosBot;
   readonly activeRoomId?: string;
+  readonly activeWorkRoomId?: string;
   readonly pinnedBots: readonly string[];
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
+  readonly attentionBots?: ReadonlySet<string>;
   readonly botOrder: readonly string[];
   readonly botGroups: Readonly<Record<string, string>>;
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
   readonly groups?: readonly GroupChat[];
+  readonly workRooms?: readonly PaletteWorkRoomInput[];
   readonly groupChatEnabled: boolean;
   readonly ownerDisplay?: string;
   readonly searchMessages?: DemosFace["search"];
-  readonly hasInbox: boolean;
-  readonly hasCityWork: boolean;
   readonly locked: boolean;
   readonly onClose: () => void;
   readonly onSelectBot: (botId: string) => void;
   readonly onSelectGroup: (roomId: string) => void;
+  readonly onSelectWorkRoom?: (roomId: string) => void;
   readonly onSelectChatHit: (botId: string, turnKey: string, conversationId?: string) => void;
   readonly onAction: (actionId: PaletteActionId) => void;
   readonly onOpenSettings: (tab: DemosSettingsTab) => void;
@@ -136,36 +139,6 @@ function ActionIcon({ icon }: { readonly icon: PaletteActionIcon }): ReactNode {
           <path d="M16.4 4.1v3.5h-3.5" />
         </svg>
       );
-    case "inbox":
-      return (
-        <svg
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.55"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2.1" />
-          <path d="m3.2 5.2 6.8 5.2 6.8-5.2" />
-        </svg>
-      );
-    case "board":
-      return (
-        <svg
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.55"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="2.8" y="3.6" width="14.4" height="12.8" rx="2" />
-          <path d="M7.6 3.8v12.4M12.4 3.8v12.4" />
-        </svg>
-      );
   }
 }
 
@@ -217,23 +190,25 @@ export function CommandPalette({
   deletedBots,
   activeBot,
   activeRoomId,
+  activeWorkRoomId,
   pinnedBots,
   hiddenBots,
   unreadBots,
+  attentionBots,
   botOrder,
   botGroups,
   botStatuses,
   tasks,
   groups,
+  workRooms,
   groupChatEnabled,
   ownerDisplay,
   searchMessages,
-  hasInbox,
-  hasCityWork,
   locked,
   onClose,
   onSelectBot,
   onSelectGroup,
+  onSelectWorkRoom,
   onSelectChatHit,
   onAction,
   onOpenSettings,
@@ -301,19 +276,20 @@ export function CommandPalette({
         deletedBots,
         activeBotId: activeBot.id,
         ...(activeRoomId !== undefined ? { activeRoomId } : {}),
+        ...(activeWorkRoomId !== undefined ? { activeWorkRoomId } : {}),
         pinnedBots,
         hiddenBots,
         unreadBots,
+        ...(attentionBots !== undefined ? { attentionBots } : {}),
         botOrder,
         botGroups,
         botStatuses,
         tasks,
         ...(groups !== undefined ? { groups } : {}),
+        ...(workRooms !== undefined ? { workRooms } : {}),
         groupChatEnabled,
         ...(ownerDisplay !== undefined ? { ownerDisplay } : {}),
         chatHits,
-        hasInbox,
-        hasCityWork,
         locked,
         botTitle: (bot) => botTitleOf(bot, t),
         labels: {
@@ -333,8 +309,6 @@ export function CommandPalette({
           searchAppsAndSkills: t("Search apps and skills"),
           checkForUpdates: t("Check for Updates"),
           updates: t("Updates"),
-          assistantInbox: t("Assistant Inbox"),
-          cityWork: t("City Work"),
           settings: t("Settings"),
           general: t("General"),
           account: t("Account", { $ctx: "palette.settings" }),
@@ -347,19 +321,20 @@ export function CommandPalette({
       deletedBots,
       activeBot.id,
       activeRoomId,
+      activeWorkRoomId,
       pinnedBots,
       hiddenBots,
       unreadBots,
+      attentionBots,
       botOrder,
       botGroups,
       botStatuses,
       tasks,
       groups,
+      workRooms,
       groupChatEnabled,
       ownerDisplay,
       chatHits,
-      hasInbox,
-      hasCityWork,
       locked,
       t,
     ],
@@ -381,7 +356,12 @@ export function CommandPalette({
         onSelectBot(item.bot.id);
         return;
       case "group":
+        onClose();
         onSelectGroup(item.room.id);
+        return;
+      case "work-room":
+        onClose();
+        onSelectWorkRoom?.(item.roomId);
         return;
       case "chat-hit":
         onClose();
@@ -464,7 +444,7 @@ export function CommandPalette({
                 <span className="dm-palette-pill">{t("Hidden")}</span>
               ) : item.needsApproval ? (
                 <span className="dm-palette-pill" data-tone="warn">
-                  {t("Approve")}
+                  {t("Needs you")}
                 </span>
               ) : item.isUnread ? (
                 <span className="dm-unread-pill">{item.unreadCount > 0 ? (item.unreadCount > 9 ? "9+" : item.unreadCount) : "•"}</span>
@@ -511,6 +491,38 @@ export function CommandPalette({
             {item.room.status === "working" ? <span className="dm-palette-pill">{t("Working…")}</span> : null}
             {item.shortcutIndex ? <kbd className="dm-palette-kbd">{formatModShortcut(apple, String(item.shortcutIndex))}</kbd> : null}
           </span>
+        </button>
+      );
+    }
+
+    if (item.kind === "work-room") {
+      return (
+        <button
+          key={item.key}
+          id={optionId}
+          type="button"
+          role="option"
+          tabIndex={-1}
+          aria-selected={selected}
+          aria-current={item.isCurrent ? "true" : "false"}
+          data-active={selected || undefined}
+          data-palette-idx={flatIndex}
+          data-palette-work-room-id={item.roomId}
+          className="dm-palette-item"
+          onPointerMove={onPointerMove}
+          onClick={() => executeItem(item)}
+        >
+          <GroupAvatar memberBots={item.memberBots} ownerInitials={item.ownerInitials} />
+          <span className="dm-palette-title" dir="auto">
+            {item.title}
+          </span>
+          {item.needsAttention ? (
+            <span className="dm-palette-meta">
+              <span className="dm-palette-pill" data-tone="warn">
+                {t("Needs you")}
+              </span>
+            </span>
+          ) : null}
         </button>
       );
     }

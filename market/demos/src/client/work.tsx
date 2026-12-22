@@ -1,25 +1,28 @@
+import { cityWorkStatus } from "@pol/app-kit";
+import type { NamesSnapshot } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { Sheet } from "@pol/ui-kit/sheet";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { assignedRecaps } from "../chat.ts";
 import type { DemosSnapshot } from "../model.ts";
-import type { WorkInbox, WorkIntent } from "../work.ts";
+import type { MailItem } from "../team.ts";
+import { isMailTool, parseEventJson } from "../turns.ts";
+import { projectDemosHandoffs, type RoutedMailItem, resolvePrimaryBotId, type WorkInbox, type WorkIntent } from "../work.ts";
 import { BotSkills } from "./bot-skills.tsx";
-import type { DemosProps } from "./shared.ts";
-import { TeamInbox } from "./team-inbox.tsx";
-import { WorkAttention } from "./work-attention.tsx";
-import { WorkProgress } from "./work-progress.tsx";
+import { botTitleOf, type DemosProps, type DemosTranslator } from "./shared.ts";
 import { PrivateSkills, type SkillsFace } from "./work-skills.tsx";
 import "./work.css";
 
-type Panel =
-  | { kind: "inbox" }
-  | { kind: "catalog"; cityAgent?: string }
-  | { kind: "skills" }
-  | { kind: "work"; room: string; eventRef?: string };
+type Panel = { kind: "catalog"; cityAgent?: string } | { kind: "skills" };
 type WorkFace = SkillsFace & Pick<DemosProps, "work" | "actions" | "home" | "configure">;
-type WorkProps = { panel: Panel; snap: DemosSnapshot; props: WorkFace; close: () => void };
+type WorkApi = NonNullable<DemosProps["work"]>;
+type MailActionInput = Omit<Parameters<WorkApi["teamAction"]>[0], "cityId" | "owner" | "confirmed">;
 type Decision = WorkIntent["action"];
+
+const REVIEW_REFRESH_MS = 60_000;
+const ACTIVE_WORK_ROOM_REFRESH_MS = 8_000;
+const RUNNING_MAIL_REFRESH_MS = 6_000;
+const WORKFLOW_WAIT_TIMEOUT_MS = 25_000;
 
 export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolean, search: string) {
   const [panel, setPanel] = useState<Panel>();
@@ -37,10 +40,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
       return;
     }
     const params = new URLSearchParams(search);
-    const room = params.get("room");
-    if (room || params.get("work") === "1") setPanel({ kind: "work", room: room ?? "", eventRef: params.get("eventRef") ?? "" });
-    else if (params.get("inbox") === "1") setPanel({ kind: "inbox" });
-    else if (params.get("citySkills")) setPanel({ kind: "catalog", cityAgent: params.get("citySkills") ?? "" });
+    if (params.get("citySkills")) setPanel({ kind: "catalog", cityAgent: params.get("citySkills") ?? "" });
     else if (params.get("skills") === "1") setPanel({ kind: "skills" });
     else setPanel(undefined);
   }, [active, search]);
@@ -48,28 +48,10 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
   const close = () => {
     setPanel(undefined);
     const params = new URLSearchParams(search);
-    if (params.has("citySkills") || params.has("inbox") || params.has("room") || params.has("work") || params.has("skills"))
-      props.go(props.home ? "/" : "/demos");
+    if (params.has("citySkills") || params.has("skills")) props.go(props.home ? "/" : "/demos");
   };
-  const menu = (
-    <div className="dm-groups">
-      <button type="button" onClick={() => open({ kind: "inbox" })}>
-        {t("Assistant Inbox")}
-      </button>
-      <button type="button" onClick={() => open({ kind: "work", room: "" })}>
-        {t("City Work")}
-      </button>
-      {snap.bots.length > 0 && (
-        <button type="button" onClick={() => open({ kind: "skills" })}>
-          {t("My Skills")}
-        </button>
-      )}
-    </div>
-  );
   const dialog =
-    panel?.kind === "inbox" ? (
-      <TeamInbox key={JSON.stringify([snap.me, snap.city, snap.mainBot])} api={props.work} t={t} snap={snap} close={close} />
-    ) : panel?.kind === "catalog" ? (
+    panel?.kind === "catalog" ? (
       <BotSkills
         key={JSON.stringify([snap.city, snap.me, !!panel.cityAgent, panel.cityAgent ?? snap.activeBot.id])}
         api={props.work}
@@ -77,14 +59,6 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         snap={snap}
         {...(panel.cityAgent ? { cityAgent: panel.cityAgent } : {})}
         close={panel.cityAgent ? close : () => open({ kind: "skills" })}
-      />
-    ) : panel?.kind === "work" ? (
-      <WorkChats
-        key={JSON.stringify([snap.city, snap.me, panel.room, panel.eventRef])}
-        panel={panel}
-        props={props}
-        snap={snap}
-        close={close}
       />
     ) : panel?.kind === "skills" ? (
       <PrivateSkills
@@ -96,304 +70,759 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         close={close}
       />
     ) : null;
-  const workflowWaiting = snap.workflowReadiness !== undefined ? snap.workflowReadiness !== "ready" : Boolean(snap.waitingForWorkflow);
-  const notice =
-    !panel && snap.city && !workflowWaiting ? (
-      <WorkAttention
-        key={JSON.stringify([snap.city, snap.me])}
-        api={props.work}
-        cityId={snap.city}
-        syncing={Boolean(snap.syncingHistory)}
-        open={(room) => open({ kind: "work", room })}
-        t={t}
-      />
-    ) : null;
   return {
-    menu,
     dialog,
-    notice,
-    showInbox: () => open({ kind: "inbox" }),
-    showWork: () => open({ kind: "work", room: "" }),
     showSkills: () => open({ kind: "skills" }),
     showBotSkills: () => open({ kind: "catalog" }),
   };
 }
 
-function WorkChats({ panel, snap, props, close }: WorkProps) {
-  const { work, t, configure, go } = props;
-  const cityId = snap.city;
-  const [data, setData] = useState<WorkInbox | undefined>(() => (cityId ? work?.peekWorkInbox?.(cityId) : undefined));
-  const [picked, setPicked] = useState(panel.kind === "work" ? panel.room : "");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [text, setText] = useState("");
-  const [next, setNext] = useState("");
-  const [approved, setApproved] = useState<string>();
-  const generation = useRef(0);
-  const [readFailed, setReadFailed] = useState(false);
-  const retryRead = useRef<() => void>(undefined);
-  const refresh = work?.workInbox;
+function countMailToolResults(snap: DemosSnapshot): number {
+  const events = snap.active?.events;
+  if (!events?.length) return 0;
+  let count = 0;
+  for (const ev of events) {
+    if (ev.kind === "tool_result" && isMailTool(parseEventJson(ev.data)?.tool)) count += 1;
+  }
+  return count;
+}
+
+function displayPerson(names: NamesSnapshot, did: string): string {
+  const name = names.of(did).trim();
+  if (name && !name.startsWith("did:")) return name;
+  const handle = names.handle(did)?.trim();
+  if (handle) return `@${handle.replace(/^@+/, "")}`;
+  return did;
+}
+
+export function useDemosHandoffs({
+  work,
+  snap,
+  ready,
+  openedWorkRoomId,
+  focusedEventRef,
+}: {
+  readonly work: DemosProps["work"];
+  readonly snap: DemosSnapshot;
+  readonly ready: boolean;
+  readonly openedWorkRoomId?: string | undefined;
+  readonly focusedEventRef?: string | undefined;
+}) {
+  const cityId = snap.city ?? "";
+  const owner = snap.me ?? "";
+  const scopeKey = cityId && owner ? `${cityId}\n${owner}` : "";
+  const canSync = Boolean(ready && scopeKey && snap.canManageCity && !snap.cityClosed && !snap.syncingHistory && work);
+  const workflowWaiting = snap.workflowReadiness !== undefined ? snap.workflowReadiness !== "ready" : Boolean(snap.waitingForWorkflow);
+
+  const [mailState, setMailState] = useState<{ readonly scope: string; readonly items?: readonly MailItem[] } | undefined>(() => {
+    const cached = canSync ? work?.peekTeamInbox?.({ cityId, owner }) : undefined;
+    return cached ? { scope: scopeKey, items: cached.items } : undefined;
+  });
+  const [dismissedState, setDismissedState] = useState<{ readonly scope: string; readonly ids: ReadonlySet<string> }>();
+  const [workState, setWorkState] = useState<{ readonly scope: string; readonly data?: WorkInbox; readonly failed: boolean } | undefined>(
+    () => {
+      const cached = canSync && !workflowWaiting ? work?.peekWorkInbox?.(cityId) : undefined;
+      return cached ? { scope: scopeKey, data: cached, failed: false } : undefined;
+    },
+  );
+
+  const mailGen = useRef(0);
+  const mailReading = useRef(false);
+  const workGen = useRef(0);
+  const workReading = useRef(false);
+  const retryWorkRef = useRef<(() => void) | undefined>(undefined);
+
+  const teamInbox = work?.teamInbox;
+  const peekTeamInbox = work?.peekTeamInbox;
+  const teamAction = work?.teamAction;
+  const workInbox = work?.workInbox;
+  const peekWorkInbox = work?.peekWorkInbox;
+  const workDecision = work?.workDecision;
   const onWake = work?.onWake;
-  const waiting = snap.workflowReadiness !== undefined ? snap.workflowReadiness !== "ready" : Boolean(snap.waitingForWorkflow);
+
+  const refreshMail = useCallback(async () => {
+    if (!canSync || !teamInbox || mailReading.current) return;
+    const gen = mailGen.current;
+    mailReading.current = true;
+    try {
+      const res = await teamInbox({ cityId, owner }).catch(() => undefined);
+      if (gen !== mailGen.current) return;
+      setMailState(res?.ok ? { scope: scopeKey, items: res.data.items } : { scope: scopeKey });
+    } finally {
+      mailReading.current = false;
+    }
+  }, [canSync, teamInbox, cityId, owner, scopeKey]);
+
   useEffect(() => {
-    if (!refresh || busy || !cityId) return;
-    const request = ++generation.current;
-    let reading = false;
-    const read = async () => {
-      if (reading || request !== generation.current) return;
-      reading = true;
-      const result = await refresh({ cityId }).catch(() => undefined);
-      reading = false;
-      if (request !== generation.current) return;
-      if (result?.ok) {
-        setData(result.data);
-        setReadFailed(false);
-      } else {
-        setReadFailed(true);
-      }
+    ++mailGen.current;
+    mailReading.current = false;
+    if (!canSync || !teamInbox) return;
+    const run = () => {
+      if (typeof document === "undefined" || !document.hidden) void refreshMail();
     };
-    setReadFailed(false);
-    if (waiting) {
-      setData(undefined);
-      const timeout = () => setTimeout(() => setReadFailed(true), 25_000);
-      let timer = timeout();
-      retryRead.current = () => {
-        setReadFailed(false);
-        void refresh({ cityId }).catch(() => undefined);
+    void refreshMail();
+    const off = onWake?.(run);
+    return () => {
+      ++mailGen.current;
+      mailReading.current = false;
+      off?.();
+    };
+  }, [canSync, teamInbox, refreshMail, onWake]);
+
+  const liveMailToolResults = countMailToolResults(snap);
+  const prevMailToolResults = useRef(0);
+  useEffect(() => {
+    if (liveMailToolResults > prevMailToolResults.current) {
+      void refreshMail();
+    }
+    prevMailToolResults.current = liveMailToolResults;
+  }, [liveMailToolResults, refreshMail]);
+
+  const currentMailItems = canSync
+    ? mailState?.scope === scopeKey
+      ? mailState.items
+      : peekTeamInbox?.({ cityId, owner })?.items
+    : undefined;
+  const hasRunningIncomingMail = Boolean(
+    currentMailItems?.some((item) => item.to === owner && item.from !== owner && item.state === "running"),
+  );
+  useEffect(() => {
+    if (!canSync || !hasRunningIncomingMail) return;
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) void refreshMail();
+    }, RUNNING_MAIL_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [canSync, hasRunningIncomingMail, refreshMail]);
+
+  const actMail = useCallback(
+    async (input: MailActionInput): Promise<{ ok: true } | { ok: false; messageKey: string }> => {
+      if (!canSync || !teamAction) return { ok: false, messageKey: "Couldn’t reach the assistant. Try again." };
+      ++mailGen.current;
+      mailReading.current = false;
+      try {
+        const res = await teamAction({ ...input, cityId, owner, confirmed: true });
+        if (!res.ok) return { ok: false, messageKey: res.error.messageKey };
+        setMailState((prev) => {
+          const list = prev?.scope === scopeKey ? (prev.items ?? []) : (peekTeamInbox?.({ cityId, owner })?.items ?? []);
+          return { scope: scopeKey, items: [res.data, ...list.filter((i) => i.id !== res.data.id)] };
+        });
+        return { ok: true };
+      } catch {
+        return { ok: false, messageKey: "Couldn’t reach the assistant. Try again." };
+      }
+    },
+    [canSync, teamAction, peekTeamInbox, cityId, owner, scopeKey],
+  );
+
+  const dismissCheck = useCallback(
+    (id: string) => {
+      if (!scopeKey) return;
+      setDismissedState((prev) => {
+        const next = new Set(prev?.scope === scopeKey ? prev.ids : []);
+        next.add(id);
+        return { scope: scopeKey, ids: next };
+      });
+    },
+    [scopeKey],
+  );
+
+  const hasOpenWorkRoom = Boolean(openedWorkRoomId);
+  useEffect(() => {
+    const request = ++workGen.current;
+    workReading.current = false;
+    if (!canSync || !workInbox) {
+      retryWorkRef.current = undefined;
+      return;
+    }
+    if (workflowWaiting) {
+      setWorkState({ scope: scopeKey, failed: false });
+      if (!hasOpenWorkRoom) {
+        retryWorkRef.current = undefined;
+        return;
+      }
+      const armTimeout = () =>
+        setTimeout(() => {
+          if (request === workGen.current) setWorkState({ scope: scopeKey, failed: true });
+        }, WORKFLOW_WAIT_TIMEOUT_MS);
+      let timer = armTimeout();
+      retryWorkRef.current = () => {
+        setWorkState({ scope: scopeKey, failed: false });
+        void workInbox({ cityId }).catch(() => undefined);
         clearTimeout(timer);
-        timer = timeout();
+        timer = armTimeout();
       };
       return () => {
-        retryRead.current = undefined;
+        retryWorkRef.current = undefined;
         clearTimeout(timer);
       };
     }
-    retryRead.current = () => {
-      setReadFailed(false);
-      void read();
+
+    const readWork = async () => {
+      if (workReading.current || request !== workGen.current) return;
+      workReading.current = true;
+      try {
+        const res = await workInbox({ cityId }).catch(() => undefined);
+        if (request !== workGen.current) return;
+        setWorkState(res?.ok ? { scope: scopeKey, data: res.data, failed: false } : { scope: scopeKey, failed: true });
+      } finally {
+        workReading.current = false;
+      }
     };
-    void read();
-    const off = onWake?.(read);
+
+    retryWorkRef.current = () => {
+      setWorkState((prev) => (prev?.scope === scopeKey ? { ...prev, failed: false } : { scope: scopeKey, failed: false }));
+      void readWork();
+    };
+    void readWork();
+    const wakeHandler = () => {
+      if (typeof document === "undefined" || !document.hidden) void readWork();
+    };
+    const off = onWake?.(wakeHandler);
+    const intervalMs = hasOpenWorkRoom ? ACTIVE_WORK_ROOM_REFRESH_MS : REVIEW_REFRESH_MS;
     const timer = setInterval(() => {
-      if (!document.hidden) void read();
-    }, 8000);
+      if (typeof document === "undefined" || !document.hidden) void readWork();
+    }, intervalMs);
     return () => {
-      ++generation.current;
-      retryRead.current = undefined;
+      ++workGen.current;
+      workReading.current = false;
+      retryWorkRef.current = undefined;
       off?.();
       clearInterval(timer);
     };
-  }, [refresh, busy, cityId, waiting, onWake]);
+  }, [canSync, workInbox, cityId, scopeKey, workflowWaiting, hasOpenWorkRoom, onWake]);
+
+  const actWork = useCallback(
+    async (input: Omit<WorkIntent, "confirmed">): Promise<{ ok: true; data: WorkInbox } | { ok: false }> => {
+      if (!canSync || !workDecision) return { ok: false };
+      ++workGen.current;
+      workReading.current = false;
+      try {
+        const res = await workDecision({ ...input, confirmed: true });
+        if (!res.ok) return { ok: false };
+        setWorkState({ scope: scopeKey, data: res.data, failed: false });
+        return { ok: true, data: res.data };
+      } catch {
+        return { ok: false };
+      }
+    },
+    [canSync, workDecision, scopeKey],
+  );
+
+  const currentWorkData =
+    canSync && !workflowWaiting ? (workState?.scope === scopeKey ? workState.data : peekWorkInbox?.(cityId)) : undefined;
+  const workFailed = Boolean(canSync && workState?.scope === scopeKey && workState.failed);
+  const dismissedIds = dismissedState?.scope === scopeKey ? dismissedState.ids : undefined;
+
+  const projected = useMemo(
+    () =>
+      projectDemosHandoffs({
+        snap,
+        mailItems: currentMailItems,
+        dismissedCheckIds: dismissedIds,
+        workData: currentWorkData,
+        openedWorkRoomId,
+        focusedEventRef,
+      }),
+    [snap, currentMailItems, dismissedIds, currentWorkData, openedWorkRoomId, focusedEventRef],
+  );
+
+  return {
+    ...projected,
+    workData: currentWorkData,
+    workWaiting: workflowWaiting,
+    workFailed,
+    retryWorkRead: () => retryWorkRef.current?.(),
+    refreshMail,
+    actMail,
+    dismissCheck,
+    actWork,
+  };
+}
+
+export function WorkRoomStage({
+  roomId,
+  data,
+  waiting,
+  failed,
+  onRetry,
+  actWork,
+  snap,
+  names,
+  go,
+  t,
+}: {
+  readonly roomId: string;
+  readonly data: WorkInbox | undefined;
+  readonly waiting: boolean;
+  readonly failed: boolean;
+  readonly onRetry: () => void;
+  readonly actWork: (input: Omit<WorkIntent, "confirmed">) => Promise<{ ok: true; data: WorkInbox } | { ok: false }>;
+  readonly snap: DemosSnapshot;
+  readonly names: NamesSnapshot;
+  readonly go: DemosProps["go"];
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [text, setText] = useState("");
+  const [next, setNext] = useState("");
+  const [approved, setApproved] = useState<string>();
+
+  const room = waiting ? undefined : data?.items.find((item) => item.id === roomId);
+  const source = room?.source;
+  const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
+
   const send = async (action: Decision) => {
-    if (!data || busy || !work) return;
-    const selected = data.items.find((i) => i.id === picked);
-    const consent = action === "consent";
-    if (!consent && !selected?.active) return;
-    ++generation.current;
+    if (!data || !room?.active || busy) return;
     setBusy(true);
     setError("");
     try {
-      const result = await work.workDecision({
+      const res = await actWork({
         action,
-        id: consent ? data.primary : (selected?.taskId ?? ""),
-        confirmed: true,
-        ...(consent ? { enabled: !data.consent } : selected ? { revision: selected.revision } : {}),
+        id: room.taskId,
+        revision: room.revision,
         ...(action === "reply" || action === "return" ? { text: text.trim() } : {}),
         ...(action === "transfer" ? { coordinator: next } : {}),
       });
-      if (!result.ok) {
+      if (!res.ok) {
         setError(t("Review the latest task and try again."));
         return;
       }
-      setData(result.data);
       setText("");
       setNext("");
       setApproved(undefined);
-    } catch {
-      setError(t("Review the latest task and try again."));
     } finally {
       setBusy(false);
     }
   };
-  const room = waiting ? undefined : data?.items.find((i) => i.id === picked);
-  const source = room?.source;
-  const primary = snap.bots.find((b) => b.id === data?.primary);
-  const choose = async () => {
-    setBusy(true);
-    try {
-      const result = await configure({ mainBot: snap.activeBot.id });
-      if (!result.ok) setError(t("Choose a main assistant first."));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const select = (id: string) => {
-    setPicked(id);
-    setApproved(undefined);
-    setText("");
-    setNext("");
-    setError("");
-  };
-  const eventRef = panel.kind === "work" ? (panel.eventRef ?? "") : "";
-  const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
+
   return (
-    <Sheet
-      className="dm-work-sheet"
-      open
-      title={room?.title || t("City Work")}
-      closeLabel={t("Close")}
-      onOpenChange={(value) => {
-        if (!value) close();
-      }}
-      error={readFailed ? t("Couldn’t open city work. Try again.") : error}
-      closable={!busy}
-    >
-      <div className="dm-work">
-        {picked && data && !waiting && !room && (
-          <Button variant="ghost" onClick={() => select("")}>
-            {t("All Chats")}
-          </Button>
-        )}
-        {waiting || !data ? (
-          readFailed ? (
-            <Button onClick={() => retryRead.current?.()}>{t("Retry")}</Button>
-          ) : (
+    <main className="dm-stage dm-room dm-work-stage" data-work-stage={roomId}>
+      <div className="dm-room-log">
+        <div className="dm-room-thread dm-work">
+          {waiting || (!data && !failed) ? (
             <SectionSkeleton label={t("Loading…")} />
-          )
-        ) : !picked ? (
-          <>
-            <WorkProgress data={data} snap={snap} eventRef={eventRef} go={go} t={t} />
-            {!eventRef && (
-              <>
-                <section>
-                  <strong>{t("Main Assistant")}</strong>
-                  {primary ? (
-                    <>
-                      <span>{primary.name}</span>
-                      <label className="dm-work-toggle">
-                        <input type="checkbox" disabled={busy} checked={data.consent} onChange={() => void send("consent")} />
-                        {t("Allow replies using public task materials. The city pays for these replies.")}
-                      </label>
-                    </>
-                  ) : snap.bots.length > 0 ? (
-                    <Button disabled={busy} onClick={() => void choose()}>
-                      {t("Set {name} as Main", { name: snap.activeBot.name })}
-                    </Button>
-                  ) : (
-                    <p>{t("Choose a main assistant first.")}</p>
-                  )}
-                </section>
-                {data.items.length === 0 && <p>{t("No work chats yet.")}</p>}
-                {data.items.map((item) => (
-                  <button className="dm-work-item" type="button" key={item.id} onClick={() => select(item.id)}>
-                    <strong>{item.title}</strong>
-                    <span>{item.active ? t("Open") : t("Closed")}</span>
-                  </button>
+          ) : failed && !data ? (
+            <>
+              <p role="alert">{t("Couldn’t open city work. Try again.")}</p>
+              <div className="dm-work-row">
+                <Button onClick={onRetry}>{t("Retry")}</Button>
+              </div>
+            </>
+          ) : room ? (
+            <>
+              <div className="dm-work-row">
+                <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(room.taskId)}`)}>
+                  {t("Open Task")}
+                </Button>
+                {!room.active ? <span className="dm-badge">{t("Closed")}</span> : null}
+              </div>
+              {!source && room.summary ? <p dir="auto">{room.summary}</p> : null}
+              <section role="log">
+                {room.messages.map((m, index) => (
+                  <article key={JSON.stringify([m.at, index])} data-own={m.role === "human"}>
+                    <strong>
+                      {m.role === "human" && m.name === snap.me
+                        ? t("You")
+                        : m.role === "bot"
+                          ? (snap.bots.find((b) => b.id === m.name && b.scope === "self")?.name ?? m.name)
+                          : m.name}
+                    </strong>
+                    {index === 0 && source ? (
+                      <>
+                        <p>
+                          {source.multiple
+                            ? t("Which slides go with this recording?")
+                            : t("What confirms that these slides match the recording?")}
+                        </p>
+                        {source.titles ? <p>{source.titles}</p> : null}
+                        <p>{t("Approval saves the report and leaves the slides unchanged.")}</p>
+                        {source.href ? (
+                          <div className="dm-work-row">
+                            <Button variant="ghost" onClick={() => go(source.href)}>
+                              {t("Open Recording")}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <p dir="auto">{m.text}</p>
+                    )}
+                  </article>
                 ))}
-              </>
-            )}
-          </>
-        ) : room ? (
-          <>
-            <div className="dm-work-row">
-              <Button variant="ghost" onClick={() => select("")}>
-                {t("All Chats")}
-              </Button>
-              <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(room.taskId)}`)}>
-                {t("Open Task")}
-              </Button>
-              {!room.active && <span>{t("Closed")}</span>}
-            </div>
-            {!source && room.summary && <p>{room.summary}</p>}
-            <section role="log">
-              {room.messages.map((m, index) => (
-                <article key={JSON.stringify([m.at, index])} data-own={m.role === "human"}>
-                  <strong>
-                    {m.role === "human" && m.name === snap.me
-                      ? t("You")
-                      : m.role === "bot"
-                        ? (snap.bots.find((b) => b.id === m.name && b.scope === "self")?.name ?? m.name)
-                        : m.name}
-                  </strong>
-                  {index === 0 && source ? (
-                    <>
-                      <p>
-                        {source.multiple
-                          ? t("Which slides go with this recording?")
-                          : t("What confirms that these slides match the recording?")}
-                      </p>
-                      {source.titles && <p>{source.titles}</p>}
-                      <p>{t("Approval saves the report and leaves the slides unchanged.")}</p>
-                      {source.href && (
-                        <Button variant="ghost" onClick={() => go(source.href)}>
-                          {t("Open Recording")}
-                        </Button>
-                      )}
-                    </>
-                  ) : (
-                    <p>{m.text}</p>
-                  )}
-                </article>
-              ))}
-            </section>
-            {room.active && (
-              <>
-                {approved === "stop" + stamp && <p role="status">{t("Stop this task without changing the recording?")}</p>}
-                <textarea
-                  value={text}
-                  disabled={busy}
-                  aria-label={t("Reply")}
-                  placeholder={t("Reply")}
-                  maxLength={2000}
-                  onChange={(e) => setText(e.currentTarget.value)}
-                />
-                <div className="dm-work-row">
-                  <Button disabled={busy || !text.trim()} onClick={() => void send("reply")}>
-                    {t("Send")}
-                  </Button>
-                  {room.state === "open" && (
-                    <Button disabled={busy} onClick={() => void send("takeover")}>
-                      {t("Take Over")}
-                    </Button>
-                  )}
-                  <Button disabled={busy} onClick={() => (approved === "stop" + stamp ? void send("defer") : setApproved("stop" + stamp))}>
-                    {approved === "stop" + stamp ? t("Confirm Stop") : t("Stop Task")}
-                  </Button>
-                  {room.canReturn && (
-                    <Button disabled={busy || !text.trim()} onClick={() => void send("return")}>
-                      {t("Return")}
-                    </Button>
-                  )}
-                  <Button
-                    variant="primary"
+              </section>
+              {room.active ? (
+                <>
+                  {error ? <p role="alert">{error}</p> : null}
+                  {approved === "stop" + stamp ? <p role="status">{t("Stop this task without changing the recording?")}</p> : null}
+                  <textarea
+                    value={text}
                     disabled={busy}
-                    onClick={() => (approved === stamp ? void send("approve") : setApproved(stamp))}
-                  >
-                    {approved === stamp ? t("Confirm Approval") : t("Approve")}
-                  </Button>
-                </div>
-                {data.coordinators.length > 0 && (
+                    aria-label={t("Reply")}
+                    placeholder={t("Reply")}
+                    maxLength={2000}
+                    onChange={(e) => setText(e.currentTarget.value)}
+                  />
                   <div className="dm-work-row">
-                    <select aria-label={t("Coordinator")} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
-                      <option value="">{t("Choose Coordinator")}</option>
-                      {data.coordinators.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                    <Button disabled={busy || !next} onClick={() => void send("transfer")}>
-                      {t("Transfer")}
+                    <Button disabled={busy || !text.trim()} onClick={() => void send("reply")}>
+                      {t("Reply")}
+                    </Button>
+                    {room.state === "open" ? (
+                      <Button disabled={busy} onClick={() => void send("takeover")}>
+                        {t("Take Over")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => (approved === stamp ? void send("approve") : setApproved(stamp))}
+                    >
+                      {approved === stamp ? t("Confirm Approval") : t("Approve")}
+                    </Button>
+                    {room.canReturn ? (
+                      <Button disabled={busy || !text.trim()} onClick={() => void send("return")}>
+                        {t("Return")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => (approved === "stop" + stamp ? void send("defer") : setApproved("stop" + stamp))}
+                    >
+                      {approved === "stop" + stamp ? t("Confirm Stop") : t("Stop Task")}
                     </Button>
                   </div>
-                )}
-              </>
-            )}
-          </>
-        ) : (
-          <p>{t("This chat is unavailable.")}</p>
-        )}
+                  {data && data.coordinators.length > 0 ? (
+                    <div className="dm-work-row">
+                      <select aria-label={t("Coordinator")} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
+                        <option value="">{t("Choose Coordinator")}</option>
+                        {data.coordinators.map((c) => (
+                          <option key={c} value={c}>
+                            {displayPerson(names, c)}
+                          </option>
+                        ))}
+                      </select>
+                      <Button disabled={busy || !next} onClick={() => void send("transfer")}>
+                        {t("Transfer")}
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : (
+            <p role="status">{t("This chat is unavailable.")}</p>
+          )}
+        </div>
       </div>
-    </Sheet>
+    </main>
+  );
+}
+
+function InlineMailCard({
+  entry,
+  snap,
+  names,
+  actMail,
+  dismissCheck,
+  t,
+}: {
+  readonly entry: RoutedMailItem;
+  readonly snap: DemosSnapshot;
+  readonly names: NamesSnapshot;
+  readonly actMail: (input: MailActionInput) => Promise<{ ok: true } | { ok: false; messageKey: string }>;
+  readonly dismissCheck: (id: string) => void;
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const { item, outgoing } = entry;
+  const selfBots = snap.bots.filter((b) => b.scope === "self");
+  const primaryId = resolvePrimaryBotId(snap);
+  const [chosenBot, setChosenBot] = useState(primaryId);
+  const [reply, setReply] = useState(item.answer);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setReply(item.answer);
+  }, [item.answer]);
+
+  const run = async (input: MailActionInput) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await actMail(input);
+      if (!res.ok) setError(t(res.messageKey));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kindLabel = item.kind === "ask" ? t("Question") : item.kind === "handoff" ? t("Handoff") : t("Message");
+  const peerText =
+    item.from === item.to
+      ? (selfBots.find((b) => b.id === item.bot)?.name ?? "")
+      : `${outgoing ? t("To") : t("From")} · ${displayPerson(names, outgoing ? item.to : item.from)}`;
+
+  return (
+    <article className="dm-control-card" data-handoff-mail={item.id} data-mail-state={item.state}>
+      <div className="dm-work-row">
+        <strong>{kindLabel}</strong>
+        {peerText ? (
+          <small>
+            <bdi>{peerText}</bdi>
+          </small>
+        ) : null}
+      </div>
+      <p dir="auto">{item.text}</p>
+      {error ? <p role="alert">{error}</p> : null}
+      {item.state === "draft" ? (
+        <div className="dm-work-row">
+          <Button variant="primary" disabled={busy} onClick={() => void run({ id: item.id, action: "approve" })}>
+            {t("Send")}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void run({ id: item.id, action: "withdraw" })}>
+            {t("Withdraw")}
+          </Button>
+        </div>
+      ) : item.state === "pending" ? (
+        <>
+          {selfBots.length > 1 ? (
+            <select aria-label={t("Bot")} value={chosenBot} disabled={busy} onChange={(e) => setChosenBot(e.target.value)}>
+              {selfBots.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {botTitleOf(b, t)}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <div className="dm-work-row">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => void run({ id: item.id, action: "accept", ...(chosenBot ? { bot: chosenBot } : {}) })}
+            >
+              {t("Accept")}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void run({ id: item.id, action: "decline" })}>
+              {t("Decline")}
+            </Button>
+          </div>
+        </>
+      ) : item.state === "ready" ? (
+        <>
+          <textarea
+            dir="auto"
+            aria-label={t("Reply")}
+            maxLength={16000}
+            value={reply}
+            disabled={busy}
+            onChange={(e) => setReply(e.target.value)}
+          />
+          <div className="dm-work-row">
+            <Button
+              variant="primary"
+              disabled={busy || !reply.trim() || reply.length > 16000}
+              onClick={() => void run({ id: item.id, action: "reply", text: reply.trim() })}
+            >
+              {t("Send Reply")}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void run({ id: item.id, action: "decline" })}>
+              {t("Decline")}
+            </Button>
+          </div>
+        </>
+      ) : item.state === "check" ? (
+        <>
+          <p dir="auto">{t("Check the job and charges before retrying.")}</p>
+          <div className="dm-work-row">
+            <Button variant="ghost" disabled={busy} onClick={() => dismissCheck(item.id)}>
+              {t("Dismiss")}
+            </Button>
+          </div>
+        </>
+      ) : null}
+    </article>
+  );
+}
+
+function InlineEscalatedTaskCard({
+  task,
+  coordinators,
+  names,
+  actWork,
+  go,
+  t,
+}: {
+  readonly task: WorkInbox["tasks"][number];
+  readonly coordinators: readonly string[];
+  readonly names: NamesSnapshot;
+  readonly actWork: (input: Omit<WorkIntent, "confirmed">) => Promise<{ ok: true; data: WorkInbox } | { ok: false }>;
+  readonly go: DemosProps["go"];
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [nextCoord, setNextCoord] = useState("");
+  const [confirmStamp, setConfirmStamp] = useState<string>();
+  const stamp = `${task.id}:${task.revision}`;
+
+  const decide = async (action: "approve" | "defer" | "transfer") => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await actWork({
+        action,
+        id: task.id,
+        revision: task.revision,
+        ...(action === "transfer" ? { coordinator: nextCoord } : {}),
+      });
+      if (!res.ok) {
+        setError(t("Review the latest task and try again."));
+        return;
+      }
+      setConfirmStamp(undefined);
+      setNextCoord("");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stageLabel = task.stage === "Delivery" ? t("Delivery") : task.stage === "Review" ? t("Review") : task.stage;
+  const metaLine = [...task.contributors, task.agent, task.stage !== task.agent ? stageLabel : ""].filter(Boolean).join(" · ");
+
+  return (
+    <article className="dm-control-card" data-handoff-task={task.id}>
+      <div className="dm-work-row">
+        <strong dir="auto">{task.title}</strong>
+        <span className="dm-badge" data-tone="warn">
+          {cityWorkStatus(t, task.status)}
+        </span>
+      </div>
+      {metaLine ? <small dir="auto">{metaLine}</small> : null}
+      {task.summary ? <p dir="auto">{task.summary}</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
+      {confirmStamp === `stop:${stamp}` ? <p role="status">{t("Stop this task without changing the recording?")}</p> : null}
+      <div className="dm-work-row">
+        <Button
+          variant="primary"
+          disabled={busy}
+          onClick={() => (confirmStamp === `approve:${stamp}` ? void decide("approve") : setConfirmStamp(`approve:${stamp}`))}
+        >
+          {confirmStamp === `approve:${stamp}` ? t("Confirm Approval") : t("Approve")}
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => (confirmStamp === `stop:${stamp}` ? void decide("defer") : setConfirmStamp(`stop:${stamp}`))}
+        >
+          {confirmStamp === `stop:${stamp}` ? t("Confirm Stop") : t("Stop Task")}
+        </Button>
+        <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
+          {t("Open Board")}
+        </Button>
+      </div>
+      {coordinators.length > 0 ? (
+        <div className="dm-work-row">
+          <select aria-label={t("Coordinator")} value={nextCoord} onChange={(e) => setNextCoord(e.currentTarget.value)}>
+            <option value="">{t("Choose Coordinator")}</option>
+            {coordinators.map((c) => (
+              <option key={c} value={c}>
+                {displayPerson(names, c)}
+              </option>
+            ))}
+          </select>
+          <Button disabled={busy || !nextCoord} onClick={() => void decide("transfer")}>
+            {t("Transfer")}
+          </Button>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+export function renderInlineBotHandoffCards({
+  snap,
+  names,
+  primaryBotId,
+  mailItems,
+  roomlessTasks,
+  editorialItems,
+  focusedEventRef,
+  coordinators,
+  actMail,
+  dismissCheck,
+  actWork,
+  go,
+  t,
+}: {
+  readonly snap: DemosSnapshot;
+  readonly names: NamesSnapshot;
+  readonly primaryBotId: string;
+  readonly mailItems: readonly RoutedMailItem[];
+  readonly roomlessTasks: readonly WorkInbox["tasks"][number][];
+  readonly editorialItems: readonly WorkInbox["editorial"][number][];
+  readonly focusedEventRef?: string | undefined;
+  readonly coordinators: readonly string[];
+  readonly actMail: (input: MailActionInput) => Promise<{ ok: true } | { ok: false; messageKey: string }>;
+  readonly dismissCheck: (id: string) => void;
+  readonly actWork: (input: Omit<WorkIntent, "confirmed">) => Promise<{ ok: true; data: WorkInbox } | { ok: false }>;
+  readonly go: DemosProps["go"];
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const isPrimary = snap.activeBot.id === primaryBotId;
+  const tasks = isPrimary ? roomlessTasks : [];
+  const recaps = isPrimary && snap.me ? assignedRecaps(snap.libraryTasks, snap.me, primaryBotId) : [];
+  const recapEvents = new Set(recaps.map((r) => r.event));
+  const editorial = isPrimary ? editorialItems.filter((item) => !recapEvents.has(item.event) || item.event === focusedEventRef) : [];
+
+  if (!mailItems.length && !tasks.length && !editorial.length) return null;
+
+  return (
+    <div className="dm-handoff-list dm-work">
+      {mailItems.map((entry) => (
+        <InlineMailCard
+          key={`${entry.item.id}:${entry.item.state}`}
+          entry={entry}
+          snap={snap}
+          names={names}
+          actMail={actMail}
+          dismissCheck={dismissCheck}
+          t={t}
+        />
+      ))}
+      {tasks.map((task) => (
+        <InlineEscalatedTaskCard
+          key={`${task.id}:${task.revision}:${task.status}`}
+          task={task}
+          coordinators={coordinators}
+          names={names}
+          actWork={actWork}
+          go={go}
+          t={t}
+        />
+      ))}
+      {editorial.map((item) => (
+        <article key={item.event} className="dm-control-card" data-handoff-editorial={item.event}>
+          <div className="dm-work-row">
+            <strong dir="auto">{item.title}</strong>
+            <span className="dm-badge" data-tone="warn">
+              {cityWorkStatus(t, item.assignment)}
+            </span>
+          </div>
+          <div className="dm-work-row">
+            {item.href ? (
+              <Button variant="primary" onClick={() => go(item.href)}>
+                {t("Open Archive")}
+              </Button>
+            ) : null}
+            <Button variant="ghost" onClick={() => go("/board")}>
+              {t("Open Board")}
+            </Button>
+          </div>
+        </article>
+      ))}
+    </div>
   );
 }

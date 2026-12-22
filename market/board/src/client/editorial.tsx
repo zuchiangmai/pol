@@ -66,7 +66,7 @@ export function Editorial({ panel, open }: { panel: Panel; open: (id: string) =>
                     </Evidence>
                   ) : null}
                   {assistant ? (
-                    <Evidence go={go} href={`/demos?work=1&eventRef=${encodeURIComponent(item.event)}`}>
+                    <Evidence go={go} href={`/demos?eventRef=${encodeURIComponent(item.event)}`}>
                       {t("Open Assistant")}
                     </Evidence>
                   ) : null}

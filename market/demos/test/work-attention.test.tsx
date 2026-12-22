@@ -45,10 +45,10 @@ function snapshot(status: string, room = true) {
     board: {
       city,
       me,
-      coordinators: [me],
+      coordinators: [me, "did:zu:backup"],
       primary: room ? "pol" : "",
       consent: true,
-      agents: [],
+      agents: [{ id: "slides", name: "Slides", status: "active" }],
       tasks: [task, { ...task, id: "two", roomId: "", owner: "other", status: "waiting_review" }],
       editorial: [],
       rooms: room
@@ -59,7 +59,7 @@ function snapshot(status: string, room = true) {
               taskId: "one",
               bot: "pol",
               state: status === "consulting" ? "open" : "waiting_review",
-              messages: [{ author: "agent", role: "agent", text: "Which version?", at: 1 }],
+              messages: [{ author: "slides", role: "agent", text: "Which version?", at: 1 }],
             },
           ]
         : [],
@@ -67,7 +67,7 @@ function snapshot(status: string, room = true) {
   };
 }
 
-async function setup(read: FakeService, agent?: FakeService) {
+async function setup(read: FakeService, agent?: FakeService, route = "/demos") {
   await applyLanguages(["en"]);
   const device = start(demos, { me, city, roles: ["coordinator"], services: { workflow: read, ...(agent ? { agent } : {}) } });
   await device.settle();
@@ -81,82 +81,172 @@ async function setup(read: FakeService, agent?: FakeService) {
   await root.use(renderer);
   await root.use(locale);
   const frame = await framed(root);
+  root.layout.page({ key: "demos", exact: ["/demos"], prefixes: ["/demos/"], title: () => undefined });
   await root.use(client);
   await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.demos", model) }, "demos"));
   await vi.waitFor(() => expect(hasMainEntry(root, "demos")).toBe(true));
-  frame.open("demos");
+  root.layout.go(route);
   const { box } = frame;
-  await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).toBeTruthy());
-  return { device, box, badge: () => box.querySelector<HTMLButtonElement>(".dm-mast .dm-work-notice") };
+  await vi.waitFor(() => expect(box.querySelector(".dm-dock")).toBeTruthy());
+  const attentionOn = (selector: string) => box.querySelector(`${selector} .dm-dock-dot[data-presence="attention"]`);
+  return { device, model, root, frame, box, attentionOn };
 }
 
-test("a human review reaches the closed workspace without exposing messages or alerting for Bot traffic", async () => {
+test("silent consulting stays out of the sidebar, while an escalated work room appears in Groups with attention and opens in the main stage", async () => {
   let data = snapshot("consulting");
-  const read = vi.fn(async () => data);
-  const { box, badge } = await setup(read);
+  const acts: ValueMap[] = [];
+  const read = vi.fn(async (method: string, input: ValueMap): Promise<ValueMap> => {
+    if (method === "act") {
+      acts.push(input);
+      data = snapshot("completed", false);
+    }
+    return data;
+  });
+  const { box, attentionOn } = await setup(read);
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  expect(badge()).toBeNull();
+
+  expect(box.querySelector(".dm-mast .dm-work-notice")).toBeNull();
+  expect(box.querySelector(".dm-dock-foot [aria-label='Assistant Inbox'], .dm-dock-foot [aria-label='City Work']")).toBeNull();
+  expect(box.querySelector("[data-work-room-id='talk']")).toBeNull();
+  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
+  expect(box.textContent).not.toContain("Which version?");
+
   data = snapshot("waiting_review");
   window.dispatchEvent(new Event("focus"));
-  await vi.waitFor(() => expect(badge()?.textContent).toBe("1"));
+  const roomTile = await vi.waitFor(() => {
+    const el = box.querySelector<HTMLButtonElement>("[data-work-room-id='talk']");
+    if (!el) throw new Error("Missing escalated work room row");
+    return el;
+  });
+  expect(attentionOn("[data-work-room-id='talk']")).not.toBeNull();
+  expect(roomTile.textContent).toContain("Compare slides");
+  expect(roomTile.textContent).toContain("Needs attention");
   expect(box.textContent).not.toContain("Which version?");
-  expect(box.textContent).not.toContain("Compare slides");
-  expect(document.querySelector(".dm-work")).toBeNull();
-  badge()?.click();
-  await vi.waitFor(() => expect(document.querySelector(".dm-work")?.textContent).toContain("Which version?"));
-  expect(badge()).toBeNull();
+
+  roomTile.click();
+  const stage = await vi.waitFor(() => {
+    const el = box.querySelector<HTMLElement>("[data-work-stage='talk']");
+    if (!el) throw new Error("Missing work room stage");
+    return el;
+  });
+  expect(document.querySelector(".ui-sheet")).toBeNull();
+  expect(stage.textContent).toContain("Which version?");
+
+  const approveBtn = Array.from(stage.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Approve");
+  expect(approveBtn).toBeDefined();
+  approveBtn?.click();
+  expect(acts).toHaveLength(0);
+  const confirmBtn = await vi.waitFor(() => {
+    const el = Array.from(stage.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Confirm Approval");
+    if (!el) throw new Error("Missing confirm approval");
+    return el;
+  });
+  confirmBtn.click();
+  await vi.waitFor(() => expect(acts).toMatchObject([{ action: "approve", id: "one", revision: 2, confirmed: true }]));
 });
 
-test("a review with no primary assistant opens the work list, including the assigned task", async () => {
-  const { badge } = await setup(async () => snapshot("waiting_review", false));
-  await vi.waitFor(() => expect(badge()?.textContent).toBe("1"));
-  badge()?.click();
-  await vi.waitFor(() => expect(document.querySelector(".dm-work .dm-work-feed")?.textContent).toContain("Compare slides"));
+test("a roomless escalated task renders an inline decision card in mainBot chat without blocking the composer and lights attention on mainBot", async () => {
+  let data = snapshot("waiting_review", false);
+  const acts: ValueMap[] = [];
+  const { box, attentionOn } = await setup(async (method, input) => {
+    if (method === "act") {
+      acts.push(input);
+      data = snapshot("completed", false);
+    }
+    return data;
+  });
+
+  const card = await vi.waitFor(() => {
+    const el = box.querySelector<HTMLElement>("[data-handoff-task='one']");
+    if (!el) throw new Error("Missing inline task card");
+    return el;
+  });
+  expect(attentionOn("[data-bot-id='pol']")).not.toBeNull();
+  expect(card.textContent).toContain("Compare slides");
+  expect(card.textContent).toContain("Conflicting sources");
+
+  const composer = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  expect(composer).not.toBeNull();
+  expect(composer?.disabled).toBe(false);
+
+  const approve = Array.from(card.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Approve");
+  approve?.click();
+  expect(acts).toHaveLength(0);
+  const confirm = await vi.waitFor(() => {
+    const el = Array.from(card.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Confirm Approval");
+    if (!el) throw new Error("Missing confirm");
+    return el;
+  });
+  confirm.click();
+  await vi.waitFor(() => expect(acts).toMatchObject([{ action: "approve", id: "one", revision: 2, confirmed: true }]));
+  await vi.waitFor(() => expect(box.querySelector("[data-handoff-task='one']")).toBeNull());
+  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
 });
 
-test("only actionable editorial assignments count, and a disconnected workflow clears the badge quietly", async () => {
-  const { board } = snapshot("needs_attention", false);
-  const event = { event: "one", title: "Talk", owner: me, href: "", replay: "ready", assignment: "review", canOpen: true, updatedAt: 4 };
+test("only actionable editorial assignments light mainBot attention, ?eventRef selects mainBot, and a disconnected workflow clears quietly", async () => {
+  const { board } = snapshot("completed", false);
+  const event = {
+    event: "ev-one",
+    title: "Neighborhood Talk",
+    owner: me,
+    href: "/archive/e/talk",
+    replay: "ready",
+    assignment: "review",
+    canOpen: true,
+    updatedAt: 4,
+  };
   const read = vi.fn(
     async (): Promise<ValueMap> => ({
       board: {
         ...board,
         editorial: [
           event,
-          { ...event, event: "two", owner: "other" },
-          { ...event, event: "three", canOpen: false },
-          { ...event, event: "four", assignment: "writing" },
+          { ...event, event: "two", title: "Other host", owner: "other", canOpen: false },
+          { ...event, event: "three", title: "Writing", assignment: "writing" },
         ],
       },
     }),
   );
-  const { badge, box } = await setup(read);
-  await vi.waitFor(() => expect(badge()?.textContent).toBe("2"));
+  const { model, device, root, box, attentionOn } = await setup(read);
+  await model.commands.saveBot.run({ id: "writer", name: "Writer" });
+  await model.commands.configure.run({ bot: "writer", mainBot: "pol" });
+  await device.settle();
+
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).not.toBeNull());
+  expect(attentionOn("[data-bot-id='writer']")).toBeNull();
+  expect(box.querySelector("[data-handoff-editorial]")).toBeNull();
+
+  root.layout.go("/demos?eventRef=ev-one");
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol"));
+  await vi.waitFor(() => expect(box.querySelector("[data-handoff-editorial='ev-one']")?.textContent).toContain("Neighborhood Talk"));
+  expect(box.textContent).not.toContain("Other host");
+  expect(box.textContent).not.toContain("Writing");
+
   read.mockRejectedValue(new Error("unavailable"));
   window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(badge()).toBeNull());
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).toBeNull());
+  expect(box.querySelector("[data-handoff-editorial]")).toBeNull();
   expect(box.textContent).not.toContain("Couldn’t open city work");
-  expect(document.querySelector(".dm-work")).toBeNull();
 });
 
 test("late responses from another account or another city cannot request attention", async () => {
   const pending = deferred<ValueMap>();
   const read = vi.fn(async (): Promise<ValueMap> => pending.promise);
-  const { device, badge, box } = await setup(read);
+  const { device, attentionOn, box } = await setup(read);
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   device.as("did:zu:other", []);
   await device.settle();
   await vi.waitFor(() => expect(box.textContent).toContain("Only coordinators can use Assistant."));
-  pending.resolve(snapshot("waiting_review"));
+  pending.resolve(snapshot("waiting_review", false));
   await device.settle();
-  expect(badge()).toBeNull();
+  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
   device.as(me, ["coordinator"]);
-  const stale = snapshot("waiting_review");
+  const stale = snapshot("waiting_review", false);
   stale.board.city = "did:zu:another";
   read.mockResolvedValue(stale);
   await device.settle();
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  expect(badge()).toBeNull();
+  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
 });
 
 test("a foreground chat sees new and resolved reviews without polling in the background or stacking slow reads", async () => {
@@ -169,7 +259,7 @@ test("a foreground chat sees new and resolved reviews without polling in the bac
     visible.mockRestore();
   });
   const read = vi.fn(async () => snapshot("consulting"));
-  const { badge } = await setup(read);
+  const { attentionOn } = await setup(read);
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   visible.mockReturnValue(true);
   await vi.advanceTimersByTimeAsync(60_000);
@@ -179,11 +269,11 @@ test("a foreground chat sees new and resolved reviews without polling in the bac
   read.mockReturnValueOnce(slow.promise);
   await vi.advanceTimersByTimeAsync(120_000);
   expect(read).toHaveBeenCalledTimes(2);
-  slow.resolve(snapshot("waiting_review"));
-  await vi.waitFor(() => expect(badge()?.textContent).toBe("1"));
+  slow.resolve(snapshot("waiting_review", false));
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).not.toBeNull());
   read.mockResolvedValue(snapshot("completed", false));
   await vi.advanceTimersByTimeAsync(60_000);
-  await vi.waitFor(() => expect(badge()).toBeNull());
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).toBeNull());
 });
 
 test("only a verified request in the owner's private conversation can show a result, refresh or unfollow", async () => {
@@ -192,7 +282,7 @@ test("only a verified request in the owner's private conversation can show a res
   const key = { job, id, bot: "pol", cityId: city };
   const receipt = { job, id, service: "translation", status: "queued", language: "th", href: "https://example.invalid/", updatedAt: 2 };
   const events = [
-    { seq: 1, at: 1, kind: "user", data: JSON.stringify({ inChat: true, text: "Please add Thai subtitles." }) },
+    { seq: 1, at: 1, kind: "user", data: JSON.stringify({ inChat: true, text: "Add Thai subtitles." }) },
     { seq: 2, at: 2, kind: "tool_result", data: JSON.stringify({ tool: "pol_archive_translate", callId: "call", result: { receipt } }) },
     { seq: 3, at: 3, kind: "done", data: JSON.stringify({ verified: true, text: "Requested." }) },
   ];
@@ -204,7 +294,7 @@ test("only a verified request in the owner's private conversation can show a res
   const { device, box } = await setup(rpc, async (method): Promise<ValueMap> => {
     if (method === "state") return { key: "ok" };
     if (method === "get") return { job, bot: "pol", owner: me, steps: 1, tokens: 5, state: "done", text: "Requested.", events };
-    return { jobs: [], bots: [], memories: [], routines: [] };
+    return { jobs: [], bots: [], memories: [], routines: [], items: [] };
   });
   const { commands } = device.model<DemosModel>("demos");
   expect(rpc.mock.calls.some(([method]) => method === "progress")).toBe(false);
@@ -243,7 +333,7 @@ test("only a verified request in the owner's private conversation can show a res
   expect(line()).toBeNull();
 });
 
-test("reopening city work renders SWR-cached items immediately while per-bot composer drafts persist in localStorage and clear on send", async () => {
+test("reopening demos renders SWR-cached escalated work rooms immediately while per-bot composer drafts persist in localStorage and clear on send", async () => {
   localStorage.clear();
   onTestFinished(() => {
     localStorage.clear();
@@ -253,10 +343,10 @@ test("reopening city work renders SWR-cached items immediately while per-bot com
   const read: FakeService = async () => {
     readCount += 1;
     if (readCount >= 2) return slowReload.promise;
-    return snapshot("waiting_review", false);
+    return snapshot("waiting_review", true);
   };
   let started = 0;
-  const { device, box, badge } = await setup(read, async (method): Promise<ValueMap> => {
+  const { device, root, box, attentionOn } = await setup(read, async (method): Promise<ValueMap> => {
     if (method === "state") return { key: "ok" };
     if (method === "start") {
       started += 1;
@@ -265,14 +355,21 @@ test("reopening city work renders SWR-cached items immediately while per-bot com
     if (method === "get") {
       return { job: "j_1", bot: "pol", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
     }
-    return { jobs: [], bots: [], memories: [], routines: [] };
+    return { jobs: [], bots: [], memories: [], routines: [], items: [] };
   });
-  await vi.waitFor(() => expect(badge()?.textContent).toBe("1"));
-  badge()?.click();
-  await vi.waitFor(() => expect(document.querySelector(".dm-work .dm-work-feed")?.textContent).toContain("Compare slides"));
-  expect(document.querySelector(".dm-work [aria-busy='true']")).toBeNull();
-  slowReload.resolve(snapshot("waiting_review", false));
+  root.layout.page({ key: "away", exact: ["/away"], title: () => undefined });
+  await vi.waitFor(() => expect(attentionOn("[data-work-room-id='talk']")).not.toBeNull());
 
+  root.layout.go("/away");
+  await vi.waitFor(() => expect(box.querySelector(".dm-dock")).toBeNull());
+
+  root.layout.go("/demos?room=talk");
+  await vi.waitFor(() => expect(box.querySelector("[data-work-stage='talk']")?.textContent).toContain("Which version?"));
+  expect(box.querySelector("[data-work-room-id='talk']")?.textContent).toContain("Compare slides");
+  expect(box.querySelector("[data-work-stage='talk'] [aria-busy='true']")).toBeNull();
+  slowReload.resolve(snapshot("waiting_review", true));
+
+  root.layout.go("/demos");
   const { commands } = device.model<DemosModel>("demos");
   expect((await commands.saveBot.run({ id: "writer", name: "Writer" })).ok).toBe(true);
   expect((await commands.configure.run({ bot: "pol" })).ok).toBe(true);

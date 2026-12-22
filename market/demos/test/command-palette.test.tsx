@@ -109,6 +109,8 @@ test("Cmd+K opens the frameless Command Palette, renders GroupAvatar and 1..9 sh
   });
 
   expect(palette.querySelector(".dm-sheet-head, .dm-sheet-foot")).toBeNull();
+  expect(palette.querySelector('[data-palette-action="inbox"], [data-palette-action="city-work"]')).toBeNull();
+  expect(box.querySelector('.dm-dock-foot [aria-label="Assistant Inbox"], .dm-dock-foot [aria-label="City Work"]')).toBeNull();
   const searchInput = palette.querySelector<HTMLInputElement>('input[type="search"]');
   expect(searchInput?.placeholder).toBe("Search bots, chats, settings…");
   expect(document.activeElement).toBe(searchInput);
@@ -301,6 +303,13 @@ test("actions, settings tabs, searchable Connect Apps with skills, and zh-Hans l
   });
   const mainSelect = settingsDialog.querySelector<HTMLSelectElement>('select[aria-label="Main Bot"]');
   expect(mainSelect).not.toBeNull();
+  const consentSwitch = settingsDialog.querySelector<HTMLButtonElement>('[data-settings-work-consent="true"]');
+  expect(consentSwitch).not.toBeNull();
+  expect(consentSwitch?.getAttribute("aria-checked")).toBe("false");
+  consentSwitch?.click();
+  await vi.waitFor(() =>
+    expect(device.calls.some((c) => c.service === "workflow" && c.call === "act" && c.input.action === "consent")).toBe(true),
+  );
   if (mainSelect) {
     mainSelect.value = "garden-helper";
     mainSelect.dispatchEvent(new Event("change", { bubbles: true }));

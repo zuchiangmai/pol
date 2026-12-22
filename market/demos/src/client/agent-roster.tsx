@@ -1,8 +1,11 @@
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch, projectDockSidebarBots } from "../bots.ts";
+import type { GroupChat } from "../group-chat.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
-import { BotAvatar, taskFaceState } from "./bot-avatar.tsx";
+import { deriveOwnerInitials } from "../palette-model.ts";
+import type { VisibleWorkRoom } from "../work.ts";
+import { BotAvatar, GroupAvatar, taskFaceState } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./bot-lifecycle.css";
@@ -15,23 +18,30 @@ interface AgentRosterProps {
   readonly onResize: (width: number | undefined) => void;
   readonly onConnectApps: () => void;
   readonly activeBot: DemosBot;
+  readonly activeGroupId?: string | undefined;
+  readonly activeWorkRoomId?: string | undefined;
   readonly bots: readonly DemosBot[];
   readonly locked: boolean;
   readonly onDeleteBot: (id: string) => void;
   readonly pinnedBots: readonly string[];
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
+  readonly attentionBots?: ReadonlySet<string> | undefined;
   readonly botOrder: readonly string[];
   readonly mainBot?: string;
   readonly botGroups?: Readonly<Record<string, string>>;
-  readonly onInbox?: (() => void) | undefined;
-  readonly onCityWork?: (() => void) | undefined;
+  readonly groups?: readonly GroupChat[] | undefined;
+  readonly groupChatEnabled?: boolean | undefined;
+  readonly workRooms?: readonly VisibleWorkRoom[] | undefined;
+  readonly ownerDisplay?: string | undefined;
   readonly currentDraft: string;
   readonly draftsByBot: Readonly<Record<string, string>>;
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
+  readonly onSelectGroup?: ((groupId: string) => void) | undefined;
+  readonly onSelectWorkRoom?: ((roomId: string) => void) | undefined;
   readonly onDuplicateBot: (bot: DemosBot) => void;
   readonly onCreateBot: (replaceSourceBotId?: string) => void;
   readonly onSetAllAgentsOpen: (open: boolean) => void;
@@ -57,19 +67,22 @@ function resolveBotPresence(
   botId: string,
   status: DemosBotStatus | undefined,
   tasks: readonly DemosTaskSummary[],
+  extraAttention = false,
 ): {
   readonly presence: PresenceTone;
   readonly unread: number;
   readonly needsApproval: boolean;
+  readonly needsAttention: boolean;
   readonly running: boolean;
   readonly summary?: string;
 } {
   const botTasks = tasks.filter((tk) => tk.bot === botId);
   const needsApproval = status?.state === "waiting_approval" || botTasks.some((tk) => tk.state === "waiting_approval");
+  const needsAttention = needsApproval || extraAttention;
   const isRunning =
     status?.state === "running" || status?.state === "queued" || botTasks.some((tk) => tk.state === "running" || tk.state === "queued");
   const unread = status?.unread ?? 0;
-  const presence: PresenceTone = needsApproval ? "attention" : isRunning || unread > 0 ? "active" : "idle";
+  const presence: PresenceTone = needsAttention ? "attention" : isRunning || unread > 0 ? "active" : "idle";
   const latest = botTasks.reduce<DemosTaskSummary | undefined>(
     (prev, task) => (!prev || task.updatedAt > prev.updatedAt ? task : prev),
     undefined,
@@ -83,6 +96,7 @@ function resolveBotPresence(
     presence,
     unread,
     needsApproval,
+    needsAttention,
     running: isRunning,
     ...(summary ? { summary } : {}),
   };
@@ -384,23 +398,30 @@ export function AgentRosterDock({
   toolsInHeader,
   onConnectApps,
   activeBot,
+  activeGroupId,
+  activeWorkRoomId,
   bots,
   locked,
   onDeleteBot,
   pinnedBots,
   hiddenBots,
   unreadBots,
+  attentionBots,
   botOrder,
   mainBot,
   botGroups = {},
-  onCityWork,
-  onInbox,
+  groups: personalGroups,
+  groupChatEnabled = false,
+  workRooms,
+  ownerDisplay,
   currentDraft,
   draftsByBot,
   botStatuses,
   tasks,
   configure,
   onSelectBot,
+  onSelectGroup,
+  onSelectWorkRoom,
   onDuplicateBot,
   onCreateBot,
   onSetAllAgentsOpen,
@@ -409,6 +430,7 @@ export function AgentRosterDock({
 }: AgentRosterProps): ReactNode {
   const draggingWidth = useRef<number | undefined>(undefined);
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [groupsCollapsed, setGroupsCollapsed] = useState(false);
   const drag = useRef<{ x: number; y: number; bot: string } | null>(null);
   const [drop, setDrop] = useState<{ bot?: string; group: string; after?: boolean } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -496,12 +518,12 @@ export function AgentRosterDock({
   const renderDockButton = (bot: DemosBot): ReactNode => {
     const title = botTitleOf(bot, t);
     const tone = agentToneOf(bot);
-    const isCurrent = activeBot.id === bot.id;
+    const isCurrent = !activeGroupId && !activeWorkRoomId && activeBot.id === bot.id;
     const isPinned = pinnedSet.has(bot.id);
     const isManualUnread = unreadSet.has(bot.id);
     const draft = draftTextForBot(bot.id);
     const isMenuOpen = contextMenu?.botId === bot.id;
-    const meta = resolveBotPresence(bot.id, botStatuses[bot.id], tasks);
+    const meta = resolveBotPresence(bot.id, botStatuses[bot.id], tasks, Boolean(attentionBots?.has(bot.id)));
 
     const settled = taskFaceState(botStatuses[bot.id]?.state);
     const state = meta.needsApproval ? "waiting" : meta.running ? (settled === "thinking" ? "thinking" : "working") : settled;
@@ -601,7 +623,9 @@ export function AgentRosterDock({
       >
         <span className="dm-dock-avatar" data-tone={tone}>
           <BotAvatar bot={bot} state={state} className="dm-dock-bot-svg" />
-          {meta.unread > 0 ? (
+          {meta.presence === "attention" ? (
+            <span className="dm-dock-dot" data-presence="attention" />
+          ) : meta.unread > 0 ? (
             <span className="dm-dock-unread">{meta.unread > 9 ? "9+" : meta.unread}</span>
           ) : isManualUnread ? (
             <span className="dm-dock-unread-dot" data-unread-dot="true" />
@@ -613,9 +637,9 @@ export function AgentRosterDock({
         {bot.pending ? <Unsent pending={true} /> : null}
         <span className="dm-dock-label">
           <span dir="auto">{title}</span>
-          {!isPinned && (draft || meta.summary) ? (
+          {!isPinned && (draft || meta.needsAttention || meta.summary) ? (
             <span className="dm-dock-snippet" data-draft={draft ? "true" : undefined} dir="auto">
-              {draft ? `${t("Draft:")} ${draft}` : meta.summary}
+              {draft ? `${t("Draft:")} ${draft}` : meta.needsAttention ? t("Needs attention") : meta.summary}
             </span>
           ) : null}
         </span>
@@ -634,8 +658,10 @@ export function AgentRosterDock({
 
   const previewBot = hovered && !contextMenu ? bots.find((b) => b.id === hovered.botId) : undefined;
   const previewDraft = previewBot ? draftTextForBot(previewBot.id) : "";
-  const previewMeta = previewBot ? resolveBotPresence(previewBot.id, botStatuses[previewBot.id], tasks) : undefined;
-  const previewSnippet = previewMeta?.summary;
+  const previewMeta = previewBot
+    ? resolveBotPresence(previewBot.id, botStatuses[previewBot.id], tasks, Boolean(attentionBots?.has(previewBot.id)))
+    : undefined;
+  const previewSnippet = previewMeta?.needsAttention ? t("Needs attention") : previewMeta?.summary;
 
   const menuBot = contextMenu ? bots.find((b) => b.id === contextMenu.botId) : undefined;
   const menuBotPinned = menuBot ? pinnedSet.has(menuBot.id) : false;
@@ -744,27 +770,100 @@ export function AgentRosterDock({
                 </div>
               );
             })}
+            {(workRooms?.length ?? 0) > 0 || (groupChatEnabled && (personalGroups?.length ?? 0) > 0) ? (
+              <div className="dm-dock-section" data-dock-section="groups">
+                <button
+                  type="button"
+                  className="dm-dock-heading"
+                  aria-expanded={!groupsCollapsed}
+                  onClick={() => setGroupsCollapsed((prev) => !prev)}
+                >
+                  <DrawerIcon icon="chevron" />
+                  <span dir="auto">{t("Groups")}</span>
+                </button>
+                <div className="dm-dock-members">
+                  {(workRooms ?? []).map(({ room: wr, needsAttention }) => {
+                    const memberBot = wr.bot ? bots.find((b) => b.scope === "self" && b.id === wr.bot) : undefined;
+                    const memberBots = memberBot ? [memberBot] : [];
+                    const initials = deriveOwnerInitials(ownerDisplay, wr.title);
+                    const lastMsg = wr.messages.at(-1)?.text.replace(/\s+/g, " ").trim().slice(0, 120);
+                    const snippet = needsAttention ? t("Needs attention") : lastMsg;
+                    return (
+                      <button
+                        key={`work-room:${wr.id}`}
+                        type="button"
+                        className="dm-dock-tile"
+                        data-work-room-id={wr.id}
+                        data-pinned="false"
+                        aria-current={activeWorkRoomId === wr.id ? "true" : "false"}
+                        aria-label={wr.title}
+                        onClick={() => {
+                          setHovered(null);
+                          setContextMenu(null);
+                          onSelectWorkRoom?.(wr.id);
+                        }}
+                      >
+                        <span className="dm-dock-avatar">
+                          <GroupAvatar memberBots={memberBots} ownerInitials={initials} className="dm-dock-bot-svg" />
+                          {needsAttention ? <span className="dm-dock-dot" data-presence="attention" /> : null}
+                        </span>
+                        <span className="dm-dock-label">
+                          <span dir="auto">{wr.title}</span>
+                          {snippet ? (
+                            <span className="dm-dock-snippet" dir="auto">
+                              {snippet}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {groupChatEnabled
+                    ? (personalGroups ?? []).map((room) => {
+                        const memberBots = room.members
+                          .map((m) => bots.find((b) => b.scope === "self" && b.id === m.bot))
+                          .filter((b): b is DemosBot => b !== undefined);
+                        const memberNames = memberBots.map((b) => botTitleOf(b, t)).join(", ");
+                        const roomTitle = room.title.trim() || memberNames;
+                        const initials = deriveOwnerInitials(ownerDisplay, roomTitle);
+                        const lastMsg = room.messages.at(-1)?.text.replace(/\s+/g, " ").trim().slice(0, 120);
+                        return (
+                          <button
+                            key={`group:${room.id}`}
+                            type="button"
+                            className="dm-dock-tile"
+                            data-group-id={room.id}
+                            data-pinned="false"
+                            aria-current={activeGroupId === room.id ? "true" : "false"}
+                            aria-label={roomTitle}
+                            onClick={() => {
+                              setHovered(null);
+                              setContextMenu(null);
+                              onSelectGroup?.(room.id);
+                            }}
+                          >
+                            <span className="dm-dock-avatar">
+                              <GroupAvatar memberBots={memberBots} ownerInitials={initials} className="dm-dock-bot-svg" />
+                              {room.status === "working" ? <span className="dm-dock-dot" data-presence="active" /> : null}
+                            </span>
+                            <span className="dm-dock-label">
+                              <span dir="auto">{roomTitle}</span>
+                              {lastMsg ? (
+                                <span className="dm-dock-snippet" dir="auto">
+                                  {lastMsg}
+                                </span>
+                              ) : null}
+                            </span>
+                          </button>
+                        );
+                      })
+                    : null}
+                </div>
+              </div>
+            ) : null}
           </nav>
         </div>
-        <div className="dm-dock-foot" data-work={onCityWork ? "true" : undefined}>
-          {onInbox && (
-            <button
-              type="button"
-              className="dm-dock-iconbtn"
-              onClick={onInbox}
-              aria-label={t("Assistant Inbox")}
-              title={t("Assistant Inbox")}
-            >
-              <DrawerIcon icon="inbox" />
-              <span>{t("Assistant Inbox")}</span>
-            </button>
-          )}
-          {onCityWork && (
-            <button type="button" className="dm-dock-iconbtn" onClick={onCityWork} aria-label={t("City Work")} title={t("City Work")}>
-              <DrawerIcon icon="board" />
-              <span>{t("City Work")}</span>
-            </button>
-          )}
+        <div className="dm-dock-foot">
           <button
             className="dm-dock-iconbtn"
             type="button"

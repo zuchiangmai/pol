@@ -6,17 +6,9 @@ import type { MessageHit } from "./search.ts";
 type PaletteSectionId = "bots" | "chats" | "actions" | "settings" | "deleted";
 export type DemosSettingsTab = "general" | "account" | "usage";
 
-export type PaletteActionId =
-  | "new-bot"
-  | "create-group"
-  | "toggle-unread"
-  | "shortcuts"
-  | "connect-apps"
-  | "check-updates"
-  | "inbox"
-  | "city-work";
+export type PaletteActionId = "new-bot" | "create-group" | "toggle-unread" | "shortcuts" | "connect-apps" | "check-updates";
 
-export type PaletteActionIcon = "plus" | "users" | "unread" | "keyboard" | "apps" | "refresh" | "inbox" | "board";
+export type PaletteActionIcon = "plus" | "users" | "unread" | "keyboard" | "apps" | "refresh";
 
 type PaletteSettingId = "settings-root" | "settings-general" | "settings-account" | "settings-usage";
 export type PaletteSettingIcon = "settings" | "user" | "usage";
@@ -44,6 +36,17 @@ export type PaletteItem =
       readonly ownerInitials: string;
       readonly title: string;
       readonly shortcutIndex?: number;
+      readonly isCurrent: boolean;
+    }
+  | {
+      readonly key: string;
+      readonly kind: "work-room";
+      readonly section: "bots";
+      readonly roomId: string;
+      readonly memberBots: readonly DemosBot[];
+      readonly ownerInitials: string;
+      readonly title: string;
+      readonly needsAttention: boolean;
       readonly isCurrent: boolean;
     }
   | {
@@ -119,12 +122,17 @@ export interface PaletteLabels {
   readonly searchAppsAndSkills: string;
   readonly checkForUpdates: string;
   readonly updates: string;
-  readonly assistantInbox: string;
-  readonly cityWork: string;
   readonly settings: string;
   readonly general: string;
   readonly account: string;
   readonly usage: string;
+}
+
+export interface PaletteWorkRoomInput {
+  readonly id: string;
+  readonly title: string;
+  readonly bot?: string;
+  readonly needsAttention: boolean;
 }
 
 interface ProjectPaletteInput {
@@ -133,20 +141,20 @@ interface ProjectPaletteInput {
   readonly deletedBots: readonly DemosBot[];
   readonly activeBotId: string;
   readonly activeRoomId?: string;
+  readonly activeWorkRoomId?: string;
   readonly pinnedBots: readonly string[];
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
+  readonly attentionBots?: ReadonlySet<string>;
   readonly botOrder: readonly string[];
   readonly botGroups?: Readonly<Record<string, string>>;
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
   readonly groups?: readonly GroupChat[];
+  readonly workRooms?: readonly PaletteWorkRoomInput[];
   readonly groupChatEnabled: boolean;
   readonly ownerDisplay?: string;
   readonly chatHits?: readonly MessageHit[];
-  readonly hasInbox: boolean;
-  readonly inboxBadge?: string;
-  readonly hasCityWork: boolean;
   readonly locked: boolean;
   readonly botTitle: (bot: DemosBot) => string;
   readonly labels: PaletteLabels;
@@ -206,8 +214,17 @@ function matchesQueryTokens(tokens: readonly string[], parts: readonly (string |
   return tokens.every((tok) => haystack.includes(tok));
 }
 
-function botNeedsApproval(botId: string, status: DemosBotStatus | undefined, tasks: readonly DemosTaskSummary[]): boolean {
-  return status?.state === "waiting_approval" || tasks.some((tk) => tk.bot === botId && tk.state === "waiting_approval");
+function botNeedsApproval(
+  botId: string,
+  status: DemosBotStatus | undefined,
+  tasks: readonly DemosTaskSummary[],
+  attentionBots?: ReadonlySet<string>,
+): boolean {
+  return (
+    Boolean(attentionBots?.has(botId)) ||
+    status?.state === "waiting_approval" ||
+    tasks.some((tk) => tk.bot === botId && tk.state === "waiting_approval")
+  );
 }
 
 export function projectRosterShortcutTargets(input: {
@@ -285,9 +302,9 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
     const status = input.botStatuses[bot.id];
     const unreadCount = status?.unread ?? 0;
     const isUnread = unreadCount > 0 || unreadSet.has(bot.id);
-    const needsApproval = botNeedsApproval(bot.id, status, input.tasks);
+    const needsApproval = botNeedsApproval(bot.id, status, input.tasks, input.attentionBots);
     const isHidden = hiddenSet.has(bot.id);
-    const isCurrent = !input.activeRoomId && input.activeBotId === bot.id;
+    const isCurrent = !input.activeRoomId && !input.activeWorkRoomId && input.activeBotId === bot.id;
     const shortcutIndex = shortcutForBot.get(bot.id);
     if (!matchesQueryTokens(tokens, [title, bot.name, bot.id, groupOf(bot.id), "bot"])) return;
     botSectionCandidates.push({
@@ -328,6 +345,25 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
     }
   }
 
+  for (const workRoom of input.workRooms ?? []) {
+    const memberBot = workRoom.bot ? botById.get(workRoom.bot) : undefined;
+    const memberBots = memberBot && memberBot.scope === "self" ? [memberBot] : [];
+    const memberName = memberBot ? input.botTitle(memberBot) : "";
+    const title = workRoom.title.trim();
+    if (!matchesQueryTokens(tokens, [title, memberName, "group"])) continue;
+    botSectionCandidates.push({
+      key: `work-room:${workRoom.id}`,
+      kind: "work-room",
+      section: "bots",
+      roomId: workRoom.id,
+      memberBots,
+      ownerInitials: deriveOwnerInitials(input.ownerDisplay, title),
+      title,
+      needsAttention: workRoom.needsAttention,
+      isCurrent: input.activeWorkRoomId === workRoom.id,
+    });
+  }
+
   for (const bot of projected.hidden) pushBotCandidate(bot);
 
   const chatItems: PaletteItem[] = [];
@@ -355,6 +391,7 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
 
   const activeBotUnread =
     !input.activeRoomId &&
+    !input.activeWorkRoomId &&
     Boolean(input.activeBotId) &&
     ((input.botStatuses[input.activeBotId]?.unread ?? 0) > 0 || unreadSet.has(input.activeBotId));
 
@@ -383,7 +420,7 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
           },
         ] as const)
       : []),
-    ...(input.bots.length > 0 && !input.activeRoomId
+    ...(input.bots.length > 0 && !input.activeRoomId && !input.activeWorkRoomId
       ? ([
           {
             key: "action:toggle-unread",
@@ -427,33 +464,6 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
       subtitle: input.labels.updates,
       keywords: ["check for updates", "update", "version", "refresh", "upgrade"],
     },
-    ...(input.hasInbox
-      ? ([
-          {
-            key: "action:inbox",
-            kind: "action",
-            section: "actions",
-            id: "inbox",
-            icon: "inbox",
-            title: input.labels.assistantInbox,
-            ...(input.inboxBadge ? { badge: input.inboxBadge } : {}),
-            keywords: ["assistant inbox", "inbox", "requests", "mail"],
-          },
-        ] as const)
-      : []),
-    ...(input.hasCityWork
-      ? ([
-          {
-            key: "action:city-work",
-            kind: "action",
-            section: "actions",
-            id: "city-work",
-            icon: "board",
-            title: input.labels.cityWork,
-            keywords: ["city work", "board", "tasks", "editorial"],
-          },
-        ] as const)
-      : []),
   ];
 
   const actionItems = rawActions.filter((action) => matchesQueryTokens(tokens, [action.title, action.subtitle, ...action.keywords]));

@@ -504,6 +504,7 @@ test("dragging reorders pins and moves a Bot into a group without opening its co
   const resize = await button(".dm-dock-resize");
   resize.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
   await vi.waitFor(() => expect(box.querySelector<HTMLElement>(".dm-root")?.style.getPropertyValue("--dm-dock-width")).toBe("240px"));
+  expect(Array.from(box.querySelectorAll(".dm-dock-foot button"), (el) => el.getAttribute("aria-label"))).toEqual(["Connect Apps"]);
   (await button('.dm-dock-foot [aria-label="Connect Apps"]')).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
 });
@@ -571,6 +572,7 @@ test("private @ waits for send and keeps group drafts with their original room",
   await device.settle();
   const id = await model.groupChat?.({ type: "save", title: "Team", members: ["pol", "reviewer"] });
   expect(id).toBeTruthy();
+  await vi.waitFor(() => expect(box.querySelector(`[data-dock-section="groups"] [data-group-id="${id}"]`)).not.toBeNull());
   const input = await vi.waitFor(() => {
     const el = box.querySelector<HTMLTextAreaElement>('.dm-capsule-input[aria-label="Message Pol…"]');
     if (!el) throw Error("Missing composer");

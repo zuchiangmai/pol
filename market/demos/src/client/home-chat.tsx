@@ -344,6 +344,7 @@ interface HomeChatStageProps {
   readonly cards?: DemosFace["cards"];
   readonly names: import("@pol/ui/helpers").NamesSnapshot;
   readonly telegram?: ReactNode;
+  readonly handoffs?: ReactNode;
   readonly saveBot?: DemosFace["saveBot"] | undefined;
   readonly onTelegram?: ((text: string, bound?: boolean) => Promise<boolean | "busy">) | undefined;
   readonly cityName: string;
@@ -387,6 +388,7 @@ export function HomeChatStage({
   cards,
   names,
   telegram,
+  handoffs,
   saveBot,
   onTelegram,
   cityName,
@@ -945,7 +947,7 @@ export function HomeChatStage({
           {!activeForCurrentBot && !rows.length ? (
             telegram ? null : messages.length ? (
               messages.map(renderNotice)
-            ) : preview || pendingForBot.length > 0 || uncertainSubmissions.length > 0 ? null : (
+            ) : preview || pendingForBot.length > 0 || uncertainSubmissions.length > 0 || handoffs ? null : (
               <div className="dm-stream-intro">
                 <div className="dm-time-divider">{t("Today")}</div>
                 <BotAvatar bot={snap.activeBot} state="idle" className="dm-greeting-bot" />
@@ -1501,6 +1503,7 @@ export function HomeChatStage({
               ) : null}
             </>
           )}
+          {handoffs}
           {uncertainSubmissions.map((sub) => (
             <div key={sub.requestId} className="dm-user-wrap" data-delivery="unknown">
               {userBubble(sub.text ?? "", { attachments: [], localContext: false })}

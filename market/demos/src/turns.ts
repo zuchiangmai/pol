@@ -289,6 +289,10 @@ export function isMessageTool(tool: unknown) {
   return tool === "pol_message_user" || tool === "message_user";
 }
 
+export function isMailTool(tool: unknown): boolean {
+  return tool === "pol_assistant_mail" || tool === "assistant_mail";
+}
+
 export function visibleMessage(payload: Record<string, unknown> | undefined) {
   if (!payload || !isMessageTool(payload.tool) || payload.isError || typeof payload.visibleMessage !== "string") return;
   if (!isPlainRecord(payload.result) || payload.result.ok !== true || payload.result.error) return;
@@ -861,6 +865,42 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
         continue;
       }
       const resRec = parsedRes;
+      if (isMailTool(tool)) {
+        const recordedMailInput = callId ? toolInputByCallId.get(callId) : undefined;
+        if (
+          !payload?.isError &&
+          !payload?.error &&
+          callId &&
+          detail.scope === "self" &&
+          detail.owner &&
+          resRec &&
+          typeof resRec.bot === "string" &&
+          resRec.bot.trim() &&
+          resRec.bot.trim() !== detail.bot &&
+          !collaborations.has(callId)
+        ) {
+          const botId = resRec.bot.trim();
+          const state = resRec.state;
+          const status: CollaborationTurn["participants"][number]["status"] =
+            state === "replied" ? "completed" : state === "running" ? "working" : state === "withdrawn" ? "aborted" : "failed";
+          const brief = typeof recordedMailInput?.text === "string" ? recordedMailInput.text.trim() : "";
+          const answer = state === "replied" && typeof resRec.reply === "string" ? resRec.reply : "";
+          const visible: CollaborationTurn["visible"] = (viewer) => viewer.owner === detail.owner && viewer.bot === detail.bot;
+          const read: CollaborationTurn["read"] = (bot, viewer) =>
+            bot === botId && visible(viewer) && (brief || answer) ? { request: brief, answer } : undefined;
+          collaborations.add(callId);
+          turns.push({
+            kind: "collaboration",
+            id: "mail-" + (callId || ev.seq),
+            seq: ev.seq,
+            at: ev.at,
+            participants: [{ bot: botId, name: botId, status }],
+            visible,
+            read,
+          });
+        }
+        continue;
+      }
       if (tool === "subagents") {
         if (payload?.isError === true || payload?.error || !callId || !resRec) continue;
         const request = peerCalls.get(callId);
@@ -1318,6 +1358,8 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   propose_draft: "Preparing draft",
   garden_design: "Preparing draft",
   draw_illustration: "Creating illustration",
+  assistant_mail: "Ask other Bots",
+  pol_assistant_mail: "Ask other Bots",
 };
 
 const MAX_NARRATION_LABEL_CHARS = 60;
@@ -1461,6 +1503,13 @@ export function toolActivity(
   payload: Record<string, unknown> | undefined,
   knownApps?: ReadonlySet<string>,
 ): { readonly labelKey: string; readonly app?: string } | undefined {
+  if (isMailTool(tool)) {
+    const input = isPlainRecord(payload?.input) ? payload.input : isPlainRecord(payload?.args) ? payload.args : undefined;
+    if (input?.action === "draft" && typeof input.to === "string" && input.to.trim() && !input.bot) {
+      return { labelKey: "Preparing draft" };
+    }
+    return { labelKey: "Ask other Bots" };
+  }
   const app = extractToolTargetApp(tool, payload, knownApps);
   if (app) return { labelKey: "Checking {app}", app };
   const name = [tool, tool.startsWith("pol_") ? tool.slice(4) : ""].find((id) => Object.hasOwn(TOOL_ACTIVITY_LABELS, id));
@@ -1484,6 +1533,16 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number, known
     if (finished.has(callId)) continue;
     const tool = typeof payload?.tool === "string" ? payload.tool.trim() : typeof payload?.name === "string" ? payload.name.trim() : "";
     if (QUIET_TOOLS.has(tool)) continue;
+    if (isMailTool(tool)) {
+      const input = isPlainRecord(payload?.input) ? payload.input : isPlainRecord(payload?.args) ? payload.args : undefined;
+      if (input?.action === "draft" && typeof input.bot === "string" && input.bot.trim()) {
+        return { labelKey: "Working…", participants: [input.bot.trim()] };
+      }
+      if (input?.action === "draft" && typeof input.to === "string" && input.to.trim()) {
+        return { labelKey: "Preparing draft" };
+      }
+      return { labelKey: "Ask other Bots" };
+    }
     if (tool === "subagents" && isPlainRecord(payload?.input)) {
       const ids = payload.input.botIds;
       if (

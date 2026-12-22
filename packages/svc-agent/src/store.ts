@@ -1945,7 +1945,7 @@ export class AgentStore {
         JSON.stringify(
           this.controls
             .jobs(city)
-            .filter((j) => j.owner === ownerDid && j.bot && !j.holder && !j.cap)
+            .filter((j) => j.dispatch?.kind !== "evidence" && j.owner === ownerDid && j.bot && !j.holder && !j.cap)
             .map(({ bot, updatedAt }) => ({ bot, updatedAt })),
         ),
       ) as Array<{ bot_id?: unknown }>;

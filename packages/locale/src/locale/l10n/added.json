@@ -21664,19 +21664,7 @@
       "s": "Confirm Deletion"
     },
     {
-      "s": "Waiting for reply"
-    },
-    {
-      "s": "Private draft"
-    },
-    {
-      "s": "Run and Share with Main Assistant"
-    },
-    {
       "s": "Check the job and charges before retrying."
-    },
-    {
-      "s": "You already have four open requests with this person."
     },
     {
       "s": "City Assistant Skills"
@@ -21712,15 +21700,6 @@
       "s": "Protected"
     },
     {
-      "s": "Review before sending"
-    },
-    {
-      "s": "Waiting for acceptance"
-    },
-    {
-      "s": "Review reply"
-    },
-    {
       "s": "Withdrawn"
     },
     {
@@ -21736,28 +21715,10 @@
       "s": "Handoff"
     },
     {
-      "s": "My assistants"
-    },
-    {
       "s": "To"
     },
     {
       "s": "From"
-    },
-    {
-      "s": "Confirm and Send"
-    },
-    {
-      "s": "Assign to"
-    },
-    {
-      "s": "This uses your AI budget. You review the answer before it is shared."
-    },
-    {
-      "s": "Accept and Run"
-    },
-    {
-      "s": "Reply to sender"
     },
     {
       "s": "Send Reply"
@@ -21769,34 +21730,10 @@
       "s": "Decline"
     },
     {
-      "s": "Assistant Inbox"
-    },
-    {
-      "s": "New Request"
-    },
-    {
-      "s": "Another person’s main assistant"
-    },
-    {
       "s": "Recipient DID"
     },
     {
-      "s": "Task"
-    },
-    {
-      "s": "Text to share"
-    },
-    {
-      "s": "Run on My Budget"
-    },
-    {
-      "s": "No requests yet."
-    },
-    {
       "s": "Saved and learned"
-    },
-    {
-      "s": "Event Recaps"
     },
     {
       "s": "Take Over"
@@ -21820,16 +21757,7 @@
       "s": "No matching records."
     },
     {
-      "s": "Choose a main assistant first."
-    },
-    {
       "s": "Latest Result"
-    },
-    {
-      "s": "No work chats yet."
-    },
-    {
-      "s": "Main Assistant"
     },
     {
       "s": "My Skills"
@@ -21880,9 +21808,6 @@
       "s": "Results go to your private chat. Runs use your assistant allowance."
     },
     {
-      "s": "City Work"
-    },
-    {
       "s": "Personal Routine"
     },
     {
@@ -21901,9 +21826,6 @@
       "s": "Run Once"
     },
     {
-      "s": "All Chats"
-    },
-    {
       "s": "Steps and scope"
     },
     {
@@ -21916,13 +21838,7 @@
       "s": "When"
     },
     {
-      "s": "Set {name} as Main"
-    },
-    {
       "s": "Couldn’t open city work. Try again."
-    },
-    {
-      "s": "Allow replies using public task materials. The city pays for these replies."
     },
     {
       "s": "Transfer"
@@ -23583,9 +23499,6 @@
       "s": "This space holds {n}. Reduce the group size or choose a larger space."
     },
     {
-      "s": "Needs your attention"
-    },
-    {
       "s": "Confirm Stop"
     },
     {
@@ -23605,9 +23518,6 @@
     },
     {
       "s": "Show Less"
-    },
-    {
-      "s": "This task is unavailable."
     },
     {
       "s": "Assigning editor"
@@ -23778,6 +23688,24 @@
     },
     {
       "s": "Replying"
+    },
+    {
+      "s": "Groups"
+    },
+    {
+      "s": "Needs you"
+    },
+    {
+      "s": "Public Work Replies"
+    },
+    {
+      "s": "Work Group"
+    },
+    {
+      "s": "Accept"
+    },
+    {
+      "s": "Open Board"
     }
   ]
 }

@@ -13,12 +13,12 @@ import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type BoardAction, type BoardSnapshot, eventsByReplay, replaySourceQuestion, taskContributors } from "@pol/contract/svc/workflow";
 import { hexId } from "./bots.ts";
 import { type DemosCtx, isDefiniteHostRefusal, isPreWireOfflineError } from "./bus.ts";
-import { inChat } from "./chat.ts";
+import { assignedRecaps, inChat } from "./chat.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
 import { writeConflict } from "./operations.ts";
 import { assertServicePreflight, type DemosOutboxMeta } from "./outbox-sync.ts";
-import { createTeam } from "./team.ts";
-import { projectHomeTurns } from "./turns.ts";
+import { createTeam, type MailItem } from "./team.ts";
+import { isMailTool, parseEventJson, projectHomeTurns } from "./turns.ts";
 
 export const requestFields = {
   cityId: s.doc(s.text(256), "Current city DID"),
@@ -84,6 +84,8 @@ export const inbox = s.object({
     s.object({
       id: s.text(128),
       title: s.string(),
+      summary: s.string(),
+      revision: s.int(),
       agent: s.string(),
       contributors: s.array(s.string()),
       event: s.string(),
@@ -124,6 +126,136 @@ export const inbox = s.object({
   ),
 });
 export type WorkInbox = Infer<typeof inbox>;
+
+const taskNeedsReview = (task: WorkInbox["tasks"][number]): boolean =>
+  task.mine && ["waiting_review", "needs_attention"].includes(task.status);
+
+const eventNeedsReview = (item: WorkInbox["editorial"][number]): boolean =>
+  item.canOpen && ["needs_recording", "needs_slides", "needs_check", "review", "failed"].includes(item.assignment);
+
+const workRoomNeedsReview = (room: WorkInbox["items"][number], tasks: WorkInbox["tasks"]): boolean => {
+  if (!room.active) return false;
+  if (room.state === "human" || room.state === "waiting_review") return true;
+  const task = tasks.find((t) => t.id === room.taskId);
+  return task !== undefined && taskNeedsReview(task);
+};
+
+export function resolvePrimaryBotId(snap: Pick<DemosSnapshot, "bots" | "mainBot">): string {
+  const selfBots = snap.bots.filter((b) => b.scope === "self");
+  if (snap.mainBot && selfBots.some((b) => b.id === snap.mainBot)) return snap.mainBot;
+  return selfBots.find((b) => b.id === "pol")?.id ?? selfBots[0]?.id ?? "";
+}
+
+export interface RoutedMailItem {
+  readonly item: MailItem;
+  readonly botId: string;
+  readonly outgoing: boolean;
+}
+
+function originBotForMailId(snap: Pick<DemosSnapshot, "active" | "libraryTasks" | "bots">, mailId: string): string | undefined {
+  const selfIds = new Set(snap.bots.filter((b) => b.scope === "self").map((b) => b.id));
+  const candidates = [...(snap.active ? [snap.active] : []), ...snap.libraryTasks];
+  for (const task of candidates) {
+    if (task.scope !== "self" || !selfIds.has(task.bot)) continue;
+    for (const ev of task.events) {
+      if (ev.kind !== "tool_result") continue;
+      const payload = parseEventJson(ev.data);
+      if (!isMailTool(payload?.tool)) continue;
+      const raw = payload?.result ?? payload?.output;
+      const parsed = typeof raw === "string" ? parseEventJson(raw) : raw;
+      if (parsed && typeof parsed === "object" && "id" in parsed && parsed.id === mailId) return task.bot;
+    }
+  }
+  return undefined;
+}
+
+function routeActionableMail(
+  items: readonly MailItem[] | undefined,
+  snap: Pick<DemosSnapshot, "me" | "bots" | "mainBot" | "active" | "libraryTasks">,
+  dismissedCheckIds?: ReadonlySet<string>,
+): readonly RoutedMailItem[] {
+  if (!items?.length || !snap.me) return [];
+  const selfBots = snap.bots.filter((b) => b.scope === "self");
+  const primaryBot = resolvePrimaryBotId(snap);
+  if (!primaryBot) return [];
+  const routed: RoutedMailItem[] = [];
+  for (const item of items) {
+    const outgoing = item.from === snap.me;
+    const incoming = item.to === snap.me;
+    const assignedSelf = item.bot && selfBots.some((b) => b.id === item.bot) ? item.bot : undefined;
+    if (outgoing && item.state === "draft") {
+      const botId = (item.from === item.to ? assignedSelf : undefined) ?? originBotForMailId(snap, item.id) ?? primaryBot;
+      routed.push({ item, botId, outgoing: true });
+    } else if (incoming && item.from !== snap.me && item.state === "pending") {
+      routed.push({ item, botId: primaryBot, outgoing: false });
+    } else if (incoming && item.from !== snap.me && item.state === "ready") {
+      routed.push({ item, botId: assignedSelf ?? primaryBot, outgoing: false });
+    } else if ((outgoing || incoming) && item.state === "check" && !dismissedCheckIds?.has(item.id)) {
+      const botId = (incoming ? assignedSelf : originBotForMailId(snap, item.id)) ?? primaryBot;
+      routed.push({ item, botId, outgoing: outgoing && item.from !== item.to });
+    }
+  }
+  return routed;
+}
+
+export interface VisibleWorkRoom {
+  readonly room: WorkInbox["items"][number];
+  readonly needsAttention: boolean;
+}
+
+export function projectDemosHandoffs(input: {
+  readonly snap: DemosSnapshot;
+  readonly mailItems?: readonly MailItem[] | undefined;
+  readonly dismissedCheckIds?: ReadonlySet<string> | undefined;
+  readonly workData?: WorkInbox | undefined;
+  readonly openedWorkRoomId?: string | undefined;
+  readonly focusedEventRef?: string | undefined;
+}): {
+  readonly primaryBotId: string;
+  readonly routedMail: readonly RoutedMailItem[];
+  readonly attentionBots: ReadonlySet<string>;
+  readonly visibleWorkRooms: readonly VisibleWorkRoom[];
+  readonly roomlessTasks: readonly WorkInbox["tasks"][number][];
+  readonly visibleEditorial: readonly WorkInbox["editorial"][number][];
+} {
+  const { snap, mailItems, dismissedCheckIds, workData, openedWorkRoomId, focusedEventRef } = input;
+  const primaryBotId = resolvePrimaryBotId(snap);
+  const routedMail = routeActionableMail(mailItems, snap, dismissedCheckIds);
+  const attentionBots = new Set<string>(routedMail.map((entry) => entry.botId));
+  const canManage = snap.canManageCity && !snap.cityClosed;
+  const visibleWorkRooms: VisibleWorkRoom[] =
+    canManage && workData
+      ? workData.items.flatMap((room) => {
+          const needsAttention = workRoomNeedsReview(room, workData.tasks);
+          if (!needsAttention && (!openedWorkRoomId || room.id !== openedWorkRoomId)) return [];
+          return [{ room, needsAttention }];
+        })
+      : [];
+  const roomlessTasks =
+    canManage && workData
+      ? workData.tasks.filter((task) => taskNeedsReview(task) && !workData.items.some((room) => room.active && room.taskId === task.id))
+      : [];
+  const actionableEditorial = canManage && workData ? workData.editorial.filter(eventNeedsReview) : [];
+  const visibleEditorial =
+    canManage && workData
+      ? workData.editorial.filter((item) => eventNeedsReview(item) || (Boolean(focusedEventRef) && item.event === focusedEventRef))
+      : [];
+  if (primaryBotId && canManage) {
+    if (roomlessTasks.length > 0 || actionableEditorial.length > 0) attentionBots.add(primaryBotId);
+    const primaryUnread = (snap.botStatuses[primaryBotId]?.unread ?? 0) > 0;
+    if (primaryUnread && snap.me && assignedRecaps(snap.libraryTasks, snap.me, primaryBotId).length > 0) {
+      attentionBots.add(primaryBotId);
+    }
+  }
+  return {
+    primaryBotId,
+    routedMail,
+    attentionBots,
+    visibleWorkRooms,
+    roomlessTasks,
+    visibleEditorial,
+  };
+}
 
 const limits = s.array(skillRecord, 48);
 const forbidden = (): ActionOutcome<never> => ({
@@ -490,7 +622,7 @@ export function createWork(
             r.state !== "closed" &&
             task.owner === board.me &&
             task.roomId === r.id &&
-            ["consulting", "waiting_review"].includes(task.status),
+            (["consulting", "waiting_review", "needs_attention"].includes(task.status) || r.state === "human"),
           messages: r.messages.map((m) => ({
             name: m.role === "agent" ? (agents.get(m.author) ?? m.author) : m.author,
             role: m.role,
@@ -510,6 +642,8 @@ export function createWork(
         tasks: board.tasks.map((task) => ({
           id: task.id,
           title: task.title,
+          summary: task.summary,
+          revision: Number(task.revision),
           agent: agents.get(task.agentId) ?? task.agentId,
           contributors: taskContributors(task).map((id) => agents.get(id) ?? id),
           event: events.get(task.href) ?? "",

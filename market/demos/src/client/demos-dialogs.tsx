@@ -214,6 +214,8 @@ export function DemosSettingsDialog({
   onClose,
   configure,
   onOpenConnectors,
+  workConsent,
+  onToggleWorkConsent,
   go,
   toast,
   t,
@@ -229,11 +231,14 @@ export function DemosSettingsDialog({
   readonly onClose: () => void;
   readonly configure: DemosFace["configure"];
   readonly onOpenConnectors: () => void;
+  readonly workConsent?: boolean | undefined;
+  readonly onToggleWorkConsent?: ((nextEnabled: boolean) => Promise<boolean>) | undefined;
   readonly go: DemosProps["go"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
 }): ReactNode {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [consentBusy, setConsentBusy] = useState(false);
 
   useEffect(() => {
     if (tab) dialogRef.current?.focus();
@@ -362,6 +367,31 @@ export function DemosSettingsDialog({
                         ))}
                       </select>
                     </div>
+                    {snap.canManageCity && !snap.cityClosed && onToggleWorkConsent && workConsent !== undefined ? (
+                      <div className="dm-drawer-routine-row">
+                        <span className="dm-work-title">{t("Public Work Replies")}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          className="dm-switch"
+                          data-settings-work-consent="true"
+                          aria-checked={workConsent}
+                          aria-label={t("Public Work Replies")}
+                          disabled={locked || consentBusy || !resolvedMainBot}
+                          onClick={() => {
+                            if (consentBusy || !resolvedMainBot) return;
+                            setConsentBusy(true);
+                            void onToggleWorkConsent(!workConsent)
+                              .then((ok) => {
+                                if (!ok) toast(t("Couldn’t save Agent settings. Try again."), true);
+                              })
+                              .finally(() => setConsentBusy(false));
+                          }}
+                        >
+                          <span className="dm-switch-thumb" />
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </section>
               ) : null}

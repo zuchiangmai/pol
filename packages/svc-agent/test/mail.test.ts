@@ -235,8 +235,8 @@ test("a role change while the assistant works withholds both the draft and the r
   expect(chat).toHaveBeenCalledTimes(1);
 });
 
-test("only the originating main conversation can follow its owner-approved specialist work", async () => {
-  const { provider, store, mail, runner, chat, roster } = await fixture();
+test("only the originating main conversation can follow its auto-dispatched specialist work", async () => {
+  const { store, mail, runner, roster } = await fixture();
   const active = conversation(store);
   const other = conversation(store);
   const brief = { action: "draft", kind: "ask", bot: "review", text: "Review this subtitle." };
@@ -244,34 +244,139 @@ test("only the originating main conversation can follow its owner-approved speci
   expect(() => mail.tool(active, "invalid", { ...brief, to: target })).toThrow();
   expect(() => mail.tool(active, "invalid", { ...brief, bot: "pol" })).toThrow();
   const result = mail.tool(active, "draft", brief);
-  expect(result).toMatchObject({ state: "draft" });
+  expect(result).toMatchObject({ bot: "review", state: "running" });
   expect(mail.tool(active, "draft", brief)).toEqual(result);
   const letter = mail.list(sender)[0];
   if (!letter) throw Error();
-  expect(letter).toMatchObject({ from: sender, to: sender, bot: "review", job: "", state: "draft" });
-  expect(chat).not.toHaveBeenCalled();
-  const approve = { action: "approve", id: letter.id };
-  await expect(provider.call("mail-act", approve, { ...source, asker: target })).rejects.toThrow();
-  const first = await provider.call("mail-act", approve, source);
-  const retry = await provider.call("mail-act", approve, source);
+  expect(letter).toMatchObject({ from: sender, to: sender, bot: "review", state: "running" });
   const job = mail.get(sender, letter.id).job;
   expect(job).toBeTruthy();
-  expect(first).toMatchObject({ item: { job } });
-  expect(retry).toMatchObject({ item: { job } });
   await runner.drain();
   expect(store.getJob(job)).toMatchObject({ state: "done", owner: sender, payer: sender, bot: "review" });
   expect(mail.list(sender)[0]).toMatchObject({ state: "replied", reply: "For your eyes only." });
+  expect(mail.tool(active, "draft", brief)).toMatchObject({
+    id: letter.id,
+    bot: "review",
+    state: "replied",
+    reply: "For your eyes only.",
+  });
   for (let i = 0; i < 66; i++) mail.act(sender, { ...invitation, kind: "notice", requestId: `notice-${i}` });
   expect(mail.tool(active, "sent", { action: "outbox" })).toMatchObject([
     { id: letter.id, state: "replied", bot: "review", reply: "For your eyes only." },
   ]);
   expect(mail.tool(other, "sent", { action: "outbox" })).toEqual([]);
-  const pending = mail.tool(active, "second", brief);
-  const draft = mail.list(sender)[0];
-  expect(pending).toMatchObject({ id: draft?.id, state: "draft" });
+  const running = mail.tool(active, "second", brief);
+  if (Array.isArray(running)) throw Error("expected draft receipt");
+  expect(running).toMatchObject({ bot: "review", state: "running" });
   roster(sender, "review");
   expect(() => mail.tool(active, "sent", { action: "outbox" })).toThrow();
-  expect(() => mail.act(sender, { action: "approve", id: String(draft?.id) })).toThrow();
+  await runner.drain();
+  expect(mail.get(sender, running.id)).toMatchObject({ state: "failed" });
+});
+
+test("same-owner specialist delegation runs in-turn without approval and leaves zero unread or chat pollution on the specialist", async () => {
+  const { provider, store, runner, chat } = await fixture();
+  let sawInTurnReply = false;
+  chat.mockImplementation(async (req) => {
+    const joined = JSON.stringify(req.messages);
+    if (joined.includes("independently reviewing")) {
+      return { model: "test", tokens: 20, text: "{}", cut: false };
+    }
+    if (req.tools?.some((t) => t.function.name === "pol_assistant_mail")) {
+      const toolMsg = req.messages.find((m) => m.role === "tool");
+      if (!toolMsg) {
+        return {
+          model: "test",
+          tokens: 40,
+          text: "",
+          cut: false,
+          calls: [
+            {
+              id: "spec-1",
+              type: "function",
+              function: {
+                name: "pol_assistant_mail",
+                arguments: JSON.stringify({ action: "draft", kind: "ask", bot: "review", text: "Review terminology." }),
+              },
+            },
+          ],
+        };
+      }
+      expect(JSON.parse(String(toolMsg.content ?? "{}"))).toMatchObject({
+        bot: "review",
+        state: "replied",
+        reply: "Terminology looks consistent.",
+      });
+      sawInTurnReply = true;
+      return {
+        model: "test",
+        tokens: 25,
+        text: "Reviewer confirmed the terminology.",
+        cut: false,
+      };
+    }
+    return {
+      model: "test",
+      tokens: 30,
+      text: "Terminology looks consistent.",
+      cut: false,
+    };
+  });
+
+  const started = await provider.call("start", { bot: "pol", ask: "Ask Reviewer to check terminology.", uses: [], plugins: [] }, source);
+  await runner.drain();
+
+  expect(sawInTurnReply).toBe(true);
+  const frame = await provider.call("get", { job: String(started.job) }, source);
+  expect(frame).toMatchObject({ state: "done", text: "Reviewer confirmed the terminology." });
+  expect(store.listJobsForOwner(city, sender, 20, "review")).toEqual([]);
+  const home = await provider.call("bot-home", { bot: "review" }, source);
+  expect(home).toMatchObject({ bot: "review", owner: sender, unread: 0 });
+  expect(home.job).toBeUndefined();
+  const status = await provider.call("bots-status", {}, source);
+  const bots = Array.isArray(status.bots) ? (status.bots as Array<{ bot?: string; unread?: number; job?: string }>) : [];
+  expect(bots.find((b) => b.bot === "review")?.unread ?? 0).toBe(0);
+  expect(bots.find((b) => b.bot === "review")?.job).toBeUndefined();
+});
+
+test("stopping a turn while awaiting same-owner specialist delegation aborts cleanly without hanging", async () => {
+  const { provider, store, runner, mail, chat } = await fixture();
+  let specialistStarted!: () => void;
+  const specialistReady = new Promise<void>((resolve) => {
+    specialistStarted = resolve;
+  });
+  chat
+    .mockResolvedValueOnce({
+      model: "test",
+      tokens: 40,
+      text: "",
+      cut: false,
+      calls: [
+        {
+          id: "spec-abort",
+          type: "function",
+          function: {
+            name: "pol_assistant_mail",
+            arguments: JSON.stringify({ action: "draft", kind: "ask", bot: "review", text: "Long check." }),
+          },
+        },
+      ],
+    })
+    .mockImplementationOnce(
+      (req) =>
+        new Promise<AgentChatAnswer>((_, reject) => {
+          specialistStarted();
+          req.signal?.addEventListener("abort", () => reject(req.signal?.reason ?? new Error("aborted")), { once: true });
+        }),
+    );
+
+  const started = await provider.call("start", { bot: "pol", ask: "Run long check.", uses: [], plugins: [] }, source);
+  await specialistReady;
+  await provider.call("stop", { job: String(started.job) }, source);
+  await runner.drain();
+
+  expect(store.getJob(String(started.job))?.state).toBe("stopped");
+  expect(mail.list(sender)[0]?.state).toBe("withdrawn");
 });
 
 test("older requests stay actionable despite notices, and a full queue only affects that sender-recipient pair", async () => {
@@ -385,20 +490,17 @@ test.each(["sender", "specialist", "authorization"])(
   },
 );
 
-test("a different specialist cannot inherit a draft or deliver the former specialist's private work to the main assistant", async () => {
+test("a different specialist cannot inherit a running assignment or deliver the former specialist's private work to the main assistant", async () => {
   const { mail, runner, store, roster } = await fixture();
   const active = conversation(store);
   const input = { action: "draft", kind: "ask", text: "Check subtitle timing.", bot: "review" };
-  mail.tool(active, "first", input);
-  const first = mail.list(sender)[0];
-  if (!first) throw Error();
-  mail.act(sender, { action: "approve", id: first.id });
+  const first = mail.tool(active, "first", input);
   await runner.drain();
-  mail.tool(active, "second", input);
-  const second = mail.list(sender).find((m) => m.state === "draft");
-  if (!second) throw Error();
+  const second = mail.tool(active, "second", input);
+  if (Array.isArray(first) || Array.isArray(second)) throw Error("expected draft receipts");
   roster(sender, "pol", "New reviewer");
-  expect(() => mail.act(sender, { action: "approve", id: second.id })).toThrow();
+  await runner.drain();
+  expect(mail.get(sender, second.id)).toMatchObject({ state: "failed" });
   expect(mail.get(sender, first.id)).toMatchObject({ state: "replied", answer: "For your eyes only." });
   expect(mail.tool(active, "outbox", { action: "outbox" })).toEqual([]);
 });
