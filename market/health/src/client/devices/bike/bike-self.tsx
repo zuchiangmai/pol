@@ -345,6 +345,7 @@ export function BikeSelf({
   const [fitTry, setFitTry] = useState(0);
   useEffect(() => {
     void fitTry;
+    void riding;
     let on = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const at = deps.now();
