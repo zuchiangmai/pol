@@ -292,10 +292,18 @@ function deliveryRank(phase: DeliveryPhase): number {
       return 1;
     case "unknown":
       return 2;
-    case "accepted":
     case "rejected":
       return 3;
+    case "accepted":
+      return 4;
   }
+}
+
+function wasErrorDispatched(error: unknown): boolean {
+  if (typeof error === "object" && error !== null && "dispatched" in error) {
+    return (error as { readonly dispatched?: unknown }).dispatched !== false;
+  }
+  return true;
 }
 
 function isTerminalEntry(entry: Pick<OutboxEntry, "delivery" | "execution">): boolean {
@@ -486,6 +494,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
   const inFlightByRequest = new Map<string, InFlightSubmission>();
   const inFlightBySlot = new Map<string, Promise<OutboxSubmitOutcome<unknown, ValueMap>>>();
   const reconcileLocks = new Map<string, Promise<unknown>>();
+  const storageLocks = new Map<string, Promise<unknown>>();
   let fallbackCounter = 0;
 
   const snapshotCell = cell<readonly OutboxEntry<TMeta>[]>(Object.freeze([]));
@@ -498,23 +507,16 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
     return `${snap.did}:${snap.me ?? ""}`;
   };
 
-  const didScopeSwitch = (
-    targetScope: string,
-    startIdentityPrefix: string | undefined,
-    startActiveScope: string | undefined,
-  ): string | undefined => {
-    if (options?.activeScopeOf) {
+  const didScopeSwitch = (startIdentityPrefix: string | undefined, startActiveScope: string | undefined): string | undefined => {
+    if (options?.activeScopeOf && startActiveScope !== undefined) {
       const currentActive = options.activeScopeOf();
-      if (startActiveScope !== undefined && currentActive !== startActiveScope) {
-        return currentActive;
-      }
-      if (currentActive !== targetScope && startActiveScope === targetScope) {
+      if (currentActive !== startActiveScope) {
         return currentActive;
       }
     }
     if (startIdentityPrefix !== undefined) {
       const nowPrefix = readCityIdentityPrefix();
-      if (nowPrefix !== undefined && nowPrefix !== startIdentityPrefix) {
+      if (nowPrefix !== startIdentityPrefix) {
         return nowPrefix;
       }
     }
@@ -559,17 +561,46 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
     snapshotCell.set(Object.freeze(all));
   };
 
-  const safeRemovePersisted = async (scope: string, requestId: string): Promise<void> => {
-    if (!ctx.data) return;
+  const runWithStorageLock = async <T>(diskKey: string, task: () => Promise<T>): Promise<T> => {
+    while (storageLocks.has(diskKey)) {
+      await storageLocks.get(diskKey);
+    }
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    storageLocks.set(diskKey, gate);
     try {
-      await ctx.data.remove(storeType, storageKeyOf(scope, requestId));
-    } catch {
-      return;
+      return await task();
+    } finally {
+      if (storageLocks.get(diskKey) === gate) {
+        storageLocks.delete(diskKey);
+      }
+      release();
     }
   };
 
-  const persistEntry = async (entry: OutboxEntry<TMeta>, writeToDisk: boolean): Promise<OutboxEntry<TMeta>> => {
+  const safeRemovePersisted = async (scope: string, requestId: string): Promise<void> => {
+    if (!ctx.data) return;
+    const diskKey = storageKeyOf(scope, requestId);
+    await runWithStorageLock(diskKey, async () => {
+      try {
+        await ctx.data?.remove(storeType, diskKey);
+      } catch {
+        return;
+      }
+    });
+  };
+
+  const persistEntry = async (entry: OutboxEntry<TMeta>, writeToDisk: boolean, allowInsert = true): Promise<OutboxEntry<TMeta>> => {
     const map = scopeMapOf(entry.scope);
+    const existingInMap = map.get(entry.requestId);
+    if (existingInMap?.delivery === "accepted" && entry.delivery !== "accepted") {
+      return existingInMap;
+    }
+    if (!allowInsert && existingInMap === undefined) {
+      return freezeEntry(entry);
+    }
     if (!writeToDisk || !ctx.data) {
       const frozen = freezeEntry(entry);
       map.set(entry.requestId, frozen);
@@ -585,24 +616,49 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
       throw entryTooLargeError(maxEntryBytes);
     }
 
-    try {
-      await ctx.data.write(storeType, storageKeyOf(entry.scope, entry.requestId), record);
-      const saved = freezeEntry({
-        ...entry,
-        unsaved: undefined,
-      });
-      map.set(entry.requestId, saved);
-      publishAll();
-      return saved;
-    } catch {
-      const unsavedEntry = freezeEntry({
-        ...entry,
-        unsaved: true,
-      });
-      map.set(entry.requestId, unsavedEntry);
-      publishAll();
-      return unsavedEntry;
-    }
+    const diskKey = storageKeyOf(entry.scope, entry.requestId);
+    return runWithStorageLock(diskKey, async (): Promise<OutboxEntry<TMeta>> => {
+      const currentBefore = map.get(entry.requestId);
+      if (currentBefore?.delivery === "accepted" && entry.delivery !== "accepted") {
+        return currentBefore;
+      }
+      if (!allowInsert && currentBefore === undefined) {
+        return freezeEntry(entry);
+      }
+      try {
+        await ctx.data?.write(storeType, diskKey, record);
+        const currentAfter = map.get(entry.requestId);
+        if (currentAfter?.delivery === "accepted" && entry.delivery !== "accepted") {
+          return currentAfter;
+        }
+        if (!allowInsert && currentAfter === undefined) {
+          await ctx.data?.remove(storeType, diskKey).catch(() => undefined);
+          return freezeEntry(entry);
+        }
+        const saved = freezeEntry({
+          ...entry,
+          unsaved: undefined,
+        });
+        map.set(entry.requestId, saved);
+        publishAll();
+        return saved;
+      } catch {
+        const currentAfterFail = map.get(entry.requestId);
+        if (currentAfterFail?.delivery === "accepted" && entry.delivery !== "accepted") {
+          return currentAfterFail;
+        }
+        if (!allowInsert && currentAfterFail === undefined) {
+          return freezeEntry(entry);
+        }
+        const unsavedEntry = freezeEntry({
+          ...entry,
+          unsaved: true,
+        });
+        map.set(entry.requestId, unsavedEntry);
+        publishAll();
+        return unsavedEntry;
+      }
+    });
   };
 
   const pruneScope = async (scope: string, now: number): Promise<void> => {
@@ -643,33 +699,41 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
 
     const job = (async (): Promise<void> => {
       const now = readNow();
+      let readFailed = false;
       if (ctx.data) {
         let rows: { key: string; value: ValueMap }[] = [];
         try {
           rows = await ctx.data.read(storeType);
         } catch {
+          readFailed = true;
           rows = [];
         }
-        const map = scopeMapOf(scope);
-        const normalizedToPersist: OutboxEntry<TMeta>[] = [];
-        for (const row of rows) {
-          if (!isValueMap(row.value) || row.value.scope !== scope) continue;
-          const parsed = parsePersistedEntry(row.value, checkMeta, now);
-          if (!parsed) continue;
-          const currentMem = map.get(parsed.entry.requestId);
-          if (currentMem) {
-            if (deliveryRank(currentMem.delivery) >= deliveryRank(parsed.entry.delivery)) {
-              continue;
+        if (!readFailed) {
+          const map = scopeMapOf(scope);
+          const normalizedToPersist: OutboxEntry<TMeta>[] = [];
+          for (const row of rows) {
+            if (!isValueMap(row.value) || row.value.scope !== scope) continue;
+            const parsed = parsePersistedEntry(row.value, checkMeta, now);
+            if (!parsed) continue;
+            const currentMem = map.get(parsed.entry.requestId);
+            if (currentMem) {
+              if (deliveryRank(currentMem.delivery) >= deliveryRank(parsed.entry.delivery)) {
+                continue;
+              }
+            }
+            map.set(parsed.entry.requestId, parsed.entry);
+            if (parsed.normalizedFromSending) {
+              normalizedToPersist.push(parsed.entry);
             }
           }
-          map.set(parsed.entry.requestId, parsed.entry);
-          if (parsed.normalizedFromSending) {
-            normalizedToPersist.push(parsed.entry);
+          for (const normalized of normalizedToPersist) {
+            await persistEntry(normalized, true);
           }
         }
-        for (const normalized of normalizedToPersist) {
-          await persistEntry(normalized, true);
-        }
+      }
+      if (readFailed) {
+        hydratedScopes.delete(scope);
+        return;
       }
       await pruneScope(scope, readNow());
       publishAll();
@@ -702,10 +766,17 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
     scope: string,
     requestId: string,
     handlers: OutboxReconcileHandlers<TResult, TMeta>,
+    isManualRetry = false,
   ): Promise<OutboxReconcileOutcome<TResult, TMeta>> => {
     assertValidScope(scope);
     await ensureScopeHydrated(scope);
     const lockKey = `${scope}\0${requestId}`;
+
+    while (inFlightByRequest.has(lockKey)) {
+      const flight = inFlightByRequest.get(lockKey);
+      if (!flight) break;
+      await flight.promise.catch(() => undefined);
+    }
 
     return runWithKeyLock(lockKey, async (): Promise<OutboxReconcileOutcome<TResult, TMeta>> => {
       const map = scopeMapOf(scope);
@@ -722,25 +793,38 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
         });
       }
 
-      if (existing.delivery === "accepted" || existing.delivery === "rejected") {
+      if (existing.delivery === "accepted") {
         return Object.freeze({
           requestId,
-          status: existing.delivery,
+          status: "accepted",
           entry: existing,
           receipt: existing.receipt,
           value: undefined,
-          recovered: existing.delivery === "accepted",
+          recovered: true,
           resent: false,
         });
       }
 
-      if (existing.delivery === "unsent") {
+      const retryableRejected = isManualRetry && existing.idempotent && existing.errorCode === "rate_limited";
+      if (existing.delivery === "rejected" && !retryableRejected) {
+        return Object.freeze({
+          requestId,
+          status: "rejected",
+          entry: existing,
+          receipt: existing.receipt,
+          value: undefined,
+          recovered: false,
+          resent: false,
+        });
+      }
+
+      if (existing.delivery === "unsent" || (existing.delivery === "rejected" && retryableRejected)) {
         if (!handlers.resend) {
           return Object.freeze({
             requestId,
-            status: "unsent",
+            status: existing.delivery,
             entry: existing,
-            receipt: undefined,
+            receipt: existing.receipt,
             value: undefined,
             recovered: false,
             resent: false,
@@ -755,21 +839,62 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
             updatedAt: readNow(),
           },
           true,
+          false,
         );
+        const latestBeforeSend = map.get(requestId);
+        if (!latestBeforeSend) {
+          return Object.freeze({
+            requestId,
+            status: "missing",
+            entry: undefined,
+            receipt: undefined,
+            value: undefined,
+            recovered: false,
+            resent: false,
+          });
+        }
+        if (latestBeforeSend.delivery === "accepted") {
+          return Object.freeze({
+            requestId,
+            status: "accepted",
+            entry: latestBeforeSend,
+            receipt: latestBeforeSend.receipt,
+            value: undefined,
+            recovered: true,
+            resent: false,
+          });
+        }
         try {
           const result = await handlers.resend(sendingEntry.requestId, sendingEntry);
-          const receipt = isValueMap(result) ? result : sendingEntry.receipt;
+          const latestAfterSend = map.get(requestId);
+          if (!latestAfterSend) {
+            return Object.freeze({
+              requestId,
+              status: "missing",
+              entry: undefined,
+              receipt: undefined,
+              value: result,
+              recovered: false,
+              resent: true,
+            });
+          }
+          const receipt = isValueMap(result) ? result : (latestAfterSend.receipt ?? sendingEntry.receipt);
+          const resolvedExecution =
+            latestAfterSend.delivery === "accepted" && latestAfterSend.execution !== "idle"
+              ? latestAfterSend.execution
+              : (handlers.initialExecution ?? sendingEntry.execution);
           const accepted = await persistEntry(
             {
               ...sendingEntry,
               delivery: "accepted",
-              execution: handlers.initialExecution ?? sendingEntry.execution,
+              execution: resolvedExecution,
               ...(receipt !== undefined ? { receipt } : {}),
               errorCode: undefined,
               errorMessage: undefined,
               updatedAt: readNow(),
             },
             true,
+            false,
           );
           return Object.freeze({
             requestId,
@@ -781,6 +906,56 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
             resent: true,
           });
         } catch (err) {
+          const latestOnErr = map.get(requestId);
+          if (!latestOnErr) {
+            return Object.freeze({
+              requestId,
+              status: "missing",
+              entry: undefined,
+              receipt: undefined,
+              value: undefined,
+              recovered: false,
+              resent: true,
+              error: err,
+            });
+          }
+          if (latestOnErr.delivery === "accepted") {
+            return Object.freeze({
+              requestId,
+              status: "accepted",
+              entry: latestOnErr,
+              receipt: latestOnErr.receipt,
+              value: undefined,
+              recovered: true,
+              resent: true,
+            });
+          }
+          const dispatched = wasErrorDispatched(err);
+          if (!dispatched) {
+            const preflightClassified = classifyServiceFailure(err, { dispatched: false });
+            await safeRemovePersisted(scope, requestId);
+            const keptUnsent = await persistEntry(
+              {
+                ...sendingEntry,
+                delivery: "unsent",
+                errorCode: preflightClassified.kind,
+                errorMessage: preflightClassified.message,
+                updatedAt: readNow(),
+              },
+              false,
+              false,
+            );
+            return Object.freeze({
+              requestId,
+              status: keptUnsent.delivery,
+              entry: keptUnsent,
+              receipt: keptUnsent.receipt,
+              value: undefined,
+              recovered: false,
+              resent: false,
+              error: err,
+            });
+          }
           const classified = classifyServiceFailure(err, { dispatched: true });
           const nextDelivery: DeliveryPhase = classified.definiteRejection ? "rejected" : "unknown";
           const failed = await persistEntry(
@@ -792,6 +967,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
               updatedAt: readNow(),
             },
             true,
+            false,
           );
           return Object.freeze({
             requestId,
@@ -810,32 +986,69 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
       try {
         lookup = await handlers.lookupReceipt(existing);
       } catch (err) {
-        const latest = map.get(requestId) ?? existing;
+        const latest = map.get(requestId);
+        if (!latest) {
+          return Object.freeze({
+            requestId,
+            status: "missing",
+            entry: undefined,
+            receipt: undefined,
+            value: undefined,
+            recovered: false,
+            resent: false,
+            error: err,
+          });
+        }
         return Object.freeze({
           requestId,
           status: latest.delivery,
           entry: latest,
           receipt: latest.receipt,
           value: undefined,
+          recovered: latest.delivery === "accepted",
+          resent: false,
+          ...(latest.delivery === "accepted" ? {} : { error: err }),
+        });
+      }
+
+      const latestAfterLookup = map.get(requestId);
+      if (!latestAfterLookup) {
+        return Object.freeze({
+          requestId,
+          status: "missing",
+          entry: undefined,
+          receipt: undefined,
+          value: undefined,
           recovered: false,
           resent: false,
-          error: err,
+        });
+      }
+      if (latestAfterLookup.delivery === "accepted") {
+        return Object.freeze({
+          requestId,
+          status: "accepted",
+          entry: latestAfterLookup,
+          receipt: latestAfterLookup.receipt,
+          value: lookup.found ? lookup.value : undefined,
+          recovered: true,
+          resent: false,
         });
       }
 
       if (lookup.found) {
-        const receipt = lookup.receipt ?? (isValueMap(lookup.value) ? lookup.value : existing.receipt);
+        const receipt = lookup.receipt ?? (isValueMap(lookup.value) ? lookup.value : latestAfterLookup.receipt);
         const accepted = await persistEntry(
           {
-            ...existing,
+            ...latestAfterLookup,
             delivery: "accepted",
-            execution: lookup.execution ?? existing.execution,
+            execution: lookup.execution ?? latestAfterLookup.execution,
             ...(receipt !== undefined ? { receipt } : {}),
             errorCode: undefined,
             errorMessage: undefined,
             updatedAt: readNow(),
           },
           true,
+          false,
         );
         return Object.freeze({
           requestId,
@@ -848,12 +1061,35 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
         });
       }
 
-      if (!existing.idempotent || !handlers.resend) {
+      if (!handlers.resend) {
+        const notDelivered = await persistEntry(
+          {
+            ...latestAfterLookup,
+            delivery: "unsent",
+            errorCode: "not_delivered",
+            errorMessage: "Message not sent",
+            updatedAt: readNow(),
+          },
+          true,
+          false,
+        );
+        return Object.freeze({
+          requestId,
+          status: notDelivered.delivery,
+          entry: notDelivered,
+          receipt: notDelivered.receipt,
+          value: undefined,
+          recovered: false,
+          resent: false,
+        });
+      }
+
+      if (!latestAfterLookup.idempotent) {
         return Object.freeze({
           requestId,
           status: "unknown",
-          entry: existing,
-          receipt: existing.receipt,
+          entry: latestAfterLookup,
+          receipt: latestAfterLookup.receipt,
           value: undefined,
           recovered: false,
           resent: false,
@@ -861,19 +1097,36 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
       }
 
       try {
-        const result = await handlers.resend(existing.requestId, existing);
-        const receipt = isValueMap(result) ? result : existing.receipt;
+        const result = await handlers.resend(latestAfterLookup.requestId, latestAfterLookup);
+        const latestAfterResend = map.get(requestId);
+        if (!latestAfterResend) {
+          return Object.freeze({
+            requestId,
+            status: "missing",
+            entry: undefined,
+            receipt: undefined,
+            value: result,
+            recovered: false,
+            resent: true,
+          });
+        }
+        const receipt = isValueMap(result) ? result : latestAfterResend.receipt;
+        const resolvedExecution =
+          latestAfterResend.delivery === "accepted" && latestAfterResend.execution !== "idle"
+            ? latestAfterResend.execution
+            : (handlers.initialExecution ?? latestAfterResend.execution);
         const accepted = await persistEntry(
           {
-            ...existing,
+            ...latestAfterResend,
             delivery: "accepted",
-            execution: handlers.initialExecution ?? existing.execution,
+            execution: resolvedExecution,
             ...(receipt !== undefined ? { receipt } : {}),
             errorCode: undefined,
             errorMessage: undefined,
             updatedAt: readNow(),
           },
           true,
+          false,
         );
         return Object.freeze({
           requestId,
@@ -885,25 +1138,53 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
           resent: true,
         });
       } catch (err) {
-        const classified = classifyServiceFailure(err, { dispatched: true });
-        const keptUnknown = await persistEntry(
+        const latestOnErr = map.get(requestId);
+        if (!latestOnErr) {
+          return Object.freeze({
+            requestId,
+            status: "missing",
+            entry: undefined,
+            receipt: undefined,
+            value: undefined,
+            recovered: false,
+            resent: true,
+            error: err,
+          });
+        }
+        if (latestOnErr.delivery === "accepted") {
+          return Object.freeze({
+            requestId,
+            status: "accepted",
+            entry: latestOnErr,
+            receipt: latestOnErr.receipt,
+            value: undefined,
+            recovered: true,
+            resent: true,
+          });
+        }
+        const dispatched = wasErrorDispatched(err);
+        const classified = classifyServiceFailure(err, { dispatched });
+        const terminalRejection = dispatched && classified.definiteRejection && (!classified.retryable || classified.word === "stale");
+        const nextDelivery: DeliveryPhase = terminalRejection ? "rejected" : "unknown";
+        const updated = await persistEntry(
           {
-            ...existing,
-            delivery: "unknown",
+            ...latestOnErr,
+            delivery: nextDelivery,
             errorCode: classified.kind,
             errorMessage: classified.message,
             updatedAt: readNow(),
           },
           true,
+          false,
         );
         return Object.freeze({
           requestId,
-          status: "unknown",
-          entry: keptUnknown,
-          receipt: keptUnknown.receipt,
+          status: updated.delivery,
+          entry: updated,
+          receipt: updated.receipt,
           value: undefined,
           recovered: false,
-          resent: true,
+          resent: dispatched,
           error: err,
         });
       }
@@ -948,21 +1229,41 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
 
     submit<TResult = ValueMap>(input: OutboxSubmitInput<TResult, TMeta>): Promise<OutboxSubmitOutcome<TResult, TMeta>> {
       assertValidScope(input.scope);
-      const payloadHash = hashCommandInput(input.payload);
-      const requestId = input.requestId && input.requestId.trim() !== "" ? input.requestId.trim() : nextGeneratedId();
-      const requestKey = `${input.scope}\0${requestId}`;
-      const slotKey =
-        input.dedupeSlot && input.dedupeSlot.trim() !== "" ? `${input.scope}\0${input.dedupeSlot.trim()}\0${payloadHash}` : undefined;
+      const startActiveScope = options?.activeScopeOf ? options.activeScopeOf() : undefined;
+      if (startActiveScope !== undefined && startActiveScope !== "" && startActiveScope !== input.scope) {
+        return Promise.reject(new ServiceScopeChangedError(input.scope, startActiveScope, false));
+      }
+      const startIdentityPrefix = readCityIdentityPrefix();
+      if (
+        startIdentityPrefix !== undefined &&
+        (!options?.activeScopeOf || startActiveScope === "") &&
+        input.scope !== startIdentityPrefix &&
+        !input.scope.startsWith(`${startIdentityPrefix}:`)
+      ) {
+        return Promise.reject(new ServiceScopeChangedError(input.scope, startIdentityPrefix, false));
+      }
 
-      const existingFlight = inFlightByRequest.get(requestKey);
-      if (existingFlight) {
-        if (existingFlight.payloadHash !== payloadHash) {
-          return Promise.reject(conflictError(requestId));
+      const payloadHash = hashCommandInput(input.payload);
+      const explicitRequestId = input.requestId && input.requestId.trim() !== "" ? input.requestId.trim() : undefined;
+      const dedupeSlot = input.dedupeSlot && input.dedupeSlot.trim() !== "" ? input.dedupeSlot.trim() : undefined;
+      const slotKey = dedupeSlot !== undefined ? `${input.scope}\0${dedupeSlot}\0${payloadHash}` : undefined;
+
+      if (explicitRequestId !== undefined) {
+        const explicitKey = `${input.scope}\0${explicitRequestId}`;
+        const existingFlight = inFlightByRequest.get(explicitKey);
+        if (existingFlight) {
+          if (existingFlight.payloadHash !== payloadHash) {
+            return Promise.reject(conflictError(explicitRequestId));
+          }
+          return existingFlight.promise.then((res) => ({
+            ...narrowSubmitOutcome<TResult, TMeta>(res, checkMeta),
+            value: res.value as TResult | undefined,
+          }));
         }
-        return existingFlight.promise.then((res) => ({
-          ...narrowSubmitOutcome<TResult, TMeta>(res, checkMeta),
-          value: res.value as TResult | undefined,
-        }));
+        const memExisting = byScope.get(input.scope)?.get(explicitRequestId);
+        if (memExisting && memExisting.payloadHash !== payloadHash) {
+          return Promise.reject(conflictError(explicitRequestId));
+        }
       }
 
       if (slotKey !== undefined) {
@@ -975,18 +1276,53 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
         }
       }
 
-      const memExisting = byScope.get(input.scope)?.get(requestId);
-      if (memExisting && memExisting.payloadHash !== payloadHash) {
-        return Promise.reject(conflictError(requestId));
-      }
-
-      const startIdentityPrefix = readCityIdentityPrefix();
-      const startActiveScope = options?.activeScopeOf ? options.activeScopeOf() : undefined;
+      let resolvedRequestKey: string | undefined = explicitRequestId !== undefined ? `${input.scope}\0${explicitRequestId}` : undefined;
+      let sharedPromise!: Promise<OutboxSubmitOutcome<unknown, ValueMap>>;
 
       const executionPromise = (async (): Promise<OutboxSubmitOutcome<TResult, TMeta>> => {
         await ensureScopeHydrated(input.scope);
         const now = readNow();
         await pruneScope(input.scope, now);
+
+        let requestId: string;
+        if (explicitRequestId !== undefined) {
+          requestId = explicitRequestId;
+        } else if (dedupeSlot !== undefined) {
+          const candidates = sortedScopeEntries(input.scope).filter(
+            (entry) =>
+              entry.dedupeSlot === dedupeSlot &&
+              entry.payloadHash === payloadHash &&
+              (entry.delivery === "unknown" || entry.delivery === "unsent"),
+          );
+          const adopted = candidates.find((entry) => entry.delivery === "unknown") ?? candidates[0];
+          requestId = adopted ? adopted.requestId : nextGeneratedId();
+        } else {
+          requestId = nextGeneratedId();
+        }
+
+        const requestKey = `${input.scope}\0${requestId}`;
+        if (explicitRequestId === undefined) {
+          const adoptedFlight = inFlightByRequest.get(requestKey);
+          if (adoptedFlight && adoptedFlight.promise !== sharedPromise) {
+            if (adoptedFlight.payloadHash !== payloadHash) {
+              throw conflictError(requestId);
+            }
+            const res = await adoptedFlight.promise;
+            return {
+              ...narrowSubmitOutcome<TResult, TMeta>(res, checkMeta),
+              value: res.value as TResult | undefined,
+            };
+          }
+          resolvedRequestKey = requestKey;
+          inFlightByRequest.set(requestKey, {
+            payloadHash,
+            promise: sharedPromise,
+          });
+        }
+
+        while (reconcileLocks.has(requestKey)) {
+          await reconcileLocks.get(requestKey);
+        }
 
         const map = scopeMapOf(input.scope);
         const prior = map.get(requestId);
@@ -1010,7 +1346,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
           requestId,
           scope: input.scope,
           operation: input.operation,
-          ...(input.dedupeSlot !== undefined && input.dedupeSlot.trim() !== "" ? { dedupeSlot: input.dedupeSlot.trim() } : {}),
+          ...(dedupeSlot !== undefined ? { dedupeSlot } : {}),
           idempotent: input.idempotent,
           payloadHash,
           meta: input.meta,
@@ -1031,7 +1367,8 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
             await input.preflight();
           } catch (preflightErr) {
             const classified = classifyServiceFailure(preflightErr, { dispatched: false });
-            if (prior?.delivery !== "unknown" && prior?.delivery !== "accepted") {
+            const latestAfterPreflight = map.get(requestId);
+            if (latestAfterPreflight?.delivery !== "accepted" && prior?.delivery !== "unknown" && prior?.delivery !== "accepted") {
               await persistEntry(
                 {
                   ...draftEntry,
@@ -1047,19 +1384,95 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
           }
         }
 
-        const switchedBeforeSend = didScopeSwitch(input.scope, startIdentityPrefix, startActiveScope);
+        const switchedBeforeSend = didScopeSwitch(startIdentityPrefix, startActiveScope);
         if (switchedBeforeSend !== undefined) {
           throw new ServiceScopeChangedError(input.scope, switchedBeforeSend, false);
         }
 
+        const latestBeforePriorCheck = map.get(requestId);
+        if (latestBeforePriorCheck?.delivery === "accepted") {
+          return Object.freeze({
+            requestId,
+            entry: latestBeforePriorCheck,
+            receipt: latestBeforePriorCheck.receipt,
+            value: undefined,
+            recovered: true,
+          });
+        }
+
+        let preLookupNotFound = false;
+        if (prior?.delivery === "unknown") {
+          if (input.lookupReceipt) {
+            const preProbe = await input.lookupReceipt(prior);
+            const switchedDuringPreLookup = didScopeSwitch(startIdentityPrefix, startActiveScope);
+            if (switchedDuringPreLookup !== undefined) {
+              throw new ServiceScopeChangedError(input.scope, switchedDuringPreLookup, true);
+            }
+            const latestAfterPreLookup = map.get(requestId);
+            if (latestAfterPreLookup?.delivery === "accepted") {
+              return Object.freeze({
+                requestId,
+                entry: latestAfterPreLookup,
+                receipt: latestAfterPreLookup.receipt,
+                value: preProbe.found ? preProbe.value : undefined,
+                recovered: true,
+              });
+            }
+            if (preProbe.found) {
+              const receipt = preProbe.receipt ?? (isValueMap(preProbe.value) ? preProbe.value : prior.receipt);
+              const acceptedPrior = await persistEntry(
+                {
+                  ...prior,
+                  delivery: "accepted",
+                  execution: preProbe.execution ?? (prior.execution !== "idle" ? prior.execution : (input.initialExecution ?? "idle")),
+                  ...(receipt !== undefined ? { receipt } : {}),
+                  errorCode: undefined,
+                  errorMessage: undefined,
+                  updatedAt: readNow(),
+                },
+                true,
+              );
+              return Object.freeze({
+                requestId,
+                entry: acceptedPrior,
+                receipt: acceptedPrior.receipt,
+                value: preProbe.value,
+                recovered: true,
+              });
+            }
+            preLookupNotFound = true;
+          }
+
+          if (!prior.idempotent || !input.idempotent) {
+            throw new ServiceClientError({
+              kind: "transport_uncertain",
+              word: "timeout",
+              status: 0,
+              service: "outbox",
+              call: input.operation,
+              message: prior.errorMessage ?? "Previous non-idempotent request has uncertain delivery.",
+              dispatched: true,
+            });
+          }
+        }
+
         const persistedSending = await persistEntry(draftEntry, true);
+        if (persistedSending.delivery === "accepted") {
+          return Object.freeze({
+            requestId,
+            entry: persistedSending,
+            receipt: persistedSending.receipt,
+            value: undefined,
+            recovered: true,
+          });
+        }
 
         try {
           const result = await input.send(requestId, persistedSending);
-          const switchedAfterSend = didScopeSwitch(input.scope, startIdentityPrefix, startActiveScope);
+          const switchedAfterSend = didScopeSwitch(startIdentityPrefix, startActiveScope);
           if (switchedAfterSend !== undefined) {
             const currentEntry = map.get(requestId);
-            if (currentEntry?.delivery !== "accepted") {
+            if (currentEntry !== undefined && currentEntry.delivery !== "accepted") {
               await persistEntry(
                 {
                   ...persistedSending,
@@ -1067,6 +1480,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
                   updatedAt: readNow(),
                 },
                 true,
+                false,
               );
             }
             throw new ServiceScopeChangedError(input.scope, switchedAfterSend, true);
@@ -1111,28 +1525,59 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
             });
           }
 
-          const switchedOnErr = didScopeSwitch(input.scope, startIdentityPrefix, startActiveScope);
+          const dispatched = wasErrorDispatched(sendErr);
+          const switchedOnErr = didScopeSwitch(startIdentityPrefix, startActiveScope);
           if (isServiceScopeChangedError(sendErr) || switchedOnErr !== undefined) {
-            await persistEntry(
-              {
-                ...persistedSending,
-                delivery: "unknown",
-                errorCode: "cancelled",
-                errorMessage: "Active identity or city changed before the request completed.",
-                updatedAt: readNow(),
-              },
-              true,
-            );
+            if (!dispatched && prior?.delivery !== "unknown") {
+              await safeRemovePersisted(input.scope, requestId);
+              if (!prior) {
+                map.delete(requestId);
+              } else {
+                map.set(requestId, prior);
+              }
+              publishAll();
+            } else if (map.has(requestId)) {
+              await persistEntry(
+                {
+                  ...persistedSending,
+                  delivery: "unknown",
+                  errorCode: "cancelled",
+                  errorMessage: "Active identity or city changed before the request completed.",
+                  updatedAt: readNow(),
+                },
+                true,
+                false,
+              );
+            }
             if (isServiceScopeChangedError(sendErr)) {
               throw sendErr;
             }
-            throw new ServiceScopeChangedError(input.scope, switchedOnErr ?? "", true);
+            throw new ServiceScopeChangedError(input.scope, switchedOnErr ?? "", dispatched);
           }
 
-          const classified = classifyServiceFailure(sendErr, { dispatched: true });
-          const wasPreviouslyUnknown = prior?.delivery === "unknown";
+          if (!dispatched && prior?.delivery !== "unknown") {
+            const preflightClassified = classifyServiceFailure(sendErr, { dispatched: false });
+            await safeRemovePersisted(input.scope, requestId);
+            await persistEntry(
+              {
+                ...persistedSending,
+                delivery: "unsent",
+                errorCode: preflightClassified.kind,
+                errorMessage: preflightClassified.message,
+                updatedAt: readNow(),
+              },
+              false,
+              false,
+            );
+            throw sendErr;
+          }
 
-          if (classified.definiteRejection && !wasPreviouslyUnknown) {
+          const classified = classifyServiceFailure(sendErr, { dispatched });
+          const wasPreviouslyUnknown = prior?.delivery === "unknown";
+          const allowRejectFromPriorUnknown =
+            wasPreviouslyUnknown && preLookupNotFound && (!classified.retryable || classified.word === "stale");
+
+          if (dispatched && classified.definiteRejection && (!wasPreviouslyUnknown || allowRejectFromPriorUnknown)) {
             await persistEntry(
               {
                 ...persistedSending,
@@ -1142,6 +1587,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
                 updatedAt: readNow(),
               },
               true,
+              false,
             );
             throw sendErr;
           }
@@ -1155,14 +1601,34 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
               updatedAt: readNow(),
             },
             true,
+            false,
           );
+          if (unknownEntry.delivery === "accepted") {
+            return Object.freeze({
+              requestId,
+              entry: unknownEntry,
+              receipt: unknownEntry.receipt,
+              value: undefined,
+              recovered: true,
+            });
+          }
 
           if (input.lookupReceipt) {
             try {
               const probe = await input.lookupReceipt(unknownEntry);
-              const switchedDuringLookup = didScopeSwitch(input.scope, startIdentityPrefix, startActiveScope);
+              const switchedDuringLookup = didScopeSwitch(startIdentityPrefix, startActiveScope);
               if (switchedDuringLookup !== undefined) {
                 throw new ServiceScopeChangedError(input.scope, switchedDuringLookup, true);
+              }
+              const latestAfterProbe = map.get(requestId);
+              if (latestAfterProbe?.delivery === "accepted") {
+                return Object.freeze({
+                  requestId,
+                  entry: latestAfterProbe,
+                  receipt: latestAfterProbe.receipt,
+                  value: probe.found ? probe.value : undefined,
+                  recovered: true,
+                });
               }
               if (probe.found) {
                 const receipt = probe.receipt ?? (isValueMap(probe.value) ? probe.value : unknownEntry.receipt);
@@ -1177,6 +1643,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
                     updatedAt: readNow(),
                   },
                   true,
+                  false,
                 );
                 return Object.freeze({
                   requestId,
@@ -1190,6 +1657,16 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
               if (isServiceScopeChangedError(lookupErr)) {
                 throw lookupErr;
               }
+              const latestAfterLookupErr = map.get(requestId);
+              if (latestAfterLookupErr?.delivery === "accepted") {
+                return Object.freeze({
+                  requestId,
+                  entry: latestAfterLookupErr,
+                  receipt: latestAfterLookupErr.receipt,
+                  value: undefined,
+                  recovered: true,
+                });
+              }
             }
           }
 
@@ -1197,7 +1674,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
         }
       })();
 
-      const sharedPromise: Promise<OutboxSubmitOutcome<unknown, ValueMap>> = executionPromise.then((res) => ({
+      sharedPromise = executionPromise.then((res) => ({
         requestId: res.requestId,
         entry: res.entry,
         receipt: res.receipt,
@@ -1205,18 +1682,22 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
         recovered: res.recovered,
       }));
 
-      inFlightByRequest.set(requestKey, {
-        payloadHash,
-        promise: sharedPromise,
-      });
+      if (resolvedRequestKey !== undefined) {
+        inFlightByRequest.set(resolvedRequestKey, {
+          payloadHash,
+          promise: sharedPromise,
+        });
+      }
       if (slotKey !== undefined) {
         inFlightBySlot.set(slotKey, sharedPromise);
       }
 
       const cleanup = (): void => {
-        const cur = inFlightByRequest.get(requestKey);
-        if (cur?.promise === sharedPromise) {
-          inFlightByRequest.delete(requestKey);
+        if (resolvedRequestKey !== undefined) {
+          const cur = inFlightByRequest.get(resolvedRequestKey);
+          if (cur?.promise === sharedPromise) {
+            inFlightByRequest.delete(resolvedRequestKey);
+          }
         }
         if (slotKey !== undefined && inFlightBySlot.get(slotKey) === sharedPromise) {
           inFlightBySlot.delete(slotKey);
@@ -1237,7 +1718,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
       const unknownEntries = sortedScopeEntries(scope).filter((entry) => entry.delivery === "unknown");
       const outcomes: OutboxReconcileOutcome<TResult, TMeta>[] = [];
       for (const entry of unknownEntries) {
-        const outcome = await reconcileSingle(scope, entry.requestId, handlers);
+        const outcome = await reconcileSingle(scope, entry.requestId, handlers, false);
         outcomes.push(outcome);
       }
       return Object.freeze(outcomes);
@@ -1248,7 +1729,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
       requestId: string,
       handlers: OutboxReconcileHandlers<TResult, TMeta>,
     ): Promise<OutboxReconcileOutcome<TResult, TMeta>> {
-      return reconcileSingle(scope, requestId, handlers);
+      return reconcileSingle(scope, requestId, handlers, true);
     },
 
     async observeEcho(
@@ -1276,6 +1757,7 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
           updatedAt: readNow(),
         },
         true,
+        false,
       );
     },
 
@@ -1298,19 +1780,27 @@ export function createReliableOutbox<TMeta extends ValueMap = ValueMap>(
           updatedAt: readNow(),
         },
         existing.delivery !== "unsent",
+        false,
       );
     },
 
     async dismiss(scope: string, requestId: string): Promise<boolean> {
       assertValidScope(scope);
       await ensureScopeHydrated(scope);
-      const map = byScope.get(scope);
-      const existed = map?.delete(requestId) ?? false;
-      if (existed) {
-        publishAll();
-      }
-      await safeRemovePersisted(scope, requestId);
-      return existed;
+      const diskKey = storageKeyOf(scope, requestId);
+      return runWithStorageLock(diskKey, async (): Promise<boolean> => {
+        const map = byScope.get(scope);
+        const existed = map?.delete(requestId) ?? false;
+        if (existed) {
+          publishAll();
+        }
+        if (ctx.data) {
+          try {
+            await ctx.data.remove(storeType, diskKey);
+          } catch {}
+        }
+        return existed;
+      });
     },
 
     async prune(scope?: string): Promise<void> {
@@ -1442,45 +1932,53 @@ export function createOutboxIdempotencyStore(
     const existing = hydrated.get(scope);
     if (existing) return existing;
     const task = (async (): Promise<void> => {
+      let readFailed = false;
       if (ctx.data) {
         let rows: { key: string; value: ValueMap }[] = [];
         try {
           rows = await ctx.data.read(storeType);
         } catch {
+          readFailed = true;
           rows = [];
         }
-        const map = scopeMapOf(scope);
-        for (const row of rows) {
-          const val = row.value;
-          if (!isValueMap(val) || val.scope !== scope) continue;
-          if (
-            typeof val.app !== "string" ||
-            typeof val.command !== "string" ||
-            typeof val.key !== "string" ||
-            typeof val.requestHash !== "string" ||
-            typeof val.outcomeJson !== "string" ||
-            (typeof val.createdAt !== "number" && typeof val.createdAt !== "bigint")
-          ) {
-            continue;
+        if (!readFailed) {
+          const map = scopeMapOf(scope);
+          for (const row of rows) {
+            const val = row.value;
+            if (!isValueMap(val) || val.scope !== scope) continue;
+            if (
+              typeof val.app !== "string" ||
+              typeof val.command !== "string" ||
+              typeof val.key !== "string" ||
+              typeof val.requestHash !== "string" ||
+              typeof val.outcomeJson !== "string" ||
+              (typeof val.createdAt !== "number" && typeof val.createdAt !== "bigint")
+            ) {
+              continue;
+            }
+            const ck = compositeKey(val.app, val.command, val.key);
+            if (map.has(ck)) continue;
+            try {
+              const outcome = deserializeActionOutcome(val.outcomeJson);
+              map.set(ck, {
+                scope,
+                app: val.app,
+                command: val.command,
+                key: val.key,
+                storageKey: row.key,
+                entry: Object.freeze({
+                  requestHash: val.requestHash,
+                  outcome,
+                  createdAt: Number(val.createdAt),
+                }),
+              });
+            } catch {}
           }
-          const ck = compositeKey(val.app, val.command, val.key);
-          if (map.has(ck)) continue;
-          try {
-            const outcome = deserializeActionOutcome(val.outcomeJson);
-            map.set(ck, {
-              scope,
-              app: val.app,
-              command: val.command,
-              key: val.key,
-              storageKey: row.key,
-              entry: Object.freeze({
-                requestHash: val.requestHash,
-                outcome,
-                createdAt: Number(val.createdAt),
-              }),
-            });
-          } catch {}
         }
+      }
+      if (readFailed) {
+        hydrated.delete(scope);
+        return;
       }
       await pruneScope(scope, readNow());
     })();

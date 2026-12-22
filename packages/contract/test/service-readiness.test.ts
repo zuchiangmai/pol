@@ -20,7 +20,7 @@ function makeSnapshot(overrides: Partial<ServiceDirectorySnapshot> = {}): Servic
     ownerEpoch: 1,
     credentialGeneration: 1,
     services: ["agent", "pub"],
-    active: { agent: "cid-agent", pub: "cid-pub" },
+    active: { agent: "city", pub: "city" },
     updatedAt: 1_000,
     ...overrides,
   };
@@ -34,14 +34,44 @@ describe("service readiness resolution and copy", () => {
     expect(checkType).toBeUndefined();
   });
 
-  test("resolves ready or forbidden when service is available or mounted in snapshot.active", () => {
+  test("prioritizes forbidden, offline, and auth_expired over stale city mounts while preserving non-city local sources", () => {
     expect(resolveServiceReadiness(undefined, "agent", { available: true })).toBe("ready");
     expect(resolveServiceReadiness(undefined, "agent", { available: true, hasPermission: false })).toBe("forbidden");
 
-    const snap = makeSnapshot({ phase: "offline" });
-    expect(resolveServiceReadiness(snap, "agent")).toBe("ready");
-    expect(resolveServiceReadiness(snap, "agent", { hasPermission: false })).toBe("forbidden");
-    expect(resolveServiceReadiness(snap, "toString")).not.toBe("ready");
+    const offlineCitySnap = makeSnapshot({ phase: "offline", active: { agent: "city", pub: "city" } });
+    expect(resolveServiceReadiness(offlineCitySnap, "agent")).toBe("offline");
+    expect(resolveServiceReadiness(offlineCitySnap, "agent", { available: true })).toBe("offline");
+    expect(resolveServiceReadiness(offlineCitySnap, "agent", { hasPermission: false })).toBe("forbidden");
+    expect(resolveServiceReadiness(offlineCitySnap, "toString")).toBe("offline");
+
+    const offlineLocalSnap = makeSnapshot({ phase: "offline", active: { ai: "personal-ai", agent: "city" } });
+    expect(resolveServiceReadiness(offlineLocalSnap, "ai")).toBe("ready");
+    expect(resolveServiceReadiness(offlineLocalSnap, "ai", { hasPermission: false })).toBe("forbidden");
+    expect(resolveServiceReadiness(offlineLocalSnap, "agent")).toBe("offline");
+
+    for (const authState of ["auth_failed", "revoked", "unregistered"] as const satisfies readonly IdentityAuthState[]) {
+      const staleMountedAuthSnap = makeSnapshot({
+        phase: "ready",
+        authState,
+        active: { agent: "city", ai: "personal-ai", pub: "city" },
+      });
+      expect(resolveServiceReadiness(staleMountedAuthSnap, "agent")).toBe("auth_expired");
+      expect(resolveServiceReadiness(staleMountedAuthSnap, "agent", { requiresAuth: true })).toBe("auth_expired");
+      expect(resolveServiceReadiness(staleMountedAuthSnap, "pub", { requiresAuth: false })).toBe("ready");
+      expect(resolveServiceReadiness(staleMountedAuthSnap, "ai", { requiresAuth: true })).toBe("ready");
+      expect(resolveServiceReadiness(staleMountedAuthSnap, "agent", { hasPermission: false })).toBe("forbidden");
+    }
+
+    const anonMountedSnap = makeSnapshot({
+      phase: "ready",
+      directoryMode: "anonymous",
+      authState: "anonymous",
+      active: { pub: "city", agent: "city", ai: "local-ollama" },
+    });
+    expect(resolveServiceReadiness(anonMountedSnap, "agent", { requiresAuth: true })).toBe("auth_expired");
+    expect(resolveServiceReadiness(anonMountedSnap, "pub")).toBe("ready");
+    expect(resolveServiceReadiness(anonMountedSnap, "ai", { requiresAuth: true })).toBe("ready");
+    expect(resolveServiceReadiness(makeSnapshot(), "toString")).toBe("not_found");
   });
 
   test("distinguishes discovering, offline, authenticating, auth_expired, forbidden, not_found, and unavailable", () => {

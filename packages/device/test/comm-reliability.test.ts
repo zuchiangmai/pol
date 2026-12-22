@@ -462,4 +462,56 @@ describe("device host-link and link communication reliability", () => {
     expect(mountedUnderDid).toEqual([]);
     expect(ROLE_TYPE).toBe("city/role");
   });
+
+  test("C1: reports offline while link is down despite mounted city offers and disposes authenticated offers when post-401 anonymous fallback fails", async () => {
+    let failAuthWith401 = false;
+    let failAnonWith502 = false;
+
+    const stack = await setupStack({
+      loadKeyBeforeHost: true,
+      retryMs: [50, 100],
+      async intercept(request, next) {
+        const pathname = new URL(request.url).pathname;
+        if (pathname === "/.well-known/zu-svc") {
+          const hasAuth = Boolean(request.headers.get("authorization"));
+          if (hasAuth && failAuthWith401) {
+            return new Response("expired credential\n", {
+              status: 401,
+              headers: { "www-authenticate": "Zu", date: new Date().toUTCString() },
+            });
+          }
+          if (!hasAuth && failAnonWith502) {
+            return new Response("bad gateway\n", {
+              status: 502,
+              headers: { date: new Date().toUTCString() },
+            });
+          }
+        }
+        const res = await next(request);
+        const headers = new Headers(res.headers);
+        headers.set("date", new Date().toUTCString());
+        return new Response(res.body, { status: res.status, headers });
+      },
+    });
+
+    await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["agent", "pub"]));
+    await stack.device.services.settled();
+    expect(stack.device.services.readiness("agent")).toBe("ready");
+
+    stack.device.emit("link/state", "down", "up", ORIGIN);
+    expect(stack.device.services.directory().active.agent).toBe("city");
+    expect(stack.device.services.readiness("agent")).toBe("offline");
+
+    stack.device.emit("link/state", "up", "down", ORIGIN);
+    expect(stack.device.services.readiness("agent")).toBe("ready");
+
+    failAuthWith401 = true;
+    failAnonWith502 = true;
+    await expect(stack.device.host.refresh()).rejects.toThrow();
+    await stack.device.services.settled();
+
+    expect(stack.device.host.names).toEqual(["pub"]);
+    expect(stack.device.get("svc.agent")).toBeUndefined();
+    expect(stack.device.services.readiness("agent", { requiresAuth: true })).toBe("auth_expired");
+  });
 });

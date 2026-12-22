@@ -528,7 +528,7 @@ interface TypedBridgeCaller<K extends keyof CityServices, C extends CallName<Cit
 function isTypedBridgeCaller<K extends keyof CityServices, C extends CallName<CityServices[K]>>(
   value: unknown,
 ): value is TypedBridgeCaller<K, C> {
-  return isObjectRecord(value) && "call" in value && typeof value.call === "function";
+  return isObjectRecord(value) && typeof value.call === "function";
 }
 
 function isRecoveringReadiness(state: ServiceReadinessState): boolean {
@@ -609,16 +609,86 @@ function abortErrorFor(service: string, callName: string, dispatched: boolean): 
   });
 }
 
-function pauseWithClock(clock: ServiceClientClockLike | undefined, ms: number): Promise<void> {
+const MAX_CLOCK_PAUSE_STEP_MS = 1_000;
+
+export interface CancellableSleep {
+  readonly promise: Promise<boolean>;
+  cancel(): void;
+}
+
+export function startCancellableSleep(clock: ServiceClientClockLike | undefined, ms: number): CancellableSleep {
+  const duration = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+  if (duration === 0 && typeof clock?.pause !== "function") {
+    return {
+      promise: Promise.resolve(true),
+      cancel: () => {},
+    };
+  }
+
+  let cancelled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settleFallback: ((completed: boolean) => void) | undefined;
+
+  const cancel = (): void => {
+    if (cancelled) return;
+    cancelled = true;
+    if (timer !== undefined) {
+      globalThis.clearTimeout(timer);
+      timer = undefined;
+    }
+    const done = settleFallback;
+    settleFallback = undefined;
+    done?.(false);
+  };
+
   if (typeof clock?.pause === "function") {
-    return clock.pause(ms);
+    const pauseFn = clock.pause.bind(clock);
+    const startNow = clock.now();
+    const deadline = startNow + duration;
+    let syntheticNow = startNow;
+    const promise = (async (): Promise<boolean> => {
+      if (duration === 0) {
+        await pauseFn(0);
+        return !cancelled;
+      }
+      while (!cancelled) {
+        const effectiveNow = Math.max(clock.now(), syntheticNow);
+        const remaining = deadline - effectiveNow;
+        if (remaining <= 0) break;
+        const step = Math.min(remaining, MAX_CLOCK_PAUSE_STEP_MS);
+        const before = clock.now();
+        await pauseFn(step);
+        if (cancelled) return false;
+        const after = clock.now();
+        if (after <= before) {
+          syntheticNow = Math.max(syntheticNow, before) + step;
+        } else {
+          syntheticNow = Math.max(syntheticNow, after);
+        }
+      }
+      return !cancelled;
+    })();
+    return { promise, cancel };
   }
+
   if (typeof globalThis.setTimeout === "function") {
-    return new Promise<void>((resolve) => {
-      globalThis.setTimeout(resolve, Math.max(0, ms));
+    const promise = new Promise<boolean>((resolve) => {
+      settleFallback = resolve;
+      const handle = globalThis.setTimeout(() => {
+        timer = undefined;
+        settleFallback = undefined;
+        resolve(!cancelled);
+      }, duration);
+      (handle as { unref?: () => void }).unref?.();
+      timer = handle;
     });
+    return { promise, cancel };
   }
-  return Promise.resolve();
+
+  return {
+    promise: Promise.resolve(true),
+    cancel,
+  };
 }
 
 function sameStatus(a: ServiceAccessStatus, b: ServiceAccessStatus): boolean {
@@ -714,6 +784,7 @@ export function createServiceClient<K extends keyof CityServices>(
   };
 
   const stops: (() => void)[] = [];
+  const disposeWaiters = new Set<() => void>();
   const attachSubscriptions = (): (() => void) => {
     const domainStop = ctx["domain.services"]?.subscribe(() => {
       syncStatus();
@@ -733,6 +804,9 @@ export function createServiceClient<K extends keyof CityServices>(
     return () => {
       disposed = true;
       scopeEpoch += 1;
+      for (const wake of [...disposeWaiters]) {
+        wake();
+      }
       while (stops.length > 0) {
         const stop = stops.pop();
         stop?.();
@@ -775,14 +849,22 @@ export function createServiceClient<K extends keyof CityServices>(
     return new Promise<ServiceAccessStatus>((resolve, reject) => {
       let settled = false;
       let unsubscribe: (() => void) | undefined;
+      let timeoutSleep: CancellableSleep | undefined;
 
       const onAbort = (): void => {
         finish(undefined, abortErrorFor(shortService, "", false));
       };
 
+      const onDispose = (): void => {
+        finish(undefined, new ServiceScopeChangedError(startScope, current.scope, false));
+      };
+
       const finish = (value: ServiceAccessStatus | undefined, error?: unknown): void => {
         if (settled) return;
         settled = true;
+        timeoutSleep?.cancel();
+        timeoutSleep = undefined;
+        disposeWaiters.delete(onDispose);
         unsubscribe?.();
         unsubscribe = undefined;
         opts?.signal?.removeEventListener("abort", onAbort);
@@ -793,11 +875,12 @@ export function createServiceClient<K extends keyof CityServices>(
         }
       };
 
+      disposeWaiters.add(onDispose);
       opts?.signal?.addEventListener("abort", onAbort, { once: true });
 
       unsubscribe = statusCell.subscribe(() => {
         const next = syncStatus();
-        if (disposed || scopeEpoch !== startEpoch || next.scope !== startScope) {
+        if (scopeEpoch !== startEpoch) {
           finish(undefined, new ServiceScopeChangedError(startScope, next.scope, false));
           return;
         }
@@ -812,8 +895,9 @@ export function createServiceClient<K extends keyof CityServices>(
 
       if (opts?.timeoutMs !== undefined) {
         const timeoutMs = opts.timeoutMs;
-        void pauseWithClock(ctx.clock, timeoutMs).then(() => {
-          if (settled) return;
+        timeoutSleep = startCancellableSleep(ctx.clock, timeoutMs);
+        void timeoutSleep.promise.then((completed) => {
+          if (!completed || settled) return;
           const latest = syncStatus();
           if (latest.ready && !disposed && scopeEpoch === startEpoch && latest.scope === startScope) {
             finish(latest);

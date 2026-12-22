@@ -2,12 +2,14 @@ import { cell, type Source } from "@pol/contract";
 import type { AppData } from "@pol/contract/app";
 import { isValueMap } from "@pol/zu";
 import {
+  type CancellableSleep,
   classifyServiceFailure,
   type ServiceAccessStatus,
   type ServiceClientCityLike,
   type ServiceClientClockLike,
   ServiceClientError,
   ServiceScopeChangedError,
+  startCancellableSleep,
 } from "./service-client.ts";
 import { clockNow } from "./time.ts";
 
@@ -299,16 +301,10 @@ function defaultOwnerOf<TSnapshot>(snapshot: TSnapshot): string | undefined {
   return typeof snapshot.owner === "string" && snapshot.owner !== "" ? snapshot.owner : undefined;
 }
 
-function pauseWithClock(clock: ServiceClientClockLike | undefined, ms: number): Promise<void> {
-  if (typeof clock?.pause === "function") {
-    return clock.pause(ms);
-  }
-  if (typeof globalThis.setTimeout === "function") {
-    return new Promise<void>((resolve) => {
-      globalThis.setTimeout(resolve, Math.max(0, ms));
-    });
-  }
-  return Promise.resolve();
+function readTimestampNumber(raw: unknown): number {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "bigint") return Number(raw);
+  return 0;
 }
 
 function randomFraction(random: { bytes(count: number): Uint8Array } | undefined): number {
@@ -401,8 +397,9 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
     statusCell.set(makeStatus());
   };
 
-  const advanceCursor = async (nextCursor: number, scope: string): Promise<void> => {
-    const normalized = Math.max(cursor, Math.trunc(nextCursor));
+  const advanceCursor = async (nextCursor: number, scope: string, allowReset = false): Promise<void> => {
+    const truncated = Math.max(0, Math.trunc(nextCursor));
+    const normalized = allowReset ? truncated : Math.max(cursor, truncated);
     const changed = normalized !== cursor;
     cursor = normalized;
     publishStatus();
@@ -422,15 +419,17 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
       });
       const rows = await ctx.data.read(storeType);
       if (rows.length > maxEntries) {
-        const sorted = [...rows].sort((a, b) => {
-          const ua = isValueMap(a.value) && typeof a.value.updatedAt === "number" ? a.value.updatedAt : 0;
-          const ub = isValueMap(b.value) && typeof b.value.updatedAt === "number" ? b.value.updatedAt : 0;
-          return ua - ub;
-        });
+        const candidates = rows
+          .filter((row) => row.key !== key)
+          .sort((a, b) => {
+            const ua = isValueMap(a.value) ? readTimestampNumber(a.value.updatedAt) : 0;
+            const ub = isValueMap(b.value) ? readTimestampNumber(b.value.updatedAt) : 0;
+            return ua - ub || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+          });
         const excess = rows.length - maxEntries;
-        for (let i = 0; i < excess; i++) {
-          const victim = sorted[i];
-          if (victim && victim.key !== key) {
+        for (let i = 0; i < excess && i < candidates.length; i++) {
+          const victim = candidates[i];
+          if (victim) {
             await ctx.data.remove(storeType, victim.key);
           }
         }
@@ -517,11 +516,14 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
       let waiting = false;
       let pendingWake: StreamWakeReason | undefined;
       let detachWatch: (() => void) | undefined;
+      let activeSleep: CancellableSleep | undefined;
       let lastSnapshot: TSnapshot | undefined;
       const externalStops: (() => void)[] = [];
 
       const releaseTransport = (): void => {
         generation += 1;
+        activeSleep?.cancel();
+        activeSleep = undefined;
         const close = detachWatch;
         detachWatch = undefined;
         close?.();
@@ -576,13 +578,17 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
           maxRetryAfterMs,
           ctx.random,
         );
-        void pauseWithClock(ctx.clock, delayMs).then(
-          () => {
-            if (!stopped && generation === pauseGen) {
+        const sleep = startCancellableSleep(ctx.clock, delayMs);
+        activeSleep = sleep;
+        void sleep.promise.then(
+          (completed) => {
+            if (activeSleep === sleep) activeSleep = undefined;
+            if (completed && !stopped && generation === pauseGen) {
               connect();
             }
           },
           (pauseErr: unknown) => {
+            if (activeSleep === sleep) activeSleep = undefined;
             if (!stopped && generation === pauseGen) {
               finish(undefined, pauseErr);
             }
@@ -652,7 +658,7 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
 
           const rawFullEvents = extractEvents(fullSnap);
           const sortedFull = normalizeStreamEvents(rawFullEvents, 0);
-          const fullMaxSeq = Math.max(cursor, computeMaxSeq(fullSnap, sortedFull.events), sortedFull.nextCursor);
+          const fullMaxSeq = Math.max(0, computeMaxSeq(fullSnap, sortedFull.events), sortedFull.nextCursor);
           const normalizedFull = replaceEvents(fullSnap, sortedFull.events);
 
           await options.applySnapshot(normalizedFull, {
@@ -667,7 +673,7 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
           lastSnapshot = normalizedFull;
           consecutiveErrors = 0;
           lastError = undefined;
-          await advanceCursor(fullMaxSeq, boundScope.scope);
+          await advanceCursor(fullMaxSeq, boundScope.scope, true);
           if (stopped || generation !== healAttempt) return;
 
           if (!checkActive(normalizedFull)) {
@@ -701,9 +707,9 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
         const accepted = cursor;
         const rawEvents = extractEvents(snapshot);
 
-        if (viaFullFetch && accepted === 0) {
+        if (viaFullFetch) {
           const sorted = normalizeStreamEvents(rawEvents, 0);
-          const maxSeq = Math.max(accepted, computeMaxSeq(snapshot, sorted.events), sorted.nextCursor);
+          const maxSeq = Math.max(0, computeMaxSeq(snapshot, sorted.events), sorted.nextCursor);
           const normalizedSnap = replaceEvents(snapshot, sorted.events);
           await options.applySnapshot(normalizedSnap, {
             isFullSnapshot: true,
@@ -716,7 +722,7 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
           lastSnapshot = normalizedSnap;
           consecutiveErrors = 0;
           lastError = undefined;
-          await advanceCursor(maxSeq, boundScope.scope);
+          await advanceCursor(maxSeq, boundScope.scope, true);
           if (stopped || generation !== attempt) return false;
 
           if (!checkActive(normalizedSnap)) {
@@ -731,6 +737,16 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
           currentPhase = "live";
           publishStatus();
           return true;
+        }
+
+        if (
+          currentPhase === "replay" &&
+          accepted > 0 &&
+          ((options.maxSeqOf !== undefined && options.maxSeqOf(snapshot, rawEvents) < accepted) ||
+            (rawEvents.length > 0 && defaultMaxSeqOf(snapshot, rawEvents) < accepted))
+        ) {
+          await healGap(0);
+          return false;
         }
 
         const batch = normalizeStreamEvents(rawEvents, accepted);
@@ -849,8 +865,11 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
 
               waiting = true;
               const pollDelayMs = Math.max(10, readPollMs(snapshot) ?? defaultPollMs);
-              await pauseWithClock(ctx.clock, pollDelayMs);
-              if (!stopped && generation === attempt) {
+              const sleep = startCancellableSleep(ctx.clock, pollDelayMs);
+              activeSleep = sleep;
+              const completed = await sleep.promise;
+              if (activeSleep === sleep) activeSleep = undefined;
+              if (completed && !stopped && generation === attempt) {
                 connect();
               }
             } catch (pollErr) {
@@ -862,12 +881,15 @@ export function createStreamSubscription<TSnapshot, TEvent extends StreamEventLi
           return;
         }
 
+        let isFirstWatchFrame = after === 0;
         let watchQueue: Promise<void> = Promise.resolve();
         const onWatchSnapshot = (snapshot: TSnapshot): Promise<void> => {
           watchQueue = watchQueue.then(async () => {
             if (stopped || generation !== attempt) return;
+            const isBaselineFrame = isFirstWatchFrame;
+            isFirstWatchFrame = false;
             try {
-              await processIncoming(snapshot, attempt, false);
+              await processIncoming(snapshot, attempt, isBaselineFrame);
             } catch (applyErr) {
               if (!stopped && generation === attempt) {
                 finish(undefined, applyErr);

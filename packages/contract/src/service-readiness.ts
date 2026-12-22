@@ -47,24 +47,38 @@ export function resolveServiceReadiness(
   service: string,
   options?: ResolveServiceReadinessOptions,
 ): ServiceReadinessState {
-  const isMounted =
-    options?.available === true ||
-    (snapshot !== undefined && Object.hasOwn(snapshot.active, service) && snapshot.active[service] !== undefined);
-  if (isMounted) {
-    return options?.hasPermission === false ? "forbidden" : "ready";
+  if (!snapshot) {
+    if (options?.available === true) {
+      return options.hasPermission === false ? "forbidden" : "ready";
+    }
+    return "discovering";
   }
-  if (!snapshot) return "discovering";
-  if (snapshot.phase === "offline") return "offline";
+  if (options?.hasPermission === false) return "forbidden";
+  const activeSource = Object.hasOwn(snapshot.active, service) ? snapshot.active[service] : undefined;
+  const hasNonCityActive = activeSource !== undefined && activeSource !== "city";
+  if (snapshot.phase === "offline" && !hasNonCityActive) {
+    return "offline";
+  }
+  if (
+    options?.requiresAuth !== false &&
+    !hasNonCityActive &&
+    (snapshot.authState === "auth_failed" ||
+      snapshot.authState === "revoked" ||
+      snapshot.authState === "unregistered" ||
+      (options?.requiresAuth === true && snapshot.authState === "anonymous"))
+  ) {
+    return "auth_expired";
+  }
+  const isMounted = options?.available === true || activeSource !== undefined;
+  if (isMounted) {
+    return "ready";
+  }
   if (options?.requiresAuth !== false) {
     if (snapshot.authState === "authenticating") return "authenticating";
-    if (snapshot.authState === "auth_failed" || snapshot.authState === "revoked" || snapshot.authState === "unregistered") {
-      return "auth_expired";
-    }
     if (snapshot.authState === "anonymous") return "auth_expired";
   }
   if (snapshot.phase === "discovering") return "discovering";
   if (snapshot.phase === "unavailable") return "unavailable";
-  if (options?.hasPermission === false) return "forbidden";
   if (options?.requiresAuth === true && snapshot.directoryMode === "anonymous") return "auth_expired";
   if (!snapshot.services.includes(service)) return "not_found";
   return "unavailable";
