@@ -150,14 +150,18 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   if (app === "archive") return t("Archive");
   if (app === "bulletin") return t("Notices");
   if (app === "card") return t("Profile Card");
-  if (app === "clock") return t("Clock");
+  if (app === "clock") return t("Water Clock");
   if (app === "curate") return t("Curation");
   if (app === "echo") return t("Echo");
   if (app === "embassy") return t("Embassy");
   if (app === "events") return t("Events");
   if (app === "garden") return t("Garden");
+  if (app === "health") return t("Health");
+  if (app === "health-desk") return t("Health Desk");
   if (app === "live") return t("Live");
   if (app === "local") return t("Nearby");
+  if (app === "notes") return t("Notes", { $ctx: "plugin.name" });
+  if (app === "passport") return t("Passport");
   if (app === "plaza") return t("Plaza");
   if (app === "poap") return t("POAP");
   if (app === "podcast") return t("Podcast");
@@ -173,7 +177,12 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   return app.charAt(0).toUpperCase() + app.slice(1);
 }
 
-export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslator): string {
+export function formatGroupBotCount(count: number, t: DemosTranslator): string {
+  return count === 1 ? t("{count} Bot", { count }) : t("{count} Bots", { count });
+}
+
+export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslator, appLabel?: string): string {
+  if (labelKey === "Checking {app}" && appLabel) return t("Checking {app}", { app: appLabel });
   if (labelKey === "Task queued") return t("Task queued");
   if (labelKey === "Waiting for a cloud computer. This task will start automatically.") {
     return t("Waiting for a cloud computer. This task will start automatically.");

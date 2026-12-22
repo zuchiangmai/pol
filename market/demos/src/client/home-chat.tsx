@@ -39,6 +39,7 @@ import { parseEventJson, projectHomeTurns, resolveLiveActivityStatus } from "../
 import { AccessCard } from "./access-card.tsx";
 import { useActionDraft } from "./action-drafts.tsx";
 import { ActionCard, ActionReceipt, ReviewValue } from "./action-review.tsx";
+import { AppBadge, type PluginAppLike, type ShellAppLike } from "./app-badge.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { useChatAttachments } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
@@ -51,6 +52,7 @@ import { chatTime, EventMessage, type MaterialAction, materialRequest } from "./
 import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMessage, promptsBeforeActions } from "./event-rules.ts";
 import { Markdown } from "./markdown.tsx";
 import { memoryReview } from "./memory-review.tsx";
+import { buildMentionEntityMap } from "./mention-capsule.tsx";
 import { Message, UserText } from "./message-actions.tsx";
 import { PeerExchange } from "./peer-exchange.tsx";
 import { InlinePluginActionsCard } from "./plugin-actions.tsx";
@@ -120,6 +122,8 @@ function DeliverableAttachmentCard({
   job,
   task,
   deliverable,
+  plugins,
+  shellApps,
   receipts,
   canManageCity,
   cityClosed,
@@ -134,6 +138,8 @@ function DeliverableAttachmentCard({
   readonly cards?: DemosFace["cards"];
   readonly task?: DemosTaskDetail | undefined;
   readonly deliverable: DemosDeliverable;
+  readonly plugins?: readonly PluginAppLike[] | undefined;
+  readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly receipts: readonly DemosReceipt[];
   readonly canManageCity: boolean;
   readonly cityClosed: boolean;
@@ -227,7 +233,13 @@ function DeliverableAttachmentCard({
 
       <button type="button" className="dm-att-hit" onClick={onOpenCanvas}>
         <span className="dm-att-icon" aria-hidden="true">
-          📄
+          {deliverable.kind === "archive_batch" ? (
+            <AppBadge app="archive" plugins={plugins} shellApps={shellApps} size="lg" />
+          ) : deliverable.kind === "bulletin_notice" ? (
+            <AppBadge app="bulletin" plugins={plugins} shellApps={shellApps} size="lg" />
+          ) : (
+            <DrawerIcon icon="page" />
+          )}
         </span>
         <span className="dm-att-body">
           <span className="dm-att-title" dir="auto">
@@ -343,6 +355,7 @@ interface HomeChatStageProps {
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
   readonly useFile: DemosProps["useFile"];
   readonly snap: DemosSnapshot;
+  readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
   readonly uiActions: DemosUiActions;
@@ -385,6 +398,7 @@ export function HomeChatStage({
   composerInputRef,
   useFile,
   snap,
+  shellApps,
   activeForCurrentBot,
   ui,
   uiActions,
@@ -669,17 +683,42 @@ export function HomeChatStage({
   }, [isRunning, activeForCurrentBot, snap.libraryTasks, turns]);
   const activityTask = isRunning ? activeForCurrentBot : runningChild;
   const hasStreamingAssistant = turns.some((turn) => turn.kind === "assistant" && turn.streaming);
+  const knownAppIds = useMemo(
+    () => new Set([...snap.plugins.map((p) => p.app), ...(shellApps?.map((a) => a.name) ?? [])]),
+    [snap.plugins, shellApps],
+  );
+  const mentionEntities = useMemo(
+    () =>
+      buildMentionEntityMap({
+        bots: snap.bots,
+        groups: snap.groups,
+        routines: snap.routines,
+        plugins: snap.plugins,
+        shellApps,
+        includeTelegram: Boolean(onTelegram || snap.imChannels?.length),
+        t,
+      }),
+    [snap.bots, snap.groups, snap.routines, snap.plugins, shellApps, onTelegram, snap.imChannels, t],
+  );
   const liveActivity = useMemo(
     () =>
       isRunning
         ? activeForCurrentBot.state === "queued" || (!activeForCurrentBot.draftText && !hasStreamingAssistant)
-          ? resolveLiveActivityStatus(activeForCurrentBot, turns)
+          ? resolveLiveActivityStatus(activeForCurrentBot, turns, knownAppIds)
           : undefined
         : runningChild
-          ? resolveLiveActivityStatus(runningChild, projectHomeTurns(runningChild))
+          ? resolveLiveActivityStatus(runningChild, projectHomeTurns(runningChild), knownAppIds)
           : undefined,
-    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns, runningChild],
+    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns, runningChild, knownAppIds],
   );
+  const liveActivityAppLabel = liveActivity?.app
+    ? pluginTitleOf(
+        liveActivity.app,
+        snap.plugins.find((item) => item.app === liveActivity.app)?.title,
+        shellApps?.find((item) => item.name === liveActivity.app)?.title,
+        t,
+      )
+    : undefined;
 
   const working =
     liveActivity?.participants?.flatMap((id) =>
@@ -702,9 +741,12 @@ export function HomeChatStage({
         data-tone={activeTone}
         data-visual={liveActivity.visual}
         data-state={activityTask?.state}
+        data-activity-app={liveActivity.app}
         aria-live="polite"
       >
-        {liveActivity.visual === "bot" ? (
+        {liveActivity.app ? (
+          <AppBadge app={liveActivity.app} plugins={snap.plugins} shellApps={shellApps} size="sm" />
+        ) : liveActivity.visual === "bot" ? (
           <span className="dm-thinking-seal" aria-hidden="true">
             <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
           </span>
@@ -716,7 +758,7 @@ export function HomeChatStage({
           </span>
         )}
         <span className="dm-shimmer-text" dir="auto">
-          {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
+          {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t, liveActivityAppLabel)}
         </span>
       </span>
     ) : null;
@@ -732,7 +774,7 @@ export function HomeChatStage({
     const linked = linkedMessage(text, eventLinks);
     return (
       <div className="dm-user-pill" data-chat-message={messageKey} dir="auto">
-        {linked.text ? <UserText text={linked.text} /> : null}
+        {linked.text ? <UserText text={linked.text} entities={mentionEntities} /> : null}
         {linked.event && (
           <button type="button" className="dm-event-source" onClick={() => linked.event && go(linked.event.href)}>
             <DrawerIcon icon="open" />
@@ -934,7 +976,7 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "ask_card") {
-                  if (turn.ready) return <AccessCard key={messageKey} ready items={turn.ready} snap={snap} t={t} />;
+                  if (turn.ready) return <AccessCard key={messageKey} ready items={turn.ready} snap={snap} shellApps={shellApps} t={t} />;
                   if (turn.skipped) {
                     return (
                       <section key={messageKey} className="dm-skipped" data-control="ask" data-committed="true">
@@ -1000,18 +1042,24 @@ export function HomeChatStage({
                   if (turn.variant === "connector") {
                     const appId = turn.app ?? turn.title;
                     if (current && inputs?.apps.includes(appId)) return null;
-                    const appLabel = pluginTitleOf(appId, undefined, undefined, t);
+                    const appLabel = pluginTitleOf(
+                      appId,
+                      snap.plugins.find((item) => item.app === appId)?.title,
+                      shellApps?.find((item) => item.name === appId)?.title,
+                      t,
+                    );
                     const { connected: isEnabledNow, device, available, grantBot } = appAccess(snap, appId);
                     return (
                       <section
                         key={messageKey}
                         className="dm-control-card"
                         data-control="connector"
+                        data-plugin-app={appId}
                         data-committed={isEnabledNow ? "true" : "false"}
                       >
                         <div className="dm-control-row">
                           <span className="dm-drawer-glyph" aria-hidden="true">
-                            ⚯
+                            <AppBadge app={appId} plugins={snap.plugins} shellApps={shellApps} size="lg" />
                           </span>
                           <div className="dm-work-main">
                             <strong className="dm-work-title">{appLabel}</strong>
@@ -1065,7 +1113,7 @@ export function HomeChatStage({
                     <section key={messageKey} className="dm-control-card" data-control="routine" data-routine-card-id={turn.routineId}>
                       <div className="dm-control-row">
                         <span className="dm-drawer-glyph" aria-hidden="true">
-                          ◷
+                          <DrawerIcon icon="routine" />
                         </span>
                         <div className="dm-work-main">
                           <strong className="dm-work-title" dir="auto">
@@ -1129,7 +1177,14 @@ export function HomeChatStage({
                           className="dm-bot-bubble"
                           data-chat-message={messageKey}
                         >
-                          <Markdown text={text} citations={turn.citations} streaming={turn.streaming} onNavigate={go} t={t} />
+                          <Markdown
+                            text={text}
+                            citations={turn.citations}
+                            entities={mentionEntities}
+                            streaming={turn.streaming}
+                            onNavigate={go}
+                            t={t}
+                          />
                         </div>
                       </Message>
 
@@ -1184,7 +1239,7 @@ export function HomeChatStage({
                           promptHistory={
                             past && (
                               <div data-chat-message={past.visible ? `${past.key}:prompt` : past.key} dir="auto">
-                                {past.prompt}
+                                <UserText text={past.prompt} entities={mentionEntities} />
                               </div>
                             )
                           }
@@ -1206,6 +1261,7 @@ export function HomeChatStage({
                           deliverable={turn.deliverable}
                           preview={parsed}
                           plugins={snap.plugins}
+                          shellApps={shellApps}
                           receipts={snap.receipts}
                           cityClosed={snap.cityClosed}
                           busy={snap.busy}
@@ -1229,6 +1285,8 @@ export function HomeChatStage({
                         job={task.job}
                         task={task}
                         deliverable={turn.deliverable}
+                        plugins={snap.plugins}
+                        shellApps={shellApps}
                         receipts={snap.receipts}
                         canManageCity={snap.canManageCity}
                         cityClosed={snap.cityClosed}
@@ -1278,6 +1336,7 @@ export function HomeChatStage({
                   ready={false}
                   items={inputs}
                   snap={snap}
+                  shellApps={shellApps}
                   configure={configure}
                   answer={answer}
                   attach={() => fileInput.current?.click()}
@@ -1428,6 +1487,7 @@ export function HomeChatStage({
           rows={rows}
           skipQuestion={skipQuestion}
           snap={snap}
+          shellApps={shellApps}
           {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
           ui={ui}
           uiActions={uiActions}

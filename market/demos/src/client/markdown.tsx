@@ -3,6 +3,7 @@ import { Menu } from "@pol/ui-kit/menu";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { DemosRichBlockNode, DemosRichInlineNode } from "../model.ts";
 import type { DemosWebCitation } from "../turns.ts";
+import { type MentionEntityMap, renderTextWithMentions } from "./mention-capsule.tsx";
 import { downloadMessageFile, tableCsv, tableHtml, tableText } from "./message-export.ts";
 import { copyToClipboardSafe, type DemosTranslator } from "./shared.ts";
 import "./message.css";
@@ -16,6 +17,7 @@ interface MarkdownProps {
     | undefined;
   readonly text: string;
   readonly citations?: readonly DemosWebCitation[];
+  readonly entities?: MentionEntityMap | undefined;
   readonly streaming?: boolean;
   readonly onNavigate?: ((href: string) => void) | undefined;
   readonly t?: DemosTranslator;
@@ -297,17 +299,26 @@ function renderInlineMarkdown(
   keyPrefix: string,
   allowLinks = true,
   onNavigate?: (href: string) => void,
+  entities?: MentionEntityMap,
 ): readonly ReactNode[] {
   const out: ReactNode[] = [];
   const tokenRe =
     /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|\[(\d{1,2})\](?!\()|<(https?:\/\/[^\s<>"]+)>|\b(https?:\/\/[^\s<>"，。；！？]+)/gi;
   let lastIdx = 0;
   let count = 0;
+  const pushPlain = (plain: string): void => {
+    if (!plain) return;
+    if (allowLinks && entities && entities.sorted.length > 0) {
+      out.push(...renderTextWithMentions(plain, entities, `${keyPrefix}-p${count++}`));
+    } else {
+      out.push(plain);
+    }
+  };
 
   for (const m of raw.matchAll(tokenRe)) {
     const idx = m.index ?? 0;
     if (idx > lastIdx) {
-      out.push(raw.slice(lastIdx, idx));
+      pushPlain(raw.slice(lastIdx, idx));
     }
     lastIdx = idx + m[0].length;
     const key = `${keyPrefix}-${count++}`;
@@ -358,12 +369,12 @@ function renderInlineMarkdown(
     }
     if (m[4] !== undefined || m[5] !== undefined) {
       const boldBody = m[4] ?? m[5] ?? "";
-      out.push(<strong key={key}>{renderInlineMarkdown(boldBody, citationByIndex, key, allowLinks, onNavigate)}</strong>);
+      out.push(<strong key={key}>{renderInlineMarkdown(boldBody, citationByIndex, key, allowLinks, onNavigate, entities)}</strong>);
       continue;
     }
     if (m[6] !== undefined || m[7] !== undefined) {
       const italicBody = m[6] ?? m[7] ?? "";
-      out.push(<em key={key}>{renderInlineMarkdown(italicBody, citationByIndex, key, allowLinks, onNavigate)}</em>);
+      out.push(<em key={key}>{renderInlineMarkdown(italicBody, citationByIndex, key, allowLinks, onNavigate, entities)}</em>);
       continue;
     }
     if (m[8] !== undefined) {
@@ -402,7 +413,7 @@ function renderInlineMarkdown(
   }
 
   if (lastIdx < raw.length) {
-    out.push(raw.slice(lastIdx));
+    pushPlain(raw.slice(lastIdx));
   }
   return out;
 }
@@ -446,11 +457,13 @@ function CodeBlock({ lang, code, t }: { readonly lang: string; readonly code: st
 function TableBlock({
   block,
   citations,
+  entities,
   onNavigate,
   t,
 }: {
   readonly block: Extract<MdBlock, { kind: "table" }>;
   readonly citations: ReadonlyMap<number, DemosWebCitation>;
+  readonly entities?: MentionEntityMap | undefined;
   readonly onNavigate?: ((href: string) => void) | undefined;
   readonly t: DemosTranslator;
 }): ReactNode {
@@ -468,7 +481,7 @@ function TableBlock({
             <tr>
               {block.headers.map((h) => (
                 <th scope="col" key={h.id}>
-                  {renderInlineMarkdown(h.value, citations, h.id, true, onNavigate)}
+                  {renderInlineMarkdown(h.value, citations, h.id, true, onNavigate, entities)}
                 </th>
               ))}
             </tr>
@@ -477,7 +490,7 @@ function TableBlock({
             {block.rows.map((row) => (
               <tr key={row.id}>
                 {row.value.map((cell) => (
-                  <td key={cell.id}>{renderInlineMarkdown(cell.value, citations, cell.id, true, onNavigate)}</td>
+                  <td key={cell.id}>{renderInlineMarkdown(cell.value, citations, cell.id, true, onNavigate, entities)}</td>
                 ))}
               </tr>
             ))}
@@ -518,7 +531,15 @@ function sameCitations(a: readonly DemosWebCitation[] | undefined, b: readonly D
 }
 
 export const Markdown = memo(
-  function Markdown({ text, manuscript, citations = [], streaming = false, onNavigate, t = (key) => key }: MarkdownProps): ReactNode {
+  function Markdown({
+    text,
+    manuscript,
+    citations = [],
+    entities,
+    streaming = false,
+    onNavigate,
+    t = (key) => key,
+  }: MarkdownProps): ReactNode {
     const citationByIndex = new Map(citations.map((c) => [c.index, c]));
     const blocks = parseMarkdownBlocks(text, manuscript?.title);
 
@@ -537,7 +558,7 @@ export const Markdown = memo(
             return <hr key={block.id} className="dm-hr" />;
           }
           if (block.kind === "heading") {
-            const content = renderInlineMarkdown(block.text, citationByIndex, block.id, true, onNavigate);
+            const content = renderInlineMarkdown(block.text, citationByIndex, block.id, true, onNavigate, entities);
             if (block.level === 2) {
               return (
                 <h2 key={block.id} className="dm-md-h2">
@@ -565,7 +586,7 @@ export const Markdown = memo(
             return (
               <blockquote key={block.id} className="dm-md-quote">
                 {block.lines.map((line) => (
-                  <p key={line.id}>{renderInlineMarkdown(line.value, citationByIndex, line.id, true, onNavigate)}</p>
+                  <p key={line.id}>{renderInlineMarkdown(line.value, citationByIndex, line.id, true, onNavigate, entities)}</p>
                 ))}
               </blockquote>
             );
@@ -575,12 +596,13 @@ export const Markdown = memo(
               <ul key={block.id} className="dm-md-list">
                 {block.items.map((it) => {
                   const task = /^\[([ xX])\]\s+(.+)$/.exec(it.value);
-                  if (!task) return <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>;
+                  if (!task)
+                    return <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate, entities)}</li>;
                   return (
                     <li key={it.id} className="dm-task-row">
                       <label>
                         <input type="checkbox" checked={task[1] !== " "} disabled />
-                        <span>{renderInlineMarkdown(task[2] ?? "", citationByIndex, it.id, true, onNavigate)}</span>
+                        <span>{renderInlineMarkdown(task[2] ?? "", citationByIndex, it.id, true, onNavigate, entities)}</span>
                       </label>
                     </li>
                   );
@@ -592,20 +614,22 @@ export const Markdown = memo(
             return (
               <ol key={block.id} className="dm-md-list">
                 {block.items.map((it) => (
-                  <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate)}</li>
+                  <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id, true, onNavigate, entities)}</li>
                 ))}
               </ol>
             );
           }
           if (block.kind === "table") {
-            return <TableBlock key={block.id} block={block} citations={citationByIndex} onNavigate={onNavigate} t={t} />;
+            return (
+              <TableBlock key={block.id} block={block} citations={citationByIndex} entities={entities} onNavigate={onNavigate} t={t} />
+            );
           }
           return (
             <p key={block.id} className="dm-md-p">
               {block.lines.map((ln) => (
                 <span key={ln.id}>
                   {ln.order > 0 ? <br /> : null}
-                  {renderInlineMarkdown(ln.value, citationByIndex, ln.id, true, onNavigate)}
+                  {renderInlineMarkdown(ln.value, citationByIndex, ln.id, true, onNavigate, entities)}
                 </span>
               ))}
             </p>
@@ -621,6 +645,7 @@ export const Markdown = memo(
     prev.manuscript === next.manuscript &&
     prev.onNavigate === next.onNavigate &&
     prev.t === next.t &&
+    prev.entities === next.entities &&
     sameCitations(prev.citations, next.citations),
 );
 

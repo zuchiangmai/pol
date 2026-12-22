@@ -1,7 +1,7 @@
 import { cityWorkStatus } from "@pol/app-kit";
-import { useEffect, useRef, useState } from "react";
+import { Icon } from "@pol/ui-kit/figures";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ReceiptState } from "../work.ts";
-import { DrawerIcon } from "./drawer-icon.tsx";
 import type { DemosFace, DemosProps, DemosTranslator } from "./shared.ts";
 
 const POLL_MS = 15_000;
@@ -21,7 +21,7 @@ function pending(status: string) {
   return status === "queued" || status === "running";
 }
 
-export function ServiceReply({ api: { serviceProgress, unfollowService, onWake }, job, id, bot, cityId, t, go }: Props) {
+export function ServiceReply({ api: { serviceProgress, unfollowService, onWake }, job, id, bot, cityId, t, go }: Props): ReactNode {
   const [receipt, setReceipt] = useState<ReceiptState | null>();
   const refresh = useRef<() => void>(undefined);
   const [leaving, setLeaving] = useState(false);
@@ -64,7 +64,7 @@ export function ServiceReply({ api: { serviceProgress, unfollowService, onWake }
   return (
     <div className="dm-participants" role="status">
       <span className="dm-participant">
-        <DrawerIcon icon="board" />
+        <Icon name="a-caption" />
         {t("Subtitles")}
         {receipt && <bdi>{receipt.language.toUpperCase()}</bdi>}
       </span>

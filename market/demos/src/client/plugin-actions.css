@@ -9,6 +9,10 @@
 .dm-prompt-history > [data-chat-message] { margin-top: 10px; color: var(--ui-muted); font-size: 14px; line-height: 1.5; }
 
 .dm-action-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--ui-muted);
   font-size: 12px;
 }

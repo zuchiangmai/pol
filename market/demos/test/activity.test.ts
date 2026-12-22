@@ -279,3 +279,35 @@ test("uses collapsed pre-tool narration only for an unmapped in-flight tool and 
     expect(endedStatus.labelText).toBeUndefined();
   }
 });
+
+test.each([
+  [{ tool: "pol_events_list" }, "events"],
+  [{ tool: "pol_podcast-r2_status" }, "podcast-r2"],
+  [{ tool: "pol_call", input: { tool: "spaces.list" } }, "spaces"],
+  [{ tool: "pol_describe", input: { app: "archive" } }, "archive"],
+  [{ tool: "query_plugin", input: { plugin: "clock" } }, "clock"],
+  [{ tool: "pol_propose_actions", input: { actions: [{ app: "bulletin", command: "post" }] } }, "bulletin"],
+  [{ tool: "pol_ledger_tally" }, "ledger"],
+])("surfaces target Pol app %j as app-scoped live activity (%s)", (callPayload, expectedApp) => {
+  const task = conversation(
+    [event(1, "user", { text: "Check app state" }), event(2, "tool_call", { callId: "app_call_1", ...callPayload })],
+    "running",
+  );
+  const status = resolveLiveActivityStatus(task, projectHomeTurns(task), new Set(["ledger"]));
+  expect(status).toEqual({
+    visual: "bot",
+    app: expectedApp,
+    labelKey: "Checking {app}",
+  });
+});
+
+test("keeps built-in pol_event_materials and pol_deliver_draft mapped to their dedicated activity keys", () => {
+  for (const [tool, expected] of [
+    ["pol_event_materials", "Checking event materials"],
+    ["pol_deliver_draft", "Preparing draft"],
+  ] as const) {
+    const task = conversation([event(1, "user", { text: "Prepare draft" }), event(2, "tool_call", { callId: "b1", tool })], "running");
+    const status = resolveLiveActivityStatus(task, projectHomeTurns(task));
+    expect(status).toEqual({ visual: "bot", labelKey: expected });
+  }
+});

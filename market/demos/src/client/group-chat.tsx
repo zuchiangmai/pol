@@ -1,12 +1,13 @@
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type GroupChat, type GroupCommand, validGroup } from "../group-chat.ts";
 import type { Binding } from "../mention-bindings.ts";
 import type { DemosAttachment, DemosBot } from "../model.ts";
 import { AttachmentThumbnail, readBrowserFileAttachment, useAttachmentInput } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
+import { BotAvatarStack, buildMentionEntityMap, renderTextWithMentions } from "./mention-capsule.tsx";
 import { botMentions, useMentions } from "./mentions.tsx";
-import { botTitleOf, type DemosTranslator } from "./shared.ts";
+import { botTitleOf, type DemosTranslator, formatGroupBotCount } from "./shared.ts";
 import "./group-chat.css";
 
 type RoomProps = {
@@ -25,26 +26,36 @@ type RoomProps = {
 };
 export function GroupList({
   rooms,
+  bots = [],
   open,
   t,
   locked,
 }: {
-  rooms: readonly GroupChat[];
-  open: RoomProps["open"];
-  t: DemosTranslator;
-  locked: boolean;
-}) {
+  readonly rooms: readonly GroupChat[];
+  readonly bots?: readonly DemosBot[] | undefined;
+  readonly open: RoomProps["open"];
+  readonly t: DemosTranslator;
+  readonly locked: boolean;
+}): ReactNode {
   return (
     <div className="dm-groups">
       <button type="button" disabled={locked} onClick={() => open("")}>
         ＋ {t("New Group Chat")}
       </button>
-      {rooms.map((g) => (
-        <button type="button" key={g.id} onClick={() => open(g.id)}>
-          <span>{g.title}</span>
-          <small>{g.status === "working" ? t("Working…") : g.members.length}</small>
-        </button>
-      ))}
+      {rooms.map((g) => {
+        const roomMembers = g.members.flatMap((m) => bots.filter((b) => b.scope === "self" && b.id === m.bot));
+        return (
+          <button type="button" key={g.id} onClick={() => open(g.id)}>
+            <BotAvatarStack bots={roomMembers} />
+            <span className="dm-group-list-title" dir="auto">
+              {g.title}
+            </span>
+            <small className="dm-group-list-meta">
+              {g.status === "working" ? t("Working…") : formatGroupBotCount(g.members.length, t)}
+            </small>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -167,6 +178,7 @@ export function GroupStage(props: RoomProps): ReactNode {
     if (last && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [last]);
   const members = bots.filter((b) => b.scope === "self" && room?.members.some((m) => m.bot === b.id));
+  const mentionEntities = useMemo(() => buildMentionEntityMap({ bots: members, groups: room ? [room] : [], t }), [members, room, t]);
   const mentions = useMentions({
     input,
     value: text,
@@ -264,9 +276,9 @@ export function GroupStage(props: RoomProps): ReactNode {
                     {t("Reply")}
                   </button>
                 </header>
-                {ref && <blockquote>{ref.text.slice(0, 180)}</blockquote>}
+                {ref && <blockquote>{renderTextWithMentions(ref.text.slice(0, 180), mentionEntities, `${m.id}-ref`)}</blockquote>}
                 {m.file && <small>{m.file.name}</small>}
-                <div>{m.text}</div>
+                <div>{renderTextWithMentions(m.text, mentionEntities, m.id)}</div>
               </article>
             );
           })}

@@ -23548,6 +23548,32 @@
     },
     {
       "s": "Unfollow"
+    },
+    {
+      "s": "Notes",
+      "ctx": "plugin.name"
+    },
+    {
+      "s": "Health Desk"
+    },
+    {
+      "s": "Bot"
+    },
+    {
+      "s": "{count} Bot"
+    },
+    {
+      "s": "{count} Bots"
+    },
+    {
+      "s": "Group",
+      "ctx": "mention.kind"
+    },
+    {
+      "s": "Routine"
+    },
+    {
+      "s": "Checking {app}"
     }
   ]
 }

@@ -1,32 +1,38 @@
+import { lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ConnectionControl, GeneratedCard } from "@pol/ui-kit/generative";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { appAccess } from "../chat.ts";
 import type { Binding } from "../mention-bindings.ts";
-import { type DemosSnapshot, resolveBotConnectedPlugins, SYSTEM_PLUGIN_APPS } from "../model.ts";
-import { DrawerIcon } from "./drawer-icon.tsx";
-import { botTitleOf, type DemosFace, type DemosTranslator, outcomeErrorMessage, pluginTitleOf } from "./shared.ts";
+import { type DemosImChannel, type DemosSnapshot, resolveBotConnectedPlugins, SYSTEM_PLUGIN_APPS } from "../model.ts";
+import { AppBadge, resolveAppBadgeMeta, type ShellAppLike, TELEGRAM_APP_ID } from "./app-badge.tsx";
+import { botTitleOf, type DemosFace, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 
-export const TELEGRAM_APP = "im:telegram";
-
-export function personalTelegram(snap: DemosSnapshot) {
-  if (snap.scope !== "self" || snap.activeBot.scope !== "self" || snap.activeBot.id === "city") return;
+export function personalTelegram(snap: DemosSnapshot): DemosImChannel | undefined {
+  if (snap.scope !== "self" || snap.activeBot.scope !== "self" || snap.activeBot.id === "city") return undefined;
   return snap.imChannels?.find((c) => c.platform === "telegram" && c.owner === snap.me && c.bot === snap.activeBot.id);
 }
 
-type Application = {
-  id: string;
-  name: string;
-  connected: boolean;
-  status: string;
-};
+interface ApplicationMention {
+  readonly id: string;
+  readonly name: string;
+  readonly connected: boolean;
+  readonly status: string;
+  readonly icon?: string | undefined;
+  readonly color?: string | undefined;
+}
 
-export function applicationMentions(snap: DemosSnapshot, t: DemosTranslator, telegram: boolean) {
-  const apps: Application[] = [];
+export function applicationMentions(
+  snap: DemosSnapshot,
+  t: DemosTranslator,
+  telegram: boolean,
+  shellApps?: readonly ShellAppLike[],
+): ApplicationMention[] {
+  const apps: ApplicationMention[] = [];
   const seen = new Set<string>();
   if (telegram && snap.mode === "agent") {
     const channel = personalTelegram(snap);
-    const connected = !!channel?.enabled && channel.status === "connected";
+    const connected = Boolean(channel?.enabled && channel.status === "connected");
     const status = !channel
       ? t("Connect")
       : !channel.enabled
@@ -36,33 +42,55 @@ export function applicationMentions(snap: DemosSnapshot, t: DemosTranslator, tel
           : channel.status === "pending_claim"
             ? t("Awaiting Start")
             : t("Needs Attention");
-    apps.push({ id: TELEGRAM_APP, name: "Telegram", connected, status });
+    apps.push({ id: TELEGRAM_APP_ID, name: "Telegram", connected, status });
   }
   const authorized = new Set(resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins));
-  for (const { app, title } of snap.plugins) {
+  for (const plugin of snap.plugins) {
+    const { app } = plugin;
     if (SYSTEM_PLUGIN_APPS.has(app) || seen.has(app) || !/^[a-z][a-z0-9-]{0,63}$/.test(app)) continue;
     seen.add(app);
     const connected = authorized.has(app);
-    apps.push({ id: app, name: pluginTitleOf(app, title, undefined, t), connected, status: connected ? t("Connected") : t("Connect") });
+    const meta = resolveAppBadgeMeta({ app, plugins: snap.plugins, shellApps, t });
+    apps.push({
+      id: app,
+      name: meta.title,
+      connected,
+      status: connected ? t("Connected") : t("Connect"),
+      icon: meta.mark?.icon,
+      color: meta.mark?.color,
+    });
   }
-  return apps.sort((a, b) => Number(b.connected) - Number(a.connected));
+  const activeLocale = lang();
+  return apps.sort(
+    (a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name, activeLocale) || a.id.localeCompare(b.id),
+  );
 }
 
 type Props = {
-  snap: DemosSnapshot;
-  t: DemosTranslator;
-  configure: DemosFace["configure"];
-  saveBot?: DemosFace["saveBot"] | undefined;
-  onTelegram?: ((text: string, bound?: boolean) => Promise<boolean | "busy">) | undefined;
-  open: () => void;
+  readonly snap: DemosSnapshot;
+  readonly shellApps?: readonly ShellAppLike[] | undefined;
+  readonly t: DemosTranslator;
+  readonly configure: DemosFace["configure"];
+  readonly saveBot?: DemosFace["saveBot"] | undefined;
+  readonly onTelegram?: ((text: string, bound?: boolean) => Promise<boolean | "busy">) | undefined;
+  readonly open: () => void;
 };
 
-function MentionConnection({ snap, t, configure, saveBot, onTelegram, open, app }: Props & { app: Application }) {
+function MentionConnection({
+  snap,
+  shellApps,
+  t,
+  configure,
+  saveBot,
+  onTelegram,
+  open,
+  app,
+}: Props & { readonly app: ApplicationMention }): ReactNode {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
   const bot = snap.activeBot;
-  const telegram = app.id === TELEGRAM_APP;
+  const telegram = app.id === TELEGRAM_APP_ID;
   const channel = telegram ? personalTelegram(snap) : undefined;
   const { grantBot, device } = appAccess(snap, app.id);
   const manage = telegram ? channel?.enabled === false : grantBot && (!saveBot || (!bot.restored && bot.plugins.length >= 32));
@@ -74,9 +102,12 @@ function MentionConnection({ snap, t, configure, saveBot, onTelegram, open, app 
         : botTitleOf(bot, t);
   const label = manage ? t("Connect Apps") : error ? t("Try Again") : channel ? t("Continue Setup") : t("Connect");
   const disabled = working || snap.busy || snap.cityClosed || !snap.canManageCity;
-  const connect = async () => {
+  const connect = async (): Promise<void> => {
     if (disabled || lock.current) return;
-    if (manage) return open();
+    if (manage) {
+      open();
+      return;
+    }
     lock.current = true;
     setWorking(true);
     setError("");
@@ -109,7 +140,12 @@ function MentionConnection({ snap, t, configure, saveBot, onTelegram, open, app 
       data-plugin-app={app.id}
       aria-label={t("Connect Apps")}
     >
-      <ConnectionControl title={app.name} icon={<DrawerIcon icon={telegram ? "telegram" : "apps"} />} state={state} status={status}>
+      <ConnectionControl
+        title={app.name}
+        icon={<AppBadge app={app.id} icon={app.icon} color={app.color} plugins={snap.plugins} shellApps={shellApps} />}
+        state={state}
+        status={status}
+      >
         <Button
           type="button"
           data-emphasis="primary"
@@ -126,12 +162,16 @@ function MentionConnection({ snap, t, configure, saveBot, onTelegram, open, app 
   );
 }
 
-export function useMentionConnections({ bindings, ...props }: Props & { bindings: readonly Binding[] }) {
-  const { snap, t, onTelegram } = props;
+export function useMentionConnections({ bindings, ...props }: Props & { readonly bindings: readonly Binding[] }): {
+  readonly blocked: boolean;
+  readonly telegram: boolean;
+  readonly node: ReactNode;
+} {
+  const { snap, shellApps, t, onTelegram } = props;
   const mentions = bindings.filter((b) => b.kind === "app");
-  const telegram = mentions.some((b) => b.id === TELEGRAM_APP);
+  const telegram = mentions.some((b) => b.id === TELEGRAM_APP_ID);
   const inScope = snap.scope === "self" && snap.activeBot.scope === "self" && snap.canManageCity && !snap.cityClosed;
-  const available = mentions.length && inScope ? applicationMentions(snap, t, !!onTelegram) : [];
+  const available = mentions.length && inScope ? applicationMentions(snap, t, Boolean(onTelegram), shellApps) : [];
   const apps = mentions.map((m) => available.find((a) => a.id === m.id && a.name === m.name));
   if (apps.includes(undefined) || (telegram && bindings.length > 1)) {
     return {

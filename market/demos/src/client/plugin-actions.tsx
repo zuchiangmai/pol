@@ -50,6 +50,7 @@ import { useActionDraft, useActionOwner } from "./action-drafts.tsx";
 import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { ActionSections, audienceLabel, checkinLabel, SignupLimit, signupText } from "./action-sections.tsx";
 import { actionTime } from "./action-time.ts";
+import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import { type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage, pluginTitleOf } from "./shared.ts";
 import { resolveVenue, useVenueOptions, venueRequest } from "./use-venue-options.ts";
 import "./plugin-actions.css";
@@ -390,6 +391,7 @@ interface PluginActionsProps {
   readonly deliverable: DemosDeliverable;
   readonly preview: DemosPluginActionsPreview;
   readonly plugins: readonly AppCommandSummary[];
+  readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly receipts: readonly DemosReceipt[];
   readonly cityClosed: boolean;
   readonly busy: boolean;
@@ -415,6 +417,7 @@ function ActionProposal({
   deliverable,
   preview,
   plugins,
+  shellApps,
   receipts,
   cityClosed,
   busy,
@@ -837,7 +840,11 @@ function ActionProposal({
         const clash = [...selections.values()].find((v) => v.invalid && !v.props.loading && !v.props.failed && !v.props.suggest);
         const target = (
           <span className="dm-action-target">
-            {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, undefined, t)} · {actionName(act.command, t)}
+            <AppBadge app={act.app} plugins={plugins} shellApps={shellApps} size="xs" />
+            <span>
+              {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, shellApps?.find((item) => item.name === act.app)?.title, t)} ·{" "}
+              {actionName(act.command, t)}
+            </span>
           </span>
         );
         if (created && !current?.name)

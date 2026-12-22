@@ -1,0 +1,71 @@
+.dm-app-mark {
+  --dm-mark-size: 24px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--dm-mark-size);
+  height: var(--dm-mark-size);
+  border-radius: 6.5px;
+  background: var(--c, var(--dm-bubble-bg));
+  color: var(--l, var(--ui-ink));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-ink) 12%, transparent);
+  flex: none;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.dm-app-mark-xs {
+  --dm-mark-size: 16px;
+  border-radius: 4.5px;
+}
+
+.dm-app-mark-sm {
+  --dm-mark-size: 20px;
+  border-radius: 5.5px;
+}
+
+.dm-app-mark-md {
+  --dm-mark-size: 24px;
+  border-radius: 6.5px;
+}
+
+.dm-app-mark-lg {
+  --dm-mark-size: 28px;
+  border-radius: 8px;
+}
+
+.dm-app-mark-telegram {
+  background: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-raised));
+  color: var(--ui-accent);
+}
+
+.dm-app-mark-fallback {
+  background: var(--dm-bubble-bg);
+  color: var(--ui-muted);
+}
+
+.dm-app-mark.dm-app-mark > svg {
+  position: static;
+  display: block;
+  width: 84%;
+  height: 84%;
+  padding: 0;
+  border: 0;
+  flex: none;
+}
+
+.dm-app-mark.dm-app-mark:is(.app, .dm-app-mark-telegram, .dm-app-mark-fallback) > svg {
+  width: 62%;
+  height: 62%;
+}
+
+.ui-connection-icon:has(> .dm-app-mark) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.ui-connection-icon > .dm-app-mark {
+  --dm-mark-size: 38px;
+  border-radius: var(--ui-radius-lg);
+}

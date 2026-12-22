@@ -593,6 +593,14 @@
   white-space: nowrap;
 }
 
+.dm-room-count {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
 .dm-share-wrap {
   margin: 0;
   border: 0;
@@ -1261,11 +1269,21 @@
   height: 34px;
   border-radius: var(--ui-radius-md);
   background: var(--dm-bubble-bg);
+  color: var(--ui-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 16px;
   flex-shrink: 0;
+}
+
+.dm-att-icon:has(> .dm-app-mark) {
+  background: transparent;
+}
+
+.dm-att-icon > svg {
+  width: 18px;
+  height: 18px;
 }
 
 .dm-att-body {
@@ -1545,6 +1563,36 @@
   gap: 10px;
   text-align: left;
   cursor: pointer;
+}
+
+.dm-plus-popover .dm-popover-item {
+  justify-content: flex-start;
+}
+
+.dm-popover-icon {
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--ui-muted);
+}
+
+.dm-popover-icon > svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.dm-popover-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: start;
+}
+
+.dm-plus-popover .dm-popover-item > .dm-badge {
+  margin-inline-start: auto;
+  flex: none;
 }
 
 .dm-popover-item:hover:not(:disabled) {
@@ -2093,6 +2141,16 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.dm-drawer-glyph:has(> .dm-app-mark) {
+  width: 28px;
+  height: 28px;
+}
+
+.dm-control-row .dm-drawer-glyph > svg {
+  width: 18px;
+  height: 18px;
 }
 
 .dm-drawer-chev {

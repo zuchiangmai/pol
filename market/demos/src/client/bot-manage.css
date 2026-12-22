@@ -169,7 +169,10 @@
   border-radius: 8px;
   border: 1px solid var(--ui-line);
 }
-.dm-connectors-sheet :is(.dm-plugin-toggle,.dm-directory-web) svg { width: 15px; height: 15px; }
+.dm-connectors-sheet .dm-drawer-glyph:has(> .dm-app-mark) {
+  border: 0;
+}
+.dm-connectors-sheet :is(.dm-plugin-toggle,.dm-directory-web) .dm-drawer-glyph > svg { width: 15px; height: 15px; }
 .dm-manage-view .dm-manage-empty {
   color: var(--ui-muted);
   font-size: 14px;
