@@ -85,6 +85,10 @@ export function KeyboardShortcutsDialog({
   );
 }
 
+function isGeneratedBotId(id: string): boolean {
+  return id.startsWith("self-bot-") || /^self-[a-z0-9-]+-[0-9a-f]{24}$/.test(id);
+}
+
 function BotOrganizationRow({
   bot,
   groupName,
@@ -155,7 +159,7 @@ function BotOrganizationRow({
         <span className="dm-work-title" dir="auto">
           {title}
         </span>
-        <code className="dm-code-chip">@{bot.id}</code>
+        {!isGeneratedBotId(bot.id) ? <code className="dm-code-chip">@{bot.id}</code> : null}
       </div>
       <input
         type="text"

@@ -209,6 +209,10 @@ test("actions, settings tabs, searchable Connect Apps with skills, and zh-Hans l
   const { model, device, root, box } = await setupDemos();
   const goSpy = vi.spyOn(root.layout, "go");
   await model.commands.saveBot.run({ id: "garden-helper", name: "Garden Helper" });
+  const customCreated = await model.commands.saveBot.run({ name: "日常助手" });
+  expect(customCreated.ok).toBe(true);
+  const customBotId = customCreated.ok ? customCreated.data.bot.id : "";
+  expect(customBotId.startsWith("self-bot-")).toBe(true);
   await model.commands.configure.run({ bot: "pol" });
   await device.settle();
   const savedSkill = await model.commands.saveSkill.run({
@@ -304,6 +308,8 @@ test("actions, settings tabs, searchable Connect Apps with skills, and zh-Hans l
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().mainBot).toBe("garden-helper"));
 
   const groupField = settingsDialog.querySelector<HTMLInputElement>('[data-settings-bot="garden-helper"] .dm-settings-group-input');
+  expect(settingsDialog.querySelector('[data-settings-bot="garden-helper"] .dm-code-chip')?.textContent).toBe("@garden-helper");
+  expect(settingsDialog.querySelector(`[data-settings-bot="${customBotId}"] .dm-code-chip`)).toBeNull();
   expect(groupField).not.toBeNull();
   if (groupField) {
     groupField.focus();
