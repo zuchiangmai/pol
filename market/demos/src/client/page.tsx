@@ -7,17 +7,20 @@ import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { selectedDraft } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import { deliverableToMarkdown, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
+import { type PaletteActionId, projectRosterShortcutTargets } from "../palette-model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { ActionDrafts } from "./action-drafts.tsx";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock, DockTools } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { BotManagement, ChatHeader } from "./chat-header.tsx";
+import { CommandPalette } from "./command-palette.tsx";
+import { DemosSettingsDialog, KeyboardShortcutsDialog } from "./demos-dialogs.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { useEventDrafts } from "./event-drafts.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
 import { GardenCanvas } from "./garden-canvas.tsx";
-import { GroupList, GroupStage } from "./group-chat.tsx";
+import { GroupStage } from "./group-chat.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { useDraftReview } from "./learning-panel.tsx";
 import { BotAvatarStack } from "./mention-capsule.tsx";
@@ -31,6 +34,7 @@ import {
   recapPath,
   recapSourceFor,
 } from "./shared.ts";
+import type { DemosShortcutHandlers } from "./shortcuts.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
 import { Versions } from "./versions.tsx";
@@ -351,6 +355,8 @@ function Workspace(props: DemosProps): ReactNode {
     snap.bots.length > 0 &&
     !ui.drawerOpen &&
     !ui.allAgentsOpen &&
+    !ui.shortcutsOpen &&
+    !ui.settingsTab &&
     !ui.botEditor &&
     !ui.connectorsOpen &&
     !context?.reminders.opened;
@@ -362,6 +368,141 @@ function Workspace(props: DemosProps): ReactNode {
         find.current?.();
       });
   }, [allowFind, onChatFind, uiActions]);
+
+  const appleShortcuts = props.appleShortcuts ?? true;
+  const shortcutBinder = props.onDemosShortcuts;
+  const updateChecker = props.checkForUpdates;
+  const locked = lifecycle.saving || snap.busy || snap.cityClosed;
+
+  const selectBot = (botId: string) => {
+    setRoomId(undefined);
+    visit.current += 1;
+    setTarget(undefined);
+    uiActions.setShareMenuOpen(false);
+    if (botId !== snap.activeBot.id) uiActions.syncDraftBot(botId);
+    void configure({ bot: botId });
+  };
+
+  const selectChatHit = (botId: string, turnKey: string) => {
+    setRoomId(undefined);
+    visit.current += 1;
+    uiActions.setDrawerOpen(false);
+    uiActions.setShareMenuOpen(false);
+    setTarget({ bot: botId, key: turnKey });
+    if (botId !== snap.activeBot.id) uiActions.syncDraftBot(botId);
+    void configure({ bot: botId });
+  };
+
+  const handleToggleCurrentBotUnread = () => {
+    uiActions.setAllAgentsOpen(false);
+    if (!snap.bots.length) return;
+    const currentId = snap.activeBot.id;
+    const hasCount = (snap.botStatuses[currentId]?.unread ?? 0) > 0;
+    const isUnread = snap.unreadBots.includes(currentId) || hasCount;
+    const nextUnread = isUnread
+      ? snap.unreadBots.filter((id) => id !== currentId)
+      : [...snap.unreadBots.filter((id) => id !== currentId), currentId];
+    if (isUnread && hasCount) {
+      void configure({ bot: currentId, unreadBots: nextUnread });
+    } else {
+      void configure({ unreadBots: nextUnread });
+    }
+  };
+
+  const handleCheckForUpdates = async () => {
+    uiActions.setAllAgentsOpen(false);
+    const result = updateChecker ? await updateChecker() : "up-to-date";
+    if (result === "updated") toast(t("Updating…"));
+    else if (result === "offline") toast(t("Check your connection and try again."), true);
+    else toast(t("Up to date."));
+  };
+
+  const handlePaletteAction = (actionId: PaletteActionId) => {
+    switch (actionId) {
+      case "new-bot":
+        uiActions.openCreateBot();
+        return;
+      case "create-group":
+        openGroup("");
+        return;
+      case "toggle-unread":
+        handleToggleCurrentBotUnread();
+        return;
+      case "shortcuts":
+        uiActions.setShortcutsOpen(true);
+        return;
+      case "connect-apps":
+        uiActions.setConnectorsOpen(true);
+        return;
+      case "check-updates":
+        void handleCheckForUpdates();
+        return;
+      case "inbox":
+        work.showInbox?.();
+        return;
+      case "city-work":
+        work.showWork?.();
+        return;
+    }
+  };
+
+  const shortcutHandlersRef = useRef<DemosShortcutHandlers>({
+    onTogglePalette: () => {},
+    onSelectIndex: (_slot: number) => false,
+    onToggleShortcuts: () => {},
+  });
+  shortcutHandlersRef.current = {
+    onTogglePalette: () => {
+      if (ui.allAgentsOpen) {
+        uiActions.setAllAgentsOpen(false);
+      } else {
+        uiActions.setShareMenuOpen(false);
+        uiActions.setDrawerOpen(false);
+        uiActions.setAllAgentsOpen(true);
+      }
+    },
+    onToggleShortcuts: () => {
+      uiActions.setShortcutsOpen(!ui.shortcutsOpen);
+    },
+    onSelectIndex: (slot) => {
+      const targets = projectRosterShortcutTargets({
+        bots: snap.bots,
+        pinnedBots: snap.pinnedBots,
+        hiddenBots: snap.hiddenBots,
+        botOrder: snap.botOrder,
+        activeBotId: snap.activeBot.id,
+        ...(snap.groups !== undefined ? { groups: snap.groups } : {}),
+        groupChatEnabled: Boolean(props.groupChat),
+      });
+      const picked = targets[slot - 1];
+      if (!picked) return false;
+      uiActions.setAllAgentsOpen(false);
+      uiActions.setShortcutsOpen(false);
+      uiActions.closeSettings();
+      uiActions.setConnectorsOpen(false);
+      if (picked.kind === "bot") selectBot(picked.botId);
+      else openGroup(picked.roomId);
+      return true;
+    },
+  };
+
+  useEffect(() => {
+    const root = mast.current?.closest(".dm-root");
+    if (!ready || !signedIn || !root || !shortcutBinder) return;
+    return shortcutBinder(
+      root,
+      {
+        onTogglePalette: () => shortcutHandlersRef.current.onTogglePalette(),
+        onSelectIndex: (slot) => shortcutHandlersRef.current.onSelectIndex(slot),
+        onToggleShortcuts: () => shortcutHandlersRef.current.onToggleShortcuts(),
+      },
+      appleShortcuts,
+    );
+  }, [ready, signedIn, shortcutBinder, appleShortcuts]);
+
+  const ownerName = snap.me ? names.of(snap.me).trim() : "";
+  const ownerHandle = snap.me ? (names.handle(snap.me)?.trim() ?? "") : "";
+  const ownerDisplay = (ownerName && !ownerName.startsWith("did:") ? ownerName : ownerHandle) || snap.me;
   useEffect(() => {
     if (!mast.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
@@ -629,20 +770,10 @@ function Workspace(props: DemosProps): ReactNode {
               onConnectApps={() => uiActions.setConnectorsOpen(true)}
               onInbox={work.showInbox}
               onCityWork={work.showWork}
-              groupChats={
-                <>
-                  {work.menu}
-                  {props.groupChat ? (
-                    <GroupList rooms={snap.groups ?? []} bots={snap.bots} open={openGroup} t={t} locked={snap.cityClosed} />
-                  ) : null}
-                </>
-              }
               activeBot={snap.activeBot}
               bots={snap.bots}
-              deletedBots={snap.deletedBots}
               onDeleteBot={lifecycle.requestDelete}
-              onRestoreBot={lifecycle.restore}
-              locked={lifecycle.saving || snap.busy || snap.cityClosed}
+              locked={locked}
               pinnedBots={snap.pinnedBots}
               hiddenBots={snap.hiddenBots}
               unreadBots={snap.unreadBots}
@@ -653,16 +784,8 @@ function Workspace(props: DemosProps): ReactNode {
               draftsByBot={Object.fromEntries(Object.entries(ui.draftsByBot).map(([id, draft]) => [id, draft.draft]))}
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
-              allAgentsOpen={ui.allAgentsOpen}
               configure={configure}
-              onSelectBot={(botId) => {
-                setRoomId(undefined);
-                visit.current += 1;
-                setTarget(undefined);
-                uiActions.setShareMenuOpen(false);
-                if (botId !== snap.activeBot.id) uiActions.syncDraftBot(botId);
-                void configure({ bot: botId });
-              }}
+              onSelectBot={selectBot}
               onDuplicateBot={lifecycle.duplicate}
               onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
@@ -875,6 +998,56 @@ function Workspace(props: DemosProps): ReactNode {
           {work.dialog}
           {draftDialog}
           {lifecycle.dialog}
+          <CommandPalette
+            open={ui.allAgentsOpen}
+            apple={appleShortcuts}
+            bots={snap.bots}
+            deletedBots={snap.deletedBots}
+            activeBot={snap.activeBot}
+            {...(inGroup && room ? { activeRoomId: room.id } : {})}
+            pinnedBots={snap.pinnedBots}
+            hiddenBots={snap.hiddenBots}
+            unreadBots={snap.unreadBots}
+            botOrder={snap.botOrder}
+            botGroups={snap.botGroups ?? {}}
+            botStatuses={snap.botStatuses}
+            tasks={snap.tasks}
+            {...(snap.groups !== undefined ? { groups: snap.groups } : {})}
+            groupChatEnabled={Boolean(props.groupChat)}
+            ownerDisplay={ownerDisplay}
+            {...(props.search !== undefined ? { searchMessages: props.search } : {})}
+            hasInbox={Boolean(work.showInbox)}
+            hasCityWork={Boolean(work.showWork)}
+            locked={locked}
+            onClose={() => uiActions.setAllAgentsOpen(false)}
+            onSelectBot={selectBot}
+            onSelectGroup={openGroup}
+            onSelectChatHit={(botId, turnKey) => selectChatHit(botId, turnKey)}
+            onAction={handlePaletteAction}
+            onOpenSettings={(tab) => uiActions.openSettings(tab)}
+            onUnhideBot={(botId) => {
+              void configure({ hiddenBots: snap.hiddenBots.filter((id) => id !== botId) });
+            }}
+            onRestoreBot={lifecycle.restore}
+            t={t}
+          />
+          <KeyboardShortcutsDialog open={ui.shortcutsOpen} apple={appleShortcuts} onClose={() => uiActions.setShortcutsOpen(false)} t={t} />
+          <DemosSettingsDialog
+            tab={ui.settingsTab}
+            snap={snap}
+            ownerDisplay={ownerDisplay}
+            {...(ownerHandle ? { ownerHandle } : {})}
+            cityName={cityName}
+            groupChatEnabled={Boolean(props.groupChat)}
+            locked={locked}
+            onChangeTab={(nextTab) => uiActions.openSettings(nextTab)}
+            onClose={() => uiActions.closeSettings()}
+            configure={configure}
+            onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
+            go={go}
+            toast={toast}
+            t={t}
+          />
           {ui.botEditor ? (
             <BotEditorSheet
               editor={ui.botEditor}
@@ -891,6 +1064,7 @@ function Workspace(props: DemosProps): ReactNode {
             <ConnectorsSheet
               {...appPermissions}
               me={snap.me}
+              cityId={snap.city ?? ""}
               imChannels={snap.imChannels ?? []}
               onStartTelegram={telegram.start}
               bots={snap.bots}
@@ -898,6 +1072,9 @@ function Workspace(props: DemosProps): ReactNode {
               mode={snap.mode}
               refreshChannels={channels}
               toggleChannel={toggleChannel}
+              workApi={props.work}
+              onOpenMySkills={work.showSkills}
+              onOpenBotSkills={work.showBotSkills}
               go={go}
               onClose={() => uiActions.setConnectorsOpen(false)}
               t={t}

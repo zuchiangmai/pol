@@ -236,3 +236,44 @@ export function BotAvatar({
     </span>
   );
 }
+
+export function GroupAvatar({
+  memberBots,
+  ownerInitials,
+  className = "",
+}: {
+  readonly memberBots: readonly Pick<DemosBot, "id" | "icon">[];
+  readonly ownerInitials: string;
+  readonly className?: string;
+}): ReactNode {
+  const first = memberBots[0];
+  const second = memberBots[1];
+  return (
+    <span className={`dm-group-avatar${className ? ` ${className}` : ""}`} aria-hidden="true">
+      <span className="dm-group-owner">{ownerInitials}</span>
+      {first && second ? (
+        <>
+          <span className="dm-group-member" data-slot="left">
+            <BotAvatar bot={first} className="dm-group-bot-svg" />
+          </span>
+          <span className="dm-group-member" data-slot="right">
+            <BotAvatar bot={second} className="dm-group-bot-svg" />
+          </span>
+        </>
+      ) : first ? (
+        <span className="dm-group-member" data-slot="single">
+          <BotAvatar bot={first} className="dm-group-bot-svg" />
+        </span>
+      ) : (
+        <>
+          <span className="dm-group-member" data-slot="left">
+            <BotAvatar shape="tholos" tone="charcoal" className="dm-group-bot-svg" />
+          </span>
+          <span className="dm-group-member" data-slot="right">
+            <BotAvatar shape="seal" tone="aegean" className="dm-group-bot-svg" />
+          </span>
+        </>
+      )}
+    </span>
+  );
+}

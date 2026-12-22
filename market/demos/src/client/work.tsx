@@ -107,7 +107,15 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         t={t}
       />
     ) : null;
-  return { menu, dialog, notice, showInbox: () => open({ kind: "inbox" }), showWork: () => open({ kind: "work", room: "" }) };
+  return {
+    menu,
+    dialog,
+    notice,
+    showInbox: () => open({ kind: "inbox" }),
+    showWork: () => open({ kind: "work", room: "" }),
+    showSkills: () => open({ kind: "skills" }),
+    showBotSkills: () => open({ kind: "catalog" }),
+  };
 }
 
 function WorkChats({ panel, snap, props, close }: WorkProps) {

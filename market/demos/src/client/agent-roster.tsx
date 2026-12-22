@@ -16,10 +16,8 @@ interface AgentRosterProps {
   readonly onConnectApps: () => void;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
-  readonly deletedBots: readonly DemosBot[];
   readonly locked: boolean;
   readonly onDeleteBot: (id: string) => void;
-  readonly onRestoreBot: (bot: DemosBot) => void;
   readonly pinnedBots: readonly string[];
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
@@ -28,12 +26,10 @@ interface AgentRosterProps {
   readonly botGroups?: Readonly<Record<string, string>>;
   readonly onInbox?: (() => void) | undefined;
   readonly onCityWork?: (() => void) | undefined;
-  readonly groupChats?: ReactNode;
   readonly currentDraft: string;
   readonly draftsByBot: Readonly<Record<string, string>>;
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
-  readonly allAgentsOpen: boolean;
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
   readonly onDuplicateBot: (bot: DemosBot) => void;
@@ -389,24 +385,20 @@ export function AgentRosterDock({
   onConnectApps,
   activeBot,
   bots,
-  deletedBots,
   locked,
   onDeleteBot,
-  onRestoreBot,
   pinnedBots,
   hiddenBots,
   unreadBots,
   botOrder,
   mainBot,
   botGroups = {},
-  groupChats,
   onCityWork,
   onInbox,
   currentDraft,
   draftsByBot,
   botStatuses,
   tasks,
-  allAgentsOpen,
   configure,
   onSelectBot,
   onDuplicateBot,
@@ -416,8 +408,6 @@ export function AgentRosterDock({
   t,
 }: AgentRosterProps): ReactNode {
   const draggingWidth = useRef<number | undefined>(undefined);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const drag = useRef<{ x: number; y: number; bot: string } | null>(null);
   const [drop, setDrop] = useState<{ bot?: string; group: string; after?: boolean } | null>(null);
@@ -425,7 +415,6 @@ export function AgentRosterDock({
   const anchor = useRef<HTMLButtonElement | null>(null);
   const held = useRef(false);
   const touch = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
-  const [edit, setEdit] = useState<{ bot: string; name: string; main: boolean } | null>(null);
   const [hovered, setHovered] = useState<DockHoverState | null>(null);
   const [contextMenu, setContextMenu] = useState<DockContextMenuState | null>(null);
 
@@ -454,14 +443,6 @@ export function AgentRosterDock({
   const pinnedSet = useMemo(() => new Set(pinnedBots), [pinnedBots]);
   const hiddenSet = useMemo(() => new Set(projected.hidden.map((b) => b.id)), [projected.hidden]);
   const unreadSet = useMemo(() => new Set(unreadBots), [unreadBots]);
-
-  useEffect(() => {
-    if (allAgentsOpen) searchRef.current?.focus();
-    else {
-      setEdit(null);
-      setSearch("");
-    }
-  }, [allAgentsOpen]);
 
   useEffect(() => {
     if (contextMenu) {
@@ -655,133 +636,6 @@ export function AgentRosterDock({
     groups.set(group, list);
   }
   const groupNames = [...groups.keys()].filter(Boolean);
-  const query = search.toLowerCase().trim();
-  const matches = (bot: DemosBot) =>
-    !query || [botTitleOf(bot, t), bot.id, groupOf(bot.id)].some((text) => text.toLowerCase().includes(query));
-  const results = [...groups].map(([group, bots]) => ({ group, list: bots.filter(matches) })).filter(({ list }) => list.length);
-  const deleted = deletedBots.filter(matches);
-  const renderRosterCard = (bot: DemosBot): ReactNode => {
-    const title = botTitleOf(bot, t);
-    const tone = agentToneOf(bot);
-    const isCurrent = activeBot.id === bot.id;
-    const isHidden = hiddenSet.has(bot.id);
-    const meta = resolveBotPresence(bot.id, botStatuses[bot.id], tasks);
-    const draftSnippet = draftTextForBot(bot.id);
-    const snippet = draftSnippet ? `${t("Draft:")} ${draftSnippet}` : meta.summary;
-
-    return (
-      <div key={bot.id} className="dm-roster-entry">
-        <div className="dm-roster-card-row" data-roster-bot-id={bot.id}>
-          <button
-            type="button"
-            className="dm-roster-card"
-            aria-current={isCurrent ? "true" : "false"}
-            onClick={() => {
-              onSetAllAgentsOpen(false);
-              onSelectBot(bot.id);
-            }}
-          >
-            <span className="dm-dock-avatar" data-tone={tone}>
-              <BotAvatar bot={bot} className="dm-dock-bot-svg" />
-              <span className="dm-dock-dot" data-presence={meta.presence} />
-            </span>
-            <span className="dm-roster-info">
-              <span className="dm-roster-top">
-                <span className="dm-roster-name">{title}</span>
-                <span className="dm-acts">
-                  {bot.id === mainBot ? <span className="dm-badge">{t("Main")}</span> : null}
-                  {bot.pending ? <Unsent pending={true} /> : null}
-                  {isHidden ? (
-                    <span className="dm-badge">{t("Hidden")}</span>
-                  ) : meta.needsApproval ? (
-                    <span className="dm-badge" data-tone="warn">
-                      {t("Approve")}
-                    </span>
-                  ) : meta.unread > 0 || unreadSet.has(bot.id) ? (
-                    <span className="dm-unread-pill">{meta.unread > 0 ? meta.unread : "•"}</span>
-                  ) : null}
-                </span>
-              </span>
-              {snippet ? (
-                <span className="dm-roster-sub" dir="auto">
-                  {snippet}
-                </span>
-              ) : null}
-            </span>
-          </button>
-          {isHidden ? (
-            <button
-              type="button"
-              className="dm-pill-btn"
-              data-unhide-bot={bot.id}
-              onClick={() => {
-                void configure({ hiddenBots: hiddenBots.filter((id) => id !== bot.id) });
-              }}
-            >
-              {t("Show in Sidebar")}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="dm-icon-pill"
-            aria-label={t("Organize {name}", { name: title })}
-            aria-expanded={edit?.bot === bot.id}
-            disabled={locked}
-            onClick={() =>
-              setEdit(
-                edit?.bot === bot.id
-                  ? null
-                  : { bot: bot.id, name: Object.hasOwn(botGroups, bot.id) ? (botGroups[bot.id] ?? "") : "", main: bot.id === mainBot },
-              )
-            }
-          >
-            •••
-          </button>
-        </div>
-        {edit?.bot === bot.id ? (
-          <form
-            className="dm-roster-edit"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const res = await configure({
-                botGroup: { bot: bot.id, name: edit.name },
-                ...(edit.main && mainBot !== bot.id ? { mainBot: bot.id } : {}),
-              });
-              if (res.ok) setEdit(null);
-              else toast(t("Couldn’t save Agent settings. Try again."), true);
-            }}
-          >
-            <code>@{bot.id}</code>
-            <input
-              className="dm-input"
-              aria-label={t("Group")}
-              placeholder={t("Group")}
-              type="text"
-              maxLength={48}
-              list="dm-roster-group-names"
-              value={edit.name}
-              onChange={(e) => setEdit({ ...edit, name: e.target.value })}
-            />
-            <label>
-              <input
-                type="checkbox"
-                checked={edit.main}
-                disabled={mainBot === bot.id}
-                onChange={(e) => setEdit({ ...edit, main: e.target.checked })}
-              />{" "}
-              {t("Main Bot")}
-            </label>
-            <button type="button" className="dm-pill-btn" onClick={() => setEdit(null)}>
-              {t("Cancel")}
-            </button>
-            <button type="submit" className="dm-pill-btn" disabled={locked}>
-              {t("Save")}
-            </button>
-          </form>
-        ) : null}
-      </div>
-    );
-  };
 
   const previewBot = hovered && !contextMenu ? bots.find((b) => b.id === hovered.botId) : undefined;
   const previewDraft = previewBot ? draftTextForBot(previewBot.id) : "";
@@ -1196,102 +1050,6 @@ export function AgentRosterDock({
                 </button>
               </>
             )}
-          </div>
-        </div>
-      ) : null}
-
-      {allAgentsOpen ? (
-        <div className="dm-modal-backdrop">
-          <button
-            type="button"
-            className="dm-backdrop-close"
-            aria-label={t("Close")}
-            tabIndex={-1}
-            onClick={() => onSetAllAgentsOpen(false)}
-          />
-          <div
-            className="dm-sheet dm-sheet-compact"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("All Bots")}
-            tabIndex={-1}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.stopPropagation();
-                onSetAllAgentsOpen(false);
-              }
-            }}
-          >
-            <div className="dm-sheet-head">
-              <h2 className="dm-action-title">{t("All Bots")}</h2>
-              <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={() => onSetAllAgentsOpen(false)}>
-                ×
-              </button>
-            </div>
-            <div className="dm-sheet-body">
-              <input
-                ref={searchRef}
-                className="dm-input"
-                type="search"
-                aria-label={t("Search")}
-                placeholder={t("Search")}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              {!query ? groupChats : null}
-              {!results.length && !deleted.length && query ? <p role="status">{t("No results.")}</p> : null}
-              <datalist id="dm-roster-group-names">
-                {groupNames.map((group) => (
-                  <option key={group} value={group} />
-                ))}
-              </datalist>
-              {results.map(({ group, list }) => (
-                <div className="dm-roster-section" key={group}>
-                  <div className="dm-section-label" dir="auto">
-                    {group || (groups.size > 1 ? t("Ungrouped") : sectionLabel)}
-                  </div>
-                  {list.map(renderRosterCard)}
-                </div>
-              ))}
-              {deleted.length ? (
-                <div className="dm-roster-section">
-                  <div className="dm-section-label">{t("Deleted Bots")}</div>
-                  {deleted.map((bot) => (
-                    <div className="dm-roster-card-row dm-deleted-row" key={bot.id}>
-                      <span className="dm-dock-avatar" data-tone={agentToneOf(bot)}>
-                        <BotAvatar bot={bot} className="dm-dock-bot-svg" />
-                      </span>
-                      <span className="dm-roster-name" dir="auto">
-                        {botTitleOf(bot, t)}
-                      </span>
-                      {bot.pending ? <Unsent pending={true} /> : null}
-                      <button
-                        type="button"
-                        className="dm-pill-btn"
-                        disabled={locked}
-                        aria-label={t("Restore {name}", { name: botTitleOf(bot, t) })}
-                        data-restore-bot={bot.id}
-                        onClick={() => onRestoreBot(bot)}
-                      >
-                        {t("Restore")}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            <div className="dm-sheet-foot">
-              <button
-                type="button"
-                className="dm-pill-btn"
-                onClick={() => {
-                  onSetAllAgentsOpen(false);
-                  onCreateBot();
-                }}
-              >
-                + {t("New Bot")}
-              </button>
-            </div>
           </div>
         </div>
       ) : null}

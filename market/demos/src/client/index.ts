@@ -9,6 +9,7 @@ import { onChatFind } from "./find-shortcut.ts";
 import { type DemosFace, DemosPage } from "./page.tsx";
 import { onDraftReview } from "./review-events.ts";
 import type { EventMaterials } from "./shared.ts";
+import { bindDemosShortcuts, checkForAppUpdates, isApplePlatform } from "./shortcuts.ts";
 import { demosUiStore } from "./store.ts";
 
 export const inject = ["slots", "model.demos"];
@@ -112,10 +113,15 @@ export function apply(ctx: Context): void {
       } catch {}
     },
   };
+  const appleShortcuts = isApplePlatform();
   const face = (): DemosFace => ({
     sidebar,
     hooks: { names, demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     onChatFind,
+    onDemosShortcuts: bindDemosShortcuts,
+    checkForUpdates: checkForAppUpdates,
+    appleShortcuts,
+    search: cmds.search,
     onDraftReview,
     cards: raw.cards,
     readDeck: raw.readDeck,

@@ -125,7 +125,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     if (typeof window === "undefined") return () => undefined;
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!matchesCommandShortcut(event, apple)) return;
+      if (event.defaultPrevented || !matchesCommandShortcut(event, apple)) return;
       event.preventDefault();
       commandOpen.set(!commandOpen.getSnapshot());
     };

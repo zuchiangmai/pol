@@ -15,6 +15,7 @@ import {
 } from "../model.ts";
 import { parseEventJson } from "../turns.ts";
 import type { onDraftReview } from "./review-events.ts";
+import type { bindDemosShortcuts, checkForAppUpdates } from "./shortcuts.ts";
 import type { demosUiStore } from "./store.ts";
 
 export type MaterialSources = "empty" | "other" | "slides" | "recording" | "pair" | "article";
@@ -62,6 +63,10 @@ export interface DemosFace
     readonly materials: Source<EventMaterials>;
   };
   onChatFind(root: Element, open: () => void): () => void;
+  readonly onDemosShortcuts?: typeof bindDemosShortcuts;
+  readonly checkForUpdates?: typeof checkForAppUpdates;
+  readonly appleShortcuts?: boolean;
+  readonly search?: Commands["search"];
   readonly onDraftReview?: typeof onDraftReview;
   readonly cards?: DemosModel["cards"];
   readonly readDeck?: DemosModel["readDeck"];

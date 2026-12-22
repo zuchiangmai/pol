@@ -5,9 +5,9 @@ import type { Binding } from "../mention-bindings.ts";
 import type { DemosAttachment, DemosBot } from "../model.ts";
 import { AttachmentThumbnail, readBrowserFileAttachment, useAttachmentInput } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
-import { BotAvatarStack, buildMentionEntityMap, renderTextWithMentions } from "./mention-capsule.tsx";
+import { buildMentionEntityMap, renderTextWithMentions } from "./mention-capsule.tsx";
 import { botMentions, useMentions } from "./mentions.tsx";
-import { botTitleOf, type DemosTranslator, formatGroupBotCount } from "./shared.ts";
+import { botTitleOf, type DemosTranslator } from "./shared.ts";
 import "./group-chat.css";
 
 type RoomProps = {
@@ -24,41 +24,7 @@ type RoomProps = {
   room?: GroupChat | undefined;
   locked: boolean;
 };
-export function GroupList({
-  rooms,
-  bots = [],
-  open,
-  t,
-  locked,
-}: {
-  readonly rooms: readonly GroupChat[];
-  readonly bots?: readonly DemosBot[] | undefined;
-  readonly open: RoomProps["open"];
-  readonly t: DemosTranslator;
-  readonly locked: boolean;
-}): ReactNode {
-  return (
-    <div className="dm-groups">
-      <button type="button" disabled={locked} onClick={() => open("")}>
-        ＋ {t("New Group Chat")}
-      </button>
-      {rooms.map((g) => {
-        const roomMembers = g.members.flatMap((m) => bots.filter((b) => b.scope === "self" && b.id === m.bot));
-        return (
-          <button type="button" key={g.id} onClick={() => open(g.id)}>
-            <BotAvatarStack bots={roomMembers} />
-            <span className="dm-group-list-title" dir="auto">
-              {g.title}
-            </span>
-            <small className="dm-group-list-meta">
-              {g.status === "working" ? t("Working…") : formatGroupBotCount(g.members.length, t)}
-            </small>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+
 function Members({ bots, room, t, change, open, close, locked }: RoomProps & { close: () => void }) {
   const [ids, setIds] = useState(() => room?.members.map((m) => m.bot).filter((id) => bots.some((b) => b.id === id)) ?? []);
   const [title, setTitle] = useState(room?.title ?? "");
