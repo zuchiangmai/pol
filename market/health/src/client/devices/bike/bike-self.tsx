@@ -161,7 +161,9 @@ function liveNow(live: LiveVo2, r: Exclude<Vo2Result, { ok: true }>, careful: bo
   return (
     <>
       <p>{liveTip(r.why, careful) ?? whyText(r.why)}</p>
-      {COUNTS.includes(r.why) ? <SteadyBar seconds={live.steady.seconds} /> : null}
+      {r.why === "steady" || (COUNTS.includes(r.why) && live.steady.seconds < STEADY_S) ? (
+        <SteadyBar seconds={live.steady.seconds} />
+      ) : null}
     </>
   );
 }
