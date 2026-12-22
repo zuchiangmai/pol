@@ -32,20 +32,6 @@ export const POL_SAID = (): readonly string[] => [
   tS("Can’t connect to PLC. This step needs an internet connection."),
   tS("The recovery key doesn’t match."),
   tS("Transfer in person isn’t supported yet. Use export and import instead."),
-  tOs("Connecting…"),
-  tOs("Verifying account…"),
-  tOs("Reconnecting…"),
-  tOs("Sign in again to continue."),
-  tOs("You don’t have access to this service."),
-  tOs("Service is temporarily unavailable."),
-  tOs("This city hasn’t enabled this service."),
-  tOs("Sign in again"),
-  tOs("No permission"),
-  tOs("Service temporarily unavailable"),
-  tOs("Message not sent"),
-  tOs("Checking delivery…"),
-  tOs("Delivered · Working…"),
-  tOs("Sending…"),
 ];
 
 const wordsOf = (err: object): Words | undefined => {

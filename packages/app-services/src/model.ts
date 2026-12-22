@@ -1,8 +1,8 @@
-import type { IdentityAuthState, ServiceDirectoryMode, ServiceDirectorySnapshot, ServiceDiscoveryPhase, Source } from "@pol/app-kit";
+import type { ServiceDirectorySnapshot, Source } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import type { ServicesCommands } from "./commands.ts";
 
-export type { ServiceDirectorySnapshot, SocialPlatform };
+export type { SocialPlatform };
 
 declare module "cordis" {
   interface Context {
@@ -68,28 +68,12 @@ export interface PersonalAiInput {
   readonly activate?: boolean;
 }
 
-export interface ServiceDirectoryInfo {
-  readonly phase: ServiceDiscoveryPhase;
-  readonly directoryMode: ServiceDirectoryMode;
-  readonly authState: IdentityAuthState;
-  readonly did?: string;
-  readonly city?: string;
-  readonly ownerEpoch: number;
-  readonly credentialGeneration: number;
-  readonly services: readonly string[];
-  readonly active: Readonly<Record<string, string>>;
-  readonly updatedAt: number;
-  readonly retryAt?: number;
-  readonly errorWord?: string;
-}
-
 export interface Services {
   readonly rows: readonly ServiceRow[];
   readonly cards: readonly SourceCard[];
   readonly loose: readonly SourceKey[];
   readonly social?: readonly SocialAccountState[];
   readonly personalAi?: PersonalAiConfig;
-  readonly directory?: ServiceDirectoryInfo;
 }
 
 export interface ServicesModel {

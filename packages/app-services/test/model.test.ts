@@ -365,7 +365,7 @@ test("the device restores the active account on a delayed web unlock and after r
 
 test("surfaces service directory discovery and auth status when host directory updates arrive", async () => {
   const services = app.ctx.get("services");
-  expect(table().directory).toMatchObject({
+  expect(model().sources.directory?.getSnapshot()).toMatchObject({
     phase: "discovering",
     authState: "authenticating",
     did: "did:zu:owner",
@@ -379,7 +379,7 @@ test("surfaces service directory discovery and auth status when host directory u
     services: ["ai", "x"],
   });
   await services?.settled();
-  expect(table().directory).toMatchObject({
+  expect(model().sources.directory?.getSnapshot()).toMatchObject({
     phase: "ready",
     directoryMode: "authenticated",
     authState: "authenticated",
@@ -388,12 +388,6 @@ test("surfaces service directory discovery and auth status when host directory u
     services: ["ai", "x"],
     updatedAt: expect.any(Number),
   });
-  expect(model().sources.directory?.getSnapshot().phase).toBe("ready");
-  expect(await unwrapOutcome(model().commands.status.run({}))).toMatchObject({
-    directory: {
-      phase: "ready",
-      authState: "authenticated",
-      services: ["ai", "x"],
-    },
-  });
+  expect("directory" in table()).toBe(false);
+  expect("directory" in (await unwrapOutcome(model().commands.status.run({})))).toBe(false);
 });
