@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+
+import { applyLanguages } from "@pol/locale/words";
+import { act } from "react";
+import { beforeAll, expect, test, vi } from "vitest";
+import { SecaReport } from "../src/client/devices/seca/seca.tsx";
+import { adultAt, arcPoint, bandAt, bmiScale } from "../src/client/devices/seca/seca-model.ts";
+import { mount, settle, setupHealthTestEnv } from "./health-harness.tsx";
+
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+setupHealthTestEnv();
+beforeAll(async () => {
+  await applyLanguages(["en"]);
+});
+
+const AT = Date.UTC(2026, 11, 22, 8);
+const scan = (values: Record<string, number | string | null>) => ({ start_ms: AT, tz_min: 0, device: "seca-mbca-01", values });
+const adult = { get: async () => ({ birth: "1990-05" }) };
+
+const KEY = [
+  "Skeletal muscle mass",
+  "Body composition chart",
+  "Body fat percentage",
+  "Visceral adipose tissue",
+  "Segmental skeletal muscle mass",
+  "Body mass index",
+];
+const MORE = [
+  "Fat mass index",
+  "Fat-free mass index",
+  "Skeletal muscle index (MRI)",
+  "Skeletal muscle mass over age",
+  "Phase angle",
+  "Water ratio",
+  "Appendicular skeletal muscle index (DXA)",
+  "Waist circumference",
+  "Body water",
+  "Skeletal muscle mass over age (BMI-independent)",
+  "Segmental skeletal muscle mass (BMI-independent)",
+  "Bioelectrical impedance vector analysis",
+  "TRU Body Score",
+  "Resting energy expenditure",
+  "Weight",
+];
+
+const bands = [
+  { start: 0, end: 2, tone: "ok" as const },
+  { start: 2, end: 4, tone: "warn" as const },
+  { start: 4, end: 6, tone: "bad" as const },
+];
+
+test("a value falls in the band that starts at or below it, and the last band keeps its top", () => {
+  expect(bandAt(bands, 0)).toBe(0);
+  expect(bandAt(bands, 1.99)).toBe(0);
+  expect(bandAt(bands, 2)).toBe(1);
+  expect(bandAt(bands, 4)).toBe(2);
+  expect(bandAt(bands, 6)).toBe(2);
+  expect(bandAt(bands, -1)).toBe(0);
+  expect(bandAt(bands, 9)).toBe(2);
+  expect(bandAt([], 1)).toBe(-1);
+});
+
+test("the BMI scale always spans the WHO cut-offs and the value", () => {
+  expect(bmiScale(22)).toEqual({ min: 15, max: 40 });
+  expect(bmiScale(13.2)).toEqual({ min: 12, max: 40 });
+  expect(bmiScale(44.5)).toEqual({ min: 15, max: 46 });
+});
+
+test("adult means 18 or older on the day of the test, from a valid birth month", () => {
+  expect(adultAt("2008-12", AT)).toBe(true);
+  expect(adultAt("2009-01", AT)).toBe(false);
+  expect(adultAt(null, AT)).toBe(false);
+  expect(adultAt("2008", AT)).toBe(false);
+});
+
+test("the muscle gauge runs from left at -3 through the top at 0 to right at +3", () => {
+  expect(arcPoint(-3, 50, 60, 60)).toEqual({ x: 10, y: 60 });
+  expect(arcPoint(0, 50, 60, 60)).toEqual({ x: 60, y: 10 });
+  expect(arcPoint(3, 50, 60, 60)).toEqual({ x: 110, y: 60 });
+  expect(arcPoint(9, 50, 60, 60)).toEqual({ x: 110, y: 60 });
+});
+
+test("the six key cards come first in seca's order, then every other card under More measurements", async () => {
+  const box = mount(<SecaReport scans={[scan({ "loinc:29463-7": 70 })]} back={() => {}} />);
+  await settle(2);
+  const titles = [...box.querySelectorAll(".h-sec h3")].map((h) => h.textContent);
+  expect(titles).toEqual([...KEY, ...MORE]);
+  const more = box.querySelector("h2.h-sect");
+  expect(more?.textContent).toBe("More measurements");
+  const helps = [...box.querySelectorAll(".h-sec-why")].map((b) => b.getAttribute("aria-label"));
+  expect(helps).toEqual(KEY.map((k) => `What is ${k}?`));
+});
+
+test("a help button opens and closes its card's explanation", async () => {
+  const box = mount(<SecaReport scans={[scan({ "x:visceral_adipose_tissue": 1.5 })]} back={() => {}} />);
+  await settle(2);
+  const card = box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement;
+  const btn = card.querySelector(".h-sec-why") as HTMLButtonElement;
+  const about = card.querySelector(`#${CSS.escape(btn.getAttribute("aria-controls") ?? "")}`) as HTMLElement;
+  expect(btn.getAttribute("aria-expanded")).toBe("false");
+  expect(about.hidden).toBe(true);
+  expect(about.textContent).toContain("Lower is better.");
+  expect(about.textContent).not.toContain("The bar shows");
+  await act(async () => btn.click());
+  expect(btn.getAttribute("aria-expanded")).toBe("true");
+  expect(about.hidden).toBe(false);
+  await act(async () => btn.click());
+  expect(about.hidden).toBe(true);
+});
+
+test("an adult's BMI gets the WHO bar, with the level judged on the true value", async () => {
+  const at = async (bmi: number) => {
+    const box = mount(<SecaReport scans={[scan({ "loinc:39156-5": bmi })]} back={() => {}} profile={adult} />);
+    await settle(3);
+    const card = box.querySelector('[aria-label="Body mass index"]') as HTMLElement;
+    return {
+      shown: card.querySelector(".h-sec-v")?.textContent,
+      level: card.querySelector(".h-bands-lv span")?.textContent,
+      aria: card.querySelector(".h-bands")?.getAttribute("aria-label"),
+      ticks: [...card.querySelectorAll(".h-bands-ticks small")].map((s) => s.textContent),
+    };
+  };
+  expect((await at(18.49)).level).toBe("Underweight");
+  expect((await at(18.5)).level).toBe("Normal");
+  const edge = await at(24.99);
+  expect(edge.level).toBe("Normal");
+  expect(edge.shown).toBe("24.99 kg/m²");
+  expect((await at(25)).level).toBe("Overweight");
+  expect((await at(29.99)).level).toBe("Overweight");
+  const obese = await at(30);
+  expect(obese.level).toBe("Obese");
+  expect(obese.ticks).toEqual(["18.5", "25", "30"]);
+  expect(obese.aria).toBe(
+    "Body mass index 30.0 kg/m², Obese. Underweight: below 18.5. Normal: 18.5 to 25. Overweight: 25 to 30. Obese: from 30.",
+  );
+});
+
+test("no BMI bar without a known adult age", async () => {
+  for (const profile of [undefined, { get: async () => ({}) }, { get: async () => ({ birth: "2012-01" }) }]) {
+    const box = mount(<SecaReport scans={[scan({ "loinc:39156-5": 22 })]} back={() => {}} {...(profile ? { profile } : {})} />);
+    await settle(3);
+    const card = box.querySelector('[aria-label="Body mass index"]') as HTMLElement;
+    expect(card.querySelector(".h-sec-v")?.textContent).toBe("22.0 kg/m²");
+    expect(card.querySelector(".h-bands")).toBeNull();
+  }
+});
+
+test("the muscle gauge shows the z-score, flags values beyond the scale, and is absent without one", async () => {
+  const card = async (z: number | null) => {
+    const box = mount(<SecaReport scans={[scan({ "x:body_skeletal_muscle_mass": 25, "x:seca/zsmi": z })]} back={() => {}} />);
+    await settle(2);
+    return box.querySelector('[aria-label="Skeletal muscle mass"]') as HTMLElement;
+  };
+  const mid = await card(-0.4);
+  expect(mid.querySelector(".h-smm")?.getAttribute("aria-label")).toBe("Muscle mass z-score -0.40");
+  expect(mid.textContent).not.toContain("Beyond the scale.");
+  expect((await card(3.6)).textContent).toContain("Beyond the scale.");
+  const none = await card(null);
+  expect(none.querySelector(".h-smm")).toBeNull();
+  expect(none.querySelector(".h-sec-about")?.textContent).not.toContain("half circle");
+});

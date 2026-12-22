@@ -1,4 +1,5 @@
 import type { BodyScan, LatestRow } from "../../db/handlers.ts";
+import { BIRTH } from "../../lib/health/profile-values.ts";
 
 export const C = {
   weight: "loinc:29463-7",
@@ -39,6 +40,9 @@ export const C = {
   bcc: "x:seca/bcc",
   bccWeight: "x:seca/bcc_weight",
   bccMuscle: "x:seca/bcc_muscle",
+  vatFrom: "x:seca/vat_increased_from",
+  vatHighFrom: "x:seca/vat_high_from",
+  vatLevel: "x:seca/vat_level",
 } as const;
 
 export type Segment = "torso" | "rightArm" | "leftArm" | "rightLeg" | "leftLeg";
@@ -62,6 +66,86 @@ export const WEIGHT_LEVELS = ["LowWeight", "NormalWeight", "HighWeight", "VeryHi
 export const MUSCLE_LEVELS = ["LowMuscle", "NormalMuscle", "HighMuscle", "VeryHighMuscle"] as const;
 
 export const KCAL_TO_MJ = 0.004184;
+
+const VAT_LEVELS = ["Normal", "Increased", "High"] as const;
+
+interface VatBands {
+  from: number;
+  high: number;
+}
+
+export function vatBands(s: BodyScan | undefined): VatBands | null {
+  const from = numOf(s, C.vatFrom);
+  const high = numOf(s, C.vatHighFrom);
+  return from !== null && high !== null && from > 0 && from < high ? { from, high } : null;
+}
+
+export function vatLevel(s: BodyScan | undefined, v: number, b: VatBands): number {
+  const given = textOf(s, C.vatLevel);
+  if (given !== null) return levelOf(VAT_LEVELS, given);
+  return v < b.from ? 0 : v < b.high ? 1 : 2;
+}
+
+export function sideDigits(v: number, bounds: readonly number[], base = 1, most = 3): number {
+  for (let d = base; d < most; d++) {
+    const shown = Number(v.toFixed(d));
+    if (bounds.every((b) => shown >= b === v >= b)) return d;
+  }
+  return most;
+}
+
+type Tone = "ok" | "warn" | "bad";
+
+export interface Band {
+  start: number;
+  end: number;
+  tone: Tone;
+  label?: string;
+}
+
+export function bandAt(bands: readonly Band[], v: number): number {
+  if (!bands.length) return -1;
+  const last = bands.length - 1;
+  for (let k = 0; k <= last; k++) {
+    const b = bands[k] as Band;
+    if (v >= b.start && (v < b.end || (k === last && v <= b.end))) return k;
+  }
+  return v < (bands[0] as Band).start ? 0 : last;
+}
+
+export const BMI_CUTS = [18.5, 25, 30] as const;
+const ADULT_AGE = 18;
+
+export function bmiScale(v: number): { min: number; max: number } {
+  return { min: Math.min(15, Math.floor(v) - 1), max: Math.max(40, Math.ceil(v) + 1) };
+}
+
+export function adultAt(birth: string | null | undefined, at: number): boolean {
+  if (!birth || !BIRTH.test(birth)) return false;
+  const [y, m] = birth.split("-").map(Number);
+  const d = new Date(at);
+  return d.getFullYear() - (y as number) - (d.getMonth() + 1 < (m as number) ? 1 : 0) >= ADULT_AGE;
+}
+
+export const Z_RANGE = 3;
+
+export function arcPoint(z: number, r: number, cx: number, cy: number): { x: number; y: number } {
+  const a = Math.PI * (1 - zPos(z, Z_RANGE));
+  return { x: round(cx + r * Math.cos(a)), y: round(cy - r * Math.sin(a)) };
+}
+
+export const WAIST_MIN = 30;
+export const WAIST_MAX = 200;
+
+export function waistOf(text: string): number | null | "bad" {
+  const s = text.trim();
+  if (s === "") return null;
+  if (!/^\d{1,3}$/.test(s)) return "bad";
+  const n = Number(s);
+  return n >= WAIST_MIN && n <= WAIST_MAX ? n : "bad";
+}
+
+export const isWaist = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= WAIST_MIN && (n as number) <= WAIST_MAX;
 
 export function numOf(s: BodyScan | undefined, code: string): number | null {
   const v = s?.values[code];
@@ -102,7 +186,7 @@ export function trendXY(vals: readonly number[], pad = 6): { x: number; y: numbe
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
-export function zPos(z: number, range = 3): number {
+function zPos(z: number, range = 3): number {
   return Math.min(1, Math.max(0, (z + range) / (2 * range)));
 }
 

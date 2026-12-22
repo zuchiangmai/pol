@@ -23,8 +23,8 @@ export const ethnicityLabel = (e: Ethnicity): string =>
     Other: t("Other"),
   })[e];
 
-const sexLabel = (g: Profile["gender"]) => (g === "Male" ? t("Male") : g === "Female" ? t("Female") : null);
-const birthLabel = (b: string) =>
+export const sexLabel = (g: Profile["gender"]) => (g === "Male" ? t("Male") : g === "Female" ? t("Female") : null);
+export const birthLabel = (b: string) =>
   new Intl.DateTimeFormat(locale(), { year: "numeric", month: "long", timeZone: "UTC" }).format(
     Date.UTC(Number(b.slice(0, 4)), Number(b.slice(5, 7)) - 1, 1),
   );

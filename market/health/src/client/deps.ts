@@ -302,6 +302,7 @@ export function createDeps(
   };
   const seca = createSecaSelf({
     scratch: own,
+    box,
     keys,
     net: backend,
     ingest,

@@ -7983,6 +7983,102 @@
     },
     {
       "s": "Compared with a lab test, this result is usually within 10–15%, and sometimes more than 20% off."
+    },
+    {
+      "s": "Waist (optional)"
+    },
+    {
+      "s": "Enter a whole number from {lo, number} to {hi, number}."
+    },
+    {
+      "s": "Measure 1 cm above the navel, after a normal breath out. Needed to work out visceral fat (VAT)."
+    },
+    {
+      "s": "Use {n, number} cm from {date}"
+    },
+    {
+      "s": "Your waist may have changed. Measure it again first."
+    },
+    {
+      "s": "Edit details"
+    },
+    {
+      "s": "Waist sent: {n, number} cm"
+    },
+    {
+      "s": "To change it, stop waiting, then start the test again."
+    },
+    {
+      "s": "Increased"
+    },
+    {
+      "s": "Visceral fat couldn’t be worked out this time."
+    },
+    {
+      "s": "Enter your waist next time you measure to get it."
+    },
+    {
+      "s": "Waist this time: {n, number} cm"
+    },
+    {
+      "s": "When you test on the SECA mBCA, seca’s cloud receives your birth month, your sex, your ethnicity, your waist (only if you enter it) and the measurement, but not your name."
+    },
+    {
+      "s": "z-score against seca’s reference group: {z}"
+    },
+    {
+      "s": "Beyond the scale."
+    },
+    {
+      "s": "{label}: below {to}."
+    },
+    {
+      "s": "{label}: from {from}."
+    },
+    {
+      "s": "{label}: {from} to {to}."
+    },
+    {
+      "s": "{name} {v} {unit}, {level}."
+    },
+    {
+      "s": "{name} {v} {unit}."
+    },
+    {
+      "s": "Visceral fat is the fat stored deep inside the belly, around the organs, rather than under the skin. seca works it out in litres from the measurement together with your waist. Lower is better."
+    },
+    {
+      "s": "The bar shows seca’s ranges for you: normal, increased and high."
+    },
+    {
+      "s": "Visceral fat"
+    },
+    {
+      "s": "Body mass index is your weight divided by the square of your height. It’s quick to work out, but it can’t tell fat from muscle, so read it together with the body fat and muscle cards."
+    },
+    {
+      "s": "WHO cut-offs for adults."
+    },
+    {
+      "s": "Skeletal muscle is the muscle you move with, in your torso, arms and legs. This is its total weight, estimated from how a weak current passes through your body."
+    },
+    {
+      "s": "The half circle shows your z-score against seca’s reference group: 0 is the group average, and further right means more muscle."
+    },
+    {
+      "s": "The body composition chart looks at weight and muscle together instead of weight alone. seca rates each on its own scale and sums the two up as a body type, because the same weight can belong to very different bodies."
+    },
+    {
+      "s": "Body fat percentage is the share of your weight that is fat. Two people with the same weight or BMI can carry very different amounts of fat, so this says more than either. Fat mass index divides fat mass by the square of your height, so it can be compared across heights."
+    },
+    {
+      "s": "This splits your skeletal muscle into five parts: the torso and each arm and leg. Comparing the left and right sides can show an imbalance worth taking into account when you plan training."
+    },
+    {
+      "s": "More measurements"
+    },
+    {
+      "s": "Bars use seca’s ranges where available, and WHO cut-offs for adult BMI. For other ratings, see the report from the testing room. This isn’t a medical assessment."
     }
   ],
   "hall": [

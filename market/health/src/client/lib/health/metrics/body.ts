@@ -44,4 +44,7 @@ export const BODY_METRICS: readonly CatalogRow[] = [
   ["x:seca/bcc_weight_value", "seca Body Composition Chart Weight Value", "{#}", "instant"],
   ["x:seca/bcc_muscle", "seca Body Composition Chart Muscle Level", "", "none"],
   ["x:seca/bcc_muscle_value", "seca Body Composition Chart Muscle Value", "{#}", "instant"],
+  ["x:seca/vat_increased_from", "seca Visceral Adipose Tissue Increased From", "L", "instant"],
+  ["x:seca/vat_high_from", "seca Visceral Adipose Tissue High From", "L", "instant"],
+  ["x:seca/vat_level", "seca Visceral Adipose Tissue Level", "", "none"],
 ];
