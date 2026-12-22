@@ -70,6 +70,10 @@ export function References({ back }: { back: () => void }) {
           t("Estimating from one steady stage"),
           "Swain DP, et al. Validation of a new method for estimating VO2max based on VO2 reserve. Med Sci Sports Exerc. 2004;36(8):1421–1426.",
         ],
+        [
+          t("Estimating without a resting heart rate"),
+          "Swain DP, Abernathy KS, Smith CS, Lee SJ, Bunn SA. Target heart rates for the development of cardiorespiratory fitness. Med Sci Sports Exerc. 1994;26(1):112–116.",
+        ],
       ],
     ],
     [

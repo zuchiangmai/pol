@@ -196,6 +196,7 @@ test("only what is missing is asked, and an old weight is offered to confirm", a
   expect(box.querySelector<HTMLInputElement>("form input")?.value).toBe("80");
   await submit(box);
   expect(button(box, "Start test")).toBeTruthy();
+  expect(box.querySelector(".h-dev-photo")).toBeTruthy();
 });
 
 test("someone already known starts straight away, and a ride in progress is never interrupted to ask", async () => {
@@ -265,16 +266,25 @@ test("while riding, the page keeps the screen on and shows the VO2 max estimate 
   await asked(box);
   await settle(() => !!box.querySelector(".h-vo2"));
   expect(request).toHaveBeenCalledWith("screen");
-  expect(box.querySelector(".h-vo2 p")?.textContent).toBe("Warm up at an easy pace. The estimate starts in 03:00.");
+  expect(box.querySelector(".h-vo2 p")?.textContent).toBe("Warm up at an easy pace for 01:00.");
+  expect(box.querySelector(".h-bike-left")?.textContent).toBe("Ride 04:00 more for an estimate.");
+  expect(box.querySelector(".h-dev-photo")).toBeNull();
   let beat = 80;
-  await act(async () => {
-    for (let s = 0; s < 12 * 60; s++) {
-      const watts = s < 180 ? 80 : s < 450 ? 120 : 170;
-      beat += (60 + watts * 0.55 - beat) / 40;
-      push?.(NOW + s * 1000, watts, Math.round(beat));
-    }
-  });
-  vi.setSystemTime(NOW + 12 * 60_000);
+  const ride = async (from: number, to: number) => {
+    await act(async () => {
+      for (let s = from; s < to; s++) {
+        const watts = s < 60 ? 80 : 140;
+        beat += (60 + watts * 0.55 - beat) / 40;
+        push?.(NOW + s * 1000, watts, Math.round(beat));
+      }
+    });
+    vi.setSystemTime(NOW + to * 1000);
+    await flush(5000);
+  };
+  await ride(0, 150);
+  await settle(() => !!box.querySelector(".h-bike-steady"));
+  expect(box.querySelector(".h-bike-steady p")?.textContent).toMatch(/^Hold this pace for 01:[23]\d more to get an estimate\.$/);
+  await ride(150, 6 * 60);
   await flush(5000);
   await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max estimate so far");
   expect(box.querySelector(".h-vo2-v b")?.textContent).toMatch(/^\d+$/);

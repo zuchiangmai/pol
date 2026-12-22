@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { riderOf, useCvd } from "../../board/cvd-data.ts";
 import type { Deps } from "../../deps.ts";
-import type { FitRide, RideFitness } from "../../lib/health/score/fitness/vo2max.ts";
+import type { FitRide, RideFitness, Vo2Result, Vo2Why } from "../../lib/health/score/fitness/vo2max.ts";
 import { TopBar } from "../../parts.tsx";
 import { ageOf } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
@@ -12,7 +12,7 @@ import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
 import { bikePage, ENDED_SHOWN_MS } from "./bike-model.ts";
 import { HeartNotes, type Rider, vo2Text, whyText } from "./bike-vo2.tsx";
-import { type LiveVo2, liveVo2, record, type Trace, traceFor, WARM_MS } from "./live-vo2.ts";
+import { type LiveVo2, liveVo2, record, STEADY_S, type Trace, traceFor, WARM_MS } from "./live-vo2.ts";
 import { holdScreen, keepLive } from "./room-live.ts";
 import { type SpeedUnit, speedIn, speedLabel, speedUnitOf } from "./speed.ts";
 
@@ -117,33 +117,78 @@ function LiveFigures({ sample }: { sample: BikeSample | null }) {
   );
 }
 
-function liveTip(why: string, careful: boolean): string | null {
+function liveTip(why: Vo2Why, careful: boolean): string | null {
   switch (why) {
     case "steady":
-      return t("Hold a steady pace for 3 minutes to get an estimate.");
+      return t("Keep your power about the same. A big change in pace starts the count again.");
     case "hard":
       return t("Ease off a little and hold a steady pace for 3 minutes.");
     case "easy":
       return careful ? t("Keep riding at a comfortable pace.") : t("If you feel well, ride a little harder and hold it for 3 minutes.");
-    case "vary":
-      return careful
-        ? t("Keep riding at a comfortable pace.")
-        : t("If you feel well, hold an easy pace and then a moderate one, 3 minutes each.");
     default:
       return null;
   }
 }
 
+const BLOCKS: readonly Vo2Why[] = ["birth", "young", "weight"];
+const COUNTS: readonly Vo2Why[] = ["steady", "easy", "hard"];
+
+function SteadyBar({ seconds }: { seconds: number }) {
+  const rest = clockOf((STEADY_S - seconds) * 1000);
+  const text =
+    seconds >= STEADY_S
+      ? t("Your power is steady. Waiting for your heart rate to settle.")
+      : t("Hold this pace for {time} more to get an estimate.", { time: rest });
+  return (
+    <div className="h-bike-steady">
+      <p className="h-bike-left">{text}</p>
+      <progress max={STEADY_S} value={seconds} aria-label={t("Steady riding")} aria-valuetext={text} />
+    </div>
+  );
+}
+
+function liveNow(live: LiveVo2, r: Exclude<Vo2Result, { ok: true }>, careful: boolean) {
+  if (!live.steady.hr || r.why === "hr")
+    return <p className="h-notice-t">{t("No heart rate. Check the strap: wet the electrodes and wear it the right way up.")}</p>;
+  if (live.steady.low)
+    return (
+      <p>
+        {careful
+          ? t("Keep riding at a comfortable pace. An estimate needs at least 50 W.")
+          : t("Pedal a little harder. An estimate needs at least 50 W.")}
+      </p>
+    );
+  return (
+    <>
+      <p>{liveTip(r.why, careful) ?? whyText(r.why)}</p>
+      {COUNTS.includes(r.why) ? <SteadyBar seconds={live.steady.seconds} /> : null}
+    </>
+  );
+}
+
 function LiveEstimate({ live, left, rider }: { live: LiveVo2 | null; left: number; rider: Rider }) {
-  if (left > 0 || !live)
+  const r = live?.result ?? null;
+  if (r && !r.ok && BLOCKS.includes(r.why))
     return (
       <section className="h-card h-vo2">
         <h2>{t("VO2 max estimate")}</h2>
-        <p>{t("Warm up at an easy pace. The estimate starts in {time}.", { time: clockOf(Math.max(0, left)) })}</p>
+        <p>{whyText(r.why)}</p>
       </section>
     );
-  const r = live.result;
-  const tip = r.ok ? null : liveTip(r.why, rider.careful);
+  if (left > 0 || !live || !r)
+    return (
+      <section className="h-card h-vo2">
+        <h2>{t("VO2 max estimate")}</h2>
+        {left > 0 ? (
+          <>
+            <p>{t("Warm up at an easy pace for {time}.", { time: clockOf(left) })}</p>
+            <p className="h-bike-left">{t("Ride {time} more for an estimate.", { time: clockOf(left + STEADY_S * 1000) })}</p>
+          </>
+        ) : (
+          <p>{t("Getting the estimate ready…")}</p>
+        )}
+      </section>
+    );
   return (
     <section className="h-card h-vo2">
       <h2>{t("VO2 max estimate so far")}</h2>
@@ -157,7 +202,7 @@ function LiveEstimate({ live, left, rider }: { live: LiveVo2 | null; left: numbe
           <p className="h-note">{t("It updates as you ride. The ride report gives the final value.")}</p>
         </>
       ) : (
-        <p>{tip ?? whyText(r.why)}</p>
+        liveNow(live, r, rider.careful)
       )}
       {live.partial ? (
         <p className="h-note">
@@ -285,14 +330,13 @@ export function BikeSelf({
     };
   }, [riding, deps, fitTry]);
   const left = ride ? WARM_MS - (now - ride.from) : WARM_MS;
-  const warm = left > 0;
   const step = Math.floor(now / 5000);
   const live = useMemo(() => {
     void step;
     const tr = trace.current;
-    if (warm || !tr || !fit || !rider) return null;
+    if (!tr || !fit || !rider) return null;
     return liveVo2(tr, fit.base, fit.rides, rider.birth ? ageOf(rider.birth, tr.from) : null);
-  }, [fit, rider, step, warm]);
+  }, [fit, rider, step]);
   const page = bikePage(
     {
       readiness: !connected || !checked ? "waiting" : state?.state === "in_use" && !own ? "in_use" : readinessOf(state, sample),
@@ -345,7 +389,7 @@ export function BikeSelf({
     <div className="h-page h-self h-bike">
       <TopBar title={deviceTitle("bike")} sub={DEVICE_MODEL.bike} back="page" onBack={back} />
       {name === DEVICE_MODEL.bike ? null : <p className="h-dev">{name}</p>}
-      <DevicePhoto kind="bike" />
+      {page.phase === "riding" || page.phase === "sorting" || page.phase === "unsaved" ? null : <DevicePhoto kind="bike" />}
       <LiveFigures sample={connected ? sample : null} />
       {mine?.moved && (mine.state === "open" || deps.now() - (mine.to ?? mine.from) < ENDED_SHOWN_MS) ? (
         <div className="h-notice" role="status">

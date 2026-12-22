@@ -35,8 +35,6 @@ export const whyText = (why: Vo2Why): string => {
       return t("Your heart rate stayed too high on this ride for an estimate.");
     case "odd":
       return t("This ride’s power and heart rate don’t give a usable estimate.");
-    case "vary":
-      return t("Without a resting heart rate, an estimate needs two clearly different effort levels, and this ride didn’t have them.");
     default:
       return t("Power or heart rate didn’t stay steady long enough for an estimate.");
   }
@@ -49,8 +47,6 @@ const tipText = (why: Vo2Why): string | null => {
       return t("Next time, after a warm-up, hold a steady, comfortable pace for at least 5 minutes.");
     case "easy":
       return t("Next time, if you feel well, ride a little harder and hold it for at least 5 minutes.");
-    case "vary":
-      return t("Next time, if you feel well, hold an easy pace and then a moderate one for at least 5 minutes each.");
     default:
       return null;
   }

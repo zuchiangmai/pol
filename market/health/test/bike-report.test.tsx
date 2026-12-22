@@ -68,7 +68,9 @@ test("the report shows the ride's VO2 max with what it used, or why there is non
   const easy = { ...ride, fitness: { ...fitness, efforts: [{ power: 60, hr: 90, late: false }] } };
   expect((await show(easy))?.textContent).toContain("ride a little harder");
   expect((await show(easy, { ...rider, careful: true }))?.textContent).not.toContain("harder");
-  expect((await show({ ...ride, fitness: { ...fitness, rest: null } }))?.textContent).toContain("Without a resting heart rate");
+  expect((await show({ ...ride, fitness: { ...fitness, rest: null } }))?.textContent).toContain(
+    "A resting heart rate from a watch or ring makes this estimate more reliable.",
+  );
   expect((await show({ ...ride, fitness }, { ...rider, pregnant: true }))?.textContent).toContain("Pregnancy raises heart rate");
   expect(
     (await show({ ...ride, start_ms: Date.now() - 100 * 86_400_000, fitness: { ...fitness, kg: null } }))?.querySelector("button"),

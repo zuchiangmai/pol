@@ -1,8 +1,8 @@
-import { effortsOf, type FitRide, type Point, peakOf, type RideFitness } from "../score/fitness/vo2max.ts";
+import { BLOCK_S, effortsOf, type FitRide, type Point, peakOf, type RideFitness, WARM_S } from "../score/fitness/vo2max.ts";
 import type { Db } from "./engine.ts";
 
 const DAY = 86_400_000;
-const SHORTEST_MS = 6 * 60_000;
+const SHORTEST_MS = (WARM_S + BLOCK_S) * 1000;
 const LONGEST_MS = DAY;
 
 interface Ride {
