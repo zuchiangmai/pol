@@ -2,7 +2,7 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch, projectDockSidebarBots } from "../bots.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
-import { BotAvatar } from "./bot-avatar.tsx";
+import { BotAvatar, taskFaceState } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./bot-lifecycle.css";
@@ -503,13 +503,8 @@ export function AgentRosterDock({
     const isMenuOpen = contextMenu?.botId === bot.id;
     const meta = resolveBotPresence(bot.id, botStatuses[bot.id], tasks);
 
-    const state = meta.needsApproval
-      ? "waiting"
-      : meta.running
-        ? botStatuses[bot.id]?.state === "queued"
-          ? "thinking"
-          : "working"
-        : "idle";
+    const settled = taskFaceState(botStatuses[bot.id]?.state);
+    const state = meta.needsApproval ? "waiting" : meta.running ? (settled === "thinking" ? "thinking" : "working") : settled;
     return (
       <button
         key={bot.id}

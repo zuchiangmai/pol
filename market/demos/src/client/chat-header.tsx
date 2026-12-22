@@ -3,7 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { projectChat } from "../chat.ts";
 import { agentToneOf, type DemosBot, type DemosSnapshot, type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
 import { canReceiveInPost } from "../recap-delivery.ts";
-import { BotAvatar } from "./bot-avatar.tsx";
+import { BotAvatar, botFaceState } from "./bot-avatar.tsx";
 import { BotKnowledge } from "./bot-knowledge.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { ProjectMenu, projectTitle } from "./learning-panel.tsx";
@@ -55,7 +55,7 @@ export function ChatHeader({ snap, ui, uiActions, t }: Pick<HeaderProps, "snap" 
           else uiActions.setDrawerOpen(!ui.drawerOpen || ui.drawerTab === "canvas", ui.drawerTab === "canvas" ? "activity" : ui.drawerTab);
         }}
       >
-        <BotAvatar bot={snap.activeBot} className="dm-capsule-bot-svg" />
+        <BotAvatar bot={snap.activeBot} state={botFaceState(snap, snap.activeBot.id)} className="dm-capsule-bot-svg" />
         <span dir="auto" className="dm-capsule-name">
           {activeBotTitle}
           {title ? (
@@ -206,7 +206,7 @@ export function BotManagement({
           disabled={locked}
           onClick={() => uiActions.openEditBot(snap.activeBot, activeBotTitle, "avatar")}
         >
-          <BotAvatar bot={snap.activeBot} className="dm-manage-face" />
+          <BotAvatar bot={snap.activeBot} state={botFaceState(snap, snap.activeBot.id)} className="dm-manage-face" />
         </button>
         <h1 dir="auto">{activeBotTitle}</h1>
         {snap.activeBot.scope === "self" && (

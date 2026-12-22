@@ -3108,7 +3108,8 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
   releaseStart?.();
   await vi.waitFor(() => expect(box.textContent).toContain(short ? "I’m checking the times." : "Today’s schedule is ready."));
   expect([...box.querySelectorAll(".dm-user-pill")].filter((node) => node.textContent === "Draft today’s schedule")).toHaveLength(1);
-  expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(short ? 1 : 0);
+  expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(1);
+  if (!short) expect(box.querySelector(".dm-thinking-row")?.textContent).toBe("Replying");
   expect(box.textContent).not.toContain("Thinking carefully");
 
   await vi.waitFor(() => expect(stage("frame")).toMatchObject({ detail: { turn: expect.stringMatching(/^[a-f0-9]{16}$/) } }));

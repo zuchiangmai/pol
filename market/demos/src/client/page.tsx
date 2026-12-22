@@ -12,6 +12,7 @@ import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { ActionDrafts } from "./action-drafts.tsx";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock, DockTools } from "./agent-roster.tsx";
+import { BotAvatar } from "./bot-avatar.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { BotManagement, ChatHeader } from "./chat-header.tsx";
 import { CommandPalette } from "./command-palette.tsx";
@@ -721,6 +722,7 @@ function Workspace(props: DemosProps): ReactNode {
       {line}
       {!ready ? (
         <main className="dm-skeleton-wrap">
+          <BotAvatar bot={snap.activeBot} state="thinking" className="dm-loading-bot" />
           <SectionSkeleton variant="cards" rows={2} label={title} />
         </main>
       ) : !signedIn ? (

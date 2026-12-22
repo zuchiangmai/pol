@@ -1399,6 +1399,27 @@ function stepNarrationBefore(events: DemosTaskDetail["events"], toolIndex: numbe
   return undefined;
 }
 
+export const QUIET_TOOLS: ReadonlySet<string> = new Set([
+  "ask_owner",
+  "routine_save",
+  "skill_save",
+  "personal_memory",
+  "memory_save",
+  "memory_remove",
+]);
+
+export function toolActivity(
+  tool: string,
+  payload: Record<string, unknown> | undefined,
+  knownApps?: ReadonlySet<string>,
+): { readonly labelKey: string; readonly app?: string } | undefined {
+  const app = extractToolTargetApp(tool, payload, knownApps);
+  if (app) return { labelKey: "Checking {app}", app };
+  const name = [tool, tool.startsWith("pol_") ? tool.slice(4) : ""].find((id) => Object.hasOwn(TOOL_ACTIVITY_LABELS, id));
+  const labelKey = name && TOOL_ACTIVITY_LABELS[name];
+  return labelKey ? { labelKey } : undefined;
+}
+
 function pendingActivity(events: DemosTaskDetail["events"], after: number, knownApps?: ReadonlySet<string>): PendingActivity | undefined {
   const finished = new Set<string>();
   for (let i = events.length - 1; i >= 0; i--) {
@@ -1414,15 +1435,7 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number, known
     }
     if (finished.has(callId)) continue;
     const tool = typeof payload?.tool === "string" ? payload.tool.trim() : typeof payload?.name === "string" ? payload.name.trim() : "";
-    if (
-      tool === "ask_owner" ||
-      tool === "routine_save" ||
-      tool === "skill_save" ||
-      tool === "personal_memory" ||
-      tool === "memory_save" ||
-      tool === "memory_remove"
-    )
-      continue;
+    if (QUIET_TOOLS.has(tool)) continue;
     if (tool === "subagents" && isPlainRecord(payload?.input)) {
       const ids = payload.input.botIds;
       if (
@@ -1434,15 +1447,8 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number, known
       )
         return { labelKey: "Working…", participants: ids };
     }
-    const targetApp = extractToolTargetApp(tool, payload, knownApps);
-    if (targetApp) return { labelKey: "Checking {app}", app: targetApp };
-    const unprefixed = tool.startsWith("pol_") ? tool.slice(4) : undefined;
-    const label = Object.hasOwn(TOOL_ACTIVITY_LABELS, tool)
-      ? TOOL_ACTIVITY_LABELS[tool]
-      : unprefixed && Object.hasOwn(TOOL_ACTIVITY_LABELS, unprefixed)
-        ? TOOL_ACTIVITY_LABELS[unprefixed]
-        : undefined;
-    if (typeof label === "string") return { labelKey: label };
+    const activity = toolActivity(tool, payload, knownApps);
+    if (activity) return activity;
     const narration = stepNarrationBefore(events, i, after);
     return narration ? { labelText: narration } : { labelKey: "Working on it" };
   }

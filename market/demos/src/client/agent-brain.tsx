@@ -20,7 +20,7 @@ import {
 import type { BotMethod } from "../team.ts";
 import type { PrivateSkill } from "../work.ts";
 import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
-import { BotAvatar } from "./bot-avatar.tsx";
+import { BotAvatar, taskFaceState } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
 import { BotLibrary } from "./library.tsx";
@@ -118,7 +118,7 @@ export function BotEditorSheet({
 
         <div className="dm-creator-body">
           {creating ? (
-            <BotAvatar shape={selectedShape} tone={selectedTone} className="dm-creator-preview-svg" />
+            <BotAvatar shape={selectedShape} tone={selectedTone} state="idle" className="dm-creator-preview-svg" />
           ) : (
             <button
               ref={avatarRef}
@@ -128,7 +128,7 @@ export function BotEditorSheet({
               aria-expanded={editor.choosingAvatar ?? false}
               onClick={() => onPatch({ choosingAvatar: !editor.choosingAvatar })}
             >
-              <BotAvatar shape={selectedShape} tone={selectedTone} className="dm-creator-preview-svg" />
+              <BotAvatar shape={selectedShape} tone={selectedTone} state="idle" className="dm-creator-preview-svg" />
               <span className="dm-avatar-pencil">
                 <DrawerIcon icon="edit" />
               </span>
@@ -820,7 +820,7 @@ export function AgentBrainDrawer({
             uiActions.openEditBot(activeBot, botTitle, "avatar");
           }}
         >
-          <BotAvatar bot={activeBot} className="dm-drawer-bot-svg" />
+          <BotAvatar bot={activeBot} state={taskFaceState(activeTask?.state)} className="dm-drawer-bot-svg" />
           <span className="dm-avatar-pencil">
             <DrawerIcon icon="edit" />
           </span>

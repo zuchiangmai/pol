@@ -26,10 +26,9 @@ export function mergeRemoteTaskSnapshot(params: {
 
   const resolvedError =
     remote.state === "failed" ? (remote.error ?? extractErrorEventText(events)) : remote.state === "queued" ? remote.error : undefined;
-  const liveDraft =
-    typeof remote.draftText === "string" && remote.draftText.trim() && remote.state === "running" && messageTurnStart(events) === undefined
-      ? remote.draftText
-      : undefined;
+  const settling = appendEvents && existing?.state === "running" && !remote.events.length;
+  const draftText = remote.draftText?.trim() ? remote.draftText : settling ? existing.draftText : undefined;
+  const liveDraft = remote.state === "running" && messageTurnStart(events) === undefined ? draftText : undefined;
   const unread = remote.unread !== undefined ? Number(remote.unread) : undefined;
 
   return {

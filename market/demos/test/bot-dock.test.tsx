@@ -543,10 +543,10 @@ test("the roster keeps the main face, drafts and selected Bot when collapsing an
   await model.commands.configure.run({ bot: "writer", mainBot: "pol", pinnedBots: ["pol"] });
   await device.settle();
   const main = await button('.dm-dock-pins [data-bot-id="pol"]');
-  expect(main.querySelector('[data-shape="tholos"] .dm-face-orbit')).not.toBeNull();
+  expect(main.querySelector('[data-shape="tholos"] .dm-face-shape')).not.toBeNull();
   expect(main.querySelector("[data-pinned-badge]")).not.toBeNull();
   const writer = await button('.dm-dock [data-bot-id="writer"][aria-current="true"]');
-  expect(writer.querySelector('[data-shape="stylus"][data-tone="teal"] .dm-face-core')).not.toBeNull();
+  expect(writer.querySelector('[data-shape="stylus"][data-tone="teal"] .dm-face-shape')).not.toBeNull();
   const input = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Review my article");
   input?.dispatchEvent(new Event("input", { bubbles: true }));
