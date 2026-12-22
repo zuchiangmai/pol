@@ -362,3 +362,38 @@ test("the device restores the active account on a delayed web unlock and after r
   expect(table().rows.find((r) => r.name === "ai")?.chosen).toBeUndefined();
   expect(JSON.stringify(fetched.mock.calls)).not.toMatch(/first-model|example\.invalid/);
 });
+
+test("surfaces service directory discovery and auth status when host directory updates arrive", async () => {
+  const services = app.ctx.get("services");
+  expect(table().directory).toMatchObject({
+    phase: "discovering",
+    authState: "authenticating",
+    did: "did:zu:owner",
+  });
+  services?.updateDirectory({
+    phase: "ready",
+    directoryMode: "authenticated",
+    authState: "authenticated",
+    did: "did:zu:owner",
+    city: "did:zu:city",
+    services: ["ai", "x"],
+  });
+  await services?.settled();
+  expect(table().directory).toMatchObject({
+    phase: "ready",
+    directoryMode: "authenticated",
+    authState: "authenticated",
+    did: "did:zu:owner",
+    city: "did:zu:city",
+    services: ["ai", "x"],
+    updatedAt: expect.any(Number),
+  });
+  expect(model().sources.directory?.getSnapshot().phase).toBe("ready");
+  expect(await unwrapOutcome(model().commands.status.run({}))).toMatchObject({
+    directory: {
+      phase: "ready",
+      authState: "authenticated",
+      services: ["ai", "x"],
+    },
+  });
+});

@@ -4,10 +4,15 @@ import {
   automaticArticle,
   cell,
   cityArticle,
+  createReliableOutbox,
+  createServiceClient,
   deriveKept,
   draftSchedule,
+  formatOutboxScope,
   hashCommandInput,
+  newRequestId,
   recapSource,
+  type ServiceReadinessState,
 } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { sha256, toHex, utf8 } from "@pol/zu";
@@ -28,7 +33,6 @@ import {
 import { createBrainOperations } from "./brain.ts";
 import {
   agentLimitMessage,
-  agentQueueFullMessage,
   collectGrantedPluginSchemasFromBus,
   coordinatorForbiddenOutcome,
   type DemosCtx,
@@ -37,6 +41,10 @@ import {
   fetchMissingDeliverablePluginSummaries,
   invalidatePluginSchemaCache,
   isAgentStateUnconfigured,
+  isDefiniteHostRefusal,
+  isLostReceiptError,
+  isPreWireOfflineError,
+  serviceActionOutcome,
   signInRequiredOutcome,
 } from "./bus.ts";
 import { appAccess, delegatedJobs, directChat, editorialEvent, inChat, pendingInputs, selectedDraft } from "./chat.ts";
@@ -76,6 +84,7 @@ import {
   type DemosImChannel,
   type DemosMemoryItem,
   type DemosModel,
+  type DemosPendingSubmission,
   type DemosReceipt,
   type DemosRoutineItem,
   type DemosScope,
@@ -83,13 +92,19 @@ import {
   type DemosTaskDetail,
   deliverableToMarkdown,
   isAgentRole,
-  isMissingAiKeyText,
   isPlainRecord,
   RETIRED_PRESET_BOT_IDS,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 import { naturalDelegation } from "./natural-delegation.ts";
+import {
+  assertServicePreflight,
+  type DemosOutboxMeta,
+  executionForJobState,
+  lookupAgentJobMutationReceipt,
+  probeAgentReceipt,
+} from "./outbox-sync.ts";
 import { canContinueProject, projectContext, recentProjectJobs, selectedProject } from "./project-context.ts";
 import type { SlideSource } from "./publication.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
@@ -126,7 +141,6 @@ export type { DemosCtx };
 const NON_WEB_USES = ["records", "blobs", "vision", "art"] as const;
 const WITH_WEB_USES = ["records", "blobs", "vision", "web", "art"] as const;
 const CONNECTORS_STORE_TYPE = "demos/connectors";
-const MAX_PENDING_STARTS_ITEMS = 128;
 const DEVICE_BOTS = "demos/bots";
 
 function prefsKey(cityDid: string, me: string): string {
@@ -181,11 +195,10 @@ function reminderKey(city: string, me: string): string {
 const HISTORY_CONCURRENCY = 4;
 
 interface LocalDemosState {
-  readonly waitingForWorkflow: boolean;
   readonly syncingHistory: boolean;
   readonly searchRevision: number;
   readonly hydrated: boolean;
-  readonly connection: DemosSnapshot["connection"];
+  readonly agentKeyState: "unknown" | "checking" | "setup" | "ready" | "offline";
   readonly busy: boolean;
   readonly webEnabled: boolean;
   readonly disabledPlugins: readonly string[];
@@ -269,10 +282,9 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
 export function demosStudio(ctx: DemosCtx): DemosModel {
   const initialLocal = (): LocalDemosState => ({
     hydrated: false,
-    waitingForWorkflow: !ctx["svc.workflow"],
     syncingHistory: Boolean(ctx["svc.agent"]),
     searchRevision: 0,
-    connection: ctx["svc.agent"] ? "checking" : "absent",
+    agentKeyState: ctx["svc.agent"] ? "checking" : "unknown",
     busy: false,
     webEnabled: true,
     disabledPlugins: [],
@@ -299,6 +311,31 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   });
 
   const localState = cell(initialLocal());
+  const hasPersonalAccess = (cityDid: string, me: string, canManageCity: boolean, local: LocalDemosState): boolean =>
+    canManageCity ||
+    (Boolean(cityDid && me) && local.personalAccess?.scope === personalBotScopeKey(cityDid, me) && local.personalAccess.allowed);
+  const canUseCityServices = (): boolean => {
+    const view = ctx.city.source.getSnapshot();
+    return Boolean(view.me && view.did && view.holders.coordinator.includes(view.me));
+  };
+  const canUseAgentService = (): boolean => {
+    const view = ctx.city.source.getSnapshot();
+    const me = view.me ?? "";
+    const cityDid = view.did;
+    if (!me || !cityDid) return false;
+    return hasPersonalAccess(cityDid, me, view.holders.coordinator.includes(me), localState.getSnapshot());
+  };
+  const agentClient = createServiceClient(ctx, "svc.agent", {
+    requiresAuth: true,
+    hasPermission: canUseAgentService,
+  });
+  const workflowClient = createServiceClient(ctx, "svc.workflow", {
+    requiresAuth: true,
+    hasPermission: () => canUseCityServices() && ctx.city.source.getSnapshot().closed === undefined,
+  });
+  const outbox = createReliableOutbox<DemosOutboxMeta>(ctx, {
+    storeType: LOCAL_RECEIPTS_STORE_TYPE,
+  });
   const cardQueue = interactionQueue();
   let identity: string | undefined;
   let revisionId = 0;
@@ -312,8 +349,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     pendingTurns.set(job, { sent, after, acceptedMs: Math.round(performance.now() - sent) });
     if (pendingTurns.size > MAX_CACHED_TASKS_ITEMS) pendingTurns.delete(pendingTurns.keys().next().value ?? "");
   };
-  const subscriptions = taskSubscriptions(ctx);
-  const pendingStarts = new Map<string, { requestId: string; replyMode?: "messages" }>();
+  const subscriptions = taskSubscriptions(ctx, {
+    onEcho: async (remote, events) => {
+      const cityDid = ctx.city.source.getSnapshot().did;
+      const owner = remote.owner;
+      if (!cityDid || !owner) return;
+      const exec = executionForJobState(remote.state);
+      const receipt = { job: remote.job, state: remote.state };
+      const botScope = remote.bot ? formatOutboxScope(cityDid, owner, `bot:${remote.bot}`) : undefined;
+      const jobScope = formatOutboxScope(cityDid, owner, `job:${remote.job}`);
+      for (const ev of events) {
+        if (typeof ev.requestId !== "string" || ev.requestId === "") continue;
+        if (botScope) await outbox.observeEcho(botScope, ev.requestId, exec, receipt);
+        await outbox.observeEcho(jobScope, ev.requestId, exec, receipt);
+      }
+    },
+  });
   const childReports = new Map<string, string>();
   const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
@@ -324,10 +375,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ok: false,
     error: { code: "forbidden", retryable: true, messageKey: "Connected apps changed. Try again." },
   });
-
-  const hasPersonalAccess = (cityDid: string, me: string, canManageCity: boolean, local: LocalDemosState): boolean =>
-    canManageCity ||
-    (Boolean(cityDid && me) && local.personalAccess?.scope === personalBotScopeKey(cityDid, me) && local.personalAccess.allowed);
 
   const requireMember = ():
     | {
@@ -457,6 +504,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const groupChats = createGroups(
     ctx,
+    agentClient,
+    outbox,
     subscriptions,
     (): DemosSnapshot => state.getSnapshot(),
     () => updateLocal({}),
@@ -615,19 +664,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
     const nextLocalReceipts = new Map(cur.localReceipts);
+    const outboxScopes = new Set<string>();
+    const scopePrefix = `${cityDid}:${me}:`;
     for (const row of localReceiptRows) {
-      if (!currentHistory(row.value, cityDid)) continue;
-      if (row.key.startsWith("start.") && typeof row.value.requestId === "string") {
-        pendingStarts.set(row.key, {
-          requestId: row.value.requestId,
-          ...(row.value.replyMode === "messages" ? { replyMode: "messages" } : {}),
-        });
+      if (typeof row.value.scope === "string" && row.value.scope.startsWith(scopePrefix)) {
+        outboxScopes.add(row.value.scope);
         continue;
       }
+      if (!currentHistory(row.value, cityDid)) continue;
       const parsed = parseStoredLocalReceipt(row.key, row.value);
       if (parsed && parsed.by === me && parsed.scope === "self" && !nextLocalReceipts.has(parsed.key)) {
         nextLocalReceipts.set(parsed.key, parsed);
       }
+    }
+    if (outboxScopes.size > 0) {
+      await Promise.all([...outboxScopes].map((s) => outbox.loadScope(s)));
+      if (disposed || revision !== revisionId) return;
     }
     const nextRoutines = new Map(cur.routines);
     for (const row of routineRows) {
@@ -731,7 +783,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       agentCheck++;
       subscriptions.cancelAll();
       pendingTurns.clear();
-      pendingStarts.clear();
       childReports.clear();
       jobGrants.clear();
       cardQueue.clear();
@@ -752,169 +803,242 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     syncing: local.syncingHistory,
   }));
 
-  const state = deriveKept(EMPTY_SNAPSHOT, [localState, ctx.city.source], (_prev, local, view): DemosSnapshot => {
-    const me = view.me ?? "";
-    const cityDid = view.did;
-    const signedIn = me !== "" && cityDid !== "";
-    const canManageCity = signedIn && view.holders.coordinator.includes(me);
-    const canUseAssistant = signedIn && hasPersonalAccess(cityDid, me, canManageCity, local);
-    if (!canUseAssistant || !local.hydrated || identity !== personalBotScopeKey(cityDid, me)) {
-      const probePending =
-        signedIn && !canManageCity && Boolean(ctx["svc.agent"]) && local.personalAccess?.scope !== personalBotScopeKey(cityDid, me);
-      const ready = !signedIn || (view.loaded && !canUseAssistant && !probePending);
-      return { ...EMPTY_SNAPSHOT, ready, me, city: cityDid || null, canManageCity, canUseAssistant, cityClosed: view.closed !== undefined };
-    }
-    const activeOwner = me;
+  const state = deriveKept(
+    EMPTY_SNAPSHOT,
+    [localState, ctx.city.source, agentClient.source, workflowClient.source, outbox.source],
+    (_prev, local, view, agentStatus, workflowStatus, allOutboxEntries): DemosSnapshot => {
+      const me = view.me ?? "";
+      const cityDid = view.did;
+      const signedIn = me !== "" && cityDid !== "";
+      const canManageCity = signedIn && view.holders.coordinator.includes(me);
+      const canUseAssistant = signedIn && hasPersonalAccess(cityDid, me, canManageCity, local);
+      if (!canUseAssistant || !local.hydrated || identity !== personalBotScopeKey(cityDid, me)) {
+        const probePending =
+          signedIn && !canManageCity && Boolean(ctx["svc.agent"]) && local.personalAccess?.scope !== personalBotScopeKey(cityDid, me);
+        const ready = !signedIn || (view.loaded && !canUseAssistant && !probePending);
+        return {
+          ...EMPTY_SNAPSHOT,
+          ready,
+          me,
+          city: cityDid || null,
+          canManageCity,
+          canUseAssistant,
+          cityClosed: view.closed !== undefined,
+          readiness: agentStatus.readiness,
+          workflowReadiness: workflowStatus.readiness,
+        };
+      }
+      const activeOwner = me;
 
-    const eventReminders = local.reminders.get(reminderKey(cityDid, me));
-    const allDetails = visibleTasks(local, me);
-    const visibleDetails = allDetails.filter((task) => matches(task, cityDid, me));
-    const removedHere = (id: string) => local.deviceRemovals.size > 0 && local.deviceRemovals.has(botRemovalKey(cityDid, me, id));
-    const { bots, deletedBots, managedBotIds } = projectPersonalBotRoster(
-      [...(local.personalBots.get(personalBotScopeKey(cityDid, me))?.values() ?? [])],
-      removedHere,
-      [...local.botStatuses.values()].filter((s) => s.owner === me && s.hasStudy).map((s) => s.bot),
-      local.supportsShortTexts ? local.shortTextBots : undefined,
-    );
-    const defaultVisibleBot =
-      bots.length > 0
-        ? projectDockSidebarBots({
-            bots,
-            pinnedBots: local.pinnedBots,
-            hiddenBots: local.hiddenBots,
-            botOrder: local.botOrder,
-            activeBotId: "",
-          }).visible[0]
-        : undefined;
-    const main = bots.find((bot) => bot.id === local.roster.main) ?? defaultVisibleBot ?? bots[0];
-    const activeBot = bots.find((bot) => bot.id === local.activeBotId) ?? main ?? FALLBACK_BOT;
-
-    const grants = resolveBotConnectedPlugins(activeBot, local.plugins, local.disabledPlugins);
-    const study = learning.view(
-      cityDid,
-      me,
-      activeBot.id,
-      allDetails.filter((task) => !jobGrants.get(task.job)?.projectId || matches(task, cityDid, me)),
-      grants.includes("archive") && grants.includes("post"),
-      [...(local.memories.get(memoryScope(activeOwner, activeBot.id))?.values() ?? [])].some(
-        ({ item }) => item.kind === "article" && item.origin === "owner",
-      ),
-    );
-    const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
-    const tasks = chatDetails.map(toSummary);
-    const selected = local.activeJobId !== undefined ? visibleDetails.find((t) => t.job === local.activeJobId) : undefined;
-    const currentChat = chatDetails.find((task) => task.bot === activeBot.id && !task.events.some((e) => e.kind === "routine"));
-    const restoring = local.syncingHistory && !!study.current;
-    const active =
-      selected && inChat(selected) === false
-        ? (currentChat ?? (restoring ? undefined : chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true)))
-        : (study.current && !selected) || selected?.events.some((e) => e.kind === "routine")
-          ? (currentChat ?? (restoring ? undefined : selected))
-          : selected;
-
-    const statusRecord: Record<string, DemosBotStatus> = Object.create(null);
-    const memories: DemosMemoryItem[] = [];
-    for (const bot of bots) {
-      const remoteStatus = local.botStatuses.get(memoryScope(activeOwner, bot.id));
-      const botJobs = chatDetails.filter((t) => t.bot === bot.id);
-      const latestJob = botJobs[0];
-      const useRemote =
-        !learning.current(cityDid, me, bot.id) &&
-        remoteStatus?.job &&
-        !jobGrants.get(remoteStatus.job)?.projectId &&
-        !local.deletedJobs.has(remoteStatus.job) &&
-        (hasOpenTask(remoteStatus.state) || !latestJob || (!hasOpenTask(latestJob.state) && remoteStatus.updatedAt > latestJob.updatedAt));
-      const head = useRemote ? remoteStatus : latestJob;
-      const summary = botPreviewText(
-        useRemote
-          ? (remoteStatus?.lastSummary ?? botJobs.find((job) => job.job === remoteStatus?.job)?.text)
-          : latestJob?.text || latestJob?.ask,
-        head?.job,
+      const eventReminders = local.reminders.get(reminderKey(cityDid, me));
+      const allDetails = visibleTasks(local, me);
+      const visibleDetails = allDetails.filter((task) => matches(task, cityDid, me));
+      const removedHere = (id: string) => local.deviceRemovals.size > 0 && local.deviceRemovals.has(botRemovalKey(cityDid, me, id));
+      const { bots, deletedBots, managedBotIds } = projectPersonalBotRoster(
+        [...(local.personalBots.get(personalBotScopeKey(cityDid, me))?.values() ?? [])],
+        removedHere,
+        [...local.botStatuses.values()].filter((s) => s.owner === me && s.hasStudy).map((s) => s.bot),
+        local.supportsShortTexts ? local.shortTextBots : undefined,
       );
+      const defaultVisibleBot =
+        bots.length > 0
+          ? projectDockSidebarBots({
+              bots,
+              pinnedBots: local.pinnedBots,
+              hiddenBots: local.hiddenBots,
+              botOrder: local.botOrder,
+              activeBotId: "",
+            }).visible[0]
+          : undefined;
+      const main = bots.find((bot) => bot.id === local.roster.main) ?? defaultVisibleBot ?? bots[0];
+      const activeBot = bots.find((bot) => bot.id === local.activeBotId) ?? main ?? FALLBACK_BOT;
 
-      const cached = local.memories.get(memoryScope(activeOwner, bot.id));
-      const botMemories = cached ? Array.from(cached.values(), (entry) => entry.item) : [];
-      memories.push(...botMemories);
-      const routCount = [...local.routines.values()].filter((r) => r.bot === bot.id && r.owner === activeOwner).length;
-      statusRecord[bot.id] = {
-        bot: bot.id,
-        hasOpenWork: visibleDetails.some((task) => task.bot === bot.id && hasOpenTask(task.state)),
-        owner: remoteStatus?.owner || activeOwner,
-        ...(head?.job ? { job: head.job } : {}),
-        ...(head?.state ? { state: head.state } : {}),
-        unread: remoteStatus?.unread ?? 0,
-        memoryCount: cached?.size ?? remoteStatus?.memoryCount ?? 0,
-        routineCount: Math.max(remoteStatus?.routineCount ?? 0, routCount),
-        ...(summary ? { lastSummary: summary.slice(0, 180) } : {}),
-        ...(remoteStatus?.workspaceSeq !== undefined ? { workspaceSeq: remoteStatus.workspaceSeq } : {}),
-        ...(remoteStatus?.workspaceBytes !== undefined ? { workspaceBytes: remoteStatus.workspaceBytes } : {}),
-        updatedAt: Math.max(remoteStatus?.updatedAt ?? 0, latestJob?.updatedAt ?? 0),
+      const grants = resolveBotConnectedPlugins(activeBot, local.plugins, local.disabledPlugins);
+      const study = learning.view(
+        cityDid,
+        me,
+        activeBot.id,
+        allDetails.filter((task) => !jobGrants.get(task.job)?.projectId || matches(task, cityDid, me)),
+        grants.includes("archive") && grants.includes("post"),
+        [...(local.memories.get(memoryScope(activeOwner, activeBot.id))?.values() ?? [])].some(
+          ({ item }) => item.kind === "article" && item.origin === "owner",
+        ),
+      );
+      const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
+      const tasks = chatDetails.map(toSummary);
+      const selected = local.activeJobId !== undefined ? visibleDetails.find((t) => t.job === local.activeJobId) : undefined;
+      const currentChat = chatDetails.find((task) => task.bot === activeBot.id && !task.events.some((e) => e.kind === "routine"));
+      const restoring = local.syncingHistory && !!study.current;
+      const active =
+        selected && inChat(selected) === false
+          ? (currentChat ?? (restoring ? undefined : chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true)))
+          : (study.current && !selected) || selected?.events.some((e) => e.kind === "routine")
+            ? (currentChat ?? (restoring ? undefined : selected))
+            : selected;
+
+      const statusRecord: Record<string, DemosBotStatus> = Object.create(null);
+      const memories: DemosMemoryItem[] = [];
+      for (const bot of bots) {
+        const remoteStatus = local.botStatuses.get(memoryScope(activeOwner, bot.id));
+        const botJobs = chatDetails.filter((t) => t.bot === bot.id);
+        const latestJob = botJobs[0];
+        const useRemote =
+          !learning.current(cityDid, me, bot.id) &&
+          remoteStatus?.job &&
+          !jobGrants.get(remoteStatus.job)?.projectId &&
+          !local.deletedJobs.has(remoteStatus.job) &&
+          (hasOpenTask(remoteStatus.state) ||
+            !latestJob ||
+            (!hasOpenTask(latestJob.state) && remoteStatus.updatedAt > latestJob.updatedAt));
+        const head = useRemote ? remoteStatus : latestJob;
+        const summary = botPreviewText(
+          useRemote
+            ? (remoteStatus?.lastSummary ?? botJobs.find((job) => job.job === remoteStatus?.job)?.text)
+            : latestJob?.text || latestJob?.ask,
+          head?.job,
+        );
+
+        const cached = local.memories.get(memoryScope(activeOwner, bot.id));
+        const botMemories = cached ? Array.from(cached.values(), (entry) => entry.item) : [];
+        memories.push(...botMemories);
+        const routCount = [...local.routines.values()].filter((r) => r.bot === bot.id && r.owner === activeOwner).length;
+        statusRecord[bot.id] = {
+          bot: bot.id,
+          hasOpenWork: visibleDetails.some((task) => task.bot === bot.id && hasOpenTask(task.state)),
+          owner: remoteStatus?.owner || activeOwner,
+          ...(head?.job ? { job: head.job } : {}),
+          ...(head?.state ? { state: head.state } : {}),
+          unread: remoteStatus?.unread ?? 0,
+          memoryCount: cached?.size ?? remoteStatus?.memoryCount ?? 0,
+          routineCount: Math.max(remoteStatus?.routineCount ?? 0, routCount),
+          ...(summary ? { lastSummary: summary.slice(0, 180) } : {}),
+          ...(remoteStatus?.workspaceSeq !== undefined ? { workspaceSeq: remoteStatus.workspaceSeq } : {}),
+          ...(remoteStatus?.workspaceBytes !== undefined ? { workspaceBytes: remoteStatus.workspaceBytes } : {}),
+          updatedAt: Math.max(remoteStatus?.updatedAt ?? 0, latestJob?.updatedAt ?? 0),
+        };
+      }
+
+      const visibleBotIds = new Set(bots.map((b) => b.id));
+      memories.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      const routines = [...local.routines.values()]
+        .filter((r) => visibleBotIds.has(r.bot) && r.owner === activeOwner)
+        .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      const imChannels = [...local.imChannels.values()]
+        .filter((ch) => ch.owner === activeOwner || (canManageCity && cityDid !== "" && ch.owner === cityDid))
+        .sort(
+          (a, b) =>
+            Number(a.owner !== activeOwner) - Number(b.owner !== activeOwner) ||
+            a.bot.localeCompare(b.bot) ||
+            a.platform.localeCompare(b.platform),
+        );
+
+      const mergedReceipts = [...local.localReceipts.values()]
+        .filter((receipt) => receipt.by === me && receipt.scope === "self")
+        .sort((a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+
+      let readiness: ServiceReadinessState = agentStatus.readiness;
+      let connection: DemosSnapshot["connection"];
+      if (
+        !ctx["svc.agent"] ||
+        agentStatus.readiness === "not_found" ||
+        agentStatus.readiness === "auth_expired" ||
+        agentStatus.readiness === "forbidden"
+      ) {
+        connection = "absent";
+        if (!ctx["svc.agent"]) readiness = "not_found";
+      } else if (agentStatus.readiness === "discovering" || agentStatus.readiness === "authenticating") {
+        connection = "checking";
+      } else if (agentStatus.readiness === "offline" || agentStatus.readiness === "unavailable") {
+        connection = "offline";
+      } else if (local.agentKeyState === "setup") {
+        connection = "setup";
+      } else if (local.agentKeyState === "ready") {
+        connection = "ready";
+      } else if (local.agentKeyState === "offline") {
+        connection = "offline";
+        if (ctx["domain.services"] === undefined) readiness = "offline";
+      } else {
+        connection = "checking";
+      }
+
+      const activeViewTask = active && !editorialEvent(active) ? active : undefined;
+      const activeBotScope = cityDid !== "" ? formatOutboxScope(cityDid, me, `bot:${activeBot.id}`) : "";
+      const activeJobScope = cityDid !== "" && activeViewTask ? formatOutboxScope(cityDid, me, `job:${activeViewTask.job}`) : "";
+      const pendingSubmissions: DemosPendingSubmission[] = allOutboxEntries
+        .filter(
+          (entry) =>
+            (entry.scope === activeBotScope || (activeJobScope !== "" && entry.scope === activeJobScope)) &&
+            (entry.delivery !== "accepted" || entry.execution === "running" || entry.execution === "failed"),
+        )
+        .map((entry) => {
+          const metaJob =
+            typeof entry.meta.job === "string" ? entry.meta.job : typeof entry.receipt?.job === "string" ? entry.receipt.job : undefined;
+          const metaText = typeof entry.meta.text === "string" ? entry.meta.text : undefined;
+          return {
+            requestId: entry.requestId,
+            operation: entry.operation,
+            bot: typeof entry.meta.bot === "string" ? entry.meta.bot : activeBot.id,
+            ...(metaJob ? { job: metaJob } : {}),
+            ...(metaText !== undefined ? { text: metaText } : {}),
+            delivery: entry.delivery,
+            execution: entry.execution,
+            ...(entry.errorCode ? { errorCode: entry.errorCode } : {}),
+            ...(entry.errorMessage ? { errorMessage: entry.errorMessage } : {}),
+            ...(entry.unsaved === true ? { unsaved: true } : {}),
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+          };
+        });
+
+      return {
+        ready: true,
+        syncingHistory: local.syncingHistory,
+        mode: connection === "ready" ? "agent" : "none",
+        connection,
+        readiness,
+        workflowReadiness: workflowStatus.readiness,
+        busy: local.busy,
+        webEnabled: local.webEnabled,
+        me,
+        city: cityDid !== "" ? cityDid : null,
+        cityClosed: view.closed !== undefined,
+        canManageCity,
+        canUseAssistant,
+        waitingForWorkflow: !workflowStatus.ready,
+        scope: "self",
+        activeBot,
+        groups: groupChats.view(cityDid, me),
+        ...(bots.includes(activeBot) ? { learning: study } : {}),
+        bots,
+        deletedBots,
+        managedBotIds,
+        botStatuses: statusRecord,
+        memories,
+        routines,
+        imChannels,
+        ...(local.managedTelegramBotUsername ? { managedTelegramBotUsername: local.managedTelegramBotUsername } : {}),
+        plugins: local.plugins,
+        disabledPlugins: local.disabledPlugins,
+        pinnedBots: local.pinnedBots,
+        hiddenBots: local.hiddenBots,
+        unreadBots: local.unreadBots,
+        botOrder: local.botOrder,
+        ...(main ? { mainBot: main.id } : {}),
+        botGroups: Object.fromEntries(Object.entries(local.roster.groups).filter(([id]) => visibleBotIds.has(id))),
+        tasks,
+        libraryTasks: visibleBotIds.has(activeBot.id)
+          ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
+          : [],
+        starredItems: visibleBotIds.has(activeBot.id) ? (local.stars.get(libraryKey(cityDid, me, activeBot.id)) ?? []) : [],
+        ...(eventReminders ? { eventReminders } : {}),
+        residents: view.loaded && view.residents.includes(me) ? view.residents : [],
+        receipts: mergedReceipts,
+        ...(pendingSubmissions.length > 0 ? { pendingSubmissions } : {}),
+        ...(activeViewTask ? { active: activeViewTask } : {}),
+        ...(signedIn && local.error !== undefined ? { error: local.error } : {}),
       };
-    }
-
-    const visibleBotIds = new Set(bots.map((b) => b.id));
-    memories.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
-    const routines = [...local.routines.values()]
-      .filter((r) => visibleBotIds.has(r.bot) && r.owner === activeOwner)
-      .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
-    const imChannels = [...local.imChannels.values()]
-      .filter((ch) => ch.owner === activeOwner || (canManageCity && cityDid !== "" && ch.owner === cityDid))
-      .sort(
-        (a, b) =>
-          Number(a.owner !== activeOwner) - Number(b.owner !== activeOwner) ||
-          a.bot.localeCompare(b.bot) ||
-          a.platform.localeCompare(b.platform),
-      );
-
-    const mergedReceipts = [...local.localReceipts.values()]
-      .filter((receipt) => receipt.by === me && receipt.scope === "self")
-      .sort((a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-
-    return {
-      ready: true,
-      syncingHistory: local.syncingHistory,
-      mode: local.connection === "ready" ? "agent" : "none",
-      connection: local.connection,
-      busy: local.busy,
-      webEnabled: local.webEnabled,
-      me,
-      city: cityDid !== "" ? cityDid : null,
-      cityClosed: view.closed !== undefined,
-      canManageCity,
-      canUseAssistant,
-      waitingForWorkflow: local.waitingForWorkflow,
-      scope: "self",
-      activeBot,
-      groups: groupChats.view(cityDid, me),
-      ...(bots.includes(activeBot) ? { learning: study } : {}),
-      bots,
-      deletedBots,
-      managedBotIds,
-      botStatuses: statusRecord,
-      memories,
-      routines,
-      imChannels,
-      ...(local.managedTelegramBotUsername ? { managedTelegramBotUsername: local.managedTelegramBotUsername } : {}),
-      plugins: local.plugins,
-      disabledPlugins: local.disabledPlugins,
-      pinnedBots: local.pinnedBots,
-      hiddenBots: local.hiddenBots,
-      unreadBots: local.unreadBots,
-      botOrder: local.botOrder,
-      ...(main ? { mainBot: main.id } : {}),
-      botGroups: Object.fromEntries(Object.entries(local.roster.groups).filter(([id]) => visibleBotIds.has(id))),
-      tasks,
-      libraryTasks: visibleBotIds.has(activeBot.id)
-        ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
-        : [],
-      starredItems: visibleBotIds.has(activeBot.id) ? (local.stars.get(libraryKey(cityDid, me, activeBot.id)) ?? []) : [],
-      ...(eventReminders ? { eventReminders } : {}),
-      residents: view.loaded && view.residents.includes(me) ? view.residents : [],
-      receipts: mergedReceipts,
-      ...(active && !editorialEvent(active) ? { active } : {}),
-      ...(signedIn && local.error !== undefined ? { error: local.error } : {}),
-    };
-  });
+    },
+  );
 
   const resolveBotAndOwner = (
     requestedBotId?: string,
@@ -1117,9 +1241,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if ((known && !known.summaryOnly) || subscriptions.has(job)) continue;
       void openTask(job, false, () => !disposed && revision === revisionId);
     }
+    const nextExec = executionForJobState(detail.state);
+    const execErr = detail.state === "failed" ? detail.error : undefined;
+    if (view.did && view.me) {
+      const botScope = formatOutboxScope(view.did, view.me, `bot:${detail.bot}`);
+      const jobScope = formatOutboxScope(view.did, view.me, `job:${jobId}`);
+      for (const entry of [...outbox.entries(botScope), ...outbox.entries(jobScope)]) {
+        const entryJob = typeof entry.receipt?.job === "string" ? entry.receipt.job : entry.meta.job;
+        if (entry.delivery === "accepted" && entryJob === jobId && entry.execution !== nextExec) {
+          void outbox.updateExecution(entry.scope, entry.requestId, nextExec, execErr);
+        }
+      }
+    }
     updateLocal({
       clearError: true,
-      ...(localState.getSnapshot().connection === "offline" ? { connection: "ready" } : {}),
+      ...(localState.getSnapshot().agentKeyState === "offline" ? { agentKeyState: "ready" } : {}),
     });
     return detail;
   };
@@ -1198,7 +1334,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!current() || !remote || remote.job !== job || remote.owner !== ctx.city.source.getSnapshot().me) return latest;
     const events = eventBatch(remote.events, after);
     const received = remote.events.length ? eventCursor(events) : after;
-    if (agent.watch && received !== after + events.length) return latest;
+    if (agent.watch && subscriptions.has(job) && received !== after + events.length) return latest;
     if (latest !== cached || (agent.watch && subscriptions.has(job))) {
       if (!latest || !needsWatch(latest)) return latest;
       const cursor = eventCursor(latest.events);
@@ -1345,6 +1481,65 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     });
     return selection.pending;
   };
+  const reconcilePendingOutbox = async (
+    agent: NonNullable<DemosCtx["svc.agent"]>,
+    owner: string,
+    cityDid: string,
+    check: number,
+  ): Promise<void> => {
+    const prefix = `${cityDid}:${owner}:`;
+    const scopes = new Set<string>();
+    for (const entry of outbox.source.getSnapshot()) {
+      if (entry.scope.startsWith(prefix) && entry.delivery === "unknown") {
+        scopes.add(entry.scope);
+      }
+    }
+    if (scopes.size === 0) return;
+    for (const scope of scopes) {
+      if (disposed || check !== agentCheck) return;
+      await outbox
+        .reconcile<Record<string, string | number>>(scope, {
+          lookupReceipt: async (entry) => {
+            if (entry.operation === "agent.start") {
+              const probe = await probeAgentReceipt(agent, entry.requestId);
+              if (probe.supported && probe.found) {
+                const job = probe.job;
+                const stateName = probe.state ?? "done";
+                if (job && !disposed && check === agentCheck) {
+                  await refreshTask(agent, job, () => !disposed && check === agentCheck).catch(() => undefined);
+                }
+                const val = {
+                  ...(job ? { job } : {}),
+                  owner,
+                  ...(typeof entry.meta.bot === "string" ? { bot: entry.meta.bot } : {}),
+                  state: stateName,
+                };
+                return { found: true, receipt: val, value: val, execution: executionForJobState(stateName) };
+              }
+              return { found: false };
+            }
+            if (
+              entry.operation === "agent.say" ||
+              entry.operation === "agent.approve" ||
+              entry.operation === "agent.stop" ||
+              entry.operation === "agent.restore"
+            ) {
+              return lookupAgentJobMutationReceipt({
+                agent,
+                entry,
+                onSnapshot: async (jobId, remote, appendEvents) => {
+                  if (disposed || check !== agentCheck) return;
+                  await applyRemoteSnapshot(jobId, remote, appendEvents);
+                },
+              }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<Record<string, string | number>>>;
+            }
+            return { found: false };
+          },
+        })
+        .catch(() => undefined);
+    }
+  };
+
   const syncTasks = async (
     agent: NonNullable<DemosCtx["svc.agent"]>,
     owner: string,
@@ -1353,6 +1548,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     wake = false,
   ): Promise<void> => {
     groupChats.resume();
+    await reconcilePendingOutbox(agent, owner, cityDid, check);
+    if (disposed || check !== agentCheck) return;
     if (wake) await syncImChannelsRef();
     if (!wake) {
       resumeCachedRunningWatches();
@@ -1416,11 +1613,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               )
               .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
           : undefined;
-      if (!wake || toPersist.length || curSnap.connection === "offline") {
+      if (!wake || toPersist.length || curSnap.agentKeyState === "offline") {
         updateLocal({
           byJob: curMap,
           ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
-          ...(curSnap.connection === "offline" ? { connection: "ready" } : {}),
+          ...(curSnap.agentKeyState === "offline" ? { agentKeyState: "ready" } : {}),
           clearError: true,
         });
       }
@@ -1469,22 +1666,48 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const owner = auth.me;
     const check = ++agentCheck;
     const agent = ctx["svc.agent"];
-    if (!agent) {
-      updateLocal({ connection: "absent", supportsShortTexts: false, syncingHistory: false });
+    const status = agentClient.status();
+    if (!agent || status.readiness === "not_found" || status.readiness === "auth_expired" || status.readiness === "forbidden") {
+      updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false });
       return;
     }
-    if (localState.getSnapshot().connection !== "ready") updateLocal({ connection: "checking", syncingHistory: true });
+    if (status.readiness === "offline" || status.readiness === "unavailable") {
+      updateLocal({
+        ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "offline" } : {}),
+        syncingHistory: false,
+      });
+      return;
+    }
+    const prevKeyState = localState.getSnapshot().agentKeyState;
+    if (prevKeyState !== "ready") updateLocal({ agentKeyState: "checking", syncingHistory: true });
+    else updateLocal({ syncingHistory: true });
     const pending = agent.call("state", {}).then(
       (reply) => ({
-        connection: isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const),
+        ok: true as const,
+        agentKeyState: isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const),
         supportsShortTexts: isPlainRecord(reply) && reply.shortTexts === true,
       }),
-      () => ({ connection: "offline" as const, supportsShortTexts: false }),
+      (err: unknown) => ({ ok: false as const, err }),
     );
-    const apply = async ({ connection, supportsShortTexts }: Awaited<typeof pending>) => {
+    const apply = async (outcome: Awaited<typeof pending>) => {
       if (disposed || check !== agentCheck) return;
-      updateLocal({ connection, supportsShortTexts, syncingHistory: connection !== "offline" });
-      if (connection === "offline") return;
+      if (!outcome.ok) {
+        const keepReady =
+          localState.getSnapshot().agentKeyState === "ready" &&
+          ctx["domain.services"] !== undefined &&
+          agentClient.status().readiness === "ready" &&
+          !isPreWireOfflineError(outcome.err);
+        updateLocal({
+          ...(keepReady ? {} : { agentKeyState: "offline", supportsShortTexts: false }),
+          syncingHistory: false,
+        });
+        return;
+      }
+      updateLocal({
+        agentKeyState: outcome.agentKeyState,
+        supportsShortTexts: outcome.supportsShortTexts,
+        syncingHistory: true,
+      });
       const sync = syncTasks(agent, owner, auth.cityDid, check).finally(() => {
         if (!disposed && check === agentCheck) updateLocal({ syncingHistory: false });
       });
@@ -1496,12 +1719,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         .catch(() => {});
       await raceClockPause(sync, ctx.clock.pause);
     };
-    const timeout = ctx.clock.pause?.(3_000).then(() => "timeout" as const);
-    const result = timeout ? await Promise.race([pending, timeout]) : await pending;
-    if (result !== "timeout") return apply(result);
-    if (disposed || check !== agentCheck) return;
-    updateLocal({ connection: "offline", supportsShortTexts: false, syncingHistory: false });
-    void pending.then(apply);
+    if (ctx["domain.services"] === undefined && prevKeyState !== "ready") {
+      const raced = await raceClockPause(pending, ctx.clock.pause);
+      if (raced.ok) return apply(raced.value);
+      if (disposed || check !== agentCheck) return;
+      updateLocal({ agentKeyState: "offline", supportsShortTexts: false, syncingHistory: false });
+      void pending.then(apply);
+      return;
+    }
+    return apply(await pending);
   };
 
   const draftsActive = async (owner: string, bot?: string) => {
@@ -1773,6 +1999,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!current()) return;
       if (!access?.direct || !access.current() || !connected(access.plugins) || separateAccess(task)) throw new Error("Access changed");
       const result = await agent.call("approve", {
+        requestId: newRequestId(ctx.random),
         ...access.fields,
         job: task.job,
         callId: pending.callId,
@@ -1935,6 +2162,44 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       current: () => read() === collaborators,
     };
   };
+  const preflightAgentOutcome = (updateErrorOnMissing: boolean): ActionOutcome<never> | undefined => {
+    if (!ctx["svc.agent"]) {
+      const msg = "Cloud Agent service is not connected.";
+      if (updateErrorOnMissing) updateLocal({ error: msg });
+      return {
+        ok: false,
+        error: {
+          code: "offline",
+          retryable: true,
+          messageKey: msg,
+          ...(updateErrorOnMissing ? { nextStep: "Reconnect to the city server or enable the cloud assistant in Embassy." } : {}),
+        },
+      };
+    }
+    const status = agentClient.status();
+    if (status.readiness === "offline") {
+      return {
+        ok: false,
+        error: {
+          code: "offline",
+          retryable: true,
+          messageKey: status.message || "You’re offline.",
+        },
+      };
+    }
+    if (status.readiness === "auth_expired" || status.readiness === "forbidden") {
+      return {
+        ok: false,
+        error: {
+          code: "forbidden",
+          retryable: false,
+          messageKey: status.message || "You don’t have access to this service.",
+        },
+      };
+    }
+    return undefined;
+  };
+
   const dispatch = async (options: DispatchOptions): Promise<ActionOutcome<DispatchResult>> => {
     if (containsTelegramToken(options.ask)) return blockedToken();
     const sentAt = performance.now();
@@ -1953,20 +2218,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!peers || (options.fromJob && (options.collaborators?.length || options.selectedApps?.length))) return changedTask();
     const owner = resolved.owner;
     const check = agentCheck;
+    const preflightFailure = preflightAgentOutcome(true);
+    if (preflightFailure) return preflightFailure;
     const agent = ctx["svc.agent"];
-    if (!agent) {
-      const msg = "Cloud Agent service is not connected.";
-      updateLocal({ error: msg });
-      return {
-        ok: false,
-        error: {
-          code: "offline",
-          retryable: true,
-          messageKey: msg,
-          nextStep: "Reconnect to the city server or enable the cloud assistant in Embassy.",
-        },
-      };
-    }
+    if (!agent) return preflightAgentOutcome(true)!;
 
     const project = selectedProject(snap.learning, botId);
     const sameProject = () => selectedProject(state.getSnapshot().learning, botId)?.id === project?.id;
@@ -2005,6 +2260,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
     updateLocal({ busy: true, ...(selected ? { activeBotId: botId, clearError: true } : {}) });
     const selection = selectionRevision;
+    const botScope = formatOutboxScope(auth.cityDid, auth.me, `bot:${botId}`);
+    let wireId: string | undefined;
 
     try {
       if (options.selectedApps?.length || localState.getSnapshot().plugins.length === 0) {
@@ -2061,51 +2318,118 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ...(options.fromJob !== undefined ? { fromJob: options.fromJob } : {}),
         ...(options.fromCheckpoint !== undefined ? { fromCheckpoint: options.fromCheckpoint } : {}),
       };
-      const receiptKey = options.idempotencyKey
-        ? undefined
-        : `start.${hashCommandInput({ cityDid: auth.cityDid, me: auth.me, request: project ? { ...request, projectContext: project.id } : request })}`;
-      const retry = receiptKey ? pendingStarts.get(receiptKey) : undefined;
-      const id = options.idempotencyKey ?? retry?.requestId ?? `dm_${hexId(ctx.random.bytes(16))}`;
-      const start = retry ?? {
-        requestId: id,
-        ...(targetBot.replyMode === "messages" && (project || /^dm_[a-f0-9]{32}$/.test(id)) ? { replyMode: targetBot.replyMode } : {}),
+      const canonicalPayload = {
+        cityDid: auth.cityDid,
+        me: auth.me,
+        request: project ? { ...request, projectContext: project.id } : request,
       };
-      if (start.replyMode && !localState.getSnapshot().supportsShortTexts) return changedTask();
-      if (receiptKey) {
-        if (!retry && pendingStarts.size >= MAX_PENDING_STARTS_ITEMS) {
-          throw new Error("Retry a pending request before sending more messages.");
-        }
-        pendingStarts.set(receiptKey, start);
-        await ctx.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, {
-          historyVersion: HISTORY_VERSION,
-          cityDid: auth.cityDid,
-          ...start,
-        });
-      }
+      const expectedHash = hashCommandInput(canonicalPayload);
+      await outbox.loadScope(botScope);
+
+      const explicitBaseId = options.idempotencyKey;
+      const explicitWireId =
+        explicitBaseId !== undefined
+          ? project && !explicitBaseId.startsWith(`dmp_${project.id}_`)
+            ? `dmp_${project.id}_${hashCommandInput({ id: explicitBaseId })}`
+            : explicitBaseId
+          : undefined;
+      const existingEntryForExplicit = explicitWireId !== undefined ? outbox.getEntry(botScope, explicitWireId) : undefined;
+      const existingUnknown =
+        explicitWireId !== undefined
+          ? existingEntryForExplicit?.delivery === "unknown" && existingEntryForExplicit.payloadHash === expectedHash
+            ? existingEntryForExplicit
+            : undefined
+          : outbox
+              .entries(botScope)
+              .find((e) => e.operation === "agent.start" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+
+      const baseId =
+        explicitBaseId ??
+        (typeof existingUnknown?.meta.baseId === "string" ? existingUnknown.meta.baseId : undefined) ??
+        `dm_${hexId(ctx.random.bytes(16))}`;
+      const replyMode = existingUnknown
+        ? existingUnknown.meta.replyMode === "messages"
+          ? ("messages" as const)
+          : undefined
+        : targetBot.replyMode === "messages" && (project || /^dm_[a-f0-9]{32}$/.test(baseId))
+          ? ("messages" as const)
+          : undefined;
+      if (replyMode && !localState.getSnapshot().supportsShortTexts) return changedTask();
       if (disposed) throw new Error("Assistant was unloaded.");
-      const clearPending = async () => {
-        if (!receiptKey || pendingStarts.get(receiptKey) !== start) return;
-        pendingStarts.delete(receiptKey);
-        await ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, receiptKey).catch(() => {});
-      };
       if (!grantedNow() || !settings.current() || !peers.current()) {
-        await clearPending();
         return sameProject() ? changedGrants() : changedTask();
       }
-      const requestId = project ? `dmp_${project.id}_${hashCommandInput({ id })}` : id;
-      const started = await agent
-        .call("start", {
-          id: requestId,
+      const resolvedWireId =
+        existingUnknown?.requestId ?? explicitWireId ?? (project ? `dmp_${project.id}_${hashCommandInput({ id: baseId })}` : baseId);
+      wireId = resolvedWireId;
+
+      const sendStart = (id: string) =>
+        agent.call("start", {
+          id,
+          requestId: id,
           ...request,
-          ...(start.replyMode ? { replyMode: start.replyMode } : {}),
-          ...(options.uiLang && { uiLang: options.uiLang }),
-        })
-        .catch(async (err: unknown) => {
-          if (!retry && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
-          throw err;
+          ...(replyMode ? { replyMode } : {}),
+          ...(options.uiLang ? { uiLang: options.uiLang } : {}),
         });
+      type StartReply = Awaited<ReturnType<typeof sendStart>>;
+
+      let started: StartReply | undefined;
+      if (existingUnknown) {
+        const retried = await outbox.retry<StartReply>(botScope, resolvedWireId, {
+          lookupReceipt: async (entry) => {
+            const probe = await probeAgentReceipt(agent, entry.requestId);
+            if (probe.supported && probe.found && probe.job) {
+              const recoveredReply: StartReply = {
+                job: probe.job,
+                bot: botId,
+                owner,
+                role,
+                state: probe.state ?? "done",
+              };
+              return {
+                found: true,
+                receipt: recoveredReply,
+                value: recoveredReply,
+                execution: executionForJobState(recoveredReply.state),
+              };
+            }
+            return { found: false };
+          },
+          resend: sendStart,
+          initialExecution: "running",
+        });
+        if (retried.status !== "accepted") {
+          throw retried.error ?? new Error("Couldn’t send message. Try again.");
+        }
+        started = retried.value ?? (retried.receipt as StartReply | undefined);
+      } else {
+        try {
+          const submitted = await outbox.submit<StartReply>({
+            scope: botScope,
+            requestId: resolvedWireId,
+            operation: "agent.start",
+            idempotent: true,
+            payload: canonicalPayload,
+            meta: {
+              bot: botId,
+              text: options.ask,
+              baseId,
+              ...(replyMode ? { replyMode } : {}),
+            },
+            preflight: () => assertServicePreflight(ctx, agentClient, "start"),
+            send: sendStart,
+            initialExecution: "running",
+          });
+          started = submitted.value ?? (submitted.receipt as StartReply | undefined);
+        } catch (submitErr) {
+          if (!existingEntryForExplicit && isDefiniteHostRefusal(submitErr)) {
+            await outbox.dismiss(botScope, resolvedWireId);
+          }
+          throw submitErr;
+        }
+      }
+      if (!started) throw new Error("Couldn’t send message. Try again.");
       feedback?.ack();
-      await clearPending();
       if (disposed) {
         return {
           ok: false,
@@ -2113,11 +2437,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         };
       }
       const now = ctx.clock.now();
-      if (started.owner !== owner || identity !== personalBotScopeKey(auth.cityDid, auth.me))
+      if ((started.owner !== undefined && started.owner !== owner) || identity !== personalBotScopeKey(auth.cityDid, auth.me))
         throw new Error("This conversation is unavailable.");
       if (started.bot !== undefined && started.bot !== botId) throw new Error("This conversation is unavailable.");
       const job = started.job;
       const resolvedRole = isAgentRole(started.role) ? started.role : role;
+      await outbox.updateExecution(botScope, resolvedWireId, executionForJobState(started.state));
       jobGrants.set(job, { plugins: effectivePlugins, ...(project ? { projectId: project.id } : {}) });
       if (project) await learning.linkTask(project.id, job);
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
@@ -2149,7 +2474,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               },
         );
         updateLocal({
-          ...(check === agentCheck ? { connection: "ready" } : {}),
+          ...(check === agentCheck && localState.getSnapshot().agentKeyState === "offline" ? { agentKeyState: "ready" } : {}),
           ...(activate() ? { activeJobId: job, activeBotId: botId } : {}),
         });
         void followJob(job, { queued: started.state === "queued" });
@@ -2157,17 +2482,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return { ok: true, data: { job, bot: botId, state: started.state, mode: "agent", owner, scope: targetScope, role: resolvedRole } };
     } catch (err) {
       const current = check === agentCheck;
-      const msg = current ? errorMessage(err) : "Couldn’t send message. Try again.";
-      if (!disposed && current) {
-        updateLocal({
-          ...(isMissingAiKeyText(msg) ? { connection: "setup" } : {}),
-          ...(state.getSnapshot().activeBot.id === botId ? { error: msg } : {}),
-        });
+      const entryAfter = wireId ? outbox.getEntry(botScope, wireId) : undefined;
+      const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
+      const outcome = serviceActionOutcome(err, {
+        dispatched: !isPreWireOfflineError(err),
+        uncertain,
+        ...(current ? {} : { messageOverride: "Couldn’t send message. Try again." }),
+      });
+      if (!disposed && current && !uncertain && state.getSnapshot().activeBot.id === botId) {
+        updateLocal({ error: outcome.error.messageKey });
       }
-      return {
-        ok: false,
-        error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg },
-      };
+      return outcome;
     } finally {
       if (!disposed) updateLocal({ busy: false });
     }
@@ -2197,13 +2522,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>> => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
+    const preflightFailure = preflightAgentOutcome(false);
+    if (preflightFailure) return preflightFailure;
     const agent = ctx["svc.agent"];
-    if (!agent) {
-      return {
-        ok: false,
-        error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." },
-      };
-    }
+    if (!agent) return preflightAgentOutcome(false)!;
     const target = resolveTargetTask(input.job);
     if (!target) {
       return {
@@ -2283,19 +2605,74 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
 
     let submitted: Awaited<ReturnType<typeof chatAccess>>;
+    const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
+    let reqId: string | undefined;
     updateLocal({ busy: true, clearError: true });
     try {
       const access = input.skip ? undefined : await chatAccess(target);
       if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
         return changedGrants();
       if (!isQuestion && overrideInput === undefined) submitted = access;
-      const res = await agent.call("approve", {
-        ...access?.fields,
-        job: target.job,
-        callId,
-        allow,
-        ...(overrideInput !== undefined ? { input: overrideInput } : {}),
-      });
+      await outbox.loadScope(jobScope);
+      const approvePayload = { job: target.job, callId, allow, input: overrideInput ?? "" };
+      const expectedHash = hashCommandInput(approvePayload);
+      const existingUnknown = outbox
+        .entries(jobScope)
+        .find((e) => e.operation === "agent.approve" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+      const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
+      reqId = resolvedId;
+      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : eventCursor(target.events);
+
+      const sendApprove = (id: string) =>
+        agent.call("approve", {
+          requestId: id,
+          ...access?.fields,
+          job: target.job,
+          callId,
+          allow,
+          ...(overrideInput !== undefined ? { input: overrideInput } : {}),
+        });
+      type ApproveReply = Awaited<ReturnType<typeof sendApprove>>;
+
+      let res: ApproveReply | undefined;
+      if (existingUnknown) {
+        const retried = await outbox.retry<ApproveReply>(jobScope, resolvedId, {
+          lookupReceipt: (entry) =>
+            lookupAgentJobMutationReceipt({
+              agent,
+              entry,
+              onSnapshot: async (jobId, remote, append) => {
+                await applyRemoteSnapshot(jobId, remote, append);
+              },
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<ApproveReply>>,
+          resend: sendApprove,
+          initialExecution: "running",
+        });
+        if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t send message. Try again.");
+        res = retried.value ?? (retried.receipt as ApproveReply | undefined);
+      } else {
+        try {
+          const sent = await outbox.submit<ApproveReply>({
+            scope: jobScope,
+            requestId: resolvedId,
+            operation: "agent.approve",
+            idempotent: true,
+            payload: approvePayload,
+            meta: { bot: target.bot, job: target.job, callId, allow, afterSeq },
+            preflight: () => assertServicePreflight(ctx, agentClient, "approve"),
+            send: sendApprove,
+            initialExecution: "running",
+          });
+          res = sent.value ?? (sent.receipt as ApproveReply | undefined);
+        } catch (submitErr) {
+          if (isDefiniteHostRefusal(submitErr)) {
+            await outbox.dismiss(jobScope, resolvedId);
+          }
+          throw submitErr;
+        }
+      }
+      if (!res) throw new Error("Couldn’t send message. Try again.");
+      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
       if (!disposed) {
         access?.remember();
         if (resolveTargetTask(target.job) === target) await upsertTask(accepted(target, res.state));
@@ -2325,17 +2702,30 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ) {
             submitted.remember();
             const latest = await applyRemoteSnapshot(target.job, remote, true);
+            if (reqId) {
+              await outbox.observeEcho(jobScope, reqId, executionForJobState(latest.state), {
+                job: target.job,
+                state: latest.state,
+              });
+            }
             wakeActiveJob(target.job);
             return { ok: true, data: { job: target.job, callId, allow, state: latest.state } };
           }
         }
       }
-      const msg =
+      const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
+      const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
+      const customMemoryMsg =
         target.pending?.tool === "personal_memory"
           ? "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
-          : errorMessage(err);
-      if (!disposed) updateLocal({ error: msg });
-      return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
+          : undefined;
+      const outcome = serviceActionOutcome(err, {
+        dispatched: !isPreWireOfflineError(err),
+        uncertain,
+        ...(customMemoryMsg ? { messageOverride: customMemoryMsg } : {}),
+      });
+      if (!disposed && (!uncertain || customMemoryMsg)) updateLocal({ error: outcome.error.messageKey });
+      return outcome;
     } finally {
       if (!disposed) updateLocal({ busy: false });
     }
@@ -2345,8 +2735,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
     const target = resolveTargetTask(input.job);
-    const agent = ctx["svc.agent"];
     if (!target) return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No task matches that job identifier." } };
+    const preflightFailure = preflightAgentOutcome(false);
+    if (preflightFailure) return preflightFailure;
+    const agent = ctx["svc.agent"];
     if (!agent || state.getSnapshot().mode === "none") {
       return { ok: false, error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." } };
     }
@@ -2381,6 +2773,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!current() || state.getSnapshot().busy || target.owner !== expectedOwner) return changedTask();
     if (!canResume(target)) return { ok: false, error: { code: "invalid", retryable: false, messageKey: "This task can’t be resumed." } };
     let attempted = false;
+    const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
+    let reqId: string | undefined;
     updateLocal({ busy: true, clearError: true });
     try {
       const remote = await agent.call("get", { job: target.job, after: 0 });
@@ -2404,9 +2798,64 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!bot) return changedTask();
       const access = await chatAccess(fresh);
       if (!access?.current() || !current() || separateAccess(target) || separateAccess(fresh)) return changedGrants();
+      await outbox.loadScope(jobScope);
+      const resumeText = `/resume ${input.seq}`;
+      const resumePayload = { job: target.job, text: resumeText };
+      const expectedHash = hashCommandInput(resumePayload);
+      const existingUnknown = outbox
+        .entries(jobScope)
+        .find((e) => e.operation === "agent.say" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+      const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
+      reqId = resolvedId;
       attempted = true;
-      const res = await agent.call("say", { ...access.fields, job: target.job, text: `/resume ${input.seq}`, soul: bot.prompt.trim() });
-      if (res.job !== target.job) return changedTask();
+      const sendResume = (id: string) =>
+        agent.call("say", {
+          requestId: id,
+          ...access.fields,
+          job: target.job,
+          text: resumeText,
+          soul: bot.prompt.trim(),
+        });
+      type ResumeSayReply = Awaited<ReturnType<typeof sendResume>>;
+      let res: ResumeSayReply | undefined;
+      if (existingUnknown) {
+        const retried = await outbox.retry<ResumeSayReply>(jobScope, resolvedId, {
+          lookupReceipt: (entry) =>
+            lookupAgentJobMutationReceipt({
+              agent,
+              entry,
+              onSnapshot: async (jobId, snapRemote, append) => {
+                await applyRemoteSnapshot(jobId, snapRemote, append);
+              },
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<ResumeSayReply>>,
+          resend: sendResume,
+          initialExecution: "running",
+        });
+        if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t resume. Check the task and try again.");
+        res = retried.value ?? (retried.receipt as ResumeSayReply | undefined);
+      } else {
+        try {
+          const sent = await outbox.submit<ResumeSayReply>({
+            scope: jobScope,
+            requestId: resolvedId,
+            operation: "agent.say",
+            idempotent: true,
+            payload: resumePayload,
+            meta: { bot: target.bot, job: target.job, text: resumeText, afterSeq: input.seq },
+            preflight: () => assertServicePreflight(ctx, agentClient, "say"),
+            send: sendResume,
+            initialExecution: "running",
+          });
+          res = sent.value ?? (sent.receipt as ResumeSayReply | undefined);
+        } catch (submitErr) {
+          if (isDefiniteHostRefusal(submitErr)) {
+            await outbox.dismiss(jobScope, resolvedId);
+          }
+          throw submitErr;
+        }
+      }
+      if (!res || res.job !== target.job) return changedTask();
+      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
       if (current()) {
         access.remember();
         const { text, ...resumed } = accepted(fresh, res.state);
@@ -2423,6 +2872,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           latest.bot === target.bot &&
           latest.events.some((e) => e.kind === "user" && e.seq > input.seq && parseEventJson(e.data)?.resumeSeq === input.seq)
         ) {
+          if (reqId) {
+            await outbox.observeEcho(jobScope, reqId, executionForJobState(latest.state), {
+              job: target.job,
+              state: latest.state,
+            });
+          }
           return { ok: true, data: { job: target.job, state: latest.state } };
         }
       }
@@ -2430,10 +2885,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const detail = isPlainRecord(err) && err.service === "agent" && typeof err.detail === "string" ? err.detail : reason;
       const refusal = ["This task has changed. Open it again.", "This task can’t be resumed."].find((text) => detail.endsWith(text));
       const known = refusal ?? agentLimitMessage(err) ?? (cloudSetupIssue(reason) ? reason : undefined);
-      return {
-        ok: false,
-        error: { code: "external_failed", retryable: !known, messageKey: known ?? "Couldn’t resume. Check the task and try again." },
-      };
+      if (known) {
+        return {
+          ok: false,
+          error: { code: "external_failed", retryable: false, messageKey: known },
+        };
+      }
+      const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
+      return serviceActionOutcome(err, {
+        dispatched: attempted && !isPreWireOfflineError(err),
+        uncertain: entryAfter?.delivery === "unknown" && isLostReceiptError(err),
+        messageOverride: "Couldn’t resume. Check the task and try again.",
+      });
     } finally {
       if (!disposed) updateLocal({ busy: false });
     }
@@ -2461,13 +2924,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     }
 
+    const preflightFailure = preflightAgentOutcome(false);
+    if (preflightFailure) return preflightFailure;
     const agent = ctx["svc.agent"];
-    if (!agent) {
-      return {
-        ok: false,
-        error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." },
-      };
-    }
+    if (!agent) return preflightAgentOutcome(false)!;
 
     const targetBot = state.getSnapshot().bots.find((b) => b.id === target.bot);
     if (!targetBot)
@@ -2495,6 +2955,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const pendingApproval =
       target.state === "waiting_approval" && target.pending && target.pending.tool !== "ask_owner" ? target.pending : undefined;
     const isMidRun = isRunning(target);
+    const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
+    let reqId: string | undefined;
     updateLocal({ busy: true, clearError: true });
     let declinedState: string | undefined;
     try {
@@ -2589,6 +3051,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       if (pendingApproval) {
         const declined = await agent.call("approve", {
+          requestId: newRequestId(ctx.random),
           job: target.job,
           callId: pendingApproval.callId,
           ...access.fields,
@@ -2626,14 +3089,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       const interactionContext = feedback?.context ?? eventContext;
       const shortTexts = targetBot.replyMode === "messages" && localState.getSnapshot().supportsShortTexts;
-      const res = await agent.call("say", {
-        ...(shortTexts && !target.events.some((event) => event.kind === "routine") ? { replyMode: "messages" } : {}),
+      const sayWireBase = {
+        ...(shortTexts && !target.events.some((event) => event.kind === "routine") ? { replyMode: "messages" as const } : {}),
         ...peers.fields,
         ...(interactionContext ? { interactionContext } : {}),
         ...settings.fields,
         job: target.job,
         text: input.text,
-        ...(input.uiLang && { uiLang: input.uiLang }),
         soul: trimmedSoul,
         ...access.fields,
         ...(allAttachments.length > 0
@@ -2647,12 +3109,78 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               })),
             }
           : {}),
-      });
+      };
+      await outbox.loadScope(jobScope);
+      const canonicalSayPayload = {
+        job: target.job,
+        text: input.text,
+        attachments: allAttachments.map((att) => ({ name: att.name, mime: att.mime, cid: att.cid ?? "" })),
+      };
+      const expectedSayHash = hashCommandInput(canonicalSayPayload);
+      const existingUnknown = outbox
+        .entries(jobScope)
+        .find((e) => e.operation === "agent.say" && e.delivery === "unknown" && e.payloadHash === expectedSayHash);
+      const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
+      reqId = resolvedId;
+      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : eventCursor(target.events);
+
+      const sendSay = (id: string) =>
+        agent.call("say", {
+          requestId: id,
+          ...sayWireBase,
+          ...(input.uiLang ? { uiLang: input.uiLang } : {}),
+        });
+      type SayReply = Awaited<ReturnType<typeof sendSay>>;
+
+      let res: SayReply | undefined;
+      let recoveredFromReceipt = false;
+      if (existingUnknown) {
+        const retried = await outbox.retry<SayReply>(jobScope, resolvedId, {
+          lookupReceipt: (entry) =>
+            lookupAgentJobMutationReceipt({
+              agent,
+              entry,
+              onSnapshot: async (jobId, remote, append) => {
+                await applyRemoteSnapshot(jobId, remote, append);
+              },
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SayReply>>,
+          resend: sendSay,
+          initialExecution: "running",
+        });
+        if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t send message. Try again.");
+        res = retried.value ?? (retried.receipt as SayReply | undefined);
+        recoveredFromReceipt = retried.recovered;
+      } else {
+        try {
+          const sent = await outbox.submit<SayReply>({
+            scope: jobScope,
+            requestId: resolvedId,
+            operation: "agent.say",
+            idempotent: true,
+            payload: canonicalSayPayload,
+            meta: { bot: target.bot, job: target.job, text: input.text, afterSeq },
+            preflight: () => assertServicePreflight(ctx, agentClient, "say"),
+            send: sendSay,
+            initialExecution: "running",
+          });
+          res = sent.value ?? (sent.receipt as SayReply | undefined);
+        } catch (submitErr) {
+          if (isDefiniteHostRefusal(submitErr)) {
+            await outbox.dismiss(jobScope, resolvedId);
+          }
+          throw submitErr;
+        }
+      }
+      if (!res) throw new Error("Couldn’t send message. Try again.");
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
+      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
       feedback?.ack();
-      if (!isMidRun) rememberTurn(res.job, sentAt, res.job === target.job ? eventCursor(target.events) : 0);
+      if (!isMidRun && !recoveredFromReceipt) rememberTurn(res.job, sentAt, res.job === target.job ? eventCursor(target.events) : 0);
       declinedState = undefined;
-      if (res.job !== target.job) {
+      if (recoveredFromReceipt) {
+        access.remember();
+        if (needsWatch(res)) void followJob(res.job, { queued: res.state === "queued" });
+      } else if (res.job !== target.job) {
         const activate = state.getSnapshot().activeBot.id === target.bot && canContinueTask(target);
         if (!(await openTask(res.job, activate))) void followJob(res.job);
       } else {
@@ -2663,9 +3191,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return { ok: true, data: { sent: true, job: res.job, state: res.state } };
     } catch (err) {
-      const msg = errorMessage(err);
-      if (!disposed) updateLocal({ error: msg });
-      return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
+      const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
+      const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
+      const outcome = serviceActionOutcome(err, {
+        dispatched: !isPreWireOfflineError(err),
+        uncertain,
+      });
+      if (!disposed && !uncertain) updateLocal({ error: outcome.error.messageKey });
+      return outcome;
     } finally {
       if (declinedState && !disposed && resolveTargetTask(target.job) === target) {
         await upsertTask(accepted(target, declinedState));
@@ -2696,13 +3229,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   }): Promise<ActionOutcome<{ readonly job: string; readonly restoredSeq: number; readonly state: string }>> => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
+    const preflightFailure = preflightAgentOutcome(false);
+    if (preflightFailure) return preflightFailure;
     const agent = ctx["svc.agent"];
-    if (!agent) {
-      return {
-        ok: false,
-        error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." },
-      };
-    }
+    if (!agent) return preflightAgentOutcome(false)!;
     const targetId = input.job ?? localState.getSnapshot().activeJobId;
     if (!targetId) {
       return {
@@ -2714,19 +3244,74 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!task || separateAccess(task)) return changedGrants();
     if (!canContinueTask(task)) return changedTask();
     const revision = selectionRevision;
+    const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${targetId}`);
+    let reqId: string | undefined;
     updateLocal({ busy: true, clearError: true });
     try {
       const trimmedAsk = input.ask?.trim();
       const access = trimmedAsk ? await chatAccess(task) : undefined;
       if (trimmedAsk && (!access?.current() || separateAccess(task))) return changedGrants();
-      const res = await agent.call("restore", {
-        ...access?.fields,
-        job: targetId,
-        seq: input.seq,
-        ...(trimmedAsk ? { ask: trimmedAsk } : {}),
-      });
+      await outbox.loadScope(jobScope);
+      const restorePayload = { job: targetId, seq: input.seq, ask: trimmedAsk ?? "" };
+      const expectedHash = hashCommandInput(restorePayload);
+      const existingUnknown = outbox
+        .entries(jobScope)
+        .find((e) => e.operation === "agent.restore" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+      const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
+      reqId = resolvedId;
+      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : eventCursor(task.events);
+
+      const sendRestore = (id: string) =>
+        agent.call("restore", {
+          requestId: id,
+          ...access?.fields,
+          job: targetId,
+          seq: input.seq,
+          ...(trimmedAsk ? { ask: trimmedAsk } : {}),
+        });
+      type RestoreReply = Awaited<ReturnType<typeof sendRestore>>;
+
+      let res: RestoreReply | undefined;
+      if (existingUnknown) {
+        const retried = await outbox.retry<RestoreReply>(jobScope, resolvedId, {
+          lookupReceipt: (entry) =>
+            lookupAgentJobMutationReceipt({
+              agent,
+              entry,
+              onSnapshot: async (jobId, remote, append) => {
+                await applyRemoteSnapshot(jobId, remote, append);
+              },
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<RestoreReply>>,
+          resend: sendRestore,
+          initialExecution: "running",
+        });
+        if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t send message. Try again.");
+        res = retried.value ?? (retried.receipt as RestoreReply | undefined);
+      } else {
+        try {
+          const sent = await outbox.submit<RestoreReply>({
+            scope: jobScope,
+            requestId: resolvedId,
+            operation: "agent.restore",
+            idempotent: true,
+            payload: restorePayload,
+            meta: { bot: task.bot, job: targetId, seq: input.seq, afterSeq },
+            preflight: () => assertServicePreflight(ctx, agentClient, "restore"),
+            send: sendRestore,
+            initialExecution: "running",
+          });
+          res = sent.value ?? (sent.receipt as RestoreReply | undefined);
+        } catch (submitErr) {
+          if (isDefiniteHostRefusal(submitErr)) {
+            await outbox.dismiss(jobScope, resolvedId);
+          }
+          throw submitErr;
+        }
+      }
+      if (!res) throw new Error("Couldn’t send message. Try again.");
+      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
       access?.remember();
-      const restoredSeq = Number(res.restoredSeq);
+      const restoredSeq = Number(res.restoredSeq ?? input.seq);
       if (!disposed && resolveTargetTask(targetId) === task) {
         subscriptions.cancel(targetId);
         const restored = await openTask(res.job, false);
@@ -2736,9 +3321,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return { ok: true, data: { job: res.job, restoredSeq, state: res.state } };
     } catch (err) {
-      const msg = errorMessage(err);
-      if (!disposed && revision === selectionRevision) updateLocal({ error: msg });
-      return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
+      const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
+      const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
+      const outcome = serviceActionOutcome(err, {
+        dispatched: !isPreWireOfflineError(err),
+        uncertain,
+      });
+      if (!disposed && revision === selectionRevision && !uncertain) updateLocal({ error: outcome.error.messageKey });
+      return outcome;
     } finally {
       if (!disposed) updateLocal({ busy: false });
     }
@@ -2911,13 +3501,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   ): Promise<ActionOutcome<{ readonly stopped: boolean; readonly job: string; readonly state: string }>> => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
+    const preflightFailure = preflightAgentOutcome(false);
+    if (preflightFailure) return preflightFailure;
     const agent = ctx["svc.agent"];
-    if (!agent) {
-      return {
-        ok: false,
-        error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." },
-      };
-    }
+    if (!agent) return preflightAgentOutcome(false)!;
     const target = resolveTargetTask(jobId);
     if (!target) {
       return {
@@ -2930,8 +3517,60 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     let expected = target;
     const current = () =>
       !disposed && session === revisionId && !subscriptions.has(target.job) && resolveTargetTask(target.job) === expected;
+    const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
+    let reqId: string | undefined;
     try {
-      const res = await agent.call("stop", { job: target.job });
+      await outbox.loadScope(jobScope);
+      const afterSeq = eventCursor(target.events);
+      const stopPayload = { job: target.job, afterSeq };
+      const expectedHash = hashCommandInput(stopPayload);
+      const existingUnknown = outbox
+        .entries(jobScope)
+        .find((e) => e.operation === "agent.stop" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+      const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
+      reqId = resolvedId;
+
+      const sendStop = (id: string) => agent.call("stop", { requestId: id, job: target.job });
+      type StopReply = Awaited<ReturnType<typeof sendStop>>;
+
+      let res: StopReply | undefined;
+      if (existingUnknown) {
+        const retried = await outbox.retry<StopReply>(jobScope, resolvedId, {
+          lookupReceipt: (entry) =>
+            lookupAgentJobMutationReceipt({
+              agent,
+              entry,
+              onSnapshot: async (id, remote, append) => {
+                await applyRemoteSnapshot(id, remote, append);
+              },
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<StopReply>>,
+          resend: sendStop,
+          initialExecution: "completed",
+        });
+        if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t send message. Try again.");
+        res = retried.value ?? (retried.receipt as StopReply | undefined);
+      } else {
+        try {
+          const sent = await outbox.submit<StopReply>({
+            scope: jobScope,
+            requestId: resolvedId,
+            operation: "agent.stop",
+            idempotent: true,
+            payload: stopPayload,
+            meta: { bot: target.bot, job: target.job, afterSeq },
+            preflight: () => assertServicePreflight(ctx, agentClient, "stop"),
+            send: sendStop,
+            initialExecution: "completed",
+          });
+          res = sent.value ?? (sent.receipt as StopReply | undefined);
+        } catch (submitErr) {
+          if (isDefiniteHostRefusal(submitErr)) {
+            await outbox.dismiss(jobScope, resolvedId);
+          }
+          throw submitErr;
+        }
+      }
+      if (!res) throw new Error("Couldn’t send message. Try again.");
       if (current()) {
         const next = {
           ...accepted(target, res.state),
@@ -2946,12 +3585,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return { ok: true, data: { stopped: true, job: target.job, state: res.state } };
     } catch (err) {
-      const msg = errorMessage(err);
+      const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
+      const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
+      const outcome = serviceActionOutcome(err, {
+        dispatched: !isPreWireOfflineError(err),
+        uncertain,
+      });
       if (current()) {
-        updateLocal({ error: msg });
+        if (!uncertain) updateLocal({ error: outcome.error.messageKey });
         void followJob(target.job);
       }
-      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
+      return outcome;
     }
   };
 
@@ -3298,7 +3942,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const wake = (): void => {
     if (disposed || !localState.getSnapshot().hydrated) return;
-    if (!requireMember().ok || !ctx["svc.agent"]) return;
+    if (!requireMember().ok || !ctx["svc.agent"] || agentClient.status().readiness === "offline") return;
     subscriptions.wake();
     resumeCachedRunningWatches();
     retryPendingWork();
@@ -3311,8 +3955,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         wakeQueued = false;
         const auth = requireMember();
         const agent = ctx["svc.agent"];
-        if (!agent || !auth.ok) return;
-        await syncTasks(agent, auth.me, auth.cityDid, agentCheck, true);
+        if (!agent || !auth.ok || agentClient.status().readiness === "offline") return;
+        const keyState = localState.getSnapshot().agentKeyState;
+        if (keyState === "offline" || keyState === "unknown") {
+          await refresh();
+        } else {
+          await syncTasks(agent, auth.me, auth.cityDid, agentCheck, true);
+        }
       } while (wakeQueued && !disposed);
     };
     wakeFlight = run().finally(() => {
@@ -3323,6 +3972,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   ctx.effect(() => {
     let sessionKey: string | undefined;
     let lastCityDid: string | undefined;
+    let lastConnectedAgent: unknown;
     const connect = (serviceChanged = false) => {
       if (disposed || !localState.getSnapshot().hydrated) return;
       const auth = requireMember();
@@ -3334,13 +3984,25 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const next = auth.ok ? JSON.stringify([auth.me, auth.cityDid, auth.canManageCity, auth.canUseAssistant]) : undefined;
       if (!serviceChanged && sessionKey === next) return;
       sessionKey = next;
+      lastConnectedAgent = ctx["svc.agent"];
       agentCheck += 1;
       if (serviceChanged) subscriptions.wake(true);
       if (!auth.ok || !ctx["svc.agent"]) {
-        updateLocal({ connection: "absent", supportsShortTexts: false, syncingHistory: false });
+        updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false });
         return;
       }
-      updateLocal({ connection: "checking", supportsShortTexts: false, syncingHistory: true });
+      if (agentClient.status().readiness === "offline") {
+        updateLocal({
+          ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "offline" } : {}),
+          syncingHistory: false,
+        });
+        return;
+      }
+      updateLocal({
+        ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "checking" } : {}),
+        supportsShortTexts: false,
+        syncingHistory: true,
+      });
       resumeCachedRunningWatches();
       retryPendingWork();
       void refresh();
@@ -3367,11 +4029,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (disposed || probedScope !== scope) return;
           const allowed = isPlainRecord(res) && typeof res.revision === "string" && typeof res.state === "string";
           updateLocal({ personalAccess: { scope, allowed } });
+          agentClient.status();
           if (allowed) activate();
         },
         () => {
           if (disposed || probedScope !== scope) return;
           updateLocal({ personalAccess: { scope, allowed: false } });
+          agentClient.status();
         },
       );
     };
@@ -3390,8 +4054,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         probePersonalAccess();
         connect(true);
       }
-      if (name === "workflow") updateLocal({ waitingForWorkflow: !ctx["svc.workflow"] });
     });
+    let prevAgentReadiness = agentClient.status().readiness;
+    const stopAgentClient =
+      ctx["domain.services"] !== undefined
+        ? agentClient.source.subscribe(() => {
+            const nextReadiness = agentClient.status().readiness;
+            const wasReady = prevAgentReadiness === "ready";
+            prevAgentReadiness = nextReadiness;
+            if (!wasReady && nextReadiness === "ready") {
+              const keyState = localState.getSnapshot().agentKeyState;
+              if (keyState === "ready" || keyState === "setup") wake();
+              else if (ctx["svc.agent"] !== lastConnectedAgent || keyState === "offline" || keyState === "unknown") connect(true);
+            }
+          })
+        : undefined;
     if (!ctx.city.source.getSnapshot().loaded) void ctx.city.refresh?.().catch(() => undefined);
     probePersonalAccess();
     activate();
@@ -3402,8 +4079,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       learning.dispose();
       subscriptions.cancelAll();
       pendingTurns.clear();
+      stopAgentClient?.();
       stopServices?.();
       stopCity();
+      agentClient.dispose();
+      workflowClient.dispose();
     };
   }, "demos.lifecycle");
 
@@ -3468,6 +4148,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ensureReady,
       work: createWork(
         ctx,
+        agentClient,
+        workflowClient,
+        outbox,
         () => state.getSnapshot(),
         ensureReady,
         () => (disposed ? -1 : revisionId),

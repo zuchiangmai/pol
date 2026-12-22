@@ -25,7 +25,7 @@ export const name = "podcast";
 
 export const inject = {
   required: [...PAGE_SERVICES, "data", "files"],
-  optional: ["svc.stt", "domain.events"],
+  optional: ["svc.stt", "domain.services", "domain.events"],
 } as const;
 
 export const grants: Grants = {

@@ -7,7 +7,18 @@ export const name = "post";
 
 export const inject = {
   required: [...PAGE_SERVICES, "data", "files", "pod"],
-  optional: ["svc.x", "svc.ins", "svc.fb", "svc.threads", "svc.bsky", "svc.farcaster", "svc.ai", "svc.agent", "services", "domain.events"],
+  optional: [
+    "svc.x",
+    "svc.ins",
+    "svc.fb",
+    "svc.threads",
+    "svc.bsky",
+    "svc.farcaster",
+    "svc.ai",
+    "svc.agent",
+    "domain.services",
+    "domain.events",
+  ],
 } as const;
 
 export const grants: Grants = {

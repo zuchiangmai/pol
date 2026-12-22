@@ -97,6 +97,21 @@ const personalAiSchema = obj({
   hasKey: s.boolean(),
 });
 
+const serviceDirectorySchema = obj({
+  phase: s.oneOf("discovering", "ready", "offline", "unavailable"),
+  directoryMode: s.oneOf("authenticated", "anonymous"),
+  authState: s.oneOf("anonymous", "authenticating", "authenticated", "unregistered", "auth_failed", "revoked"),
+  did: opt(str(512)),
+  city: opt(str(512)),
+  ownerEpoch: s.int(),
+  credentialGeneration: s.int(),
+  services: s.array(str(), MAX),
+  active: s.record(str()),
+  updatedAt: s.int(),
+  retryAt: opt(s.int()),
+  errorWord: opt(str()),
+});
+
 function paginateRows(
   all: readonly ServiceRow[],
   args: { readonly limit?: number | undefined; readonly cursor?: string | undefined },
@@ -172,6 +187,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
           loose: s.array(sourceKeySchema, MAX),
           social: opt(s.array(socialAccountSchema, MAX)),
           personalAi: opt(personalAiSchema),
+          directory: opt(serviceDirectorySchema),
           nextCursor: opt(str()),
         }),
         async run({ limit, cursor }) {
@@ -202,6 +218,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
               loose: snap.loose.slice(start, end),
               ...(snap.social !== undefined ? { social: snap.social.slice(start, end) } : {}),
               ...(snap.personalAi !== undefined ? { personalAi: snap.personalAi } : {}),
+              ...(snap.directory !== undefined ? { directory: snap.directory } : {}),
               ...(nextCursor !== undefined ? { nextCursor } : {}),
             },
           };

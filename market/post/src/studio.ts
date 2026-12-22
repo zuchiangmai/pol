@@ -5,6 +5,8 @@ import {
   calendarFromHeld,
   cell,
   classifyCreatorRole,
+  classifyServiceFailure,
+  createServiceClient,
   type DeckArticleContent,
   type DeckChapter,
   type DomainCalendarSnap,
@@ -22,6 +24,7 @@ import {
   ref,
   refusal,
   resolveCityDid,
+  type SharedServiceClient,
   safeUrl,
   sameData,
   v02FromHeld,
@@ -151,6 +154,7 @@ type PostOptional =
   | "svc.farcaster"
   | "svc.ai"
   | "svc.agent"
+  | "domain.services"
   | "domain.events";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
@@ -204,32 +208,19 @@ function replyIdempotencyKey(entry: ReplyEntry, text: string): string {
   return `rep-${digestHex(payload)}-${safeId}`.slice(0, 128);
 }
 
-function socialBridge(ctx: PostCtx, platform: SocialPlatform): SocialService | undefined {
-  switch (platform) {
-    case "x":
-      return ctx["svc.x"];
-    case "ins":
-      return ctx["svc.ins"];
-    case "fb":
-      return ctx["svc.fb"];
-    case "threads":
-      return ctx["svc.threads"];
-    case "bsky":
-      return ctx["svc.bsky"];
-    case "farcaster":
-      return ctx["svc.farcaster"];
-  }
-}
-
 function troubleOf(err: unknown): string {
-  return typeof err === "object" && err !== null && "word" in err && typeof err.word === "string" ? err.word : "broken";
+  const failure = classifyServiceFailure(err);
+  if (failure.word) return failure.word;
+  if (failure.kind === "auth_expired") return "auth";
+  if (failure.kind === "preflight_offline") return "offline";
+  return "broken";
 }
 
 const CITY_AI_QUOTA = "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key.";
 
 function isAiQuotaFailure(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  return isAiQuotaText(msg);
+  const failure = classifyServiceFailure(err);
+  return isAiQuotaText(failure.message);
 }
 
 function isAiQuotaText(text: string | undefined): boolean {
@@ -238,13 +229,7 @@ function isAiQuotaText(text: string | undefined): boolean {
 }
 
 function personalAiOptedIn(ctx: PostCtx): boolean {
-  const probe = ctx as PostCtx & {
-    services?: { list: () => readonly { name: string; chosen?: string; active?: string }[] };
-    get?: (name: string, required?: boolean) => { list?: () => readonly { name: string; chosen?: string; active?: string }[] } | undefined;
-  };
-  const table = probe.services ?? (typeof probe.get === "function" ? probe.get("services", false) : undefined);
-  const row = table?.list?.().find((item) => item.name === "ai");
-  return row?.chosen === "personal-ai" && row.active === "personal-ai";
+  return ctx["domain.services"]?.getSnapshot().active.ai === "personal-ai";
 }
 
 const LATE_ASKS = 15;
@@ -256,7 +241,8 @@ async function askSameSendAgainWhenLate<T>(ask: () => Promise<T>, maxAsks = LATE
     try {
       return await ask();
     } catch (err) {
-      if (troubleOf(err) !== "timeout" || asked >= maxAsks) throw err;
+      const failure = classifyServiceFailure(err, { dispatched: true });
+      if (failure.word !== "timeout" || !failure.retryable || asked >= maxAsks) throw err;
     }
   }
 }
@@ -487,13 +473,25 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   const fallbackEventsStatus = eventsSlice?.status ?? cell({ ready: true });
   void ctx.city.refresh().catch(() => {});
 
+  const aiClient = createServiceClient(ctx, "svc.ai");
+  const agentClient = createServiceClient(ctx, "svc.agent");
+  const socialClients: { readonly [P in SocialPlatform]: SharedServiceClient<`svc.${P}`> } = {
+    x: createServiceClient(ctx, "svc.x"),
+    ins: createServiceClient(ctx, "svc.ins"),
+    fb: createServiceClient(ctx, "svc.fb"),
+    threads: createServiceClient(ctx, "svc.threads"),
+    bsky: createServiceClient(ctx, "svc.bsky"),
+    farcaster: createServiceClient(ctx, "svc.farcaster"),
+  };
+  const socialOf = (platform: SocialPlatform): SocialService | undefined => socialClients[platform].bridge();
+
   const authKindOf = (platform: SocialPlatform): string =>
     platform === "bsky" ? "password" : platform === "farcaster" ? "signer" : "oauth";
 
   const initialPlatforms = (): PlatformStatus[] =>
     SOCIAL_PLATFORMS.map((platform) => ({
       platform,
-      available: socialBridge(ctx, platform) !== undefined,
+      available: socialOf(platform) !== undefined,
       known: false,
       connected: false,
       broken: false,
@@ -509,7 +507,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     materialPrefs: DEFAULT_MATERIAL_PREFS,
     tapeQuotes: {},
     platforms: initialPlatforms(),
-    aiAvailable: ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined,
+    aiAvailable: agentClient.status().ready || aiClient.status().ready,
     replies: [],
     loadingReplies: false,
     replyErrors: {},
@@ -553,7 +551,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     const plan = reconcileAccounts(rowsNow(), city, platform, hostOwn, ctx.clock.now());
     for (const body of plan.put) await AccountTable.put(ctx.pod, { key: accountKey(city, platform, body.id), body });
     for (const key of plan.remove) await AccountTable.remove(ctx.pod, { key });
-    const svc = socialBridge(ctx, platform);
+    const svc = socialOf(platform);
     for (const id of plan.logout) {
       if (!svc) break;
       const told = await svc.call("logout", { account: id }).then(
@@ -620,7 +618,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   };
 
   const readPlatform = async (platform: SocialPlatform): Promise<PlatformStatus> => {
-    const svc = socialBridge(ctx, platform);
+    const svc = socialOf(platform);
     const off: PlatformStatus = {
       platform,
       available: svc !== undefined,
@@ -690,6 +688,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   });
   const receiveRecaps = recapInbox(ctx, {
     active: () => alive,
+    agent: () => agentClient.bridge(),
     ready: loaded,
     seed: (at) => defaultDraft(at, []),
     drafts: () => localCell.getSnapshot().drafts,
@@ -757,7 +756,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   const readQueues = async (): Promise<Map<SocialPlatform, ReadJob[]>> => {
     const out = new Map<SocialPlatform, ReadJob[]>();
     for (const platform of SOCIAL_PLATFORMS) {
-      const svc = socialBridge(ctx, platform);
+      const svc = socialOf(platform);
       if (!svc) continue;
       try {
         const res = await svc.call("queue", {});
@@ -866,7 +865,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     let left = false;
     for (const platform of new Set(draft.targets.map((t) => t.platform))) {
       const jobs = jobsBy.get(platform);
-      const svc = socialBridge(ctx, platform);
+      const svc = socialOf(platform);
       if (!jobs || !svc) {
         left = true;
         continue;
@@ -1014,9 +1013,6 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   };
 
   const refreshConnections = async (): Promise<void> => {
-    if (SOCIAL_PLATFORMS.every((p) => socialBridge(ctx, p) === undefined) && ctx.city.now().me) {
-      void ctx.city.refresh({ force: true }).catch(() => {});
-    }
     void syncRecaps().catch(() => {});
     await readPlatforms(SOCIAL_PLATFORMS);
     await readBackOnce();
@@ -1024,19 +1020,44 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
   void refreshConnections();
 
-  const stopHearing = ctx.on?.("services/changed", (name) => {
-    if (name === "ai" || name === "agent") {
-      if (name === "agent") void syncRecaps().catch(() => {});
-      updateLocal({ aiAvailable: ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined });
-      return;
+  ctx.effect(() => {
+    const syncAi = (): void => {
+      const nextAi = agentClient.status().ready || aiClient.status().ready;
+      if (localCell.getSnapshot().aiAvailable !== nextAi) {
+        updateLocal({ aiAvailable: nextAi });
+      }
+    };
+    let prevAgentKey = `${agentClient.status().ready}:${agentClient.status().scope}`;
+    const stops: (() => void)[] = [
+      aiClient.source.subscribe(syncAi),
+      agentClient.source.subscribe(() => {
+        const st = agentClient.status();
+        const nextKey = `${st.ready}:${st.scope}`;
+        if (nextKey !== prevAgentKey) {
+          prevAgentKey = nextKey;
+          if (st.ready) void syncRecaps().catch(() => {});
+        }
+        syncAi();
+      }),
+    ];
+    for (const platform of SOCIAL_PLATFORMS) {
+      let prevKey = `${socialClients[platform].status().ready}:${socialClients[platform].status().scope}`;
+      stops.push(
+        socialClients[platform].source.subscribe(() => {
+          const st = socialClients[platform].status();
+          const nextKey = `${st.ready}:${st.scope}`;
+          if (nextKey === prevKey) return;
+          prevKey = nextKey;
+          void readPlatforms([platform])
+            .then(() => (socialOf(platform) ? readBackOnce() : undefined))
+            .catch(() => {});
+        }),
+      );
     }
-    const platform = SOCIAL_PLATFORMS.find((p) => p === name);
-    if (!platform) return;
-    void readPlatforms([platform])
-      .then(() => (socialBridge(ctx, platform) ? readBackOnce() : undefined))
-      .catch(() => {});
-  });
-  if (stopHearing) ctx.effect(() => stopHearing, "post.services");
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, "post.services");
 
   const studio = derive(
     [notesSlice, materialsSlice, grantsSlice, ctx.city.source, localCell, accountRows, calendarSource, entitiesSlice],
@@ -1227,7 +1248,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
   const dropAccountless = async (draft: PostDraft): Promise<void> => {
     for (const platform of new Set(draft.targets.map((t) => t.platform))) {
-      const svc = socialBridge(ctx, platform);
+      const svc = socialOf(platform);
       if (!svc) continue;
       try {
         const res = await svc.call("queue", {});
@@ -1286,7 +1307,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             continue;
           }
         } catch (err) {
-          const word = typeof (err as { word?: unknown })?.word === "string" ? (err as { word: string }).word : undefined;
+          const word = classifyServiceFailure(err, { dispatched: true }).word;
           const isFileErr = (err as { name?: unknown })?.name === "FileError";
           if (word && !isFileErr && word !== "not-found" && word !== "none") {
             const detail = typeof (err as { detail?: unknown })?.detail === "string" ? (err as { detail: string }).detail : "";
@@ -1377,7 +1398,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       ...(holder ? { holder } : {}),
       account: account?.id ?? target.account,
     };
-    const svc = socialBridge(ctx, target.platform);
+    const svc = socialOf(target.platform);
     if (!svc || !account || account.broken) return { ...base, state: "undelivered" };
     try {
       const recap = isDraftRecap(draft);
@@ -1672,7 +1693,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       return exactXAccount(platformsNow(), input.target, input.expectedHandle);
     };
     const account = assertTarget();
-    const svc = ctx["svc.x"];
+    const svc = socialClients.x.bridge();
     if (!svc) throw refusal("X service is offline.");
     const { article, media } = await prepareXDraft(input.article, async (bytes, mime) => {
       assertTarget();
@@ -1890,7 +1911,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         const key = targetKey(target);
         const label = accountLabel(target.platform, account);
         const prev = before.get(key);
-        const svc = socialBridge(ctx, target.platform);
+        const svc = socialOf(target.platform);
         if (!svc) {
           errors.push(`${label}: offline`);
           results.push({ platform: target.platform, label, ok: false, error: "offline" });
@@ -2161,7 +2182,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (!draft) throw new Error("Couldn’t find this draft.");
       let told = true;
       for (const platform of new Set(draft.targets.map((t) => t.platform))) {
-        const svc = socialBridge(ctx, platform);
+        const svc = socialOf(platform);
         if (!svc) {
           told = false;
           continue;
@@ -2208,7 +2229,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
     async startPlatformAuth(platform, owner, returnTo) {
       if (owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
-      const svc = socialBridge(ctx, platform);
+      const svc = socialOf(platform);
       if (!svc) throw new Error("This platform isn’t connected yet.");
       const res = await svc.call("auth", { returnTo: returnTo || "/post", ...(owner === "city" ? { owner: "city" } : {}) });
       return { kind: res.kind, ...(res.url ? { url: res.url } : {}) };
@@ -2216,7 +2237,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
     async connectPlatform(platform, input) {
       if (input.owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
-      const svc = socialBridge(ctx, platform);
+      const svc = socialOf(platform);
       if (!svc) throw new Error("This platform isn’t connected yet.");
       const res = await svc.call("login", {
         kind: input.kind,
@@ -2260,7 +2281,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
     async disconnectPlatform(platform, account) {
       if (account?.owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
-      const svc = socialBridge(ctx, platform);
+      const svc = socialOf(platform);
       const dropFromDrafts = async (owner: AccountOwner, id: string | undefined): Promise<void> => {
         for (const d of localCell.getSnapshot().drafts) {
           if (d.scheduledAt !== undefined) continue;
@@ -2428,7 +2449,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           const targets: FetchTarget[] = [];
           for (const status of platformsNow()) {
             const platform = status.platform;
-            const svc = socialBridge(ctx, platform);
+            const svc = socialOf(platform);
             if (!svc) continue;
             const accounts: (SocialAccount | undefined)[] =
               status.accounts.length > 0 ? status.accounts.filter((a) => !a.broken) : status.connected || !status.known ? [undefined] : [];
@@ -2536,7 +2557,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     async sendReply(entry, text) {
       const trimmed = text.trim();
       if (!trimmed) throw new Error("Write a reply first.");
-      const svc = socialBridge(ctx, entry.platform);
+      const svc = socialOf(entry.platform);
       if (!svc) throw new Error("This platform isn’t connected yet.");
       const id = replyIdempotencyKey(entry, trimmed);
       await askSameSendAgainWhenLate(() =>
@@ -2581,8 +2602,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     },
 
     async polishSegment(text, mode) {
-      const ai = ctx["svc.ai"];
-      const agent = ctx["svc.agent"];
+      const ai = aiClient.bridge();
+      const agent = agentClient.bridge();
       if (!ai && !agent) throw new Error("AI isn’t turned on in this city.");
       const trimmed = text.trim();
       if (!trimmed) throw new Error("Write something first.");
@@ -2627,8 +2648,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             ? domainCalendarReady(sharedCalendar).catch(() => undefined)
             : Promise.resolve(),
       ]);
-      const agent = ctx["svc.agent"];
-      const ai = ctx["svc.ai"];
+      const agent = agentClient.bridge();
+      const ai = aiClient.bridge();
       if (!agent && !ai) throw new Error("AI isn’t turned on in this city.");
       const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
       if (!found) throw new Error("Couldn’t find this draft.");
@@ -3140,7 +3161,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     async splitTextToSegments(title, text) {
       const trimmed = text.trim();
       if (!trimmed) throw new Error("Choose an item that has text.");
-      const ai = ctx["svc.ai"];
+      const ai = aiClient.bridge();
       if (ai) {
         try {
           const prompt = `Split the following note or minutes into a 3 to 5 post thread suitable for X / Bluesky, preserving the original language of the text. Keep each post clear, restrained, and within 250 Latin characters (or 125 CJK characters). Separate posts with a line containing only "---", without numbering prefixes:\n\nTitle: ${title}\n\n${trimmed.slice(0, 4000)}`;
@@ -3325,7 +3346,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
       let activeSvc: { readonly platform: SocialPlatform; readonly svc: SocialService } | undefined;
       for (const pl of SOCIAL_PLATFORMS) {
-        const svc = socialBridge(ctx, pl);
+        const svc = socialOf(pl);
         if (svc) {
           activeSvc = { platform: pl, svc };
           break;

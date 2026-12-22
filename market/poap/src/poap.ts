@@ -1,6 +1,7 @@
 import {
   type AppContext,
   cell,
+  createServiceClient,
   type DomainCalendarSnap,
   deriveKept,
   domainCalendarOf,
@@ -30,7 +31,7 @@ import {
 import { Claims, type DropBody, Drops, Grants } from "./records.ts";
 import { poapUnit } from "./units.ts";
 
-export type PoapCtx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.art" | "domain.events" | "garden">;
+export type PoapCtx = AppContext<(typeof PAGE_SERVICES)[number] | "files", "svc.art" | "domain.services" | "domain.events" | "garden">;
 
 const EMPTY_POAP: PoapSnap = {
   loaded: false,
@@ -54,29 +55,34 @@ export function poapOf(ctx: PoapCtx): PoapModel {
   const slice = ctx.projections.register(poapUnit(cityDid, sharedCalendar === undefined));
   void ctx.city.refresh().catch(() => undefined);
 
+  const artClient = createServiceClient(ctx, "svc.art");
   const knownFiles = new Map<string, FileRef>();
   let dropRecords: ReadonlyMap<string, DropPath> = new Map();
 
-  const poap = deriveKept(EMPTY_POAP, [slice, slice.status, ctx.city.source, calendarSource], (prev, data, status, view, cal): PoapSnap => {
-    if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return prev;
-    const folded = foldPoap(
-      data,
-      view,
-      sharedCalendar ? { happenings: cal.happenings, ...(cal.unchecked ? { unchecked: cal.unchecked } : {}) } : undefined,
-    );
-    for (const file of folded.files) knownFiles.set(fileCid(file), file);
-    dropRecords = folded.paths;
-    const next: PoapSnap = {
-      loaded: true,
-      me: folded.me,
-      city: folded.city,
-      artAvailable: Boolean(ctx["svc.art"]),
-      drops: folded.drops,
-      events: folded.events,
-      marks: folded.marks,
-    };
-    return next;
-  });
+  const poap = deriveKept(
+    EMPTY_POAP,
+    [slice, slice.status, ctx.city.source, calendarSource, artClient.source],
+    (prev, data, status, view, cal, artAccess): PoapSnap => {
+      if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return prev;
+      const folded = foldPoap(
+        data,
+        view,
+        sharedCalendar ? { happenings: cal.happenings, ...(cal.unchecked ? { unchecked: cal.unchecked } : {}) } : undefined,
+      );
+      for (const file of folded.files) knownFiles.set(fileCid(file), file);
+      dropRecords = folded.paths;
+      const next: PoapSnap = {
+        loaded: true,
+        me: folded.me,
+        city: folded.city,
+        artAvailable: artAccess.ready,
+        drops: folded.drops,
+        events: folded.events,
+        marks: folded.marks,
+      };
+      return next;
+    },
+  );
 
   const requireSignedIn = (): { readonly me: string; readonly city: string } => {
     const view = ctx.city.source.getSnapshot();
@@ -244,7 +250,7 @@ export function poapOf(ctx: PoapCtx): PoapModel {
   };
 
   const drawArt = async (prompt: string): Promise<readonly PoapImage[]> => {
-    const art = ctx["svc.art"];
+    const art = artClient.bridge();
     if (!art) throw refusal("Artwork drawing is not enabled in this city.");
     const clean = clip(prompt, POAP_PROMPT_MAX);
     if (clean === "") throw refusal("Enter an artwork prompt first.");

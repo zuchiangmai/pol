@@ -1,6 +1,8 @@
 import {
   type AppContext,
   cell,
+  classifyServiceFailure,
+  createServiceClient,
   derive,
   type Happening,
   type Item,
@@ -64,7 +66,7 @@ import {
 } from "./summary.ts";
 import { liveUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files" | "data" | "random", "svc.ai" | "svc.live">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "files" | "data" | "random", "svc.ai" | "svc.live" | "domain.services">;
 
 export const REFUSED = {
   writer: "Check in to write thoughts.",
@@ -98,14 +100,6 @@ function randomBlindKey(bytes: Uint8Array): string {
   let out = "";
   for (const b of bytes) out += KEY_ALPHABET[b & 31];
   return out;
-}
-
-function errorWord(err: unknown): string | undefined {
-  if (err === null || typeof err !== "object") return undefined;
-  const o = err as { word?: unknown; err?: unknown };
-  if (typeof o.word === "string") return o.word;
-  if (typeof o.err === "string") return o.err;
-  return undefined;
 }
 
 function hostState(e: Happening): LiveEvent["state"] {
@@ -477,10 +471,8 @@ export function liveOf(ctx: Ctx): LiveModel {
   const askTick = cell(0);
   const bump = (): void => askTick.set(askTick.getSnapshot() + 1);
   const passes = new PassBox(ctx.data, ctx.random, bump);
-
-  ctx.on?.("services/changed", (svcName) => {
-    if (svcName === "ai" || svcName === "live") bump();
-  });
+  const aiClient = createServiceClient(ctx, "svc.ai");
+  const liveClient = createServiceClient(ctx, "svc.live");
 
   let read: Read | undefined;
   let last: Live = EMPTY;
@@ -495,8 +487,8 @@ export function liveOf(ctx: Ctx): LiveModel {
     }
     return a;
   };
-  const ai = () => ctx["svc.ai"];
-  const liveSvc = () => ctx["svc.live"];
+  const ai = () => aiClient.bridge();
+  const liveSvc = () => liveClient.bridge();
 
   const viewsOf = (e: LiveEvent): Item<ViewBody>[] =>
     (read?.views ?? []).filter((v) => v.key === e.id && v.body.event === e.id && moderates(e, v.by) && sound(v.body, v.at));
@@ -544,96 +536,99 @@ export function liveOf(ctx: Ctx): LiveModel {
     return { state: a?.busy ? "busy" : "idle", ...base };
   };
 
-  const live = derive([slice, slice.status, ctx.city.source, askTick], (data, status, view): Live => {
-    if (!status.ready) return last;
-    const to = view.did;
-    if (to === "") {
-      if (!read && view.loaded) {
-        last = { ...last, settled: true };
+  const live = derive(
+    [slice, slice.status, ctx.city.source, askTick, aiClient.source, liveClient.source],
+    (data, status, view, _tick, aiAccess, liveAccess): Live => {
+      if (!status.ready) return last;
+      const to = view.did;
+      if (to === "") {
+        if (!read && view.loaded) {
+          last = { ...last, settled: true };
+        }
+        return last;
       }
+      const calendar = data.calendar(view);
+      const caps = data.capabilities(view);
+      const mods = [...reviewersOf(view)];
+      const who = view.me ?? "";
+      const residents = new Set(view.residents);
+      const events = keptMap(
+        read?.events ?? new Map(),
+        new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true, who, residents)])),
+      );
+      const byEvent = new Map<string, Item<Say>[]>();
+      for (const say of data.says) {
+        const list = byEvent.get(say.body.event);
+        if (list) list.push(say);
+        else byEvent.set(say.body.event, [say]);
+      }
+      const thoughts = new Map<string, readonly Thought[]>();
+      const seen = new Map<string, Thought>();
+      const same = (x: Thought): Thought => {
+        const was = known.get(x.id);
+        const out = was !== undefined && sameThought(was, x) ? was : x;
+        seen.set(x.id, out);
+        return out;
+      };
+      const index: Index = { leans: leansOf(data.leans, to), hides: byKey(data.hides), marks: byKey(data.marks) };
+      for (const [id, list] of byEvent) {
+        const e = events.get(id);
+        if (!e) continue;
+        const folded = fold(e, list, index, residents, who, passes.seatOf(to, who, id)).map(same);
+        const before = read?.thoughts.get(id);
+        thoughts.set(id, before && sameList(before, folded) ? before : folded);
+      }
+      known = seen;
+      read = {
+        city: { id: to, name: view.label, resident: view.resident, manage: who !== "" && view.holders.coordinator.includes(who) },
+        me: who,
+        events,
+        thoughts,
+        index,
+        views: data.views,
+        reports: data.reports,
+      };
+      const rooms = new Map<string, Room>();
+      const making = new Map<string, Made>();
+      for (const e of read.events.values()) {
+        const heard = heardOf(e);
+        const state = heard.state as Room["heard"];
+        const pending = pendingOf(heard);
+        const said = thoughtsOfEvent(e);
+        const doc = viewOf(e);
+        const report = reportOf(e);
+        const mySeat = passes.seatOf(to, who, e.id);
+        const key = { view: json(doc), report: json(report) };
+        const was = made.get(e.id);
+        const same =
+          was !== undefined &&
+          was.e === e &&
+          was.thoughts === said &&
+          was.me === read.me &&
+          was.mySeat === mySeat &&
+          was.heard === state &&
+          was.pending === pending &&
+          was.view === key.view &&
+          was.report === key.report;
+        const room = same ? was.room : roomFrom(e, said, doc, read.me, state, pending, report, mySeat);
+        making.set(e.id, { e, thoughts: said, ...key, me: read.me, mySeat, heard: state, pending, room });
+        rooms.set(e.id, room);
+      }
+      made = making;
+      last = kept(last, {
+        read: true,
+        settled: true,
+        syncing: status.syncing === true,
+        me: read.me,
+        city: read.city,
+        ai: aiAccess.ready,
+        anon: liveAccess.ready,
+        events: new Map([...events].map(([id, { admitted: _admitted, checkedIn: _checkedIn, ...event }]) => [id, event])),
+        rooms,
+      });
       return last;
-    }
-    const calendar = data.calendar(view);
-    const caps = data.capabilities(view);
-    const mods = [...reviewersOf(view)];
-    const who = view.me ?? "";
-    const residents = new Set(view.residents);
-    const events = keptMap(
-      read?.events ?? new Map(),
-      new Map(calendar.map((e) => [e.ref, eventOf(e, to, mods, caps.get(e.ref)?.live.enabled === true, who, residents)])),
-    );
-    const byEvent = new Map<string, Item<Say>[]>();
-    for (const say of data.says) {
-      const list = byEvent.get(say.body.event);
-      if (list) list.push(say);
-      else byEvent.set(say.body.event, [say]);
-    }
-    const thoughts = new Map<string, readonly Thought[]>();
-    const seen = new Map<string, Thought>();
-    const same = (x: Thought): Thought => {
-      const was = known.get(x.id);
-      const out = was !== undefined && sameThought(was, x) ? was : x;
-      seen.set(x.id, out);
-      return out;
-    };
-    const index: Index = { leans: leansOf(data.leans, to), hides: byKey(data.hides), marks: byKey(data.marks) };
-    for (const [id, list] of byEvent) {
-      const e = events.get(id);
-      if (!e) continue;
-      const folded = fold(e, list, index, residents, who, passes.seatOf(to, who, id)).map(same);
-      const before = read?.thoughts.get(id);
-      thoughts.set(id, before && sameList(before, folded) ? before : folded);
-    }
-    known = seen;
-    read = {
-      city: { id: to, name: view.label, resident: view.resident, manage: who !== "" && view.holders.coordinator.includes(who) },
-      me: who,
-      events,
-      thoughts,
-      index,
-      views: data.views,
-      reports: data.reports,
-    };
-    const rooms = new Map<string, Room>();
-    const making = new Map<string, Made>();
-    for (const e of read.events.values()) {
-      const heard = heardOf(e);
-      const state = heard.state as Room["heard"];
-      const pending = pendingOf(heard);
-      const said = thoughtsOfEvent(e);
-      const doc = viewOf(e);
-      const report = reportOf(e);
-      const mySeat = passes.seatOf(to, who, e.id);
-      const key = { view: json(doc), report: json(report) };
-      const was = made.get(e.id);
-      const same =
-        was !== undefined &&
-        was.e === e &&
-        was.thoughts === said &&
-        was.me === read.me &&
-        was.mySeat === mySeat &&
-        was.heard === state &&
-        was.pending === pending &&
-        was.view === key.view &&
-        was.report === key.report;
-      const room = same ? was.room : roomFrom(e, said, doc, read.me, state, pending, report, mySeat);
-      making.set(e.id, { e, thoughts: said, ...key, me: read.me, mySeat, heard: state, pending, room });
-      rooms.set(e.id, room);
-    }
-    made = making;
-    last = kept(last, {
-      read: true,
-      settled: true,
-      syncing: status.syncing === true,
-      me: read.me,
-      city: read.city,
-      ai: ai() !== undefined,
-      anon: liveSvc() !== undefined,
-      events: new Map([...events].map(([id, { admitted: _admitted, checkedIn: _checkedIn, ...event }]) => [id, event])),
-      rooms,
-    });
-    return last;
-  });
+    },
+  );
 
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
   const city = (): string => ctx.city.source.getSnapshot().did;
@@ -694,9 +689,10 @@ export function liveOf(ctx: Ctx): LiveModel {
     try {
       return await passes.ensure(svc, snap.did, snap.me, e.id);
     } catch (err) {
-      if (errorWord(err) === "already") throw new Error(REFUSED.already);
-      if (errorWord(err) === "off") throw new Error(REFUSED.off);
-      if (errorWord(err) === "closed") throw new Error(REFUSED.closed);
+      const word = classifyServiceFailure(err, { dispatched: true }).word;
+      if (word === "already") throw new Error(REFUSED.already);
+      if (word === "off") throw new Error(REFUSED.off);
+      if (word === "closed") throw new Error(REFUSED.closed);
       throw err;
     }
   };

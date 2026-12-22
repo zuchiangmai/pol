@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { cell, type ServiceDirectorySnapshot } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { bindCommands } from "@pol/ui/helpers";
 import { act, useMemo, useSyncExternalStore } from "react";
@@ -189,28 +190,30 @@ function ConnectedBoard({ model }: { model: ReturnType<typeof boardModel> }) {
   return <Board commands={commands} t={t} go={vi.fn()} sub="" state={state} readOnly={false} />;
 }
 
-async function waitingBoard(fakeTime = false) {
-  const device = start(app, { me, city, roles: ["coordinator"] });
+async function waitingBoard(initialDirectory?: ServiceDirectorySnapshot) {
+  const directory = cell<ServiceDirectorySnapshot | undefined>(initialDirectory);
+  const plugin = {
+    ...app,
+    apply(ctx: Parameters<typeof app.apply>[0]) {
+      (ctx.provide as (name: string, value: unknown) => void)("domain.services", directory);
+      app.apply(ctx);
+    },
+  };
+  const device = start(plugin, { me, city, roles: ["coordinator"] });
   onTestFinished(() => device.dispose());
   await device.settle();
-  if (fakeTime) {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-  }
   const model = device.model<ReturnType<typeof boardModel>>("board");
   const el = document.createElement("div");
   document.body.append(el);
   root = createRoot(el);
   await act(async () => root?.render(<ConnectedBoard model={model} />));
-  return { el, device };
+  return { el, device, directory };
 }
 
 test("a slow workflow connection opens the board on arrival and discards late reads from the previous connection", async () => {
   const { el, device } = await waitingBoard();
   expect(el.textContent).not.toContain("offline");
-  expect(el.querySelector('[aria-busy="true"]')).toBeTruthy();
+  expect(el.querySelector('[aria-busy="true"]')?.getAttribute("aria-label")).toBe("Connecting…");
   expect(el.textContent).toContain("Editorial");
   expect(el.textContent).not.toContain("Try Again");
   let fail = () => {};
@@ -233,20 +236,65 @@ test("a slow workflow connection opens the board on arrival and discards late re
   expect(el.textContent).not.toContain("Session recording");
 });
 
-test("a missing workflow offers retry after the discovery window and recovers without an old warning", async () => {
-  const { el, device } = await waitingBoard(true);
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(24_999);
-  });
+test("service directory readiness renders exact connection, auth, permission and unavailable states and recovers on arrival", async () => {
+  const baseDir: ServiceDirectorySnapshot = {
+    phase: "discovering",
+    directoryMode: "authenticated",
+    authState: "authenticated",
+    did: me,
+    city,
+    ownerEpoch: 1,
+    credentialGeneration: 1,
+    services: ["workflow"],
+    active: {},
+    updatedAt: 1,
+  };
+  const { el, device, directory } = await waitingBoard(baseDir);
+  expect(el.querySelector('[aria-busy="true"]')?.getAttribute("aria-label")).toBe("Connecting…");
   expect(el.textContent).not.toContain("Try Again");
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1);
+
+  await act(async () => directory.set({ ...baseDir, phase: "offline", updatedAt: 2 }));
+  expect(el.textContent).toContain("Reconnecting…");
+  expect(el.textContent).not.toContain("Try Again");
+
+  await act(async () => directory.set({ ...baseDir, phase: "ready", authState: "auth_failed", updatedAt: 3 }));
+  expect(el.textContent).toContain("Sign in again to continue.");
+  expect(el.textContent).not.toContain("Try Again");
+
+  const forbiddenEl = document.createElement("div");
+  document.body.append(forbiddenEl);
+  const forbiddenRoot = createRoot(forbiddenEl);
+  onTestFinished(async () => {
+    await act(async () => forbiddenRoot.unmount());
   });
+  const noopCommands = bindCommands(boardCommands({ execute: async () => ({ ok: true as const, data: { board } }) }), "board");
+  const t = ((s: string) => s) as BoardProps["t"];
+  await act(async () =>
+    forbiddenRoot.render(
+      <Board
+        commands={noopCommands}
+        t={t}
+        go={vi.fn()}
+        sub=""
+        state={{ scope: `${city}/${me}`, readiness: "forbidden" }}
+        readOnly={false}
+      />,
+    ),
+  );
+  expect(forbiddenEl.textContent).toContain("You don’t have access to this service.");
+  expect(forbiddenEl.textContent).not.toContain("Try Again");
+
+  await act(async () => directory.set({ ...baseDir, phase: "unavailable", updatedAt: 4 }));
+  expect(el.textContent).toContain("Service is temporarily unavailable.");
   const retry = el.querySelector<HTMLButtonElement>(".cb-empty button");
   expect(retry?.textContent).toBe("Try Again");
   await act(async () => retry?.click());
-  expect(el.querySelector('[aria-busy="true"]')).toBeTruthy();
-  await act(async () => device.serve("workflow", async () => ({ board }) as never));
+  expect(el.textContent).toContain("Service is temporarily unavailable.");
+
+  await act(async () => {
+    directory.set({ ...baseDir, phase: "ready", active: { workflow: "city" }, updatedAt: 5 });
+    device.serve("workflow", async () => ({ board }) as never);
+  });
   expect(el.textContent).toContain("Session recording");
   expect(el.textContent).not.toContain("Try Again");
 });

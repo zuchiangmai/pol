@@ -9,6 +9,7 @@ import {
   cell,
   cleanLine,
   clock,
+  createServiceClient,
   DEFAULT_SPACE_HOLD_MS,
   Decisions,
   DeckArticles,
@@ -108,7 +109,7 @@ import {
 import { eventKeyOf, eventPhase, hasControls, publicEventOf, signupFor } from "./select.ts";
 import { eventFormsUnit, eventsProofUnit, eventsUnit, eventVenuesUnit } from "./units.ts";
 
-export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
+export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola", "domain.services"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
 
 export const PREF = "events/pref";
@@ -446,8 +447,6 @@ const TICKET_WHY: Readonly<Record<Exclude<TicketWhy, "">, string>> = {
 const ticketRefused = (why: Exclude<TicketWhy, "">): Error =>
   Object.assign(new Error(TICKET_WHY[why]), why === "old" ? { stale: true } : {});
 
-const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 interface Marks {
   review: SeenMarks;
   join: SeenMarks;
@@ -573,6 +572,9 @@ export function eventsBundleOf(ctx: Ctx): {
 } {
   const initialCity = ctx.city.now();
   const cityDid = initialCity.did;
+  const linkClient = createServiceClient(ctx, "svc.link", { requiresAuth: false });
+  const geoClient = createServiceClient(ctx, "svc.geo", { requiresAuth: false });
+  const solaClient = createServiceClient(ctx, "svc.sola");
   const slice = ctx.projections.register(eventsUnit(cityDid));
   const proofSlice = ctx.projections.register(eventsProofUnit(cityDid));
   const formSlice = ctx.projections.register(eventFormsUnit(cityDid));
@@ -1593,13 +1595,13 @@ export function eventsBundleOf(ctx: Ctx): {
       return out;
     },
     async linkCard(url) {
-      const link = ctx["svc.link"];
+      const link = linkClient.bridge();
       if (!link) throw new Error(NOT_RUN.link);
       const card = await link.call("card", { url });
       return { title: text(card.title, 300), image: https(card.image), site: text(card.site, 120) };
     },
     async places(q, lang) {
-      const geo = ctx["svc.geo"];
+      const geo = geoClient.bridge();
       if (!geo) throw new Error(NOT_RUN.geo);
       const query = q.trim().replace(/\s+/g, " ");
       if ([...query].length < 2) return [];
@@ -1613,16 +1615,11 @@ export function eventsBundleOf(ctx: Ctx): {
     async importFrom(source, url) {
       await load();
       if (source !== "sola") notYet("calendars");
-      const sola = ctx["svc.sola"];
+      const sola = solaClient.bridge();
       if (!sola) throw new Error(NOT_RUN.sola);
       const group = groupOfUrl(url);
       if (group === undefined) throw new Error("Enter the Social Layer group link first.");
-      let got: Record<string, unknown>;
-      try {
-        got = await sola.call("pull", { group });
-      } catch (err) {
-        throw new Error(said(err));
-      }
+      const got = await sola.call("pull", { group });
       const at = now();
       const city = to();
       const have = new Set([...(read?.world.values() ?? [])].filter((x) => x.src?.from === SOLA).map((x) => x.src?.id ?? ""));

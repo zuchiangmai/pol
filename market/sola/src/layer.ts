@@ -3,6 +3,8 @@ import {
   type CallInput,
   type CityHold,
   cell,
+  classifyServiceFailure,
+  createServiceClient,
   derive,
   EVENT_SPAN_MS,
   type EventBody,
@@ -47,7 +49,7 @@ import type { Group, MemberGroup, Publish } from "./pull.ts";
 import { Accounts, Autos, Binds, Follows, Picks, Rules, Sent, Skips } from "./records.ts";
 import { solaLayerUnit } from "./units.ts";
 
-export const OPTIONAL = ["svc.sola"] as const;
+export const OPTIONAL = ["svc.sola", "domain.services"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], (typeof OPTIONAL)[number]>;
 type City = Awaited<ReturnType<Ctx["city"]["refresh"]>>;
 
@@ -495,6 +497,7 @@ export function layerOf(ctx: Ctx): LayerPart {
   let askingLogin: Promise<void> | undefined;
   const sending = new Set<string>();
 
+  const solaClient = createServiceClient(ctx, "svc.sola");
   const me = (): string => ctx.city.now().me ?? "";
   const here = (cid: string): boolean => read !== undefined && cid === read.city.did;
   const reviews = (cid: string, who: string = me()): boolean => here(cid) && who !== "" && (read?.reviewers.has(who) ?? false);
@@ -524,7 +527,7 @@ export function layerOf(ctx: Ctx): LayerPart {
     if (!manages(c.id)) throw new Error(COORDINATORS_ONLY);
   };
   const mustServe = (): NonNullable<Ctx["svc.sola"]> => {
-    const sola = ctx["svc.sola"];
+    const sola = solaClient.bridge();
     if (!sola) throw new Error(SERVICE_MISSING);
     return sola;
   };
@@ -557,7 +560,7 @@ export function layerOf(ctx: Ctx): LayerPart {
       coordinator: who !== "" && r.coordinators.has(who),
       reviewers: r.reviewers,
       residents: [...r.city.residents],
-      served: ctx["svc.sola"] !== undefined,
+      served: solaClient.status().ready,
       events: r.world,
       bind: sees || r.bind === null ? r.bind : { ...r.bind, account: null },
       rule: r.rule,
@@ -576,7 +579,7 @@ export function layerOf(ctx: Ctx): LayerPart {
   void ctx.city.refresh().catch(() => undefined);
 
   const syncLogin = (): void => {
-    const sola = ctx["svc.sola"];
+    const sola = solaClient.bridge();
     if (!sola) {
       askLogin = true;
       if (loginCell.getSnapshot() !== undefined) loginCell.set(undefined);
@@ -610,150 +613,152 @@ export function layerOf(ctx: Ctx): LayerPart {
     askingLogin = p;
   };
 
-  const layer = derive([records, records.status, ctx.city.source, loginCell], (slice, statusObj, city, login): SolaLayer => {
-    if (!statusObj.ready) return lastLayer;
-    const to = city.did;
-    const coordinators = new Set(city.holders.coordinator);
-    const reviewers = new Set([...city.holders.coordinator, ...city.holders.curator]);
-    const sola = ctx["svc.sola"];
-    const { held, binds, rules, picks, follows, skips, grants, accounts, sent, hosts, reviewsSigned, trash } = slice;
-    const folded = slice.spaces(city);
-    const spaces = folded.spaces.map((sp) => ({ id: sp.id, name: sp.name }));
-    const calendar = slice.calendar(city);
-    const spaceOf = spacesByEvent(folded);
-    const hosting = new Set(calendar.flatMap((h) => h.hosts ?? [h.host]));
-    const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
-    const world = new Map<string, SolaEvent>();
-    const binned: SolaEvent[] = [];
-    const bodies = new Map<string, EventBody & Record<string, unknown>>();
-    for (const h of calendar) {
-      const e = eventOf(h, to, pending.has(h.ref), spaceOf(h.ref));
-      if (e.trash) {
-        binned.push(e);
-        continue;
-      }
-      world.set(h.ref, e);
-      bodies.set(h.ref, h.body as EventBody & Record<string, unknown>);
-    }
-
-    const b = binds.find((x) => coordinators.has(x.by));
-    const bind: SolaBind | null =
-      b?.body.on && b.body.group !== ""
-        ? {
-            rec: b.cid,
-            by: b.by,
-            at: b.at,
-            group: groupOf(b.body.group, b.body),
-            account: b.body.account ? { id: b.body.account.id, name: b.body.account.name } : null,
-            via: b.body.via ?? "",
-          }
-        : null;
-
-    const r = rules.find((x) => reviewers.has(x.by));
-    const rule: SolaRule = r
-      ? {
-          rec: r.cid,
-          policy: r.body.policy,
-          kind: r.body.kind || "other",
-          venues: Object.fromEntries(r.body.venues.map((v) => [v.place, v.id])),
-          names: Object.fromEntries(r.body.venues.filter((v) => v.name !== "").map((v) => [v.id, v.name])),
+  const layer = derive(
+    [records, records.status, ctx.city.source, loginCell, solaClient.source],
+    (slice, statusObj, city, login, solaAccess): SolaLayer => {
+      if (!statusObj.ready) return lastLayer;
+      const to = city.did;
+      const coordinators = new Set(city.holders.coordinator);
+      const reviewers = new Set([...city.holders.coordinator, ...city.holders.curator]);
+      const { held, binds, rules, picks, follows, skips, grants, accounts, sent, hosts, reviewsSigned, trash } = slice;
+      const folded = slice.spaces(city);
+      const spaces = folded.spaces.map((sp) => ({ id: sp.id, name: sp.name }));
+      const calendar = slice.calendar(city);
+      const spaceOf = spacesByEvent(folded);
+      const hosting = new Set(calendar.flatMap((h) => h.hosts ?? [h.host]));
+      const pending = new Set(held.filter((e) => e.pending).map((e) => `${e.by}~${e.key}`));
+      const world = new Map<string, SolaEvent>();
+      const binned: SolaEvent[] = [];
+      const bodies = new Map<string, EventBody & Record<string, unknown>>();
+      for (const h of calendar) {
+        const e = eventOf(h, to, pending.has(h.ref), spaceOf(h.ref));
+        if (e.trash) {
+          binned.push(e);
+          continue;
         }
-      : NO_RULE;
+        world.set(h.ref, e);
+        bodies.set(h.ref, h.body as EventBody & Record<string, unknown>);
+      }
 
-    const byEvent = new Map<string, Item<{ send: boolean; venue?: string; kind?: string }>[]>();
-    for (const p of [...picks].reverse()) byEvent.set(p.key, [...(byEvent.get(p.key) ?? []), p]);
+      const b = binds.find((x) => coordinators.has(x.by));
+      const bind: SolaBind | null =
+        b?.body.on && b.body.group !== ""
+          ? {
+              rec: b.cid,
+              by: b.by,
+              at: b.at,
+              group: groupOf(b.body.group, b.body),
+              account: b.body.account ? { id: b.body.account.id, name: b.body.account.name } : null,
+              via: b.body.via ?? "",
+            }
+          : null;
 
-    const followed = [...newestByReviewers(city, follows).values()]
-      .sort((x, y) => x.at - y.at)
-      .map(
-        (f): SolaFollow => ({
-          group: groupOf(f.key, f.body),
-          on: f.body.on,
-          tags: [...(f.body.tags ?? [])],
-          rec: f.cid,
-          at: f.at,
-        }),
-      )
-      .filter((f) => f.on);
-
-    const granted = new Map<string, SolaGrant>();
-    for (const [gid, g] of newestByReviewers(city, grants)) {
-      const on = g.body.on && typeof g.body.key === "string" && g.body.key !== "" && DAY.test(g.body.since ?? "");
-      granted.set(gid, {
-        id: g.cid,
-        by: g.by,
-        at: g.at,
-        on,
-        auto: on ? { key: g.body.key as string, since: g.body.since as string, weekly: g.body.weekly !== false } : null,
-        tags: [...(g.body.tags ?? [])],
-        host: g.body.host ?? "",
-        group: groupOf(gid, g.body),
-      });
-    }
-
-    const links = new Map<string, string>();
-    for (const [id, a] of newest(accounts, (by) => reviewers.has(by)))
-      if (a.body.on && a.body.from === FROM && a.body.who !== "") links.set(id, a.body.who);
-
-    const host = hosts[0];
-    const standing = new Map<string, SolaSent & { readonly mark?: string }>();
-    for (const x of sent) if ((x.by === to || reviewers.has(x.by)) && !standing.has(x.key)) standing.set(x.key, { ...x.body });
-    const events: Record<string, SolaSent> = {};
-    for (const [key, body] of standing) {
-      const { mark: _mark, ...shown } = body;
-      events[key] = shown;
-    }
-    const served = sola !== undefined;
-    const status: SolaStatus | null =
-      served || host || standing.size > 0
+      const r = rules.find((x) => reviewers.has(x.by));
+      const rule: SolaRule = r
         ? {
-            on: served || host !== undefined,
-            here: true,
-            broken: login ? !login.on || login.broken : (host?.body.broken ?? false),
-            account: login?.account ?? (host?.body.account ? { ...host.body.account } : null),
-            host: host?.body.host ?? "",
-            events,
-            auto: host?.body.auto ? { ...host.body.auto } : null,
+            rec: r.cid,
+            policy: r.body.policy,
+            kind: r.body.kind || "other",
+            venues: Object.fromEntries(r.body.venues.map((v) => [v.place, v.id])),
+            names: Object.fromEntries(r.body.venues.filter((v) => v.name !== "").map((v) => [v.id, v.name])),
           }
-        : null;
+        : NO_RULE;
 
-    const senders = new Map<string, string>();
-    const acts = new Map<string, { by: string; at: number }>();
-    const act = (key: string, by: string, at: number): void => {
-      const had = acts.get(key);
-      if (!had || at > had.at) acts.set(key, { by, at });
-    };
-    for (const x of reviewsSigned) if (reviewers.has(x.by)) act(x.key, x.by, x.at);
-    for (const p of picks) if (reviewers.has(p.by)) act(p.key, p.by, p.at);
-    for (const x of trash) if (reviewers.has(x.by)) act(x.key, x.by, x.at);
-    for (const e of [...world.values(), ...binned]) {
-      const who = acts.get(e.id)?.by ?? (reviewers.has(e.host) ? e.host : undefined);
-      if (who !== undefined) senders.set(e.id, who);
-    }
+      const byEvent = new Map<string, Item<{ send: boolean; venue?: string; kind?: string }>[]>();
+      for (const p of [...picks].reverse()) byEvent.set(p.key, [...(byEvent.get(p.key) ?? []), p]);
 
-    read = {
-      city,
-      coordinators,
-      reviewers,
-      hosting,
-      world,
-      bodies,
-      bind,
-      rule,
-      picks: byEvent,
-      follows: followed,
-      skips: new Set(newest(skips, (by) => reviewers.has(by) || by === to).keys()),
-      autos: granted,
-      links,
-      status,
-      sent: standing,
-      senders,
-      binned,
-      spaces,
-    };
-    lastLayer = keptLayer(lastLayer, snapshotOf(read));
-    return lastLayer;
-  });
+      const followed = [...newestByReviewers(city, follows).values()]
+        .sort((x, y) => x.at - y.at)
+        .map(
+          (f): SolaFollow => ({
+            group: groupOf(f.key, f.body),
+            on: f.body.on,
+            tags: [...(f.body.tags ?? [])],
+            rec: f.cid,
+            at: f.at,
+          }),
+        )
+        .filter((f) => f.on);
+
+      const granted = new Map<string, SolaGrant>();
+      for (const [gid, g] of newestByReviewers(city, grants)) {
+        const on = g.body.on && typeof g.body.key === "string" && g.body.key !== "" && DAY.test(g.body.since ?? "");
+        granted.set(gid, {
+          id: g.cid,
+          by: g.by,
+          at: g.at,
+          on,
+          auto: on ? { key: g.body.key as string, since: g.body.since as string, weekly: g.body.weekly !== false } : null,
+          tags: [...(g.body.tags ?? [])],
+          host: g.body.host ?? "",
+          group: groupOf(gid, g.body),
+        });
+      }
+
+      const links = new Map<string, string>();
+      for (const [id, a] of newest(accounts, (by) => reviewers.has(by)))
+        if (a.body.on && a.body.from === FROM && a.body.who !== "") links.set(id, a.body.who);
+
+      const host = hosts[0];
+      const standing = new Map<string, SolaSent & { readonly mark?: string }>();
+      for (const x of sent) if ((x.by === to || reviewers.has(x.by)) && !standing.has(x.key)) standing.set(x.key, { ...x.body });
+      const events: Record<string, SolaSent> = {};
+      for (const [key, body] of standing) {
+        const { mark: _mark, ...shown } = body;
+        events[key] = shown;
+      }
+      const served = solaAccess.ready;
+      const status: SolaStatus | null =
+        served || host || standing.size > 0
+          ? {
+              on: served || host !== undefined,
+              here: true,
+              broken: login ? !login.on || login.broken : (host?.body.broken ?? false),
+              account: login?.account ?? (host?.body.account ? { ...host.body.account } : null),
+              host: host?.body.host ?? "",
+              events,
+              auto: host?.body.auto ? { ...host.body.auto } : null,
+            }
+          : null;
+
+      const senders = new Map<string, string>();
+      const acts = new Map<string, { by: string; at: number }>();
+      const act = (key: string, by: string, at: number): void => {
+        const had = acts.get(key);
+        if (!had || at > had.at) acts.set(key, { by, at });
+      };
+      for (const x of reviewsSigned) if (reviewers.has(x.by)) act(x.key, x.by, x.at);
+      for (const p of picks) if (reviewers.has(p.by)) act(p.key, p.by, p.at);
+      for (const x of trash) if (reviewers.has(x.by)) act(x.key, x.by, x.at);
+      for (const e of [...world.values(), ...binned]) {
+        const who = acts.get(e.id)?.by ?? (reviewers.has(e.host) ? e.host : undefined);
+        if (who !== undefined) senders.set(e.id, who);
+      }
+
+      read = {
+        city,
+        coordinators,
+        reviewers,
+        hosting,
+        world,
+        bodies,
+        bind,
+        rule,
+        picks: byEvent,
+        follows: followed,
+        skips: new Set(newest(skips, (by) => reviewers.has(by) || by === to).keys()),
+        autos: granted,
+        links,
+        status,
+        sent: standing,
+        senders,
+        binned,
+        spaces,
+      };
+      lastLayer = keptLayer(lastLayer, snapshotOf(read));
+      return lastLayer;
+    },
+  );
 
   let sendingRun: Promise<void> | undefined;
   let sendingQueued = false;
@@ -783,17 +788,15 @@ export function layerOf(ctx: Ctx): LayerPart {
 
   const stopRecords = records.subscribe(reload);
   const stopCity = ctx.city.source.subscribe(reload);
-  const stopServices = ctx.on?.("services/changed", (svcName) => {
-    if (svcName === "sola") {
-      askLogin = true;
-      reload();
-    }
+  const stopServices = solaClient.source.subscribe(() => {
+    askLogin = true;
+    reload();
   });
   ctx.effect(
     () => () => {
       stopRecords();
       stopCity();
-      stopServices?.();
+      stopServices();
     },
     "sola.layer",
   );
@@ -808,7 +811,7 @@ export function layerOf(ctx: Ctx): LayerPart {
 
   const send = async (id: string, by: "hand" | "self", novenue = false): Promise<boolean> => {
     const r = await fresh();
-    const sola = ctx["svc.sola"];
+    const sola = solaClient.bridge();
     if (!r || !sola || sending.has(id)) return false;
     if (by === "self" && r.senders.get(id) !== me()) return false;
     const e = eventIn(r, id);
@@ -860,8 +863,9 @@ export function layerOf(ctx: Ctx): LayerPart {
         };
       }
     } catch (err) {
-      const word = (err as { word?: string }).word;
-      if (word === "offline" || word === "timeout") throw err;
+      const failure = classifyServiceFailure(err, { dispatched: true });
+      const word = failure.word;
+      if (word === "offline" || word === "timeout" || failure.kind === "preflight_offline") throw err;
       askLogin = true;
       const message = err instanceof Error ? err.message : String(err);
       const detail = String((err as { detail?: unknown }).detail ?? message);
@@ -871,7 +875,7 @@ export function layerOf(ctx: Ctx): LayerPart {
         ...(was?.id ? { id: was.id } : {}),
         ...(was?.url ? { url: was.url } : {}),
         at: ctx.clock.now(),
-        ...(/sign/i.test(detail) ? { why: "auth" } : {}),
+        ...(failure.kind === "auth_expired" || /sign/i.test(detail) ? { why: "auth" } : {}),
         said,
       };
       throw err;
@@ -885,11 +889,15 @@ export function layerOf(ctx: Ctx): LayerPart {
   const sendDue = async (): Promise<void> => {
     const r = read;
     const who = me();
-    if (!r || who === "" || !ctx["svc.sola"] || !r.reviewers.has(who)) return;
+    if (!r || who === "" || !solaClient.status().ready || !r.reviewers.has(who)) return;
     let signed = false;
     for (const id of [...r.world.keys(), ...r.binned.map((e) => e.id)]) {
       if (r.senders.get(id) !== who) continue;
-      signed = (await send(id, "self").catch((err: { word?: string }) => err.word !== "offline" && err.word !== "timeout")) || signed;
+      signed =
+        (await send(id, "self").catch((err: unknown) => {
+          const failure = classifyServiceFailure(err, { dispatched: true });
+          return failure.word !== "offline" && failure.word !== "timeout" && failure.kind !== "preflight_offline";
+        })) || signed;
     }
     if (signed) {
       await localReady(records);
@@ -983,7 +991,7 @@ export function layerOf(ctx: Ctx): LayerPart {
       mustReview(c);
       const rule = ruleOf(c.id);
       const spaces = here(c.id) ? (read?.spaces ?? []) : [];
-      const sola = enrich ? ctx["svc.sola"] : undefined;
+      const sola = enrich ? solaClient.bridge() : undefined;
       for (const x of list) {
         if (!SID.test(x.id)) continue;
         let next = x;

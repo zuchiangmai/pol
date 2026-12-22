@@ -1,4 +1,16 @@
-import { type AppContext, type CityView, cell, derive, Hidden, Materials, newKey, type PAGE_SERVICES, ref } from "@pol/app-kit";
+import {
+  type AppContext,
+  type CityView,
+  cell,
+  classifyServiceFailure,
+  createServiceClient,
+  derive,
+  Hidden,
+  Materials,
+  newKey,
+  type PAGE_SERVICES,
+  ref,
+} from "@pol/app-kit";
 import { ECHO_CHANNELS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import { SOCIAL_ENTITY_NAME_MAX, SOCIAL_ENTITY_TYPE, SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { type EchoCommandOps, echoCommands } from "./commands.ts";
@@ -63,7 +75,7 @@ import {
   Watches,
 } from "./records.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.ai">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.ai" | "domain.services">;
 
 export const REFUSED = {
   signIn: "Sign in as a resident of this city to add a link.",
@@ -818,6 +830,9 @@ export function echoOf(ctx: Ctx): EchoModel {
   const cityDid = ctx.city.now().did;
   void ctx.city.refresh().catch(() => undefined);
 
+  const echoClient = createServiceClient(ctx, "svc.echo", { requiresAuth: false });
+  const aiClient = createServiceClient(ctx, "svc.ai");
+
   const pref = cell<EchoPref>({ period: "30d", sort: "start", intro: false });
   const notesCell = cell<ReadonlyMap<string, LocalNote>>(new Map());
   const serviceCell = cell<EchoServiceView | null>(null);
@@ -825,7 +840,6 @@ export function echoOf(ctx: Ctx): EchoModel {
   const hostSnapCell = cell<ParsedHostSnapshot | null>(null);
   const overlayCell = cell<LocalOverlay>(EMPTY_OVERLAY);
   const syncingCell = cell<boolean>(false);
-  const svcTickCell = cell<number>(0);
 
   const cacheKeyFor = (did: string, me: string | undefined): string => `${did}|${me ?? "anon"}`;
   let cachedSnaps = new Map<string, { readonly raw: string; readonly me?: string; readonly at: number }>();
@@ -834,7 +848,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     if (!view.did) return false;
     const hit = cachedSnaps.get(cacheKeyFor(view.did, view.me));
     if (!hit || (hit.me ?? "") !== (view.me ?? "")) return false;
-    const parsed = parseHostSnapshot(hit.raw, Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
+    const parsed = parseHostSnapshot(hit.raw, aiClient.status().ready, echoClient.status().ready);
     if (!parsed) return false;
     hostSnapCell.set(parsed);
     if (parsed.echo.service) serviceCell.set(parsed.echo.service);
@@ -863,17 +877,6 @@ export function echoOf(ctx: Ctx): EchoModel {
     .catch(() => undefined);
 
   const SNAPSHOT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
-  const isTransientSnapshotError = (err: unknown): boolean => {
-    if (!err || typeof err !== "object") return false;
-    const rec = err as { status?: unknown; word?: unknown; err?: unknown; step?: unknown; message?: unknown };
-    if (rec.step === "wait") return true;
-    const st = typeof rec.status === "number" ? rec.status : -1;
-    if (st === 0 || st === 429 || st === 502 || st === 503 || st === 504) return true;
-    const w = typeof rec.word === "string" ? rec.word : typeof rec.err === "string" ? rec.err : "";
-    if (w === "full" || w === "busy" || w === "timeout" || w === "offline") return true;
-    const msg = typeof rec.message === "string" ? rec.message : "";
-    return /\b(429|502|503|504|too many requests|timeout|offline)\b/i.test(msg);
-  };
 
   let disposed = false;
   let retryPending = false;
@@ -910,7 +913,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   let lastScopeKey = "";
   let scopeQueued = false;
   const refreshSnapshot = async (clearLocalOverlay = false, fromRetry = false): Promise<void> => {
-    const svcEcho = ctx["svc.echo"];
+    const svcEcho = echoClient.bridge();
     if (!svcEcho || disposed) return;
     const reqView = ctx.city.source.getSnapshot();
     const zone = String(ctx.clock.zone());
@@ -929,7 +932,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       try {
         const res = await svcEcho.call("snapshot", { zone });
         if (disposed || seq !== reqSeq || typeof res?.snapshot !== "string") return;
-        const parsed = parseHostSnapshot(res.snapshot, Boolean(ctx["svc.ai"]), true);
+        const parsed = parseHostSnapshot(res.snapshot, aiClient.status().ready, true);
         if (!parsed) return;
         retryAttempt = 0;
         clearRetry();
@@ -946,7 +949,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           void SnapCache.put(ctx.data, ck, entry).catch(() => undefined);
         }
       } catch (err) {
-        if (!disposed && seq === reqSeq && isTransientSnapshotError(err) && retryAttempt < SNAPSHOT_RETRY_DELAYS_MS.length) {
+        if (!disposed && seq === reqSeq && classifyServiceFailure(err).retryable && retryAttempt < SNAPSHOT_RETRY_DELAYS_MS.length) {
           const delay = SNAPSHOT_RETRY_DELAYS_MS[retryAttempt++] ?? 15_000;
           const token = ++retryToken;
           retryPending = true;
@@ -1006,32 +1009,33 @@ export function echoOf(ctx: Ctx): EchoModel {
       void refreshSnapshot(true);
     });
   });
-  const stopServices = ctx.on?.("services/changed", (svcName) => {
-    if (svcName !== "echo" && svcName !== "ai") return;
-    svcTickCell.set(svcTickCell.getSnapshot() + 1);
-    if (svcName === "echo" && ctx["svc.echo"]) {
-      void refreshSnapshot(false);
-    }
-  });
-  if (stopServices) ctx.effect(() => stopServices, "echo.services");
+  ctx.effect(
+    () =>
+      echoClient.source.subscribe(() => {
+        if (echoClient.status().ready) {
+          void refreshSnapshot(false);
+        }
+      }),
+    "echo.services",
+  );
   void refreshSnapshot(false);
 
-  let last: Echo = emptyEchoFor(ctx.city.source.getSnapshot(), Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
+  let last: Echo = emptyEchoFor(ctx.city.source.getSnapshot(), aiClient.status().ready, echoClient.status().ready);
 
   const echo = derive(
-    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell, svcTickCell],
-    (hostSnap, view, noteOf, svcState, localJobs, overlay, syncing): Echo => {
+    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell, echoClient.source, aiClient.source],
+    (hostSnap, view, noteOf, svcState, localJobs, overlay, syncing, echoAccess, aiAccess): Echo => {
       const base = hostSnap
         ? {
             ...hostSnap.echo,
             city: hostSnap.echo.city ?? (view.did ? { id: view.did, name: view.label } : null),
             me: view.me ?? hostSnap.echo.me,
             steward: view.me !== undefined ? view.roles.includes("coordinator") : hostSnap.echo.steward,
-            aiAvailable: Boolean(ctx["svc.ai"]),
-            echoServiceAvailable: Boolean(ctx["svc.echo"]),
+            aiAvailable: aiAccess.ready,
+            echoServiceAvailable: echoAccess.ready,
           }
         : {
-            ...emptyEchoFor(view, Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"])),
+            ...emptyEchoFor(view, aiAccess.ready, echoAccess.ready),
             ...(syncing ? { syncing: true } : {}),
           };
 
@@ -1155,7 +1159,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   };
 
   const pollJob = async (targetId: string): Promise<void> => {
-    const svcEcho = ctx["svc.echo"];
+    const svcEcho = echoClient.bridge();
     if (!svcEcho) return;
     try {
       const res = await svcEcho.call("job", { event: targetId });
@@ -1915,7 +1919,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         targetId === UNLINKED_ACCOUNT_TARGET ? (requireCoordinator(), UNLINKED_ACCOUNT_TARGET) : requireWatchManager(targetId).id;
       const parsed = parseUrlLocally(rawUrl);
       if (!parsed) throw new Error(REFUSED.badUrl);
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       await svcEcho.call("putlink", {
         target: effectiveTarget,
@@ -1982,7 +1986,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         validItems.push({ key, plays, at });
       }
       if (validItems.length === 0) return 0;
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       const res = await svcEcho.call("importreels", { target: w.id, items: validItems });
       await refreshSnapshot(true);
@@ -1991,7 +1995,7 @@ export function echoOf(ctx: Ctx): EchoModel {
 
     async revisit(targetId) {
       const w = requireWatchManager(targetId);
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       const batch = w.confirmed.slice(0, 20).map((m) => ({ key: m.key, url: m.url, pf: m.pf }));
       if (batch.length === 0) return 0;
@@ -2073,7 +2077,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const linkedReport = snap.reports.get(targetId);
       if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
       const others = snap.events.filter((e) => e.id !== w.id).map((e) => e.title);
-      const ai = ctx["svc.ai"];
+      const ai = aiClient.bridge();
       if (!ai) return terms.length > 0 ? [...terms].slice(0, 8) : termsOf(w.title, others);
       const pseudoEvent: EchoEvent = linkedReport?.event ?? {
         id: w.id,
@@ -2104,7 +2108,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const r = requireReport(eventId);
       if (r.event.scope === "link") throw new Error(REFUSED.privateEvent);
       await this.saveSeed(eventId, seed);
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       const endMs = r.event.end;
       const res = await svcEcho.call("start", {
@@ -2130,7 +2134,7 @@ export function echoOf(ctx: Ctx): EchoModel {
     async listenWatch(watchId, maxCalls) {
       if (watchId === UNLINKED_ACCOUNT_TARGET) {
         requireCoordinator();
-        const svcEcho = ctx["svc.echo"];
+        const svcEcho = echoClient.bridge();
         if (!svcEcho) throw new Error(REFUSED.noService);
         const snap = echo.getSnapshot();
         const unlinked = (snap.accounts ?? []).filter((a) => !(a.entityIds && a.entityIds.length > 0) && !a.watchId);
@@ -2158,7 +2162,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const linkedRef = w.kind === "event" ? (w.eventRef ?? w.id) : w.id;
       const linkedReport = echo.getSnapshot().reports.get(linkedRef);
       if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       const res =
         w.kind === "event"
@@ -2203,14 +2207,14 @@ export function echoOf(ctx: Ctx): EchoModel {
     async stop(targetId) {
       const view = ctx.city.source.getSnapshot();
       if (!view.roles.includes("coordinator")) requireWatchManager(targetId);
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       const res = await svcEcho.call("stop", { event: targetId });
       upsertJob(parseJobView(res.job));
     },
 
     async refreshService() {
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) return;
       try {
         const st = await svcEcho.call("state", {});
@@ -2222,7 +2226,7 @@ export function echoOf(ctx: Ctx): EchoModel {
 
     async setProviderKey(providerName, key) {
       requireCoordinator();
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       await svcEcho.call("key", { provider: providerName, key });
       const st = await svcEcho.call("state", {});
@@ -2233,7 +2237,7 @@ export function echoOf(ctx: Ctx): EchoModel {
 
     async saveCaps(run, month) {
       requireCoordinator();
-      const svcEcho = ctx["svc.echo"];
+      const svcEcho = echoClient.bridge();
       if (!svcEcho) throw new Error(REFUSED.noService);
       await svcEcho.call("caps", { run: Math.round(run), month: Math.round(month) });
       const st = await svcEcho.call("state", {});

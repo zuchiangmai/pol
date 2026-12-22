@@ -1,10 +1,20 @@
-import { groupPeerAnswer, hashCommandInput, type Infer, s } from "@pol/app-kit";
+import {
+  formatOutboxScope,
+  groupPeerAnswer,
+  hashCommandInput,
+  type Infer,
+  newRequestId,
+  type ReliableOutbox,
+  type SharedServiceClient,
+  s,
+} from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
 import { hexId } from "./bots.ts";
-import type { DemosCtx } from "./bus.ts";
+import { type DemosCtx, isDefiniteHostRefusal } from "./bus.ts";
 import { namedRecipients } from "./mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosSnapshot } from "./model.ts";
 import { naturalDelegation } from "./natural-delegation.ts";
+import { assertServicePreflight, type DemosOutboxMeta, executionForJobState, probeAgentReceipt } from "./outbox-sync.ts";
 import { eventCursor } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
 import type { taskSubscriptions } from "./watch.ts";
@@ -92,6 +102,8 @@ function append(room: GroupChat, entry: Omit<Infer<typeof message>, "seq">): Gro
 const keyFor = (city: string, owner: string) => "groups." + hashCommandInput({ city, owner });
 export function createGroups(
   ctx: Pick<DemosCtx, "data" | "random" | "svc.agent">,
+  agentClient: SharedServiceClient<"svc.agent">,
+  outbox: ReliableOutbox<DemosOutboxMeta>,
   subscriptions: ReturnType<typeof taskSubscriptions>,
   snapshot: () => DemosSnapshot,
   notify: () => void,
@@ -167,6 +179,7 @@ export function createGroups(
     try {
       if (!agent) throw Error();
       if (targets) {
+        assertServicePreflight(ctx, agentClient, "start");
         const { city, me } = snapshot();
         if (!city || !me) return;
         await syncRoster({ cityDid: city, me });
@@ -174,19 +187,69 @@ export function createGroups(
         const members = available(room);
         const bot = members.find((b) => b.id === room.speaker);
         if (!bot || members.length !== room.members.length) throw Error();
-        const { job } = await agent.call("start", {
-          id: "dmr_" + room.id + "_" + uid() + "_0",
+        const brief = groupBrief(room, members, targets);
+        const payload = {
           bot: bot.id,
-          owner: snapshot().me,
+          owner: me,
           continueBot: false,
           role: bot.role,
-          plugins: [],
+          plugins: [] as string[],
           uses: ["blobs", "vision"],
           maxSteps: 6,
-          ...groupBrief(room, members, targets),
-        });
+          ...brief,
+        };
+        const groupScope = formatOutboxScope(city, me, `group:${room.id}`);
+        await outbox.loadScope(groupScope);
+        const payloadHash = hashCommandInput(payload);
+        const existingUnknown = outbox
+          .entries(groupScope)
+          .find((e) => e.operation === "agent.group-start" && e.delivery === "unknown" && e.payloadHash === payloadHash);
+        const reqId = existingUnknown?.requestId ?? `dmr_${room.id}_${uid()}_0`;
+        let startedJob: string | undefined;
+        if (existingUnknown) {
+          const retried = await outbox.retry<{ readonly job: string; readonly state: string }>(groupScope, reqId, {
+            lookupReceipt: async (entry) => {
+              const probe = await probeAgentReceipt(agent, entry.requestId);
+              if (probe.supported && probe.found && probe.job) {
+                const state = probe.state ?? "running";
+                return {
+                  found: true,
+                  receipt: { job: probe.job, state },
+                  value: { job: probe.job, state },
+                  execution: executionForJobState(state),
+                };
+              }
+              return { found: false };
+            },
+            resend: async (id) => agent.call("start", { id, requestId: id, ...payload }),
+          });
+          if (retried.status !== "accepted" || !retried.value?.job) throw retried.error ?? Error();
+          startedJob = retried.value.job;
+        } else {
+          try {
+            const submitted = await outbox.submit<{ readonly job: string; readonly state: string }>({
+              scope: groupScope,
+              requestId: reqId,
+              operation: "agent.group-start",
+              idempotent: true,
+              payload,
+              meta: { kind: "group-start", bot: bot.id },
+              preflight: () => assertServicePreflight(ctx, agentClient, "start"),
+              send: async (id) => agent.call("start", { id, requestId: id, ...payload }),
+              initialExecution: "running",
+            });
+            startedJob = submitted.value?.job ?? (typeof submitted.receipt?.job === "string" ? submitted.receipt.job : undefined);
+          } catch (err) {
+            if (isDefiniteHostRefusal(err)) {
+              await outbox.dismiss(groupScope, reqId);
+            }
+            throw err;
+          }
+        }
+        const job = startedJob;
+        if (!job) throw Error();
         if (!(await update({ ...room, job, round: { first: bot.id, index: 0, after: 0 } }))) {
-          await agent.call("stop", { job }).catch(() => {});
+          await agent.call("stop", { job, requestId: newRequestId(ctx.random) }).catch(() => {});
           return;
         }
       }

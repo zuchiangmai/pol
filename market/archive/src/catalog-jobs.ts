@@ -1,4 +1,4 @@
-import type { AppData } from "@pol/app-kit";
+import { type AppData, classifyServiceFailure } from "@pol/app-kit";
 import { type CatalogJob, Prefs } from "./records.ts";
 
 const MAX_BUFFERED_JOBS = 64;
@@ -7,8 +7,11 @@ const RETRY_SECONDS = [3, 15, 60] as const;
 const MAX_RETRY_SECONDS = 300;
 export type CatalogTarget = Pick<CatalogJob, "id" | "city" | "by">;
 type Hold = CatalogTarget & { failures: number; secondsLeft: number };
-export const retryableCatalogError = (error: unknown): error is Error =>
-  error instanceof Error && "word" in error && (error.word === "offline" || error.word === "busy");
+export const retryableCatalogError = (error: unknown): error is Error => {
+  if (!(error instanceof Error)) return false;
+  const failure = classifyServiceFailure(error, { dispatched: true });
+  return failure.word !== undefined && failure.retryable && failure.kind !== "rate_limited";
+};
 
 export function catalogQueue(options: {
   data: AppData;

@@ -1,4 +1,4 @@
-import { buildDeckChapters } from "@pol/app-kit";
+import { buildDeckChapters, cell, type ServiceDirectorySnapshot } from "@pol/app-kit";
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { articleToRichHtml, articleToXArticlePayload, normalizePolishedArticleDeliverable } from "../src/article.ts";
@@ -369,10 +369,28 @@ test("post.polishArticle uses an already chosen personal AI source after the cit
       cut: false,
     };
   };
-  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc, ai: aiSvc } });
-  (device.ctx as { services?: { list: () => readonly { name: string; chosen?: string; active?: string }[] } }).services = {
-    list: () => [{ name: "ai", chosen: "personal-ai", active: "personal-ai" }],
-  };
+  const directory = cell<ServiceDirectorySnapshot>({
+    phase: "ready",
+    directoryMode: "authenticated",
+    authState: "authenticated",
+    did: ADA,
+    city: "did:zu:city",
+    ownerEpoch: 0,
+    credentialGeneration: 0,
+    services: ["agent", "ai"],
+    active: { agent: "city", ai: "personal-ai" },
+    updatedAt: NOW,
+  });
+  const device = start(
+    {
+      ...postApp,
+      apply(ctx: Parameters<typeof postApp.apply>[0]) {
+        ctx.provide("domain.services", directory);
+        postApp.apply(ctx);
+      },
+    },
+    { me: ADA, now: NOW, services: { agent: agentSvc, ai: aiSvc } },
+  );
   const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   const draftId = await articleDraft(model);

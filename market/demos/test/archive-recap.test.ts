@@ -1256,7 +1256,7 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
 
     const resumed = await model.commands.resume.run({ job: standaloneJob, seq: 3 });
     expect(resumed).toEqual({ ok: true, data: { job: standaloneJob, state: "queued" } });
-    expect(sayCalls).toEqual([{ job: standaloneJob, text: "/resume 3", soul: "" }]);
+    expect(sayCalls).toEqual([{ requestId: expect.any(String), job: standaloneJob, text: "/resume 3", soul: "" }]);
   } finally {
     device.dispose();
   }

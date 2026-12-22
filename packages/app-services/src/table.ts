@@ -1,4 +1,4 @@
-import { cell, refusal } from "@pol/app-kit";
+import { cell, classifyServiceFailure, refusal } from "@pol/app-kit";
 import { description as AI_SERVICE } from "@pol/contract/svc/ai";
 import type { description as quotaDescription } from "@pol/contract/svc/quota";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
@@ -10,6 +10,8 @@ import { servicesCommands } from "./commands.ts";
 import type {
   PersonalAiConfig,
   PersonalAiInput,
+  ServiceDirectoryInfo,
+  ServiceDirectorySnapshot,
   ServiceRow,
   Services,
   ServicesModel,
@@ -29,6 +31,31 @@ const ENV_AI_KEY = "POL_PERSONAL_AI_KEY";
 
 function bridgeOf(ctx: Context, platform: SocialPlatform): SvcBridge | undefined {
   return ctx.get(`svc.${platform}`) as SvcBridge | undefined;
+}
+
+function directoryInfoOf(raw: ServiceDirectorySnapshot | undefined): ServiceDirectoryInfo | undefined {
+  if (!raw) return undefined;
+  const hasObservation =
+    raw.services.length > 0 ||
+    Object.keys(raw.active).length > 0 ||
+    raw.phase !== "discovering" ||
+    raw.authState !== "anonymous" ||
+    raw.errorWord !== undefined;
+  if (!hasObservation) return undefined;
+  return {
+    phase: raw.phase,
+    directoryMode: raw.directoryMode,
+    authState: raw.authState,
+    ...(raw.did !== undefined ? { did: raw.did } : {}),
+    ...(raw.city !== undefined ? { city: raw.city } : {}),
+    ownerEpoch: raw.ownerEpoch,
+    credentialGeneration: raw.credentialGeneration,
+    services: [...raw.services],
+    active: { ...raw.active },
+    updatedAt: raw.updatedAt,
+    ...(raw.retryAt !== undefined ? { retryAt: raw.retryAt } : {}),
+    ...(raw.errorWord !== undefined ? { errorWord: raw.errorWord } : {}),
+  };
 }
 
 function readPersonalAi(ctx: Context): PersonalAiConfig | undefined {
@@ -162,20 +189,24 @@ export function servicesModel(ctx: Context): ServicesModel {
     const loose = variables.filter((v) => !v.plugins.some((p) => bySource.has(p))).map(keyOf);
     const hasSocial = rows.some((r) => (SOCIAL_PLATFORMS as readonly string[]).includes(r.name) && r.active !== undefined);
     const personalAi = readPersonalAi(ctx);
+    const directory = directoryInfoOf(ctx.services.directory?.());
     return {
       rows,
       cards,
       loose,
       ...(hasSocial ? { social: socialState } : {}),
       ...(personalAi ? { personalAi } : {}),
+      ...(directory ? { directory } : {}),
     };
   };
 
   const table = cell(read());
   let live = true;
+  const stopDirectory = ctx.services.directorySource?.subscribe(() => again());
   ctx.effect(
     () => () => {
       live = false;
+      stopDirectory?.();
       if (stopPersonalAi) {
         stopPersonalAi();
         stopPersonalAi = undefined;
@@ -193,13 +224,22 @@ export function servicesModel(ctx: Context): ServicesModel {
     const loose = same(now.loose, was.loose) ? was.loose : now.loose;
     const social = same(now.social, was.social) ? was.social : now.social;
     const personalAi = same(now.personalAi, was.personalAi) ? was.personalAi : now.personalAi;
-    if (rows !== was.rows || cards !== was.cards || loose !== was.loose || social !== was.social || personalAi !== was.personalAi) {
+    const directory = same(now.directory, was.directory) ? was.directory : now.directory;
+    if (
+      rows !== was.rows ||
+      cards !== was.cards ||
+      loose !== was.loose ||
+      social !== was.social ||
+      personalAi !== was.personalAi ||
+      directory !== was.directory
+    ) {
       table.set({
         rows,
         cards,
         loose,
         ...(social !== undefined ? { social } : {}),
         ...(personalAi !== undefined ? { personalAi } : {}),
+        ...(directory !== undefined ? { directory } : {}),
       });
     }
   };
@@ -238,8 +278,15 @@ export function servicesModel(ctx: Context): ServicesModel {
               }
             : {}),
         });
-      } catch {
-        next.push({ platform, on: false, broken: false, authKind: "password", queued: 0 });
+      } catch (err) {
+        const failure = classifyServiceFailure(err, { dispatched: true });
+        next.push({
+          platform,
+          on: false,
+          broken: failure.kind === "auth_expired",
+          authKind: platform === "bsky" ? "password" : "oauth",
+          queued: 0,
+        });
       }
     }
     if (!live || ctx.get("keys", false)?.did() !== did) return;
@@ -262,6 +309,7 @@ export function servicesModel(ctx: Context): ServicesModel {
   ctx.on("internal/service", (name) => {
     if (name.startsWith(SVC)) void settled();
   });
+  ctx.on("services/changed", () => void settled());
   void settled();
 
   ctx.on("env/changed", () => {
@@ -270,7 +318,15 @@ export function servicesModel(ctx: Context): ServicesModel {
     again();
   });
   ctx.on("keys/loaded", () => {
-    void ctx.env.syncFromDisk().then(again, again);
+    void ctx.env.syncFromDisk().then(
+      () => settled(),
+      () => settled(),
+    );
+  });
+  ctx.on("keys/unloaded", () => {
+    socialState = [];
+    syncPersonalAiOffer();
+    again();
   });
 
   const update = async <T>(change: () => T) => {
@@ -365,6 +421,7 @@ export function servicesModel(ctx: Context): ServicesModel {
           return off;
         },
       },
+      ...(ctx.services.directorySource ? { directory: ctx.services.directorySource } : {}),
     },
     commands,
   };

@@ -96,8 +96,9 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         close={close}
       />
     ) : null;
+  const workflowWaiting = snap.workflowReadiness !== undefined ? snap.workflowReadiness !== "ready" : Boolean(snap.waitingForWorkflow);
   const notice =
-    !panel && snap.city && !snap.waitingForWorkflow ? (
+    !panel && snap.city && !workflowWaiting ? (
       <WorkAttention
         key={JSON.stringify([snap.city, snap.me])}
         api={props.work}
@@ -133,7 +134,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
   const refresh = work?.workInbox;
   const onWake = work?.onWake;
   const cityId = snap.city;
-  const waiting = snap.waitingForWorkflow;
+  const waiting = snap.workflowReadiness !== undefined ? snap.workflowReadiness !== "ready" : Boolean(snap.waitingForWorkflow);
   useEffect(() => {
     if (!refresh || busy || !cityId) return;
     const request = ++generation.current;

@@ -2,6 +2,8 @@ import {
   type AppContext,
   assignable,
   cell,
+  classifyServiceFailure,
+  createServiceClient,
   derive,
   GARDEN_REVOKE_TYPE,
   type KeyedService,
@@ -11,6 +13,8 @@ import {
   notYet,
   type PAGE_SERVICES,
   resolveCityDid,
+  resolveServiceReadiness,
+  type SharedServiceClient,
   seatLinkKey,
   seatLock,
   seatPathOf,
@@ -91,7 +95,8 @@ type Optional =
   | (typeof SOCIAL_SERVICES)[number]
   | typeof SWITCH_SERVICE
   | typeof CONFIG_SERVICE
-  | typeof QUOTA_SERVICE;
+  | typeof QUOTA_SERVICE
+  | "domain.services";
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "random" | "data", Optional>;
 
 const WORDS: ReadonlySet<string> = new Set(["ok", "missing", "invalid", "empty", "unknown", "unreachable"]);
@@ -281,7 +286,7 @@ const missing = (what: string): Error => notYet(`pol has no ${what} yet`);
 async function signAct(ctx: Ctx, act: Act, localTown?: () => Promise<Town>): Promise<void> {
   const { did, me } = ctx.city.now();
   for (let attempt = 0; ; attempt++) {
-    if (attempt > 0) await ctx.city.refresh({ force: true }).catch(() => undefined);
+    if (attempt > 0) await ctx.city.refresh().catch(() => undefined);
     const town = attempt === 0 && localTown ? await localTown() : await readTown(ctx.store, did);
     const now = ctx.clock.now();
     const signing = me === undefined ? undefined : act(town, me, now);
@@ -299,7 +304,7 @@ async function signAct(ctx: Ctx, act: Act, localTown?: () => Promise<Town>): Pro
       });
       return;
     } catch (err) {
-      if (attempt > 0 || !(err instanceof Error && "word" in err && err.word === "stale")) throw err;
+      if (attempt > 0 || classifyServiceFailure(err, { dispatched: true }).word !== "stale") throw err;
     }
   }
 }
@@ -362,10 +367,46 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const slice = ctx.projections.register(embassyUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
+  const typedCityClients = {
+    "svc.ai": createServiceClient(ctx, "svc.ai"),
+    "svc.stt": createServiceClient(ctx, "svc.stt"),
+    "svc.art": createServiceClient(ctx, "svc.art"),
+    "svc.echo": createServiceClient(ctx, "svc.echo"),
+    "svc.link": createServiceClient(ctx, "svc.link"),
+    "svc.shot": createServiceClient(ctx, "svc.shot"),
+    "svc.geo": createServiceClient(ctx, "svc.geo"),
+    "svc.sola": createServiceClient(ctx, "svc.sola"),
+    "svc.live": createServiceClient(ctx, "svc.live"),
+  } as const;
+  const socialClients: { readonly [P in SocialPlatform]: SharedServiceClient<`svc.${P}`> } = {
+    x: createServiceClient(ctx, "svc.x"),
+    ins: createServiceClient(ctx, "svc.ins"),
+    fb: createServiceClient(ctx, "svc.fb"),
+    threads: createServiceClient(ctx, "svc.threads"),
+    bsky: createServiceClient(ctx, "svc.bsky"),
+    farcaster: createServiceClient(ctx, "svc.farcaster"),
+  };
+  const switchClient = createServiceClient(ctx, SWITCH_SERVICE);
+  const quotaClient = createServiceClient(ctx, QUOTA_SERVICE);
+  const isUntypedReady = (serviceKey: "svc.zutalk" | "svc.config"): boolean => {
+    const dirSource = ctx["domain.services"];
+    if (dirSource !== undefined) {
+      const dir = dirSource.getSnapshot();
+      return (
+        resolveServiceReadiness(dir, serviceKey.slice(4), dir === undefined ? { available: ctx[serviceKey] !== undefined } : undefined) ===
+        "ready"
+      );
+    }
+    return ctx[serviceKey] !== undefined;
+  };
+  const configBridge = () => (isUntypedReady(CONFIG_SERVICE) ? ctx[CONFIG_SERVICE] : undefined);
+
   const me = (): string => ctx.city.source.getSnapshot().me ?? "";
+  const isCitySvcReady = (name: (typeof CITY_SERVICES)[number]): boolean =>
+    name === "svc.zutalk" ? isUntypedReady("svc.zutalk") : typedCityClients[name].status().ready;
   const servicesNow = (): string[] => [
-    ...CITY_SERVICES.filter((name) => ctx[name] !== undefined).map((name) => name.slice(4)),
-    ...(SOCIAL_SERVICES.some((name) => ctx[name] !== undefined) ? ["social"] : []),
+    ...CITY_SERVICES.filter(isCitySvcReady).map((name) => name.slice(4)),
+    ...(SOCIAL_PLATFORMS.some((platform) => socialClients[platform].status().ready) ? ["social"] : []),
   ];
   const servicesCell = cell<readonly string[]>(servicesNow());
 
@@ -420,7 +461,13 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     return fromTown !== did ? fromTown : resolveCityDid(ctx.city.source.getSnapshot(), did);
   };
   const quota = quotaOf(
-    ctx,
+    {
+      get [QUOTA_SERVICE]() {
+        return quotaClient.bridge();
+      },
+      store: ctx.store,
+      clock: ctx.clock,
+    },
     () => ctx.city.source.getSnapshot().did,
     me,
     () => standing().coordinator,
@@ -429,7 +476,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
 
   const bridgeOf = (kind: string): KeyedService => {
     const service = KINDS[kind as keyof typeof KINDS];
-    const bridge: KeyedService | undefined = service ? ctx[service] : undefined;
+    const bridge: KeyedService | undefined = service ? typedCityClients[service].bridge() : undefined;
     if (!bridge) throw new Error("This server doesn’t offer this service.");
     return bridge;
   };
@@ -439,7 +486,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     const next: Record<string, EmbassyKey> = {};
     await Promise.all(
       Object.entries(KINDS).map(async ([kind, service]) => {
-        const bridge: KeyedService | undefined = ctx[service];
+        const bridge: KeyedService | undefined = typedCityClients[service].bridge();
         if (!bridge) return;
         try {
           const fresh = keyOf(await bridge.call("state", {}));
@@ -461,8 +508,8 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     if (!standing().coordinator) return;
     const next: Record<string, readonly EmbassyAppKey[]> = {};
     await Promise.all(
-      Object.entries(APPS).map(async ([platform, service]) => {
-        const bridge = ctx[service];
+      (Object.keys(APPS) as (keyof typeof APPS)[]).map(async (platform) => {
+        const bridge = socialClients[platform].bridge();
         if (!bridge) return;
         try {
           next[platform] = appKeysOf(await bridge.call("keys", {}));
@@ -474,7 +521,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
 
   const readSwitches = async (): Promise<void> => {
     if (!standing().coordinator) return;
-    const bridge = ctx[SWITCH_SERVICE];
+    const bridge = switchClient.bridge();
     if (!bridge) {
       switchCell.set([]);
       return;
@@ -490,7 +537,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     const fresh: EmbassySocialAccount[] = [];
     await Promise.all(
       SOCIAL_PLATFORMS.map(async (platform) => {
-        const bridge = ctx[SOCIAL_BRIDGES[platform]];
+        const bridge = socialClients[platform].bridge();
         if (!bridge) return;
         try {
           const got = await bridge.call("state", {});
@@ -530,7 +577,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const p = cfg.providers.find((item) => item.id === kind);
       if (!p) continue;
       const cur = prev[kind];
-      if (!cur && ctx[KINDS[kind as keyof typeof KINDS]] === undefined) continue;
+      if (!cur && !typedCityClients[KINDS[kind as keyof typeof KINDS]].status().ready) continue;
       if (!force && cur && p.at < cur.at && p.status === "unknown") continue;
       next[kind] = {
         ...(cur?.model !== undefined ? { model: cur.model } : {}),
@@ -547,7 +594,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
 
   const readConfig = async (): Promise<void> => {
     if (!standing().coordinator) return;
-    const bridge = ctx[CONFIG_SERVICE];
+    const bridge = configBridge();
     if (!bridge) {
       configCell.set(undefined);
       return;
@@ -574,7 +621,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
   const keyed: ReadonlySet<string> = new Set(Object.values(KINDS).map((s) => s.slice(4)));
   const platforms: ReadonlySet<string> = new Set(Object.values(APPS).map((s) => s.slice(4)));
   const socialNames: ReadonlySet<string> = new Set(Object.keys(SOCIAL_BRIDGES));
-  const stopHearing = ctx.on?.("services/changed", (name) => {
+  const onServiceChanged = (name: string): void => {
     servicesCell.set(servicesNow());
     if (!keysAsked) return;
     if (keyed.has(name)) void readKeys().catch(() => undefined);
@@ -583,8 +630,26 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     if (name === SWITCH_SERVICE.slice(4)) void readSwitches().catch(() => undefined);
     if (name === CONFIG_SERVICE.slice(4)) void readConfig().catch(() => undefined);
     if (name === QUOTA_SERVICE.slice(4)) void quota.read().catch(() => undefined);
-  });
-  if (stopHearing) ctx.effect(() => stopHearing, "embassy.services");
+  };
+  ctx.effect(() => {
+    const stops: (() => void)[] = [];
+    const stopHearing = ctx.on?.("services/changed", onServiceChanged);
+    if (stopHearing) stops.push(stopHearing);
+    const stopDomain = ctx["domain.services"]?.subscribe(() => {
+      servicesCell.set(servicesNow());
+      if (!keysAsked) return;
+      void readKeys().catch(() => undefined);
+      void readApps().catch(() => undefined);
+      void readSocialAccounts().catch(() => undefined);
+      void readSwitches().catch(() => undefined);
+      void readConfig().catch(() => undefined);
+      void quota.read().catch(() => undefined);
+    });
+    if (stopDomain) stops.push(stopDomain);
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, "embassy.services");
   const stopKeys = embassy.subscribe(maybeReadKeys);
   ctx.effect(() => stopKeys, "embassy.city");
   void localReady(slice).then(maybeReadKeys, () => undefined);
@@ -817,8 +882,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async setAppKeys(platform, values) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
-      const service = APPS[platform as keyof typeof APPS];
-      const bridge = service ? ctx[service] : undefined;
+      const bridge = platform in APPS ? socialClients[platform as keyof typeof APPS].bridge() : undefined;
       if (!bridge) throw new Error("This server doesn’t offer this service.");
       for (const [name, key] of Object.entries(values)) {
         const got = await bridge.call("key", { name, key });
@@ -829,7 +893,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async setProviderCredentials(provider, values) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can set up keys.");
-      const bridge = ctx[CONFIG_SERVICE];
+      const bridge = configBridge();
       if (bridge) {
         const got = await bridge.call("set-key", { provider, values: { ...values } });
         const parsed = parseConfigState(got);
@@ -843,8 +907,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         return;
       }
       const platform = provider === "neynar" ? "farcaster" : provider;
-      const service = APPS[platform as keyof typeof APPS];
-      const appBridge = service ? ctx[service] : undefined;
+      const appBridge = platform in APPS ? socialClients[platform as keyof typeof APPS].bridge() : undefined;
       if (!appBridge) throw new Error("This host does not run the unified configuration service yet");
       const mapped = provider === "neynar" ? { apiKey: values.key ?? "" } : values;
       for (const [name, key] of Object.entries(mapped)) {
@@ -855,7 +918,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async probeProvider(provider) {
       await load();
       if (!standing().coordinator) return;
-      const bridge = ctx[CONFIG_SERVICE];
+      const bridge = configBridge();
       if (bridge) {
         const got = await bridge.call("state", { check: true, provider });
         const parsed = parseConfigState(got);
@@ -876,7 +939,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async setRoutes(input) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can edit model routing");
-      const bridge = ctx[CONFIG_SERVICE];
+      const bridge = configBridge();
       if (!bridge) throw new Error("This host does not provide the unified configuration service");
       const toMap = (t: ModelTarget): ValueMap => ({ provider: t.provider, model: t.model, ...(t.zdr ? { zdr: true } : {}) });
       const profilesMap: Record<string, ValueMap> = {};
@@ -917,7 +980,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async saveCustomProvider(input) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can configure custom endpoints");
-      const bridge = ctx[CONFIG_SERVICE];
+      const bridge = configBridge();
       if (!bridge) throw new Error("This host does not provide the unified configuration service");
       const got = await bridge.call("save-custom", {
         id: input.id,
@@ -931,7 +994,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async removeCustomProvider(id) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can remove custom endpoints");
-      const bridge = ctx[CONFIG_SERVICE];
+      const bridge = configBridge();
       if (!bridge) throw new Error("This host does not provide the unified configuration service");
       const got = await bridge.call("remove-custom", { id });
       configCell.set(parseConfigState(got));
@@ -939,10 +1002,10 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async setService(id, on) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can turn this city’s services on or off.");
-      const bridge = ctx[SWITCH_SERVICE];
+      const bridge = switchClient.bridge();
       if (!bridge) throw new Error("This server doesn’t offer this service.");
       const got = await bridge.call("set", { id, on }).catch((err: unknown): never => {
-        if (err === null || typeof err !== "object" || !("word" in err) || err.word !== "unready") throw err;
+        if (classifyServiceFailure(err, { dispatched: true }).word !== "unready") throw err;
         throw Object.assign(new Error(id === "shot" ? NO_BROWSER : NOT_STARTED), { word: "unready" });
       });
       switchCell.set(switchesOf(got));
@@ -967,7 +1030,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async startSocialAuth(platform, returnTo) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
-      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      const bridge = socialClients[platform].bridge();
       if (!bridge) throw new Error("This server doesn’t offer this service.");
       const got = await bridge.call("auth", { owner: "city", returnTo });
       return {
@@ -980,7 +1043,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async createSocialConnectLink(platform, origin) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
-      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      const bridge = socialClients[platform].bridge();
       if (!bridge) throw new Error("This server doesn’t offer this service.");
       const got = await bridge.call("auth", { owner: "city", returnTo: HANDOFF_RETURN });
       if (!got.state) throw new Error("Set this platform’s application credentials under API Keys first.");
@@ -992,7 +1055,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async connectSocialAccount(platform, input) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
-      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      const bridge = socialClients[platform].bridge();
       if (!bridge) throw new Error("This server doesn’t offer this service.");
       await bridge.call("login", {
         kind: platform === "farcaster" ? "signer" : "password",
@@ -1008,7 +1071,7 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
     async disconnectSocialAccount(platform, account) {
       await load();
       if (!standing().coordinator) throw new Error("Only coordinators can manage city social accounts.");
-      const bridge = ctx[SOCIAL_BRIDGES[platform]];
+      const bridge = socialClients[platform].bridge();
       if (!bridge) throw new Error("This server doesn’t offer this service.");
       await bridge.call("logout", { owner: "city", account });
       const { did } = ctx.city.source.getSnapshot();
