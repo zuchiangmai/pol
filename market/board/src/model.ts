@@ -61,6 +61,21 @@ function isBoardOutboxMeta(value: ValueMap): value is BoardOutboxMeta {
   return typeof value.actionJson === "string" && value.actionJson.length > 0;
 }
 
+function isRetryablePendingDelivery(delivery: string): boolean {
+  return delivery === "unknown" || delivery === "unsent";
+}
+
+function isPermanentResendRejection(error: unknown): boolean {
+  if (isServiceScopeChangedError(error)) return false;
+  const classified = classifyServiceFailure(error, { dispatched: true });
+  return (
+    classified.definiteRejection &&
+    classified.kind !== "rate_limited" &&
+    classified.kind !== "auth_expired" &&
+    classified.kind !== "preflight_offline"
+  );
+}
+
 function isCoordinator(ctx: BoardContext): boolean {
   const city = ctx.city as BoardContext["city"] | undefined;
   const c = city?.now();
@@ -131,6 +146,12 @@ export function boardModel(ctx: BoardContext): BoardModel {
     | undefined;
   const cachedRecoveredBoards = new Map<string, BoardSnapshot>();
   const unackedRecovered = new Map<string, UnackedRecovery>();
+
+  function clearUnackedForScope(targetScope: string): void {
+    for (const [k, v] of [...unackedRecovered.entries()]) {
+      if (v.scope === targetScope) unackedRecovered.delete(k);
+    }
+  }
 
   function clearScopeCaches(keepScope?: string): void {
     if (!keepScope) {
@@ -241,6 +262,7 @@ export function boardModel(ctx: BoardContext): BoardModel {
             if (!current() || `${result.board.city}/${result.board.me}` !== scope) {
               return refused("forbidden", "Your access changed. Open City Board again.");
             }
+            clearUnackedForScope(scope);
             if (serial > applied) {
               applied = serial;
               state.set({ scope, board: result.board });
@@ -283,11 +305,16 @@ export function boardModel(ctx: BoardContext): BoardModel {
         let boardResult: BoardSnapshot | undefined;
 
         if (!explicitKey) {
-          const pendingUnknown = outbox.entries(scope).find((entry) => entry.delivery === "unknown" && entry.payloadHash === payloadHash);
+          const pendingUnknown = outbox
+            .entries(scope)
+            .find((entry) => isRetryablePendingDelivery(entry.delivery) && entry.payloadHash === payloadHash);
           if (pendingUnknown) {
             const reconciled = await outbox.retry(scope, pendingUnknown.requestId, handlersFor(scope));
             if (!current()) return refused("forbidden", "Your access changed.");
             if (reconciled.error !== undefined && reconciled.status !== "accepted") {
+              if (reconciled.resent && isPermanentResendRejection(reconciled.error)) {
+                await outbox.dismiss(scope, pendingUnknown.requestId);
+              }
               throw reconciled.error;
             }
             if (reconciled.status === "accepted") {
@@ -311,10 +338,13 @@ export function boardModel(ctx: BoardContext): BoardModel {
           if (existingByKey && existingByKey.payloadHash !== payloadHash) {
             return refused("conflict", "Idempotency key already used with different input.");
           }
-          if (existingByKey && existingByKey.delivery === "unknown") {
+          if (existingByKey && isRetryablePendingDelivery(existingByKey.delivery)) {
             const reconciled = await outbox.retry(scope, explicitKey, handlersFor(scope));
             if (!current()) return refused("forbidden", "Your access changed.");
             if (reconciled.error !== undefined && reconciled.status !== "accepted") {
+              if (reconciled.resent && isPermanentResendRejection(reconciled.error)) {
+                await outbox.dismiss(scope, explicitKey);
+              }
               throw reconciled.error;
             }
             if (reconciled.status === "accepted") {
@@ -356,6 +386,7 @@ export function boardModel(ctx: BoardContext): BoardModel {
         if (!current() || `${boardResult.city}/${boardResult.me}` !== scope) {
           return refused("forbidden", "Your access changed. Open City Board again.");
         }
+        clearUnackedForScope(scope);
         if (serial > applied) {
           applied = serial;
           state.set({ scope, board: boardResult });
@@ -391,7 +422,7 @@ export function boardModel(ctx: BoardContext): BoardModel {
         if (!stillActive()) return;
         const unknownBefore = new Map<string, OutboxEntry<BoardOutboxMeta>>();
         for (const entry of outbox.entries(targetScope)) {
-          if (entry.delivery === "unknown") unknownBefore.set(entry.requestId, entry);
+          if (isRetryablePendingDelivery(entry.delivery)) unknownBefore.set(entry.requestId, entry);
         }
         if (unknownBefore.size > 0) {
           const outcomes = await outbox.reconcile<ActValue>(targetScope, handlersFor(targetScope));
@@ -414,6 +445,8 @@ export function boardModel(ctx: BoardContext): BoardModel {
                   appliedFromOutbox = true;
                 }
               }
+            } else if (outcome.resent && outcome.error !== undefined && isPermanentResendRejection(outcome.error)) {
+              await outbox.dismiss(targetScope, outcome.requestId);
             }
           }
         }

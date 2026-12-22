@@ -516,11 +516,9 @@ export function HomeComposer({
             ...local,
           });
       if (!res.ok) {
-        if (res.error.code !== "outcome_unknown" || files.length > 0) {
+        if (res.error.code !== "outcome_unknown") {
           uiActions.restoreDraft(owner, sentDraft);
-          if (res.error.code !== "outcome_unknown") {
-            toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
-          }
+          toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
         } else if (garden) {
           setGarden(undefined);
         }
@@ -572,8 +570,12 @@ export function HomeComposer({
   const showStop = Boolean(activeForCurrentBot && isRunning);
   const showSend = !showStop || hasMessage;
   const hasComposerDraft = Boolean(ui.draft.trim() || ui.attachments.length > 0);
-  const hasUncertainPending = Boolean(snap.pendingSubmissions?.some((s) => s.delivery === "unknown"));
-  const failedPending = snap.pendingSubmissions?.findLast((s) => s.delivery === "unsent" || s.delivery === "rejected");
+  const isNotDeliveredPending = (s: { readonly delivery: string; readonly errorCode?: string | undefined }): boolean =>
+    s.delivery === "unsent" && (!s.errorCode || s.errorCode === "not_delivered");
+  const hasUncertainPending = Boolean(snap.pendingSubmissions?.some((s) => s.delivery === "unknown" || isNotDeliveredPending(s)));
+  const failedPending = snap.pendingSubmissions?.findLast(
+    (s) => s.delivery === "rejected" || (s.delivery === "unsent" && !isNotDeliveredPending(s)),
+  );
   const readinessAlert =
     snap.readiness === "auth_expired" || snap.readiness === "forbidden" || snap.readiness === "unavailable" ? snap.readiness : undefined;
 

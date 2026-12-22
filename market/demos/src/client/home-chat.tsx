@@ -368,6 +368,8 @@ interface HomeChatStageProps {
   readonly answer: DemosFace["answer"];
   readonly resume: DemosFace["resume"];
   readonly steer: DemosFace["steer"];
+  readonly retrySubmission?: DemosFace["retrySubmission"];
+  readonly dismissSubmission?: DemosFace["dismissSubmission"];
   readonly learning?: DemosFace["learning"];
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly toggleDrafts: ToggleDrafts;
@@ -412,6 +414,8 @@ export function HomeChatStage({
   answer,
   resume,
   steer,
+  retrySubmission,
+  dismissSubmission,
   learning,
   saveRoutine,
   toggleDrafts,
@@ -630,24 +634,45 @@ export function HomeChatStage({
     (activeForCurrentBot && activeForCurrentBot.state !== "done" && recoveryFor(activeForCurrentBot).kind !== "retry") ||
     turns.filter((turn) => turn.kind === "user").length > 1;
   const latestMessage = turns.findLast((turn) => turn.kind === "assistant" || turn.kind === "user");
-  const latestUserText = useMemo(() => {
-    const lastUser = rows.findLast((r) => r.turn.kind === "user");
-    return lastUser?.turn.kind === "user" ? lastUser.turn.text : undefined;
-  }, [rows]);
-  const uncertainSubmissions = useMemo(
-    () =>
-      (snap.pendingSubmissions ?? []).filter(
-        (sub) =>
-          sub.delivery === "unknown" &&
-          (sub.operation === "agent.start" || sub.operation === "agent.say") &&
-          Boolean(sub.text) &&
-          sub.text !== preview?.text &&
-          !pendingForBot.some((p) => p.text === sub.text) &&
-          sub.text !== latestUserText &&
-          !(ui.attachments.length > 0 && (ui.draft.trim() === "" || ui.draft.trim() === sub.text)),
-      ),
-    [snap.pendingSubmissions, preview?.text, pendingForBot, latestUserText, ui.attachments.length, ui.draft],
-  );
+  const uncertainSubmissions = useMemo(() => {
+    const visibleTasks = new Map<string, DemosTaskDetail>();
+    if (activeForCurrentBot) visibleTasks.set(activeForCurrentBot.job, activeForCurrentBot);
+    for (const row of rows) visibleTasks.set(row.task.job, row.task);
+    const committedRequestIds = new Set<string>();
+    for (const task of visibleTasks.values()) {
+      for (const ev of task.events) {
+        if (ev.requestId) committedRequestIds.add(ev.requestId);
+      }
+    }
+    return (snap.pendingSubmissions ?? []).filter((sub) => {
+      if (sub.operation !== "agent.start" && sub.operation !== "agent.say") return false;
+      if (sub.delivery !== "unknown" && !(sub.delivery === "unsent" && (!sub.errorCode || sub.errorCode === "not_delivered"))) return false;
+      if (!sub.text && !(sub.attachments && sub.attachments.length > 0)) return false;
+      if (committedRequestIds.has(sub.requestId)) return false;
+      if (sub.delivery === "unknown" && pendingForBot.some((p) => p.text === (sub.text ?? "") && p.afterSeq === (sub.afterSeq ?? 0))) {
+        return false;
+      }
+      if (sub.operation === "agent.start" && (visibleTasks.has(sub.requestId) || (sub.job !== undefined && visibleTasks.has(sub.job)))) {
+        return false;
+      }
+      if (sub.operation === "agent.say" && sub.delivery === "unknown" && sub.job && sub.afterSeq !== undefined) {
+        const targetTask = visibleTasks.get(sub.job);
+        const afterSeq = sub.afterSeq;
+        if (
+          targetTask?.events.some(
+            (ev) =>
+              !ev.requestId &&
+              ev.seq > afterSeq &&
+              (ev.kind === "user" || ev.kind === "steer") &&
+              parseEventJson(ev.data)?.text === sub.text,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [snap.pendingSubmissions, activeForCurrentBot, rows, pendingForBot]);
 
   const timing = useTurnTiming(activeForCurrentBot, latestMessage, dispatch, steer);
   const startMessage: DemosFace["dispatch"] = (input) => send(input.ask, input, timing.dispatch(input));
@@ -1505,8 +1530,8 @@ export function HomeChatStage({
           )}
           {handoffs}
           {uncertainSubmissions.map((sub) => (
-            <div key={sub.requestId} className="dm-user-wrap" data-delivery="unknown">
-              {userBubble(sub.text ?? "", { attachments: [], localContext: false })}
+            <div key={sub.requestId} className="dm-user-wrap" data-delivery={sub.delivery}>
+              {userBubble(sub.text ?? "", { attachments: sub.attachments ?? [], localContext: sub.localContext === true })}
               <div className="dm-acts">
                 <span role="status" className="dm-work-sub">
                   {t(deliveryStatusCopy(sub, snap.readiness))}
@@ -1516,8 +1541,16 @@ export function HomeChatStage({
                   className="dm-mini-link"
                   disabled={snap.busy || snap.mode === "none"}
                   onClick={() => {
+                    if (retrySubmission) {
+                      void retrySubmission(sub.requestId).then((res) => {
+                        if (!res.ok && res.error.code !== "outcome_unknown") {
+                          toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send message. Try again."))), true);
+                        }
+                      });
+                      return;
+                    }
                     if (sub.operation === "agent.say" && sub.job) {
-                      void steer({ job: sub.job, text: sub.text ?? "" });
+                      void steer({ job: sub.job, text: sub.text ?? "", idempotencyKey: sub.requestId });
                     } else {
                       void dispatch({
                         ask: sub.text ?? "",
@@ -1530,6 +1563,18 @@ export function HomeChatStage({
                 >
                   {t("Retry")}
                 </button>
+                {dismissSubmission ? (
+                  <button
+                    type="button"
+                    className="dm-mini-link"
+                    disabled={snap.busy}
+                    onClick={() => {
+                      void dismissSubmission(sub.requestId);
+                    }}
+                  >
+                    {t("Dismiss")}
+                  </button>
+                ) : null}
               </div>
             </div>
           ))}

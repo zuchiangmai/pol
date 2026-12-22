@@ -158,6 +158,8 @@ export function apply(ctx: Context): void {
     work: panelCache.work,
     groupChat: raw.groupChat,
     learning: raw.learning,
+    ...(raw.retrySubmission ? { retrySubmission: (requestId: string) => raw.retrySubmission!(requestId, uiLanguage()) } : {}),
+    ...(raw.dismissSubmission ? { dismissSubmission: raw.dismissSubmission } : {}),
     configure: cmds.configure,
     saveBot: cmds.saveBot,
     open: (job, output) => cmds.open({ job, ...(output !== undefined ? { output } : {}) }),

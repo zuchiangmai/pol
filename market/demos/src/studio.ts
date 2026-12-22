@@ -11,11 +11,13 @@ import {
   formatOutboxScope,
   hashCommandInput,
   newRequestId,
+  normalizeStreamEvents,
   recapSource,
   type ServiceReadinessState,
 } from "@pol/app-kit";
+import type { description as agentDescription } from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
-import { sha256, toHex, utf8 } from "@pol/zu";
+import { type Args, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
 import { watchAgentEvents } from "./agent-events.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
@@ -335,6 +337,46 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const outbox = createReliableOutbox<DemosOutboxMeta>(ctx, {
     storeType: LOCAL_RECEIPTS_STORE_TYPE,
   });
+  const MAX_WIRE_META_BYTES = 24_576;
+  const MAX_IN_MEMORY_WIRE_ITEMS = 64;
+  const inMemoryWirePayloads = new Map<string, Record<string, unknown>>();
+  const rememberInMemoryWire = (scope: string, requestId: string, payload: Record<string, unknown>): void => {
+    const key = `${scope}\0${requestId}`;
+    if (inMemoryWirePayloads.has(key)) inMemoryWirePayloads.delete(key);
+    while (inMemoryWirePayloads.size >= MAX_IN_MEMORY_WIRE_ITEMS) {
+      const oldest = inMemoryWirePayloads.keys().next().value;
+      if (oldest === undefined) break;
+      inMemoryWirePayloads.delete(oldest);
+    }
+    inMemoryWirePayloads.set(key, payload);
+  };
+  const clearPendingTracking = (scope: string, requestId: string): void => {
+    inMemoryWirePayloads.delete(`${scope}\0${requestId}`);
+  };
+  const buildWireRetryMeta = (scope: string, requestId: string, wirePayload: Record<string, unknown>): Record<string, string | boolean> => {
+    const fullJson = JSON.stringify(wirePayload);
+    if (utf8(fullJson).byteLength <= MAX_WIRE_META_BYTES) {
+      return { wireJson: fullJson };
+    }
+    const { pluginSchemas: _schemas, ...withoutSchemas } = wirePayload;
+    const noSchemasJson = JSON.stringify(withoutSchemas);
+    if (utf8(noSchemasJson).byteLength <= MAX_WIRE_META_BYTES) {
+      return { wireJson: noSchemasJson, omittedPluginSchemas: true };
+    }
+    rememberInMemoryWire(scope, requestId, wirePayload);
+    const { attachments: _att, projectContext: _pc, interactionContext: _ic, articleStyles: _as, ...slim } = withoutSchemas;
+    const slimJson = JSON.stringify(slim);
+    if (utf8(slimJson).byteLength <= MAX_WIRE_META_BYTES) {
+      return {
+        wireJson: slimJson,
+        ...(wirePayload.pluginSchemas !== undefined ? { omittedPluginSchemas: true } : {}),
+      };
+    }
+    return {};
+  };
+  const safeMetaText = (raw: string): string => (utf8(raw).byteLength <= 4_096 ? raw : raw.slice(0, 1_024));
+  const isRetryableOutboxDelivery = (entry: { readonly delivery: string; readonly errorCode?: string | undefined }): boolean =>
+    entry.delivery === "unknown" || (entry.delivery === "unsent" && (!entry.errorCode || entry.errorCode === "not_delivered"));
   const cardQueue = interactionQueue();
   let identity: string | undefined;
   let revisionId = 0;
@@ -399,7 +441,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const jobScope = formatOutboxScope(cityDid, owner, `job:${remote.job}`);
       for (const ev of events) {
         if (typeof ev.requestId !== "string" || ev.requestId === "") continue;
-        if (botScope) await outbox.observeEcho(botScope, ev.requestId, exec, receipt);
+        if (botScope) {
+          clearPendingTracking(botScope, ev.requestId);
+          await outbox.observeEcho(botScope, ev.requestId, exec, receipt);
+        }
+        clearPendingTracking(jobScope, ev.requestId);
         await outbox.observeEcho(jobScope, ev.requestId, exec, receipt);
       }
     },
@@ -1024,12 +1070,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           const metaJob =
             typeof entry.meta.job === "string" ? entry.meta.job : typeof entry.receipt?.job === "string" ? entry.receipt.job : undefined;
           const metaText = typeof entry.meta.text === "string" ? entry.meta.text : undefined;
+          const metaAfterSeq = typeof entry.meta.afterSeq === "number" ? entry.meta.afterSeq : undefined;
+          const metaAttachments = Array.isArray(entry.meta.attachmentNames)
+            ? entry.meta.attachmentNames.filter((n): n is string => typeof n === "string" && n.length > 0)
+            : undefined;
           return {
             requestId: entry.requestId,
             operation: entry.operation,
             bot: typeof entry.meta.bot === "string" ? entry.meta.bot : activeBot.id,
             ...(metaJob ? { job: metaJob } : {}),
             ...(metaText !== undefined ? { text: metaText } : {}),
+            ...(metaAfterSeq !== undefined ? { afterSeq: metaAfterSeq } : {}),
+            ...(metaAttachments && metaAttachments.length > 0 ? { attachments: metaAttachments } : {}),
+            ...(entry.meta.localContext === true ? { localContext: true } : {}),
             delivery: entry.delivery,
             execution: entry.execution,
             ...(entry.errorCode ? { errorCode: entry.errorCode } : {}),
@@ -1377,24 +1430,38 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const check = agentCheck;
     const cached = localState.getSnapshot().byJob.get(job);
     const live = agent.watch && subscriptions.has(job) && cached?.events;
-    const after = live && live.length === eventCursor(live) && !live.some((e) => e.kind === "routine") ? live.length : 0;
+    let after = live && live.length === eventCursor(live) && !live.some((e) => e.kind === "routine") ? live.length : 0;
     let remoteFailed = false;
-    const remote = await agent.call("get", { job, after }).catch(() => {
+    let remote = await agent.call("get", { job, after }).catch(() => {
       remoteFailed = true;
       return undefined;
     });
+    if (after > 0 && remote && remote.job === job && normalizeStreamEvents(remote.events, after).hasGap) {
+      const full = await agent.call("get", { job, after: 0 }).catch(() => {
+        remoteFailed = true;
+        return undefined;
+      });
+      if (!full) {
+        if (remoteFailed) pendingWorkFailed = true;
+        return localState.getSnapshot().byJob.get(job);
+      }
+      after = 0;
+      remote = full;
+    }
     if (remoteFailed) pendingWorkFailed = true;
     const local = localState.getSnapshot();
     if (disposed || revision !== revisionId || check !== agentCheck || local.deletedJobs.has(job)) return;
     const latest = local.byJob.get(job);
     if (!current() || !remote || remote.job !== job || remote.owner !== ctx.city.source.getSnapshot().me) return latest;
-    const events = eventBatch(remote.events, after);
-    const received = remote.events.length ? eventCursor(events) : after;
-    if (agent.watch && subscriptions.has(job) && received !== after + events.length) return latest;
+    const batch = normalizeStreamEvents(remote.events, after);
+    const events = batch.events;
+    const maxRemoteSeq = remote.events.reduce((max, ev) => Math.max(max, Number(ev.seq) || 0), 0);
+    const received = remote.events.length > 0 ? (events.length > 0 ? batch.nextCursor : maxRemoteSeq) : after;
+    const accepted = eventCursor(latest?.events);
+    if (remote.events.length > 0 && received < accepted) return latest;
     if (latest !== cached || (agent.watch && subscriptions.has(job))) {
       if (!latest || !needsWatch(latest)) return latest;
-      const cursor = eventCursor(latest.events);
-      if (cursor < after || received < cursor || (received === cursor && needsWatch(remote))) return latest;
+      if (accepted < after || received < accepted || (received === accepted && needsWatch(remote))) return latest;
     }
     if (!needsWatch(remote)) subscriptions.cancel(job);
     const detail = await applyRemoteSnapshot(job, { ...remote, events }, after > 0);
@@ -1552,11 +1619,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (scopes.size === 0) return;
     for (const scope of scopes) {
       if (disposed || check !== agentCheck) return;
-      await outbox
+      const outcomes = await outbox
         .reconcile<Record<string, string | number>>(scope, {
           lookupReceipt: async (entry) => {
             if (entry.operation === "agent.start") {
-              const probe = await probeAgentReceipt(agent, entry.requestId);
+              const probe = await probeAgentReceipt(agent, entry.requestId, { throwOnUnsupported: true });
               if (probe.supported && probe.found) {
                 const job = probe.job;
                 const stateName = probe.state ?? "done";
@@ -1579,19 +1646,25 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               entry.operation === "agent.stop" ||
               entry.operation === "agent.restore"
             ) {
-              return lookupAgentJobMutationReceipt({
+              return (await lookupAgentJobMutationReceipt({
                 agent,
                 entry,
                 onSnapshot: async (jobId, remote, appendEvents) => {
                   if (disposed || check !== agentCheck) return;
                   await applyRemoteSnapshot(jobId, remote, appendEvents);
                 },
-              }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<Record<string, string | number>>>;
+              })) as import("@pol/app-kit").OutboxReceiptLookupResult<Record<string, string | number>>;
             }
             return { found: false };
           },
         })
         .catch(() => undefined);
+      if (!outcomes || disposed || check !== agentCheck) continue;
+      for (const outcome of outcomes) {
+        if (outcome.status === "accepted") {
+          inMemoryWirePayloads.delete(`${scope}\0${outcome.requestId}`);
+        }
+      }
     }
   };
 
@@ -2345,6 +2418,37 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     const project = selectedProject(snap.learning, botId);
     const sameProject = () => selectedProject(state.getSnapshot().learning, botId)?.id === project?.id;
+    if (options.idempotencyKey) {
+      const botScopeCheck = formatOutboxScope(auth.cityDid, auth.me, `bot:${botId}`);
+      await outbox.loadScope(botScopeCheck);
+      const candidateId =
+        project && !options.idempotencyKey.startsWith(`dmp_${project.id}_`)
+          ? `dmp_${project.id}_${hashCommandInput({ id: options.idempotencyKey })}`
+          : options.idempotencyKey;
+      const pendingMatch = outbox.getEntry(botScopeCheck, candidateId);
+      if (
+        pendingMatch &&
+        pendingMatch.operation === "agent.start" &&
+        isRetryableOutboxDelivery(pendingMatch) &&
+        pendingMatch.meta.text === options.ask &&
+        options.attachments === undefined
+      ) {
+        const replayed = await retrySubmission(pendingMatch.requestId, options.uiLang);
+        if (!replayed.ok) return replayed;
+        return {
+          ok: true,
+          data: {
+            job: replayed.data.job,
+            bot: botId,
+            state: replayed.data.state,
+            mode: "agent",
+            owner,
+            scope: targetScope,
+            role,
+          },
+        };
+      }
+    }
     if (options.fromJob && !canContinueProject(project, jobGrants.get(options.fromJob)?.projectId, options.fromJob)) return changedTask();
     const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
     const clientNonce = `ps_${hexId(ctx.random.bytes(8))}`;
@@ -2478,12 +2582,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const existingEntryForExplicit = explicitWireId !== undefined ? outbox.getEntry(botScope, explicitWireId) : undefined;
       const existingUnknown =
         explicitWireId !== undefined
-          ? existingEntryForExplicit?.delivery === "unknown" && existingEntryForExplicit.payloadHash === expectedHash
+          ? existingEntryForExplicit &&
+            isRetryableOutboxDelivery(existingEntryForExplicit) &&
+            existingEntryForExplicit.payloadHash === expectedHash
             ? existingEntryForExplicit
             : undefined
           : outbox
               .entries(botScope)
-              .find((e) => e.operation === "agent.start" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+              .find((e) => e.operation === "agent.start" && isRetryableOutboxDelivery(e) && e.payloadHash === expectedHash);
 
       const baseId =
         explicitBaseId ??
@@ -2505,18 +2611,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         existingUnknown?.requestId ?? explicitWireId ?? (project ? `dmp_${project.id}_${hashCommandInput({ id: baseId })}` : baseId);
       wireId = resolvedWireId;
 
+      const startWireBase = {
+        ...request,
+        ...(replyMode ? { replyMode } : {}),
+      };
       const sendStart = (id: string) =>
         agent.call("start", {
           id,
           requestId: id,
-          ...request,
-          ...(replyMode ? { replyMode } : {}),
+          ...startWireBase,
           ...(options.uiLang ? { uiLang: options.uiLang } : {}),
         });
       type StartReply = Awaited<ReturnType<typeof sendStart>>;
 
       let started: StartReply | undefined;
       if (existingUnknown) {
+        clearPendingTracking(botScope, resolvedWireId);
         const retried = await outbox.retry<StartReply>(botScope, resolvedWireId, {
           lookupReceipt: async (entry) => {
             const probe = await probeAgentReceipt(agent, entry.requestId);
@@ -2545,6 +2655,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
         started = retried.value ?? (retried.receipt as StartReply | undefined);
       } else {
+        const wireMeta = buildWireRetryMeta(botScope, resolvedWireId, startWireBase);
+        const attachmentNames = (options.attachments ?? []).map((a) => a.name).slice(0, 20);
         try {
           const submitted = await outbox.submit<StartReply>({
             scope: botScope,
@@ -2554,17 +2666,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             payload: canonicalPayload,
             meta: {
               bot: botId,
-              text: options.ask,
+              text: Object.keys(wireMeta).length > 0 ? options.ask : safeMetaText(options.ask),
               baseId,
+              ...(project ? { projectId: project.id } : {}),
               ...(replyMode ? { replyMode } : {}),
+              ...(attachmentNames.length > 0 ? { attachmentNames } : {}),
+              ...(options.includeLocalPluginContext ? { localContext: true } : {}),
+              ...wireMeta,
             },
             preflight: () => assertServicePreflight(ctx, agentClient, "start"),
             send: sendStart,
             initialExecution: "running",
           });
+          clearPendingTracking(botScope, resolvedWireId);
           started = submitted.value ?? (submitted.receipt as StartReply | undefined);
         } catch (submitErr) {
           if (!existingEntryForExplicit && isDefiniteHostRefusal(submitErr)) {
+            clearPendingTracking(botScope, resolvedWireId);
             await outbox.dismiss(botScope, resolvedWireId);
           }
           throw submitErr;
@@ -3057,6 +3175,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly draftRef?: DemosDraftRef;
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
+    readonly idempotencyKey?: string;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>> => {
     if (containsTelegramToken(input.text)) return blockedToken();
     const sentAt = performance.now();
@@ -3074,6 +3193,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (preflightFailure) return preflightFailure;
     const agent = ctx["svc.agent"];
     if (!agent) return preflightAgentOutcome(false)!;
+
+    if (input.idempotencyKey) {
+      const jobScopeCheck = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
+      await outbox.loadScope(jobScopeCheck);
+      const pendingMatch = outbox.getEntry(jobScopeCheck, input.idempotencyKey);
+      if (
+        pendingMatch &&
+        pendingMatch.operation === "agent.say" &&
+        isRetryableOutboxDelivery(pendingMatch) &&
+        pendingMatch.meta.text === input.text &&
+        input.attachments === undefined
+      ) {
+        const replayed = await retrySubmission(pendingMatch.requestId, input.uiLang);
+        if (!replayed.ok) return replayed;
+        return { ok: true, data: { sent: true, job: replayed.data.job, state: replayed.data.state } };
+      }
+    }
 
     const targetBot = state.getSnapshot().bots.find((b) => b.id === target.bot);
     if (!targetBot)
@@ -3284,10 +3420,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         attachments: allAttachments.map((att) => ({ name: att.name, mime: att.mime, cid: att.cid ?? "" })),
       };
       const expectedSayHash = hashCommandInput(canonicalSayPayload);
-      const existingUnknown = outbox
-        .entries(jobScope)
-        .find((e) => e.operation === "agent.say" && e.delivery === "unknown" && e.payloadHash === expectedSayHash);
-      const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
+      const existingByKey = input.idempotencyKey ? outbox.getEntry(jobScope, input.idempotencyKey) : undefined;
+      const existingUnknown =
+        input.idempotencyKey !== undefined
+          ? existingByKey && isRetryableOutboxDelivery(existingByKey) && existingByKey.payloadHash === expectedSayHash
+            ? existingByKey
+            : undefined
+          : outbox
+              .entries(jobScope)
+              .find((e) => e.operation === "agent.say" && isRetryableOutboxDelivery(e) && e.payloadHash === expectedSayHash);
+      const resolvedId = existingUnknown?.requestId ?? input.idempotencyKey ?? newRequestId(ctx.random);
       reqId = resolvedId;
       const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : eventCursor(target.events);
 
@@ -3302,6 +3444,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       let res: SayReply | undefined;
       let recoveredFromReceipt = false;
       if (existingUnknown) {
+        clearPendingTracking(jobScope, resolvedId);
         const retried = await outbox.retry<SayReply>(jobScope, resolvedId, {
           lookupReceipt: (entry) =>
             lookupAgentJobMutationReceipt({
@@ -3318,6 +3461,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         res = retried.value ?? (retried.receipt as SayReply | undefined);
         recoveredFromReceipt = retried.recovered;
       } else {
+        const wireMeta = buildWireRetryMeta(jobScope, resolvedId, sayWireBase);
+        const visibleAttNames = [...(input.draftRef ? ["Selected-draft.md"] : []), ...(input.attachments ?? []).map((a) => a.name)].slice(
+          0,
+          20,
+        );
         try {
           const sent = await outbox.submit<SayReply>({
             scope: jobScope,
@@ -3325,14 +3473,24 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             operation: "agent.say",
             idempotent: true,
             payload: canonicalSayPayload,
-            meta: { bot: target.bot, job: target.job, text: input.text, afterSeq },
+            meta: {
+              bot: target.bot,
+              job: target.job,
+              text: Object.keys(wireMeta).length > 0 ? input.text : safeMetaText(input.text),
+              afterSeq,
+              ...(visibleAttNames.length > 0 ? { attachmentNames: visibleAttNames } : {}),
+              ...(input.includeLocalPluginContext ? { localContext: true } : {}),
+              ...wireMeta,
+            },
             preflight: () => assertServicePreflight(ctx, agentClient, "say"),
             send: sendSay,
             initialExecution: "running",
           });
+          clearPendingTracking(jobScope, resolvedId);
           res = sent.value ?? (sent.receipt as SayReply | undefined);
         } catch (submitErr) {
-          if (isDefiniteHostRefusal(submitErr)) {
+          if (!existingByKey && isDefiniteHostRefusal(submitErr)) {
+            clearPendingTracking(jobScope, resolvedId);
             await outbox.dismiss(jobScope, resolvedId);
           }
           throw submitErr;
@@ -4063,7 +4221,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (
             status?.job === remoteHomeJob &&
             task &&
-            (status.state === "waiting_approval" || (status.state && status.state !== task.state) || status.updatedAt > task.updatedAt)
+            (status.state === "waiting_approval" ||
+              (status.state && status.state !== task.state) ||
+              status.updatedAt > Math.max(task.updatedAt, task.events.at(-1)?.at ?? 0))
           ) {
             await openTask(remoteHomeJob, false, current);
           }
@@ -4267,6 +4427,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       pluginsLoadedRevision = -1;
       pluginsInFlight = undefined;
       pendingTurns.clear();
+      inMemoryWirePayloads.clear();
       stopAgentClient?.();
       stopServices?.();
       stopCity();
@@ -4403,6 +4564,261 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     () => ctx.clock.now(),
   );
 
+  const dismissSubmission = async (requestId: string): Promise<ActionOutcome<{ readonly dismissed: boolean }>> => {
+    const trimmedId = requestId.trim();
+    if (!trimmedId) return { ok: true, data: { dismissed: false } };
+    const auth = requireMember();
+    if (!auth.ok) return auth.outcome;
+    const snap = state.getSnapshot();
+    await outbox.loadScope(formatOutboxScope(auth.cityDid, auth.me, `bot:${snap.activeBot.id}`));
+    if (snap.active) {
+      await outbox.loadScope(formatOutboxScope(auth.cityDid, auth.me, `job:${snap.active.job}`));
+    }
+    const prefix = `${auth.cityDid}:${auth.me}:`;
+    const entry = outbox.source.getSnapshot().find((e) => e.requestId === trimmedId && e.scope.startsWith(prefix));
+    if (!entry) return { ok: true, data: { dismissed: false } };
+    clearPendingTracking(entry.scope, entry.requestId);
+    const dismissed = await outbox.dismiss(entry.scope, entry.requestId);
+    return { ok: true, data: { dismissed } };
+  };
+
+  const retrySubmission = async (
+    requestId: string,
+    uiLang?: string,
+  ): Promise<ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>> => {
+    const trimmedId = requestId.trim();
+    if (!trimmedId) {
+      return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Enter a task instruction." } };
+    }
+    const auth = requireMember();
+    if (!auth.ok) return auth.outcome;
+    const snap = state.getSnapshot();
+    await outbox.loadScope(formatOutboxScope(auth.cityDid, auth.me, `bot:${snap.activeBot.id}`));
+    if (snap.active) {
+      await outbox.loadScope(formatOutboxScope(auth.cityDid, auth.me, `job:${snap.active.job}`));
+    }
+    const prefix = `${auth.cityDid}:${auth.me}:`;
+    const entry = outbox.source.getSnapshot().find((e) => e.requestId === trimmedId && e.scope.startsWith(prefix));
+    if (!entry || (entry.operation !== "agent.start" && entry.operation !== "agent.say")) {
+      return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No task matches that job identifier." } };
+    }
+    if (entry.delivery === "accepted") {
+      clearPendingTracking(entry.scope, entry.requestId);
+      const job =
+        typeof entry.receipt?.job === "string" ? entry.receipt.job : typeof entry.meta.job === "string" ? entry.meta.job : entry.requestId;
+      const stateName =
+        typeof entry.receipt?.state === "string" ? entry.receipt.state : (localState.getSnapshot().byJob.get(job)?.state ?? "done");
+      return { ok: true, data: { requestId: entry.requestId, job, state: stateName } };
+    }
+    const isStart = entry.operation === "agent.start";
+    const preflightFailure = preflightAgentOutcome(isStart);
+    if (preflightFailure) return preflightFailure;
+    const agent = ctx["svc.agent"];
+    if (!agent) return preflightAgentOutcome(isStart)!;
+
+    let storedWire: Record<string, unknown> | undefined = inMemoryWirePayloads.get(`${entry.scope}\0${entry.requestId}`);
+    if (!storedWire && typeof entry.meta.wireJson === "string") {
+      try {
+        const parsed: unknown = JSON.parse(entry.meta.wireJson);
+        if (isPlainRecord(parsed)) storedWire = parsed;
+      } catch {}
+    }
+
+    const check = agentCheck;
+    const selection = selectionRevision;
+    const sentAt = performance.now();
+    const botId = typeof entry.meta.bot === "string" ? entry.meta.bot : snap.activeBot.id;
+    updateLocal({ busy: true, clearError: true });
+
+    try {
+      assertServicePreflight(ctx, agentClient, isStart ? "start" : "say");
+      if (entry.meta.omittedPluginSchemas === true && storedWire && storedWire.pluginSchemas === undefined) {
+        const rawPlugins = Array.isArray(storedWire.plugins)
+          ? cleanPluginsList(storedWire.plugins)
+          : isPlainRecord(storedWire.botGrants) && Array.isArray(storedWire.botGrants.plugins)
+            ? cleanPluginsList(storedWire.botGrants.plugins)
+            : [];
+        if (rawPlugins.length > 0) {
+          const { pluginSchemas } = await collectGrantedPluginSchemasAndContext(rawPlugins, false, auth.cityDid);
+          if (pluginSchemas !== undefined) storedWire = { ...storedWire, pluginSchemas };
+        }
+      }
+
+      if (isStart) {
+        const askText = typeof storedWire?.ask === "string" ? storedWire.ask : typeof entry.meta.text === "string" ? entry.meta.text : "";
+        const sendStart = (id: string) => {
+          const wire = storedWire
+            ? { ...storedWire, id, requestId: id, ...(uiLang ? { uiLang } : {}) }
+            : {
+                id,
+                requestId: id,
+                bot: botId,
+                owner: auth.me,
+                role: "general" as const,
+                ask: askText,
+                continueBot: true,
+                soul:
+                  state
+                    .getSnapshot()
+                    .bots.find((b) => b.id === botId)
+                    ?.prompt.trim() ?? "",
+                ...(entry.meta.replyMode === "messages" ? { replyMode: "messages" as const } : {}),
+                ...(uiLang ? { uiLang } : {}),
+              };
+          return agent.call("start", wire as Args<typeof agentDescription, "start">);
+        };
+        type StartReply = Awaited<ReturnType<typeof sendStart>>;
+        const retried = await outbox.retry<StartReply>(entry.scope, entry.requestId, {
+          lookupReceipt: async (e) => {
+            const probe = await probeAgentReceipt(agent, e.requestId);
+            if (probe.supported && probe.found && probe.job) {
+              const recoveredReply: StartReply = {
+                job: probe.job,
+                bot: botId,
+                owner: auth.me,
+                role: "general",
+                state: probe.state ?? "done",
+              };
+              return {
+                found: true,
+                receipt: recoveredReply,
+                value: recoveredReply,
+                execution: executionForJobState(recoveredReply.state),
+              };
+            }
+            return { found: false };
+          },
+          resend: sendStart,
+          initialExecution: "running",
+        });
+        if (retried.status !== "accepted") {
+          if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
+            clearPendingTracking(entry.scope, entry.requestId);
+            await outbox.dismiss(entry.scope, entry.requestId);
+          }
+          throw retried.error ?? new Error("Couldn’t send message. Try again.");
+        }
+        clearPendingTracking(entry.scope, entry.requestId);
+        const started = retried.value ?? (retried.receipt as StartReply | undefined);
+        if (!started) throw new Error("Couldn’t send message. Try again.");
+        if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) {
+          throw new Error("This conversation is unavailable.");
+        }
+        const job = started.job;
+        const resolvedRole = isAgentRole(started.role) ? started.role : "general";
+        await outbox.updateExecution(entry.scope, entry.requestId, executionForJobState(started.state));
+        const storedPlugins = Array.isArray(storedWire?.plugins) ? cleanPluginsList(storedWire.plugins) : undefined;
+        const projectId = typeof entry.meta.projectId === "string" ? entry.meta.projectId : undefined;
+        if (storedPlugins || projectId) {
+          jobGrants.set(job, { ...(storedPlugins ? { plugins: storedPlugins } : {}), ...(projectId ? { projectId } : {}) });
+        }
+        if (projectId) await learning.linkTask(projectId, job);
+        const activate = () => selectionRevision === selection && state.getSnapshot().activeBot.id === botId;
+        const existing = localState.getSnapshot().byJob.get(job);
+        const now = ctx.clock.now();
+        rememberTurn(job, sentAt, eventCursor(existing?.events));
+        if (started.state === "done") {
+          await openTask(job, activate());
+        } else {
+          await upsertTask(
+            existing
+              ? accepted(existing, started.state)
+              : {
+                  job,
+                  bot: botId,
+                  owner: auth.me,
+                  scope: "self",
+                  role: resolvedRole,
+                  state: started.state,
+                  ask: askText,
+                  steps: 0,
+                  tokens: 0,
+                  plan: [],
+                  checkpoints: [],
+                  deliverables: [],
+                  events: [],
+                  createdAt: now,
+                  updatedAt: now,
+                },
+          );
+          updateLocal({
+            ...(check === agentCheck && localState.getSnapshot().agentKeyState === "offline" ? { agentKeyState: "ready" } : {}),
+            ...(activate() ? { activeJobId: job, activeBotId: botId } : {}),
+          });
+          void followJob(job, { queued: started.state === "queued" });
+        }
+        return { ok: true, data: { requestId: entry.requestId, job, state: started.state } };
+      }
+
+      const jobId = typeof storedWire?.job === "string" ? storedWire.job : typeof entry.meta.job === "string" ? entry.meta.job : "";
+      const sayText = typeof storedWire?.text === "string" ? storedWire.text : typeof entry.meta.text === "string" ? entry.meta.text : "";
+      const sendSay = (id: string) => {
+        const wire = storedWire
+          ? { ...storedWire, requestId: id, ...(uiLang ? { uiLang } : {}) }
+          : {
+              requestId: id,
+              job: jobId,
+              text: sayText,
+              ...(uiLang ? { uiLang } : {}),
+            };
+        return agent.call("say", wire as Args<typeof agentDescription, "say">);
+      };
+      type SayReply = Awaited<ReturnType<typeof sendSay>>;
+      const retried = await outbox.retry<SayReply>(entry.scope, entry.requestId, {
+        lookupReceipt: (e) =>
+          lookupAgentJobMutationReceipt({
+            agent,
+            entry: e,
+            onSnapshot: async (id, remote, append) => {
+              await applyRemoteSnapshot(id, remote, append);
+            },
+          }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SayReply>>,
+        resend: sendSay,
+        initialExecution: "running",
+      });
+      if (retried.status !== "accepted") {
+        if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
+          clearPendingTracking(entry.scope, entry.requestId);
+          await outbox.dismiss(entry.scope, entry.requestId);
+        }
+        throw retried.error ?? new Error("Couldn’t send message. Try again.");
+      }
+      clearPendingTracking(entry.scope, entry.requestId);
+      const res = retried.value ?? (retried.receipt as SayReply | undefined);
+      if (!res) throw new Error("Couldn’t send message. Try again.");
+      if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
+      await outbox.updateExecution(entry.scope, entry.requestId, executionForJobState(res.state));
+      const target = resolveTargetTask(res.job);
+      if (!retried.recovered) rememberTurn(res.job, sentAt, target ? eventCursor(target.events) : 0);
+      if (retried.recovered) {
+        if (needsWatch(res)) void followJob(res.job, { queued: res.state === "queued" });
+      } else if (target && res.job !== target.job) {
+        const activate = state.getSnapshot().activeBot.id === target.bot && canContinueTask(target);
+        if (!(await openTask(res.job, activate))) void followJob(res.job);
+      } else {
+        if (target && res.state !== target.state) await upsertTask(accepted(target, res.state));
+        if (res.state !== "queued" && needsWatch(res)) wakeActiveJob(res.job);
+        else void followJob(res.job, { queued: res.state === "queued" });
+      }
+      return { ok: true, data: { requestId: entry.requestId, job: res.job, state: res.state } };
+    } catch (err) {
+      const current = check === agentCheck;
+      const entryAfter = outbox.getEntry(entry.scope, entry.requestId);
+      const uncertain = Boolean(entryAfter && isRetryableOutboxDelivery(entryAfter)) && isLostReceiptError(err);
+      const outcome = serviceActionOutcome(err, {
+        dispatched: !isPreWireOfflineError(err),
+        uncertain,
+        ...(current ? {} : { messageOverride: "Couldn’t send message. Try again." }),
+      });
+      if (!disposed && current && !uncertain && state.getSnapshot().activeBot.id === botId) {
+        updateLocal({ error: outcome.error.messageKey });
+      }
+      return outcome;
+    } finally {
+      if (!disposed) updateLocal({ busy: false });
+    }
+  };
+
   return {
     sources: { state, searchStatus, calendar },
     cards: cardDevice.cards,
@@ -4440,6 +4856,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     },
     groupChat: groupChats.change,
     learning: learning.change,
+    retrySubmission,
+    dismissSubmission,
     commands,
   };
 }

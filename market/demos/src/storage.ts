@@ -71,12 +71,17 @@ export function eventBatch<T extends { readonly seq: number | bigint }>(events: 
 }
 
 export function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
-  if (eventCursor(task.events) > task.events.length && messageTurnStart(task.events) !== undefined) return true;
+  if (task.eventsTruncated && task.events.length <= MAX_STORED_EVENTS_ITEMS && eventCursor(task.events) > task.events.length) {
+    return true;
+  }
   if (task.state === "done" || task.state === "stopped") {
     if (remoteDeliverableCount !== undefined && remoteDeliverableCount > task.deliverables.length) return true;
     if (remoteCheckpointCount !== undefined && remoteCheckpointCount > task.checkpoints.length) return true;
   }
-  if (task.state === "done") return task.text === undefined && task.deliverables.length === 0;
+  if (task.state === "done") {
+    if (task.text !== undefined || task.deliverables.length > 0) return false;
+    return !task.events.some((ev) => ev.kind === "tool_result" && Boolean(visibleMessage(parseEventJson(ev.data))));
+  }
   if (task.state === "failed") {
     return !task.error;
   }
@@ -265,6 +270,7 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
     ...taskContent(value, events),
     ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
     events,
+    ...(value.eventsTruncated === true && events.length <= MAX_STORED_EVENTS_ITEMS ? { eventsTruncated: true as const } : {}),
     ...(summaryOnly ? { summaryOnly: true as const } : {}),
     createdAt: Number(value.createdAt ?? 0),
     updatedAt: Number(value.updatedAt ?? 0),
@@ -345,8 +351,15 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
 }
 
 export function serializeTask(task: DemosTaskDetail): ValueMap {
-  const { timing, draftText, unread, accessError, ...saved } = task;
-  const record = { ...saved, historyVersion: HISTORY_VERSION, events: recentEvents(task.events) };
+  const { timing, draftText, unread, accessError, eventsTruncated, ...saved } = task;
+  const events = recentEvents(task.events);
+  const truncated = eventsTruncated === true || events.length < task.events.length;
+  const record = {
+    ...saved,
+    historyVersion: HISTORY_VERSION,
+    events,
+    ...(truncated ? { eventsTruncated: true } : {}),
+  };
   if (!isValueMap(record)) throw new Error("Couldn’t save changes. Try again.");
   return record;
 }
