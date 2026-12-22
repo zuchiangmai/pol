@@ -16,6 +16,7 @@ import {
   handlePwaRequest,
   matchesAriaLines,
   mimeTypeForPath,
+  missingFirstVisitFiles,
   parseVerifyBrowserArgs,
 } from "./verify-browser.ts";
 
@@ -369,6 +370,21 @@ describe("ARIA semantic snapshot formatting and matching", () => {
 });
 
 describe("handlePwaRequest static serving, caching, proxy, and offline blackout", () => {
+  it("rejects a boot-only cache when a first visit used language, route and plugin files", () => {
+    const origin = "https://city.invalid";
+    const boot = `${origin}/assets/boot-core-12345678.js`;
+    const dynamic = [
+      "/assets/l10n/zh-Hans-a1B2c3D4.js",
+      "/assets/routes/booklet-abcd1234.css",
+      "/assets/routes/section-abcde123.js",
+      "/assets/ondemand/decoder-abcd1234.wasm",
+      "/assets/plugins/b156e4c327/@pol-view/events/client.js",
+    ].map((path) => origin + path);
+    const used = [boot, ...dynamic, `${origin}/.well-known/pol-city`, "https://elsewhere.invalid/assets/index-abcde123.js"];
+    expect(missingFirstVisitFiles(origin, used, [boot])).toEqual(dynamic);
+    expect(missingFirstVisitFiles(origin, used, [boot, ...dynamic])).toEqual([]);
+  });
+
   it("resolves exact MIME types for all PWA bundle asset extensions", () => {
     expect(mimeTypeForPath("index.html")).toBe("text/html; charset=utf-8");
     expect(mimeTypeForPath("sw.js")).toBe("text/javascript; charset=utf-8");

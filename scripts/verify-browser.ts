@@ -1447,6 +1447,7 @@ const WAIT_SW_STEP_EXPR = `(async () => {
     controlled,
     hasShell,
     assetCount,
+    cached: keys.map((req) => req.url),
     allPrecached: allPrecached && assetCount >= 3,
   };
 })()`;
@@ -1549,7 +1550,26 @@ async function waitForPolReady(
   throw new Error(`[${label}] Timed out after ${timeoutMs}ms waiting for data-pol-ready="1" (boot="${lastBoot}", app="${lastAppText}")`);
 }
 
-async function waitForServiceWorkerPrecache(pipe: CdpPipe, sessionId: string, timeoutMs: number): Promise<void> {
+export function missingFirstVisitFiles(origin: string, used: Iterable<string>, cached: readonly string[]): string[] {
+  const stored = new Set(cached);
+  return [...used].filter((url) => {
+    if (stored.has(url)) return false;
+    const asset = new URL(url);
+    return (
+      asset.origin === origin &&
+      asset.pathname.startsWith("/assets/") &&
+      (HASHED_ASSET_RE.test(asset.pathname) || asset.pathname.startsWith("/assets/plugins/"))
+    );
+  });
+}
+
+async function waitForServiceWorkerPrecache(
+  pipe: CdpPipe,
+  sessionId: string,
+  timeoutMs: number,
+  origin: string,
+  used: ReadonlySet<string>,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastStatus = "pending";
   while (Date.now() < deadline) {
@@ -1565,7 +1585,9 @@ async function waitForServiceWorkerPrecache(pipe: CdpPipe, sessionId: string, ti
       const allPrecached = raw.allPrecached === true;
       lastStatus = `active=${String(active)} controlled=${String(controlled)} hasShell=${String(hasShell)} assets=${assetCount} allPrecached=${String(allPrecached)}`;
       if (active && controlled && hasShell && assetCount >= 3 && allPrecached) {
-        return;
+        const missing = missingFirstVisitFiles(origin, used, Array.isArray(raw.cached) ? raw.cached : []);
+        if (!missing.length) return;
+        lastStatus += ` first visit missing: ${missing.join(", ")}`;
       }
     }
     await sleepMs(200);
@@ -1694,6 +1716,9 @@ async function auditTargetInChrome(
     let networkPhase: "online" | "offline" = "online";
     let mainFrameId = "";
     let lastMainDocStatus = 0;
+    let navigations = 0;
+    const firstVisit = new Set<string>();
+    const verifyFirstVisit = options.mode === "pwa" && options.offlineReload;
 
     chrome.pipe.on((msg) => {
       if (msg.sessionId !== sessionId) return;
@@ -1714,9 +1739,11 @@ async function auditTargetInChrome(
         const res = msg.params.response;
         const url = typeof res.url === "string" ? res.url : "";
         const status = typeof res.status === "number" ? res.status : 0;
+        if (verifyFirstVisit && networkPhase === "online" && status === 200 && url.startsWith("http")) firstVisit.add(url);
         const resType = typeof msg.params.type === "string" ? msg.params.type : "";
         const frameId = typeof msg.params.frameId === "string" ? msg.params.frameId : "";
         if (resType === "Document" && (mainFrameId === "" || frameId === mainFrameId)) {
+          navigations++;
           lastMainDocStatus = status;
         }
         if (status >= 500 && url.startsWith(targetOrigin)) {
@@ -1783,38 +1810,22 @@ async function auditTargetInChrome(
       const desktopLight = VIEWPORT_PROFILES[0];
       if (!desktopLight) throw new Error("Missing default viewport profile");
       await applyViewportAndTheme(chrome.pipe, sessionId, desktopLight);
-      await waitForServiceWorkerPrecache(chrome.pipe, sessionId, options.timeoutMs);
-      const verifyMarket = options.mode === "pwa" && !options.url;
-      const pinned = verifyMarket
-        ? await evaluateInPage(
-            chrome.pipe,
-            sessionId,
-            `(async()=>{
-          const { modules,rev }=await fetch("/release-assets.json",{cache:"no-store"}).then(r=>r.json());
-          const ids=["@pol-market/events","@pol-view/events"];
-          const channel=new MessageChannel();
-          const reply=new Promise((resolve,reject)=>{channel.port1.onmessage=({data})=>data.ok?resolve():reject(new Error(data.error))});
-          navigator.serviceWorker.controller.postMessage({type:"pol:install",release:rev,ids},[channel.port2]);
-          await reply;
-          return [...new Set(ids.flatMap(id=>modules[id]))];
-        })()`,
-          )
-        : [];
+      await waitForServiceWorkerPrecache(chrome.pipe, sessionId, options.timeoutMs, targetOrigin, firstVisit);
+      if (verifyFirstVisit && navigations !== 1) throw new Error(`Expected one online visit before going offline, saw ${navigations}`);
+      const setOffline = async (offline: boolean) => {
+        networkPhase = offline ? "offline" : "online";
+        setUpstreamOffline(offline);
+        if (offline && verifyFirstVisit) await chrome.pipe.send("Network.clearBrowserCache", {}, sessionId);
+        await chrome.pipe.send(
+          "Network.emulateNetworkConditions",
+          { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 },
+          sessionId,
+        );
+      };
 
       clearErrors();
-      networkPhase = "offline";
       lastMainDocStatus = 0;
-      setUpstreamOffline(true);
-      await chrome.pipe.send(
-        "Network.emulateNetworkConditions",
-        {
-          offline: true,
-          latency: 0,
-          downloadThroughput: 0,
-          uploadThroughput: 0,
-        },
-        sessionId,
-      );
+      await setOffline(true);
 
       const loadFired = chrome.pipe.once((m) => m.sessionId === sessionId && m.method === "Page.loadEventFired", options.timeoutMs);
       loadFired.catch(() => undefined);
@@ -1829,7 +1840,22 @@ async function auditTargetInChrome(
 
       const offlineShot = options.screenshotDir ? join(resolve(options.screenshotDir), "offline-reload.png") : undefined;
       offlineAudit = await collectViewportAudit(chrome.pipe, sessionId, desktopLight, "Offline hard-reload", errors, offlineShot);
-      if (verifyMarket) {
+      if (verifyFirstVisit && !options.url) {
+        await setOffline(false);
+        const pinned = await evaluateInPage(
+          chrome.pipe,
+          sessionId,
+          `(async()=>{
+          const { modules,rev }=await fetch("/release-assets.json",{cache:"no-store"}).then(r=>r.json());
+          const ids=["@pol-market/events","@pol-view/events"];
+          const channel=new MessageChannel();
+          const reply=new Promise((resolve,reject)=>{channel.port1.onmessage=({data})=>data.ok?resolve():reject(new Error(data.error))});
+          navigator.serviceWorker.controller.postMessage({type:"pol:install",release:rev,ids},[channel.port2]);
+          await reply;
+          return [...new Set(ids.flatMap(id=>modules[id]))];
+        })()`,
+        );
+        await setOffline(true);
         const count = await evaluateInPage(
           chrome.pipe,
           sessionId,
