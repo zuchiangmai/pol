@@ -582,7 +582,7 @@ test("a conversation opens its writing job in the background and only a confirme
                   { seq: 3, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
                 ],
               };
-        if (call === "list") return { jobs: [] };
+        if (call === "list") return { jobs: [parent] };
         return {};
       },
     },
@@ -633,6 +633,7 @@ test("a conversation opens its writing job in the background and only a confirme
     const edits = cell(0);
     device.ctx.provide("domain.post", { edits: derive([edits], (x) => x) });
     device.as(me, ["coordinator"]);
+    await device.settle();
     await device.settle();
     expect(article()?.postDraftId).toBe("my-draft");
     await ops.configure.run({ refresh: true });

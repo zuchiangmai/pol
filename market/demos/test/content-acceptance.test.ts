@@ -315,11 +315,8 @@ test("a signed device can review three sourced articles offline, then sign each 
     const cid = item.blobs[0]?.cid ?? "";
     expect(await first.ctx.files.read(cid)).toEqual(sources.find((source) => source.title === item.title)?.bytes);
   }
-  await first.close();
-
-  const offline = await device(false);
-  await offline.commands.open.run({ job });
-  const reopened = offline.model.sources.state.getSnapshot().active;
+  expect(await first.ctx.intercept("data", { read: ["demos/tasks"] }).data.read("demos/tasks")).toEqual([]);
+  const reopened = first.model.sources.state.getSnapshot().active;
   expect(reopened?.deliverables).toEqual(task?.deliverables);
   for (const item of reopened?.deliverables ?? []) {
     const source = sources.find((entry) => entry.title === item.title);
@@ -332,9 +329,17 @@ test("a signed device can review three sourced articles offline, then sign each 
     expect(text.includes("Q:")).toBe(source === sources[1]);
     const image = preview.blocks.find((block) => block.kind === "image")?.blob;
     expect(image?.cid).toBe(source.cid);
-    const bytes = await offline.ctx.files.read(source.cid);
+    const bytes = await first.ctx.files.read(source.cid);
     expect(bytes).toEqual(source.bytes);
     expect(bytes && Cid.of(RAW, bytes).toString()).toBe(source.cid);
+  }
+  await first.close();
+
+  const offline = await device(false);
+  expect(offline.model.sources.state.getSnapshot().ready).toBe(true);
+  for (const source of sources) {
+    const bytes = await offline.ctx.files.read(source.cid);
+    expect(bytes).toEqual(source.bytes);
   }
   await offline.close();
 
@@ -444,7 +449,13 @@ test("a notice stays in the assistant until Save Draft creates one local Post dr
   ]);
   await first.close();
 
-  const reopened = await device(false);
+  const offline = await device(false);
+  expect(await offline.drafts()).toEqual(drafts);
+  expect(offline.model.sources.state.getSnapshot().receipts).toHaveLength(1);
+  await checkUnpublished(offline.ctx, storage);
+  await offline.close();
+
+  const reopened = await device(true);
   expect(await checkNotice(reopened.model, job)).toEqual(draft);
   expect(await reopened.drafts()).toEqual(drafts);
   expect(await reopened.commands.adopt.run(save)).toEqual(saved);

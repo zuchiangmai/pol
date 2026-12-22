@@ -121,7 +121,8 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
 
 function WorkChats({ panel, snap, props, close }: WorkProps) {
   const { work, t, configure, go } = props;
-  const [data, setData] = useState<WorkInbox>();
+  const cityId = snap.city;
+  const [data, setData] = useState<WorkInbox | undefined>(() => (cityId ? work?.peekWorkInbox?.(cityId) : undefined));
   const [picked, setPicked] = useState(panel.kind === "work" ? panel.room : "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,7 +134,6 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
   const retryRead = useRef<() => void>(undefined);
   const refresh = work?.workInbox;
   const onWake = work?.onWake;
-  const cityId = snap.city;
   const waiting = snap.workflowReadiness !== undefined ? snap.workflowReadiness !== "ready" : Boolean(snap.waitingForWorkflow);
   useEffect(() => {
     if (!refresh || busy || !cityId) return;
@@ -145,8 +145,12 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
       const result = await refresh({ cityId }).catch(() => undefined);
       reading = false;
       if (request !== generation.current) return;
-      setData(result?.ok ? result.data : undefined);
-      setReadFailed(!result?.ok);
+      if (result?.ok) {
+        setData(result.data);
+        setReadFailed(false);
+      } else {
+        setReadFailed(true);
+      }
     };
     setReadFailed(false);
     if (waiting) {

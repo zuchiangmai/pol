@@ -79,6 +79,7 @@ export interface SandboxBackend {
   releaseSession?(sessionId: string): void;
   reap?(): Promise<void>;
   pauseSession?(sessionId: string): Promise<void>;
+  isSessionPaused?(sessionId: string): boolean;
   stageFiles?(
     sessionId: string,
     files: readonly SandboxStagedFile[],
@@ -1237,6 +1238,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           if (vmName) await removeVm(vmName, cfg.token);
         }
       }
+    },
+
+    isSessionPaused(sessionId: string): boolean {
+      const entry = sessions.get(sessionId.trim());
+      return Boolean(entry && !entry.closed && (entry.paused || entry.pausing));
     },
 
     async pauseSession(sessionId: string): Promise<void> {

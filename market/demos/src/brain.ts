@@ -1,4 +1,4 @@
-import { type ActionOutcome, draftSchedule, hashCommandInput, recapDelay } from "@pol/app-kit";
+import { type ActionOutcome, draftSchedule, recapDelay } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
@@ -27,15 +27,12 @@ import {
   type CachedMemory,
   cacheMemory,
   imChannelKey,
-  MEMORIES_STORE_TYPE,
   type MemoryCache,
   memoryScope,
   parseBotStatusItem,
   parseImChannel,
   parseMemoryItem,
   parseRoutineItem,
-  ROUTINES_STORE_TYPE,
-  serializeRoutineItem,
 } from "./storage.ts";
 import { type GuideInput, type GuideTurn, type ReviewInput, telegramTurn } from "./telegram.ts";
 
@@ -90,54 +87,14 @@ export function createBrainOperations(deps: {
   const { ctx, isDisposed, getLocal, updateLocal, resolveScopeOwner, resolveCityOwner, resolveBotAndOwner, openTask, dispatch } = deps;
 
   const memoryReads = new Map<string, symbol>();
-  let memoryWrites = Promise.resolve();
-  const routineKey = (owner: string, id: string) => hashCommandInput({ cityDid: ctx.city.source.getSnapshot().did, owner, id });
-  const keepRoutine = (routine: DemosRoutineItem) =>
-    ctx.data
-      .write(ROUTINES_STORE_TYPE, routineKey(routine.owner, routine.id), {
-        ...serializeRoutineItem(routine),
-        cityDid: ctx.city.source.getSnapshot().did,
-      })
-      .catch(() => {});
 
-  const ownerFromScope = (scope: string): string => {
-    try {
-      const parsed: unknown = JSON.parse(scope);
-      return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : "";
-    } catch {
-      return "";
-    }
-  };
-
-  const commitMemories = (scope: string, next: Map<string, CachedMemory>, forgotten?: string): Promise<void> => {
+  const commitMemories = (scope: string, next: Map<string, CachedMemory>): Promise<void> => {
     memoryReads.delete(scope);
     const previous = getLocal().memories.get(scope);
     const changed = [...next.values()].filter((entry) => previous?.get(entry.item.id) !== entry);
-    if (previous?.size === next.size && !changed.length) return memoryWrites;
-    const owner = ownerFromScope(scope);
-    const cityDid = ctx.city.source.getSnapshot().did;
+    if (previous?.size === next.size && !changed.length) return Promise.resolve();
     updateLocal({ memories: new Map(getLocal().memories).set(scope, next) });
-    memoryWrites = memoryWrites
-      .then(async () => {
-        for (const { key, item, localOnly } of changed) {
-          if (isLearnedMemory(item.id)) continue;
-          await ctx.data.write(MEMORIES_STORE_TYPE, key, {
-            ...item,
-            cityDid,
-            ...(owner ? { owner } : {}),
-            ...(localOnly && { localOnly }),
-          });
-        }
-        if (previous) {
-          for (const [id, entry] of previous) {
-            if (isLearnedMemory(id)) continue;
-            if (entry.key === id && !next.has(id) && id !== forgotten) continue;
-            if (next.get(id)?.key !== entry.key) await ctx.data.remove(MEMORIES_STORE_TYPE, entry.key);
-          }
-        }
-      })
-      .catch(() => {});
-    return memoryWrites;
+    return Promise.resolve();
   };
 
   const syncMemories = async (bot: string): Promise<void> => {
@@ -248,9 +205,7 @@ export function createBrainOperations(deps: {
         for (const rawRout of routRes.routines) {
           const parsed = parseRoutineItem(rawRout);
           if (parsed && parsed.owner === resolved.owner && parsed.bot === botId && recapDelay(parsed.schedule) === undefined) {
-            const withOwner = parsed;
-            nextRoutines.set(withOwner.id, withOwner);
-            void keepRoutine(withOwner);
+            nextRoutines.set(parsed.id, parsed);
           }
         }
         updateLocal({ routines: nextRoutines });
@@ -272,9 +227,25 @@ export function createBrainOperations(deps: {
     const article = !learned && input.kind === "article";
     const topic = article ? "Article opening" : input.topic?.trim() || "General";
     const agent = ctx["svc.agent"];
+    const previousScope = getLocal().memories.get(scope);
+    const tempId = !learned && !article ? input.id?.trim() || `mem_${hexId(ctx.random.bytes(5))}` : undefined;
     let item: DemosMemoryItem;
 
     if (agent) {
+      if (tempId) {
+        const optimisticItem: DemosMemoryItem = {
+          id: tempId,
+          bot,
+          topic,
+          ...(input.kind && { kind: input.kind }),
+          origin: "owner",
+          text: input.text,
+          updatedAt: ctx.clock.now(),
+        };
+        const optimisticMap = new Map(previousScope);
+        optimisticMap.set(tempId, cacheMemory(scope, optimisticItem, false));
+        await commitMemories(scope, optimisticMap);
+      }
       try {
         const res = await agent.call("memory-save", {
           ...(!learned && { topic, ...(input.kind && { kind: input.kind }) }),
@@ -294,18 +265,23 @@ export function createBrainOperations(deps: {
           throw new Error("Couldn’t save memory. Try again.");
         item = parsed;
       } catch (err) {
+        if (tempId && session === deps.session()) {
+          const rollback = new Map(getLocal().memories.get(scope));
+          const priorEntry = previousScope?.get(tempId);
+          if (priorEntry) rollback.set(tempId, priorEntry);
+          else rollback.delete(tempId);
+          await commitMemories(scope, rollback);
+        }
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     } else {
       if (learned)
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t save memory. Try again." } };
-      const previous = getLocal()
-        .memories.get(scope)
-        ?.get(input.id?.trim() ?? "")?.item;
+      const previous = previousScope?.get(input.id?.trim() ?? "")?.item;
       if (article || previous?.kind === "article") {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to change the article opening." } };
       }
-      const id = input.id?.trim() || `mem_${hexId(ctx.random.bytes(5))}`;
+      const id = tempId ?? (input.id?.trim() || `mem_${hexId(ctx.random.bytes(5))}`);
       item = {
         id,
         bot,
@@ -317,6 +293,7 @@ export function createBrainOperations(deps: {
     }
     if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().memories.get(scope));
+    if (tempId && tempId !== item.id) next.delete(tempId);
     if (article) {
       for (const [id, entry] of next) {
         if (entry.item.kind === "article" && entry.item.origin === "owner") next.delete(id);
@@ -340,8 +317,16 @@ export function createBrainOperations(deps: {
     const agent = ctx["svc.agent"];
     const scope = memoryScope(resolved.owner, resolved.bot.id);
     const session = deps.session();
-    if (!agent && getLocal().memories.get(scope)?.get(input.id)?.item.kind === "article") {
+    const previousEntry = getLocal().memories.get(scope)?.get(input.id);
+    if (!agent && previousEntry?.item.kind === "article") {
       return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to change the article opening." } };
+    }
+    const learned = isLearnedMemory(input.id);
+    const optimisticRemoved = Boolean(agent && !learned && previousEntry);
+    if (optimisticRemoved) {
+      const optimisticMap = new Map(getLocal().memories.get(scope));
+      optimisticMap.delete(input.id);
+      await commitMemories(scope, optimisticMap);
     }
     let remoteDeleted = false;
     if (agent) {
@@ -353,16 +338,23 @@ export function createBrainOperations(deps: {
         });
         remoteDeleted = isPlainRecord(res) && res.deleted === true;
       } catch (err) {
+        if (optimisticRemoved && previousEntry && session === deps.session()) {
+          const rollback = new Map(getLocal().memories.get(scope));
+          if (!rollback.has(input.id)) {
+            rollback.set(input.id, previousEntry);
+            await commitMemories(scope, rollback);
+          }
+        }
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     }
     if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().memories.get(scope));
-    if (isLearnedMemory(input.id) && !remoteDeleted) {
+    if (learned && !remoteDeleted) {
       return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t remove memory. Try again." } };
     }
-    const localExisted = next.delete(input.id);
-    await commitMemories(scope, next, input.id);
+    const localExisted = optimisticRemoved || next.delete(input.id);
+    await commitMemories(scope, next);
     return { ok: true, data: { deleted: remoteDeleted || localExisted, id: input.id } };
   };
 
@@ -393,37 +385,10 @@ export function createBrainOperations(deps: {
       };
     }
 
-    const agent = ctx["svc.agent"];
-    if (agent) {
-      try {
-        const res = await agent.call("routine-save", {
-          ...(input.id !== undefined ? { id: input.id } : {}),
-          bot: resolved.bot.id,
-          owner: resolved.owner,
-          role: resolved.bot.role,
-          name: input.name,
-          prompt: input.prompt,
-          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-          ...(eventType ? { eventType } : schedule ? { schedule } : {}),
-          ...(input.timezone ? { timezone: input.timezone } : {}),
-          plugins,
-        });
-        const parsed = parseRoutineItem(isPlainRecord(res) ? res.routine : undefined);
-        if (session !== deps.session() || !parsed || parsed.owner !== resolved.owner || parsed.bot !== resolved.bot.id)
-          return coordinatorForbiddenOutcome();
-        const next = new Map(getLocal().routines);
-        next.set(parsed.id, parsed);
-        updateLocal({ routines: next });
-        await keepRoutine(parsed);
-        return { ok: true, data: { routine: parsed } };
-      } catch (err) {
-        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
-      }
-    }
-
     const now = ctx.clock.now();
+    const tempId = input.id?.trim() || `rt_${hexId(ctx.random.bytes(5))}`;
     const localRout: DemosRoutineItem = {
-      id: input.id?.trim() || `rt_${hexId(ctx.random.bytes(5))}`,
+      id: tempId,
       bot: resolved.bot.id,
       owner: resolved.owner,
       role: resolved.bot.role,
@@ -438,10 +403,51 @@ export function createBrainOperations(deps: {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
+
+    const agent = ctx["svc.agent"];
+    if (agent) {
+      const optimisticNext = new Map(getLocal().routines);
+      optimisticNext.set(tempId, localRout);
+      updateLocal({ routines: optimisticNext });
+      const rollbackRoutine = () => {
+        if (session !== deps.session()) return;
+        const rollback = new Map(getLocal().routines);
+        if (existing) rollback.set(tempId, existing);
+        else rollback.delete(tempId);
+        updateLocal({ routines: rollback });
+      };
+      try {
+        const res = await agent.call("routine-save", {
+          ...(input.id !== undefined ? { id: input.id } : {}),
+          bot: resolved.bot.id,
+          owner: resolved.owner,
+          role: resolved.bot.role,
+          name: input.name,
+          prompt: input.prompt,
+          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+          ...(eventType ? { eventType } : schedule ? { schedule } : {}),
+          ...(input.timezone ? { timezone: input.timezone } : {}),
+          plugins,
+        });
+        const parsed = parseRoutineItem(isPlainRecord(res) ? res.routine : undefined);
+        if (session !== deps.session() || !parsed || parsed.owner !== resolved.owner || parsed.bot !== resolved.bot.id) {
+          rollbackRoutine();
+          return coordinatorForbiddenOutcome();
+        }
+        const next = new Map(getLocal().routines);
+        if (tempId !== parsed.id) next.delete(tempId);
+        next.set(parsed.id, parsed);
+        updateLocal({ routines: next });
+        return { ok: true, data: { routine: parsed } };
+      } catch (err) {
+        rollbackRoutine();
+        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
+      }
+    }
+
     const next = new Map(getLocal().routines);
     next.set(localRout.id, localRout);
     updateLocal({ routines: next });
-    await keepRoutine(localRout);
     return { ok: true, data: { routine: localRout } };
   };
 
@@ -458,6 +464,11 @@ export function createBrainOperations(deps: {
       return { ok: true, data: { deleted: false, id: input.id, dryRun: true } };
     }
     const agent = ctx["svc.agent"];
+    if (existing) {
+      const optimisticNext = new Map(getLocal().routines);
+      optimisticNext.delete(input.id);
+      updateLocal({ routines: optimisticNext });
+    }
     let remoteDeleted = false;
     if (agent) {
       try {
@@ -467,14 +478,20 @@ export function createBrainOperations(deps: {
         });
         remoteDeleted = isPlainRecord(res) && res.deleted === true;
       } catch (err) {
+        if (existing && session === deps.session()) {
+          const rollback = new Map(getLocal().routines);
+          if (!rollback.has(input.id)) {
+            rollback.set(input.id, existing);
+            updateLocal({ routines: rollback });
+          }
+        }
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     }
     if (session !== deps.session()) return coordinatorForbiddenOutcome();
     const next = new Map(getLocal().routines);
-    const localExisted = next.delete(input.id);
+    const localExisted = Boolean(existing) || next.delete(input.id);
     updateLocal({ routines: next });
-    await ctx.data.remove(ROUTINES_STORE_TYPE, routineKey(resolved.owner, input.id)).catch(() => {});
     return { ok: true, data: { deleted: remoteDeleted || localExisted, id: input.id } };
   };
 

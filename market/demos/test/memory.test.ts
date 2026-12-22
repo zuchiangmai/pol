@@ -38,17 +38,13 @@ function task(state: string, eventData = '{"tool":"write","memorySynced":true,"r
   };
 }
 
-async function setup(service?: FakeService, saved: readonly { key: string; value: ValueMap }[] = [], owner = city) {
-  const device = start(
-    {
-      ...demos,
-      apply(ctx: DemosCtx) {
-        for (const row of saved) void ctx.data.write(type, row.key, row.value);
-        demos.apply(ctx);
-      },
-    },
-    { me, city: owner, roles: ["coordinator"], ...(service && { services: { agent: service } }) },
-  );
+async function setup(service?: FakeService, owner = city) {
+  const device = start(demos, {
+    me,
+    city: owner,
+    roles: ["coordinator"],
+    ...(service && { services: { agent: service } }),
+  });
   await device.settle();
   await seedContent(device);
   const model = device.model<DemosModel>("demos");
@@ -79,24 +75,22 @@ function agent(extra: FakeService): FakeService {
   };
 }
 
-test("equal memory IDs stay separate across Bots, deletion, offline restart and cities", async () => {
+test("equal memory IDs stay separate across Bots, deletion, service disconnect and account switch, with zero ctx.data writes", async () => {
   const app = await setup(agent(async () => ({})));
   await app.commands.saveMemory.run({ bot: "pol", id: "style", text: "Short headings" });
   await app.commands.saveMemory.run({ bot: "content", id: "style", text: "Use full names" });
   expect(app.texts()).toEqual(["Short headings", "Use full names"]);
-  const saved = await app.rows();
+  expect(await app.rows()).toEqual([]);
+  app.device.serve("agent", undefined);
+  await app.device.settle();
+  expect(app.texts()).toEqual(["Short headings", "Use full names"]);
+  await app.commands.deleteMemory.run({ id: "style" });
+  expect(app.texts()).toEqual(["Use full names"]);
+  expect(await app.rows()).toEqual([]);
+  app.device.as("did:zu:other", ["coordinator"]);
+  await app.device.settle();
+  expect(app.texts()).toEqual([]);
   app.device.dispose();
-  const offline = await setup(undefined, saved);
-  expect(offline.texts()).toEqual(["Short headings", "Use full names"]);
-  await offline.commands.deleteMemory.run({ id: "style" });
-  expect(offline.texts()).toEqual(["Use full names"]);
-  const after = await setup(undefined, await offline.rows());
-  expect(after.texts()).toEqual(["Use full names"]);
-  const other = await setup(undefined, saved, "did:zu:other-city");
-  expect(other.texts()).toEqual([]);
-  offline.device.dispose();
-  other.device.dispose();
-  after.device.dispose();
 });
 
 test("a background edit is visible on first open, reopening a finished chat and listing another Bot", async () => {
@@ -118,6 +112,7 @@ test("a background edit is visible on first open, reopening a finished chat and 
   expect(await app.commands.memories.run({ bot: "content" })).toMatchObject({ data: { memories: [{ bot: "content", text }] } });
   expect(app.state().activeBot.id).toBe("pol");
   expect(app.texts()).toEqual(["A second Bot", "Second edit"]);
+  expect(await app.rows()).toEqual([]);
   app.device.dispose();
 });
 
@@ -146,50 +141,37 @@ test("a memory result updates a running chat before the final reply", async () =
   }
 });
 
-test("a server snapshot hides an unmatched legacy memory without erasing a possible offline edit", async () => {
-  const saved = [{ key: "style", value: { ...memory("pol", "Old note"), owner: me } }];
-  const app = await setup(
+test("in-session local-only offline memory survives the first successful sync and can still be forgotten", async () => {
+  const app = await setup();
+  await app.commands.saveMemory.run({ bot: "pol", id: "mem_0123456789", text: "Offline note" });
+  expect(app.texts()).toEqual(["Offline note"]);
+  expect(await app.rows()).toEqual([]);
+  app.device.serve(
+    "agent",
     agent(async () => ({ memories: [] })),
-    saved,
   );
-  await app.commands.memories.run({});
-  expect(app.texts()).toEqual([]);
-  const offline = await setup(undefined, await app.rows());
-  expect(offline.texts()).toEqual(["Old note"]);
-  await offline.commands.deleteMemory.run({ id: "style" });
-  expect(await offline.rows()).toEqual([]);
-  offline.device.dispose();
-  app.device.dispose();
-});
-
-test("legacy offline memory survives the first successful sync and can still be forgotten", async () => {
-  const id = "mem_0123456789";
-  const app = await setup(
-    agent(async () => ({ memories: [] })),
-    [{ key: id, value: { ...memory("pol", "Offline note", id), owner: me } }],
-  );
+  await app.device.settle();
   await app.commands.memories.run({});
   expect(app.texts()).toEqual(["Offline note"]);
-  await app.commands.deleteMemory.run({ id });
+  await app.commands.deleteMemory.run({ id: "mem_0123456789" });
+  expect(app.texts()).toEqual([]);
   expect(await app.rows()).toEqual([]);
   app.device.dispose();
 });
 
-test("remote deletion clears the offline copy, while failed reads and local-only notes survive", async () => {
-  const offline = await setup(undefined, [{ key: "old", value: { ...memory("pol", "Legacy note", "old"), owner: me } }]);
-  expect(offline.texts()).toEqual(["Legacy note"]);
-  await offline.commands.saveMemory.run({ bot: "pol", id: "local", text: "Offline note" });
-  const stored = await offline.rows();
-  offline.device.dispose();
+test("remote deletion clears synced memory in session, while failed reads and local-only notes survive", async () => {
+  const app = await setup();
+  await app.commands.saveMemory.run({ bot: "pol", id: "local", text: "Offline note" });
   let remote: ValueMap[] | undefined = [memory("pol", "Updated note", "old")];
-  const app = await setup(
+  app.device.serve(
+    "agent",
     agent(async (call) => {
       if (call !== "memory-list") return {};
       if (!remote) throw new Error("Offline");
       return { memories: remote };
     }),
-    stored,
   );
+  await app.device.settle();
   await app.commands.configure.run({ refresh: true });
   expect(app.texts()).toEqual(["Offline note", "Updated note"]);
   remote = undefined;
@@ -198,10 +180,8 @@ test("remote deletion clears the offline copy, while failed reads and local-only
   remote = [];
   await app.commands.configure.run({ refresh: true });
   expect(app.texts()).toEqual(["Offline note"]);
-  const reopened = await setup(undefined, await app.rows());
-  expect(reopened.texts()).toEqual(["Offline note"]);
+  expect(await app.rows()).toEqual([]);
   app.device.dispose();
-  reopened.device.dispose();
 });
 
 test.each(["save", "delete", "refresh"])("a delayed memory list cannot undo a newer %s", async (action) => {
@@ -230,35 +210,37 @@ test.each(["save", "delete", "refresh"])("a delayed memory list cannot undo a ne
   await pending;
   const expected = action === "delete" ? [] : ["New"];
   expect(app.texts()).toEqual(expected);
-  const reopened = await setup(undefined, await app.rows());
-  expect(reopened.texts()).toEqual(expected);
-  app.device.dispose();
-  reopened.device.dispose();
-});
-
-test("ownerless and public memories never move into an individual account", async () => {
-  const app = await setup(undefined, [
-    { key: "old", value: memory("pol", "Legacy note", "old") },
-    { key: "shared", value: { ...memory("pol", "Shared", "shared"), owner: city } },
-  ]);
-  expect(app.texts()).toEqual([]);
-  expect((await app.rows()).map((row) => row.key)).toEqual(["old"]);
+  expect(await app.rows()).toEqual([]);
   app.device.dispose();
 });
 
-test("memory provenance survives reload and reclassification even without a change to the text or timestamp", async () => {
+test("legacy ctx.data memory rows are ignored on startup without moving into an individual account", async () => {
+  const device = start(
+    {
+      ...demos,
+      apply(ctx: DemosCtx) {
+        void ctx.data.write(type, "old", memory("pol", "Legacy note", "old"));
+        void ctx.data.write(type, "shared", { ...memory("pol", "Shared", "shared"), owner: city });
+        demos.apply(ctx);
+      },
+    },
+    { me, city, roles: ["coordinator"] },
+  );
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  expect(model.sources.state.getSnapshot().memories).toEqual([]);
+  device.dispose();
+});
+
+test("memory provenance updates on reclassification even without a change to the text or timestamp", async () => {
   let record = { ...memory("pol", "Use short headings"), kind: "general", origin: "agent" };
   const app = await setup(agent(async (call) => (call === "memory-list" ? { memories: [record] } : {})));
   try {
     expect(await app.commands.memories.run({})).toMatchObject({ data: { memories: [record] } });
     record = { ...record, kind: "profile", origin: "owner" };
     expect(await app.commands.memories.run({})).toMatchObject({ data: { memories: [record] } });
-    const offline = await setup(undefined, await app.rows());
-    try {
-      expect(offline.state().memories).toEqual([record]);
-    } finally {
-      offline.device.dispose();
-    }
+    expect(app.state().memories).toEqual([record]);
+    expect(await app.rows()).toEqual([]);
   } finally {
     app.device.dispose();
   }
@@ -303,16 +285,14 @@ test("only a confirmed article opening can replace a matching Bot's previous cho
         .memories.map((row) => row.id)
         .sort(),
     ).toEqual(["first", "second"]);
-    const offline = await setup(undefined, await rows());
-    try {
-      expect((await offline.commands.deleteMemory.run({ bot: "pol", id: "second" })).ok).toBe(false);
-      expect((await offline.commands.saveMemory.run({ bot: "pol", kind: "article", text: first.text })).ok).toBe(false);
-      expect((await offline.commands.saveMemory.run({ bot: "pol", id: " second ", text: "An offline edit." })).ok).toBe(false);
-      expect(offline.state().memories).toContainEqual({ ...first, id: "second", text: "Open with a question." });
-      expect(offline.state().memories).toContainEqual({ ...first, bot: "content" });
-    } finally {
-      offline.device.dispose();
-    }
+    device.serve("agent", undefined);
+    await device.settle();
+    expect((await commands.deleteMemory.run({ bot: "pol", id: "second" })).ok).toBe(false);
+    expect((await commands.saveMemory.run({ bot: "pol", kind: "article", text: first.text })).ok).toBe(false);
+    expect((await commands.saveMemory.run({ bot: "pol", id: " second ", text: "An offline edit." })).ok).toBe(false);
+    expect(state().memories).toContainEqual({ ...first, id: "second", text: "Open with a question." });
+    expect(state().memories).toContainEqual({ ...first, bot: "content" });
+    expect(await rows()).toEqual([]);
   } finally {
     device.dispose();
   }
@@ -358,7 +338,7 @@ test.each(["profile", "project"])(
     } finally {
       app.device.dispose();
     }
-    const offline = await setup(undefined, [{ key: item.id, value: { ...item, owner: me } }]);
+    const offline = await setup();
     try {
       expect(offline.texts()).toEqual([]);
       expect((await offline.commands.saveMemory.run({ bot: "pol", id: " obs_abc ", text: "Offline edit" })).ok).toBe(false);

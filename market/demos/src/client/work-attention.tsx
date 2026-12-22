@@ -27,8 +27,11 @@ type Props = {
   t: DemosTranslator;
 };
 
-export function WorkAttention({ api: { workInbox, onWake }, cityId, syncing, open, t }: Props) {
-  const [pending, setPending] = useState<ReturnType<typeof attention>>();
+export function WorkAttention({ api: { workInbox, peekWorkInbox, onWake }, cityId, syncing, open, t }: Props) {
+  const [pending, setPending] = useState<ReturnType<typeof attention> | undefined>(() => {
+    const cached = peekWorkInbox?.(cityId);
+    return cached ? attention(cached) : undefined;
+  });
   useEffect(() => {
     if (syncing) return;
     let live = true;

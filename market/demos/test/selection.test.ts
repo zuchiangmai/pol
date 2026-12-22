@@ -2,6 +2,7 @@ import { hashCommandInput } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
+import { clearPreviousHistory } from "../src/history.ts";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
@@ -53,7 +54,7 @@ test("only coordinators can connect and they always start in their own roster", 
   }
 });
 
-test("the personal history cutover clears local work once without touching another city or personal settings", async () => {
+test("clearPreviousHistory purges legacy rows safely and personal bots/prefs reload across account switches without writing chat stores to ctx.data", async () => {
   const device = start(demosApp, { me: ME, city: CITY, roles: [] });
   try {
     const second = "did:zu:second";
@@ -94,28 +95,73 @@ test("the personal history cutover clears local work once without touching anoth
     }
     await data.write("demos/local-receipts", "start.old", { requestId: "old" });
     await data.write("demos/local-receipts", "operation.keep", { digest: "operation", confirmed: true });
-    await device.settle();
-    for (const type of stores) expect(await keys(type)).toEqual(Object.keys(rows).sort());
+
+    await clearPreviousHistory({
+      data,
+      cityDid: CITY,
+      me: ME,
+      active: () => true,
+      taskRows: await data.read("demos/tasks"),
+      deletedRows: await data.read("demos/deleted-tasks"),
+      routineRows: await data.read("demos/routines"),
+      localReceiptRows: await data.read("demos/local-receipts"),
+      memRows: await data.read("demos/memories"),
+      connectorRows: await data.read("demos/connectors"),
+    });
+
+    for (const type of stores) expect(await keys(type)).toEqual(["otherCity", "wrongCity"]);
+    expect(await keys("demos/memories")).toEqual(["mine", "otherCity", "ownerless", "theirs", "wrongCity"]);
+    expect(await keys("demos/local-receipts")).toEqual(["operation.keep", "otherCity", "wrongCity"]);
+    for (const row of await data.read("demos/connectors"))
+      expect(row.value.items).toEqual(row.key === library(CITY, ME) ? [unknown] : [mine, unknown]);
+
+    for (const type of ["demos/tasks", "demos/routines", "demos/deleted-tasks", "demos/memories"]) {
+      for (const row of await data.read(type)) await data.remove(type, row.key);
+    }
+
     const model = device.model<DemosModel>("demos");
     const state = () => model.sources.state.getSnapshot();
     device.as(ME, ["coordinator"]);
     await device.settle();
-    for (const type of stores) expect(await keys(type)).toEqual(["otherCity", "wrongCity"]);
-    expect(await keys("demos/memories")).toEqual(["mine", "otherCity", "ownerless", "theirs", "wrongCity"]);
-    expect(await keys("demos/local-receipts")).toEqual(["operation.keep", "otherCity", "wrongCity"]);
     expect(state().libraryTasks).toEqual([]);
     expect(state().routines).toEqual([]);
     expect(state().starredItems).toEqual([unknown]);
-    for (const row of await data.read("demos/connectors"))
-      expect(row.value.items).toEqual(row.key === library(CITY, ME) ? [unknown] : [mine, unknown]);
     expect((await model.commands.saveBot.run({ id: "review", name: "Review" })).ok).toBe(true);
     expect((await model.commands.configure.run({ disabledPlugins: ["post"] })).ok).toBe(true);
     expect(
       (await model.commands.saveRoutine.run({ id: "daily", bot: "pol", name: "Daily", prompt: "Hello", schedule: "daily:08:00" })).ok,
     ).toBe(true);
-    device.serve("agent", async (call) => (call === "get" ? finished("fresh", "pol") : { jobs: [] }));
+    device.serve("agent", async (call) =>
+      call === "state"
+        ? { key: "ok" }
+        : call === "get"
+          ? finished("fresh", "pol")
+          : call === "list"
+            ? { jobs: [{ ...finished("fresh", "pol"), ask: "fresh", createdAt: 500, updatedAt: 500 }] }
+            : call === "routine-list"
+              ? {
+                  routines: [
+                    {
+                      id: "daily",
+                      bot: "pol",
+                      owner: ME,
+                      role: "general",
+                      name: "Daily",
+                      prompt: "Hello",
+                      schedule: "daily:08:00",
+                      triggerKind: "schedule",
+                      enabled: true,
+                      createdAt: 1,
+                      updatedAt: 1,
+                    },
+                  ],
+                }
+              : { jobs: [] },
+    );
     expect((await model.commands.open.run({ job: "fresh" })).ok).toBe(true);
-    device.serve("agent", undefined);
+    for (const type of ["demos/tasks", "demos/routines", "demos/deleted-tasks", "demos/memories"]) {
+      expect(await keys(type)).toEqual([]);
+    }
     device.as(second, ["coordinator"]);
     await device.settle();
     expect(state().libraryTasks).toEqual([]);

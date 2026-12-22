@@ -173,7 +173,7 @@ test("Demos starts separate project conversations, reopens the first and never s
     expect(a).toMatchObject({ continueBot: false, ask: "Start", id: expect.stringMatching(new RegExp(`^dmp_${id}_[0-9a-f]{64}$`)) });
     expect(a?.projectContext).toContain(first.brief);
     expect(a?.soul).not.toContain(first.brief);
-    expect((await dev.ctx.data.read("demos/tasks")).find((row) => row.key === "work-1")?.value.projectId).toBe(id);
+    expect(await dev.ctx.data.read("demos/tasks")).toEqual([]);
     await change({ type: "create", title: second.title, brief: second.brief });
     const b = await begin("Start");
     expect(b?.continueBot).toBe(false);
@@ -333,7 +333,7 @@ test("a project cannot restore unrelated, missing or revoked remote references",
   expect(read).toHaveBeenCalledTimes(3);
   expect(view().libraryTasks).toEqual([]);
   expect(view().active).toBeUndefined();
-  expect((await device.ctx.data.read("demos/tasks")).every((row) => row.key.startsWith("newer-"))).toBe(true);
+  expect(await device.ctx.data.read("demos/tasks")).toEqual([]);
 });
 
 function delayedLesson() {
@@ -373,7 +373,8 @@ test("switching projects before a late response never stores that conversation",
   slow.release();
   await device.settle();
   expect(view().learning?.current).toBe(otherId);
-  expect((await device.ctx.data.read("demos/tasks")).some((row) => row.key === "lesson")).toBe(false);
+  expect(view().libraryTasks.some((item) => item.job === "lesson")).toBe(false);
+  expect(await device.ctx.data.read("demos/tasks")).toEqual([]);
 });
 
 test("a cloud update to the selected project picks up newly linked conversations without reopening it", async () => {
@@ -422,11 +423,7 @@ test.each(["initial", "reload", "legacy"] as const)(
     const { model, device, view } = await recoveredLesson("done");
     if (reload !== "initial") {
       await device.settle();
-      const rows = await device.ctx.data.read("demos/tasks");
-      const stored = rows.find((row) => row.key === "lesson")?.value;
-      if (!stored) throw new Error("The recovered project conversation was not cached");
-      expect(stored.grantsKnown).not.toBe(true);
-      if (reload === "legacy") await device.ctx.data.write("demos/tasks", "lesson", { ...stored, grantedPlugins: [], home: false });
+      expect(await device.ctx.data.read("demos/tasks")).toEqual([]);
       device.as("", []);
       await device.settle();
       device.as(owner, ["coordinator"]);

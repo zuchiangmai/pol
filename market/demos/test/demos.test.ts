@@ -420,7 +420,7 @@ describe("dead-host offline cold read and local sign-off", () => {
         key: "job_offline_1",
         value: {
           job: "job_offline_1",
-          bot: "content",
+          bot: "pol",
           owner: "did:zu:ada",
           scope: "self",
           role: "editor",
@@ -488,31 +488,7 @@ describe("dead-host offline cold read and local sign-off", () => {
       },
     ];
 
-    const appWithPreseededData: typeof demosApp = {
-      ...demosApp,
-      apply(ctx) {
-        const origRead = ctx.data.read.bind(ctx.data);
-        let firstRead = true;
-        const wrappedCtx: typeof ctx = {
-          ...ctx,
-          data: {
-            ...ctx.data,
-            async read(type: string) {
-              if (type === "demos/tasks" && firstRead) {
-                firstRead = false;
-                for (const row of seededDataRows) {
-                  await ctx.data.write("demos/tasks", row.key, { ...row.value, historyVersion: 1, cityDid: "did:zu:city" });
-                }
-              }
-              return origRead(type);
-            },
-          },
-        };
-        demosApp.apply(wrappedCtx);
-      },
-    };
-
-    const deadHost = start(appWithPreseededData, {
+    const pureDeadHost = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
@@ -520,12 +496,38 @@ describe("dead-host offline cold read and local sign-off", () => {
       offline: true,
       hangHost: true,
     });
+    seedCoordinatorRole(pureDeadHost);
+    await pureDeadHost.settle();
+    const pureDeadModel = pureDeadHost.model<DemosModel>("demos");
+    expect(pureDeadModel.sources.state.getSnapshot().ready).toBe(true);
+    expect(checkCommandSchemas("demos", pureDeadModel.commands)).toEqual([]);
+    expect(await checkCommandsOffline("demos", pureDeadModel.commands, 500, { probeWrites: true })).toEqual([]);
+    pureDeadHost.dispose();
+
+    const deadHost = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        agent: async (call, args) => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: seededDataRows.map((r) => r.value) };
+          if (call === "get") return seededDataRows.find((r) => r.key === args.job)?.value ?? {};
+          return {};
+        },
+      },
+    });
     seedCoordinatorRole(deadHost);
     await deadHost.settle();
+    await settle();
+    deadHost.serve("agent", undefined);
+    deadHost.online(false);
 
     const model = deadHost.model<DemosModel>("demos");
     expect(checkCommandSchemas("demos", model.commands)).toEqual([]);
     expect(await checkCommandsOffline("demos", model.commands, 500, { probeWrites: true })).toEqual([]);
+    expect(await deadHost.ctx.data.read("demos/tasks")).toEqual([]);
 
     const status = await model.commands.status.run({});
     expect(status.ok).toBe(true);
@@ -1434,6 +1436,12 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
   test("applies watch exponential backoff across transient errors, keeps background subscriptions alive on bot switch, recovers on reload, and persists delete tombstones", async () => {
     const pauseDelays: number[] = [];
     const sharedData = new Map<string, Map<string, ValueMap>>();
+    const sharedLocalStore = new Map<string, string>();
+    const localStoreAdapter = {
+      read: (key: string) => sharedLocalStore.get(key) ?? null,
+      write: (key: string, value: string) => void sharedLocalStore.set(key, value),
+      remove: (key: string) => void sharedLocalStore.delete(key),
+    };
 
     const makeApp = (): typeof demosApp => ({
       ...demosApp,
@@ -1651,6 +1659,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     await settle();
 
     const model1 = dev1.model<DemosModel>("demos");
+    model1.registerLocalStore?.(localStoreAdapter);
 
     const reloadHydrated = await model1.commands.open.run({ job: "job_reload_finished" });
     expect(reloadHydrated.ok).toBe(true);
@@ -1714,7 +1723,10 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     await dev2.settle();
     await settle();
     const model2 = dev2.model<DemosModel>("demos");
+    model2.registerLocalStore?.(localStoreAdapter);
     expect(model2.sources.state.getSnapshot().tasks.some((t) => t.job === "job_deleted_1")).toBe(false);
+    expect(sharedData.has("demos/tasks")).toBe(false);
+    expect(sharedData.has("demos/deleted-tasks")).toBe(false);
     dev2.dispose();
   });
 

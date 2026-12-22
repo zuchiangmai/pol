@@ -437,7 +437,11 @@ export function HomeChatStage({
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
   const [accepted, setAccepted] = useState<Outgoing>();
   const [outgoing, echo] = useOptimistic(isRunning ? accepted : undefined);
-  const preview = outgoing?.thread === thread ? outgoing : undefined;
+  const pendingForBot = (snap.pendingSends ?? []).filter(
+    (p) => p.botId === snap.activeBot.id && (!p.job || !activeForCurrentBot || p.job === activeForCurrentBot.job),
+  );
+  const rawPreview = outgoing?.thread === thread ? outgoing : undefined;
+  const preview = rawPreview && !pendingForBot.some((p) => p.text === rawPreview.text) ? rawPreview : undefined;
   const send = <T extends { ok: boolean }>(
     text: string,
     input: { attachments?: readonly DemosAttachment[]; includeLocalPluginContext?: boolean },
@@ -455,7 +459,7 @@ export function HomeChatStage({
     });
     return request;
   };
-  const followKey = preview ?? (activeForCurrentBot ? thread : undefined);
+  const followKey = pendingForBot.at(-1)?.clientNonce ?? preview ?? (activeForCurrentBot ? thread : undefined);
   const [skipped, setSkipped] = useState<string>();
   useLayoutEffect(() => {
     const el = feed.current;
@@ -636,10 +640,11 @@ export function HomeChatStage({
           (sub.operation === "agent.start" || sub.operation === "agent.say") &&
           Boolean(sub.text) &&
           sub.text !== preview?.text &&
+          !pendingForBot.some((p) => p.text === sub.text) &&
           sub.text !== latestUserText &&
           !(ui.attachments.length > 0 && (ui.draft.trim() === "" || ui.draft.trim() === sub.text)),
       ),
-    [snap.pendingSubmissions, preview?.text, latestUserText, ui.attachments.length, ui.draft],
+    [snap.pendingSubmissions, preview?.text, pendingForBot, latestUserText, ui.attachments.length, ui.draft],
   );
 
   const timing = useTurnTiming(activeForCurrentBot, latestMessage, dispatch, steer);
@@ -940,7 +945,7 @@ export function HomeChatStage({
           {!activeForCurrentBot && !rows.length ? (
             telegram ? null : messages.length ? (
               messages.map(renderNotice)
-            ) : preview || uncertainSubmissions.length > 0 ? null : (
+            ) : preview || pendingForBot.length > 0 || uncertainSubmissions.length > 0 ? null : (
               <div className="dm-stream-intro">
                 <div className="dm-time-divider">{t("Today")}</div>
                 <BotAvatar bot={snap.activeBot} state="idle" className="dm-greeting-bot" />
@@ -1394,7 +1399,7 @@ export function HomeChatStage({
                     {item.question?.prompt || t("Needs Your Input")}
                   </button>
                 ))}
-              {preview ? null : progress}
+              {preview || pendingForBot.length > 0 ? null : progress}
 
               {inputs ? (
                 <AccessCard
@@ -1525,12 +1530,17 @@ export function HomeChatStage({
               </div>
             </div>
           ))}
+          {pendingForBot.map((item) => (
+            <div key={item.clientNonce} className="dm-user-wrap" aria-busy="true">
+              {userBubble(item.text, item)}
+            </div>
+          ))}
           {preview && (
             <div className="dm-user-wrap" aria-busy="true">
               {userBubble(preview.text, preview)}
             </div>
           )}
-          {preview ? progress : null}
+          {preview || pendingForBot.length > 0 ? progress : null}
           {telegram}
         </div>
       </div>

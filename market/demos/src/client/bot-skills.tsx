@@ -11,7 +11,7 @@ const empty: BotMethod = { slug: "", revision: "", name: "", summary: "", steps:
 
 export function BotSkills(props: Props) {
   const {
-    api: { botSkills, editBotSkill },
+    api: { botSkills, peekBotSkills, editBotSkill },
     snap,
     cityAgent,
     t,
@@ -22,7 +22,9 @@ export function BotSkills(props: Props) {
   const cityId = snap.city ?? "",
     owner = snap.me ?? "",
     cityBot = !!cityAgent;
-  const [items, setItems] = useState<readonly BotMethod[]>();
+  const [items, setItems] = useState<readonly BotMethod[] | undefined>(() =>
+    owner ? peekBotSkills?.({ owner, cityId, cityBot, bot }) : undefined,
+  );
   const [draft, setDraft] = useState<BotMethod>();
   const [steps, setSteps] = useState("");
   const [error, setError] = useState("");
@@ -37,7 +39,6 @@ export function BotSkills(props: Props) {
       setItems(res.data.skills);
       setError("");
     } else {
-      setItems(undefined);
       setError(res?.error.messageKey ?? "Couldn’t reach the assistant. Try again.");
     }
   }, [botSkills, cityId, owner, cityBot, bot]);
@@ -215,18 +216,30 @@ export function BotSkills(props: Props) {
   );
 }
 
-function BotNotes({ api: { cityBotNotes, changeCityBotNote }, snap, cityAgent: bot, t, close }: Props & { cityAgent: string }) {
-  const [items, setItems] = useState<readonly CityNote[]>();
+function BotNotes({
+  api: { cityBotNotes, peekCityBotNotes, changeCityBotNote },
+  snap,
+  cityAgent: bot,
+  t,
+  close,
+}: Props & { cityAgent: string }) {
+  const owner = snap.me ?? "",
+    cityId = snap.city ?? "";
+  const [items, setItems] = useState<readonly CityNote[] | undefined>(() =>
+    owner ? peekCityBotNotes?.({ bot, owner, cityId }) : undefined,
+  );
   const [draft, select] = useState<CityNote>();
   const [action, setAction] = useState<"save" | "delete">();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const owner = snap.me ?? "",
-    cityId = snap.city ?? "";
   const load = useCallback(async () => {
     const result = await cityBotNotes({ bot, owner, cityId }).catch(() => undefined);
-    setItems(result?.ok ? result.data.memories : undefined);
-    setError(result?.ok ? "" : (result?.error.messageKey ?? "Couldn’t reach the assistant. Try again."));
+    if (result?.ok) {
+      setItems(result.data.memories);
+      setError("");
+    } else {
+      setError(result?.error.messageKey ?? "Couldn’t reach the assistant. Try again.");
+    }
   }, [bot, owner, cityId, cityBotNotes]);
   useEffect(() => {
     void load();
@@ -250,7 +263,6 @@ function BotNotes({ api: { cityBotNotes, changeCityBotNote }, snap, cityAgent: b
         return;
       }
       select(undefined);
-      setItems(undefined);
       await load();
     } finally {
       setBusy(false);

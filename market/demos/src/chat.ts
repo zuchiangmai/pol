@@ -67,7 +67,19 @@ export function delegatedJobs(task: DemosTaskDetail) {
   return children;
 }
 
-export function inChat(task: DemosTaskDetail): boolean | undefined {
+interface CachedInChat {
+  readonly eventsRef: DemosTaskDetail["events"];
+  readonly eventsLen: number;
+  readonly summaryOnly: boolean | undefined;
+  readonly scope: DemosTaskDetail["scope"];
+  readonly owner: string;
+  readonly deliverablesLen: number;
+  readonly value: boolean | undefined;
+}
+
+const inChatCache = new WeakMap<DemosTaskDetail, CachedInChat>();
+
+function computeInChat(task: DemosTaskDetail): boolean | undefined {
   if (task.summaryOnly) return false;
   if (editorialEvent(task)) return true;
   for (const event of task.events) {
@@ -83,6 +95,32 @@ export function inChat(task: DemosTaskDetail): boolean | undefined {
     if (typeof mine === "boolean") return mine;
   }
   if (task.scope === "self" && task.owner && delegatedJobs(task).size > 0) return true;
+}
+
+export function inChat(task: DemosTaskDetail): boolean | undefined {
+  const cached = inChatCache.get(task);
+  if (
+    cached &&
+    cached.eventsRef === task.events &&
+    cached.eventsLen === task.events.length &&
+    cached.summaryOnly === task.summaryOnly &&
+    cached.scope === task.scope &&
+    cached.owner === task.owner &&
+    cached.deliverablesLen === task.deliverables.length
+  ) {
+    return cached.value;
+  }
+  const value = computeInChat(task);
+  inChatCache.set(task, {
+    eventsRef: task.events,
+    eventsLen: task.events.length,
+    summaryOnly: task.summaryOnly,
+    scope: task.scope,
+    owner: task.owner,
+    deliverablesLen: task.deliverables.length,
+    value,
+  });
+  return value;
 }
 
 export function directChat(task: DemosTaskDetail) {
@@ -153,6 +191,38 @@ export function selectedDraft(active: DemosTaskDetail | undefined, source: Demos
   return source.deliverables.find((item) => item.id === ref.deliverableId && (item.kind === "post_article" || isGardenSite(item)));
 }
 
+interface CachedTaskRows {
+  readonly turnsRef: readonly DemosHomeTurn[];
+  readonly createdAt: number;
+  readonly rows: readonly ChatRow[];
+}
+
+const taskRowsCache = new WeakMap<DemosTaskDetail, CachedTaskRows>();
+
+function projectTaskRows(task: DemosTaskDetail, entries: readonly DemosHomeTurn[]): readonly ChatRow[] {
+  const cached = taskRowsCache.get(task);
+  if (cached && cached.turnsRef === entries && cached.createdAt === task.createdAt) {
+    return cached.rows;
+  }
+  const out: ChatRow[] = [];
+  let order = 0;
+  const ready = new Set<string>();
+  const covered = new Set<DemosHomeTurn>();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const turn = entries[i];
+    if (turn?.kind === "user") ready.clear();
+    if (turn?.kind === "ask_card" && turn.ready) for (const app of turn.ready.apps) ready.add(app);
+    if (turn?.kind === "permission_card" && turn.variant === "connector" && turn.app && ready.has(turn.app)) covered.add(turn);
+  }
+  for (const turn of entries) {
+    if (turn.kind === "checkpoint" || covered.has(turn)) continue;
+    order = Math.max(order, turn.at || task.createdAt);
+    out.push({ key: `${task.job}:${turn.id}`, task, turn, order });
+  }
+  taskRowsCache.set(task, { turnsRef: entries, createdAt: task.createdAt, rows: out });
+  return out;
+}
+
 export function projectChat(
   current: DemosTaskDetail | undefined,
   tasks: readonly DemosTaskDetail[],
@@ -172,21 +242,8 @@ export function projectChat(
   );
   const ordered = [...history, active].sort((a, b) => a.createdAt - b.createdAt);
   for (const task of ordered) {
-    let order = 0;
     const entries = task === active ? turns : projectHomeTurns(task);
-    const ready = new Set<string>();
-    const covered = new Set<DemosHomeTurn>();
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const turn = entries[i];
-      if (turn?.kind === "user") ready.clear();
-      if (turn?.kind === "ask_card" && turn.ready) for (const app of turn.ready.apps) ready.add(app);
-      if (turn?.kind === "permission_card" && turn.variant === "connector" && turn.app && ready.has(turn.app)) covered.add(turn);
-    }
-    for (const turn of entries) {
-      if (turn.kind === "checkpoint" || covered.has(turn)) continue;
-      order = Math.max(order, turn.at || task.createdAt);
-      rows.push({ key: `${task.job}:${turn.id}`, task, turn, order });
-    }
+    for (const row of projectTaskRows(task, entries)) rows.push(row);
   }
   rows.sort((a, b) => a.order - b.order);
   return { turns, rows };

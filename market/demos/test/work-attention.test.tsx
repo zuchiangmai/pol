@@ -242,3 +242,63 @@ test("only a verified request in the owner's private conversation can show a res
   expect((await progress).ok).toBe(false);
   expect(line()).toBeNull();
 });
+
+test("reopening city work renders SWR-cached items immediately while per-bot composer drafts persist in localStorage and clear on send", async () => {
+  localStorage.clear();
+  onTestFinished(() => {
+    localStorage.clear();
+  });
+  let readCount = 0;
+  const slowReload = deferred<ValueMap>();
+  const read: FakeService = async () => {
+    readCount += 1;
+    if (readCount >= 2) return slowReload.promise;
+    return snapshot("waiting_review", false);
+  };
+  let started = 0;
+  const { device, box, badge } = await setup(read, async (method): Promise<ValueMap> => {
+    if (method === "state") return { key: "ok" };
+    if (method === "start") {
+      started += 1;
+      return { job: `j_${started}`, bot: "pol", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
+    }
+    if (method === "get") {
+      return { job: "j_1", bot: "pol", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
+    }
+    return { jobs: [], bots: [], memories: [], routines: [] };
+  });
+  await vi.waitFor(() => expect(badge()?.textContent).toBe("1"));
+  badge()?.click();
+  await vi.waitFor(() => expect(document.querySelector(".dm-work .dm-work-feed")?.textContent).toContain("Compare slides"));
+  expect(document.querySelector(".dm-work [aria-busy='true']")).toBeNull();
+  slowReload.resolve(snapshot("waiting_review", false));
+
+  const { commands } = device.model<DemosModel>("demos");
+  expect((await commands.saveBot.run({ id: "writer", name: "Writer" })).ok).toBe(true);
+  expect((await commands.configure.run({ bot: "pol" })).ok).toBe(true);
+  await device.settle();
+
+  const input = () => box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  await vi.waitFor(() => expect(input()).toBeTruthy());
+  const setDraft = (value: string) => {
+    const el = input();
+    if (!el) throw new Error("missing composer input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    setter?.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  setDraft("Pol unsent draft");
+  expect(Object.keys(localStorage).some((k) => k.startsWith("demos.draft."))).toBe(true);
+
+  expect((await commands.configure.run({ bot: "writer" })).ok).toBe(true);
+  await vi.waitFor(() => expect(input()?.value).toBe(""));
+  setDraft("Writer unsent draft");
+
+  expect((await commands.configure.run({ bot: "pol" })).ok).toBe(true);
+  await vi.waitFor(() => expect(input()?.value).toBe("Pol unsent draft"));
+
+  box.querySelector<HTMLFormElement>("form.dm-composer-wrap")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(input()?.value).toBe(""));
+  expect(Object.values(localStorage).some((v) => String(v).includes("Pol unsent draft"))).toBe(false);
+});

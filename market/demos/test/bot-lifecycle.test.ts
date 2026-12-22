@@ -85,26 +85,61 @@ test("a local deletion survives device reload and restoration returns to the sam
       ...demos,
       apply(ctx: DemosCtx) {
         for (const row of saved) void ctx.data.write("demos/bots", row.key, row.value);
-        void ctx.data.write("demos/tasks", "reading-job", {
-          historyVersion: 1,
-          cityDid: city,
-          owner: me,
-          bot: bot.id,
-          ask: "Create a reading list.",
-          state: "done",
-          text: "Here is the list.",
-        });
         demos.apply(ctx);
       },
     },
-    { me, city, roles: ["coordinator"], offline: true },
+    {
+      me,
+      city,
+      roles: ["coordinator"],
+      services: {
+        agent: async (call, args) => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") {
+            return {
+              jobs: [
+                {
+                  job: "reading-job",
+                  owner: me,
+                  bot: bot.id,
+                  role: "general",
+                  ask: "Create a reading list.",
+                  state: "done",
+                  steps: 1,
+                  tokens: 10,
+                  createdAt: 1,
+                  updatedAt: 1,
+                },
+              ],
+            };
+          }
+          if (call === "get" && args.job === "reading-job") {
+            return {
+              job: "reading-job",
+              owner: me,
+              bot: bot.id,
+              role: "general",
+              ask: "Create a reading list.",
+              state: "done",
+              text: "Here is the list.",
+              steps: 1,
+              tokens: 10,
+              events: [],
+            };
+          }
+          return {};
+        },
+      },
+    },
   );
+  await reloaded.settle();
   const model = reloaded.model<DemosModel>("demos");
   const { bots, saveBot, configure } = model.commands;
   expect(await bots.run({ deleted: true })).toMatchObject({ ok: true, data: { total: 1, bots: [{ id: bot.id }] } });
   expect((await configure.run({ bot: bot.id })).ok).toBe(false);
   expect((await saveBot.run({ ...bot, restore: true })).ok).toBe(true);
   expect((await configure.run({ bot: bot.id })).ok).toBe(true);
+  await reloaded.settle();
   expect(model.sources.state.getSnapshot().active?.text).toBe("Here is the list.");
   expect(await reloaded.ctx.data.read("demos/bots")).toEqual([]);
   reloaded.dispose();
@@ -199,25 +234,38 @@ test("disconnecting Archive or Post and removing the Bot also check for rules en
 });
 
 test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot be removed", async (state) => {
-  const dev = start(
-    {
-      ...demos,
-      apply(ctx: DemosCtx) {
-        void ctx.data.write("demos/tasks", "draft", {
-          historyVersion: 1,
-          cityDid: city,
-          owner: me,
-          bot: "content",
-          ask: "Draft a note",
-          state,
-        });
-        demos.apply(ctx);
+  const dev = start(demos, {
+    me,
+    city,
+    roles: ["coordinator"],
+    services: {
+      agent: async (call) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") {
+          return {
+            jobs: [
+              {
+                job: "draft",
+                owner: me,
+                bot: "content",
+                role: "general",
+                ask: "Draft a note",
+                state,
+                steps: 0,
+                tokens: 0,
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+          };
+        }
+        return {};
       },
     },
-    { me, city, roles: ["coordinator"], offline: true },
-  );
+  });
   const model = dev.model<DemosModel>("demos");
   await seedContent(dev);
+  await dev.settle();
   expect((await model.commands.saveBot.run({ id: "content", name: "Content", remove: true })).ok).toBe(false);
   expect(model.sources.state.getSnapshot().deletedBots).toEqual([]);
   dev.dispose();

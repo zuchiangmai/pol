@@ -440,3 +440,127 @@ test("zero durable memory leakage in privateCall, Garden, Recap, delegated, and 
   await h.runner.drain();
   assertNoLeaks(recordedRequests);
 }, 20_000);
+
+test("memory-save, memory-delete, and skill-change skip waking a paused sandbox VM and stage lazily on next workspace turn", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-rakazo-paused-vm-"));
+  const storage = new Storage(root);
+  const store = await AgentStore.open(agentDbPath(root));
+  const vm = createPiVm(join(root, "vms"));
+  const rawSandbox = vm.sandbox();
+  let paused = false;
+  let pausedWakeCount = 0;
+
+  const sandbox: typeof rawSandbox = {
+    ...rawSandbox,
+    isSessionPaused(sessionId: string) {
+      return paused && Boolean(rawSandbox.hasSession?.(sessionId));
+    },
+    async pauseSession(sessionId: string) {
+      paused = true;
+      await rawSandbox.pauseSession?.(sessionId);
+    },
+    async stageFiles(sessionId, files, timeoutMs, signal, allowNet, openPull) {
+      if (paused) {
+        pausedWakeCount += 1;
+        paused = false;
+      }
+      if (!rawSandbox.stageFiles) throw new Error("Missing stageFiles");
+      return rawSandbox.stageFiles(sessionId, files, timeoutMs, signal, allowNet, openPull);
+    },
+    async exec(req) {
+      if (paused) {
+        pausedWakeCount += 1;
+        paused = false;
+      }
+      return rawSandbox.exec(req);
+    },
+  };
+
+  const config = Config({ who: "anyone" });
+  const { meter } = memoryQuota(() => 100_000).register(agentMeter(config));
+  let step = 0;
+  const { provider, runner, gate } = agentProvider({
+    city: CITY,
+    config,
+    store,
+    storage,
+    checkpoints: new LocalDiskCheckpointStore(root),
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    getCitySite: () => "https://city.example",
+    closeSandboxOnDone: false,
+    hub: new CityServiceHub({ root, city: CITY, env: {} }),
+    keys: new KeyState("mock-paused-vm"),
+    meter,
+    completer: {
+      provider: "Mock",
+      model: "mock-v1",
+      async chat(req) {
+        if (req.messages.at(-1)?.role === "tool") {
+          return { model: "mock-v1", tokens: 10, cut: false, text: "Workspace checked." };
+        }
+        step += 1;
+        return {
+          model: "mock-v1",
+          tokens: 10,
+          cut: false,
+          text: "",
+          calls: [{ id: `ls_${step}`, type: "function", function: { name: "ls", arguments: "{}" } }],
+        };
+      },
+    },
+    is: (asker, who) => (who === "coordinator" ? asker === OWNER : true),
+  });
+  vm.attach(gate);
+  cleanups.push(async () => {
+    runner.dispose();
+    await rawSandbox.dispose?.();
+    await store.close();
+    storage.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const ownerCtx = { asker: OWNER, to: CITY };
+  await provider.call("start", { bot: "pol", continueBot: true, ask: "Boot workspace" }, ownerCtx);
+  await runner.drain();
+
+  const teamKey = teamComputerKey(CITY, OWNER);
+  await sandbox.pauseSession?.(teamKey);
+  pausedWakeCount = 0;
+
+  const saved = await provider.call("memory-save", { bot: "pol", topic: "Lazy", text: "Lazy memory rule alpha" }, ownerCtx);
+  const savedId = String(asObject(saved.memory)?.id ?? "");
+  const second = await provider.call("memory-save", { bot: "pol", topic: "Keep", text: "Kept memory rule beta" }, ownerCtx);
+  expect(asObject(second.memory)?.id).toBeTruthy();
+  await provider.call("memory-delete", { bot: "pol", id: savedId }, ownerCtx);
+  await provider.call(
+    "skill-change",
+    {
+      bot: "pol",
+      action: "save",
+      slug: "",
+      revision: "",
+      name: "Lazy Check",
+      summary: "Verify lazy staging",
+      steps: ["Check lazy staging."],
+    },
+    ownerCtx,
+  );
+
+  expect(pausedWakeCount).toBe(0);
+  expect(sandbox.isSessionPaused?.(teamKey)).toBe(true);
+
+  await provider.call("start", { bot: "pol", continueBot: true, ask: "Run after paused mutations" }, ownerCtx);
+  await runner.drain();
+
+  expect(pausedWakeCount).toBe(1);
+  const vmName = rawSandbox.vmNameOf?.(teamKey);
+  const ws = vm.vmDirs.get(vmName ?? "")?.workspace;
+  if (!ws) throw new Error("Missing VM workspace");
+  const stagedMemory = readFileSync(join(ws, "bots", "pol", ".pol", "MEMORY.md"), "utf8");
+  expect(stagedMemory).toContain("Kept memory rule beta");
+  expect(stagedMemory).not.toContain("Lazy memory rule alpha");
+  const stagedSkill = readFileSync(join(ws, "bots", "pol", ".pol", "bot-skills", "lazy-check", "SKILL.md"), "utf8");
+  expect(stagedSkill).toContain("Check lazy staging.");
+});

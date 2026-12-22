@@ -5630,6 +5630,13 @@ export class AgentRunner {
     return result;
   }
 
+  private invalidateStagedBotSession(sessionId: string): void {
+    const prefix = `${sessionId}:`;
+    for (const key of [...this.stagedBotKeys]) {
+      if (key.startsWith(prefix)) this.stagedBotKeys.delete(key);
+    }
+  }
+
   async refreshBotWorkspaces(owner: string, bot: string): Promise<void> {
     await this.refreshSiblingBotWorkspaces(owner, bot);
   }
@@ -5649,11 +5656,19 @@ export class AgentRunner {
         continue;
       }
       seenSessions.add(comp.sessionId);
+      if (sandbox.isSessionPaused?.(comp.sessionId)) {
+        this.invalidateStagedBotSession(comp.sessionId);
+        continue;
+      }
       await this.stageJobMemoryOverlay(job, activeTurn.controller.signal).catch(() => undefined);
     }
     const cleanBot = bot.trim().toLowerCase();
     const teamKey = teamComputerKey(this.city, owner);
     if (!seenSessions.has(teamKey) && sandbox?.hasSession?.(teamKey)) {
+      if (sandbox.isSessionPaused?.(teamKey)) {
+        this.invalidateStagedBotSession(teamKey);
+        return;
+      }
       const head = this.store.getBotHead(this.city, owner, cleanBot);
       const headJob = head?.homeJobId ? this.store.getOwnedJob(this.city, owner, head.homeJobId) : undefined;
       if (headJob && this.resolveComputerContext(headJob).isTeam) {

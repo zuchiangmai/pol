@@ -453,9 +453,24 @@ function collaboration(
   return { kind: "collaboration", id: "participants-" + event.seq, seq: event.seq, at: event.at, participants, visible, read };
 }
 
-export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly DemosHomeTurn[] {
-  if (!detail || detail.accessError) return [];
+const EMPTY_HOME_TURNS: readonly DemosHomeTurn[] = [];
 
+interface CachedProjectedTurns {
+  readonly eventsRef: DemosTaskDetail["events"];
+  readonly eventsLen: number;
+  readonly state: string;
+  readonly draftText: string | undefined;
+  readonly text: string | undefined;
+  readonly error: string | undefined;
+  readonly stopReason: string | undefined;
+  readonly deliverablesLen: number;
+  readonly checkpointsLen: number;
+  readonly turns: readonly DemosHomeTurn[];
+}
+
+const projectedTurnsCache = new WeakMap<DemosTaskDetail, CachedProjectedTurns>();
+
+function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
   const latest = detail.events.findLast((event) => event.kind === "routine");
   const trigger = latest && parseEventJson(latest.data);
   const cityEditorial = trigger?.cityEditorial === true && trigger.manual === false;
@@ -1237,6 +1252,39 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   }
 
   return transcript();
+}
+
+export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly DemosHomeTurn[] {
+  if (!detail || detail.accessError) return EMPTY_HOME_TURNS;
+  const cached = projectedTurnsCache.get(detail);
+  if (
+    cached &&
+    cached.eventsRef === detail.events &&
+    cached.eventsLen === detail.events.length &&
+    cached.state === detail.state &&
+    cached.draftText === detail.draftText &&
+    cached.text === detail.text &&
+    cached.error === detail.error &&
+    cached.stopReason === detail.stopReason &&
+    cached.deliverablesLen === detail.deliverables.length &&
+    cached.checkpointsLen === detail.checkpoints.length
+  ) {
+    return cached.turns;
+  }
+  const turns = computeHomeTurns(detail);
+  projectedTurnsCache.set(detail, {
+    eventsRef: detail.events,
+    eventsLen: detail.events.length,
+    state: detail.state,
+    draftText: detail.draftText,
+    text: detail.text,
+    error: detail.error,
+    stopReason: detail.stopReason,
+    deliverablesLen: detail.deliverables.length,
+    checkpointsLen: detail.checkpoints.length,
+    turns,
+  });
+  return turns;
 }
 
 const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {

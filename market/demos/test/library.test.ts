@@ -52,6 +52,12 @@ function cachedTask(job: string, bot = "pol", owner = ME, media = false): ValueM
 }
 
 async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] = [], me = ME, media = false) {
+  const seeded = [
+    cachedTask("older"),
+    cachedTask("today", "pol", ME, media),
+    cachedTask("post", "content"),
+    cachedTask("private", "pol", "did:zu:other"),
+  ];
   const app: typeof demosApp = {
     ...demosApp,
     apply(ctx) {
@@ -60,14 +66,6 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
         data: {
           ...ctx.data,
           async read(type) {
-            if (type === "demos/tasks") {
-              return [
-                cachedTask("older"),
-                cachedTask("today", "pol", ME, media),
-                cachedTask("post", "content"),
-                cachedTask("private", "pol", "did:zu:other"),
-              ].map((value) => ({ key: String(value.job), value }));
-            }
             if (type === "demos/connectors") return [...kept];
             return ctx.data.read(type);
           },
@@ -75,7 +73,20 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
       });
     },
   };
-  const device = start(app, { me, city: CITY, roles: ["coordinator"], now: NOW, offline: true, hangHost: true });
+  const device = start(app, {
+    me,
+    city: CITY,
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call, args) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: seeded };
+        if (call === "get") return seeded.find((item) => item.job === args.job) ?? {};
+        return {};
+      },
+    },
+  });
   device.seed(CITY, {
     type: "city/role",
     key: "coord",
@@ -86,7 +97,12 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "content", name: "Content" });
+  await model.commands.configure.run({ refresh: true });
+  await device.settle();
   await model.commands.configure.run({ bot: "pol" });
+  await device.settle();
+  device.serve("agent", undefined);
+  device.online(false);
   return { device, model, state: () => model.sources.state.getSnapshot() };
 }
 

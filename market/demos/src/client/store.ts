@@ -1,3 +1,5 @@
+import { hashCommandInput } from "@pol/app-kit";
+import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { defineStore } from "@pol/ui/helpers";
 import type { Binding } from "../mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosDraftRef, DemosSnapshot } from "../model.ts";
@@ -150,8 +152,74 @@ export function draftOwner(snap: DemosSnapshot): string {
   return draftKey(snap.activeBot.id, personalLearning(snap)?.current);
 }
 
+function persistedDraftStorageKey(account: string, bot: string): string | undefined {
+  if (!account || !bot) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(account);
+    if (!Array.isArray(parsed)) return undefined;
+    const [city, me, canManageCity, canUseAssistant] = parsed;
+    if (typeof city !== "string" || !city || typeof me !== "string" || !me) return undefined;
+    if (canManageCity !== true && canUseAssistant !== true) return undefined;
+    return `demos.draft.${hashCommandInput({ city, me, bot })}`;
+  } catch {
+    return undefined;
+  }
+}
+
+const trackedDraftKeys = new Map<string, Set<string>>();
+
+function rememberDraftKey(account: string, key: string): void {
+  let set = trackedDraftKeys.get(account);
+  if (!set) {
+    set = new Set<string>();
+    trackedDraftKeys.set(account, set);
+  }
+  set.add(key);
+}
+
+function purgeAccountDrafts(account: string): void {
+  if (!account) return;
+  const keys = trackedDraftKeys.get(account);
+  if (!keys) return;
+  trackedDraftKeys.delete(account);
+  for (const key of keys) {
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+  }
+}
+
+function readPersistedDraft(account: string, bot: string): string {
+  const key = persistedDraftStorageKey(account, bot);
+  if (!key) return "";
+  try {
+    const raw = localStorage.getItem(key);
+    if (typeof raw !== "string" || !raw || containsTelegramToken(raw)) return "";
+    rememberDraftKey(account, key);
+    return raw.slice(0, 20_000);
+  } catch {
+    return "";
+  }
+}
+
+function writePersistedDraft(account: string, bot: string, text: string): void {
+  const key = persistedDraftStorageKey(account, bot);
+  if (!key) return;
+  try {
+    if (!text || containsTelegramToken(text)) {
+      localStorage.removeItem(key);
+      trackedDraftKeys.get(account)?.delete(key);
+    } else {
+      localStorage.setItem(key, text.slice(0, 20_000));
+      rememberDraftKey(account, key);
+    }
+  } catch {}
+}
+
 export function draftFor(state: DemosUiState, bot: string): BotDraft {
-  return Object.hasOwn(state.draftsByBot, bot) ? (state.draftsByBot[bot] ?? EMPTY_DRAFT) : EMPTY_DRAFT;
+  if (Object.hasOwn(state.draftsByBot, bot)) return state.draftsByBot[bot] ?? EMPTY_DRAFT;
+  const restored = readPersistedDraft(state.account, bot);
+  return restored ? { ...EMPTY_DRAFT, draft: restored } : EMPTY_DRAFT;
 }
 
 export function outgoingDraft(state: DemosUiState, bot: string) {
@@ -173,7 +241,9 @@ function uniqueFileName(name: string, taken: ReadonlySet<string>): string {
 
 function patchDraft(state: DemosUiState, bot: string, patch: Partial<BotDraft>): void {
   const draft = draftFor(state, bot);
-  state.draftsByBot = { ...state.draftsByBot, [bot]: { ...draft, ...patch, revision: draft.revision + 1 } };
+  const next = { ...draft, ...patch, revision: draft.revision + 1 };
+  state.draftsByBot = { ...state.draftsByBot, [bot]: next };
+  if (patch.draft !== undefined) writePersistedDraft(state.account, bot, next.draft);
 }
 
 export const demosUiStore = () =>
@@ -181,7 +251,10 @@ export const demosUiStore = () =>
     init: createInitialDemosUiState,
     actions: {
       openAccount(state, account: string) {
-        if (state.account !== account) Object.assign(state, createInitialDemosUiState(), { account });
+        if (state.account !== account) {
+          if (state.account) purgeAccountDrafts(state.account);
+          Object.assign(state, createInitialDemosUiState(), { account });
+        }
       },
       setEventInbox(state, inbox: EventInbox) {
         state.eventInbox = inbox;
@@ -246,6 +319,13 @@ export const demosUiStore = () =>
       },
       syncDraftBot(state, botId: string, project?: string) {
         if (!botId || (state.draftBotId === botId && state.draftProject === project)) return;
+        const targetOwner = draftKey(botId, project);
+        if (!Object.hasOwn(state.draftsByBot, targetOwner)) {
+          const restored = readPersistedDraft(state.account, targetOwner);
+          if (restored) {
+            state.draftsByBot = { ...state.draftsByBot, [targetOwner]: { ...EMPTY_DRAFT, draft: restored } };
+          }
+        }
         state.draftProject = project;
         state.draftBotId = botId;
         state.plusOpen = false;
