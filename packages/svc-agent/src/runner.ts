@@ -131,6 +131,7 @@ import {
   type DeliverableItem,
   type PendingApproval,
   type PlanStepItem,
+  type ReceiptPassScope,
   teamComputerKey,
 } from "./store.ts";
 import { applyReview, reviewCommand } from "./study.ts";
@@ -208,6 +209,8 @@ export interface StartJobInput extends TurnContext {
 
 interface ChatAccess {
   readonly delegated?: boolean;
+  readonly holder?: string;
+  readonly cap?: string;
   readonly botGrants?: {
     readonly bot: string;
     readonly plugins: readonly string[];
@@ -334,6 +337,7 @@ interface ApprovalWake {
   readonly callId: string;
   readonly signalCallId: string;
   readonly toolName: string;
+  readonly pending: PendingApproval;
   readonly decision: PolApprovalDecision;
 }
 
@@ -704,6 +708,26 @@ function normalizeAttachmentsForHash(attachments: readonly StartAttachmentInput[
   }));
 }
 
+function normalizeStringSetForHash(items: readonly string[] | undefined): readonly string[] | undefined {
+  if (items === undefined) return undefined;
+  return [...new Set(items.map((item) => String(item).trim().toLowerCase()).filter(Boolean))].sort();
+}
+
+function normalizeBotGrantsForHash(grants: ChatAccess["botGrants"]):
+  | {
+      readonly bot: string;
+      readonly plugins: readonly string[];
+      readonly uses: readonly string[];
+    }
+  | undefined {
+  if (!grants) return undefined;
+  return {
+    bot: grants.bot.trim(),
+    plugins: Array.isArray(grants.plugins) ? (normalizeStringSetForHash(grants.plugins) ?? []) : [],
+    uses: Array.isArray(grants.uses) ? (normalizeStringSetForHash(grants.uses) ?? []) : [],
+  };
+}
+
 function isSkipApprovalDecision(allow: boolean, rawInput: string | undefined): boolean {
   if (allow || !rawInput) return false;
   try {
@@ -784,7 +808,7 @@ export class AgentRunner {
   private readonly pendingBootstraps = new Map<string, PendingBootstrap>();
   private readonly liveSandboxSessions = new Set<string>();
   private readonly computerSetupLocks = new Map<string, PQueue>();
-  private readonly requestLocks = new Map<string, PQueue>();
+  private readonly requestLocks = new Map<string, Promise<void>>();
   private readonly dirtySharedComputers = new Set<string>();
   private readonly pendingImports = new Map<string, Map<string, string>>();
   private readonly stagedBotKeys = new Set<string>();
@@ -989,6 +1013,7 @@ export class AgentRunner {
         callId,
         signalCallId,
         toolName: tool,
+        pending,
         decision: {
           allow,
           inputJson,
@@ -1102,13 +1127,19 @@ export class AgentRunner {
           }
         })
       : undefined;
-    const task = arm().catch((error): undefined => {
-      if (this.disposed || this.shuttingDown || this.retries.get(id) !== pending) return;
+    const task = arm().catch(async (error): Promise<undefined> => {
+      if (this.disposed || this.shuttingDown || this.retries.get(id) !== pending) return undefined;
       detach?.();
       this.retries.delete(id);
-      const failure = this.normalizeRunFailure(error);
-      this.store.finishJob(id, { state: "failed", word: failure.word, error: failure.message }, this.now());
+      try {
+        const failure = this.normalizeRunFailure(error);
+        this.store.finishJob(id, { state: "failed", word: failure.word, error: failure.message }, this.now());
+        await this.store.persist();
+      } catch {
+        undefined;
+      }
       for (const trigger of bgTriggers) trigger.onComplete?.(id, "failed");
+      return undefined;
     });
     const pending: RetryWake = { at, task, input: turn, bgTriggers, detach };
     this.retries.set(id, pending);
@@ -3940,41 +3971,81 @@ export class AgentRunner {
     return { stagedFiles, attachmentPaths, allPublic, inlineImages, inlineTexts };
   }
 
-  async withRequestLock<T>(asker: string, requestId: string | undefined, work: () => Promise<T>): Promise<T> {
+  async withRequestLock<T>(asker: string, requestId: string | undefined, work: () => Promise<T>, pass?: ReceiptPassScope): Promise<T> {
     if (!requestId) return work();
-    const key = JSON.stringify([this.city, asker, requestId]);
-    let result!: T;
-    await queueFor(this.requestLocks, key).add(async () => {
-      result = await work();
+    const holder = pass?.holder?.trim() ?? "";
+    const cap = pass?.cap?.trim() ?? "";
+    const key = holder || cap ? JSON.stringify([this.city, asker, holder, cap, requestId]) : JSON.stringify([this.city, asker, requestId]);
+    const prev = this.requestLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    return result;
+    const chain = prev.then(() => gate);
+    this.requestLocks.set(key, chain);
+    await prev;
+    try {
+      return await work();
+    } finally {
+      if (this.requestLocks.get(key) === chain) {
+        this.requestLocks.delete(key);
+      }
+      release();
+    }
   }
 
   async startChat(asker: string, input: StartJobInput): Promise<ReturnType<AgentRunner["start"]>> {
     const reqId = resolveStartRequestId(input.requestId, input.id);
-    return this.withRequestLock(asker, reqId, async () => {
-      const accepted = this.start(asker, input);
-      await this.store.persist();
-      return accepted;
-    });
+    const pass = {
+      ...(input.holder !== undefined ? { holder: input.holder } : {}),
+      ...(input.cap !== undefined ? { cap: input.cap } : {}),
+    };
+    return this.withRequestLock(
+      asker,
+      reqId,
+      async () => {
+        const accepted = this.start(asker, input);
+        await this.store.persist();
+        return accepted;
+      },
+      pass,
+    );
   }
 
   async sayChat(asker: string, jobId: string, text: string, options: SayJobOptions = {}): Promise<ReturnType<AgentRunner["say"]>> {
     const reqId = cleanRequestId(options.requestId);
-    return this.withRequestLock(asker, reqId, async () => {
-      const accepted = this.say(asker, jobId, text, options);
-      await this.store.persist();
-      return accepted;
-    });
+    const pass = {
+      ...(options.holder !== undefined ? { holder: options.holder } : {}),
+      ...(options.cap !== undefined ? { cap: options.cap } : {}),
+    };
+    return this.withRequestLock(
+      asker,
+      reqId,
+      async () => {
+        const accepted = this.say(asker, jobId, text, options);
+        await this.store.persist();
+        return accepted;
+      },
+      pass,
+    );
   }
 
   async approveChat(asker: string, input: ApproveJobInput): Promise<ReturnType<AgentRunner["approve"]>> {
     const reqId = cleanRequestId(input.requestId);
-    return this.withRequestLock(asker, reqId, async () => {
-      const accepted = this.approve(asker, input);
-      await this.store.persist();
-      return accepted;
-    });
+    const pass = {
+      ...(input.holder !== undefined ? { holder: input.holder } : {}),
+      ...(input.cap !== undefined ? { cap: input.cap } : {}),
+    };
+    return this.withRequestLock(
+      asker,
+      reqId,
+      async () => {
+        const accepted = this.approve(asker, input);
+        await this.store.persist();
+        return accepted;
+      },
+      pass,
+    );
   }
 
   start(
@@ -4002,17 +4073,35 @@ export class AgentRunner {
       bot || input.continueBot
         ? requirePersonalBotOwner(this.city, asker, input.owner, this.canUsePersonal)
         : resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
+    const resolvedHolder = input.holder?.trim() || undefined;
+    const resolvedCap = input.cap?.trim() || undefined;
+    const passScope: ReceiptPassScope = {
+      ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+      ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
+    };
     const payloadHash =
       reqId !== undefined
         ? hashCommandInput({
             op: "start",
             ask,
             bot,
+            soul: input.soul !== undefined ? input.soul.trim() : undefined,
             continueBot: input.continueBot,
             owner,
+            holder: resolvedHolder,
+            cap: resolvedCap,
             role: input.role?.trim() || undefined,
             profile: input.profile?.trim().toLowerCase() || undefined,
-            uses: input.uses ? [...input.uses] : undefined,
+            uses: normalizeStringSetForHash(input.uses),
+            plugins: normalizeStringSetForHash(input.plugins),
+            pluginSchemas: input.pluginSchemas !== undefined ? input.pluginSchemas.trim() : undefined,
+            replyMode: input.replyMode?.trim() || undefined,
+            selectedApps: input.selectedApps ? [...input.selectedApps] : undefined,
+            collaborators: input.collaborators,
+            interactionContext: input.interactionContext,
+            projectContext: input.projectContext,
+            articleStyles: input.articleStyles ? [...input.articleStyles] : undefined,
+            ...(input.requestId !== undefined ? { uiLang: normalizeUiLang(input.uiLang) } : {}),
             attachments: normalizeAttachmentsForHash(input.attachments),
             fromJob: input.fromJob?.trim() || undefined,
             fromCheckpoint: input.fromCheckpoint !== undefined ? Math.trunc(input.fromCheckpoint) : undefined,
@@ -4022,24 +4111,69 @@ export class AgentRunner {
           })
         : undefined;
     if (reqId !== undefined && payloadHash !== undefined) {
-      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId, passScope);
       if (existingReceipt) {
-        if (existingReceipt.operation !== "start" || existingReceipt.payloadHash !== payloadHash) {
-          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        if (!this.store.isReceiptCommitted(existingReceipt)) {
+          this.store.deleteReceipt(this.city, asker, reqId, passScope);
+        } else {
+          if (existingReceipt.operation !== "start" || existingReceipt.payloadHash !== payloadHash) {
+            throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+          }
+          const existingJob = existingReceipt.jobId ? this.store.getJobInCity(this.city, existingReceipt.jobId) : undefined;
+          if (existingJob) {
+            if ((existingJob.holder ?? "") !== (resolvedHolder ?? "") || (existingJob.cap ?? "") !== (resolvedCap ?? "")) {
+              throw new SvcFailure("deny", "This pass does not control this conversation.");
+            }
+            this.requireAccessible(asker, existingJob.id);
+            if (
+              existingJob.state === "failed" &&
+              !this.active.has(existingJob.id) &&
+              !this.retries.has(existingJob.id) &&
+              existingReceipt.eventSeq !== undefined &&
+              existingJob.submittedEventSeq < existingReceipt.eventSeq &&
+              !this.store
+                .eventsAfter(existingJob.id, existingReceipt.eventSeq)
+                .some((e) => e.kind === "user" || e.kind === "steer" || e.kind === "routine")
+            ) {
+              this.checkBudget(existingJob.payer);
+              this.assertCapacity(existingJob.payer);
+              this.store.updateJob(existingJob.id, {
+                ...startTurn(asker),
+                state: "queued",
+                updatedAt: this.now(),
+              });
+              const retryReview = !input.fromJob && !input.attachments?.length ? reviewCommand(ask) : undefined;
+              this.submit({
+                jobId: existingJob.id,
+                payer: existingJob.payer,
+                prompt: ask,
+                review: retryReview,
+                directOwnerTurn: resolvedHolder === undefined && resolvedCap === undefined,
+                receivedAt,
+                promptSeq: existingReceipt.eventSeq,
+                isResume: false,
+                ...(bgTrigger ? { bgTriggers: [bgTrigger] } : {}),
+              });
+              return {
+                job: existingJob.id,
+                state: "queued",
+                ...(existingJob.bot !== undefined ? { bot: existingJob.bot } : {}),
+                owner: existingJob.owner,
+                role: existingJob.role,
+                ...(existingJob.profile !== undefined ? { profile: existingJob.profile } : {}),
+              };
+            }
+            return {
+              job: existingJob.id,
+              state: existingJob.state,
+              ...(existingJob.bot !== undefined ? { bot: existingJob.bot } : {}),
+              owner: existingJob.owner,
+              role: existingJob.role,
+              ...(existingJob.profile !== undefined ? { profile: existingJob.profile } : {}),
+            };
+          }
+          return JSON.parse(existingReceipt.responseJson) as ReturnType<AgentRunner["start"]>;
         }
-        const existingJob = existingReceipt.jobId ? this.store.getJobInCity(this.city, existingReceipt.jobId) : undefined;
-        if (existingJob) {
-          this.requireAccessible(asker, existingJob.id);
-          return {
-            job: existingJob.id,
-            state: existingJob.state,
-            ...(existingJob.bot !== undefined ? { bot: existingJob.bot } : {}),
-            owner: existingJob.owner,
-            role: existingJob.role,
-            ...(existingJob.profile !== undefined ? { profile: existingJob.profile } : {}),
-          };
-        }
-        return JSON.parse(existingReceipt.responseJson) as ReturnType<AgentRunner["start"]>;
       }
     }
     if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
@@ -4118,10 +4252,13 @@ export class AgentRunner {
       owner,
     });
     if (cleanClientId !== undefined) {
-      const existing = this.store.findJobByClientId(this.city, asker, cleanClientId, digest);
+      const existing = this.store.findJobByClientId(this.city, asker, cleanClientId, digest, passScope);
       if (existing) {
         this.requireAccessible(asker, existing.id);
         if (existing.owner !== owner || existing.bot !== bot) throw new SvcFailure("bad", "Request ID conflict.");
+        if ((existing.holder ?? "") !== (resolvedHolder ?? "") || (existing.cap ?? "") !== (resolvedCap ?? "")) {
+          throw new SvcFailure("deny", "This pass does not control this conversation.");
+        }
         return {
           job: existing.id,
           state: existing.state,
@@ -4204,8 +4341,6 @@ export class AgentRunner {
     this.assignments.checkInputs(assignment, preparedAtts.allPublic);
 
     const review = !input.fromJob && !input.attachments?.length ? reviewCommand(ask) : undefined;
-    const resolvedHolder = input.holder?.trim() || undefined;
-    const resolvedCap = input.cap?.trim() || undefined;
     const cleanUiLang = normalizeUiLang(input.uiLang);
 
     if (bot && botHead && home) {
@@ -4216,7 +4351,7 @@ export class AgentRunner {
       if (!message.text) throw new SvcFailure("bad", "give non-empty text");
       if (!isBusy) this.assertCapacity(asker);
       if (cleanClientId !== undefined) {
-        this.store.recordClientRequest(this.city, asker, cleanClientId, digest, homeJob.id, now);
+        this.store.recordClientRequest(this.city, asker, cleanClientId, digest, homeJob.id, now, passScope);
       }
 
       this.store.upsertBotHead({
@@ -4295,6 +4430,8 @@ export class AgentRunner {
           this.store.saveReceipt({
             city: this.city,
             asker,
+            ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+            ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
             requestId: reqId,
             operation: "start",
             payloadHash,
@@ -4354,6 +4491,8 @@ export class AgentRunner {
         this.store.saveReceipt({
           city: this.city,
           asker,
+          ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+          ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
           requestId: reqId,
           operation: "start",
           payloadHash,
@@ -4415,7 +4554,10 @@ export class AgentRunner {
           city: this.city,
           owner,
           bot,
-          ...(privateTurn(cleanClientId) && (input.continueBot === true || !botHead?.homeJobId) ? { homeJobId: job.id } : {}),
+          ...(privateTurn(cleanClientId) &&
+          (input.continueBot === true || !botHead?.homeJobId || !this.store.getOwnedJob(this.city, owner, botHead.homeJobId))
+            ? { homeJobId: job.id }
+            : {}),
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
           updatedAt: createdAt,
         });
@@ -4484,6 +4626,8 @@ export class AgentRunner {
       this.store.saveReceipt({
         city: this.city,
         asker,
+        ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+        ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
         requestId: reqId,
         operation: "start",
         payloadHash,
@@ -4504,6 +4648,12 @@ export class AgentRunner {
     const receivedAt = performance.now();
     this.assertEnabled();
     const reqId = cleanRequestId(opts?.requestId);
+    const resolvedHolder = opts?.holder?.trim() || undefined;
+    const resolvedCap = opts?.cap?.trim() || undefined;
+    const passScope: ReceiptPassScope = {
+      ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+      ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
+    };
     const payloadHash =
       reqId !== undefined
         ? hashCommandInput({
@@ -4511,16 +4661,63 @@ export class AgentRunner {
             job: jobId,
             text: rawText,
             attachments: normalizeAttachmentsForHash(opts?.attachments),
+            soul: opts?.soul !== undefined ? opts.soul.trim() : undefined,
+            botGrants: normalizeBotGrantsForHash(opts?.botGrants),
+            pluginSchemas: opts?.pluginSchemas !== undefined ? opts.pluginSchemas.trim() : undefined,
+            replyMode: opts?.replyMode?.trim() || undefined,
+            selectedApps: opts?.selectedApps ? [...opts.selectedApps] : undefined,
+            collaborators: opts?.collaborators,
+            interactionContext: opts?.interactionContext,
+            projectContext: opts?.projectContext,
+            articleStyles: opts?.articleStyles ? [...opts.articleStyles] : undefined,
+            uiLang: normalizeUiLang(opts?.uiLang),
+            holder: resolvedHolder,
+            cap: resolvedCap,
           })
         : undefined;
     if (reqId !== undefined && payloadHash !== undefined) {
-      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId, passScope);
       if (existingReceipt) {
-        if (existingReceipt.operation !== "say" || existingReceipt.payloadHash !== payloadHash) {
-          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        if (!this.store.isReceiptCommitted(existingReceipt)) {
+          this.store.deleteReceipt(this.city, asker, reqId, passScope);
+        } else {
+          if (existingReceipt.operation !== "say" || existingReceipt.payloadHash !== payloadHash) {
+            throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+          }
+          const currentJob = this.requireAccessible(asker, jobId);
+          if (
+            (currentJob.state === "failed" || currentJob.state === "stopped") &&
+            !this.active.has(currentJob.id) &&
+            !this.retries.has(currentJob.id) &&
+            existingReceipt.eventSeq !== undefined &&
+            currentJob.submittedEventSeq < existingReceipt.eventSeq &&
+            !this.store
+              .eventsAfter(currentJob.id, existingReceipt.eventSeq)
+              .some((e) => e.kind === "user" || e.kind === "steer" || e.kind === "routine")
+          ) {
+            this.assertCapacity(asker);
+            this.checkBudget(asker);
+            const retryMsg = rawText.trim();
+            const retryParsed = parseFollowupInput(retryMsg);
+            this.store.updateJob(currentJob.id, {
+              ...startTurn(asker),
+              state: "queued",
+              updatedAt: this.now(),
+            });
+            this.submit({
+              jobId: currentJob.id,
+              payer: asker,
+              receivedAt,
+              prompt: retryParsed.text,
+              promptSeq: existingReceipt.eventSeq,
+              isResume: false,
+              review: opts?.attachments?.length ? undefined : reviewCommand(retryMsg),
+              directOwnerTurn: !opts?.delegated,
+            });
+            return { job: currentJob.id, state: "queued" };
+          }
+          return { job: currentJob.id, state: currentJob.state };
         }
-        const currentJob = this.requireAccessible(asker, jobId);
-        return { job: currentJob.id, state: currentJob.state };
       }
     }
     const message = rawText.trim();
@@ -4658,6 +4855,8 @@ export class AgentRunner {
         this.store.saveReceipt({
           city: this.city,
           asker,
+          ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+          ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
           requestId: reqId,
           operation: "say",
           payloadHash,
@@ -4707,6 +4906,8 @@ export class AgentRunner {
       this.store.saveReceipt({
         city: this.city,
         asker,
+        ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+        ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
         requestId: reqId,
         operation: "say",
         payloadHash,
@@ -4883,7 +5084,9 @@ export class AgentRunner {
     const settings = foreground === undefined ? undefined : this.conversationSettings(job);
     const eventReqId = draft.type === "input" && seq !== undefined ? this.store.eventRequestId(job.id, seq) : undefined;
     const requestId =
-      eventReqId !== undefined ? clientSubmissionKey(job.asker, eventReqId) : submissionKey(job.id, seq ?? job.taskId, draft.type);
+      eventReqId !== undefined
+        ? clientSubmissionKey(job.asker, eventReqId, job.holder, job.cap)
+        : submissionKey(job.id, seq ?? job.taskId, draft.type);
     const digest = hashCommandInput({
       city: job.city,
       owner: job.owner,
@@ -5078,6 +5281,12 @@ export class AgentRunner {
   } {
     this.assertEnabled();
     const reqId = cleanRequestId(input.requestId);
+    const resolvedHolder = input.holder?.trim() || undefined;
+    const resolvedCap = input.cap?.trim() || undefined;
+    const passScope: ReceiptPassScope = {
+      ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+      ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
+    };
     const originalInput = input.input;
     const decisionDigest = hashCommandInput({ allow: input.allow, input: originalInput ?? "" });
     const payloadHash =
@@ -5088,16 +5297,24 @@ export class AgentRunner {
             callId: input.callId,
             allow: input.allow,
             input: originalInput ?? "",
+            botGrants: normalizeBotGrantsForHash(input.botGrants),
+            pluginSchemas: input.pluginSchemas !== undefined ? input.pluginSchemas.trim() : undefined,
+            holder: resolvedHolder,
+            cap: resolvedCap,
           })
         : undefined;
     if (reqId !== undefined && payloadHash !== undefined) {
-      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId, passScope);
       if (existingReceipt) {
-        if (existingReceipt.operation !== "approve" || existingReceipt.payloadHash !== payloadHash) {
-          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        if (!this.store.isReceiptCommitted(existingReceipt)) {
+          this.store.deleteReceipt(this.city, asker, reqId, passScope);
+        } else {
+          if (existingReceipt.operation !== "approve" || existingReceipt.payloadHash !== payloadHash) {
+            throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+          }
+          const currentJob = this.requireAccessible(asker, input.job);
+          return { result: { job: currentJob.id, state: currentJob.state } };
         }
-        const currentJob = this.requireAccessible(asker, input.job);
-        return { result: { job: currentJob.id, state: currentJob.state } };
       }
     }
     const job = this.requireAccessible(asker, input.job);
@@ -5119,6 +5336,8 @@ export class AgentRunner {
             this.store.saveReceipt({
               city: this.city,
               asker,
+              ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+              ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
               requestId: reqId,
               operation: "approve",
               payloadHash,
@@ -5196,6 +5415,8 @@ export class AgentRunner {
         this.store.saveReceipt({
           city: this.city,
           asker,
+          ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+          ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
           requestId: reqId,
           operation: "approve",
           payloadHash,
@@ -5337,6 +5558,8 @@ export class AgentRunner {
       this.store.saveReceipt({
         city: this.city,
         asker,
+        ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+        ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
         requestId: reqId,
         operation: "approve",
         payloadHash,
@@ -5366,30 +5589,60 @@ export class AgentRunner {
     if (job) this.cancelJob(job);
   }
 
-  async stopChat(asker: string, jobId: string, requestId?: string): Promise<ReturnType<AgentRunner["stop"]>> {
+  async stopChat(asker: string, jobId: string, requestId?: string, pass?: ReceiptPassScope): Promise<ReturnType<AgentRunner["stop"]>> {
     const reqId = cleanRequestId(requestId);
-    return this.withRequestLock(asker, reqId, async () => {
-      const stopped = this.stop(asker, jobId, reqId);
-      await Promise.all([this.pendingAborts.get(jobId), this.store.persist()]);
-      return stopped;
-    });
+    return this.withRequestLock(
+      asker,
+      reqId,
+      async () => {
+        const stopped = this.stop(asker, jobId, reqId, pass);
+        await Promise.all([this.pendingAborts.get(jobId), this.store.persist()]);
+        return stopped;
+      },
+      pass,
+    );
   }
 
-  stop(asker: string, jobId: string, rawRequestId?: string): { readonly job: string; readonly state: AgentJobState } {
+  stop(
+    asker: string,
+    jobId: string,
+    rawRequestId?: string,
+    pass?: ReceiptPassScope,
+  ): { readonly job: string; readonly state: AgentJobState } {
     const reqId = cleanRequestId(rawRequestId);
-    const payloadHash = reqId !== undefined ? hashCommandInput({ op: "stop", job: jobId }) : undefined;
+    const resolvedHolder = pass?.holder?.trim() || undefined;
+    const resolvedCap = pass?.cap?.trim() || undefined;
+    const passScope: ReceiptPassScope = {
+      ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+      ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
+    };
+    const payloadHash =
+      reqId !== undefined
+        ? hashCommandInput({
+            op: "stop",
+            job: jobId,
+            ...(resolvedHolder ? { holder: resolvedHolder } : {}),
+            ...(resolvedCap ? { cap: resolvedCap } : {}),
+          })
+        : undefined;
     return this.store.transaction(() => {
       if (reqId !== undefined && payloadHash !== undefined) {
-        const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+        const existingReceipt = this.store.getReceipt(this.city, asker, reqId, passScope);
         if (existingReceipt) {
-          if (existingReceipt.operation !== "stop" || existingReceipt.payloadHash !== payloadHash) {
-            throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+          if (!this.store.isReceiptCommitted(existingReceipt)) {
+            this.store.deleteReceipt(this.city, asker, reqId, passScope);
+          } else {
+            if (existingReceipt.operation !== "stop" || existingReceipt.payloadHash !== payloadHash) {
+              throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+            }
+            const currentJob = this.requireAccessible(asker, jobId);
+            if (currentJob.owner === this.city && currentJob.asker !== asker && !this.isCoordinator(asker)) {
+              throw new SvcFailure("deny", "Start your own session with this assistant.");
+            }
+            const stored = asObject(JSON.parse(existingReceipt.responseJson));
+            const storedState = typeof stored?.state === "string" ? stored.state : undefined;
+            return { job: currentJob.id, state: this.store.settledReceiptState(existingReceipt, currentJob, storedState) };
           }
-          const currentJob = this.requireAccessible(asker, jobId);
-          if (currentJob.owner === this.city && currentJob.asker !== asker && !this.isCoordinator(asker)) {
-            throw new SvcFailure("deny", "Start your own session with this assistant.");
-          }
-          return { job: currentJob.id, state: currentJob.state };
         }
       }
       const job = this.requireAccessible(asker, jobId);
@@ -5401,10 +5654,13 @@ export class AgentRunner {
         this.store.saveReceipt({
           city: this.city,
           asker,
+          ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+          ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
           requestId: reqId,
           operation: "stop",
           payloadHash,
           jobId: job.id,
+          eventSeq: this.store.maxEventSeq(job.id),
           response: result,
           createdAt: this.now(),
         });
@@ -5523,7 +5779,11 @@ export class AgentRunner {
     readonly restoredSeq: number;
   }> {
     const reqId = cleanRequestId(input.requestId);
-    return this.withRequestLock(asker, reqId, async () => this.executeRestore(asker, input, reqId));
+    const pass = {
+      ...(input.holder !== undefined ? { holder: input.holder } : {}),
+      ...(input.cap !== undefined ? { cap: input.cap } : {}),
+    };
+    return this.withRequestLock(asker, reqId, async () => this.executeRestore(asker, input, reqId), pass);
   }
 
   private async executeRestore(
@@ -5537,6 +5797,12 @@ export class AgentRunner {
   }> {
     this.assertEnabled();
     const seq = Math.trunc(input.seq);
+    const resolvedHolder = input.holder?.trim() || undefined;
+    const resolvedCap = input.cap?.trim() || undefined;
+    const passScope: ReceiptPassScope = {
+      ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+      ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
+    };
     const payloadHash =
       reqId !== undefined
         ? hashCommandInput({
@@ -5544,16 +5810,24 @@ export class AgentRunner {
             job: input.job,
             seq,
             ask: input.ask ?? "",
+            botGrants: normalizeBotGrantsForHash(input.botGrants),
+            pluginSchemas: input.pluginSchemas !== undefined ? input.pluginSchemas.trim() : undefined,
+            holder: resolvedHolder,
+            cap: resolvedCap,
           })
         : undefined;
     if (reqId !== undefined && payloadHash !== undefined) {
-      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId, passScope);
       if (existingReceipt) {
-        if (existingReceipt.operation !== "restore" || existingReceipt.payloadHash !== payloadHash) {
-          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        if (!this.store.isReceiptCommitted(existingReceipt)) {
+          this.store.deleteReceipt(this.city, asker, reqId, passScope);
+        } else {
+          if (existingReceipt.operation !== "restore" || existingReceipt.payloadHash !== payloadHash) {
+            throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+          }
+          const currentJob = this.requireAccessible(asker, input.job);
+          return { job: currentJob.id, state: currentJob.state, restoredSeq: existingReceipt.restoredSeq ?? seq };
         }
-        const currentJob = this.requireAccessible(asker, input.job);
-        return { job: currentJob.id, state: currentJob.state, restoredSeq: existingReceipt.restoredSeq ?? seq };
       }
     }
     const stored = this.requireAccessible(asker, input.job);
@@ -5649,17 +5923,19 @@ export class AgentRunner {
         deliverables: snap?.deliverables ?? job.deliverables,
         updatedAt: now,
       });
-      this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
+      const ckptEv = this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now, followUpAsk ? undefined : reqId);
       const userEv = followUpAsk ? this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now, reqId) : undefined;
       if (reqId !== undefined && payloadHash !== undefined) {
         this.store.saveReceipt({
           city: this.city,
           asker,
+          ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+          ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
           requestId: reqId,
           operation: "restore",
           payloadHash,
           jobId: job.id,
-          ...(userEv ? { eventSeq: userEv.seq } : {}),
+          eventSeq: (userEv ?? ckptEv).seq,
           restoredSeq: seq,
           response: result,
           createdAt: now,
@@ -5957,12 +6233,24 @@ export class AgentRunner {
           queue.signal,
         ),
       )
-      .catch((error) => {
-        if (this.isTurnStopped(activeTurn) || this.active.get(jobId) !== activeTurn) return;
-        const job = this.store.getJob(jobId);
-        if (!job || (job.state !== "queued" && job.state !== "running")) return;
-        const failure = this.normalizeRunFailure(error);
-        this.store.finishJob(jobId, { state: "failed", word: failure.word, error: failure.message }, this.now());
+      .catch(async (error) => {
+        try {
+          if (this.isTurnStopped(activeTurn) || this.active.get(jobId) !== activeTurn) return;
+          const job = this.store.getJob(jobId);
+          if (!job || (job.state !== "queued" && job.state !== "running")) return;
+          const failure = this.normalizeRunFailure(error);
+          if (
+            item.approvalWake &&
+            !(error instanceof SvcFailure && (error.word === "conflict" || error.word === "deny" || error.word === "bad"))
+          ) {
+            this.store.reopenPendingApproval(jobId, item.approvalWake.pending, item.approvalWake.taskId, failure.message, this.now());
+          } else {
+            this.store.finishJob(jobId, { state: "failed", word: failure.word, error: failure.message }, this.now());
+          }
+          await this.store.persist();
+        } catch {
+          undefined;
+        }
       })
       .finally(() => {
         if (this.active.get(jobId) === activeTurn) this.active.delete(jobId);
@@ -6351,6 +6639,11 @@ export class AgentRunner {
       }
     }
     if (this.active.get(job.id) !== activeTurn) return;
+    if (item.approvalWake && !(err instanceof SvcFailure && (err.word === "conflict" || err.word === "deny" || err.word === "bad"))) {
+      this.store.reopenPendingApproval(job.id, item.approvalWake.pending, item.approvalWake.taskId, failure.message, this.now());
+      await this.store.persist();
+      return;
+    }
     const outcome =
       failure instanceof AgentInterruption && failure.state === "stopped"
         ? { state: "stopped" as const, reason: failure.message }

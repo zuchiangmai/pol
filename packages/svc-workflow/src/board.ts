@@ -19,9 +19,11 @@ import {
   candidates,
   check,
   clean,
+  cleanRequestId,
   DAY,
   hash,
   nextAt,
+  parseRequestId,
   type Release,
   required,
   ruleInput,
@@ -208,9 +210,13 @@ export class CityBoard {
   act(me: string, requestId: string, input: BoardAction): BoardSnapshot {
     check(this.ports.cityOpen?.() !== false, "The city is closed.");
     check(this.active && this.authorized(me), "Only current coordinators can manage this board.");
-    const key = hash(me, clean(requestId, 128));
+    const id = cleanRequestId(requestId);
+    const key = hash(me, id);
     const fingerprint = hash(input);
     this.db.atomic(() => {
+      if (this.services.findReceipt(me, id)) {
+        throw new SvcFailure("conflict", "The requestId was already used for another operation.");
+      }
       const previous = this.db.get("receipt", key);
       if (previous) {
         const prevFingerprint = typeof previous === "string" ? previous : previous.fingerprint;
@@ -225,14 +231,19 @@ export class CityBoard {
     });
     return this.snapshot(me);
   }
+  hasReceipt(me: string, requestId: string): boolean {
+    const id = parseRequestId(requestId);
+    if (!id) return false;
+    return this.db.get("receipt", hash(me, id)) !== undefined;
+  }
   receipt(
     me: string,
     requestId: string,
   ): { readonly action: string; readonly updatedAt: number; readonly board: BoardSnapshot } | undefined {
     if (!this.authorized(me)) return undefined;
-    const trimmed = requestId.trim();
-    if (!trimmed) return undefined;
-    const key = hash(me, clean(trimmed, 128));
+    const id = parseRequestId(requestId);
+    if (!id) return undefined;
+    const key = hash(me, id);
     const previous = this.db.get("receipt", key);
     if (!previous) return undefined;
     const action = typeof previous === "string" ? "" : previous.action;

@@ -9,6 +9,7 @@ import type { Context } from "cordis";
 import { CityBoard } from "./board.ts";
 import { openKernel } from "./kernel/index.ts";
 import { registerCommissions, translationDriver } from "./replay-service.ts";
+import { cleanRequestId, parseRequestId } from "./rules.ts";
 import type { CityServices } from "./services.ts";
 import { RegistryStore } from "./store.ts";
 
@@ -55,7 +56,11 @@ export function workflowProvider(
       },
       async commission(input, ctx) {
         const { owner, services } = caller(ctx);
-        return { receipt: await services.commission(owner, input, "", () => member(owner)) };
+        const id = cleanRequestId(input.requestId);
+        if (allow(owner) && readBoardReceipt?.(owner, id)) {
+          throw new SvcFailure("conflict", "The requestId was already used for another operation.");
+        }
+        return { receipt: await services.commission(owner, { ...input, requestId: id }, "", () => member(owner)) };
       },
       async progress(input, ctx) {
         const { owner, services } = caller(ctx);
@@ -69,12 +74,19 @@ export function workflowProvider(
         return { board: handle(actor(ctx)) };
       },
       async act({ requestId, ...input }, ctx) {
-        return { board: handle(actor(ctx), { requestId, input }) };
+        const me = actor(ctx);
+        const id = cleanRequestId(requestId);
+        if (services?.findReceipt(me, id)) {
+          throw new SvcFailure("conflict", "The requestId was already used for another operation.");
+        }
+        return { board: handle(me, { requestId: id, input }) };
       },
       async receipt(input, ctx) {
         const me = memberCaller(ctx);
+        const id = parseRequestId(input.requestId);
+        if (!id) return { found: false };
         if (allow(me) && readBoardReceipt) {
-          const boardHit = readBoardReceipt(me, input.requestId);
+          const boardHit = readBoardReceipt(me, id);
           if (boardHit) {
             return {
               found: true,
@@ -85,7 +97,7 @@ export function workflowProvider(
           }
         }
         if (services) {
-          const subHit = services.findReceipt(me, input.requestId);
+          const subHit = services.findReceipt(me, id);
           if (subHit) {
             return {
               found: true,

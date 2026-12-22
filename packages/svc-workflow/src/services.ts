@@ -1,7 +1,7 @@
 import type { BoardAction, BoardService, BoardTask, ServiceReceipt, ServiceRequest } from "@pol/contract/svc/workflow";
 import type { CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
 import { SvcFailure } from "@pol/svc-kit";
-import { assigningEditor, check, clean, hash, required } from "./rules.ts";
+import { assigningEditor, check, clean, cleanRequestId, hash, parseRequestId, required } from "./rules.ts";
 import type { RegistryStore } from "./store.ts";
 
 interface Material {
@@ -227,7 +227,11 @@ export class CityServices {
   }
 
   async commission(owner: string, input: ServiceRequest, job = "", live: () => boolean = () => true): Promise<ServiceReceipt> {
-    const ticket = hash("receipt", this.ports.city, owner, clean(input.requestId, 128));
+    const id = cleanRequestId(input.requestId);
+    if (this.db.get("receipt", hash(owner, id)) !== undefined) {
+      throw new SvcFailure("conflict", "The requestId was already used for another operation.");
+    }
+    const ticket = hash("receipt", this.ports.city, owner, id);
     const fingerprint = hash(input.service, input.href, input.language, job);
     const prior = this.db.get("subscription", ticket);
     if (prior) {
@@ -245,6 +249,9 @@ export class CityServices {
     );
     check(!this.closed && live());
     return this.db.atomic(() => {
+      if (this.db.get("receipt", hash(owner, id)) !== undefined) {
+        throw new SvcFailure("conflict", "The requestId was already used for another operation.");
+      }
       const policy = this.policy(driver);
       check(initial.service.revision === policy.service.revision && this.active(policy));
       const existing = this.db.get("subscription", ticket);
@@ -261,9 +268,9 @@ export class CityServices {
     });
   }
   findReceipt(owner: string, requestId: string): ServiceReceipt | undefined {
-    const trimmed = requestId.trim();
-    if (!trimmed) return undefined;
-    const ticket = hash("receipt", this.ports.city, owner, clean(trimmed, 128));
+    const id = parseRequestId(requestId);
+    if (!id) return undefined;
+    const ticket = hash("receipt", this.ports.city, owner, id);
     const sub = this.db.get("subscription", ticket);
     if (!sub || sub.owner !== owner) return undefined;
     return this.receipt(sub);

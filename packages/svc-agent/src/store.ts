@@ -174,9 +174,16 @@ export interface AgentEventRow {
 
 export type AgentReceiptOperation = "start" | "say" | "approve" | "stop" | "restore" | "mail-act";
 
+export interface ReceiptPassScope {
+  readonly holder?: string;
+  readonly cap?: string;
+}
+
 export interface AgentReceiptRow {
   readonly city: string;
   readonly asker: string;
+  readonly holder: string;
+  readonly cap: string;
   readonly requestId: string;
   readonly operation: AgentReceiptOperation;
   readonly payloadHash: string;
@@ -190,6 +197,8 @@ export interface AgentReceiptRow {
 export interface SaveReceiptInput {
   readonly city: string;
   readonly asker: string;
+  readonly holder?: string;
+  readonly cap?: string;
   readonly requestId: string;
   readonly operation: AgentReceiptOperation;
   readonly payloadHash: string;
@@ -198,6 +207,14 @@ export interface SaveReceiptInput {
   readonly restoredSeq?: number;
   readonly response: unknown;
   readonly createdAt: number;
+  readonly overwrite?: boolean;
+}
+
+function normalizePassScope(pass?: ReceiptPassScope): { readonly holder: string; readonly cap: string } {
+  return {
+    holder: pass?.holder?.trim() ?? "",
+    cap: pass?.cap?.trim() ?? "",
+  };
 }
 
 export function cleanRequestId(raw: string | undefined): string | undefined {
@@ -728,6 +745,8 @@ const SCHEMA = `
   create table if not exists agent_receipts (
     city          text not null,
     asker         text not null,
+    holder        text not null default '',
+    cap           text not null default '',
     request_id    text not null,
     operation     text not null,
     payload_hash  text not null,
@@ -736,7 +755,7 @@ const SCHEMA = `
     restored_seq  integer,
     response_json text not null,
     created_at    integer not null,
-    primary key (city, asker, request_id)
+    primary key (city, asker, holder, cap, request_id)
   ) strict;
   create index if not exists agent_receipts_created on agent_receipts(created_at);
   create index if not exists agent_receipts_job on agent_receipts(city, job_id);
@@ -751,6 +770,8 @@ function rowToReceipt(row: Record<string, unknown>): AgentReceiptRow {
   return {
     city: String(row.city),
     asker: String(row.asker),
+    holder: typeof row.holder === "string" ? row.holder : "",
+    cap: typeof row.cap === "string" ? row.cap : "",
     requestId: String(row.request_id),
     operation,
     payloadHash: String(row.payload_hash),
@@ -1206,6 +1227,50 @@ export class AgentStore {
         this.db.exec(`alter table agent_memories add column ${name} text`);
       }
     }
+    const receiptColumns = this.db.prepare("pragma table_info(agent_receipts)").all();
+    const hasHolderPk =
+      receiptColumns.some((column) => column.name === "holder" && Number(column.pk ?? 0) > 0) &&
+      receiptColumns.some((column) => column.name === "cap" && Number(column.pk ?? 0) > 0);
+    if (!hasHolderPk) {
+      const hasHolderCol = receiptColumns.some((column) => column.name === "holder");
+      const hasCapCol = receiptColumns.some((column) => column.name === "cap");
+      const holderExpr = hasHolderCol ? "coalesce(holder, '')" : "''";
+      const capExpr = hasCapCol ? "coalesce(cap, '')" : "''";
+      this.db.exec("begin immediate");
+      try {
+        this.db.exec(`
+          create table agent_receipts_v2 (
+            city          text not null,
+            asker         text not null,
+            holder        text not null default '',
+            cap           text not null default '',
+            request_id    text not null,
+            operation     text not null,
+            payload_hash  text not null,
+            job_id        text,
+            event_seq     integer,
+            restored_seq  integer,
+            response_json text not null,
+            created_at    integer not null,
+            primary key (city, asker, holder, cap, request_id)
+          ) strict;
+          insert into agent_receipts_v2 (
+            city, asker, holder, cap, request_id, operation, payload_hash, job_id, event_seq, restored_seq, response_json, created_at
+          )
+          select
+            city, asker, ${holderExpr}, ${capExpr}, request_id, operation, payload_hash, job_id, event_seq, restored_seq, response_json, created_at
+          from agent_receipts;
+          drop table agent_receipts;
+          alter table agent_receipts_v2 rename to agent_receipts;
+          create index if not exists agent_receipts_created on agent_receipts(created_at);
+          create index if not exists agent_receipts_job on agent_receipts(city, job_id);
+        `);
+        this.db.exec("commit");
+      } catch (err) {
+        if (this.db.isTransaction) this.db.exec("rollback");
+        throw err;
+      }
+    }
     this.db.exec("update agent_city_passes set secret_hex = '' where secret_hex != ''");
     if (mode !== "preserve") {
       this.db.exec(`
@@ -1255,7 +1320,10 @@ export class AgentStore {
     return this.transaction(() => {
       const digest = input.digest ?? hashCommandInput({ ask: input.ask, bot: input.bot, owner: input.owner ?? input.asker });
       if (input.clientId !== undefined) {
-        const existing = this.findJobByClientId(input.city, input.asker, input.clientId, digest);
+        const existing = this.findJobByClientId(input.city, input.asker, input.clientId, digest, {
+          ...(input.holder !== undefined ? { holder: input.holder } : {}),
+          ...(input.cap !== undefined ? { cap: input.cap } : {}),
+        });
         if (existing) return { job: existing, created: false };
       }
       const id = `ag_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -1295,70 +1363,171 @@ export class AgentStore {
     });
   }
 
-  recordClientRequest(city: string, asker: string, clientId: string, digest: string, jobId: string, now: number): void {
+  recordClientRequest(
+    city: string,
+    asker: string,
+    clientId: string,
+    digest: string,
+    jobId: string,
+    now: number,
+    pass?: ReceiptPassScope,
+  ): void {
     if (!this.db.isOpen) return;
+    const { holder, cap } = normalizePassScope(pass);
     this.transaction(() => {
       const job = this.getJobInCity(city, jobId);
       if (!job) throw new SvcFailure("none", "Task unavailable.");
-      if (this.findJobByClientId(city, asker, clientId, digest)) return;
-      this.controls.edit(jobId).clients.push({ city, asker, clientId, digest, createdAt: Math.trunc(now) });
+      if (this.findJobByClientId(city, asker, clientId, digest, pass)) return;
+      this.controls.edit(jobId).clients.push({
+        city,
+        asker,
+        ...(holder ? { holder } : {}),
+        ...(cap ? { cap } : {}),
+        clientId,
+        digest,
+        createdAt: Math.trunc(now),
+      });
     });
   }
 
-  findJobByClientId(city: string, asker: string, clientId: string, digest?: string): AgentJobRow | undefined {
+  findJobByClientId(city: string, asker: string, clientId: string, digest?: string, pass?: ReceiptPassScope): AgentJobRow | undefined {
     if (!this.db.isOpen) return;
-    const request = this.controls.request(city, asker, clientId);
+    const { holder, cap } = normalizePassScope(pass);
+    const request = this.controls.request(city, asker, clientId, holder, cap);
     if (!request) return;
+    const job = this.getJobInCity(city, request.id);
+    if (!job || (job.holder ?? "") !== holder || (job.cap ?? "") !== cap) return;
     if (digest !== undefined && request.digest !== undefined && request.digest !== digest)
       throw new SvcFailure("conflict", "Request ID conflict.");
-    return this.getJobInCity(city, request.id);
+    return job;
   }
 
   findLegacyClientReceipt(
     city: string,
     asker: string,
     clientId: string,
+    pass?: ReceiptPassScope,
   ): { readonly job: AgentJobRow; readonly createdAt: number } | undefined {
     if (!this.db.isOpen) return undefined;
-    const request = this.controls.request(city, asker, clientId);
+    const { holder, cap } = normalizePassScope(pass);
+    const request = this.controls.request(city, asker, clientId, holder, cap);
     if (!request) return undefined;
     const job = this.getJobInCity(city, request.id);
-    if (!job) return undefined;
+    if (!job || (job.holder ?? "") !== holder || (job.cap ?? "") !== cap) return undefined;
     return { job, createdAt: request.createdAt };
   }
 
-  getReceipt(city: string, asker: string, requestId: string): AgentReceiptRow | undefined {
+  getReceipt(city: string, asker: string, requestId: string, pass?: ReceiptPassScope): AgentReceiptRow | undefined {
     if (!this.db.isOpen) return undefined;
     const clean = cleanRequestId(requestId);
     if (!clean) return undefined;
-    const row = this.db.prepare("select * from agent_receipts where city = ? and asker = ? and request_id = ?").get(city, asker, clean) as
-      | Record<string, unknown>
-      | undefined;
+    const { holder, cap } = normalizePassScope(pass);
+    const row = this.db
+      .prepare("select * from agent_receipts where city = ? and asker = ? and holder = ? and cap = ? and request_id = ?")
+      .get(city, asker, holder, cap, clean) as Record<string, unknown> | undefined;
     return row ? rowToReceipt(row) : undefined;
+  }
+
+  deleteReceipt(city: string, asker: string, requestId: string, pass?: ReceiptPassScope): void {
+    if (!this.db.isOpen) return;
+    const clean = cleanRequestId(requestId);
+    if (!clean) return;
+    const { holder, cap } = normalizePassScope(pass);
+    this.transaction(() => {
+      this.db
+        .prepare("delete from agent_receipts where city = ? and asker = ? and holder = ? and cap = ? and request_id = ?")
+        .run(city, asker, holder, cap, clean);
+    });
+  }
+
+  isReceiptCommitted(row: AgentReceiptRow): boolean {
+    if (!this.db.isOpen) return false;
+    if (row.operation === "mail-act") return true;
+    if (!row.jobId) return false;
+    const job = this.getJobInCity(row.city, row.jobId);
+    if (!job) return false;
+    if (row.eventSeq !== undefined) {
+      if (row.eventSeq > this.maxEventSeq(row.jobId)) return false;
+      const ev = this.controls.events(row.jobId, row.eventSeq - 1)[0];
+      if (!ev || ev.seq !== row.eventSeq) return false;
+      if (ev.requestId !== undefined && ev.requestId !== row.requestId) return false;
+    } else if (row.operation === "stop") {
+      if (
+        (job.state === "queued" || job.state === "running" || job.state === "waiting_approval") &&
+        !this.controls.events(row.jobId, 0).some((e) => e.kind === "stopped")
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  settledReceiptState(row: AgentReceiptRow, liveJob: AgentJobRow, storedState?: string): AgentJobState {
+    if (row.operation === "stop") {
+      if (storedState === "done" || storedState === "stopped" || storedState === "failed") {
+        return storedState;
+      }
+      return "stopped";
+    }
+    if (row.eventSeq === undefined) return liveJob.state;
+    const tail = this.controls.events(liveJob.id, row.eventSeq);
+    let settled: "done" | "stopped" | "failed" | undefined;
+    let laterTurnStarted = false;
+    for (const ev of tail) {
+      if (ev.kind === "done") {
+        settled = "done";
+      } else if (ev.kind === "stopped") {
+        settled = "stopped";
+      } else if (ev.kind === "error") {
+        settled = "failed";
+      } else if (
+        ev.kind === "routine" ||
+        (ev.kind === "checkpoint" && asObject(JSON.parse(ev.data))?.restoredSeq !== undefined) ||
+        (ev.kind === "user" && (settled !== undefined || row.operation === "restore"))
+      ) {
+        laterTurnStarted = true;
+        break;
+      }
+    }
+    if (laterTurnStarted) {
+      if (settled) return settled;
+      if (row.operation === "restore" && (storedState === "done" || storedState === "stopped")) {
+        return storedState;
+      }
+    }
+    return liveJob.state;
   }
 
   saveReceipt(input: SaveReceiptInput): AgentReceiptRow {
     const clean = cleanRequestId(input.requestId);
     if (!clean) throw new SvcFailure("bad", "Invalid requestId.");
+    const { holder, cap } = normalizePassScope(input);
     const responseJson = JSON.stringify(input.response);
     const createdAt = Math.trunc(input.createdAt);
     return this.transaction(() => {
-      const existing = this.getReceipt(input.city, input.asker, clean);
+      const existing = this.getReceipt(input.city, input.asker, clean, { holder, cap });
       if (existing) {
-        if (existing.operation !== input.operation || existing.payloadHash !== input.payloadHash) {
-          throw new SvcFailure("conflict", "Request ID already used with different arguments.");
+        if (!input.overwrite && this.isReceiptCommitted(existing)) {
+          if (existing.operation !== input.operation || existing.payloadHash !== input.payloadHash) {
+            throw new SvcFailure("conflict", "Request ID already used with different arguments.");
+          }
+          return existing;
         }
-        return existing;
+        this.db
+          .prepare("delete from agent_receipts where city = ? and asker = ? and holder = ? and cap = ? and request_id = ?")
+          .run(input.city, input.asker, holder, cap, clean);
       }
       this.db
         .prepare(
           `insert into agent_receipts (
-            city, asker, request_id, operation, payload_hash, job_id, event_seq, restored_seq, response_json, created_at
-          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            city, asker, holder, cap, request_id, operation, payload_hash, job_id, event_seq, restored_seq, response_json, created_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.city,
           input.asker,
+          holder,
+          cap,
           clean,
           input.operation,
           input.payloadHash,
@@ -1368,7 +1537,7 @@ export class AgentStore {
           responseJson,
           createdAt,
         );
-      const saved = this.getReceipt(input.city, input.asker, clean);
+      const saved = this.getReceipt(input.city, input.asker, clean, { holder, cap });
       if (!saved) throw new Error("failed to save agent receipt");
       return saved;
     });
@@ -1464,6 +1633,28 @@ export class AgentStore {
     });
   }
 
+  reopenPendingApproval(jobId: string, pending: PendingApproval, taskId: number | undefined, error: string, at: number): void {
+    if (!this.db.isOpen) return;
+    this.transaction(() => {
+      const current = this.controls.get(jobId);
+      const job = current?.job;
+      if (!current || !job) return;
+      const minSeq = current.approvalSeq || 0;
+      this.db
+        .prepare("delete from agent_receipts where city = ? and job_id = ? and operation = 'approve' and event_seq > ?")
+        .run(job.city, jobId, minSeq);
+      this.updateJob(jobId, {
+        state: "waiting_approval",
+        ...(taskId !== undefined ? { pendingTaskId: taskId } : {}),
+        pending,
+        question: approvalDetails(pending).question ?? null,
+        error,
+        stopReason: null,
+        updatedAt: at,
+      });
+    });
+  }
+
   activeApproval(jobId: string) {
     const current = this.controls.get(jobId);
     if (!current?.approvalSeq) return;
@@ -1479,16 +1670,16 @@ export class AgentStore {
     for (const event of tail) {
       if (event.kind === "done" || event.kind === "stopped" || event.kind === "error") return;
       if (event.kind === "approval_res") {
-        if (decision) return;
-        acceptedSeq = event.seq;
-        decision = asObject(JSON.parse(event.data));
+        const candidate = asObject(JSON.parse(event.data));
         if (
-          decision?.callId !== saved.callId ||
-          (decision.tool !== undefined && decision.tool !== saved.tool) ||
-          decision.skipped === true ||
-          typeof decision.allow !== "boolean"
+          candidate?.callId !== saved.callId ||
+          (candidate.tool !== undefined && candidate.tool !== saved.tool) ||
+          candidate.skipped === true ||
+          typeof candidate.allow !== "boolean"
         )
           return;
+        acceptedSeq = event.seq;
+        decision = candidate;
       } else if (!decision && (event.kind === "user" || event.kind === "steer")) {
         stale = true;
         delegated ||= asObject(JSON.parse(event.data))?.delegated === true;

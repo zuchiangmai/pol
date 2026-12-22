@@ -31,6 +31,22 @@ export function clean(value: string | undefined, max = 140): string {
   );
   return s;
 }
+const MAX_REQUEST_ID_CHARS = 256;
+export function parseRequestId(value: string | undefined): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const s = value.trim();
+  if (!s || s.length > MAX_REQUEST_ID_CHARS) return undefined;
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code < 32 || code === 127) return undefined;
+  }
+  return s;
+}
+export function cleanRequestId(value: string | undefined): string {
+  const parsed = parseRequestId(value);
+  check(parsed !== undefined, "Check the text and try again.");
+  return parsed;
+}
 export function approve(status: string, confirmed?: boolean) {
   check(status === "previewed" && confirmed === true, "Test this version and confirm the changes first.");
 }

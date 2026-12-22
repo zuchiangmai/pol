@@ -85,8 +85,10 @@ export const PolGardenDoc = defineDoc<PolGardenDocState>({
   checkpointWhen: checkpointAt16,
 });
 
-export function clientSubmissionKey(asker: string, requestId: string): string {
-  return `req:${asker}:${requestId}`;
+export function clientSubmissionKey(asker: string, requestId: string, holder?: string, cap?: string): string {
+  const cleanHolder = holder?.trim() ?? "";
+  const cleanCap = cap?.trim() ?? "";
+  return cleanHolder || cleanCap ? `req:${asker}:${cleanHolder}:${cleanCap}:${requestId}` : `req:${asker}:${requestId}`;
 }
 
 export function submissionKey(job: string, turn: number | string | undefined, type: "input" | "continue"): string {
