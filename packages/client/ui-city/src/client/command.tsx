@@ -33,12 +33,14 @@ export function matchesCommandShortcut(
     readonly ctrlKey: boolean;
     readonly altKey: boolean;
     readonly shiftKey: boolean;
+    readonly defaultPrevented?: boolean;
     readonly isComposing?: boolean;
     readonly keyCode?: number;
     readonly target?: EventTarget | null;
   },
   apple: boolean,
 ): boolean {
+  if (event.defaultPrevented) return false;
   if (event.isComposing || event.keyCode === 229) return false;
   if (event.altKey || event.shiftKey) return false;
   if (event.key.toLowerCase() !== "k") return false;

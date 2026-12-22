@@ -483,8 +483,18 @@ test("cross-platform Cmd+K / Ctrl+K shortcut opens the command palette, filters 
   expect(matchesCommandShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, isComposing: true }, true)).toBe(
     false,
   );
+  expect(
+    matchesCommandShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, defaultPrevented: true }, true),
+  ).toBe(false);
 
   await start();
+  const addIntercept = (ev: KeyboardEvent) => {
+    if (ev.key === "k" && ev.metaKey) ev.preventDefault();
+  };
+  window.addEventListener("keydown", addIntercept, true);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+  expect(document.querySelector(".city-cmd-sheet")).toBeNull();
+  window.removeEventListener("keydown", addIntercept, true);
   root.provide("apps");
   root.set("apps", {
     list: () => [
