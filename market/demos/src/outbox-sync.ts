@@ -92,7 +92,20 @@ export async function probeAgentReceipt(
 > {
   try {
     const res = await agent.call("receipt", { requestId });
-    if (typeof res.found !== "boolean") return { supported: false };
+    if (typeof res.found !== "boolean") {
+      if (options?.throwOnUnsupported) {
+        throw new ServiceClientError({
+          kind: "not_found_service",
+          word: "none",
+          status: 404,
+          service: "agent",
+          call: "receipt",
+          message: "Agent receipt lookup is unsupported.",
+          dispatched: true,
+        });
+      }
+      return { supported: false };
+    }
     if (!res.found) return { supported: true, found: false };
     return {
       supported: true,

@@ -128,6 +128,7 @@ export function useDemosHandoffs({
 
   const mailGen = useRef(0);
   const mailReading = useRef(false);
+  const mailQueued = useRef(false);
   const workGen = useRef(0);
   const workReading = useRef(false);
   const retryWorkRef = useRef<(() => void) | undefined>(undefined);
@@ -140,22 +141,33 @@ export function useDemosHandoffs({
   const workDecision = work?.workDecision;
   const onWake = work?.onWake;
 
-  const refreshMail = useCallback(async () => {
-    if (!canSync || !teamInbox || mailReading.current) return;
-    const gen = mailGen.current;
-    mailReading.current = true;
-    try {
-      const res = await teamInbox({ cityId, owner }).catch(() => undefined);
-      if (gen !== mailGen.current) return;
-      setMailState(res?.ok ? { scope: scopeKey, items: res.data.items } : { scope: scopeKey });
-    } finally {
-      mailReading.current = false;
-    }
-  }, [canSync, teamInbox, cityId, owner, scopeKey]);
+  const refreshMail = useCallback(
+    async (queueIfBusy = true) => {
+      if (!canSync || !teamInbox) return;
+      if (mailReading.current) {
+        if (queueIfBusy) mailQueued.current = true;
+        return;
+      }
+      const gen = mailGen.current;
+      mailReading.current = true;
+      try {
+        do {
+          mailQueued.current = false;
+          const res = await teamInbox({ cityId, owner }).catch(() => undefined);
+          if (gen !== mailGen.current) return;
+          setMailState(res?.ok ? { scope: scopeKey, items: res.data.items } : { scope: scopeKey });
+        } while (mailQueued.current && gen === mailGen.current);
+      } finally {
+        mailReading.current = false;
+      }
+    },
+    [canSync, teamInbox, cityId, owner, scopeKey],
+  );
 
   useEffect(() => {
     ++mailGen.current;
     mailReading.current = false;
+    mailQueued.current = false;
     if (!canSync || !teamInbox) return;
     const run = () => {
       if (typeof document === "undefined" || !document.hidden) void refreshMail();
@@ -165,18 +177,24 @@ export function useDemosHandoffs({
     return () => {
       ++mailGen.current;
       mailReading.current = false;
+      mailQueued.current = false;
       off?.();
     };
   }, [canSync, teamInbox, refreshMail, onWake]);
 
+  const activeMailJob = snap.active?.job;
   const liveMailToolResults = countMailToolResults(snap);
+  const prevMailJob = useRef<string | undefined>(undefined);
   const prevMailToolResults = useRef(0);
   useEffect(() => {
-    if (liveMailToolResults > prevMailToolResults.current) {
+    const shouldRefresh =
+      activeMailJob !== prevMailJob.current ? liveMailToolResults > 0 : liveMailToolResults > prevMailToolResults.current;
+    prevMailJob.current = activeMailJob;
+    prevMailToolResults.current = liveMailToolResults;
+    if (shouldRefresh) {
       void refreshMail();
     }
-    prevMailToolResults.current = liveMailToolResults;
-  }, [liveMailToolResults, refreshMail]);
+  }, [activeMailJob, liveMailToolResults, refreshMail]);
 
   const currentMailItems = canSync
     ? mailState?.scope === scopeKey
@@ -189,7 +207,7 @@ export function useDemosHandoffs({
   useEffect(() => {
     if (!canSync || !hasRunningIncomingMail) return;
     const timer = setInterval(() => {
-      if (typeof document === "undefined" || !document.hidden) void refreshMail();
+      if (typeof document === "undefined" || !document.hidden) void refreshMail(false);
     }, RUNNING_MAIL_REFRESH_MS);
     return () => clearInterval(timer);
   }, [canSync, hasRunningIncomingMail, refreshMail]);
@@ -199,6 +217,7 @@ export function useDemosHandoffs({
       if (!canSync || !teamAction) return { ok: false, messageKey: "Couldn’t reach the assistant. Try again." };
       ++mailGen.current;
       mailReading.current = false;
+      mailQueued.current = false;
       try {
         const res = await teamAction({ ...input, cityId, owner, confirmed: true });
         if (!res.ok) return { ok: false, messageKey: res.error.messageKey };
@@ -363,6 +382,7 @@ export function WorkRoomStage({
   readonly t: DemosTranslator;
 }): ReactNode {
   const [busy, setBusy] = useState(false);
+  const runningRef = useRef(false);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
   const [next, setNext] = useState("");
@@ -373,7 +393,8 @@ export function WorkRoomStage({
   const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
 
   const send = async (action: Decision) => {
-    if (!data || !room?.active || busy) return;
+    if (!data || !room?.active || busy || runningRef.current) return;
+    runningRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -392,6 +413,7 @@ export function WorkRoomStage({
       setNext("");
       setApproved(undefined);
     } finally {
+      runningRef.current = false;
       setBusy(false);
     }
   };
@@ -540,6 +562,7 @@ function InlineMailCard({
   const [chosenBot, setChosenBot] = useState(primaryId);
   const [reply, setReply] = useState(item.answer);
   const [busy, setBusy] = useState(false);
+  const runningRef = useRef(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -547,13 +570,15 @@ function InlineMailCard({
   }, [item.answer]);
 
   const run = async (input: MailActionInput) => {
-    if (busy) return;
+    if (busy || runningRef.current) return;
+    runningRef.current = true;
     setBusy(true);
     setError("");
     try {
       const res = await actMail(input);
       if (!res.ok) setError(t(res.messageKey));
     } finally {
+      runningRef.current = false;
       setBusy(false);
     }
   };
@@ -662,13 +687,15 @@ function InlineEscalatedTaskCard({
   readonly t: DemosTranslator;
 }): ReactNode {
   const [busy, setBusy] = useState(false);
+  const runningRef = useRef(false);
   const [error, setError] = useState("");
   const [nextCoord, setNextCoord] = useState("");
   const [confirmStamp, setConfirmStamp] = useState<string>();
   const stamp = `${task.id}:${task.revision}`;
 
   const decide = async (action: "approve" | "defer" | "transfer") => {
-    if (busy) return;
+    if (busy || runningRef.current) return;
+    runningRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -685,6 +712,7 @@ function InlineEscalatedTaskCard({
       setConfirmStamp(undefined);
       setNextCoord("");
     } finally {
+      runningRef.current = false;
       setBusy(false);
     }
   };

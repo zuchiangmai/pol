@@ -252,6 +252,8 @@ describe("fuzz-ui runner configuration", () => {
       "--output-path",
       "/tmp/pol.bin",
       "--output-path-overwrite",
+      "--instrument-javascript",
+      "inline",
       "http://localhost:4102",
       resolve("/repo/pol", "scripts/bombadil-ui.ts"),
     ]);
@@ -268,6 +270,8 @@ describe("fuzz-ui runner configuration", () => {
       "390",
       "--height",
       "844",
+      "--instrument-javascript",
+      "inline",
       "http://localhost:4102",
       resolve("/repo/pol", "scripts/bombadil-ui.ts"),
     ]);

@@ -497,6 +497,7 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
   let sawAnyPromptOrTurn = cityEditorial;
   const completedQuestions = new Set<string>();
   const collaborations = new Set<string>();
+  const mailCollabs = new Map<string, { index: number; botId: string; brief: string; turnId: string; seq: number; at: number }>();
   const peerCalls = new Map<string, Record<string, unknown>>();
   const background = new Map<string, { callId: string; request: Record<string, unknown>; waiting: CollaborationTurn }>();
   const tickets = new Set<string>();
@@ -867,37 +868,78 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
       const resRec = parsedRes;
       if (isMailTool(tool)) {
         const recordedMailInput = callId ? toolInputByCallId.get(callId) : undefined;
-        if (
-          !payload?.isError &&
-          !payload?.error &&
-          callId &&
-          detail.scope === "self" &&
-          detail.owner &&
-          resRec &&
-          typeof resRec.bot === "string" &&
-          resRec.bot.trim() &&
-          resRec.bot.trim() !== detail.bot &&
-          !collaborations.has(callId)
-        ) {
-          const botId = resRec.bot.trim();
-          const state = resRec.state;
+        const makeMailCollaboration = (
+          turnId: string,
+          seq: number,
+          at: number,
+          botId: string,
+          state: unknown,
+          brief: string,
+          reply: unknown,
+        ): CollaborationTurn => {
           const status: CollaborationTurn["participants"][number]["status"] =
             state === "replied" ? "completed" : state === "running" ? "working" : state === "withdrawn" ? "aborted" : "failed";
-          const brief = typeof recordedMailInput?.text === "string" ? recordedMailInput.text.trim() : "";
-          const answer = state === "replied" && typeof resRec.reply === "string" ? resRec.reply : "";
+          const answer = state === "replied" && typeof reply === "string" ? reply : "";
           const visible: CollaborationTurn["visible"] = (viewer) => viewer.owner === detail.owner && viewer.bot === detail.bot;
           const read: CollaborationTurn["read"] = (bot, viewer) =>
             bot === botId && visible(viewer) && (brief || answer) ? { request: brief, answer } : undefined;
-          collaborations.add(callId);
-          turns.push({
+          return {
             kind: "collaboration",
-            id: "mail-" + (callId || ev.seq),
-            seq: ev.seq,
-            at: ev.at,
+            id: turnId,
+            seq,
+            at,
             participants: [{ bot: botId, name: botId, status }],
             visible,
             read,
-          });
+          };
+        };
+        if (!payload?.isError && !payload?.error && detail.scope === "self" && detail.owner) {
+          const rawArray = Array.isArray(resVal)
+            ? resVal
+            : typeof resVal === "string"
+              ? (() => {
+                  try {
+                    const p: unknown = JSON.parse(resVal);
+                    return Array.isArray(p) ? p : undefined;
+                  } catch {
+                    return undefined;
+                  }
+                })()
+              : undefined;
+          if (rawArray) {
+            for (const entry of rawArray) {
+              if (!isPlainRecord(entry) || typeof entry.id !== "string") continue;
+              const tracked = mailCollabs.get(entry.id.trim());
+              if (!tracked) continue;
+              turns[tracked.index] = makeMailCollaboration(
+                tracked.turnId,
+                tracked.seq,
+                tracked.at,
+                tracked.botId,
+                entry.state,
+                tracked.brief,
+                entry.reply,
+              );
+            }
+          } else if (
+            callId &&
+            resRec &&
+            typeof resRec.bot === "string" &&
+            resRec.bot.trim() &&
+            resRec.bot.trim() !== detail.bot &&
+            !collaborations.has(callId)
+          ) {
+            const botId = resRec.bot.trim();
+            const brief = typeof recordedMailInput?.text === "string" ? recordedMailInput.text.trim() : "";
+            const turnId = "mail-" + (callId || ev.seq);
+            const mailId = typeof resRec.id === "string" ? resRec.id.trim() : "";
+            collaborations.add(callId);
+            const index = turns.length;
+            turns.push(makeMailCollaboration(turnId, ev.seq, ev.at, botId, resRec.state, brief, resRec.reply));
+            if (mailId) {
+              mailCollabs.set(mailId, { index, botId, brief, turnId, seq: ev.seq, at: ev.at });
+            }
+          }
         }
         continue;
       }

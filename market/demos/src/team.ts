@@ -172,45 +172,61 @@ export function createTeam(
           const mailScope = formatOutboxScope(input.cityId, input.owner, "mail");
           await outbox.loadScope(mailScope);
           const payloadHash = hashCommandInput(payload);
-          const existingUnknown = !requestId
+          const explicitId = requestId?.trim() || undefined;
+          const dedupeSlot = `mail-act:${payloadHash}`;
+          const existingRetryable = !explicitId
             ? outbox
                 .entries(mailScope)
-                .find((e) => e.operation === "agent.mail-act" && e.delivery === "unknown" && e.payloadHash === payloadHash)
+                .find(
+                  (e) =>
+                    e.operation === "agent.mail-act" &&
+                    (e.delivery === "unknown" || e.delivery === "unsent") &&
+                    e.payloadHash === payloadHash,
+                )
             : undefined;
-          const resolvedId = requestId?.trim() || existingUnknown?.requestId || newRequestId(ctx.random);
           const sendMailAct = async (reqId: string) => (await api.call("mail-act", { ...payload, requestId: reqId })).item;
           type RawMailItem = Awaited<ReturnType<typeof sendMailAct>>;
-          if (existingUnknown) {
-            const retried = await outbox.retry<RawMailItem>(mailScope, resolvedId, {
-              lookupReceipt: async (entry) => {
-                const probe = await probeAgentReceipt(api, entry.requestId);
-                if (probe.supported && probe.found && probe.item && message.is(probe.item)) {
-                  return { found: true, receipt: probe.item, value: probe.item };
-                }
-                return { found: false };
-              },
+          const lookupMailReceipt = async (entry: { readonly requestId: string }) => {
+            const probe = await probeAgentReceipt(api, entry.requestId);
+            if (probe.supported && probe.found && probe.item && message.is(probe.item)) {
+              return { found: true as const, receipt: probe.item, value: probe.item };
+            }
+            return { found: false as const };
+          };
+          if (existingRetryable) {
+            const retried = await outbox.retry<RawMailItem>(mailScope, existingRetryable.requestId, {
+              lookupReceipt: lookupMailReceipt,
               resend: sendMailAct,
             });
-            if (retried.status === "accepted" && retried.value !== undefined) return retried.value;
+            const resolvedItem =
+              retried.value ?? (retried.receipt && message.is(retried.receipt) ? (retried.receipt as RawMailItem) : undefined);
+            if (retried.status === "accepted" && resolvedItem !== undefined) return resolvedItem;
+            if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
+              await outbox.dismiss(mailScope, existingRetryable.requestId);
+            }
             throw retried.error ?? Error();
           }
+          let dispatchedId = explicitId;
           try {
             const submitted = await outbox.submit<RawMailItem>({
               scope: mailScope,
-              requestId: resolvedId,
+              ...(explicitId ? { requestId: explicitId } : { dedupeSlot }),
               operation: "agent.mail-act",
               idempotent: true,
               payload,
               meta: { kind: "mail-act", action },
               preflight: () => assertServicePreflight(ctx, agentClient, "mail-act"),
-              send: sendMailAct,
+              send: (reqId) => {
+                dispatchedId = reqId;
+                return sendMailAct(reqId);
+              },
             });
             if (submitted.value !== undefined) return submitted.value;
             if (submitted.receipt && message.is(submitted.receipt)) return submitted.receipt;
             throw Error();
           } catch (err) {
-            if (isDefiniteHostRefusal(err)) {
-              await outbox.dismiss(mailScope, resolvedId);
+            if (dispatchedId && isDefiniteHostRefusal(err)) {
+              await outbox.dismiss(mailScope, dispatchedId);
             }
             throw err;
           }

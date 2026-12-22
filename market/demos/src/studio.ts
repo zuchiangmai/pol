@@ -1458,7 +1458,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const maxRemoteSeq = remote.events.reduce((max, ev) => Math.max(max, Number(ev.seq) || 0), 0);
     const received = remote.events.length > 0 ? (events.length > 0 ? batch.nextCursor : maxRemoteSeq) : after;
     const accepted = eventCursor(latest?.events);
-    if (remote.events.length > 0 && received < accepted) return latest;
+    if (after > 0 && remote.events.length > 0 && received < accepted) return latest;
     if (latest !== cached || (agent.watch && subscriptions.has(job))) {
       if (!latest || !needsWatch(latest)) return latest;
       if (accepted < after || received < accepted || (received === accepted && needsWatch(remote))) return latest;

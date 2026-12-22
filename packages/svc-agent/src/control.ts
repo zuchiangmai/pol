@@ -389,10 +389,12 @@ export class JobControls {
     const initial = this.records.get(id);
     if (!initial?.state.job) return;
     await initial.committed;
-    const current = this.records.get(id);
-    if (!current?.state.job) return;
-    const through = current.state.seq;
-    return { job: structuredClone(current.state.job), through, events: current.rows.slice(Math.max(0, after), through) };
+    const latest = this.records.get(id);
+    if (!latest) return;
+    const view = latest.committed === initial.committed ? latest : initial;
+    if (!view.state.job) return;
+    const through = view.state.seq;
+    return { job: structuredClone(view.state.job), through, events: view.rows.slice(Math.max(0, after), through) };
   }
   get(id: string) {
     return this.changes.get(id)?.state ?? this.records.get(id)?.state;
