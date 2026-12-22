@@ -292,3 +292,66 @@ test("a background Bot follows its link and wakes the original chat without a re
   ]);
   expect(JSON.stringify(transcript())).not.toContain("Private");
 });
+
+test("re-subscribes to a cached non-summary queued child job when the parent snapshot references it without an active watch", async () => {
+  const watches: {
+    job: string;
+    after: number;
+    next: (frame: Snapshot) => void | Promise<void>;
+    end: (error?: unknown) => void;
+    closed: boolean;
+  }[] = [];
+  const childJob = "queued_child";
+  const parentEvents = [
+    event(1, "user", { text: "Delegate work", inChat: true }),
+    event(2, "delegation", { child: childJob }),
+    event(3, "done", { verified: true, text: "Queued." }),
+  ];
+  const app = {
+    ...demos,
+    apply(ctx: DemosCtx) {
+      const agent = ctx["svc.agent"];
+      if (!agent) throw new Error("Missing service");
+      demos.apply({
+        ...ctx,
+        "svc.agent": {
+          ...agent,
+          watch(_method, input, next, end) {
+            const stream = { job: input.job, after: Number(input.after), next, end, closed: false };
+            watches.push(stream);
+            return () => {
+              stream.closed = true;
+            };
+          },
+        },
+      });
+    },
+  };
+  const device = start(app, {
+    me: owner,
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    services: {
+      async agent(call, input): Promise<ValueMap> {
+        if (call === "state") return { key: "ok" };
+        if (call === "get" && input.job === childJob) {
+          return { ...parent, job: childJob, state: "queued", events: [brief] };
+        }
+        if (call === "get" && input.job === parent.job) {
+          return { ...parent, state: "done", text: "Queued.", events: parentEvents };
+        }
+        return { jobs: [], bots: [], memories: [], routines: [] };
+      },
+    },
+  });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.open.run({ job: childJob });
+  await vi.waitFor(() => expect(watches.some((w) => w.job === childJob)).toBe(true));
+  const firstChildWatch = watches.find((w) => w.job === childJob)!;
+  firstChildWatch.end(Object.assign(new Error("gone"), { word: "none" }));
+  await device.settle();
+  await model.commands.open.run({ job: parent.job });
+  await vi.waitFor(() => expect(watches.filter((w) => w.job === childJob).length).toBeGreaterThanOrEqual(2));
+});

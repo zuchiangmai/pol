@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Connection } from "@earendil-works/pi-env";
+import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { createVolatile, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
 import {
@@ -16,7 +16,10 @@ import {
   type ExeEgressPolicy,
   exeDevSandbox,
   isBlockedHost,
+  isOpenSshPrivateKey,
   isSafeSandboxVmName,
+  normalizeOpenSshPrivateKey,
+  parseExeCredential,
   parseProxyTokens,
   STAGE_BASE64_CHUNK_BYTES,
 } from "../src/sandbox.ts";
@@ -1215,4 +1218,495 @@ test("exeDevSandbox removes ephemeral !sessionId VMs when ssh exec fails with HT
   expect(ok.stdout).toBe("ephemeral-ok\n");
   expect(removedVms).toEqual(createdVms);
   expect(removedVms).toHaveLength(5);
+});
+
+function makeTestOpenSshEd25519Key(): string {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  const jwk = privateKey.export({ format: "jwk" });
+  const pub = Buffer.from(jwk.x ?? "", "base64url");
+  const seed = Buffer.from(jwk.d ?? "", "base64url");
+  const str = (b: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(b.length, 0);
+    return Buffer.concat([len, b]);
+  };
+  const keyType = Buffer.from("ssh-ed25519", "utf8");
+  const publicBlob = Buffer.concat([str(keyType), str(pub)]);
+  const checkInt = Buffer.alloc(8);
+  checkInt.writeUInt32BE(0x11223344, 0);
+  checkInt.writeUInt32BE(0x11223344, 4);
+  const privRaw = Buffer.concat([
+    checkInt,
+    str(keyType),
+    str(pub),
+    str(Buffer.concat([seed, pub])),
+    str(Buffer.from("pol-test", "utf8")),
+  ]);
+  const padLen = (8 - (privRaw.length % 8)) % 8;
+  const padding = Buffer.from(Array.from({ length: padLen }, (_, i) => i + 1));
+  const privBlob = Buffer.concat([privRaw, padding]);
+  const one = Buffer.alloc(4);
+  one.writeUInt32BE(1, 0);
+  const full = Buffer.concat([
+    Buffer.from("openssh-key-v1\0", "utf8"),
+    str(Buffer.from("none", "utf8")),
+    str(Buffer.from("none", "utf8")),
+    str(Buffer.alloc(0)),
+    one,
+    str(publicBlob),
+    str(privBlob),
+  ]);
+  const b64 = full.toString("base64").match(/.{1,70}/g)?.join("\n") ?? "";
+  return `-----BEGIN OPENSSH PRIVATE KEY-----\n${b64}\n-----END OPENSSH PRIVATE KEY-----\n`;
+}
+
+test("ExeCredential normalizes escaped OpenSSH keys and signs cached exe0 API tokens locally", async () => {
+  const key = makeTestOpenSshEd25519Key();
+  const escaped = key.replaceAll("\n", "\\n");
+  const normalized = normalizeOpenSshPrivateKey(escaped);
+  expect(normalized).toBe(key);
+  expect(isOpenSshPrivateKey(escaped)).toBe(true);
+  expect(isOpenSshPrivateKey("exe1_plain")).toBe(false);
+  expect(parseExeCredential(escaped)?.kind).toBe("ssh_private_key");
+  expect(parseExeCredential("exe1_plain")).toEqual({ kind: "api_token", token: "exe1_plain", raw: "exe1_plain" });
+
+  const authHeaders: string[] = [];
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: escaped,
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      authHeaders.push(headers.get("authorization") ?? "");
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+  try {
+    await sandbox.exec({ language: "sh", code: "echo 1", timeoutMs: 5_000, sessionId: "sign-1" });
+    await sandbox.exec({ language: "sh", code: "echo 2", timeoutMs: 5_000, sessionId: "sign-1" });
+    expect(authHeaders.length).toBeGreaterThanOrEqual(4);
+    expect(authHeaders[0]).toMatch(/^Bearer exe0\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+    const payload = JSON.parse(Buffer.from(authHeaders[0]!.slice("Bearer exe0.".length).split(".")[0]!, "base64url").toString("utf8"));
+    expect(payload.cmds).toEqual(["cp", "new", "ls", "rm", "pause", "resume", "ssh", "tag", "egress"]);
+    expect(new Set(authHeaders).size).toBe(1);
+  } finally {
+    await sandbox.dispose?.();
+  }
+});
+
+test("Tier 1 pi-env SSH transfers stageFiles, import/export archives, and runs exec without POST /exec file chunks", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-pi-tier1-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const postSshCalls: string[] = [];
+  const createdConns: Connection[] = [];
+  const closedCount = { value: 0 };
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_tier1_tok",
+    image: "exeuntu",
+    egress: "none",
+    sshIdentityFile: "/tmp/id_ed25519",
+    sshKnownHostsFile: "/tmp/known_hosts",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        const m = /--name\s+([a-z0-9-]+)/i.exec(body);
+        const vmName = m?.[1] ?? "pol-sbx-t1";
+        const workspace = join(vmRoot, vmName, "workspace");
+        const tmp = join(vmRoot, vmName, "tmp");
+        mkdirSync(workspace, { recursive: true });
+        mkdirSync(tmp, { recursive: true });
+        vmDirs.set(vmName, { workspace, tmp });
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh ")) {
+        postSshCalls.push(body);
+        return new Response(JSON.stringify({ exit_code: 0 }), {
+          status: 200,
+          headers: { "content-type": "application/x-ndjson" },
+        });
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+    createSshConnection: () => {
+      const inner = new Connection({ command: [localDaemon()] });
+      const wrapped = {
+        info: inner.info.bind(inner),
+        session: inner.session.bind(inner),
+        request: async (op: string, json: Record<string, unknown>, reqOpts?: Parameters<Connection["request"]>[2]) => {
+          const remap = (val: unknown) => {
+            if (typeof val !== "string") return val;
+            const vm = [...vmDirs.values()].at(-1);
+            if (!vm) return val;
+            return val
+              .replace(/^\/workspace(?=\/|$)/, vm.workspace)
+              .replaceAll("/workspace", vm.workspace)
+              .replaceAll("/tmp/pol-ckpt.tar.zst", `${vm.tmp}/pol-ckpt.tar.zst`)
+              .replaceAll("/tmp/pol-export-", `${vm.tmp}/pol-export-`)
+              .replaceAll("/tmp/.pol-run-", `${vm.tmp}/.pol-run-`)
+              .replaceAll("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${vm.tmp}`);
+          };
+          const mappedJson: Record<string, unknown> = { ...json };
+          if ("path" in mappedJson) mappedJson.path = remap(mappedJson.path);
+          if ("command" in mappedJson) mappedJson.command = remap(mappedJson.command);
+          if (Array.isArray(mappedJson.args)) mappedJson.args = mappedJson.args.map(remap);
+          if ("cwd" in mappedJson && mappedJson.cwd !== "/") mappedJson.cwd = remap(mappedJson.cwd);
+          return inner.request(op, mappedJson, reqOpts);
+        },
+        kill: inner.kill.bind(inner),
+        async close() {
+          closedCount.value += 1;
+          await inner.close();
+        },
+      } as unknown as Connection;
+      createdConns.push(wrapped);
+      return wrapped;
+    },
+  });
+
+  try {
+    const bigDeck = randomBytes(1_200_000);
+    await sandbox.stageFiles?.(
+      "t1-a",
+      [
+        { path: "inputs/deck.pptx", bytes: bigDeck, reuseIfUnchanged: true, ensureDirs: ["inputs"] },
+        { path: "inputs/notes.md", bytes: Buffer.from("hello tier 1", "utf8") },
+      ],
+      15_000,
+    );
+    const vm1 = [...vmDirs.values()][0];
+    expect(vm1).toBeDefined();
+    expect(readFileSync(join(vm1!.workspace, "inputs", "deck.pptx")).equals(bigDeck)).toBe(true);
+    expect(readFileSync(join(vm1!.workspace, "inputs", "notes.md"), "utf8")).toBe("hello tier 1");
+    expect(postSshCalls.filter((c) => c.includes("base64 -d") || c.includes("dd of="))).toHaveLength(0);
+
+    const execBefore = postSshCalls.length;
+    const res = await sandbox.exec({
+      language: "js",
+      code: "const fs = await import('node:fs'); console.log(fs.statSync('inputs/deck.pptx').size);",
+      timeoutMs: 10_000,
+      sessionId: "t1-a",
+    });
+    expect(res.exitCode).toBe(0);
+    expect(res.stdout.trim()).toBe(String(bigDeck.byteLength));
+    expect(postSshCalls.length).toBe(execBefore);
+
+    const archive = await sandbox.exportWorkspace?.("t1-a", 15_000);
+    expect(archive && archive.byteLength > 0).toBe(true);
+    await sandbox.pauseSession?.("t1-a");
+    expect(closedCount.value).toBe(1);
+
+    await sandbox.importWorkspace?.("t1-b", archive!, 15_000);
+    const vm2 = [...vmDirs.values()][1];
+    expect(readFileSync(join(vm2!.workspace, "inputs", "deck.pptx")).equals(bigDeck)).toBe(true);
+    expect(postSshCalls.filter((c) => c.includes("base64 -d") || c.includes("dd of="))).toHaveLength(0);
+    expect(createdConns.length).toBe(2);
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("Tier 2 HTTPS bridge uses VM tokens, enforces auth headers, falls back to Tier 3 on unsupported token, and revokes on close", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-tier2-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const controlCalls: string[] = [];
+  const bridgeRequests: Array<{ readonly url: string; readonly method: string; readonly auth: string | null; readonly secret: string | null }> = [];
+  let allowGenerate = true;
+  let bridgeStore = new Uint8Array();
+  const payload = randomBytes(180_000);
+  const archive = zstdCompressSync(randomBytes(120_000));
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_api_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      if (url.includes(".exe.xyz:")) {
+        bridgeRequests.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: headers.get("x-exedev-authorization"),
+          secret: headers.get("x-pol-bridge-token"),
+        });
+        if (init?.method === "PUT") {
+          const body = init.body;
+          bridgeStore = body instanceof Uint8Array ? new Uint8Array(body) : new Uint8Array();
+          return Response.json({ ok: true });
+        }
+        return new Response(archive, { status: 200, headers: { "content-type": "application/octet-stream" } });
+      }
+      const body = String(init?.body ?? "");
+      controlCalls.push(body);
+      if (body.startsWith("new ")) {
+        const m = /--name\s+([a-z0-9-]+)/i.exec(body);
+        const vmName = m?.[1] ?? "pol-sbx-t2";
+        mkdirSync(join(vmRoot, vmName, "workspace"), { recursive: true });
+        mkdirSync(join(vmRoot, vmName, "tmp"), { recursive: true });
+        vmDirs.set(vmName, { workspace: join(vmRoot, vmName, "workspace"), tmp: join(vmRoot, vmName, "tmp") });
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh-key generate-api-key ")) {
+        if (!allowGenerate) return new Response("forbidden", { status: 403, headers: { "x-exe-exit": "1" } });
+        return Response.json({ token: "exe1_vm_scoped_tok" });
+      }
+      if (body.startsWith("ssh-key remove ")) {
+        return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh ")) {
+        if (body.includes(".pol-br-")) {
+          return new Response(JSON.stringify({ stdout: Buffer.from("4567\n").toString("base64") }) + "\n" + JSON.stringify({ exit_code: 0 }), {
+            status: 200,
+            headers: { "content-type": "application/x-ndjson" },
+          });
+        }
+        if (body.includes("sha256sum") || body.includes("mv -f") || body.includes("POL_XFER_JSON")) {
+          return new Response(JSON.stringify({ exit_code: 0 }), {
+            status: 200,
+            headers: { "content-type": "application/x-ndjson" },
+          });
+        }
+        return runVmCommand(body, vmDirs);
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+
+  try {
+    await sandbox.stageFiles?.("t2-1", [{ path: "inputs/photo.bin", bytes: payload }], 10_000);
+    expect(bridgeRequests).toHaveLength(1);
+    expect(bridgeRequests[0]?.method).toBe("PUT");
+    expect(bridgeRequests[0]?.auth).toBe("Bearer exe1_vm_scoped_tok");
+    expect(bridgeRequests[0]?.secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(Buffer.compare(bridgeStore, payload)).toBe(0);
+    expect(controlCalls.filter((c) => c.includes("dd of="))).toHaveLength(0);
+
+    const exported = await sandbox.exportWorkspace?.("t2-1", 10_000);
+    expect(exported && Buffer.compare(exported, archive) === 0).toBe(true);
+    expect(bridgeRequests).toHaveLength(2);
+    expect(bridgeRequests[1]?.method).toBe("GET");
+    expect(controlCalls.filter((c) => c.startsWith("ssh-key generate-api-key "))).toHaveLength(1);
+
+    await sandbox.closeSession?.("t2-1");
+    expect(controlCalls.some((c) => c.startsWith("ssh-key remove pol-xfer-"))).toBe(true);
+  } finally {
+    await sandbox.dispose?.();
+  }
+
+  allowGenerate = false;
+  controlCalls.length = 0;
+  bridgeRequests.length = 0;
+  const fallbackSandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_scoped_no_gen",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      controlCalls.push(body);
+      if (body.startsWith("new ")) {
+        const m = /--name\s+([a-z0-9-]+)/i.exec(body);
+        const vmName = m?.[1] ?? "pol-sbx-t2f";
+        mkdirSync(join(vmRoot, vmName, "workspace"), { recursive: true });
+        mkdirSync(join(vmRoot, vmName, "tmp"), { recursive: true });
+        vmDirs.set(vmName, { workspace: join(vmRoot, vmName, "workspace"), tmp: join(vmRoot, vmName, "tmp") });
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh-key generate-api-key ")) {
+        return new Response("forbidden", { status: 403, headers: { "x-exe-exit": "1" } });
+      }
+      if (body.startsWith("ssh ")) return runVmCommand(body, vmDirs);
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+  try {
+    await fallbackSandbox.stageFiles?.("t2-fallback", [{ path: "inputs/photo.bin", bytes: payload }], 10_000);
+    expect(controlCalls.filter((c) => c.startsWith("ssh-key generate-api-key "))).toHaveLength(1);
+    expect(controlCalls.filter((c) => c.includes("dd of=")).length).toBeGreaterThan(0);
+    await fallbackSandbox.stageFiles?.("t2-fallback", [{ path: "inputs/photo2.bin", bytes: randomBytes(120_000) }], 10_000);
+    expect(controlCalls.filter((c) => c.startsWith("ssh-key generate-api-key "))).toHaveLength(1);
+  } finally {
+    await fallbackSandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+});
+
+test("Tier 3 uses 60KB gzipped resumable parts, resumes only missing chunks, wipes corrupt parts, and supports detached exec", async () => {
+  expect(STAGE_BASE64_CHUNK_BYTES).toBe(60_000);
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-tier3-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const uploadedParts: string[] = [];
+  let failOnPartIndex = 2;
+  let corruptOnce = false;
+  let pollCount = 0;
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_tier3_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        const m = /--name\s+([a-z0-9-]+)/i.exec(body);
+        const vmName = m?.[1] ?? "pol-sbx-t3";
+        mkdirSync(join(vmRoot, vmName, "workspace"), { recursive: true });
+        mkdirSync(join(vmRoot, vmName, "tmp"), { recursive: true });
+        vmDirs.set(vmName, { workspace: join(vmRoot, vmName, "workspace"), tmp: join(vmRoot, vmName, "tmp") });
+        return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh-key ")) {
+        return new Response("unsupported", { status: 403, headers: { "x-exe-exit": "1" } });
+      }
+      if (body.startsWith("ssh ")) {
+        if (body.includes("dd of=")) {
+          const partMatch = /\.pol-parts-[0-9a-f-]+(?:\/|'%2F')(\d{6})/.exec(body);
+          if (partMatch?.[1]) uploadedParts.push(partMatch[1]);
+          if (failOnPartIndex >= 0 && uploadedParts.length === failOnPartIndex) {
+            failOnPartIndex = -1;
+            return new Response("gateway timeout", { status: 504, headers: { "x-exe-exit": "1" } });
+          }
+        }
+        if (corruptOnce && body.includes("cat ") && body.includes(".pol-parts-")) {
+          corruptOnce = false;
+          const partDirMatch = /\/tmp\/\.pol-parts-[0-9a-f-]+/.exec(body);
+          if (partDirMatch?.[0]) writeFileSync(join(partDirMatch[0], "000000"), Buffer.alloc(45_000, 7));
+        }
+        if (body.includes("DONE:") && body.includes("RUN")) {
+          pollCount += 1;
+          const out = pollCount < 2 ? "RUN\n" : "DONE:0\n";
+          return new Response(JSON.stringify({ stdout: Buffer.from(out).toString("base64") }) + "\n" + JSON.stringify({ exit_code: 0 }), {
+            status: 200,
+            headers: { "content-type": "application/x-ndjson" },
+          });
+        }
+        const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
+        const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
+        if (dirs && m?.[2]) {
+          const raw = m[2].trim().slice(1, -1).replace(/'"'"'/g, "'");
+          if (raw.includes(".pol-d-") && raw.includes("nohup")) {
+            return new Response(JSON.stringify({ exit_code: 0 }), {
+              status: 200,
+              headers: { "content-type": "application/x-ndjson" },
+            });
+          }
+          if (raw.includes("head -c ") && raw.includes(".pol-d-")) {
+            const payload = raw.includes(".err") ? "" : "detached-ok\n";
+            return new Response(
+              JSON.stringify({ stdout: Buffer.from(payload).toString("base64") }) + "\n" + JSON.stringify({ exit_code: 0 }),
+              { status: 200, headers: { "content-type": "application/x-ndjson" } },
+            );
+          }
+          if (raw.includes("rm -f ") && raw.includes(".pol-d-")) {
+            return new Response(JSON.stringify({ exit_code: 0 }), {
+              status: 200,
+              headers: { "content-type": "application/x-ndjson" },
+            });
+          }
+        }
+        return runVmCommand(body, vmDirs);
+      }
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    },
+  });
+
+  try {
+    const compressible = new Uint8Array(Buffer.from("Zuzalu slide text repeated.\n".repeat(4_000), "utf8"));
+    await sandbox.stageFiles?.("t3-s", [{ path: "inputs/deck.txt", bytes: compressible }], 10_000);
+    const vm1 = [...vmDirs.values()][0]!;
+    expect(readFileSync(join(vm1.workspace, "inputs", "deck.txt")).equals(compressible)).toBe(true);
+
+    const randomBig = new Uint8Array(randomBytes(200_000));
+    await expect(sandbox.stageFiles?.("t3-s", [{ path: "inputs/big.bin", bytes: randomBig }], 10_000)).rejects.toThrow();
+    const firstAttemptParts = [...uploadedParts];
+    expect(firstAttemptParts.length).toBeGreaterThanOrEqual(2);
+    uploadedParts.length = 0;
+
+    await sandbox.stageFiles?.("t3-s", [{ path: "inputs/big.bin", bytes: randomBig }], 10_000);
+    expect(uploadedParts.length).toBeLessThan(5);
+    expect(readFileSync(join(vm1.workspace, "inputs", "big.bin")).equals(randomBig)).toBe(true);
+
+    const corruptTarget = new Uint8Array(randomBytes(140_000));
+    corruptOnce = true;
+    await expect(sandbox.stageFiles?.("t3-s", [{ path: "inputs/corrupt.bin", bytes: corruptTarget }], 10_000)).rejects.toThrow();
+    uploadedParts.length = 0;
+    await sandbox.stageFiles?.("t3-s", [{ path: "inputs/corrupt.bin", bytes: corruptTarget }], 10_000);
+    expect(uploadedParts.length).toBeGreaterThanOrEqual(3);
+    expect(readFileSync(join(vm1.workspace, "inputs", "corrupt.bin")).equals(corruptTarget)).toBe(true);
+
+    const detachedRes = await sandbox.exec({
+      language: "sh",
+      code: "echo detached-ok",
+      timeoutMs: 10_000,
+      sessionId: "t3-s",
+      detached: true,
+    });
+    expect(detachedRes.exitCode).toBe(0);
+    expect(detachedRes.stdout).toBe("detached-ok\n");
+    expect(pollCount).toBe(2);
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+}, 20_000);
+
+test("exeDevSandbox retries 422 host is busy on cp and classifies host is busy as capacity across all phases", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let cpCalls = 0;
+  let alwaysBusy = false;
+  const failures: Array<{ readonly phase: string; readonly category: string }> = [];
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_busy_tok",
+    image: "exeuntu",
+    baseVm: "pol-agent-base",
+    egress: "none",
+    onProviderFailure: (phase, category) => {
+      failures.push({ phase, category });
+    },
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("cp ")) {
+        cpCalls += 1;
+        if (alwaysBusy || cpCalls < 3) {
+          return new Response("host is busy, try again in 1s", { status: 422, headers: { "x-exe-exit": "1" } });
+        }
+        return new Response("cloned\n", { status: 200, headers: { "x-exe-exit": "0" } });
+      }
+      if (body.startsWith("ssh ") && alwaysBusy) {
+        return new Response("host is busy, try again in 2s", { status: 422, headers: { "x-exe-exit": "1" } });
+      }
+      return new Response(body.startsWith("ssh ") ? '{"exit_code":0}\n' : "ok\n", {
+        status: 200,
+        headers: { "x-exe-exit": "0", ...(body.startsWith("ssh ") ? { "content-type": "application/x-ndjson" } : {}) },
+      });
+    },
+  });
+  try {
+    const boot = sandbox.ensureSession?.("busy-ok", 15_000);
+    await vi.advanceTimersByTimeAsync(2_500);
+    await boot;
+    expect(cpCalls).toBe(3);
+
+    alwaysBusy = true;
+    await expect(sandbox.exec({ language: "sh", code: "echo hi", timeoutMs: 5_000, sessionId: "busy-ok" })).rejects.toThrow(
+      /All cloud computers are busy/,
+    );
+    expect(failures.at(-1)).toEqual({ phase: "command", category: "capacity" });
+
+    cpCalls = 0;
+    const failedBoot = expect(sandbox.ensureSession?.("busy-fail", 15_000)).rejects.toThrow(/All cloud computers are busy/);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await failedBoot;
+    expect(cpCalls).toBe(3);
+  } finally {
+    vi.useRealTimers();
+    await sandbox.dispose?.();
+  }
 });
