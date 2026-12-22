@@ -51,7 +51,7 @@ export function References({ back }: { back: () => void }) {
       ],
     ],
     [
-      t("VO2 max estimate"),
+      t("VO2 max"),
       t("The estimate from the power bike turns steady power into oxygen use, then uses heart rate to work out the maximum."),
       [
         [

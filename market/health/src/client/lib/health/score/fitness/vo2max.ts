@@ -82,6 +82,8 @@ function steadyPower(power: readonly (number | null)[], s: number, end: number):
 
 export interface Steady {
   seconds: number;
+  watts: number | null;
+  room: number | null;
   low: boolean;
   hr: number | null;
 }
@@ -95,9 +97,17 @@ export function steadyNow(power: readonly Point[], hr: readonly Point[], start: 
   const recent = held(p, Math.max(0, seconds - BIN_S), seconds);
   const hrNow = held(h, Math.max(0, seconds - HR_GONE_S), seconds);
   let best = 0;
-  for (let k = BIN_S; k <= BLOCK_S && seconds - k >= WARM_S; k += SLIDE_S) if (steadyPower(p, seconds - k, seconds) !== null) best = k;
+  let level: number | null = recent.length ? mean(recent) : null;
+  for (let k = BIN_S; k <= BLOCK_S && seconds - k >= WARM_S; k += SLIDE_S) {
+    const w = steadyPower(p, seconds - k, seconds);
+    if (w === null) continue;
+    best = k;
+    level = w;
+  }
   return {
     seconds: best,
+    watts: level === null ? null : Math.round(level),
+    room: level === null ? null : Math.round(roomOf(level)),
     low: recent.length > 0 && mean(recent) < MIN_W,
     hr: hrNow.length ? Math.round(mean(hrNow)) : null,
   };

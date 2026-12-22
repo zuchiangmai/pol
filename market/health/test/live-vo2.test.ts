@@ -40,7 +40,7 @@ it("gives the same estimate as the saved ride when it has the same seconds", () 
   expect(live).toEqual({
     result: saved,
     partial: false,
-    steady: { seconds: expect.any(Number), low: false, hr: expect.any(Number) },
+    steady: { seconds: expect.any(Number), watts: expect.any(Number), room: expect.any(Number), low: false, hr: expect.any(Number) },
     zone: { lo: 120, hi: 162 },
     rest: true,
   });

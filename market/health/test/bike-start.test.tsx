@@ -249,7 +249,7 @@ test("a database that fails or never answers doesn't keep a known rider from sta
   expect(button(silent.box, "Start test")?.disabled).toBe(false);
 });
 
-test("while riding, the page keeps the screen on and shows the VO2 max estimate building up", async () => {
+test("while riding, the page keeps the screen on and shows the VO2 max building up", async () => {
   vi.setSystemTime(NOW);
   const request = vi.fn(async () => ({ release: async () => {} }));
   Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
@@ -267,11 +267,11 @@ test("while riding, the page keeps the screen on and shows the VO2 max estimate 
   await asked(box);
   await settle(() => !!box.querySelector(".h-vo2"));
   expect(request).toHaveBeenCalledWith("screen");
-  expect(box.querySelector(".h-bike-goal")?.textContent).toBe("Ride 04:00 more for an estimate.");
+  expect(box.querySelector(".h-bike-goal")?.textContent).toBe("Ride 04:00 more for your result.");
   expect(box.querySelector(".h-vo2")?.textContent).toContain("Warm up at an easy pace for 01:00, then hold one steady pace for 3 minutes.");
   expect(box.querySelector(".h-bike-zone")?.textContent).toMatch(/^Target heart rate 1\d\d–1\d\d \/min$/);
   expect(box.querySelector(".h-vo2")?.textContent).toContain(
-    "There’s no resting heart rate from the last 30 days, so the estimate will be rough.",
+    "There’s no resting heart rate from the last 30 days, so the result will be less precise.",
   );
   expect(box.querySelector(".h-dev-photo")).toBeNull();
   let beat = 80;
@@ -288,10 +288,11 @@ test("while riding, the page keeps the screen on and shows the VO2 max estimate 
   };
   await ride(0, 150);
   await settle(() => !!box.querySelector(".h-bike-steady"));
-  expect(box.querySelector(".h-bike-steady .h-bike-goal")?.textContent).toMatch(/^Hold this pace for 01:[23]\d more to get an estimate\.$/);
+  expect(box.querySelector(".h-bike-steady .h-bike-goal")?.textContent).toMatch(/^Hold this pace for 01:[23]\d more to get your result\.$/);
+  expect(box.querySelector(".h-bike-steady .h-bike-zone")?.textContent).toBe("Keep power at 123–157 W");
   await ride(150, 6 * 60);
   await flush(5000);
-  await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max estimate so far");
+  await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max, this ride");
   expect(box.querySelector(".h-vo2-v b")?.textContent).toMatch(/^\d+$/);
   Reflect.deleteProperty(navigator, "wakeLock");
 });

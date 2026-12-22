@@ -60,7 +60,7 @@ test("the report shows the ride's VO2 max with what it used, or why there is non
     return box.querySelector(".h-vo2");
   };
   const ok = (await show({ ...ride, fitness }))?.textContent ?? "";
-  expect(ok).toMatch(/^VO2 max estimateEstimate, for reference only4\d mL\/kg\/min/);
+  expect(ok).toMatch(/^VO2 maxFor reference only4\d mL\/kg\/min/);
   expect(ok).toContain("Weight used75 kg");
   expect(ok).toContain("Max heart rate, from your age180 /min");
   expect(ok).toContain("sometimes more than 20% off");
@@ -69,7 +69,7 @@ test("the report shows the ride's VO2 max with what it used, or why there is non
   expect((await show(easy))?.textContent).toContain("ride a little harder");
   expect((await show(easy, { ...rider, careful: true }))?.textContent).not.toContain("harder");
   expect((await show({ ...ride, fitness: { ...fitness, rest: null } }))?.textContent).toContain(
-    "A resting heart rate from a watch or ring makes this estimate more reliable.",
+    "A resting heart rate from a watch or ring makes this result more reliable.",
   );
   expect((await show({ ...ride, fitness }, { ...rider, pregnant: true }))?.textContent).toContain("Pregnancy raises heart rate");
   expect(

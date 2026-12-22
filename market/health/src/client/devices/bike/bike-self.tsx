@@ -123,7 +123,7 @@ function NoRest() {
   return (
     <p className="h-notice-t">
       {t(
-        "There’s no resting heart rate from the last 30 days, so the estimate will be rough. The ride is still about 4 minutes. Syncing a watch or ring that measures resting heart rate makes it more accurate.",
+        "There’s no resting heart rate from the last 30 days, so the result will be less precise. The ride is still about 4 minutes. Syncing a watch or ring that measures resting heart rate makes it more accurate.",
       )}
     </p>
   );
@@ -137,15 +137,18 @@ function ZoneLine({ zone }: { zone: HrZone }) {
   return <p className="h-bike-zone">{t("Target heart rate {lo}–{hi} /min", { lo: zone.lo, hi: zone.hi })}</p>;
 }
 
-function SteadyBar({ seconds }: { seconds: number }) {
+function SteadyBar({ seconds, watts, room }: { seconds: number; watts: number | null; room: number | null }) {
   const text =
     seconds >= STEADY_S
       ? t("Almost there. Waiting for your heart rate to settle.")
-      : t("Hold this pace for {time} more to get an estimate.", { time: clockOf((STEADY_S - seconds) * 1000) });
+      : t("Hold this pace for {time} more to get your result.", { time: clockOf((STEADY_S - seconds) * 1000) });
   return (
     <div className="h-bike-steady">
       <Goal>{text}</Goal>
       <progress max={STEADY_S} value={seconds} aria-label={t("Steady riding")} aria-valuetext={text} />
+      {watts !== null && room !== null ? (
+        <p className="h-bike-zone">{t("Keep power at {lo}–{hi} W", { lo: Math.max(0, watts - room), hi: watts + room })}</p>
+      ) : null}
     </div>
   );
 }
@@ -158,8 +161,8 @@ function liveNow(live: LiveVo2, r: Exclude<Vo2Result, { ok: true }>, careful: bo
     return (
       <Goal>
         {careful
-          ? t("Keep riding at a comfortable pace. An estimate needs at least 50 W.")
-          : t("Pedal a little harder. An estimate needs at least 50 W.")}
+          ? t("Keep riding at a comfortable pace. A result needs at least 50 W.")
+          : t("Pedal a little harder. A result needs at least 50 W.")}
       </Goal>
     );
   if (zone && steady.hr < zone.lo)
@@ -167,7 +170,7 @@ function liveNow(live: LiveVo2, r: Exclude<Vo2Result, { ok: true }>, careful: bo
       <>
         <Goal>
           {careful
-            ? t("Heart rate {hr}. It needs to reach {lo} for an estimate. Only ride harder if you feel well.", {
+            ? t("Heart rate {hr}. It needs to reach {lo} for a result. Only ride harder if you feel well.", {
                 hr: steady.hr,
                 lo: zone.lo,
               })
@@ -185,9 +188,9 @@ function liveNow(live: LiveVo2, r: Exclude<Vo2Result, { ok: true }>, careful: bo
     );
   return (
     <>
-      <SteadyBar seconds={steady.seconds} />
+      <SteadyBar seconds={steady.seconds} watts={steady.watts} room={steady.room} />
       {zone ? <ZoneLine zone={zone} /> : null}
-      <p className="h-note">{t("Keep your power about the same. A big change in pace starts the count again.")}</p>
+      <p className="h-note">{t("Going outside the power range starts the count again.")}</p>
     </>
   );
 }
@@ -197,34 +200,34 @@ function LiveEstimate({ live, left, rider }: { live: LiveVo2 | null; left: numbe
   if (r && !r.ok && BLOCKS.includes(r.why))
     return (
       <section className="h-card h-vo2">
-        <h2>{t("VO2 max estimate")}</h2>
+        <h2>{t("VO2 max")}</h2>
         <Goal>{whyText(r.why)}</Goal>
       </section>
     );
   if (left > 0 || !live || !r)
     return (
       <section className="h-card h-vo2">
-        <h2>{t("VO2 max estimate")}</h2>
+        <h2>{t("VO2 max")}</h2>
         {left > 0 ? (
           <>
-            <Goal>{t("Ride {time} more for an estimate.", { time: clockOf(left + STEADY_S * 1000) })}</Goal>
+            <Goal>{t("Ride {time} more for your result.", { time: clockOf(left + STEADY_S * 1000) })}</Goal>
             <p>{t("Warm up at an easy pace for {time}, then hold one steady pace for 3 minutes.", { time: clockOf(left) })}</p>
             {live?.zone ? <ZoneLine zone={live.zone} /> : null}
             {live && !live.rest ? <NoRest /> : null}
           </>
         ) : (
-          <p>{t("Getting the estimate ready…")}</p>
+          <p>{t("Getting your result ready…")}</p>
         )}
       </section>
     );
   return (
     <section className="h-card h-vo2">
-      <h2>{t("VO2 max estimate so far")}</h2>
-      <span className="h-tag">{t("Estimate, for reference only")}</span>
+      <h2>{t("VO2 max, this ride")}</h2>
+      <span className="h-tag">{t("For reference only")}</span>
       {r.ok ? (
         <>
           <p className="h-vo2-v">
-            <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Rough estimate")}</span> : null}
+            <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
           </p>
           <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
           <p className="h-note">{t("It updates as you ride. The ride report gives the final value.")}</p>
@@ -481,7 +484,7 @@ export function BikeSelf({
           {!page.hint && !err && page.phase === "idle" && need && !asks ? (
             <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>
           ) : null}
-          {page.phase === "idle" && fit && fit.base.rest === null ? <NoRest /> : null}
+          {(page.phase === "idle" || page.phase === "saved" || page.phase === "empty") && fit && fit.base.rest === null ? <NoRest /> : null}
           {asks && checked && page.phase !== "sorting" && page.phase !== "unsaved" ? (
             <AboutYouForm
               deps={deps}

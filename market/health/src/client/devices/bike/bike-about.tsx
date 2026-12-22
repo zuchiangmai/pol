@@ -104,7 +104,7 @@ export function AboutYouForm({ deps, need, saved }: { deps: Deps; need: AboutYou
               ? t("Enter your weight before you start")
               : t("Check your weight before you start")}
       </h2>
-      <p className="h-note">{t("Used to estimate your VO2 max from the ride.")}</p>
+      <p className="h-note">{t("Used to work out your VO2 max from the ride.")}</p>
       {need.birth ? (
         <div className="h-birth">
           <label className="h-field">

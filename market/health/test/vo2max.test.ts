@@ -260,7 +260,7 @@ it("counts how long power has held steady after the warm-up, and says when it is
   };
   const hr = flat(0, 400, 130);
   expect(steadyNow(flat(0, 50, 140), hr, T0, at(50)).seconds).toBe(0);
-  expect(steadyNow(flat(0, 150, 140), hr, T0, at(150))).toEqual({ seconds: 90, low: false, hr: 130 });
+  expect(steadyNow(flat(0, 150, 140), hr, T0, at(150))).toEqual({ seconds: 90, watts: 140, room: 17, low: false, hr: 130 });
   expect(steadyNow(flat(0, 300, 140), hr, T0, at(300)).seconds).toBe(180);
   expect(steadyNow([...flat(0, 120, 140), ...flat(120, 200, 200)], hr, T0, at(200)).seconds).toBeLessThan(100);
   expect(
