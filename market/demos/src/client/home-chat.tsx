@@ -744,19 +744,8 @@ export function HomeChatStage({
         data-activity-app={liveActivity.app}
         aria-live="polite"
       >
-        {liveActivity.app ? (
-          <AppBadge app={liveActivity.app} plugins={snap.plugins} shellApps={shellApps} size="sm" />
-        ) : liveActivity.visual === "bot" ? (
-          <span className="dm-thinking-seal" aria-hidden="true">
-            <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
-          </span>
-        ) : (
-          <span className="dm-thinking-dots" aria-hidden="true">
-            <span className="dm-thinking-dot" />
-            <span className="dm-thinking-dot" />
-            <span className="dm-thinking-dot" />
-          </span>
-        )}
+        <BotAvatar bot={snap.activeBot} state={liveActivity.visual === "bot" ? "working" : "thinking"} className="dm-thinking-bot" />
+        {liveActivity.app ? <AppBadge app={liveActivity.app} plugins={snap.plugins} shellApps={shellApps} size="sm" /> : null}
         <span className="dm-shimmer-text" dir="auto">
           {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t, liveActivityAppLabel)}
         </span>
@@ -899,6 +888,7 @@ export function HomeChatStage({
             ) : preview ? null : (
               <div className="dm-stream-intro">
                 <div className="dm-time-divider">{t("Today")}</div>
+                <BotAvatar bot={snap.activeBot} state="idle" className="dm-greeting-bot" />
                 <p className="dm-greeting" dir="auto">
                   {t("How can I help?")}
                 </p>

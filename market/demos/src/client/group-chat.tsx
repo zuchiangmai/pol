@@ -173,6 +173,7 @@ export function GroupStage(props: RoomProps): ReactNode {
     );
   const missing = members.length !== room.members.length;
   const active = room.status === "working";
+  const speaker = members.find((b) => b.id === room.speaker);
   const quoted = room.messages.find((m) => m.id === reply);
   const message = text.trim() || (file ? t("Review the attachment.") : "");
   const send = async () => {
@@ -249,8 +250,9 @@ export function GroupStage(props: RoomProps): ReactNode {
             );
           })}
           {active && (
-            <p role="status">
-              {members.find((b) => b.id === room.speaker)?.name} · {t("Working…")}
+            <p role="status" className="dm-room-working">
+              {speaker && <BotAvatar bot={speaker} state="working" className="dm-thinking-bot" />}
+              {speaker?.name} · {t("Working…")}
             </p>
           )}
           {!active && room.status !== "ready" && (
