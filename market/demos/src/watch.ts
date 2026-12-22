@@ -6,6 +6,7 @@ import { eventBatch, eventCursor } from "./storage.ts";
 const MAX_RETRY_AFTER_MS = 5 * 60_000;
 const WATCH_BACKOFF_BASE_MS = 400;
 const WATCH_BACKOFF_MAX_MS = 10_000;
+const DRAFT_INTERVAL_MS = 100;
 
 const RETRYABLE_WORDS: ReadonlySet<string> = new Set(["offline", "timeout", "busy", "stale", "registering"]);
 const PERMANENT_WORDS: ReadonlySet<string> = new Set(["auth", "deny", "none", "bad", "closed", "unregistered", "big", "full"]);
@@ -93,6 +94,19 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           return;
         }
         const after = cursor();
+        let held: RemoteAgentGetPayload | undefined;
+        let resting = false;
+        const rest = () => {
+          if (!ctx.clock.pause) return;
+          resting = true;
+          const wake = () => {
+            resting = false;
+            const latest = held;
+            held = undefined;
+            if (latest) void receive(latest);
+          };
+          void ctx.clock.pause(DRAFT_INTERVAL_MS).then(wake, wake);
+        };
         const receive = async (snapshot: RemoteAgentGetPayload) => {
           if (generation !== attempt) return;
           const city = ctx.city.source.getSnapshot();
@@ -112,6 +126,10 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
             }
             if (events !== snapshot.events) snapshot = { ...snapshot, events };
           }
+          const draftOnly = !!agent.watch && snapshot.state === "running" && !!snapshot.draftText && !snapshot.events.length;
+          held = draftOnly && resting ? snapshot : undefined;
+          if (held) return;
+          if (draftOnly) rest();
           if (refresh === "queued" && snapshot.events.some((e) => Number(e.seq) > accepted && (e.kind === "user" || e.kind === "steer")))
             refresh = "resume";
           try {
