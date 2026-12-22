@@ -611,3 +611,229 @@ test("keeps name-only speakers unlinked, classifies post/note as related, and pr
     role: "related",
   });
 });
+
+test("preserves unplaced companion inline images, per-edition DeckArticleRef metadata, and enforces original Article author attribution", () => {
+  const lin = "did:web:lin.example";
+  const coAuthor = "did:web:coauthor.example";
+  const sameNameOther = "did:web:other-lin.example";
+  const oldHex = "a".repeat(64);
+  const v02StandIn = `did:v02:${oldHex}`;
+  const v02Linked = "did:web:linked-v02.example";
+  const device = start(probe, {
+    me: publisher,
+    residents: [speaker, host, editor, publisher, lin, coAuthor, sameNameOther, v02Linked],
+    now: at,
+  });
+  device.office("coordinator", [host]);
+
+  device.seed(city, {
+    type: "v02/link",
+    key: oldHex,
+    to: city,
+    at: at - 50_000,
+    body: { id: oldHex, did: v02Linked },
+  });
+
+  device.seed(lin, {
+    type: "arc/file",
+    key: "walk-img-0",
+    to: city,
+    at: at - 12_000,
+    body: {
+      kind: "image",
+      title: "Mountain Path",
+      file: { cid: "bafy-walk-img-0", type: "image/jpeg", size: 32_100, name: "path.jpg" },
+      w: 1200,
+      h: 800,
+    },
+  });
+  device.seed(lin, {
+    type: "arc/file",
+    key: "walk-fig-0",
+    to: city,
+    at: at - 11_900,
+    body: {
+      kind: "image",
+      title: "Elevation Diagram",
+      file: { cid: "bafy-walk-fig-0", type: "image/png", size: 18_400, name: "diagram.png" },
+      w: 1000,
+      h: 600,
+    },
+  });
+
+  device.seed(lin, {
+    type: "arc/article",
+    key: "walking-home:en",
+    to: city,
+    at: at - 11_000,
+    body: {
+      kind: "article",
+      work: "walking-home",
+      title: "Walking Home",
+      about: "Notes from the ridge.",
+      from: [`${lin}~walk-img-0`, `${lin}~walk-fig-0`],
+      lang: "en",
+      file: "bafy-walking-en",
+      size: 1600,
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+  device.seed(lin, {
+    type: "arc/article",
+    key: "walking-home:zh-Hant",
+    to: city,
+    at: at - 10_500,
+    body: {
+      kind: "article",
+      work: "walking-home",
+      title: "山中歸途",
+      about: "山脊隨筆。",
+      from: [`${lin}~walk-img-0`, `${lin}~walk-fig-0`],
+      lang: "zh-Hant",
+      file: "bafy-walking-hant",
+      size: 1700,
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+
+  device.seed(lin, {
+    type: "arc/article",
+    key: "joint-notes:en",
+    to: city,
+    at: at - 9_500,
+    body: {
+      kind: "article",
+      work: "joint-notes",
+      title: "Joint Field Notes",
+      about: "Written by two authors.",
+      lang: "en",
+      file: "bafy-joint-en",
+      size: 1500,
+      creator: [
+        { did: lin, name: "Lin", roleName: "Author" },
+        { did: coAuthor, name: "Mei", roleName: "Author" },
+      ],
+    },
+  });
+
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "edited-only:en",
+    to: city,
+    at: at - 9_000,
+    body: {
+      kind: "article",
+      work: "edited-only",
+      title: "Edited Compilation",
+      lang: "en",
+      file: "bafy-edited-only",
+      size: 1200,
+      creator: [{ did: editor, name: "Editorial", roleName: "Editor" }],
+    },
+  });
+
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "speaker-only:en",
+    to: city,
+    at: at - 8_900,
+    body: {
+      kind: "article",
+      work: "speaker-only",
+      title: "Spoken Remarks",
+      lang: "en",
+      file: "bafy-speaker-only",
+      size: 1200,
+      creator: [{ did: speaker, name: "Speaker A", roleName: "Speaker" }],
+    },
+  });
+
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "translator-only:en",
+    to: city,
+    at: at - 8_800,
+    body: {
+      kind: "article",
+      work: "translator-only",
+      title: "Translated Piece",
+      lang: "en",
+      file: "bafy-tr-only",
+      size: 1200,
+      translator: [{ did: editor, name: "Editorial" }],
+      contributor: [{ did: speaker, name: "Speaker A" }],
+    },
+  });
+
+  device.seed(sameNameOther, {
+    type: "arc/article",
+    key: "other-lin-essay:en",
+    to: city,
+    at: at - 8_700,
+    body: {
+      kind: "article",
+      work: "other-lin-essay",
+      title: "Another Lin Essay",
+      lang: "en",
+      file: "bafy-other-lin",
+      size: 1100,
+      creator: [{ did: sameNameOther, name: "Lin", roleName: "Author" }],
+    },
+  });
+
+  device.seed(city, {
+    type: "arc/article",
+    key: "v02:v02-essay-1",
+    to: city,
+    at: at - 48_000,
+    body: {
+      kind: "article",
+      work: "v02-credited-essay",
+      title: "Linked V02 Essay",
+      lang: "en",
+      file: "bafy-v02-essay",
+      size: 1150,
+      v02: { id: "v02-essay-1", by: oldHex, key: "v02-credited-essay:en", at: at - 48_000 },
+    },
+  });
+
+  const unit = creatorCatalogueUnit(city, "probe.g1");
+  const index = checkUnit(unit, device.records()).resolve(device.ctx.city.now());
+
+  const walkEnId = `zu://${lin}/arc/article/walking-home:en`;
+  const walkHantId = `zu://${lin}/arc/article/walking-home:zh-Hant`;
+  const walkSource = index.source(walkEnId);
+  expect(walkSource).toMatchObject({
+    kind: "article",
+    workKind: "article",
+    photos: expect.arrayContaining([
+      expect.objectContaining({ key: recapBlockId(`${lin}~walk-img-0`), cid: "bafy-walk-img-0", type: "image/jpeg", size: 32_100 }),
+      expect.objectContaining({ key: recapBlockId(`${lin}~walk-fig-0`), cid: "bafy-walk-fig-0", type: "image/png", size: 18_400 }),
+    ]),
+  });
+
+  const linEntries = index.profile(lin);
+  expect(linEntries.find((e) => e.id === walkEnId)).toMatchObject({ name: "Walking Home", about: "Notes from the ridge.", lang: "en" });
+  expect(linEntries.find((e) => e.id === walkHantId)).toMatchObject({ name: "山中歸途", about: "山脊隨筆。", lang: "zh-Hant" });
+  expect(linEntries.some((e) => e.id === `zu://${sameNameOther}/arc/article/other-lin-essay:en`)).toBe(false);
+
+  const jointId = `zu://${lin}/arc/article/joint-notes:en`;
+  expect(linEntries.find((e) => e.id === jointId)?.creator).toEqual([
+    { did: lin, name: "Lin", roleName: "Author" },
+    { did: coAuthor, name: "Mei", roleName: "Author" },
+  ]);
+  expect(index.profile(coAuthor).find((e) => e.id === jointId)?.creator).toEqual([
+    { did: lin, name: "Lin", roleName: "Author" },
+    { did: coAuthor, name: "Mei", roleName: "Author" },
+  ]);
+
+  expect(index.profile(editor).some((e) => e.id === `zu://${publisher}/arc/article/edited-only:en`)).toBe(false);
+  expect(index.profile(speaker).some((e) => e.id === `zu://${publisher}/arc/article/speaker-only:en`)).toBe(false);
+  expect(index.profile(editor).some((e) => e.id === `zu://${publisher}/arc/article/translator-only:en`)).toBe(false);
+  expect(index.profile(publisher)).toEqual([]);
+
+  expect(index.subject(v02StandIn)).toBe(v02Linked);
+  expect(index.profile(v02Linked).some((e) => e.id === `zu://${v02Linked}/arc/article/v02-credited-essay:en`)).toBe(true);
+  expect(index.profile(v02StandIn).some((e) => e.id === `zu://${v02Linked}/arc/article/v02-credited-essay:en`)).toBe(true);
+  device.dispose();
+});

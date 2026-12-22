@@ -131,6 +131,41 @@ export function studioDependencies(studio: StudioDraft): Record<string, FileRef>
   return keep;
 }
 
+export async function publicStudioMedia(
+  studio: StudioDraft,
+  pages: readonly { readonly entryDir: string; readonly html: string }[],
+  read?: (cid: string) => Promise<Uint8Array | undefined>,
+): Promise<Record<string, FileRef>> {
+  const selected = new Set<string>();
+  const include = (path: string) => {
+    if (Object.hasOwn(studio.mediaFiles, path)) selected.add(path);
+    return undefined;
+  };
+  if (studio.profile.avatarPath && Object.hasOwn(studio.mediaFiles, studio.profile.avatarPath)) {
+    selected.add(studio.profile.avatarPath);
+  }
+  for (const page of pages) {
+    rewriteSiteAssets(page.html, page.entryDir, include);
+  }
+  for (const article of studio.articles) {
+    if (!article.enabled || article.workId) continue;
+    rewriteSiteAssets(article.html, "/", include);
+  }
+  const keep: Record<string, FileRef> = {};
+  for (const path of selected) {
+    const ref = studio.mediaFiles[path];
+    if (!ref) continue;
+    keep[path] = ref;
+    if (ref.mime.startsWith("text/css") && read) {
+      const bytes = await read(ref.hash).catch(() => undefined);
+      if (bytes) {
+        rewriteCssUrls(new TextDecoder().decode(bytes), path.slice(0, path.lastIndexOf("/") + 1), include);
+      }
+    }
+  }
+  return keep;
+}
+
 export async function linkedFiles(
   home: string,
   media: Readonly<Record<string, FileRef>>,

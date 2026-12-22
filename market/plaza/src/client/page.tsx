@@ -420,6 +420,7 @@ function ShowcasePage({
           mine={mine}
           closed={curator && closed}
           setCover={setCover}
+          go={go}
           onStep={(nextIdx) => setViewer({ eventId: viewedEvent.id, index: nextIdx })}
           onClose={() => setViewer(null)}
           onEscape={onEscape}
@@ -725,6 +726,7 @@ function Lightbox({
   mine,
   closed,
   setCover,
+  go,
   onStep,
   onClose,
   onEscape,
@@ -736,6 +738,7 @@ function Lightbox({
   readonly mine: boolean;
   readonly closed: boolean;
   readonly setCover?: PlazaFace["setCover"];
+  readonly go: PlazaProps["go"];
   readonly onStep: (next: number) => void;
   readonly onClose: () => void;
   readonly onEscape: PlazaFace["onEscape"];
@@ -810,7 +813,25 @@ function Lightbox({
         {mats.length > 0 ? (
           <div className="pz-lb-mats">
             {mats.slice(0, 6).map((m) => (
-              <a key={m.id} className="pz-lb-mat" href={m.href}>
+              <a
+                key={m.id}
+                className="pz-lb-mat"
+                href={m.href}
+                onClick={(e) => {
+                  if (
+                    m.href.startsWith("/") &&
+                    !e.defaultPrevented &&
+                    e.button === 0 &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.shiftKey &&
+                    !e.altKey
+                  ) {
+                    e.preventDefault();
+                    go(m.href);
+                  }
+                }}
+              >
                 <span className="pz-lb-mat-kind">{matKindLabel(m.kind, t)}</span>
                 <span className="pz-lb-mat-title" dir="auto">
                   {m.title}

@@ -394,6 +394,7 @@ const ArticleBody = s.object({
   cover: s.optional(PicRef),
   private: s.optional(s.boolean()),
   sharer: s.optional(SharerSchema),
+  publishedAt: s.optional(s.int()),
   lang: s.string(40),
   file: s.string(200),
   size: s.int(),
@@ -573,7 +574,6 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
   });
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
-  const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
   const deckOwnerByRef = new Map<string, string>();
   const archivedDeckByLinkedRef = new Map<string, string>();
   for (const d of allDecks) {
@@ -622,42 +622,79 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
       addOwner(groupKey, a.by);
     }
   }
-  const seenMark = new Set<string>();
-  const seenTargetState = new Set<string>();
-  const seenTargetPrivacy = new Set<string>();
-  const openedByAuthor = new Set<string>();
+  type VisibilityStep = {
+    readonly by: string;
+    readonly key: string;
+    readonly at: number;
+    readonly cid: string;
+    readonly to: "open" | "hide" | "drop" | "mine";
+    readonly isOfficeHide: boolean;
+  };
+  const stepsByKey = new Map<string, VisibilityStep[]>();
+  const pushStep = (step: VisibilityStep) => {
+    const list = stepsByKey.get(step.key);
+    if (list) list.push(step);
+    else stepsByKey.set(step.key, [step]);
+  };
+  const seenSignerKey = new Set<string>();
   for (const mark of marks) {
     const mk = `${mark.by}|${mark.key}`;
-    if (seenMark.has(mk)) continue;
-    seenMark.add(mk);
-    const byAuthor = owners.get(mark.key)?.has(mark.by) === true;
-    const byCoordinator = coordinators.has(mark.by);
-    if (byAuthor && (mark.body.to === "open" || mark.body.to === "mine") && !seenTargetPrivacy.has(mark.key)) {
-      seenTargetPrivacy.add(mark.key);
-      if (mark.body.to === "mine") gone.add(mark.key);
-    }
-    if (mark.body.to === "mine") continue;
-    if ((byAuthor || byCoordinator) && !seenTargetState.has(mark.key)) {
-      seenTargetState.add(mark.key);
-      if (mark.body.to === "open") {
-        if (byAuthor) openedByAuthor.add(mark.key);
-      } else {
-        gone.add(mark.key);
-      }
-    }
+    if (seenSignerKey.has(mk)) continue;
+    seenSignerKey.add(mk);
+    pushStep({
+      by: mark.by,
+      key: old.here(mark.key),
+      at: mark.at,
+      cid: mark.cid,
+      to: mark.body.to,
+      isOfficeHide: false,
+    });
   }
+  for (const h of hidden) {
+    if (!inOffice.has(h.by)) continue;
+    pushStep({
+      by: h.by,
+      key: old.here(h.key),
+      at: h.at,
+      cid: h.cid,
+      to: "hide",
+      isOfficeHide: true,
+    });
+  }
+  const byChronoStep = (a: VisibilityStep, b: VisibilityStep) => a.at - b.at || compareCid(a.cid, b.cid);
   return articles.filter((a) => {
     const aRef = ref(a.by, a.key);
     const groupKey = articleWorkGroupKey(a, old.here);
     const hasExplicitWork = Boolean(a.body.work?.trim());
     const legacyDeck = !hasExplicitWork ? a.body.deck?.trim() : undefined;
-    if (legacyDeck) {
-      if (!deckOwnerByRef.has(legacyDeck) || droppedDeckRefs.has(legacyDeck)) return false;
-      if (!visibleDeckRefs.has(legacyDeck) && !openedByAuthor.has(aRef) && !openedByAuthor.has(groupKey)) return false;
+    if (legacyDeck && (!deckOwnerByRef.has(legacyDeck) || droppedDeckRefs.has(legacyDeck))) return false;
+    if (a.archived === true) {
+      return !legacyDeck || visibleDeckRefs.has(legacyDeck);
     }
-    if (a.archived === true) return true;
-    if (gone.has(aRef) || gone.has(groupKey)) return false;
-    return a.body.private !== true || openedByAuthor.has(aRef) || openedByAuthor.has(groupKey);
+    const targetKeys = aRef === groupKey ? [aRef] : [aRef, groupKey];
+    const relevantSteps = targetKeys.flatMap((k) => stepsByKey.get(k) ?? []).sort(byChronoStep);
+    let open = a.body.private !== true;
+    let personal = false;
+    let explicitlyOpenedByAuthor = false;
+    for (const step of relevantSteps) {
+      if (step.isOfficeHide) {
+        open = false;
+        explicitlyOpenedByAuthor = false;
+        continue;
+      }
+      const byAuthor = owners.get(step.key)?.has(step.by) === true;
+      const byCoordinator = coordinators.has(step.by);
+      if (byAuthor && (step.to === "mine" || step.to === "open")) {
+        personal = step.to === "mine";
+      }
+      if (step.to === "mine") continue;
+      if (byAuthor || byCoordinator) {
+        open = step.to === "open";
+        explicitlyOpenedByAuthor = step.to === "open" && byAuthor;
+      }
+    }
+    if (legacyDeck && !visibleDeckRefs.has(legacyDeck) && !explicitlyOpenedByAuthor) return false;
+    return open && !personal;
   });
 }
 

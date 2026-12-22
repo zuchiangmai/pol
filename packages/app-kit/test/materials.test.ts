@@ -1858,6 +1858,7 @@ test("decouples standalone Recaps and Articles, inherits Speaker/Editor credits,
   const withPrivate = folded.resolve(device.ctx.city.now());
   expect(withPrivate.ownPrivateMaterials.map((m) => m.title)).toEqual(["Personal Draft Article"]);
   expect(withPrivate.ownPrivateMaterials[0]?.workKind).toBe("article");
+  expect(withPrivate.ownHiddenMaterials.map((m) => m.title)).toEqual(["Hidden Essay"]);
 
   device.dispose();
 });

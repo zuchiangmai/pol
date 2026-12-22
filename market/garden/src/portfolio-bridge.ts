@@ -303,6 +303,8 @@ ${readerStyle(READER_CSS)}</style>
   const sameEdition = (a, b) => address(a) === address(b);
   let feed = { events: [], articles: [] },
     port,
+    hostV2 = null,
+    pendingRestore = null,
     n = 0,
     requests = new Map(),
     stack = [],
@@ -378,6 +380,22 @@ ${readerStyle(READER_CSS)}</style>
     articles = rowsOf(all.filter((x) => x.kind === "article" && !x.editorial)).sort((a, b) => b.at - a.at);
     language();
     home(feed);
+    if (pendingRestore && (articles.length || feed.events.length)) {
+      const r = pendingRestore;
+      pendingRestore = null;
+      const top = typeof r.scrollTop === "number" && Number.isFinite(r.scrollTop) ? Math.max(0, r.scrollTop) : 0;
+      window.scrollTo({ left: 0, top, behavior: "instant" });
+      const key = typeof r.focusKey === "string" ? r.focusKey : "";
+      const focusEl =
+        key === "all-articles"
+          ? $("[data-garden-all-articles]")
+          : key === "view-articles"
+            ? $('[data-view="articles"]')
+            : key
+              ? $$("[data-open]").find((el) => el.dataset.open === key)
+              : null;
+      focusEl?.focus({ preventScroll: true });
+    }
     scheduleBoundary();
     const view = stack.at(-1);
     if (view) {
@@ -415,7 +433,14 @@ ${readerStyle(READER_CSS)}</style>
       port?.close();
       port = event.ports[0];
       port.onmessage = ({ data }) => {
-        if (data?.type === "content") {
+        if (data?.type === "host" && data.version === 2) {
+          hostV2 = {
+            handle: typeof data.handle === "string" ? data.handle : "",
+            articlesPath: typeof data.articlesPath === "string" ? data.articlesPath : "",
+            feedPath: typeof data.feedPath === "string" ? data.feedPath : "",
+          };
+          if (data.restore && typeof data.restore === "object") pendingRestore = data.restore;
+        } else if (data?.type === "content") {
           requests.get(data.id)?.(data.value);
           requests.delete(data.id);
         } else if (Array.isArray(data?.events)) sync(data);
@@ -861,6 +886,15 @@ ${readerStyle(READER_CSS)}</style>
             tr(".", "」。", "")
           : "";
     const sourceLine = noteText ? '<p class="lb-note lb-source">' + noteText + "</p>" : "";
+    const shareHref =
+      isEditorial && typeof item.archivePath === "string" && item.archivePath.startsWith("/archive/b/") ? item.archivePath : "";
+    const shareLine = shareHref
+      ? '<p class="lb-note lb-share-wrap"><a class="lb-share" href="' +
+        esc(shareHref) +
+        '" target="_top">' +
+        tr("Share link", "分享链接", "ลิงก์แชร์") +
+        "</a></p>"
+      : "";
     const art = ornament();
     return sectionHeader(
       '<div class="lb-front"><div><span class="lb-type">' +
@@ -877,6 +911,7 @@ ${readerStyle(READER_CSS)}</style>
         (article.lead ? '<p class="lb-info" lang="' + esc(docLang) + '">' + esc(article.lead) + "</p>" : "") +
         byline(item, attribution) +
         sourceLine +
+        shareLine +
         '<div class="lb-article"><aside class="lb-nav"><div class="lb-chap-head">' +
         tr("Contents", "目录", "สารบัญ") +
         "</div>" +
@@ -1127,6 +1162,9 @@ ${readerStyle(READER_CSS)}</style>
     window.scrollTo({ left: 0, top: 0, behavior: "instant" });
     port?.postMessage({ type: "home" });
   }
+  const isPrimaryClick = (e) =>
+    !e.defaultPrevented && (e.button === undefined || e.button === 0) && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+  const scrollPos = () => Math.max(0, Math.round(window.scrollY || document.documentElement.scrollTop || 0));
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-garden-home]")) {
       e.preventDefault();
@@ -1142,12 +1180,28 @@ ${readerStyle(READER_CSS)}</style>
       return;
     }
     const d = node.dataset;
+    if (d.gardenAllArticles !== undefined) {
+      if (!isPrimaryClick(e)) return;
+      e.preventDefault();
+      if (hostV2?.articlesPath && port) {
+        port.postMessage({ type: "open-articles", scrollTop: scrollPos(), focusKey: "all-articles" });
+        return;
+      }
+      stack = [];
+      show("articles");
+      return;
+    }
     if (d.calendar !== undefined) {
       e.preventDefault();
       show("events");
       return;
     }
     if (d.view === "events" || d.view === "articles") {
+      if (d.view === "articles" && !reader.contains(node) && hostV2?.articlesPath && port && isPrimaryClick(e)) {
+        e.preventDefault();
+        port.postMessage({ type: "open-articles", scrollTop: scrollPos(), focusKey: "view-articles" });
+        return;
+      }
       e.preventDefault();
       if (stack.at(-1)?.kind !== d.view) {
         const index = stack.findLastIndex((v) => v.kind === d.view);
@@ -1162,6 +1216,21 @@ ${readerStyle(READER_CSS)}</style>
       return;
     }
     if (d.open && byId(d.open)) {
+      const target = byId(d.open);
+      if (target.kind === "article" && !target.editorial) {
+        if (node.tagName === "A" && !isPrimaryClick(e)) return;
+        if (hostV2 && port && isPrimaryClick(e)) {
+          e.preventDefault();
+          port.postMessage({
+            type: "open-article",
+            ref: target.id,
+            ...(target.lang ? { lang: target.lang } : {}),
+            scrollTop: scrollPos(),
+            focusKey: target.id,
+          });
+          return;
+        }
+      }
       e.preventDefault();
       return openItem(d.open);
     }
@@ -1252,6 +1321,57 @@ ${readerStyle(READER_CSS)}</style>
     if (!e.target.closest(".loc")) closeLang();
   });
 
+  function articleHref(entry) {
+    if (typeof entry.primaryPath === "string" && entry.primaryPath.startsWith("/")) return entry.primaryPath;
+    if (typeof entry.archivePath === "string" && entry.archivePath.startsWith("/")) return entry.archivePath;
+    return "";
+  }
+  function ownerHandle() {
+    if (hostV2?.handle) return hostV2.handle;
+    const found = articles.find((a) => typeof a.primaryHandle === "string" && a.primaryHandle);
+    return found ? found.primaryHandle : "";
+  }
+  function previewArticles(node, rows) {
+    const size = Number(node.dataset.limit);
+    const limit =
+      node.dataset.limit === "all"
+        ? rows.length
+        : Number.isSafeInteger(size) && size > 0
+          ? size
+          : node.matches("section")
+            ? 3
+            : rows.length;
+    const handle = ownerHandle();
+    const allHref = hostV2?.articlesPath || (handle ? "/@" + handle + "/articles" : "");
+    const subHref = hostV2?.feedPath || (handle ? "/@" + handle + "/feed.xml" : "");
+    let linksBox = $("[data-garden-article-links]", node);
+    if (!rows.length || (!allHref && !subHref)) {
+      if (linksBox?.dataset.gardenAutoLinks !== undefined) linksBox.remove();
+      else if (linksBox) linksBox.replaceChildren();
+    } else {
+      if (!linksBox && node.matches("section")) {
+        linksBox = document.createElement("div");
+        linksBox.className = "garden-article-links";
+        linksBox.dataset.gardenArticleLinks = "";
+        linksBox.dataset.gardenAutoLinks = "";
+        node.append(linksBox);
+      }
+      if (linksBox) {
+        linksBox.innerHTML =
+          (allHref
+            ? '<a data-garden-all-articles href="' + esc(allHref) + '">' + tr("All articles", "全部文章", "บทความทั้งหมด") + "</a>"
+            : "") +
+          (subHref
+            ? '<a data-garden-subscribe href="' +
+              esc(subHref) +
+              '" target="_blank" rel="noopener">' +
+              tr("Subscribe", "订阅", "ติดตาม") +
+              "</a>"
+            : "");
+      }
+    }
+    return rows.slice(0, limit);
+  }
   function mounted(portfolio) {
     const listOf = {
       articles,
@@ -1273,8 +1393,10 @@ ${readerStyle(READER_CSS)}</style>
         out = $(":scope > [data-output]", node);
       if (!pattern || !out) continue;
       const fragment = document.createDocumentFragment();
-      for (const entry of key === "events" ? previewEvents(node, rows) : rows) {
+      const visibleRows = key === "events" ? previewEvents(node, rows) : previewArticles(node, rows);
+      for (const entry of visibleRows) {
         const row = pattern.content.cloneNode(true);
+        const href = key === "articles" ? articleHref(entry) : "";
         for (const title of $$("[data-title]", row)) title.textContent = entry.title;
         for (const summary of $$("[data-summary],[data-lead]", row)) summary.textContent = entry.lead || entry.summary || entry.about || "";
         for (const date of $$("time[data-date]", row)) {
@@ -1282,10 +1404,25 @@ ${readerStyle(READER_CSS)}</style>
           if (Number.isFinite(time.getTime())) date.dateTime = time.toISOString();
           date.textContent = day(entry);
         }
-        for (const item of $$("button[data-open]", row)) {
+        for (const item of $$("a[data-open]", row)) {
           item.dataset.open = entry.id;
-          item.type = "button";
-          if (key === "events") item.dataset.state = phaseOf(entry);
+          if (href) item.setAttribute("href", href);
+        }
+        for (const item of $$("button[data-open]", row)) {
+          if (key === "articles" && href) {
+            const anchor = document.createElement("a");
+            if (item.className) anchor.className = item.className;
+            const inlineStyle = item.getAttribute("style");
+            if (inlineStyle) anchor.setAttribute("style", inlineStyle);
+            anchor.dataset.open = entry.id;
+            anchor.setAttribute("href", href);
+            anchor.append(...item.childNodes);
+            item.replaceWith(anchor);
+          } else {
+            item.dataset.open = entry.id;
+            item.type = "button";
+            if (key === "events") item.dataset.state = phaseOf(entry);
+          }
         }
         for (const status of $$("[data-status]", row)) {
           status.textContent = entry.kind === "article" ? (entry.editorial ? recapLabel() : unitLabel()) : statusText(entry);

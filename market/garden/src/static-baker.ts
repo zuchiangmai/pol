@@ -8,6 +8,7 @@ import type {
   HostedEventItem,
   SiteFile,
   StudioArticle,
+  StudioArticleEditionDraft,
   StudioCuration,
   StudioDraft,
   StudioEventOverride,
@@ -72,6 +73,11 @@ const SHARED_CARD_EXTRA_CSS = (accent: string, dark: boolean): string => `
     }
     .cur-list li { margin-bottom: 4px; }
     .cur-list a { color: ${accent}; text-decoration: none; border-bottom: 1px dashed ${accent}; }
+    .sec-links, .garden-article-links { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 13px; }
+    .sec-links a, .garden-article-links a { color: ${accent}; text-decoration: none; }
+    .sec-links a:hover, .garden-article-links a:hover { text-decoration: underline; }
+    a.card { text-decoration: none; }
+    button.ev-row { width: 100%; background: none; border-top: 0; border-left: 0; border-right: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 `;
 
 const COMMON_POST_TEMPLATE = (bg: string, ink: string, accent: string, dark: boolean): string => `<!doctype html>
@@ -148,7 +154,34 @@ const COMMON_POST_TEMPLATE = (bg: string, ink: string, accent: string, dark: boo
 </body>
 </html>`;
 
+const PORTFOLIO_ARTICLES_SECTION = `<section class="sec" data-garden-articles data-garden-portfolio="articles" data-limit="3" hidden>
+      <div class="sec-head"><h2 data-collection-title></h2><div class="sec-links" data-garden-article-links></div></div>
+      <template>
+        <a class="card" data-open>
+          <div class="meta"><time data-date></time></div>
+          <h3 data-title></h3>
+          <p data-summary></p>
+        </a>
+      </template>
+      <div class="grid" data-output></div>
+    </section>`;
+
+const PORTFOLIO_EVENTS_SECTION = `<section class="sec" data-garden-agenda data-garden-portfolio="events" hidden>
+      <div class="sec-head"><h2 data-collection-title></h2></div>
+      <template>
+        <button type="button" class="ev-row" data-open>
+          <div>
+            <strong data-title></strong>
+            <div class="ev-sub" data-action></div>
+          </div>
+          <time class="meta" data-date></time>
+        </button>
+      </template>
+      <div data-output></div>
+    </section>`;
+
 const SECTIONS_BODY = (readColor: string): string => `
+    ${PORTFOLIO_ARTICLES_SECTION}
     {{#hasArticles}}
     <section class="sec" data-section="articles">
       <div class="sec-head"><h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2></div>
@@ -186,6 +219,7 @@ const SECTIONS_BODY = (readColor: string): string => `
     </section>
     {{/hasCurations}}
 
+    ${PORTFOLIO_EVENTS_SECTION}
     {{#hasEvents}}
     <section class="sec" data-section="events">
       <div class="sec-head"><h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2></div>
@@ -574,20 +608,120 @@ export function styleById(id: string): FoundationStyle {
   return FOUNDATION_STYLES.find((s) => s.id === id) ?? (FOUNDATION_STYLES[0] as FoundationStyle);
 }
 
+export interface ResolvedArticleSlug {
+  readonly id: string;
+  readonly baseSlug: string;
+  readonly slug: string;
+  readonly conflictWithId?: string;
+}
+
+interface StudioSlugConflict {
+  readonly id: string;
+  readonly requestedSlug: string;
+  readonly resolvedSlug: string;
+  readonly conflictWithId: string;
+}
+
 export function normalizeSlug(raw: string, fallback: string): string {
   const cleaned = raw
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
+    .slice(0, 48)
+    .replace(/-+$/g, "");
   return cleaned || fallback;
+}
+
+function fallbackSlugForId(id: string): string {
+  const clean = normalizeSlug(id, "");
+  if (clean) return clean;
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `post-${(h >>> 0).toString(36)}`;
+}
+
+export function articleBaseSlug(article: { readonly id: string; readonly slug?: string; readonly title?: string }): string {
+  const fromSlug = normalizeSlug(article.slug ?? "", "");
+  if (fromSlug) return fromSlug;
+  const fromTitle = normalizeSlug(article.title ?? "", "");
+  if (fromTitle) return fromTitle;
+  return fallbackSlugForId(article.id);
+}
+
+export function resolveStudioArticleSlugs(
+  articles: readonly Pick<StudioArticle, "id" | "slug" | "title" | "enabled">[],
+): readonly ResolvedArticleSlug[] {
+  const baseSlugs = articles.map((a) => articleBaseSlug(a));
+  const resolvedSlugs = new Array<string>(articles.length);
+  const conflictIdx = new Array<number | undefined>(articles.length);
+  const used = new Map<string, number>();
+  const order: number[] = [];
+  for (let i = 0; i < articles.length; i++) {
+    if (articles[i]?.enabled) order.push(i);
+  }
+  for (let i = 0; i < articles.length; i++) {
+    if (!articles[i]?.enabled) order.push(i);
+  }
+  for (const idx of order) {
+    const base = baseSlugs[idx] ?? fallbackSlugForId(articles[idx]?.id ?? `art-${idx + 1}`);
+    const ownerIdx = used.get(base);
+    if (ownerIdx === undefined) {
+      used.set(base, idx);
+      resolvedSlugs[idx] = base;
+    } else {
+      let n = 2;
+      while (used.has(`${base}-${n}`)) n += 1;
+      const nextSlug = `${base}-${n}`;
+      used.set(nextSlug, idx);
+      resolvedSlugs[idx] = nextSlug;
+      conflictIdx[idx] = ownerIdx;
+      if (conflictIdx[ownerIdx] === undefined) conflictIdx[ownerIdx] = idx;
+    }
+  }
+  return articles.map((a, idx) => {
+    const baseSlug = baseSlugs[idx] ?? fallbackSlugForId(a.id);
+    const slug = resolvedSlugs[idx] ?? baseSlug;
+    const otherIdx = conflictIdx[idx];
+    const conflictWithId = otherIdx !== undefined ? articles[otherIdx]?.id : undefined;
+    return {
+      id: a.id,
+      baseSlug,
+      slug,
+      ...(conflictWithId !== undefined ? { conflictWithId } : {}),
+    };
+  });
+}
+
+export function isLegacyBakedStudioArticle(article: Pick<StudioArticle, "enabled" | "workId">): boolean {
+  return article.enabled === true && !article.workId;
+}
+
+export function createStudioArticleDraft(seed: { readonly id: string; readonly now: number }): StudioArticle {
+  const cleanSeed = seed.id
+    .trim()
+    .replace(/[^A-Za-z0-9._-]/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const workId = cleanSeed.startsWith("article-") ? cleanSeed.slice(0, 96) : `article-${(cleanSeed || "post").slice(0, 88)}`;
+  return {
+    id: seed.id,
+    slug: "",
+    date: new Date(seed.now).toISOString().slice(0, 10),
+    title: "",
+    summary: "",
+    html: "<p></p>",
+    enabled: false,
+    workId,
+    lang: "en",
+  };
 }
 
 export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?: string; readonly now: number }): StudioDraft {
   const st = styleById("letter");
   const name = seed.name?.trim() || "我的花园";
   const tagline = seed.bio?.trim() || "在这里记录我的近况、随笔、策展与在城邦主持的活动。";
-  const today = new Date(seed.now).toISOString().slice(0, 10);
   return {
     v: 1,
     styleId: st.id,
@@ -607,17 +741,7 @@ export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?
       secEventsTitle: "我主持的活动",
     },
     textOverrides: {},
-    articles: [
-      {
-        id: "art-1",
-        slug: "first-note",
-        date: today,
-        title: "写给来访朋友的第一封信",
-        summary: "欢迎来到我的花园，这里收集我写下的文字与在城邦留下的足迹。",
-        html: "<p>欢迎来到我的个人花园。你可以在左侧写新文章、整理策展与活动，或直接在画布上点击文字修改。</p>",
-        enabled: true,
-      },
-    ],
+    articles: [],
     curations: [],
     eventOverrides: {},
     turns: [],
@@ -655,16 +779,39 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     }
   }
   const articles: StudioArticle[] = Array.isArray(raw.articles)
-    ? raw.articles.filter(isObj).map((a, idx) => ({
-        id: typeof a.id === "string" && a.id ? a.id : `art-${idx + 1}`,
-        slug: normalizeSlug(typeof a.slug === "string" ? a.slug : "", `post-${idx + 1}`),
-        date: typeof a.date === "string" ? a.date.slice(0, 32) : "",
-        title: typeof a.title === "string" ? a.title.slice(0, 160) : "未命名文章",
-        summary: typeof a.summary === "string" ? a.summary.slice(0, 400) : "",
-        html: typeof a.html === "string" ? a.html.slice(0, 80_000) : "<p></p>",
-        enabled: a.enabled !== false,
-        ...(a.pinned === true ? { pinned: true } : {}),
-      }))
+    ? raw.articles.filter(isObj).map((a, idx) => {
+        const editions: Record<string, StudioArticleEditionDraft> = {};
+        if (isObj(a.editions)) {
+          for (const [k, v] of Object.entries(a.editions)) {
+            if (!isObj(v) || !k.trim()) continue;
+            editions[k.trim().slice(0, 35)] = {
+              title: typeof v.title === "string" ? v.title.slice(0, 200) : "",
+              summary: typeof v.summary === "string" ? v.summary.slice(0, 4000) : "",
+              html: typeof v.html === "string" ? v.html.slice(0, 400_000) : "<p></p>",
+              ...(typeof v.publishedRev === "number" ? { publishedRev: v.publishedRev } : {}),
+            };
+          }
+        }
+        return {
+          id: typeof a.id === "string" && a.id ? a.id : `art-${idx + 1}`,
+          slug: typeof a.slug === "string" ? a.slug.slice(0, 80) : "",
+          date: typeof a.date === "string" ? a.date.slice(0, 32) : "",
+          title: typeof a.title === "string" ? a.title.slice(0, 200) : "未命名文章",
+          summary: typeof a.summary === "string" ? a.summary.slice(0, 4000) : "",
+          html: typeof a.html === "string" ? a.html.slice(0, 400_000) : "<p></p>",
+          enabled: a.enabled === true,
+          ...(a.pinned === true ? { pinned: true } : {}),
+          ...(typeof a.workId === "string" && a.workId.trim() ? { workId: a.workId.trim().slice(0, 120) } : {}),
+          ...(typeof a.lang === "string" && a.lang.trim() ? { lang: a.lang.trim().slice(0, 35) } : {}),
+          ...(Object.keys(editions).length > 0 ? { editions } : {}),
+          ...(typeof a.coverPath === "string" && a.coverPath.trim() ? { coverPath: a.coverPath.trim().slice(0, 240) } : {}),
+          ...(typeof a.publishedRev === "number" ? { publishedRev: a.publishedRev } : {}),
+          ...(typeof a.lastPublishedSlug === "string" && a.lastPublishedSlug
+            ? { lastPublishedSlug: a.lastPublishedSlug.slice(0, 120) }
+            : {}),
+          ...(typeof a.lastPublishedAt === "number" ? { lastPublishedAt: a.lastPublishedAt } : {}),
+        };
+      })
     : [];
   const curations: StudioCuration[] = Array.isArray(raw.curations)
     ? raw.curations.filter(isObj).map((c, idx) => ({
@@ -988,8 +1135,33 @@ export function transformStaticPageHtml(
 interface BakedStaticSite {
   readonly homeHtml: string;
   readonly articleHtmlBySlug: Readonly<Record<string, string>>;
+  readonly slugConflicts: readonly StudioSlugConflict[];
   readonly files: readonly SiteFile[];
   readonly coverSnap: CoverSnap;
+}
+
+export function renderStudioArticlePreview(
+  studio: StudioDraft,
+  article: StudioArticle,
+  mediaUrls?: Readonly<Record<string, string>>,
+): string {
+  const renderedPost = Mustache.render(studio.postTemplate, {
+    profile: studio.profile,
+    article: {
+      ...article,
+      pinned: article.pinned === true,
+      bodyHtml: article.html,
+    },
+  });
+  return transformStaticPageHtml(
+    renderedPost,
+    {},
+    {
+      preview: true,
+      subpage: true,
+      ...(mediaUrls ? { mediaUrls } : {}),
+    },
+  );
 }
 
 export function bakeStaticSite(
@@ -999,19 +1171,38 @@ export function bakeStaticSite(
   opts: { readonly preview?: boolean; readonly mediaUrls?: Readonly<Record<string, string>> } = {},
 ): BakedStaticSite {
   const preview = opts.preview === true;
-  const sortedArticles = [...studio.articles.filter((a) => a.enabled)].sort(
-    (a, b) => Number(b.pinned === true) - Number(a.pinned === true),
+  const resolvedAll = resolveStudioArticleSlugs(studio.articles);
+  const withResolved = studio.articles.map((article, idx) => ({
+    article,
+    resolved: resolvedAll[idx] ?? {
+      id: article.id,
+      baseSlug: articleBaseSlug(article),
+      slug: articleBaseSlug(article),
+    },
+  }));
+  const slugConflicts: StudioSlugConflict[] = [];
+  for (const { article, resolved } of withResolved) {
+    if (article.workId) continue;
+    if (!preview && !isLegacyBakedStudioArticle(article)) continue;
+    if (resolved.slug !== resolved.baseSlug && resolved.conflictWithId !== undefined) {
+      slugConflicts.push({
+        id: article.id,
+        requestedSlug: resolved.baseSlug,
+        resolvedSlug: resolved.slug,
+        conflictWithId: resolved.conflictWithId,
+      });
+    }
+  }
+  const sortedEnabled = [...withResolved.filter((item) => isLegacyBakedStudioArticle(item.article))].sort(
+    (a, b) => Number(b.article.pinned === true) - Number(a.article.pinned === true),
   );
-  const enabledArticles = sortedArticles.map((a, idx) => {
-    const slug = normalizeSlug(a.slug, `post-${idx + 1}`);
-    return {
-      ...a,
-      pinned: a.pinned === true,
-      slug,
-      href: `./${slug}/index.html`,
-      bodyHtml: a.html,
-    };
-  });
+  const enabledArticles = sortedEnabled.map(({ article, resolved }) => ({
+    ...article,
+    pinned: article.pinned === true,
+    slug: resolved.slug,
+    href: `./${resolved.slug}/index.html`,
+    bodyHtml: article.html,
+  }));
   const enabledCurations = [...studio.curations.filter((c) => c.enabled)]
     .sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true))
     .map((c) => ({
@@ -1100,7 +1291,37 @@ export function bakeStaticSite(
     }
   }
 
-  const coverCid = (studio.externalHtml ? studio.mediaFiles["/cover.jpg"]?.hash : undefined) ?? studio.coverCid ?? studio.profile.avatarCid;
+  if (preview) {
+    for (const { article, resolved } of withResolved) {
+      if (article.enabled) continue;
+      const renderedDraft = Mustache.render(studio.postTemplate, {
+        profile: studio.profile,
+        article: {
+          ...article,
+          pinned: article.pinned === true,
+          slug: resolved.slug,
+          href: `./${resolved.slug}/index.html`,
+          bodyHtml: article.html,
+        },
+      });
+      articleHtmlBySlug[resolved.slug] = transformStaticPageHtml(
+        renderedDraft,
+        {},
+        {
+          preview: true,
+          subpage: true,
+          ...(opts.mediaUrls ? { mediaUrls: opts.mediaUrls } : {}),
+        },
+      );
+    }
+  }
+
+  const activeAvatarCid = studio.profile.avatarPath
+    ? (studio.mediaFiles[studio.profile.avatarPath]?.hash ?? studio.profile.avatarCid)
+    : studio.profile.avatarCid;
+  const fallbackCoverCid =
+    studio.coverCid && Object.values(studio.mediaFiles).some((f) => f.hash === studio.coverCid) ? studio.coverCid : undefined;
+  const coverCid = (studio.externalHtml ? studio.mediaFiles["/cover.jpg"]?.hash : undefined) ?? activeAvatarCid ?? fallbackCoverCid;
   const coverSnap: CoverSnap = {
     bg: studio.bg,
     ink: studio.ink,
@@ -1111,7 +1332,7 @@ export function bakeStaticSite(
     ...(coverCid ? { coverCid: coverCid.slice(0, 200) } : {}),
   };
 
-  return { homeHtml, articleHtmlBySlug, files, coverSnap };
+  return { homeHtml, articleHtmlBySlug, slugConflicts, files, coverSnap };
 }
 
 export function applyStudioTextEdit(
@@ -1240,6 +1461,16 @@ function generatedHome(html: string) {
     if (header) header.children.push(...fragment.children);
     else (tag("body") ?? tag("html"))?.children.unshift(...fragment.children);
   }
+  if (!elements.some(({ name, attributes }) => name !== "button" && attributes["data-garden-portfolio"] === "articles")) {
+    const section = parse(
+      '<section data-garden-articles data-garden-portfolio="articles" data-limit="3" hidden><div data-garden-articles-head><h2 data-collection-title></h2><div data-garden-article-links></div></div><template><a data-open><time data-date></time><span data-title></span><p data-summary></p></a></template><div data-output></div></section>',
+    );
+    const parent = tag("main") ?? tag("body") ?? tag("html");
+    if (parent) {
+      const footer = parent.children.findIndex((child) => child.type === ELEMENT_NODE && child.name === "footer");
+      parent.children.splice(footer < 0 ? parent.children.length : footer, 0, ...section.children);
+    }
+  }
   if (!elements.some(({ name, attributes }) => name !== "button" && attributes["data-garden-portfolio"] === "events")) {
     const section = parse(
       '<section data-garden-agenda data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button type="button" data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>',
@@ -1326,4 +1557,120 @@ export function parseStudioAiResponse(rawText: string): {
   } catch {
     return null;
   }
+}
+
+export interface StudioPublicationSupport {
+  readonly status: "connected" | "custom-unconnected" | "conflict";
+  readonly conflictingPaths: readonly string[];
+  readonly hasArticlesSection: boolean;
+}
+
+function isArticlesConflictPath(rawPath: string): string | undefined {
+  const clean = rawPath.trim();
+  if (!clean) return undefined;
+  const normalized = clean.startsWith("/") ? clean : `/${clean}`;
+  if (
+    normalized === "/articles" ||
+    normalized === "/articles.html" ||
+    normalized === "/articles/index.html" ||
+    normalized.startsWith("/articles/")
+  ) {
+    return normalized;
+  }
+  return undefined;
+}
+
+function hasPortfolioArticlesContainer(html: string): boolean {
+  try {
+    const tree = parse(html);
+    let found = false;
+    walkSync(tree, (node) => {
+      if (node.type !== ELEMENT_NODE || found) return;
+      if ((node.name ?? "").toLowerCase() !== "button" && node.attributes?.["data-garden-portfolio"] === "articles") {
+        found = true;
+      }
+    });
+    return found;
+  } catch {
+    return false;
+  }
+}
+
+export function inspectStudioPublicationSupport(studio: StudioDraft, extraStaticPaths?: Iterable<string>): StudioPublicationSupport {
+  const conflicts = new Set<string>();
+  const resolvedSlugs = resolveStudioArticleSlugs(studio.articles);
+  for (let i = 0; i < studio.articles.length; i++) {
+    const art = studio.articles[i];
+    const resolved = resolvedSlugs[i];
+    if (!art || !isLegacyBakedStudioArticle(art) || !resolved) continue;
+    const hit = isArticlesConflictPath(`/${resolved.slug}/index.html`);
+    if (hit) conflicts.add(hit);
+  }
+  for (const path of Object.keys(studio.mediaFiles)) {
+    const hit = isArticlesConflictPath(path);
+    if (hit) conflicts.add(hit);
+  }
+  if (extraStaticPaths) {
+    for (const path of extraStaticPaths) {
+      const hit = isArticlesConflictPath(path);
+      if (hit) conflicts.add(hit);
+    }
+  }
+  const activeHtml = studio.externalHtml ?? studio.homeTemplate;
+  const hasArticlesSection = hasPortfolioArticlesContainer(activeHtml);
+  const conflictingPaths = [...conflicts].sort();
+  if (conflictingPaths.length > 0) {
+    return { status: "conflict", conflictingPaths, hasArticlesSection };
+  }
+  if (hasArticlesSection) {
+    return { status: "connected", conflictingPaths: [], hasArticlesSection: true };
+  }
+  return { status: "custom-unconnected", conflictingPaths: [], hasArticlesSection: false };
+}
+
+function injectUpgradeArticlesSection(html: string, accent: string): string {
+  if (hasPortfolioArticlesContainer(html)) return html;
+  const tree = parse(html);
+  const elements: ElementNode[] = [];
+  walkSync(tree, (node) => {
+    if (node.type === ELEMENT_NODE) elements.push(node);
+  });
+  const tag = (name: string) => elements.find((node) => (node.name ?? "").toLowerCase() === name);
+  const upgradeStyle = parse(
+    `<style data-garden-upgrade-articles="1">[data-garden-articles]{max-width:780px;margin:32px auto;padding:0 24px}[data-garden-articles-head]{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.22)}[data-garden-articles-head] h2{margin:0;font-size:18px}[data-garden-article-links]{display:flex;gap:12px;font-size:13px}[data-garden-article-links] a{color:${accent};text-decoration:none}[data-garden-articles] [data-output]{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}[data-garden-articles] a[data-open]{display:block;padding:16px;border-radius:10px;border:1px solid rgba(127,127,127,.2);color:inherit;text-decoration:none}[data-garden-articles] a[data-open] h3{margin:6px 0;font-size:16px}[data-garden-articles] a[data-open] p{margin:0;font-size:13.5px;opacity:.82}[data-garden-articles] time{font-size:12px;opacity:.68}</style>`,
+  );
+  const head = tag("head");
+  if (head) head.children.push(...upgradeStyle.children);
+  const section = parse(
+    '<section data-garden-articles data-garden-portfolio="articles" data-limit="3" hidden><div data-garden-articles-head><h2 data-collection-title></h2><div data-garden-article-links></div></div><template><a data-open><time data-date></time><h3 data-title></h3><p data-summary></p></a></template><div data-output></div></section>',
+  );
+  const parent = tag("main") ?? tag("body") ?? tag("html");
+  if (parent) {
+    const eventsIdx = parent.children.findIndex(
+      (child) =>
+        child.type === ELEMENT_NODE &&
+        (child as ElementNode).name !== "button" &&
+        (child as ElementNode).attributes?.["data-garden-portfolio"] === "events",
+    );
+    const footerIdx = parent.children.findIndex(
+      (child) => child.type === ELEMENT_NODE && ((child as ElementNode).name ?? "").toLowerCase() === "footer",
+    );
+    const insertAt = eventsIdx >= 0 ? eventsIdx : footerIdx >= 0 ? footerIdx : parent.children.length;
+    parent.children.splice(insertAt, 0, ...section.children);
+  }
+  return renderSync(tree);
+}
+
+export function upgradeStudioWithArticlesSection(studio: StudioDraft): StudioDraft {
+  const accent = /^#[0-9a-fA-F]{3,8}$/.test(studio.accent.trim()) ? studio.accent.trim() : "#2f6f55";
+  if (studio.externalHtml !== undefined) {
+    return {
+      ...studio,
+      externalHtml: injectUpgradeArticlesSection(studio.externalHtml, accent),
+    };
+  }
+  return {
+    ...studio,
+    homeTemplate: injectUpgradeArticlesSection(studio.homeTemplate, accent),
+  };
 }

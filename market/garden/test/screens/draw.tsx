@@ -139,6 +139,35 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     }) as GardenFace["keepStudioMedia"],
     setFeatured: note("setFeatured") as GardenFace["setFeatured"],
     loadTapeQuotes: async () => [],
+    publishArticle: note("publishArticle", {
+      workId: "article-test",
+      lang: "en",
+      code: "abcdef1234",
+      slug: "test-abcdef1234",
+      url: "/@ada/articles/test-abcdef1234",
+      archiveHref: "/archive/b/abcdef1234?article=en",
+      status: "published",
+      created: true,
+      publishedAt: data.AT,
+      updatedAt: data.AT,
+    }) as GardenFace["publishArticle"],
+    unpublishArticle: note("unpublishArticle", { workId: "article-test", hidden: true }) as GardenFace["unpublishArticle"],
+    republishArticle: note("republishArticle", {
+      workId: "article-test",
+      hidden: false,
+      status: "published",
+      slug: "test-abcdef1234",
+      url: "/@ada/articles/test-abcdef1234",
+    }) as GardenFace["republishArticle"],
+    loadArticleEdition: note("loadArticleEdition", {
+      workId: "article-test",
+      lang: "en",
+      availableLanguages: ["en"],
+      hidden: false,
+      title: "Recovered",
+      summary: "",
+      html: "<p>Body</p>",
+    }) as GardenFace["loadArticleEdition"],
     async publish() {
       asked.push(["publish"]);
       return { status: "done" as const };

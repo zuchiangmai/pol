@@ -342,7 +342,7 @@ function materialsOfEvent(
       kind: "text",
       title: recap.title.trim(),
       meta: "",
-      href: eventHref,
+      href: recap.kind === "article" && recap.primaryPath ? recap.primaryPath : eventHref,
     });
   }
 
@@ -1039,7 +1039,8 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       const now = ctx.clock.now();
       const calendar = sharedCalendar ? cal.happenings : data.calendar(city);
       const visibleCalendar = calendar.filter((e) => !e.binned && (e.body.scope !== "polis" || city.resident));
-      const domainArc = sharedArchive && arc ? projectDomainArchive(arc, city, data.links) : undefined;
+      const siteRouting = data.routing(city);
+      const domainArc = sharedArchive && arc ? projectDomainArchive(arc, city, data.links, siteRouting) : undefined;
       const calHint = sharedCalendar ? cal : { ready: true, happenings: calendar };
       const archive = domainArc ? domainArc.archive : data.archive(city, calHint);
       const files = domainArc ? domainArc.files : data.files(city, calHint);

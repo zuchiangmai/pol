@@ -11,6 +11,7 @@ import {
   type CommandEffect,
   type CommandEnv,
   CreatorCredits,
+  cleanManuscript,
   collectionCreditFields,
   compileManuscript,
   creatorFields,
@@ -93,7 +94,52 @@ interface ArchiveDeckInput extends CreatorCredits {
   readonly end?: number;
 }
 
+interface PublishArticleFigureInput {
+  readonly photo?: string;
+  readonly cid?: string;
+  readonly bytes?: Uint8Array;
+  readonly type?: string;
+  readonly title?: string;
+  readonly w?: number;
+  readonly h?: number;
+}
+
+interface PublishArticleCoverInput {
+  readonly cid?: string;
+  readonly bytes?: Uint8Array;
+  readonly type?: string;
+  readonly w?: number;
+  readonly h?: number;
+}
+
+export interface PublishArticleInput extends CreatorCredits {
+  readonly work: string;
+  readonly lang: string;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly about?: string;
+  readonly manuscript: Manuscript;
+  readonly figures?: readonly PublishArticleFigureInput[];
+  readonly cover?: PublishArticleCoverInput | null;
+  readonly channel?: string;
+}
+
+export interface PublishArticleResult {
+  readonly id: string;
+  readonly code: string;
+  readonly work: string;
+  readonly lang: string;
+  readonly file: string;
+  readonly created: boolean;
+  readonly pending: boolean;
+  readonly publishedAt: number;
+  readonly updatedAt: number;
+  readonly sections: number;
+  readonly href: string;
+}
+
 interface ArchiveCommandOps {
+  publishArticle?(input: PublishArticleInput): Promise<PublishArticleResult>;
   readArchive(
     target?:
       | "index"
@@ -2121,7 +2167,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           async (b, snap) => {
             const article = compileManuscript(markdown);
             const durMs = Math.max(b.dur, snap.tapes.get(b.take)?.dur ?? 0);
-            const problems = manuscriptProblems(article, { pages: b.pages ?? 0, durMs });
+            const standalone = b.kind === "article" && !b.deckRef && !b.event;
+            const problems = manuscriptProblems(article, { pages: b.pages ?? 0, durMs, standalone });
             if (!article || problems.length > 0) {
               return fail(new Error(problems.join(" ")), "Correct the Markdown and retry archive.saveArticle.", {
                 code: "invalid",
@@ -2129,15 +2176,163 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 field: "markdown",
               });
             }
-            const holder = pairedArticleBlockOf(snap.blocks, b);
+            let holder = pairedArticleBlockOf(snap.blocks, b);
             const language = lang === "" ? "" : translationLang(lang);
+            if (holder && (!holder.articles || holder.articles.size === 0) && holder.articleCredits?.size) {
+              await ops.loadTapes([holder.id]);
+              const refreshed = await ops.readArchive("index");
+              holder = pairedArticleBlockOf(refreshed.blocks, b);
+            }
             const next = revisedCredits(holder?.articleCredits?.get(language), credits);
             if (!CreatorCredits.is(next)) return invalidCredits();
-            const edited = restoreFigureMetadata(article, holder?.articles?.get(language));
+            const priorManuscript =
+              holder?.articles?.get(language) ??
+              holder?.articles?.get("en") ??
+              holder?.articles?.get("") ??
+              (holder?.articles ? [...holder.articles.values()][0] : undefined);
+            const edited = restoreFigureMetadata(article, priorManuscript);
             await ops.saveArticle(b.id, lang, edited, archiveCreditsOf(next));
             return { ok: true, data: { id: b.id, lang, sections: article.sections.length } };
           },
         ),
+    }),
+    publishArticle: cmd({
+      doc: "Publish or update a standalone original Article language edition in place with deduplicated figure and cover attachments.",
+      effect: "write",
+      args: s.object({
+        work: s.doc(s.text(120), "Stable work identifier (for example article-civic-notes)"),
+        lang: s.optional(s.doc(s.string(35), "BCP 47 language tag (defaults to en)")),
+        title: s.optional(s.doc(s.string(200), "Optional explicit edition title")),
+        subtitle: s.optional(s.doc(s.string(160), "Optional edition subtitle")),
+        about: s.optional(s.doc(s.string(1000), "Optional edition summary override")),
+        manuscript: s.optional(s.doc(s.string(400_000), "Lossless Manuscript JSON string")),
+        markdown: s.optional(s.doc(s.string(400_000), "Alternative Markdown manuscript body")),
+        figures: s.optional(
+          s.doc(
+            s.array(
+              s.object({
+                photo: s.optional(s.string(200)),
+                cid: s.optional(s.string(200)),
+                bytes: s.optional(s.bytes(MAX_FILE_BYTES)),
+                type: s.optional(s.string(120)),
+                title: s.optional(s.string(200)),
+                w: s.optional(s.int()),
+                h: s.optional(s.int()),
+              }),
+              60,
+            ),
+            "Inline figure attachments deduplicated by content CID",
+          ),
+        ),
+        cover: s.optional(
+          s.doc(
+            s.object({
+              cid: s.optional(s.string(200)),
+              bytes: s.optional(s.bytes(MAX_FILE_BYTES)),
+              type: s.optional(s.string(120)),
+              w: s.optional(s.int()),
+              h: s.optional(s.int()),
+            }),
+            "Optional cover image attachment",
+          ),
+        ),
+        channel: s.optional(s.doc(s.string(512), "Optional personal or city collection ID or code")),
+        ...creatorFields,
+      }),
+      ret: s.object({
+        id: s.string(),
+        code: s.string(),
+        work: s.string(),
+        lang: s.string(),
+        file: s.string(),
+        created: s.boolean(),
+        pending: s.boolean(),
+        publishedAt: s.int(),
+        updatedAt: s.int(),
+        sections: s.int(),
+        href: s.string(),
+      }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+        invalid: "The article is not ready to be stored.",
+        conflict: composeConflict,
+      },
+      run: ({ work, lang, title, subtitle, about, manuscript: rawJson, markdown, figures, cover, channel, ...credits }) =>
+        guard("Correct the article input and retry archive.publishArticle.", async () => {
+          if (!ops.publishArticle) {
+            return errOutcome("unavailable", "Archive publishing is unavailable.", "Retry archive.publishArticle.");
+          }
+          await ops.readArchive("index");
+          const cleanWork = work.trim().replace(/^work:/, "");
+          if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,119}$/.test(cleanWork)) {
+            return errOutcome("invalid", "Enter a valid article work ID.", "Pass a stable work ID like article-my-post.", "work");
+          }
+          if (!rawJson && !markdown) {
+            return errOutcome(
+              "invalid",
+              "Provide manuscript JSON or Markdown.",
+              "Pass manuscript or markdown to archive.publishArticle.",
+              "manuscript",
+            );
+          }
+          let parsed: Manuscript | undefined;
+          if (rawJson) {
+            let decoded: unknown;
+            try {
+              decoded = JSON.parse(rawJson);
+            } catch {
+              return errOutcome("invalid", "Manuscript JSON is malformed.", "Pass valid Manuscript JSON.", "manuscript");
+            }
+            const candidate =
+              decoded && typeof decoded === "object" && !Array.isArray(decoded)
+                ? {
+                    ...(decoded as Record<string, unknown>),
+                    ...(title ? { title } : {}),
+                    ...(subtitle ? { subtitle } : {}),
+                  }
+                : decoded;
+            parsed = cleanManuscript(candidate, 0);
+          } else if (markdown) {
+            parsed = compileManuscript(markdown);
+          }
+          const problems = manuscriptProblems(parsed, { pages: 0, durMs: 0, standalone: true });
+          if (!parsed || problems.length > 0) {
+            return fail(
+              new Error(problems[0] ?? "The article has no readable section."),
+              "Fix the article structure and retry archive.publishArticle.",
+              {
+                code: "invalid",
+                retryable: false,
+                field: rawJson ? "manuscript" : "markdown",
+              },
+            );
+          }
+          if (!CreatorCredits.is(credits)) return invalidCredits();
+          const language = !lang || lang.trim() === "" ? "en" : translationLang(lang.trim());
+          const out = await ops.publishArticle({
+            work: cleanWork,
+            lang: language,
+            ...(title !== undefined ? { title } : {}),
+            ...(subtitle !== undefined ? { subtitle } : {}),
+            ...(about !== undefined ? { about } : {}),
+            manuscript: parsed,
+            ...(figures !== undefined ? { figures } : {}),
+            ...(cover !== undefined ? { cover } : {}),
+            ...(channel !== undefined ? { channel } : {}),
+            ...archiveCreditsOf(credits),
+          });
+          const snap = await ops.readArchive("index");
+          const code = shortCodeOfId(out.id, recordCodeMap([...snap.blocks.keys()]));
+          return {
+            ok: true,
+            data: {
+              ...out,
+              code,
+              href: `/archive/b/${code}?article=${encodeURIComponent(out.lang)}`,
+            },
+          };
+        }),
     }),
     materials: cmd({
       doc: "Inspect one public event’s recordings, slides, original pictures and existing articles. Use the returned Archive link to prepare a private draft.",

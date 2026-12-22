@@ -1,3 +1,4 @@
+import { isPublicOriginalArticleCandidate, resolvePublicOriginalArticles, translationLang } from "@pol/app-kit";
 import { MaterialPicker, type MaterialPickerLabels, type PickerMaterialItem, type PickerTapeQuote } from "@pol/ui-kit/material-picker";
 import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -31,7 +32,19 @@ import {
 } from "lucide-react";
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioArticle, StudioCuration, StudioCurationItem } from "../model.ts";
-import { applyStudioTextEdit, bakeStaticSite, FOUNDATION_STYLES, normalizeSlug } from "../static-baker.ts";
+import {
+  applyStudioTextEdit,
+  bakeStaticSite,
+  createStudioArticleDraft,
+  FOUNDATION_STYLES,
+  inspectStudioPublicationSupport,
+  isLegacyBakedStudioArticle,
+  type ResolvedArticleSlug,
+  renderStudioArticlePreview,
+  resolveStudioArticleSlugs,
+  type StudioPublicationSupport,
+  upgradeStudioWithArticlesSection,
+} from "../static-baker.ts";
 import { cleanCardLinks } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { writeZip } from "./lib/zip.ts";
@@ -40,10 +53,8 @@ import { formatSpace } from "./sheets.tsx";
 import { Sigil } from "./site.tsx";
 import type { Env, StudioTab, T } from "./store.ts";
 import { StudioBar } from "./studio-bar.tsx";
-import { TiptapArticleWriter } from "./tiptap-writer.tsx";
+import { type ArticlePublishUiState, TiptapArticleWriter } from "./tiptap-writer.tsx";
 import "./studio.css";
-
-export const PLOT_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
@@ -179,9 +190,24 @@ export function Studio({
     return g.studioMediaUrls;
   }, [g.studioMediaUrls, studio.profile.avatarPath, avatarPreviewSrc]);
 
+  const publicationSupport: StudioPublicationSupport = useMemo(() => inspectStudioPublicationSupport(studio), [studio]);
+  const [previewingArticlesUpgrade, setPreviewingArticlesUpgrade] = useState(false);
+
+  useEffect(() => {
+    if (publicationSupport.status !== "custom-unconnected" && previewingArticlesUpgrade) {
+      setPreviewingArticlesUpgrade(false);
+    }
+  }, [publicationSupport.status, previewingArticlesUpgrade]);
+
+  const previewTargetStudio = useMemo(
+    () =>
+      previewingArticlesUpgrade && publicationSupport.status === "custom-unconnected" ? upgradeStudioWithArticlesSection(studio) : studio,
+    [previewingArticlesUpgrade, publicationSupport.status, studio],
+  );
+
   const bakedPreview = useMemo(
-    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls }),
-    [studio, g.hostedEvents, effectiveLinks, previewMediaUrls],
+    () => bakeStaticSite(previewTargetStudio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls }),
+    [previewTargetStudio, g.hostedEvents, effectiveLinks, previewMediaUrls],
   );
 
   const bakedClean = useMemo(
@@ -189,7 +215,7 @@ export function Studio({
     [studio, g.hostedEvents, effectiveLinks],
   );
 
-  const styleSignature = `${studio.styleId}\0${studio.bg}\0${studio.ink}\0${studio.homeTemplate}\0${studio.externalHtml ?? ""}`;
+  const styleSignature = `${previewTargetStudio.styleId}\0${previewTargetStudio.bg}\0${previewTargetStudio.ink}\0${previewTargetStudio.homeTemplate}\0${previewTargetStudio.externalHtml ?? ""}`;
   latestHtmlRef.current = bakedPreview.homeHtml;
   if (mountedRef.current.sig !== styleSignature) {
     mountedRef.current = { sig: styleSignature, srcDoc: injectIdiomorphBridge(bakedPreview.homeHtml), gen: mountedRef.current.gen + 1 };
@@ -224,6 +250,15 @@ export function Studio({
     });
   }, [face, setActiveArticleId, uiActions, t, toast]);
 
+  const resolvedArticleSlugs = useMemo(() => resolveStudioArticleSlugs(studio.articles), [studio.articles]);
+  const slugByArticleId = useMemo(() => {
+    const map = new Map<string, ResolvedArticleSlug>();
+    for (const entry of resolvedArticleSlugs) {
+      if (!map.has(entry.id)) map.set(entry.id, entry);
+    }
+    return map;
+  }, [resolvedArticleSlugs]);
+
   const sortedArticles = useMemo(
     () => [...studio.articles].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))),
     [studio.articles],
@@ -234,26 +269,369 @@ export function Studio({
     [studio.articles, activeArticleId],
   );
 
+  const activeSlugInfo = activeArticle ? slugByArticleId.get(activeArticle.id) : undefined;
+
   const activeArticlePreviewHtml = useMemo(() => {
     if (!activeArticle) return "";
-    const slug = normalizeSlug(activeArticle.slug, "post");
-    return bakedPreview.articleHtmlBySlug[slug] ?? bakedPreview.homeHtml;
-  }, [activeArticle, bakedPreview]);
+    if (!activeArticle.workId && activeSlugInfo && bakedPreview.articleHtmlBySlug[activeSlugInfo.slug]) {
+      return bakedPreview.articleHtmlBySlug[activeSlugInfo.slug] ?? "";
+    }
+    return renderStudioArticlePreview(previewTargetStudio, activeArticle, previewMediaUrls);
+  }, [activeArticle, activeSlugInfo, bakedPreview, previewTargetStudio, previewMediaUrls]);
+
+  const [inFlightWork, setInFlightWork] = useState<Readonly<Record<string, "publishing" | "verifying">>>({});
+  const [articlePublishErrors, setArticlePublishErrors] = useState<Readonly<Record<string, string>>>({});
+  const [verifiedUrlsByWork, setVerifiedUrlsByWork] = useState<Readonly<Record<string, string>>>({});
+
+  const siteReadyForArticles = Boolean(g.handle && g.shown.kind && !g.shown.off);
+
+  const publicArticlesByWork = useMemo(() => {
+    const resolved = resolvePublicOriginalArticles(
+      g.archiveMaterials.filter((m) => isPublicOriginalArticleCandidate(m) && (m.origin?.by === g.me || m.authorDid === g.me)),
+      g.handle
+        ? {
+            siteOfDid: (did) =>
+              did === g.me
+                ? {
+                    did: g.me,
+                    handle: g.handle,
+                    active: siteReadyForArticles,
+                  }
+                : undefined,
+          }
+        : undefined,
+    );
+    const map = new Map<string, (typeof resolved)[number]>();
+    for (const art of resolved) {
+      const cleanWork = art.workRef.replace(/^work:/, "");
+      map.set(cleanWork, art);
+    }
+    return map;
+  }, [g.archiveMaterials, g.me, g.handle, siteReadyForArticles]);
+
+  useEffect(() => {
+    const verifyingWorks = Object.entries(inFlightWork)
+      .filter(([, state]) => state === "verifying")
+      .map(([workId]) => workId);
+    if (verifyingWorks.length === 0 || !g.me || !face.watchPortfolio) return;
+    return face.watchPortfolio(g.me, (portfolio) => {
+      const confirmedPaths = new Set<string>();
+      for (const item of portfolio.articles) {
+        if (item.primaryPath) confirmedPaths.add(item.primaryPath.split("?")[0] ?? item.primaryPath);
+      }
+      if (confirmedPaths.size === 0) return;
+      const settled: [string, string][] = [];
+      for (const workId of verifyingWorks) {
+        const pub = publicArticlesByWork.get(workId);
+        if (pub?.primaryHandle && pub.primaryPath && confirmedPaths.has(pub.primaryPath)) {
+          settled.push([workId, pub.primaryPath]);
+        }
+      }
+      if (settled.length === 0) return;
+      setInFlightWork((prev) => {
+        const next = { ...prev };
+        for (const [workId] of settled) delete next[workId];
+        return next;
+      });
+      setVerifiedUrlsByWork((prev) => {
+        const next = { ...prev };
+        for (const [workId, url] of settled) next[workId] = url;
+        return next;
+      });
+      toast(t("Article published"));
+    });
+  }, [inFlightWork, g.me, face.watchPortfolio, publicArticlesByWork, toast, t]);
+
+  const hiddenOwnByWork = useMemo(() => {
+    const map = new Map<string, (typeof g.privateMaterials)[number]>();
+    for (const item of [...(g.hiddenMaterials ?? []), ...g.privateMaterials]) {
+      if (item.workKind !== "article" || !item.article) continue;
+      const cleanWork = (item.article.workKey || item.ref).replace(/^work:/, "");
+      if (!cleanWork || publicArticlesByWork.has(cleanWork)) continue;
+      map.set(cleanWork, item);
+    }
+    return map;
+  }, [g.hiddenMaterials, g.privateMaterials, publicArticlesByWork]);
+
+  const remoteRecoverableWorks = useMemo(() => {
+    const localWorks = new Set(studio.articles.map((a) => a.workId?.replace(/^work:/, "")).filter(Boolean));
+    const list: {
+      readonly workId: string;
+      readonly title: string;
+      readonly summary: string;
+      readonly date: string;
+      readonly hidden: boolean;
+      readonly languages: readonly string[];
+      readonly publicUrl: string;
+    }[] = [];
+    for (const [workId, pub] of publicArticlesByWork) {
+      if (localWorks.has(workId)) continue;
+      list.push({
+        workId,
+        title: pub.defaultTitle,
+        summary: pub.defaultAbout ?? "",
+        date: new Date(pub.publishedAt).toISOString().slice(0, 10),
+        hidden: false,
+        languages: pub.editions.map((e) => e.lang),
+        publicUrl: pub.primaryHandle ? pub.primaryPath : "",
+      });
+    }
+    for (const [workId, priv] of hiddenOwnByWork) {
+      if (localWorks.has(workId)) continue;
+      list.push({
+        workId,
+        title: priv.title,
+        summary: priv.excerpt,
+        date: new Date(priv.at).toISOString().slice(0, 10),
+        hidden: true,
+        languages: (priv.article?.articles ?? []).map((e) => (e.lang.trim() === "" ? "en" : translationLang(e.lang.trim()))),
+        publicUrl: "",
+      });
+    }
+    return list;
+  }, [studio.articles, publicArticlesByWork, hiddenOwnByWork]);
+
+  const getArticleUiState = (
+    art: StudioArticle,
+  ): {
+    readonly state: ArticlePublishUiState;
+    readonly publicUrl: string;
+    readonly hasUnpublishedEdits: boolean;
+    readonly availableEditions: readonly string[];
+  } => {
+    const workId = art.workId?.replace(/^work:/, "") ?? "";
+    if (!workId) {
+      return { state: art.enabled ? "published" : "draft", publicUrl: "", hasUnpublishedEdits: false, availableEditions: [] };
+    }
+    const flight = inFlightWork[workId];
+    const pub = publicArticlesByWork.get(workId);
+    const hidden = hiddenOwnByWork.get(workId);
+    const activeLang = art.lang || "en";
+    const edMeta = art.editions?.[activeLang];
+    const dirtySincePublish = Boolean(pub && (!edMeta?.publishedRev || studio.rev > (art.publishedRev ?? 0)));
+    const liveUrl = verifiedUrlsByWork[workId] || (pub?.primaryHandle ? pub.primaryPath : "");
+    const remoteLangs = pub
+      ? pub.editions.map((e) => e.lang)
+      : (hidden?.article?.articles ?? []).map((e) => (e.lang.trim() === "" ? "en" : translationLang(e.lang.trim())));
+    if (flight === "publishing") {
+      return { state: "publishing", publicUrl: liveUrl, hasUnpublishedEdits: dirtySincePublish, availableEditions: remoteLangs };
+    }
+    if (flight === "verifying") {
+      return { state: "verifying", publicUrl: "", hasUnpublishedEdits: dirtySincePublish, availableEditions: remoteLangs };
+    }
+    if (hidden && !pub) {
+      return { state: "unpublished", publicUrl: "", hasUnpublishedEdits: false, availableEditions: remoteLangs };
+    }
+    if (pub && liveUrl) {
+      return { state: "published", publicUrl: liveUrl, hasUnpublishedEdits: dirtySincePublish, availableEditions: remoteLangs };
+    }
+    return { state: "draft", publicUrl: "", hasUnpublishedEdits: false, availableEditions: remoteLangs };
+  };
+
+  const handleSelectArticleLang = async (art: StudioArticle, nextLangRaw: string): Promise<void> => {
+    const nextLang = translationLang(nextLangRaw.trim() || "en");
+    const currentLang = art.lang || "en";
+    if (nextLang === currentLang) return;
+    const savedCurrent = {
+      title: art.title,
+      summary: art.summary,
+      html: art.html,
+      ...(art.editions?.[currentLang]?.publishedRev !== undefined ? { publishedRev: art.editions[currentLang]!.publishedRev } : {}),
+    };
+    let targetDraft = art.editions?.[nextLang];
+    if (!targetDraft && art.workId) {
+      try {
+        const loaded = await face.loadArticleEdition(art.workId, nextLang);
+        if (loaded.lang === nextLang) {
+          targetDraft = {
+            title: loaded.title,
+            summary: loaded.summary,
+            html: loaded.html,
+          };
+        }
+      } catch {}
+    }
+    const nextFields = targetDraft ?? { title: "", summary: "", html: "<p></p>" };
+    void face.changeStudio(
+      (cur) => ({
+        ...cur,
+        articles: cur.articles.map((a) =>
+          a.id === art.id
+            ? {
+                ...a,
+                lang: nextLang,
+                title: nextFields.title,
+                summary: nextFields.summary,
+                html: nextFields.html,
+                editions: {
+                  ...(a.editions ?? {}),
+                  [currentLang]: savedCurrent,
+                  [nextLang]: nextFields,
+                },
+              }
+            : a,
+        ),
+      }),
+      `art-lang:${art.id}:${nextLang}`,
+    );
+  };
+
+  const handleOpenRemoteArticle = async (workId: string, lang?: string): Promise<void> => {
+    try {
+      const loaded = await face.loadArticleEdition(workId, lang);
+      const existing = studio.articles.find((a) => a.workId?.replace(/^work:/, "") === workId);
+      if (existing) {
+        setActiveArticleId(existing.id);
+        setDrawerOpen(false);
+        return;
+      }
+      const id = `art-${workId.slice(0, 32)}`;
+      const hydrated: StudioArticle = {
+        id,
+        slug: "",
+        date: new Date().toISOString().slice(0, 10),
+        title: loaded.title,
+        summary: loaded.summary,
+        html: loaded.html,
+        enabled: false,
+        workId,
+        lang: loaded.lang,
+        editions: {
+          [loaded.lang]: {
+            title: loaded.title,
+            summary: loaded.summary,
+            html: loaded.html,
+          },
+        },
+      };
+      await face.changeStudio((cur) => ({ ...cur, articles: [hydrated, ...cur.articles] }), `recover:${workId}`);
+      setTabTouched(true);
+      uiActions.setStudioTab("write");
+      setActiveArticleId(id);
+      setDrawerOpen(false);
+    } catch (err) {
+      toast(said(err), true);
+    }
+  };
+
+  const handlePublishStandaloneArticle = async (art: StudioArticle): Promise<void> => {
+    if (closed) return;
+    const workId = (art.workId ?? `article-${art.id}`).replace(/^work:/, "");
+    if (inFlightWork[workId] === "publishing") return;
+    if (!siteReadyForArticles) {
+      setArticlePublishErrors((prev) => ({
+        ...prev,
+        [workId]: t("Publish your Garden site first to publish articles publicly."),
+      }));
+      toast(t("Publish your Garden site before publishing articles."), true);
+      return;
+    }
+    const lang = art.lang || "en";
+    const authorName = studio.profile.name.trim() || `@${g.handle}`;
+    const alreadyLive = publicArticlesByWork.has(workId);
+    const confirmed = await ask({
+      kind: "yesNo",
+      title: alreadyLive ? t("Publish article update?") : t("Publish article?"),
+      body: t("Publishes as {author} on /@{handle} ({lang}). Visible publicly on your site, RSS, and City Archive.", {
+        author: authorName,
+        handle: g.handle,
+        lang,
+      }),
+      yes: alreadyLive ? t("Publish update") : t("Publish article"),
+    });
+    if (!confirmed) return;
+
+    setArticlePublishErrors((prev) => {
+      const next = { ...prev };
+      delete next[workId];
+      return next;
+    });
+    setInFlightWork((prev) => ({ ...prev, [workId]: "publishing" }));
+    try {
+      const out = await face.publishArticle({ articleId: art.id, lang });
+      if (out.status === "published" && out.url) {
+        setInFlightWork((prev) => {
+          const next = { ...prev };
+          delete next[workId];
+          return next;
+        });
+        setVerifiedUrlsByWork((prev) => ({ ...prev, [workId]: out.url }));
+        toast(t("Article published"));
+      } else {
+        setInFlightWork((prev) => ({ ...prev, [workId]: "verifying" }));
+        toast(t("Saved locally — waiting to verify public URL"));
+      }
+    } catch (err) {
+      setInFlightWork((prev) => {
+        const next = { ...prev };
+        delete next[workId];
+        return next;
+      });
+      const msg = said(err);
+      setArticlePublishErrors((prev) => ({ ...prev, [workId]: msg }));
+      toast(msg, true);
+    }
+  };
+
+  const handleUnpublishStandaloneArticle = async (art: StudioArticle): Promise<void> => {
+    const workId = art.workId?.replace(/^work:/, "");
+    if (!workId || closed) return;
+    const ok = await ask({
+      kind: "yesNo",
+      title: t("Unpublish this article?"),
+      body: t(
+        "Hides all language editions from your site, RSS feeds, and City Archive. Your work stays recoverable so you can edit or republish anytime.",
+      ),
+      yes: t("Unpublish"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await face.unpublishArticle(workId);
+      setVerifiedUrlsByWork((prev) => {
+        const next = { ...prev };
+        delete next[workId];
+        return next;
+      });
+      toast(t("Article unpublished"));
+    } catch (err) {
+      toast(said(err), true);
+    }
+  };
+
+  const handleRepublishStandaloneArticle = async (workIdRaw: string): Promise<void> => {
+    const workId = workIdRaw.replace(/^work:/, "");
+    if (!workId || closed) return;
+    if (!siteReadyForArticles) {
+      toast(t("Publish your Garden site before publishing articles."), true);
+      return;
+    }
+    try {
+      const out = await face.republishArticle(workId);
+      if (out.status === "published" && out.url) {
+        setVerifiedUrlsByWork((prev) => ({ ...prev, [workId]: out.url! }));
+        toast(t("Article republished"));
+      } else {
+        setInFlightWork((prev) => ({ ...prev, [workId]: "verifying" }));
+        toast(t("Republishing — verifying public URL"));
+      }
+    } catch (err) {
+      toast(said(err), true);
+    }
+  };
+
+  const slugTakenText = t("This name is taken.", { $ctx: "Garden name (URL /@name): already taken by someone else" });
 
   const addNewArticle = (): void => {
     if (closed) return;
-    const id = `art-${Date.now().toString(36)}`;
-    const nextIdx = studio.articles.length + 1;
-    const today = new Date().toISOString().slice(0, 10);
-    const created: StudioArticle = {
-      id,
-      slug: `article-${nextIdx}`,
-      date: today,
-      title: "",
-      summary: "",
-      html: "<p></p>",
-      enabled: true,
-    };
+    const now = Date.now();
+    let id = `art-${now.toString(36)}`;
+    let suffix = 2;
+    while (studio.articles.some((a) => a.id === id)) {
+      id = `art-${now.toString(36)}-${suffix}`;
+      suffix += 1;
+    }
+    const created = createStudioArticleDraft({ id, now });
     void face.changeStudio((cur) => ({ ...cur, articles: [created, ...cur.articles] }), `new-art:${id}`);
     setTabTouched(true);
     uiActions.setStudioTab("write");
@@ -770,6 +1148,55 @@ export function Studio({
           </div>
 
           <div className="gs-left-body">
+            {publicationSupport.status === "conflict" ? (
+              <p className="gs-sec-hint" role="status" data-studio-publication-conflict>
+                {t("Existing site path {paths} takes priority; public articles remain readable on Archive.", {
+                  paths: publicationSupport.conflictingPaths.join(", "),
+                })}
+              </p>
+            ) : publicationSupport.status === "custom-unconnected" && !closed ? (
+              <div className="gs-mod-card" data-studio-publication-upgrade>
+                <span className="gs-sec-hint">
+                  {previewingArticlesUpgrade
+                    ? t("Previewing the articles section on your custom homepage. Apply to keep it.")
+                    : t("Your custom HTML has no articles section yet.")}
+                </span>
+                <div className="gs-chip-row">
+                  {previewingArticlesUpgrade ? (
+                    <>
+                      <button
+                        type="button"
+                        className="gs-mini-btn on"
+                        data-studio-upgrade-apply
+                        onClick={() => {
+                          setPreviewingArticlesUpgrade(false);
+                          void face.changeStudio((cur) => upgradeStudioWithArticlesSection(cur), "upgrade:articles-section");
+                        }}
+                      >
+                        {t("Apply")}
+                      </button>
+                      <button
+                        type="button"
+                        className="gs-mini-btn"
+                        data-studio-upgrade-cancel
+                        onClick={() => setPreviewingArticlesUpgrade(false)}
+                      >
+                        {t("Cancel")}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="gs-mini-btn on"
+                      data-studio-upgrade-preview
+                      onClick={() => setPreviewingArticlesUpgrade(true)}
+                    >
+                      {t("Preview articles section")}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : null}
             {tab === "home" ? (
               <>
                 {editInAssistant}
@@ -935,25 +1362,34 @@ export function Studio({
                     <span className="gs-sec-hint">{t("No articles yet. Anything you write appears on your garden home.")}</span>
                   ) : (
                     <div className="gs-compact-list">
-                      {sortedArticles.slice(0, 4).map((art) => (
-                        <button
-                          key={art.id}
-                          type="button"
-                          className="gs-compact-row"
-                          onClick={() => {
-                            setTabTouched(true);
-                            uiActions.setStudioTab("write");
-                            setActiveArticleId(art.id);
-                            setDrawerOpen(false);
-                          }}
-                        >
-                          <span className="gs-compact-title">{art.title.trim() || t("Untitled draft")}</span>
-                          <span className="gs-compact-badges">
-                            {art.pinned ? <span className="gs-pill-tag">{t("Featured")}</span> : null}
-                            {!art.enabled ? <span className="gs-pill-muted">{t("Draft")}</span> : null}
-                          </span>
-                        </button>
-                      ))}
+                      {sortedArticles.slice(0, 4).map((art) => {
+                        const slugInfo = slugByArticleId.get(art.id);
+                        const hasConflict = slugInfo?.conflictWithId !== undefined;
+                        return (
+                          <button
+                            key={art.id}
+                            type="button"
+                            className="gs-compact-row"
+                            onClick={() => {
+                              setTabTouched(true);
+                              uiActions.setStudioTab("write");
+                              setActiveArticleId(art.id);
+                              setDrawerOpen(false);
+                            }}
+                          >
+                            <span className="gs-compact-title">{art.title.trim() || t("Untitled draft")}</span>
+                            <span className="gs-compact-badges">
+                              {hasConflict && slugInfo ? (
+                                <span className="gs-pill-muted" role="status" data-slug-conflict={slugInfo.slug}>
+                                  {slugInfo.slug !== slugInfo.baseSlug ? `${slugTakenText} → /${slugInfo.slug}` : slugTakenText}
+                                </span>
+                              ) : null}
+                              {art.pinned ? <span className="gs-pill-tag">{t("Featured")}</span> : null}
+                              {!art.enabled ? <span className="gs-pill-muted">{t("Draft")}</span> : null}
+                            </span>
+                          </button>
+                        );
+                      })}
                       {sortedArticles.length > 4 ? (
                         <button type="button" className="gs-link-more" onClick={() => selectTab("write")}>
                           {t("View all {n} articles", { n: sortedArticles.length })}
@@ -1213,7 +1649,7 @@ export function Studio({
                   ) : null}
                 </div>
 
-                {sortedArticles.length === 0 ? (
+                {sortedArticles.length === 0 && remoteRecoverableWorks.length === 0 ? (
                   <div className="gs-mod-card">
                     <span className="gs-mod-sub">{t("No articles yet — tap New article to start writing.")}</span>
                   </div>
@@ -1221,29 +1657,58 @@ export function Studio({
 
                 {sortedArticles.map((art) => {
                   const isOpen = activeArticleId === art.id;
+                  const slugInfo = slugByArticleId.get(art.id);
+                  const isLegacy = !art.workId;
+                  const hasConflict = isLegacy && slugInfo?.conflictWithId !== undefined;
+                  const uiInfo = getArticleUiState(art);
                   return (
-                    <div key={art.id} className={`gs-mod-card gs-art-card${art.enabled ? "" : " off"}${isOpen ? " active" : ""}`}>
+                    <div
+                      key={art.id}
+                      className={`gs-mod-card gs-art-card${isLegacy ? (art.enabled ? "" : " off") : uiInfo.state === "published" ? "" : " off"}${isOpen ? " active" : ""}`}
+                    >
                       <div className="gs-mod-top">
                         <span className="gs-mod-tag">{art.date}</span>
                         <div className="gs-chip-row">
+                          {hasConflict && slugInfo ? (
+                            <span className="gs-pill-muted" role="status" data-slug-conflict={slugInfo.slug}>
+                              {slugInfo.slug !== slugInfo.baseSlug ? `${slugTakenText} → /${slugInfo.slug}` : slugTakenText}
+                            </span>
+                          ) : null}
+                          {!isLegacy ? (
+                            <span className="gs-pill-muted">
+                              {uiInfo.state === "published"
+                                ? uiInfo.hasUnpublishedEdits
+                                  ? t("Published · Draft edits")
+                                  : t("Published")
+                                : uiInfo.state === "unpublished"
+                                  ? t("Unpublished")
+                                  : uiInfo.state === "verifying"
+                                    ? t("Verifying…")
+                                    : t("Draft")}
+                            </span>
+                          ) : null}
                           {!closed ? (
                             <>
-                              <button
-                                type="button"
-                                className={`gs-mini-btn${art.pinned ? " on" : ""}`}
-                                aria-label={t("Pin article")}
-                                title={t("Pin")}
-                                onClick={() => updateArticle(art.id, { pinned: !art.pinned })}
-                              >
-                                <Star size={11} aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                className={`gs-mini-btn${art.enabled ? " on" : ""}`}
-                                onClick={() => updateArticle(art.id, { enabled: !art.enabled })}
-                              >
-                                {art.enabled ? t("Public") : t("Draft")}
-                              </button>
+                              {isLegacy ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className={`gs-mini-btn${art.pinned ? " on" : ""}`}
+                                    aria-label={t("Pin article")}
+                                    title={t("Pin")}
+                                    onClick={() => updateArticle(art.id, { pinned: !art.pinned })}
+                                  >
+                                    <Star size={11} aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={`gs-mini-btn${art.enabled ? " on" : ""}`}
+                                    onClick={() => updateArticle(art.id, { enabled: !art.enabled })}
+                                  >
+                                    {art.enabled ? t("Public") : t("Draft")}
+                                  </button>
+                                </>
+                              ) : null}
                               <button
                                 type="button"
                                 className="gs-mini-btn danger"
@@ -1270,6 +1735,34 @@ export function Studio({
                     </div>
                   );
                 })}
+
+                {remoteRecoverableWorks.map((rem) => (
+                  <div key={rem.workId} className={`gs-mod-card gs-art-card${rem.hidden ? " off" : ""}`}>
+                    <div className="gs-mod-top">
+                      <span className="gs-mod-tag">{rem.date}</span>
+                      <div className="gs-chip-row">
+                        <span className="gs-pill-muted">{rem.hidden ? t("Unpublished") : t("Published")}</span>
+                        {rem.hidden && !closed ? (
+                          <button
+                            type="button"
+                            className="gs-mini-btn on"
+                            onClick={() => void handleRepublishStandaloneArticle(rem.workId)}
+                          >
+                            {t("Republish")}
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="gs-art-open"
+                      onClick={() => void handleOpenRemoteArticle(rem.workId, rem.languages[0])}
+                    >
+                      <span className="gs-mod-title">{rem.title || t("Untitled draft")}</span>
+                      {rem.summary ? <span className="gs-mod-sub">{rem.summary}</span> : null}
+                    </button>
+                  </div>
+                ))}
               </>
             ) : null}
 
@@ -1524,36 +2017,92 @@ export function Studio({
                 }}
               />
 
-              {activeArticle ? (
-                <TiptapArticleWriter
-                  key={activeArticle.id}
-                  article={activeArticle}
-                  handle={g.handle}
-                  bg={studio.bg}
-                  ink={studio.ink}
-                  accent={studio.accent}
-                  mediaUrls={previewMediaUrls}
-                  previewHtml={activeArticlePreviewHtml}
-                  zen={zen}
-                  closed={closed}
-                  t={t}
-                  onChange={(patch) => updateArticle(activeArticle.id, patch)}
-                  onBack={() => {
-                    setActiveArticleId(null);
-                  }}
-                  onToggleZen={() => setZen(!zen)}
-                  onUploadImage={handleUploadInlineArticleImage}
-                  onAskUrl={async (was) => {
-                    const ans = await ask({
-                      kind: "url",
-                      title: t("Insert Link"),
-                      ph: t("Email or website"),
-                      was,
-                    });
-                    return typeof ans === "string" ? ans : null;
-                  }}
-                />
-              ) : null}
+              {activeArticle
+                ? (() => {
+                    const activeUi = getArticleUiState(activeArticle);
+                    const cleanWork = activeArticle.workId?.replace(/^work:/, "") ?? "";
+                    return (
+                      <TiptapArticleWriter
+                        key={activeArticle.id}
+                        article={activeArticle}
+                        resolvedSlug={activeSlugInfo?.slug ?? activeArticle.id}
+                        requestedSlug={activeSlugInfo?.baseSlug ?? ""}
+                        slugConflict={isLegacyBakedStudioArticle(activeArticle) && activeSlugInfo?.conflictWithId !== undefined}
+                        handle={g.handle}
+                        siteReady={siteReadyForArticles}
+                        publishState={activeUi.state}
+                        hasUnpublishedEdits={activeUi.hasUnpublishedEdits}
+                        publicUrl={activeUi.publicUrl}
+                        publishError={cleanWork ? (articlePublishErrors[cleanWork] ?? null) : null}
+                        availableEditions={activeUi.availableEditions}
+                        bg={studio.bg}
+                        ink={studio.ink}
+                        accent={studio.accent}
+                        mediaUrls={previewMediaUrls}
+                        previewHtml={activeArticlePreviewHtml}
+                        zen={zen}
+                        closed={closed}
+                        t={t}
+                        onChange={(patch) => {
+                          const activeLang = activeArticle.lang || "en";
+                          const mergedEditions =
+                            activeArticle.workId && (patch.title !== undefined || patch.summary !== undefined || patch.html !== undefined)
+                              ? {
+                                  ...(activeArticle.editions ?? {}),
+                                  [activeLang]: {
+                                    title: patch.title ?? activeArticle.title,
+                                    summary: patch.summary ?? activeArticle.summary,
+                                    html: patch.html ?? activeArticle.html,
+                                    ...(activeArticle.editions?.[activeLang]?.publishedRev !== undefined
+                                      ? { publishedRev: activeArticle.editions[activeLang]!.publishedRev }
+                                      : {}),
+                                  },
+                                }
+                              : undefined;
+                          updateArticle(activeArticle.id, {
+                            ...patch,
+                            ...(mergedEditions ? { editions: mergedEditions } : {}),
+                          });
+                        }}
+                        onSelectLang={(lang) => void handleSelectArticleLang(activeArticle, lang)}
+                        onPublishArticle={() => void handlePublishStandaloneArticle(activeArticle)}
+                        onUnpublishArticle={() => void handleUnpublishStandaloneArticle(activeArticle)}
+                        onRepublishArticle={() =>
+                          activeArticle.workId ? void handleRepublishStandaloneArticle(activeArticle.workId) : undefined
+                        }
+                        onSetupSite={() => {
+                          if (!g.handle) {
+                            openCard("static");
+                          } else {
+                            void doPublish();
+                          }
+                        }}
+                        onCopyPublicLink={(url) => {
+                          const full = face.origin ? `${face.origin}${url}` : url;
+                          void face.copy(full).then(
+                            () => toast(t("Link copied")),
+                            () => toast(t("Couldn’t copy."), true),
+                          );
+                        }}
+                        onOpenPublicUrl={(url) => go(url)}
+                        onBack={() => {
+                          setActiveArticleId(null);
+                        }}
+                        onToggleZen={() => setZen(!zen)}
+                        onUploadImage={handleUploadInlineArticleImage}
+                        onAskUrl={async (was) => {
+                          const ans = await ask({
+                            kind: "url",
+                            title: t("Insert Link"),
+                            ph: t("Email or website"),
+                            was,
+                          });
+                          return typeof ans === "string" ? ans : null;
+                        }}
+                      />
+                    );
+                  })()
+                : null}
             </div>
           </div>
 

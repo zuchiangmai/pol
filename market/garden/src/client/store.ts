@@ -9,9 +9,11 @@ import type {
   FileRef,
   Garden,
   GardenModel,
+  LoadedArticleEditionDraft,
   Named,
   PublishResult,
   SiteFile,
+  StudioArticlePublicationOutcome,
   StudioDraft,
   StudioGenerateInput,
 } from "../model.ts";
@@ -162,6 +164,25 @@ export interface GardenFace extends Actions {
   keepStudioMedia(bytes: Uint8Array, mime: string): Promise<{ readonly path: string; readonly cid: string; readonly size: number }>;
   setFeatured(handles: readonly string[]): Promise<void>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
+  publishArticle(input: {
+    readonly articleId?: string;
+    readonly work?: string;
+    readonly lang?: string;
+    readonly title?: string;
+    readonly subtitle?: string;
+    readonly summary?: string;
+    readonly html?: string;
+    readonly coverPath?: string;
+  }): Promise<StudioArticlePublicationOutcome>;
+  unpublishArticle(work: string): Promise<{ readonly workId: string; readonly hidden: boolean }>;
+  republishArticle(work: string): Promise<{
+    readonly workId: string;
+    readonly hidden: boolean;
+    readonly status: "published" | "verifying";
+    readonly slug?: string;
+    readonly url?: string;
+  }>;
+  loadArticleEdition(work: string, lang?: string): Promise<LoadedArticleEditionDraft>;
   publish(): Promise<PublishResult>;
   unpublish(plot?: string): Promise<boolean>;
   reshow(id: string): Promise<void>;

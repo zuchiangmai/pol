@@ -1,20 +1,27 @@
 import {
+  type ArchiveMaterialItem,
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
   type CityView,
+  type CreatorCatalogueResolveOptions,
+  calendarFromHeld,
   creatorCatalogueUnit,
   draftMap,
   EMPTY_PATHS,
   entriesOf,
   eventHeldUnit,
   type FoldDraft,
+  type GardenSiteRouteInfo,
   type HeldRecord,
   handlesOf,
+  heldInCidOrder,
   type Item,
+  inspectGardenSiteRoutes,
   latest,
   type PathEntry,
   type Paths,
   parseHeld,
+  resolveCityDid,
   retractPath,
   retractRecordsAtPath,
   revokedAtOf,
@@ -211,27 +218,67 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
   return { people, names, seats, featuredRecords, types, blobs, filesOf };
 }
 
+export function gardenSiteRouteOf(slice: GardenSlice, did: string): GardenSiteRouteInfo | undefined {
+  const person = slice.people.get(did);
+  const handle = slice.names.get(did);
+  if (!person && !handle) return undefined;
+  const latestIndex = person?.indexes.at(-1)?.body;
+  const pages = person
+    ? [...person.pages.entries()].map(([key, versions]) => ({
+        key,
+        slug: versions.at(-1)?.body.slug,
+      }))
+    : undefined;
+  return inspectGardenSiteRoutes({
+    did,
+    handle,
+    index: latestIndex,
+    pages,
+  });
+}
+
 export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "garden.events");
 }
 
 export function gardenCreditsUnit(city: string) {
   const unit = creatorCatalogueUnit(city, "garden.credits");
+  const materials = archiveMaterialsUnit(city, "garden.credits");
   return {
     ...unit,
     view(state: Paths<HeldRecord>) {
       const folded = unit.view(state);
+      const confirmedState = (): Paths<HeldRecord> => {
+        let confirmed: Map<string, PathEntry<HeldRecord>> | undefined;
+        for (const [key, row] of state) {
+          if (!row.pending) continue;
+          confirmed ??= new Map(state);
+          confirmed.delete(key);
+        }
+        return confirmed ?? state;
+      };
       return {
         ...folded,
-        publicIndex(view: CityView) {
-          let confirmed: Map<string, PathEntry<HeldRecord>> | undefined;
-          for (const [key, row] of state) {
-            if (!row.pending) continue;
-            confirmed ??= new Map(state);
-            confirmed.delete(key);
+        publicIndex(view: CityView, options?: CreatorCatalogueResolveOptions) {
+          const clean = confirmedState();
+          const publicRecords = clean === state ? folded : unit.view(clean);
+          return publicRecords.resolve({ ...view, me: undefined, resident: false, roles: [] }, options);
+        },
+        publicMaterials(view: CityView): {
+          readonly materials: readonly ArchiveMaterialItem[];
+          readonly resolveSubject: (did: string) => string;
+        } {
+          if (view.did !== city) {
+            return { materials: [], resolveSubject: (did) => did };
           }
-          const publicRecords = confirmed ? unit.view(confirmed) : folded;
-          return publicRecords.resolve({ ...view, me: undefined, resident: false, roles: [] });
+          const clean = confirmedState();
+          const held = heldInCidOrder(clean);
+          const v02 = v02FromHeld(held, city);
+          const publicView: CityView = { ...view, me: undefined, resident: false, roles: [] };
+          const happenings = calendarFromHeld(held, publicView, v02);
+          const { archiveMaterials } = materials.view(clean).resolve(publicView, { ready: true, happenings }, { publicOnly: true });
+          const resolveSubject = (did: string) => resolveCityDid(publicView, v02.links.did(did));
+          return { materials: archiveMaterials, resolveSubject };
         },
       };
     },

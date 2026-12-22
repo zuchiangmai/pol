@@ -1,4 +1,4 @@
-import { ArchiveCredits, archiveCreatorKey, cell, derive, recapBlockId } from "@pol/app-kit";
+import { ArchiveCredits, archiveCreatorKey, cell, derive, manuscriptProblems, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { buildRecapCreators, draftAgentCredit } from "../src/archive-recap.ts";
@@ -1260,4 +1260,23 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
   } finally {
     device.dispose();
   }
+});
+
+test("manuscriptProblems keeps strict lead and section-heading bounds for Recap while relaxing them for standalone Articles", () => {
+  const noLeadOrHeading = {
+    title: "Essay Without Lead",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        paragraphs: [{ t: 0, text: "Opening paragraph directly under title." }],
+      },
+    ],
+  };
+  const recapProblems = manuscriptProblems(noLeadOrHeading, { pages: 5, durMs: 60_000 });
+  expect(recapProblems.some((p) => p.includes("has no introduction"))).toBe(true);
+  expect(recapProblems.some((p) => p.includes("has no title"))).toBe(true);
+  expect(manuscriptProblems(noLeadOrHeading, { pages: 0, durMs: 0, standalone: true } as Parameters<typeof manuscriptProblems>[1])).toEqual(
+    [],
+  );
 });

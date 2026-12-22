@@ -1,11 +1,21 @@
 import type { CityView } from "@pol/device";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import * as appKit from "../src/index.ts";
 import {
   type AppServices,
   archiveArticlesFromHeld,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
+  archiveMaterialsUnit,
+  checkUnit,
+  cleanManuscript,
+  compileManuscript,
+  isManuscript,
+  manuscriptMarkdown,
+  manuscriptTranslationFields,
+  publicationBlocks,
+  publicationBody,
   readArchive,
 } from "../src/index.ts";
 
@@ -228,4 +238,373 @@ test("archiveArticlesFromHeld drops orphan and deleted legacy deck: recaps while
       .map((a) => a.key)
       .sort(),
   ).toEqual(["art-hidden-open", "art-live", "recap-standalone:en"]);
+});
+
+describe("G1 manuscript links, untitled slide-0 articles, visibility matrix, and primary URL resolution", () => {
+  test("ManuscriptPara.links round-trips across cleanManuscript, Markdown, HTML publicationBlocks, and translation fields, and isManuscript accepts slide-0 untitled sections", () => {
+    const raw = cleanManuscript({
+      title: "  Walking   Home  ",
+      lead: "A walk along the mountain trail.",
+      sections: [
+        {
+          slide: 0,
+          t: 0,
+          paragraphs: [
+            {
+              t: 0,
+              text: "  Read   the  earlier   notes  and  visit  Ghost   Solo  or  drop   bad  links. ",
+              marks: [[14, 30]],
+              links: [
+                { start: 14, end: 30, href: "/@lin/articles/earlier-notes-7a3c812fd0" },
+                { start: 43, end: 55, href: "https://solo.ghost.io/getting-started_(guide)" },
+                { start: 68, end: 71, href: "javascript:alert(1)" },
+                { start: 74, end: 79, href: "//evil.example/x" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(raw).toBeDefined();
+    if (!raw) return;
+
+    expect(isManuscript(raw)).toBe(true);
+    const untitledDeckTranscript = cleanManuscript({
+      title: "Talk Transcript",
+      sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "Slide one transcript." }] }],
+    });
+    expect(untitledDeckTranscript).toBeDefined();
+    if (untitledDeckTranscript) expect(isManuscript(untitledDeckTranscript)).toBe(false);
+
+    const para = raw.sections[0]?.paragraphs[0] as Record<string, unknown> | undefined;
+    expect(para?.text).toBe("Read the earlier notes and visit Ghost Solo or drop bad links.");
+    expect(para?.marks).toEqual([[9, 22]]);
+    expect(para?.links).toEqual([
+      { start: 9, end: 22, href: "/@lin/articles/earlier-notes-7a3c812fd0" },
+      { start: 33, end: 43, href: "https://solo.ghost.io/getting-started_(guide)" },
+    ]);
+
+    const md = manuscriptMarkdown(raw);
+    const roundTripped = compileManuscript(md);
+    expect(roundTripped).toEqual(raw);
+
+    const blocks = publicationBlocks(raw);
+    expect(blocks[0]?.html).toBe(
+      'Read the <a href="/@lin/articles/earlier-notes-7a3c812fd0"><strong>earlier notes</strong></a> and visit <a href="https://solo.ghost.io/getting-started_(guide)">Ghost Solo</a> or drop bad links.',
+    );
+    expect(publicationBody(raw)).toContain("[**earlier notes**](/@lin/articles/earlier-notes-7a3c812fd0)");
+    expect(publicationBody(raw)).toContain("[Ghost Solo](https://solo.ghost.io/getting-started_(guide))");
+
+    const tf = manuscriptTranslationFields(raw);
+    const translatedMap = new Map<number, string>();
+    for (const line of tf.lines) {
+      if (line.text.includes("earlier notes")) {
+        translatedMap.set(
+          line.t,
+          "阅读[**早期笔记**](/@lin/articles/earlier-notes-7a3c812fd0)并访问[Ghost Solo](https://solo.ghost.io/getting-started_(guide))。",
+        );
+      } else {
+        translatedMap.set(line.t, `译：${line.text}`);
+      }
+    }
+    const translated = tf.build(translatedMap);
+    const trPara = translated.sections[0]?.paragraphs[0] as Record<string, unknown> | undefined;
+    expect(trPara?.text).toBe("阅读早期笔记并访问Ghost Solo。");
+    expect(trPara?.marks).toEqual([[2, 6]]);
+    expect(trPara?.links).toEqual([
+      { start: 2, end: 6, href: "/@lin/articles/earlier-notes-7a3c812fd0" },
+      { start: 9, end: 19, href: "https://solo.ghost.io/getting-started_(guide)" },
+    ]);
+  });
+
+  test("public-articles resolves eligibility, attribution matrix, CJK/edited slugs, site conflict fallbacks, and withdraw/reopen visibility", () => {
+    const api = appKit as Record<string, unknown>;
+    const resolvePublicOriginalArticles = api.resolvePublicOriginalArticles as (
+      items: readonly unknown[],
+      options?: Record<string, unknown>,
+    ) => Array<Record<string, unknown>>;
+    const resolvePublicOriginalArticleSlug = api.resolvePublicOriginalArticleSlug as (
+      param: string,
+      articles: readonly Record<string, unknown>[],
+    ) => Record<string, unknown> | undefined;
+    const inspectGardenSiteRoutes = api.inspectGardenSiteRoutes as (input: Record<string, unknown>) => Record<string, unknown>;
+
+    expect(typeof resolvePublicOriginalArticles).toBe("function");
+    expect(typeof resolvePublicOriginalArticleSlug).toBe("function");
+    expect(typeof inspectGardenSiteRoutes).toBe("function");
+
+    const G1_CITY = "did:web:city.example";
+    const G1_COORDINATOR = "did:web:coordinator.example";
+    const LIN = "did:web:lin.example";
+    const MEI = "did:web:mei.example";
+    const EDITOR = "did:web:editor.example";
+    const SPEAKER = "did:web:speaker.example";
+    const GUEST = "did:web:guest.example";
+    const CURATOR = "did:web:curator.example";
+    const SEAT = "did:seat:bafyreiaukcick4csgzcof2dkniykspgpkjct43bn2grkhwlxas7z5rguvq";
+    const CLAIMANT = "did:web:seat-owner.example";
+
+    const g1City: CityView = {
+      did: G1_CITY,
+      label: "Zuzalu",
+      me: undefined,
+      resident: false,
+      roles: [],
+      residents: [LIN, MEI, EDITOR, SPEAKER, CLAIMANT],
+      holders: { coordinator: [G1_COORDINATOR], curator: [CURATOR], inviter: [] },
+      seatDids: { [SEAT]: CLAIMANT },
+      loaded: true,
+    };
+
+    let seq = 0;
+    const rec = (type: string, by: string, key: string, body: Record<string, unknown>, extra?: { at?: number; pending?: boolean }) => ({
+      cid: { toString: () => `bafyreia${String(++seq).padStart(50, "a")}`, compare: () => 0 },
+      header: { type, by, key, at: extra?.at ?? 10_000 + seq, to: G1_CITY },
+      body,
+      pending: extra?.pending === true,
+    });
+
+    const records = [
+      rec("arc/article", LIN, "walk:en", {
+        kind: "article",
+        work: "walk",
+        title: "Walking Home",
+        about: "English excerpt",
+        lang: "en",
+        file: "bafy-walk-en",
+        size: 500,
+        creator: [{ did: LIN, name: "Lin", roleName: "Author" }],
+      }),
+      rec("arc/article", LIN, "walk:zh-Hans", {
+        kind: "article",
+        work: "walk",
+        title: "山中归途",
+        about: "简中摘要",
+        lang: "zh-Hans",
+        file: "bafy-walk-hans",
+        size: 520,
+        creator: [{ did: LIN, name: "Lin", roleName: "Author" }],
+      }),
+      rec("arc/article", LIN, "walk:zh-Hant", {
+        kind: "article",
+        work: "walk",
+        title: "山中歸途",
+        about: "繁中摘要",
+        lang: "zh-Hant",
+        file: "bafy-walk-hant",
+        size: 530,
+        creator: [{ did: LIN, name: "Lin", roleName: "Author" }],
+      }),
+      rec("arc/article", LIN, "cjk:zh-Hans", {
+        kind: "article",
+        work: "cjk",
+        title: "山中来信",
+        about: "纯中文",
+        lang: "zh-Hans",
+        file: "bafy-cjk",
+        size: 400,
+        creator: [{ did: LIN, name: "Lin", roleName: "Author" }],
+      }),
+      rec("arc/article", CLAIMANT, "seated:en", {
+        kind: "article",
+        work: "seated",
+        title: "Claimed Seat Essay",
+        about: "Written via seat",
+        lang: "en",
+        file: "bafy-seat",
+        size: 410,
+        creator: [{ did: SEAT, name: "Claimant", roleName: "Author" }],
+      }),
+      rec("arc/article", G1_COORDINATOR, "coord-seated:en", {
+        kind: "article",
+        work: "coord-seated",
+        title: "Coordinator Uploaded Seat Essay",
+        about: "Uploaded on behalf of seat",
+        lang: "en",
+        file: "bafy-coord-seat",
+        size: 415,
+        creator: [{ did: SEAT, name: "Claimant", roleName: "Author" }],
+      }),
+      rec("arc/article", LIN, "coauth:en", {
+        kind: "article",
+        work: "coauth",
+        title: "Coauthored Piece",
+        lang: "en",
+        file: "bafy-coauth",
+        size: 450,
+        creator: [
+          { did: LIN, name: "Lin", roleName: "Author" },
+          { did: MEI, name: "Mei", roleName: "Author" },
+        ],
+      }),
+      rec("arc/article", LIN, "hidden-work:en", {
+        kind: "article",
+        work: "hidden-work",
+        title: "Withdrawn Essay",
+        lang: "en",
+        file: "bafy-hidden",
+        size: 400,
+        creator: [{ did: LIN, name: "Lin", roleName: "Author" }],
+      }),
+      rec("arc/mark", LIN, "work:hidden-work", { to: "hide" }, { at: 20_000 }),
+      rec("arc/article", LIN, "reopened-work:en", {
+        kind: "article",
+        work: "reopened-work",
+        title: "Reopened Essay",
+        lang: "en",
+        file: "bafy-reopened",
+        size: 400,
+        creator: [{ did: LIN, name: "Lin", roleName: "Author" }],
+      }),
+      rec("arc/mark", LIN, `${LIN}~reopened-work:en`, { to: "hide" }, { at: 20_100 }),
+      rec("arc/mark", LIN, "work:reopened-work", { to: "open" }, { at: 20_200 }),
+      rec(
+        "arc/article",
+        LIN,
+        "pending-work:en",
+        {
+          kind: "article",
+          work: "pending-work",
+          title: "Pending Essay",
+          lang: "en",
+          file: "bafy-pending",
+          size: 400,
+          creator: [{ did: LIN, roleName: "Author" }],
+        },
+        { pending: true },
+      ),
+      rec("arc/article", LIN, "private-work:en", {
+        kind: "article",
+        work: "private-work",
+        title: "Private Essay",
+        private: true,
+        lang: "en",
+        file: "bafy-private",
+        size: 400,
+        creator: [{ did: LIN, roleName: "Author" }],
+      }),
+      rec("arc/article", GUEST, "guest-work:en", {
+        kind: "article",
+        work: "guest-work",
+        title: "Unapproved Guest Essay",
+        lang: "en",
+        file: "bafy-guest",
+        size: 400,
+        creator: [{ did: GUEST, roleName: "Author" }],
+      }),
+      rec("arc/article", LIN, "unreadable-work:en", {
+        kind: "article",
+        work: "unreadable-work",
+        title: "Unreadable Essay",
+        lang: "en",
+        file: "bafy-missing-blob",
+        size: 400,
+        creator: [{ did: LIN, roleName: "Author" }],
+      }),
+      rec("arc/article", LIN, "recap-item:en", {
+        kind: "recap",
+        work: "recap-item",
+        title: "Talk Recap",
+        lang: "en",
+        file: "bafy-recap",
+        size: 400,
+        creator: [{ did: SPEAKER, roleName: "Speaker" }],
+      }),
+      rec("arc/item", LIN, "raw-text", { kind: "text", title: "Raw Text", text: "Hello" }),
+      rec("arc/file", LIN, "raw-pdf", {
+        kind: "file",
+        title: "Slides PDF",
+        file: { cid: "bafy-pdf", type: "application/pdf", size: 900 },
+      }),
+    ] as unknown as Parameters<typeof archiveArticlesFromHeld>[0];
+
+    const unit = archiveMaterialsUnit(G1_CITY, "g1.matrix", true);
+    const { archiveMaterials } = checkUnit(unit, records).resolve(g1City, undefined, { publicOnly: true });
+
+    const activeLinSite = inspectGardenSiteRoutes({
+      did: LIN,
+      handle: "lin",
+      index: { kind: "static", files: { "/index.html": { hash: "h", mime: "text/html", size: 10 } } },
+    });
+    const activeClaimantSite = inspectGardenSiteRoutes({
+      did: CLAIMANT,
+      handle: "claimant",
+      index: { kind: "garden", root: "home", pages: ["home"] },
+    });
+
+    const resolved = resolvePublicOriginalArticles(archiveMaterials, {
+      city: g1City,
+      siteOfDid: (did: string) => (did === LIN ? activeLinSite : did === CLAIMANT ? activeClaimantSite : undefined),
+      isReadableBlob: (cid: string) => cid !== "bafy-missing-blob",
+    });
+
+    expect(resolved.map((r) => r.workRef).sort()).toEqual([
+      "work:cjk",
+      "work:coauth",
+      "work:coord-seated",
+      "work:reopened-work",
+      "work:seated",
+      "work:walk",
+    ]);
+
+    const walk = resolved.find((r) => r.workRef === "work:walk");
+    expect(walk?.primaryHandle).toBe("lin");
+    expect(String(walk?.primaryPath)).toMatch(/^\/@lin\/articles\/walking-home-[0-9a-f]{10,}$/);
+    expect(String(walk?.archivePath)).toMatch(/^\/archive\/b\/walking-home-[0-9a-f]{10,}$/);
+    const editions = (walk?.editions ?? []) as Array<Record<string, unknown>>;
+    expect(editions.map((e) => [e.lang, e.primaryPath])).toEqual([
+      ["en", walk?.primaryPath],
+      ["zh-Hans", `${String(walk?.primaryPath)}?article=zh-Hans`],
+      ["zh-Hant", `${String(walk?.primaryPath)}?article=zh-Hant`],
+    ]);
+
+    const cjk = resolved.find((r) => r.workRef === "work:cjk");
+    expect(String(cjk?.articleSlug)).toMatch(/^[0-9a-f]{10,}$/);
+    expect(cjk?.primaryPath).toBe(`/@lin/articles/${String(cjk?.articleSlug)}`);
+
+    const oldSlug = String(walk?.articleSlug);
+    expect(resolvePublicOriginalArticleSlug(oldSlug, resolved)?.workRef).toBe("work:walk");
+    expect(resolvePublicOriginalArticleSlug(`renamed-title-${String(walk?.shortCode)}`, resolved)?.workRef).toBe("work:walk");
+
+    const seated = resolved.find((r) => r.workRef === "work:seated");
+    expect(seated?.authorDids).toEqual([CLAIMANT]);
+    expect(seated?.primaryHandle).toBe("claimant");
+
+    const coordSeated = resolved.find((r) => r.workRef === "work:coord-seated");
+    expect(coordSeated?.authorDids).toEqual([CLAIMANT]);
+    expect(coordSeated?.primaryHandle).toBeUndefined();
+    expect(coordSeated?.primaryPath).toBe(coordSeated?.archivePath);
+
+    const coauth = resolved.find((r) => r.workRef === "work:coauth");
+    expect(coauth?.authorDids).toEqual([LIN, MEI]);
+    expect(coauth?.primaryHandle).toBeUndefined();
+    expect(coauth?.primaryPath).toBe(coauth?.archivePath);
+
+    const walkSlug = String(walk?.articleSlug);
+    for (const conflictSite of [
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "garden", off: true } }),
+      undefined,
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { "/articles": {} } } }),
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { "/articles.html": {} } } }),
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { "/articles/index.html": {} } } }),
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { [`/articles/${walkSlug}`]: {} } } }),
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { [`/articles/${walkSlug}.html`]: {} } } }),
+      inspectGardenSiteRoutes({
+        did: LIN,
+        handle: "lin",
+        index: { kind: "static", files: { [`/articles/${walkSlug}/index.html`]: {} } },
+      }),
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "garden", pages: ["home", "articles"] } }),
+    ]) {
+      const afterConflict = resolvePublicOriginalArticles(archiveMaterials, {
+        city: g1City,
+        siteOfDid: (did: string) => (did === LIN ? conflictSite : undefined),
+        isReadableBlob: (cid: string) => cid !== "bafy-missing-blob",
+      });
+      const fallbackWalk = afterConflict.find((r) => r.workRef === "work:walk");
+      expect(fallbackWalk?.primaryHandle).toBeUndefined();
+      expect(fallbackWalk?.primaryPath).toBe(fallbackWalk?.archivePath);
+      expect(afterConflict.some((r) => r.workRef === "work:hidden-work")).toBe(false);
+    }
+  });
 });

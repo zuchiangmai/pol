@@ -27,11 +27,13 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   }
 }
 
-type Page = Pick<PlazaProps, "t" | "useFile" | "useName" | "renderSlot" | "readArticle" | "readSlideBytes">;
+type Page = Pick<PlazaProps, "t" | "useFile" | "useName" | "renderSlot" | "readArticle" | "readSlideBytes"> &
+  Partial<Pick<PlazaProps, "go" | "usePanelInfo">>;
 interface ReaderProps {
   readonly work: PlazaWork;
   readonly event: ShowcaseEvent | undefined;
   readonly page: Page;
+  readonly workPath?: string;
   readonly onEvent: () => void;
 }
 
@@ -92,11 +94,27 @@ function creditRole(role: string | undefined, t: Page["t"]): string {
   }
 }
 
-function Credit({ person, page: { useName, t } }: { person: Creator; page: Page }): ReactNode {
+function Credit({ person, handle, page: { useName, go, t } }: { person: Creator; handle?: string | undefined; page: Page }): ReactNode {
   const name = useName(person.did ?? "");
+  const label = person.name || name;
+  const href = handle ? `/@${handle}` : undefined;
   return (
     <div className="pz-credit">
-      <b dir="auto">{person.name || name}</b>
+      {href ? (
+        <a
+          href={href}
+          onClick={(e) => {
+            if (go && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+              e.preventDefault();
+              go(href);
+            }
+          }}
+        >
+          <b dir="auto">{label}</b>
+        </a>
+      ) : (
+        <b dir="auto">{label}</b>
+      )}
       <small dir="auto">{creditRole(person.roleName, t)}</small>
     </div>
   );
@@ -403,11 +421,23 @@ function Media({ work, page: { useFile, t }, retry }: Pick<ReaderProps, "work" |
   return <Photo url={url} title={work.title || t("Photo")} t={t} onError={() => setFailed(true)} />;
 }
 
-export function WorkReader({ work, event, page, onEvent }: ReaderProps): ReactNode {
-  const { t, renderSlot, readArticle } = page;
+type UsePanelSearch = (sel: (info: { readonly search: string }) => string) => string;
+const useFallbackPanelSearch: UsePanelSearch = (sel) => sel({ search: "" });
+
+export function WorkReader({ work, event, page, workPath, onEvent }: ReaderProps): ReactNode {
+  const { t, renderSlot, readArticle, go, usePanelInfo } = page;
+  const usePanelSearch: UsePanelSearch = usePanelInfo ?? useFallbackPanelSearch;
+  const panelSearch = usePanelSearch(({ search }) => search);
+  const requestedLang = useMemo(() => (panelSearch ? (new URLSearchParams(panelSearch).get("article")?.trim() ?? "") : ""), [panelSearch]);
   const [picked, setPicked] = useState<{ id: string; key: string }>();
   const [attempt, setAttempt] = useState(0);
-  const edition = (picked?.id === work.id ? work.editions?.find((v) => v.key === picked.key) : undefined) ?? editionOf(work, lang());
+  const defaultEdition = useMemo(() => editionOf(work, "en") ?? work.editions?.[0], [work]);
+  const urlEdition = useMemo(
+    () => (requestedLang ? work.editions?.find((v) => v.key === requestedLang || v.lang === requestedLang) : undefined),
+    [requestedLang, work.editions],
+  );
+  const edition =
+    (picked?.id === work.id ? work.editions?.find((v) => v.key === picked.key) : undefined) ?? urlEdition ?? editionOf(work, lang());
   const credits = edition ?? work;
   const kind =
     work.kind === "recap" ? t("Recap") : work.kind === "article" ? t("Article") : work.kind === "video" ? t("Video") : t("Photo");
@@ -438,10 +468,23 @@ export function WorkReader({ work, event, page, onEvent }: ReaderProps): ReactNo
   const currentManuscript = direct && loaded?.key === requestKey ? loaded.manuscript : undefined;
   const directHeading = currentManuscript?.title || title;
 
+  const personalPrimaryHref = useMemo(() => {
+    if (work.kind !== "article" || !work.primaryPath?.startsWith("/@")) return undefined;
+    if (edition && defaultEdition && edition.key !== defaultEdition.key && edition.lang) {
+      return `${work.primaryPath}?article=${encodeURIComponent(edition.lang)}`;
+    }
+    return work.primaryPath;
+  }, [work.kind, work.primaryPath, edition, defaultEdition]);
+
   const byline = (
     <>
       {credits.creator?.map((person) => (
-        <Credit key={JSON.stringify(person)} person={person} page={page} />
+        <Credit
+          key={JSON.stringify(person)}
+          person={person}
+          handle={person.did ? work.creatorHandles?.[person.did] : undefined}
+          page={page}
+        />
       ))}
       {credits.creditText ? <small dir="auto">{credits.creditText}</small> : null}
       {!article && !credits.creator?.length && !credits.creditText ? <small>{t("Not credited")}</small> : null}
@@ -472,6 +515,21 @@ export function WorkReader({ work, event, page, onEvent }: ReaderProps): ReactNo
         <div className="pz-dateline">
           {article ? byline : null}
           <time>{fmt.dateTime(work.at, { year: "numeric", month: "short", day: "numeric" })}</time>
+          {personalPrimaryHref ? (
+            <a
+              className="pz-primary-link"
+              data-primary-article-link
+              href={personalPrimaryHref}
+              onClick={(e) => {
+                if (go && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  go(personalPrimaryHref);
+                }
+              }}
+            >
+              {`@${work.primaryHandle ?? personalPrimaryHref.split("/")[1]?.replace(/^@/, "") ?? ""}`}
+            </a>
+          ) : null}
           {article || title === kind ? null : <span>{kind}</span>}
         </div>
         {article ? null : related}
@@ -486,7 +544,16 @@ export function WorkReader({ work, event, page, onEvent }: ReaderProps): ReactNo
                   key={v.key}
                   lang={v.lang || undefined}
                   aria-pressed={edition?.key === v.key}
-                  onClick={() => setPicked({ id: work.id, key: v.key })}
+                  onClick={() => {
+                    setPicked({ id: work.id, key: v.key });
+                    if (go && workPath) {
+                      const nextPath =
+                        defaultEdition && v.key !== defaultEdition.key && v.lang
+                          ? `${workPath}?article=${encodeURIComponent(v.lang)}`
+                          : workPath;
+                      go(nextPath, { replace: true });
+                    }
+                  }}
                 >
                   {v.lang ? fmt.language(v.lang) : t("Original")}
                 </button>

@@ -9,6 +9,7 @@ export * from "./manuscript.ts";
 export * from "./materials.ts";
 export * from "./post.ts";
 export * from "./presentation.ts";
+export * from "./public-articles.ts";
 export * from "./public-events.ts";
 export * from "./recap.ts";
 export * from "./seat.ts";

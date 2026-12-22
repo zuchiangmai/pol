@@ -854,3 +854,160 @@ test("Recap preview and full manuscript expose the subtitle without replacing th
   expect(parseArticleManuscript(data)).toMatchObject(intro);
   expect(parseArticlePreview(data)).toMatchObject({ title: intro.title, subtitle: intro.subtitle, excerpt: intro.lead });
 });
+
+test.each([false, true])(
+  "G3 Plaza resolves primaryPath to /@<handle>/articles/<slug> for eligible sole-author original Articles and falls back to /archive/b/<slug> on co-authored, closed, conflicting, or revoked sites (Archive mounted = %s)",
+  async (shared) => {
+    const lin = "did:web:lin.example";
+    const mei = "did:web:mei.example";
+    const visitor = "did:web:guestwriter.example";
+    const { device, works } = open(shared, [lin, mei, visitor]);
+    const enc = new TextEncoder();
+    const putBlob = (cid: string, title: string) => {
+      const bytes = enc.encode(
+        JSON.stringify({ lang: "en", title, sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: `${title} body.` }] }] }),
+      );
+      device.files.set(cid, { bytes, type: "application/json", state: "sent" });
+      return bytes.byteLength;
+    };
+
+    device.seed(lin, { type: "garden/name", key: "lin", to: city, at: now - 80, body: {} });
+    device.seed(lin, {
+      type: "site/index",
+      key: "site",
+      to: city,
+      at: now - 79,
+      body: { kind: "static", files: { "/index.html": { hash: "h1", mime: "text/html", size: 12 } } },
+    });
+    device.seed(mei, { type: "garden/name", key: "mei", to: city, at: now - 78, body: {} });
+    device.seed(mei, {
+      type: "site/index",
+      key: "site",
+      to: city,
+      at: now - 77,
+      body: {
+        kind: "static",
+        files: {
+          "/index.html": { hash: "h2", mime: "text/html", size: 12 },
+          "/articles/index.html": { hash: "h3", mime: "text/html", size: 12 },
+        },
+      },
+    });
+    device.seed(visitor, { type: "garden/name", key: "guestwriter", to: city, at: now - 76, body: {} });
+    device.seed(visitor, {
+      type: "site/index",
+      key: "site",
+      to: city,
+      at: now - 75,
+      body: { kind: "garden", root: "home", pages: ["home"] },
+    });
+
+    const soloSize = putBlob("solo-cid", "River Field Notes");
+    device.seed(lin, {
+      type: "arc/article",
+      key: "river-notes:en",
+      to: city,
+      at: now - 30,
+      body: {
+        kind: "article",
+        work: "river-notes",
+        title: "River Field Notes",
+        lang: "en",
+        file: "solo-cid",
+        size: soloSize,
+        creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+      },
+    });
+
+    const jointSize = putBlob("joint-cid", "Shared Basin Study");
+    device.seed(lin, {
+      type: "arc/article",
+      key: "basin-study:en",
+      to: city,
+      at: now - 25,
+      body: {
+        kind: "article",
+        work: "basin-study",
+        title: "Shared Basin Study",
+        lang: "en",
+        file: "joint-cid",
+        size: jointSize,
+        creator: [
+          { did: lin, name: "Lin", roleName: "Author" },
+          { did: mei, name: "Mei", roleName: "Author" },
+        ],
+      },
+    });
+
+    const conflictSize = putBlob("conflict-cid", "Mei Static Conflict Essay");
+    device.seed(mei, {
+      type: "arc/article",
+      key: "mei-essay:en",
+      to: city,
+      at: now - 20,
+      body: {
+        kind: "article",
+        work: "mei-essay",
+        title: "Mei Static Conflict Essay",
+        lang: "en",
+        file: "conflict-cid",
+        size: conflictSize,
+        creator: [{ did: mei, name: "Mei", roleName: "Author" }],
+      },
+    });
+
+    device.seed(host, {
+      type: "arc/intake",
+      key: visitor,
+      to: city,
+      at: now - 70,
+      body: { on: true },
+    });
+    const visitorSize = putBlob("visitor-cid", "Guest Dispatch");
+    device.seed(visitor, {
+      type: "arc/article",
+      key: "guest-dispatch:en",
+      to: city,
+      at: now - 15,
+      body: {
+        kind: "article",
+        work: "guest-dispatch",
+        title: "Guest Dispatch",
+        lang: "en",
+        file: "visitor-cid",
+        size: visitorSize,
+        creator: [{ did: visitor, name: "Guest", roleName: "Author" }],
+      },
+    });
+    device.seed(host, {
+      type: "arc/mark",
+      key: `${visitor}~guest-dispatch:en`,
+      to: city,
+      at: now - 14,
+      body: { to: "open" },
+    });
+
+    await device.settle();
+
+    const snap1 = works() ?? [];
+    const solo = snap1.find((w) => w.title === "River Field Notes");
+    const joint = snap1.find((w) => w.title === "Shared Basin Study");
+    const conflict = snap1.find((w) => w.title === "Mei Static Conflict Essay");
+    const guest = snap1.find((w) => w.title === "Guest Dispatch");
+    expect(solo?.primaryPath).toMatch(/^\/@lin\/articles\/river-field-notes-/);
+    expect(solo?.creatorHandles).toEqual({ [lin]: "lin" });
+    expect(joint?.primaryPath).toMatch(/^\/archive\/b\/shared-basin-study-/);
+    expect(joint?.creatorHandles).toEqual({ [lin]: "lin", [mei]: "mei" });
+    expect(conflict?.primaryPath).toMatch(/^\/archive\/b\/mei-static-conflict-essay-/);
+    expect(guest?.primaryPath).toMatch(/^\/@guestwriter\/articles\/guest-dispatch-/);
+
+    device.seed(host, { type: "garden/revoke", key: visitor, to: city, at: now - 6, body: {} });
+    device.seed(lin, { type: "site/index", key: "site", to: city, at: now - 5, body: { kind: "static", off: true } });
+    await device.settle();
+    const snap2 = works() ?? [];
+    const soloAfterOff = snap2.find((w) => w.title === "River Field Notes");
+    const guestAfterRevoke = snap2.find((w) => w.title === "Guest Dispatch");
+    expect(soloAfterOff?.primaryPath).toMatch(/^\/archive\/b\/river-field-notes-/);
+    expect(guestAfterRevoke?.primaryPath).toMatch(/^\/archive\/b\/guest-dispatch-/);
+  },
+);

@@ -1,10 +1,24 @@
-import { claimCode, personSlug, SEAT_ASSIGN_TYPE, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatLock, unwrapOutcome } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  claimCode,
+  personSlug,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  unwrapOutcome,
+} from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
-import { INVITE_TYPE, sha256 } from "@pol/zu";
+import { INVITE_TYPE, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
+import * as archive from "../../archive/src/index.ts";
+import type { ArchiveModel } from "../../archive/src/model.ts";
 import { gardenCommands } from "../src/commands.ts";
 import * as garden from "../src/index.ts";
+import { htmlToManuscript, manuscriptToHtml } from "../src/manuscript-html.ts";
 import type { GardenModel } from "../src/model.ts";
+import { createStudioArticleDraft } from "../src/static-baker.ts";
 import { writeZip } from "../src/zip-archive.ts";
 
 const CITY = "did:zu:city";
@@ -639,4 +653,360 @@ test("garden open, loadTapeQuotes, list, and show enforce ret schemas and cursor
   }
 
   device.dispose();
+});
+
+const SAMPLE_PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 3, 32, 0, 0, 1, 144, 8, 2, 0, 0, 0]);
+
+test("htmlToManuscript and manuscriptToHtml round-trip all supported Studio formatting losslessly and reject lossy HTML", () => {
+  const imageMap = new Map([
+    [
+      "/assets/diagram.png",
+      {
+        cid: "bafkreidiagramcid",
+        mime: "image/png",
+        size: SAMPLE_PNG.byteLength,
+        bytes: SAMPLE_PNG,
+        w: 800,
+        h: 400,
+        photo: "photo-diagram",
+        title: "Diagram",
+      },
+    ],
+  ]);
+
+  const richHtml = [
+    '<p>Opening prose with <strong>bold emphasis</strong> and an <a href="https://zuzalu.city/docs">inline link</a> before any section.</p>',
+    "<p><em>An editorial note rendered as a whole italic paragraph.</em></p>",
+    "<h2>First Section</h2>",
+    "<h3>Subheading Inside Section</h3>",
+    '<ul><li><p>First bullet with <strong>bold</strong></p></li><li><p>Second bullet with <a href="https://example.org/a">link</a></p></li></ul>',
+    "<ol><li><p>Step one</p></li><li><p>Step two</p></li></ol>",
+    '<blockquote data-cite="Ada Lovelace, Notes"><p>The Analytical Engine weaves <strong>algebraic</strong> patterns.</p></blockquote>',
+    '<figure><img src="/assets/diagram.png" alt="Three-tier protocol diagram"><figcaption>Figure 1: <strong>Local-first</strong> storage <a href="https://example.org/spec">spec</a></figcaption></figure>',
+  ].join("");
+
+  const first = htmlToManuscript({
+    title: "Designing Durable Publications",
+    summary: "A concise lead summary for readers and feeds.",
+    html: richHtml,
+    resolveImage: (src) => imageMap.get(src),
+  });
+  expect(first.ok).toBe(true);
+  if (!first.ok) return;
+
+  expect(first.manuscript.title).toBe("Designing Durable Publications");
+  expect(first.manuscript.lead).toBe("A concise lead summary for readers and feeds.");
+  expect(first.manuscript.sections).toHaveLength(2);
+  expect(first.manuscript.sections[0]?.title).toBeUndefined();
+  expect(first.manuscript.sections[0]?.paragraphs[0]).toMatchObject({
+    text: "Opening prose with bold emphasis and an inline link before any section.",
+    marks: [[19, 32]],
+    links: [{ start: 40, end: 51, href: "https://zuzalu.city/docs" }],
+  });
+  expect(first.manuscript.sections[0]?.paragraphs[1]).toMatchObject({
+    kind: "note",
+    text: "An editorial note rendered as a whole italic paragraph.",
+  });
+  expect(first.manuscript.sections[1]?.title).toBe("First Section");
+  expect(first.manuscript.sections[1]?.paragraphs.map((p) => p.kind ?? "para")).toEqual([
+    "sub",
+    "point",
+    "point",
+    "step",
+    "step",
+    "quote",
+    "figure",
+  ]);
+  expect(first.manuscript.sections[1]?.paragraphs[5]).toMatchObject({
+    kind: "quote",
+    text: "The Analytical Engine weaves algebraic patterns.",
+    marks: [[29, 38]],
+    cite: "Ada Lovelace, Notes",
+  });
+  expect(first.manuscript.sections[1]?.paragraphs[6]).toMatchObject({
+    kind: "figure",
+    photo: "photo-diagram",
+    cid: "bafkreidiagramcid",
+    mime: "image/png",
+    w: 800,
+    h: 400,
+    alt: "Three-tier protocol diagram",
+    text: "Figure 1: Local-first storage spec",
+    marks: [[10, 21]],
+    links: [{ start: 30, end: 34, href: "https://example.org/spec" }],
+  });
+
+  const roundTrippedHtml = manuscriptToHtml(first.manuscript, (p) => (p.cid === "bafkreidiagramcid" ? "/assets/diagram.png" : undefined));
+  const second = htmlToManuscript({
+    title: roundTrippedHtml.title,
+    summary: roundTrippedHtml.summary,
+    html: roundTrippedHtml.html,
+    resolveImage: (src) => imageMap.get(src),
+  });
+  expect(second).toEqual(first);
+
+  const lossyCases: ReadonlyArray<readonly [string, string]> = [
+    ["code block", "<pre><code>const x = 1;</code></pre>"],
+    ["inline code", "<p>Run <code>npm test</code> first.</p>"],
+    ["partial inline italic", "<p>Only <em>one word</em> is italic.</p>"],
+    ["strikethrough", "<p>Old <s>price</s> text.</p>"],
+    ["horizontal rule", "<p>Before</p><hr><p>After</p>"],
+    ["table", "<table><tr><td>Cell</td></tr></table>"],
+    ["nested list", "<ul><li><p>Outer</p><ul><li><p>Inner</p></li></ul></li></ul>"],
+    ["external image", '<p>Intro</p><img src="https://cdn.example.org/unhosted.png" alt="External">'],
+    ["overlong paragraph", `<p>${"a".repeat(4001)}</p>`],
+    ["overlong heading", `<h2>${"h".repeat(201)}</h2><p>Body</p>`],
+  ];
+  for (const [label, html] of lossyCases) {
+    const res = htmlToManuscript({
+      title: "Valid Title",
+      summary: "Valid summary.",
+      html,
+      resolveImage: (src) => imageMap.get(src),
+    });
+    expect(res.ok, `Expected loss gate to block ${label}`).toBe(false);
+    if (!res.ok) expect(res.problems[0]?.length).toBeGreaterThan(5);
+  }
+});
+
+test("Garden single-article publish enforces site readiness and loss gate, avoids site/index republishes, supports editions, and recovers unpublished articles on a second device", async () => {
+  const authorDid = "did:web:ada.example";
+  let siteIndexWrites = 0;
+  let archiveDevice!: ReturnType<typeof start>;
+  const bus = {
+    async listApps() {
+      return [];
+    },
+    async describeApp() {
+      return undefined;
+    },
+    async invoke(app: string, command: string, args: Readonly<Record<string, unknown>>) {
+      if (app !== "archive") throw new Error(`Unexpected app ${app}`);
+      const cmds = archiveDevice.model<ArchiveModel>("archive").commands as unknown as Record<
+        string,
+        { run: (a: Readonly<Record<string, unknown>>) => Promise<unknown> }
+      >;
+      const spec = cmds[command];
+      if (!spec) throw new Error(`Missing archive command ${command}`);
+      archiveDevice.tick(1000);
+      const out = (await spec.run(args)) as { ok: boolean; data?: Record<string, unknown>; error?: unknown };
+      for (const type of ["arc/article", "arc/file", "arc/mark", "arc/sharer"] as const) {
+        for (const rec of archiveDevice.records(type)) {
+          if (rec.header.body === null) continue;
+          gardenDevice.seed(rec.header.by, {
+            type: rec.header.type,
+            key: rec.header.key,
+            to: rec.header.to ?? CITY,
+            at: Number(rec.header.at),
+            body: rec.body as ValueMap,
+          });
+          const fileCid =
+            rec.header.type === "arc/article"
+              ? (rec.body as { readonly file?: string }).file
+              : rec.header.type === "arc/file"
+                ? (rec.body as { readonly file?: { readonly cid?: string } }).file?.cid
+                : undefined;
+          if (fileCid) {
+            const bytes = await archiveDevice.ctx.files.read(fileCid);
+            if (bytes) await gardenDevice.ctx.files.put(bytes, rec.header.type === "arc/article" ? "application/json" : "image/png");
+          }
+        }
+      }
+      await gardenDevice.settle();
+      return out as ActionOutcome<unknown>;
+    },
+  };
+
+  archiveDevice = start(archive, { me: authorDid, city: CITY, residents: [authorDid], now: 1_750_000_000_000 });
+  const gardenDevice = start(garden, {
+    me: authorDid,
+    city: CITY,
+    residents: [authorDid],
+    now: 1_750_000_000_000,
+    commandBus: bus,
+  });
+  try {
+    const model = gardenDevice.model<GardenModel>("garden");
+    const cmds = model.commands as unknown as Record<
+      string,
+      {
+        run: (
+          args: Record<string, unknown>,
+        ) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
+      }
+    >;
+    expect(cmds.publishArticle).toBeDefined();
+    expect(cmds.unpublishArticle).toBeDefined();
+    expect(cmds.republishArticle).toBeDefined();
+    expect(cmds.loadArticleEdition).toBeDefined();
+    if (!cmds.publishArticle || !cmds.unpublishArticle || !cmds.republishArticle || !cmds.loadArticleEdition) return;
+
+    const draft = {
+      ...createStudioArticleDraft({ id: "draft-1", now: 1_750_000_000_000 }),
+      title: "Civic Gardens",
+      summary: "How personal sites host durable articles.",
+      html: "<h2>Opening</h2><p>First published paragraph.</p>",
+    };
+    await model.changeStudio((cur) => ({ ...cur, articles: [draft] }));
+    expect(gardenDevice.records("site/index")).toHaveLength(0);
+    expect(archiveDevice.records("arc/article")).toHaveLength(0);
+
+    const noSite = await cmds.publishArticle.run({ articleId: "draft-1" });
+    expect(noSite).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(gardenDevice.records("site/index")).toHaveLength(0);
+    expect(archiveDevice.records("arc/article")).toHaveLength(0);
+
+    await unwrapOutcome(model.commands.takeName.run({ name: "ada" }));
+    await unwrapOutcome(model.commands.publish.run({ mode: "studio" }));
+    siteIndexWrites = gardenDevice.records("site/index").length;
+    expect(siteIndexWrites).toBe(1);
+
+    await model.changeStudio((cur) => ({
+      ...cur,
+      articles: cur.articles.map((a) => (a.id === "draft-1" ? { ...a, html: "<pre><code>unsupported()</code></pre>" } : a)),
+    }));
+    const blockedByLoss = await cmds.publishArticle.run({ articleId: "draft-1" });
+    expect(blockedByLoss).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(archiveDevice.records("arc/article")).toHaveLength(0);
+    expect(model.sources.studio.getSnapshot().articles[0]?.html).toBe("<pre><code>unsupported()</code></pre>");
+
+    const uploaded = await unwrapOutcome(model.commands.keepFile.run({ bytes: SAMPLE_PNG, mime: "image/png", studio: true }));
+    const chartPath = uploaded.path ?? "/assets/chart.png";
+    await model.changeStudio((cur) => ({
+      ...cur,
+      articles: cur.articles.map((a) =>
+        a.id === "draft-1"
+          ? {
+              ...a,
+              html: `<h2>Opening</h2><p>First published paragraph.</p><figure><img src="${chartPath}" alt="Growth chart"><figcaption>Chart caption</figcaption></figure>`,
+            }
+          : a,
+      ),
+    }));
+    await archiveDevice.ctx.files.put(SAMPLE_PNG, "image/png");
+
+    const pubEn = await cmds.publishArticle.run({ articleId: "draft-1", lang: "en" });
+    expect(pubEn).toMatchObject({
+      ok: true,
+      data: {
+        lang: "en",
+        status: "published",
+        slug: expect.stringMatching(/^civic-gardens-[0-9a-f]{10}$/),
+        url: expect.stringMatching(/^\/@ada\/articles\/civic-gardens-[0-9a-f]{10}$/),
+      },
+    });
+    expect(gardenDevice.records("site/index")).toHaveLength(siteIndexWrites);
+    const workId = String(pubEn.data?.workId ?? "");
+    const liveSlug = String(pubEn.data?.slug ?? "");
+    expect(workId.startsWith("article-")).toBe(true);
+
+    const reading1 = await model.readPublicationArticle?.(authorDid, "ada", liveSlug, "en");
+    expect(reading1).toMatchObject({ status: "ok", title: "Civic Gardens" });
+    if (reading1?.status === "ok") {
+      expect(reading1.editions.map((e) => e.lang)).toEqual(["en"]);
+    }
+
+    const pubZh = await cmds.publishArticle.run({
+      work: workId,
+      lang: "zh-Hans",
+      title: "公民花园",
+      summary: "个人站点如何承载持久文章。",
+      html: "<h2>开篇</h2><p>第一段中文正文。</p>",
+    });
+    expect(pubZh).toMatchObject({
+      ok: true,
+      data: {
+        workId,
+        lang: "zh-Hans",
+        status: "published",
+        slug: liveSlug,
+        url: `/@ada/articles/${liveSlug}`,
+      },
+    });
+    expect(gardenDevice.records("site/index")).toHaveLength(siteIndexWrites);
+
+    const readingZh = await model.readPublicationArticle?.(authorDid, "ada", liveSlug, "zh-Hans");
+    expect(readingZh).toMatchObject({ status: "ok", title: "公民花园" });
+    if (readingZh?.status === "ok") {
+      expect(readingZh.editions.map((e) => e.lang)).toEqual(["en", "zh-Hans"]);
+    }
+
+    const unpub = await cmds.unpublishArticle.run({ work: workId });
+    expect(unpub).toMatchObject({ ok: true, data: { workId, hidden: true } });
+    expect(archiveDevice.records("arc/mark").at(-1)?.body).toEqual({ to: "hide" });
+    expect(await model.readPublicationArticle?.(authorDid, "ada", liveSlug)).toEqual({ status: "not_found" });
+
+    const deviceB = start(garden, {
+      me: authorDid,
+      city: CITY,
+      residents: [authorDid],
+      now: 1_750_000_050_000,
+      commandBus: {
+        ...bus,
+        async invoke(app, command, args) {
+          const out = await bus.invoke(app, command, args ?? {});
+          for (const rec of archiveDevice.records("arc/mark")) {
+            if (rec.header.body === null) continue;
+            deviceB.seed(rec.header.by, {
+              type: rec.header.type,
+              key: rec.header.key,
+              to: rec.header.to ?? CITY,
+              at: Number(rec.header.at),
+              body: rec.body as ValueMap,
+            });
+          }
+          await deviceB.settle();
+          return out;
+        },
+      },
+    });
+    try {
+      for (const rec of await gardenDevice.ctx.store.query({ to: CITY })) {
+        if (rec.header.body === null) continue;
+        deviceB.seed(rec.header.by, {
+          type: rec.header.type,
+          key: rec.header.key,
+          to: rec.header.to ?? CITY,
+          at: Number(rec.header.at),
+          body: rec.body as ValueMap,
+        });
+      }
+      for (const rec of archiveDevice.records("arc/article")) {
+        const cid = (rec.body as { readonly file?: string }).file;
+        if (cid) {
+          const bytes = await archiveDevice.ctx.files.read(cid);
+          if (bytes) await deviceB.ctx.files.put(bytes, "application/json");
+        }
+      }
+      await deviceB.settle();
+
+      const modelB = deviceB.model<GardenModel>("garden");
+      const cmdsB = modelB.commands as unknown as typeof cmds;
+      const loaded = await cmdsB.loadArticleEdition?.run({ work: workId, lang: "en" });
+      expect(loaded).toMatchObject({
+        ok: true,
+        data: {
+          workId,
+          lang: "en",
+          hidden: true,
+          title: "Civic Gardens",
+          summary: "How personal sites host durable articles.",
+        },
+      });
+      expect(String(loaded?.data?.html ?? "")).toContain("First published paragraph.");
+
+      const repub = await cmdsB.republishArticle?.run({ work: workId });
+      expect(repub).toMatchObject({
+        ok: true,
+        data: { workId, hidden: false, status: "published", url: `/@ada/articles/${liveSlug}` },
+      });
+      const readingOnB = await modelB.readPublicationArticle?.(authorDid, "ada", liveSlug);
+      expect(readingOnB).toMatchObject({ status: "ok", title: "Civic Gardens" });
+    } finally {
+      deviceB.dispose();
+    }
+  } finally {
+    gardenDevice.dispose();
+    archiveDevice.dispose();
+  }
 });

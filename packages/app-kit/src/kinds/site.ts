@@ -144,6 +144,114 @@ const SiteSummaries = record("site/index", IndexSummaryBody);
 /** A name as the city's host takes it (`garden/name`; the site's address `/@name`): 2 to 32 of `a-z`, `0-9` and `-`, not at either end. */
 export const SITE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 
+/** Routing and path-conflict snapshot for one person's Garden site (`/@handle`). */
+export interface GardenSiteRouteInfo {
+  readonly did: string;
+  readonly handle: string;
+  readonly active: boolean;
+  readonly staticPaths?: ReadonlySet<string>;
+  readonly nativePageIds?: ReadonlySet<string>;
+}
+
+/** Extracts active state, static file paths, and native page IDs/slugs from a person's `site/index` and `site/page` records. */
+export function inspectGardenSiteRoutes(options: {
+  readonly did: string;
+  readonly handle?: string | undefined;
+  readonly index?: Readonly<Record<string, unknown>> | undefined;
+  readonly pages?: Iterable<{ readonly key: string; readonly slug?: string | undefined }> | undefined;
+}): GardenSiteRouteInfo {
+  const handle = options.handle?.trim().toLowerCase() ?? "";
+  const validHandle = SITE_NAME.test(handle);
+  const idx = options.index;
+  const active =
+    validHandle &&
+    idx !== undefined &&
+    idx.off !== true &&
+    (idx.kind === "static" || idx.kind === "garden" || typeof idx.root === "string");
+  if (!idx) {
+    return { did: options.did, handle, active: false };
+  }
+  if (idx.kind === "static") {
+    const staticPaths = new Set<string>();
+    if (isValueMap(idx.files)) {
+      for (const [rawPath, entry] of Object.entries(idx.files)) {
+        if (!isValueMap(entry)) continue;
+        const normalized = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+        staticPaths.add(normalized);
+      }
+    }
+    return {
+      did: options.did,
+      handle,
+      active,
+      ...(staticPaths.size > 0 ? { staticPaths } : {}),
+    };
+  }
+  const nativePageIds = new Set<string>();
+  if (Array.isArray(idx.pages)) {
+    const activeKeys = new Set<string>();
+    for (const entry of idx.pages) {
+      if (typeof entry === "string" && entry.trim() !== "") {
+        activeKeys.add(entry.trim());
+        nativePageIds.add(entry.trim().toLowerCase());
+      }
+    }
+    if (typeof idx.root === "string" && idx.root.trim() !== "") {
+      activeKeys.add(idx.root.trim());
+      nativePageIds.add(idx.root.trim().toLowerCase());
+    }
+    if (options.pages) {
+      for (const p of options.pages) {
+        if (!activeKeys.has(p.key)) continue;
+        const slug = p.slug?.trim().toLowerCase();
+        if (slug) nativePageIds.add(slug);
+      }
+    }
+  } else {
+    if (typeof idx.root === "string" && idx.root.trim() !== "") {
+      nativePageIds.add(idx.root.trim().toLowerCase());
+    }
+    if (options.pages) {
+      for (const p of options.pages) {
+        const k = p.key.trim().toLowerCase();
+        if (k) nativePageIds.add(k);
+        const slug = p.slug?.trim().toLowerCase();
+        if (slug) nativePageIds.add(slug);
+      }
+    }
+  }
+  return {
+    did: options.did,
+    handle,
+    active,
+    ...(nativePageIds.size > 0 ? { nativePageIds } : {}),
+  };
+}
+
+/** Returns true when an existing static file or native Garden page occupies `/articles` or `/articles/<articleSlug>`. */
+export function hasGardenArticlesPathConflict(site: GardenSiteRouteInfo, articleSlug?: string): boolean {
+  const paths = site.staticPaths;
+  if (paths) {
+    if (paths.has("/articles") || paths.has("/articles.html") || paths.has("/articles/index.html")) return true;
+    const slug = articleSlug?.trim();
+    if (slug && (paths.has(`/articles/${slug}`) || paths.has(`/articles/${slug}.html`) || paths.has(`/articles/${slug}/index.html`))) {
+      return true;
+    }
+  }
+  const pageIds = site.nativePageIds;
+  if (pageIds) {
+    if (pageIds.has("articles")) return true;
+    const slug = articleSlug?.trim().toLowerCase();
+    if (slug && pageIds.has(`articles/${slug}`)) return true;
+  }
+  return false;
+}
+
+/** Type guard returning true when `site` is active, has a valid handle, and has no `/articles` path collision for `articleSlug`. */
+export function canServeGardenArticlePath(site: GardenSiteRouteInfo | undefined, articleSlug?: string): site is GardenSiteRouteInfo {
+  return Boolean(site && site.active && SITE_NAME.test(site.handle) && !hasGardenArticlesPathConflict(site, articleSlug));
+}
+
 const HANDLE_TOKEN = /^[A-Za-z0-9_.-]{1,64}$/;
 const SAFE_HTTP_URL = /^https?:\/\/[^\s<>"]+$/i;
 const SAFE_MAILTO_URL = /^mailto:([^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+)$/i;
@@ -502,7 +610,7 @@ export function cardsUnit(city: string): Unit<Paths<HeldRecord>, CityCardsSnapsh
       for (const idx of indexes) {
         const did = seats.did(v02.links.did(idx.by));
         if (gardenByDid.has(did)) continue;
-        const active = idx.body.off !== true && (idx.body.kind === "static" || idx.body.root !== undefined);
+        const active = idx.body.off !== true && (idx.body.kind === "static" || idx.body.kind === "garden" || idx.body.root !== undefined);
         gardenByDid.set(did, active);
       }
 

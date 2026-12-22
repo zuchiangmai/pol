@@ -835,3 +835,215 @@ test("Markdown twins, Accept content negotiation, llms.txt, Atom/JSON feeds, age
   }
   expect((await askPage("/", "text/markdown")).status).toBe(404);
 });
+
+test("/@handle/articles and /@handle/articles/<slug> forward ?article=<lang>, emit published/modified times, render browser <noscript> and crawler bodyHtml, serve .md twins, and return 404 when missing", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await card({ name: "Harbor Commons", tagline: "Open port", about: "Public talks and research." });
+
+  const seen: Array<{ readonly path: string; readonly lang?: string }> = [];
+  host?.ctx.on("head/preview", async (reqPath, options) => {
+    seen.push({ path: reqPath, ...(options?.lang ? { lang: options.lang } : {}) });
+    if (reqPath === "/@lin/articles") {
+      return {
+        author: "Lin",
+        canonicalPath: "/@lin/articles",
+        markdownPath: "/@lin/articles.md",
+        feedPath: "/@lin/feed.xml?scope=articles",
+        title: "Articles · Lin",
+        description: "Original articles by Lin.",
+        article: false,
+        noscript: true,
+        bodyHtml: '<h1>Articles</h1><ul><li><a href="/@lin/articles/walking-home-7a3c812fd0">Walking Home</a></li></ul>',
+        markdown:
+          '---\ntitle: "Articles · Lin"\nurl: "https://city.test/@lin/articles"\nlanguage: "en"\nauthor: "Lin"\n---\n\n# Articles\n',
+      };
+    }
+    if (reqPath === "/@lin/articles/walking-home-7a3c812fd0") {
+      const zh = options?.lang === "zh-Hans";
+      return {
+        author: "Lin",
+        canonicalPath: zh ? "/@lin/articles/walking-home-7a3c812fd0?article=zh-Hans" : "/@lin/articles/walking-home-7a3c812fd0",
+        markdownPath: zh ? "/@lin/articles/walking-home-7a3c812fd0.md?article=zh-Hans" : "/@lin/articles/walking-home-7a3c812fd0.md",
+        feedPath: "/@lin/feed.xml?scope=articles",
+        lang: zh ? "zh-Hans" : "en",
+        alternates: [
+          { hreflang: "en", path: "/@lin/articles/walking-home-7a3c812fd0" },
+          { hreflang: "zh-Hans", path: "/@lin/articles/walking-home-7a3c812fd0?article=zh-Hans" },
+          { hreflang: "x-default", path: "/@lin/articles/walking-home-7a3c812fd0" },
+        ],
+        title: zh ? "山中归途" : "Walking Home",
+        description: zh ? "山行随笔。" : "Evening walk notes.",
+        article: true,
+        publishedTime: "2026-05-01T10:00:00.000Z",
+        modifiedTime: "2026-05-02T12:00:00.000Z",
+        noscript: true,
+        bodyHtml: zh ? "<h1>山中归途</h1><p>山行随笔。</p>" : "<h1>Walking Home</h1><p>Evening walk notes.</p>",
+        jsonLd: [
+          {
+            "@type": "Article",
+            headline: zh ? "山中归途" : "Walking Home",
+            datePublished: "2026-05-01T10:00:00.000Z",
+            dateModified: "2026-05-02T12:00:00.000Z",
+          },
+        ],
+        markdown: zh
+          ? '---\ntitle: "山中归途"\nurl: "https://city.test/@lin/articles/walking-home-7a3c812fd0?article=zh-Hans"\nlanguage: "zh-Hans"\nauthor: "Lin"\n---\n\n# 山中归途\n'
+          : '---\ntitle: "Walking Home"\nurl: "https://city.test/@lin/articles/walking-home-7a3c812fd0"\nlanguage: "en"\nauthor: "Lin"\n---\n\n# Walking Home\n',
+      };
+    }
+    return undefined;
+  });
+
+  const dirRes = await page("/@lin/articles");
+  expect(dirRes.status).toBe(200);
+  const dirHtml = await dirRes.text();
+  expect(dirHtml).toContain("<title>Articles · Lin</title>");
+  expect(dirHtml).toContain('<link rel="canonical" href="https://city.test/@lin/articles">');
+  expect(dirHtml).toContain('<link rel="alternate" type="application/atom+xml" href="https://city.test/@lin/feed.xml?scope=articles">');
+  expect(dirHtml).toContain('<main id="app"></main>');
+  expect(dirHtml).not.toContain("data-pol-ssr");
+  expect(dirHtml).toContain("<noscript><style>#landing{display:none!important}</style><article><h1>Articles</h1>");
+
+  const zhBrowserRes = await page("/@lin/articles/walking-home-7a3c812fd0?article=zh-Hans");
+  expect(zhBrowserRes.status).toBe(200);
+  expect(seen).toContainEqual({ path: "/@lin/articles/walking-home-7a3c812fd0", lang: "zh-Hans" });
+  const zhBrowserHtml = await zhBrowserRes.text();
+  expect(zhBrowserHtml).toContain('<html lang="zh-Hans">');
+  expect(zhBrowserHtml).toContain("<title>山中归途</title>");
+  expect(zhBrowserHtml).toContain('<meta property="og:type" content="article">');
+  expect(zhBrowserHtml).toContain('<meta property="article:published_time" content="2026-05-01T10:00:00.000Z">');
+  expect(zhBrowserHtml).toContain('<meta property="article:modified_time" content="2026-05-02T12:00:00.000Z">');
+  expect(zhBrowserHtml).toContain('<link rel="canonical" href="https://city.test/@lin/articles/walking-home-7a3c812fd0?article=zh-Hans">');
+  expect(zhBrowserHtml).toContain(
+    '<link rel="alternate" hreflang="x-default" href="https://city.test/@lin/articles/walking-home-7a3c812fd0">',
+  );
+  expect(zhBrowserHtml).toContain('<main id="app"></main>');
+  expect(zhBrowserHtml).not.toContain("data-pol-ssr");
+  expect(zhBrowserHtml).toContain(
+    "<noscript><style>#landing{display:none!important}</style><article><h1>山中归途</h1><p>山行随笔。</p></article></noscript>",
+  );
+
+  const botHtml = await text(
+    page(
+      "/@lin/articles/walking-home-7a3c812fd0?article=zh-Hans",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ),
+  );
+  expect(botHtml).toContain('<article data-pol-ssr="1"><h1>山中归途</h1><p>山行随笔。</p></article>');
+  expect(botHtml).toContain('"dateModified":"2026-05-02T12:00:00.000Z"');
+
+  const askMd = (uri: string, accept?: string) =>
+    fetch(`${origin}/.well-known/pol-head/page`, {
+      headers: { "x-original-uri": uri, ...(accept ? { accept } : {}) },
+    });
+  const dirMdRes = await askMd("/@lin/articles.md");
+  expect(dirMdRes.status).toBe(200);
+  expect(await dirMdRes.text()).toContain("# Articles");
+
+  const zhMdRes = await askMd("/@lin/articles/walking-home-7a3c812fd0.md?article=zh-Hans");
+  expect(zhMdRes.status).toBe(200);
+  expect(await zhMdRes.text()).toContain("# 山中归途");
+
+  for (const missingPath of ["/@lin/articles/no-such-slug", "/@lin/articles/walking-home-7a3c812fd0/extra"]) {
+    const res = await page(missingPath);
+    expect(res.status, missingPath).toBe(404);
+    expect(res.headers.get("x-robots-tag"), missingPath).toBe("noindex");
+    const botRes = await page(missingPath, "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)");
+    expect(botRes.status, `bot ${missingPath}`).toBe(404);
+    expect((await askMd(`${missingPath}.md`)).status, `md ${missingPath}`).toBe(404);
+  }
+});
+
+test("creator feed routes parse ?scope=articles from X-Original-URI, emit distinct self-links/IDs, reject unknown scopes, and pair Atom + JSON Feed auto-discovery", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await card({ name: "Harbor Commons", tagline: "Open port", about: "Public talks and research." });
+
+  const feedCalls: Array<{ readonly handle?: string; readonly scope?: string }> = [];
+  host?.ctx.on("head/feed", async (options) => {
+    feedCalls.push({ ...(options?.handle ? { handle: options.handle } : {}), ...(options?.scope ? { scope: options.scope } : {}) });
+    if (options?.handle !== "lin") return undefined;
+    const articlesOnly = options.scope === "articles";
+    const suffix = articlesOnly ? "?scope=articles" : "";
+    return {
+      id: `https://city.test/@lin${suffix}`,
+      title: articlesOnly ? "Lin · Articles" : "Lin",
+      homePageUrl: articlesOnly ? "https://city.test/@lin/articles" : "https://city.test/@lin",
+      feedXmlUrl: `https://city.test/@lin/feed.xml${suffix}`,
+      feedJsonUrl: `https://city.test/@lin/feed.json${suffix}`,
+      updated: "2026-06-01T12:00:00.000Z",
+      authors: [{ name: "Lin", url: "https://city.test/@lin" }],
+      items: [],
+    };
+  });
+
+  host?.ctx.on("head/preview", async (reqPath) => {
+    if (reqPath === "/@lin") {
+      return {
+        author: "Lin",
+        canonicalPath: "/@lin",
+        markdownPath: "/@lin.md",
+        feedPath: "/@lin/feed.xml",
+        title: "Lin",
+        description: "Notes.",
+        article: false,
+      };
+    }
+    if (reqPath === "/@lin/articles" || reqPath === "/@lin/articles/walking-home-7a3c812fd0") {
+      return {
+        author: "Lin",
+        canonicalPath: reqPath,
+        markdownPath: `${reqPath}.md`,
+        feedPath: "/@lin/feed.xml?scope=articles",
+        title: reqPath.endsWith("/articles") ? "Articles · Lin" : "Walking Home",
+        description: "Notes.",
+        article: !reqPath.endsWith("/articles"),
+      };
+    }
+    return undefined;
+  });
+
+  const combinedXmlRes = await page("/@lin/feed.xml");
+  expect(combinedXmlRes.status).toBe(200);
+  const combinedXml = await combinedXmlRes.text();
+  expect(combinedXml).toContain("<id>https://city.test/@lin</id>");
+  expect(combinedXml).toContain('<link rel="self" type="application/atom+xml" href="https://city.test/@lin/feed.xml"/>');
+  expect(combinedXml).toContain('<link rel="alternate" type="application/feed+json" href="https://city.test/@lin/feed.json"/>');
+
+  const articlesXmlRes = await page("/@lin/feed.xml?scope=articles");
+  expect(articlesXmlRes.status).toBe(200);
+  const articlesXml = await articlesXmlRes.text();
+  expect(articlesXml).toContain("<id>https://city.test/@lin?scope=articles</id>");
+  expect(articlesXml).toContain('<link rel="self" type="application/atom+xml" href="https://city.test/@lin/feed.xml?scope=articles"/>');
+  expect(articlesXml).toContain(
+    '<link rel="alternate" type="application/feed+json" href="https://city.test/@lin/feed.json?scope=articles"/>',
+  );
+
+  const articlesJsonRes = await page("/@lin/feed.json?scope=articles");
+  expect(articlesJsonRes.status).toBe(200);
+  const articlesJson = (await articlesJsonRes.json()) as { feed_url: string; home_page_url: string; title: string };
+  expect(articlesJson.feed_url).toBe("https://city.test/@lin/feed.json?scope=articles");
+  expect(articlesJson.home_page_url).toBe("https://city.test/@lin/articles");
+  expect(articlesJson.title).toBe("Lin · Articles");
+
+  expect(feedCalls).toContainEqual({ handle: "lin" });
+  expect(feedCalls).toContainEqual({ handle: "lin", scope: "articles" });
+
+  expect((await page("/@lin/feed.xml?scope=podcasts")).status).toBe(404);
+  expect((await page("/@lin/feed.json?scope=invalid")).status).toBe(404);
+
+  const homeHtml = await text(page("/@lin"));
+  expect(homeHtml).toContain('<link rel="alternate" type="application/atom+xml" href="https://city.test/@lin/feed.xml">');
+  expect(homeHtml).toContain('<link rel="alternate" type="application/feed+json" href="https://city.test/@lin/feed.json">');
+
+  const dirHtml = await text(page("/@lin/articles"));
+  expect(dirHtml).toContain('<link rel="alternate" type="application/atom+xml" href="https://city.test/@lin/feed.xml?scope=articles">');
+  expect(dirHtml).toContain('<link rel="alternate" type="application/feed+json" href="https://city.test/@lin/feed.json?scope=articles">');
+
+  const artHtml = await text(page("/@lin/articles/walking-home-7a3c812fd0"));
+  expect(artHtml).toContain('<link rel="alternate" type="application/atom+xml" href="https://city.test/@lin/feed.xml?scope=articles">');
+  expect(artHtml).toContain('<link rel="alternate" type="application/feed+json" href="https://city.test/@lin/feed.json?scope=articles">');
+});

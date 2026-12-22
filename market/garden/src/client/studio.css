@@ -416,6 +416,13 @@
   gap: 6px;
 }
 
+fieldset.gs-chip-row {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
 .gs-mini-btn {
   min-height: 28px;
   padding: 3px 10px;

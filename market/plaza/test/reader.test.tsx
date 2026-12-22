@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 
 import { applyLanguages, appWords } from "@pol/locale/words";
-import { standardKit } from "@pol/ui/testing";
+import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { WorkReader } from "../src/client/reader.tsx";
-import type { PlazaWork, ShowcaseEvent } from "../src/model.ts";
+import { initialFilter, type PlazaStoreProps } from "../src/client/store.ts";
+import { WorksPage } from "../src/client/wall.tsx";
+import type { Plaza, PlazaWork, ShowcaseEvent } from "../src/model.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -241,4 +243,159 @@ test("RecapManuscript renders hero cover from work.cover without photos entry, f
 
   expect(box.querySelectorAll('.pz-paper figure[data-cover="true"]')).toHaveLength(0);
   expect(box.querySelectorAll(".pz-paper figure")).toHaveLength(1);
+});
+
+test("G3 Plaza Gallery navigates original Articles top-level to primaryPath while saving WallPosition, preserves /plaza/work/<slug> for Recaps/Photos, and WorkReader links creator handles, syncs ?article=<lang>, and links primaryPath", async () => {
+  const soloArticle: PlazaWork = {
+    id: "work:solo-essay",
+    blockId: "e".repeat(64),
+    kind: "article",
+    title: "Solo River Essay",
+    at: 5000,
+    primaryPath: "/@lin/articles/solo-river-essay-1122334455",
+    primaryHandle: "lin",
+    archivePath: "/archive/b/solo-river-essay-1122334455",
+    creatorHandles: { "did:web:lin.example": "lin" },
+    editions: [
+      {
+        key: "en",
+        lang: "en",
+        cid: "solo-en-cid",
+        title: "Solo River Essay",
+        creator: [{ did: "did:web:lin.example", name: "Lin", roleName: "Author" }],
+      },
+      {
+        key: "zh-Hans",
+        lang: "zh-Hans",
+        cid: "solo-zh-cid",
+        title: "独行河畔",
+        creator: [{ did: "did:web:lin.example", name: "Lin", roleName: "Author" }],
+      },
+    ],
+  };
+  const recapWork: PlazaWork = {
+    id: "work:talk-recap",
+    blockId: "f".repeat(64),
+    kind: "recap",
+    title: "Townhall Recap",
+    at: 4000,
+    editions: [{ key: "en", lang: "en", cid: "recap-cid", title: "Townhall Recap", creator: [{ name: "Speaker A", roleName: "Speaker" }] }],
+  };
+  const plazaSnap: Plaza = {
+    loaded: true,
+    city: { id: "did:zu:city", name: "ZuChiangMai", count: 2, eventsTotal: 1, worksTotal: 2 },
+    config: { mode: "smart", media: "photos", dedup: true, showResidents: true, showSoon: true, showStats: true },
+    coming: [],
+    events: [event],
+    residents: [],
+    works: [soloArticle, recapWork],
+    mine: false,
+  };
+
+  let storeState: Parameters<Parameters<PlazaStoreProps["useStore"]>[0]>[0] = {
+    browse: { filter: initialFilter, position: null },
+    topicFilter: "all",
+    pickSection: "library",
+    pickQuery: "",
+    pickTab: "library",
+    ruleDraft: "",
+  };
+  const selectStore = (<R,>(sel: (s: typeof storeState) => R): R => sel(storeState)) as PlazaStoreProps["useStore"];
+  const actions: PlazaStoreProps["actions"] = {
+    browse(next) {
+      storeState = { ...storeState, browse: next };
+    },
+    setTopicFilter(topicFilter) {
+      storeState = { ...storeState, topicFilter };
+    },
+    setPickSection(pickSection) {
+      storeState = { ...storeState, pickSection };
+    },
+    setPickQuery(pickQuery) {
+      storeState = { ...storeState, pickQuery };
+    },
+    setPickTab(pickTab) {
+      storeState = { ...storeState, pickTab };
+    },
+    setRuleDraft(ruleDraft) {
+      storeState = { ...storeState, ruleDraft };
+    },
+  };
+  const go = vi.fn();
+  const kit = standardKit({ useFile, go });
+  const plazaPageProps = {
+    ...kit,
+    t: appWords("plaza"),
+    sub: "",
+    usePlaza: <R,>(sel: (p: Plaza) => R): R => sel(plazaSnap),
+    useNow: <R,>(sel: (n: number) => R): R => sel(10_000),
+    useStore: selectStore,
+    actions,
+    renderSlot: renderSlot as never,
+    show: vi.fn(),
+    pin: vi.fn(),
+    movePin: vi.fn(),
+    configure: vi.fn(),
+    onEscape: () => () => {},
+  };
+
+  await act(async () => {
+    root.render(<WorksPage {...plazaPageProps} />);
+  });
+
+  const articleTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-article");
+  const recapTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-recap");
+  expect(articleTile?.getAttribute("href")).toBe("/@lin/articles/solo-river-essay-1122334455");
+  expect(recapTile?.getAttribute("href")).toMatch(/^\/plaza\/work\/townhall-recap-/);
+
+  act(() => {
+    articleTile?.click();
+  });
+  expect(storeState.browse.position?.id).toBe("work:solo-essay");
+  expect(go).toHaveBeenCalledWith("/@lin/articles/solo-river-essay-1122334455");
+
+  const readArticle = vi.fn(async (cid: string) => ({
+    title: cid === "solo-zh-cid" ? "独行河畔" : "Solo River Essay",
+    sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: cid === "solo-zh-cid" ? "中文段落" : "English paragraph" }] }],
+  }));
+  const bookmarkKit = standardKit({
+    useFile,
+    go,
+    usePanelInfo: hookOf({
+      activePanelId: null,
+      app: "plaza",
+      rest: `work/${soloArticle.blockId}`,
+      missing: null,
+      path: `/plaza/work/${soloArticle.blockId}`,
+      search: "?article=zh-Hans",
+      hash: "",
+      from: undefined,
+      move: 0,
+      moved: false,
+      y: 0,
+    }),
+  });
+  await act(async () => {
+    root.render(
+      <WorksPage
+        {...plazaPageProps}
+        {...bookmarkKit}
+        renderSlot={renderSlot as never}
+        t={appWords("plaza")}
+        sub={`work/${soloArticle.blockId}`}
+        readArticle={readArticle}
+      />,
+    );
+  });
+  await vi.waitFor(() => expect(box.querySelector("h1")?.textContent).toBe("独行河畔"));
+  expect(box.querySelector<HTMLAnchorElement>('.pz-credit a[href="/@lin"]')?.textContent).toBe("Lin");
+  expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe(
+    "/@lin/articles/solo-river-essay-1122334455?article=zh-Hans",
+  );
+
+  click('button[lang="en"]');
+  expect(go).toHaveBeenLastCalledWith(`/plaza/work/${soloArticle.blockId}`, { replace: true });
+  expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe(
+    "/@lin/articles/solo-river-essay-1122334455",
+  );
 });

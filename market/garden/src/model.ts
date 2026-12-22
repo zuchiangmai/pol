@@ -1,4 +1,4 @@
-import type { ArchiveMaterialItem, ContactKind, CreatorEntry, MaterialChannel, Source } from "@pol/app-kit";
+import type { ArchiveMaterialItem, ContactKind, CreatorEntry, Manuscript, MaterialChannel, Source } from "@pol/app-kit";
 import type { GardenCommands } from "./commands.ts";
 import type { WatchPortfolio } from "./portfolio.ts";
 
@@ -148,6 +148,38 @@ export interface CoverSnap {
   readonly coverCid?: string;
 }
 
+export interface StudioArticleEditionDraft {
+  readonly title: string;
+  readonly summary: string;
+  readonly html: string;
+  readonly publishedRev?: number;
+}
+
+export interface StudioArticlePublicationOutcome {
+  readonly workId: string;
+  readonly articleId?: string;
+  readonly lang: string;
+  readonly code: string;
+  readonly slug: string;
+  readonly url: string;
+  readonly archiveHref: string;
+  readonly status: "published" | "verifying";
+  readonly created: boolean;
+  readonly publishedAt: number;
+  readonly updatedAt: number;
+}
+
+export interface LoadedArticleEditionDraft {
+  readonly workId: string;
+  readonly lang: string;
+  readonly availableLanguages: readonly string[];
+  readonly hidden: boolean;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly summary: string;
+  readonly html: string;
+}
+
 export interface StudioArticle {
   readonly id: string;
   readonly slug: string;
@@ -157,6 +189,13 @@ export interface StudioArticle {
   readonly html: string;
   readonly enabled: boolean;
   readonly pinned?: boolean;
+  readonly workId?: string;
+  readonly lang?: string;
+  readonly editions?: Readonly<Record<string, StudioArticleEditionDraft>>;
+  readonly coverPath?: string;
+  readonly publishedRev?: number;
+  readonly lastPublishedSlug?: string;
+  readonly lastPublishedAt?: number;
 }
 
 export interface StudioCurationItem {
@@ -305,6 +344,7 @@ export interface Exhibit {
   readonly coverFocal?: CoverFocal;
   readonly coverSnap?: CoverSnap;
   readonly styleDna?: string;
+  readonly staticPaths?: readonly string[];
 }
 
 export interface Tree {
@@ -350,11 +390,91 @@ export interface PublishResult {
   readonly reason?: string;
 }
 
+export interface OpenedUpload {
+  readonly src: string;
+  readonly name: string;
+  readonly bio?: string;
+  readonly paths?: readonly string[];
+  readonly coverSnap?: CoverSnap;
+  readonly styleDna?: string;
+}
+
 export interface Opened {
   readonly owner: string | undefined;
   readonly site: Published | Unpublished | null;
-  readonly upload?: { readonly src: string; readonly name: string };
+  readonly upload?: OpenedUpload;
 }
+
+interface PublicationAuthor {
+  readonly name: string;
+  readonly handle?: string;
+  readonly url?: string;
+}
+
+interface PublicationEditionOption {
+  readonly lang: string;
+  readonly isDefault: boolean;
+  readonly title: string;
+  readonly path: string;
+}
+
+interface PublicationMediaRef {
+  readonly cid: string;
+  readonly mime: string;
+}
+
+export interface PublicationDirectoryItem {
+  readonly workRef: string;
+  readonly articleSlug: string;
+  readonly primaryPath: string;
+  readonly primaryHandle?: string;
+  readonly archivePath: string;
+  readonly title: string;
+  readonly about?: string;
+  readonly defaultLang: string;
+  readonly languages: readonly string[];
+  readonly publishedAt: number;
+  readonly updatedAt: number;
+  readonly authors: readonly PublicationAuthor[];
+}
+
+export interface PublicationDirectory {
+  readonly owner: string;
+  readonly items: readonly PublicationDirectoryItem[];
+}
+
+export type PublicationArticleResult =
+  | { readonly status: "not_found" }
+  | { readonly status: "syncing"; readonly title?: string }
+  | {
+      readonly status: "ok";
+      readonly workRef: string;
+      readonly articleSlug: string;
+      readonly basePath: string;
+      readonly canonicalPath: string;
+      readonly lang: string;
+      readonly isDefaultEdition: boolean;
+      readonly editions: readonly PublicationEditionOption[];
+      readonly title: string;
+      readonly subtitle?: string;
+      readonly lead?: string;
+      readonly publishedAt: number;
+      readonly updatedAt: number;
+      readonly authors: readonly PublicationAuthor[];
+      readonly creditText?: string;
+      readonly manuscript: Manuscript;
+      readonly photos: Readonly<Record<string, PublicationMediaRef>>;
+      readonly slides: Readonly<Record<number, PublicationMediaRef>>;
+      readonly otherArticles: readonly PublicationDirectoryItem[];
+    };
+
+export type ReadPublicationDirectory = (owner: string) => Promise<PublicationDirectory | undefined>;
+export type ReadPublicationArticle = (
+  owner: string,
+  handle: string,
+  slug: string,
+  requestedLang?: string,
+) => Promise<PublicationArticleResult>;
 
 export interface PublicCredits {
   readonly owner: string;
@@ -386,6 +506,7 @@ export interface Garden {
   readonly hostedEvents: readonly HostedEventItem[];
   readonly archiveMaterials: readonly ArchiveMaterialItem[];
   readonly privateMaterials: readonly ArchiveMaterialItem[];
+  readonly hiddenMaterials?: readonly ArchiveMaterialItem[];
   readonly materialChannels: readonly MaterialChannel[];
   readonly studioCanUndo: boolean;
   readonly studioCanRedo: boolean;
@@ -409,6 +530,8 @@ export interface Garden {
 
 export interface GardenModel {
   readonly watchPortfolio: WatchPortfolio;
+  readonly readPublicationDirectory?: ReadPublicationDirectory;
+  readonly readPublicationArticle?: ReadPublicationArticle;
   readonly sources: {
     readonly draft: Source<Draft>;
     readonly studio: Source<StudioDraft>;

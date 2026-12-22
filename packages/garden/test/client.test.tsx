@@ -9,6 +9,7 @@ import { Context } from "cordis";
 import { act, createElement, type ReactNode, useEffect } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { personAt } from "../src/client/person.tsx";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -107,4 +108,39 @@ test("PersonPage does not unmount and remount the garden reader when locale/chan
   });
   expect(countingMounts).toBe(1);
   expect(frame.box.querySelector(".test-reader")?.textContent).toBe("读 Ada");
+});
+
+test("personAt and PersonPage preserve multi-segment /@handle/articles and /@handle/articles/<slug> paths without 2nd-segment truncation", async () => {
+  expect(personAt("lin")).toEqual({ name: "lin", slug: "" });
+  expect(personAt("lin/articles")).toEqual({ name: "lin", slug: "articles" });
+  expect(personAt("lin/articles/walking-home-7a3c812fd0")).toEqual({
+    name: "lin",
+    slug: "articles/walking-home-7a3c812fd0",
+  });
+  expect(personAt("lin/articles/%E5%B1%B1%E4%B8%AD-7a3c812fd0")).toEqual({
+    name: "lin",
+    slug: "articles/山中-7a3c812fd0",
+  });
+
+  await applyLanguages(["zh-Hans"]);
+  root = new Context();
+  await root.use(renderer);
+  await root.use(locale);
+  const frame = await framed(root, { city: "did:zu:city", label: "清迈" });
+  await root.use(client);
+  await root.use({
+    name: "test.multi-reader",
+    inject: ["slots"],
+    apply: (ctx: Context) => {
+      ctx.slots.inject("garden.reader", () => ctx.slots.register({ name: "garden.reader", id: "multi" }, Reader));
+    },
+  });
+
+  root.layout.go("/@lin/articles");
+  await vi.waitFor(() => expect(frame.box.querySelector(".test-reader")?.textContent).toBe("读 lin/articles"));
+  expect(root.layout.titleOf(root.layout.panelInfo.getSnapshot())).toBe("@lin");
+
+  root.layout.go("/@lin/articles/walking-home-7a3c812fd0?article=zh-Hans");
+  await vi.waitFor(() => expect(frame.box.querySelector(".test-reader")?.textContent).toBe("读 lin/articles/walking-home-7a3c812fd0"));
+  expect(root.layout.titleOf(root.layout.panelInfo.getSnapshot())).toBe("@lin");
 });

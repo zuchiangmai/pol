@@ -1,31 +1,57 @@
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
+  articleCreditsAuthorDid,
+  articleWorkGroupKey,
   calendarFromHeld,
+  canServeGardenArticlePath,
   compileManuscript,
   type DeckArticleRef,
+  DeckArticles,
   detectArticleLang,
   EVENT_SPAN_MS,
   eventSlug,
   fileCid,
   formatEventTime,
+  GARDEN_REVOKE_TYPE,
+  type GardenSiteRouteInfo,
   type Happening,
   heldInCidOrder,
+  inspectGardenSiteRoutes,
   isCreatorDid,
+  isPublicOriginalArticleCandidate,
   type Manuscript,
+  Materials,
   normalizeArticleLang,
+  type PublicArticleResolveOptions,
+  parseHeld,
   publicationBlocks,
   publicationBody,
+  type ResolvedPublicArticle,
+  ref,
+  resolveCanonicalArticleDid,
   resolveEventSlug,
+  resolvePublicOriginalArticle,
+  resolvePublicOriginalArticleSlug,
+  revokedAtOf,
+  SEAT_STEP_TYPES,
+  SITE_NAME,
+  seatDid,
+  seatKey,
+  seatOfDid,
+  seatsOf,
   v02FromHeld,
 } from "@pol/app-kit/kinds";
 import type { PageAlternate, SitemapEntry } from "@pol/city-head/head";
-import { CITY_CARD_KEY, CITY_CARD_TYPE, type CityView, cardOf, citySeatMaps } from "@pol/contract/city";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type CityView, cardOf, citySeatMaps, resolveCityDid } from "@pol/contract/city";
+import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug, resolveRecordSlug, titleSlug } from "@pol/contract/routes";
 import type { PersonStore, Storage } from "@pol/host";
-import { Cid, type CityState, decode, type Header, type OfficeTerm, type ValueMap } from "@pol/zu";
+import { Cid, type CityState, decode, type Header, heldAt, INVITE_TYPE, type OfficeTerm, ROLE_TYPE, toHex, type ValueMap } from "@pol/zu";
 import { type Picture, type Preview, pictureOf } from "./preview.ts";
 import {
   BCP47_LANG,
@@ -69,6 +95,8 @@ export function isPublicPreviewRecordType(type: string): boolean {
   return (
     type.startsWith("ev/") ||
     type.startsWith("arc/") ||
+    type.startsWith("site/") ||
+    type.startsWith("garden/") ||
     type === "tape/take" ||
     type === "tape/reel" ||
     type === "space/item" ||
@@ -87,6 +115,27 @@ export interface BlockEntry {
   readonly item: ArchiveMaterialItem;
 }
 
+export interface ResolvedPublicArticleEntry {
+  readonly block: BlockEntry;
+  readonly item: ArchiveMaterialItem;
+  readonly article: ResolvedPublicArticle;
+  readonly meta: ResolvedWorkMeta;
+}
+
+export interface PublicOriginalArticleCache {
+  readonly blocks: readonly BlockEntry[];
+  readonly siteOfDid: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
+  readonly cityDid: string;
+  readonly cityLabel: string;
+  readonly byBlockId: ReadonlyMap<string, ResolvedPublicArticleEntry>;
+  readonly byWorkRef: ReadonlyMap<string, ResolvedPublicArticleEntry>;
+  readonly byPrimaryHandle: ReadonlyMap<string, readonly ResolvedPublicArticleEntry[]>;
+  readonly byPrimarySlug: ReadonlyMap<string, ResolvedPublicArticleEntry>;
+  readonly byAuthorDid: ReadonlyMap<string, readonly ResolvedPublicArticleEntry[]>;
+  readonly all: readonly ResolvedPublicArticleEntry[];
+  readonly pendingBlobCids: readonly Cid[];
+}
+
 export interface PublicIndex {
   readonly visibleEvents: readonly Happening[];
   readonly eventCodes: ReadonlyMap<string, string>;
@@ -102,11 +151,212 @@ export interface PublicIndex {
   readonly eventByRef: ReadonlyMap<string, Happening>;
   readonly blockByItemId: ReadonlyMap<string, BlockEntry>;
   readonly blockByRef: ReadonlyMap<string, BlockEntry>;
+  readonly cityScope?: { readonly did: string; readonly label: string };
+  readonly resolveDid?: (did: string) => string;
+  readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
+  readonly hasBlob?: (cid: Cid) => boolean;
+  readonly publicArticles?: PublicOriginalArticleCache;
+  readonly workOrigins?: ReadonlyMap<
+    string,
+    {
+      readonly initialTitle?: string;
+      readonly initialFileCid?: string;
+      readonly initialPages?: number;
+      readonly initialAt?: number;
+      readonly revisionCount: number;
+    }
+  >;
 }
 
-export function buildPublicIndex(storage: Storage, city: string, cityState: CityState, terms: readonly OfficeTerm[]): PublicIndex {
+const SITE_RESERVED_HANDLES: ReadonlySet<string> = new Set(["admin", "city", "pol", "polis", "root", "www", "zu"]);
+const SITE_SEAT_STEP_SET: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
+
+function isSiteRoutingRecordType(type: string): boolean {
+  return (
+    type.startsWith("site/") ||
+    type === "garden/name" ||
+    type === GARDEN_REVOKE_TYPE ||
+    type === "v02/link" ||
+    type === INVITE_TYPE ||
+    type === ROLE_TYPE ||
+    SITE_SEAT_STEP_SET.has(type)
+  );
+}
+
+function buildStorageGardenSites(
+  siteHeld: readonly HeldRecord[],
+  city: string,
+  cityState: CityState,
+  terms: readonly OfficeTerm[],
+  view: CityView,
+  v02: ReturnType<typeof v02FromHeld>,
+  now: number,
+): ReadonlyMap<string, GardenSiteRouteInfo> {
+  const office = (did: string, at: number) => heldAt(terms, did, "coordinator", at) || did === city;
+  const seats = seatsOf(siteHeld, city, office);
+  const revoked = revokedAtOf(siteHeld, city, office);
+  const leftBefore = (did: string, at: number): boolean => {
+    const left = cityState.left.get(did)?.at;
+    return left !== undefined && at <= left;
+  };
+  const canonicalOf = (did: string): string => resolveCityDid(view, seats.did(v02.links.did(did)));
+
+  const latestNameByDid = new Map<string, { readonly name: string; readonly at: number }>();
+  const v02NameByHandle = new Map<string, { readonly did: string; readonly at: number }>();
+  for (const r of siteHeld) {
+    if (r.header.to !== city || r.header.type !== "garden/name" || r.header.body === null) continue;
+    const at = Number(r.header.at);
+    if (r.header.by === city && isMap(r.body) && isMap(r.body.v02)) {
+      const oldBy = typeof r.body.v02.by === "string" ? r.body.v02.by : "";
+      const oldKey = typeof r.body.v02.key === "string" ? r.body.v02.key.toLowerCase() : "";
+      const oldAt = typeof r.body.v02.at === "number" ? r.body.v02.at : 0;
+      if (!/^[0-9a-f]{64}$/.test(oldBy) || !SITE_NAME.test(oldKey) || SITE_RESERVED_HANDLES.has(oldKey)) continue;
+      const standInDid = `did:v02:${oldBy}`;
+      if ((revoked.get(standInDid) ?? -1) >= 0) continue;
+      const mappedDid = canonicalOf(standInDid);
+      if (cityState.left.has(mappedDid)) continue;
+      v02NameByHandle.set(oldKey, { did: mappedDid, at: oldAt });
+      continue;
+    }
+    const key = r.header.key.toLowerCase();
+    if (!SITE_NAME.test(key) || SITE_RESERVED_HANDLES.has(key)) continue;
+    const signer = r.header.by;
+    const rev = Math.max(revoked.get(signer) ?? -1, revoked.get(canonicalOf(signer)) ?? -1);
+    if (leftBefore(signer, at) || (rev >= 0 && at <= rev)) continue;
+    const canonical = canonicalOf(signer);
+    const prev = latestNameByDid.get(canonical);
+    if (!prev || at > prev.at) latestNameByDid.set(canonical, { name: key, at });
+  }
+
+  const handleHolder = new Map<string, { readonly did: string; readonly at: number }>();
+  for (const [did, entry] of latestNameByDid) {
+    const prev = handleHolder.get(entry.name);
+    if (!prev || entry.at >= prev.at) handleHolder.set(entry.name, { did, at: entry.at });
+  }
+  const handleByDid = new Map<string, string>();
+  for (const [name, { did }] of handleHolder) handleByDid.set(did, name);
+  for (const [name, { did }] of v02NameByHandle) {
+    if (!handleHolder.has(name) && !handleByDid.has(did)) {
+      handleHolder.set(name, { did, at: 0 });
+      handleByDid.set(did, name);
+    }
+  }
+  for (const s of seats.list) {
+    const n = s.name.toLowerCase();
+    if (!SITE_NAME.test(n) || SITE_RESERVED_HANDLES.has(n) || handleHolder.has(n)) continue;
+    if (s.claim && leftBefore(s.claim.by, s.claim.at)) continue;
+    const targetDid =
+      s.claim?.assigned !== undefined
+        ? s.released
+          ? undefined
+          : s.claim.by
+        : s.claim
+          ? handleByDid.has(s.claim.by)
+            ? undefined
+            : s.claim.by
+          : now <= s.until
+            ? seatDid(s.cid)
+            : undefined;
+    if (targetDid && !handleByDid.has(targetDid)) {
+      handleHolder.set(n, { did: targetDid, at: 0 });
+      handleByDid.set(targetDid, n);
+    }
+  }
+
+  const ownIndexByDid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
+  const seatIndexByCid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
+  const v02IndexByDid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
+  const pagesByDid = new Map<string, Map<string, { readonly key: string; readonly slug?: string; readonly at: number }>>();
+
+  for (const r of siteHeld) {
+    if (r.header.to !== city || r.header.body === null || !isMap(r.body)) continue;
+    const at = Number(r.header.at);
+    if (r.header.type === "site/index") {
+      if (r.header.by === city && isMap(r.body.v02)) {
+        const oldBy = typeof r.body.v02.by === "string" ? r.body.v02.by : "";
+        const oldKey = typeof r.body.v02.key === "string" ? r.body.v02.key : "";
+        const oldAt = typeof r.body.v02.at === "number" ? r.body.v02.at : 0;
+        if (!/^[0-9a-f]{64}$/.test(oldBy) || oldKey !== "site") continue;
+        const standInDid = `did:v02:${oldBy}`;
+        if ((revoked.get(standInDid) ?? -1) >= 0) continue;
+        const mapped = canonicalOf(standInDid);
+        const prev = v02IndexByDid.get(mapped);
+        if (!prev || oldAt > prev.at) v02IndexByDid.set(mapped, { body: r.body, at: oldAt });
+        continue;
+      }
+      if (r.header.key === "site") {
+        const rev = revoked.get(r.header.by);
+        if (rev !== undefined && at <= rev) continue;
+        const prev = ownIndexByDid.get(r.header.by);
+        if (!prev || at > prev.at) ownIndexByDid.set(r.header.by, { body: r.body, at });
+        continue;
+      }
+      for (const s of seats.list) {
+        if (r.header.key !== seatKey(s.cid, "site")) continue;
+        if ((r.header.by !== s.by && !office(r.header.by, at)) || (s.claim && at > s.claim.at)) continue;
+        const prev = seatIndexByCid.get(s.cid);
+        if (!prev || at > prev.at) seatIndexByCid.set(s.cid, { body: r.body, at });
+      }
+    } else if (r.header.type === "site/page") {
+      if (r.header.by === city && isMap(r.body.v02)) continue;
+      const rev = revoked.get(r.header.by);
+      if (rev !== undefined && at <= rev) continue;
+      const pMap = pagesByDid.get(r.header.by) ?? new Map();
+      const prev = pMap.get(r.header.key);
+      if (!prev || at > prev.at) {
+        const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
+        pMap.set(r.header.key, { key: r.header.key, ...(slug ? { slug } : {}), at });
+        pagesByDid.set(r.header.by, pMap);
+      }
+    }
+  }
+
+  const out = new Map<string, GardenSiteRouteInfo>();
+  for (const [did, handle] of handleByDid) {
+    const seatCid = seatOfDid(did);
+    let idxBody: ValueMap | undefined;
+    if (seatCid !== undefined) {
+      idxBody = seatIndexByCid.get(seatCid)?.body;
+    } else {
+      idxBody = ownIndexByDid.get(did)?.body;
+      if (!idxBody) {
+        for (const s of seats.list) {
+          if (s.claim?.by === did) {
+            const got = seatIndexByCid.get(s.cid)?.body;
+            if (got) {
+              idxBody = got;
+              break;
+            }
+          }
+        }
+      }
+      if (!idxBody) idxBody = v02IndexByDid.get(did)?.body;
+    }
+    const pages = pagesByDid.get(did)?.values();
+    out.set(
+      did,
+      inspectGardenSiteRoutes({
+        did,
+        handle,
+        index: idxBody,
+        pages,
+      }),
+    );
+  }
+  return out;
+}
+
+export function buildPublicIndex(
+  storage: Storage,
+  city: string,
+  cityState: CityState,
+  terms: readonly OfficeTerm[],
+  options?: { readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined },
+): PublicIndex {
   const unit = archiveMaterialsUnit(city, city, true);
   let state = unit.init();
+  let sitePaths: Paths<HeldRecord> = EMPTY_PATHS;
+  const rawWorkRevisions: HeldRecord[] = [];
   let cityLabel = "";
   for (const store of storage.holders({ to: city })) {
     for (const { cid, header } of store.select({ to: city })) {
@@ -119,6 +369,12 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
       }
       const rec: HeldRecord = { cid, header, body };
       state = unit.apply(state, rec);
+      if (isSiteRoutingRecordType(header.type)) {
+        sitePaths = latest(sitePaths, rec, (r) => r);
+      }
+      if ((header.type === "arc/article" || header.type === "arc/item") && header.body !== null && body !== undefined) {
+        rawWorkRevisions.push(rec);
+      }
     }
   }
   const holding = (role: "coordinator" | "curator" | "inviter"): string[] =>
@@ -198,6 +454,117 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
     plazaWorks.push({ id, blockId: sha256Hex(id), item });
   }
   const plazaWorkCodes = recordCodeMap(plazaWorks.map((w) => w.id));
+  const siteHeld = entriesOf(sitePaths).map((e) => e.value);
+  const storageSites = buildStorageGardenSites(siteHeld, city, cityState, terms, view, v02, storage.now());
+  const resolveDid = (did: string): string => resolveCityDid(view, v02.links.did(did));
+  const allowedSignersByBlockId = new Map<string, Set<string>>();
+  for (const b of blocks) {
+    const signers = new Set<string>();
+    const addSigner = (did: string | undefined) => {
+      if (!did) return;
+      signers.add(did);
+      signers.add(resolveDid(did));
+    };
+    addSigner(b.item.origin?.by);
+    for (const ed of b.item.article?.articles ?? []) addSigner(ed.by);
+    if (signers.size > 0) allowedSignersByBlockId.set(b.id, signers);
+  }
+  const workOrigins = new Map<
+    string,
+    {
+      readonly initialTitle?: string;
+      readonly initialFileCid?: string;
+      readonly initialPages?: number;
+      readonly initialAt?: number;
+      readonly revisionCount: number;
+    }
+  >();
+  if (rawWorkRevisions.length > 0 && allowedSignersByBlockId.size > 0) {
+    const allArticleRevs = v02.with(DeckArticles, parseHeld(rawWorkRevisions, DeckArticles, city));
+    const articleRevsByBlock = new Map<string, (typeof allArticleRevs)[number][]>();
+    for (const rev of allArticleRevs) {
+      const blockId = sha256Hex(articleWorkGroupKey(rev, v02.here));
+      const allowed = allowedSignersByBlockId.get(blockId);
+      if (!allowed || (!allowed.has(rev.by) && !allowed.has(resolveDid(rev.by)))) continue;
+      const list = articleRevsByBlock.get(blockId);
+      if (list) list.push(rev);
+      else articleRevsByBlock.set(blockId, [rev]);
+    }
+    for (const [blockId, revs] of articleRevsByBlock) {
+      revs.sort(
+        (a, b) =>
+          a.at - b.at ||
+          (normalizeArticleLang(a.body.lang) === "en" ? 0 : 1) - (normalizeArticleLang(b.body.lang) === "en" ? 0 : 1) ||
+          compareCid(a.cid, b.cid),
+      );
+      const first = revs[0];
+      if (!first) continue;
+      const initialTitle = first.body.title?.trim() || undefined;
+      const initialFileCid = first.body.file.trim() || undefined;
+      const initialAt = first.body.publishedAt && first.body.publishedAt > 0 ? Math.min(first.at, first.body.publishedAt) : first.at;
+      workOrigins.set(blockId, {
+        ...(initialTitle ? { initialTitle } : {}),
+        ...(initialFileCid ? { initialFileCid } : {}),
+        ...(first.body.pages !== undefined ? { initialPages: first.body.pages } : {}),
+        ...(initialAt > 0 ? { initialAt } : {}),
+        revisionCount: revs.length,
+      });
+    }
+    const allItemRevs = v02.with(Materials, parseHeld(rawWorkRevisions, Materials, city));
+    const itemRevsByBlock = new Map<string, (typeof allItemRevs)[number][]>();
+    for (const rev of allItemRevs) {
+      if (!rev.body.publication) continue;
+      const blockId = sha256Hex(v02.here(ref(rev.by, rev.key)));
+      if (workOrigins.has(blockId)) continue;
+      const allowed = allowedSignersByBlockId.get(blockId);
+      if (!allowed || (!allowed.has(rev.by) && !allowed.has(resolveDid(rev.by)))) continue;
+      const list = itemRevsByBlock.get(blockId);
+      if (list) list.push(rev);
+      else itemRevsByBlock.set(blockId, [rev]);
+    }
+    for (const [blockId, revs] of itemRevsByBlock) {
+      revs.sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+      const first = revs[0];
+      if (!first) continue;
+      const compiledTitle = compileManuscript(first.body.text ?? "")?.title?.trim();
+      const initialTitle = compiledTitle || first.body.title.trim() || undefined;
+      workOrigins.set(blockId, {
+        ...(initialTitle ? { initialTitle } : {}),
+        revisionCount: revs.length,
+      });
+    }
+  }
+  const rawResolveGardenSite =
+    options?.resolveGardenSite ??
+    ((did: string) => {
+      const canonical = resolveDid(did);
+      return storageSites.get(canonical) ?? storageSites.get(did);
+    });
+  const gardenSiteMemo = new Map<string, GardenSiteRouteInfo | undefined>();
+  const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
+    if (gardenSiteMemo.has(did)) return gardenSiteMemo.get(did);
+    const resolvedSite = rawResolveGardenSite(did);
+    gardenSiteMemo.set(did, resolvedSite);
+    return resolvedSite;
+  };
+  const presentBlobs = new Set<string>();
+  const hasBlob = (cid: Cid): boolean => {
+    const key = cid.toString();
+    if (presentBlobs.has(key)) return true;
+    const exists = statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), key), { throwIfNoEntry: false }) !== undefined;
+    if (exists) presentBlobs.add(key);
+    return exists;
+  };
+  const cityScope = { did: city, label: cityLabel };
+  const publicArticles = buildPublicOriginalArticleCache({
+    blocks,
+    blockCodes,
+    cityScope,
+    resolveDid,
+    siteOfDid: resolveGardenSite,
+    hasBlob,
+    workOrigins,
+  });
   return {
     visibleEvents,
     eventCodes,
@@ -213,6 +580,12 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
     eventByRef,
     blockByItemId,
     blockByRef,
+    cityScope,
+    resolveDid,
+    resolveGardenSite,
+    hasBlob,
+    publicArticles,
+    workOrigins,
   };
 }
 
@@ -245,6 +618,16 @@ export function workPhotoCids(item: ArchiveMaterialItem, index: PublicIndex): Re
     }
     put(cid);
   };
+  for (const photo of item.article?.photos ?? []) {
+    if (!photo.cid) continue;
+    if (!out.has(photo.key)) out.set(photo.key, photo.cid);
+    if (photo.ref) {
+      if (!out.has(photo.ref)) out.set(photo.ref, photo.cid);
+      const refHash = sha256Hex(photo.ref);
+      if (!out.has(refHash)) out.set(refHash, photo.cid);
+    }
+    if (!out.has(photo.cid)) out.set(photo.cid, photo.cid);
+  }
   for (const rawRef of item.from ?? item.article?.from ?? []) {
     const linked = index.materials.find(
       (m) => m.kind === "image" && (m.ref === rawRef || (m.origin !== undefined && `${m.origin.by}~${m.origin.key}` === rawRef)),
@@ -330,13 +713,173 @@ async function editionLangOf(
 
 export interface ResolvedWorkMeta {
   readonly slug: string;
+  readonly articleSlug: string;
+  readonly archivePath: string;
+  readonly primaryPath: string;
+  readonly primaryHandle?: string;
   readonly defaultTitle: string;
   readonly defaultSubtitle?: string;
   readonly defaultLead: string;
   readonly indexed: boolean;
   readonly defaultEdition?: DeckArticleRef;
   readonly defaultLang?: string;
-  readonly editions: readonly { readonly ref: DeckArticleRef; readonly lang: string }[];
+  readonly publishedAt?: number;
+  readonly updatedAt?: number;
+  readonly editions: readonly {
+    readonly ref: DeckArticleRef;
+    readonly lang: string;
+    readonly archivePath: string;
+    readonly primaryPath: string;
+  }[];
+}
+
+const MAX_PUBLIC_ARTICLE_BYTES = 524_288;
+
+function isReadableArticleBlob(cidText: string, size: number, index: Pick<PublicIndex, "hasBlob">): boolean {
+  if (!cidText || !(size > 0 && size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
+  try {
+    const cid = Cid.parse(cidText);
+    return index.hasBlob ? index.hasBlob(cid) : true;
+  } catch {
+    return false;
+  }
+}
+
+function buildPublicOriginalArticleCache(input: {
+  readonly blocks: readonly BlockEntry[];
+  readonly blockCodes: ReadonlyMap<string, string>;
+  readonly cityScope: { readonly did: string; readonly label: string } | undefined;
+  readonly resolveDid: ((did: string) => string) | undefined;
+  readonly siteOfDid: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
+  readonly hasBlob: ((cid: Cid) => boolean) | undefined;
+  readonly workOrigins: PublicIndex["workOrigins"];
+}): PublicOriginalArticleCache {
+  const pendingBlobMap = new Map<string, Cid>();
+  const resolveOpts: PublicArticleResolveOptions = {
+    city: input.cityScope,
+    resolveDid: input.resolveDid,
+    siteOfDid: input.siteOfDid,
+    blockCodes: input.blockCodes,
+    maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+    isReadableBlob: (cidText, size) => {
+      if (!cidText || !(size > 0 && size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
+      try {
+        const cid = Cid.parse(cidText);
+        if (!input.hasBlob) return true;
+        const ok = input.hasBlob(cid);
+        if (!ok) pendingBlobMap.set(cid.toString(), cid);
+        return ok;
+      } catch {
+        return false;
+      }
+    },
+  };
+
+  const all: ResolvedPublicArticleEntry[] = [];
+  const byBlockId = new Map<string, ResolvedPublicArticleEntry>();
+  const byWorkRef = new Map<string, ResolvedPublicArticleEntry>();
+
+  for (const block of input.blocks) {
+    const { item } = block;
+    if (!isPublicOriginalArticleCandidate(item)) continue;
+    const resolved = resolvePublicOriginalArticle(item, resolveOpts);
+    if (!resolved) continue;
+    const origin = input.workOrigins?.get(block.id);
+    const publishedAt = origin?.initialAt && origin.initialAt > 0 ? Math.min(resolved.publishedAt, origin.initialAt) : resolved.publishedAt;
+    const meta: ResolvedWorkMeta = {
+      slug: resolved.articleSlug,
+      articleSlug: resolved.articleSlug,
+      archivePath: resolved.archivePath,
+      primaryPath: resolved.primaryPath,
+      ...(resolved.primaryHandle ? { primaryHandle: resolved.primaryHandle } : {}),
+      defaultTitle: resolved.defaultTitle,
+      ...(resolved.defaultAbout ? { defaultLead: resolved.defaultAbout } : { defaultLead: "" }),
+      indexed: true,
+      defaultEdition: resolved.defaultEdition.ref,
+      defaultLang: resolved.defaultLang,
+      publishedAt,
+      updatedAt: Math.max(resolved.updatedAt, publishedAt),
+      editions: resolved.editions.map((ed) => ({
+        ref: ed.ref,
+        lang: ed.lang,
+        archivePath: ed.archivePath,
+        primaryPath: ed.primaryPath,
+      })),
+    };
+    const entry: ResolvedPublicArticleEntry = { block, item, article: resolved, meta };
+    all.push(entry);
+    byBlockId.set(block.id, entry);
+    byWorkRef.set(resolved.workRef, entry);
+  }
+
+  all.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
+
+  const byPrimaryHandle = new Map<string, ResolvedPublicArticleEntry[]>();
+  const byPrimarySlug = new Map<string, ResolvedPublicArticleEntry>();
+  const byAuthorDid = new Map<string, ResolvedPublicArticleEntry[]>();
+
+  for (const entry of all) {
+    const { primaryHandle, articleSlug, authorDids } = entry.article;
+    if (primaryHandle) {
+      const list = byPrimaryHandle.get(primaryHandle);
+      if (list) list.push(entry);
+      else byPrimaryHandle.set(primaryHandle, [entry]);
+      const slugKey = `${primaryHandle}\0${articleSlug}`;
+      if (!byPrimarySlug.has(slugKey)) byPrimarySlug.set(slugKey, entry);
+    }
+    for (const did of authorDids) {
+      const list = byAuthorDid.get(did);
+      if (list) list.push(entry);
+      else byAuthorDid.set(did, [entry]);
+    }
+  }
+
+  return {
+    blocks: input.blocks,
+    siteOfDid: input.siteOfDid,
+    cityDid: input.cityScope?.did ?? "",
+    cityLabel: input.cityScope?.label ?? "",
+    byBlockId,
+    byWorkRef,
+    byPrimaryHandle,
+    byPrimarySlug,
+    byAuthorDid,
+    all,
+    pendingBlobCids: [...pendingBlobMap.values()],
+  };
+}
+
+const fallbackArticleCacheByIndex = new WeakMap<PublicIndex, PublicOriginalArticleCache>();
+
+function getPublicOriginalArticleCache(index: PublicIndex, city?: SeoCityContext): PublicOriginalArticleCache {
+  const siteOfDid = city?.resolveGardenSite ?? index.resolveGardenSite;
+  const effectiveCityScope = city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
+  const wantCityDid = effectiveCityScope?.did ?? "";
+  const wantCityLabel = effectiveCityScope?.label ?? "";
+  const checkBlob = index.hasBlob;
+  const matches = (candidate: PublicOriginalArticleCache | undefined): candidate is PublicOriginalArticleCache =>
+    candidate !== undefined &&
+    candidate.blocks === index.blocks &&
+    candidate.siteOfDid === siteOfDid &&
+    candidate.cityDid === wantCityDid &&
+    candidate.cityLabel === wantCityLabel &&
+    (candidate.pendingBlobCids.length === 0 || !checkBlob || !candidate.pendingBlobCids.some((cid) => checkBlob(cid)));
+
+  if (matches(index.publicArticles)) return index.publicArticles;
+  const fallback = fallbackArticleCacheByIndex.get(index);
+  if (matches(fallback)) return fallback;
+
+  const built = buildPublicOriginalArticleCache({
+    blocks: index.blocks,
+    blockCodes: index.blockCodes,
+    cityScope: effectiveCityScope,
+    resolveDid: index.resolveDid,
+    siteOfDid,
+    hasBlob: index.hasBlob,
+    workOrigins: index.workOrigins,
+  });
+  fallbackArticleCacheByIndex.set(index, built);
+  return built;
 }
 
 export async function resolveBlockWorkMeta(
@@ -344,11 +887,77 @@ export async function resolveBlockWorkMeta(
   index: PublicIndex,
   readBlob: ReadBlobBytes,
   cache?: ManuscriptCache,
+  city?: SeoCityContext,
 ): Promise<ResolvedWorkMeta> {
   const { item } = block;
   const isCandidate = item.workKind === "recap" || item.workKind === "article";
   const rawEditions = isCandidate ? (item.article?.articles ?? []) : [];
   const pages = item.article?.pages ?? item.deck?.pages;
+  const siteOfDid = city?.resolveGardenSite ?? index.resolveGardenSite;
+
+  if (
+    item.workKind === "article" &&
+    rawEditions.length > 0 &&
+    rawEditions.every((ed) => {
+      const norm = normalizeArticleLang(ed.lang);
+      return Boolean(norm && BCP47_LANG.test(norm) && ed.title?.trim());
+    })
+  ) {
+    const articleCache = getPublicOriginalArticleCache(index, city);
+    const cached =
+      articleCache.byBlockId.get(block.id) ?? articleCache.byWorkRef.get(item.origin?.blockRef ?? item.article?.workKey ?? item.ref);
+    if (cached && cached.item === item) {
+      return cached.meta;
+    }
+    const resolved =
+      isPublicOriginalArticleCandidate(item) && index.blocks.some((b) => b.id === block.id && b.item === item)
+        ? undefined
+        : resolvePublicOriginalArticle(item, {
+            city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
+            resolveDid: index.resolveDid,
+            siteOfDid,
+            blockCodes: index.blockCodes,
+            maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+            isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
+          });
+    if (resolved) {
+      const origin = index.workOrigins?.get(block.id);
+      const publishedAt =
+        origin?.initialAt && origin.initialAt > 0 ? Math.min(resolved.publishedAt, origin.initialAt) : resolved.publishedAt;
+      return {
+        slug: resolved.articleSlug,
+        articleSlug: resolved.articleSlug,
+        archivePath: resolved.archivePath,
+        primaryPath: resolved.primaryPath,
+        ...(resolved.primaryHandle ? { primaryHandle: resolved.primaryHandle } : {}),
+        defaultTitle: resolved.defaultTitle,
+        ...(resolved.defaultAbout ? { defaultLead: resolved.defaultAbout } : { defaultLead: "" }),
+        indexed: true,
+        defaultEdition: resolved.defaultEdition.ref,
+        defaultLang: resolved.defaultLang,
+        publishedAt,
+        updatedAt: Math.max(resolved.updatedAt, publishedAt),
+        editions: resolved.editions.map((ed) => ({
+          ref: ed.ref,
+          lang: ed.lang,
+          archivePath: ed.archivePath,
+          primaryPath: ed.primaryPath,
+        })),
+      };
+    }
+    const fallbackSlug = recordSlug(block.id, item.title, index.blockCodes);
+    const fallbackArchive = `/archive/b/${fallbackSlug}`;
+    return {
+      slug: fallbackSlug,
+      articleSlug: fallbackSlug,
+      archivePath: fallbackArchive,
+      primaryPath: fallbackArchive,
+      defaultTitle: item.title,
+      defaultLead: item.excerpt,
+      indexed: false,
+      editions: [],
+    };
+  }
 
   if (isCandidate && rawEditions.length > 0) {
     const defEd = defaultEditionOf(item);
@@ -356,13 +965,13 @@ export async function resolveBlockWorkMeta(
     const defMs = defEd ? await loadCachedManuscript(defEd.cid, pages, readBlob, cache) : undefined;
     const enMs = enEd ? (enEd.cid === defEd?.cid ? defMs : await loadCachedManuscript(enEd.cid, pages, readBlob, cache)) : undefined;
 
-    const editions: { readonly ref: DeckArticleRef; readonly lang: string }[] = [];
+    const rawLangEditions: { readonly ref: DeckArticleRef; readonly lang: string }[] = [];
     for (const ed of rawEditions) {
       const preloaded = ed.cid === defEd?.cid ? defMs : ed.cid === enEd?.cid ? enMs : undefined;
       const lang = await editionLangOf(ed, pages, readBlob, cache, preloaded);
-      editions.push({ ref: ed, lang });
+      rawLangEditions.push({ ref: ed, lang });
     }
-    const enDetected = !enMs ? editions.find((e) => e.lang === "en") : undefined;
+    const enDetected = !enMs ? rawLangEditions.find((e) => e.lang === "en") : undefined;
     const enFallbackMs = enDetected ? await loadCachedManuscript(enDetected.ref.cid, pages, readBlob, cache) : undefined;
     const englishTitle = enMs?.title ?? enFallbackMs?.title;
     const slugTitle =
@@ -371,15 +980,53 @@ export async function resolveBlockWorkMeta(
         : defMs?.title && titleSlug(defMs.title) !== ""
           ? defMs.title
           : item.title;
+    const slug = recordSlug(block.id, slugTitle, index.blockCodes);
+    const archivePath = `/archive/b/${slug}`;
+    let primaryHandle: string | undefined;
+    if (item.workKind === "article" && defMs !== undefined) {
+      const resolved = resolvePublicOriginalArticle(item, {
+        city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
+        resolveDid: index.resolveDid,
+        siteOfDid,
+        blockCodes: index.blockCodes,
+        maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+        isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
+      });
+      if (resolved?.soleAuthorDid && resolved.selfPublished) {
+        const site = siteOfDid?.(resolved.soleAuthorDid);
+        if (canServeGardenArticlePath(site, slug)) primaryHandle = site.handle;
+      }
+    }
+    const primaryPath = primaryHandle ? `/@${primaryHandle}/articles/${slug}` : archivePath;
+    const editions = rawLangEditions.map((e) => ({
+      ref: e.ref,
+      lang: e.lang,
+      archivePath: e.ref === defEd ? archivePath : `${archivePath}?article=${encodeURIComponent(e.lang)}`,
+      primaryPath: e.ref === defEd ? primaryPath : `${primaryPath}?article=${encodeURIComponent(e.lang)}`,
+    }));
     const defLang = defEd ? editions.find((e) => e.ref === defEd)?.lang : undefined;
+    let earliestAt = Number.POSITIVE_INFINITY;
+    let latestAt = item.at;
+    for (const ed of rawEditions) {
+      const edAt = ed.at && ed.at > 0 ? ed.at : item.at;
+      if (edAt > 0 && edAt < earliestAt) earliestAt = edAt;
+      if (edAt > latestAt) latestAt = edAt;
+    }
+    const publishedAt = Number.isFinite(earliestAt) ? earliestAt : item.at;
     return {
-      slug: recordSlug(block.id, slugTitle, index.blockCodes),
+      slug,
+      articleSlug: slug,
+      archivePath,
+      primaryPath,
+      ...(primaryHandle ? { primaryHandle } : {}),
       defaultTitle: defMs?.title || item.title,
       ...(defMs?.subtitle ? { defaultSubtitle: defMs.subtitle } : {}),
       defaultLead: defMs?.lead || item.excerpt,
       indexed: defMs !== undefined,
       ...(defEd ? { defaultEdition: defEd } : {}),
       ...(defLang ? { defaultLang: defLang } : {}),
+      ...(publishedAt > 0 ? { publishedAt } : {}),
+      ...(latestAt > 0 ? { updatedAt: latestAt } : {}),
       editions,
     };
   }
@@ -387,12 +1034,17 @@ export async function resolveBlockWorkMeta(
   if (isCandidate && item.publication !== undefined && item.fullText?.trim()) {
     const compiled = compileManuscript(item.fullText ?? "");
     const slugTitle = compiled?.title && titleSlug(compiled.title) !== "" ? compiled.title : item.title;
+    const slug = recordSlug(block.id, slugTitle, index.blockCodes);
+    const archivePath = `/archive/b/${slug}`;
     const lang = detectArticleLang(
       compiled ? publicationBlocks(compiled) : [{ kind: "paragraph", text: item.fullText ?? "" }],
       compiled?.lead,
     );
     return {
-      slug: recordSlug(block.id, slugTitle, index.blockCodes),
+      slug,
+      articleSlug: slug,
+      archivePath,
+      primaryPath: archivePath,
       defaultTitle: compiled?.title || item.title,
       ...(compiled?.subtitle ? { defaultSubtitle: compiled.subtitle } : {}),
       defaultLead: compiled?.lead || item.excerpt,
@@ -402,8 +1054,13 @@ export async function resolveBlockWorkMeta(
     };
   }
 
+  const slug = recordSlug(block.id, item.title, index.blockCodes);
+  const archivePath = `/archive/b/${slug}`;
   return {
-    slug: recordSlug(block.id, item.title, index.blockCodes),
+    slug,
+    articleSlug: slug,
+    archivePath,
+    primaryPath: archivePath,
     defaultTitle: item.title,
     defaultLead: item.excerpt,
     indexed: false,
@@ -416,18 +1073,23 @@ export async function creditedWorksForDids(
   dids: ReadonlySet<string>,
   readBlob: ReadBlobBytes,
   cache?: ManuscriptCache,
+  city?: SeoCityContext,
 ): Promise<readonly CreditedWorkSummary[]> {
   if (dids.size === 0) return [];
   const out: CreditedWorkSummary[] = [];
   for (const block of index.blocks) {
     const { item } = block;
     if (item.workKind !== "recap" && item.workKind !== "article") continue;
-    if (!workCreditsPerson(item, dids)) continue;
-    const meta = await resolveBlockWorkMeta(block, index, readBlob, cache);
+    if (!workCreditsPerson(item, dids, index.resolveDid ? { resolveDid: index.resolveDid } : undefined)) continue;
+    const meta = await resolveBlockWorkMeta(block, index, readBlob, cache, city);
     if (!meta.indexed) continue;
     const publishedAt = meta.defaultEdition?.at ?? item.at;
     out.push({
       slug: meta.slug,
+      articleSlug: meta.articleSlug,
+      archivePath: meta.archivePath,
+      primaryPath: meta.primaryPath,
+      ...(meta.primaryHandle ? { primaryHandle: meta.primaryHandle } : {}),
       title: meta.defaultTitle,
       workKind: item.workKind,
       ...(meta.defaultSubtitle ? { subtitle: meta.defaultSubtitle } : {}),
@@ -453,31 +1115,73 @@ export async function buildPublicSitemapEntries(
   }
   if (latestEventAt > latestCityAt) latestCityAt = latestEventAt;
 
+  const gardens = city.activeGardens();
+  const cityCreditScope = city.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
+  const articleCache = getPublicOriginalArticleCache(index, city);
+  const gardenHandlesByAuthorDid = new Map<string, string[]>();
+  const addGardenAuthorHandle = (did: string, handle: string) => {
+    const list = gardenHandlesByAuthorDid.get(did);
+    if (list) {
+      if (!list.includes(handle)) list.push(handle);
+    } else {
+      gardenHandlesByAuthorDid.set(did, [handle]);
+    }
+  };
+  for (const g of gardens) {
+    addGardenAuthorHandle(g.did, g.handle);
+    addGardenAuthorHandle(resolveCanonicalArticleDid(g.did, { city: cityCreditScope, resolveDid: index.resolveDid }), g.handle);
+  }
+  const gardenLatestArticleAt = new Map<string, number>();
+  const noteGardenArticle = (handle: string, atMs: number) => {
+    const prev = gardenLatestArticleAt.get(handle) ?? 0;
+    if (atMs > prev) gardenLatestArticleAt.set(handle, atMs);
+  };
+
   const workEntries: SitemapEntry[] = [];
   let latestArchiveAt = 0;
   for (const block of index.blocks) {
     if (block.item.workKind !== "recap" && block.item.workKind !== "article") continue;
-    const meta = await resolveBlockWorkMeta(block, index, readBlob, cache);
+    const cachedArticle = block.item.workKind === "article" ? articleCache.byBlockId.get(block.id) : undefined;
+    const meta = cachedArticle?.meta ?? (await resolveBlockWorkMeta(block, index, readBlob, cache, city));
     if (!meta.indexed) continue;
-    if (block.item.at > latestArchiveAt) latestArchiveAt = block.item.at;
-    const lastmod = isoDateOf(block.item.at);
-    workEntries.push({ path: `/archive/b/${meta.slug}`, ...(lastmod ? { lastmod } : {}) });
+    const workModAt = meta.updatedAt ?? block.item.at;
+    if (workModAt > latestArchiveAt) latestArchiveAt = workModAt;
+    if (block.item.workKind === "article") {
+      if (meta.primaryHandle) noteGardenArticle(meta.primaryHandle, workModAt);
+      if (cachedArticle) {
+        for (const authorDid of cachedArticle.article.authorDids) {
+          for (const h of gardenHandlesByAuthorDid.get(authorDid) ?? []) {
+            noteGardenArticle(h, workModAt);
+          }
+        }
+      } else {
+        for (const g of gardens) {
+          if (
+            g.handle !== meta.primaryHandle &&
+            articleCreditsAuthorDid(block.item, g.did, { city: cityCreditScope, resolveDid: index.resolveDid })
+          ) {
+            noteGardenArticle(g.handle, workModAt);
+          }
+        }
+      }
+    }
+    const lastmod = isoDateOf(workModAt);
+    workEntries.push({ path: meta.primaryPath, ...(lastmod ? { lastmod } : {}) });
     const seenLangs = new Set<string>(meta.defaultLang ? [meta.defaultLang.toLowerCase()] : []);
     for (const ed of meta.editions) {
       if (ed.ref === meta.defaultEdition) continue;
       const key = ed.lang.toLowerCase();
       if (seenLangs.has(key)) continue;
       seenLangs.add(key);
-      const edMod = isoDateOf(ed.ref.at ?? block.item.at);
+      const edMod = isoDateOf(ed.ref.at ?? workModAt);
       workEntries.push({
-        path: `/archive/b/${meta.slug}?article=${encodeURIComponent(ed.lang)}`,
+        path: ed.primaryPath,
         ...(edMod ? { lastmod: edMod } : {}),
       });
     }
   }
   if (latestArchiveAt > latestCityAt) latestCityAt = latestArchiveAt;
 
-  const gardens = city.activeGardens();
   const homeMod = isoDateOf(latestCityAt);
   const eventsMod = isoDateOf(latestEventAt);
   const archiveMod = isoDateOf(latestArchiveAt);
@@ -512,10 +1216,21 @@ export async function buildPublicSitemapEntries(
 
   entries.push(...workEntries);
 
+  const siteOfDid = city.resolveGardenSite ?? index.resolveGardenSite;
   for (const g of gardens) {
     entries.push({ path: `/@${g.handle}`, ...(g.lastmod ? { lastmod: g.lastmod } : {}) });
     for (const sub of g.subpaths) {
       entries.push({ path: `/@${g.handle}${sub}`, ...(g.lastmod ? { lastmod: g.lastmod } : {}) });
+    }
+    const latestArtAt = gardenLatestArticleAt.get(g.handle);
+    if (latestArtAt !== undefined && !g.subpaths.includes("/articles")) {
+      const canServeDir = siteOfDid
+        ? canServeGardenArticlePath(siteOfDid(g.did))
+        : !g.subpaths.some((s) => s === "/articles" || s.startsWith("/articles/"));
+      if (canServeDir) {
+        const artMod = isoDateOf(latestArtAt) ?? g.lastmod;
+        entries.push({ path: `/@${g.handle}/articles`, ...(artMod ? { lastmod: artMod } : {}) });
+      }
     }
   }
 
@@ -584,12 +1299,12 @@ export async function publicRoutePreview(
 
   if (segments.length === 0) {
     const orderedEvents = orderEventsForDirectory(index.visibleEvents, city?.now ?? 0).slice(0, 10);
-    const writtenWorks: { readonly slug: string; readonly title: string }[] = [];
+    const writtenWorks: { readonly primaryPath: string; readonly title: string }[] = [];
     for (const b of index.blocks) {
       if (writtenWorks.length >= 10) break;
       if (b.item.workKind !== "recap" && b.item.workKind !== "article") continue;
-      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache);
-      if (meta.indexed) writtenWorks.push({ slug: meta.slug, title: meta.defaultTitle });
+      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache, city);
+      if (meta.indexed) writtenWorks.push({ primaryPath: meta.primaryPath, title: meta.defaultTitle });
     }
     const gardens = (city?.activeGardens() ?? []).slice(0, 20);
 
@@ -632,10 +1347,10 @@ export async function publicRoutePreview(
       );
     }
     if (writtenWorks.length > 0) {
-      const items = writtenWorks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
+      const items = writtenWorks.map((w) => `<li><a href="${escapeHtml(w.primaryPath)}">${escapeHtml(w.title)}</a></li>`).join("");
       htmlParts.push(`<section><h2>Archive</h2><ul>${items}</ul></section>`);
       mdSections.push(
-        ["## Archive", "", ...writtenWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+        ["## Archive", "", ...writtenWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}${w.primaryPath}.md)`)].join("\n"),
       );
     }
     if (gardens.length > 0) {
@@ -770,12 +1485,12 @@ export async function publicRoutePreview(
     const nonEmptyTopics = index.topicChannels.filter((t) =>
       index.materials.some((m) => m.channelRef === t.rawId || m.topicRefs?.includes(t.rawId)),
     );
-    const works: { readonly slug: string; readonly title: string }[] = [];
+    const works: { readonly primaryPath: string; readonly title: string }[] = [];
     for (const b of index.blocks) {
       if (works.length >= 50) break;
       if (b.item.workKind !== "recap" && b.item.workKind !== "article") continue;
-      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache);
-      if (meta.indexed) works.push({ slug: meta.slug, title: meta.defaultTitle });
+      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache, city);
+      if (meta.indexed) works.push({ primaryPath: meta.primaryPath, title: meta.defaultTitle });
     }
     const eventCollections = index.eventChannels.filter((ec) => firstEventMaterial(index, ec.ev.ref).length > 0).slice(0, 30);
 
@@ -801,10 +1516,10 @@ export async function publicRoutePreview(
       );
     }
     if (works.length > 0) {
-      const items = works.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
+      const items = works.map((w) => `<li><a href="${escapeHtml(w.primaryPath)}">${escapeHtml(w.title)}</a></li>`).join("");
       htmlParts.push(`<section><h2>Published Works</h2><ul>${items}</ul></section>`);
       mdSections.push(
-        ["## Published Works", "", ...works.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+        ["## Published Works", "", ...works.map((w) => `- [${escapeMdLabel(w.title)}](${base}${w.primaryPath}.md)`)].join("\n"),
       );
     }
     if (eventCollections.length > 0) {
@@ -886,12 +1601,12 @@ export async function publicRoutePreview(
       { name: cleanTitle, path: canonicalPath },
     ];
 
-    const linkedWorks: { readonly slug: string; readonly title: string }[] = [];
+    const linkedWorks: { readonly primaryPath: string; readonly title: string }[] = [];
     for (const b of index.blocks) {
       if (b.item.sourceEvent !== ev.ref && b.item.eventRef !== ev.ref) continue;
       if (b.item.workKind !== "recap" && b.item.workKind !== "article") continue;
-      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache);
-      if (meta.indexed) linkedWorks.push({ slug: meta.slug, title: meta.defaultTitle });
+      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache, city);
+      if (meta.indexed) linkedWorks.push({ primaryPath: meta.primaryPath, title: meta.defaultTitle });
     }
 
     const htmlParts = [
@@ -944,10 +1659,10 @@ export async function publicRoutePreview(
       mdSections.push(`Event: [${escapeMdLabel(cleanTitle)}](${base}/events/${evCanonicalSlug}.md)`);
     }
     if (linkedWorks.length > 0) {
-      const items = linkedWorks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
+      const items = linkedWorks.map((w) => `<li><a href="${escapeHtml(w.primaryPath)}">${escapeHtml(w.title)}</a></li>`).join("");
       htmlParts.push(`<section><h2>Published Works</h2><ul>${items}</ul></section>`);
       mdSections.push(
-        ["## Published Works", "", ...linkedWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+        ["## Published Works", "", ...linkedWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}${w.primaryPath}.md)`)].join("\n"),
       );
     }
 
@@ -1099,13 +1814,13 @@ export async function publicRoutePreview(
       { name: "Archive", path: "/archive" },
       { name: cleanTitle, path: canonicalPath },
     ];
-    const workLinks: { readonly slug: string; readonly title: string; readonly indexed: boolean }[] = [];
+    const workLinks: { readonly primaryPath: string; readonly title: string; readonly indexed: boolean }[] = [];
     for (const b of topicBlocks.slice(0, 100)) {
-      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache);
-      workLinks.push({ slug: meta.slug, title: meta.defaultTitle, indexed: meta.indexed });
+      const meta = await resolveBlockWorkMeta(b, index, readBlob, cache, city);
+      workLinks.push({ primaryPath: meta.primaryPath, title: meta.defaultTitle, indexed: meta.indexed });
     }
     const listHtml = workLinks.length
-      ? `<ul>${workLinks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("")}</ul>`
+      ? `<ul>${workLinks.map((w) => `<li><a href="${escapeHtml(w.primaryPath)}">${escapeHtml(w.title)}</a></li>`).join("")}</ul>`
       : "";
     const bodyHtml = `${renderBreadcrumbsHtml(breadcrumbs)}<h1>${escapeHtml(cleanTitle)}</h1>${description ? `<p>${escapeHtml(description)}</p>` : ""}${listHtml}`;
     const indexedTopicWorks = workLinks.filter((w) => w.indexed);
@@ -1118,7 +1833,7 @@ export async function publicRoutePreview(
           bodySections: [
             description,
             indexedTopicWorks.length > 0
-              ? indexedTopicWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`).join("\n")
+              ? indexedTopicWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}${w.primaryPath}.md)`).join("\n")
               : "",
           ],
         });
@@ -1212,8 +1927,8 @@ export async function publicRoutePreview(
   if (resolvedItem) {
     const item = resolvedItem;
     const syntheticBlock: BlockEntry = resolvedBlock ?? { id: sha256Hex(item.origin?.blockRef ?? item.ref), item };
-    const meta = await resolveBlockWorkMeta(syntheticBlock, index, readBlob, cache);
-    const baseCanonicalPath = `/archive/b/${meta.slug}`;
+    const meta = await resolveBlockWorkMeta(syntheticBlock, index, readBlob, cache, city);
+    const baseCanonicalPath = meta.primaryPath;
 
     const pages = item.article?.pages ?? item.deck?.pages;
     let selectedEdition = meta.defaultEdition;
@@ -1276,7 +1991,7 @@ export async function publicRoutePreview(
       image = await loadPictureByCid(cid, readBlob);
       if (image) break;
     }
-    const imagePath = image ? encodePreviewPath(baseCanonicalPath, image.version) : undefined;
+    const imagePath = image ? encodePreviewPath(meta.archivePath, image.version) : undefined;
     const description = cleanText(
       manuscript?.lead || item.excerpt || (segments[0] === "plaza" ? (parentEvent?.body.title ?? "") : ""),
       400,
@@ -1318,9 +2033,9 @@ export async function publicRoutePreview(
           (b) => b.item.workKind === "recap" && (b.item.from?.includes(item.ref) || b.item.article?.from?.includes(item.ref)),
         );
       if (pairedBlock) {
-        const pairedMeta = await resolveBlockWorkMeta(pairedBlock, index, readBlob, cache);
+        const pairedMeta = await resolveBlockWorkMeta(pairedBlock, index, readBlob, cache, city);
         if (pairedMeta.indexed) {
-          htmlParts.push(`<p>Recap: <a href="/archive/b/${escapeHtml(pairedMeta.slug)}">${escapeHtml(pairedMeta.defaultTitle)}</a></p>`);
+          htmlParts.push(`<p>Recap: <a href="${escapeHtml(pairedMeta.primaryPath)}">${escapeHtml(pairedMeta.defaultTitle)}</a></p>`);
         }
       }
     }
@@ -1333,10 +2048,18 @@ export async function publicRoutePreview(
       htmlParts.push(renderAboutParagraphs(item.fullText));
     }
 
-    const publishedIso = isoDateOf(selectedEdition?.at ?? item.at);
+    const publishedIso = isoDateOf(
+      item.workKind === "article" ? (meta.publishedAt ?? selectedEdition?.at ?? item.at) : (selectedEdition?.at ?? item.at),
+    );
+    const modifiedIso = isoDateOf(Math.max(meta.updatedAt ?? item.at, selectedEdition?.at ?? 0));
     const jsonLd: Record<string, unknown>[] = [];
     if (site && isWrittenIndexed) {
       const actors = creditsToJsonLdActors(site, resolvedCredits);
+      const primaryGardenName = meta.primaryHandle
+        ? city?.activeGardens().find((g) => g.handle === meta.primaryHandle)?.name ||
+          resolvedCredits.find((c) => c.handle === meta.primaryHandle)?.displayName ||
+          `@${meta.primaryHandle}`
+        : undefined;
       jsonLd.push(
         {
           "@type": "Article",
@@ -1346,9 +2069,10 @@ export async function publicRoutePreview(
           url: `${site}${canonicalPath}`,
           ...(selectedLang ? { inLanguage: selectedLang } : {}),
           ...(publishedIso ? { datePublished: publishedIso } : {}),
+          ...(modifiedIso ? { dateModified: modifiedIso } : {}),
           ...(imagePath ? { image: `${site}${imagePath}` } : {}),
           ...actors,
-          publisher: { "@id": `${site}/#organization` },
+          ...(meta.primaryHandle ? {} : { publisher: { "@id": `${site}/#organization` } }),
           isPartOf:
             parentEvent && parentEventSlug
               ? {
@@ -1357,7 +2081,14 @@ export async function publicRoutePreview(
                   name: parentEvent.body.title,
                   url: `${site}/events/${parentEventSlug}`,
                 }
-              : { "@id": `${site}/#website` },
+              : meta.primaryHandle && primaryGardenName
+                ? {
+                    "@type": "WebSite",
+                    "@id": `${site}/@${meta.primaryHandle}#website`,
+                    name: primaryGardenName,
+                    url: `${site}/@${meta.primaryHandle}`,
+                  }
+                : { "@id": `${site}/#website` },
         },
         buildBreadcrumbJsonLd(site, breadcrumbs),
       );
@@ -1409,6 +2140,8 @@ export async function publicRoutePreview(
         title: displayTitle,
         description,
         article: isArticleOg,
+        ...(isWrittenIndexed && publishedIso ? { publishedTime: publishedIso } : {}),
+        ...(isWrittenIndexed && modifiedIso ? { modifiedTime: modifiedIso } : {}),
         ...(selectedLang ? { lang: selectedLang } : {}),
         ...(alternates.length > 0 ? { alternates } : {}),
         ...(noindex ? { noindex: true } : {}),
@@ -1422,4 +2155,342 @@ export async function publicRoutePreview(
   }
 
   return undefined;
+}
+
+export interface GardenPublicationPreviewOptions {
+  readonly handle: string;
+  readonly ownerDids: ReadonlySet<string>;
+  readonly authorName: string;
+  readonly siteDescription?: string;
+  readonly siteImage?: Picture;
+  readonly siteIcon?: Picture;
+  readonly slug?: string;
+  readonly lang?: string;
+  readonly city?: SeoCityContext;
+  readonly cache?: ManuscriptCache;
+}
+
+function isoDayLabel(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export async function gardenPublicationRoutePreview(
+  index: PublicIndex,
+  readBlob: ReadBlobBytes,
+  options: GardenPublicationPreviewOptions,
+): Promise<Preview | undefined> {
+  const handle = options.handle.trim().toLowerCase();
+  const city = options.city;
+  const site = city?.site;
+  const base = site ?? "";
+  const authorName = options.authorName.trim() || `@${handle}`;
+  const siteDescription = (options.siteDescription ?? "").trim();
+
+  const cityScope = city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
+  const articleCache = getPublicOriginalArticleCache(index, city);
+  const canonicalOwnerDids = new Set<string>();
+  for (const d of options.ownerDids) {
+    const clean = d.trim();
+    if (clean) {
+      canonicalOwnerDids.add(resolveCanonicalArticleDid(clean, { city: cityScope, resolveDid: index.resolveDid }));
+    }
+  }
+
+  const feedPath = `/@${handle}/feed.xml?scope=articles`;
+  const iconMeta = options.siteIcon
+    ? {
+        href: `/.well-known/pol-garden/icon/${handle}${options.slug ? `/articles/${encodeURIComponent(options.slug)}` : "/articles"}?v=${options.siteIcon.version}`,
+        type: options.siteIcon.type as Exclude<Picture["type"], "image/webp">,
+      }
+    : undefined;
+
+  if (options.slug === undefined) {
+    let entries: readonly ResolvedPublicArticleEntry[];
+    if (canonicalOwnerDids.size === 0) {
+      entries = [];
+    } else if (canonicalOwnerDids.size === 1) {
+      const [onlyDid] = canonicalOwnerDids;
+      entries = (onlyDid ? articleCache.byAuthorDid.get(onlyDid) : undefined) ?? [];
+    } else {
+      const seen = new Set<string>();
+      const merged: ResolvedPublicArticleEntry[] = [];
+      for (const did of canonicalOwnerDids) {
+        for (const entry of articleCache.byAuthorDid.get(did) ?? []) {
+          if (seen.has(entry.block.id)) continue;
+          seen.add(entry.block.id);
+          merged.push(entry);
+        }
+      }
+      merged.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
+      entries = merged;
+    }
+    const canonicalPath = `/@${handle}/articles`;
+    const markdownPath = `/@${handle}/articles.md`;
+    const title = `Articles · ${authorName}`;
+    const description = siteDescription || `Original articles by ${authorName}.`;
+    const breadcrumbs: readonly BreadcrumbItem[] = [
+      { name: authorName, path: `/@${handle}` },
+      { name: "Articles", path: canonicalPath },
+    ];
+
+    const byYear = new Map<number, Array<{ readonly item: ArchiveMaterialItem; readonly article: ResolvedPublicArticle }>>();
+    for (const entry of entries) {
+      const year = new Date(entry.article.publishedAt).getUTCFullYear();
+      const bucket = byYear.get(year);
+      if (bucket) bucket.push(entry);
+      else byYear.set(year, [entry]);
+    }
+
+    const htmlParts: string[] = [
+      renderBreadcrumbsHtml(breadcrumbs),
+      `<header><p><a href="/@${escapeHtml(handle)}">${escapeHtml(authorName)}</a></p><h1>Articles</h1>${siteDescription ? `<p>${escapeHtml(siteDescription)}</p>` : ""}<p><a href="${escapeHtml(feedPath)}">Subscribe</a></p></header>`,
+    ];
+    const mdSections: string[] = [description];
+
+    if (entries.length === 0) {
+      htmlParts.push("<p>No articles published yet.</p>");
+    } else {
+      for (const [year, group] of byYear) {
+        const itemsHtml = group
+          .map(({ article }) => {
+            const pubIso = isoDateOf(article.publishedAt) ?? new Date(article.publishedAt).toISOString();
+            const day = isoDayLabel(article.publishedAt);
+            const about = article.defaultAbout?.trim();
+            return `<li><time datetime="${escapeHtml(pubIso)}">${escapeHtml(day)}</time> <a href="${escapeHtml(article.primaryPath)}">${escapeHtml(article.defaultTitle)}</a>${about ? `<p>${escapeHtml(about)}</p>` : ""}</li>`;
+          })
+          .join("");
+        htmlParts.push(`<section><h2>${year}</h2><ul>${itemsHtml}</ul></section>`);
+        mdSections.push(
+          [
+            `## ${year}`,
+            "",
+            ...group.map(({ article }) => {
+              const day = isoDayLabel(article.publishedAt);
+              const mdTarget = `${base}${article.primaryPath}.md`;
+              const about = article.defaultAbout?.trim();
+              return `- ${day} · [${escapeMdLabel(article.defaultTitle)}](${mdTarget})${about ? ` — ${about.replace(/\s+/g, " ")}` : ""}`;
+            }),
+          ].join("\n"),
+        );
+      }
+    }
+
+    const image = options.siteImage;
+    const imagePath = image ? `/.well-known/pol-garden/preview/${handle}/articles?v=${image.version}` : undefined;
+    const jsonLd = site
+      ? [
+          {
+            "@type": "CollectionPage",
+            "@id": `${site}${canonicalPath}#collection`,
+            name: title,
+            description,
+            url: `${site}${canonicalPath}`,
+            isPartOf: {
+              "@type": "WebSite",
+              "@id": `${site}/@${handle}#website`,
+              name: authorName,
+              url: `${site}/@${handle}`,
+            },
+          },
+          buildBreadcrumbJsonLd(site, breadcrumbs),
+        ]
+      : [];
+
+    const markdown = formatMarkdownTwin({
+      title,
+      url: `${base}${canonicalPath}`,
+      language: "en",
+      author: authorName,
+      bodySections: mdSections,
+    });
+
+    return {
+      page: {
+        author: authorName,
+        canonicalPath,
+        markdownPath,
+        feedPath,
+        title,
+        description,
+        article: false,
+        noscript: true,
+        bodyHtml: htmlParts.join(""),
+        markdown,
+        ...(jsonLd.length > 0 ? { jsonLd } : {}),
+        ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
+        ...(iconMeta ? { icon: iconMeta } : {}),
+      },
+      ...(image ? { image } : {}),
+      ...(options.siteIcon ? { icon: options.siteIcon } : {}),
+    };
+  }
+
+  if (canonicalOwnerDids.size === 0) return undefined;
+  const fastHit = articleCache.byPrimarySlug.get(`${handle}\0${options.slug}`);
+  let target: ResolvedPublicArticleEntry | undefined = fastHit?.article.authorDids.some((d) => canonicalOwnerDids.has(d))
+    ? fastHit
+    : undefined;
+  if (!target) {
+    const ownHosted = (articleCache.byPrimaryHandle.get(handle) ?? []).filter((e) =>
+      e.article.authorDids.some((d) => canonicalOwnerDids.has(d)),
+    );
+    const resolvedSlugMatch = resolvePublicOriginalArticleSlug(
+      options.slug,
+      ownHosted.map((e) => e.article),
+      index.blockCodes,
+    );
+    target = resolvedSlugMatch ? ownHosted.find((e) => e.article === resolvedSlugMatch) : undefined;
+  }
+  if (!target) return undefined;
+
+  const { item, article } = target;
+  let selectedEd = article.defaultEdition;
+  if (options.lang) {
+    const wantNorm = (normalizeArticleLang(options.lang) ?? options.lang).toLowerCase();
+    const hit = article.editions.find(
+      (e) => e.lang.toLowerCase() === wantNorm || (normalizeArticleLang(e.ref.lang) ?? e.ref.lang).toLowerCase() === wantNorm,
+    );
+    if (hit) selectedEd = hit;
+  }
+
+  const pages = item.article?.pages ?? item.deck?.pages;
+  const manuscript = await loadCachedManuscript(selectedEd.ref.cid, pages, readBlob, options.cache);
+  if (!manuscript) return undefined;
+
+  const baseArticlePath = `/@${handle}/articles/${article.articleSlug}`;
+  const canonicalPath = selectedEd.isDefault ? baseArticlePath : `${baseArticlePath}?article=${encodeURIComponent(selectedEd.lang)}`;
+  const markdownPath = selectedEd.isDefault
+    ? `${baseArticlePath}.md`
+    : `${baseArticlePath}.md?article=${encodeURIComponent(selectedEd.lang)}`;
+
+  const alternates: PageAlternate[] = [];
+  const seenHreflang = new Set<string>();
+  for (const ed of article.editions) {
+    const key = ed.lang.toLowerCase();
+    if (seenHreflang.has(key)) continue;
+    seenHreflang.add(key);
+    alternates.push({
+      hreflang: ed.lang,
+      path: ed.isDefault ? baseArticlePath : `${baseArticlePath}?article=${encodeURIComponent(ed.lang)}`,
+    });
+  }
+  alternates.push({ hreflang: "x-default", path: baseArticlePath });
+
+  const displayTitle = cleanText(manuscript.title || selectedEd.title || article.defaultTitle, 200);
+  if (!displayTitle) return undefined;
+  const leadText = (manuscript.lead || selectedEd.about || article.defaultAbout || "").trim();
+  const description = cleanText(leadText || siteDescription, 400);
+
+  const fromImageCids = (item.from ?? item.article?.from ?? []).map((rawRef) => {
+    const linked = index.materials.find(
+      (m) => m.kind === "image" && (m.ref === rawRef || (m.origin !== undefined && `${m.origin.by}~${m.origin.key}` === rawRef)),
+    );
+    return linked ? itemImageCid(linked) : undefined;
+  });
+  let image: Picture | undefined;
+  for (const cid of [itemImageCid(item), ...fromImageCids]) {
+    image = await loadPictureByCid(cid, readBlob);
+    if (image) break;
+  }
+  if (!image) image = options.siteImage;
+  const imagePath = image
+    ? `/.well-known/pol-garden/preview/${handle}/articles/${encodeURIComponent(article.articleSlug)}?v=${image.version}`
+    : undefined;
+
+  const breadcrumbs: readonly BreadcrumbItem[] = [
+    { name: authorName, path: `/@${handle}` },
+    { name: "Articles", path: `/@${handle}/articles` },
+    { name: displayTitle, path: canonicalPath },
+  ];
+
+  const activeCredits = workEditionCredits(item, selectedEd.ref);
+  const resolvedCredits = resolveWorkCredits({ ...activeCredits, ...(city ? { city } : {}) });
+  const publishedIso = isoDateOf(article.publishedAt);
+  const modifiedIso = isoDateOf(Math.max(article.updatedAt, selectedEd.publishedAt));
+  const publishedDay = isoDayLabel(article.publishedAt);
+
+  const workPhotos = workPhotoCids(item, index);
+  const workSlides = workSlideCids(item);
+
+  const htmlParts: string[] = [renderBreadcrumbsHtml(breadcrumbs), `<h1>${escapeHtml(displayTitle)}</h1>`];
+  if (manuscript.subtitle && manuscript.subtitle !== displayTitle) {
+    htmlParts.push(`<p>${escapeHtml(manuscript.subtitle)}</p>`);
+  }
+  if (leadText && leadText !== displayTitle && leadText !== manuscript.subtitle) {
+    htmlParts.push(`<p>${escapeHtml(leadText)}</p>`);
+  }
+  const bylineHtml = renderBylineHtml(resolvedCredits, activeCredits.creditText);
+  if (bylineHtml) htmlParts.push(bylineHtml);
+  if (publishedIso) {
+    htmlParts.push(`<p><time datetime="${escapeHtml(publishedIso)}">${escapeHtml(publishedDay)}</time></p>`);
+  }
+  htmlParts.push(renderManuscriptBlocksHtml(manuscript, { photoCids: workPhotos, slideCids: workSlides }));
+  htmlParts.push(
+    `<footer><nav aria-label="Publication"><a href="/@${escapeHtml(handle)}/articles">All articles</a> · <a href="${escapeHtml(feedPath)}">Subscribe</a> · <a href="/@${escapeHtml(handle)}">${escapeHtml(authorName)}</a></nav></footer>`,
+  );
+
+  const jsonLd: Record<string, unknown>[] = [];
+  if (site) {
+    const actors = creditsToJsonLdActors(site, resolvedCredits);
+    jsonLd.push(
+      {
+        "@type": "Article",
+        "@id": `${site}${canonicalPath}#article`,
+        headline: displayTitle,
+        ...(description ? { description } : {}),
+        url: `${site}${canonicalPath}`,
+        inLanguage: selectedEd.lang,
+        ...(publishedIso ? { datePublished: publishedIso } : {}),
+        ...(modifiedIso ? { dateModified: modifiedIso } : {}),
+        ...(imagePath ? { image: `${site}${imagePath}` } : {}),
+        ...actors,
+        isPartOf: {
+          "@type": "WebSite",
+          "@id": `${site}/@${handle}#website`,
+          name: authorName,
+          url: `${site}/@${handle}`,
+        },
+      },
+      buildBreadcrumbJsonLd(site, breadcrumbs),
+    );
+  }
+
+  const authorNames = resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName);
+  const bylineMd = renderBylineMarkdown(resolvedCredits, base, activeCredits.creditText);
+  const articleBodyMd = publicationBody(manuscript, {
+    baseUrl: base,
+    resolveImageSrc: (p) => resolveWorkImageSrc(p, workPhotos, workSlides, base),
+  });
+  const markdown = formatMarkdownTwin({
+    title: displayTitle,
+    url: `${base}${canonicalPath}`,
+    language: selectedEd.lang,
+    author: authorNames.length > 0 ? authorNames.join(", ") : authorName,
+    ...(publishedIso ? { published: publishedIso } : {}),
+    bodySections: [leadText && leadText !== displayTitle ? leadText : "", bylineMd, articleBodyMd],
+  });
+
+  return {
+    page: {
+      author: authorName,
+      canonicalPath,
+      markdownPath,
+      feedPath,
+      lang: selectedEd.lang,
+      alternates,
+      title: displayTitle,
+      description,
+      article: true,
+      ...(publishedIso ? { publishedTime: publishedIso } : {}),
+      ...(modifiedIso ? { modifiedTime: modifiedIso } : {}),
+      noscript: true,
+      bodyHtml: htmlParts.join(""),
+      markdown,
+      ...(jsonLd.length > 0 ? { jsonLd } : {}),
+      ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
+      ...(iconMeta ? { icon: iconMeta } : {}),
+    },
+    ...(image ? { image } : {}),
+    ...(options.siteIcon ? { icon: options.siteIcon } : {}),
+  };
 }

@@ -1,7 +1,7 @@
 import { archiveCreatorKey, checkUnit, recapBlockId, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
-import { offerPortfolio } from "../src/client/portfolio-frame.ts";
+import { offerPortfolio, PLOT_SANDBOX } from "../src/client/portfolio-frame.ts";
 import * as garden from "../src/index.ts";
 import type { GardenModel } from "../src/model.ts";
 import { type Portfolio, type PortfolioAccess, portfolioOf } from "../src/portfolio.ts";
@@ -803,5 +803,574 @@ test("propagates hero cover and lead/about summary into portfolio items and clas
   expect(speakerCredits.items.filter((item) => item.kind === "post" && item.role === "creator")).toEqual([]);
 
   stop();
+  device.dispose();
+});
+
+test("resolves primary URLs, co-authorship, site conflicts, handle reassignment, and untitled slide-0 companion inline photos", async () => {
+  const lin = "did:web:lin.example";
+  const mei = "did:web:mei.example";
+  const bob = "did:web:bob.example";
+  const editor = "did:web:editor.example";
+  const device = start(garden, {
+    me: desk,
+    city,
+    residents: [desk, lin, mei, bob, editor],
+    now: at,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<GardenModel>("garden");
+
+  device.seed(lin, { type: "garden/name", key: "lin", to: city, at: at - 50_000, body: {} });
+  device.seed(lin, { type: "site/card", key: "card", to: city, at: at - 50_000, body: { name: "Lin", bio: "Writer", links: [] } });
+  device.seed(lin, {
+    type: "site/index",
+    key: "site",
+    to: city,
+    at: at - 50_000,
+    body: { kind: "static", files: { "/index.html": { hash: "bafy-home", mime: "text/html", size: 64 } } },
+  });
+
+  device.seed(mei, { type: "garden/name", key: "mei", to: city, at: at - 50_000, body: {} });
+  device.seed(mei, {
+    type: "site/index",
+    key: "site",
+    to: city,
+    at: at - 50_000,
+    body: { kind: "garden", root: "home", pages: ["home"] },
+  });
+
+  const inlinePhotoBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 8, 7, 6]);
+  const storedInlinePhoto = await device.ctx.files.put(inlinePhotoBytes, "image/png");
+  const inlineEntry = device.files.get(storedInlinePhoto.cid);
+  if (inlineEntry) inlineEntry.state = "sent";
+
+  const companionPhotoRef = `${lin}~mountain-img-0`;
+  const companionPhotoId = recapBlockId(companionPhotoRef);
+  device.seed(lin, {
+    type: "arc/file",
+    key: "mountain-img-0",
+    to: city,
+    at: at - 40_000,
+    body: {
+      kind: "image",
+      title: "Ridge Mist",
+      file: { cid: storedInlinePhoto.cid, type: "image/png", size: storedInlinePhoto.size },
+      w: 1200,
+      h: 800,
+    },
+  });
+
+  const putBody = async (lang: string, title: string) => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        lang,
+        title,
+        lead: `Lead for ${title}`,
+        sections: [
+          {
+            t: 0,
+            slide: 0,
+            paragraphs: [
+              { t: 0, text: "Untitled slide-zero prose." },
+              { t: 1, kind: "figure", photo: companionPhotoId, text: "Ridge Mist" },
+            ],
+          },
+        ],
+      }),
+    );
+    const stored = await device.ctx.files.put(bytes, "application/json");
+    const entry = device.files.get(stored.cid);
+    if (entry) entry.state = "sent";
+    return stored;
+  };
+
+  const enBody = await putBody("en", "Walking Home");
+  const zhBody = await putBody("zh-Hans", "山中归途");
+  device.seed(lin, {
+    type: "arc/article",
+    key: "walking-home:en",
+    to: city,
+    at: at - 30_000,
+    body: {
+      kind: "article",
+      work: "walking-home",
+      title: "Walking Home",
+      about: "English summary.",
+      from: [companionPhotoRef],
+      lang: "en",
+      file: enBody.cid,
+      size: enBody.size,
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+  device.seed(lin, {
+    type: "arc/article",
+    key: "walking-home:zh-Hans",
+    to: city,
+    at: at - 29_000,
+    body: {
+      kind: "article",
+      work: "walking-home",
+      title: "山中归途",
+      about: "中文摘要。",
+      from: [companionPhotoRef],
+      lang: "zh-Hans",
+      file: zhBody.cid,
+      size: zhBody.size,
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+
+  const coBody = await putBody("en", "Shared Horizon");
+  device.seed(lin, {
+    type: "arc/article",
+    key: "shared-horizon:en",
+    to: city,
+    at: at - 25_000,
+    body: {
+      kind: "article",
+      work: "shared-horizon",
+      title: "Shared Horizon",
+      about: "Co-authored summary.",
+      lang: "en",
+      file: coBody.cid,
+      size: coBody.size,
+      creator: [
+        { did: lin, name: "Lin", roleName: "Author" },
+        { did: mei, name: "Mei", roleName: "Author" },
+      ],
+    },
+  });
+
+  const edBody = await putBody("en", "Editor Only Piece");
+  device.seed(desk, {
+    type: "arc/article",
+    key: "editor-only:en",
+    to: city,
+    at: at - 20_000,
+    body: {
+      kind: "article",
+      work: "editor-only",
+      title: "Editor Only Piece",
+      about: "Not authored by editor.",
+      lang: "en",
+      file: edBody.cid,
+      size: edBody.size,
+      creator: [{ did: editor, name: "Ed", roleName: "Editor" }],
+    },
+  });
+
+  const linFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const meiFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const editorFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const stopLin = model.watchPortfolio(lin, linFeed);
+  const stopMei = model.watchPortfolio(mei, meiFeed);
+  const stopEditor = model.watchPortfolio(editor, editorFeed);
+
+  await vi.waitFor(() => {
+    expect(linFeed.mock.lastCall?.[0].articles).toHaveLength(3);
+    expect(meiFeed.mock.lastCall?.[0].articles).toHaveLength(1);
+    expect(editorFeed).toHaveBeenCalled();
+  });
+
+  expect(editorFeed.mock.lastCall?.[0].articles).toEqual([]);
+
+  const linArticles = linFeed.mock.lastCall?.[0].articles ?? [];
+  const walkEn = linArticles.find((a) => a.title === "Walking Home") as Record<string, unknown> | undefined;
+  const walkZh = linArticles.find((a) => a.title === "山中归途") as Record<string, unknown> | undefined;
+  const sharedLin = linArticles.find((a) => a.title === "Shared Horizon") as Record<string, unknown> | undefined;
+
+  expect(walkEn).toMatchObject({
+    primaryHandle: "lin",
+    primaryPath: expect.stringMatching(/^\/@lin\/articles\/walking-home-[0-9a-f]{10,}$/),
+    archivePath: expect.stringMatching(/^\/archive\/b\/walking-home-[0-9a-f]{10,}$/),
+  });
+  expect(walkZh).toMatchObject({
+    primaryHandle: "lin",
+    primaryPath: `${String(walkEn?.primaryPath)}?article=zh-Hans`,
+    archivePath: `${String(walkEn?.archivePath)}?article=zh-Hans`,
+  });
+  expect(sharedLin?.primaryHandle).toBeUndefined();
+  expect(sharedLin?.primaryPath).toMatch(/^\/archive\/b\/shared-horizon-[0-9a-f]{10,}$/);
+
+  const linAccess = linFeed.mock.lastCall?.[1];
+  if (!linAccess) throw new Error("Missing lin access");
+  const openedWalk = await linAccess.read(String(walkEn?.id));
+  expect(openedWalk).toMatchObject({
+    kind: "article",
+    article: { title: "Walking Home" },
+    attribution: { editorial: false, credits: [{ name: "Lin", role: "author", owner: true }] },
+  });
+  const loadedPhoto = await linAccess.read(String(walkEn?.id), undefined, companionPhotoId);
+  expect(loadedPhoto).toEqual({ kind: "image", mime: "image/png", bytes: inlinePhotoBytes });
+
+  const openedSharedMei = await meiFeed.mock.lastCall?.[1]?.read(String(meiFeed.mock.lastCall?.[0].articles[0]?.id));
+  expect(openedSharedMei).toMatchObject({
+    kind: "article",
+    attribution: {
+      editorial: false,
+      credits: [
+        { name: "Lin", role: "author" },
+        { name: "Mei", role: "author", owner: true },
+      ],
+    },
+  });
+
+  device.seed(lin, {
+    type: "site/index",
+    key: "site",
+    to: city,
+    at: at - 10_000,
+    body: {
+      kind: "static",
+      files: {
+        "/index.html": { hash: "bafy-home", mime: "text/html", size: 64 },
+        "/articles.html": { hash: "bafy-custom-articles", mime: "text/html", size: 64 },
+      },
+    },
+  });
+  await vi.waitFor(() => {
+    const updated = linFeed.mock.lastCall?.[0].articles.find((a) => a.title === "Walking Home") as Record<string, unknown> | undefined;
+    expect(updated?.primaryHandle).toBeUndefined();
+    expect(updated?.primaryPath).toBe(walkEn?.archivePath);
+  });
+
+  device.seed(lin, {
+    type: "site/index",
+    key: "site",
+    to: city,
+    at: at - 9_000,
+    body: { kind: "static", files: { "/index.html": { hash: "bafy-home", mime: "text/html", size: 64 } } },
+  });
+  device.seed(lin, { type: "garden/name", key: "lin-chen", to: city, at: at - 8_800, body: {} });
+  await vi.waitFor(() => {
+    const updated = linFeed.mock.lastCall?.[0].articles.find((a) => a.title === "Walking Home") as Record<string, unknown> | undefined;
+    expect(updated?.primaryHandle).toBe("lin-chen");
+    expect(String(updated?.primaryPath)).toMatch(/^\/@lin-chen\/articles\/walking-home-/);
+  });
+
+  device.seed(bob, { type: "garden/name", key: "lin", to: city, at: at - 8_500, body: {} });
+  device.seed(bob, {
+    type: "site/index",
+    key: "site",
+    to: city,
+    at: at - 8_400,
+    body: { kind: "garden", root: "home", pages: ["home"] },
+  });
+  const bobFeed = vi.fn<(data: Portfolio) => void>();
+  const stopBob = model.watchPortfolio(bob, bobFeed);
+  await vi.waitFor(() => expect(bobFeed).toHaveBeenCalled());
+  expect(bobFeed.mock.lastCall?.[0].articles).toEqual([]);
+
+  device.seed(lin, { type: "arc/mark", key: "work:walking-home", to: city, at: at - 7_000, body: { to: "hide" } });
+  await vi.waitFor(() => {
+    expect(linFeed.mock.lastCall?.[0].articles.some((a) => a.title === "Walking Home")).toBe(false);
+  });
+  expect(await linAccess.read(String(walkEn?.id))).toBeUndefined();
+
+  device.seed(lin, { type: "arc/mark", key: "work:walking-home", to: city, at: at - 6_000, body: { to: "open" } });
+  await vi.waitFor(() => {
+    expect(linFeed.mock.lastCall?.[0].articles.some((a) => a.title === "Walking Home")).toBe(true);
+  });
+
+  stopBob();
+  stopLin();
+  stopMei();
+  stopEditor();
+  device.dispose();
+});
+
+test("lists 100 standalone arc/article works with 0 manuscript blob reads on initial and repeat watchPortfolio and reads 1 blob lazily on open", async () => {
+  const lin = "did:web:lin-100.example";
+  const device = start(garden, {
+    me: desk,
+    city,
+    residents: [desk, lin],
+    now: at,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<GardenModel>("garden");
+
+  for (let i = 1; i <= 100; i++) {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        lang: "en",
+        title: `Standalone Essay ${i}`,
+        lead: `Summary for standalone essay ${i}.`,
+        sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: `Body text for essay ${i}.` }] }],
+      }),
+    );
+    const stored = await device.ctx.files.put(bytes, "application/json");
+    const entry = device.files.get(stored.cid);
+    if (entry) entry.state = "sent";
+    device.seed(lin, {
+      type: "arc/article",
+      key: `essay-${i}:en`,
+      to: city,
+      at: at - 200_000 + i * 100,
+      body: {
+        kind: "article",
+        work: `essay-${i}`,
+        title: `Standalone Essay ${i}`,
+        about: `Summary for standalone essay ${i}.`,
+        lang: "en",
+        file: stored.cid,
+        size: stored.size,
+        creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+      },
+    });
+  }
+
+  const readSpy = vi.spyOn(device.ctx.files, "read");
+
+  const firstFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const stopFirst = model.watchPortfolio(lin, firstFeed);
+  await vi.waitFor(() => expect(firstFeed.mock.lastCall?.[0].articles).toHaveLength(100));
+  expect(readSpy).toHaveBeenCalledTimes(0);
+
+  const secondFeed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const stopSecond = model.watchPortfolio(lin, secondFeed);
+  await vi.waitFor(() => expect(secondFeed.mock.lastCall?.[0].articles).toHaveLength(100));
+  expect(readSpy).toHaveBeenCalledTimes(0);
+
+  const target = firstFeed.mock.lastCall?.[0].articles[0];
+  const access = firstFeed.mock.lastCall?.[1];
+  if (!target || !access) throw new Error("Missing first article");
+  const content = await access.read(target.id);
+  expect(content).toMatchObject({ kind: "article", article: { title: "Standalone Essay 100" } });
+  expect(readSpy).toHaveBeenCalledTimes(1);
+
+  stopSecond();
+  stopFirst();
+  device.dispose();
+});
+
+test("PLOT_SANDBOX stays unchanged and portfolio-frame v2 verifies article refs against PortfolioAccess, rejects arbitrary URLs or unowned refs, navigates top-level, and remembers return state", async () => {
+  expect(PLOT_SANDBOX).toBe("allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads");
+
+  const lin = "did:web:lin-nav.example";
+  const coauthor = "did:web:coauthor-nav.example";
+  const outsider = "did:web:outsider-nav.example";
+  const device = start(garden, {
+    me: desk,
+    city,
+    residents: [desk, lin, coauthor, outsider],
+    now: at,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<GardenModel>("garden");
+
+  device.seed(lin, { type: "garden/name", key: "lin", to: city, at: at - 50_000, body: {} });
+  device.seed(lin, {
+    type: "site/index",
+    key: "site",
+    to: city,
+    at: at - 49_000,
+    body: { kind: "static", files: { "/index.html": { hash: "h", mime: "text/html", size: 12 } } },
+  });
+
+  const putEssay = async (lang: string, title: string) => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ lang, title, sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: `${title} body` }] }] }),
+    );
+    const stored = await device.ctx.files.put(bytes, "application/json");
+    const entry = device.files.get(stored.cid);
+    if (entry) entry.state = "sent";
+    return stored;
+  };
+
+  const soloEn = await putEssay("en", "Solo Navigation Essay");
+  const soloZh = await putEssay("zh-Hans", "独立导航随笔");
+  device.seed(lin, {
+    type: "arc/article",
+    key: "solo-nav:en",
+    to: city,
+    at: at - 30_000,
+    body: {
+      kind: "article",
+      work: "solo-nav",
+      title: "Solo Navigation Essay",
+      lang: "en",
+      file: soloEn.cid,
+      size: soloEn.size,
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+  device.seed(lin, {
+    type: "arc/article",
+    key: "solo-nav:zh",
+    to: city,
+    at: at - 29_000,
+    body: {
+      kind: "article",
+      work: "solo-nav",
+      title: "独立导航随笔",
+      lang: "zh-Hans",
+      file: soloZh.cid,
+      size: soloZh.size,
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+
+  const jointEn = await putEssay("en", "Joint Monograph");
+  device.seed(lin, {
+    type: "arc/article",
+    key: "joint-nav:en",
+    to: city,
+    at: at - 28_000,
+    body: {
+      kind: "article",
+      work: "joint-nav",
+      title: "Joint Monograph",
+      lang: "en",
+      file: jointEn.cid,
+      size: jointEn.size,
+      creator: [
+        { did: lin, name: "Lin", roleName: "Author" },
+        { did: coauthor, name: "Mei", roleName: "Author" },
+      ],
+    },
+  });
+
+  const outsiderEn = await putEssay("en", "Outsider Piece");
+  device.seed(outsider, {
+    type: "arc/article",
+    key: "outsider-nav:en",
+    to: city,
+    at: at - 27_000,
+    body: {
+      kind: "article",
+      work: "outsider-nav",
+      title: "Outsider Piece",
+      lang: "en",
+      file: outsiderEn.cid,
+      size: outsiderEn.size,
+      creator: [{ did: outsider, name: "Out", roleName: "Author" }],
+    },
+  });
+
+  const evRef = `${desk}~nav-talk`;
+  device.seed(desk, {
+    type: "ev/event",
+    key: "nav-talk",
+    to: city,
+    at: at - 40_000,
+    body: {
+      title: "Navigation Talk",
+      start: at - 40_000,
+      end: at - 36_400,
+      place: "Hall",
+      about: "",
+      agenda: [{ at: at - 40_000, title: "Talk", by: lin, who: "Lin" }],
+    },
+  });
+  const recapEn = await putEssay("en", "Navigation Talk Recap");
+  device.seed(desk, {
+    type: "arc/article",
+    key: "nav-recap:en",
+    to: city,
+    at: at - 25_000,
+    body: {
+      kind: "recap",
+      work: "nav-recap",
+      event: evRef,
+      title: "Navigation Talk Recap",
+      lang: "en",
+      file: recapEn.cid,
+      size: recapEn.size,
+      creator: [{ did: desk, name: "Desk", roleName: "Editor" }],
+    },
+  });
+
+  await device.settle();
+
+  const go = vi.fn<(path: string) => void>();
+  const connectFrame = async () => {
+    let port: MessagePort | undefined;
+    const fakeFrame = {
+      focus: vi.fn(),
+      contentWindow: {
+        postMessage(_msg: unknown, _origin: string, transfer: MessagePort[]) {
+          port = transfer[0];
+        },
+      },
+    } as unknown as HTMLIFrameElement;
+    const messages: unknown[] = [];
+    const cleanup = offerPortfolio(fakeFrame, lin, model.watchPortfolio, {
+      here: "/@lin",
+      navigation: {
+        here: "/@lin",
+        handle: "lin",
+        articlesPath: "/@lin/articles",
+        feedPath: "/@lin/feed.xml",
+        go,
+      },
+    });
+    if (!port) throw new Error("Missing transferred port");
+    port.onmessage = (ev) => {
+      messages.push(ev.data);
+    };
+    port.postMessage("subscribe");
+    await vi.waitFor(() => expect(messages.length).toBeGreaterThanOrEqual(2));
+    return { port, messages, cleanup, fakeFrame };
+  };
+
+  const first = await connectFrame();
+  expect(first.messages[0]).toMatchObject({
+    type: "host",
+    version: 2,
+    handle: "lin",
+    articlesPath: "/@lin/articles",
+    feedPath: "/@lin/feed.xml",
+  });
+  const page = first.messages.find((m): m is Portfolio => Boolean(m && typeof m === "object" && "articles" in m));
+  if (!page) throw new Error("Missing portfolio payload");
+  expect(page.events[0]?.articles[0]?.archivePath).toMatch(/^\/archive\/b\/navigation-talk-recap-/);
+
+  const soloItem = page.articles.find((a) => a.title === "Solo Navigation Essay");
+  const jointItem = page.articles.find((a) => a.title === "Joint Monograph");
+  const recapRef = page.events[0]?.articles[0]?.id ?? "";
+  if (!soloItem || !jointItem) throw new Error("Missing expected articles");
+
+  first.port.postMessage({ type: "open-article", url: "https://evil.example/phish" });
+  first.port.postMessage({ type: "open-article", ref: "article/forged?article=en" });
+  first.port.postMessage({ type: "open-article", ref: recapRef });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(go).not.toHaveBeenCalled();
+
+  first.port.postMessage({
+    type: "open-article",
+    ref: soloItem.id,
+    lang: "zh-Hans",
+    scrollTop: 420,
+    focusKey: soloItem.id,
+  });
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith(`${soloItem.primaryPath}?article=zh-Hans`));
+
+  first.port.postMessage({
+    type: "open-article",
+    ref: jointItem.id,
+    scrollTop: 180,
+    focusKey: jointItem.id,
+  });
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith(jointItem.archivePath));
+
+  first.port.postMessage({ type: "open-articles", scrollTop: 515, focusKey: "all-articles" });
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith("/@lin/articles"));
+  first.cleanup();
+  first.port.close();
+
+  const returned = await connectFrame();
+  expect(returned.messages[0]).toMatchObject({
+    type: "host",
+    version: 2,
+    restore: { scrollTop: 515, focusKey: "all-articles" },
+  });
+  expect(returned.fakeFrame.focus).toHaveBeenCalled();
+  returned.cleanup();
+  returned.port.close();
   device.dispose();
 });

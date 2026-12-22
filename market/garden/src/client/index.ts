@@ -227,6 +227,10 @@ export function apply(ctx: Context): void {
     },
     setFeatured: async (handles) => void (await cmds.setFeatured({ handles })),
     loadTapeQuotes: async (itemId) => (await cmds.loadTapeQuotes({ itemId })).quotes,
+    publishArticle: (input) => cmds.publishArticle(input).catch(throwLocalized),
+    unpublishArticle: (work) => cmds.unpublishArticle({ work }).catch(throwLocalized),
+    republishArticle: (work) => cmds.republishArticle({ work }).catch(throwLocalized),
+    loadArticleEdition: (work, lang) => cmds.loadArticleEdition({ work, ...(lang !== undefined ? { lang } : {}) }).catch(throwLocalized),
     publish: async () => {
       const res = await cmds.publish({ mode: "garden" });
       return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };
@@ -433,10 +437,14 @@ export function apply(ctx: Context): void {
   const read: ReadFace = {
     canAttend: () => ctx.slots.entriesOfSlot("garden.attend").length > 0,
     watchPortfolio: model.watchPortfolio,
+    ...(model.readPublicationDirectory ? { readPublicationDirectory: model.readPublicationDirectory } : {}),
+    ...(model.readPublicationArticle ? { readPublicationArticle: model.readPublicationArticle } : {}),
+    copyLink: (path) => copyPlain(`${publicOrigin()}${path}`),
     hooks: { garden: model.sources.garden, creditRevision: model.sources.creditRevision },
     credits: (args) => cmds.credits(args),
     open: (name, version) => cmds.open({ name, ...(version !== undefined ? { version } : {}) }),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
+    articleParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("article") || ""),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
   };
   ctx.slots.inject("demos.garden", () =>

@@ -49,7 +49,11 @@ const EXHIBIT = {
   resident: true,
 };
 
-function modelOf(exhibits: Garden["exhibits"] = [EXHIBIT]): { model: GardenModel; asked: unknown[][] } {
+function modelOf(exhibits: Garden["exhibits"] = [EXHIBIT]): {
+  model: GardenModel;
+  asked: unknown[][];
+  studios: ReturnType<typeof faceOf>["studios"];
+} {
   const asked: unknown[][] = [];
   const { face, drafts, studios, garden: snapshot } = faceOf({ exhibits }, asked);
   const openFn = async (name: string): Promise<Opened> => {
@@ -118,7 +122,7 @@ function modelOf(exhibits: Garden["exhibits"] = [EXHIBIT]): { model: GardenModel
     startGuide: async () => {},
     finishGuide: async () => {},
   } as unknown as GardenModel;
-  return { model, asked };
+  return { model, asked, studios };
 }
 
 async function up(m: GardenModel): Promise<{ app: ReturnType<Context["use"]>; frame: Framed }> {
@@ -922,4 +926,210 @@ test("Credits distinguishes Recap vs Article and renders Speaker, Editor and Aut
   expect(host.textContent).not.toContain("Write-up");
   expect(host.textContent).not.toContain("Compiler");
   act(() => reactRoot.unmount());
+  host.remove();
+});
+
+test("native kind=garden homepage displays up to 3 recent public original Articles with 0 manuscript reads, hides when 0 or conflicting, and restores scroll + focus on Back", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const reactRoot = createRoot(host);
+  const owner = "did:web:native-author.example";
+  const nativeSite = {
+    id: "cid-native-1",
+    at: data.AT,
+    by: owner,
+    name: "Ada",
+    root: "home",
+    files: {},
+    style: { theme: "ink", font: "song", colors: { bg: "#14181c", ink: "#f2f4f3", accent: "#8ec0ff" } },
+    pages: {
+      home: {
+        title: "Ada",
+        blocks: [{ id: "b1", type: "paragraph", content: [{ text: "Welcome to my native garden." }] }],
+      },
+    },
+  } as unknown as Published;
+  const fourItems = [1, 2, 3, 4].map((n) => ({
+    workRef: `work:native-${n}`,
+    articleSlug: `native-essay-${n}-code${n}`,
+    title: `Native Essay ${n}`,
+    about: `About essay ${n}`,
+    publishedAt: Date.UTC(2026, 5, 10 - n),
+    updatedAt: Date.UTC(2026, 5, 10 - n),
+    defaultLang: "en",
+    languages: ["en"],
+    primaryPath: `/@ada/articles/native-essay-${n}-code${n}`,
+    archivePath: `/archive/b/native-essay-${n}-code${n}`,
+    onPersonalSite: true,
+    authors: [{ name: "Ada", handle: "ada" }],
+  }));
+  const readPublicationArticle = vi.fn();
+  const go = vi.fn();
+
+  await act(async () =>
+    reactRoot.render(
+      <ReadPage
+        sub="ada"
+        open={async () => ({ owner, site: nativeSite })}
+        readPublicationDirectory={async () => ({ owner, handle: "ada", items: [] })}
+        readPublicationArticle={readPublicationArticle}
+        go={go}
+        useFile={() => undefined}
+        t={(s) => s}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Welcome to my native garden."));
+  expect(host.querySelector("[data-native-home-articles]")).toBeNull();
+  expect(readPublicationArticle).not.toHaveBeenCalled();
+
+  const conflictSite: Published = {
+    ...nativeSite,
+    pages: {
+      ...nativeSite.pages,
+      p2: {
+        title: "Articles",
+        slug: "articles",
+        blocks: [{ id: "b2", type: "paragraph", content: [{ text: "Custom native page." }] }],
+      } as Published["pages"][string],
+    },
+  };
+  await act(async () =>
+    reactRoot.render(
+      <ReadPage
+        sub="ada"
+        open={async () => ({ owner, site: conflictSite })}
+        readPublicationDirectory={async () => ({ owner, handle: "ada", items: fourItems })}
+        readPublicationArticle={readPublicationArticle}
+        go={go}
+        useFile={() => undefined}
+        t={(s) => s}
+      />,
+    ),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  expect(host.querySelector("[data-native-home-articles]")).toBeNull();
+
+  await act(async () =>
+    reactRoot.render(
+      <ReadPage
+        sub="ada"
+        open={async () => ({ owner, site: nativeSite })}
+        readPublicationDirectory={async () => ({ owner, handle: "ada", items: fourItems })}
+        readPublicationArticle={readPublicationArticle}
+        go={go}
+        useFile={() => undefined}
+        t={(s) => s}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(host.querySelector("[data-native-home-articles]")).not.toBeNull());
+  expect(readPublicationArticle).not.toHaveBeenCalled();
+
+  const articleLinks = [...host.querySelectorAll<HTMLAnchorElement>("[data-native-home-articles] a[data-native-article-link]")];
+  expect(articleLinks).toHaveLength(3);
+  expect(articleLinks.map((a) => a.getAttribute("href"))).toEqual([
+    "/@ada/articles/native-essay-1-code1",
+    "/@ada/articles/native-essay-2-code2",
+    "/@ada/articles/native-essay-3-code3",
+  ]);
+  expect(host.querySelector<HTMLAnchorElement>('[data-native-home-articles] a[href="/@ada/articles"]')?.textContent).toBe("All articles");
+  expect(host.querySelector<HTMLAnchorElement>('[data-native-home-articles] a[href="/@ada/feed.xml"]')?.textContent).toBe("Subscribe");
+
+  const pageEl = host.querySelector<HTMLElement>(".dr-read-page");
+  if (!pageEl || !articleLinks[1]) throw new Error("Missing native read page or second article link");
+  pageEl.scrollTop = 275;
+  act(() => {
+    pageEl.dispatchEvent(new Event("scroll"));
+    articleLinks[1]?.focus();
+    articleLinks[1]?.click();
+  });
+  expect(go).toHaveBeenCalledWith("/@ada/articles/native-essay-2-code2");
+
+  await act(async () => reactRoot.unmount());
+
+  const hostBack = document.createElement("div");
+  document.body.appendChild(hostBack);
+  const rootBack = createRoot(hostBack);
+  await act(async () =>
+    rootBack.render(
+      <ReadPage
+        sub="ada"
+        open={async () => ({ owner, site: nativeSite })}
+        readPublicationDirectory={async () => ({ owner, handle: "ada", items: fourItems })}
+        readPublicationArticle={readPublicationArticle}
+        go={go}
+        useFile={() => undefined}
+        t={(s) => s}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(hostBack.querySelector("[data-native-home-articles]")).not.toBeNull());
+  await vi.waitFor(() => {
+    expect(hostBack.querySelector<HTMLElement>(".dr-read-page")?.scrollTop).toBe(275);
+    expect(document.activeElement?.getAttribute("href")).toBe("/@ada/articles/native-essay-2-code2");
+  });
+
+  await act(async () => rootBack.unmount());
+  hostBack.remove();
+  host.remove();
+});
+
+test("Studio surfaces opt-in upgrade preview for custom-unconnected HTML without forced rewrites and warns on /articles* conflicts", async () => {
+  const { model, studios } = modelOf([EXHIBIT]);
+  const { app, frame } = await up(model);
+
+  const customHtml = "<!doctype html><html><head><title>Custom</title></head><body><main><h1>Handcrafted</h1></main></body></html>";
+  const baseStudio = studios.getSnapshot();
+  studios.set({
+    ...baseStudio,
+    externalHtml: customHtml,
+    rev: baseStudio.rev + 1,
+  });
+
+  frame.open("garden", "upload");
+  const previewBtn = await vi.waitFor(() => {
+    const el = frame.box.querySelector<HTMLButtonElement>("[data-studio-upgrade-preview]");
+    expect(el).not.toBeNull();
+    return el;
+  });
+  expect(studios.getSnapshot().externalHtml).toBe(customHtml);
+
+  await act(async () => previewBtn?.click());
+  expect(studios.getSnapshot().externalHtml).toBe(customHtml);
+  const cancelBtn = frame.box.querySelector<HTMLButtonElement>("[data-studio-upgrade-cancel]");
+  const applyBtn = frame.box.querySelector<HTMLButtonElement>("[data-studio-upgrade-apply]");
+  expect(cancelBtn).not.toBeNull();
+  expect(applyBtn).not.toBeNull();
+
+  await act(async () => cancelBtn?.click());
+  expect(studios.getSnapshot().externalHtml).toBe(customHtml);
+
+  await act(async () => frame.box.querySelector<HTMLButtonElement>("[data-studio-upgrade-preview]")?.click());
+  await act(async () => frame.box.querySelector<HTMLButtonElement>("[data-studio-upgrade-apply]")?.click());
+  await vi.waitFor(() => expect(studios.getSnapshot().externalHtml).toContain('data-garden-portfolio="articles"'));
+
+  act(() => {
+    studios.set({
+      ...baseStudio,
+      rev: studios.getSnapshot().rev + 1,
+      articles: [
+        {
+          id: "conflict-art",
+          slug: "articles",
+          date: "2026-12-01",
+          title: "Articles",
+          summary: "",
+          html: "<p>Static articles</p>",
+          enabled: true,
+        },
+      ],
+    });
+  });
+  await vi.waitFor(() => {
+    const notice = frame.box.querySelector("[data-studio-publication-conflict]");
+    expect(notice?.textContent).toContain("/articles/index.html");
+  });
+
+  await app.dispose();
 });

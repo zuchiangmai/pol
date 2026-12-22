@@ -4,7 +4,10 @@ import type { Exhibit, Garden, GardenView, HostedEventItem, Published, Shown, Tr
 import type { FeaturedRecord } from "./records.ts";
 import type { Person } from "./units.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files", "svc.link" | "svc.ai" | "svc.agent">;
+export type Ctx = AppContext<
+  (typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files",
+  "svc.link" | "svc.ai" | "svc.agent" | "commandBus"
+>;
 
 export const DRAFT = "garden/draft";
 export const STUDIO = "garden/studio";
@@ -34,6 +37,7 @@ export interface Read {
   readonly happenings: readonly Happening[];
   readonly archiveMaterials: readonly ArchiveMaterialItem[];
   readonly privateMaterials: readonly ArchiveMaterialItem[];
+  readonly hiddenMaterials: readonly ArchiveMaterialItem[];
   readonly materialChannels: readonly MaterialChannel[];
   readonly takesByItemId: ReadonlyMap<string, Take>;
   readonly space: Space | undefined;

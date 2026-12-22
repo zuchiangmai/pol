@@ -1,6 +1,12 @@
 {
   "archive": [
     {
+      "s": "The article has no readable section."
+    },
+    {
+      "s": "Copy Link"
+    },
+    {
       "s": "Clear Search"
     },
     {
@@ -11298,6 +11304,48 @@
   ],
   "garden": [
     {
+      "s": "Existing site path {paths} takes priority; public articles remain readable on Archive."
+    },
+    {
+      "s": "Previewing the articles section on your custom homepage. Apply to keep it."
+    },
+    {
+      "s": "Your custom HTML has no articles section yet."
+    },
+    {
+      "s": "Apply"
+    },
+    {
+      "s": "Preview articles section"
+    },
+    {
+      "s": "Article unavailable."
+    },
+    {
+      "s": "Subscribe"
+    },
+    {
+      "s": "No articles yet."
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Page {current} of {total}"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "All articles"
+    },
+    {
+      "s": "Copy link"
+    },
+    {
+      "s": "More articles"
+    },
+    {
       "s": "我的花园",
       "en": "My Garden"
     },
@@ -12098,9 +12146,6 @@
     },
     {
       "s": "Article title"
-    },
-    {
-      "s": "Short subtitle (optional, shown on your home page)…"
     },
     {
       "s": "Article summary"

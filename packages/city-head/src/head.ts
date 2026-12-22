@@ -88,18 +88,23 @@ export interface PagePreview {
   readonly alternates?: readonly PageAlternate[];
   readonly noindex?: boolean;
   readonly bodyHtml?: string;
+  readonly noscript?: boolean;
+  readonly publishedTime?: string;
+  readonly modifiedTime?: string;
   readonly jsonLd?: readonly Record<string, unknown>[];
   readonly markdown?: string;
   readonly markdownPath?: string;
   readonly feedPath?: string;
 }
 
+export type FeedScope = "all" | "articles";
+
 declare module "cordis" {
   interface Events {
     "head/preview"(path: string, options?: { readonly lang?: string }): Promise<PagePreview | undefined>;
     "head/sitemap"(): Promise<readonly SitemapEntry[] | undefined>;
     "head/llms"(options?: { readonly full?: boolean; readonly handle?: string }): Promise<string | undefined>;
-    "head/feed"(options?: { readonly handle?: string }): Promise<FeedDocument | undefined>;
+    "head/feed"(options?: { readonly handle?: string; readonly scope?: FeedScope }): Promise<FeedDocument | undefined>;
     "head/agent-pages"(): Promise<readonly AgentMapPage[] | undefined>;
   }
 }
@@ -121,6 +126,7 @@ export interface Head {
   readonly personal?: boolean;
   readonly lang?: string;
   readonly bodyHtml?: string;
+  readonly noscriptHtml?: string;
 }
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -300,6 +306,26 @@ export function articleLangOf(uri: string | null): string | undefined {
   return lang !== null && BCP47_LANG.test(lang) ? lang : undefined;
 }
 
+export function feedScopeOf(uri: string | null): FeedScope | null | undefined {
+  if (uri === null || !/^\/[!-~]*$/.test(uri)) return undefined;
+  const queryAt = uri.indexOf("?");
+  if (queryAt === -1) return undefined;
+  const hashAt = uri.indexOf("#", queryAt + 1);
+  const rawQuery = hashAt === -1 ? uri.slice(queryAt + 1) : uri.slice(queryAt + 1, hashAt);
+  const scope = new URLSearchParams(rawQuery).get("scope");
+  if (scope === null || scope === "") return undefined;
+  if (scope === "all" || scope === "articles") return scope;
+  return null;
+}
+
+function feedJsonPathOf(feedXmlPath: string): string | undefined {
+  const queryAt = feedXmlPath.indexOf("?");
+  const pathname = queryAt === -1 ? feedXmlPath : feedXmlPath.slice(0, queryAt);
+  const search = queryAt === -1 ? "" : feedXmlPath.slice(queryAt);
+  if (!pathname.endsWith("/feed.xml")) return undefined;
+  return `${pathname.slice(0, -"/feed.xml".length)}/feed.json${search}`;
+}
+
 export function headOf(card: Card | undefined, place: Place, preview?: PagePreview): Head {
   const name = card?.name.trim() ?? "";
   const tagline = name === "" ? "" : (card?.tagline?.trim() ?? "");
@@ -308,15 +334,23 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
   const indexed = isIndexed(card, place.noindex || preview?.noindex === true);
   const lang = preview?.lang && BCP47_LANG.test(preview.lang) ? preview.lang : undefined;
   const bodyHtml = preview?.bodyHtml ? preview.bodyHtml : undefined;
+  const noscriptHtml = preview?.noscript === true && bodyHtml ? bodyHtml : undefined;
   const tags: string[] = [];
   const meta = (attr: "name" | "property", key: string, content: string) =>
     tags.push(`<meta ${attr}="${key}" content="${escapeHtml(content)}">`);
   const defaultFeedPath = (p: PagePreview): string | undefined => {
     if (p.personal === false) return "/feed.xml";
-    const handle = /^\/@([^/?#]+)/.exec(p.canonicalPath ?? place.path ?? "")?.[1];
+    const target = p.canonicalPath ?? place.path ?? "";
+    const articlesMatch = /^\/@([^/?#]+)\/articles(?:\/|$|[?#])/.exec(target);
+    if (articlesMatch?.[1]) return `/@${articlesMatch[1].toLowerCase()}/feed.xml?scope=articles`;
+    const handle = /^\/@([^/?#]+)/.exec(target)?.[1];
     return handle ? `/@${handle.toLowerCase()}/feed.xml` : undefined;
   };
   const appendPreviewExtras = (p: PagePreview) => {
+    if (p.article && !p.keepHomeTitle) {
+      if (p.publishedTime) meta("property", "article:published_time", p.publishedTime);
+      if (p.modifiedTime) meta("property", "article:modified_time", p.modifiedTime);
+    }
     meta("name", "generator", "Pol");
     if (place.site && p.alternates && p.alternates.length > 0) {
       for (const alt of p.alternates) {
@@ -325,11 +359,19 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
         }
       }
     }
-    if (indexed && place.site && p.markdownPath?.startsWith("/")) {
-      tags.push(`<link rel="alternate" type="text/markdown" href="${escapeHtml(place.site + p.markdownPath)}">`);
-      const feedPath = p.feedPath ?? defaultFeedPath(p);
-      if (feedPath?.startsWith("/")) {
-        tags.push(`<link rel="alternate" type="application/atom+xml" href="${escapeHtml(place.site + feedPath)}">`);
+    if (indexed && place.site) {
+      if (p.markdownPath?.startsWith("/")) {
+        tags.push(`<link rel="alternate" type="text/markdown" href="${escapeHtml(place.site + p.markdownPath)}">`);
+      }
+      if (p.markdownPath?.startsWith("/") || p.feedPath?.startsWith("/")) {
+        const feedPath = p.feedPath ?? defaultFeedPath(p);
+        if (feedPath?.startsWith("/")) {
+          tags.push(`<link rel="alternate" type="application/atom+xml" href="${escapeHtml(place.site + feedPath)}">`);
+          const feedJsonPath = feedJsonPathOf(feedPath);
+          if (feedJsonPath?.startsWith("/")) {
+            tags.push(`<link rel="alternate" type="application/feed+json" href="${escapeHtml(place.site + feedJsonPath)}">`);
+          }
+        }
       }
     }
     if (place.site && p.jsonLd && p.jsonLd.length > 0) {
@@ -369,6 +411,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       personal: true,
       ...(lang ? { lang } : {}),
       ...(bodyHtml ? { bodyHtml } : {}),
+      ...(noscriptHtml ? { noscriptHtml } : {}),
     };
   }
   if (preview) {
@@ -428,6 +471,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       indexed,
       ...(lang ? { lang } : {}),
       ...(bodyHtml ? { bodyHtml } : {}),
+      ...(noscriptHtml ? { noscriptHtml } : {}),
     };
   }
   if (about !== "") meta("name", "description", about);
@@ -617,10 +661,20 @@ function withAppTitle(page: string, appTitle: string): string {
   return top + page.slice(end);
 }
 
+const MAIN_APP = /<main\s+id=["']app["']\s*><\/main>/i;
+
+function withNoscriptBody(page: string, noscriptHtml: string): string {
+  const block = `<noscript><style>#landing{display:none!important}</style><article>${noscriptHtml}</article></noscript>`;
+  if (MAIN_APP.test(page)) return page.replace(MAIN_APP, (m) => `${m}${block}`);
+  if (/<\/body>/i.test(page)) return page.replace(/<\/body>/i, (m) => `${block}${m}`);
+  return `${page}${block}`;
+}
+
 export function fillPage(built: string, head: Head): string {
   let page = head.personal ? withPersonalHead(built, head) : head.icon === undefined ? built : withIcon(built, head.icon);
   if (!head.personal && head.appTitle) page = withAppTitle(page, head.appTitle);
   if (head.lang && BCP47_LANG.test(head.lang)) page = withHtmlLang(page, head.lang);
+  if (head.noscriptHtml) page = withNoscriptBody(page, head.noscriptHtml);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
   const found = TITLE.exec(page);
