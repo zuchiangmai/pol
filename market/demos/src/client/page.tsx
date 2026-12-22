@@ -34,7 +34,7 @@ import {
   recapPath,
   recapSourceFor,
 } from "./shared.ts";
-import { bindDemosShortcuts, checkForAppUpdates } from "./shortcuts.ts";
+import type { DemosShortcutHandlers } from "./shortcuts.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
 import { Versions } from "./versions.tsx";
@@ -370,8 +370,8 @@ function Workspace(props: DemosProps): ReactNode {
   }, [allowFind, onChatFind, uiActions]);
 
   const appleShortcuts = props.appleShortcuts ?? true;
-  const shortcutBinder = props.onDemosShortcuts ?? bindDemosShortcuts;
-  const updateChecker = props.checkForUpdates ?? checkForAppUpdates;
+  const shortcutBinder = props.onDemosShortcuts;
+  const updateChecker = props.checkForUpdates;
   const locked = lifecycle.saving || snap.busy || snap.cityClosed;
 
   const selectBot = (botId: string) => {
@@ -411,7 +411,7 @@ function Workspace(props: DemosProps): ReactNode {
 
   const handleCheckForUpdates = async () => {
     uiActions.setAllAgentsOpen(false);
-    const result = await updateChecker();
+    const result = updateChecker ? await updateChecker() : "up-to-date";
     if (result === "updated") toast(t("Updating…"));
     else if (result === "offline") toast(t("Check your connection and try again."), true);
     else toast(t("Up to date."));
@@ -446,7 +446,7 @@ function Workspace(props: DemosProps): ReactNode {
     }
   };
 
-  const shortcutHandlersRef = useRef({
+  const shortcutHandlersRef = useRef<DemosShortcutHandlers>({
     onTogglePalette: () => {},
     onSelectIndex: (_slot: number) => false,
     onToggleShortcuts: () => {},
@@ -488,7 +488,7 @@ function Workspace(props: DemosProps): ReactNode {
 
   useEffect(() => {
     const root = mast.current?.closest(".dm-root");
-    if (!ready || !signedIn || !root) return;
+    if (!ready || !signedIn || !root || !shortcutBinder) return;
     return shortcutBinder(
       root,
       {

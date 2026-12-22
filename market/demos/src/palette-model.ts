@@ -3,7 +3,7 @@ import type { GroupChat } from "./group-chat.ts";
 import type { DemosBot, DemosBotStatus, DemosTaskSummary } from "./model.ts";
 import type { MessageHit } from "./search.ts";
 
-export type PaletteSectionId = "bots" | "chats" | "actions" | "settings" | "deleted";
+type PaletteSectionId = "bots" | "chats" | "actions" | "settings" | "deleted";
 export type DemosSettingsTab = "general" | "account" | "usage";
 
 export type PaletteActionId =
@@ -18,7 +18,7 @@ export type PaletteActionId =
 
 export type PaletteActionIcon = "plus" | "users" | "unread" | "keyboard" | "apps" | "refresh" | "inbox" | "board";
 
-export type PaletteSettingId = "settings-root" | "settings-general" | "settings-account" | "settings-usage";
+type PaletteSettingId = "settings-root" | "settings-general" | "settings-account" | "settings-usage";
 export type PaletteSettingIcon = "settings" | "user" | "usage";
 
 export type PaletteItem =
@@ -89,18 +89,18 @@ export type PaletteItem =
       readonly title: string;
     };
 
-export interface PaletteIndexedItem {
+interface PaletteIndexedItem {
   readonly item: PaletteItem;
   readonly flatIndex: number;
 }
 
-export interface PaletteSection {
+interface PaletteSection {
   readonly id: PaletteSectionId;
   readonly title: string;
   readonly items: readonly PaletteIndexedItem[];
 }
 
-export type RosterShortcutTarget = { readonly kind: "bot"; readonly botId: string } | { readonly kind: "group"; readonly roomId: string };
+type RosterShortcutTarget = { readonly kind: "bot"; readonly botId: string } | { readonly kind: "group"; readonly roomId: string };
 
 export interface PaletteLabels {
   readonly sectionBot: string;
@@ -127,7 +127,7 @@ export interface PaletteLabels {
   readonly usage: string;
 }
 
-export interface ProjectPaletteInput {
+interface ProjectPaletteInput {
   readonly query: string;
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
@@ -152,7 +152,7 @@ export interface ProjectPaletteInput {
   readonly labels: PaletteLabels;
 }
 
-export interface PaletteProjection {
+interface PaletteProjection {
   readonly items: readonly PaletteItem[];
   readonly sections: readonly PaletteSection[];
   readonly rosterTargets: readonly RosterShortcutTarget[];

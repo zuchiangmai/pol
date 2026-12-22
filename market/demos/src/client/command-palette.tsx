@@ -16,7 +16,7 @@ import { BotAvatar, GroupAvatar } from "./bot-avatar.tsx";
 import { botTitleOf, type DemosFace, type DemosTranslator } from "./shared.ts";
 import { formatModShortcut, scrollPaletteItemIntoView } from "./shortcuts.ts";
 
-export interface CommandPaletteProps {
+interface CommandPaletteProps {
   readonly open: boolean;
   readonly apple: boolean;
   readonly bots: readonly DemosBot[];

@@ -66,7 +66,8 @@ export function bindDemosShortcuts(root: Element, handlers: DemosShortcutHandler
   if (typeof window === "undefined") return () => {};
   const onKeyDown = (event: KeyboardEvent): void => {
     if (!root.isConnected || root.closest("[hidden], [inert], [aria-hidden=true]")) return;
-    if (typeof document !== "undefined" && document.querySelector('.city-cmd-sheet, .city-sheet, [role="alertdialog"]')) return;
+    if (typeof document !== "undefined" && document.querySelector('dialog[open], .city-cmd-sheet, .city-sheet, [role="alertdialog"]'))
+      return;
     const match = matchesDemosShortcut(event, apple);
     if (!match) return;
     if (match.kind === "palette") {
@@ -87,7 +88,7 @@ export function bindDemosShortcuts(root: Element, handlers: DemosShortcutHandler
   return () => window.removeEventListener("keydown", onKeyDown, true);
 }
 
-export type UpdateCheckOutcome = "updated" | "up-to-date" | "offline";
+type UpdateCheckOutcome = "updated" | "up-to-date" | "offline";
 
 export async function checkForAppUpdates(): Promise<UpdateCheckOutcome> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";

@@ -172,6 +172,7 @@ function BotOrganizationRow({
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "Enter") {
             event.preventDefault();
+            void commitGroup(event.currentTarget.value);
             event.currentTarget.blur();
           } else if (event.key === "Escape") {
             event.preventDefault();

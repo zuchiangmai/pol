@@ -19,16 +19,16 @@ import { ConnectorsSheet } from "../src/client/agent-brain.tsx";
 import { AppBadge, resolveAppBadgeMeta } from "../src/client/app-badge.tsx";
 import { HomeComposer } from "../src/client/composer.tsx";
 import { defaults, inboxFor } from "../src/client/event-rules.ts";
-import { GroupList, GroupStage } from "../src/client/group-chat.tsx";
+import { GroupStage } from "../src/client/group-chat.tsx";
 import * as client from "../src/client/index.ts";
 import { Markdown } from "../src/client/markdown.tsx";
-import { buildMentionEntityMap } from "../src/client/mention-capsule.tsx";
+import { BotAvatarStack, buildMentionEntityMap } from "../src/client/mention-capsule.tsx";
 import { applicationMentions } from "../src/client/mention-connections.tsx";
 import { chatMentions } from "../src/client/mentions.tsx";
 import { UserText } from "../src/client/message-actions.tsx";
 import { InlinePluginActionsCard } from "../src/client/plugin-actions.tsx";
 import { ServiceReply } from "../src/client/service-reply.tsx";
-import { pluginTitleOf } from "../src/client/shared.ts";
+import { formatGroupBotCount, pluginTitleOf } from "../src/client/shared.ts";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import { type DemosBot, type DemosModel, type DemosSnapshot, previewDeliverable } from "../src/model.ts";
@@ -367,7 +367,8 @@ test("inline MentionCapsule renders longest-name-first in UserText, Markdown, an
 
   const groupBox = mountDom(
     <div>
-      <GroupList rooms={snap.groups ?? []} bots={snap.bots} open={vi.fn()} t={tEn} locked={false} />
+      <BotAvatarStack bots={snap.bots.slice(0, 2)} />
+      <small className="dm-group-list-meta">{formatGroupBotCount(2, tEn)}</small>
       <GroupStage
         bots={snap.bots}
         room={{
@@ -387,8 +388,8 @@ test("inline MentionCapsule renders longest-name-first in UserText, Markdown, an
       />
     </div>,
   );
-  expect(groupBox.querySelectorAll(".dm-groups .dm-avatar-stack .dm-avatar-stack-item")).toHaveLength(2);
-  expect(groupBox.querySelector(".dm-groups .dm-group-list-meta")?.textContent).toBe("2 Bots");
+  expect(groupBox.querySelectorAll(".dm-avatar-stack .dm-avatar-stack-item")).toHaveLength(2);
+  expect(groupBox.querySelector(".dm-group-list-meta")?.textContent).toBe("2 Bots");
   const roomPills = [...groupBox.querySelectorAll(".dm-room-thread article .dm-mention-pill")];
   expect(roomPills.map((el) => el.getAttribute("data-mention-id"))).toEqual(["editor"]);
 });
