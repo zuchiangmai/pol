@@ -1,6 +1,7 @@
 import { Icon } from "@pol/ui-kit/figures";
 import { Popover, PopoverAnchor, PopoverContent } from "@pol/ui-kit/popover";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type MentionEntityMap, renderTextWithMentions } from "./mention-capsule.tsx";
 import { downloadMessageFile } from "./message-export.ts";
 import { copyToClipboardSafe, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./message.css";
@@ -30,17 +31,19 @@ function ActionIcon({ name }: { readonly name: keyof typeof paths }): ReactNode 
   );
 }
 
-export function UserText({ text }: { readonly text: string }): ReactNode {
+export function UserText({ text, entities }: { readonly text: string; readonly entities?: MentionEntityMap | undefined }): ReactNode {
   const split = text.indexOf("\n\n");
-  if (split < 0 || !text.startsWith("> ")) return <span>{text}</span>;
+  if (split < 0 || !text.startsWith("> ")) return <span>{renderTextWithMentions(text, entities, "ut")}</span>;
   const lines = text.slice(0, split).split("\n");
-  if (!lines.every((line) => line.startsWith("> "))) return <span>{text}</span>;
+  if (!lines.every((line) => line.startsWith("> "))) return <span>{renderTextWithMentions(text, entities, "ut")}</span>;
+  const quoted = lines.map((line) => line.slice(2)).join("\n");
+  const body = text.slice(split + 2);
   return (
     <>
       <blockquote className="dm-message-quote" dir="auto">
-        {lines.map((line) => line.slice(2)).join("\n")}
+        {renderTextWithMentions(quoted, entities, "ut-q")}
       </blockquote>
-      <span dir="auto">{text.slice(split + 2)}</span>
+      <span dir="auto">{renderTextWithMentions(body, entities, "ut-b")}</span>
     </>
   );
 }

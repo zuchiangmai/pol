@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createStaleChunkRecovery, keepFresh } from "../src/fresh.ts";
 import { type MainProps, tilesOf } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
-import { avatarsOf, filesOf, namesOf } from "../src/standard.ts";
+import { avatarsOf, filesOf, namesOf, standardSources } from "../src/standard.ts";
 import { hasMainEntry } from "../src/testing.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
@@ -760,4 +760,50 @@ test("createStaleChunkRecovery refreshes shell and reloads once when a deferred 
   await settle();
   expect(preloadReload).toHaveBeenCalledTimes(1);
   expect(preloadEvent.defaultPrevented).toBe(true);
+});
+
+test("standardSources and useApps propagate icon and color from installed apps", async () => {
+  const kernel = new Context();
+  const k = new Kernel(kernel);
+  k.installed = [
+    {
+      id: "a1",
+      name: "events",
+      title: "Events",
+      publisher: "pol",
+      icon: "p-theatre",
+      color: "rose",
+      enabled: true,
+    } as (typeof k.installed)[number],
+  ];
+  await kernel.use(ViewService);
+  await kernel.use(renderer);
+  await kernel.use(locale);
+  const page = await framed(kernel, { city: "did:zu:city", label: "测试城" });
+  try {
+    const sources = standardSources(kernel);
+    expect(sources.apps.getSnapshot()[0]).toMatchObject({
+      id: "a1",
+      name: "events",
+      icon: "p-theatre",
+      color: "rose",
+      enabled: true,
+    });
+    await kernel.use(guarded({ apply: (c: Context) => void c.provide("model.board", { sources: { board: cell([]) } }) }, "board"));
+    await kernel.use({
+      name: "apps-look-ui",
+      inject: ["slots", "model.board"],
+      apply(ctx: Context) {
+        ctx.slots.inject("main", () =>
+          ctx.slots.register({ name: "main", key: "board", locale: "os" }, ({ useApps }: KitProps) => (
+            <p id="app-look">{useApps((apps) => apps.map((entry) => `${entry.name}:${entry.icon}:${entry.color}`).join(","))}</p>
+          )),
+        );
+      },
+    });
+    page.open("board");
+    await vi.waitFor(() => expect(page.box.querySelector("#app-look")?.textContent).toBe("events:p-theatre:rose"));
+  } finally {
+    await kernel.fiber.dispose();
+  }
 });

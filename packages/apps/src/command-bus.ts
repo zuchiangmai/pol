@@ -28,8 +28,23 @@ interface ResolvedCommands {
   readonly app: string;
   readonly title: string;
   readonly summary: string;
+  readonly icon?: string;
+  readonly color?: string;
   readonly commands: CommandMap;
 }
+
+const SHIPPED_DEVICE_APP_MARKS: Readonly<Record<string, { readonly icon: string; readonly color: string }>> = {
+  hall: { icon: "i-gear", color: "blue" },
+  identity: { icon: "p-seal", color: "ink" },
+  log: { icon: "p-stele", color: "ink" },
+  notes: { icon: "p-stele", color: "ink" },
+  passport: { icon: "p-passport", color: "blue" },
+  push: { icon: "p-stoa", color: "clay" },
+  services: { icon: "i-gear", color: "blue" },
+  upgrade: { icon: "p-seal", color: "ink" },
+  vault: { icon: "p-pithos", color: "clay" },
+  workshop: { icon: "p-stoa", color: "clay" },
+};
 
 const VALID_ERROR_CODES: ReadonlySet<ActionErrorCode> = new Set([
   "invalid",
@@ -326,11 +341,17 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
       const commands = modelCommandsOf(this.apps.modelOf(app.id));
       if (!commands || !Object.keys(commands).length) return;
       const catalog = this.apps.catalog().listings.find((entry) => entry.id === app.id);
+      const appKey = catalog?.name ?? name;
+      const fallback = Object.hasOwn(SHIPPED_DEVICE_APP_MARKS, appKey) ? SHIPPED_DEVICE_APP_MARKS[appKey] : undefined;
+      const icon = app.icon || catalog?.icon || fallback?.icon;
+      const color = app.color || catalog?.color || fallback?.color;
       return {
         key: catalog?.name ?? app.id,
-        app: catalog?.name ?? name,
+        app: appKey,
         title: app.title || app.name,
         summary: catalog?.summary ?? "",
+        ...(icon ? { icon } : {}),
+        ...(color ? { color } : {}),
         commands,
       };
     }
@@ -344,15 +365,30 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     }
     let commands = modelCommandsOf(getUntyped(this.ctx, `model.${name}`));
     const catalog = this.apps.catalog().listings.find((entry) => entry.name === name || entry.id === name);
+    let activatedIcon: string | undefined;
+    let activatedColor: string | undefined;
     if (!commands) {
       const app = await this.apps.activateTarget(name, { withClient: false });
       if (!app) return;
+      activatedIcon = app.icon;
+      activatedColor = app.color;
       commands = modelCommandsOf(this.apps.modelOf(app.id));
     }
     if (!commands || !Object.keys(commands).length) return;
     const about = row && loader?.describe(row.options.name)?.about;
     const app = catalog?.name ?? name;
-    return { key: app, app, title: catalog?.title ?? about?.title ?? app, summary: catalog?.summary ?? about?.summary ?? "", commands };
+    const fallback = Object.hasOwn(SHIPPED_DEVICE_APP_MARKS, app) ? SHIPPED_DEVICE_APP_MARKS[app] : undefined;
+    const icon = catalog?.icon || fallback?.icon || activatedIcon;
+    const color = catalog?.color || fallback?.color || activatedColor;
+    return {
+      key: app,
+      app,
+      title: catalog?.title ?? about?.title ?? app,
+      summary: catalog?.summary ?? about?.summary ?? "",
+      ...(icon ? { icon } : {}),
+      ...(color ? { color } : {}),
+      commands,
+    };
   }
 
   async listApps(): Promise<readonly AppCommandSummary[]> {
@@ -378,8 +414,15 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     return this.disposed ? [] : listed.sort((a, b) => a.app.localeCompare(b.app));
   }
 
-  private describe({ app, title, summary, commands }: ResolvedCommands): AppCommandSummary {
-    return { app, title, summary, commands: commandDescriptorsOf(commands) };
+  private describe({ app, title, summary, icon, color, commands }: ResolvedCommands): AppCommandSummary {
+    return {
+      app,
+      title,
+      summary,
+      ...(icon ? { icon } : {}),
+      ...(color ? { color } : {}),
+      commands: commandDescriptorsOf(commands),
+    };
   }
 
   async describeApp(app: string): Promise<AppCommandSummary | undefined> {

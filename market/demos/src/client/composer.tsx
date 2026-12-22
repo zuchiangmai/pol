@@ -18,6 +18,7 @@ import { withoutMention } from "../mention-bindings.ts";
 import { agentToneOf, type DemosAttachment, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { eventDraftRequest, privateWritingChat, writingRequest, writingSelection } from "../writing-skill.ts";
+import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import { AttachmentThumbnail, bytesToBase64, FILE_INPUT_ACCEPT, type useAttachmentInput } from "./attachment-input.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
@@ -43,6 +44,7 @@ interface HomeComposerProps {
   readonly context?: HomeContext | undefined;
   readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly snap: DemosSnapshot;
+  readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
   readonly skipQuestion: boolean;
@@ -76,6 +78,7 @@ export function HomeComposer({
   context,
   rows,
   snap,
+  shellApps,
   activeForCurrentBot,
   ui,
   skipQuestion,
@@ -151,10 +154,11 @@ export function HomeComposer({
   const toolsDisabled = readingGarden || snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled;
-  const items = () => chatMentions(snap, t, Boolean(groupChat && openGroup), Boolean(onTelegram));
+  const items = () => chatMentions(snap, t, Boolean(groupChat && openGroup), Boolean(onTelegram), shellApps);
   const bindings = ui.bindings ?? [];
   const connections = useMentionConnections({
     snap,
+    shellApps,
     bindings,
     t,
     configure,
@@ -637,8 +641,10 @@ export function HomeComposer({
               fileInputRef.current?.click();
             }}
           >
-            {context && <DrawerIcon icon="attachment" />}
-            <span>{context ? t("Attach to Chat") : t("Attach Files")}</span>
+            <span className="dm-popover-icon" aria-hidden="true">
+              <DrawerIcon icon="attachment" />
+            </span>
+            <span className="dm-popover-label">{context ? t("Attach to Chat") : t("Attach Files")}</span>
           </button>
           {gardenDraft && !garden && snap.scope === "self" ? (
             <>
@@ -648,7 +654,8 @@ export function HomeComposer({
                 disabled={toolsDisabled || ui.includeLocalContext}
                 onClick={() => void attachGarden()}
               >
-                {t("Attach Garden")}
+                <AppBadge app="garden" plugins={snap.plugins} shellApps={shellApps} size="sm" />
+                <span className="dm-popover-label">{t("Attach Garden")}</span>
               </button>
               {gardenSeats ? (
                 <button
@@ -665,7 +672,8 @@ export function HomeComposer({
                       .catch(() => {});
                   }}
                 >
-                  {t("Attach Visa Page")}
+                  <AppBadge app="passport" plugins={snap.plugins} shellApps={shellApps} size="sm" />
+                  <span className="dm-popover-label">{t("Attach Visa Page")}</span>
                 </button>
               ) : null}
             </>
@@ -682,8 +690,10 @@ export function HomeComposer({
                     showPicker("upload");
                   }}
                 >
-                  <DrawerIcon icon="apps" />
-                  <span>{t("Upload Materials")}</span>
+                  <span className="dm-popover-icon" aria-hidden="true">
+                    <DrawerIcon icon="file" />
+                  </span>
+                  <span className="dm-popover-label">{t("Upload Materials")}</span>
                 </button>
               )}
               <button
@@ -695,8 +705,8 @@ export function HomeComposer({
                   showPicker("link");
                 }}
               >
-                <Icon name="a-cal" />
-                <span>{event ? t("Change Event") : t("Link Event")}</span>
+                <AppBadge app="events" plugins={snap.plugins} shellApps={shellApps} size="sm" />
+                <span className="dm-popover-label">{event ? t("Change Event") : t("Link Event")}</span>
               </button>
             </>
           )}
@@ -707,7 +717,10 @@ export function HomeComposer({
             aria-pressed={effectiveWebEnabled}
             onClick={() => void configure({ webEnabled: !snap.webEnabled })}
           >
-            <span>{t("Web Search")}</span>
+            <span className="dm-popover-icon" aria-hidden="true">
+              <DrawerIcon icon="globe" />
+            </span>
+            <span className="dm-popover-label">{t("Web Search")}</span>
             <span className="dm-badge" data-tone={effectiveWebEnabled ? "ok" : undefined}>
               {effectiveWebEnabled ? t("On") : t("Off")}
             </span>
@@ -719,7 +732,10 @@ export function HomeComposer({
             aria-pressed={ui.includeLocalContext}
             onClick={() => uiActions.setIncludeLocalContext(owner, !ui.includeLocalContext)}
           >
-            <span>{t("Include Local Plugin Data")}</span>
+            <span className="dm-popover-icon" aria-hidden="true">
+              <DrawerIcon icon="apps" />
+            </span>
+            <span className="dm-popover-label">{t("Include Local Plugin Data")}</span>
             {ui.includeLocalContext ? (
               <span className="dm-badge" data-tone="ok">
                 {t("On")}

@@ -17,6 +17,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
+import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
@@ -258,19 +259,13 @@ export function BotEditorSheet({
   );
 }
 
-const appIcons = new Map<string, "routine" | "file" | "edit" | "location">([
-  ["events", "routine"],
-  ["archive", "file"],
-  ["post", "edit"],
-  ["garden", "location"],
-] as const);
-
 interface AppPermissionsProps {
   readonly activeBot: DemosBot;
   readonly onSelectApps: (plugins: string[]) => void;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly shellAppTitles: ReadonlyMap<string, string>;
+  readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly busy: boolean;
   readonly configure: DemosFace["configure"];
   readonly t: DemosTranslator;
@@ -281,6 +276,7 @@ function AppPermissions({
   availablePlugins,
   disabledPlugins,
   shellAppTitles,
+  shellApps,
   onSelectApps,
   busy,
   configure,
@@ -334,7 +330,7 @@ function AppPermissions({
           return (
             <div key={entry.app} className="dm-drawer-routine-row dm-plugin-toggle" data-plugin-app={entry.app}>
               <span className="dm-drawer-glyph">
-                <DrawerIcon icon={appIcons.get(entry.app) ?? "apps"} />
+                <AppBadge app={entry.app} plugins={availablePlugins} shellApps={shellApps} size="lg" />
               </span>
               <span className="dm-work-title">{entry.label}</span>
               <button
@@ -366,6 +362,7 @@ export function ConnectorsSheet({
   availablePlugins,
   disabledPlugins,
   shellAppTitles,
+  shellApps,
   webEnabled,
   mode,
   busy,
@@ -482,6 +479,7 @@ export function ConnectorsSheet({
             availablePlugins={availablePlugins}
             disabledPlugins={disabledPlugins}
             shellAppTitles={shellAppTitles}
+            shellApps={shellApps}
             onSelectApps={onSelectApps}
             busy={busy}
             configure={configure}

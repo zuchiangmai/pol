@@ -19,6 +19,8 @@ interface AppsFace {
     readonly name: string;
     readonly title: string;
     readonly publisher: string;
+    readonly icon?: string;
+    readonly color?: string;
     readonly uiKey?: string;
     readonly client?: boolean;
     readonly for?: readonly string[];
@@ -109,6 +111,8 @@ export function standardSources(ctx: Context): {
         name: a.name,
         title: a.uiKey && a.uiKey !== a.name ? a.title : appTitle(a.name, a.title),
         publisher: a.publisher,
+        ...(a.icon ? { icon: a.icon } : {}),
+        ...(a.color ? { color: a.color } : {}),
         ...(a.uiKey ? { uiKey: a.uiKey } : {}),
         ...(a.client !== undefined ? { client: a.client } : {}),
         ...(a.for ? { for: a.for } : {}),

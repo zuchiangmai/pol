@@ -4,6 +4,8 @@
 .dm-room button:hover,.dm-members label:hover,.dm-groups button:hover,.dm-room button[aria-pressed="true"] {background:var(--ui-hover)}
 .dm-room button:disabled {opacity:.45;cursor:default}
 .dm-group-row,.dm-groups button,.dm-members label {justify-content:space-between}
+.dm-group-list-title {flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
+.dm-group-list-meta {flex:none;margin-inline-start:auto;white-space:nowrap;color:var(--ui-muted)}
 .dm-groups button:first-child,.dm-room button[type="submit"],.dm-room .dm-group-row>span:last-child {color:var(--ui-accent);font-weight:600}
 .dm-room .dm-bot-svg {width:27px;height:27px;flex-shrink:0}
 .dm-members,.dm-room-log {overflow:auto;overscroll-behavior:contain}

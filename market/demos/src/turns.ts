@@ -7,6 +7,7 @@ import {
   extractErrorEventText,
   extractStoppedReason,
   isPlainRecord,
+  SYSTEM_PLUGIN_APPS,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
 import { verifiedArticle } from "./recap-delivery.ts";
@@ -1297,8 +1298,91 @@ function formatNarrationLabel(raw: string): string {
 }
 
 type PendingActivity =
-  | { readonly labelKey: string; readonly labelText?: undefined; readonly participants?: readonly string[] }
-  | { readonly labelKey?: undefined; readonly labelText: string };
+  | { readonly labelKey: string; readonly labelText?: undefined; readonly app?: string; readonly participants?: readonly string[] }
+  | { readonly labelKey?: undefined; readonly labelText: string; readonly app?: undefined };
+
+const KNOWN_POL_APP_IDS: ReadonlySet<string> = new Set([
+  "archive",
+  "board",
+  "bulletin",
+  "card",
+  "clock",
+  "curate",
+  "demos",
+  "echo",
+  "embassy",
+  "events",
+  "garden",
+  "health",
+  "health-desk",
+  "live",
+  "local",
+  "notes",
+  "passport",
+  "plaza",
+  "poap",
+  "podcast",
+  "podcast-r2",
+  "post",
+  "role",
+  "sola",
+  "spaces",
+  "who",
+  "zutalk",
+]);
+
+function validToolTargetApp(raw: unknown, allowAnyShort: boolean, knownApps?: ReadonlySet<string>): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const id = raw.trim();
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(id) || (SYSTEM_PLUGIN_APPS.has(id) && id !== "passport")) return undefined;
+  if (allowAnyShort || KNOWN_POL_APP_IDS.has(id) || knownApps?.has(id)) return id;
+  return undefined;
+}
+
+function extractToolTargetApp(
+  tool: string,
+  payload: Record<string, unknown> | undefined,
+  knownApps?: ReadonlySet<string>,
+): string | undefined {
+  const input = isPlainRecord(payload?.input)
+    ? payload.input
+    : isPlainRecord(payload?.args)
+      ? payload.args
+      : isPlainRecord(payload?.arguments)
+        ? payload.arguments
+        : undefined;
+  if (tool === "query_plugin" || tool === "describe" || tool === "pol_describe" || tool === "call" || tool === "pol_call") {
+    const direct = validToolTargetApp(input?.app, true, knownApps) ?? validToolTargetApp(input?.plugin, true, knownApps);
+    if (direct) return direct;
+    if (typeof input?.tool === "string") {
+      const prefix = /^([a-z][a-z0-9-]{0,63})[._][a-zA-Z0-9_-]+$/.exec(input.tool.trim())?.[1];
+      const byTool = validToolTargetApp(prefix, true, knownApps);
+      if (byTool) return byTool;
+    }
+    return undefined;
+  }
+  if (tool === "propose_actions" || tool === "pol_propose_actions") {
+    const first = Array.isArray(input?.actions) ? input.actions[0] : undefined;
+    if (isPlainRecord(first)) {
+      return validToolTargetApp(first.app, true, knownApps);
+    }
+    return undefined;
+  }
+  if (Object.hasOwn(TOOL_ACTIVITY_LABELS, tool)) return undefined;
+  if (tool.startsWith("pol_")) {
+    const rest = tool.slice(4);
+    if (Object.hasOwn(TOOL_ACTIVITY_LABELS, rest)) return undefined;
+    const candidates = [...KNOWN_POL_APP_IDS, ...(knownApps ?? [])].sort((a, b) => b.length - a.length);
+    for (const app of candidates) {
+      if (rest.startsWith(`${app}_`) && rest.length > app.length + 1) {
+        return validToolTargetApp(app, false, knownApps);
+      }
+    }
+    return undefined;
+  }
+  const dotPrefix = /^([a-z][a-z0-9-]{0,63})\.[a-zA-Z0-9_-]+$/.exec(tool)?.[1];
+  return validToolTargetApp(dotPrefix, false, knownApps);
+}
 
 function stepNarrationBefore(events: DemosTaskDetail["events"], toolIndex: number, after: number): string | undefined {
   for (let j = toolIndex - 1; j >= 0; j--) {
@@ -1315,7 +1399,7 @@ function stepNarrationBefore(events: DemosTaskDetail["events"], toolIndex: numbe
   return undefined;
 }
 
-function pendingActivity(events: DemosTaskDetail["events"], after: number): PendingActivity | undefined {
+function pendingActivity(events: DemosTaskDetail["events"], after: number, knownApps?: ReadonlySet<string>): PendingActivity | undefined {
   const finished = new Set<string>();
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
@@ -1350,7 +1434,14 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number): Pend
       )
         return { labelKey: "Working…", participants: ids };
     }
-    const label = TOOL_ACTIVITY_LABELS[tool];
+    const targetApp = extractToolTargetApp(tool, payload, knownApps);
+    if (targetApp) return { labelKey: "Checking {app}", app: targetApp };
+    const unprefixed = tool.startsWith("pol_") ? tool.slice(4) : undefined;
+    const label = Object.hasOwn(TOOL_ACTIVITY_LABELS, tool)
+      ? TOOL_ACTIVITY_LABELS[tool]
+      : unprefixed && Object.hasOwn(TOOL_ACTIVITY_LABELS, unprefixed)
+        ? TOOL_ACTIVITY_LABELS[unprefixed]
+        : undefined;
     if (typeof label === "string") return { labelKey: label };
     const narration = stepNarrationBefore(events, i, after);
     return narration ? { labelText: narration } : { labelKey: "Working on it" };
@@ -1360,12 +1451,17 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number): Pend
 
 interface LiveActivityStatus {
   readonly participants?: readonly string[];
+  readonly app?: string;
   readonly visual: "dots" | "bot";
   readonly labelKey?: string;
   readonly labelText?: string;
 }
 
-export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readonly DemosHomeTurn[]): LiveActivityStatus {
+export function resolveLiveActivityStatus(
+  detail: DemosTaskDetail,
+  turns: readonly DemosHomeTurn[],
+  knownApps?: ReadonlySet<string>,
+): LiveActivityStatus {
   const start = turns.findLast((turn) => turn.kind === "user" || turn.kind === "ask_card" || turn.kind === "routine");
 
   if (detail.state === "queued") return { visual: "dots", labelKey: detail.error || "Task queued" };
@@ -1373,13 +1469,14 @@ export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readon
   if (messageTurnStart(detail.events) !== undefined) return { visual: "dots", labelKey: "Working on it" };
 
   const after = start?.seq ?? 0;
-  const pending = pendingActivity(detail.events, after);
+  const pending = pendingActivity(detail.events, after, knownApps);
   if (pending) {
     return pending.labelText !== undefined
       ? { visual: "bot", labelText: pending.labelText }
       : {
           visual: "bot",
           labelKey: pending.labelKey,
+          ...(pending.app ? { app: pending.app } : {}),
           ...(detail.scope === "self" && pending.participants ? { participants: pending.participants } : {}),
         };
   }

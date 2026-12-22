@@ -20,8 +20,17 @@ import { GardenCanvas } from "./garden-canvas.tsx";
 import { GroupList, GroupStage } from "./group-chat.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { useDraftReview } from "./learning-panel.tsx";
+import { BotAvatarStack } from "./mention-capsule.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
-import { botTitleOf, type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
+import {
+  botTitleOf,
+  type DemosFace,
+  type DemosProps,
+  formatGroupBotCount,
+  outcomeErrorMessage,
+  recapPath,
+  recapSourceFor,
+} from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
 import { Versions } from "./versions.tsx";
@@ -366,18 +375,27 @@ function Workspace(props: DemosProps): ReactNode {
     availablePlugins: snap.plugins,
     disabledPlugins: snap.disabledPlugins,
     shellAppTitles,
+    shellApps: allShellApps,
     busy: snap.busy || lifecycle.saving || snap.cityClosed,
     configure,
     t,
     onSelectApps: (plugins: string[]) => void lifecycle.save({ id: snap.activeBot.id, name: snap.activeBot.name, plugins }),
   };
   const mobileRoom = home && compact && inGroup;
+  const roomMembers = room ? room.members.flatMap((m) => snap.bots.filter((b) => b.scope === "self" && b.id === m.bot)) : [];
+  const roomSummary = (
+    <>
+      {room ? <BotAvatarStack bots={roomMembers} /> : null}
+      <span className="dm-capsule-name" dir="auto">
+        {room?.title || t("New Group Chat")}
+      </span>
+      {room ? <small className="dm-room-count">{formatGroupBotCount(room.members.length, t)}</small> : null}
+    </>
+  );
   const chatActions = inGroup ? (
     <>
       {mobileRoom ? (
-        <span className="dm-agent-capsule dm-room-back">
-          <span dir="auto">{room?.title || t("New Group Chat")}</span>
-        </span>
+        <span className="dm-agent-capsule dm-room-back">{roomSummary}</span>
       ) : (
         <button
           type="button"
@@ -387,7 +405,7 @@ function Workspace(props: DemosProps): ReactNode {
           onClick={() => openGroup("exit")}
         >
           <DrawerIcon icon="chevron" />
-          <span dir="auto">{room?.title || t("New Group Chat")}</span>
+          {roomSummary}
         </button>
       )}
       <button type="button" className="dm-share-pill" aria-label={t("All Bots")} onClick={() => uiActions.setAllAgentsOpen(true)}>
@@ -614,7 +632,9 @@ function Workspace(props: DemosProps): ReactNode {
               groupChats={
                 <>
                   {work.menu}
-                  {props.groupChat ? <GroupList rooms={snap.groups ?? []} open={openGroup} t={t} locked={snap.cityClosed} /> : null}
+                  {props.groupChat ? (
+                    <GroupList rooms={snap.groups ?? []} bots={snap.bots} open={openGroup} t={t} locked={snap.cityClosed} />
+                  ) : null}
                 </>
               }
               activeBot={snap.activeBot}
@@ -712,6 +732,7 @@ function Workspace(props: DemosProps): ReactNode {
                 composerInputRef={lifecycle.composerInputRef}
                 useFile={useFile}
                 snap={snap}
+                shellApps={allShellApps}
                 {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
                 ui={ui}
                 uiActions={uiActions}
@@ -797,6 +818,7 @@ function Workspace(props: DemosProps): ReactNode {
                         deliverable={canvasDeliverable}
                         preview={actionPreview}
                         plugins={snap.plugins}
+                        shellApps={allShellApps}
                         receipts={snap.receipts}
                         cityClosed={snap.cityClosed}
                         busy={snap.busy}

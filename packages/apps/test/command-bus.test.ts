@@ -237,7 +237,10 @@ afterEach(async () => {
   stop = undefined;
 });
 
-async function setupHarness(shipped: readonly ShippedEntry[] = SHIPPED) {
+async function setupHarness(
+  shipped: readonly ShippedEntry[] = SHIPPED,
+  extraModules: Readonly<Record<string, () => Promise<unknown>>> = {},
+) {
   const bookings: Array<{ readonly room: string; readonly hours: number }> = [];
   const notices: string[] = [];
   const modules = {
@@ -247,6 +250,7 @@ async function setupHarness(shipped: readonly ShippedEntry[] = SHIPPED) {
     "@pol-market/spaces": async () => createSpacesPlugin(bookings),
     "@pol-market/bulletin": async () => createBulletinPlugin(notices),
     "@pol-market/caller": async () => createCallerPlugin(),
+    ...extraModules,
   };
   const profile: Profile = {
     name: "test-command-bus",
@@ -307,17 +311,64 @@ test("listApps and describeApp wake lazy first-party and third-party worker plug
   const spacesSchema = await bus.describeApp("spaces");
   expect(spacesSchema?.app).toBe("spaces");
   expect(spacesSchema?.title).toBe("Spaces");
+  expect(spacesSchema?.icon).toBe("p-agora");
+  expect(spacesSchema?.color).toBe("teal");
   expect(Object.keys(spacesSchema?.commands ?? {}).sort()).toEqual(["book", "cancelAll", "list"]);
 
   const listed = await bus.listApps();
   expect(listed.map((entry) => entry.app)).toEqual(["bulletin", "caller", "ledger", "spaces"]);
+  expect(listed.map((entry) => ({ app: entry.app, icon: entry.icon, color: entry.color }))).toEqual([
+    { app: "bulletin", icon: "p-herald", color: "clay" },
+    { app: "caller", icon: "p-grammateus", color: "clay" },
+    { app: "ledger", icon: "a-sheet", color: "blue" },
+    { app: "spaces", icon: "p-agora", color: "teal" },
+  ]);
 
   const workerSchema = await bus.describeApp("ledger");
   expect(workerSchema?.title).toBe("Ledger");
+  expect(workerSchema?.icon).toBe("a-sheet");
+  expect(workerSchema?.color).toBe("blue");
   expect(workerSchema?.commands.tally?.effect).toBe("read");
 
   const workerInvoke = await bus.invoke("ledger", "tally", { amount: 21 });
   expect(workerInvoke).toEqual({ ok: true, data: { doubled: 42 } });
+});
+
+test("shipped device plugins without a workshop listing expose fallback icon and color on commandBus", async () => {
+  const { bus, loader } = await setupHarness([], {
+    "@pol/app-notes": async () => ({
+      name: "app-notes",
+      about: { title: "Notes", summary: "Personal signed notes", version: "0.0.0" },
+      apply(ctx: AppContext<never>) {
+        const commands = defineCommands(
+          {
+            list: {
+              doc: "List personal notes.",
+              effect: "read",
+              args: s.object({}),
+              ret: s.object({ count: s.int() }),
+              run: async () => ({ ok: true, data: { count: 0 } }),
+            },
+          },
+          { app: "notes" },
+        );
+        ctx.provide("model.notes", { sources: {}, commands });
+      },
+    }),
+  });
+  await loader.create({ id: "app-notes", name: "@pol/app-notes" });
+  const described = await bus.describeApp("notes");
+  expect(described?.app).toBe("notes");
+  expect(described?.title).toBe("Notes");
+  expect(described?.icon).toBe("p-stele");
+  expect(described?.color).toBe("ink");
+  const listed = await bus.listApps();
+  expect(listed.find((entry) => entry.app === "notes")).toMatchObject({
+    app: "notes",
+    title: "Notes",
+    icon: "p-stele",
+    color: "ink",
+  });
 });
 
 const oldWorkerListing = {

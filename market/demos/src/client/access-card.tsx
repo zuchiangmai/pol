@@ -1,13 +1,15 @@
 import { Button } from "@pol/ui-kit/button";
 import { ConnectionControl, GeneratedCard } from "@pol/ui-kit/generative";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { appAccess, type pendingInputs } from "../chat.ts";
 import type { DemosSnapshot } from "../model.ts";
+import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import { botTitleOf, type DemosFace, type DemosTranslator, outcomeErrorMessage, pluginTitleOf } from "./shared.ts";
 
 type Request = NonNullable<ReturnType<typeof pendingInputs>>;
 type Props = {
   readonly snap: DemosSnapshot;
+  readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly t: DemosTranslator;
 } & (
   | { readonly ready: true; readonly items: { readonly apps: readonly string[]; readonly files: readonly string[] } }
@@ -21,14 +23,14 @@ type Props = {
     }
 );
 
-export function AccessCard(props: Props) {
-  const { snap, t, items, ready } = props;
+export function AccessCard(props: Props): ReactNode {
+  const { snap, shellApps, t, items, ready } = props;
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const locked = useRef(false);
   const apps = items.apps.map((app) => ({
     app,
-    title: pluginTitleOf(app, snap.plugins.find((item) => item.app === app)?.title, undefined, t),
+    title: pluginTitleOf(app, snap.plugins.find((item) => item.app === app)?.title, shellApps?.find((item) => item.name === app)?.title, t),
     ...appAccess(snap, app),
   }));
   const missing = ready ? [] : items.files.filter((file) => !items.uploads.includes(file));
@@ -93,7 +95,7 @@ export function AccessCard(props: Props) {
         <div data-plugin-app={app} key={`app-${app}`}>
           <ConnectionControl
             title={title}
-            icon={title.trim().slice(0, 1)}
+            icon={<AppBadge app={app} plugins={snap.plugins} shellApps={shellApps} />}
             state={ready || connected ? "ready" : working === app ? "working" : !available ? "failed" : "pending"}
             status={
               ready || connected

@@ -12,7 +12,7 @@ export function mentionStart(prefix: string) {
 }
 
 const eastAsian = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ーｰ]/u;
-function endsName(name: string, tail: string) {
+export function endsName(name: string, tail: string): boolean {
   return !/^[\p{L}\p{N}_-]/u.test(tail) || (eastAsian.test(tail) && !eastAsian.test([...name].at(-1) ?? ""));
 }
 

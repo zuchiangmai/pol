@@ -4,7 +4,7 @@
   z-index:6;
   inset-inline-start:20px;
   bottom:100%;
-  width:min(336px,calc(100% - 40px));
+  width:min(352px,calc(100% - 40px));
   max-height:min(284px,36dvh);
   overflow-y:auto;
   overscroll-behavior:contain;
@@ -20,6 +20,7 @@
   width:100%;
   display:flex;
   align-items:center;
+  min-width:0;
   min-height:46px;
   gap:10px;
   padding:7px 10px;
@@ -33,11 +34,59 @@
   cursor:pointer;
 }
 .dm-mentions [role=option][aria-selected=true],.dm-room .dm-mentions [aria-selected=true] {background:var(--ui-hover)}
-.dm-mentions [dir=auto] {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.dm-mentions small {color:var(--ui-muted)}
+.dm-mention-main {
+  display:flex;
+  align-items:baseline;
+  gap:6px;
+  flex:1 1 auto;
+  min-width:0;
+  overflow:hidden;
+}
+.dm-mention-title {
+  min-width:0;
+  flex:0 1 auto;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.dm-mention-sub {
+  min-width:0;
+  flex:0 2 auto;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-size:13px;
+  color:var(--ui-muted);
+}
+.dm-mention-dup {
+  flex:none;
+  color:var(--ui-muted);
+}
+.dm-mention-meta {
+  flex:none;
+  margin-inline-start:auto;
+  white-space:nowrap;
+  font-size:12.5px;
+  color:var(--ui-muted);
+}
 .dm-mentions .dm-bot-svg,.dm-mention-icon {width:28px;height:28px;flex:none}
-.dm-mention-icon {display:grid;place-items:center;color:var(--ui-muted);font-size:20px}
-.dm-mention-icon svg {height:18px;width:18px}
+.dm-mention-icon {
+  display:grid;
+  place-items:center;
+  border-radius:8px;
+  background:var(--dm-bubble-bg);
+  color:var(--ui-muted);
+  font-size:18px;
+}
+.dm-mention-icon[data-kind="group"] {
+  background:color-mix(in srgb,color-mix(in oklch,var(--ui-accent) 60%,var(--ui-danger)) 14%,var(--ui-raised));
+  color:color-mix(in oklch,var(--ui-accent) 60%,var(--ui-danger));
+}
+.dm-mention-icon[data-kind="routine"] {
+  background:color-mix(in srgb,var(--ui-clay) 14%,var(--ui-raised));
+  color:var(--ui-clay);
+}
+.dm-mention-icon svg {height:16px;width:16px}
 @media (max-width:760px) {
   .dm-mentions {inset-inline:12px;width:auto}
 }
@@ -58,13 +107,22 @@
   line-height:1.5;
 }
 .dm-mention-mirror mark {
+  --dm-chip-tint:var(--ui-accent);
+  padding:0;
+  margin:0;
+  border:0;
+  font:inherit;
+  letter-spacing:inherit;
   color:transparent;
-  background:color-mix(in srgb,var(--ui-accent) 15%,transparent);
+  background:color-mix(in srgb,var(--dm-chip-tint) 16%,transparent);
   border-radius:5px;
-  box-shadow:0 0 0 2px color-mix(in srgb,var(--ui-accent) 15%,transparent);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dm-chip-tint) 16%,transparent);
 }
+.dm-mention-mirror mark[data-mention-chip="app"] {--dm-chip-tint:var(--ui-ok)}
+.dm-mention-mirror mark[data-mention-chip="group"] {--dm-chip-tint:color-mix(in oklch,var(--ui-accent) 60%,var(--ui-danger))}
+.dm-mention-mirror mark[data-mention-chip="routine"] {--dm-chip-tint:var(--ui-clay)}
 
-.dm-mention-connect .ui-connection-icon svg {width:22px;height:22px}
+.dm-mention-connect .ui-connection-icon > svg {width:22px;height:22px}
 .dm-mention-connect [role=alert] {
   margin:0;
   color:var(--ui-danger);
