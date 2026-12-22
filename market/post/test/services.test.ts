@@ -1,3 +1,4 @@
+import { cell, type ServiceDirectorySnapshot } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as postApp from "../src/index.ts";
@@ -90,8 +91,29 @@ test("an app that unloads stops hearing which services changed", async () => {
   expect(platform(model, "x")).toMatchObject({ available: false });
 });
 
-test("refreshConnections forces city refresh when social bridges are absent so late-allowed services appear", async () => {
-  const device = start(postApp, { me: ADA, now: NOW, services: {} });
+test("refreshConnections does not poke city.refresh({ force: true }) and domain.services wakes late-discovered bridges", async () => {
+  const directory = cell<ServiceDirectorySnapshot>({
+    phase: "discovering",
+    directoryMode: "anonymous",
+    authState: "authenticating",
+    did: ADA,
+    city: "did:zu:city",
+    ownerEpoch: 0,
+    credentialGeneration: 0,
+    services: [],
+    active: {},
+    updatedAt: NOW,
+  });
+  const device = start(
+    {
+      ...postApp,
+      apply(ctx: Parameters<typeof postApp.apply>[0]) {
+        ctx.provide("domain.services", directory);
+        postApp.apply(ctx);
+      },
+    },
+    { me: ADA, now: NOW, services: {} },
+  );
   const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   expect(platform(model, "x")).toMatchObject({ available: false });
@@ -99,15 +121,24 @@ test("refreshConnections forces city refresh when social bridges are absent so l
   let forced = 0;
   const origRefresh = device.ctx.city.refresh.bind(device.ctx.city);
   device.ctx.city.refresh = async (opts) => {
-    if (opts?.force) {
-      forced += 1;
-      device.serve("x", x);
-    }
+    if (opts?.force) forced += 1;
     return origRefresh(opts);
   };
 
   await model.refreshConnections();
   await device.settle();
-  expect(forced).toBe(1);
+  expect(forced).toBe(0);
+
+  device.serve("x", x);
+  directory.set({
+    ...directory.getSnapshot(),
+    phase: "ready",
+    directoryMode: "authenticated",
+    authState: "authenticated",
+    services: ["x"],
+    active: { x: "city" },
+    updatedAt: NOW + 1,
+  });
+  await device.settle();
   expect(platform(model, "x")).toMatchObject({ available: true, known: true, authKind: "oauth" });
 });

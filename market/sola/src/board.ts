@@ -1,4 +1,4 @@
-import { type AppContext, derive, type Item, localReady, type PAGE_SERVICES, type Source } from "@pol/app-kit";
+import { type AppContext, createServiceClient, derive, type Item, localReady, type PAGE_SERVICES, type Source } from "@pol/app-kit";
 import type { SolaCommandOps } from "./commands.ts";
 import type { OPTIONAL } from "./layer.ts";
 import { NOT_IN_OFFICE, type SolaBoard, type SolaBoardRead } from "./model.ts";
@@ -46,12 +46,13 @@ export function boardOf(ctx: Ctx): BoardPart {
   const slice = ctx.projections.register(solaBoardUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
-  let last: SolaBoard = { may: mine(initialCity), served: ctx["svc.sola"] !== undefined, read: null };
-  const board = derive([slice, slice.status, ctx.city.source], (data, status, city): SolaBoard => {
+  const solaClient = createServiceClient(ctx, "svc.sola");
+  let last: SolaBoard = { may: mine(initialCity), served: solaClient.status().ready, read: null };
+  const board = derive([slice, slice.status, ctx.city.source, solaClient.source], (data, status, city, solaAccess): SolaBoard => {
     if (!status.ready) return last;
     const next: SolaBoard = {
       may: mine(city),
-      served: ctx["svc.sola"] !== undefined,
+      served: solaAccess.ready,
       read: boardFrom(data, city, ctx.clock.now()) ?? null,
     };
     if (!same(last, next)) last = next;

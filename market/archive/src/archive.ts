@@ -11,6 +11,7 @@ import {
   collectionEditKey,
   compileManuscript,
   coordinatorAt,
+  createServiceClient,
   derive,
   detectCameraContainer,
   extractCameraPhotoJpeg,
@@ -135,7 +136,10 @@ import { matchingTranslations, transcriptStamp } from "./transcript-edit.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
 import { firstUploads } from "./uploads.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt" | "svc.shot">;
+export type Ctx = AppContext<
+  (typeof PAGE_SERVICES)[number] | "data" | "files",
+  "svc.ai" | "svc.link" | "svc.stt" | "svc.shot" | "domain.services"
+>;
 
 const EMPTY_WORLD: World = {
   chans: new Map(),
@@ -416,15 +420,31 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
   };
 }
 
-export function archiveOf(
-  ctx: Ctx,
-  files: ArchiveFiles = filesOf(ctx.files),
-  services: ArchiveServices = servicesOf(
-    ctx,
-    () => ctx.city.now(),
-    (ms) => ctx.clock.pause?.(ms) ?? Promise.resolve(),
-  ),
-): ArchiveModel {
+export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), customServices?: ArchiveServices): ArchiveModel {
+  const aiClient = createServiceClient(ctx, "svc.ai");
+  const linkClient = createServiceClient(ctx, "svc.link", { requiresAuth: false });
+  const shotClient = createServiceClient(ctx, "svc.shot", { requiresAuth: false });
+  const sttClient = createServiceClient(ctx, "svc.stt");
+  const services: ArchiveServices =
+    customServices ??
+    servicesOf(
+      {
+        get "svc.ai"() {
+          return aiClient.bridge();
+        },
+        get "svc.link"() {
+          return linkClient.bridge();
+        },
+        get "svc.stt"() {
+          return sttClient.bridge();
+        },
+        get "svc.shot"() {
+          return shotClient.bridge();
+        },
+      },
+      () => ctx.city.now(),
+      (ms) => ctx.clock.pause?.(ms) ?? Promise.resolve(),
+    );
   const pref = cell<ArchivePref>({});
   let world: World = EMPTY_WORLD;
   let lastArchive: Archive = EMPTY;
@@ -690,8 +710,21 @@ export function archiveOf(
   const sttState = cell<ReadonlyMap<string, string>>(new Map());
   const history = cell<ReadonlyMap<string, TranscriptHistory>>(new Map());
   const pausedEditions = cell<ReadonlyMap<string, SttJob>>(new Map());
-  const inputs = [slice, slice.status, ctx.city.source, fileExtras, sttState, history, pausedEditions, uploads] as const;
-  const archive = derive(inputs, (data, status, view, extras, stt, saved, paused, times): Archive => {
+  const inputs = [
+    slice,
+    slice.status,
+    ctx.city.source,
+    fileExtras,
+    sttState,
+    history,
+    pausedEditions,
+    uploads,
+    aiClient.source,
+    linkClient.source,
+    shotClient.source,
+    sttClient.source,
+  ] as const;
+  const archive = derive(inputs, (data, status, view, extras, stt, saved, paused, times, aiAccess, linkAccess, shotAccess): Archive => {
     if (!status.ready) return lastArchive;
     const city: CityNow = {
       did: view.did,
@@ -776,8 +809,8 @@ export function archiveOf(
     }
     const next: Archive = {
       ...archiveFrom(world, view.me ?? "", here, {
-        ai: ctx["svc.ai"] !== undefined,
-        cards: ctx["svc.link"] !== undefined || ctx["svc.shot"] !== undefined,
+        ai: aiAccess.ready,
+        cards: linkAccess.ready || shotAccess.ready,
       }),
       ...(status.syncing ? { syncing: true } : {}),
       ...(services.transcribing() ? { transcribe: true } : {}),
@@ -1496,7 +1529,12 @@ export function archiveOf(
     },
   });
   ctx.effect(() => {
-    const stops = [slice.subscribe(catalogJobs.wake), fileExtras.subscribe(catalogJobs.wake), pref.subscribe(catalogJobs.wake)];
+    const stops = [
+      slice.subscribe(catalogJobs.wake),
+      fileExtras.subscribe(catalogJobs.wake),
+      pref.subscribe(catalogJobs.wake),
+      aiClient.source.subscribe(catalogJobs.wake),
+    ];
     return () => {
       catalogJobs.dispose();
       for (const stop of stops) stop();

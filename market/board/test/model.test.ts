@@ -68,3 +68,56 @@ test("service limits and task controls bind the board revision and require expli
   }
   expect(call).toHaveBeenCalledTimes(5);
 });
+test("outbox reconciles unknown actions on reconnect via workflow/receipt without resending act", async () => {
+  const view = cell({ did: city, loaded: true, me, holders: { coordinator: [me] }, closed: undefined as number | undefined });
+  const listeners = new Set<(name: string) => void>();
+  let failActOnce = true;
+  let online = true;
+  let actCalls = 0;
+  let receiptCalls = 0;
+  const service = {
+    call: vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === "act") {
+        actCalls++;
+        if (failActOnce) {
+          failActOnce = false;
+          throw Object.assign(new Error("offline"), { word: "offline" });
+        }
+        return { board };
+      }
+      if (method === "receipt") {
+        receiptCalls++;
+        return { found: true, action: "addAgent", updatedAt: 100, board, requestId: params.requestId };
+      }
+      return { board };
+    }),
+  };
+  const ctx = {
+    city: { source: view, now: view.getSnapshot },
+    random: { bytes: () => new Uint8Array(16).fill(7) },
+    get "svc.workflow"() {
+      return online ? service : undefined;
+    },
+    on: (_event: string, fn: (name: string) => void) => {
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
+    },
+    effect: (fn: () => () => void) => fn(),
+  };
+  const model = boardModel(ctx as never);
+  const first = await model.commands.addAgent.run({ name: "Reviewer", duty: "Check slides" });
+  expect(first.ok).toBe(false);
+  expect(actCalls).toBe(1);
+
+  online = false;
+  for (const fn of listeners) fn("workflow");
+  expect(model.sources.state.getSnapshot().readiness).toBe("unavailable");
+
+  online = true;
+  for (const fn of listeners) fn("workflow");
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+
+  expect(receiptCalls).toBe(1);
+  expect(actCalls).toBe(1);
+  expect(model.sources.state.getSnapshot().board).toEqual(board);
+});

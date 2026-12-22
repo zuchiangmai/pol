@@ -61,7 +61,7 @@ import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { createJobInputs } from "./recap-refresh.ts";
 import { RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { putStorageAgentBlob } from "./record-scope.ts";
-import { requirePersonalBotOwner } from "./roles.ts";
+import { canAccessJob, requirePersonalBotOwner } from "./roles.ts";
 import { type CityRoster, rosterScope } from "./roster.ts";
 import { RoutineScheduler } from "./routines.ts";
 import { AgentRunner, type StartAttachmentInput } from "./runner.ts";
@@ -76,7 +76,7 @@ import {
   type SandboxBackend,
 } from "./sandbox.ts";
 import { changeSkill, skillCatalog, skillScope } from "./skill-catalog.ts";
-import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath, isEditorialJob } from "./store.ts";
+import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath, cleanRequestId, isEditorialJob } from "./store.ts";
 import { studyScope } from "./study.ts";
 import {
   createBuiltinTools,
@@ -670,6 +670,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           ...(input.id !== undefined ? { id: input.id } : {}),
+          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
           ...(input.bot !== undefined ? { bot: input.bot } : {}),
           ...(input.soul !== undefined ? { soul: input.soul } : {}),
           ...(input.continueBot !== undefined ? { continueBot: input.continueBot } : {}),
@@ -695,8 +696,9 @@ export function agentProvider(opts: AgentProviderOptions): {
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
         checkDelegation(ctx, input.job);
-        const accepted = runner.approve(asker, {
+        return runner.approveChat(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
+          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
           ...(input.botGrants !== undefined ? { botGrants: input.botGrants } : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
           job: input.job,
@@ -704,14 +706,13 @@ export function agentProvider(opts: AgentProviderOptions): {
           allow: input.allow,
           ...(input.input !== undefined ? { input: input.input } : {}),
         });
-        await opts.store.persist();
-        return accepted;
       },
       async say(input, ctx) {
         const asker = requireAsker(ctx.asker);
         checkDelegation(ctx, input.job);
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
+          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
           ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
           ...(input.collaborators !== undefined ? { collaborators: input.collaborators } : {}),
@@ -729,7 +730,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async stop(input, ctx) {
         const asker = requireAsker(ctx.asker);
         checkDelegation(ctx, input.job);
-        return runner.stopChat(asker, input.job);
+        return runner.stopChat(asker, input.job, input.requestId);
       },
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
@@ -775,12 +776,60 @@ export function agentProvider(opts: AgentProviderOptions): {
         checkDelegation(ctx, input.job);
         return runner.restore(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
+          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
           ...(input.botGrants !== undefined ? { botGrants: input.botGrants } : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
           job: input.job,
           seq: Number(input.seq),
           ...(input.ask !== undefined ? { ask: input.ask } : {}),
         });
+      },
+      async receipt(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const reqId = cleanRequestId(input.requestId);
+        if (!reqId) return { found: false };
+        const row = opts.store.getReceipt(opts.city, asker, reqId);
+        if (row) {
+          if (row.operation === "mail-act") {
+            if (ctx.holder !== undefined || ctx.cap !== undefined) {
+              throw new SvcFailure("deny", "Only the owner can access personal assistants.");
+            }
+            const stored = asObject(JSON.parse(row.responseJson));
+            const storedId = asObject(stored?.item)?.id;
+            const item = typeof storedId === "string" ? runner.mail.get(asker, storedId) : undefined;
+            return {
+              found: true,
+              operation: row.operation,
+              ...(item ? { item } : {}),
+              createdAt: row.createdAt,
+            };
+          }
+          const stored = asObject(JSON.parse(row.responseJson));
+          const jobId = row.jobId ?? (typeof stored?.job === "string" ? stored.job : undefined);
+          if (jobId) checkDelegation(ctx, jobId);
+          const liveJob = jobId ? opts.store.getJobInCity(opts.city, jobId) : undefined;
+          const state = liveJob?.state ?? (typeof stored?.state === "string" ? stored.state : undefined);
+          return {
+            found: true,
+            operation: row.operation,
+            ...(jobId && state ? { job: jobId, state } : {}),
+            ...(row.eventSeq !== undefined ? { seq: row.eventSeq } : {}),
+            ...(row.restoredSeq !== undefined ? { restoredSeq: row.restoredSeq } : {}),
+            createdAt: row.createdAt,
+          };
+        }
+        const legacy = opts.store.findLegacyClientReceipt(opts.city, asker, reqId);
+        if (legacy && legacy.job.dispatch?.kind !== "evidence" && canAccessJob(opts.city, asker, legacy.job.owner, isCoordinator)) {
+          checkDelegation(ctx, legacy.job.id);
+          return {
+            found: true,
+            operation: "start",
+            job: legacy.job.id,
+            state: legacy.job.state,
+            createdAt: legacy.createdAt,
+          };
+        }
+        return { found: false };
       },
       async "bot-home"(input, ctx) {
         const asker = directCaller(ctx);
@@ -849,9 +898,12 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "mail-act"(input, ctx) {
         const { owner } = rosterScope(opts.city, ctx, isCoordinator);
-        const item = runner.mail.act(owner, input);
-        await opts.store.persist();
-        return { item };
+        const reqId = cleanRequestId(input.requestId);
+        return runner.withRequestLock(owner, reqId, async () => {
+          const item = runner.mail.act(owner, input);
+          await opts.store.persist();
+          return { item };
+        });
       },
       async "roster-read"(_input, ctx) {
         return opts.store.rosters.read(rosterScope(opts.city, ctx, canUsePersonal));

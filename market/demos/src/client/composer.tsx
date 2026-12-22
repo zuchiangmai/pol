@@ -1,3 +1,4 @@
+import { deliveryStatusCopy, serviceReadinessCopy } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
@@ -515,8 +516,14 @@ export function HomeComposer({
             ...local,
           });
       if (!res.ok) {
-        uiActions.restoreDraft(owner, sentDraft);
-        toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+        if (res.error.code !== "outcome_unknown" || files.length > 0) {
+          uiActions.restoreDraft(owner, sentDraft);
+          if (res.error.code !== "outcome_unknown") {
+            toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+          }
+        } else if (garden) {
+          setGarden(undefined);
+        }
       } else if (garden) setGarden(undefined);
     } finally {
       sending.current = false;
@@ -564,6 +571,11 @@ export function HomeComposer({
   const hasChips = ui.attachments.length > 0 || ui.includeLocalContext || !snap.webEnabled;
   const showStop = Boolean(activeForCurrentBot && isRunning);
   const showSend = !showStop || hasMessage;
+  const hasComposerDraft = Boolean(ui.draft.trim() || ui.attachments.length > 0);
+  const hasUncertainPending = Boolean(snap.pendingSubmissions?.some((s) => s.delivery === "unknown"));
+  const failedPending = snap.pendingSubmissions?.findLast((s) => s.delivery === "unsent" || s.delivery === "rejected");
+  const readinessAlert =
+    snap.readiness === "auth_expired" || snap.readiness === "forbidden" || snap.readiness === "unavailable" ? snap.readiness : undefined;
 
   return (
     <form
@@ -606,8 +618,30 @@ export function HomeComposer({
         <span role="status" className="dm-work-sub">
           {t("Preparing files…")}
         </span>
+      ) : readinessAlert && hasComposerDraft ? (
+        <div>
+          <span role="status" className="dm-work-sub">
+            {t(serviceReadinessCopy(readinessAlert))}
+          </span>
+          {readinessAlert === "unavailable" ? (
+            <button type="button" className="dm-mini-link" onClick={() => void configure({ refresh: true })}>
+              {t("Retry")}
+            </button>
+          ) : null}
+        </div>
+      ) : failedPending && hasComposerDraft ? (
+        <div>
+          <span role="status" className="dm-work-sub">
+            {t(deliveryStatusCopy(failedPending, snap.readiness))}
+          </span>
+          {snap.connection === "offline" ? (
+            <button type="button" className="dm-mini-link" onClick={() => void configure({ refresh: true })}>
+              {t("Retry")}
+            </button>
+          ) : null}
+        </div>
       ) : (snap.connection === "absent" || snap.connection === "offline") &&
-        (ui.draft.trim() || ui.attachments.length > 0 || (snap.connection === "offline" && activeForCurrentBot)) ? (
+        (hasComposerDraft || (snap.connection === "offline" && activeForCurrentBot && !hasUncertainPending)) ? (
         <div>
           <span role="status" className="dm-work-sub">
             {t("Not connected")}

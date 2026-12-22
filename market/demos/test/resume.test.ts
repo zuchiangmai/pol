@@ -164,7 +164,7 @@ test("resume addresses one interrupted turn and leaves later Bot selection alone
     const request = { job: JOB, seq: 3 };
     const sending = commands.resume.run(request);
     await vi.waitFor(() => expect(serviceWrites()).toHaveLength(1));
-    expect(serviceWrites()[0]?.input).toEqual({ job: JOB, text: "/resume 3", soul: "", botGrants });
+    expect(serviceWrites()[0]?.input).toEqual({ requestId: expect.any(String), job: JOB, text: "/resume 3", soul: "", botGrants });
     expect((await commands.resume.run(request)).ok).toBe(false);
     await commands.configure.run({ bot: "content" });
     finish();
@@ -274,7 +274,9 @@ test.each(["same", "newer", "approval", "different evidence", "switched back"])(
       device.tick(100);
       finishCheck();
       expect((await sending).ok).toBe(change === "same");
-      expect(serviceWrites().map(({ input }) => input)).toEqual(change === "same" ? [{ job: JOB, text: "/resume 139", soul: "" }] : []);
+      expect(serviceWrites().map(({ input }) => input)).toEqual(
+        change === "same" ? [{ requestId: expect.any(String), job: JOB, text: "/resume 139", soul: "" }] : [],
+      );
     } finally {
       finishRefresh();
       finishCheck();
@@ -295,7 +297,9 @@ test("a saved checkpoint does not replace the turn to resume", async () => {
   try {
     expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
     expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(true);
-    expect(serviceWrites().map(({ input }) => input)).toEqual([{ job: JOB, text: "/resume 3", soul: "", botGrants }]);
+    expect(serviceWrites().map(({ input }) => input)).toEqual([
+      { requestId: expect.any(String), job: JOB, text: "/resume 3", soul: "", botGrants },
+    ]);
   } finally {
     device.dispose();
   }
@@ -445,7 +449,9 @@ test("resume binds late, checkpointed delivery after a timeout to the last obser
     expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 7 } });
     expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
     expect((await commands.resume.run({ job: JOB, seq: 7 })).ok).toBe(true);
-    expect(serviceWrites().map((write) => write.input)).toEqual([{ job: JOB, text: "/resume 7", soul: "", botGrants }]);
+    expect(serviceWrites().map((write) => write.input)).toEqual([
+      { requestId: expect.any(String), job: JOB, text: "/resume 7", soul: "", botGrants },
+    ]);
   } finally {
     device.dispose();
   }

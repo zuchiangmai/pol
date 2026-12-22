@@ -16,6 +16,7 @@ export const POL_SAID = (): readonly string[] => [
   tS("The city’s server didn’t respond in time."),
   tS("The city’s server is busy. It will try again automatically."),
   tS("The city’s records just changed. Try again."),
+  tS("Idempotency key already used with different input."),
   tS("You’ve used up your storage in this city."),
   tS("This service has reached its usage limit. Try again later."),
   tS("This is too large for the city to accept."),

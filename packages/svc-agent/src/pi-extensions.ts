@@ -85,7 +85,11 @@ export const PolGardenDoc = defineDoc<PolGardenDocState>({
   checkpointWhen: checkpointAt16,
 });
 
-export function submissionKey(job: string, turn: number | string | undefined, type: "input" | "continue") {
+export function clientSubmissionKey(asker: string, requestId: string): string {
+  return `req:${asker}:${requestId}`;
+}
+
+export function submissionKey(job: string, turn: number | string | undefined, type: "input" | "continue"): string {
   return JSON.stringify(type === "continue" ? [job, turn, type] : [job, turn]);
 }
 

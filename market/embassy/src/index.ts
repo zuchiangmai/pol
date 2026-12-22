@@ -11,7 +11,7 @@ export { types } from "./types.ts";
 export const name = "embassy";
 export const inject = {
   required: [...PAGE_SERVICES, "random", "data"],
-  optional: [...CITY_SERVICES, ...SOCIAL_SERVICES, SWITCH_SERVICE, CONFIG_SERVICE, QUOTA_SERVICE],
+  optional: [...CITY_SERVICES, ...SOCIAL_SERVICES, SWITCH_SERVICE, CONFIG_SERVICE, QUOTA_SERVICE, "domain.services"],
 } as const;
 export const grants: Grants = {
   keys: {
@@ -30,11 +30,6 @@ export const grants: Grants = {
   data: { read: [SECRET_TYPE], write: [SECRET_TYPE] },
 };
 
-export function apply(
-  ctx: AppContext<
-    (typeof PAGE_SERVICES)[number] | "random" | "data",
-    (typeof CITY_SERVICES)[number] | (typeof SOCIAL_SERVICES)[number] | typeof SWITCH_SERVICE | typeof CONFIG_SERVICE | typeof QUOTA_SERVICE
-  >,
-): void {
+export function apply(ctx: AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>): void {
   ctx.provide("model.embassy", embassyOf(ctx));
 }

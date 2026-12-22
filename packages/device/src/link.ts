@@ -22,6 +22,7 @@ declare module "cordis" {
   interface Events {
     "link/fetch"(request: Request): Promise<Response> | undefined;
     "link/state"(state: LinkState, was: LinkState, origin: string): void;
+    "link/woken"(): void;
   }
 }
 
@@ -51,6 +52,8 @@ interface Nap {
 }
 
 const { integer: i, string: s, volatile: v } = field;
+const WAKE_TICK_MS = 5_000;
+const WAKE_GAP_MS = 15_000;
 
 export class LinkService extends Service {
   static readonly about = {
@@ -98,34 +101,50 @@ export class LinkService extends Service {
       patience: undefined,
     };
     ctx.effect(() => {
+      let lastTick = Date.now();
       const offline = (): void => this.fail(true);
-      const resume = (): void => {
+      const resume = (fromSleepGap = false): void => {
         if (this.s.lifetime.signal.aborted) return;
+        lastTick = Date.now();
         this.s.woken = true;
         this.wake();
-        if (this.s.state !== "up") this.probe();
+        this.home.emit("link/woken");
+        if (this.s.state !== "up") {
+          this.probe();
+        } else if (fromSleepGap) {
+          void this.carry(new URL(this.config.probe, this.origin), { cache: "no-store" }, this.config.deadlineMs).catch(() => undefined);
+        }
       };
+      const onResume = (): void => resume(false);
       const onVisible = (): void => {
         if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden") return;
-        resume();
+        resume(false);
       };
+      const wakeTimer = setInterval(() => {
+        const now = Date.now();
+        const jumped = now - lastTick > WAKE_GAP_MS;
+        lastTick = now;
+        if (jumped) resume(true);
+      }, WAKE_TICK_MS);
+      (wakeTimer as { unref?: () => void }).unref?.();
       const target = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
       const doc = (
         globalThis as { document?: { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener } }
       ).document;
       target.addEventListener?.("offline", offline);
-      target.addEventListener?.("online", resume);
-      target.addEventListener?.("pageshow", resume);
+      target.addEventListener?.("online", onResume);
+      target.addEventListener?.("pageshow", onResume);
       doc?.addEventListener?.("visibilitychange", onVisible);
       if (this.s.state !== "up") this.probe();
       return () => {
+        clearInterval(wakeTimer);
         this.s.lifetime.abort();
         this.cancelProbe();
         clearTimeout(this.s.patience);
         this.wake();
         target.removeEventListener?.("offline", offline);
-        target.removeEventListener?.("online", resume);
-        target.removeEventListener?.("pageshow", resume);
+        target.removeEventListener?.("online", onResume);
+        target.removeEventListener?.("pageshow", onResume);
         doc?.removeEventListener?.("visibilitychange", onVisible);
       };
     }, "link");

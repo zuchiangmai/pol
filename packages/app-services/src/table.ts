@@ -1,4 +1,4 @@
-import { cell, refusal } from "@pol/app-kit";
+import { cell, classifyServiceFailure, refusal } from "@pol/app-kit";
 import { description as AI_SERVICE } from "@pol/contract/svc/ai";
 import type { description as quotaDescription } from "@pol/contract/svc/quota";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
@@ -238,8 +238,15 @@ export function servicesModel(ctx: Context): ServicesModel {
               }
             : {}),
         });
-      } catch {
-        next.push({ platform, on: false, broken: false, authKind: "password", queued: 0 });
+      } catch (err) {
+        const failure = classifyServiceFailure(err, { dispatched: true });
+        next.push({
+          platform,
+          on: false,
+          broken: failure.kind === "auth_expired",
+          authKind: platform === "bsky" ? "password" : "oauth",
+          queued: 0,
+        });
       }
     }
     if (!live || ctx.get("keys", false)?.did() !== did) return;
@@ -262,6 +269,7 @@ export function servicesModel(ctx: Context): ServicesModel {
   ctx.on("internal/service", (name) => {
     if (name.startsWith(SVC)) void settled();
   });
+  ctx.on("services/changed", () => void settled());
   void settled();
 
   ctx.on("env/changed", () => {
@@ -270,7 +278,15 @@ export function servicesModel(ctx: Context): ServicesModel {
     again();
   });
   ctx.on("keys/loaded", () => {
-    void ctx.env.syncFromDisk().then(again, again);
+    void ctx.env.syncFromDisk().then(
+      () => settled(),
+      () => settled(),
+    );
+  });
+  ctx.on("keys/unloaded", () => {
+    socialState = [];
+    syncPersonalAiOffer();
+    again();
   });
 
   const update = async <T>(change: () => T) => {
@@ -365,6 +381,7 @@ export function servicesModel(ctx: Context): ServicesModel {
           return off;
         },
       },
+      ...(ctx.services.directorySource ? { directory: ctx.services.directorySource } : {}),
     },
     commands,
   };

@@ -6,6 +6,7 @@ import type { NearOpen, NearRole, NearSession } from "./near.ts";
 import type { ActionOutcome, CommandDescriptorMap } from "./outcome.ts";
 import type { ProjectionSource, Unit } from "./projection.ts";
 import type { HeldRecord, RecordQuery, WriteInput } from "./records.ts";
+import type { ServiceDirectorySnapshot } from "./service-readiness.ts";
 import type { Model, Source } from "./source.ts";
 import type { description as agent } from "./svc/agent.ts";
 import type { description as ai } from "./svc/ai.ts";
@@ -189,6 +190,8 @@ export interface AppServices {
   readonly "svc.quota": ServiceClient<CityServices["svc.quota"]>;
   /** Any other service, of the city's host or of another source the person chose: untyped. */
   readonly [service: `svc.${string}`]: ServiceBridge;
+  /** Reactive snapshot of the device's host service directory (`/.well-known/zu-svc`) and auth state. */
+  readonly "domain.services"?: Source<ServiceDirectorySnapshot>;
   /** Read-only reactive sources shared across plugins on the device tree (`domain.<name>`). */
   readonly [domain: `domain.${string}`]: Source<unknown> | Readonly<Record<string, Source<unknown>>>;
 }

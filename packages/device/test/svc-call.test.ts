@@ -282,19 +282,20 @@ test("401 on zu-svc with a rejected key falls back to anonymous public services 
 
   try {
     await vi.waitFor(() => expect(sub.host.names).toEqual(["pub"]));
-    expect(authHeaders).toHaveLength(2);
     expect(authHeaders[0]).toMatch(/^Zu /);
     expect(authHeaders[1]).toBeNull();
 
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(authHeaders).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const settledAfterRevoke = authHeaders.length;
+    expect(authHeaders.filter((h) => h !== null)).toHaveLength(3);
+    expect(sub.identitySession.state).toBe("revoked");
 
     sub.emit("city/changed");
     sub.emit("link/state", "up", "down", ORIGIN);
     sub.emit("store/batch", [roleOrSwitchHeader(CITY, CITY, ROLE_TYPE)]);
     await sub.host.refresh();
     expect(sub.host.names).toEqual(["pub"]);
-    expect(authHeaders.slice(2).every((h) => h === null)).toBe(true);
+    expect(authHeaders.slice(settledAfterRevoke).every((h) => h === null)).toBe(true);
 
     let regState: RegistrationState = "registering";
     sub.provide("registration", { status: () => ({ state: regState }) });
@@ -305,20 +306,22 @@ test("401 on zu-svc with a rejected key falls back to anonymous public services 
 
     regState = "registered";
     sub.emit("registration/status");
-    await vi.waitFor(() => expect(authHeaders.length).toBe(countBeforeReg + 2));
-    expect(authHeaders[countBeforeReg]).toMatch(/^Zu /);
-    expect(authHeaders[countBeforeReg + 1]).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const countAfterRegRevoke = authHeaders.length;
+    expect(authHeaders.slice(countBeforeReg).filter((h) => h !== null)).toHaveLength(3);
+    expect(sub.identitySession.state).toBe("revoked");
     expect(sub.host.names).toEqual(["pub"]);
 
     sub.emit("registration/status");
     await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(authHeaders.length).toBe(countBeforeReg + 2);
+    expect(authHeaders.length).toBe(countAfterRegRevoke);
 
     const beforeValidKey = authHeaders.length;
     sub.keys.load({ did: ALICE, signer: alice });
     await vi.waitFor(() => expect([...sub.host.names].sort()).toEqual(["note", "pub"]));
     expect(authHeaders.slice(beforeValidKey)).toHaveLength(1);
     expect(authHeaders[beforeValidKey]).toMatch(/^Zu /);
+    expect(sub.identitySession.state).toBe("authenticated");
   } finally {
     await sub.fiber.dispose();
   }

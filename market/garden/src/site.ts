@@ -3,6 +3,7 @@ import {
   calendarFromHeld,
   cell,
   cleanManuscript,
+  createServiceClient,
   derive,
   extractTapeQuotes,
   type Item,
@@ -871,11 +872,16 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const roles = ctx.city.now().roles;
     return roles.includes("coordinator") || roles.includes("curator");
   };
-  const aiAvailable = (): boolean => ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined;
-  const stopServices = ctx.on?.("services/changed", (svcName) => {
-    if (svcName === "ai" || svcName === "agent") say();
-  });
-  if (stopServices) ctx.effect(() => stopServices, "garden.services");
+  const aiClient = createServiceClient(ctx, "svc.ai");
+  const agentClient = createServiceClient(ctx, "svc.agent");
+  const linkClient = createServiceClient(ctx, "svc.link");
+  const aiAvailable = (): boolean => agentClient.status().ready || aiClient.status().ready;
+  ctx.effect(() => {
+    const stops = [aiClient.source.subscribe(say), agentClient.source.subscribe(say), linkClient.source.subscribe(say)];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, "garden.services");
 
   const cardToSign = (overrideName?: string, overrideBio?: string): CardRecord => {
     const p = personOf(me());
@@ -1394,8 +1400,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const owner = me();
     const now = ctx.clock.now();
     const userText = prompt || (input.inspireAuthor ? `参考 @${input.inspireAuthor} 的排版氛围更新我的主页设计` : "更新主页设计风格");
-    const agent = ctx["svc.agent"];
-    const ai = ctx["svc.ai"];
+    const agent = agentClient.bridge();
+    const ai = aiClient.bridge();
     if (!agent && !ai) {
       const picked = pickLocalFallbackStyle(userText, input.inspireDna);
       const dnaToKeep = input.inspireDna?.trim() || picked.dna;
@@ -1839,7 +1845,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   function canLook(): boolean {
-    return ctx.city.now().resident && ctx["svc.link"] !== undefined;
+    return ctx.city.now().resident && linkClient.status().ready;
   }
   const look = (id: string, on: boolean): void => {
     const next = new Set(looking);
@@ -1910,7 +1916,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const fillCard = async (id: string, url: string, again = false): Promise<void> => {
-    const link = ctx["svc.link"];
+    const link = linkClient.bridge();
     if (looking.has(id) || !canLook() || !link) return;
     look(id, true);
     say();

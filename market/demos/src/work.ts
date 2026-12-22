@@ -1,11 +1,22 @@
-import { type ActionOutcome, hashCommandInput, type Infer, s } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  classifyServiceFailure,
+  formatOutboxScope,
+  hashCommandInput,
+  type Infer,
+  newRequestId,
+  type ReliableOutbox,
+  type SharedServiceClient,
+  s,
+} from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type BoardAction, type BoardSnapshot, eventsByReplay, replaySourceQuestion, taskContributors } from "@pol/contract/svc/workflow";
 import { hexId } from "./bots.ts";
-import type { DemosCtx } from "./bus.ts";
+import { type DemosCtx, isDefiniteHostRefusal, isPreWireOfflineError } from "./bus.ts";
 import { inChat } from "./chat.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
 import { writeConflict } from "./operations.ts";
+import { assertServicePreflight, type DemosOutboxMeta } from "./outbox-sync.ts";
 import { createTeam } from "./team.ts";
 import { projectHomeTurns } from "./turns.ts";
 
@@ -222,6 +233,9 @@ function publicOnly(skill: PrivateSkill) {
 
 export function createWork(
   ctx: Pick<DemosCtx, "svc.agent" | "svc.workflow" | "data" | "random" | "city">,
+  agentClient: SharedServiceClient<"svc.agent">,
+  workflowClient: SharedServiceClient<"svc.workflow">,
+  outbox: ReliableOutbox<DemosOutboxMeta>,
   snapshot: () => DemosSnapshot,
   ready: () => Promise<void>,
   session: () => number,
@@ -317,20 +331,86 @@ export function createWork(
     await ready();
     const { me, city, cityClosed, canManageCity } = snapshot();
     if (!city || !me || cityClosed || !canManageCity) return forbidden();
+    const wfStatus = workflowClient.status();
     const service = ctx["svc.workflow"];
-    if (!service) {
-      if (!action) void ctx.city.refresh({ force: true }).catch(() => undefined);
+    if (!service || wfStatus.readiness === "offline") {
       return offline();
     }
+    if (wfStatus.readiness === "auth_expired" || wfStatus.readiness === "forbidden") {
+      return forbidden();
+    }
     try {
-      const { board } = action
-        ? await service.call("act", { ...action, requestId: requestId ?? hexId(ctx.random.bytes(16)) })
-        : await service.call("snapshot", {});
+      let board: BoardSnapshot | undefined;
+      if (!action) {
+        board = (await service.call("snapshot", {})).board;
+      } else {
+        const wfScope = formatOutboxScope(city, me, "workflow");
+        await outbox.loadScope(wfScope);
+        const payloadHash = hashCommandInput(action);
+        const existingUnknown = !requestId
+          ? outbox.entries(wfScope).find((e) => e.operation === "workflow.act" && e.delivery === "unknown" && e.payloadHash === payloadHash)
+          : undefined;
+        const resolvedId = requestId?.trim() || existingUnknown?.requestId || newRequestId(ctx.random);
+        if (existingUnknown) {
+          const retried = await outbox.retry<BoardSnapshot>(wfScope, resolvedId, {
+            lookupReceipt: async (entry) => {
+              try {
+                const probe = await service.call("receipt", { requestId: entry.requestId });
+                if (typeof probe.found === "boolean" && probe.found && probe.board) {
+                  return { found: true, value: probe.board };
+                }
+                return { found: false };
+              } catch (probeErr) {
+                const classified = classifyServiceFailure(probeErr, { dispatched: true });
+                if (classified.kind === "not_found_object" || classified.kind === "not_found_service" || classified.kind === "invalid") {
+                  return { found: false };
+                }
+                throw probeErr;
+              }
+            },
+            resend: async (reqId) => (await service.call("act", { ...action, requestId: reqId })).board,
+          });
+          if (retried.status !== "accepted" || !retried.value) {
+            throw retried.error ?? Error();
+          }
+          board = retried.value;
+        } else {
+          try {
+            const submitted = await outbox.submit<BoardSnapshot>({
+              scope: wfScope,
+              requestId: resolvedId,
+              operation: "workflow.act",
+              idempotent: true,
+              payload: action,
+              meta: { kind: "workflow-act", action: action.action },
+              preflight: () => assertServicePreflight(ctx, workflowClient, "act"),
+              send: async (reqId) => (await service.call("act", { ...action, requestId: reqId })).board,
+            });
+            board = submitted.value;
+          } catch (submitErr) {
+            if (isDefiniteHostRefusal(submitErr)) {
+              await outbox.dismiss(wfScope, resolvedId);
+            }
+            throw submitErr;
+          }
+        }
+      }
       const live = snapshot();
-      if (!live.canManageCity || live.cityClosed || live.me !== me || live.city !== city || board.city !== city || board.me !== me)
+      if (
+        !board ||
+        !live.canManageCity ||
+        live.cityClosed ||
+        live.me !== me ||
+        live.city !== city ||
+        board.city !== city ||
+        board.me !== me
+      )
         return forbidden();
       return { ok: true, data: board };
-    } catch {
+    } catch (err) {
+      if (isPreWireOfflineError(err)) return offline();
+      const classified = classifyServiceFailure(err, { dispatched: true });
+      if (classified.kind === "auth_expired" || classified.kind === "forbidden") return forbidden();
       return action ? writeConflict() : offline();
     }
   }
@@ -478,7 +558,7 @@ export function createWork(
     await ready();
     if (!isCurrent()) return forbidden();
     const service = ctx["svc.workflow"];
-    if (!service) return offline();
+    if (!service || workflowClient.status().readiness === "offline") return offline();
     try {
       const { job, id } = key;
       const receipt = withdraw
@@ -496,5 +576,5 @@ export function createWork(
       return offline();
     }
   }
-  return { team: createTeam(ctx, snapshot, ready, session), skills, edit, dismiss, share, workInbox, serviceReceipt };
+  return { team: createTeam(ctx, agentClient, outbox, snapshot, ready, session), skills, edit, dismiss, share, workInbox, serviceReceipt };
 }

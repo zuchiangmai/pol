@@ -1,4 +1,4 @@
-import { hashCommandInput } from "@pol/app-kit";
+import { hashCommandInput, normalizeStreamEvents } from "@pol/app-kit";
 import { isValueMap, type ValueMap } from "@pol/zu";
 import { cleanPluginsList, inferBotIdForTask } from "./bots.ts";
 import {
@@ -68,13 +68,7 @@ export function eventCursor(events?: readonly { readonly seq: number | bigint }[
 }
 
 export function eventBatch<T extends { readonly seq: number | bigint }>(events: readonly T[], after: number): readonly T[] {
-  if (events.every((event, i) => Number(event.seq) === after + i + 1)) return events;
-  const bySeq = new Map<number, T>();
-  for (const event of events) {
-    const seq = Number(event.seq);
-    if (Number.isSafeInteger(seq) && seq > after) bySeq.set(seq, event);
-  }
-  return [...bySeq.values()].sort((a, b) => Number(a.seq) - Number(b.seq));
+  return normalizeStreamEvents(events, after).events;
 }
 
 export function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
@@ -192,14 +186,16 @@ export function taskEvents(raw: unknown, existing: readonly DemosEventItem[] = [
   const events: DemosEventItem[] = [];
   for (const item of raw) {
     if (!isPlainRecord(item) || typeof item.kind !== "string" || !item.kind) continue;
+    const reqId = typeof item.requestId === "string" && item.requestId.trim() ? item.requestId.trim() : undefined;
     events.push({
       seq: Number(item.seq),
       kind: item.kind,
       at: Number(item.at ?? 0),
       data: typeof item.data === "string" ? item.data : "{}",
+      ...(reqId ? { requestId: reqId } : {}),
     });
   }
-  const added = eventBatch(events, eventCursor(existing));
+  const added = normalizeStreamEvents(events, eventCursor(existing)).events;
   return added.length ? existing.concat(added) : existing;
 }
 

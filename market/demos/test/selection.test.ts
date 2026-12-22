@@ -574,7 +574,7 @@ test("switching topics rejects a stale question, then sends only an explicit ski
   expect((await commands.answer.run({ ...skip, allow: true })).ok).toBe(false);
   expect((await commands.answer.run(skip)).ok).toBe(true);
   expect(device.calls.filter((call) => call.call === "approve").map((call) => call.input)).toEqual([
-    { job: "qa", callId: "format", allow: false, input: JSON.stringify({ skip: true }) },
+    { requestId: expect.any(String), job: "qa", callId: "format", allow: false, input: JSON.stringify({ skip: true }) },
   ]);
   expect(state().active?.question).toBeUndefined();
   device.dispose();

@@ -171,7 +171,7 @@ test("a direct work room link opens the assigned question, with review of a sing
   await click("Approve");
   expect(calls).toHaveLength(0);
   await click("Confirm Approval");
-  expect(calls).toMatchObject([{ action: "approve", id: "t", confirmed: true, revision: 4 }]);
+  await vi.waitFor(() => expect(calls).toMatchObject([{ action: "approve", id: "t", confirmed: true, revision: 4 }]));
 });
 
 test("a personal skill can run privately, pause and share the reviewed copy without its prompt metadata", async () => {
@@ -243,7 +243,7 @@ test("stopping assigned work in Demos needs confirmation for the current revisio
   expect(calls).toHaveLength(0);
   expect(document.body.textContent).toContain("Stop this task without changing the recording?");
   await click("Confirm Stop");
-  expect(calls).toMatchObject([{ action: "defer", id: "t", revision: 4, confirmed: true }]);
+  await vi.waitFor(() => expect(calls).toMatchObject([{ action: "defer", id: "t", revision: 4, confirmed: true }]));
 });
 
 test("a source request shows the candidates once, opens the recording and keeps assistant identities separate", async () => {
@@ -370,13 +370,13 @@ test("accepting a request and sharing the reviewed answer are separate decisions
   expect(writes).toHaveLength(0);
   await click("Accept and Run");
   await vi.waitFor(() => expect(button("Send Reply")?.disabled).toBe(false));
-  expect(writes).toEqual([{ action: "accept", id: "m" }]);
+  expect(writes).toEqual([{ requestId: expect.any(String), action: "accept", id: "m" }]);
   const field = document.querySelector(".dm-work textarea");
   if (!field) throw Error("missing review");
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, "Approved term");
   flushSync(() => field.dispatchEvent(new Event("input", { bubbles: true })));
   await click("Send Reply");
-  await vi.waitFor(() => expect(writes[1]).toEqual({ action: "reply", id: "m", text: "Approved term" }));
+  await vi.waitFor(() => expect(writes[1]).toEqual({ requestId: expect.any(String), action: "reply", id: "m", text: "Approved term" }));
 });
 
 test("city skill edits require the selected city assistant, a revision and review", async () => {

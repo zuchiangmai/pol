@@ -6,6 +6,7 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  classifyServiceFailure,
   defineCommands,
   type NextStepResolver,
   recordCodeMap,
@@ -166,23 +167,54 @@ const visitorItemSchema = s.object({
   at: s.int(),
 });
 
+const CONFIRMED_WRITE_OFFLINE = "Can’t connect to the city. This step needs an internet connection.";
+
+function mapClassifiedFailureCode(kind: ReturnType<typeof classifyServiceFailure>["kind"]): ActionErrorCode {
+  switch (kind) {
+    case "preflight_offline":
+      return "offline";
+    case "auth_expired":
+    case "forbidden":
+      return "forbidden";
+    case "not_found_object":
+      return "not_found";
+    case "conflict":
+      return "conflict";
+    case "invalid":
+      return "invalid";
+    case "not_found_service":
+    case "rate_limited":
+    case "transport_uncertain":
+    case "unavailable":
+    case "cancelled":
+      return "unavailable";
+  }
+}
+
 function classifyEmbassyError(
   err: unknown,
   base: ReturnType<typeof actionErrorOf>,
   rawMessage: string | undefined,
 ): { readonly code: ActionErrorCode; readonly retryable: boolean; readonly messageKey: string } {
-  const word = typeof err === "object" && err !== null && "word" in err ? (err as { readonly word?: unknown }).word : undefined;
-  if (word === "unready") {
+  const failure = classifyServiceFailure(err);
+  if (failure.word === "unready") {
     return { code: "unavailable", retryable: false, messageKey: rawMessage ?? base.messageKey };
   }
-  if (typeof word === "string" && word !== "") {
+  if (failure.kind === "not_found_service") {
+    return { code: "unavailable", retryable: false, messageKey: rawMessage ?? failure.message };
+  }
+  if (failure.word !== undefined) {
     return { code: base.code, retryable: base.retryable, messageKey: base.messageKey };
   }
   if (typeof err === "object" && err !== null && "words" in err) {
     return { code: base.code, retryable: base.retryable, messageKey: base.messageKey };
   }
+  if (failure.status !== undefined) {
+    const code = mapClassifiedFailureCode(failure.kind);
+    return { code, retryable: failure.retryable, messageKey: rawMessage ?? failure.message };
+  }
   if (rawMessage !== undefined && base.code === "unavailable") {
-    if (/\boffline\b|can’t connect|cannot connect|needs an internet connection/i.test(rawMessage)) {
+    if (rawMessage === CONFIRMED_WRITE_OFFLINE) {
       return { code: "offline", retryable: true, messageKey: rawMessage };
     }
     if (

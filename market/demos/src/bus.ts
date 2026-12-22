@@ -1,5 +1,5 @@
-import type { ActionOutcome, AppCommandSummary, AppContext, PAGE_SERVICES } from "@pol/app-kit";
-import { readInteraction, requiresSecretInput } from "@pol/app-kit";
+import type { ActionErrorCode, ActionOutcome, AppCommandSummary, AppContext, PAGE_SERVICES } from "@pol/app-kit";
+import { classifyServiceFailure, readInteraction, requiresSecretInput, ServiceClientError } from "@pol/app-kit";
 import { recordPluginActionReceipt } from "./adopt.ts";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import {
@@ -11,6 +11,7 @@ import {
   type DemosTaskDetail,
   eventReceiptCode,
   hasPrivateValue,
+  isMissingAiKeyText,
   isPlainRecord,
   pluginOutcome,
   previewDeliverable,
@@ -21,8 +22,161 @@ import { reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
 
 export type DemosCtx = AppContext<
   (typeof PAGE_SERVICES)[number] | "data" | "random" | "files",
-  "svc.agent" | "svc.workflow" | "commandBus" | "domain.events" | "domain.post"
+  "svc.agent" | "svc.workflow" | "domain.services" | "commandBus" | "domain.events" | "domain.post"
 >;
+
+export function isPreWireOfflineError(err: unknown): boolean {
+  if (err instanceof ServiceClientError && err.kind === "preflight_offline") return true;
+  if (classifyServiceFailure(err).kind === "preflight_offline") return true;
+  return (
+    isPlainRecord(err) &&
+    err.word === "offline" &&
+    typeof err.detail === "string" &&
+    err.detail.endsWith(": the host cannot be reached now")
+  );
+}
+
+function isAnsweredHttpRefusal(err: unknown): boolean {
+  if (!isPlainRecord(err) || typeof err.detail !== "string") return false;
+  return /^(?:agent|workflow)\/[\w-]+ answered \d{3}: /.test(err.detail);
+}
+
+export function isDefiniteHostRefusal(err: unknown): boolean {
+  if (isPreWireOfflineError(err) || isAnsweredHttpRefusal(err)) return true;
+  if (agentLimitMessage(err) !== undefined || agentQueueFullMessage(err) !== undefined || agentImMessage(err) !== undefined) return true;
+  const msg = errorMessage(err);
+  if (cloudSetupIssue(msg) !== undefined || isMissingAiKeyText(msg)) return true;
+  return classifyServiceFailure(err, { dispatched: true }).definiteRejection;
+}
+
+export function isLostReceiptError(err: unknown): boolean {
+  if (isPreWireOfflineError(err) || isDefiniteHostRefusal(err)) return false;
+  if (err instanceof TypeError) return true;
+  if (!isPlainRecord(err)) return false;
+  return (
+    err.word === "timeout" ||
+    err.word === "offline" ||
+    err.word === "broken" ||
+    err.kind === "transport_uncertain" ||
+    err.status === 408 ||
+    err.status === 425 ||
+    err.status === 502 ||
+    err.status === 504
+  );
+}
+
+export function serviceActionOutcome(
+  err: unknown,
+  options?: {
+    readonly dispatched?: boolean;
+    readonly uncertain?: boolean;
+    readonly messageOverride?: string;
+  },
+): Extract<ActionOutcome<never>, { readonly ok: false }> {
+  if (isPreWireOfflineError(err)) {
+    const msg = options?.messageOverride ?? errorMessage(err);
+    return {
+      ok: false,
+      error: {
+        code: "offline",
+        retryable: true,
+        messageKey: msg,
+      },
+    };
+  }
+  const limitMsg = agentLimitMessage(err);
+  if (limitMsg) {
+    return {
+      ok: false,
+      error: {
+        code: "unavailable",
+        retryable: false,
+        messageKey: options?.messageOverride ?? limitMsg,
+      },
+    };
+  }
+  const queueMsg = agentQueueFullMessage(err);
+  if (queueMsg) {
+    return {
+      ok: false,
+      error: {
+        code: "unavailable",
+        retryable: true,
+        messageKey: options?.messageOverride ?? queueMsg,
+      },
+    };
+  }
+  const msg = options?.messageOverride ?? errorMessage(err);
+  if (cloudSetupIssue(msg) !== undefined || isMissingAiKeyText(msg)) {
+    return {
+      ok: false,
+      error: {
+        code: "external_failed",
+        retryable: false,
+        messageKey: msg,
+      },
+    };
+  }
+  if (isAnsweredHttpRefusal(err) && isPlainRecord(err) && (err.word === "busy" || err.word === "full")) {
+    return {
+      ok: false,
+      error: {
+        code: "unavailable",
+        retryable: err.word === "busy",
+        messageKey: msg,
+      },
+    };
+  }
+  const classified = classifyServiceFailure(err, {
+    ...(options?.dispatched !== undefined ? { dispatched: options.dispatched } : {}),
+  });
+  if (options?.uncertain === true && classified.uncertainDelivery) {
+    return {
+      ok: false,
+      error: {
+        code: "outcome_unknown",
+        retryable: true,
+        messageKey: msg,
+      },
+    };
+  }
+  let code: ActionErrorCode;
+  switch (classified.kind) {
+    case "preflight_offline":
+      code = "offline";
+      break;
+    case "auth_expired":
+    case "forbidden":
+      code = "forbidden";
+      break;
+    case "conflict":
+      code = "conflict";
+      break;
+    case "not_found_service":
+    case "not_found_object":
+      code = "not_found";
+      break;
+    case "invalid":
+      code = "invalid";
+      break;
+    case "rate_limited":
+    case "unavailable":
+    case "cancelled":
+      code = "unavailable";
+      break;
+    case "transport_uncertain":
+      code = options?.uncertain === false ? "external_failed" : "outcome_unknown";
+      break;
+  }
+  return {
+    ok: false,
+    error: {
+      code,
+      retryable: classified.retryable,
+      messageKey: msg,
+    },
+  };
+}
 
 export function signInRequiredOutcome(): ActionOutcome<never> {
   return {
@@ -80,7 +234,7 @@ export function agentLimitMessage(err: unknown): string | undefined {
   if (match?.[1] === err.call && match?.[2] && limitMessages.has(match[2])) return match[2];
 }
 
-export function agentQueueFullMessage(err: unknown): string | undefined {
+function agentQueueFullMessage(err: unknown): string | undefined {
   if (!isPlainRecord(err) || err.service !== "agent" || err.word !== "busy" || typeof err.call !== "string") return;
   const message = "The assistant queue is full. Please try again later.";
   if (err.detail === `agent/${err.call} answered 503: ${message}`) return message;

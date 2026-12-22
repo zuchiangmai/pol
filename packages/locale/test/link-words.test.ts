@@ -1,10 +1,11 @@
+import { serviceReadinessCopy } from "@pol/contract";
 import { actionErrorOf } from "@pol/contract/outcome";
 import { malformed, notYet } from "@pol/contract/refusal";
 import { NO_IDENTITY, NO_MATCH, NO_PLC, sentenceOf, serviceSentenceOf } from "@pol/device";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { bootL10n } from "../src/locale/l10n/load.ts";
 import { sayError, sentence } from "../src/said/index.ts";
-import { applyLanguages } from "../src/words.ts";
+import { applyLanguages, appWords } from "../src/words.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -64,6 +65,12 @@ const LINK: ReadonlyArray<readonly [string, string, string, string]> = [
   ["closed", "这座城已关闭，只能查看。", "This city is closed and can only be viewed.", "이 도시는 닫혀 있어 보기만 할 수 있습니다."],
   ["none", "本城没有这一项。", "The city doesn’t offer this.", "도시에서 이 기능을 제공하지 않습니다."],
   ["broken", "这里出了问题。", "Something went wrong here.", "여기에서 문제가 발생했습니다."],
+  [
+    "conflict",
+    "此请求标识已用于不同的输入。",
+    "Idempotency key already used with different input.",
+    "이 요청 식별자는 이미 다른 입력에 사용되었습니다.",
+  ],
 ];
 
 const REGISTRATION: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -125,5 +132,40 @@ test("what is not done yet and a value of the wrong shape read the same in every
     await applyLanguages([lang]);
     expect((sayError("events", notYet("a step not carried yet")) as Error).message, lang).toBe(yet);
     expect((sayError("events", malformed("not a ev/event body")) as Error).message, lang).toBe(shape);
+  }
+});
+
+const READINESS_AND_DELIVERY: ReadonlyArray<readonly [string, string, string, string]> = [
+  [serviceReadinessCopy("discovering"), "正在连接…", "正在連接…", "연결하는 중…"],
+  [serviceReadinessCopy("authenticating"), "正在验证账号…", "正在驗證賬號…", "계정 확인 중…"],
+  [serviceReadinessCopy("offline"), "正在重新连接…", "正在重新連接…", "다시 연결하는 중…"],
+  [serviceReadinessCopy("auth_expired"), "请重新登录以继续。", "請重新登錄以繼續。", "계속하려면 다시 로그인하세요."],
+  [serviceReadinessCopy("forbidden"), "你无权访问此服务。", "你無權訪問此服務。", "이 서비스에 접근할 권한이 없습니다."],
+  [serviceReadinessCopy("unavailable"), "服务暂时不可用。", "服務暫時不可用。", "서비스를 일시적으로 사용할 수 없습니다."],
+  [serviceReadinessCopy("not_found"), "本城尚未启用此服务。", "本城尚未啟用此服務。", "이 도시에서는 이 서비스를 켜지 않았습니다."],
+  ["Sign in again", "请重新登录", "請重新登錄", "다시 로그인"],
+  ["No permission", "没有权限", "沒有權限", "권한 없음"],
+  ["Service temporarily unavailable", "服务暂时不可用", "服務暫時不可用", "서비스를 일시적으로 사용할 수 없음"],
+  ["Message not sent", "消息未发送", "消息未發送", "메시지가 전송되지 않음"],
+  ["Checking delivery…", "正在确认送达…", "正在確認送達…", "전송 상태 확인 중…"],
+  ["Delivered · Working…", "已送达 · 处理中…", "已送達 · 處理中…", "전달됨 · 처리 중…"],
+  ["Sending…", "正在发送…", "正在發送…", "보내는 중…"],
+];
+
+test("service readiness and outbox delivery status copy localize in board and demos across zh-Hans, zh-Hant, en, and ko", async () => {
+  const tBoard = appWords("board");
+  const tDemos = appWords("demos");
+  for (const [lang, at] of [
+    ["en", 0],
+    ["zh-Hans", 1],
+    ["zh-Hant", 2],
+    ["ko", 3],
+  ] as const) {
+    await applyLanguages([lang]);
+    for (const row of READINESS_AND_DELIVERY) {
+      expect(tBoard(row[0]), `board "${row[0]}" in ${lang}`).toBe(row[at]);
+      expect(tDemos(row[0]), `demos "${row[0]}" in ${lang}`).toBe(row[at]);
+      expect(sentence("board", row[0]), `sentence "${row[0]}" in ${lang}`).toBe(row[at]);
+    }
   }
 });

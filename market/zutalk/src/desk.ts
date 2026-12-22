@@ -15,6 +15,7 @@ import {
   type RecordType,
   refusal,
   resolveCityDid,
+  resolveServiceReadiness,
   v02FromHeld,
 } from "@pol/app-kit";
 import { type SaveToArchiveInput, zutalkCommands } from "./commands.ts";
@@ -36,7 +37,7 @@ import type { GrantBody } from "./records.ts";
 import { buildArchiveDemosHref, formatZutalkTokens } from "./transcript-archive.ts";
 import { zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk" | "domain.events" | "commandBus">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk" | "domain.services" | "domain.events" | "commandBus">;
 
 const DAY_MS = 86_400_000;
 
@@ -187,6 +188,17 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   const fallbackHeld = held ?? cell({ all: [], v02: v02FromHeld([], cityDid) });
   const fallbackStatus = held?.status ?? cell({ ready: true });
   const day = ctx.clock.day ?? cell(dayBounds(ctx.clock.now(), ctx.clock.zone()));
+  const isZutalkReady = (): boolean => {
+    const dirSource = ctx["domain.services"];
+    if (dirSource !== undefined) {
+      const dir = dirSource.getSnapshot();
+      return (
+        resolveServiceReadiness(dir, "zutalk", dir === undefined ? { available: ctx["svc.zutalk"] !== undefined } : undefined) === "ready"
+      );
+    }
+    return ctx["svc.zutalk"] !== undefined;
+  };
+  const servedCell = cell<boolean>(isZutalkReady());
   const quotaCell = cell<ZutalkLiveQuota | null>(null);
   const overviewCell = cell<ZutalkOverview | null>(null);
   void ctx.city.refresh().catch(() => undefined);
@@ -199,7 +211,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
   let trackedGrantsSig = "";
 
   const refreshRemote = async (): Promise<void> => {
-    const svc = ctx["svc.zutalk"];
+    const svc = isZutalkReady() ? ctx["svc.zutalk"] : undefined;
     const view = ctx.city.source.getSnapshot();
     const me = view.me ?? "";
     const isResident = me !== "" && (view.resident || view.residents.includes(me));
@@ -259,12 +271,18 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
       trackedGrantsSig = sig;
       void refreshRemote();
     };
+    const syncServed = (): void => {
+      const next = isZutalkReady();
+      if (servedCell.getSnapshot() !== next) servedCell.set(next);
+      void refreshRemote();
+    };
     checkSync();
     const offCity = ctx.city.source.subscribe(checkSync);
     const offSlice = slice.subscribe(checkSync);
     const offSvc = ctx.on?.("services/changed", (svcName) => {
-      if (svcName === "zutalk") void refreshRemote();
+      if (svcName === "zutalk") syncServed();
     });
+    const offDomain = ctx["domain.services"]?.subscribe(syncServed);
     return () => {
       disposed = true;
       quotaSeq += 1;
@@ -272,6 +290,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
       offCity();
       offSlice();
       offSvc?.();
+      offDomain?.();
     };
   }, "zutalk.remote");
 
@@ -281,8 +300,8 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
 
   const desk = deriveKept(
     EMPTY_DESK,
-    [slice, slice.status, fallbackHeld, fallbackStatus, ctx.city.source, day, quotaCell, overviewCell, calendarSource],
-    (prev, data, status, eventsHeld, heldStatus, view, _day, liveQuota, overview, cal): ZutalkDesk => {
+    [slice, slice.status, fallbackHeld, fallbackStatus, ctx.city.source, day, quotaCell, overviewCell, calendarSource, servedCell],
+    (prev, data, status, eventsHeld, heldStatus, view, _day, liveQuota, overview, cal, served): ZutalkDesk => {
       if (!status.ready || (sharedCalendar !== undefined ? !cal.ready : !heldStatus.ready)) return prev;
       const now = ctx.clock.now();
       const me = view.me ?? "";
@@ -345,7 +364,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
         me,
         resident,
         can,
-        served: ctx["svc.zutalk"] !== undefined,
+        served,
         residents,
         coordinators: coordList,
         activeCents,

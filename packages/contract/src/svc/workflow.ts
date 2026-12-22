@@ -111,6 +111,7 @@ export const description = service({
       doc: "Request city work on a public resource.",
       args: record({ requestId: str, ...serviceInput }),
       ret: record({ receipt }),
+      errs: { conflict: "The requestId was already used with different arguments." },
     },
     progress: {
       doc: "Read your own city service receipts.",
@@ -144,6 +145,16 @@ export const description = service({
         },
       },
       ret,
+      errs: { conflict: "The requestId was already used with different arguments." },
+    },
+    receipt: {
+      doc: "Read the recorded outcome of a prior requestId.",
+      args: record({ requestId: str }),
+      ret: {
+        type: "map",
+        req: ["found"],
+        fields: { found: bool, action: str, updatedAt: int, board, receipt },
+      },
     },
   },
 });

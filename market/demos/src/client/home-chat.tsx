@@ -1,4 +1,4 @@
-import { draftSchedule, RECAP_BOT, readInteraction, readQuestionSteps, recapDelay } from "@pol/app-kit";
+import { deliveryStatusCopy, draftSchedule, RECAP_BOT, readInteraction, readQuestionSteps, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { GeneratedCard, GeneratedQuestions, GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -624,6 +624,23 @@ export function HomeChatStage({
     (activeForCurrentBot && activeForCurrentBot.state !== "done" && recoveryFor(activeForCurrentBot).kind !== "retry") ||
     turns.filter((turn) => turn.kind === "user").length > 1;
   const latestMessage = turns.findLast((turn) => turn.kind === "assistant" || turn.kind === "user");
+  const latestUserText = useMemo(() => {
+    const lastUser = rows.findLast((r) => r.turn.kind === "user");
+    return lastUser?.turn.kind === "user" ? lastUser.turn.text : undefined;
+  }, [rows]);
+  const uncertainSubmissions = useMemo(
+    () =>
+      (snap.pendingSubmissions ?? []).filter(
+        (sub) =>
+          sub.delivery === "unknown" &&
+          (sub.operation === "agent.start" || sub.operation === "agent.say") &&
+          Boolean(sub.text) &&
+          sub.text !== preview?.text &&
+          sub.text !== latestUserText &&
+          !(ui.attachments.length > 0 && (ui.draft.trim() === "" || ui.draft.trim() === sub.text)),
+      ),
+    [snap.pendingSubmissions, preview?.text, latestUserText, ui.attachments.length, ui.draft],
+  );
 
   const timing = useTurnTiming(activeForCurrentBot, latestMessage, dispatch, steer);
   const startMessage: DemosFace["dispatch"] = (input) => send(input.ask, input, timing.dispatch(input));
@@ -923,7 +940,7 @@ export function HomeChatStage({
           {!activeForCurrentBot && !rows.length ? (
             telegram ? null : messages.length ? (
               messages.map(renderNotice)
-            ) : preview ? null : (
+            ) : preview || uncertainSubmissions.length > 0 ? null : (
               <div className="dm-stream-intro">
                 <div className="dm-time-divider">{t("Today")}</div>
                 <BotAvatar bot={snap.activeBot} state="idle" className="dm-greeting-bot" />
@@ -1479,6 +1496,35 @@ export function HomeChatStage({
               ) : null}
             </>
           )}
+          {uncertainSubmissions.map((sub) => (
+            <div key={sub.requestId} className="dm-user-wrap" data-delivery="unknown">
+              {userBubble(sub.text ?? "", { attachments: [], localContext: false })}
+              <div className="dm-acts">
+                <span role="status" className="dm-work-sub">
+                  {t(deliveryStatusCopy(sub, snap.readiness))}
+                </span>
+                <button
+                  type="button"
+                  className="dm-mini-link"
+                  disabled={snap.busy || snap.mode === "none"}
+                  onClick={() => {
+                    if (sub.operation === "agent.say" && sub.job) {
+                      void steer({ job: sub.job, text: sub.text ?? "" });
+                    } else {
+                      void dispatch({
+                        ask: sub.text ?? "",
+                        bot: sub.bot,
+                        idempotencyKey: sub.requestId,
+                        keepSelection: true,
+                      });
+                    }
+                  }}
+                >
+                  {t("Retry")}
+                </button>
+              </div>
+            </div>
+          ))}
           {preview && (
             <div className="dm-user-wrap" aria-busy="true">
               {userBubble(preview.text, preview)}

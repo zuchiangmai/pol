@@ -64,7 +64,8 @@ export function apply(ctx: Context): void {
       workWake.set(workWake.getSnapshot() + 1);
     };
     ctx.on?.("link/state", (linkState: unknown) => {
-      if (linkState === "up") wake();
+      const hasServiceTable = (ctx as { get?(name: string): unknown }).get?.("domain.services") !== undefined;
+      if (linkState === "up" && !hasServiceTable) wake();
     });
     ctx.effect(() => {
       const cleanups: (() => void)[] = [];

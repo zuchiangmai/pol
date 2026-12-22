@@ -1,9 +1,19 @@
-import { type ActionOutcome, type Infer, type Schema, s } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  formatOutboxScope,
+  hashCommandInput,
+  type Infer,
+  newRequestId,
+  type ReliableOutbox,
+  type Schema,
+  type SharedServiceClient,
+  s,
+} from "@pol/app-kit";
 import { CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
-import { hexId } from "./bots.ts";
-import { coordinatorForbiddenOutcome, type DemosCtx } from "./bus.ts";
+import { coordinatorForbiddenOutcome, type DemosCtx, isDefiniteHostRefusal, isPreWireOfflineError } from "./bus.ts";
 import type { DemosSnapshot } from "./model.ts";
 import { writeConflict } from "./operations.ts";
+import { assertServicePreflight, type DemosOutboxMeta, probeAgentReceipt } from "./outbox-sync.ts";
 
 export const workPageFields = {
   cursor: s.optional(s.doc(s.string(24), "Next cursor returned by the previous page")),
@@ -92,6 +102,8 @@ export type BotMethod = Infer<typeof skillCatalog>["skills"][number];
 type Service = NonNullable<DemosCtx["svc.agent"]>;
 export function createTeam(
   ctx: Pick<DemosCtx, "svc.agent" | "random">,
+  agentClient: SharedServiceClient<"svc.agent">,
+  outbox: ReliableOutbox<DemosOutboxMeta>,
   snapshot: () => DemosSnapshot,
   ready: () => Promise<void>,
   session: () => number,
@@ -118,42 +130,91 @@ export function createTeam(
     if (!current()) return coordinatorForbiddenOutcome();
     await ready();
     if (!current()) return coordinatorForbiddenOutcome();
+    const status = agentClient.status();
     const api = ctx["svc.agent"];
-    if (api)
-      try {
-        const result = await read(api);
-        if (!current()) return coordinatorForbiddenOutcome();
-        if (schema.is(result)) return { ok: true, data: result };
-      } catch {
-        if (write) return writeConflict();
+    if (!api || status.readiness === "offline") {
+      return { ok: false, error: { code: "offline", retryable: true, messageKey: "Couldn’t reach the assistant. Try again." } };
+    }
+    try {
+      const result = await read(api);
+      if (!current()) return coordinatorForbiddenOutcome();
+      if (schema.is(result)) return { ok: true, data: result };
+    } catch (err) {
+      if (isPreWireOfflineError(err)) {
+        return { ok: false, error: { code: "offline", retryable: true, messageKey: "Couldn’t reach the assistant. Try again." } };
       }
+      if (write) return writeConflict();
+    }
     return { ok: false, error: { code: "offline", retryable: true, messageKey: "Couldn’t reach the assistant. Try again." } };
   }
   return {
     mail(input: Infer<typeof inboxScope>) {
       return call(input, mailbox, async (api) => {
         const { items } = await api.call("mail-list", {});
-        return { items, requestId: hexId(ctx.random.bytes(16)) };
+        return { items, requestId: newRequestId(ctx.random) };
       });
     },
     act(input: Infer<typeof mailIntent>) {
       if (!input.confirmed || !mailIntent.is(input)) return Promise.resolve(coordinatorForbiddenOutcome());
       const { action, id, requestId, to, kind, text, bot } = input;
+      const payload = {
+        action,
+        ...(id ? { id } : {}),
+        ...(to ? { to } : {}),
+        ...(kind ? { kind } : {}),
+        ...(text ? { text } : {}),
+        ...(bot ? { bot } : {}),
+      };
       return call(
         input,
         message,
-        async (api) =>
-          (
-            await api.call("mail-act", {
-              action,
-              ...(id ? { id } : {}),
-              ...(requestId ? { requestId } : {}),
-              ...(to ? { to } : {}),
-              ...(kind ? { kind } : {}),
-              ...(text ? { text } : {}),
-              ...(bot ? { bot } : {}),
-            })
-          ).item,
+        async (api) => {
+          const mailScope = formatOutboxScope(input.cityId, input.owner, "mail");
+          await outbox.loadScope(mailScope);
+          const payloadHash = hashCommandInput(payload);
+          const existingUnknown = !requestId
+            ? outbox
+                .entries(mailScope)
+                .find((e) => e.operation === "agent.mail-act" && e.delivery === "unknown" && e.payloadHash === payloadHash)
+            : undefined;
+          const resolvedId = requestId?.trim() || existingUnknown?.requestId || newRequestId(ctx.random);
+          const sendMailAct = async (reqId: string) => (await api.call("mail-act", { ...payload, requestId: reqId })).item;
+          type RawMailItem = Awaited<ReturnType<typeof sendMailAct>>;
+          if (existingUnknown) {
+            const retried = await outbox.retry<RawMailItem>(mailScope, resolvedId, {
+              lookupReceipt: async (entry) => {
+                const probe = await probeAgentReceipt(api, entry.requestId);
+                if (probe.supported && probe.found && probe.item && message.is(probe.item)) {
+                  return { found: true, receipt: probe.item, value: probe.item };
+                }
+                return { found: false };
+              },
+              resend: sendMailAct,
+            });
+            if (retried.status === "accepted" && retried.value !== undefined) return retried.value;
+            throw retried.error ?? Error();
+          }
+          try {
+            const submitted = await outbox.submit<RawMailItem>({
+              scope: mailScope,
+              requestId: resolvedId,
+              operation: "agent.mail-act",
+              idempotent: true,
+              payload,
+              meta: { kind: "mail-act", action },
+              preflight: () => assertServicePreflight(ctx, agentClient, "mail-act"),
+              send: sendMailAct,
+            });
+            if (submitted.value !== undefined) return submitted.value;
+            if (submitted.receipt && message.is(submitted.receipt)) return submitted.receipt;
+            throw Error();
+          } catch (err) {
+            if (isDefiniteHostRefusal(err)) {
+              await outbox.dismiss(mailScope, resolvedId);
+            }
+            throw err;
+          }
+        },
         true,
       );
     },

@@ -7,6 +7,7 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  classifyServiceFailure,
   contributionFields,
   creatorMatches,
   defaultEventFeedbackDef,
@@ -295,13 +296,24 @@ const batchResultSchema = s.object({
   ),
 });
 
+const NOT_TURNED_ON_MESSAGES: ReadonlySet<string> = new Set([
+  "Link cards aren’t turned on in this city.",
+  "Place suggestions aren’t turned on in this city.",
+  "Social Layer isn’t turned on in this city.",
+]);
+
+const CONFIRMED_WRITE_OFFLINE = "Can’t connect to the city. This step needs an internet connection.";
+
 function classifyEventsError(
   err: unknown,
   base: ReturnType<typeof actionErrorOf>,
   rawMessage: string | undefined,
+  serviceFailure: ReturnType<typeof classifyServiceFailure>,
 ): { readonly code: ActionErrorCode; readonly retryable: boolean } {
-  const word = typeof err === "object" && err !== null && "word" in err ? (err as { readonly word?: unknown }).word : undefined;
-  if (typeof word === "string" && word !== "") {
+  if (serviceFailure.word !== undefined || serviceFailure.status !== undefined) {
+    if (base.code === "unavailable" && serviceFailure.kind === "preflight_offline") {
+      return { code: "offline", retryable: true };
+    }
     return { code: base.code, retryable: base.retryable };
   }
   if (typeof err === "object" && err !== null && "words" in err) {
@@ -314,10 +326,10 @@ function classifyEventsError(
     if (rawMessage.startsWith("Only ")) {
       return { code: "forbidden", retryable: false };
     }
-    if (/(?:aren’t|isn’t) turned on in this city\./.test(rawMessage)) {
+    if (NOT_TURNED_ON_MESSAGES.has(rawMessage)) {
       return { code: "unavailable", retryable: false };
     }
-    if (/\boffline\b|can’t connect|cannot connect|needs an internet connection/i.test(rawMessage)) {
+    if (rawMessage === CONFIRMED_WRITE_OFFLINE) {
       return { code: "offline", retryable: true };
     }
     if (rawMessage === "Can’t read this image right now. Try again later.") {
@@ -345,25 +357,27 @@ function fail(
   overrides?: { readonly code?: ActionErrorCode; readonly field?: string; readonly retryable?: boolean },
 ): ErrOutcome {
   const base = actionErrorOf(err);
+  const serviceFailure = classifyServiceFailure(err);
   const rawMessage = err instanceof Error && err.message.trim() !== "" ? err.message : undefined;
-  const classified = classifyEventsError(err, base, rawMessage);
+  const classified = classifyEventsError(err, base, rawMessage, serviceFailure);
   const code = overrides?.code ?? classified.code;
   const retryable =
     code === "invalid" || code === "forbidden" || code === "not_found" ? false : (overrides?.retryable ?? classified.retryable);
-  const word = typeof err === "object" && err !== null && "word" in err ? (err as { readonly word?: unknown }).word : undefined;
   const messageKey =
     rawMessage !== undefined &&
     (base.messageKey === "Something went wrong here." ||
       base.messageKey.includes("{") ||
       base.messageKey === "This action isn’t supported yet." ||
-      (word === "full" && rawMessage === "You’ve used up your storage in this city."))
+      (serviceFailure.word === "full" && rawMessage === "You’ve used up your storage in this city."))
       ? rawMessage
       : base.messageKey;
   const extra: Record<string, unknown> = {};
   if (typeof err === "object" && err !== null) {
     if ("conflict" in err) extra.conflict = (err as { readonly conflict?: unknown }).conflict;
     if ("stale" in err) extra.stale = (err as { readonly stale?: unknown }).stale;
-    if ("word" in err) extra.word = (err as { readonly word?: unknown }).word;
+  }
+  if (serviceFailure.word !== undefined && serviceFailure.word !== "") {
+    extra.word = serviceFailure.word;
   }
   const error: ActionError = Object.assign(
     {

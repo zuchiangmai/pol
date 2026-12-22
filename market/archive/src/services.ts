@@ -324,7 +324,7 @@ const SHOT_POLL_MS = 500;
 const SHOT_POLL_MAX = 40;
 
 export function servicesOf(
-  svc: Partial<Pick<AppServices, "svc.ai" | "svc.link" | "svc.stt" | "svc.shot">>,
+  svc: { readonly [K in "svc.ai" | "svc.link" | "svc.stt" | "svc.shot"]?: AppServices[K] | undefined },
   here: () => { readonly did: string; readonly resident: boolean },
   pause: (ms: number) => Promise<void> = () => Promise.resolve(),
 ): ArchiveServices {

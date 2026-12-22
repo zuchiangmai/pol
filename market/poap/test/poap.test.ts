@@ -167,6 +167,19 @@ test("uploads artwork as blob file reference and reports clear refusal when svc.
   await expect(unwrapOutcome(model.commands.drawArt.run({ prompt: "lighthouse" }))).rejects.toThrow(
     "Artwork drawing is not enabled in this city.",
   );
+  expect(model.sources.poap.getSnapshot().artAvailable).toBe(false);
+
+  const artFile = await device.ctx.files.put(new Uint8Array([137, 80, 78, 71]), "image/png");
+  device.serve("art", async (call) => {
+    if (call === "start") return { job: "art-job-1" };
+    if (call === "get") return { done: true, pictures: [{ ref: artFile.ref.ref, mime: "image/png", size: artFile.size }] };
+    return {};
+  });
+  await device.settle();
+  expect(model.sources.poap.getSnapshot().artAvailable).toBe(true);
+  const drawn = await unwrapOutcome(model.commands.drawArt.run({ prompt: "lighthouse" }));
+  expect(drawn.images).toHaveLength(1);
+  expect(drawn.images[0]?.cid).toBe(artFile.cid);
 });
 
 test("commands support event-code listing, short-code issue/show/update/claim/grant/revoke, @handle resolution, and offline reads", async () => {

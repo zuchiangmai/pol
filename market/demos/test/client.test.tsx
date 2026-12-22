@@ -1440,6 +1440,7 @@ test.each(["button", "继续", "Resume"])(
     await vi.waitFor(() => expect(box.textContent).toContain("Talk finished."));
     expect(device.calls.filter(({ call }) => call === "say").map(({ input }) => input)).toEqual([
       {
+        requestId: expect.any(String),
         job: "draft",
         text: "/resume 3",
         soul: "",
@@ -3279,6 +3280,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
   expect(approvePayloads).toEqual([
     {
+      requestId: expect.any(String),
       job: "dm_wait_1",
       callId: "call_tool_1",
       allow: false,

@@ -96,7 +96,15 @@ export async function clearPreviousHistory(input: {
   const previous = new Map<string, string[]>();
   const protectedDrafts = new Set<string>();
   for (const { key, value } of localReceiptRows) {
-    if (key.startsWith("operation.")) continue;
+    if (
+      key.startsWith("operation.") ||
+      (typeof value.requestId === "string" &&
+        typeof value.scope === "string" &&
+        typeof value.operation === "string" &&
+        typeof value.payloadHash === "string" &&
+        typeof value.delivery === "string")
+    )
+      continue;
     const direct = value.target === "post_draft";
     const ids =
       direct && Array.isArray(value.targetKeys)

@@ -5,6 +5,11 @@ import { assigningEditor, type Release, seedAgents, seedMethod } from "./rules.t
 import type { Policy, ServiceWork, Subscription } from "./services.ts";
 
 type Consent = { bot: string; revision: string };
+interface BoardReceiptRecord {
+  readonly fingerprint: string;
+  readonly action: string;
+  readonly updatedAt: number;
+}
 export interface Work {
   key: string;
   task: BoardTask;
@@ -36,7 +41,7 @@ interface Registry {
   consent: Consent;
   work: Work;
   room: WorkRoom;
-  receipt: string;
+  receipt: string | BoardReceiptRecord;
   dispatch: string;
 }
 export class RegistryStore {

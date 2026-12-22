@@ -1,3 +1,4 @@
+import { serviceReadinessCopy } from "@pol/app-kit";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
@@ -12,7 +13,7 @@ import { TaskDetails, Work } from "./tasks.tsx";
 import "./board.css";
 
 export interface Face {
-  readonly hooks: { readonly state: Source<BoardState>; readonly foreground: Source<boolean> };
+  readonly hooks: { readonly state: Source<BoardState> };
   readonly commands: Commands;
 }
 export type BoardProps = MainProps<Face, "board"> & {
@@ -23,7 +24,6 @@ const POLL_MS = 10000;
 export function BoardPage(props: BoardProps): ReactNode {
   const { useState: read, useCity, renderFactorySlot, go, t } = props;
   const state = read((s) => s);
-  const foreground = props.useForeground((value) => value);
   const selected = props.useStore?.((state) => state.tab);
   const readOnly = useCity((city) => city.closed !== undefined);
   const title = t("City Board");
@@ -35,7 +35,6 @@ export function BoardPage(props: BoardProps): ReactNode {
       {state.scope ? (
         <Board
           key={state.scope}
-          foreground={foreground}
           selected={selected}
           selectTab={props.actions?.selectTab}
           state={state}
@@ -51,7 +50,6 @@ export function BoardPage(props: BoardProps): ReactNode {
 }
 
 export function Board({
-  foreground = true,
   selected,
   selectTab,
   state,
@@ -63,11 +61,11 @@ export function Board({
 }: Pick<BoardProps, "commands" | "go" | "sub" | "t"> & {
   state: BoardState;
   readOnly: boolean;
-  foreground?: boolean;
   selected?: string | undefined;
   selectTab?: ((tab: string) => void) | undefined;
-}) {
+}): ReactNode {
   const { board } = state;
+  const readiness = state.readiness ?? "ready";
   const [localTab, setLocal] = useState("inbox");
   const requested = selected ?? localTab;
   const tab = requested === "services" && !board?.services?.length ? "inbox" : requested;
@@ -81,24 +79,19 @@ export function Board({
   const refresh = useCallback(async () => {
     if (running.current) return;
     running.current = true;
-    const id = ++request.current;
+    const reqId = ++request.current;
     try {
       const result = await commands.snapshot({ cityId: state.scope.split("/")[0] ?? "" });
-      if (id === request.current) setReadFailed(!result.ok);
+      if (reqId === request.current) setReadFailed(!result.ok);
     } catch {
-      if (id === request.current) setReadFailed(true);
+      if (reqId === request.current) setReadFailed(true);
     } finally {
-      if (id === request.current) running.current = false;
+      if (reqId === request.current) running.current = false;
     }
   }, [commands, state.scope]);
   useEffect(() => {
-    if (!foreground || !state.waitingForWorkflow || readFailed) return;
-    const timer = setTimeout(() => setReadFailed(true), 25_000);
-    return () => clearTimeout(timer);
-  }, [foreground, state.waitingForWorkflow, readFailed]);
-  useEffect(() => {
     setReadFailed(false);
-    if (!foreground || state.waitingForWorkflow) return;
+    if (readiness !== "ready") return;
     void refresh();
     const timer = setInterval(refresh, POLL_MS);
     return () => {
@@ -106,7 +99,7 @@ export function Board({
       running.current = false;
       clearInterval(timer);
     };
-  }, [foreground, refresh, state.waitingForWorkflow]);
+  }, [readiness, refresh]);
   const run: Panel["run"] = async (call, after) => {
     setBusy(true);
     say("");
@@ -165,26 +158,37 @@ export function Board({
     </nav>
   );
   if (!board) {
+    const isConnecting = readiness === "discovering" || readiness === "authenticating";
+    const isLoadingSnapshot = readiness === "ready" && !state.error && !readFailed;
+    if (isConnecting || isLoadingSnapshot) {
+      const skeletonLabel = isConnecting ? t(serviceReadinessCopy(readiness)) : t("Loading…");
+      return (
+        <div className="cb">
+          {navigation}
+          <SectionSkeleton variant="cards" label={skeletonLabel} />
+        </div>
+      );
+    }
+    const statusText =
+      readiness !== "ready" ? t(serviceReadinessCopy(readiness)) : state.error ? t(state.error) : t("Couldn’t open City Board. Try again.");
+    const canRetry = readiness === "unavailable" || readiness === "ready";
     return (
       <div className="cb">
         {navigation}
-        {readFailed ? (
-          <div className="cb-empty" role="status">
-            <p>{t("Couldn’t open City Board. Try again.")}</p>
+        <div className="cb-empty" role="status">
+          <p>{statusText}</p>
+          {canRetry ? (
             <button
               type="button"
               onClick={() => {
                 setReadFailed(false);
-                if (state.waitingForWorkflow) void commands.snapshot({ cityId: state.scope.split("/")[0] ?? "" }).catch(() => undefined);
-                else void refresh();
+                void refresh();
               }}
             >
               {t("Try Again")}
             </button>
-          </div>
-        ) : (
-          <SectionSkeleton variant="cards" label={t("Loading…")} />
-        )}
+          ) : null}
+        </div>
       </div>
     );
   }

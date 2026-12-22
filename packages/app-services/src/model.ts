@@ -1,4 +1,4 @@
-import type { Source } from "@pol/app-kit";
+import type { ServiceDirectorySnapshot, Source } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import type { ServicesCommands } from "./commands.ts";
 
@@ -77,6 +77,9 @@ export interface Services {
 }
 
 export interface ServicesModel {
-  readonly sources: { readonly services: Source<Services> };
+  readonly sources: {
+    readonly services: Source<Services>;
+    readonly directory?: Source<ServiceDirectorySnapshot>;
+  };
   readonly commands: ServicesCommands;
 }

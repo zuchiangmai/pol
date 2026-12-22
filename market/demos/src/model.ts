@@ -2,6 +2,8 @@ import {
   type ActionOutcome,
   type AppCommandSummary,
   type ArchiveTextKind,
+  type DeliveryPhase,
+  type ExecutionPhase,
   isArchiveText,
   isRecapBold,
   type ManuscriptPara,
@@ -12,6 +14,7 @@ import {
   type RecapSource,
   recapBoldHtml,
   recapSource,
+  type ServiceReadinessState,
   type Source,
 } from "@pol/app-kit";
 import type {
@@ -444,6 +447,22 @@ export interface DemosEventItem {
   readonly kind: string;
   readonly at: number;
   readonly data: string;
+  readonly requestId?: string;
+}
+
+export interface DemosPendingSubmission {
+  readonly requestId: string;
+  readonly operation: string;
+  readonly bot: string;
+  readonly job?: string;
+  readonly text?: string;
+  readonly delivery: DeliveryPhase;
+  readonly execution: ExecutionPhase;
+  readonly errorCode?: string;
+  readonly errorMessage?: string;
+  readonly unsaved?: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
 }
 
 export function eventReceiptCode(value: unknown): string | undefined {
@@ -1420,6 +1439,9 @@ export interface DemosSnapshot {
   readonly learning?: LearningView;
   readonly ready: boolean;
   readonly mode: DemosMode;
+  readonly readiness?: ServiceReadinessState;
+  readonly workflowReadiness?: ServiceReadinessState;
+  readonly pendingSubmissions?: readonly DemosPendingSubmission[];
   readonly connection: "absent" | "checking" | "offline" | "setup" | "ready";
   readonly busy: boolean;
   readonly webEnabled: boolean;
@@ -1459,7 +1481,7 @@ export interface DemosSnapshot {
 export interface DemosModel extends Model {
   readonly cards?: import("./interaction-loop.ts").CardBridge;
   readonly watchAgent?: (job: string, emit: (event: import("./agent-events.ts").ClientEvent) => void) => () => void;
-  readonly wake?: () => void;
+  readonly wake: () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
   readonly groupChat?: GroupCommand;

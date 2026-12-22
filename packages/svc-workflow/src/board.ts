@@ -11,7 +11,7 @@ import type {
 } from "@pol/contract/svc/workflow";
 import { replaySourceQuestion } from "@pol/contract/svc/workflow";
 import type { CityAssigningEditor, CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
-import { asArray, asObject } from "@pol/svc-kit";
+import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import type { Kernel, KernelTask, Stage } from "./kernel/index.ts";
 import {
   approve,
@@ -145,7 +145,7 @@ export class CityBoard {
     const source = this.sources.find((s) => s.id === id);
     return this.db.all("live").some((l) => l.rule.autoAttach && (!source || source.at >= this.now() - Number(l.rule.days) * DAY));
   }
-  private authorized(id: string) {
+  authorized(id: string): boolean {
     return this.ports.coordinators().includes(id);
   }
   private binding(id: string) {
@@ -205,7 +205,7 @@ export class CityBoard {
       editorial: this.ports.assigningEditor?.progress(city, me, this.now(), (since) => this.ports.replay.editorial?.(since) ?? []) ?? [],
     };
   }
-  act(me: string, requestId: string, input: BoardAction) {
+  act(me: string, requestId: string, input: BoardAction): BoardSnapshot {
     check(this.ports.cityOpen?.() !== false, "The city is closed.");
     check(this.active && this.authorized(me), "Only current coordinators can manage this board.");
     const key = hash(me, clean(requestId, 128));
@@ -213,14 +213,31 @@ export class CityBoard {
     this.db.atomic(() => {
       const previous = this.db.get("receipt", key);
       if (previous) {
-        check(previous === fingerprint, "Use a new request for a different change.");
+        const prevFingerprint = typeof previous === "string" ? previous : previous.fingerprint;
+        if (prevFingerprint !== fingerprint) {
+          throw new SvcFailure("conflict", "Use a new request for a different change.");
+        }
         return;
       }
       guardConfirm(input);
-      this.db.put("receipt", key, fingerprint);
+      this.db.put("receipt", key, { fingerprint, action: input.action, updatedAt: this.now() });
       this.change(me, key, input);
     });
     return this.snapshot(me);
+  }
+  receipt(
+    me: string,
+    requestId: string,
+  ): { readonly action: string; readonly updatedAt: number; readonly board: BoardSnapshot } | undefined {
+    if (!this.authorized(me)) return undefined;
+    const trimmed = requestId.trim();
+    if (!trimmed) return undefined;
+    const key = hash(me, clean(trimmed, 128));
+    const previous = this.db.get("receipt", key);
+    if (!previous) return undefined;
+    const action = typeof previous === "string" ? "" : previous.action;
+    const updatedAt = typeof previous === "string" ? 0 : previous.updatedAt;
+    return { action, updatedAt, board: this.snapshot(me) };
   }
   private change(me: string, key: string, input: BoardAction) {
     const { action } = input;

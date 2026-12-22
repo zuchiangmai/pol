@@ -1080,3 +1080,24 @@ test("WebVTT cues read with voice tags, hour-less times, notes skipped, and no n
   expect(readCaptions("00:00:01.000 --> 00:00:02.000\nPlain words.")?.speakers).toEqual([]);
   expect(readCaptions("WEBVTT\n\nnothing timed")).toBeUndefined();
 });
+
+test("archive snapshot updates ai, cards, and transcribe reactively when host services arrive after mount", async () => {
+  const { device, read } = open();
+  const initial = await read();
+  expect(initial.ai).toBe("");
+  expect(initial.cards).toBe(false);
+  expect(initial.transcribe).toBeUndefined();
+
+  device.serve("ai", async () => ({ text: "{}" }));
+  await device.settle();
+  expect((await read()).ai).toBe(CITY);
+  expect((await read()).cards).toBe(false);
+
+  device.serve("link", async () => ({ title: "Card" }));
+  await device.settle();
+  expect((await read()).cards).toBe(true);
+
+  device.serve("stt", stt().fake);
+  await device.settle();
+  expect((await read()).transcribe).toBe(true);
+});

@@ -6,7 +6,7 @@ import type { Person } from "./units.ts";
 
 export type Ctx = AppContext<
   (typeof PAGE_SERVICES)[number] | "garden" | "data" | "random" | "files",
-  "svc.link" | "svc.ai" | "svc.agent" | "commandBus"
+  "svc.link" | "svc.ai" | "svc.agent" | "domain.services" | "commandBus"
 >;
 
 export const DRAFT = "garden/draft";

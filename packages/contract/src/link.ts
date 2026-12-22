@@ -14,6 +14,7 @@ const STEPS: Readonly<Record<string, NextStep>> = {
   deny: "no",
   closed: "no",
   none: "no",
+  conflict: "no",
   broken: "bug",
 };
 

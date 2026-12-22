@@ -8,6 +8,7 @@ const WORDS = [
   "timeout",
   "busy",
   "stale",
+  "conflict",
   "full",
   "big",
   "auth",

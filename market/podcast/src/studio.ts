@@ -3,7 +3,9 @@ import {
   type ArchiveMaterialItem,
   calendarFromHeld,
   cell,
+  classifyServiceFailure,
   cleanManuscript,
+  createServiceClient,
   type DomainCalendarSnap,
   derive,
   domainCalendarOf,
@@ -81,7 +83,7 @@ import {
 } from "./units.ts";
 
 type PodcastRequired = (typeof PAGE_SERVICES)[number] | "data" | "files";
-type PodcastOptional = "svc.stt" | "domain.events";
+type PodcastOptional = "svc.stt" | "domain.services" | "domain.events";
 export type PodcastCtx = AppContext<PodcastRequired, PodcastOptional>;
 
 const EMPTY_FOLDED_SPACES: FoldedSpaces = { spaces: [], holds: [] };
@@ -90,27 +92,17 @@ const HISTORY = 100;
 const MAX_ARTICLE_TEXT_ITEMS = 64;
 const MAX_STT_WAIT_MS = 40 * 60_000;
 const MAX_TRANSIENT_RETRIES = 3;
-const TRANSIENT_WORDS = new Set(["offline", "timeout", "busy"]);
-
-const FailureShape = s.object({
-  word: s.optional(s.string(80)),
-  step: s.optional(s.string(40)),
-  message: s.optional(s.string(400)),
-});
 
 function failureInfo(err: unknown): { readonly transient: boolean; readonly word: string; readonly text: string } {
-  if (FailureShape.is(err)) {
-    const word = err.word ?? "";
-    const step = err.step ?? "";
-    const msg = err.message || (err instanceof Error ? err.message : "");
-    return {
-      transient: TRANSIENT_WORDS.has(word) || step === "wait",
-      word,
-      text: (msg || "转写失败，请点击重试").slice(0, 400),
-    };
-  }
-  const msg = err instanceof Error ? err.message : "转写失败，请点击重试";
-  return { transient: false, word: "", text: msg.slice(0, 400) };
+  const failure = classifyServiceFailure(err, { dispatched: true });
+  const word = failure.word ?? "";
+  const rawMsg = err instanceof Error ? err.message : "";
+  const hasStructured = word !== "" || failure.status !== undefined;
+  return {
+    transient: hasStructured && word !== "gone" && failure.retryable,
+    word,
+    text: (rawMsg || "转写失败，请点击重试").slice(0, 400),
+  };
 }
 
 const Stored = s.object({ cid: s.string(200), hash: s.string(64), mime: s.string(80), size: s.int(), path: s.string(300) });
@@ -313,7 +305,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   const draftsCell = cell<readonly EpisodeDraft[]>([]);
   const kitCell = cell<SoundKit>({});
   const localLoaded = cell(false);
-  const sttCell = cell(Boolean(ctx["svc.stt"]));
+  const sttClient = createServiceClient(ctx, "svc.stt");
   const past = new Map<string, EpisodeDraft[]>();
   const future = new Map<string, EpisodeDraft[]>();
   const historyCell = cell<Readonly<Record<string, { readonly undo: number; readonly redo: number }>>>({});
@@ -385,7 +377,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     chunksLeft: readonly TranscriptChunk[],
     lang?: string,
   ): Promise<boolean> => {
-    const stt = ctx["svc.stt"];
+    const stt = sttClient.bridge();
     if (!stt) return false;
     const bytes = await ctx.files.read(chunk.cid);
     const now = ctx.clock.now();
@@ -509,7 +501,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
           continue;
         }
 
-        const stt = ctx["svc.stt"];
+        const stt = sttClient.bridge();
         if (!stt) break;
 
         if (ctx.clock.now() - job.startedAt > MAX_STT_WAIT_MS || pollCount >= 1000) {
@@ -614,7 +606,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   };
 
   const resumePendingJobs = (): void => {
-    if (disposed || !ctx["svc.stt"]) return;
+    if (disposed || !sttClient.status().ready) return;
     for (const d of draftsCell.getSnapshot()) {
       if (d.binnedAt === undefined && d.transcriptJob?.status === "pending" && !runs.has(d.id)) {
         void pollDraftJob(d.id);
@@ -623,15 +615,12 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   };
 
   ctx.effect(() => {
-    const off = ctx.on?.("services/changed", (name) => {
-      if (name !== "stt") return;
-      const has = Boolean(ctx["svc.stt"]);
-      sttCell.set(has);
-      if (has) resumePendingJobs();
+    const off = sttClient.source.subscribe(() => {
+      if (sttClient.status().ready) resumePendingJobs();
     });
     return () => {
       disposed = true;
-      off?.();
+      off();
       for (const r of runs.values()) r.cancelled = true;
       runs.clear();
     };
@@ -770,7 +759,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       kitCell,
       localLoaded,
       historyCell,
-      sttCell,
+      sttClient.source,
       calendarSource,
       articleTextsCell,
     ],
@@ -788,10 +777,11 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       soundKit,
       loaded,
       history,
-      sttAvailable,
+      sttAccess,
       cal,
       articleTexts,
     ): PodcastSnapshot => {
+      const sttAvailable = sttAccess.ready;
       const me = city.me ?? "";
       const now = ctx.clock.now();
       const zone = ctx.clock.zone(now);
@@ -1275,7 +1265,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async startTranscript(draftId: string, chunks: readonly SttChunkInput[], lang?: string): Promise<void> {
-      if (!ctx["svc.stt"]) throw refusal("This city doesn’t have speech transcription.");
+      if (!sttClient.status().ready) throw refusal("This city doesn’t have speech transcription.");
       if (chunks.length === 0) return;
       find(draftId);
       const prevRun = runs.get(draftId);
@@ -1294,7 +1284,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
     },
 
     async resumeTranscript(draftId: string): Promise<void> {
-      if (!ctx["svc.stt"]) throw refusal("This city doesn’t have speech transcription.");
+      if (!sttClient.status().ready) throw refusal("This city doesn’t have speech transcription.");
       const draft = find(draftId);
       if (!draft.transcriptJob) return;
       await patchDraft(draftId, (d) =>
