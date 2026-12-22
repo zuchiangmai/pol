@@ -195,7 +195,9 @@ export function BotEditorSheet({
   };
 
   const stepIndex = CREATE_STEPS.indexOf(activeStep);
+  const hasName = editor.name.trim() !== "";
   const goStep = (nextStep: BotCreateStep): void => {
+    if (nextStep === "brief" && !hasName) return;
     onPatch({ step: nextStep });
   };
 
@@ -283,7 +285,7 @@ export function BotEditorSheet({
                 className="dm-creator-step"
                 data-create-step={stepId}
                 aria-current={activeStep === stepId ? "step" : undefined}
-                disabled={busy}
+                disabled={busy || (stepId === "brief" && !hasName)}
                 onClick={() => goStep(stepId)}
               >
                 <span className="dm-creator-step-num" aria-hidden="true">
@@ -375,7 +377,7 @@ export function BotEditorSheet({
                     placeholder={t("Assistant name")}
                     onChange={(e) => onPatch({ name: e.target.value })}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && editor.name.trim() !== "" && !busy) {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && hasName && !busy) {
                         e.preventDefault();
                         goStep("brief");
                       }
@@ -386,12 +388,15 @@ export function BotEditorSheet({
               </>
             ) : (
               <>
-                <div className="dm-brief-summary">
+                <button type="button" className="dm-brief-summary" disabled={busy} onClick={() => goStep("emblem")}>
                   <BotAvatar shape={selectedShape} tone={selectedTone} state="idle" className="dm-brief-seal" />
                   <span className="dm-brief-name" dir="auto">
                     {editor.name.trim() || t("Assistant name")}
                   </span>
-                </div>
+                  <span className="dm-brief-edit" aria-hidden="true">
+                    <DrawerIcon icon="edit" />
+                  </span>
+                </button>
                 <label className="dm-creator-field">
                   <span className="dm-creator-label">{t("Instructions")}</span>
                   <textarea
@@ -516,7 +521,7 @@ export function BotEditorSheet({
                     type="button"
                     className="dm-creator-btn dm-creator-submit"
                     data-creator-create="true"
-                    disabled={busy || editor.name.trim() === ""}
+                    disabled={busy || !hasName}
                     onClick={() => onSave(false)}
                   >
                     {t("Create")}
@@ -526,7 +531,7 @@ export function BotEditorSheet({
                     type="button"
                     className="dm-creator-btn dm-creator-submit"
                     data-creator-next="true"
-                    disabled={busy || (activeStep === "emblem" && editor.name.trim() === "")}
+                    disabled={busy || (activeStep === "emblem" && !hasName)}
                     onClick={() => {
                       const nextStep = CREATE_STEPS[stepIndex + 1];
                       if (nextStep) goStep(nextStep);

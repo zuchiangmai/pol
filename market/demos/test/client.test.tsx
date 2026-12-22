@@ -747,6 +747,8 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(createModal.querySelectorAll("[data-create-step]")).toHaveLength(4);
   expect(createModal.querySelectorAll("[data-focus-choice]")).toHaveLength(4);
   expect(createModal.querySelector("select")).toBeNull();
+  const briefStepBtn = createModal.querySelector('[data-create-step="brief"]') as HTMLButtonElement;
+  expect(briefStepBtn.disabled).toBe(true);
   (createModal.querySelector('[data-create-step="apps"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(createModal.querySelectorAll('.dm-creator-apps [role="switch"]').length).toBeGreaterThan(0));
   (createModal.querySelector('[data-create-step="emblem"]') as HTMLButtonElement).click();
@@ -754,9 +756,14 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(createModal.querySelectorAll("input")).toHaveLength(1);
   expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12);
   expect(createModal.querySelectorAll("[data-tone-choice]")).toHaveLength(12);
-  (createModal.querySelector('[data-create-step="brief"]') as HTMLButtonElement).click();
+  expect(briefStepBtn.disabled).toBe(true);
+  const nameInput = createModal.querySelector('[aria-label="Bot name"]') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(nameInput, "City Herald");
+  nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(briefStepBtn.disabled).toBe(false));
+  briefStepBtn.click();
   await vi.waitFor(() => expect(createModal.querySelector('textarea[aria-label="Instructions"]')).not.toBeNull());
-  expect((createModal.querySelector("[data-creator-create]") as HTMLButtonElement).disabled).toBe(true);
+  expect((createModal.querySelector("[data-creator-create]") as HTMLButtonElement).disabled).toBe(false);
   (createModal.querySelector('[aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).toBeNull());
 

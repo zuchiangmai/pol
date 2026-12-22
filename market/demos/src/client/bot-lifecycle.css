@@ -89,6 +89,17 @@
   background: var(--ui-hover);
 }
 
+.dm-creator-step:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.dm-creator-step:focus-visible,
+.dm-brief-summary:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
 .dm-creator-step[aria-current="step"] {
   background: var(--ui-raised);
   color: var(--ui-ink);
@@ -225,13 +236,28 @@
 
 .dm-brief-summary {
   width: 100%;
+  min-height: 52px;
   padding: 10px 14px;
   border-radius: var(--ui-radius-lg);
   border: 1px solid var(--ui-line);
   background: color-mix(in srgb, var(--ui-ink) 3%, var(--ui-raised));
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: start;
   display: flex;
   align-items: center;
   gap: var(--ui-space-3);
+  cursor: pointer;
+}
+
+.dm-brief-summary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ui-ink) 22%, var(--ui-line));
+  background: var(--ui-hover);
+}
+
+.dm-brief-summary:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .dm-brief-seal {
@@ -246,6 +272,19 @@
   font-weight: 600;
   color: var(--ui-ink);
   overflow-wrap: anywhere;
+}
+
+.dm-brief-edit {
+  color: var(--ui-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dm-brief-edit svg {
+  width: 16px;
+  height: 16px;
 }
 
 @media (max-width: 420px) {
