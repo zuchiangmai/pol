@@ -100,6 +100,8 @@ export interface AppCommandSummary {
   readonly app: string;
   readonly title: string;
   readonly summary: string;
+  readonly icon?: string;
+  readonly color?: string;
   readonly commands: CommandDescriptorMap;
 }
 

@@ -88,6 +88,8 @@ export interface AppEntry {
   readonly client?: boolean;
   readonly for?: readonly string[];
   readonly desk?: boolean;
+  readonly icon?: string;
+  readonly color?: string;
   readonly name: string;
   readonly title: string;
   readonly publisher: string;
