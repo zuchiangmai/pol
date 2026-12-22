@@ -7,6 +7,7 @@ import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
 import { onChatFind } from "./find-shortcut.ts";
 import { type DemosFace, DemosPage } from "./page.tsx";
+import { createPanelSwrCache } from "./panel-cache.ts";
 import { onDraftReview } from "./review-events.ts";
 import type { EventMaterials } from "./shared.ts";
 import { bindDemosShortcuts, checkForAppUpdates, isApplePlatform } from "./shortcuts.ts";
@@ -91,8 +92,35 @@ export function apply(ctx: Context): void {
   }
   const register = raw.registerSlideRenderer;
   if (register) ctx.effect(() => register((bytes) => openDeckSlides(bytes, "application/pdf")), "demos.slides");
+  const registerLocalStore = raw.registerLocalStore;
+  if (registerLocalStore) {
+    ctx.effect(
+      () =>
+        registerLocalStore({
+          read(key) {
+            try {
+              return localStorage.getItem(key);
+            } catch {
+              return null;
+            }
+          },
+          write(key, value) {
+            try {
+              localStorage.setItem(key, value);
+            } catch {}
+          },
+          remove(key) {
+            try {
+              localStorage.removeItem(key);
+            } catch {}
+          },
+        }),
+      "demos.local-store",
+    );
+  }
   const model: DemosModel = withSaid(raw, "demos");
   const cmds = bindCommands(raw.commands, "demos");
+  const panelCache = createPanelSwrCache(cmds, () => model.sources.state.getSnapshot(), workWake.subscribe);
   const names = namesCell(ctx);
   const sidebarKey = (account: string) => `demos.sidebar.${hashCommandInput({ account })}`;
   const sidebar: NonNullable<DemosFace["sidebar"]> = {
@@ -127,22 +155,7 @@ export function apply(ctx: Context): void {
     cards: raw.cards,
     readDeck: raw.readDeck,
     requests: { onWake: workWake.subscribe, serviceProgress: cmds.serviceProgress, unfollowService: cmds.unfollowService },
-    work: {
-      onWake: workWake.subscribe,
-      teamInbox: cmds.teamInbox,
-      teamAction: cmds.teamAction,
-      cityBotNotes: cmds.cityBotNotes,
-      changeCityBotNote: cmds.changeCityBotNote,
-      botSkills: cmds.botSkills,
-      editBotSkill: cmds.editBotSkill,
-      skills: cmds.skills,
-      dismissExample: cmds.dismissExample,
-      saveSkill: cmds.saveSkill,
-      removeSkill: cmds.removeSkill,
-      shareSkill: cmds.shareSkill,
-      workInbox: cmds.workInbox,
-      workDecision: cmds.workDecision,
-    },
+    work: panelCache.work,
     groupChat: raw.groupChat,
     learning: raw.learning,
     configure: cmds.configure,
@@ -159,12 +172,28 @@ export function apply(ctx: Context): void {
     runRoutine: cmds.runRoutine,
     saveMemory: cmds.saveMemory,
     deleteMemory: cmds.deleteMemory,
-    channels: cmds.channels,
+    channels: panelCache.channels,
     guideChannel: cmds.guideChannel,
-    confirmChannel: cmds.confirmChannel,
-    connectChannel: cmds.connectChannel,
-    toggleChannel: cmds.toggleChannel,
-    disconnectChannel: cmds.disconnectChannel,
+    confirmChannel: async (input) => {
+      const res = await cmds.confirmChannel(input);
+      panelCache.invalidateChannels();
+      return res;
+    },
+    connectChannel: async (input) => {
+      const res = await cmds.connectChannel(input);
+      panelCache.invalidateChannels();
+      return res;
+    },
+    toggleChannel: async (input) => {
+      const res = await cmds.toggleChannel(input);
+      panelCache.invalidateChannels();
+      return res;
+    },
+    disconnectChannel: async (input) => {
+      const res = await cmds.disconnectChannel(input);
+      panelCache.invalidateChannels();
+      return res;
+    },
     runAction: cmds.runAction,
     adopt: cmds.adopt,
     previewGarden: cmds.previewGarden,

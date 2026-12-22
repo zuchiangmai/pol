@@ -241,11 +241,9 @@ test("one job stream carries drafts, resumes from the accepted cursor and detach
   const first = await stream(0);
   expect(first.after).toBe(0);
   await first.next({ ...frame, events: [user], draftText: "Re" });
-  const cached = device.kept.get("demos/tasks\u00001");
   const events = active()?.events;
   await first.next({ ...frame, draftText: "Rea" });
-  expect(cached).toBeDefined();
-  expect(device.kept.get("demos/tasks\u00001")).toBe(cached);
+  expect(device.kept.get("demos/tasks\u00001")).toBeUndefined();
   expect(active()?.events).toBe(events);
   expect(active()?.draftText).toBe("Rea");
   model.wake?.();
@@ -501,11 +499,12 @@ test("group chat shares the push transport and cancels a stopped speaker before 
 
 test("identical messages share one live stream and reconnect from the last confirmation", async () => {
   const { device, model, active, stream, streams } = await setup();
-  const stored = () => device.kept.get("demos/tasks\u00001")?.events;
+  const inMemoryEvents = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === "1")?.events;
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
   const first = await stream(0);
   expect(active()?.events).toEqual([]);
-  expect(stored() ?? []).toEqual([]);
+  expect(inMemoryEvents() ?? []).toEqual([]);
+  expect(device.kept.get("demos/tasks\u00001")).toBeUndefined();
   await first.next({ ...frame, events: [user] });
   for (const seq of [2, 3]) {
     const previous = active()?.events;
@@ -513,13 +512,13 @@ test("identical messages share one live stream and reconnect from the last confi
     expect(streams).toHaveLength(1);
     expect(first.closed).toBe(false);
     expect(active()?.events).toEqual(previous);
-    expect(stored()).toEqual(previous);
+    expect(inMemoryEvents()).toEqual(previous);
     const steer = { ...user, seq, kind: "steer" };
     await first.next({ ...frame, events: [steer, steer] });
     expect(active()?.events).toHaveLength(seq);
   }
   expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
-  expect(stored()).toEqual(active()?.events);
+  expect(inMemoryEvents()).toEqual(active()?.events);
   first.end(failure("offline"));
   model.wake?.();
   const resumed = await stream(1);
@@ -549,7 +548,7 @@ test("a completed conversation receives a late delegated answer off screen and r
     text: "Review complete",
     events: [user, reply, answer],
   });
-  const saved = () => device.kept.get("demos/tasks\u00001");
+  const saved = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === "1");
   model.wake?.();
   await device.settle();
   expect(get).toHaveBeenCalledOnce();

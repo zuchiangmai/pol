@@ -1,4 +1,4 @@
-import { type ActionOutcome, draftSchedule, hashCommandInput, recapDelay } from "@pol/app-kit";
+import { type ActionOutcome, draftSchedule, recapDelay } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
@@ -27,15 +27,12 @@ import {
   type CachedMemory,
   cacheMemory,
   imChannelKey,
-  MEMORIES_STORE_TYPE,
   type MemoryCache,
   memoryScope,
   parseBotStatusItem,
   parseImChannel,
   parseMemoryItem,
   parseRoutineItem,
-  ROUTINES_STORE_TYPE,
-  serializeRoutineItem,
 } from "./storage.ts";
 import { type GuideInput, type GuideTurn, type ReviewInput, telegramTurn } from "./telegram.ts";
 
@@ -90,54 +87,14 @@ export function createBrainOperations(deps: {
   const { ctx, isDisposed, getLocal, updateLocal, resolveScopeOwner, resolveCityOwner, resolveBotAndOwner, openTask, dispatch } = deps;
 
   const memoryReads = new Map<string, symbol>();
-  let memoryWrites = Promise.resolve();
-  const routineKey = (owner: string, id: string) => hashCommandInput({ cityDid: ctx.city.source.getSnapshot().did, owner, id });
-  const keepRoutine = (routine: DemosRoutineItem) =>
-    ctx.data
-      .write(ROUTINES_STORE_TYPE, routineKey(routine.owner, routine.id), {
-        ...serializeRoutineItem(routine),
-        cityDid: ctx.city.source.getSnapshot().did,
-      })
-      .catch(() => {});
 
-  const ownerFromScope = (scope: string): string => {
-    try {
-      const parsed: unknown = JSON.parse(scope);
-      return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : "";
-    } catch {
-      return "";
-    }
-  };
-
-  const commitMemories = (scope: string, next: Map<string, CachedMemory>, forgotten?: string): Promise<void> => {
+  const commitMemories = (scope: string, next: Map<string, CachedMemory>): Promise<void> => {
     memoryReads.delete(scope);
     const previous = getLocal().memories.get(scope);
     const changed = [...next.values()].filter((entry) => previous?.get(entry.item.id) !== entry);
-    if (previous?.size === next.size && !changed.length) return memoryWrites;
-    const owner = ownerFromScope(scope);
-    const cityDid = ctx.city.source.getSnapshot().did;
+    if (previous?.size === next.size && !changed.length) return Promise.resolve();
     updateLocal({ memories: new Map(getLocal().memories).set(scope, next) });
-    memoryWrites = memoryWrites
-      .then(async () => {
-        for (const { key, item, localOnly } of changed) {
-          if (isLearnedMemory(item.id)) continue;
-          await ctx.data.write(MEMORIES_STORE_TYPE, key, {
-            ...item,
-            cityDid,
-            ...(owner ? { owner } : {}),
-            ...(localOnly && { localOnly }),
-          });
-        }
-        if (previous) {
-          for (const [id, entry] of previous) {
-            if (isLearnedMemory(id)) continue;
-            if (entry.key === id && !next.has(id) && id !== forgotten) continue;
-            if (next.get(id)?.key !== entry.key) await ctx.data.remove(MEMORIES_STORE_TYPE, entry.key);
-          }
-        }
-      })
-      .catch(() => {});
-    return memoryWrites;
+    return Promise.resolve();
   };
 
   const syncMemories = async (bot: string): Promise<void> => {
@@ -248,9 +205,7 @@ export function createBrainOperations(deps: {
         for (const rawRout of routRes.routines) {
           const parsed = parseRoutineItem(rawRout);
           if (parsed && parsed.owner === resolved.owner && parsed.bot === botId && recapDelay(parsed.schedule) === undefined) {
-            const withOwner = parsed;
-            nextRoutines.set(withOwner.id, withOwner);
-            void keepRoutine(withOwner);
+            nextRoutines.set(parsed.id, parsed);
           }
         }
         updateLocal({ routines: nextRoutines });
@@ -362,7 +317,7 @@ export function createBrainOperations(deps: {
       return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t remove memory. Try again." } };
     }
     const localExisted = next.delete(input.id);
-    await commitMemories(scope, next, input.id);
+    await commitMemories(scope, next);
     return { ok: true, data: { deleted: remoteDeleted || localExisted, id: input.id } };
   };
 
@@ -414,7 +369,6 @@ export function createBrainOperations(deps: {
         const next = new Map(getLocal().routines);
         next.set(parsed.id, parsed);
         updateLocal({ routines: next });
-        await keepRoutine(parsed);
         return { ok: true, data: { routine: parsed } };
       } catch (err) {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
@@ -441,7 +395,6 @@ export function createBrainOperations(deps: {
     const next = new Map(getLocal().routines);
     next.set(localRout.id, localRout);
     updateLocal({ routines: next });
-    await keepRoutine(localRout);
     return { ok: true, data: { routine: localRout } };
   };
 
@@ -474,7 +427,6 @@ export function createBrainOperations(deps: {
     const next = new Map(getLocal().routines);
     const localExisted = next.delete(input.id);
     updateLocal({ routines: next });
-    await ctx.data.remove(ROUTINES_STORE_TYPE, routineKey(resolved.owner, input.id)).catch(() => {});
     return { ok: true, data: { deleted: remoteDeleted || localExisted, id: input.id } };
   };
 

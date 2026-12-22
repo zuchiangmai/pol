@@ -123,7 +123,7 @@ function MailCard({ item, snap, act, busy, t }: { item: MailItem; snap: DemosSna
 }
 
 export function TeamInbox({
-  api: { teamAction, teamInbox, onWake },
+  api: { teamAction, teamInbox, peekTeamInbox, onWake },
   snap,
   t,
   close,
@@ -135,7 +135,8 @@ export function TeamInbox({
 }) {
   const cityId = snap.city ?? "",
     owner = snap.me;
-  const [items, setItems] = useState<readonly MailItem[]>();
+  const initialCached = owner ? peekTeamInbox?.({ cityId, owner }) : undefined;
+  const [items, setItems] = useState<readonly MailItem[] | undefined>(() => initialCached?.items);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [compose, setCompose] = useState(false);
@@ -143,7 +144,7 @@ export function TeamInbox({
   const [bot, setBot] = useState("");
   const [kind, setKind] = useState<Kind>("ask");
   const [text, setText] = useState("");
-  const request = useRef("");
+  const request = useRef(initialCached?.requestId ?? "");
   const seq = useRef(0);
   const pending = useRef(false);
   const refresh = useCallback(async () => {
@@ -156,7 +157,6 @@ export function TeamInbox({
       setItems(res.data.items);
       setError("");
     } else {
-      setItems(undefined);
       setError(res?.error.messageKey ?? "Couldn’t reach the assistant. Try again.");
     }
   }, [cityId, owner, teamInbox]);

@@ -34,7 +34,7 @@ export function PrivateSkills({ onCatalog, api, props, snap, close }: Props) {
   const { t } = props;
   const prefix = useId();
   const bot = snap.activeBot.id;
-  const [book, setBook] = useState<SkillBook>();
+  const [book, setBook] = useState<SkillBook | undefined>(() => api.peekSkills?.(snap));
   const [selected, setSelected] = useState<PrivateSkill>();
   const [draft, setDraft] = useState(empty);
   const [screen, setScreen] = useState<Screen>("list");

@@ -152,15 +152,21 @@ test.each(["done", "failed", "stopped", "waiting_approval"] as const)(
 );
 
 test("a delegated result arriving while the parent saves its last reply resumes at that reply", async () => {
-  const { writer, watch, watches, savingParent, snapshot } = await setup();
+  const { writer, watch, watches, model, snapshot } = await setup();
   await writer.next({ ...child, state: "waiting_approval", events: [event(2, "routine", trigger), event(3, "approval_req", {})] });
   const previous = await watch(2);
-  savingParent.mockImplementationOnce(async () => {
-    await writer.next({ ...child, state: "done", events: [event(4, "done", { verified: true })] });
+  let deliveredChild = false;
+  const unsub = model.sources.state.subscribe(() => {
+    const parentTask = snapshot().libraryTasks.find((t) => t.job === parent.job);
+    if (!deliveredChild && parentTask && parentTask.events.some((e) => e.seq === 5)) {
+      deliveredChild = true;
+      void writer.next({ ...child, state: "done", events: [event(4, "done", { verified: true })] });
+    }
   });
   await previous.next({ ...parent, state: "done", events: report });
+  unsub();
+  await vi.waitFor(() => expect(watches[3]).toMatchObject({ job: parent.job, after: 5 }));
   expect(previous.closed).toBe(true);
-  expect(watches[3]).toMatchObject({ job: parent.job, after: 5 });
   const next = await watch(3);
   await next.next({
     ...parent,

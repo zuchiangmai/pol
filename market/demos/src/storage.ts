@@ -24,7 +24,6 @@ import {
   isDeliverableKind,
   isImChannelStatus,
   isImPlatformId,
-  isLearnedMemory,
   isPlainRecord,
   isRoutineTriggerKind,
   MEMORY_KINDS,
@@ -406,42 +405,6 @@ export function cacheMemory(scope: string, item: DemosMemoryItem, localOnly = fa
   return { key: `memory.${hashCommandInput({ scope, id: item.id })}`, item, localOnly };
 }
 
-export function readMemories(ownerOrOwners: string | readonly string[], rows: readonly { key: string; value: ValueMap }[]): MemoryCache {
-  const owners = [...new Set((typeof ownerOrOwners === "string" ? [ownerOrOwners] : ownerOrOwners).filter(Boolean))];
-  const defaultOwner = owners[0] ?? "";
-  const memories = new Map<string, Map<string, CachedMemory>>();
-  for (const { key, value } of rows) {
-    const item = parseMemoryItem(value, key);
-    if (!item || isLearnedMemory(item.id)) continue;
-    const legacyOffline = key === item.id && /^mem_[0-9a-f]{10}$/.test(item.id);
-    const localOnly = value.localOnly === true || legacyOffline;
-    const rowOwner = typeof value.owner === "string" ? value.owner.trim() : "";
-    const candidateOwners = rowOwner !== "" ? [rowOwner, ...owners.filter((o) => o !== rowOwner)] : owners;
-    let matchedScope: string | undefined;
-    let matchedEntry: CachedMemory | undefined;
-    for (const owner of candidateOwners) {
-      const scope = memoryScope(owner, item.bot);
-      const current = cacheMemory(scope, item, localOnly);
-      if (key === current.key) {
-        matchedScope = scope;
-        matchedEntry = current;
-        break;
-      }
-    }
-    if (!matchedScope && key === item.id && defaultOwner !== "") {
-      const scope = memoryScope(defaultOwner, item.bot);
-      const current = cacheMemory(scope, item, localOnly);
-      matchedScope = scope;
-      matchedEntry = { ...current, key };
-    }
-    if (!matchedScope || !matchedEntry) continue;
-    const entries = memories.get(matchedScope) ?? new Map<string, CachedMemory>();
-    if (matchedEntry.key !== item.id || !entries.has(item.id)) entries.set(item.id, matchedEntry);
-    memories.set(matchedScope, entries);
-  }
-  return memories;
-}
-
 export function parseRoutineItem(raw: unknown, fallbackKey?: string): DemosRoutineItem | undefined {
   if (!isPlainRecord(raw)) return undefined;
   const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : (fallbackKey ?? "");
@@ -481,29 +444,6 @@ export function parseRoutineItem(raw: unknown, fallbackKey?: string): DemosRouti
     ...(lastJob ? { lastJob } : {}),
     createdAt: Number(raw.createdAt ?? 0),
     updatedAt: Number(raw.updatedAt ?? 0),
-  };
-}
-
-export function serializeRoutineItem(routine: DemosRoutineItem): ValueMap {
-  return {
-    historyVersion: HISTORY_VERSION,
-    id: routine.id,
-    bot: routine.bot,
-    owner: routine.owner,
-    role: routine.role,
-    name: routine.name,
-    prompt: routine.prompt,
-    enabled: routine.enabled,
-    triggerKind: routine.triggerKind,
-    ...(routine.schedule ? { schedule: routine.schedule } : {}),
-    ...(routine.timezone ? { timezone: routine.timezone } : {}),
-    ...(routine.eventType ? { eventType: routine.eventType } : {}),
-    ...(routine.plugins ? { plugins: [...routine.plugins] } : {}),
-    ...(routine.lastRunAt !== undefined ? { lastRunAt: routine.lastRunAt } : {}),
-    ...(routine.lastStatus ? { lastStatus: routine.lastStatus } : {}),
-    ...(routine.lastJob ? { lastJob: routine.lastJob } : {}),
-    createdAt: routine.createdAt,
-    updatedAt: routine.updatedAt,
   };
 }
 

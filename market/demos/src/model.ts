@@ -1478,10 +1478,17 @@ export interface DemosSnapshot {
   readonly error?: string;
 }
 
+export interface DemosLocalStore {
+  read(key: string): string | null;
+  write(key: string, value: string): void;
+  remove(key: string): void;
+}
+
 export interface DemosModel extends Model {
   readonly cards?: import("./interaction-loop.ts").CardBridge;
   readonly watchAgent?: (job: string, emit: (event: import("./agent-events.ts").ClientEvent) => void) => () => void;
   readonly wake: () => void;
+  readonly registerLocalStore?: (store: DemosLocalStore) => () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
   readonly groupChat?: GroupCommand;

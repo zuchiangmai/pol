@@ -14,6 +14,7 @@ import {
   isRecapPostArticle,
 } from "../model.ts";
 import { parseEventJson } from "../turns.ts";
+import type { DemosWorkFace } from "./panel-cache.ts";
 import type { onDraftReview } from "./review-events.ts";
 import type { bindDemosShortcuts, checkForAppUpdates } from "./shortcuts.ts";
 import type { demosUiStore } from "./store.ts";
@@ -72,22 +73,7 @@ export interface DemosFace
   readonly readDeck?: DemosModel["readDeck"];
   readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
-  readonly work?: Pick<
-    Commands,
-    | "teamInbox"
-    | "teamAction"
-    | "cityBotNotes"
-    | "changeCityBotNote"
-    | "botSkills"
-    | "editBotSkill"
-    | "skills"
-    | "dismissExample"
-    | "saveSkill"
-    | "removeSkill"
-    | "shareSkill"
-    | "workInbox"
-    | "workDecision"
-  > & { readonly onWake?: (refresh: () => void) => () => void };
+  readonly work?: DemosWorkFace;
   readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];
   readonly archiveRecap?: Commands["archiveRecap"];

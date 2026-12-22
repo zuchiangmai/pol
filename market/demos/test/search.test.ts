@@ -23,36 +23,54 @@ function task(job: string, extra: ValueMap = {}): ValueMap {
     historyVersion: HISTORY_VERSION,
     scope: "self",
     bot: "pol",
+    role: "general",
     state: "done",
     ask: "Hidden summary",
+    steps: 1,
+    tokens: 10,
+    createdAt: 100,
+    updatedAt: 100,
     events: [event(1, "user", { text: "Find me", inChat: true })],
     ...extra,
   };
 }
 
 test("search returns small excerpts of visible messages with the same anchors as the chat, newest first and offline", async () => {
-  const device = start(demos, { city, me, roles: [], offline: true, hangHost: true });
+  const events = [
+    event(1, "user", {
+      text: "[Standing instructions: hidden]\n\nFind me [a+b].",
+      attachments: ["hidden/plan.pdf", "hidden\\receipt.pdf", "local-hidden.json", "Selected-draft.md"],
+      localContext: true,
+    }),
+    event(2, "tool_call", { tool: "read", input: { path: "hidden" } }),
+    event(3, "tool_result", { tool: "read", result: { text: "hidden" } }),
+    event(4, "checkpoint", { seq: 1, label: "hidden" }),
+    event(5, "assistant", { text: "hidden", calls: 1 }),
+    event(6, "assistant", { text: "hidden", entryId: "note" }),
+    event(7, "assistant", { text: "See [Find me](https://example.test/hidden) today", entryId: "note" }),
+    event(8, "user", { text: "hidden", resumeSeq: 1 }),
+    event(9, "steer", { text: `${"早".repeat(150)}FIND ME，好的${"晚".repeat(150)}` }),
+  ];
+  const one = task("one", { events, text: "hidden" });
+  const device = start(demos, {
+    city,
+    me,
+    roles: ["coordinator"],
+    services: {
+      agent: async (call) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [one] };
+        if (call === "get") return one;
+        return {};
+      },
+    },
+  });
   try {
+    await device.settle();
+    device.serve("agent", undefined);
+    device.online(false);
     const model = device.model<DemosModel>("demos");
     const { search } = model.commands;
-    const events = [
-      event(1, "user", {
-        text: "[Standing instructions: hidden]\n\nFind me [a+b].",
-        attachments: ["hidden/plan.pdf", "hidden\\receipt.pdf", "local-hidden.json", "Selected-draft.md"],
-        localContext: true,
-      }),
-      event(2, "tool_call", { tool: "read", input: { path: "hidden" } }),
-      event(3, "tool_result", { tool: "read", result: { text: "hidden" } }),
-      event(4, "checkpoint", { seq: 1, label: "hidden" }),
-      event(5, "assistant", { text: "hidden", calls: 1 }),
-      event(6, "assistant", { text: "hidden", entryId: "note" }),
-      event(7, "assistant", { text: "See [Find me](https://example.test/hidden) today", entryId: "note" }),
-      event(8, "user", { text: "hidden", resumeSeq: 1 }),
-      event(9, "steer", { text: `${"早".repeat(150)}FIND ME，好的${"晚".repeat(150)}` }),
-    ];
-    await device.ctx.data.write("demos/tasks", "one", task("one", { events, text: "hidden" }));
-    device.as(me, ["coordinator"]);
-    await device.settle();
     const state = model.sources.state.getSnapshot();
     const calls = device.calls.length;
     const { rows } = projectChat(state.libraryTasks[0], state.libraryTasks);
@@ -105,29 +123,42 @@ test("search returns small excerpts of visible messages with the same anchors as
 });
 
 test("search respects the current city, account, coordinator access, private history and Bot visibility", async () => {
-  const device = start(demos, { city, me, roles: [], offline: true });
+  const records: Record<string, ValueMap> = {
+    mine: task("mine", { updatedAt: 200, events: [event(1, "user", { text: "Find me", inChat: true })] }),
+    theirs: task("theirs", { owner: other }),
+    shared: task("shared", { scope: "city", owner: city }),
+    excluded: task("excluded", { events: [event(1, "user", { text: "Find me", inChat: false })] }),
+    deleted: task("deleted", {}),
+    retired: task("retired", { bot: "city-editor" }),
+    another: task("another", { bot: "review", events: [event(1, "user", { text: "Find me", inChat: true })] }),
+  };
+  const device = start(demos, {
+    city,
+    me,
+    roles: [],
+    services: {
+      agent: async (call, args) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") {
+          const who = String(args.owner ?? "");
+          return { jobs: Object.values(records).filter((item) => item.owner === who) };
+        }
+        if (call === "get") return records[String(args.job)] ?? {};
+        return {};
+      },
+    },
+  });
   try {
-    const { data } = device.ctx;
     const model = device.model<DemosModel>("demos");
-    const { search, configure, saveBot } = model.commands;
-    const tasks: Record<string, ValueMap> = {
-      mine: { updatedAt: 200, events: [event(1, "user", { text: "Find me" })] },
-      theirs: { owner: other },
-      elsewhere: { cityDid: "did:zu:elsewhere" },
-      shared: { scope: "city", owner: city },
-      sharedByMe: { scope: "city" },
-      unverified: { events: [event(1, "user", { text: "Find me" })] },
-      excluded: { events: [event(1, "user", { text: "Find me", inChat: false })] },
-      deleted: {},
-      summary: { summaryOnly: true },
-      retired: { bot: "city-editor" },
-      another: { bot: "review", events: [event(1, "user", { text: "Find me" })] },
-    };
-    for (const [key, value] of Object.entries(tasks)) await data.write("demos/tasks", key, task(key, value));
-    await data.write("demos/deleted-tasks", "deleted", { job: "deleted", cityDid: city, historyVersion: HISTORY_VERSION });
+    const { search, configure, saveBot, open, remove } = model.commands;
     const find = (bot?: string) => search.run({ query: "find", ...(bot ? { bot } : {}) });
     expect(await find()).toMatchObject({ ok: false, error: { code: "forbidden" } });
     device.as(me, ["coordinator"]);
+    await device.settle();
+    await open.run({ job: "deleted" });
+    await remove.run({ job: "deleted" });
+    await open.run({ job: "another" });
+    await open.run({ job: "mine" });
     const mine = { key: "mine:user-1-0", bot: "pol", botName: "Pol", sender: "user", at: 101, text: "Find me" };
     const another = { ...mine, key: "another:user-1-0", bot: "review", botName: "Review" };
     const personal = { ok: true, data: { items: [mine], nextCursor: null } };
@@ -149,6 +180,7 @@ test("search respects the current city, account, coordinator access, private his
     expect((await saveBot.run({ id: "review", name: "Review", remove: true })).ok).toBe(true);
     expect(await find()).toEqual(personal);
     device.as(other, ["coordinator"]);
+    await device.settle();
     expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "theirs:user-1-0" }] } });
     device.as(other, []);
     expect(await find()).toMatchObject({ ok: false, error: { code: "forbidden" } });
@@ -160,17 +192,36 @@ test("search respects the current city, account, coordinator access, private his
 });
 
 test("search uses the selected personal chat, keeps visible older messages, and drops a request after account switch", async () => {
-  const device = start(demos, { city, me, roles: [], offline: true });
+  const conversation = (job: string, updatedAt: number, inChat?: boolean) =>
+    task(job, {
+      updatedAt,
+      events: [
+        event(1, "user", { text: "Find me", ...(inChat !== undefined ? { inChat } : {}) }),
+        event(2, "done", { verified: true, text: "Finished" }),
+      ],
+    });
+  const records: Record<string, ValueMap> = {
+    old: conversation("old", 10, undefined),
+    new: conversation("new", 30, undefined),
+    marked: task("marked", { updatedAt: 20 }),
+  };
+  const device = start(demos, {
+    city,
+    me,
+    roles: ["coordinator"],
+    services: {
+      agent: async (call, args) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: Object.values(records) };
+        if (call === "get") return records[String(args.job)] ?? {};
+        return {};
+      },
+    },
+  });
   try {
+    await device.settle();
     const model = device.model<DemosModel>("demos");
-    const { data } = device.ctx;
     const { open, search } = model.commands;
-    const conversation = (job: string, updatedAt: number) =>
-      task(job, { updatedAt, events: [event(1, "user", { text: "Find me" }), event(2, "done", { verified: true, text: "Finished" })] });
-    await data.write("demos/tasks", "old", conversation("old", 10));
-    await data.write("demos/tasks", "new", conversation("new", 30));
-    await data.write("demos/tasks", "marked", task("marked", { updatedAt: 20 }));
-    device.as(me, ["coordinator"]);
     const find = () => search.run({ query: "find" });
     expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "marked:user-1-0" }, { key: "new:user-1-0" }] } });
     expect((await open.run({ job: "old" })).ok).toBe(true);
@@ -222,7 +273,7 @@ function delayedHistory(count: number) {
   return { device, model, release, search };
 }
 
-test("delayed history becomes searchable after the initial local read and covers more than the first batch", async () => {
+test("delayed history preloads top 4 chats with bounded concurrency 2 and hydrates older chats on open", async () => {
   const { device, model, release, search } = delayedHistory(16);
   try {
     await device.settle();
@@ -235,7 +286,7 @@ test("delayed history becomes searchable after the initial local read and covers
     expect(model.sources.state.getSnapshot().syncingHistory).toBe(true);
     const getCount = () => device.calls.filter(({ call }) => call === "get").length;
     expect(getCount()).toBeGreaterThan(0);
-    expect(getCount()).toBeLessThan(16);
+    expect(getCount()).toBeLessThanOrEqual(2);
     const changes: number[] = [];
     const stop = searchStatus.subscribe(() => changes.push(searchStatus.getSnapshot().revision));
     release();
@@ -245,8 +296,12 @@ test("delayed history becomes searchable after the initial local read and covers
     expect(searchStatus.getSnapshot().syncing).toBe(false);
     expect(model.sources.state.getSnapshot().syncingHistory).toBe(false);
     const found = await search();
-    expect(found.ok && found.data.items).toHaveLength(16);
-    expect(getCount()).toBe(16);
+    expect(found.ok && found.data.items).toHaveLength(4);
+    expect(getCount()).toBe(4);
+    expect((await model.commands.open.run({ job: "15" })).ok).toBe(true);
+    const afterOpen = await search();
+    expect(afterOpen.ok && afterOpen.data.items).toHaveLength(5);
+    expect(await device.ctx.data.read("demos/tasks")).toEqual([]);
   } finally {
     device.dispose();
   }
@@ -280,6 +335,7 @@ test("opening a cached summary returns promptly and a late detail cannot restore
     expect(model.sources.state.getSnapshot().libraryTasks).toEqual([]);
     expect(await search()).toEqual(empty);
     expect(await device.ctx.data.read("demos/tasks")).toEqual([]);
+    expect(await device.ctx.data.read("demos/deleted-tasks")).toEqual([]);
   } finally {
     device.dispose();
   }

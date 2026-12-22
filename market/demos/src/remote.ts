@@ -52,7 +52,7 @@ export function mergeListedJobSummary(params: {
   readonly cityDid: string;
 }): DemosTaskDetail {
   const { summary: j, existing, cityDid } = params;
-  const cleanAsk = existing?.ask || stripStandingInstructionsPrefix(j.ask) || j.job;
+  const cleanAsk = existing?.ask || (typeof j.ask === "string" ? stripStandingInstructionsPrefix(j.ask) : "") || j.job;
 
   return {
     job: j.job,
