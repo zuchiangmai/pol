@@ -77,7 +77,7 @@ import {
 } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 import { useTurnTiming } from "./turn-timing.ts";
-import { WorkLogView } from "./work-log.tsx";
+import { useRecentStep, WorkLogView, WorkSteps } from "./work-log.tsx";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 
@@ -718,15 +718,26 @@ export function HomeChatStage({
   const liveActivity = useMemo(
     () =>
       isRunning
-        ? activeForCurrentBot.state === "queued" || (!activeForCurrentBot.draftText && !hasStreamingAssistant)
-          ? resolveLiveActivityStatus(activeForCurrentBot, turns, knownAppIds)
-          : undefined
+        ? resolveLiveActivityStatus(activeForCurrentBot, turns, knownAppIds)
         : runningChild
           ? resolveLiveActivityStatus(runningChild, projectHomeTurns(runningChild), knownAppIds)
           : undefined,
-    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns, runningChild, knownAppIds],
+    [isRunning, activeForCurrentBot, turns, runningChild, knownAppIds],
   );
-  const liveActivityAppLabel = liveActivity?.app ? appLabelOf(liveActivity.app) : undefined;
+  const liveLog = isRunning
+    ? [...workLogs].findLast(([key, log]) => log.endedAt === undefined && key.startsWith(`${activeForCurrentBot.job}:`))?.[1]
+    : undefined;
+  const recentStep = useRecentStep(liveLog);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const idleLabel = liveActivity?.labelKey === "Thinking carefully";
+  const shownStep = idleLabel && !hasStreamingAssistant ? recentStep : undefined;
+  const liveApp = shownStep ? shownStep.app : liveActivity?.app;
+  const liveVisual = shownStep ? "bot" : liveActivity?.visual;
+  const liveLabel =
+    idleLabel && hasStreamingAssistant
+      ? t("Replying")
+      : (liveActivity?.labelText ??
+        liveActivityLabel(shownStep ? shownStep.labelKey : liveActivity?.labelKey, t, liveApp && appLabelOf(liveApp)));
 
   const working =
     liveActivity?.participants?.flatMap((id) =>
@@ -744,20 +755,36 @@ export function HomeChatStage({
         <span className="dm-shimmer-text">{t("Working…")}</span>
       </div>
     ) : liveActivity ? (
-      <span
-        className="dm-thinking-row"
-        data-tone={activeTone}
-        data-visual={liveActivity.visual}
-        data-state={activityTask?.state}
-        data-activity-app={liveActivity.app}
-        aria-live="polite"
-      >
-        <BotAvatar bot={snap.activeBot} state={liveActivity.visual === "bot" ? "working" : "thinking"} className="dm-thinking-bot" />
-        {liveActivity.app ? <AppBadge app={liveActivity.app} plugins={snap.plugins} shellApps={shellApps} size="sm" /> : null}
-        <span className="dm-shimmer-text" dir="auto">
-          {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t, liveActivityAppLabel)}
-        </span>
-      </span>
+      <>
+        <div
+          className="dm-thinking-row"
+          data-tone={activeTone}
+          data-visual={liveVisual}
+          data-state={activityTask?.state}
+          data-activity-app={liveApp}
+          aria-live="polite"
+        >
+          <BotAvatar bot={snap.activeBot} state={liveVisual === "bot" ? "working" : "thinking"} className="dm-thinking-bot" />
+          {liveApp ? <AppBadge app={liveApp} plugins={snap.plugins} shellApps={shellApps} size="sm" /> : null}
+          {liveLog ? (
+            <button type="button" className="dm-thinking-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen(!stepsOpen)}>
+              <span className="dm-shimmer-text" dir="auto">
+                {liveLabel}
+              </span>
+              <DrawerIcon icon="chevron" />
+            </button>
+          ) : (
+            <span className="dm-shimmer-text" dir="auto">
+              {liveLabel}
+            </span>
+          )}
+        </div>
+        {liveLog && stepsOpen ? (
+          <div className="dm-worklog dm-worklog-live">
+            <WorkSteps log={liveLog} appLabel={appLabelOf} t={t} />
+          </div>
+        ) : null}
+      </>
     ) : null;
 
   const calendarEvents = context?.calendar.events;
@@ -925,7 +952,20 @@ export function HomeChatStage({
                 const showTimestamp = turn.at > 0 && (!previousAt || previousAt <= 0 || Math.abs(turn.at - previousAt) >= 600_000);
                 const clockLabel = showTimestamp ? (context ? chatTime(turn.at) : formatTurnClock(turn.at)) : "";
                 const log = workLogs.get(messageKey);
-                const work = log && !telegram ? <WorkLogView key={`${messageKey}:work`} log={log} appLabel={appLabelOf} t={t} /> : null;
+                const note =
+                  log && log.endedAt === undefined && !hasStreamingAssistant
+                    ? log.steps.findLast((step) => step.kind === "thought")
+                    : undefined;
+                const work =
+                  !log || telegram ? null : note ? (
+                    <div className="dm-turn-group">
+                      <div className="dm-bot-bubble">
+                        <Markdown text={note.text} citations={[]} entities={mentionEntities} streaming={false} onNavigate={go} t={t} />
+                      </div>
+                    </div>
+                  ) : (
+                    <WorkLogView log={log} appLabel={appLabelOf} t={t} />
+                  );
 
                 if (turn.kind === "service")
                   return requests &&
@@ -1337,7 +1377,7 @@ export function HomeChatStage({
                     {item.question?.prompt || t("Needs Your Input")}
                   </button>
                 ))}
-              {progress}
+              {preview ? null : progress}
 
               {inputs ? (
                 <AccessCard
@@ -1444,6 +1484,7 @@ export function HomeChatStage({
               {userBubble(preview.text, preview)}
             </div>
           )}
+          {preview ? progress : null}
           {telegram}
         </div>
       </div>

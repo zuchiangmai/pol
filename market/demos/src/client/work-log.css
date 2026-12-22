@@ -5,6 +5,11 @@
 .dm-worklog-toggle { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:4px 6px; margin-inline-start:-6px; border-radius:8px; font-variant-numeric:tabular-nums; }
 .dm-worklog-toggle svg { width:13px; height:13px; transition:transform 0.18s ease; }
 .dm-worklog-toggle[aria-expanded="true"] svg { transform:rotate(90deg); }
+.dm-worklog-live { margin-inline-start:16px; padding-inline-start:12px; border-inline-start:1px solid var(--ui-line); }
+.dm-thinking-toggle { appearance:none; display:inline-flex; align-items:center; gap:6px; min-width:0; min-height:32px; padding:4px 6px; margin-inline-start:-6px; border:0; border-radius:8px; background:none; color:var(--ui-muted); font:inherit; text-align:start; cursor:pointer; }
+.dm-thinking-toggle:focus-visible { outline:2px solid var(--ui-focus); outline-offset:1px; }
+.dm-thinking-toggle > svg { flex:none; width:13px; height:13px; transition:transform 0.18s ease; }
+.dm-thinking-toggle[aria-expanded="true"] > svg { transform:rotate(90deg); }
 .dm-worklog-panel { margin-top:4px; padding-top:10px; border-top:1px solid var(--ui-line); }
 .dm-worklog-summary { display:flex; align-items:flex-start; gap:10px; margin:0 0 6px; }
 .dm-worklog-summary svg { margin-top:3px; }
@@ -32,7 +37,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
 	.dm-worklog-panel { animation:dm-worklog-in 0.2s ease-out; }
-	.dm-worklog[data-running="true"] li { animation:dm-worklog-in 0.24s ease-out; }
+	.dm-worklog-live li { animation:dm-worklog-in 0.24s ease-out; }
 	.dm-worklog li[data-state="running"] > .dm-worklog-row > svg { animation:dm-worklog-pulse 1.4s ease-in-out infinite; }
 }
 @keyframes dm-worklog-in {

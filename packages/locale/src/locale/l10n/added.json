@@ -23573,9 +23573,6 @@
       "s": "Worked for {time}"
     },
     {
-      "s": "Working for {time}"
-    },
-    {
       "s": "Check {app}"
     },
     {
@@ -23631,6 +23628,9 @@
     },
     {
       "s": "took {n, plural, one {# other step} other {# other steps}}"
+    },
+    {
+      "s": "Replying"
     }
   ]
 }

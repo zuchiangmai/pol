@@ -23,6 +23,7 @@ export interface WorkLog {
 }
 
 const MAX_DETAIL_CHARS = 600;
+const TURN_ENDS: ReadonlySet<string> = new Set(["done", "error", "stopped"]);
 const COMMAND_TOOLS: ReadonlySet<string> = new Set(["bash", "exec", "shell", "run_command"]);
 const KINDS: Readonly<Record<string, WorkKind>> = {
   "Checking {app}": "app",
@@ -127,7 +128,8 @@ export function projectWorkLogs(
   for (const [index, start] of starts.entries()) {
     const next = starts[index + 1];
     const events = task.events.filter((event) => event.seq > start.seq && (!next || event.seq < next.seq));
-    const active = !next && task.state === "running";
+    const waiting = task.state === "queued" && !TURN_ENDS.has(events.at(-1)?.kind ?? "");
+    const active = !next && (task.state === "running" || waiting);
     const log = readLog(events, start.at, active, task.owner === viewer, knownApps);
     if (log) logs.set(start.id, log);
   }

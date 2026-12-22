@@ -57,16 +57,19 @@ function summarize(steps: readonly WorkStep[], t: DemosTranslator): string {
   return new Intl.ListFormat(pageLang(), { type: "conjunction" }).format(parts);
 }
 
-function useElapsed(log: WorkLog): number {
-  const [now, setNow] = useState(() => Date.now());
-  const running = log.endedAt === undefined;
+const RECENT_STEP_MS = 1000;
+
+export function useRecentStep(log: WorkLog | undefined): Exclude<WorkStep, { kind: "thought" }> | undefined {
+  const last = log?.steps.at(-1);
+  const step = last && last.kind !== "thought" && last.state !== "failed" ? last : undefined;
+  const seq = step?.seq;
+  const [expired, setExpired] = useState<number | undefined>(undefined);
   useEffect(() => {
-    if (!running) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return (log.endedAt ?? now) - log.startedAt - log.waitedMs;
+    if (seq === undefined) return;
+    const timer = setTimeout(() => setExpired(seq), RECENT_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [seq]);
+  return seq === expired ? undefined : step;
 }
 
 function StepRow({ step, label, t }: { readonly step: WorkStep; readonly label: string; readonly t: DemosTranslator }): ReactNode {
@@ -98,49 +101,53 @@ function StepRow({ step, label, t }: { readonly step: WorkStep; readonly label: 
   );
 }
 
-export function WorkLogView({
-  log,
-  appLabel,
-  t,
-}: {
+interface StepsProps {
   readonly log: WorkLog;
   readonly appLabel: (app: string) => string;
   readonly t: DemosTranslator;
-}): ReactNode {
+}
+
+export function WorkSteps({ log, appLabel, t }: StepsProps): ReactNode {
   const running = log.endedAt === undefined;
-  const [choice, setChoice] = useState<boolean | undefined>(undefined);
-  const open = choice ?? running;
   const list = useRef<HTMLOListElement>(null);
-  const time = formatWorkTime(useElapsed(log));
   const count = log.steps.length;
   useLayoutEffect(() => {
-    if (open && running && count && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [open, running, count]);
+    if (running && count && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [running, count]);
+  return (
+    <ol className="dm-worklog-steps" ref={list}>
+      {log.steps.map((step) => (
+        <StepRow
+          key={step.seq}
+          step={step}
+          label={step.kind === "thought" ? "" : stepLabel(step.labelKey, t, step.app && appLabel(step.app))}
+          t={t}
+        />
+      ))}
+    </ol>
+  );
+}
+
+export function WorkLogView({ log, appLabel, t }: StepsProps): ReactNode {
+  const [open, setOpen] = useState(false);
+  if (log.endedAt === undefined) return null;
+  const time = formatWorkTime(log.endedAt - log.startedAt - log.waitedMs);
   const summary = summarize(log.steps, t);
   return (
-    <section className="dm-worklog" data-running={running}>
-      <button type="button" className="dm-worklog-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
-        <span>{running ? t("Working for {time}", { time }) : t("Worked for {time}", { time })}</span>
+    <section className="dm-worklog">
+      <button type="button" className="dm-worklog-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>{t("Worked for {time}", { time })}</span>
         <DrawerIcon icon="chevron" />
       </button>
       {open ? (
         <div className="dm-worklog-panel">
-          {summary && !running ? (
+          {summary ? (
             <p className="dm-worklog-summary">
               <DrawerIcon icon="tool" />
               <span>{summary}</span>
             </p>
           ) : null}
-          <ol className="dm-worklog-steps" ref={list}>
-            {log.steps.map((step) => (
-              <StepRow
-                key={step.seq}
-                step={step}
-                label={step.kind === "thought" ? "" : stepLabel(step.labelKey, t, step.app && appLabel(step.app))}
-                t={t}
-              />
-            ))}
-          </ol>
+          <WorkSteps log={log} appLabel={appLabel} t={t} />
         </div>
       ) : null}
     </section>

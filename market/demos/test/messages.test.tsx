@@ -530,7 +530,7 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
       expect(finalNodes[i]).toBe(initialNodes[i]);
     }
     expect(finalNodes[100]?.textContent).toContain("chunk-20");
-    expect(box.querySelector(".dm-thinking-row")).toBeNull();
+    expect(box.querySelector(".dm-thinking-row")?.textContent).toBe("Replying");
     expect(commits - commitsAfterMount).toBeLessThanOrEqual(22);
   } finally {
     localRoot.unmount();

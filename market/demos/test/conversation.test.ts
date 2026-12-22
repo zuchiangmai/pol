@@ -31,6 +31,24 @@ test("queue messages only survive a queued summary and never mask the final fail
   expect(projectHomeTurns(resumed).some((turn) => turn.kind === "status")).toBe(false);
 });
 
+test("streamed text stays until the message that replaces it arrives", () => {
+  const base = { jobId: "chat", cityDid: "did:zu:city", now: 100, appendEvents: true };
+  const usage = { steps: 1, tokens: 10 };
+  const user = { seq: 1, kind: "user", at: 1, data: '{"text":"Hi"}' };
+  const streaming = mergeRemoteTaskSnapshot({
+    ...base,
+    appendEvents: false,
+    remote: { ...usage, state: "running", draftText: "Checking now.", events: [user] },
+  });
+  const after = (remote: { state: string; events: (typeof user)[] }) =>
+    mergeRemoteTaskSnapshot({ ...base, existing: streaming, remote: { ...usage, ...remote } }).draftText;
+  expect(after({ state: "running", events: [] })).toBe("Checking now.");
+  expect(
+    after({ state: "running", events: [{ seq: 2, kind: "assistant", at: 2, data: '{"text":"Checking now.","calls":1}' }] }),
+  ).toBeUndefined();
+  expect(after({ state: "failed", events: [] })).toBeUndefined();
+});
+
 test("real owner question events show a single permanent choice or a skipped card, never a tool approval", () => {
   const question = { callId: "q1", prompt: "Which format?", options: ["Brief", "Table"] };
   const project = (response: object) =>
