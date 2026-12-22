@@ -1617,11 +1617,14 @@ export function gardenCommands(ops: GardenCommandOps) {
       args: s.object({
         work: s.doc(s.text(120), "Standalone article work ID"),
         lang: s.optional(s.doc(s.string(35), "Optional language tag (defaults to primary edition)")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of available language tags to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         workId: s.string(),
         lang: s.string(),
         availableLanguages: s.array(s.string(), 40),
+        nextCursor: s.optional(s.string()),
         hidden: s.boolean(),
         title: s.string(),
         subtitle: s.optional(s.string()),
@@ -1632,7 +1635,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         not_found: "Article not found.",
         unavailable: "Article content is still syncing.",
       },
-      run: ({ work, lang }) =>
+      run: ({ work, lang, limit, cursor }) =>
         guard("Check the work ID and retry garden.loadArticleEdition.", async () => {
           await ops.readState();
           if (!ops.loadArticleEdition) {
@@ -1647,7 +1650,17 @@ export function gardenCommands(ops: GardenCommandOps) {
               },
             };
           }
-          return ops.loadArticleEdition(work, lang);
+          const loaded = await ops.loadArticleEdition(work, lang);
+          if (!loaded.ok) return loaded;
+          const page = paginateItems(loaded.data.availableLanguages, limit, cursor, (tag) => tag);
+          return {
+            ok: true,
+            data: {
+              ...loaded.data,
+              availableLanguages: page.items,
+              ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            },
+          };
         }),
     }),
   };
