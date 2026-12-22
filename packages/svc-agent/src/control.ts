@@ -20,7 +20,7 @@ import { asObject } from "@pol/svc-kit";
 import { isPrivateMemoryTool, isShortTextTool, toolResultReference } from "./ledger.ts";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
-import { PolSessionMetaDoc, type PolSessionMetaState, submissionKey } from "./pi-extensions.ts";
+import { clientSubmissionKey, PolSessionMetaDoc, type PolSessionMetaState, submissionKey } from "./pi-extensions.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
 type Runtime = {
@@ -37,7 +37,7 @@ const closing = new Map<string, Promise<unknown>>();
 const live = new Map<string, Promise<JobControls>>();
 export class JobControls {
   private readonly changes = new Map<string, Change>();
-  private readonly requests = new Map<string, { id: string; digest: string | undefined }>();
+  private readonly requests = new Map<string, { id: string; digest: string | undefined; createdAt: number }>();
   private readonly records = new Map<string, { state: Control; rows: AgentEventRow[]; committed: Promise<void> }>();
   private readonly pi: ReturnType<typeof createControl>;
   readonly storage: Storage;
@@ -151,6 +151,13 @@ export class JobControls {
             if (meta?.admission?.turn === job.taskId && (!last || (meta.admission.seq ?? 0) > last.seq)) {
               const { id, seq } = meta.admission;
               const input = await storage.submission(id as SubmissionId, ctx);
+              const admittedEvent = seq !== undefined ? events.find((e) => e.seq === seq) : undefined;
+              const expectedRequestId =
+                input?.type === "input" && admittedEvent?.requestId
+                  ? clientSubmissionKey(job.asker, admittedEvent.requestId)
+                  : input && input.type !== "write"
+                    ? submissionKey(key, seq ?? job.taskId, input.type)
+                    : undefined;
               if (
                 meta.jobId !== key ||
                 meta.owner !== job.owner ||
@@ -159,7 +166,7 @@ export class JobControls {
                 !input ||
                 input.type === "write" ||
                 input.conversationId !== home ||
-                input.requestId !== submissionKey(key, seq ?? job.taskId, input.type)
+                input.requestId !== expectedRequestId
               )
                 throw new Error("Invalid Pi submission binding.");
               owner.projectAdmission(home, meta);
@@ -211,20 +218,24 @@ export class JobControls {
                 for (const event of events) {
                   if (event.seq <= (last?.seq ?? 0) || event.seq >= (seq ?? 0) || (event.kind !== "steer" && event.kind !== "user"))
                     continue;
-                  const previous = await storage.submissionByRequest(home, submissionKey(key, event.seq, "input"), ctx);
+                  const reqKey = event.requestId ? clientSubmissionKey(job.asker, event.requestId) : submissionKey(key, event.seq, "input");
+                  const previous = await storage.submissionByRequest(home, reqKey, ctx);
                   if (previous?.type === "input") prior.push(previous);
                 }
               } else if (first !== id) {
-                const prefix = `[${JSON.stringify(key)},`;
+                const validPriorKeys = new Set<string>();
+                for (const event of events) {
+                  if (event.seq <= (last?.seq ?? 0) || event.seq >= (seq ?? Infinity) || (event.kind !== "steer" && event.kind !== "user"))
+                    continue;
+                  validPriorKeys.add(submissionKey(key, event.seq, "input"));
+                  if (event.requestId) validPriorKeys.add(clientSubmissionKey(job.asker, event.requestId));
+                }
                 let cursor: Cursor | undefined;
                 do {
                   const page = await storage.scanSubmissions({ conversationId: home, order: "descending" }, 64, cursor, ctx);
                   for (const previous of page.items) {
                     if (previous.id < first || previous.id >= id || previous.type !== "input") continue;
-                    if (!previous.requestId?.startsWith(prefix)) continue;
-                    const n = Number(previous.requestId.slice(prefix.length, -1));
-                    if (Number.isSafeInteger(n) && n > 0 && n < (seq ?? Infinity) && previous.requestId === submissionKey(key, n, "input"))
-                      prior.push(previous);
+                    if (previous.requestId && validPriorKeys.has(previous.requestId)) prior.push(previous);
                   }
                   cursor = (page.items.at(-1)?.id ?? 0) > first ? page.next : undefined;
                 } while (cursor);
@@ -373,11 +384,12 @@ export class JobControls {
   private indexRequests(state: Control, prior?: Control) {
     const job = state.job;
     if (!job) return;
-    const { city, id, asker, clientId, clientDigest } = job;
-    if (!prior?.job && clientId !== undefined) this.requests.set(JSON.stringify([city, asker, clientId]), { id, digest: clientDigest });
+    const { city, id, asker, clientId, clientDigest, createdAt } = job;
+    if (!prior?.job && clientId !== undefined)
+      this.requests.set(JSON.stringify([city, asker, clientId]), { id, digest: clientDigest, createdAt });
     for (let i = prior?.clients.length ?? 0; i < state.clients.length; i++) {
       const ref = state.clients[i];
-      if (ref) this.requests.set(JSON.stringify([city, ref.asker, ref.clientId]), { id, digest: ref.digest });
+      if (ref) this.requests.set(JSON.stringify([city, ref.asker, ref.clientId]), { id, digest: ref.digest, createdAt: ref.createdAt });
     }
   }
 
@@ -386,8 +398,8 @@ export class JobControls {
       const job = state.job;
       if (job?.city !== city) continue;
       const alias = state.clients.find((c) => c.asker === asker && c.clientId === clientId);
-      if (alias) return { id: job.id, digest: alias.digest };
-      if (job.asker === asker && job.clientId === clientId) return { id: job.id, digest: job.clientDigest };
+      if (alias) return { id: job.id, digest: alias.digest, createdAt: alias.createdAt };
+      if (job.asker === asker && job.clientId === clientId) return { id: job.id, digest: job.clientDigest, createdAt: job.createdAt };
     }
     return this.requests.get(JSON.stringify([city, asker, clientId]));
   }
@@ -417,7 +429,7 @@ export class JobControls {
     this.changes.get(key)!.bind = conversationId;
   }
 
-  append(key: string, kind: Change["events"][number]["kind"], payload: unknown, at: number) {
+  append(key: string, kind: Change["events"][number]["kind"], payload: unknown, at: number, requestId?: string): AgentEventRow {
     const state = this.edit(key);
     if (state.job?.replyMode === "messages" && payload && typeof payload === "object") {
       if (kind === "user" || kind === "assistant") payload = { ...payload, replyMode: "messages" };
@@ -439,7 +451,13 @@ export class JobControls {
         if (request) payload = { ...result, callEntryId: JSON.parse(request.data).entryId };
       }
     }
-    const event = { kind, seq: ++state.seq, data: JSON.stringify(payload), at };
+    const event: AgentEventRow = {
+      kind,
+      seq: ++state.seq,
+      data: JSON.stringify(payload),
+      at,
+      ...(requestId !== undefined ? { requestId } : {}),
+    };
     this.changes.get(key)?.events.push(event);
     if (kind === "approval_req") {
       state.approvalSeq = event.seq;

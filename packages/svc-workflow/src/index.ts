@@ -3,7 +3,7 @@ import { field, fields } from "@pol/boot/config";
 import { type BoardAction, type BoardSnapshot, description } from "@pol/contract/svc/workflow";
 import type {} from "@pol/host";
 import type {} from "@pol/svc-agent";
-import { type CallContext, isWho, operatedCity, provider, SvcFailure, ward } from "@pol/svc-kit";
+import { type CallContext, isWho, operatedCity, type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
 import type {} from "@pol/svc-venue";
 import type { Context } from "cordis";
 import { CityBoard } from "./board.ts";
@@ -25,13 +25,21 @@ export function workflowProvider(
   handle: (me: string, command?: { requestId: string; input: BoardAction }) => BoardSnapshot,
   services?: CityServices,
   resident: (id: string) => boolean = allowed,
-) {
+  readBoardReceipt?: (
+    me: string,
+    requestId: string,
+  ) => { readonly action: string; readonly updatedAt: number; readonly board: BoardSnapshot } | undefined,
+): Provider {
   const allow = (asker: string | undefined) => !!asker && asker !== city && allowed(asker);
   const member = (who?: string) => !!who && who !== city && (resident(who) || allowed(who));
   const personal = ward(member, ["resident"]);
+  function memberCaller(ctx: CallContext): string {
+    if (!ctx.asker || ctx.to !== city || ctx.holder || ctx.cap || !member(ctx.asker)) throw new SvcFailure("deny");
+    return ctx.asker;
+  }
   function caller(ctx: CallContext) {
-    if (!services || !ctx.asker || ctx.to !== city || ctx.holder || ctx.cap || !member(ctx.asker)) throw new SvcFailure("deny");
-    return { owner: ctx.asker, services };
+    if (!services) throw new SvcFailure("deny");
+    return { owner: memberCaller(ctx), services };
   }
   const gate = ward(allow, ["coordinator"]);
   function actor(ctx: CallContext) {
@@ -63,12 +71,46 @@ export function workflowProvider(
       async act({ requestId, ...input }, ctx) {
         return { board: handle(actor(ctx), { requestId, input }) };
       },
+      async receipt(input, ctx) {
+        const me = memberCaller(ctx);
+        if (allow(me) && readBoardReceipt) {
+          const boardHit = readBoardReceipt(me, input.requestId);
+          if (boardHit) {
+            return {
+              found: true,
+              action: boardHit.action,
+              updatedAt: boardHit.updatedAt,
+              board: boardHit.board,
+            };
+          }
+        }
+        if (services) {
+          const subHit = services.findReceipt(me, input.requestId);
+          if (subHit) {
+            return {
+              found: true,
+              action: "commission",
+              updatedAt: Number(subHit.updatedAt),
+              receipt: subHit,
+            };
+          }
+        }
+        return { found: false };
+      },
     },
     member,
-    { snapshot: gate, act: gate, directory: personal, commission: personal, progress: personal, withdraw: personal },
+    {
+      snapshot: gate,
+      act: gate,
+      directory: personal,
+      commission: personal,
+      progress: personal,
+      withdraw: personal,
+      receipt: personal,
+    },
   );
 }
-export function apply(ctx: Context, config: Config) {
+export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const root = ctx.records.storage.root;
   const kernel = openKernel(join(root, "workflow.sqlite"), city);
@@ -93,6 +135,7 @@ export function apply(ctx: Context, config: Config) {
     (me, command) => (command ? board.act(me, command.requestId, command.input) : board.snapshot(me)),
     board.services,
     (id) => isWho(ctx, city, id, "resident"),
+    (me, requestId) => board.receipt(me, requestId),
   );
   ctx.svc.provide(city, api);
   ctx.inject(["tools"], (child) => registerCommissions(child, board.services));

@@ -226,12 +226,14 @@ export class CityServices {
     return id;
   }
 
-  async commission(owner: string, input: ServiceRequest, job = "", live: () => boolean = () => true) {
+  async commission(owner: string, input: ServiceRequest, job = "", live: () => boolean = () => true): Promise<ServiceReceipt> {
     const ticket = hash("receipt", this.ports.city, owner, clean(input.requestId, 128));
     const fingerprint = hash(input.service, input.href, input.language, job);
     const prior = this.db.get("subscription", ticket);
     if (prior) {
-      check(prior.fingerprint === fingerprint);
+      if (prior.fingerprint !== fingerprint) {
+        throw new SvcFailure("conflict", "The requestId was already used with different arguments.");
+      }
       return this.receipt(prior);
     }
     const driver = required(this.drivers.get(input.service));
@@ -247,7 +249,9 @@ export class CityServices {
       check(initial.service.revision === policy.service.revision && this.active(policy));
       const existing = this.db.get("subscription", ticket);
       if (existing) {
-        check(existing.fingerprint === fingerprint);
+        if (existing.fingerprint !== fingerprint) {
+          throw new SvcFailure("conflict", "The requestId was already used with different arguments.");
+        }
         return this.receipt(existing);
       }
       const task = required(this.route(policy, item), "The city work queue is full.");
@@ -255,6 +259,14 @@ export class CityServices {
       this.db.put("subscription", ticket, sub);
       return this.receipt(sub);
     });
+  }
+  findReceipt(owner: string, requestId: string): ServiceReceipt | undefined {
+    const trimmed = requestId.trim();
+    if (!trimmed) return undefined;
+    const ticket = hash("receipt", this.ports.city, owner, clean(trimmed, 128));
+    const sub = this.db.get("subscription", ticket);
+    if (!sub || sub.owner !== owner) return undefined;
+    return this.receipt(sub);
   }
 
   private receipt(sub: Subscription): ServiceReceipt {

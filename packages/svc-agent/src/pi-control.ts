@@ -42,9 +42,14 @@ export const ThreadDoc = defineDoc<JsonObject>({
   checkpointWhen: () => true,
 });
 const LegacyEvent = defineEntry<{ seq: number; kind: AgentEventRow["kind"]; at: number; payload: JsonObject }>("pol.job.event");
-export const DisplayEntry = defineEntry<{ key: string; seq: number; kind: AgentEventRow["kind"]; at: number; payload: JsonObject }>(
-  "pol.display",
-);
+export const DisplayEntry = defineEntry<{
+  key: string;
+  seq: number;
+  kind: AgentEventRow["kind"];
+  at: number;
+  requestId?: string;
+  payload: JsonObject;
+}>("pol.display");
 
 export type Control = {
   job?: AgentJobRow;
@@ -159,7 +164,14 @@ export function createControl(storage: Storage, session: Session) {
             continue;
           const { seq, kind, at, payload } = entry.data;
           if (seq !== rows.length + 1) throw new Error("Incomplete Pi conversation history.");
-          const row = { seq, kind, at, data: JSON.stringify(payload) };
+          const requestId = "requestId" in entry.data && typeof entry.data.requestId === "string" ? entry.data.requestId : undefined;
+          const row: AgentEventRow = {
+            seq,
+            kind,
+            at,
+            data: JSON.stringify(payload),
+            ...(requestId !== undefined ? { requestId } : {}),
+          };
           rows.push(row);
           entries.set(entry.id, row);
         }

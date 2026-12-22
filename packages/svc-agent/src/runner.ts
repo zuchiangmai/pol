@@ -94,6 +94,7 @@ import { deferredExecutionEnv, openSandboxExecutionEnv, WORKSPACE_ROOT } from ".
 import {
   bindJobMeta,
   bridgePolToolsToDurable,
+  clientSubmissionKey,
   type DurableToolStateAccess,
   installPolDurableSuite,
   type PolApprovalDecision,
@@ -126,6 +127,7 @@ import {
   type AgentEventRow,
   type AgentJobRow,
   type AgentStore,
+  cleanRequestId,
   type DeliverableItem,
   type PendingApproval,
   type PlanStepItem,
@@ -182,6 +184,7 @@ export interface StartAttachmentInput {
 
 export interface StartJobInput extends TurnContext {
   readonly id?: string;
+  readonly requestId?: string;
   readonly bot?: string;
   readonly soul?: string;
   readonly continueBot?: boolean;
@@ -214,6 +217,7 @@ interface ChatAccess {
 }
 
 export interface SayJobOptions extends TurnContext, ChatAccess {
+  readonly requestId?: string;
   readonly uiLang?: string;
   readonly attachments?: readonly StartAttachmentInput[];
   readonly soul?: string;
@@ -227,6 +231,7 @@ export interface BackgroundBotTrigger {
 }
 
 export interface ApproveJobInput extends ChatAccess {
+  readonly requestId?: string;
   readonly job: string;
   readonly callId: string;
   readonly allow: boolean;
@@ -234,6 +239,7 @@ export interface ApproveJobInput extends ChatAccess {
 }
 
 export interface RestoreJobInput extends ChatAccess {
+  readonly requestId?: string;
   readonly job: string;
   readonly seq: number;
   readonly ask?: string;
@@ -660,6 +666,54 @@ function queueFor(queues: Map<string, PQueue>, key: string, concurrency = 1): PQ
   return queue;
 }
 
+function resolveStartRequestId(requestId: string | undefined, id: string | undefined): string | undefined {
+  const cleanReq = cleanRequestId(requestId);
+  const cleanId = cleanRequestId(id);
+  if (cleanReq !== undefined && cleanId !== undefined && cleanReq !== cleanId) {
+    throw new SvcFailure("bad", "requestId and id must match when both are provided.");
+  }
+  return cleanReq ?? cleanId;
+}
+
+function normalizeAttachmentsForHash(attachments: readonly StartAttachmentInput[] | undefined): readonly Record<string, string>[] {
+  if (!attachments || attachments.length === 0) return [];
+  return attachments.map((att) => ({
+    name: att.name,
+    mime: att.mime,
+    ...(att.text !== undefined ? { text: att.text } : {}),
+    ...(att.base64 !== undefined ? { base64: att.base64 } : {}),
+    ...(att.cid !== undefined ? { cid: att.cid } : {}),
+  }));
+}
+
+function isSkipApprovalDecision(allow: boolean, rawInput: string | undefined): boolean {
+  if (allow || !rawInput) return false;
+  try {
+    return parseToolArgs(rawInput).skip === true;
+  } catch {
+    return false;
+  }
+}
+
+function extractComparableApprovalAnswer(rawInput: string | undefined): string {
+  if (rawInput === undefined) return "";
+  const trimmed = rawInput.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed === "string") return parsed;
+    const obj = asObject(parsed);
+    if (!obj) return trimmed;
+    if (typeof obj.answer === "string") return obj.answer;
+    if (typeof obj.choice === "string") return obj.choice;
+    if (typeof obj.selected === "string") return obj.selected;
+    if (typeof obj.text === "string") return obj.text;
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 export class AgentRunner {
   readonly mail: ReturnType<JobOperations["mail"]>;
   readonly work: ReturnType<JobOperations["work"]>;
@@ -712,6 +766,7 @@ export class AgentRunner {
   private readonly pendingBootstraps = new Map<string, PendingBootstrap>();
   private readonly liveSandboxSessions = new Set<string>();
   private readonly computerSetupLocks = new Map<string, PQueue>();
+  private readonly requestLocks = new Map<string, PQueue>();
   private readonly dirtySharedComputers = new Set<string>();
   private readonly pendingImports = new Map<string, Map<string, string>>();
   private readonly stagedBotKeys = new Set<string>();
@@ -3833,16 +3888,41 @@ export class AgentRunner {
     return { stagedFiles, attachmentPaths, allPublic, inlineImages, inlineTexts };
   }
 
-  async startChat(asker: string, input: StartJobInput) {
-    const accepted = this.start(asker, input);
-    await this.store.persist();
-    return accepted;
+  async withRequestLock<T>(asker: string, requestId: string | undefined, work: () => Promise<T>): Promise<T> {
+    if (!requestId) return work();
+    const key = JSON.stringify([this.city, asker, requestId]);
+    let result!: T;
+    await queueFor(this.requestLocks, key).add(async () => {
+      result = await work();
+    });
+    return result;
   }
 
-  async sayChat(asker: string, jobId: string, text: string, options: SayJobOptions = {}) {
-    const accepted = this.say(asker, jobId, text, options);
-    await this.store.persist();
-    return accepted;
+  async startChat(asker: string, input: StartJobInput): Promise<ReturnType<AgentRunner["start"]>> {
+    const reqId = resolveStartRequestId(input.requestId, input.id);
+    return this.withRequestLock(asker, reqId, async () => {
+      const accepted = this.start(asker, input);
+      await this.store.persist();
+      return accepted;
+    });
+  }
+
+  async sayChat(asker: string, jobId: string, text: string, options: SayJobOptions = {}): Promise<ReturnType<AgentRunner["say"]>> {
+    const reqId = cleanRequestId(options.requestId);
+    return this.withRequestLock(asker, reqId, async () => {
+      const accepted = this.say(asker, jobId, text, options);
+      await this.store.persist();
+      return accepted;
+    });
+  }
+
+  async approveChat(asker: string, input: ApproveJobInput): Promise<ReturnType<AgentRunner["approve"]>> {
+    const reqId = cleanRequestId(input.requestId);
+    return this.withRequestLock(asker, reqId, async () => {
+      const accepted = this.approve(asker, input);
+      await this.store.persist();
+      return accepted;
+    });
   }
 
   start(
@@ -3863,13 +3943,54 @@ export class AgentRunner {
   private acceptStart(asker: string, input: StartJobInput, bgTrigger?: BackgroundBotTrigger): ReturnType<AgentRunner["start"]> {
     const receivedAt = performance.now();
     this.assertEnabled();
+    const reqId = resolveStartRequestId(input.requestId, input.id);
     const ask = input.ask.trim();
-    if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
     const bot = input.bot?.trim() || undefined;
     const owner =
       bot || input.continueBot
         ? requirePersonalBotOwner(this.city, asker, input.owner, this.canUsePersonal)
         : resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
+    const payloadHash =
+      reqId !== undefined
+        ? hashCommandInput({
+            op: "start",
+            ask,
+            bot,
+            continueBot: input.continueBot,
+            owner,
+            role: input.role?.trim() || undefined,
+            profile: input.profile?.trim().toLowerCase() || undefined,
+            uses: input.uses ? [...input.uses] : undefined,
+            attachments: normalizeAttachmentsForHash(input.attachments),
+            fromJob: input.fromJob?.trim() || undefined,
+            fromCheckpoint: input.fromCheckpoint !== undefined ? Math.trunc(input.fromCheckpoint) : undefined,
+            slot: input.slot?.trim().toLowerCase() || undefined,
+            think: input.think,
+            maxSteps: input.maxSteps !== undefined ? Math.trunc(input.maxSteps) : undefined,
+          })
+        : undefined;
+    if (reqId !== undefined && payloadHash !== undefined) {
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      if (existingReceipt) {
+        if (existingReceipt.operation !== "start" || existingReceipt.payloadHash !== payloadHash) {
+          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        }
+        const existingJob = existingReceipt.jobId ? this.store.getJobInCity(this.city, existingReceipt.jobId) : undefined;
+        if (existingJob) {
+          this.requireAccessible(asker, existingJob.id);
+          return {
+            job: existingJob.id,
+            state: existingJob.state,
+            ...(existingJob.bot !== undefined ? { bot: existingJob.bot } : {}),
+            owner: existingJob.owner,
+            role: existingJob.role,
+            ...(existingJob.profile !== undefined ? { profile: existingJob.profile } : {}),
+          };
+        }
+        return JSON.parse(existingReceipt.responseJson) as ReturnType<AgentRunner["start"]>;
+      }
+    }
+    if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
     const assignment = this.assignments.prepare(bgTrigger);
     const directOwnerTurn = input.holder === undefined && input.cap === undefined;
     if (!directOwnerTurn && (!input.holder || !input.cap)) throw new SvcFailure("deny", "An authorized pass is required.");
@@ -3879,7 +4000,7 @@ export class AgentRunner {
         ? this.store.getOwnedJob(this.city, owner, botHead.homeJobId)
         : undefined;
     const deviceChat =
-      bot && !bgTrigger && !input.holder && !input.cap && input.role === "general" && input.plugins && input.uses && privateTurn(input.id);
+      bot && !bgTrigger && !input.holder && !input.cap && input.role === "general" && input.plugins && input.uses && privateTurn(reqId);
     const home =
       candidateHome && personalChat(candidateHome, this.city, owner, bot) && (!deviceChat || this.directBotJob(asker, candidateHome))
         ? candidateHome
@@ -3893,7 +4014,7 @@ export class AgentRunner {
       : readLive(this.limits.maxChars);
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
 
-    const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
+    const cleanClientId = reqId;
     if (
       groupTurn(cleanClientId) &&
       (!bot ||
@@ -3939,6 +4060,7 @@ export class AgentRunner {
       ...input,
       ...(project ? { projectContext: project } : {}),
       id: undefined,
+      requestId: undefined,
       uiLang: undefined,
       ask,
       owner,
@@ -4099,7 +4221,7 @@ export class AgentRunner {
           cap: resolvedCap ?? null,
           updatedAt: now,
         });
-        this.acceptSteer(
+        const steerEv = this.acceptSteer(
           homeJob,
           { ...message, uiLang: cleanUiLang },
           preparedAtts,
@@ -4107,8 +4229,9 @@ export class AgentRunner {
           input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
           bot,
           !directOwnerTurn || Boolean(bgTrigger),
+          reqId,
         );
-        return {
+        const response = {
           job: homeJob.id,
           state: homeJob.state,
           bot,
@@ -4116,6 +4239,20 @@ export class AgentRunner {
           role: nextRole,
           ...(nextProfile !== undefined ? { profile: nextProfile } : {}),
         };
+        if (reqId !== undefined && payloadHash !== undefined) {
+          this.store.saveReceipt({
+            city: this.city,
+            asker,
+            requestId: reqId,
+            operation: "start",
+            payloadHash,
+            jobId: homeJob.id,
+            eventSeq: steerEv.seq,
+            response,
+            createdAt: now,
+          });
+        }
+        return response;
       }
 
       this.store.updateJob(homeJob.id, {
@@ -4151,7 +4288,29 @@ export class AgentRunner {
           ...(profileId ? { profile: profileId } : {}),
         },
         now,
+        reqId,
       );
+      const response = {
+        job: homeJob.id,
+        state: "queued" as const,
+        bot,
+        owner: homeJob.owner,
+        role: nextRole,
+        ...(profileId ? { profile: profileId } : {}),
+      };
+      if (reqId !== undefined && payloadHash !== undefined) {
+        this.store.saveReceipt({
+          city: this.city,
+          asker,
+          requestId: reqId,
+          operation: "start",
+          payloadHash,
+          jobId: homeJob.id,
+          eventSeq: userEv.seq,
+          response,
+          createdAt: now,
+        });
+      }
       this.submit({
         jobId: homeJob.id,
         payer: asker,
@@ -4164,14 +4323,7 @@ export class AgentRunner {
         isResume: false,
         ...(bgTrigger ? { bgTriggers: [bgTrigger] } : {}),
       });
-      return {
-        job: homeJob.id,
-        state: "queued",
-        bot,
-        owner: homeJob.owner,
-        role: nextRole,
-        ...(profileId ? { profile: profileId } : {}),
-      };
+      return response;
     }
 
     this.assertCapacity(payer);
@@ -4186,6 +4338,7 @@ export class AgentRunner {
       digest,
       ...(replyMode === "messages" ? { replyMode } : {}),
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
+      ...(reqId !== undefined ? { requestId: reqId } : {}),
       ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
       ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
       role,
@@ -4267,7 +4420,7 @@ export class AgentRunner {
       });
     }
 
-    return {
+    const response = {
       job: job.id,
       state: job.state,
       ...(job.bot !== undefined ? { bot: job.bot } : {}),
@@ -4275,6 +4428,20 @@ export class AgentRunner {
       role: job.role,
       ...(job.profile !== undefined ? { profile: job.profile } : {}),
     };
+    if (reqId !== undefined && payloadHash !== undefined) {
+      this.store.saveReceipt({
+        city: this.city,
+        asker,
+        requestId: reqId,
+        operation: "start",
+        payloadHash,
+        jobId: job.id,
+        eventSeq: 1,
+        response,
+        createdAt,
+      });
+    }
+    return response;
   }
 
   say(asker: string, jobId: string, rawText: string, opts?: SayJobOptions): { readonly job: string; readonly state: AgentJobState } {
@@ -4284,6 +4451,26 @@ export class AgentRunner {
   private acceptSay(asker: string, jobId: string, rawText: string, opts?: SayJobOptions): ReturnType<AgentRunner["say"]> {
     const receivedAt = performance.now();
     this.assertEnabled();
+    const reqId = cleanRequestId(opts?.requestId);
+    const payloadHash =
+      reqId !== undefined
+        ? hashCommandInput({
+            op: "say",
+            job: jobId,
+            text: rawText,
+            attachments: normalizeAttachmentsForHash(opts?.attachments),
+          })
+        : undefined;
+    if (reqId !== undefined && payloadHash !== undefined) {
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      if (existingReceipt) {
+        if (existingReceipt.operation !== "say" || existingReceipt.payloadHash !== payloadHash) {
+          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        }
+        const currentJob = this.requireAccessible(asker, jobId);
+        return { job: currentJob.id, state: currentJob.state };
+      }
+    }
     const message = rawText.trim();
     if (!message) throw new SvcFailure("bad", "give non-empty text");
     if (message.length > readLive(this.limits.maxChars)) throw new SvcFailure("big", "Message too long.");
@@ -4404,7 +4591,7 @@ export class AgentRunner {
         }
         this.store.updateJob(job.id, { pending: { ...job.pending, input: JSON.stringify({ ...args, uploads }) }, updatedAt: now });
       }
-      this.acceptSteer(
+      const steerEv = this.acceptSteer(
         job,
         { ...parsedInput, uiLang: cleanUiLang },
         preparedAtts,
@@ -4412,8 +4599,23 @@ export class AgentRunner {
         access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
         undefined,
         Boolean(opts?.delegated),
+        reqId,
       );
-      return { job: job.id, state: job.state };
+      const response = { job: job.id, state: job.state };
+      if (reqId !== undefined && payloadHash !== undefined) {
+        this.store.saveReceipt({
+          city: this.city,
+          asker,
+          requestId: reqId,
+          operation: "say",
+          payloadHash,
+          jobId: job.id,
+          eventSeq: steerEv.seq,
+          response,
+          createdAt: now,
+        });
+      }
+      return response;
     }
 
     this.store.updateJob(job.id, {
@@ -4446,7 +4648,22 @@ export class AgentRunner {
         ...(resumeSeq !== undefined ? { resumeSeq } : {}),
       },
       now,
+      reqId,
     );
+    const response = { job: job.id, state: "queued" as const };
+    if (reqId !== undefined && payloadHash !== undefined) {
+      this.store.saveReceipt({
+        city: this.city,
+        asker,
+        requestId: reqId,
+        operation: "say",
+        payloadHash,
+        jobId: job.id,
+        eventSeq: userEv.seq,
+        response,
+        createdAt: now,
+      });
+    }
     const delegation = resumeSeq !== undefined ? currentDelegation(this.store.eventsAfter(job.id, 0)) : undefined;
     this.submit({
       jobId: job.id,
@@ -4466,7 +4683,7 @@ export class AgentRunner {
         !delegation && !opts?.delegated && resumeSeq !== undefined && asker === job.owner && !this.store.hasBackgroundOrigin(job.id),
       context,
     });
-    return { job: job.id, state: "queued" };
+    return response;
   }
 
   private mergeAttachments(jobId: string, files: ReturnType<AgentRunner["prepareAttachments"]>, busy: boolean) {
@@ -4499,7 +4716,8 @@ export class AgentRunner {
     reconfigure: boolean,
     bot?: string,
     delegated = false,
-  ) {
+    requestId?: string,
+  ): AgentEventRow {
     const active = this.active.get(job.id);
     const queued = this.retries.get(job.id)?.input;
     const input = queued ?? active?.source;
@@ -4515,8 +4733,9 @@ export class AgentRunner {
         ...(delegated ? { delegated: true } : {}),
       },
       now,
+      requestId,
     );
-    if (job.state === "waiting_approval" || !input) return;
+    if (job.state === "waiting_approval" || !input) return ev;
     input.hadSteer = true;
     if (input.directOwnerTurn && !delegated) input.steerRequest = { text: message.text, seq: ev.seq };
     if (!queued && active?.conv && !active.finishing) {
@@ -4537,6 +4756,7 @@ export class AgentRunner {
         input.pendingTexts.set(ev.seq, files.inlineTexts);
       }
     }
+    return ev;
   }
 
   private async stagePendingAttachments(job: AgentJobRow, signal: AbortSignal) {
@@ -4609,7 +4829,9 @@ export class AgentRunner {
     foreground?: boolean,
   ) {
     const settings = foreground === undefined ? undefined : this.conversationSettings(job);
-    const requestId = submissionKey(job.id, seq ?? job.taskId, draft.type);
+    const eventReqId = draft.type === "input" && seq !== undefined ? this.store.eventRequestId(job.id, seq) : undefined;
+    const requestId =
+      eventReqId !== undefined ? clientSubmissionKey(job.asker, eventReqId) : submissionKey(job.id, seq ?? job.taskId, draft.type);
     const digest = hashCommandInput({
       city: job.city,
       owner: job.owner,
@@ -4767,12 +4989,31 @@ export class AgentRunner {
     return result;
   }
 
+  private findPriorApprovalResolution(
+    jobId: string,
+    callId: string,
+  ): { readonly seq: number; readonly data: Record<string, unknown> } | undefined {
+    const events = this.store.eventsAfter(jobId, 0);
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i];
+      if (!ev) continue;
+      if (ev.kind === "approval_res") {
+        const data = asObject(JSON.parse(ev.data));
+        if (data?.callId === callId) return { seq: ev.seq, data };
+      } else if (ev.kind === "approval_req") {
+        const data = asObject(JSON.parse(ev.data));
+        if (data?.callId === callId) return undefined;
+      }
+    }
+    return undefined;
+  }
+
   private acceptApproval(
     asker: string,
     input: ApproveJobInput,
   ): {
     readonly result: ReturnType<AgentRunner["approve"]>;
-    readonly settled: {
+    readonly settled?: {
       readonly job: AgentJobRow;
       readonly callId: string;
       readonly resolution: {
@@ -4784,12 +5025,65 @@ export class AgentRunner {
     };
   } {
     this.assertEnabled();
+    const reqId = cleanRequestId(input.requestId);
+    const originalInput = input.input;
+    const decisionDigest = hashCommandInput({ allow: input.allow, input: originalInput ?? "" });
+    const payloadHash =
+      reqId !== undefined
+        ? hashCommandInput({
+            op: "approve",
+            job: input.job,
+            callId: input.callId,
+            allow: input.allow,
+            input: originalInput ?? "",
+          })
+        : undefined;
+    if (reqId !== undefined && payloadHash !== undefined) {
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      if (existingReceipt) {
+        if (existingReceipt.operation !== "approve" || existingReceipt.payloadHash !== payloadHash) {
+          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        }
+        const currentJob = this.requireAccessible(asker, input.job);
+        return { result: { job: currentJob.id, state: currentJob.state } };
+      }
+    }
     const job = this.requireAccessible(asker, input.job);
     const access = this.chatAccess(asker, job, input);
-    if (job.state !== "waiting_approval" || !job.pending) {
-      throw new SvcFailure("bad", "job is not waiting for approval");
-    }
-    if (job.pending.callId !== input.callId) {
+    if (job.state !== "waiting_approval" || !job.pending || job.pending.callId !== input.callId) {
+      const prior = this.findPriorApprovalResolution(job.id, input.callId);
+      if (prior) {
+        const matches =
+          typeof prior.data.decisionDigest === "string"
+            ? prior.data.decisionDigest === decisionDigest
+            : prior.data.allow === input.allow &&
+              Boolean(prior.data.skipped) === isSkipApprovalDecision(input.allow, originalInput) &&
+              (typeof prior.data.answer === "string"
+                ? prior.data.answer === extractComparableApprovalAnswer(originalInput)
+                : (originalInput ?? "") === "");
+        if (matches) {
+          if (reqId !== undefined && payloadHash !== undefined) {
+            const result = { job: job.id, state: job.state };
+            this.store.saveReceipt({
+              city: this.city,
+              asker,
+              requestId: reqId,
+              operation: "approve",
+              payloadHash,
+              jobId: job.id,
+              eventSeq: prior.seq,
+              response: result,
+              createdAt: this.now(),
+            });
+            return { result };
+          }
+        } else {
+          throw new SvcFailure("conflict", "Approval already resolved with different arguments; job is not waiting for approval.");
+        }
+      }
+      if (job.state !== "waiting_approval" || !job.pending) {
+        throw new SvcFailure("bad", "job is not waiting for approval");
+      }
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
     }
 
@@ -4837,13 +5131,28 @@ export class AgentRunner {
     }
     if (skip) {
       if (job.asker !== asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
-      this.store.appendEvent(
+      const now = this.now();
+      const skipEv = this.store.appendEvent(
         job.id,
         "approval_res",
-        { callId: input.callId, tool: job.pending.tool, allow: false, skipped: true },
-        this.now(),
+        { callId: input.callId, tool: job.pending.tool, allow: false, skipped: true, decisionDigest },
+        now,
+        reqId,
       );
       const stopped = this.cancelJob(job, asker, true);
+      if (reqId !== undefined && payloadHash !== undefined) {
+        this.store.saveReceipt({
+          city: this.city,
+          asker,
+          requestId: reqId,
+          operation: "approve",
+          payloadHash,
+          jobId: job.id,
+          eventSeq: skipEv.seq,
+          response: stopped,
+          createdAt: now,
+        });
+      }
       return {
         result: stopped,
         settled: {
@@ -4938,7 +5247,7 @@ export class AgentRunner {
     this.checkBudget(job.payer);
 
     const now = this.now();
-    this.store.appendEvent(
+    const approvalEv = this.store.appendEvent(
       job.id,
       "approval_res",
       {
@@ -4946,12 +5255,14 @@ export class AgentRunner {
         tool: job.pending.tool,
         allow: input.allow,
         approver: asker,
+        decisionDigest,
         ...(extractedAnswer !== undefined ? { answer: extractedAnswer } : {}),
         ...(ready ? { ready } : {}),
         ...(revision ? { revised: true } : {}),
         ...(input.delegated ? { delegated: true } : {}),
       },
       now,
+      reqId,
     );
     this.store.updateJob(job.id, {
       ...access,
@@ -4969,9 +5280,23 @@ export class AgentRunner {
       if (approved.approvalWake?.decision.stale) throw new SvcFailure("conflict", "The conversation changed. Review this memory again.");
       applyMemoryChange(this.store, { city: this.city, owner: job.owner, bot: job.bot }, parseToolArgs(job.pending.input), job.id, now);
     }
+    const result = { job: job.id, state: "queued" as const };
+    if (reqId !== undefined && payloadHash !== undefined) {
+      this.store.saveReceipt({
+        city: this.city,
+        asker,
+        requestId: reqId,
+        operation: "approve",
+        payloadHash,
+        jobId: job.id,
+        eventSeq: approvalEv.seq,
+        response: result,
+        createdAt: now,
+      });
+    }
     this.submit(approved);
     return {
-      result: { job: job.id, state: "queued" },
+      result,
       settled: {
         job,
         callId: input.callId,
@@ -4989,18 +5314,51 @@ export class AgentRunner {
     if (job) this.cancelJob(job);
   }
 
-  async stopChat(asker: string, jobId: string) {
-    const stopped = this.stop(asker, jobId);
-    await Promise.all([this.pendingAborts.get(jobId), this.store.persist()]);
-    return stopped;
+  async stopChat(asker: string, jobId: string, requestId?: string): Promise<ReturnType<AgentRunner["stop"]>> {
+    const reqId = cleanRequestId(requestId);
+    return this.withRequestLock(asker, reqId, async () => {
+      const stopped = this.stop(asker, jobId, reqId);
+      await Promise.all([this.pendingAborts.get(jobId), this.store.persist()]);
+      return stopped;
+    });
   }
 
-  stop(asker: string, jobId: string): { readonly job: string; readonly state: AgentJobState } {
-    const job = this.requireAccessible(asker, jobId);
-    if (job.owner === this.city && job.asker !== asker && !this.isCoordinator(asker)) {
-      throw new SvcFailure("deny", "Start your own session with this assistant.");
-    }
-    return this.cancelJob(job, asker);
+  stop(asker: string, jobId: string, rawRequestId?: string): { readonly job: string; readonly state: AgentJobState } {
+    const reqId = cleanRequestId(rawRequestId);
+    const payloadHash = reqId !== undefined ? hashCommandInput({ op: "stop", job: jobId }) : undefined;
+    return this.store.transaction(() => {
+      if (reqId !== undefined && payloadHash !== undefined) {
+        const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+        if (existingReceipt) {
+          if (existingReceipt.operation !== "stop" || existingReceipt.payloadHash !== payloadHash) {
+            throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+          }
+          const currentJob = this.requireAccessible(asker, jobId);
+          if (currentJob.owner === this.city && currentJob.asker !== asker && !this.isCoordinator(asker)) {
+            throw new SvcFailure("deny", "Start your own session with this assistant.");
+          }
+          return { job: currentJob.id, state: currentJob.state };
+        }
+      }
+      const job = this.requireAccessible(asker, jobId);
+      if (job.owner === this.city && job.asker !== asker && !this.isCoordinator(asker)) {
+        throw new SvcFailure("deny", "Start your own session with this assistant.");
+      }
+      const result = this.cancelJob(job, asker);
+      if (reqId !== undefined && payloadHash !== undefined) {
+        this.store.saveReceipt({
+          city: this.city,
+          asker,
+          requestId: reqId,
+          operation: "stop",
+          payloadHash,
+          jobId: job.id,
+          response: result,
+          createdAt: this.now(),
+        });
+      }
+      return result;
+    });
   }
 
   private cancelJob(
@@ -5112,7 +5470,40 @@ export class AgentRunner {
     readonly state: AgentJobState;
     readonly restoredSeq: number;
   }> {
+    const reqId = cleanRequestId(input.requestId);
+    return this.withRequestLock(asker, reqId, async () => this.executeRestore(asker, input, reqId));
+  }
+
+  private async executeRestore(
+    asker: string,
+    input: RestoreJobInput,
+    reqId: string | undefined,
+  ): Promise<{
+    readonly job: string;
+    readonly state: AgentJobState;
+    readonly restoredSeq: number;
+  }> {
     this.assertEnabled();
+    const seq = Math.trunc(input.seq);
+    const payloadHash =
+      reqId !== undefined
+        ? hashCommandInput({
+            op: "restore",
+            job: input.job,
+            seq,
+            ask: input.ask ?? "",
+          })
+        : undefined;
+    if (reqId !== undefined && payloadHash !== undefined) {
+      const existingReceipt = this.store.getReceipt(this.city, asker, reqId);
+      if (existingReceipt) {
+        if (existingReceipt.operation !== "restore" || existingReceipt.payloadHash !== payloadHash) {
+          throw new SvcFailure("conflict", "Request ID conflict: already used with different arguments.");
+        }
+        const currentJob = this.requireAccessible(asker, input.job);
+        return { job: currentJob.id, state: currentJob.state, restoredSeq: existingReceipt.restoredSeq ?? seq };
+      }
+    }
     const stored = this.requireAccessible(asker, input.job);
     this.assignments.checkContinuation(stored, "restore");
     const access = this.chatAccess(asker, stored, input);
@@ -5122,7 +5513,6 @@ export class AgentRunner {
     if (job.state === "running" || job.state === "queued" || job.state === "waiting_approval") {
       throw new SvcFailure("busy", "stop the running job before restoring a checkpoint");
     }
-    const seq = Math.trunc(input.seq);
     if (!Number.isSafeInteger(seq) || seq < 1) {
       throw new SvcFailure("bad", "checkpoint seq must be a positive integer");
     }
@@ -5186,6 +5576,7 @@ export class AgentRunner {
     const now = this.now();
     const completed = Boolean(snap?.textRef || snap?.text?.trim());
     const state = followUpAsk ? "queued" : completed ? "done" : "stopped";
+    const result = { job: job.id, state: state as AgentJobState, restoredSeq: seq };
     const followUp = this.store.transaction(() => {
       if (fork) this.store.bindConversation(job.id, Number(fork.id), now);
       this.store.selectWorkspace(job.id, seq);
@@ -5207,7 +5598,22 @@ export class AgentRunner {
         updatedAt: now,
       });
       this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
-      if (followUpAsk) return this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
+      const userEv = followUpAsk ? this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now, reqId) : undefined;
+      if (reqId !== undefined && payloadHash !== undefined) {
+        this.store.saveReceipt({
+          city: this.city,
+          asker,
+          requestId: reqId,
+          operation: "restore",
+          payloadHash,
+          jobId: job.id,
+          ...(userEv ? { eventSeq: userEv.seq } : {}),
+          restoredSeq: seq,
+          response: result,
+          createdAt: now,
+        });
+      }
+      return userEv;
     });
     if (fork) this.convToJob.set(Number(fork.id), job.id);
     this.pendingBootstraps.delete(job.id);
@@ -5221,7 +5627,7 @@ export class AgentRunner {
         isResume: false,
       });
     await this.store.persist();
-    return { job: job.id, state, restoredSeq: seq };
+    return result;
   }
 
   async refreshBotWorkspaces(owner: string, bot: string): Promise<void> {
@@ -6000,6 +6406,7 @@ export class AgentRunner {
       this.transfers?.revokeJob(jobId);
     }
     this.computerSetupLocks.clear();
+    this.requestLocks.clear();
     this.dirtySharedComputers.clear();
     this.pendingImports.clear();
     this.stagedBotKeys.clear();

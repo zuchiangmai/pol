@@ -8,7 +8,7 @@ import { beginPractice } from "./practice.ts";
 import { isPersonalBotOwner, requirePersonalBotOwner } from "./roles.ts";
 import { skillReference } from "./skill-catalog.ts";
 import { reviewSkill } from "./skill-review.ts";
-import type { AgentJobRow } from "./store.ts";
+import { type AgentJobRow, cleanRequestId } from "./store.ts";
 import type { AgentTool } from "./tools.ts";
 import { personalChat } from "./turn-context.ts";
 
@@ -180,91 +180,145 @@ export function createMail(host: WorkHost, work: CityWorkService) {
     };
     return () => host.submit(job, evidence);
   }
-  function act(owner: string, input: Action) {
-    return change(owner, input);
+  function act(owner: string, input: Action): AgentMail {
+    const reqId = cleanRequestId(input.requestId);
+    const payloadHash =
+      reqId !== undefined
+        ? hashCommandInput({
+            op: "mail-act",
+            action: input.action,
+            id: input.id ?? "",
+            to: input.to ?? "",
+            kind: input.kind ?? "",
+            text: input.text ?? "",
+            bot: input.bot ?? "",
+          })
+        : undefined;
+    return change(
+      owner,
+      input,
+      undefined,
+      reqId !== undefined && payloadHash !== undefined ? { requestId: reqId, payloadHash } : undefined,
+    );
   }
-  function change(owner: string, input: Action, originJob?: string) {
+  function change(
+    owner: string,
+    input: Action,
+    originJob?: string,
+    receiptSpec?: { readonly requestId: string; readonly payloadHash: string },
+  ): AgentMail {
     const draft = !!originJob;
     requireOwner(owner);
     let next: (() => void) | undefined;
-    const saved = store.transaction(() => {
+    const outcome = store.transaction(() => {
+      if (receiptSpec) {
+        const existingReceipt = store.getReceipt(city, owner, receiptSpec.requestId);
+        if (existingReceipt) {
+          if (existingReceipt.operation !== "mail-act" || existingReceipt.payloadHash !== receiptSpec.payloadHash) {
+            throw new SvcFailure("conflict", "Request ID already used with different arguments.");
+          }
+          const parsed = JSON.parse(existingReceipt.responseJson) as { item?: AgentMail };
+          const cachedItem = parsed.item;
+          if (cachedItem?.id) {
+            const live = mail.read(city, owner, cachedItem.id);
+            if (live) return { kind: "cached" as const, item: view(owner, live) };
+          }
+          if (cachedItem) return { kind: "cached" as const, item: cachedItem };
+        }
+      }
       const { action } = input;
       const at = now();
-      if (action === "send") {
-        const to = field(input.to, 256);
-        const requestId = field(input.requestId, 256);
-        const text = field(input.text);
-        const kind = field(input.kind, 16);
-        if (!kinds.includes(kind) || (input.bot && (to !== owner || kind === "notice")) || (to === owner && !input.bot)) throw invalid();
-        const id = hashCommandInput({ city, owner, requestId, draft });
-        const digest = hashCommandInput({ to, kind, text, bot: input.bot ?? "" });
-        const prior = mail.read(city, owner, id);
-        if (prior) {
-          if (prior.digest !== digest) throw stale();
-          return prior;
+      const applyAction = (): Letter => {
+        if (action === "send") {
+          const to = field(input.to, 256);
+          const requestId = field(input.requestId, 256);
+          const text = field(input.text);
+          const kind = field(input.kind, 16);
+          if (!kinds.includes(kind) || (input.bot && (to !== owner || kind === "notice")) || (to === owner && !input.bot)) throw invalid();
+          const id = hashCommandInput({ city, owner, requestId, draft });
+          const digest = hashCommandInput({ to, kind, text, bot: input.bot ?? "" });
+          const prior = mail.read(city, owner, id);
+          if (prior) {
+            if (prior.digest !== digest) throw stale();
+            return prior;
+          }
+          const origin = binding(owner);
+          const target = binding(to, input.bot);
+          if (!origin || !target) throw denied();
+          const m: Letter = {
+            city,
+            id,
+            from: owner,
+            to,
+            kind,
+            text,
+            state: draft ? "draft" : kind === "notice" ? "sent" : "pending",
+            job: "",
+            bot: input.bot ?? "",
+            ...(originJob ? { originJob } : {}),
+            reply: "",
+            createdAt: at,
+            updatedAt: at,
+            digest,
+            origin,
+            target,
+            delivered: !draft,
+          };
+          if (!draft) checkLimit(m);
+          if (to === owner && !draft) next = dispatch(m, input.bot);
+          mail.save(m);
+          return m;
         }
-        const origin = binding(owner);
-        const target = binding(to, input.bot);
-        if (!origin || !target) throw denied();
-        const m: Letter = {
-          city,
-          id,
-          from: owner,
-          to,
-          kind,
-          text,
-          state: draft ? "draft" : kind === "notice" ? "sent" : "pending",
-          job: "",
-          bot: input.bot ?? "",
-          ...(originJob ? { originJob } : {}),
-          reply: "",
-          createdAt: at,
-          updatedAt: at,
-          digest,
-          origin,
-          target,
-          delivered: !draft,
-        };
-        if (!draft) checkLimit(m);
-        if (to === owner && !draft) next = dispatch(m, input.bot);
+        const m = read(owner, field(input.id, 128));
+        const sender = owner === m.from;
+        const recipient = owner === m.to;
+        const state = view(owner, m).state;
+        if ((sender && action === "withdraw") || (recipient && action === "decline")) {
+          const end = action === "withdraw" ? "withdrawn" : "declined";
+          if (m.state === end) return m;
+          if (!["draft", "pending", "running", "ready"].includes(state)) throw stale();
+          const job = jobFor(m);
+          if (job && (job.state === "running" || job.state === "queued")) next = () => host.stop(job);
+          m.state = end;
+        } else if (sender && action === "approve") {
+          if (m.delivered) return m;
+          if (state !== "draft") throw stale();
+          checkLimit(m);
+          m.delivered = true;
+          m.state = m.kind === "notice" ? "sent" : "pending";
+          if (m.from === m.to) next = dispatch(m, m.bot);
+        } else if (recipient && action === "accept") {
+          if (m.job && (!input.bot || m.bot === input.bot)) return m;
+          if (state !== "pending") throw stale();
+          next = dispatch(m, input.bot);
+        } else if (recipient && action === "reply" && !sender) {
+          const reply = field(input.text, 16000);
+          if (m.state === "replied" && m.reply === reply) return m;
+          if (state !== "ready") throw stale();
+          m.state = "replied";
+          m.reply = reply;
+        } else throw denied();
+        m.updatedAt = at;
         mail.save(m);
         return m;
+      };
+      const saved = applyAction();
+      const item = view(owner, saved);
+      if (receiptSpec) {
+        store.saveReceipt({
+          city,
+          asker: owner,
+          requestId: receiptSpec.requestId,
+          operation: "mail-act",
+          payloadHash: receiptSpec.payloadHash,
+          response: { item },
+          createdAt: at,
+        });
       }
-      const m = read(owner, field(input.id, 128));
-      const sender = owner === m.from;
-      const recipient = owner === m.to;
-      const state = view(owner, m).state;
-      if ((sender && action === "withdraw") || (recipient && action === "decline")) {
-        const end = action === "withdraw" ? "withdrawn" : "declined";
-        if (m.state === end) return m;
-        if (!["draft", "pending", "running", "ready"].includes(state)) throw stale();
-        const job = jobFor(m);
-        if (job && (job.state === "running" || job.state === "queued")) next = () => host.stop(job);
-        m.state = end;
-      } else if (sender && action === "approve") {
-        if (m.delivered) return m;
-        if (state !== "draft") throw stale();
-        checkLimit(m);
-        m.delivered = true;
-        m.state = m.kind === "notice" ? "sent" : "pending";
-        if (m.from === m.to) next = dispatch(m, m.bot);
-      } else if (recipient && action === "accept") {
-        if (m.job && (!input.bot || m.bot === input.bot)) return m;
-        if (state !== "pending") throw stale();
-        next = dispatch(m, input.bot);
-      } else if (recipient && action === "reply" && !sender) {
-        const reply = field(input.text, 16000);
-        if (m.state === "replied" && m.reply === reply) return m;
-        if (state !== "ready") throw stale();
-        m.state = "replied";
-        m.reply = reply;
-      } else throw denied();
-      m.updatedAt = at;
-      mail.save(m);
-      return m;
+      return { kind: "saved" as const, item };
     });
-    next?.();
-    return view(owner, saved);
+    if (outcome.kind === "saved") next?.();
+    return outcome.item;
   }
   function tool(job: AgentJobRow, callId: string, input: Record<string, unknown>) {
     const owner = job.owner;

@@ -169,6 +169,46 @@ export interface AgentEventRow {
   readonly kind: AgentEventKind;
   readonly data: string;
   readonly at: number;
+  readonly requestId?: string;
+}
+
+export type AgentReceiptOperation = "start" | "say" | "approve" | "stop" | "restore" | "mail-act";
+
+export interface AgentReceiptRow {
+  readonly city: string;
+  readonly asker: string;
+  readonly requestId: string;
+  readonly operation: AgentReceiptOperation;
+  readonly payloadHash: string;
+  readonly jobId?: string;
+  readonly eventSeq?: number;
+  readonly restoredSeq?: number;
+  readonly responseJson: string;
+  readonly createdAt: number;
+}
+
+export interface SaveReceiptInput {
+  readonly city: string;
+  readonly asker: string;
+  readonly requestId: string;
+  readonly operation: AgentReceiptOperation;
+  readonly payloadHash: string;
+  readonly jobId?: string;
+  readonly eventSeq?: number;
+  readonly restoredSeq?: number;
+  readonly response: unknown;
+  readonly createdAt: number;
+}
+
+export function cleanRequestId(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string") throw new SvcFailure("bad", "Invalid requestId.");
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 256 || trimmed.includes("\u0000")) {
+    throw new SvcFailure("bad", "Invalid requestId.");
+  }
+  return trimmed;
 }
 
 export interface CreateJobInput {
@@ -189,6 +229,7 @@ export interface CreateJobInput {
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly clientId?: string;
+  readonly requestId?: string;
   readonly ask: string;
   readonly slot: string;
   readonly think: boolean;
@@ -683,7 +724,43 @@ const SCHEMA = `
     reply_to_message_id text,
     updated_at          integer not null
   ) strict;
+
+  create table if not exists agent_receipts (
+    city          text not null,
+    asker         text not null,
+    request_id    text not null,
+    operation     text not null,
+    payload_hash  text not null,
+    job_id        text,
+    event_seq     integer,
+    restored_seq  integer,
+    response_json text not null,
+    created_at    integer not null,
+    primary key (city, asker, request_id)
+  ) strict;
+  create index if not exists agent_receipts_created on agent_receipts(created_at);
+  create index if not exists agent_receipts_job on agent_receipts(city, job_id);
 `;
+
+function isReceiptOperation(raw: unknown): raw is AgentReceiptOperation {
+  return raw === "start" || raw === "say" || raw === "approve" || raw === "stop" || raw === "restore" || raw === "mail-act";
+}
+
+function rowToReceipt(row: Record<string, unknown>): AgentReceiptRow {
+  const operation = isReceiptOperation(row.operation) ? row.operation : "start";
+  return {
+    city: String(row.city),
+    asker: String(row.asker),
+    requestId: String(row.request_id),
+    operation,
+    payloadHash: String(row.payload_hash),
+    ...(typeof row.job_id === "string" && row.job_id !== "" ? { jobId: row.job_id } : {}),
+    ...(typeof row.event_seq === "number" ? { eventSeq: row.event_seq } : {}),
+    ...(typeof row.restored_seq === "number" ? { restoredSeq: row.restored_seq } : {}),
+    responseJson: String(row.response_json),
+    createdAt: Number(row.created_at),
+  };
+}
 
 export function parsePending(raw: string | null): PendingApproval | undefined {
   if (!raw) return undefined;
@@ -1186,7 +1263,7 @@ export class AgentStore {
       const ownerDid = input.owner?.trim() || input.asker;
       const payerDid = input.payer?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
-      const { digest: _, now, ...fields } = input;
+      const { digest: _, requestId, now, ...fields } = input;
       const job: AgentJobRow = structuredClone({
         ...fields,
         ...jobFields(fields),
@@ -1213,7 +1290,7 @@ export class AgentStore {
       });
       for (const [key, value] of Object.entries(job)) if (value == null) Reflect.deleteProperty(job, key);
       this.controls.edit(id).job = job;
-      this.appendEvent(id, "user", { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot }, now);
+      this.appendEvent(id, "user", { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot }, now, requestId);
       return { job: structuredClone(job), created: true };
     });
   }
@@ -1235,6 +1312,66 @@ export class AgentStore {
     if (digest !== undefined && request.digest !== undefined && request.digest !== digest)
       throw new SvcFailure("conflict", "Request ID conflict.");
     return this.getJobInCity(city, request.id);
+  }
+
+  findLegacyClientReceipt(
+    city: string,
+    asker: string,
+    clientId: string,
+  ): { readonly job: AgentJobRow; readonly createdAt: number } | undefined {
+    if (!this.db.isOpen) return undefined;
+    const request = this.controls.request(city, asker, clientId);
+    if (!request) return undefined;
+    const job = this.getJobInCity(city, request.id);
+    if (!job) return undefined;
+    return { job, createdAt: request.createdAt };
+  }
+
+  getReceipt(city: string, asker: string, requestId: string): AgentReceiptRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const clean = cleanRequestId(requestId);
+    if (!clean) return undefined;
+    const row = this.db.prepare("select * from agent_receipts where city = ? and asker = ? and request_id = ?").get(city, asker, clean) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToReceipt(row) : undefined;
+  }
+
+  saveReceipt(input: SaveReceiptInput): AgentReceiptRow {
+    const clean = cleanRequestId(input.requestId);
+    if (!clean) throw new SvcFailure("bad", "Invalid requestId.");
+    const responseJson = JSON.stringify(input.response);
+    const createdAt = Math.trunc(input.createdAt);
+    return this.transaction(() => {
+      const existing = this.getReceipt(input.city, input.asker, clean);
+      if (existing) {
+        if (existing.operation !== input.operation || existing.payloadHash !== input.payloadHash) {
+          throw new SvcFailure("conflict", "Request ID already used with different arguments.");
+        }
+        return existing;
+      }
+      this.db
+        .prepare(
+          `insert into agent_receipts (
+            city, asker, request_id, operation, payload_hash, job_id, event_seq, restored_seq, response_json, created_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.city,
+          input.asker,
+          clean,
+          input.operation,
+          input.payloadHash,
+          input.jobId ?? null,
+          input.eventSeq !== undefined ? Math.trunc(input.eventSeq) : null,
+          input.restoredSeq !== undefined ? Math.trunc(input.restoredSeq) : null,
+          responseJson,
+          createdAt,
+        );
+      const saved = this.getReceipt(input.city, input.asker, clean);
+      if (!saved) throw new Error("failed to save agent receipt");
+      return saved;
+    });
   }
 
   maxEventSeq(jobId: string): number {
@@ -1402,12 +1539,26 @@ export class AgentStore {
     return structuredClone(this.controls.get(jobId)?.checkpoints.find((row) => row.seq === seq)?.state);
   }
 
-  appendEvent(jobId: string, kind: AgentEventKind, payload: unknown, at: number): AgentEventRow {
-    if (!this.db.isOpen) return { seq: 0, kind, data: JSON.stringify(payload), at };
+  appendEvent(jobId: string, kind: AgentEventKind, payload: unknown, at: number, requestId?: string): AgentEventRow {
+    if (!this.db.isOpen) {
+      return {
+        seq: 0,
+        kind,
+        data: JSON.stringify(payload),
+        at,
+        ...(requestId !== undefined ? { requestId } : {}),
+      };
+    }
     return this.transaction(() => {
-      const event = this.controls.append(jobId, kind, payload, at);
+      const event = this.controls.append(jobId, kind, payload, at, requestId);
       return event;
     });
+  }
+
+  eventRequestId(jobId: string, seq: number): string | undefined {
+    if (!this.db.isOpen || seq < 1) return undefined;
+    const row = this.controls.events(jobId, seq - 1)[0];
+    return row?.seq === seq ? row.requestId : undefined;
   }
 
   recapsForChat(parent: AgentJobRow, id?: string) {
