@@ -2673,7 +2673,22 @@
   "1gdjgxta0g8": "WHOOP conectado",
   "0l9nxg05a8q": "Conectando ao WHOOP…",
   "2c2usupv3kb": "Saúde",
-  "0u8eechei5g": "Saúde"
+  "0u8eechei5g": "Saúde",
+  "1yzqd728usg": "Cintura (opcional)",
+  "0fxiq5vakdm": "Insira um número inteiro de {lo, number} a {hi, number}.",
+  "1rosz1hqwff": "Meça 1 cm acima do umbigo, após expirar normalmente. Necessário para calcular a gordura visceral (VAT).",
+  "0f99jp393t1": "Usar {n, number} cm de {date}",
+  "0wjy5yhpha1": "Sua cintura pode ter mudado. Meça de novo primeiro.",
+  "0rpf69q1rpl": "Editar dados",
+  "21aazfsvc0g": "Cintura enviada: {n, number} cm",
+  "1ywx6nd52fd": "Para mudar, pare de esperar e comece o teste de novo.",
+  "0j9srjncz4t": "Aumentado",
+  "2gogo2ru4bx": "Gordura visceral {v} L, {level}. Normal até {from} L, alta a partir de {high} L.",
+  "09ld8o1enl4": "Gordura visceral {v} L. Normal até {from} L, alta a partir de {high} L.",
+  "0k4vyn6oyfx": "Desta vez não foi possível calcular a gordura visceral.",
+  "1qkqlxbfgge": "Insira sua cintura na próxima medição para obtê-la.",
+  "1x6mow0d7ph": "Cintura desta vez: {n, number} cm",
+  "0o9utuaeoea": "Quando você faz o teste no SECA mBCA, a nuvem da seca recebe seu mês de nascimento, seu sexo, sua etnia, sua cintura (só se você a informar) e a medição, mas não seu nome."
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

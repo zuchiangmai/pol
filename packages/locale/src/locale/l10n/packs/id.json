@@ -2672,7 +2672,22 @@
   "1gdjgxta0g8": "WHOOP terhubung",
   "0l9nxg05a8q": "Menghubungkan ke WHOOP…",
   "2c2usupv3kb": "Kesehatan",
-  "0u8eechei5g": "Kesehatan"
+  "0u8eechei5g": "Kesehatan",
+  "1yzqd728usg": "Lingkar pinggang (opsional)",
+  "0fxiq5vakdm": "Masukkan bilangan bulat dari {lo, number} sampai {hi, number}.",
+  "1rosz1hqwff": "Ukur 1 cm di atas pusar, setelah membuang napas secara normal. Diperlukan untuk menghitung lemak viseral (VAT).",
+  "0f99jp393t1": "Pakai {n, number} cm dari {date}",
+  "0wjy5yhpha1": "Lingkar pinggang mungkin sudah berubah. Ukur ulang dulu.",
+  "0rpf69q1rpl": "Ubah data",
+  "21aazfsvc0g": "Lingkar pinggang terkirim: {n, number} cm",
+  "1ywx6nd52fd": "Untuk mengubahnya, berhenti menunggu, lalu mulai tes lagi.",
+  "0j9srjncz4t": "Meningkat",
+  "2gogo2ru4bx": "Lemak viseral {v} L, {level}. Normal sampai {from} L, tinggi mulai {high} L.",
+  "09ld8o1enl4": "Lemak viseral {v} L. Normal sampai {from} L, tinggi mulai {high} L.",
+  "0k4vyn6oyfx": "Lemak viseral tidak dapat dihitung kali ini.",
+  "1qkqlxbfgge": "Masukkan lingkar pinggang saat pengukuran berikutnya untuk mendapatkannya.",
+  "1x6mow0d7ph": "Lingkar pinggang kali ini: {n, number} cm",
+  "0o9utuaeoea": "Saat Anda tes di SECA mBCA, cloud seca menerima bulan lahir, jenis kelamin, etnis, lingkar pinggang (hanya jika Anda mengisinya), dan hasil ukur, tetapi tidak nama Anda."
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

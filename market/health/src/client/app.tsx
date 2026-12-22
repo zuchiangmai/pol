@@ -449,7 +449,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     );
   } else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
-  else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
+  else if (sub === "seca")
+    page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} sentFor={deps.seca.sentFor} />;
   else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
   else if (sub === "bike")
     page = <BikePage deps={deps} rides={ready ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;

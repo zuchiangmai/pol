@@ -2673,7 +2673,22 @@
   "1gdjgxta0g8": "WHOOP conectado",
   "0l9nxg05a8q": "Conectando con WHOOP…",
   "2c2usupv3kb": "Salud",
-  "0u8eechei5g": "Salud"
+  "0u8eechei5g": "Salud",
+  "1yzqd728usg": "Cintura (opcional)",
+  "0fxiq5vakdm": "Introduce un número entero entre {lo, number} y {hi, number}.",
+  "1rosz1hqwff": "Mide 1 cm por encima del ombligo, tras una espiración normal. Se necesita para calcular la grasa visceral (VAT).",
+  "0f99jp393t1": "Usar {n, number} cm del {date}",
+  "0wjy5yhpha1": "Tu cintura puede haber cambiado. Mídela de nuevo antes.",
+  "0rpf69q1rpl": "Editar datos",
+  "21aazfsvc0g": "Cintura enviada: {n, number} cm",
+  "1ywx6nd52fd": "Para cambiarla, deja de esperar y vuelve a iniciar la prueba.",
+  "0j9srjncz4t": "Elevado",
+  "2gogo2ru4bx": "Grasa visceral {v} L, {level}. Normal hasta {from} L, alta desde {high} L.",
+  "09ld8o1enl4": "Grasa visceral {v} L. Normal hasta {from} L, alta desde {high} L.",
+  "0k4vyn6oyfx": "Esta vez no se pudo calcular la grasa visceral.",
+  "1qkqlxbfgge": "Introduce tu cintura la próxima vez que midas para obtenerla.",
+  "1x6mow0d7ph": "Cintura esta vez: {n, number} cm",
+  "0o9utuaeoea": "Cuando te mides en el SECA mBCA, la nube de seca recibe tu mes de nacimiento, tu sexo, tu etnia, tu cintura (solo si la introduces) y la medición, pero no tu nombre."
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

@@ -7983,6 +7983,51 @@
     },
     {
       "s": "Compared with a lab test, this result is usually within 10–15%, and sometimes more than 20% off."
+    },
+    {
+      "s": "Waist (optional)"
+    },
+    {
+      "s": "Enter a whole number from {lo, number} to {hi, number}."
+    },
+    {
+      "s": "Measure 1 cm above the navel, after a normal breath out. Needed to work out visceral fat (VAT)."
+    },
+    {
+      "s": "Use {n, number} cm from {date}"
+    },
+    {
+      "s": "Your waist may have changed. Measure it again first."
+    },
+    {
+      "s": "Edit details"
+    },
+    {
+      "s": "Waist sent: {n, number} cm"
+    },
+    {
+      "s": "To change it, stop waiting, then start the test again."
+    },
+    {
+      "s": "Increased"
+    },
+    {
+      "s": "Visceral fat {v} L, {level}. Normal up to {from} L, high from {high} L."
+    },
+    {
+      "s": "Visceral fat {v} L. Normal up to {from} L, high from {high} L."
+    },
+    {
+      "s": "Visceral fat couldn’t be worked out this time."
+    },
+    {
+      "s": "Enter your waist next time you measure to get it."
+    },
+    {
+      "s": "Waist this time: {n, number} cm"
+    },
+    {
+      "s": "When you test on the SECA mBCA, seca’s cloud receives your birth month, your sex, your ethnicity, your waist (only if you enter it) and the measurement, but not your name."
     }
   ],
   "hall": [

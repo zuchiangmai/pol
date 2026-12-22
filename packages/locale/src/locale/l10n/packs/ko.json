@@ -2673,7 +2673,22 @@
   "1gdjgxta0g8": "WHOOP 연결됨",
   "0l9nxg05a8q": "WHOOP에 연결하는 중…",
   "2c2usupv3kb": "건강",
-  "0u8eechei5g": "건강"
+  "0u8eechei5g": "건강",
+  "1yzqd728usg": "허리둘레(선택)",
+  "0fxiq5vakdm": "{lo, number}~{hi, number} 사이의 정수를 입력하세요.",
+  "1rosz1hqwff": "배꼽 1 cm 위에서, 숨을 평소처럼 내쉰 뒤 재세요. 내장지방(VAT) 계산에 필요합니다.",
+  "0f99jp393t1": "{date}의 {n, number} cm 사용",
+  "0wjy5yhpha1": "허리둘레가 달라졌을 수 있습니다. 먼저 다시 재세요.",
+  "0rpf69q1rpl": "정보 수정",
+  "21aazfsvc0g": "보낸 허리둘레: {n, number} cm",
+  "1ywx6nd52fd": "바꾸려면 대기를 멈춘 뒤 검사를 다시 시작하세요.",
+  "0j9srjncz4t": "증가",
+  "2gogo2ru4bx": "내장지방 {v} L, {level}. {from} L까지 정상, {high} L부터 높음.",
+  "09ld8o1enl4": "내장지방 {v} L. {from} L까지 정상, {high} L부터 높음.",
+  "0k4vyn6oyfx": "이번에는 내장지방을 계산하지 못했습니다.",
+  "1qkqlxbfgge": "다음 측정 때 허리둘레를 입력하면 확인할 수 있습니다.",
+  "1x6mow0d7ph": "이번 허리둘레: {n, number} cm",
+  "0o9utuaeoea": "SECA mBCA로 측정하면 seca 클라우드가 출생 연월, 성별, 인종, 허리둘레(입력한 경우만)와 측정값을 받지만 이름은 받지 않습니다."
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

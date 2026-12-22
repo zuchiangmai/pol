@@ -2672,7 +2672,22 @@
   "1gdjgxta0g8": "Đã kết nối WHOOP",
   "0l9nxg05a8q": "Đang kết nối với WHOOP…",
   "2c2usupv3kb": "Sức khỏe",
-  "0u8eechei5g": "Sức khỏe"
+  "0u8eechei5g": "Sức khỏe",
+  "1yzqd728usg": "Vòng eo (không bắt buộc)",
+  "0fxiq5vakdm": "Nhập số nguyên từ {lo, number} đến {hi, number}.",
+  "1rosz1hqwff": "Đo ở vị trí trên rốn 1 cm, sau khi thở ra bình thường. Cần để tính mỡ nội tạng (VAT).",
+  "0f99jp393t1": "Dùng {n, number} cm từ ngày {date}",
+  "0wjy5yhpha1": "Vòng eo có thể đã thay đổi. Hãy đo lại trước.",
+  "0rpf69q1rpl": "Sửa thông tin",
+  "21aazfsvc0g": "Vòng eo đã gửi: {n, number} cm",
+  "1ywx6nd52fd": "Để thay đổi, hãy dừng chờ rồi bắt đầu lại bài đo.",
+  "0j9srjncz4t": "Tăng",
+  "2gogo2ru4bx": "Mỡ nội tạng {v} L, {level}. Bình thường đến {from} L, cao từ {high} L.",
+  "09ld8o1enl4": "Mỡ nội tạng {v} L. Bình thường đến {from} L, cao từ {high} L.",
+  "0k4vyn6oyfx": "Lần này không tính được mỡ nội tạng.",
+  "1qkqlxbfgge": "Nhập vòng eo ở lần đo tới để có chỉ số này.",
+  "1x6mow0d7ph": "Vòng eo lần này: {n, number} cm",
+  "0o9utuaeoea": "Khi bạn đo trên SECA mBCA, đám mây của seca nhận tháng sinh, giới tính, dân tộc, vòng eo (chỉ khi bạn nhập) và kết quả đo, nhưng không nhận tên của bạn."
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

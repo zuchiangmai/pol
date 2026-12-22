@@ -2672,7 +2672,22 @@
   "1gdjgxta0g8": "WHOOPに接続しました",
   "0l9nxg05a8q": "WHOOPに接続しています…",
   "2c2usupv3kb": "健康",
-  "0u8eechei5g": "健康"
+  "0u8eechei5g": "健康",
+  "1yzqd728usg": "腹囲（任意）",
+  "0fxiq5vakdm": "{lo, number}〜{hi, number} の整数を入力してください。",
+  "1rosz1hqwff": "へその 1 cm 上で、普通に息を吐いたあとに測ります。内臓脂肪（VAT）の算出に必要です。",
+  "0f99jp393t1": "{date} の {n, number} cm を使う",
+  "0wjy5yhpha1": "腹囲が変わっているかもしれません。先に測り直してください。",
+  "0rpf69q1rpl": "情報を編集",
+  "21aazfsvc0g": "送信した腹囲：{n, number} cm",
+  "1ywx6nd52fd": "変更するには、待機をやめてから測定をやり直してください。",
+  "0j9srjncz4t": "やや高い",
+  "2gogo2ru4bx": "内臓脂肪 {v} L、{level}。{from} L まで正常、{high} L から高い。",
+  "09ld8o1enl4": "内臓脂肪 {v} L。{from} L まで正常、{high} L から高い。",
+  "0k4vyn6oyfx": "今回は内臓脂肪を算出できませんでした。",
+  "1qkqlxbfgge": "次回の測定時に腹囲を入力すると表示されます。",
+  "1x6mow0d7ph": "今回の腹囲：{n, number} cm",
+  "0o9utuaeoea": "SECA mBCA で測定すると、seca のクラウドは生年月、性別、民族、腹囲（入力した場合のみ）と測定データを受け取りますが、氏名は受け取りません。"
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

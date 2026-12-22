@@ -17,10 +17,13 @@ import {
   type Segment,
   SSMM,
   SSMM_BI,
+  sideDigits,
   TREND_MIN,
   textOf,
   trendOf,
   trendXY,
+  vatBands,
+  vatLevel,
   WEIGHT_LEVELS,
   zPos,
 } from "./seca-model.ts";
@@ -73,6 +76,7 @@ const levelLabel = (k: number) => [t("Low"), t("Normal"), t("High"), t("Very hig
 interface Ctx {
   scans: readonly BodyScan[];
   i: number;
+  sent?: boolean | null;
 }
 
 function Delta({
@@ -168,6 +172,7 @@ function Card({
   main,
   subs = [],
   missing,
+  shown,
   children,
 }: {
   ctx: Ctx;
@@ -176,6 +181,7 @@ function Card({
   main?: Main;
   subs?: Sub[];
   missing?: string;
+  shown?: number;
   children?: ReactNode;
 }) {
   const s = ctx.scans[ctx.i];
@@ -190,7 +196,7 @@ function Card({
         v !== null ? (
           <div className="h-sec-vrow">
             <p className="h-sec-v">
-              <b>{n(v * (main.scale ?? 1), main.digits)}</b>
+              <b>{n(v * (main.scale ?? 1), shown ?? main.digits)}</b>
               {main.unit ? <small> {main.unit}</small> : null}
             </p>
             <Delta ctx={ctx} code={main.code} digits={main.digits} scale={main.scale ?? 1} unit={main.unit} />
@@ -353,6 +359,64 @@ function Bcc({ ctx }: { ctx: Ctx }) {
   );
 }
 
+const VAT_LABELS = () => [t("Normal"), t("Increased"), t("High")];
+
+function VatBar({ v, from, high, k, digits }: { v: number; from: number; high: number; k: number; digits: number }) {
+  const end = Math.max(high * 1.5, v * 1.1);
+  const pos = (x: number) => `${Math.min(100, Math.max(0, (x / end) * 100))}%`;
+  const label = k >= 0 ? (VAT_LABELS()[k] ?? "") : "";
+  const vals = { v: n(v, digits), level: label, from: fmt.number(from), high: fmt.number(high) };
+  const aria = label
+    ? t("Visceral fat {v} L, {level}. Normal up to {from} L, high from {high} L.", vals)
+    : t("Visceral fat {v} L. Normal up to {from} L, high from {high} L.", vals);
+  return (
+    <div className="h-vat" role="img" aria-label={aria}>
+      {label ? (
+        <p className="h-vat-lv" data-level={k}>
+          {label}
+        </p>
+      ) : null}
+      <div className="h-vat-track" aria-hidden="true">
+        <span data-band="0" style={{ inlineSize: pos(from) }} />
+        <span data-band="1" style={{ inlineSize: `calc(${pos(high)} - ${pos(from)})` }} />
+        <span data-band="2" />
+        <span className="h-sec-mark" style={{ insetInlineStart: pos(v) }} />
+      </div>
+      <div className="h-vat-ticks" aria-hidden="true">
+        <small style={{ insetInlineStart: pos(from) }}>{fmt.number(from)}</small>
+        <small style={{ insetInlineStart: pos(high) }}>{fmt.number(high)}</small>
+      </div>
+    </div>
+  );
+}
+
+function VatCard({ ctx }: { ctx: Ctx }) {
+  const s = ctx.scans[ctx.i];
+  const v = numOf(s, C.vat);
+  const b = vatBands(s);
+  const wc = numOf(s, C.wc);
+  const digits = v !== null && b ? sideDigits(v, [b.from, b.high]) : 1;
+  const missing =
+    ctx.sent === true
+      ? t("Visceral fat couldn’t be worked out this time.")
+      : ctx.sent === false
+        ? `${t("Can’t be calculated without waist circumference.")} ${t("Enter your waist next time you measure to get it.")}`
+        : t("Can’t be calculated without waist circumference.");
+  return (
+    <Card
+      ctx={ctx}
+      title={t("Visceral adipose tissue")}
+      abbr="VAT"
+      main={{ code: C.vat, unit: U.l, digits: 1 }}
+      shown={digits}
+      missing={missing}
+    >
+      {v !== null && b ? <VatBar v={v} from={b.from} high={b.high} k={vatLevel(s, v, b)} digits={digits} /> : null}
+      {wc !== null ? <p className="h-note">{t("Waist this time: {n, number} cm", { n: Math.round(wc * 100) })}</p> : null}
+    </Card>
+  );
+}
+
 function Report({ ctx }: { ctx: Ctx }) {
   const s = ctx.scans[ctx.i];
   const ree = numOf(s, C.ree);
@@ -416,13 +480,7 @@ function Report({ ctx }: { ctx: Ctx }) {
           { label: t("Extracellular water"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
         ]}
       />
-      <Card
-        ctx={ctx}
-        title={t("Visceral adipose tissue")}
-        abbr="VAT"
-        main={{ code: C.vat, unit: U.l, digits: 1 }}
-        missing={t("Can’t be calculated without waist circumference.")}
-      />
+      <VatCard ctx={ctx} />
       <Card
         ctx={ctx}
         title={t("Appendicular skeletal muscle index (DXA)")}
@@ -514,10 +572,12 @@ export function SecaReport({
   scans,
   back,
   pdfFor,
+  sentFor,
 }: {
   scans: readonly BodyScan[] | null;
   back: () => void;
   pdfFor?: (device: string, at: number) => Promise<string | null>;
+  sentFor?: (device: string, at: number) => Promise<boolean | null>;
 }) {
   const [i, setI] = useState(0);
   const [open, setOpen] = useState(false);
@@ -525,6 +585,16 @@ export function SecaReport({
   const at = Math.min(i, Math.max(0, list.length - 1));
   const cur = list[at];
   const [pdf, setPdf] = useState<string | null>(null);
+  const [sent, setSent] = useState<boolean | null>(null);
+  useEffect(() => {
+    setSent(null);
+    if (!cur || !sentFor) return;
+    let live = true;
+    void sentFor(cur.device, cur.start_ms).then((v) => live && setSent(v));
+    return () => {
+      live = false;
+    };
+  }, [cur, sentFor]);
   useEffect(() => {
     setPdf(null);
     if (!cur || !pdfFor) return;
@@ -593,7 +663,7 @@ export function SecaReport({
           {t("PDF report")}
         </a>
       ) : null}
-      {cur ? <Report ctx={{ scans: list, i: at }} /> : null}
+      {cur ? <Report ctx={{ scans: list, i: at, sent }} /> : null}
       {cur ? <p className="h-note">{t("For reference ranges and ratings, see the report from the testing room.")}</p> : null}
     </div>
   );

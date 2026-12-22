@@ -2673,7 +2673,22 @@
   "1gdjgxta0g8": "WHOOP connecté",
   "0l9nxg05a8q": "Connexion à WHOOP…",
   "2c2usupv3kb": "Santé",
-  "0u8eechei5g": "Santé"
+  "0u8eechei5g": "Santé",
+  "1yzqd728usg": "Tour de taille (facultatif)",
+  "0fxiq5vakdm": "Saisissez un nombre entier entre {lo, number} et {hi, number}.",
+  "1rosz1hqwff": "Mesurez 1 cm au-dessus du nombril, après une expiration normale. Nécessaire pour calculer la graisse viscérale (VAT).",
+  "0f99jp393t1": "Utiliser {n, number} cm du {date}",
+  "0wjy5yhpha1": "Votre tour de taille a peut-être changé. Mesurez-le de nouveau d’abord.",
+  "0rpf69q1rpl": "Modifier les informations",
+  "21aazfsvc0g": "Tour de taille envoyé : {n, number} cm",
+  "1ywx6nd52fd": "Pour le modifier, arrêtez l’attente, puis relancez le test.",
+  "0j9srjncz4t": "Élevé",
+  "2gogo2ru4bx": "Graisse viscérale {v} L, {level}. Normale jusqu’à {from} L, élevée à partir de {high} L.",
+  "09ld8o1enl4": "Graisse viscérale {v} L. Normale jusqu’à {from} L, élevée à partir de {high} L.",
+  "0k4vyn6oyfx": "La graisse viscérale n’a pas pu être calculée cette fois.",
+  "1qkqlxbfgge": "Saisissez votre tour de taille lors de la prochaine mesure pour l’obtenir.",
+  "1x6mow0d7ph": "Tour de taille cette fois : {n, number} cm",
+  "0o9utuaeoea": "Lorsque vous faites un test sur le SECA mBCA, le cloud de seca reçoit votre mois de naissance, votre sexe, votre origine ethnique, votre tour de taille (seulement si vous le saisissez) et la mesure, mais pas votre nom."
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

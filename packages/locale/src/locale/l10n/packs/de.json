@@ -2672,7 +2672,22 @@
   "1gdjgxta0g8": "WHOOP verbunden",
   "0l9nxg05a8q": "Verbindung mit WHOOP wird hergestellt …",
   "2c2usupv3kb": "Gesundheit",
-  "0u8eechei5g": "Gesundheit"
+  "0u8eechei5g": "Gesundheit",
+  "1yzqd728usg": "Taillenumfang (optional)",
+  "0fxiq5vakdm": "Gib eine ganze Zahl von {lo, number} bis {hi, number} ein.",
+  "1rosz1hqwff": "1 cm über dem Bauchnabel nach normalem Ausatmen messen. Wird zur Berechnung des viszeralen Fetts (VAT) benötigt.",
+  "0f99jp393t1": "{n, number} cm vom {date} übernehmen",
+  "0wjy5yhpha1": "Dein Taillenumfang hat sich vielleicht geändert. Miss ihn zuerst neu.",
+  "0rpf69q1rpl": "Angaben bearbeiten",
+  "21aazfsvc0g": "Gesendeter Taillenumfang: {n, number} cm",
+  "1ywx6nd52fd": "Zum Ändern das Warten beenden und den Test neu starten.",
+  "0j9srjncz4t": "Erhöht",
+  "2gogo2ru4bx": "Viszerales Fett {v} L, {level}. Normal bis {from} L, hoch ab {high} L.",
+  "09ld8o1enl4": "Viszerales Fett {v} L. Normal bis {from} L, hoch ab {high} L.",
+  "0k4vyn6oyfx": "Das viszerale Fett ließ sich diesmal nicht berechnen.",
+  "1qkqlxbfgge": "Gib beim nächsten Messen deinen Taillenumfang ein, um ihn zu erhalten.",
+  "1x6mow0d7ph": "Taillenumfang diesmal: {n, number} cm",
+  "0o9utuaeoea": "Wenn du auf dem SECA mBCA misst, erhält die Cloud von seca deinen Geburtsmonat, dein Geschlecht, deine ethnische Zugehörigkeit, deinen Taillenumfang (nur wenn du ihn eingibst) und die Messung, aber nicht deinen Namen."
  },
  "health-desk": {
   "1gs6ndmfj81": "{place} · {name}",

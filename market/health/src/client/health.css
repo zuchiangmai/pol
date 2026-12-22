@@ -1085,6 +1085,24 @@
   .h-sec-track { position: relative; block-size: 8px; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--h-warn) 45%, var(--h-card)), var(--h-soft) 50%, color-mix(in srgb, var(--h-accent) 45%, var(--h-card))); }
   .h-sec-mark { position: absolute; inset-block: -4px; inline-size: 4px; margin-inline-start: -2px; border-radius: 2px; background: var(--ink); }
   .h-sec-ends { display: flex; justify-content: space-between; color: var(--muted); }
+  .h-vat { display: grid; gap: 6px; }
+  .h-vat-lv { margin: 0; font-size: 14px; font-weight: 600; color: var(--h-accent); }
+  .h-vat-lv[data-level="1"] { color: var(--h-warn); }
+  .h-vat-lv[data-level="2"] { color: var(--h-bad); }
+  .h-vat-track { position: relative; display: flex; gap: 2px; block-size: 8px; }
+  .h-vat-track > [data-band] { block-size: 100%; }
+  .h-vat-track > [data-band="0"] { border-start-start-radius: 999px; border-end-start-radius: 999px; background: color-mix(in srgb, var(--h-accent) 55%, var(--h-card)); }
+  .h-vat-track > [data-band="1"] { background: color-mix(in srgb, var(--h-warn) 55%, var(--h-card)); }
+  .h-vat-track > [data-band="2"] { flex: 1; border-start-end-radius: 999px; border-end-end-radius: 999px; background: color-mix(in srgb, var(--h-bad) 55%, var(--h-card)); }
+  .h-vat-track .h-sec-mark { background: var(--h-ink); box-shadow: 0 0 0 2px var(--h-card); }
+  .h-vat-ticks { position: relative; block-size: 16px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .h-vat-ticks small { position: absolute; translate: -50% 0; }
+  .h-seca-waist { display: grid; gap: 8px; }
+  .h-unit-in { display: flex; align-items: center; gap: 8px; }
+  .h-unit-in input { flex: 1; min-inline-size: 0; font: inherit; font-size: 16px; min-block-size: 44px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--h-card); color: inherit; }
+  .h-unit-in input[aria-invalid="true"] { border-color: var(--h-bad); }
+  .h-seca-hint { display: grid; gap: 6px; justify-items: start; }
+  .h-seca-facts { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .h-segs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "ra fig la" "rl t ll"; align-items: center; gap: 6px 10px; }
   .h-limb { display: flex; flex-direction: column; gap: 1px; font-size: 13px; font-variant-numeric: tabular-nums; min-inline-size: 0; }
   .h-limb b { white-space: nowrap; font-weight: 600; }
