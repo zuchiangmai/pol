@@ -168,11 +168,11 @@ test("the VAT card shows the level in words, the bands, the boundaries and this 
   await settle(2);
   const card = box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement;
   expect(card.querySelector(".h-sec-v")?.textContent).toBe("2.5 L");
-  expect(card.querySelector(".h-vat-lv")?.textContent).toBe("Increased");
-  expect(card.querySelector(".h-vat")?.getAttribute("aria-label")).toBe(
-    "Visceral fat 2.5 L, Increased. Normal up to 2.3 L, high from 3.6 L.",
+  expect(card.querySelector(".h-bands-lv span")?.textContent).toBe("Increased");
+  expect(card.querySelector(".h-bands")?.getAttribute("aria-label")).toBe(
+    "Visceral fat 2.5 L, Increased. Normal: below 2.3. Increased: 2.3 to 3.6. High: from 3.6.",
   );
-  expect([...card.querySelectorAll(".h-vat-ticks small")].map((s) => s.textContent)).toEqual(["2.3", "3.6"]);
+  expect([...card.querySelectorAll(".h-bands-ticks small")].map((s) => s.textContent)).toEqual(["2.3", "3.6"]);
   expect(card.textContent).toContain("Waist this time: 89 cm");
 });
 
@@ -186,7 +186,7 @@ test("a VAT just under a boundary is shown with enough decimals to stay on its s
   await settle(2);
   const card = box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement;
   expect(card.querySelector(".h-sec-v")?.textContent).toBe("2.29 L");
-  expect(card.querySelector(".h-vat-lv")?.textContent).toBe("Normal");
+  expect(card.querySelector(".h-bands-lv span")?.textContent).toBe("Normal");
 });
 
 test("without both boundaries the VAT card shows only the value", async () => {
@@ -194,7 +194,7 @@ test("without both boundaries the VAT card shows only the value", async () => {
   await settle(2);
   const card = box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement;
   expect(card.querySelector(".h-sec-v")?.textContent).toBe("2.5 L");
-  expect(card.querySelector(".h-vat")).toBeNull();
+  expect(card.querySelector(".h-bands")).toBeNull();
   expect(card.textContent).not.toContain("Waist this time");
 });
 
