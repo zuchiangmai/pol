@@ -204,6 +204,12 @@ export function buildBombadilArgs(rootDir: string, origin: string, options: Fuzz
   if (options.outputPath) {
     args.push("--output-path", options.outputPath, "--output-path-overwrite");
   }
+  const hasInstrumentJavascript = options.extraArgs.some(
+    (arg) => arg === "--instrument-javascript" || arg.startsWith("--instrument-javascript="),
+  );
+  if (!hasInstrumentJavascript) {
+    args.push("--instrument-javascript", "inline");
+  }
   args.push(...options.extraArgs);
   const resolvedSpec = isAbsolute(options.specFile) ? options.specFile : resolve(rootDir, options.specFile);
   args.push(origin, resolvedSpec);
