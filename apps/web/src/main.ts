@@ -23,7 +23,7 @@ if (sw && !standaloneHealth) {
     if (document.visibilityState === "visible") void registered?.then((reg) => reg?.update()).catch(() => undefined);
   });
 }
-const software = async (action: "ready" | "failed" | "open" | "install" | "uninstall", ids?: string[]): Promise<void> => {
+const software = async (action: "control" | "ready" | "failed" | "open" | "install" | "uninstall", ids?: string[]): Promise<void> => {
   if (DEV || readOnlyCrawler || standaloneHealth) return;
   if (!sw || !releaseId) {
     if (action === "install") throw new Error("Offline storage unavailable");
@@ -42,6 +42,7 @@ const software = async (action: "ready" | "failed" | "open" | "install" | "unins
           if (action === "open") resolve();
           else reject(new Error("Offline storage unavailable"));
         } else if (watched.state === "activated") {
+          if (action === "control") return resolve();
           watched.removeEventListener("statechange", check);
           const channel = new MessageChannel();
           port = channel.port1;
@@ -328,6 +329,7 @@ const bootCityPage = async (): Promise<App> => {
         })()
       : undefined;
     const podAnchor = account ? (rawSavedAnchor === "none" ? "none" : (readPodAnchor(account, storage) ?? ownCity)) : "";
+    if (sw && !sw.controller) await software("control").catch(() => undefined);
     markBootStart();
 
     const preopenedKeyring = bootKeyring;
