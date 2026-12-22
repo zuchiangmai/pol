@@ -510,7 +510,8 @@ test("Settings keeps one directory link, no app controls, and preserves the proj
   flushSync(() => trigger?.click());
   const directory = host.querySelector(".dm-connectors-sheet");
   expect(directory).not.toBeNull();
-  expect(directory?.querySelector("input, textarea, select")).toBeNull();
+  expect(directory?.querySelector('input:not([type="search"]), textarea, select')).toBeNull();
+  expect(directory?.querySelector('input[type="search"]')).not.toBeNull();
   expect(directory?.textContent).not.toMatch(/MCP|Auto-Ready|Cloud Computer/);
   expect(guide).not.toHaveBeenCalled();
   flushSync(() => directory?.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click());

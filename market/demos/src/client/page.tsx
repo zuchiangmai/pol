@@ -15,6 +15,7 @@ import { AgentRosterDock, DockTools } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { BotManagement, ChatHeader } from "./chat-header.tsx";
 import { CommandPalette } from "./command-palette.tsx";
+import { DemosSettingsDialog, KeyboardShortcutsDialog } from "./demos-dialogs.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { useEventDrafts } from "./event-drafts.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
@@ -1030,6 +1031,23 @@ function Workspace(props: DemosProps): ReactNode {
             onRestoreBot={lifecycle.restore}
             t={t}
           />
+          <KeyboardShortcutsDialog open={ui.shortcutsOpen} apple={appleShortcuts} onClose={() => uiActions.setShortcutsOpen(false)} t={t} />
+          <DemosSettingsDialog
+            tab={ui.settingsTab}
+            snap={snap}
+            ownerDisplay={ownerDisplay}
+            {...(ownerHandle ? { ownerHandle } : {})}
+            cityName={cityName}
+            groupChatEnabled={Boolean(props.groupChat)}
+            locked={locked}
+            onChangeTab={(nextTab) => uiActions.openSettings(nextTab)}
+            onClose={() => uiActions.closeSettings()}
+            configure={configure}
+            onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
+            go={go}
+            toast={toast}
+            t={t}
+          />
           {ui.botEditor ? (
             <BotEditorSheet
               editor={ui.botEditor}
@@ -1046,6 +1064,7 @@ function Workspace(props: DemosProps): ReactNode {
             <ConnectorsSheet
               {...appPermissions}
               me={snap.me}
+              cityId={snap.city ?? ""}
               imChannels={snap.imChannels ?? []}
               onStartTelegram={telegram.start}
               bots={snap.bots}
@@ -1053,6 +1072,9 @@ function Workspace(props: DemosProps): ReactNode {
               mode={snap.mode}
               refreshChannels={channels}
               toggleChannel={toggleChannel}
+              workApi={props.work}
+              onOpenMySkills={work.showSkills}
+              onOpenBotSkills={work.showBotSkills}
               go={go}
               onClose={() => uiActions.setConnectorsOpen(false)}
               t={t}

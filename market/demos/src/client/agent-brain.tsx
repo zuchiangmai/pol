@@ -17,6 +17,8 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
+import type { BotMethod } from "../team.ts";
+import type { PrivateSkill } from "../work.ts";
 import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
@@ -266,6 +268,7 @@ interface AppPermissionsProps {
   readonly disabledPlugins: readonly string[];
   readonly shellAppTitles: ReadonlyMap<string, string>;
   readonly shellApps?: readonly ShellAppLike[] | undefined;
+  readonly filterQuery?: string;
   readonly busy: boolean;
   readonly configure: DemosFace["configure"];
   readonly t: DemosTranslator;
@@ -277,6 +280,7 @@ function AppPermissions({
   disabledPlugins,
   shellAppTitles,
   shellApps,
+  filterQuery = "",
   onSelectApps,
   busy,
   configure,
@@ -297,9 +301,11 @@ function AppPermissions({
   const perBot = activeBot.scope === "self" && (activeBot.restored || activeBot.plugins.length > 0 || activeBot.custom);
   const connected = resolveBotConnectedPlugins(activeBot, availablePlugins, disabledPlugins);
   const preferred = new Set(activeBot.preferredApps);
-  const pluginEntries = [...byApp.values()].sort(
-    (a, b) => Number(preferred.has(b.app)) - Number(preferred.has(a.app)) || a.label.localeCompare(b.label),
-  );
+  const needle = filterQuery.trim().toLowerCase();
+  const pluginEntries = [...byApp.values()]
+    .filter((entry) => !needle || `${entry.label} ${entry.app}`.toLowerCase().includes(needle))
+    .sort((a, b) => Number(preferred.has(b.app)) - Number(preferred.has(a.app)) || a.label.localeCompare(b.label));
+  if (pluginEntries.length === 0) return null;
   const scope = perBot ? botTitleOf(activeBot, t) : t("Account");
 
   const togglePlugin = (appName: string): void => {
@@ -355,6 +361,7 @@ function AppPermissions({
 export function ConnectorsSheet({
   activeBot,
   me,
+  cityId = "",
   imChannels,
   bots,
   onStartTelegram,
@@ -369,11 +376,15 @@ export function ConnectorsSheet({
   configure,
   refreshChannels,
   toggleChannel,
+  workApi,
+  onOpenMySkills,
+  onOpenBotSkills,
   go,
   onClose,
   t,
 }: AppPermissionsProps & {
   readonly me: string;
+  readonly cityId?: string;
   readonly imChannels: readonly DemosImChannel[];
   readonly bots: readonly DemosBot[];
   readonly onStartTelegram: StartTelegram;
@@ -381,13 +392,73 @@ export function ConnectorsSheet({
   readonly mode: string;
   readonly refreshChannels?: DemosFace["channels"] | undefined;
   readonly toggleChannel?: DemosFace["toggleChannel"] | undefined;
+  readonly workApi?: DemosFace["work"] | undefined;
+  readonly onOpenMySkills?: (() => void) | undefined;
+  readonly onOpenBotSkills?: (() => void) | undefined;
   readonly go: DemosProps["go"];
   readonly onClose: () => void;
 }): ReactNode {
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const [query, setQuery] = useState("");
+  const [privateSkills, setPrivateSkills] = useState<readonly PrivateSkill[]>([]);
+  const [assistantSkills, setAssistantSkills] = useState<readonly BotMethod[]>([]);
+
   useEffect(() => {
     sheetRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (!workApi) return;
+    let live = true;
+    void workApi
+      .skills({})
+      .then((res) => {
+        if (live && res.ok) setPrivateSkills(res.data.items);
+      })
+      .catch(() => undefined);
+    if (cityId && me) {
+      void workApi
+        .botSkills({ owner: me, cityId, cityBot: false, bot: activeBot.id })
+        .then((res) => {
+          if (live && res.ok) setAssistantSkills(res.data.skills);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [workApi, cityId, me, activeBot.id]);
+
+  const needle = query.trim().toLowerCase();
+  const showTelegram =
+    Boolean(refreshChannels && toggleChannel) &&
+    (!needle ||
+      `telegram ${t("Messaging")}`.toLowerCase().includes(needle) ||
+      imChannels.some((c) => `${c.botUsername ?? ""} ${c.chatTitle ?? ""} ${c.bot}`.toLowerCase().includes(needle)));
+  const showWebSearch = !needle || `${t("Account")} ${t("Web Search")} ${t("Embassy")} web search`.toLowerCase().includes(needle);
+
+  const matchingPrivateSkills = privateSkills.filter(
+    (sk) => !needle || `${sk.name} ${sk.steps} ${t("My Skills")} ${t("Skills")}`.toLowerCase().includes(needle),
+  );
+  const matchingAssistantSkills = assistantSkills.filter(
+    (sk) => !needle || `${sk.name} ${sk.summary} ${t("Assistant Skills")} ${t("Skills")}`.toLowerCase().includes(needle),
+  );
+  const showMySkillsEntry =
+    Boolean(onOpenMySkills) &&
+    (!needle || `${t("My Skills")} ${t("Skills")} skills`.toLowerCase().includes(needle) || matchingPrivateSkills.length > 0);
+  const showBotSkillsEntry =
+    Boolean(onOpenBotSkills) &&
+    (!needle || `${t("Assistant Skills")} ${t("Skills")} skills`.toLowerCase().includes(needle) || matchingAssistantSkills.length > 0);
+  const showSkillsSection = showMySkillsEntry || showBotSkillsEntry;
+
+  const hasMatchingApps = availablePlugins.some((p) => {
+    if (SYSTEM_PLUGIN_APPS.has(p.app)) return false;
+    if (!needle) return true;
+    const label = pluginTitleOf(p.app, p.title, shellAppTitles.get(p.app), t);
+    return `${label} ${p.app}`.toLowerCase().includes(needle);
+  });
+
+  const nothingMatched = Boolean(needle) && !showTelegram && !showWebSearch && !showSkillsSection && !hasMatchingApps;
 
   return (
     <div className="dm-modal-backdrop">
@@ -401,9 +472,9 @@ export function ConnectorsSheet({
         tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === "Tab") {
-            const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")).filter(
-              (item) => !item.hidden && item.tabIndex >= 0,
-            );
+            const items = Array.from(
+              e.currentTarget.querySelectorAll<HTMLElement>("input:not(:disabled), button:not(:disabled), a[href]"),
+            ).filter((item) => !item.hidden && item.tabIndex >= 0);
             const first = items[0];
             const last = items.at(-1);
             if (first && last && (e.target === e.currentTarget || e.target === (e.shiftKey ? first : last))) {
@@ -411,7 +482,7 @@ export function ConnectorsSheet({
               (e.shiftKey ? last : first).focus();
             }
           }
-          if (e.key === "Escape") {
+          if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.stopPropagation();
             onClose();
           }
@@ -425,7 +496,17 @@ export function ConnectorsSheet({
         </div>
 
         <div className="dm-sheet-body">
-          {refreshChannels && toggleChannel ? (
+          <input
+            type="search"
+            className="dm-input dm-connectors-search"
+            aria-label={t("Search apps and skills")}
+            placeholder={t("Search apps and skills")}
+            maxLength={120}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+
+          {showTelegram && refreshChannels && toggleChannel ? (
             <TelegramChannelSection
               activeBot={activeBot}
               me={me}
@@ -440,39 +521,149 @@ export function ConnectorsSheet({
             />
           ) : null}
 
-          <section className="dm-brain-section">
-            <div className="dm-manage-head">
-              <h2>{t("Account")}</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  go("/embassy/capabilities");
-                }}
-              >
-                {t("Embassy")} <DrawerIcon icon="chevron" />
-              </button>
-            </div>
-            <div className="dm-drawer-card">
-              <div className="dm-drawer-routine-row dm-directory-web">
-                <span className="dm-drawer-glyph">
-                  <DrawerIcon icon="search" />
-                </span>
-                <span className="dm-work-title">{t("Web Search")}</span>
+          {showWebSearch ? (
+            <section className="dm-brain-section">
+              <div className="dm-manage-head">
+                <h2>{t("Account")}</h2>
                 <button
                   type="button"
-                  role="switch"
-                  className="dm-switch"
-                  aria-checked={webEnabled}
-                  aria-label={t("Web Search")}
-                  disabled={busy}
-                  onClick={() => void configure({ webEnabled: !webEnabled })}
+                  onClick={() => {
+                    onClose();
+                    go("/embassy/capabilities");
+                  }}
                 >
-                  <span className="dm-switch-thumb" />
+                  {t("Embassy")} <DrawerIcon icon="chevron" />
                 </button>
               </div>
-            </div>
-          </section>
+              <div className="dm-drawer-card">
+                <div className="dm-drawer-routine-row dm-directory-web">
+                  <span className="dm-drawer-glyph">
+                    <DrawerIcon icon="search" />
+                  </span>
+                  <span className="dm-work-title">{t("Web Search")}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    className="dm-switch"
+                    aria-checked={webEnabled}
+                    aria-label={t("Web Search")}
+                    disabled={busy}
+                    onClick={() => void configure({ webEnabled: !webEnabled })}
+                  >
+                    <span className="dm-switch-thumb" />
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {showSkillsSection ? (
+            <section className="dm-brain-section" data-connectors-skills="true">
+              <div className="dm-brain-head">
+                <span>{t("Skills")}</span>
+              </div>
+              <div className="dm-drawer-card">
+                {showMySkillsEntry && onOpenMySkills ? (
+                  <button
+                    type="button"
+                    className="dm-drawer-item"
+                    data-open-skills="personal"
+                    onClick={() => {
+                      onClose();
+                      onOpenMySkills();
+                    }}
+                  >
+                    <span className="dm-drawer-glyph">
+                      <DrawerIcon icon="skill" />
+                    </span>
+                    <span className="dm-work-main">
+                      <span className="dm-work-title">{t("My Skills")}</span>
+                    </span>
+                    <span className="dm-drawer-chev" aria-hidden="true">
+                      ›
+                    </span>
+                  </button>
+                ) : null}
+                {needle && onOpenMySkills
+                  ? matchingPrivateSkills.map((sk) => (
+                      <button
+                        key={`priv-${sk.id}`}
+                        type="button"
+                        className="dm-drawer-item"
+                        data-skill-hit={sk.id}
+                        onClick={() => {
+                          onClose();
+                          onOpenMySkills();
+                        }}
+                      >
+                        <span className="dm-drawer-glyph">
+                          <DrawerIcon icon="skill" />
+                        </span>
+                        <span className="dm-work-main">
+                          <span className="dm-work-title" dir="auto">
+                            {sk.name}
+                          </span>
+                          <span className="dm-work-sub">{t("My Skills")}</span>
+                        </span>
+                        <span className="dm-drawer-chev" aria-hidden="true">
+                          ›
+                        </span>
+                      </button>
+                    ))
+                  : null}
+                {showBotSkillsEntry && onOpenBotSkills ? (
+                  <button
+                    type="button"
+                    className="dm-drawer-item"
+                    data-open-skills="assistant"
+                    onClick={() => {
+                      onClose();
+                      onOpenBotSkills();
+                    }}
+                  >
+                    <span className="dm-drawer-glyph">
+                      <DrawerIcon icon="skill" />
+                    </span>
+                    <span className="dm-work-main">
+                      <span className="dm-work-title">{t("Assistant Skills")}</span>
+                    </span>
+                    <span className="dm-drawer-chev" aria-hidden="true">
+                      ›
+                    </span>
+                  </button>
+                ) : null}
+                {needle && onOpenBotSkills
+                  ? matchingAssistantSkills.map((sk) => (
+                      <button
+                        key={`bot-${sk.slug}`}
+                        type="button"
+                        className="dm-drawer-item"
+                        data-skill-hit={sk.slug}
+                        onClick={() => {
+                          onClose();
+                          onOpenBotSkills();
+                        }}
+                      >
+                        <span className="dm-drawer-glyph">
+                          <DrawerIcon icon="skill" />
+                        </span>
+                        <span className="dm-work-main">
+                          <span className="dm-work-title" dir="auto">
+                            {sk.name}
+                          </span>
+                          <span className="dm-work-sub" dir="auto">
+                            {sk.summary}
+                          </span>
+                        </span>
+                        <span className="dm-drawer-chev" aria-hidden="true">
+                          ›
+                        </span>
+                      </button>
+                    ))
+                  : null}
+              </div>
+            </section>
+          ) : null}
 
           <AppPermissions
             activeBot={activeBot}
@@ -480,11 +671,18 @@ export function ConnectorsSheet({
             disabledPlugins={disabledPlugins}
             shellAppTitles={shellAppTitles}
             shellApps={shellApps}
+            filterQuery={needle}
             onSelectApps={onSelectApps}
             busy={busy}
             configure={configure}
             t={t}
           />
+
+          {nothingMatched ? (
+            <p role="status" className="dm-palette-empty">
+              {t("No results.")}
+            </p>
+          ) : null}
         </div>
       </div>
     </div>

@@ -1756,7 +1756,8 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Connect Apps"]')).not.toBeNull());
   const connectorsDialog = box.querySelector('[role="dialog"][aria-label="Connect Apps"]') as HTMLElement;
   expect(connectorsDialog.textContent).not.toMatch(/Auto-Ready|MCP|Capabilities & Services|Cloud Computer/);
-  expect(connectorsDialog.querySelector("input, textarea, select")).toBeNull();
+  expect(connectorsDialog.querySelector('input:not([type="search"]), textarea, select')).toBeNull();
+  expect(connectorsDialog.querySelector('input[type="search"]')).not.toBeNull();
   expect(connectorsDialog.querySelector(".dm-plugin-toggle .dm-drawer-glyph svg")).not.toBeNull();
   const pluginLabels = [...connectorsDialog.querySelectorAll(".dm-plugin-toggle .dm-work-title")].map((s) => s.textContent);
   expect(pluginLabels).toContain("Notices");
