@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { parse } from "yaml";
 import { formatOutputs, formatPlanSummary, type GateDeps, type GateInput, planProduction } from "./prod-gate.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -149,13 +150,22 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(previewWorkflow).toContain("url: https://polis.exe.xyz");
 
   const agentVmWorkflow = readFileSync(join(ROOT, ".github/workflows/refresh-agent-vm.yml"), "utf8");
+  const agentOn = agentVmWorkflow.slice(0, agentVmWorkflow.indexOf("jobs:"));
   const agentPlan = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  plan:"), agentVmWorkflow.indexOf("  refresh_preview:"));
   const agentPreview = agentVmWorkflow.slice(
     agentVmWorkflow.indexOf("  refresh_preview:"),
     agentVmWorkflow.indexOf("  refresh_production:"),
   );
   const agentProd = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  refresh_production:"));
+  expect(agentOn).toContain("release:");
+  expect(agentOn).toContain("types: [published]");
   expect(agentPlan).not.toContain("secrets.");
+  expect(agentPlan).toContain("github.event_name == 'release'");
+  expect(agentPlan).toContain("startsWith(github.event.release.tag_name, 'v0.3.')");
+  expect(agentPlan).toContain("fetch-tags: true");
+  expect(agentPlan).toContain('if [ "$EVENT_NAME" = "release" ]; then');
+  expect(agentPlan).toContain("^v0\\.3\\.[0-9]+$");
+  expect(agentPlan).toContain('echo "target=production"');
   expect(agentPlan).toContain('echo "mode=auto"');
   expect(agentPreview).toContain("name: preview");
   expect(agentPreview).toContain("pol-agent-base-preview");
@@ -163,6 +173,33 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(agentProd).toContain("name: production");
   expect(agentProd).toContain("pol-agent-base");
   expect(agentProd).toContain("auto) args+=(--auto) ;;");
+
+  const releaseCliWorkflow = readFileSync(join(ROOT, ".github/workflows/release-cli.yml"), "utf8");
+  expect(releaseCliWorkflow).not.toContain("secrets.");
+  expect(releaseCliWorkflow).not.toContain("reset.sh");
+  expect(releaseCliWorkflow).toContain("release:");
+  expect(releaseCliWorkflow).toContain("types: [published]");
+  expect(releaseCliWorkflow).toContain("^v0\\.3\\.[0-9]+$");
+  expect(releaseCliWorkflow).toContain("git merge-base --is-ancestor");
+  expect(releaseCliWorkflow).toContain("pol-cli.tgz");
+  expect(releaseCliWorkflow).toContain("pol-cli.tgz.sha256");
+  expect(releaseCliWorkflow).toContain("demos --schema");
+  expect(releaseCliWorkflow).toContain("gh release upload");
+
+  for (const rel of [".github/workflows/release-cli.yml", ".github/workflows/refresh-agent-vm.yml"]) {
+    const parsed = parse(readFileSync(join(ROOT, rel), "utf8")) as {
+      jobs?: Record<string, { steps?: { run?: string }[] }>;
+    };
+    for (const job of Object.values(parsed.jobs ?? {})) {
+      for (const step of job.steps ?? []) {
+        if (typeof step.run === "string") {
+          const sanitized = step.run.replace(/\$\{\{[^}]+\}\}/g, "placeholder");
+          const syntax = spawnSync("bash", ["-n"], { input: sanitized, encoding: "utf8" });
+          expect(syntax.status, `${rel}: ${syntax.stderr}`).toBe(0);
+        }
+      }
+    }
+  }
 
   const previewLayer = readFileSync(join(ROOT, "deploy/polis.exe.xyz/layer.json"), "utf8");
   const prodLayer = readFileSync(join(ROOT, "deploy/zuchiangmai.com/layer.json"), "utf8");

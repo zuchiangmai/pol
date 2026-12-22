@@ -134,4 +134,6 @@ gh release create "$NEXT_TAG" \
 rm -f /tmp/pol-release-notes.md
 ```
 
+Publishing a `v0.3.x` GitHub Release automatically triggers `.github/workflows/release-cli.yml` (attaching standalone `pol-cli.tgz` and `pol-cli.tgz.sha256` to the release) and `.github/workflows/refresh-agent-vm.yml` (refreshing `pol-agent-base` with `--auto --if-changed`, gated by the `production` GitHub Environment).
+
 Report the live `version.json` SHA, smoke results, and GitHub Release URL to the owner.
