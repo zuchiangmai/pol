@@ -34,12 +34,6 @@
 .dm-home-bar .dm-home-apps:hover {
   background: var(--ui-hover);
 }
-.dm-home-bar .dm-share-menu {
-  min-width: 190px;
-}
-.dm-home-bar .dm-share-menu button {
-  min-height: var(--ui-control-h);
-}
 
 .dm-linked-event button,
 .dm-event-sheet :where(button:not(.ui-sheet-close)) {

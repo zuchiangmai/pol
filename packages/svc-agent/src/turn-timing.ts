@@ -2,7 +2,7 @@ import type { RoutedChatRequest } from "@pol/svc-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
 
 type Stage = "execution" | "capacity" | "sandbox" | "ready" | "tool" | "toolEnd" | "checkpoint" | "saved" | "final" | "artifact" | "draft";
-type Outcome = "done" | "failed" | "stopped" | "queued" | "waiting" | "waiting_approval" | "cancelled" | "interrupted" | "running";
+type Outcome = "done" | "failed" | "stopped" | "queued" | "waiting_approval" | "cancelled" | "interrupted" | "running";
 type Attempt = NonNullable<RoutedChatRequest["onAttempt"]>;
 interface Details {
   reason?: string;

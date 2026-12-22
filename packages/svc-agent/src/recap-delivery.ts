@@ -18,7 +18,6 @@ import {
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { checkRecapSpeech, draftOmissions, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
-import { readRanges } from "./recap-reading.ts";
 import { personalArticle } from "./recap-tracks.ts";
 import { formatClock } from "./recap-transcript.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableBlobItem, DeliverableItem } from "./store.ts";
@@ -148,6 +147,23 @@ function readingLines(segs: readonly TranscriptSeg[], breaks?: ReadonlySet<numbe
     }
   }
   return turns.map((s) => `[${formatClock(s.t)}] ${s.speaker ? `${s.speaker} · ` : ""}${s.text}`);
+}
+
+function readRanges(lines: readonly string[]) {
+  const ranges: { offset: number; limit: number }[] = [];
+  let bytes = 0;
+  for (const [i, line] of lines.entries()) {
+    const length = Buffer.byteLength(line) + 1;
+    let page = ranges.at(-1);
+    if (!page || bytes + length > 40 * 1024 || page.limit >= 1600) {
+      bytes = 0;
+      page = { offset: i + 1, limit: 0 };
+      ranges.push(page);
+    }
+    bytes += length;
+    page.limit++;
+  }
+  return ranges;
 }
 
 export function recordingFile(store: HostAttachmentStore, job: string, breaks?: ReadonlySet<number>) {

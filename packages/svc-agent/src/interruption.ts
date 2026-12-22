@@ -18,7 +18,6 @@ const reasons = {
     "This conversation is too long to process at once. Ask about a shorter section or start from an earlier checkpoint.",
   ],
   output: ["big", "stopped", "The reply reached its output limit. Ask for a shorter section or the next part."],
-  truncated: ["big", "stopped", "The response was truncated before delivery. Ask for a shorter section."],
   images: ["busy", "failed", "The assistant cannot read images right now. Send the text or contact a coordinator."],
   provider_setup: ["busy", "failed", "The city needs access to the AI service. Ask a coordinator to check the connection."],
   provider_payment: ["busy", "failed", "The city's AI provider account needs funds. Contact a coordinator."],
@@ -28,8 +27,9 @@ const reasons = {
   tool: ["busy", "failed", "A tool failed. Check its inputs and access, then try again."],
   aborted: ["busy", "failed", "The assistant aborted the response. Review the latest work before trying again."],
   incomplete: ["busy", "failed", "The assistant returned no final answer. Review the latest work before trying again."],
-  runtime: ["busy", "failed", "The assistant exited before finishing. Review the latest work before trying again."],
 } as const;
+
+export const INTERRUPTION_MESSAGES: readonly string[] = Object.values(reasons).map(([, , text]) => text);
 
 export class AgentInterruption extends SvcFailure {
   readonly kind: keyof typeof reasons;

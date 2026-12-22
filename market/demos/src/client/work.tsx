@@ -115,8 +115,8 @@ export function useDemosHandoffs({
   const workflowWaiting = snap.workflowReadiness !== undefined ? snap.workflowReadiness !== "ready" : Boolean(snap.waitingForWorkflow);
 
   const [mailState, setMailState] = useState<{ readonly scope: string; readonly items?: readonly MailItem[] } | undefined>(() => {
-    const cached = canSync ? work?.peekTeamInbox?.({ cityId, owner }) : undefined;
-    return cached ? { scope: scopeKey, items: cached.items } : undefined;
+    const items = canSync ? work?.peekTeamInbox?.({ cityId, owner }) : undefined;
+    return items ? { scope: scopeKey, items } : undefined;
   });
   const [dismissedState, setDismissedState] = useState<{ readonly scope: string; readonly ids: ReadonlySet<string> }>();
   const [workState, setWorkState] = useState<{ readonly scope: string; readonly data?: WorkInbox; readonly failed: boolean } | undefined>(
@@ -196,11 +196,7 @@ export function useDemosHandoffs({
     }
   }, [activeMailJob, liveMailToolResults, refreshMail]);
 
-  const currentMailItems = canSync
-    ? mailState?.scope === scopeKey
-      ? mailState.items
-      : peekTeamInbox?.({ cityId, owner })?.items
-    : undefined;
+  const currentMailItems = canSync ? (mailState?.scope === scopeKey ? mailState.items : peekTeamInbox?.({ cityId, owner })) : undefined;
   const hasRunningIncomingMail = Boolean(
     currentMailItems?.some((item) => item.to === owner && item.from !== owner && item.state === "running"),
   );
@@ -222,7 +218,7 @@ export function useDemosHandoffs({
         const res = await teamAction({ ...input, cityId, owner, confirmed: true });
         if (!res.ok) return { ok: false, messageKey: res.error.messageKey };
         setMailState((prev) => {
-          const list = prev?.scope === scopeKey ? (prev.items ?? []) : (peekTeamInbox?.({ cityId, owner })?.items ?? []);
+          const list = prev?.scope === scopeKey ? (prev.items ?? []) : (peekTeamInbox?.({ cityId, owner }) ?? []);
           return { scope: scopeKey, items: [res.data, ...list.filter((i) => i.id !== res.data.id)] };
         });
         return { ok: true };
