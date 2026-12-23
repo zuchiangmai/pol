@@ -30,9 +30,10 @@ import {
   ToolTask,
   type Tx,
 } from "@earendil-works/pi-durable";
-import { hashCommandInput, readQuestionSteps } from "@pol/app-kit";
+import { FEED_POST_TYPE, hashCommandInput, readQuestionSteps } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
+import { ASSIGNING_EDITOR } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import {
   AI_CAPABILITY_PROFILES,
@@ -90,6 +91,13 @@ import {
   LocalDiskCheckpointStore,
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
+import {
+  buildFeedPostRecordBody,
+  type FeedPublishCandidate,
+  isFeedCandidateStillEligible,
+  toFeedPostValueMap,
+  validateFeedBriefDraft,
+} from "./city-feed.ts";
 import { type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import type { EvidenceTurn, WorkHost } from "./city-work.ts";
 import {
@@ -873,6 +881,7 @@ export class AgentRunner {
   private readonly transfers?: WorkspaceTransferServer;
   private readonly getPublicGateUrl?: () => string | undefined;
   private readonly getCitySite?: () => string | undefined;
+  private readonly citySigner?: CityRecordSigner;
   private readonly canSign: boolean;
   private readonly isCoordinator: (asker: string) => boolean;
   private readonly canUsePersonal: (asker: string) => boolean;
@@ -933,6 +942,7 @@ export class AgentRunner {
     if (opts.transfers) this.transfers = opts.transfers;
     if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
     if (opts.getCitySite) this.getCitySite = opts.getCitySite;
+    if (opts.citySigner) this.citySigner = opts.citySigner;
     this.canSign = Boolean(opts.citySigner);
     this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
     this.canUsePersonal = opts.canUsePersonal ?? this.isCoordinator;
@@ -1062,6 +1072,79 @@ export class AgentRunner {
       isResume: false,
       evidence,
     });
+  }
+
+  canSignCityRecords(): boolean {
+    return Boolean(this.citySigner);
+  }
+
+  dispatchFeedBrief(
+    candidate: FeedPublishCandidate,
+    active: () => boolean,
+  ): { readonly id: string; readonly job: string; readonly created: boolean } | undefined {
+    const signer = this.citySigner;
+    if (this.disposed || this.shuttingDown || !signer || !this.storage || !active()) return undefined;
+    this.assertEnabled();
+    this.checkBudget(this.city);
+    const { job, created } = this.store.createJob({
+      city: this.city,
+      owner: this.city,
+      asker: this.city,
+      payer: this.city,
+      clientId: candidate.clientId,
+      digest: hashCommandInput({ key: candidate.postKey, recapCid: candidate.recapCid, from: candidate.from }),
+      slot: "writing",
+      ask: "Draft a public feed post from the published event Recap.",
+      uses: [],
+      plugins: [],
+      maxSteps: 1,
+      think: false,
+      now: this.now(),
+      dispatch: {
+        kind: "evidence",
+        agentId: ASSIGNING_EDITOR,
+        room: false,
+        feed: true,
+      },
+    });
+    if (created) {
+      const storage = this.storage;
+      this.submitEvidence(job, {
+        allowed: () => !this.disposed && !this.shuttingDown && Boolean(this.citySigner) && active(),
+        prompt: candidate.prompt,
+        finish: async (text, model) => {
+          if (this.disposed || this.shuttingDown || !active() || !this.citySigner) {
+            throw new AgentInterruption("materials");
+          }
+          const draft = validateFeedBriefDraft(text, {
+            eventTitle: candidate.eventTitle,
+            speakers: candidate.creator,
+          });
+          const eligible = await isFeedCandidateStillEligible(
+            {
+              storage,
+              city: this.city,
+              now: this.now(),
+              ...(this.isFn ? { is: this.isFn } : {}),
+            },
+            candidate,
+          );
+          if (!eligible || !active()) {
+            throw new AgentInterruption("materials");
+          }
+          const postBody = buildFeedPostRecordBody(candidate, draft, {
+            jobId: job.id,
+            ...(model ? { model } : {}),
+            publishedAt: Math.trunc(this.now()),
+          });
+          const written = await signer.putRecord(FEED_POST_TYPE, candidate.postKey, toFeedPostValueMap(postBody));
+          if (written.stat !== "ok" && written.stat !== "have") {
+            throw new SvcFailure("busy", "Could not publish feed post.");
+          }
+        },
+      });
+    }
+    return { id: candidate.clientId, job: job.id, created };
   }
 
   private recoverApproval(job: AgentJobRow): TurnInput | undefined {
@@ -2710,7 +2793,7 @@ export class AgentRunner {
           activeTurn?.review?.check();
           let request = input;
           if (brief) {
-            if (!evidence || !billing) throw new SvcFailure("deny", "This task is no longer authorized.");
+            if (!evidence || (!billing && !brief.optionalLedger)) throw new SvcFailure("deny", "This task is no longer authorized.");
             this.assertEnabled();
             request = brief.prepare(evidence, input, this.turnWallTime());
           }
@@ -6488,8 +6571,15 @@ export class AgentRunner {
       const text = policy.result(evidence, lastMsg && extractAssistantText(lastMsg));
       if (storedIntr || settled?.status !== "done" || lastMsg?.stopReason !== "stop" || !text?.trim() || this.isTurnStopped(activeTurn))
         throw new SvcFailure("busy", "The assistant could not complete this task.");
-      evidence.finish?.(evidence.answer ?? text);
-      this.store.finishJob(job.id, { state: "done", verified: true, steps: job.stepsUsed, tokens: job.tokensUsed }, this.now(), { text });
+      const currentJob = this.store.getJob(job.id) ?? job;
+      await evidence.finish?.(evidence.answer ?? text, lastMsg?.model ?? currentJob.model);
+      const settledJob = this.store.getJob(job.id) ?? currentJob;
+      this.store.finishJob(
+        job.id,
+        { state: "done", verified: true, steps: settledJob.stepsUsed, tokens: settledJob.tokensUsed },
+        this.now(),
+        { text },
+      );
       return;
     }
     const interruption =
@@ -7075,7 +7165,7 @@ export class AgentRunner {
     const current = this.store.getJob(job.id);
     if (current?.state === "waiting_approval" || current?.state === "stopped") return;
     if (job.dispatch?.kind === "evidence") {
-      if (!item.evidence?.allowed()) return void this.cancelJob(job);
+      if (!item.evidence?.allowed() || (err instanceof AgentInterruption && err.kind === "materials")) return void this.cancelJob(job);
       this.store.finishJob(job.id, { state: "failed", word: "busy", error: "The assistant could not complete this task." }, this.now());
       return;
     }

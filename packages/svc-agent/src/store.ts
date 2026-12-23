@@ -98,6 +98,7 @@ type Dispatch =
       readonly kind: "evidence";
       readonly local?: boolean;
       readonly review?: boolean;
+      readonly feed?: boolean;
       readonly practice?: {
         readonly standalone?: boolean;
         readonly format: "record" | "report";

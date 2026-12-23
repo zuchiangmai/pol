@@ -2,6 +2,7 @@ import { draftSchedule, hashCommandInput, type RecapSource } from "@pol/app-kit"
 import { ASSIGNING_EDITOR, type BoardEditorial, type EditorialReplay } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
+import { feedScanVersion, scanFeedPublishCandidates } from "./city-feed.ts";
 import { type EditorialEvent, type EventEntry, editorialBatch, editorialEvents, primaryEditor } from "./event-editors.ts";
 import { pendingMaterials, type RecapWait, recapVersion } from "./recap-sources.ts";
 import type { AgentRunner } from "./runner.ts";
@@ -87,7 +88,13 @@ export class CityEditorial {
     if (this.scanning || this.disposed || !this.runner.isReady()) return [];
     this.scanning = true;
     try {
-      return await this.runner.assignments.editor.dispatch(this.scope, this.runner, this.since, now, () => !this.disposed);
+      const results = await this.runner.assignments.editor.dispatch(this.scope, this.runner, this.since, now, () => !this.disposed);
+      for (const row of results) {
+        if (row.job && row.id.startsWith("city-feed-")) {
+          await this.runner.waitForJob(row.job);
+        }
+      }
+      return results;
     } finally {
       this.scanning = false;
     }
@@ -286,6 +293,35 @@ export class CityAssigningEditor {
           if (job) results.push({ id, bot, triggered: true, job: job.job, status: wait ? "waiting" : "running" });
         } catch {
           results.push({ id, bot, triggered: false, status: "unavailable" });
+        }
+      }
+    }
+    if (active() && runner.canSignCityRecords() && results.length < MAX_DISPATCH) {
+      const feedBatch = await scanFeedPublishCandidates({ storage, city, store, now, is });
+      if (active() && feedBatch.version === feedScanVersion(storage, city)) {
+        for (const candidate of feedBatch.candidates) {
+          if (!active() || feedBatch.version !== feedScanVersion(storage, city) || results.length >= MAX_DISPATCH) {
+            return results;
+          }
+          if (store.findJobByClientId(city, city, candidate.clientId)) continue;
+          try {
+            const started = store.transaction(() => {
+              if (!active() || feedBatch.version !== feedScanVersion(storage, city)) return undefined;
+              if (store.findJobByClientId(city, city, candidate.clientId)) return undefined;
+              return runner.dispatchFeedBrief(candidate, active);
+            });
+            if (started?.created) {
+              results.push({
+                id: candidate.clientId,
+                bot: ASSIGNING_EDITOR,
+                triggered: true,
+                job: started.job,
+                status: "running",
+              });
+            }
+          } catch {
+            results.push({ id: candidate.clientId, bot: ASSIGNING_EDITOR, triggered: false, status: "unavailable" });
+          }
         }
       }
     }
