@@ -4,7 +4,15 @@ import { healthModules } from "@pol/bundle-page/health-modules";
 import { setBootProgress } from "@pol/landing";
 import { lang } from "@pol/locale/words";
 import { profiles } from "@pol/profiles";
-import { BootModuleError, createStaleChunkRecovery, isDynamicImportError, keepFresh, requireBootModule } from "@pol/ui/fresh";
+import {
+  BootModuleError,
+  createReleaseBridge,
+  createStaleChunkRecovery,
+  isDynamicImportError,
+  keepFresh,
+  requireBootModule,
+  type SoftwareAction,
+} from "@pol/ui/fresh";
 import type { Named, Running } from "@pol/ui-city/start";
 import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
@@ -18,13 +26,13 @@ const releaseId: string | undefined = JSON.parse(document.getElementById("boot-a
 const sw = !DEV && !readOnlyCrawler && "serviceWorker" in navigator ? navigator.serviceWorker : undefined;
 const workerPath = "/sw.js?files=2";
 const registered = sw?.register(workerPath, { updateViaCache: "none" }).catch(() => undefined);
-if (sw && !standaloneHealth) {
+if (sw) {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void registered?.then((reg) => reg?.update()).catch(() => undefined);
   });
 }
-const software = async (action: "control" | "ready" | "failed" | "open" | "install" | "uninstall", ids?: string[]): Promise<void> => {
-  if (DEV || readOnlyCrawler || standaloneHealth) return;
+const software = async (action: SoftwareAction, ids?: string[]): Promise<void> => {
+  if (DEV || readOnlyCrawler) return;
   if (!sw || !releaseId) {
     if (action === "install") throw new Error("Offline storage unavailable");
     return;
@@ -68,57 +76,6 @@ const software = async (action: "control" | "ready" | "failed" | "open" | "insta
     port?.close();
   }
 };
-const save = async (action: "open" | "install" | "uninstall", ids: string[]): Promise<void> => {
-  const pending = software(action, ids);
-  if (action === "open" && sw?.controller && !sw.controller.scriptURL.endsWith(workerPath)) {
-    void pending.catch(() => undefined);
-    return;
-  }
-  await pending;
-};
-const rollback = (ids?: string[]): void => {
-  if (!sw || !releaseId || standaloneHealth) return;
-  void software("failed", ids)
-    .then(() => location.reload())
-    .catch(() => undefined);
-};
-
-const failed = (err: unknown): void => {
-  const missing = err instanceof BootModuleError;
-  const loading = isDynamicImportError(err);
-  const kind = missing || loading ? "files" : "unknown";
-  const stage = missing ? err.stage : loading ? "modules" : "startup";
-  const cause = missing && err.cause instanceof Error ? err.cause : err;
-  const name = cause instanceof Error ? cause.name : "Error";
-  window.dispatchEvent(new CustomEvent("pol:boot-error", { detail: { kind, stage, name, lang: lang() } }));
-  setBootProgress("failed");
-  rollback();
-  if (DEV) console.error("Pol startup", err);
-};
-const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";
-const buildVersion = typeof __POL_VERSION__ === "string" ? __POL_VERSION__ : "dev";
-let acceptsRelease: ((served: { version: string; commit: string }) => boolean) | undefined;
-const isCurrentRelease = async (): Promise<boolean> => {
-  const res = await fetch("/version.json", { cache: "no-store" });
-  if (!res.ok) throw new Error(`version.json ${res.status}`);
-  const live: unknown = await res.json();
-  if (typeof live !== "object" || live === null) return true;
-  const commit = "commit" in live ? live.commit : undefined;
-  const dirty = "dirty" in live ? live.dirty : undefined;
-  if (typeof commit !== "string" || commit === "" || dirty === true) return true;
-  const version = "version" in live && typeof live.version === "string" ? live.version : buildVersion;
-  return acceptsRelease?.({ version, commit }) ?? commit === buildCommit;
-};
-
-if (sw && standaloneHealth) {
-  keepFresh({
-    sw: navigator.serviceWorker,
-    doc: document,
-    reload: () => location.reload(),
-    ...(buildCommit ? { isCurrent: isCurrentRelease } : {}),
-  });
-}
-
 const storage = ((): Storage | undefined => {
   try {
     return globalThis.localStorage;
@@ -136,6 +93,81 @@ const session = ((): Storage | undefined => {
 })();
 
 let quietBoot: (() => void) | undefined;
+const FRESH_TARGET_KEY = "pol.fresh-target";
+const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";
+const buildVersion = typeof __POL_VERSION__ === "string" ? __POL_VERSION__ : "dev";
+
+const releaseBridge = createReleaseBridge({ sw, workerPath, doc: document, software });
+
+const rollback = (ids?: string[]): void => {
+  if (!sw || !releaseId) return;
+  if (buildCommit) {
+    try {
+      session?.setItem(FRESH_TARGET_KEY, buildCommit);
+    } catch {}
+  }
+  void software("failed", ids)
+    .then(() => {
+      quietBoot?.();
+      location.reload();
+    })
+    .catch(() => undefined);
+};
+
+const failed = (err: unknown): void => {
+  const missing = err instanceof BootModuleError;
+  const loading = isDynamicImportError(err);
+  const kind = missing || loading ? "files" : "unknown";
+  const stage = missing ? err.stage : loading ? "modules" : "startup";
+  const cause = missing && err.cause instanceof Error ? err.cause : err;
+  const name = cause instanceof Error ? cause.name : "Error";
+  window.dispatchEvent(new CustomEvent("pol:boot-error", { detail: { kind, stage, name, lang: lang() } }));
+  setBootProgress("failed");
+  rollback();
+  if (DEV) console.error("Pol startup", err);
+};
+let acceptsRelease: ((served: { version: string; commit: string }) => boolean) | undefined;
+let pendingLiveCommit = "";
+const isCurrentRelease = async (): Promise<boolean> => {
+  const res = await fetch("/version.json", { cache: "no-store" });
+  if (!res.ok) throw new Error(`version.json ${res.status}`);
+  const live: unknown = await res.json();
+  if (typeof live !== "object" || live === null) return true;
+  const commit = "commit" in live ? live.commit : undefined;
+  const dirty = "dirty" in live ? live.dirty : undefined;
+  if (typeof commit !== "string" || commit === "" || dirty === true) return true;
+  const version = "version" in live && typeof live.version === "string" ? live.version : buildVersion;
+  const current = acceptsRelease?.({ version, commit }) ?? commit === buildCommit;
+  if (current) {
+    pendingLiveCommit = "";
+    try {
+      session?.removeItem(FRESH_TARGET_KEY);
+    } catch {}
+    return true;
+  }
+  try {
+    if (session?.getItem(FRESH_TARGET_KEY) === commit) return true;
+  } catch {}
+  pendingLiveCommit = commit;
+  return false;
+};
+
+if (sw) {
+  keepFresh({
+    sw,
+    doc: document,
+    reload: () => {
+      if (pendingLiveCommit) {
+        try {
+          session?.setItem(FRESH_TARGET_KEY, pendingLiveCommit);
+        } catch {}
+      }
+      quietBoot?.();
+      location.reload();
+    },
+    ...(buildCommit ? { isCurrent: isCurrentRelease } : {}),
+  });
+}
 
 const refreshShellCache = async (): Promise<void> => {
   await (await registered)?.update();
@@ -285,7 +317,7 @@ const bootCityPage = async (): Promise<App> => {
   let keyringAdopted = false;
   const release = createPageRelease(
     { version: buildVersion, commit: buildCommit },
-    { entries, integrity, platform, save, failed: rollback },
+    { entries, integrity, platform, save: releaseBridge.save, failed: rollback },
   );
   acceptsRelease = release.accepts;
   try {
@@ -440,14 +472,5 @@ void (async () => {
   device.ctx.inject(["uiRenderer"], (ctx: Context) => {
     ctx.effect(() => ctx.uiRenderer.mount(app), "page.mount");
   });
-  if (sw && !standaloneHealth) {
-    const confirm = () => {
-      if (document.documentElement.dataset.polReady !== "1") return;
-      ready.disconnect();
-      void software("ready").catch(() => undefined);
-    };
-    const ready = new MutationObserver(confirm);
-    ready.observe(document.documentElement, { attributes: true, attributeFilter: ["data-pol-ready"] });
-    confirm();
-  }
+  releaseBridge.observeReady();
 })().catch(failed);

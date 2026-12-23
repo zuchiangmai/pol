@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { createReleaseBridge, type SoftwareAction } from "@pol/ui/fresh";
 import { createPageRelease } from "@pol/ui/release";
 import { expect, test, vi } from "vitest";
 
@@ -70,6 +71,94 @@ test("a failed software save never registers or evaluates its contents", async (
     await expect(page.prefetch("events")).rejects.toThrow("disk full");
     expect(load).not.toHaveBeenCalled();
   } finally {
+    await page.dispose();
+  }
+});
+
+test("cross-generation boot tolerates Missing release on open under old worker and replays open plus ready on controllerchange", async () => {
+  delete document.documentElement.dataset.polReady;
+  const swTarget = new EventTarget();
+  let controllerUrl = "https://zuchiangmai.com/sw.js?files=2";
+  let activeGeneration: "old" | "new" = "old";
+  const calls: { readonly action: SoftwareAction; readonly ids?: readonly string[] | undefined }[] = [];
+
+  const sw = Object.assign(swTarget, {
+    get controller() {
+      return { scriptURL: controllerUrl } as ServiceWorker;
+    },
+  });
+
+  const software = vi.fn(async (action: SoftwareAction, nextIds?: string[]): Promise<void> => {
+    calls.push({ action, ids: nextIds });
+    if (activeGeneration === "old" && (action === "open" || action === "ready")) {
+      throw new Error("Missing release");
+    }
+  });
+
+  const bridge = createReleaseBridge({
+    sw,
+    workerPath: "/sw.js?files=2",
+    doc: document,
+    software,
+  });
+
+  const load = vi.fn(async (url: string) => {
+    const id = ids.find((name) => entries[name] === url);
+    if (!id) throw new Error(url);
+    window.__ModuleLoader__?.load({
+      id,
+      factory(require) {
+        return { id, shared: require("shared") };
+      },
+    });
+  });
+
+  const failed = vi.fn();
+  const page = createPageRelease(release, {
+    failed,
+    entries,
+    integrity: Object.fromEntries(Object.values(entries).map((u) => [u, "sha256-test"])),
+    platform,
+    load,
+    save: bridge.save,
+  });
+
+  const viewId = "@pol-view/events";
+  try {
+    bridge.observeReady();
+    const view = page.modules["@pol-market/events/client"];
+    await expect(view?.()).resolves.toMatchObject({ id: viewId, shared: { n: 1 } });
+    expect(failed).not.toHaveBeenCalled();
+
+    document.documentElement.dataset.polReady = "1";
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(calls).toEqual([
+      { action: "open", ids: [viewId] },
+      { action: "ready", ids: undefined },
+    ]);
+
+    calls.length = 0;
+    controllerUrl = "https://zuchiangmai.com/sw.js?files=2";
+    activeGeneration = "new";
+    swTarget.dispatchEvent(new Event("controllerchange"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(calls).toEqual([
+      { action: "open", ids: [viewId] },
+      { action: "ready", ids: undefined },
+    ]);
+
+    await expect(bridge.save("install", ids)).resolves.toBeUndefined();
+    await bridge.save("uninstall", [viewId]);
+    calls.length = 0;
+    swTarget.dispatchEvent(new Event("controllerchange"));
+    await Promise.resolve();
+    expect(calls).toEqual([{ action: "ready", ids: undefined }]);
+  } finally {
+    delete document.documentElement.dataset.polReady;
     await page.dispose();
   }
 });

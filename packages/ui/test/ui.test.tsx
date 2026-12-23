@@ -807,3 +807,59 @@ test("standardSources and useApps propagate icon and color from installed apps",
     await kernel.fiber.dispose();
   }
 });
+
+test("keepFresh runs an initial non-blocking boot check so an untouched default tab auto-reloads into a new release while deferring if touched", async () => {
+  const swTarget = new EventTarget();
+  const update = vi.fn(async () => undefined);
+  const postMessage = vi.fn();
+  const sw = Object.assign(swTarget, {
+    controller: { id: "v1", postMessage },
+    getRegistration: async () => ({ update }),
+  }) as unknown as ServiceWorkerContainer;
+  const reload = vi.fn();
+  const clock = 5_000;
+
+  try {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    history.replaceState(null, "", "/");
+    keepFresh({
+      sw,
+      doc: document,
+      reload,
+      now: () => clock,
+      timers: { setInterval: () => 1 },
+      isCurrent: async () => false,
+    });
+
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({ type: "pol:refresh" });
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    let resolveLive: ((current: boolean) => void) | undefined;
+    const touchedReload = vi.fn();
+    keepFresh({
+      sw,
+      doc: document,
+      reload: touchedReload,
+      now: () => clock,
+      timers: { setInterval: () => 1 },
+      isCurrent: () =>
+        new Promise<boolean>((resolve) => {
+          resolveLive = resolve;
+        }),
+    });
+
+    document.dispatchEvent(new Event("pointerdown"));
+    resolveLive?.(false);
+    await settle();
+    expect(touchedReload).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(touchedReload).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    history.replaceState(null, "", "/");
+  }
+});
