@@ -54,7 +54,6 @@ const K_CHECKED = "checked";
 const CHECK_EVERY_MS = 86_400_000;
 const CLOSE_MS = 1_000;
 const LADDER = [0, 300, 1_000, 2_000, 4_000, 8_000];
-const ROUNDS = 3;
 const HELLO_MS = 1_500;
 const START_MS = 20_000;
 const QUIET_MS = 5_000;
@@ -152,7 +151,6 @@ export function createDbClient(deps: DbDeps): DbClient {
   let serving = false;
   let leaderSeen = false;
   let startingSeen = false;
-  let rounds = 0;
   let quietTimer: ReturnType<typeof setTimeout> | undefined;
   let helloTimer: ReturnType<typeof setTimeout> | undefined;
   let changedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -328,9 +326,9 @@ export function createDbClient(deps: DbDeps): DbClient {
       if (mine !== gen) return { state: "idle" };
       const s: DbStatus = { state: "fail", code: "key", detail: e instanceof Error ? e.message : String(e) };
       if (!o.quiet) set(s);
-      opening = null;
       return s;
     }
+    const last = Number(await os.scratch.get(K_CHECKED).catch(() => 0)) || 0;
     if (mine !== gen) return { state: "idle" };
     let w: WorkerLike;
     try {
@@ -338,11 +336,9 @@ export function createDbClient(deps: DbDeps): DbClient {
     } catch {
       const s: DbStatus = { state: "fail", code: "crash" };
       if (!o.quiet) set(s);
-      opening = null;
       return s;
     }
     worker = w;
-    const last = Number(await os.scratch.get(K_CHECKED).catch(() => 0)) || 0;
     const fresh = Date.now() - last < CHECK_EVERY_MS;
     return new Promise<DbStatus>((resolve) => {
       const end = (s: DbStatus) => {
@@ -353,7 +349,6 @@ export function createDbClient(deps: DbDeps): DbClient {
           if (!tabs) caller.failAll(s.code);
           if (!o.quiet) set(s);
         } else set(s);
-        opening = null;
         resolve(s);
       };
       w.onmessage = async ({ data }) => {
@@ -542,7 +537,8 @@ export function createDbClient(deps: DbDeps): DbClient {
     clearTimeout(claimDeadline);
   };
 
-  const wantLock = () => !stopped && (tabs?.visible() || own.size > 0 || claiming !== null || taking !== null);
+  const wantLock = () =>
+    !stopped && (tabs?.visible() || status.state === "opening" || own.size > 0 || claiming !== null || taking !== null);
 
   const take = (why: "version" | "stuck") => {
     if (!tabs || role === "leader") return;
@@ -659,11 +655,10 @@ export function createDbClient(deps: DbDeps): DbClient {
       if (ms) await sleep(ms);
       if (stopped || term !== mine) return;
       s = await doOpen({ quiet: true, fresh });
-      if (s.state === "ready" || (s.state === "fail" && s.code !== "open" && s.code !== "crash")) break;
+      if (s.state !== "fail" || s.code !== "open") break;
     }
     if (stopped || term !== mine) return;
     if (s.state === "ready") {
-      rounds = 0;
       unclaim();
       untake();
       stuck = null;
@@ -683,19 +678,9 @@ export function createDbClient(deps: DbDeps): DbClient {
       }
       return maybeYield();
     }
-    if (s.state === "fail" && (s.code === "damaged" || s.code === "nostore")) {
-      bus?.post({ t: "failed", code: s.code, ...(s.detail ? { detail: s.detail } : {}) });
-      return giveUp(s);
-    }
-    if (s.state === "fail" && s.code === "key") return giveUp(s);
-    rounds++;
-    if (rounds >= ROUNDS) {
-      bus?.post({ t: "failed", code: "open", ...(s.state === "fail" && s.detail ? { detail: s.detail } : {}) });
-      return giveUp(s.state === "fail" ? s : { state: "fail", code: "open" });
-    }
-    await stepDown({ keep: true });
-    await sleep(1_000);
-    if (term === mine) ensureQueue();
+    const f: DbStatus & { state: "fail" } = s.state === "fail" ? s : { state: "fail", code: "open" };
+    if (f.code !== "key" && f.code !== "crash") bus?.post({ t: "failed", code: f.code, ...(f.detail ? { detail: f.detail } : {}) });
+    giveUp(f);
   };
 
   const giveUp = (s: DbStatus) => {
@@ -765,7 +750,7 @@ export function createDbClient(deps: DbDeps): DbClient {
         if (role !== "leader") bus?.post({ t: "hello", tab: tabs.id, ...ver });
       } else {
         if (taking?.why === "version") untake();
-        if (role === "follower" && !own.size && !claiming && !taking) dropQueue();
+        if (role === "follower" && !wantLock()) dropQueue();
         maybeYield();
       }
     });
@@ -789,23 +774,6 @@ export function createDbClient(deps: DbDeps): DbClient {
     join();
     if (role === "leader") return outcome();
     if (status.state !== "ready") set({ state: "opening" });
-    const got = await new Promise<(() => void) | null>((resolve) => {
-      tabs.locks
-        .request("health:device", { ifAvailable: true }, (l) => {
-          if (!l) return resolve(null);
-          return new Promise<void>((done) => resolve(done));
-        })
-        .catch(() => resolve(null));
-    });
-    if (got) {
-      if (stopped) {
-        got();
-        return status;
-      }
-      await lead(got);
-      opening = null;
-      return outcome();
-    }
     role = "follower";
     ensureQueue();
     leaderSeen = false;
@@ -820,7 +788,6 @@ export function createDbClient(deps: DbDeps): DbClient {
       };
       tick();
     });
-    opening = null;
     if (waited === "none" && role === "follower" && status.state !== "ready" && status.state !== "fail")
       set({ state: "fail", code: "busy" });
     return outcome();
@@ -850,7 +817,12 @@ export function createDbClient(deps: DbDeps): DbClient {
         return Promise.resolve(status);
       }
       if (status.state === "ready" && (!tabs || role !== "none")) return Promise.resolve(status);
-      opening ??= closing ? closing.then(() => (tabs ? tabOpen() : doOpen())) : tabs ? tabOpen() : doOpen();
+      if (!opening) {
+        const p = (closing ? closing.then(() => (tabs ? tabOpen() : doOpen())) : tabs ? tabOpen() : doOpen()).finally(() => {
+          if (opening === p) opening = null;
+        });
+        opening = p;
+      }
       return opening;
     },
     close(o) {

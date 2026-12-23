@@ -4,6 +4,7 @@ import { isDid } from "@pol/zu";
 import type { VenueStore } from "./store.ts";
 
 export interface VenueWork {
+  readonly city?: string;
   readonly ledger: AiBudget;
   readonly payer: string;
   readonly accounts: ReadonlySet<string>;
@@ -34,6 +35,7 @@ export function venueWork(
     .update(JSON.stringify(["venue", city, keys]))
     .digest("hex");
   return {
+    city,
     ledger,
     store,
     payer: ledger.servicePayer(payer),
@@ -56,6 +58,7 @@ export function cityArchiveWork(
     .update(JSON.stringify(["venue-archive", city, scopeKey]))
     .digest("hex");
   return {
+    city,
     ledger,
     store,
     payer: ledger.servicePayer(city),
@@ -99,6 +102,12 @@ export function chatStep(purpose: string, request: RoutedChatRequest) {
     .digest("hex");
 }
 
+export class VenueTruncatedError extends Error {
+  constructor() {
+    super("The venue response was incomplete.");
+  }
+}
+
 export async function venueChat(
   hub: CityServiceHub,
   work: VenueWork,
@@ -109,7 +118,8 @@ export async function venueChat(
   const previous = work.store.getChatAnswer(work.task, step);
   if (previous !== undefined) return { text: previous };
   const { text, cut } = await hub.chat({ ...request, billing: venueAttempt(work, purpose, step) });
-  if (cut || !text.trim()) throw new Error("The venue response was incomplete.");
+  if (cut) throw new VenueTruncatedError();
+  if (!text.trim()) throw new Error("The venue response was incomplete.");
   work.store.saveChatAnswer(work.task, step, text);
   return { text };
 }

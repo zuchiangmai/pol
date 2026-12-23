@@ -18,6 +18,38 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 
+test("the city shell loads a personal site from the host instead of drawing a missing page", async () => {
+  history.replaceState(null, "", "/garden");
+  const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+  const replace = vi.spyOn(window.location, "replace").mockImplementation(() => undefined);
+  const pushState = vi.spyOn(history, "pushState");
+
+  const root = new Context();
+  try {
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await root.use(LayoutService, { prefix: "" });
+
+    root.layout.go("/@alice/first-post?article=th#part-1");
+    expect(assign).toHaveBeenCalledWith("/@alice/first-post?article=th#part-1");
+    root.layout.go("/@alice", { replace: true });
+    expect(replace).toHaveBeenCalledWith("/@alice");
+    expect(pushState).not.toHaveBeenCalled();
+    expect(root.layout.panelInfo.getSnapshot().path).toBe("/garden");
+
+    root.layout.go("/@alice#Gis8TV5vcIGSo7TF1uf4CQ");
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(root.layout.panelInfo.getSnapshot()).toMatchObject({ path: "/@alice", hash: "#Gis8TV5vcIGSo7TF1uf4CQ" });
+
+    root.layout.go("/settings");
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(pushState).toHaveBeenCalledWith(expect.anything(), "", "/settings");
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
 test("standalone layout keeps registered paths in-page and delegates unregistered paths to location.assign", async () => {
   history.replaceState(null, "", "/health");
   const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);

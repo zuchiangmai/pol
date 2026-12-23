@@ -15,7 +15,6 @@ interface Pool {
   importDb(name: string, bytes: Uint8Array): number | Promise<number>;
   unlink(name: string): boolean;
   reserveMinimumCapacity(n: number): Promise<number>;
-  getFileNames(): string[];
   pauseVfs(): unknown;
 }
 type WithPool = Sqlite3Like &
@@ -125,11 +124,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
         } catch {}
       },
     };
-    for (const name of ["export-plain.db", "import-plain.db"]) {
-      try {
-        await files.remove(files.path(name));
-      } catch {}
-    }
+    for (const name of ["export-plain.db", "import-plain.db"]) files.remove(files.path(name));
     let library: ReturnType<typeof openWasm> | undefined;
     for (const fresh of [false, true]) {
       try {
@@ -149,19 +144,6 @@ async function start(uid: string, hexkey: string, check: boolean) {
         console.warn("health: reference library unavailable", e);
         if (!/not a database|malformed|corrupt/i.test(e instanceof Error ? e.message : String(e))) break;
       }
-    }
-    if (library && pool.getFileNames().includes("/library.db")) {
-      let had = true;
-      let old: ReturnType<typeof openWasm> | undefined;
-      try {
-        old = openWasm(sqlite3, { filename: "file:/library.db", hexkey, baseVfs: "health" });
-        had = old.all("SELECT 1 FROM lib_doc LIMIT 1").length > 0;
-      } catch {}
-      try {
-        old?.close();
-      } catch {}
-      if (had) markCleared(library);
-      files.remove("/library.db");
     }
     lap("library");
     dbs = { main: db, lib: library };

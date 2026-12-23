@@ -1,9 +1,9 @@
 import {
   type ArchiveTranslation,
   parseCueTranslations,
-  sentenceBatches,
   type TakeBody,
   type TranscriptSeg,
+  type TranslatedSeg,
   translationLang,
 } from "@pol/app-kit/kinds";
 import { readLive } from "@pol/boot/config";
@@ -11,10 +11,24 @@ import { recordSlug, resolveRecordSlug } from "@pol/contract/routes";
 import { Cid } from "@pol/zu";
 import { type ActiveRecord, orderedEditionLangs, sha256Hex } from "./archive-editions.ts";
 import { chatStep, cityArchiveWork, type VenueWork } from "./billing.ts";
-import { CAPTION_BATCH_SIZE, captionHash, readCaptionSource, translationRequest, writeCaptions } from "./captions.ts";
+import {
+  captionHash,
+  captionSegmentHashes,
+  dedupeByHash,
+  normalizeCaptionSegs,
+  packTranslationBatches,
+  readCaptionSource,
+  translationRequest,
+  validCaptionSourceSegs,
+  writeCaptions,
+} from "./captions.ts";
 import { toTraditionalChinese } from "./hant.ts";
 import type { VenueEngine, VenueEngineOptions } from "./pipeline.ts";
 import { alignReplayCaptions } from "./replay-quality.ts";
+
+export const CAPTION_OFFICE_BATCH_MAX_CHARS = 1_800;
+export const CAPTION_OFFICE_BATCH_MAX_ITEMS = 60;
+const LEGACY_TRANSLATION_MAX_TOKENS = 3_000;
 
 export interface TranslationItem {
   href: string;
@@ -59,44 +73,94 @@ function descriptor(row: CaptionSource, lang: string, complete: boolean): Transl
   };
 }
 
-function append(lines: Map<number, string>, batch: readonly TranscriptSeg[], raw: string) {
+function parseBatch(batch: readonly TranscriptSeg[], raw: string) {
   let object: unknown;
   try {
     object = JSON.parse(raw);
   } catch {
-    return false;
+    return;
   }
   if (!object || typeof object !== "object" || !("segs" in object) || !Array.isArray(object.segs) || object.segs.length !== batch.length)
-    return false;
-  const rows = alignReplayCaptions(batch, parseCueTranslations(batch, object.segs));
-  if (!rows) return false;
-  for (const { t, text } of rows) lines.set(t, text);
-  return true;
+    return;
+  return alignReplayCaptions(batch, parseCueTranslations(batch, object.segs));
 }
 
-function unpaid(work: VenueWork, segs: readonly TranscriptSeg[], lang: string, lines: Map<number, string>) {
-  const pending = segs.filter((s) => !lines.has(s.t));
-  const remaining: TranscriptSeg[] = [];
-  const reused = new Set<string>();
-  for (let i = 0; i < pending.length; i += CAPTION_BATCH_SIZE) {
-    const batch = pending.slice(i, i + CAPTION_BATCH_SIZE);
-    const step = chatStep("translate", translationRequest(batch, lang));
-    const cached = work.store.getChatAnswer(work.task, step);
-    if (cached === undefined) remaining.push(...batch);
-    else {
-      if (!append(lines, batch, cached)) return;
-      reused.add(step);
+function parseCachedStepAnswer(
+  segByT: ReadonlyMap<number, TranscriptSeg>,
+  raw: string,
+  lang: string,
+  expectedStep: string,
+): readonly TranslatedSeg[] | undefined {
+  let object: unknown;
+  try {
+    object = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!object || typeof object !== "object" || !("segs" in object) || !Array.isArray(object.segs) || object.segs.length === 0) {
+    return;
+  }
+  const seen = new Set<number>();
+  const batch: TranscriptSeg[] = [];
+  for (const entry of object.segs) {
+    if (!entry || typeof entry !== "object" || !("t" in entry) || typeof entry.t !== "number" || !Number.isSafeInteger(entry.t)) {
+      return;
+    }
+    if (seen.has(entry.t)) return;
+    const src = segByT.get(entry.t);
+    if (!src) return;
+    seen.add(entry.t);
+    batch.push(src);
+  }
+  batch.sort((a, b) => a.t - b.t);
+  const req = translationRequest(batch, lang);
+  const matchesCurrent = chatStep("translate", req) === expectedStep;
+  const matchesLegacy = !matchesCurrent && chatStep("translate", { ...req, maxTokens: LEGACY_TRANSLATION_MAX_TOKENS }) === expectedStep;
+  if (!matchesCurrent && !matchesLegacy) return;
+  return parseBatch(batch, raw);
+}
+
+function unpaid(
+  works: readonly VenueWork[],
+  allSegs: readonly TranscriptSeg[],
+  unique: readonly TranscriptSeg[],
+  byHash: ReadonlyMap<string, readonly TranscriptSeg[]>,
+  hashes: ReadonlyMap<number, string>,
+  lang: string,
+  lines: Map<number, string>,
+) {
+  if (unique.length === 0) return [];
+  const segByT = new Map<number, TranscriptSeg>(allSegs.map((s) => [s.t, s]));
+  for (const work of works) {
+    const recoveredSteps = new Set<string>();
+    for (const account of work.accounts) {
+      let before: number | undefined;
+      do {
+        const page = work.ledger.history(account, { task: work.task, before, limit: 100 });
+        for (const r of page.items) {
+          if (r.service !== "venue" || r.state === "void") continue;
+          if (r.state !== "settled") return;
+          if (recoveredSteps.has(r.step) || work.store.isStepSplit(work.task, r.step)) continue;
+          const cached = work.store.getChatAnswer(work.task, r.step);
+          if (cached === undefined) return;
+          const rows = parseCachedStepAnswer(segByT, cached, lang, r.step);
+          if (!rows) return;
+          for (const { t, text } of rows) {
+            if (!lines.has(t)) lines.set(t, text);
+            const h = hashes.get(t);
+            if (h) {
+              for (const dup of byHash.get(h) ?? []) {
+                if (!lines.has(dup.t)) lines.set(dup.t, text);
+              }
+            }
+          }
+          recoveredSteps.add(r.step);
+        }
+        before = page.next;
+      } while (before !== undefined);
     }
   }
-  for (const account of work.accounts) {
-    let before: number | undefined;
-    do {
-      const page = work.ledger.history(account, { task: work.task, before, limit: 100 });
-      if (page.items.some((r) => r.service === "venue" && r.state !== "void" && (r.state !== "settled" || !reused.has(r.step)))) return;
-      before = page.next;
-    } while (before !== undefined);
-  }
-  return sentenceBatches(remaining, 10, 12);
+  return unique.filter((s) => !lines.has(s.t));
 }
 
 export class CaptionOffice implements ReplayTranslations {
@@ -193,7 +257,8 @@ export class CaptionOffice implements ReplayTranslations {
     const source = await readCaptionSource(city, row.take, row.tracks, (cid) => this.options.readBlob(Cid.parse(cid)), lang);
     const tracks = await source?.translations();
     if (!source || !tracks || !source.segMap.size || !this.open()) return;
-    const segs = [...source.segMap.values()].sort((a, b) => a.t - b.t);
+    const segs = normalizeCaptionSegs([...source.segMap.values()]);
+    if (!validCaptionSourceSegs(segs)) return;
     const hash = captionHash(segs);
     const full = (code: string) => tracks.get(code)?.size === segs.length;
     const code = lang === "zh-Hant" && !full(lang) && !full("zh-Hans") ? "zh-Hans" : lang;
@@ -229,28 +294,81 @@ export class CaptionOffice implements ReplayTranslations {
         return { kind: "blocked" };
       const { row, segs, hash, tracks, languages, city } = data;
       const lang = item.lang;
-      const lines = tracks.get(lang) ?? new Map<number, string>();
+      const now = this.options.now ?? this.options.storage.now;
+      const hashes = captionSegmentHashes(segs);
+      const lines = new Map(tracks.get(lang) ?? []);
       if (lang !== "zh-Hant" && !data.item.complete) {
-        const work = cityArchiveWork(store, this.options.getLedger(), city, `take-tr:${row.take.ref}:${hash}:${lang}`);
-        const batches = work && unpaid(work, segs, lang, lines);
-        if (!batches || answers.length > batches.length) return { kind: "blocked" };
-        for (const [index, batch] of batches.entries()) {
-          const raw = answers[index];
-          if (raw === undefined) {
-            const prompt = translationRequest(batch, lang)
-              .messages.map((m) => m.content)
-              .join("\n");
-            if (prompt.length > 8000 || !permit() || !this.unchanged(row, lang)) return { kind: "blocked" };
-            return { kind: "next", prompt };
+        if (answers.length === 0 && segs.some((s) => !lines.has(s.t))) {
+          const missingSegs = segs.filter((s) => !lines.has(s.t));
+          const missingHashes = missingSegs.map((s) => hashes.get(s.t)).filter((h): h is string => h !== undefined);
+          const cached = store.getTranslations(city, "caption", lang, missingHashes);
+          if (
+            missingSegs.every((seg) => {
+              const h = hashes.get(seg.t);
+              return h !== undefined && cached.has(h);
+            })
+          ) {
+            for (const seg of missingSegs) {
+              const h = hashes.get(seg.t);
+              const hit = h ? cached.get(h) : undefined;
+              if (hit) lines.set(seg.t, hit);
+            }
           }
-          if (!append(lines, batch, raw)) return { kind: "blocked" };
         }
+        if (segs.some((s) => !lines.has(s.t))) {
+          const contentWork = cityArchiveWork(store, this.options.getLedger(), city, `take-tr:${hash}:${lang}`);
+          const legacyWork = cityArchiveWork(store, this.options.getLedger(), city, `take-tr:${row.take.ref}:${hash}:${lang}`);
+          const { unique, byHash } = dedupeByHash(
+            segs.filter((s) => !lines.has(s.t)),
+            hashes,
+          );
+          const remaining =
+            contentWork && legacyWork ? unpaid([contentWork, legacyWork], segs, unique, byHash, hashes, lang, lines) : undefined;
+          if (!remaining) return { kind: "blocked" };
+          const batches = packTranslationBatches(remaining, {
+            maxChars: CAPTION_OFFICE_BATCH_MAX_CHARS,
+            maxItems: CAPTION_OFFICE_BATCH_MAX_ITEMS,
+          });
+          if (answers.length > batches.length) return { kind: "blocked" };
+          for (const [index, batch] of batches.entries()) {
+            const raw = answers[index];
+            if (raw === undefined) {
+              const prompt = translationRequest(batch, lang)
+                .messages.map((m) => m.content)
+                .join("\n");
+              if (prompt.length > 8000 || !permit() || !this.unchanged(row, lang)) return { kind: "blocked" };
+              return { kind: "next", prompt };
+            }
+            const rows = parseBatch(batch, raw);
+            if (!rows) return { kind: "blocked" };
+            for (const { t, text } of rows) {
+              const h = hashes.get(t);
+              if (h) {
+                for (const dup of byHash.get(h) ?? []) lines.set(dup.t, text);
+              } else {
+                lines.set(t, text);
+              }
+            }
+          }
+        }
+        const existingCached = store.getTranslations(city, "caption", lang, [...hashes.values()]);
+        const entries: { readonly sourceHash: string; readonly translated: string }[] = [];
+        const seenHashes = new Set<string>();
+        for (const seg of segs) {
+          const h = hashes.get(seg.t);
+          const text = lines.get(seg.t);
+          if (h && text && !existingCached.has(h) && !seenHashes.has(h)) {
+            seenHashes.add(h);
+            entries.push({ sourceHash: h, translated: text });
+          }
+        }
+        if (entries.length > 0) store.saveTranslations(city, "caption", lang, entries, now());
       }
       const writer = {
         store,
         made: this.options.made,
         putCityRecord: this.options.putCityRecord,
-        now: this.options.now ?? this.options.storage.now,
+        now,
       };
       const write = async (code: string, translation: Map<number, string>, current: CaptionSource) => {
         if (!permit() || !this.unchanged(current, code)) return;

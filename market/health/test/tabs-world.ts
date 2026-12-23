@@ -111,7 +111,7 @@ export interface Tab {
   spawned(): number;
 }
 
-export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string } = {}) {
+export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string; crash?: boolean } = {}) {
   let openFails = 0;
   let hang: string | undefined;
   let stall = false;
@@ -171,6 +171,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
           db: main,
           ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : openFails-- > 0 ? { fail: { evt: "fail", code: "open" } } : {}),
           ...(o.poison ? { poison: o.poison } : {}),
+          ...(o.crash ? { crash: true } : {}),
           ...(hang ? { hang } : {}),
           ...(stall ? { stall } : {}),
           ...(slow ? { slow } : {}),
