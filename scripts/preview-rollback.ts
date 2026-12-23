@@ -44,6 +44,92 @@ export type Check =
 
 export type State = "live" | "rolled-back" | "rolled-back-unhealthy" | "no-way-back" | "unchanged";
 
+export const FAILED_RELEASES_FILE = ".failed-releases.json";
+export const MAX_FAILED_RELEASES = 50;
+
+export interface FailedRelease {
+  readonly commit: string;
+  readonly at: string;
+  readonly state: Exclude<State, "live">;
+  readonly failed: Step;
+  readonly problem: string;
+}
+
+function isFailedState(value: unknown): value is Exclude<State, "live"> {
+  return value === "rolled-back" || value === "rolled-back-unhealthy" || value === "no-way-back" || value === "unchanged";
+}
+
+function isStep(value: unknown): value is Step {
+  return value === "activation" || value === "host" || value === "version" || value === "smoke";
+}
+
+function parseFailedReleases(raw: unknown): FailedRelease[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: FailedRelease[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const commit = "commit" in item ? item.commit : undefined;
+    const at = "at" in item ? item.at : undefined;
+    const state = "state" in item ? item.state : undefined;
+    const step = "failed" in item ? item.failed : undefined;
+    const problem = "problem" in item ? item.problem : undefined;
+    if (
+      typeof commit === "string" &&
+      FULL_SHA.test(commit) &&
+      typeof at === "string" &&
+      isFailedState(state) &&
+      isStep(step) &&
+      typeof problem === "string"
+    ) {
+      entries.push({ commit, at, state, failed: step, problem });
+    }
+  }
+  return entries;
+}
+
+function writeAtomically(file: string, value: unknown): void {
+  writeFileSync(`${file}.part`, `${JSON.stringify(value)}\n`);
+  renameSync(`${file}.part`, file);
+}
+
+export function readFailedReleaseEntries(releasesDir: string): FailedRelease[] {
+  const file = join(releasesDir, FAILED_RELEASES_FILE);
+  if (!existsSync(file)) return [];
+  try {
+    return parseFailedReleases(JSON.parse(readFileSync(file, "utf8")));
+  } catch {
+    return [];
+  }
+}
+
+export function readFailedReleases(releasesDir: string): ReadonlySet<string> {
+  return new Set(readFailedReleaseEntries(releasesDir).map((entry) => entry.commit));
+}
+
+export function recordFailedRelease(releasesDir: string, result: Result, max = MAX_FAILED_RELEASES): boolean {
+  const commit = result.deployed.commit;
+  if (result.state === "live" || commit === null || !FULL_SHA.test(commit)) return false;
+  const entry: FailedRelease = {
+    commit,
+    at: result.at,
+    state: result.state,
+    failed: result.check.ok ? "smoke" : result.check.failed,
+    problem: result.check.ok ? "failed" : result.check.problem,
+  };
+  const next = [...readFailedReleaseEntries(releasesDir).filter((item) => item.commit !== commit), entry].slice(-Math.max(1, max));
+  writeAtomically(join(releasesDir, FAILED_RELEASES_FILE), next);
+  return true;
+}
+
+export function clearFailedRelease(releasesDir: string, commit: string): boolean {
+  if (!FULL_SHA.test(commit)) return false;
+  const entries = readFailedReleaseEntries(releasesDir);
+  const filtered = entries.filter((entry) => entry.commit !== commit);
+  if (filtered.length === entries.length) return false;
+  writeAtomically(join(releasesDir, FAILED_RELEASES_FILE), filtered);
+  return true;
+}
+
 export interface Result {
   readonly at: string;
   readonly state: State;
@@ -166,23 +252,43 @@ export interface Asked {
 
 const failed = (step: Step, problem: string): Check => ({ ok: false, failed: step, problem });
 
-export async function checkSite(release: ReleaseCommit, asked: Asked, head = false): Promise<Check> {
-  const svc = `${asked.site}/.well-known/zu-svc`;
-  const until = Date.now() + asked.wait;
+export async function waitForHostReady(
+  site: string,
+  waitMs: number,
+  intervalMs = 1000,
+): Promise<{ readonly ok: true; readonly url: string } | { readonly ok: false; readonly problem: string }> {
+  const ready = `${site}/.well-known/pol-ready`;
+  const svc = `${site}/.well-known/zu-svc`;
+  const until = Date.now() + waitMs;
   for (;;) {
+    let checked = ready;
     let answer: string;
     try {
-      const res = await fetch(svc, { signal: AbortSignal.timeout(10_000) });
-      if (res.status === 200) break;
-      answer = String(res.status);
+      const res = await fetch(ready, { signal: AbortSignal.timeout(10_000) });
+      await res.body?.cancel().catch(() => {});
+      if (res.status === 200) return { ok: true, url: ready };
+      if (res.status === 404) {
+        checked = svc;
+        const fallback = await fetch(svc, { signal: AbortSignal.timeout(10_000) });
+        await fallback.body?.cancel().catch(() => {});
+        if (fallback.status === 200) return { ok: true, url: svc };
+        answer = String(fallback.status);
+      } else {
+        answer = String(res.status);
+      }
     } catch (err) {
       answer = err instanceof Error ? err.message : String(err);
     }
     const left = until - Date.now();
-    if (left <= 0) return failed("host", `${svc}: ${answer}, ${Math.round(asked.wait / 1000)} s after the restart`);
-    await new Promise((r) => setTimeout(r, Math.min(1000, left)));
+    if (left <= 0) return { ok: false, problem: `${checked}: ${answer}, ${Math.round(waitMs / 1000)} s after the restart` };
+    await new Promise((r) => setTimeout(r, Math.min(intervalMs, left)));
   }
-  console.log(`ok   the host answers at ${svc}`);
+}
+
+export async function checkSite(release: ReleaseCommit, asked: Asked, head = false): Promise<Check> {
+  const hostReady = await waitForHostReady(asked.site, asked.wait);
+  if (!hostReady.ok) return failed("host", hostReady.problem);
+  console.log(`ok   the host answers at ${hostReady.url}`);
 
   const url = `${asked.site}/version.json`;
   let problem: string | null;
@@ -297,16 +403,17 @@ async function main(): Promise<void> {
   const machine = onMachine({ releases, live, install }, asked);
   const journal = join(releases, ".pending-switch.json");
   const pending = readPending(journal);
-  const persist = (file: string, value: object) => {
-    writeFileSync(`${file}.part`, `${JSON.stringify(value)}\n`);
-    renameSync(`${file}.part`, file);
-  };
   const finish = async (attempt: Pending) => {
     const done = await switchTo(attempt.release, machine, () => new Date(), {
       rollback: attempt.rollback,
       originalLive: attempt.before,
     });
-    persist(result, done);
+    writeAtomically(result, done);
+    if (done.state === "live" && done.deployed.commit !== null) {
+      clearFailedRelease(releases, done.deployed.commit);
+    } else if (done.state !== "live") {
+      recordFailedRelease(releases, done);
+    }
     rmSync(journal);
     return done;
   };
@@ -320,7 +427,7 @@ async function main(): Promise<void> {
     !noRollback && pending?.release === release && machine.live() === release
       ? pending
       : { release, before: machine.live(), rollback: !noRollback };
-  persist(journal, attempt);
+  writeAtomically(journal, attempt);
   const done = await finish(attempt);
   console.log(`\npreview: ${said(done)}`);
   console.log(`result: ${result}`);

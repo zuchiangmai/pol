@@ -6,11 +6,37 @@ Wants=network-online.target
 [Service]
 User=exedev
 WorkingDirectory=/srv/pol
-ExecStart=/usr/bin/env node apps/cli/src/main.ts --profile dev --patch deploy/polis.exe.xyz/layer.json
+ExecStart=/usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/polis.exe.xyz/layer.json
 Restart=always
 RestartSec=2
 # Time for a clean close of the stores and the catalog (packages/host/src/storage.ts), rather than SIGKILL at 90 s.
 TimeoutStopSec=120
+Environment=NODE_ENV=production
+LimitNOFILE=65536
+
+# Hardening aligned with deploy/zuchiangmai.com/pol.service (systemd.exec(5)).
+# ProtectHome=read-only prevents writes under /home while keeping any read-only drop-in inputs intact.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/pol-data
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# The shot row's browser sandboxes its renderers in user, PID, and network namespaces.
+RestrictNamespaces=user pid net
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

@@ -18,7 +18,7 @@ import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { BackupStatus } from "./data-backup.ts";
 import { room } from "./preview-releases.ts";
-import { type Result, said } from "./preview-rollback.ts";
+import { clearFailedRelease, type Result, readFailedReleases, said } from "./preview-rollback.ts";
 import { FULL_SHA } from "./version.ts";
 
 export interface History {
@@ -32,13 +32,38 @@ export interface VerifiedRun {
   readonly commit: string;
 }
 
-export function latestVerified(trigger: VerifiedRun, runs: readonly VerifiedRun[], history: History): VerifiedRun {
+export function latestVerified(
+  trigger: VerifiedRun,
+  runs: readonly VerifiedRun[],
+  history: History,
+  failed: ReadonlySet<string> = new Set(),
+): VerifiedRun | null {
   if (!history.onMain(trigger.commit)) throw new Error("The CI commit is no longer on main");
-  return runs.reduce(
-    (newest, run) =>
-      run.commit !== newest.commit && history.onMain(run.commit) && history.contains(run.commit, newest.commit) ? run : newest,
-    trigger,
-  );
+  let newest: VerifiedRun | null = failed.has(trigger.commit) ? null : trigger;
+  for (const run of runs) {
+    if (failed.has(run.commit) || !history.onMain(run.commit)) continue;
+    if (newest === null || (run.commit !== newest.commit && history.contains(run.commit, newest.commit))) {
+      newest = run;
+    }
+  }
+  return newest;
+}
+
+export function excludedFailedCommits(
+  trigger: VerifiedRun,
+  runs: readonly VerifiedRun[],
+  selected: VerifiedRun | null,
+  history: History,
+  failed: ReadonlySet<string>,
+): string[] {
+  const skipped = new Set<string>();
+  for (const run of [trigger, ...runs]) {
+    if (!failed.has(run.commit) || !history.onMain(run.commit)) continue;
+    if (selected === null || (run.commit !== selected.commit && history.contains(run.commit, selected.commit))) {
+      skipped.add(run.commit);
+    }
+  }
+  return [...skipped];
 }
 
 export function forward(commit: string, live: string | null, history: History, checked: boolean): "deploy" | "skip" | "check" {
@@ -216,6 +241,7 @@ async function main(): Promise<number> {
   const before = liveRelease();
   const result = read<Result>(RESULT);
   let picked = trigger;
+  let selectedCommit: string | null = trigger.commit;
   let note: string;
   let status = 1;
   let switched: Result | null = null;
@@ -228,31 +254,52 @@ async function main(): Promise<number> {
     }
   };
   try {
-    if (mode === "automatic") picked = latestVerified(trigger, await recentRuns(), history);
-    const decision = mode === "automatic" ? forward(picked.commit, before, history, before !== null && checked(before, result)) : "deploy";
-    if (decision === "skip") {
-      note = `Skipped: ${before} already contains ${picked.commit}`;
-      if (before && !checked(before, result)) warnings.push("The live release has no successful check on record");
-      await discard(() => artifactFor(picked));
+    let selected: VerifiedRun | null = trigger;
+    if (mode === "automatic") {
+      const failed = readFailedReleases(RELEASES);
+      const runs = await recentRuns();
+      selected = latestVerified(trigger, runs, history, failed);
+      const excluded = excludedFailedCommits(trigger, runs, selected, history, failed);
+      if (excluded.length > 0) {
+        warnings.push(`Excluded failed release(s) from automatic selection: ${excluded.join(", ")}`);
+      }
+    } else if (clearFailedRelease(RELEASES, trigger.commit)) {
+      warnings.push(`Cleared failed marker for manual retry of ${trigger.commit}`);
+    }
+    if (selected === null) {
+      selectedCommit = null;
+      note = `Skipped: ${trigger.commit} previously failed and rolled back (dispatch manually to retry)`;
+      await discard(() => artifactFor(trigger));
       status = 0;
     } else {
-      const release = manual(picked.commit, kept(), history);
-      if (run("bash", [INSTALL, "allowed"]) !== 0) throw new Error("The install sudo policy needs updating");
-      rmSync(RESULT, { force: true });
-      if (release !== null) {
-        status = run("bash", [INSTALL, "switch", release]);
+      picked = selected;
+      selectedCommit = picked.commit;
+      const decision =
+        mode === "automatic" ? forward(picked.commit, before, history, before !== null && checked(before, result)) : "deploy";
+      if (decision === "skip") {
+        note = `Skipped: ${before} already contains ${picked.commit}`;
+        if (before && !checked(before, result)) warnings.push("The live release has no successful check on record");
         await discard(() => artifactFor(picked));
+        status = 0;
       } else {
-        const artifact = await artifactFor(picked);
-        if (!artifact) throw new Error("No build artifact. If a laptop deploy removed a retained release, dispatch again to build it.");
-        status = await install(picked.commit, artifact);
-        if (existsSync(join(RELEASES, picked.commit))) await discard(async () => artifact);
+        const release = manual(picked.commit, kept(), history);
+        if (run("bash", [INSTALL, "allowed"]) !== 0) throw new Error("The install sudo policy needs updating");
+        rmSync(RESULT, { force: true });
+        if (release !== null) {
+          status = run("bash", [INSTALL, "switch", release]);
+          await discard(() => artifactFor(picked));
+        } else {
+          const artifact = await artifactFor(picked);
+          if (!artifact) throw new Error("No build artifact. If a laptop deploy removed a retained release, dispatch again to build it.");
+          status = await install(picked.commit, artifact);
+          if (existsSync(join(RELEASES, picked.commit))) await discard(async () => artifact);
+        }
+        switched = read<Result>(RESULT);
+        if (!switched && status === 0) status = 1;
+        note = switched ? said(switched) : "Stopped before recording a switch";
       }
-      switched = read<Result>(RESULT);
-      if (!switched && status === 0) status = 1;
-      note = switched ? said(switched) : "Stopped before recording a switch";
+      if (picked.id !== trigger.id) await discard(() => artifactFor(trigger));
     }
-    if (picked.id !== trigger.id) await discard(() => artifactFor(trigger));
   } catch (error) {
     note = error instanceof Error ? error.message : String(error);
     status = 1;
@@ -262,7 +309,7 @@ async function main(): Promise<number> {
     `### Preview — ${note}`,
     "",
     `- Run: ${mode === "manual" ? `manual by @${actionsEnv.GITHUB_TRIGGERING_ACTOR ?? actionsEnv.GITHUB_ACTOR}` : "automatic"} ([source run](${link}))`,
-    `- Selected: ${picked.commit}`,
+    `- Selected: ${selectedCommit ?? "none"}`,
     `- Deployed: ${switched?.deployed.commit ?? switched?.deployed.name ?? "none"}`,
     `- Replaced: ${switched?.replaced?.commit ?? switched?.replaced?.name ?? "none"}`,
     `- Live now: ${liveRelease() ?? "none"}`,
