@@ -62,6 +62,7 @@ import {
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
+import { Cid, RAW } from "@pol/zu";
 import PQueue from "p-queue";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
@@ -113,10 +114,10 @@ import {
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
-import { readHostBlob } from "./record-scope.ts";
+import { blobAccess, blobSize, putStorageAgentBlob, readHostBlob, readStoredBlob } from "./record-scope.ts";
 import { canAccessJob, isPersonalBotOwner, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import { parseToolArgs, routineReview } from "./routine-schedule.ts";
-import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
+import type { SandboxBackend, SandboxDirectCidTransfer, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import { builtins, selectSkills } from "./skill-catalog.ts";
@@ -132,7 +133,15 @@ import {
   teamComputerKey,
 } from "./store.ts";
 import { availableTools, sharedSkills, toolContext } from "./tool-access.ts";
-import { type AgentTool, approvalContext, detectMediaMime, privateReader, type ToolRegistry, type ToolRunContext } from "./tools.ts";
+import {
+  type AgentTool,
+  approvalContext,
+  detectMediaMime,
+  type KeptBlobRef,
+  privateReader,
+  type ToolRegistry,
+  type ToolRunContext,
+} from "./tools.ts";
 import {
   cardContext,
   isRetiredGroupRoundClientId,
@@ -146,7 +155,22 @@ import {
   turnContext,
 } from "./turn-context.ts";
 import { startTurnTiming, type TurnTiming } from "./turn-timing.ts";
-import { scopeBotWorkspaceArchive, transferTimeout, type WorkspaceTransferServer } from "./workspace-transfer.ts";
+import {
+  externalizeArchiveCids,
+  extractArchiveCidManifest,
+  extractArchiveCidRefs,
+  MAX_WORKSPACE_TRANSFER_BYTES,
+  scopeBotWorkspaceArchive,
+  sha256HexOf,
+  transferTimeout,
+  verifyExportedArchiveCids,
+  type WorkspaceCidFileEntry,
+  type WorkspaceTransferServer,
+} from "./workspace-transfer.ts";
+
+function isZstdFrame(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 4 && bytes[0] === 0x28 && bytes[1] === 0xb5 && bytes[2] === 0x2f && bytes[3] === 0xfd;
+}
 
 export type { AgentChatAnswer, AgentChatOptions, AgentChatRequest, AgentCompleter } from "./pi-models.ts";
 
@@ -1592,11 +1616,14 @@ export class AgentRunner {
       ...(job.pluginSchemas ? { pluginSchemas: job.pluginSchemas } : {}),
       onActivity: () => this.touchJobActivity(job.id),
       withDeliveryCommit: (work) => this.withJobDeliveryCommit(job.id, work),
-      prepareComputer: async () => {
+      prepareComputer: async (opts) => {
         signal?.throwIfAborted();
         await this.requireWorkspace(job.id);
         const currentTurn = this.active.get(job.id);
-        if (currentTurn) currentTurn.workspaceDirty = true;
+        if (currentTurn && !opts?.readOnly) {
+          currentTurn.workspaceDirty = true;
+          if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
+        }
         this.touchJobActivity(job.id);
         signal?.throwIfAborted();
       },
@@ -2755,8 +2782,16 @@ export class AgentRunner {
     await queueFor(this.computerSetupLocks, computerKey).add(async () => {
       if (this.disposed || this.store.hasAnyLiveComputerLease(computerKey, this.now())) return;
       if (!this.dirtySharedComputers.has(computerKey) || !sandbox.hasSession?.(computerKey)) return;
-      const archive = await sandbox.exportWorkspace?.(computerKey, this.readSandboxTimeoutMs(), undefined, undefined);
-      if (!archive || archive.byteLength === 0) return;
+      const knownCids =
+        sandbox.supportsDirectCidTransfer?.() && comp.homeSeq > 0
+          ? this.previousKnownWorkspaceCids(comp.owner, computerKey, comp.homeSeq, comp.owner)
+          : [];
+      const rawArchive =
+        knownCids.length > 0
+          ? await sandbox.exportWorkspace?.(computerKey, this.readSandboxTimeoutMs(), undefined, undefined, undefined, knownCids)
+          : await sandbox.exportWorkspace?.(computerKey, this.readSandboxTimeoutMs(), undefined, undefined);
+      if (!rawArchive || rawArchive.byteLength === 0) return;
+      const archive = await this.externalizeDirectExport(rawArchive, comp.owner, knownCids);
       const at = this.now();
       const record = this.checkpoints.save(this.city, comp.owner, computerKey, "Idle workspace checkpoint", archive, at);
       this.store.setComputerState(computerKey, {
@@ -2769,6 +2804,78 @@ export class AgentRunner {
     });
   }
 
+  private previousKnownWorkspaceCids(
+    owner: string,
+    checkpointKey: string,
+    seq: number | undefined,
+    reader: string | undefined,
+  ): WorkspaceCidFileEntry[] {
+    if (!this.storage || seq === undefined || seq < 1) return [];
+    let prevArchive: Uint8Array | undefined;
+    try {
+      prevArchive = this.checkpoints.load(this.city, owner, checkpointKey, seq);
+    } catch {
+      return [];
+    }
+    if (!prevArchive?.byteLength || !isZstdFrame(prevArchive)) return [];
+    let entries: WorkspaceCidFileEntry[];
+    try {
+      entries = extractArchiveCidManifest(prevArchive);
+    } catch {
+      return [];
+    }
+    if (entries.length === 0) return [];
+    const storage = this.storage;
+    const blobOpts = { city: this.city, isCoordinator: this.isCoordinator };
+    return entries.filter((entry) => {
+      try {
+        const cid = Cid.parse(entry.cid);
+        if (blobAccess(storage, cid, reader, blobOpts) === "denied") return false;
+        return blobSize(storage.root, cid) === entry.size;
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  private async externalizeDirectExport(
+    archive: Uint8Array,
+    reader: string | undefined,
+    knownCids: readonly WorkspaceCidFileEntry[],
+  ): Promise<Uint8Array> {
+    if (!this.storage) {
+      if (knownCids.length > 0) verifyExportedArchiveCids(archive, knownCids);
+      return archive;
+    }
+    if (!knownCids.length && !isZstdFrame(archive)) return archive;
+    verifyExportedArchiveCids(archive, knownCids);
+    const storage = this.storage;
+    const blobOpts = { city: this.city, isCoordinator: this.isCoordinator };
+    const pendingKeeps: Promise<unknown>[] = [];
+    const putBlob = (bytes: Uint8Array): KeptBlobRef | undefined => {
+      const cid = Cid.of(RAW, bytes);
+      const cidStr = cid.toString();
+      const access = blobAccess(storage, cid, reader, blobOpts);
+      if (access === "denied") return undefined;
+      if ((access === "public" || access === "personal") && blobSize(storage.root, cid) === bytes.byteLength) {
+        return { cid: cidStr, size: bytes.byteLength };
+      }
+      if (this.keepBlob) {
+        const kept = this.keepBlob(bytes, "application/octet-stream");
+        if (kept instanceof Promise) {
+          pendingKeeps.push(kept);
+          return { cid: cidStr, size: bytes.byteLength };
+        }
+        return kept;
+      }
+      const stored = putStorageAgentBlob(storage.root, bytes, this.now());
+      return { cid: stored.toString(), size: bytes.byteLength };
+    };
+    const externalized = externalizeArchiveCids(archive, putBlob);
+    if (pendingKeeps.length > 0) await Promise.all(pendingKeeps);
+    return externalized;
+  }
+
   private async exportSandboxWorkspace(
     sandbox: SandboxBackend,
     job: AgentJobRow,
@@ -2776,20 +2883,41 @@ export class AgentRunner {
     signal: AbortSignal | undefined,
     allowNet: boolean | undefined,
     sessionId = job.id,
+    prevCheckpoint?: { readonly key: string; readonly seq: number },
   ): Promise<Uint8Array | undefined> {
     if (!sandbox.exportWorkspace) return undefined;
     const reachable = sandbox.canReachHost?.(sessionId, allowNet) ?? allowNet !== false;
     const gateUrl = reachable ? isPublicHttpsUrl(this.getPublicGateUrl?.()) : undefined;
+    const reader = privateReader(job);
     const ticket =
       gateUrl && this.transfers
-        ? this.transfers.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, publicOnly: !privateReader(job), gateUrl })
+        ? this.transfers.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, publicOnly: !reader, gateUrl })
         : undefined;
+    const resolveKnownCids = (): WorkspaceCidFileEntry[] =>
+      sandbox.supportsDirectCidTransfer?.() && prevCheckpoint
+        ? this.previousKnownWorkspaceCids(job.owner, prevCheckpoint.key, prevCheckpoint.seq, reader)
+        : [];
     try {
-      return await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, ticket);
+      if (ticket) {
+        const exported = await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, ticket);
+        if (ticket.takeArchive()) return exported;
+        return await this.externalizeDirectExport(exported, reader, []);
+      }
+      const knownCids = resolveKnownCids();
+      const exported =
+        knownCids.length > 0
+          ? await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, undefined, knownCids)
+          : await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, undefined);
+      return await this.externalizeDirectExport(exported, reader, knownCids);
     } catch (err) {
       if (ticket) {
         this.transfers?.revokeToken(ticket.token);
-        return sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, undefined);
+        const knownCids = resolveKnownCids();
+        const exported =
+          knownCids.length > 0
+            ? await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, undefined, knownCids)
+            : await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, undefined);
+        return await this.externalizeDirectExport(exported, reader, knownCids);
       }
       throw err;
     } finally {
@@ -2819,14 +2947,19 @@ export class AgentRunner {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
     const reachable = sandbox.canReachHost?.(sessionId, allowNet) ?? allowNet !== false;
     const gateUrl = reachable ? isPublicHttpsUrl(this.getPublicGateUrl?.()) : undefined;
+    const reader = privateReader(job);
     const ticket = this.transfers?.issueWorkspacePull({
       jobId: job.id,
       asker: job.asker,
       owner: job.owner,
-      publicOnly: !privateReader(job),
+      publicOnly: !reader,
       archive,
       ...(gateUrl ? { gateUrl } : {}),
     });
+    const directCidEntries =
+      sandbox.supportsDirectCidTransfer?.() && this.storage && extractArchiveCidRefs(archive).size > 0
+        ? extractArchiveCidManifest(archive)
+        : [];
     const started = performance.now();
     let pulled = false;
     let pullError: unknown;
@@ -2844,14 +2977,66 @@ export class AgentRunner {
           pullError = err;
         }
       }
+      if (directCidEntries.length > 0 && this.storage) {
+        const storage = this.storage;
+        const allowedCids = new Set(directCidEntries.map((item) => item.cid));
+        const blobOpts = { city: this.city, isCoordinator: this.isCoordinator };
+        const validateCidEntry = (entry: WorkspaceCidFileEntry): Cid | undefined => {
+          if (!allowedCids.has(entry.cid)) throw new Error("blob is not referenced by this checkpoint");
+          const cid = Cid.parse(entry.cid);
+          if (blobAccess(storage, cid, reader, blobOpts) === "denied") {
+            throw new Error("blob belongs to another user's private record");
+          }
+          const size = blobSize(storage.root, cid);
+          if (size === undefined) return undefined;
+          if (size > MAX_WORKSPACE_TRANSFER_BYTES || size !== entry.size) {
+            throw new Error("invalid workspace blob size");
+          }
+          return cid;
+        };
+        const cidTransfer: SandboxDirectCidTransfer = {
+          verifyBlob: (entry) => validateCidEntry(entry) !== undefined,
+          readBlob: (entry) => {
+            const cid = validateCidEntry(entry);
+            if (!cid) return undefined;
+            const bytes = readStoredBlob(storage, cid);
+            if (!bytes) return undefined;
+            if (sha256HexOf(bytes) !== entry.sha256) {
+              throw new Error(`workspace blob integrity check failed for ${entry.path}`);
+            }
+            return bytes;
+          },
+          materializeForDisk: (sig) => {
+            if (!ticket) throw new Error("workspace transfer unavailable");
+            return ticket.forDisk(sig ?? signal);
+          },
+        };
+        const totalBytes = archive.byteLength + directCidEntries.reduce((sum, item) => sum + item.size, 0);
+        const budget = transferTimeout(totalBytes, timeoutMs);
+        const transferMs = pulled ? Math.trunc(budget - (performance.now() - started)) : budget;
+        if (transferMs <= 0) throw pullError;
+        await sandbox.importWorkspace(
+          sessionId,
+          archive,
+          timeoutMs,
+          signal,
+          allowNet,
+          undefined,
+          targetSubdir,
+          merge,
+          transferMs,
+          cidTransfer,
+        );
+        return;
+      }
       if (ticket) disk = await ticket.forDisk(signal);
+      const budget = transferTimeout(disk.byteLength, timeoutMs);
+      const transferMs = pulled ? Math.trunc(budget - (performance.now() - started)) : budget;
+      if (transferMs <= 0) throw pullError;
+      await sandbox.importWorkspace(sessionId, disk, timeoutMs, signal, allowNet, undefined, targetSubdir, merge, transferMs);
     } finally {
       if (ticket) this.transfers?.revokeToken(ticket.token);
     }
-    const budget = transferTimeout(disk.byteLength, timeoutMs);
-    const transferMs = pulled ? Math.trunc(budget - (performance.now() - started)) : budget;
-    if (transferMs <= 0) throw pullError;
-    await sandbox.importWorkspace(sessionId, disk, timeoutMs, signal, allowNet, undefined, targetSubdir, merge, transferMs);
   }
 
   private sharesBotWorkspace(job: AgentJobRow): boolean {
@@ -2889,24 +3074,49 @@ export class AgentRunner {
       this.store.hasOtherLiveComputerLeases(comp.computerKey, comp.botId, this.now());
     const sharedDirty = comp.isTeam && this.dirtySharedComputers.has(comp.computerKey);
     const importsAtExport = this.pendingImports.get(comp.computerKey);
-    const skipCleanExport =
+    const existingHomeSeq = comp.isTeam ? (this.store.getComputer(comp.computerKey)?.homeSeq ?? 0) : 0;
+    const canSkipCleanExport =
       canReference &&
       !deferredForPeer &&
       !sharedDirty &&
       used &&
       !dirty &&
       !turn?.unsavedFiles &&
-      previous !== undefined &&
-      inherited !== null &&
       inherited !== undefined &&
-      (!comp.isTeam || (this.store.getComputer(comp.computerKey)?.homeSeq ?? 0) > 0);
-    let archive = !used && previous === undefined && !comp.isTeam ? this.resolveSavedWorkspace(job)?.archive : undefined;
+      (comp.isTeam ? existingHomeSeq > 0 : previous !== undefined && inherited !== null);
+    let reusedTeamArchive: Uint8Array | undefined;
+    if (canSkipCleanExport && comp.isTeam && inherited === null) {
+      try {
+        const loaded = this.checkpoints.load(this.city, job.owner, comp.computerKey, existingHomeSeq);
+        if (loaded && loaded.byteLength > 0) reusedTeamArchive = loaded;
+      } catch {
+        reusedTeamArchive = undefined;
+      }
+    }
+    const skipCleanExport = canSkipCleanExport && (!comp.isTeam || inherited !== null || reusedTeamArchive !== undefined);
+    const prevCheckpoint = comp.isTeam
+      ? existingHomeSeq > 0
+        ? { key: comp.computerKey, seq: existingHomeSeq }
+        : undefined
+      : typeof inherited === "number" && inherited > 0
+        ? { key: job.id, seq: inherited }
+        : undefined;
+    let archive =
+      reusedTeamArchive ?? (!used && previous === undefined && !comp.isTeam ? this.resolveSavedWorkspace(job)?.archive : undefined);
     let workspaceArchive = Boolean(archive?.byteLength);
     if (deferredForPeer) {
       this.dirtySharedComputers.add(comp.computerKey);
     } else if (!skipCleanExport && sandbox?.exportWorkspace && (sandbox.hasSession ? sandbox.hasSession(comp.sessionId) : true)) {
       try {
-        archive = await this.exportSandboxWorkspace(sandbox, job, this.readSandboxTimeoutMs(), signal, undefined, comp.sessionId);
+        archive = await this.exportSandboxWorkspace(
+          sandbox,
+          job,
+          this.readSandboxTimeoutMs(),
+          signal,
+          undefined,
+          comp.sessionId,
+          prevCheckpoint,
+        );
         if (archive && archive.byteLength > 0) {
           workspaceArchive = true;
         }
@@ -2918,7 +3128,7 @@ export class AgentRunner {
     const payloadBytes = archive ?? new Uint8Array();
     const at = this.now();
     let sharedCompSeq: number | undefined;
-    if (comp.isTeam && workspaceArchive && archive && archive.byteLength > 0) {
+    if (comp.isTeam && workspaceArchive && !reusedTeamArchive && archive && archive.byteLength > 0) {
       const sharedCkpt = this.checkpoints.save(this.city, job.owner, comp.computerKey, label, archive, at);
       sharedCompSeq = sharedCkpt.seq;
       const vmName = sandbox?.vmNameOf?.(comp.sessionId) ?? null;
@@ -3000,7 +3210,12 @@ export class AgentRunner {
       );
       this.store.updateJob(job.id, { checkpoints: kept, updatedAt: at });
       this.store.appendEvent(job.id, "checkpoint", { seq: record.seq, label: record.label, bytes: record.bytes }, at);
-      if (job.bot && this.sharesBotWorkspace(job) && (!deferredForPeer || sharedCompSeq !== undefined)) {
+      if (
+        job.bot &&
+        this.sharesBotWorkspace(job) &&
+        (!deferredForPeer || sharedCompSeq !== undefined) &&
+        (!skipCleanExport || fileVersion !== undefined)
+      ) {
         this.store.upsertBotHead({
           city: this.city,
           owner: job.owner,
@@ -3146,6 +3361,7 @@ export class AgentRunner {
     if (comp.isTeam && !this.store.getPendingBotRestore(job.id) && job.bot) {
       const existingComp = this.store.getComputer(comp.computerKey);
       if (existingComp && existingComp.homeSeq > 0) {
+        if (this.checkpoints.verified?.(this.city, job.owner, comp.computerKey, existingComp.homeSeq)) return {};
         const archive = this.checkpoints.load(this.city, job.owner, comp.computerKey, existingComp.homeSeq);
         if (!archive?.length) throw new SvcFailure("busy", "Couldn’t restore the saved workspace. Try again.");
         return {};
@@ -3318,6 +3534,7 @@ export class AgentRunner {
 
     let hasLive = false;
     let importedArchive = false;
+    let importedMutation = false;
     let activeVmName: string | undefined;
 
     await queueFor(this.computerSetupLocks, comp.computerKey).add(async () => {
@@ -3443,6 +3660,7 @@ export class AgentRunner {
                 !pendingBotRestore,
               );
               importedArchive = true;
+              importedMutation = true;
               this.dirtySharedComputers.add(comp.computerKey);
               this.pendingImports.set(comp.computerKey, new Map(imports).set(seedKey, source));
             } else {
@@ -3555,6 +3773,7 @@ export class AgentRunner {
             }
             for (const file of extraFiles) {
               turn.workspaceDirty = true;
+              if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
               const b64 = Buffer.from(file.bytes).toString("base64");
               await sandbox.exec({
                 language: "sh",
@@ -3568,7 +3787,7 @@ export class AgentRunner {
           }
         }
       }
-      if (importedArchive || extraFiles.some((f) => !isInternalPolPath(f.path))) {
+      if (importedMutation || extraFiles.some((f) => !isInternalPolPath(f.path))) {
         turn.workspaceDirty = true;
         if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
       }
@@ -3591,6 +3810,7 @@ export class AgentRunner {
     delete turn.preparedInputs;
     if (inputs.needsSetup) {
       turn.workspaceDirty = true;
+      if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
       turn.preparedInputs = await inputs.prepare(job, comp, sandbox, this.attachments, signal, timeoutMs, (name, key, args) => {
         const tool = this.tools.get(name);
         if (!tool || !this.allowedPolToolsForJob(job).has(tool.name)) throw new AgentInterruption("materials");
@@ -5004,6 +5224,7 @@ export class AgentRunner {
         await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet, this.inputPull(job, allowNet));
         const activeTurn = this.active.get(job.id);
         if (activeTurn) activeTurn.workspaceDirty = true;
+        if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
       } catch {
         signal.throwIfAborted();
         throw new AgentInterruption("materials", "The updated attachments could not be loaded. Retry to use the latest files.");

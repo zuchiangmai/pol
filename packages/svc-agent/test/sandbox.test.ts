@@ -25,6 +25,28 @@ import {
 } from "../src/sandbox.ts";
 import { WorkspaceTransferServer } from "../src/workspace-transfer.ts";
 
+function fakeTarZst(payloadBytes: number): Uint8Array<ArrayBuffer> {
+  const payload = randomBytes(payloadBytes);
+  const header = Buffer.alloc(512, 0);
+  header.write("data.bin", 0, 100, "utf8");
+  header.write("0000644\0", 100, 8, "ascii");
+  header.write("0000000\0", 108, 8, "ascii");
+  header.write("0000000\0", 116, 8, "ascii");
+  header.write(`${payload.length.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+  header.write("00000000000\0", 136, 12, "ascii");
+  header[156] = "0".charCodeAt(0);
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  header.fill(0x20, 148, 156);
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += header[i] ?? 0;
+  header.write(sum.toString(8).padStart(6, "0"), 148, 6, "ascii");
+  header[154] = 0;
+  header[155] = 0x20;
+  const pad = (512 - (payload.length % 512)) % 512;
+  return new Uint8Array(zstdCompressSync(Buffer.concat([header, payload, Buffer.alloc(pad + 1024, 0)])));
+}
+
 test("iron-proxy helpers block SSRF hosts, parse proxy tokens, and build sanitized env", () => {
   expect(isBlockedHost("127.0.0.1")).toBe(true);
   expect(isBlockedHost("localhost")).toBe(true);
@@ -272,7 +294,7 @@ function runVmCommand(body: string, vmDirs: ReadonlyMap<string, { workspace: str
 }
 
 test.each(["raw", "ndjson"])("workspace export preserves binary %s SSH output without a second encoding", async (format) => {
-  const archive = zstdCompressSync(randomBytes(130_000));
+  const archive = fakeTarZst(130_000);
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
     token: "test",
@@ -282,7 +304,7 @@ test.each(["raw", "ndjson"])("workspace export preserves binary %s SSH output wi
       if (!String(init?.body).includes("tar ")) return new Response("ok", { headers: { "x-exe-exit": "0" } });
       if (format === "raw") return new Response(archive, { headers: { "x-exe-exit": "0" } });
       const frames = [archive.subarray(0, 65535), archive.subarray(65535)].map((part) =>
-        JSON.stringify({ stdout: part.toString("base64") }),
+        JSON.stringify({ stdout: Buffer.from(part).toString("base64") }),
       );
       return new Response([...frames, JSON.stringify({ exit_code: 0 })].join("\n"), {
         headers: { "content-type": "application/x-ndjson" },
@@ -1420,7 +1442,7 @@ test("Tier 2 HTTPS bridge uses VM tokens, enforces auth headers, falls back to T
   let allowGenerate = true;
   let bridgeStore = new Uint8Array();
   const payload = randomBytes(180_000);
-  const archive = zstdCompressSync(randomBytes(120_000));
+  const archive = fakeTarZst(120_000);
 
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
@@ -2255,7 +2277,7 @@ function addVm(body: string, vmRoot: string, vmDirs: Map<string, { readonly work
 }
 
 test("a computer without host egress exports directly even when offered a push ticket", async () => {
-  const archive = zstdCompressSync(randomBytes(4_000));
+  const archive = fakeTarZst(4_000);
   const bodies: string[] = [];
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
@@ -2399,7 +2421,7 @@ test("Tier 1 SSH uses a stable host-key alias and the packaged daemon, and a fai
   const connects: SshConnectOptions[] = [];
   const failures: string[] = [];
   const parts: string[] = [];
-  const archive = zstdCompressSync(randomBytes(2_000));
+  const archive = fakeTarZst(2_000);
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
     token: "exe1_tier1_fallback",

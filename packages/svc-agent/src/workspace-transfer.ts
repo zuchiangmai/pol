@@ -12,7 +12,7 @@ import { blobAccess, blobSize, putStorageAgentBlob, readStoredBlob } from "./rec
 import type { KeptBlobRef } from "./tools.ts";
 
 const { dirname, join, posix } = path;
-const WORKSPACE_CID_MIN_BYTES = 65_536;
+export const WORKSPACE_CID_MIN_BYTES = 65_536;
 export const MAX_WORKSPACE_TRANSFER_BYTES = 104_857_600;
 export const MAX_WORKSPACE_ARCHIVE_ENTRIES = 16_384;
 const CID_MANIFEST_REL_PATH = ".pol/cid-files.json";
@@ -27,6 +27,7 @@ export function transferTimeout(bytes: number, timeoutMs: number): number {
 export function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
   const clean = rel.replace(/^(?:\.\/)+/, "");
   if (clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json")) return true;
+  if (clean === CID_MANIFEST_REL_PATH || clean.endsWith(`/${CID_MANIFEST_REL_PATH}`)) return true;
   if (clean.split("/").some((seg) => EXTRA_EXCLUDED_SEGMENT_SET.has(seg) || TRANSFER_STAGING_SEGMENT.test(seg))) return true;
   return shouldSkipPortableWorkspaceFile(clean, isDir);
 }
@@ -55,7 +56,7 @@ function loadPortableSkipPolicyJs(): string {
 
 const PORTABLE_SKIP_POLICY_JS = loadPortableSkipPolicyJs();
 
-interface WorkspaceCidFileEntry {
+export interface WorkspaceCidFileEntry {
   readonly path: string;
   readonly cid: string;
   readonly sha256: string;
@@ -80,6 +81,7 @@ export type WorkspaceTransfer =
       readonly expectedSha256: string;
       readonly targetSubdir?: string;
       readonly merge?: boolean;
+      readonly skipCidHydrate?: boolean;
     };
 
 export function sanitizeTransferSubdir(raw: string | undefined): string | undefined {
@@ -104,7 +106,7 @@ function rawCidFromSha256Hex(sha256Hex: string): Cid {
   return Cid.fromBytes(raw);
 }
 
-function normalizeWorkspaceRelPath(rawPath: string, paths: path.PlatformPath): string {
+export function normalizeWorkspaceRelPath(rawPath: string, paths: path.PlatformPath): string {
   const trimmed = rawPath
     .trim()
     .replace(/^(?:\.\/)+/, "")
@@ -129,7 +131,7 @@ function normalizeWorkspaceRelPath(rawPath: string, paths: path.PlatformPath): s
 }
 
 function isExternalizableWorkspacePath(relPath: string): boolean {
-  return relPath !== ".pi" && !relPath.startsWith(".pi/") && relPath !== ".pol" && !relPath.startsWith(".pol/");
+  return !/^(?:bots\/[^/]+\/)?\.(?:pi|pol)(?:\/|$)/.test(relPath);
 }
 
 interface ValidatedTarInfo {
@@ -138,6 +140,7 @@ interface ValidatedTarInfo {
   readonly totalBytes: number;
   readonly manifestJson?: string;
   readonly hasTeamRoots: boolean;
+  readonly hasExternalizableRegularFile: boolean;
 }
 
 const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: path.PlatformPath, maxEntries = 16_384): ValidatedTarInfo => {
@@ -304,6 +307,7 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: pa
   const seenPaths: string[] = [];
   const symlinkTargets = new Map<string, string>();
   const regularFiles = new Set<string>();
+  const regularSizes = new Map<string, number>();
   let manifestJson: string | undefined;
   let hasTeamRoots = false;
   let offset = 0;
@@ -446,6 +450,7 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: pa
         throw new Error(`tar symlink "${rawPath}" escapes workspace`);
       }
       regularFiles.delete(relPath);
+      regularSizes.delete(relPath);
       symlinkTargets.set(relPath, linkname);
     } else if (typeflag === "1") {
       if (symlinkTargets.has(relPath)) throw new Error(`tar hardlink "${rawPath}" overwrites symlink`);
@@ -454,15 +459,18 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: pa
       if (!regularFiles.has(targetRel)) throw new Error(`tar hardlink "${rawPath}" references missing file`);
       seenPaths.push(targetRel);
       regularFiles.add(relPath);
+      regularSizes.set(relPath, regularSizes.get(targetRel) ?? 0);
     } else if (typeflag === "0") {
       if (symlinkTargets.has(relPath)) throw new Error(`tar file "${rawPath}" overwrites symlink`);
       regularFiles.add(relPath);
+      regularSizes.set(relPath, size);
       if (relPath === ".pol/cid-files.json") {
         manifestJson = Buffer.from(payload).toString("utf8");
       }
     } else {
       if (symlinkTargets.has(relPath)) throw new Error(`tar directory "${rawPath}" overwrites symlink`);
       regularFiles.delete(relPath);
+      regularSizes.delete(relPath);
     }
 
     if (
@@ -518,11 +526,25 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: pa
     }
   }
 
+  let hasExternalizableRegularFile = false;
+  for (const [relPath, fileSize] of regularSizes) {
+    if (fileSize >= 65_536 && !/^(?:bots\/[^/]+\/)?\.(?:pi|pol)(?:\/|$)/.test(relPath)) {
+      hasExternalizableRegularFile = true;
+      break;
+    }
+  }
   const cleanTar =
     offset + 1024 <= tarBytes.byteLength && tarBytes.subarray(offset, offset + 1024).every((byte) => byte === 0)
       ? Buffer.from(tarBytes.buffer, tarBytes.byteOffset, offset + 1024)
       : Buffer.concat([tarBytes.subarray(0, offset), Buffer.alloc(1024)]);
-  return { cleanTar, headerCount, totalBytes, ...(manifestJson !== undefined ? { manifestJson } : {}), hasTeamRoots };
+  return {
+    cleanTar,
+    headerCount,
+    totalBytes,
+    ...(manifestJson !== undefined ? { manifestJson } : {}),
+    hasTeamRoots,
+    hasExternalizableRegularFile,
+  };
 };
 
 const transferLimits = {
@@ -612,36 +634,42 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
         stdio: ["pipe", "pipe", "pipe"],
       });
       deps.writableDirs(stageDir, fs, p);
+      let skippedCidEntries: WorkspaceCidFileEntry[] = [];
       if (manifestJson !== undefined) {
         const entries = deps.manifestEntries(manifestJson, deps);
+        const skipHydrate = endpoint.mode === "disk" && endpoint.skipCidHydrate === true;
         if (
-          deps.localPull &&
+          (deps.localPull || skipHydrate) &&
           (entries.length + headerCount > maxEntries || entries.reduce((total, item) => total + item.size, totalBytes) > maxBytes)
         ) {
           throw new Error("expanded workspace exceeds transfer limits");
         }
         fs.rmSync(p.join(stageDir, cidManifest), { force: true });
-        for (const { path: rel, cid, sha256: expected, size, mode } of entries) {
-          deps.signal?.throwIfAborted();
-          let bBytes: Uint8Array;
-          if (deps.localPull) {
-            bBytes = deps.localPull.readBlob(cid, size);
-          } else {
-            if (endpoint.mode === "disk") throw new Error("workspace blob transfer requires a connection");
-            const bRes = await deps.fetchFn(`${baseUrl}/blob/${encodeURIComponent(cid)}`, reqInit);
-            if (bRes.status === 404 && !endpoint.merge) continue;
-            if (!bRes.ok) throw new Error(`workspace blob pull failed (${bRes.status})`);
-            bBytes = new Uint8Array(await bRes.arrayBuffer());
+        if (skipHydrate) {
+          skippedCidEntries = entries;
+        } else {
+          for (const { path: rel, cid, sha256: expected, size, mode } of entries) {
+            deps.signal?.throwIfAborted();
+            let bBytes: Uint8Array;
+            if (deps.localPull) {
+              bBytes = deps.localPull.readBlob(cid, size);
+            } else {
+              if (endpoint.mode === "disk") throw new Error("workspace blob transfer requires a connection");
+              const bRes = await deps.fetchFn(`${baseUrl}/blob/${encodeURIComponent(cid)}`, reqInit);
+              if (bRes.status === 404 && !endpoint.merge) continue;
+              if (!bRes.ok) throw new Error(`workspace blob pull failed (${bRes.status})`);
+              bBytes = new Uint8Array(await bRes.arrayBuffer());
+            }
+            if (bBytes.byteLength > maxBytes || bBytes.byteLength !== size || sha256(bBytes) !== expected) {
+              throw new Error(`workspace blob integrity check failed for ${rel}`);
+            }
+            const dest = p.join(stageDir, ...rel.split("/"));
+            if (!dest.startsWith(`${stageDir}/`)) throw new Error("blob destination escapes workspace");
+            noSymAnc(stageDir, rel);
+            fs.mkdirSync(p.dirname(dest), { recursive: true });
+            fs.writeFileSync(dest, bBytes, { flag: "wx", mode: mode & 0o777 });
+            fs.chmodSync(dest, mode & 0o777);
           }
-          if (bBytes.byteLength > maxBytes || bBytes.byteLength !== size || sha256(bBytes) !== expected) {
-            throw new Error(`workspace blob integrity check failed for ${rel}`);
-          }
-          const dest = p.join(stageDir, ...rel.split("/"));
-          if (!dest.startsWith(`${stageDir}/`)) throw new Error("blob destination escapes workspace");
-          noSymAnc(stageDir, rel);
-          fs.mkdirSync(p.dirname(dest), { recursive: true });
-          fs.writeFileSync(dest, bBytes, { flag: "wx", mode: mode & 0o777 });
-          fs.chmodSync(dest, mode & 0o777);
         }
       }
 
@@ -689,15 +717,52 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
         if (backup) fs.writeFileSync(p.join(backup, "conflicts.json"), JSON.stringify(conflicts, null, 2), { flag: "wx", mode: 0o600 });
         return;
       }
-      for (const old of fs.readdirSync(targetDir)) fs.rmSync(p.join(targetDir, old), { recursive: true, force: true });
-      for (const nxt of fs.readdirSync(stageDir)) {
-        const src = p.join(stageDir, nxt);
-        const dst = p.join(targetDir, nxt);
-        try {
-          fs.renameSync(src, dst);
-        } catch {
-          fs.cpSync(src, dst, { recursive: true, verbatimSymlinks: true });
+      let preserveDir: string | undefined;
+      const preserved: Array<{ readonly temp: string; readonly rel: string; readonly mode: number }> = [];
+      try {
+        if (skippedCidEntries.length > 0) {
+          for (let idx = 0; idx < skippedCidEntries.length; idx++) {
+            const item = skippedCidEntries[idx];
+            if (!item) continue;
+            try {
+              noSymAnc(targetDir, item.path);
+              const existing = p.join(targetDir, ...item.path.split("/"));
+              if (!existing.startsWith(`${targetDir}/`)) continue;
+              const st = fs.lstatSync(existing, { throwIfNoEntry: false });
+              if (!st?.isFile() || st.size !== item.size) continue;
+              if (sha256(fs.readFileSync(existing)) !== item.sha256) continue;
+              preserveDir ??= fs.mkdtempSync(p.join(targetDir, ".pol-stage-"));
+              const savedTemp = p.join(preserveDir, String(idx));
+              fs.renameSync(existing, savedTemp);
+              preserved.push({ temp: savedTemp, rel: item.path, mode: item.mode });
+            } catch {}
+          }
         }
+        const preserveName = preserveDir ? p.basename(preserveDir) : undefined;
+        for (const old of fs.readdirSync(targetDir)) {
+          if (old === preserveName) continue;
+          fs.rmSync(p.join(targetDir, old), { recursive: true, force: true });
+        }
+        for (const nxt of fs.readdirSync(stageDir)) {
+          const src = p.join(stageDir, nxt);
+          const dst = p.join(targetDir, nxt);
+          try {
+            fs.renameSync(src, dst);
+          } catch {
+            fs.cpSync(src, dst, { recursive: true, verbatimSymlinks: true });
+          }
+        }
+        for (const item of preserved) {
+          const dst = p.join(targetDir, ...item.rel.split("/"));
+          if (!dst.startsWith(`${targetDir}/`)) continue;
+          noSymAnc(targetDir, item.rel);
+          if (fs.lstatSync(dst, { throwIfNoEntry: false })) continue;
+          fs.mkdirSync(p.dirname(dst), { recursive: true });
+          fs.chmodSync(item.temp, item.mode & 0o777);
+          fs.renameSync(item.temp, dst);
+        }
+      } finally {
+        if (preserveDir) fs.rmSync(preserveDir, { recursive: true, force: true });
       }
     } finally {
       deps.writableDirs(stageDir, fs, p);
@@ -747,7 +812,7 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
       for (const ent of entries) {
         const full = p.join(dir, ent.name);
         const rel = pre ? `${pre}/${ent.name}` : ent.name;
-        if (rel === cidManifest) continue;
+        if (rel === cidManifest || rel.endsWith(`/${cidManifest}`)) continue;
         const st = fs.lstatSync(full);
         if (skipArc(rel, st.isDirectory())) continue;
         const dst = p.join(packDir, ...rel.split("/"));
@@ -864,6 +929,7 @@ function manifestEntries(
     throw new Error("invalid workspace CID manifest");
   }
   const out: WorkspaceCidFileEntry[] = [];
+  const seenPaths = new Set<string>();
   for (const rec of parsed.files) {
     if (!rec || typeof rec !== "object") continue;
     const rawPath = typeof rec.path === "string" ? rec.path : "";
@@ -872,19 +938,138 @@ function manifestEntries(
     const size = typeof rec.size === "number" && Number.isInteger(rec.size) && rec.size >= 0 ? rec.size : -1;
     const mode = typeof rec.mode === "number" && Number.isInteger(rec.mode) ? rec.mode : 0o644;
     if (!rawPath || !cid || !/^[0-9a-f]{64}$/.test(sha256) || size < 0 || size > deps.maxBytes) continue;
+    let normalizedPath: string;
     try {
-      const path = deps.normalizePath(rawPath, deps.path.posix);
-      if (deps.isExternalizable(path)) out.push({ path, cid, sha256, size, mode });
-    } catch {}
+      normalizedPath = deps.normalizePath(rawPath, deps.path.posix);
+    } catch {
+      continue;
+    }
+    if (seenPaths.has(normalizedPath)) {
+      throw new Error(`duplicate workspace CID manifest path: ${normalizedPath}`);
+    }
+    if (deps.isExternalizable(normalizedPath)) {
+      seenPaths.add(normalizedPath);
+      out.push({ path: normalizedPath, cid, sha256, size, mode });
+    }
   }
   if (out.length !== parsed.files.length) throw new Error("invalid workspace CID manifest entry");
   return out;
+}
+
+function parseStrictCidManifest(raw: string): WorkspaceCidFileEntry[] {
+  const entries = manifestEntries(raw, { ...transferTools, ...transferLimits });
+  for (const file of entries) {
+    if (rawCidFromSha256Hex(file.sha256).toString() !== file.cid) {
+      throw new Error("invalid workspace CID manifest entry");
+    }
+  }
+  return entries;
 }
 
 function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
   return manifestEntries(raw, { ...transferTools, ...transferLimits }).filter(
     (file) => rawCidFromSha256Hex(file.sha256).toString() === file.cid,
   );
+}
+
+export function extractArchiveCidManifest(archiveBytes: Uint8Array): WorkspaceCidFileEntry[] {
+  const { headerCount, totalBytes, manifestJson } = decompressAndInspectTarZst(archiveBytes);
+  if (!manifestJson) return [];
+  const entries = parseStrictCidManifest(manifestJson);
+  if (
+    entries.length + headerCount > MAX_WORKSPACE_ARCHIVE_ENTRIES ||
+    entries.reduce((total, item) => total + item.size, totalBytes) > MAX_WORKSPACE_TRANSFER_BYTES
+  ) {
+    throw new Error("expanded workspace exceeds transfer limits");
+  }
+  return entries;
+}
+
+export function verifyExportedArchiveCids(
+  archiveBytes: Uint8Array,
+  knownCids: readonly WorkspaceCidFileEntry[] = [],
+): WorkspaceCidFileEntry[] {
+  const entries = extractArchiveCidManifest(archiveBytes);
+  if (entries.length === 0) return entries;
+  const allowed = new Set(knownCids.map((item) => `${item.cid}:${item.sha256}:${item.size}`));
+  for (const entry of entries) {
+    if (!allowed.has(`${entry.cid}:${entry.sha256}:${entry.size}`)) {
+      throw new Error("workspace export referenced unauthorized CID");
+    }
+  }
+  return entries;
+}
+
+export function externalizeArchiveCids(archive: Uint8Array, putBlob: (bytes: Uint8Array) => KeptBlobRef | undefined): Uint8Array {
+  const { cleanTar, manifestJson, hasExternalizableRegularFile } = decompressAndInspectTarZst(archive);
+  const existing = manifestJson ? parseStrictCidManifest(manifestJson) : [];
+  if (!hasExternalizableRegularFile) return archive;
+
+  const stageDir = fs.mkdtempSync(join(tmpdir(), "pol-ext-"));
+  try {
+    execFileSync("tar", ["--no-same-owner", "-xf", "-", "-C", stageDir], {
+      input: cleanTar,
+      env: TAR_ENV,
+      maxBuffer: MAX_WORKSPACE_TRANSFER_BYTES,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    ensureOwnerWritableDirs(stageDir, fs, path);
+    fs.rmSync(join(stageDir, ...CID_MANIFEST_REL_PATH.split("/")), { force: true });
+
+    const cidByPath = new Map<string, WorkspaceCidFileEntry>();
+    for (const entry of existing) cidByPath.set(entry.path, entry);
+    const storedBySha = new Map<string, KeptBlobRef | null>();
+    let added = false;
+
+    const walk = (dir: string, pre: string): void => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+      for (const ent of entries) {
+        const full = join(dir, ent.name);
+        const rel = pre ? `${pre}/${ent.name}` : ent.name;
+        const st = fs.lstatSync(full);
+        if (st.isDirectory()) {
+          cidByPath.delete(rel);
+          walk(full, rel);
+        } else if (st.isSymbolicLink()) {
+          cidByPath.delete(rel);
+        } else if (st.isFile()) {
+          if (st.size >= WORKSPACE_CID_MIN_BYTES && isExternalizableWorkspacePath(rel)) {
+            const mode = st.mode & 0o777;
+            if ((mode & 0o400) === 0) fs.chmodSync(full, mode | 0o400);
+            const bytes = new Uint8Array(fs.readFileSync(full));
+            const sha256 = sha256HexOf(bytes);
+            let kept = storedBySha.get(sha256);
+            if (kept === undefined) {
+              kept = putBlob(bytes) ?? null;
+              storedBySha.set(sha256, kept);
+            }
+            if (kept) {
+              cidByPath.set(rel, { path: rel, cid: kept.cid, sha256, size: bytes.byteLength, mode });
+              fs.rmSync(full, { force: true });
+              added = true;
+            } else {
+              cidByPath.delete(rel);
+            }
+          } else {
+            cidByPath.delete(rel);
+          }
+        }
+      }
+    };
+    walk(stageDir, "");
+    if (!added) return archive;
+
+    const cidEntries = [...cidByPath.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    if (cidEntries.length > 0) {
+      const manifestDst = join(stageDir, ...CID_MANIFEST_REL_PATH.split("/"));
+      fs.mkdirSync(dirname(manifestDst), { recursive: true });
+      fs.writeFileSync(manifestDst, JSON.stringify({ v: 1, files: cidEntries }), { mode: 0o600 });
+    }
+    return packWorkspaceDirectory(stageDir, { ...transferTools, ...transferLimits }, TAR_ENV);
+  } finally {
+    ensureOwnerWritableDirs(stageDir, fs, path);
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  }
 }
 
 export function extractArchiveCidRefs(archiveBytes: Uint8Array, strict = false): Set<string> {
@@ -941,13 +1126,29 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
       if (fs.lstatSync(botDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root traverses a symlink");
     }
     fs.mkdirSync(botDir, { recursive: true });
+    const stripNestedCidManifests = (dir: string, pre: string): void => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, ent.name);
+        const rel = pre ? `${pre}/${ent.name}` : ent.name;
+        if (rel === CID_MANIFEST_REL_PATH || rel.endsWith(`/${CID_MANIFEST_REL_PATH}`)) {
+          fs.rmSync(full, { recursive: true, force: true });
+          continue;
+        }
+        const st = fs.lstatSync(full, { throwIfNoEntry: false });
+        if (st?.isDirectory()) stripNestedCidManifests(full, rel);
+      }
+    };
+    stripNestedCidManifests(botDir, "");
     const prefix = `${cleanBotSubdir}/`;
     const scopedCids = cidItems
       .filter((item) => item.path.startsWith(prefix))
       .map((item) => ({ ...item, path: item.path.slice(prefix.length) }))
-      .filter((item) => item.path.length > 0);
+      .filter((item) => item.path.length > 0 && isExternalizableWorkspacePath(item.path));
     if (scopedCids.length > 0) {
       const manifestDst = join(botDir, ...CID_MANIFEST_REL_PATH.split("/"));
+      if (fs.lstatSync(dirname(manifestDst), { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw new Error("workspace manifest traverses a symlink");
+      }
       fs.mkdirSync(dirname(manifestDst), { recursive: true });
       fs.writeFileSync(manifestDst, JSON.stringify({ v: 1, files: scopedCids }), { mode: 0o600 });
     }
@@ -993,18 +1194,39 @@ export function executeWorkspacePush(
   });
 }
 
-const VM_SKIP_FILE_EXPR = `((extra, staging) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean.split("/").some((seg) => extra.has(seg) || staging.test(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}), new RegExp(${JSON.stringify(TRANSFER_STAGING_SEGMENT.source)}))`;
+const VM_SKIP_FILE_EXPR = `((extra, staging) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean === ".pol/cid-files.json" || clean.endsWith("/.pol/cid-files.json") || clean.split("/").some((seg) => extra.has(seg) || staging.test(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}), new RegExp(${JSON.stringify(TRANSFER_STAGING_SEGMENT.source)}))`;
 
 function buildVmExportStageScript(): string {
   return [
+    'import { createHash } from "node:crypto";',
     'import * as fs from "node:fs";',
     'import * as path from "node:path";',
     PORTABLE_SKIP_POLICY_JS,
     `const skipFile = ${VM_SKIP_FILE_EXPR};`,
+    `const minCidBytes = ${WORKSPACE_CID_MIN_BYTES};`,
+    `const isExternalizable = ${isExternalizableWorkspacePath.toString()};`,
     'const wsDir = process.env.POL_XFER_WS || "/workspace";',
     'const tmpRoot = process.env.POL_XFER_TMP || "/tmp";',
+    "const knownBySize = new Map();",
+    "const knownFile = process.env.POL_EXPORT_KNOWN_CIDS;",
+    "if (knownFile) {",
+    '  const parsed = JSON.parse(fs.readFileSync(knownFile, "utf8"));',
+    "  if (Array.isArray(parsed)) {",
+    "    for (const item of parsed) {",
+    '      if (!item || typeof item !== "object") continue;',
+    '      const cid = typeof item.cid === "string" ? item.cid.trim() : "";',
+    '      const sha256 = typeof item.sha256 === "string" ? item.sha256.trim().toLowerCase() : "";',
+    '      const size = typeof item.size === "number" && Number.isInteger(item.size) ? item.size : -1;',
+    "      if (!cid || !/^[0-9a-f]{64}$/.test(sha256) || size < minCidBytes) continue;",
+    "      let bySha = knownBySize.get(size);",
+    "      if (!bySha) { bySha = new Map(); knownBySize.set(size, bySha); }",
+    "      bySha.set(sha256, cid);",
+    "    }",
+    "  }",
+    "}",
     "fs.mkdirSync(tmpRoot, { recursive: true });",
     'const packDir = fs.mkdtempSync(path.join(tmpRoot, "pol-export-"));',
+    "const cidEntries = [];",
     "const isTagged = (dir) => {",
     '  const tag = path.join(dir, "CACHEDIR.TAG");',
     "  const st = fs.lstatSync(tag, { throwIfNoEntry: false });",
@@ -1029,7 +1251,7 @@ function buildVmExportStageScript(): string {
     "  for (const ent of entries) {",
     "    const full = path.join(dir, ent.name);",
     "    const rel = pre ? `${pre}/${ent.name}` : ent.name;",
-    '    if (rel === ".pol/cid-files.json") continue;',
+    '    if (rel === ".pol/cid-files.json" || rel.endsWith("/.pol/cid-files.json")) continue;',
     "    const st = fs.lstatSync(full);",
     "    if (skipFile(rel, st.isDirectory())) continue;",
     '    const dst = path.join(packDir, ...rel.split("/"));',
@@ -1041,18 +1263,38 @@ function buildVmExportStageScript(): string {
     "      fs.mkdirSync(path.dirname(dst), { recursive: true });",
     "      fs.symlinkSync(fs.readlinkSync(full), dst);",
     "    } else if (st.isFile()) {",
+    "      const bySha = st.size >= minCidBytes && isExternalizable(rel) ? knownBySize.get(st.size) : undefined;",
+    "      if (bySha) {",
+    "        let digest;",
+    "        try {",
+    '          digest = createHash("sha256").update(fs.readFileSync(full)).digest("hex");',
+    "        } catch (err) {",
+    '          if (err?.code !== "EACCES" && err?.code !== "EPERM") throw err;',
+    "        }",
+    "        const cid = digest ? bySha.get(digest) : undefined;",
+    "        if (cid) {",
+    "          cidEntries.push({ path: rel, cid, sha256: digest, size: st.size, mode: st.mode & 0o777 });",
+    "          continue;",
+    "        }",
+    "      }",
     "      linkOrCopy(full, dst, st.mode);",
     "    }",
     "  }",
     "};",
     'walk(wsDir, "");',
+    "if (cidEntries.length > 0) {",
+    "  cidEntries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));",
+    '  const mf = path.join(packDir, ".pol", "cid-files.json");',
+    "  fs.mkdirSync(path.dirname(mf), { recursive: true });",
+    "  fs.writeFileSync(mf, JSON.stringify({ v: 1, files: cidEntries }), { mode: 0o600 });",
+    "}",
     "process.stdout.write(packDir);",
   ].join("\n");
 }
 
 export function buildVmExportWorkspaceCommand(): string {
   const scriptB64 = zlib.gzipSync(buildVmExportStageScript()).toString("base64");
-  return `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'script=$(printf %s ${scriptB64} | base64 -d | gzip -dc) && d=$(POL_XFER_WS=/workspace POL_XFER_TMP=/tmp node --input-type=module -e "$script") && clean() { chmod -R u+w "$d" 2>/dev/null || true; rm -rf "$d"; } && trap clean EXIT && if command -v zstd >/dev/null 2>&1; then COPYFILE_DISABLE=1 tar -cf - -C "$d" . | zstd -q -c; else COPYFILE_DISABLE=1 tar --zstd -cf - -C "$d" .; fi'`;
+  return `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'script=$(printf %s ${scriptB64} | base64 -d | gzip -dc) && d=$(POL_XFER_WS=/workspace POL_XFER_TMP=/tmp node --input-type=module -e "$script") && clean() { find "$d" -type d -exec chmod u+w {} + 2>/dev/null || true; rm -rf "$d"; } && trap clean EXIT && if command -v zstd >/dev/null 2>&1; then COPYFILE_DISABLE=1 tar -cf - -C "$d" . | zstd -q -c; else COPYFILE_DISABLE=1 tar --zstd -cf - -C "$d" .; fi'`;
 }
 
 function buildVmTransferScript(): string {
@@ -1102,7 +1344,13 @@ export function parseVmTransferCommand(raw: string): WorkspaceTransfer | undefin
     const targetSubdir = envSubdir ?? jsonSubdir;
     const scope = { ...(targetSubdir ? { targetSubdir } : {}), ...(parsed.merge === true ? { merge: true } : {}) };
     if (parsed.mode === "disk" && typeof parsed.file === "string" && expectedSha256) {
-      return { mode: "disk", file: parsed.file, expectedSha256, ...scope };
+      return {
+        mode: "disk",
+        file: parsed.file,
+        expectedSha256,
+        ...scope,
+        ...(parsed.skipCidHydrate === true ? { skipCidHydrate: true } : {}),
+      };
     }
     if (!mode || !url || !token) return undefined;
     return { mode, url, token, ...(expectedSha256 ? { expectedSha256 } : {}), ...scope };

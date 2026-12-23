@@ -215,7 +215,7 @@ export interface ToolRunContext {
   readonly hostReads?: readonly PluginAgentTool[];
   readonly pluginSchemas?: string;
   readonly computerAvailable?: boolean;
-  readonly prepareComputer?: () => Promise<void>;
+  readonly prepareComputer?: (opts?: { readonly readOnly?: boolean }) => Promise<void>;
   readonly assertToolAllowed?: (name: string) => void;
   readonly currentTool?: string;
   readonly garden?: GardenTurn;
@@ -769,8 +769,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     payload: Record<string, unknown>,
     scriptBody: string,
     maxOutputOverride?: number,
+    optsArg?: { readonly readOnly?: boolean },
   ): Promise<unknown> => {
-    await ctx.prepareComputer?.();
+    await ctx.prepareComputer?.(optsArg);
     ctx.signal.throwIfAborted();
     if (ctx.currentTool) ctx.assertToolAllowed?.(ctx.currentTool);
     const backend = workspaceFor(ctx);
@@ -1609,6 +1610,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
                   process.stdout.write(JSON.stringify({ b64: buf.toString("base64"), size: buf.byteLength }));
                   `,
                   MAX_PROMOTED_OUTPUT_BYTES,
+                  { readOnly: true },
                 ),
               );
               const b64 = typeof readOut?.b64 === "string" ? readOut.b64 : "";
@@ -1827,6 +1829,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
                 process.stdout.write(JSON.stringify({ pages: 0 }));
               }
               `,
+              undefined,
+              { readOnly: true },
             ).catch(() => undefined);
             const count = asObject(readManifest)?.pages;
             if (typeof count === "number" && Number.isSafeInteger(count) && count > 0 && count <= 2000) manifestPages = count;
@@ -2426,6 +2430,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           process.stdout.write(JSON.stringify({ b64: buf.toString("base64") }));
           `,
           64 * 1024 * 1024,
+          { readOnly: true },
         ),
       );
       if (typeof readOut?.b64 === "string") {
