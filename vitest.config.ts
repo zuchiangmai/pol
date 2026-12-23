@@ -6,7 +6,7 @@ import { PlanSequencer } from "./scripts/test-order.ts";
 export default defineConfig({
   plugins: [hantPacksPlugin()],
   test: {
-    maxWorkers: process.env.CI ? availableParallelism() : Math.min(6, Math.max(availableParallelism() - 1, 1)),
+    maxWorkers: process.env.CI ? availableParallelism() : Math.min(2, availableParallelism()),
     retry: process.env.CI ? 1 : 0,
     sequence: { sequencer: PlanSequencer },
     exclude: [...configDefaults.exclude, ".worktrees/**", ".delta/**", ".claude/**"],
