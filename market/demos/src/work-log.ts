@@ -43,11 +43,28 @@ function readRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "string" ? parseEventJson(value) : undefined;
 }
 
+function formatClock(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 function stepDetail(input: Record<string, unknown> | undefined): string | undefined {
   const value = [input?.command, input?.query, input?.q, input?.url, input?.path, input?.pattern, input?.title].find(
     (item): item is string => typeof item === "string" && !!item.trim(),
   );
-  return value?.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL_CHARS);
+  if (value) return value.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL_CHARS);
+  const { startMs, endMs } = input ?? {};
+  if (
+    typeof startMs === "number" &&
+    typeof endMs === "number" &&
+    Number.isFinite(startMs) &&
+    Number.isFinite(endMs) &&
+    startMs >= 0 &&
+    endMs > startMs
+  ) {
+    return `${formatClock(startMs)}–${formatClock(endMs)}`;
+  }
+  return undefined;
 }
 
 function toolFailed(payload: Record<string, unknown>): boolean {
