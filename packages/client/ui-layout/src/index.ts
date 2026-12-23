@@ -5,6 +5,7 @@ import { RESERVED_NAMES } from "@pol/contract/market";
 import { cityInPath } from "@pol/contract/places";
 import { domain, appTitle as titleOfApp } from "@pol/locale/words";
 import type { Source } from "@pol/ui";
+import { carriesInvite } from "@pol/ui/fresh";
 import type { ArtName } from "@pol/ui-theme/art";
 import { type Context, Service } from "cordis";
 import { type Address, type AppAt, appAt, appBase, appTitle, type KnownListing, type Lead, leadOf, SHIPPED_APPS } from "./addresses.ts";
@@ -138,6 +139,15 @@ const same = (a: PanelInfo, b: PanelInfo): boolean =>
   a.y === b.y;
 
 const firstOf = (address: string): string => address.split("/")[1] ?? "";
+
+const PLAIN_CLICK = { button: 0, modified: false, target: "", download: false };
+
+const servedByHost = (address: string): boolean => {
+  if (typeof location === "undefined" || !address.startsWith("/")) return false;
+  const here = new URL(location.href);
+  const there = new URL(address, here);
+  return !keepsInShell(there, here, PLAIN_CLICK) && !carriesInvite(there.hash);
+};
 
 export class LayoutService extends Service {
   static readonly inject = ["slots"];
@@ -398,6 +408,11 @@ export class LayoutService extends Service {
   /** Moves to an address of the shell, a path with its search and #, with or without the shown city's prefix. */
   go(address: string, options: GoOptions = {}): void {
     const { m } = this;
+    if (servedByHost(address) && this.match(address.split(/[?#]/)[0] || "/") === undefined) {
+      if (options.replace) location.replace(address);
+      else location.assign(address);
+      return;
+    }
     if (m.standalone && typeof location !== "undefined" && typeof location.assign === "function") {
       const targetPath = pathIn(m.prefix, address.split(/[?#]/)[0] || "/");
       if (this.match(targetPath) === undefined) {
