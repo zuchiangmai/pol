@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { openWorkflowStore } from "../vendor/dsh-kanban/index.js";
 import { backup, catalogFirst, copyData, push, restore, verify } from "./data-backup.ts";
 
 let tmp: string;
@@ -320,4 +321,95 @@ test("copyData copies nested non-blob files intact without creating manifest art
   expect(status).toMatchObject({ ok: true, error: null });
   const snap = join(root, "20261125T203000Z");
   verify(snap, data);
+});
+
+test("live workflow.sqlite opened via openWorkflowStore holds no idle write transaction and backs up via copyData and run without copying *.owner.sqlite", async () => {
+  const wfPath = join(data, "workflow.sqlite");
+  const workspace = "did:zu:city";
+  const actor = { kind: "user" as const, id: "did:zu:coordinator" };
+  const store = openWorkflowStore(wfPath, workspace);
+  try {
+    const flow = store.createWorkflow(
+      {
+        requestId: "wf-create",
+        name: "Daily brief",
+        workspaceId: workspace,
+        rootPath: data,
+        executionScope: workspace,
+        definition: { stages: [{ id: "draft", kind: "agent", title: "Draft", prompt: "Summarize updates." }] },
+      },
+      actor,
+    );
+    const task = store.createTask(
+      {
+        requestId: "task-create",
+        workflowId: flow.id,
+        expectedVersionId: flow.versionId,
+        title: "Today's brief",
+        input: { text: "Public updates" },
+        executionConfig: {},
+      },
+      actor,
+    );
+
+    expect(() => openWorkflowStore(wfPath, workspace)).toThrow(expect.objectContaining({ code: "WF_DB_BUSY" }));
+
+    const probe = new DatabaseSync(wfPath, { timeout: 0 });
+    try {
+      expect(probe.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()).toMatchObject({ busy: 0 });
+    } finally {
+      probe.close();
+    }
+
+    const copied = join(tmp, "copied");
+    expect(await copyData(data, copied)).toEqual({ databases: 1, linked: 0, copied: 0 });
+    expect(files(copied)).toEqual(["workflow.sqlite"]);
+    expect(statSync(join(copied, "workflow.sqlite")).mode & 0o777).toBe(0o600);
+    const copiedStore = openWorkflowStore(join(copied, "workflow.sqlite"), workspace);
+    try {
+      expect(copiedStore.getTask(task.id)).toEqual(task);
+    } finally {
+      copiedStore.close();
+    }
+
+    const status = await backup(data, root, day(25));
+    expect(status).toMatchObject({ ok: true, error: null, snapshot: "20261125T203000Z" });
+    const snap = join(root, "20261125T203000Z");
+    expect(files(join(snap, "data"))).toEqual(["workflow.sqlite"]);
+    verify(snap, data);
+
+    const restored = join(tmp, "restored");
+    restore(snap, restored);
+    expect(files(restored)).toEqual(["workflow.sqlite"]);
+    const restoredStore = openWorkflowStore(join(restored, "workflow.sqlite"), workspace);
+    try {
+      expect(restoredStore.getTask(task.id)).toEqual(task);
+    } finally {
+      restoredStore.close();
+    }
+  } finally {
+    store.close();
+  }
+});
+
+test("*.owner.sqlite lock sentinels are skipped by copyData, backup, and verify even when exclusively locked", async () => {
+  const live = openStore("workflow.sqlite");
+  live.prepare("insert into records (v) values (?)").run("committed");
+  const owner = new DatabaseSync(join(data, "workflow.sqlite.owner.sqlite"));
+  owner.exec("PRAGMA busy_timeout=0; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
+  try {
+    const copied = join(tmp, "copied-excl");
+    expect(await copyData(data, copied)).toEqual({ databases: 1, linked: 0, copied: 0 });
+    expect(files(copied)).toEqual(["workflow.sqlite"]);
+    expect(rows(join(copied, "workflow.sqlite"))).toBe(1);
+
+    const status = await backup(data, root, day(25));
+    expect(status).toMatchObject({ ok: true, error: null });
+    const snap = join(root, "20261125T203000Z");
+    expect(files(join(snap, "data"))).toEqual(["workflow.sqlite"]);
+    verify(snap, data);
+  } finally {
+    owner.close();
+    live.close();
+  }
 });
