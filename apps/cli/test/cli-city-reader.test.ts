@@ -262,20 +262,16 @@ test("a fresh CLI reader can follow an Archive deck reference to the manuscript 
 test("a fresh reader reports failed sync separately from an empty city", async () => {
   const { read } = await startCity();
   vi.mocked(globalThis.fetch).mockRejectedValue(new TypeError("offline"));
-  const dir = mkdtempSync(join(tmpdir(), "pol-offline-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  const warnings: string[] = [];
-  const [asJson, asText] = await Promise.all([
-    read("events", "list"),
-    runCommandCli(["events", "list", "--dir", dir], { stdout: () => {}, stderr: (line) => warnings.push(line) }),
-  ]);
-  expect(asJson).toMatchObject({
+  expect(await read("events", "list")).toMatchObject({
     ok: true,
     data: { total: 0 },
     sync: { settled: false, offline: true },
   });
   expect(await read("events", "list", "--local")).not.toHaveProperty("sync");
-  expect(asText).toBe(0);
+  const dir = mkdtempSync(join(tmpdir(), "pol-offline-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const warnings: string[] = [];
+  expect(await runCommandCli(["events", "list", "--dir", dir], { stdout: () => {}, stderr: (line) => warnings.push(line) })).toBe(0);
   expect(warnings.join(" ")).toContain("Offline");
 }, 30000);
 
