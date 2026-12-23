@@ -318,6 +318,7 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(rss).not.toContain("<category>featured</category>");
 
     expect(compiled.redirects.get("/@lin/page/1")).toBe("/@lin");
+    expect(compiled.redirects.get("/@lin/articles/walking-home")).toBe("/@lin/walking-home");
     expect(compiled.redirects.get("/@lin/articles/walking-home-7a3c812fd0")).toBe("/@lin/walking-home");
   });
 

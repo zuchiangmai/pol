@@ -390,8 +390,10 @@ export function allocateGardenSiteSlugs(input: {
     workSlugs.set(w.workRef, slug);
 
     const target = `${basePrefix}/${slug}`;
+    pendingRedirects.push([`${basePrefix}/articles/${slug}`, target]);
     if (currentGeneratedBase && currentGeneratedBase !== slug) {
       pendingRedirects.push([`${basePrefix}/${currentGeneratedBase}`, target]);
+      pendingRedirects.push([`${basePrefix}/articles/${currentGeneratedBase}`, target]);
     }
     if (w.lockedSlug) {
       const priorLocked = normalizeExplicitGardenSlug(w.lockedSlug);

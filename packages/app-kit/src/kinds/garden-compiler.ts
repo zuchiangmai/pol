@@ -2040,6 +2040,15 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     if (promotedStaticAssetPaths.has(assetPath)) continue;
     const clean = assetPath.replace(/^\/+|\/+$/g, "");
     if (!clean || clean.toLowerCase() === "index.html" || clean.toLowerCase() === "404.html") continue;
+    const lowerClean = clean.toLowerCase();
+    staticReservedSlugs.add(lowerClean);
+    if (/\/index\.html?$/i.test(lowerClean)) {
+      const strippedDir = lowerClean.replace(/\/index\.html?$/i, "");
+      if (strippedDir) staticReservedSlugs.add(strippedDir);
+    } else if (/\.(?:html?)$/i.test(lowerClean)) {
+      const strippedHtml = lowerClean.replace(/\.(?:html?)$/i, "");
+      if (strippedHtml) staticReservedSlugs.add(strippedHtml);
+    }
     const parts = clean.split("/");
     if (parts.length === 1 && !parts[0]?.includes(".")) staticReservedSlugs.add(parts[0]!.toLowerCase());
     if (parts.length === 1 && /\.(?:html?)$/i.test(parts[0] ?? "")) {

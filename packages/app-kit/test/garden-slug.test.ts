@@ -138,6 +138,9 @@ describe("Garden flat 1-level slug generation, collision rules, and tag taxonomy
 
     expect(allocated.redirects.get("/@lin/page/1")).toBe("/@lin");
     expect(allocated.redirects.get("/@lin/articles")).toBe("/@lin/tag/article");
+    expect(allocated.redirects.get("/@lin/articles/walking-home")).toBe("/@lin/walking-home");
+    expect(allocated.redirects.get("/@lin/articles/walking-home-2")).toBe("/@lin/walking-home-2");
+    expect(allocated.redirects.get("/@lin/articles/walking-home-slowly")).toBe("/@lin/walking-home");
     expect(allocated.redirects.get("/@lin/articles/walking-home-aaaaaaaaaa")).toBe("/@lin/walking-home");
     expect(allocated.redirects.get("/@lin/walking-home-aaaaaaaaaa")).toBe("/@lin/walking-home");
     expect(allocated.redirects.get("/@lin/aaaaaaaaaa")).toBe("/@lin/walking-home");
