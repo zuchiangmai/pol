@@ -217,7 +217,7 @@ jobs:
           echo "has_token=$HAS_EXE_TOKEN" >> "$GITHUB_OUTPUT"
           if [ "$HAS_EXE_TOKEN" != "true" ]; then
             if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-              echo "::error::Missing secret EXE_TOKEN in GitHub Environment 'agent-vm-production'. Mint a scoped key with: ssh exe.dev 'ssh-key generate-api-key --label=pol-agent-base-ci --tag=pol-agent-base --cmds=\"ls,resume,pause,egress,ssh\" --exp=365d' (see deploy/agent-vm/README.md)"
+              echo "::error::Missing secret EXE_TOKEN in GitHub Environment 'agent-vm-production'. Mint a scoped key with: ssh exe.dev 'ssh-key generate-api-key --label=pol-agent-base-ci --tag=pol-sbx --cmds=\"ls,resume,pause,egress,ssh pol-agent-base\" --exp=365d' (see deploy/agent-vm/README.md)"
               exit 1
             fi
             {
@@ -227,7 +227,7 @@ jobs:
               echo "- Mint a scoped key restricted to \`pol-agent-base\`:"
               echo ""
               echo '```sh'
-              echo "ssh exe.dev 'ssh-key generate-api-key --label=pol-agent-base-ci --tag=pol-agent-base --cmds=\"ls,resume,pause,egress,ssh\" --exp=365d'"
+              echo "ssh exe.dev 'ssh-key generate-api-key --label=pol-agent-base-ci --tag=pol-sbx --cmds=\"ls,resume,pause,egress,ssh pol-agent-base\" --exp=365d'"
               echo '```'
               echo ""
               echo "- Store the token as secret \`EXE_TOKEN\` in GitHub Environment \`agent-vm-production\` (deployment branch policy: \`main\` only, no required reviewers)."
