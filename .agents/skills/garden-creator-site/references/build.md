@@ -9,14 +9,14 @@ kit=.agents/skills/garden-creator-site
 node "$kit/scripts/site.mjs" init ./my-site
 ```
 
-Use a new or empty directory. Write the creator’s original `home.html` and fill `profile.json`. The fields are `name`, `tagline` in English and its translations `zh` and `th`. Use local relative references and keep only public assets in `public/`. Add the creator’s approved share image at `public/cover.jpg`. Keep notes and source evidence outside the upload.
+Use a new or empty directory. `init` scaffolds `profile.json`, an empty `home.html`, starter `post.html`, `page.html`, and `tag.html` Mustache templates, and `public/`. Write the creator’s original `home.html` and adapt `post.html`, `page.html`, and `tag.html` to the same visual system. The `profile.json` fields are `name`, `tagline` in English and its translations `zh` and `th`. Use local relative references and keep only public assets in `public/`. Add the creator’s approved share image at `public/cover.jpg`. Keep notes and source evidence outside the upload.
 
 ```sh
 node "$kit/scripts/site.mjs" build ./my-site
 ```
 
 - `preview.html` opens your own work without simulated records. Append `#test` to enable the local test controls and fictional data. Remove the fragment to clear the data. Registration in the simulator makes no reservation.
-- Package only `dist/`. Garden supplies the public portfolio at runtime. A standalone file has no live feed. Building never uploads or signs records.
+- Package `dist/` (`home.html`, `post.html`, `page.html`, `tag.html`, preview `index.html`, `cover.jpg`, and public assets). The Garden compiler renders `/@<handle>` from `home.html`, works from `post.html`, evergreen pages from `page.html`, and tags/series from `tag.html`, without exposing raw template source files publicly. Building never uploads or signs records.
 - Studio can use `home.html` as editable Mustache source. The build uses the Pol `bakeStaticSite` renderer.
 
 ## Data contract
@@ -36,7 +36,14 @@ Use record IDs. Never match by title, assign authorship by upload, or insert raw
 
 Customize the reader through the inherited CSS properties `--lib-bg`, `--lib-ink`, `--lib-accent`, `--lib-rule`, `--lib-font`, `--lib-head`, `--lib-weight`, `--lib-kern`, `--prose`, `--event-bg` and `--event-radius`. Use `template[data-garden-art]` for a decorative motif in the inner pages. The reader exposes `#reading[data-page]` with `articles`, `events`, `article` and `event`. Scope page-specific selectors. Check text on each background. Keep images, scripts and fonts local.
 
-For a custom layout register a `garden:portfolio` listener on `window` before the bridge connects. Its detail contains sorted `events`, grouped `articles`, `locale` and `open(id)`. Reconcile updates, including empty arrays, and call `open` only after a deliberate user action. Keep records and images in the existing host channel. The registration button requests confirmation from the trusted host. Site HTML must never implement its own registration writes.
+Keep each template self-contained with local assets (fonts, CSS, images under `public/`). The compiler injects `<base target="_top">` and SEO/Open Graph `<head>` tags into every compiled HTML page, never copies `home.html` `<style>` blocks into inner templates, and serves non-HTML static assets with `Access-Control-Allow-Origin: *`.
+
+Use these Mustache views in the 4-file theme:
+- Shared across templates: `site` (`handle`, `title`, `basePath`, `homeHref`, `feedXmlHref`, `feedJsonHref`, `articlesFeedXmlHref`, `llmsTxtHref`, `lang`) and `profile` (`name`, `bio`, `tagline`, `kicker`, `direction`, `avatarUrl`, `hasAvatar`, `links` with `label`/`url`/`email`/`showEmail`, `hasLinks`).
+- `home.html`: `posts`/`hasPosts`, `articles`/`hasArticles` (`workKind === "article"` only), `recaps`/`hasRecaps` (`workKind === "recap"` only), `featured`/`hasFeatured`, `events`/`hasEvents` (`id`, `title`, `summary`, `date`, `startIso`, `endIso`, `startMs`, `endMs`, `place`, `hasPlace`, `status`, `isUpcoming`, `isLive`, `isPast`, `href`, `hasRecap`, `recapHref`, `recapTitle`, `recapSummary`, `actionHref`, `actionLabel`), `sets`/`hasSets`, `tags`/`hasTags`, `pages`/`hasPages`, `pagination`.
+- `post.html`: `post` (`title`, `subtitle`, `hasSubtitle`, `summary`, `hasSummary`, `bodyHtml`, `date`, `publishedIso`, `updatedIso`, `workKind`, `isArticle`, `isRecap`, `typeLabel`, `postClass`, `bylineText`, `credits` with `roleLabel`/`name`/`href`/`hasHref`, `publicTags` deduplicated against `typeLabel`, `hasPublicTags`, `coverUrl`, `hasCover`, `eventTitle`, `eventHref`, `hasEvent`, `series` with `setTitle`/`setHref`/`prevTitle`/`prevHref`/`hasPrev`/`nextTitle`/`nextHref`/`hasNext`, `hasSeries`).
+- `page.html`: `page` (`slug`, `href`, `lang`, `title`, `summary`, `hasSummary`, `postClass`, `bodyHtml`) and `post`.
+- `tag.html`: `collection` (`kind`, `isTag`, `isSet`, `isPage`, `kicker`, `slug`, `href`, `title`, `description`, `hasDescription`, `countLabel`, `posts`, `hasPosts`, `externalItems`, `hasExternalItems`) and `pagination`.
 
 ### Contacts and live collections
 

@@ -13,7 +13,7 @@ body.testing{grid-template-rows:1fr auto}body.testing header{grid-row:2}body:not
 <header><b>Local test · Fictional content</b>
 <nav aria-label="Data"><button type="button" data-state="empty">Empty</button><button type="button" data-state="future">Upcoming</button><button type="button" data-state="live">Live</button><button type="button" data-state="past">Past</button><button type="button" data-state="published" aria-pressed="true">Published</button><button type="button" data-state="editorial">Editorial</button><button type="button" data-state="withdrawn">Withdraw</button><button type="button" data-state="twenty">20</button><button type="button" data-state="hundred">100</button></nav>
 </header><output aria-live="polite"></output>
-<iframe title="Site" sandbox="allow-scripts allow-modals"></iframe>
+<iframe title="Site" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"></iframe>
 <script>
 const frame=document.querySelector('iframe'),out=document.querySelector('output');
 function toggle(){
@@ -29,14 +29,13 @@ window.addEventListener('message',e=>{
  const code=['en','zh-Hans','th'].indexOf(e.data.locale);
  if(code>=0&&code!==language){language=code;publish()}
 });
-let stage='published',channel,subscribed=false;
+let stage='published';
 const now=Date.now(),h=3600000;
 const event=(id,title,at)=>({id:`event/${id}`,title,at,end:at+h,allDay:false,zone:'UTC',place:local('Test location','模拟地点','สถานที่ทดสอบ'),about:local('This event exists only in the local test.','此活动只用于本地测试。','กิจกรรมนี้มีไว้สำหรับการทดสอบเท่านั้น'),ended:at+h<now,canAttend:at>now,articles:[]});
 const article=(key,title,lang,editorial)=>({id:`article/${key}?article=${lang||''}`,kind:'article',title,lang,at:now-5*h,...(editorial?{editorial:true}:{})});
 const editions=[article('after','Test article'),article('after','测试文章','zh-Hans')];
 const compilations=[article('compiled','Compiled talk notes','',true),article('compiled','公开分享整理稿','zh-Hans',true)];
 function publish(){
- if(!subscribed)return;
  out.textContent='';
  const repeat=local('Test event','模拟活动','กิจกรรมทดสอบ');
  const future=event('next',repeat,now+24*h);
@@ -50,7 +49,7 @@ function publish(){
   const count=stage==='twenty'?20:100;
   for(let i=4;i<=count;i++)events.push(event('past-'+i,repeat+' '+i,now-i*48*h));
  }
- channel.postMessage({events,articles:[]});
+ frame.contentWindow?.postMessage({type:'garden-preview',stage,locale:['en','zh-Hans','th'][language],events,articles:[]},'*');
 }
 toggle();
 document.querySelector('nav').onclick=e=>{
@@ -60,24 +59,7 @@ document.querySelector('nav').onclick=e=>{
  for(const button of document.querySelectorAll("nav button"))button.setAttribute("aria-pressed",String(next===button.dataset.state));
  publish();
 };
-frame.onload=()=>{
- channel?.close();subscribed=false;
- const {port1,port2}=new MessageChannel();channel=port1;
- channel.onmessage=({data})=>{
-  if(data==='subscribe'){subscribed=true;publish();return}
-  if(data?.type==='attend'&&(data.ref==='event/next'||data.ref==='event/now')&&location.hash==='#test')out.textContent='Test only · No booking made';
-  if(data?.type!=='read')return;
-  const record=(stage==='editorial'?compilations:editions).find(a=>a.id===data.ref);
-  const zh=record?.lang==='zh-Hans';
-  const section=(title,text,t)=>({title,t,paragraphs:[{kind:'text',t:t+1,text}]});
-  const sections=zh?[section('第一节','测试文章的中文版本。',1),section('第二节','此处为第二节。',24)]:[section('First section','English edition of the test article.',1),section('Second section','This is the second section.',24)];
-  const activeStage=stage==='published'||stage==='editorial';
-  const published=location.hash==='#test'&&activeStage&&record;
-  const attribution=stage==='editorial'?{editorial:true,credits:[{name:'',role:'speaker',owner:true},{name:zh?'模拟整理人':'Test compiler',role:'editor'}],note:zh?'整理自模拟公开活动记录。':'Compiled from the test session record.'}:{editorial:false,credits:[{name:'',role:'author',owner:true}]};
-  channel.postMessage({type:'content',id:data.id,value:published?{kind:'article',article:{lang:record.lang||'',title:record.title,sections},attribution}:undefined});
- };
- frame.contentWindow.postMessage('garden:portfolio:v1','*',[port2]);
-};
+frame.onload=()=>{publish()};
 const siteUrl=URL.createObjectURL(new Blob([__PREVIEW_DOCUMENT__],{type:'text/html;charset=utf-8'}));
 frame.src=siteUrl;
 window.addEventListener('pagehide',e=>{if(!e.persisted)URL.revokeObjectURL(siteUrl)});

@@ -9,12 +9,14 @@ const root = restore ? mkdtempSync("revision-") : relative(".", out);
 const files = [];
 let total = 0;
 
+const THEME_FILES = new Set(["index.html", "home.html", "post.html", "page.html", "tag.html"]);
+
 function add(source, name) {
   if (
     !name ||
     name.split("/").some((part) => !part || part.startsWith(".")) ||
     /[\\?#%:\p{Cc}]/u.test(name) ||
-    (name !== "index.html" && !/\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|css|m?js|mp4|webm|mp3|ogg|wav)$/i.test(name))
+    (!THEME_FILES.has(name) && !/\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|css|m?js|mp4|webm|mp3|ogg|wav)$/i.test(name))
   )
     throw Error(`Unexpected file: ${name}`);
   const path = join(root, name);
@@ -58,9 +60,13 @@ const home = join(root, "index.html");
 if (files[0]?.path !== home) throw Error("Missing index.html");
 if (restore) console.log(root);
 else {
-  const html = readFileSync(home, "utf8");
-  if (!html.trim()) throw Error("Blank homepage");
-  const { issues } = validateStaticHtml(html);
-  if (issues.length) throw Error(issues.join("\n"));
+  for (const entry of files) {
+    const rel = relative(root, entry.path);
+    if (!THEME_FILES.has(rel)) continue;
+    const html = readFileSync(entry.path, "utf8");
+    if (!html.trim()) throw Error(`Blank ${rel}`);
+    const { issues } = validateStaticHtml(html);
+    if (issues.length) throw Error(issues.join("\n"));
+  }
   console.log(JSON.stringify(files));
 }
