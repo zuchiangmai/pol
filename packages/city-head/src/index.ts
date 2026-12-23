@@ -369,8 +369,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         await new Promise<void>((r) => setImmediate(r));
       }
       if (!disposed) {
-        await ctx.bail("head/preview", "/").catch(() => undefined);
+        await Promise.resolve(ctx.bail("head/preview", "/")).catch(() => undefined);
       }
+    } catch {
+      return;
     } finally {
       releaseReady();
     }

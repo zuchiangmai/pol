@@ -1138,3 +1138,23 @@ test("renderIcons encodes PNG, ICO, and OG assets asynchronously without stallin
     clearInterval(timer);
   }
 });
+
+test("city-head warmup completes cleanly and marks /.well-known/pol-ready 200 when no head/preview listener is registered", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await host?.loader.update("head", { disabled: true });
+  await host?.loader.await();
+  await host?.loader.update("head", { disabled: false });
+  await host?.loader.await();
+
+  const deadline = Date.now() + 5_000;
+  let readyRes = await fetch(`${origin}/.well-known/pol-ready`);
+  while (readyRes.status !== 200 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 15));
+    readyRes = await fetch(`${origin}/.well-known/pol-ready`);
+  }
+  expect(readyRes.status).toBe(200);
+  expect(await readyRes.json()).toEqual({ ready: true });
+  expect((await page("/")).status).toBe(200);
+});
