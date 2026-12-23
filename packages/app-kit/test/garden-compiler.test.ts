@@ -266,6 +266,13 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(walkHtml).toContain("tag-essays");
     expect(walkHtml).toContain("tag-hash-featured");
     expect(walkHtml).not.toContain("/@lin/tag/featured");
+    expect(walkHtml).not.toContain("g-editions");
+    expect(walkHtml).not.toContain('aria-label="Editions"');
+    expect(walkHtml).toContain('<a href="/@lin/tag/essays" style="color:var(--lib-accent);text-decoration:none">Essays</a>');
+    expect(walkHtml).not.toContain("#Essays");
+    expect(walkHtml).not.toContain("#Article");
+    expect(walkHtml).not.toContain('href="/@lin/tag/article"');
+    expect(compiled.files.has("/tag/article/index.html")).toBe(true);
     expect(walkHtml).toContain('name="twitter:label1" content="Written by"');
     expect(walkHtml).toContain('name="twitter:label2" content="Filed under"');
     expect(walkHtml).toContain('href="/@lin/sleep-field-series"');
@@ -389,5 +396,93 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(loadSpy).toHaveBeenCalledWith("bafy-cid-101", undefined);
     expect(incremental.files.has("/field-note-number-101/index.html")).toBe(true);
     expect(elapsedMs).toBeLessThan(15);
+  });
+
+  test("follows the personal website's overall default language automatically without rendering a per-article language switcher", async () => {
+    const enMs = cleanManuscript({
+      title: "Evening Footpaths",
+      sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: "English stone steps at dusk." }] }],
+    })!;
+    const zhMs = cleanManuscript({
+      title: "傍晚步道",
+      lead: "暮色中的石阶观察。",
+      sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: "傍晚山风吹过石阶。" }] }],
+    })!;
+    const enOnlyMs = cleanManuscript({
+      title: "Untranslated Sketch",
+      sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: "Fallback when no Chinese edition exists." }] }],
+    })!;
+
+    const compiledZhSite = await compilePersonalStaticSite({
+      handle: "lin",
+      did: "did:zu:lin",
+      siteOrigin: "https://zuchiangmai.com",
+      profile: { name: "林舟", bio: "建筑与街巷随笔", lang: "zh-Hans" },
+      works: [
+        {
+          workRef: "work:bilingual",
+          workKind: "article",
+          publishedAt: Date.UTC(2026, 4, 1),
+          updatedAt: Date.UTC(2026, 4, 1),
+          soleOwnerAuthor: true,
+          editions: [
+            {
+              lang: "en",
+              isDefault: true,
+              cid: "bafy-bi-en",
+              title: "Evening Footpaths",
+              publishedAt: Date.UTC(2026, 4, 1),
+              updatedAt: Date.UTC(2026, 4, 1),
+              credits: [{ roleKind: "author", roleLabel: "Author", name: "林舟", handle: "lin", entityType: "Person" }],
+              manuscript: enMs,
+            },
+            {
+              lang: "zh-Hans",
+              isDefault: false,
+              cid: "bafy-bi-zh",
+              title: "傍晚步道",
+              about: "暮色中的石阶观察。",
+              publishedAt: Date.UTC(2026, 4, 1),
+              updatedAt: Date.UTC(2026, 4, 1),
+              credits: [{ roleKind: "author", roleLabel: "Author", name: "林舟", handle: "lin", entityType: "Person" }],
+              manuscript: zhMs,
+            },
+          ],
+        },
+        {
+          workRef: "work:en-only",
+          workKind: "article",
+          publishedAt: Date.UTC(2026, 4, 2),
+          updatedAt: Date.UTC(2026, 4, 2),
+          soleOwnerAuthor: true,
+          editions: [
+            {
+              lang: "en",
+              isDefault: true,
+              cid: "bafy-en-only",
+              title: "Untranslated Sketch",
+              publishedAt: Date.UTC(2026, 4, 2),
+              updatedAt: Date.UTC(2026, 4, 2),
+              credits: [{ roleKind: "author", roleLabel: "Author", name: "林舟", handle: "lin", entityType: "Person" }],
+              manuscript: enOnlyMs,
+            },
+          ],
+        },
+      ],
+    });
+
+    const homeHtml = textOf(compiledZhSite.files.get("/index.html")?.bytes);
+    expect(homeHtml).toContain('<html lang="zh-Hans">');
+    expect(homeHtml).toContain("傍晚步道");
+    expect(homeHtml).toContain('href="/@lin/evening-footpaths"');
+
+    const defaultPostHtml = textOf(compiledZhSite.files.get("/evening-footpaths/index.html")?.bytes);
+    expect(defaultPostHtml).toContain('<html lang="zh-Hans">');
+    expect(defaultPostHtml).toContain("<title>傍晚步道</title>");
+    expect(defaultPostHtml).toContain("傍晚山风吹过石阶。");
+    expect(defaultPostHtml).not.toContain('aria-label="Editions"');
+
+    const fallbackPostHtml = textOf(compiledZhSite.files.get("/untranslated-sketch/index.html")?.bytes);
+    expect(fallbackPostHtml).toContain("<title>Untranslated Sketch</title>");
   });
 });

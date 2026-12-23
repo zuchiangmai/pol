@@ -4149,6 +4149,14 @@ test("site/work taxonomy, #internal tags, site/curation + arc/order Set Series p
   const prevSlugRedir = await fetch(`${origin}/.well-known/pol-garden/site/lin/legacy-sleep-1`, { redirect: "manual" });
   expect(prevSlugRedir.status).toBe(301);
   expect(prevSlugRedir.headers.get("location")).toBe("/@lin/first-sleep-essay");
+  expect(prevSlugRedir.headers.get("content-security-policy")).toBeNull();
+
+  const legacyArticlesRedir = await fetch(`${origin}/.well-known/pol-garden/site/lin/articles/first-sleep-essay?lang=zh`, {
+    redirect: "manual",
+  });
+  expect(legacyArticlesRedir.status).toBe(301);
+  expect(legacyArticlesRedir.headers.get("location")).toBe("/@lin/first-sleep-essay?article=zh-Hans");
+  expect(legacyArticlesRedir.headers.get("content-security-policy")).toBeNull();
 
   const post1Html = await (await fetch(`${origin}/.well-known/pol-garden/site/lin/first-sleep-essay`)).text();
   expect(post1Html).toContain("Sleep Architecture Series");

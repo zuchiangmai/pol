@@ -278,15 +278,17 @@ const BOOT_SHELL_PKG =
   /[\\/]packages[\\/](?:ui|client[\\/](?:ui-theme|ui-layout))[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/](?:index|source)\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:alert-dialog|button|chevron|figures|host|input|sheet|switch)\.(?:tsx?|css)$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/]kiln\.css$|[\\/]node_modules[\\/]lucide-react[\\/]/;
 
 const TARGET = ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"];
+const VITE_INTERNAL_AT = /^\/@(?:fs|vite|id|react-refresh)(?:[/?#]|$)/;
 
 export default defineConfig({
   root: import.meta.dirname,
   server: {
     proxy: {
       "/.well-known": { target: host, changeOrigin: false },
-      "^/@": {
+      "^/@(?!(?:fs|vite|id|react-refresh)(?:[/?#]|$))": {
         target: host,
         changeOrigin: false,
+        bypass: (req) => (req.url && VITE_INTERNAL_AT.test(req.url) ? req.url : undefined),
         rewrite: (p) => `/.well-known/pol-garden/site/${p.slice(2)}`,
       },
       "/relay": { target: relay, ws: true, changeOrigin: false },

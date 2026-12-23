@@ -1809,16 +1809,15 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if (!entry) return problem(404, "no uploaded site here");
 
     const reqUrl = new URL(req.url);
-    const rawArticleParam = reqUrl.searchParams.get("article");
+    const rawArticleParam = reqUrl.searchParams.get("article") ?? reqUrl.searchParams.get("lang") ?? reqUrl.searchParams.get("garden-lang");
     const normArticleLang =
       rawArticleParam && BCP47_LANG.test(rawArticleParam) ? (normalizeArticleLang(rawArticleParam) ?? rawArticleParam) : undefined;
     const rawScopeParam = reqUrl.searchParams.get("scope");
     const rawTagParam = reqUrl.searchParams.get("tag")?.trim().toLowerCase();
 
-    const baseHeaders = (extra: Record<string, string> = {}): Record<string, string> => {
+    const commonMetaHeaders = (extra: Record<string, string> = {}): Record<string, string> => {
       const unlisted = ctx.cities.card()?.listed === false;
       return {
-        "content-security-policy": entry.unclaimedSeat ? `${SANDBOX} allow-top-navigation` : SANDBOX,
         "x-content-type-options": "nosniff",
         "x-garden-compile-ms": entry.lastCompileMs.toFixed(2),
         link: `</@${who}/llms.txt>; rel="llms-txt", </@${who}/llms-full.txt>; rel="llms-full-txt"`,
@@ -1828,6 +1827,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       };
     };
 
+    const baseHeaders = (extra: Record<string, string> = {}): Record<string, string> =>
+      commonMetaHeaders({
+        "content-security-policy": entry.unclaimedSeat ? `${SANDBOX} allow-top-navigation` : SANDBOX,
+        ...extra,
+      });
+
     const isMdPath = want.endsWith(".md") && want !== "/index.md";
     const redirectLookupPath = want === "/" || want === "/index.html" ? `/@${who}` : `/@${who}${isMdPath ? want.slice(0, -3) : want}`;
     const redirectTarget = entry.compiled.redirects.get(redirectLookupPath);
@@ -1836,7 +1841,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const query = normArticleLang ? `?article=${encodeURIComponent(normArticleLang)}` : "";
       return new Response(null, {
         status: 301,
-        headers: baseHeaders({
+        headers: commonMetaHeaders({
           location: `${redirectTarget}${suffix}${query}`,
           "cache-control": "no-cache",
         }),
@@ -1897,15 +1902,24 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             ? lookupWant
             : lookupWant.replace(/\/index\.html$/i, "").replace(/\/+$/, "") || "/";
       const wantLower = normArticleLang.toLowerCase();
+      const wantPrimary = wantLower.split("-")[0] ?? wantLower;
+      let prefixFallback: CompiledStaticAsset | undefined;
       for (const [qk, qAsset] of entry.compiled.queryVariants) {
         const qAt = qk.indexOf("?article=");
         if (qAt < 0) continue;
         const qPath = qk.slice(0, qAt);
+        if (qPath !== cleanBase) continue;
         const qLang = qk.slice(qAt + "?article=".length).toLowerCase();
-        if (qPath === cleanBase && qLang === wantLower) {
+        if (qLang === wantLower) {
           asset = qAsset;
           break;
         }
+        if (!prefixFallback && (qLang.split("-")[0] ?? qLang) === wantPrimary) {
+          prefixFallback = qAsset;
+        }
+      }
+      if (!asset && prefixFallback) {
+        asset = prefixFallback;
       }
     }
 

@@ -913,9 +913,6 @@ export function buildDefaultGardenThemeTemplates(options?: {
     .g-post-sub { margin: 10px 0 0; font-size: 18px; color: ${muted}; }
     .g-byline { margin-top: 12px; font: 13.5px/1.5 system-ui, -apple-system, sans-serif; color: ${muted}; }
     .g-byline a { color: var(--lib-accent); text-decoration: none; }
-    .g-editions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; font: 12.5px/1.4 system-ui, -apple-system, sans-serif; }
-    .g-editions a { padding: 2px 8px; border-radius: 999px; border: 1px solid ${border}; text-decoration: none; }
-    .g-editions a[aria-current="page"] { border-color: var(--lib-accent); color: var(--lib-accent); font-weight: 600; }
     .g-cover { margin: 0 0 26px; }
     .g-cover img, .g-prose img { max-width: 100%; height: auto; border-radius: 10px; display: block; }
     .g-prose h2 { font-size: 22px; line-height: 1.3; margin: 30px 0 12px; }
@@ -1065,17 +1062,12 @@ export function buildDefaultGardenThemeTemplates(options?: {
         <div class="g-meta">
           <span class="g-badge g-badge-kind">{{post.kindLabel}}</span>
           {{#post.date}}<time datetime="{{post.publishedIso}}">{{post.date}}</time>{{/post.date}}
-          {{#post.publicTags}}<a href="{{&href}}" style="color:var(--lib-accent);text-decoration:none">#{{name}}</a>{{/post.publicTags}}
+          {{#post.publicTags}}<a href="{{&href}}" style="color:var(--lib-accent);text-decoration:none">{{name}}</a>{{/post.publicTags}}
         </div>
         <h1>{{post.title}}</h1>
         {{#post.subtitle}}<p class="g-post-sub">{{post.subtitle}}</p>{{/post.subtitle}}
         {{#post.summary}}<p class="g-post-sub">{{post.summary}}</p>{{/post.summary}}
         {{#post.bylineHtml}}<div class="g-byline">{{{post.bylineHtml}}}</div>{{/post.bylineHtml}}
-        {{#post.hasAlternates}}
-        <nav class="g-editions" aria-label="Editions">
-          {{#post.alternates}}<a href="{{&href}}" hreflang="{{lang}}"{{#current}} aria-current="page"{{/current}}>{{label}}</a>{{/post.alternates}}
-        </nav>
-        {{/post.hasAlternates}}
       </header>
       {{#post.showHeroCover}}
       <figure class="g-cover"><img src="{{&post.cover.src}}" alt="{{post.cover.alt}}" /></figure>
@@ -1332,6 +1324,7 @@ interface CompiledWorkPostCard {
   readonly authorLabel: string;
   readonly authors: readonly GardenCreditActor[];
   readonly lang: string;
+  readonly editionHrefs?: Readonly<Record<string, string>> | undefined;
 }
 
 const LEGACY_STATIC_ENHANCER_CSS = `<style data-garden-static="1">:where([data-garden-tools]){display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:1.25em;padding:1.1em 4%}:where([data-garden-tools]) [data-garden-home]{margin-inline-end:auto;color:inherit;text-decoration:none}:where([data-garden-tools]) :is(button,a[data-view]){color:inherit;appearance:none;background:none;font:inherit;border:none;padding:0;min-height:44px;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer}.loc{display:inline-flex;align-items:center;position:relative;vertical-align:middle;line-height:1.3;color:var(--lib-ink,var(--ink,#1f1d1a));font:500 15px var(--lib-font,system-ui,-apple-system,sans-serif);text-align:left;z-index:12}.loc button.loc-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0;background:none;border:0;cursor:pointer;text-decoration:none;white-space:nowrap;letter-spacing:0;font:500 14px var(--lib-font,system-ui,-apple-system,sans-serif);color:inherit}.loc-trigger svg{flex:none;width:17px;height:17px}.loc button.loc-trigger:hover,.loc-trigger[aria-expanded=true]{color:var(--lib-accent,var(--tint,#2f6f55));text-decoration:none}.loc .loc-choices{position:absolute;right:-9px;top:calc(100% + 6px);z-index:15;display:grid;width:180px;border-radius:var(--event-radius,13px);box-shadow:0 10px 42px #0002,0 2px 4px #0001;padding:6px;background:var(--lib-bg,var(--paper,#faf8f4));color:var(--lib-ink,var(--ink,#1f1d1a));border:1px solid var(--lib-rule,color-mix(in srgb,var(--lib-ink,var(--ink,#1f1d1a)) 22%,transparent));overflow:hidden}.loc .loc-choices[hidden]{display:none!important}.loc .loc-choices button{padding:0 14px;display:flex;gap:12px;justify-content:space-between;align-items:center;min-height:46px;text-align:left;font-size:15px;line-height:1.5;text-decoration:none;letter-spacing:0;background:none;border:0;color:inherit;cursor:pointer;white-space:nowrap;border-radius:var(--event-radius,7px)}.loc .loc-choices button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--lib-accent,var(--tint,#2f6f55)) 8%,var(--lib-bg,var(--paper,#faf8f4)));text-decoration:none}.loc .loc-choices button[aria-checked=true]{color:var(--lib-accent,var(--tint,#2f6f55));font-weight:600}header:has(.loc){z-index:20}:where([data-garden-agenda],[data-garden-articles]){font-family:var(--lib-font,system-ui,-apple-system,sans-serif);margin:clamp(44px,7vw,88px) 6%;color:var(--lib-ink,var(--ink,#1f1d1a))}:where([data-garden-agenda],[data-garden-articles]) [data-collection-title]{font:var(--lib-weight,500) clamp(30px,4.5vw,64px)/1.2 var(--lib-head,inherit);letter-spacing:var(--lib-kern,-.03em);margin:0 0 .65em}:where([data-garden-articles-head]){display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}:where([data-garden-article-links]){display:flex;gap:14px;font-size:14px}:where([data-garden-article-links]) a{color:var(--lib-accent,var(--tint,#2f6f55));text-decoration:none}:where([data-garden-portfolio] [data-output])>a[data-open]{display:grid;grid-template-columns:minmax(96px,.22fr) minmax(0,1fr) auto;align-items:center;text-align:left;gap:clamp(14px,2.4vw,40px);min-height:68px;width:100%;padding:1.4em 0;color:inherit;text-decoration:none;font:500 14px/1.5 var(--lib-font,system-ui,-apple-system,sans-serif);border-top:1px solid var(--lib-rule,color-mix(in srgb,var(--lib-ink,var(--ink,#1f1d1a)) 22%,transparent))}:where([data-garden-portfolio] [data-output])>a[data-open] [data-title]{font:var(--lib-weight,500) clamp(20px,2vw,32px)/1.28 var(--lib-head,inherit)}:where([data-garden-portfolio] [data-output])>a[data-open] [data-summary]{grid-column:2/-1;margin:.35em 0 0;opacity:.78;font-weight:400}:where([data-garden-portfolio] [data-output])>a[data-open] :is([data-action],.open){color:var(--lib-accent,var(--tint,#2f6f55));display:inline-flex;align-items:center;gap:10px}@media(max-width:760px){:where([data-garden-portfolio] [data-output])>a[data-open]{grid-template-columns:1fr auto;gap:8px 12px}:where([data-garden-portfolio] [data-output])>a[data-open] [data-title]{grid-row:2;grid-column:1/-1}:where([data-garden-portfolio] [data-output])>a[data-open] [data-summary]{grid-row:3;grid-column:1/-1}}</style>`;
@@ -1348,6 +1341,12 @@ function buildLegacyStaticEnhancerScript(
   events: readonly GardenEventInput[],
 ): string {
   const hrefMap: Record<string, string> = {};
+  const langMap: Record<string, Record<string, string>> = {};
+  for (const p of posts) {
+    if (p.editionHrefs && Object.keys(p.editionHrefs).length > 0) {
+      langMap[p.href] = { ...p.editionHrefs };
+    }
+  }
   const payloadArticles = posts
     .filter((p) => p.workKind === "article")
     .map((p) => {
@@ -1407,8 +1406,14 @@ function buildLegacyStaticEnhancerScript(
     };
   });
 
-  const jsonPayload = escapeJsonLd({ events: payloadEvents, articles: payloadArticles, hrefs: hrefMap, eventsAnchor: "#garden-events" });
-  return `<script data-garden-static="1">(()=>{const D=${jsonPayload};const L=["en","zh-Hans","th"];const q=/(?:^|[?&])garden-lang=(en|zh|th)(?:&|$)/i.exec(location.search)?.[1];const init=(q||document.documentElement.lang||navigator.language||"en").split(/[-_]/)[0].toLowerCase();let idx=init==="zh"?1:init==="th"?2:0;const tr=(a,b,c)=>[a,b,c][idx]||a;const open=(id)=>{const key=String(id||"");const to=D.hrefs[key]||D.hrefs[key.split("?")[0]]||(key.startsWith("/")?key:"");if(to)location.assign(to);};function renderLoc(){document.documentElement.lang=L[idx];for(const el of document.querySelectorAll("[data-locale]")){el.innerHTML='<span class="loc"><button type="button" aria-haspopup="menu" class="loc-trigger" aria-expanded="false" aria-label="'+tr("Language, English","语言，简体中文","ภาษา ไทย")+'"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.4" ry="8"/><path d="M2 10h16"/></svg><span>'+tr("EN","中文","ไทย")+'</span></button><span class="loc-choices" role="menu" hidden>'+["English","简体中文","ไทย"].map((t,i)=>'<button type="button" data-lang-index="'+i+'" lang="'+L[i]+'" role="menuitemradio" aria-checked="'+(i===idx)+'">'+t+'<span aria-hidden="true">'+(i===idx?"✓":"")+"</span></button>").join("")+"</span></span>";}for(const el of document.querySelectorAll("[data-i]")){try{const v=JSON.parse(el.dataset.i);if(Array.isArray(v))el.textContent=v[idx]||v[0]||"";}catch{}}window.dispatchEvent(new CustomEvent("garden:portfolio",{detail:{events:D.events,articles:D.articles,locale:L[idx],open}}));}function closeMenu(ex){for(const r of document.querySelectorAll(".loc")){if(r===ex)continue;const m=r.querySelector(".loc-choices"),b=r.querySelector(".loc-trigger");if(m)m.hidden=true;if(b)b.setAttribute("aria-expanded","false");}}document.addEventListener("click",(e)=>{const t=e.target&&e.target.closest?e.target:null;if(!t)return;const loc=t.closest(".loc");if(loc){const b=loc.querySelector(".loc-trigger"),m=loc.querySelector(".loc-choices");if(t.closest(".loc-trigger")&&m&&b){closeMenu(loc);m.hidden=!m.hidden;b.setAttribute("aria-expanded",String(!m.hidden));return;}const opt=t.closest("[data-lang-index]");if(opt){closeMenu();idx=Number(opt.dataset.langIndex)||0;renderLoc();return;}}else{closeMenu();}const op=t.closest("button[data-open]");if(op&&!e.defaultPrevented){const id=op.dataset.open||op.dataset.href;if(id){e.preventDefault();open(id);return;}}const cal=t.closest("button[data-calendar],button.full-calendar");if(cal&&!e.defaultPrevented){const sec=cal.closest("[data-garden-portfolio]");if(sec){for(const c of sec.querySelectorAll("[data-output] > [hidden]"))c.hidden=false;sec.style.setProperty("--show-all","1");const st=document.createElement("style");st.textContent="[data-garden-portfolio]>[data-output]>:nth-child(n+4){display:grid!important}";document.head.append(st);cal.remove();}}});document.addEventListener("keydown",(e)=>{if(e.key==="Escape")closeMenu();},true);renderLoc();})();</script>`;
+  const jsonPayload = escapeJsonLd({
+    events: payloadEvents,
+    articles: payloadArticles,
+    hrefs: hrefMap,
+    langs: langMap,
+    eventsAnchor: "#garden-events",
+  });
+  return `<script data-garden-static="1">(()=>{const D=${jsonPayload};const L=["en","zh-Hans","th"];const q=/(?:^|[?&])(?:garden-lang|lang)=(en|zh(?:-hans|-hant)?|th)(?:&|$)/i.exec(location.search)?.[1];const init=(q||document.documentElement.lang||navigator.language||"en").split(/[-_]/)[0].toLowerCase();let idx=init==="zh"?1:init==="th"?2:0;const tr=(a,b,c)=>[a,b,c][idx]||a;const withLang=(u)=>{if(!u)return u;const b=u.split("?")[0];return D.langs?.[b]?.[L[idx]]||b;};const open=(id)=>{const key=String(id||"");const to=D.hrefs[key]||D.hrefs[key.split("?")[0]]||(key.startsWith("/")?key:"");if(to)location.assign(withLang(to));};function renderLoc(){document.documentElement.lang=L[idx];for(const el of document.querySelectorAll("[data-locale]")){el.innerHTML='<span class="loc"><button type="button" aria-haspopup="menu" class="loc-trigger" aria-expanded="false" aria-label="'+tr("Language, English","语言，简体中文","ภาษา ไทย")+'"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.4" ry="8"/><path d="M2 10h16"/></svg><span>'+tr("EN","中文","ไทย")+'</span></button><span class="loc-choices" role="menu" hidden>'+["English","简体中文","ไทย"].map((t,i)=>'<button type="button" data-lang-index="'+i+'" lang="'+L[i]+'" role="menuitemradio" aria-checked="'+(i===idx)+'">'+t+'<span aria-hidden="true">'+(i===idx?"✓":"")+"</span></button>").join("")+"</span></span>";}for(const el of document.querySelectorAll("[data-i]")){try{const v=JSON.parse(el.dataset.i);if(Array.isArray(v))el.textContent=v[idx]||v[0]||"";}catch{}}for(const a of document.querySelectorAll("a[data-open]")){const raw=a.dataset.baseHref||(a.dataset.baseHref=a.getAttribute("href")||"");if(raw)a.setAttribute("href",withLang(raw));}window.dispatchEvent(new CustomEvent("garden:portfolio",{detail:{events:D.events,articles:D.articles,locale:L[idx],open}}));}function closeMenu(ex){for(const r of document.querySelectorAll(".loc")){if(r===ex)continue;const m=r.querySelector(".loc-choices"),b=r.querySelector(".loc-trigger");if(m)m.hidden=true;if(b)b.setAttribute("aria-expanded","false");}}document.addEventListener("click",(e)=>{const t=e.target&&e.target.closest?e.target:null;if(!t)return;const loc=t.closest(".loc");if(loc){const b=loc.querySelector(".loc-trigger"),m=loc.querySelector(".loc-choices");if(t.closest(".loc-trigger")&&m&&b){closeMenu(loc);m.hidden=!m.hidden;b.setAttribute("aria-expanded",String(!m.hidden));return;}const opt=t.closest("[data-lang-index]");if(opt){closeMenu();idx=Number(opt.dataset.langIndex)||0;renderLoc();return;}}else{closeMenu();}const op=t.closest("button[data-open]");if(op&&!e.defaultPrevented){const id=op.dataset.open||op.dataset.href;if(id){e.preventDefault();open(id);return;}}const cal=t.closest("button[data-calendar],button.full-calendar");if(cal&&!e.defaultPrevented){const sec=cal.closest("[data-garden-portfolio]");if(sec){for(const c of sec.querySelectorAll("[data-output] > [hidden]"))c.hidden=false;sec.style.setProperty("--show-all","1");const st=document.createElement("style");st.textContent="[data-garden-portfolio]>[data-output]>:nth-child(n+4){display:grid!important}";document.head.append(st);cal.remove();}}});document.addEventListener("keydown",(e)=>{if(e.key==="Escape")closeMenu();},true);renderLoc();})();</script>`;
 }
 
 function renderRowFromTemplateAst(
@@ -1990,8 +1995,31 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     ),
   ).slice(0, 24);
 
-  const siteLang =
-    (input.profile.lang && BCP47_LANG.test(input.profile.lang) ? input.profile.lang : undefined) ?? legacyExtracted?.lang ?? "en";
+  const homeTemplateLang = (() => {
+    if (!input.theme?.homeTemplate) return undefined;
+    const m = /<html\b[^>]*\blang\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(input.theme.homeTemplate);
+    const candidate = (m?.[1] ?? m?.[2] ?? "").trim();
+    return candidate && BCP47_LANG.test(candidate) ? candidate : undefined;
+  })();
+  const explicitSiteLang =
+    (input.profile.lang && BCP47_LANG.test(input.profile.lang) ? input.profile.lang : undefined) ??
+    homeTemplateLang ??
+    legacyExtracted?.lang;
+  const siteLang = explicitSiteLang ?? "en";
+
+  const pickSiteDefaultEdition = (editions: readonly GardenWorkEditionInput[]): GardenWorkEditionInput => {
+    const first = editions[0];
+    if (!first) throw new Error("Expected at least one work edition");
+    if (explicitSiteLang) {
+      const wantLower = explicitSiteLang.toLowerCase();
+      const exact = editions.find((e) => e.lang.toLowerCase() === wantLower);
+      if (exact) return exact;
+      const wantPrimary = wantLower.split("-")[0] ?? wantLower;
+      const primary = editions.find((e) => (e.lang.toLowerCase().split("-")[0] ?? "") === wantPrimary);
+      if (primary) return primary;
+    }
+    return editions.find((e) => e.isDefault) ?? first;
+  };
   const siteTitle = input.profile.name.trim() || legacyExtracted?.title || `@${handle}`;
   const explicitBio = input.profile.bio?.trim() || legacyExtracted?.description || undefined;
   const resolvedContacts = resolveCardContacts(input.profile.links);
@@ -2135,7 +2163,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     workKind === "recap" ? msTitle || edTitle.trim() : edTitle.trim() || msTitle || "";
 
   const workCandidates: GardenWorkSlugCandidate[] = visibleWorks.map((w) => {
-    const defEd = w.editions.find((e) => e.isDefault) ?? w.editions[0]!;
+    const defEd = pickSiteDefaultEdition(w.editions);
     const renderedList = preRenderedByWork.get(w.workRef) ?? [];
     const defRendered = renderedList.find((x) => x.ed === defEd)?.rendered;
     return {
@@ -2301,7 +2329,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       .filter((t) => !t.internal)
       .map((t) => ({ name: t.name, slug: t.slug, href: `${basePrefix}/tag/${t.slug}` }));
 
-    const defaultEd = work.editions.find((e) => e.isDefault) ?? work.editions[0]!;
+    const defaultEd = pickSiteDefaultEdition(work.editions);
     const preList = preRenderedByWork.get(work.workRef);
     const editionsRendered: { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[] = preList
       ? [...preList]
@@ -2353,6 +2381,12 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
         .filter(Boolean)
         .join(", ") || siteTitle;
 
+    const editionHrefs: Record<string, string> = {};
+    for (const { ed: other } of editionsRendered) {
+      const oLang = BCP47_LANG.test(other.lang) ? other.lang : siteLang;
+      editionHrefs[oLang] = other === defaultEd ? postHref : `${postHref}?article=${encodeURIComponent(oLang)}`;
+    }
+
     const card: CompiledWorkPostCard = {
       workRef: work.workRef,
       slug,
@@ -2383,6 +2417,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       authorLabel,
       authors: effectiveAuthors,
       lang: BCP47_LANG.test(defaultEd.lang) ? defaultEd.lang : siteLang,
+      ...(Object.keys(editionHrefs).length > 1 ? { editionHrefs } : {}),
     };
 
     compiledPostCards.push(card);
@@ -2525,6 +2560,10 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           .filter(Boolean)
           .join(", ") || siteTitle;
 
+      const postDisplayTags = publicTagLinks.filter(
+        (t) => t.slug !== work.workKind && t.name.toLowerCase() !== card.kindLabel.toLowerCase(),
+      );
+
       const templateView = {
         site: {
           handle,
@@ -2561,10 +2600,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           publishedIso: isoDateOf(ed.publishedAt || work.publishedAt) ?? card.publishedIso,
           updatedIso: isoDateOf(Math.max(ed.publishedAt || work.publishedAt, ed.updatedAt || work.updatedAt)) ?? card.updatedIso,
           postClass: card.postClass,
-          publicTags: publicTagLinks,
+          publicTags: postDisplayTags,
           bylineHtml,
-          hasAlternates: hasMultipleEditions,
-          alternates,
           showHeroCover,
           cover: edCover ? { src: rewriteSiteAssetUrl(edCover.src, handle), alt: edCover.alt ?? edTitle } : undefined,
           bodyHtml: rendered.bodyHtml,
