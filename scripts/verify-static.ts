@@ -21,9 +21,14 @@ export interface GateResult {
   readonly lines: readonly string[];
 }
 
-const PROC_GATES = new Set(["check", "typecheck"]);
-const LANE_A = new Set(["check:ui", "check:explicit", "check:entrypoints", "check:deps", "check:features"]);
-const LANE_B = new Set(["check:comments", "check:garden", "check:words", "check:docs", "check:commits"]);
+const LANES: readonly (readonly string[])[] = [
+  ["check:ui"],
+  ["check:explicit", "check:entrypoints", "check:deps", "check:features"],
+  ["check:comments", "check:garden"],
+  ["check:words", "check:docs", "check:commits"],
+  ["check:market"],
+];
+const TYPECHECK_STATE = "node_modules/.cache/pol-static/tsconfig.tsbuildinfo";
 
 function formatDocProblem(p: DocProblem): string {
   return `[${p.rule}] ${p.file}:${p.line}:${p.col} — ${p.message}\n  Fix: ${p.fix}`;
@@ -51,7 +56,13 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
     case "check":
       return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "biome"), ["check", "."]);
     case "typecheck":
-      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "tsc"), ["-p", "tsconfig.json"]);
+      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "tsc"), [
+        "-p",
+        "tsconfig.json",
+        "--incremental",
+        "--tsBuildInfoFile",
+        join(root, TYPECHECK_STATE),
+      ]);
     case "check:entrypoints": {
       const problems = checkEntrypoints(root);
       return problems.length === 0
@@ -207,35 +218,28 @@ if (!isMainThread && parentPort) {
           "check:words",
         ];
 
-  const proc = gates.filter((g) => PROC_GATES.has(g));
-  const laneA = gates.filter((g) => LANE_A.has(g));
-  const laneB = gates.filter((g) => LANE_B.has(g));
-  const laneC = gates.filter((g) => g === "check:market");
-  const extra = gates.filter((g) => !PROC_GATES.has(g) && !LANE_A.has(g) && !LANE_B.has(g) && g !== "check:market");
-
-  const [resProc, resB, resC, resA, resExtra] = await Promise.all([
-    Promise.all(proc.map((gate) => runBuiltinGate(root, gate))),
-    runWorkerLane(root, laneB),
-    runWorkerLane(root, laneC),
-    (async (): Promise<GateResult[]> => {
-      const out: GateResult[] = [];
-      for (const gate of laneA) out.push(await runBuiltinGate(root, gate));
-      return out;
-    })(),
-    (async (): Promise<GateResult[]> => {
-      const out: GateResult[] = [];
-      for (const gate of extra) out.push(await runBuiltinGate(root, gate));
-      return out;
-    })(),
+  const laneGates = new Set(LANES.flat());
+  const results = await Promise.all([
+    ...gates.filter((gate) => !laneGates.has(gate)).map(async (gate) => [await runBuiltinGate(root, gate)]),
+    ...LANES.map((lane) =>
+      runWorkerLane(
+        root,
+        lane.filter((gate) => gates.includes(gate)),
+      ),
+    ),
   ]);
 
   const byName = new Map<string, GateResult>();
-  for (const r of [...resProc, ...resA, ...resB, ...resC, ...resExtra]) byName.set(r.name, r);
+  for (const r of results.flat()) byName.set(r.name, r);
 
   let failed = false;
   for (const gate of gates) {
     const r = byName.get(gate);
-    if (!r) continue;
+    if (!r) {
+      console.error(`BAD ${gate} gave no result`);
+      failed = true;
+      continue;
+    }
     for (const line of r.lines) {
       if (r.ok) console.log(line);
       else console.error(line);
