@@ -21,6 +21,10 @@ export interface GateResult {
   readonly lines: readonly string[];
 }
 
+interface TimedResult extends GateResult {
+  readonly ms: number;
+}
+
 const LANES: readonly (readonly string[])[] = [
   ["check:ui"],
   ["check:explicit", "check:entrypoints", "check:deps", "check:features"],
@@ -166,6 +170,11 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
   }
 }
 
+async function timed(root: string, gate: string): Promise<TimedResult> {
+  const start = performance.now();
+  return { ...(await runBuiltinGate(root, gate)), ms: performance.now() - start };
+}
+
 export function parseGateArgs(args: readonly string[]): string[] {
   const out: string[] = [];
   for (const raw of args) {
@@ -175,13 +184,13 @@ export function parseGateArgs(args: readonly string[]): string[] {
   return out.filter((s) => s !== "");
 }
 
-function runWorkerLane(root: string, gates: readonly string[]): Promise<GateResult[]> {
+function runWorkerLane(root: string, gates: readonly string[]): Promise<TimedResult[]> {
   if (gates.length === 0) return Promise.resolve([]);
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
       workerData: { root, gates },
     });
-    worker.once("message", (results: GateResult[]) => resolve(results));
+    worker.once("message", (results: TimedResult[]) => resolve(results));
     worker.once("error", reject);
     worker.once("exit", (code) => {
       if (code !== 0) reject(new Error(`verify-static worker exited with code ${code}`));
@@ -191,10 +200,8 @@ function runWorkerLane(root: string, gates: readonly string[]): Promise<GateResu
 
 if (!isMainThread && parentPort) {
   const { root, gates } = workerData as { root: string; gates: readonly string[] };
-  const results: GateResult[] = [];
-  for (const gate of gates) {
-    results.push(await runBuiltinGate(root, gate));
-  }
+  const results: TimedResult[] = [];
+  for (const gate of gates) results.push(await timed(root, gate));
   parentPort.postMessage(results);
 } else if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
@@ -220,7 +227,7 @@ if (!isMainThread && parentPort) {
 
   const laneGates = new Set(LANES.flat());
   const results = await Promise.all([
-    ...gates.filter((gate) => !laneGates.has(gate)).map(async (gate) => [await runBuiltinGate(root, gate)]),
+    ...gates.filter((gate) => !laneGates.has(gate)).map(async (gate) => [await timed(root, gate)]),
     ...LANES.map((lane) =>
       runWorkerLane(
         root,
@@ -229,7 +236,7 @@ if (!isMainThread && parentPort) {
     ),
   ]);
 
-  const byName = new Map<string, GateResult>();
+  const byName = new Map<string, TimedResult>();
   for (const r of results.flat()) byName.set(r.name, r);
 
   let failed = false;
@@ -246,5 +253,6 @@ if (!isMainThread && parentPort) {
     }
     if (!r.ok) failed = true;
   }
+  console.log(`time  ${gates.map((gate) => `${gate} ${((byName.get(gate)?.ms ?? 0) / 1000).toFixed(1)}s`).join(", ")}`);
   if (failed) process.exit(1);
 }
