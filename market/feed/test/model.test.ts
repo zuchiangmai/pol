@@ -231,7 +231,7 @@ test("feed.list paginates, feed.get resolves by slug/key/event, and feed.publish
 
   for (const target of [pub1.data.slug, pub1.data.id, pub1.data.key, loraEvent]) {
     const got = await model.commands.get.run({ id: target });
-    expect(got.ok && got.data.title).toBe("Solar mesh duty cycles");
+    expect(got.ok && got.data.post.title).toBe("Solar mesh duty cycles");
   }
   expect((await model.commands.get.run({ id: "rss.xml" })).ok).toBe(false);
 

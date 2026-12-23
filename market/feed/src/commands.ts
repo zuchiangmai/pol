@@ -221,7 +221,7 @@ export function feedCommands(ops: FeedCommandOps) {
       doc: "Read one feed post in full by slug, record ID, key, or event ref.",
       effect: "read",
       args: s.object({ id: s.doc(s.text(600), "Post slug, record ID, key, or event ref") }),
-      ret: detailSchema,
+      ret: s.object({ post: detailSchema }),
       errs: { not_found: "No feed post matches this slug, ID, or event." },
       nextStep: "Run feed.list to inspect available post slugs.",
       async run(args) {
@@ -230,7 +230,7 @@ export function feedCommands(ops: FeedCommandOps) {
         if (!hit) {
           return refused("not_found", "Couldn’t find this post.", "id", "Run feed.list to inspect available post slugs.");
         }
-        return { ok: true, data: detailOf(hit) };
+        return { ok: true, data: { post: detailOf(hit) } };
       },
     }),
     publish: cmd({
@@ -246,7 +246,7 @@ export function feedCommands(ops: FeedCommandOps) {
         lang: s.optional(s.doc(s.string(35), "BCP-47 language tag")),
         publishedAt: s.optional(s.doc(s.int(), "Explicit publication timestamp in milliseconds")),
         speakers: s.optional(s.doc(s.array(s.text(512), 16), "Verified speaker DIDs or names")),
-        cover: s.optional(FeedCoverSchema),
+        cover: s.optional(s.doc(FeedCoverSchema, "Hero cover image descriptor")),
         multiLang: s.optional(s.doc(s.boolean(), "Include language suffix in deterministic key for multilingual editions")),
       }),
       ret: s.object({

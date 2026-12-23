@@ -29,6 +29,7 @@ const MARKET_APPS = [
   "echo",
   "embassy",
   "events",
+  "feed",
   "garden",
   "live",
   "local",
@@ -622,10 +623,10 @@ test("stdio MCP server handles initialize, tools/list, tools/call, pass scoping,
   expect(await serverPromise).toBe(0);
 });
 
-test("loadAllAppSchemas exposes all 32 catalog apps and pol --schema includes all operational tool suites (0 health)", async () => {
+test("loadAllAppSchemas exposes all 33 catalog apps and pol --schema includes all operational tool suites (0 health)", async () => {
   const schemas = await loadAllAppSchemas();
   const names = schemas.map((entry) => entry.app);
-  expect(schemas).toHaveLength(32);
+  expect(schemas).toHaveLength(33);
   expect(names).toEqual(ALL_NON_HEALTH_APPS);
   expect(names.filter((name) => name === "health" || name.startsWith("health-"))).toEqual([]);
 
