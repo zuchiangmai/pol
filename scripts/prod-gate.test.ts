@@ -244,9 +244,9 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
 
   const ciWorkflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
   const ciParsed = parse(ciWorkflow) as {
-    jobs?: { verify?: { steps?: { name?: string; with?: { name?: string; "retention-days"?: number } }[] } };
+    jobs?: { preview?: { steps?: { name?: string; with?: { name?: string; "retention-days"?: number } }[] } };
   };
-  const uploadReleaseStep = ciParsed.jobs?.verify?.steps?.find((s) => s.name === "Upload the release");
+  const uploadReleaseStep = ciParsed.jobs?.preview?.steps?.find((s) => s.name === "Upload the release");
   expect(uploadReleaseStep?.with?.["retention-days"]).toBe(7);
 
   const buildSh = readFileSync(join(ROOT, "deploy/polis.exe.xyz/build.sh"), "utf8");

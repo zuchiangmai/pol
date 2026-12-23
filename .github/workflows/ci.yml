@@ -22,17 +22,20 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# On a pull request, `Plan tests` and `Gates` start together at second zero on
-# 4-vCPU ARM64 runners. `Plan tests` hashes test inputs once, freezes a single
-# shard plan (`0..8` shards scaled by uncached work), and uploads it as
-# `pol-test-plan-<run_id>`. `Tests` runs only the planned shards without
-# re-hashing or restoring `.cache/test-pass`, and `Verify` merges proven digests
-# and timings only after every gate and shard passes.
+# On a pull request, `Plan tests`, `Gates` and `Web build` start together at
+# second zero on 4-vCPU ARM64 runners. `Plan tests` hashes test inputs once,
+# freezes a single shard plan (`0..8` shards scaled by uncached work), and
+# uploads it as `pol-test-plan-<run_id>`. `Tests` runs only the planned shards
+# without re-hashing or restoring `.cache/test-pass`, and `Verify` merges proven
+# digests and timings only after every gate, the web build and every shard pass.
 #
 # On a push to main, `Already verified` checks via sparse checkout + REST API
 # whether the commit's exact tree already passed CI `Verify` on its pull
-# request; if so, `Plan tests`, `Gates`, and `Tests` are skipped and `Verify`
-# promotes the PR's digests and timings onto main and builds the preview archive.
+# request; if so, `Plan tests`, `Gates`, `Web build` and `Tests` are skipped and
+# `Verify` promotes the PR's digests and timings onto main. `Preview archive`
+# builds beside them from second zero and `Verify` does not wait for it:
+# deploy-preview.yml and scripts/prod-gate.ts use the archive only of a run in
+# which every job succeeded.
 jobs:
   already:
     name: Already verified
@@ -173,6 +176,49 @@ jobs:
           POL_MARKET_BUILD_CACHE_DIR: ${{ runner.temp }}/pol-market-build
         run: npm run verify:static
 
+  web:
+    name: Web build
+    needs: already
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.already.result == 'success' && needs.already.outputs.verified != 'true')) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Cache node_modules
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
+
+      - name: Restore npm cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
       - name: Check web production build
         run: npx vite build apps/web --outDir "$RUNNER_TEMP/web-check" --emptyOutDir
 
@@ -242,7 +288,7 @@ jobs:
 
   verify:
     name: Verify
-    needs: [already, plan, gates, tests]
+    needs: [already, plan, gates, web, tests]
     if: always()
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -253,18 +299,19 @@ jobs:
           ALREADY: ${{ needs.already.result }}
           PLAN: ${{ needs.plan.result }}
           GATES: ${{ needs.gates.result }}
+          WEB: ${{ needs.web.result }}
           TESTS: ${{ needs.tests.result }}
           VERIFIED: ${{ needs.already.outputs.verified }}
           HAS_TESTS: ${{ needs.plan.outputs.has_tests }}
         run: |
-          echo "event: $EVENT, already: $ALREADY, plan: $PLAN, gates: $GATES, tests: $TESTS, verified on the pull request: ${VERIFIED:-false}, has_tests: ${HAS_TESTS:-false}"
+          echo "event: $EVENT, already: $ALREADY, plan: $PLAN, gates: $GATES, web: $WEB, tests: $TESTS, verified on the pull request: ${VERIFIED:-false}, has_tests: ${HAS_TESTS:-false}"
           if [ "$EVENT" = push ]; then
             [ "$ALREADY" = success ] || exit 1
           fi
           if [ "$VERIFIED" = true ]; then
-            [ "$PLAN" = skipped ] && [ "$GATES" = skipped ] && [ "$TESTS" = skipped ]
+            [ "$PLAN" = skipped ] && [ "$GATES" = skipped ] && [ "$WEB" = skipped ] && [ "$TESTS" = skipped ]
           else
-            [ "$PLAN" = success ] && [ "$GATES" = success ] || exit 1
+            [ "$PLAN" = success ] && [ "$GATES" = success ] && [ "$WEB" = success ] || exit 1
             if [ "$HAS_TESTS" = true ]; then
               [ "$TESTS" = success ]
             else
@@ -361,9 +408,24 @@ jobs:
           path: .cache/test-pass
           key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
 
+  preview:
+    name: Preview archive
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
       - name: Cache node_modules
         id: deps
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache@v4
         with:
           path: |
@@ -376,7 +438,7 @@ jobs:
           key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
 
       - name: Restore npm cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        if: steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.npm
@@ -385,15 +447,13 @@ jobs:
             pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Build the preview's release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: deploy/polis.exe.xyz/build.sh "$RUNNER_TEMP/release"
 
       - name: Upload the release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: pol-release-${{ github.sha }}
