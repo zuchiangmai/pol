@@ -15,6 +15,7 @@ on:
         options:
           - preview
           - production
+          - both
       mode:
         description: "auto (full when provision.sh changes, cli otherwise), cli (--cli-only), or full (apt/uv/pi rebuild)"
         required: true
@@ -100,7 +101,7 @@ jobs:
             needed=true
           fi
           {
-            echo "target=preview"
+            echo "target=both"
             echo "mode=auto"
             echo "commit=$commit"
             echo "needed=$needed"
@@ -109,7 +110,7 @@ jobs:
 
   refresh_preview:
     needs: plan
-    if: needs.plan.outputs.needed == 'true' && needs.plan.outputs.target == 'preview'
+    if: needs.plan.outputs.needed == 'true' && (needs.plan.outputs.target == 'preview' || needs.plan.outputs.target == 'both')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     concurrency:
@@ -190,27 +191,51 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   refresh_production:
-    needs: plan
-    if: needs.plan.outputs.needed == 'true' && needs.plan.outputs.target == 'production'
+    needs: [plan, refresh_preview]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.needed == 'true' &&
+      (needs.plan.outputs.target == 'production' || needs.plan.outputs.target == 'both') &&
+      (needs.refresh_preview.result == 'success' || needs.refresh_preview.result == 'skipped')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     concurrency:
       group: agent-vm-production
       cancel-in-progress: false
     environment:
-      name: production
+      name: agent-vm-production
       url: https://zuchiangmai.com
     steps:
-      - name: Check EXE_TOKEN secret in production environment
+      - name: Check EXE_TOKEN secret in agent-vm-production environment
+        id: secret
         env:
           HAS_EXE_TOKEN: ${{ secrets.EXE_TOKEN != '' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          echo "has_token=$HAS_EXE_TOKEN" >> "$GITHUB_OUTPUT"
           if [ "$HAS_EXE_TOKEN" != "true" ]; then
-            echo "::error::Missing secret EXE_TOKEN in GitHub Environment 'production' (see deploy/agent-vm/README.md)"
-            exit 1
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Missing secret EXE_TOKEN in GitHub Environment 'agent-vm-production'. Mint a scoped key with: ssh exe.dev 'ssh-key generate-api-key --label=pol-agent-base-ci --tag=pol-agent-base --cmds=\"ls,resume,pause,egress,ssh\" --exp=365d' (see deploy/agent-vm/README.md)"
+              exit 1
+            fi
+            {
+              echo "## Skipped production agent base VM refresh"
+              echo ""
+              echo "- Secret \`EXE_TOKEN\` is not configured in GitHub Environment \`agent-vm-production\`."
+              echo "- Mint a scoped key restricted to \`pol-agent-base\`:"
+              echo ""
+              echo '```sh'
+              echo "ssh exe.dev 'ssh-key generate-api-key --label=pol-agent-base-ci --tag=pol-agent-base --cmds=\"ls,resume,pause,egress,ssh\" --exp=365d'"
+              echo '```'
+              echo ""
+              echo "- Store the token as secret \`EXE_TOKEN\` in GitHub Environment \`agent-vm-production\` (deployment branch policy: \`main\` only, no required reviewers)."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Checkout target commit
+        if: steps.secret.outputs.has_token == 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.commit }}
@@ -218,12 +243,14 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
+        if: steps.secret.outputs.has_token == 'true'
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
 
       - name: Cache node_modules
         id: deps
+        if: steps.secret.outputs.has_token == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -236,10 +263,11 @@ jobs:
           key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
 
       - name: Install build dependencies
-        if: steps.deps.outputs.cache-hit != 'true'
+        if: steps.secret.outputs.has_token == 'true' && steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Refresh pol-agent-base
+        if: steps.secret.outputs.has_token == 'true'
         env:
           EXE_TOKEN: ${{ secrets.EXE_TOKEN }}
           MODE: ${{ needs.plan.outputs.mode }}
