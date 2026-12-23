@@ -868,29 +868,41 @@ export function postCommands(ops: PostCommandOps) {
       errs: { not_found: "Couldn’t find this draft." },
       run: (args) =>
         withDraft(args.id, "Run post.list to verify the draft ID, then retry post.update.", async (existing, code, snap) => {
-          let importedEdition = {};
+          let importedEdition: { lang?: string; editionSource?: string; workKind?: "article" | "recap" } = {};
           if (args.editionSource !== undefined || args.lang !== undefined) {
-            const item = [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])].find((m) => m.ref === args.editionSource);
-            const entry = (item?.article?.articles ?? item?.deck?.articles ?? []).find((e) => e.lang.trim() === args.lang);
-            if (
-              !item ||
-              !entry ||
-              !isImportableArticleMaterial(item) ||
-              !(args.from ?? existing.from)?.includes(item.ref) ||
-              (args.format ?? existing.format) !== "article" ||
-              (existing.editionSource && existing.editionSource !== item.ref)
-            ) {
+            const fromList = args.from ?? existing.from ?? [];
+            const targetSource = args.editionSource ?? existing.editionSource;
+            const targetLang = (args.lang ?? existing.lang)?.trim() ?? "";
+            const validLang = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(targetLang);
+            const sourceChanged = Boolean(existing.editionSource && targetSource !== existing.editionSource);
+            if (!targetSource || !validLang || sourceChanged || !fromList.includes(targetSource)) {
               return fail(
                 new Error("Check the source and language of the imported article."),
                 "Choose an available edition from Archive.",
                 { code: "invalid", field: "editionSource" },
               );
             }
-            importedEdition = {
-              lang: entry.lang.trim(),
-              editionSource: item.ref,
-              workKind: resolvedMaterialWorkKind(item) === "article" ? "article" : "recap",
-            };
+            const item = [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])].find((m) => m.ref === targetSource);
+            const entry = (item?.article?.articles ?? item?.deck?.articles ?? []).find((e) => e.lang.trim() === targetLang);
+            const siblingDraft = targetSource === existing.id || snap.drafts.some((d) => d.id === targetSource);
+            if (item && isImportableArticleMaterial(item) && (args.format ?? existing.format) === "article") {
+              importedEdition = {
+                lang: entry ? entry.lang.trim() : targetLang,
+                editionSource: item.ref,
+                workKind: resolvedMaterialWorkKind(item) === "article" ? "article" : "recap",
+              };
+            } else if (!item && siblingDraft) {
+              importedEdition = {
+                lang: targetLang,
+                editionSource: targetSource,
+              };
+            } else {
+              return fail(
+                new Error("Check the source and language of the imported article."),
+                "Choose an available edition from Archive.",
+                { code: "invalid", field: "editionSource" },
+              );
+            }
           }
           const {
             creator: _creator,

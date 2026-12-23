@@ -1641,3 +1641,112 @@ test("Article editor keeps formatting toolbar visible and moves Details & Materi
     act(() => mounted.root.unmount());
   }
 });
+
+test("standalone sibling short editions group into one shelf row and failed add-language cleans up and toasts", async () => {
+  const shortEn: PostDraft = {
+    ...BASE_DRAFT,
+    id: "short-en",
+    editionSource: "short-en",
+    lang: "en",
+    from: ["short-en"],
+    title: "Standalone EN",
+  };
+  const shortZh: PostDraft = {
+    ...shortEn,
+    id: "short-zh",
+    lang: "zh-Hans",
+    title: "独立中文版",
+  };
+  const grouped = shelfEntries([shortEn, shortZh], [], undefined, "en");
+  expect(grouped).toHaveLength(1);
+  expect(grouped[0]?.languages).toEqual(["en", "zh-Hans"]);
+
+  const toasts: string[] = [];
+  const deleted: string[] = [];
+  const t = appWords("post");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () =>
+      root.render(
+        <PostPage
+          {...standardKit({
+            go: () => {},
+            toast: (msg) => toasts.push(msg),
+            useApps: hookOf([{ id: "p", name: "post", title: "Post", publisher: "pol", enabled: true }]),
+            useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
+            useFile: () => undefined,
+          })}
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: "",
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
+          useStudio={hookOf(cell({ ...EMPTY_SNAP, drafts: [shortEn] }))}
+          useArticlePreviews={hookOf(new Map())}
+          useNames={hookOf(cell({ of: (d: string) => d }))}
+          useSignIn={hookOf(cell(null))}
+          clearSignIn={() => {}}
+          createDraft={async () => "orphan-ja"}
+          saveDraft={async () => {
+            throw new Error("Save rejected");
+          }}
+          duplicateDraft={async () => "c"}
+          deleteDraft={async (id) => {
+            deleted.push(id);
+          }}
+          togglePinDraft={async () => {}}
+          setSlotTimes={async () => {}}
+          attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
+          saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
+          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
+          publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
+          scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+          unscheduleDraft={async () => {}}
+          takeDownNote={async () => {}}
+          refreshConnections={async () => {}}
+          startPlatformAuth={async () => ({ kind: "oauth" })}
+          connectPlatform={async () => {}}
+          disconnectPlatform={async () => {}}
+          setAccountGrant={async () => {}}
+          revokeAccountGrant={async () => {}}
+          openExternal={() => {}}
+          tSocial={domain("pol-services")}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
+          polishSegment={async (text) => text}
+          copyLink={async () => true}
+          loadTapeQuotes={async () => []}
+          updateMaterialPrefs={async () => {}}
+          createDraftFromRefs={async () => "r"}
+          createEventDraft={async () => "e"}
+          backTo={(fb) => fb}
+          splitTextToSegments={async (_, text) => [text]}
+          t={t}
+        />,
+      ),
+    );
+    await act(async () => box.querySelector<HTMLButtonElement>(`[data-entry="draft:${shortEn.id}"]`)!.click());
+    const addLangBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar button")].find((b) =>
+      b.textContent?.includes(t("Add Language")),
+    )!;
+    await act(async () => addLangBtn.click());
+    const jaBtn = [...document.querySelectorAll<HTMLButtonElement>(".ps-edition-add-menu button")].find((b) => b.textContent === "日本語")!;
+    await act(async () => jaBtn.click());
+    expect(deleted).toEqual(["orphan-ja"]);
+    expect(toasts).toContain("Save rejected");
+  } finally {
+    act(() => root.unmount());
+  }
+});

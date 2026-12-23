@@ -899,33 +899,49 @@ export function PostPage(props: PostPageProps): ReactNode {
       return;
     }
     const now = snap.now || Date.now();
-    const anchor = activeDraft.editionSource || activeDraft.from?.[0] || activeDraft.id;
+    const sourceItem = allMaterials.find(
+      (m) =>
+        m.ref === activeDraft.editionSource ||
+        (activeDraft.from?.includes(m.ref) && materialEvent(m) === activeDraft.event && isImportableArticleMaterial(m)),
+    );
+    const anchor = activeDraft.editionSource || (activeDraft.format === "article" ? sourceItem?.ref : undefined) || activeDraft.id;
     const nextFrom = [...new Set([...(activeDraft.from ?? []), anchor])];
     const currentLang = draftLanguage(activeDraft) === "und" ? "en" : draftLanguage(activeDraft);
     const format: "article" | "short" = activeDraft.format === "article" ? "article" : "short";
-    if (!activeDraft.editionSource || !activeDraft.lang || !activeDraft.from?.includes(anchor)) {
-      await saveDraft({ ...activeDraft, editionSource: anchor, lang: currentLang, from: nextFrom, updatedAt: now });
+    try {
+      if (!activeDraft.editionSource || !activeDraft.lang || !activeDraft.from?.includes(anchor)) {
+        await saveDraft({ ...activeDraft, editionSource: anchor, lang: currentLang, from: nextFrom, updatedAt: now });
+      }
+      const id = await createDraft(
+        "",
+        undefined,
+        activeDraft.targets,
+        { ...(activeDraft.event ? { event: activeDraft.event } : {}), from: nextFrom },
+        undefined,
+        format,
+      );
+      const { scheduledAt: _s, outcomes: _o, ...clonedDraft } = activeDraft;
+      try {
+        await saveDraft({
+          ...clonedDraft,
+          id,
+          lang: targetLang,
+          editionSource: anchor,
+          from: nextFrom,
+          updatedAt: now + 1,
+          submitted: false,
+          withdrawn: false,
+        });
+      } catch (err) {
+        await deleteDraft(id).catch(() => {});
+        throw err;
+      }
+      uiActions.setSelectedId(id);
+      const isArchiveAnchor = format === "article" && allMaterials.some((m) => m.ref === anchor && isImportableArticleMaterial(m));
+      syncWorkRoute({ ...(isArchiveAnchor ? { workRef: anchor } : {}), lang: targetLang, draftId: id });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : t("Couldn’t add this language edition."));
     }
-    const id = await createDraft(
-      "",
-      undefined,
-      activeDraft.targets,
-      { ...(activeDraft.event ? { event: activeDraft.event } : {}), from: nextFrom },
-      undefined,
-      format,
-    );
-    const { scheduledAt: _s, outcomes: _o, ...clonedDraft } = activeDraft;
-    await saveDraft({
-      ...clonedDraft,
-      id,
-      lang: targetLang,
-      editionSource: anchor,
-      from: nextFrom,
-      updatedAt: now + 1,
-      submitted: false,
-      withdrawn: false,
-    });
-    uiActions.setSelectedId(id);
   };
   const applySelectionToDraft = (base: PostDraft, sel: PublishSelection): PostDraft => {
     const nextFormat = sel.format ?? base.format;

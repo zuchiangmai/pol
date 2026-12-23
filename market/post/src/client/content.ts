@@ -65,25 +65,27 @@ function workGroupKey(row: ContentEntry, byRef: ReadonlyMap<string, MaterialItem
   if (row.source && (row.kind === "article" || row.kind === "recap")) {
     return JSON.stringify(["src", row.source.ref, materialEvent(row.source) ?? row.draft?.event ?? ""]);
   }
-  if (row.draft?.format === "article") {
+  if (row.draft) {
     const editionInfo = recapEdition(row.draft);
     if (!editionInfo.edition) {
       if (row.draft.editionSource) return JSON.stringify(["ed", row.draft.editionSource, row.draft.event ?? ""]);
-      if (row.draft.from?.length) {
-        const matchedSources = row.draft.from
-          .map((r) => byRef.get(r))
-          .filter(
-            (m): m is MaterialItem =>
-              m !== undefined &&
-              materialEvent(m) === row.draft?.event &&
-              (resolvedMaterialWorkKind(m) === "recap" || resolvedMaterialWorkKind(m) === "article"),
-          );
-        if (matchedSources.length === 1) {
-          return JSON.stringify(["src", matchedSources[0]!.ref, materialEvent(matchedSources[0]) ?? row.draft.event ?? ""]);
+      if (row.draft.format === "article") {
+        if (row.draft.from?.length) {
+          const matchedSources = row.draft.from
+            .map((r) => byRef.get(r))
+            .filter(
+              (m): m is MaterialItem =>
+                m !== undefined &&
+                materialEvent(m) === row.draft?.event &&
+                (resolvedMaterialWorkKind(m) === "recap" || resolvedMaterialWorkKind(m) === "article"),
+            );
+          if (matchedSources.length === 1) {
+            return JSON.stringify(["src", matchedSources[0]!.ref, materialEvent(matchedSources[0]) ?? row.draft.event ?? ""]);
+          }
         }
+        const prefix = /^(recap-[0-9a-fA-F]+)-[A-Za-z][A-Za-z0-9-]*$/.exec(row.draft.id)?.[1];
+        if (prefix && row.draft.event && row.draft.from?.[0]) return JSON.stringify(["recap", prefix, row.draft.event, row.draft.from[0]]);
       }
-      const prefix = /^(recap-[0-9a-fA-F]+)-[A-Za-z][A-Za-z0-9-]*$/.exec(row.draft.id)?.[1];
-      if (prefix && row.draft.event && row.draft.from?.[0]) return JSON.stringify(["recap", prefix, row.draft.event, row.draft.from[0]]);
     }
   }
   return row.id;

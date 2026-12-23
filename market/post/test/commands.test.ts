@@ -308,3 +308,103 @@ test("post read commands support cursor pagination across list, show, accounts, 
     }
   }
 });
+
+test("post.update allows creating new language editions for en-only archive articles and standalone works while keeping source guards", async () => {
+  const me = "did:zu:ada";
+  const city = "did:zu:city";
+  const dev = start(postApp, { me, city, residents: [me], now: NOW, offline: true, hangHost: true });
+  try {
+    const deck = `${me}~peptides`;
+    dev.seed(me, {
+      type: "arc/deck",
+      key: "peptides",
+      to: city,
+      at: NOW - 10,
+      body: { title: "Peptides Week Field Notes", pages: 1, files: [{ cid: "slides-p", type: "application/pdf", size: 200 }] },
+    });
+    const bytes = utf8(JSON.stringify({ title: "Peptides Week Field Notes", lang: "en", sections: [] }));
+    dev.files.set("book-en", { bytes, type: "application/json", state: "sent" });
+    dev.seed(me, {
+      type: "arc/article",
+      key: "book-en",
+      to: city,
+      at: NOW - 5,
+      body: { deck, lang: "en", file: "book-en", size: bytes.byteLength },
+    });
+    await dev.settle();
+    const model = dev.model<PostModel>("post");
+    const cmds = model.commands;
+
+    const imported = await cmds.createFromDeck.run({ itemId: `arc:deck:${deck}`, format: "article", preferredLang: "en" });
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) throw new Error(imported.error.messageKey);
+
+    const clonedArchive = await cmds.create.run({ format: "article", from: [`deck:${deck}`] });
+    expect(clonedArchive.ok).toBe(true);
+    if (!clonedArchive.ok) throw new Error(clonedArchive.error.messageKey);
+    const savedArchiveZh = await cmds.update.run({
+      id: clonedArchive.data.id,
+      format: "article",
+      title: "肽周田野笔记",
+      lang: "zh-Hans",
+      editionSource: `deck:${deck}`,
+      from: [`deck:${deck}`],
+    });
+    expect(savedArchiveZh.ok).toBe(true);
+    const shownArchiveZh = await cmds.show.run({ id: clonedArchive.data.id });
+    expect(shownArchiveZh).toMatchObject({ ok: true, data: { lang: "zh-Hans", editionSource: `deck:${deck}` } });
+
+    const origArt = await cmds.create.run({ format: "article", text: "Standalone article" });
+    expect(origArt.ok).toBe(true);
+    if (!origArt.ok) throw new Error(origArt.error.messageKey);
+    expect(
+      await cmds.update.run({ id: origArt.data.id, editionSource: origArt.data.id, lang: "en", from: [origArt.data.id] }),
+    ).toMatchObject({ ok: true });
+    const cloneArt = await cmds.create.run({ format: "article", from: [origArt.data.id] });
+    expect(cloneArt.ok).toBe(true);
+    if (!cloneArt.ok) throw new Error(cloneArt.error.messageKey);
+    expect(
+      await cmds.update.run({ id: cloneArt.data.id, editionSource: origArt.data.id, lang: "zh-Hans", from: [origArt.data.id] }),
+    ).toMatchObject({ ok: true });
+    expect(await cmds.show.run({ id: cloneArt.data.id })).toMatchObject({
+      ok: true,
+      data: { lang: "zh-Hans", editionSource: origArt.data.id },
+    });
+
+    const origShort = await cmds.create.run({ format: "short", text: "Standalone short post" });
+    expect(origShort.ok).toBe(true);
+    if (!origShort.ok) throw new Error(origShort.error.messageKey);
+    expect(
+      await cmds.update.run({ id: origShort.data.id, editionSource: origShort.data.id, lang: "en", from: [origShort.data.id] }),
+    ).toMatchObject({ ok: true });
+    const cloneShort = await cmds.create.run({ format: "short", from: [origShort.data.id] });
+    expect(cloneShort.ok).toBe(true);
+    if (!cloneShort.ok) throw new Error(cloneShort.error.messageKey);
+    expect(
+      await cmds.update.run({ id: cloneShort.data.id, editionSource: origShort.data.id, lang: "zh-Hans", from: [origShort.data.id] }),
+    ).toMatchObject({ ok: true });
+    expect(await cmds.show.run({ id: cloneShort.data.id })).toMatchObject({
+      ok: true,
+      data: { lang: "zh-Hans", editionSource: origShort.data.id },
+    });
+
+    expect(
+      await cmds.update.run({ id: origArt.data.id, editionSource: "missing-source", lang: "ja", from: ["missing-source"] }),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "editionSource" } });
+    expect(
+      await cmds.update.run({ id: cloneArt.data.id, editionSource: `deck:${deck}`, lang: "zh-Hans", from: [`deck:${deck}`] }),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "editionSource" } });
+    const detached = await cmds.create.run({ format: "article", from: [] });
+    expect(detached.ok).toBe(true);
+    if (!detached.ok) throw new Error(detached.error.messageKey);
+    expect(await cmds.update.run({ id: detached.data.id, editionSource: origArt.data.id, lang: "fr", from: [] })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "editionSource" },
+    });
+    expect(
+      await cmds.update.run({ id: cloneArt.data.id, editionSource: origArt.data.id, lang: "bad lang!", from: [origArt.data.id] }),
+    ).toMatchObject({ ok: false, error: { code: "invalid", field: "editionSource" } });
+  } finally {
+    dev.dispose();
+  }
+});
