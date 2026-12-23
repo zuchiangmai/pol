@@ -218,6 +218,7 @@
 .city-status-meta {
   color: var(--ui-muted);
   font-weight: 450;
+  white-space: pre;
 }
 .city-status-count {
   display: inline-flex;
