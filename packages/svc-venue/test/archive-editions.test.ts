@@ -341,6 +341,64 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     expect(french.at(-1)?.body.title).toBe("[fr] The original");
   });
 
+  test("translates waiting articles before waiting captions in the same pass", async () => {
+    let modelDown = true;
+    const texts: string[] = [];
+    const h = await setupHarness({
+      translateCalls: [],
+      onTranslate: (segs) => {
+        if (modelDown) throw new Error("model down");
+        texts.push(...segs.map((seg) => seg.text));
+      },
+    });
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const captions = transcriptBytes({ segs: [{ t: 0, d: 4_000, sp: "1", text: "A spoken caption." }] });
+    const captionBlob = h.makeBlob(captions);
+    const audio = h.makeBlob(new Uint8Array([1, 2, 3]), "audio/ogg");
+    await h.deliver(h.speaker, Takes.type, "tk-queue", {
+      event: `${h.coordinator.did}~ev-1`,
+      title: "Recording",
+      start: 1_000_000,
+      end: 1_005_000,
+      mime: "audio/ogg",
+      parts: [{ n: 0, file: audio.cid.toString(), size: 3, t0: 0, dur: 5_000, mime: "audio/ogg", lv: "456", blob: audio.ref }],
+      text: { file: captionBlob.cid.toString(), size: captions.byteLength, blob: captionBlob.ref },
+    });
+    await captionBlob.upload();
+    await audio.upload();
+
+    const title = "A written article";
+    const article = utf8(
+      JSON.stringify({ lang: "en", title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+    );
+    const articleBlob = h.makeBlob(article);
+    const original = {
+      kind: "recap",
+      work: "queue",
+      title,
+      lang: "en",
+      file: articleBlob.cid.toString(),
+      size: article.byteLength,
+      blob: articleBlob.ref,
+    };
+    await h.deliver(h.coordinator, DeckArticles.type, "queue:en", original);
+    await articleBlob.upload();
+    await settle();
+    expect(h.listCityRecords(DeckArticles.type)).toEqual([]);
+    expect(h.listCityRecords(ArchiveTranslations.type)).toEqual([]);
+
+    modelDown = false;
+    await h.deliver(h.coordinator, DeckArticles.type, "queue:en", { ...original, about: "Same text" });
+    await settle();
+    expect(texts).toContain("A spoken caption.");
+    expect(texts.lastIndexOf(title)).toBeGreaterThanOrEqual(0);
+    expect(texts.lastIndexOf(title)).toBeLessThan(texts.indexOf("A spoken caption."));
+  });
+
   test("auto-attaches a single landscape Slides deck while ignoring portrait A4 summary PDFs, and records a conflict when >= 2 Slides decks coexist", async () => {
     const translateCalls: string[] = [];
     const h = await setupHarness({ translateCalls });
