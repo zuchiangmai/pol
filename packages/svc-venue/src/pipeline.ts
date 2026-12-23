@@ -41,8 +41,15 @@ import {
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
 import { reconcileArchiveEditions, selectRecords, venueSourcesPublic } from "./archive-editions.ts";
-import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
-import { CAPTION_BATCH_SIZE, translationRequest } from "./captions.ts";
+import { VenueTruncatedError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
+import {
+  articleLineHashes,
+  captionSegmentHashes,
+  dedupeByHash,
+  packTranslationBatches,
+  translationRequest,
+  validCaptionSourceSegs,
+} from "./captions.ts";
 import { concatOggOpusParts, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
   CALENDAR_TYPES,
@@ -123,7 +130,12 @@ export interface VenueComposer {
   translate(
     segs: readonly TranscriptSeg[],
     targetLang: string,
-    opts?: CompositionOptions & { readonly article?: boolean; readonly allowed?: () => boolean },
+    opts?: CompositionOptions & {
+      readonly article?: boolean;
+      readonly allowed?: () => boolean;
+      readonly hashes?: ReadonlyMap<number, string>;
+      readonly now?: () => number;
+    },
   ): Promise<readonly TranslatedSeg[]>;
   alignSlides(
     photos: readonly CuratedVenuePhoto[],
@@ -528,27 +540,89 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
 
   return {
     async translate(segs, targetLang, opts) {
-      if (segs.length === 0) return [];
+      if (segs.length === 0 || !validCaptionSourceSegs(segs)) return [];
       if (opts?.work && hasFastAi() && hub) {
+        const work = opts.work;
+        const kind = opts.article ? "article" : "caption";
+        const hashes = opts.hashes ?? (opts.article ? articleLineHashes(segs, opts.terms) : captionSegmentHashes(segs, opts.terms));
+        const resolved = new Map<number, string>();
+        if (work.city) {
+          const cached = work.store.getTranslations(work.city, kind, targetLang, [...hashes.values()]);
+          for (const seg of segs) {
+            const hash = hashes.get(seg.t);
+            const hit = hash ? cached.get(hash) : undefined;
+            if (hit) resolved.set(seg.t, hit);
+          }
+        }
+        const missing = segs.filter((s) => !resolved.has(s.t));
+        const { unique, byHash } = dedupeByHash(missing, hashes);
+
+        const parseBatch = (batch: readonly TranscriptSeg[], rawText: string): TranslatedSeg[] | undefined => {
+          const parsed = parseJsonObject(rawText);
+          const arr = asArray(parsed?.segs);
+          if (!arr) return undefined;
+          const byT = new Map<number, string>();
+          for (const item of arr) {
+            const o = asObject(item);
+            if (o && typeof o.t === "number" && typeof o.text === "string" && o.text.trim() !== "") {
+              byT.set(Math.round(o.t), o.text.trim());
+            }
+          }
+          const candidate: TranslatedSeg[] = [];
+          for (const b of batch) {
+            const text = byT.get(b.t);
+            if (text) candidate.push({ t: b.t, text, of: b.text });
+          }
+          if (opts.article) {
+            if (candidate.length !== batch.length || candidate.some((row) => row.text.includes("\uFFFD"))) return undefined;
+            return candidate;
+          }
+          return alignReplayCaptions(batch, candidate);
+        };
+
+        const persistBatch = (rows: readonly TranslatedSeg[]): void => {
+          const entries: { readonly sourceHash: string; readonly translated: string }[] = [];
+          for (const row of rows) {
+            const clean = row.text.trim();
+            if (clean === "") continue;
+            const hash = hashes.get(row.t);
+            if (hash) {
+              entries.push({ sourceHash: hash, translated: clean });
+              for (const dup of byHash.get(hash) ?? []) resolved.set(dup.t, clean);
+            } else {
+              resolved.set(row.t, clean);
+            }
+          }
+          if (work.city && entries.length > 0) {
+            work.store.saveTranslations(work.city, kind, targetLang, entries, opts.now?.() ?? 0);
+          }
+        };
+
+        const translateBatch = async (batch: readonly TranscriptSeg[]): Promise<void> => {
+          if (opts.allowed && !opts.allowed()) throw new Error("Translation cancelled.");
+          try {
+            const ans = await venueChat(hub, work, "translate", translationRequest(batch, targetLang, opts.terms, opts.article));
+            const validated = parseBatch(batch, ans.text);
+            if (validated) persistBatch(validated);
+          } catch (err) {
+            if (err instanceof VenueTruncatedError && batch.length > 1) {
+              const mid = Math.floor(batch.length / 2);
+              await translateBatch(batch.slice(0, mid));
+              await translateBatch(batch.slice(mid));
+              return;
+            }
+            throw err;
+          }
+        };
+
         try {
+          for (const batch of packTranslationBatches(unique)) {
+            await translateBatch(batch);
+          }
           const out: TranslatedSeg[] = [];
-          for (let i = 0; i < segs.length; i += CAPTION_BATCH_SIZE) {
-            if (opts.allowed && !opts.allowed()) return [];
-            const batch = segs.slice(i, i + CAPTION_BATCH_SIZE);
-            const ans = await venueChat(hub, opts.work, "translate", translationRequest(batch, targetLang, opts.terms, opts.article));
-            const parsed = parseJsonObject(ans.text);
-            const arr = asArray(parsed?.segs);
-            const byT = new Map<number, string>();
-            for (const item of arr ?? []) {
-              const o = asObject(item);
-              if (o && typeof o.t === "number" && typeof o.text === "string" && o.text.trim() !== "") {
-                byT.set(Math.round(o.t), o.text.trim());
-              }
-            }
-            for (const b of batch) {
-              const text = byT.get(b.t);
-              if (text) out.push({ t: b.t, text, of: b.text });
-            }
+          for (const seg of segs) {
+            const text = resolved.get(seg.t);
+            if (text) out.push({ t: seg.t, text, of: seg.text });
           }
           return out;
         } catch {}
@@ -1777,7 +1851,12 @@ export class VenueEngine {
       if (this.store.captionsManaged(cityDid)) break;
       const trSegs = alignReplayCaptions(
         segs,
-        await this.composer.translate(segs, targetLang, { terms, work, allowed: () => !this.store.captionsManaged(cityDid) }),
+        await this.composer.translate(segs, targetLang, {
+          terms,
+          work,
+          now: this.now,
+          allowed: () => !this.store.captionsManaged(cityDid),
+        }),
       );
       if (revision !== this.calendarRevision && !this.canPublish(cityDid, win)) return defer();
       if (!trSegs) continue;

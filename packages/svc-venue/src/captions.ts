@@ -15,7 +15,111 @@ import {
 import type { RoutedChatRequest } from "@pol/svc-kit";
 import { type ActiveRecord, type ReconcileArchiveEditionsOptions, sha256Hex } from "./archive-editions.ts";
 
-export const CAPTION_BATCH_SIZE = 30;
+export const TRANSLATION_BATCH_MAX_CHARS = 4_000;
+export const TRANSLATION_BATCH_MAX_ITEMS = 120;
+export const TRANSLATION_MAX_TOKENS = 8_000;
+const DEFAULT_CUE_DURATION_MS = 2_000;
+
+function normalizeTranslationTerms(terms: readonly string[] = []): string[] {
+  return terms
+    .map((t) => t.trim())
+    .filter((t) => t !== "")
+    .slice(0, 200);
+}
+
+export function packTranslationBatches<T extends { readonly t: number; readonly text: string }>(
+  segs: readonly T[],
+  opts?: { readonly maxChars?: number; readonly maxItems?: number },
+): T[][] {
+  const maxChars = Math.max(1, opts?.maxChars ?? TRANSLATION_BATCH_MAX_CHARS);
+  const maxItems = Math.max(1, opts?.maxItems ?? TRANSLATION_BATCH_MAX_ITEMS);
+  const batches: T[][] = [];
+  let current: T[] = [];
+  let chars = 2;
+  for (const seg of segs) {
+    const itemLen = JSON.stringify({ t: seg.t, text: seg.text }).length;
+    const sep = current.length > 0 ? 1 : 0;
+    if (current.length > 0 && (current.length >= maxItems || chars + sep + itemLen > maxChars)) {
+      batches.push(current);
+      current = [];
+      chars = 2;
+    }
+    chars += (current.length > 0 ? 1 : 0) + itemLen;
+    current.push(seg);
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
+}
+
+export function normalizeCaptionSegs(segs: readonly TranscriptSeg[]): TranscriptSeg[] {
+  const ordered = [...segs].sort((a, b) => a.t - b.t);
+  return ordered.map((seg, i) => {
+    if (Number.isSafeInteger(seg.d) && seg.d > 0) return seg;
+    const next = ordered[i + 1];
+    const span = next && Number.isSafeInteger(next.t) && Number.isSafeInteger(seg.t) ? next.t - seg.t : DEFAULT_CUE_DURATION_MS;
+    const d = Number.isSafeInteger(span) && span > 0 ? Math.min(span, DEFAULT_CUE_DURATION_MS) : DEFAULT_CUE_DURATION_MS;
+    return { ...seg, d };
+  });
+}
+
+export function validCaptionSourceSegs(segs: readonly TranscriptSeg[]): boolean {
+  if (segs.length === 0) return false;
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (!seg?.text.trim()) return false;
+    if (!Number.isSafeInteger(seg.t) || seg.t < 0) return false;
+    if (!Number.isSafeInteger(seg.d) || seg.d <= 0) return false;
+    if (i > 0 && seg.t <= (segs[i - 1]?.t ?? -1)) return false;
+  }
+  return true;
+}
+
+export function captionSegmentHashes(segs: readonly TranscriptSeg[], terms: readonly string[] = []): Map<number, string> {
+  const cleanTerms = normalizeTranslationTerms(terms);
+  const out = new Map<number, string>();
+  let prev = "";
+  for (const seg of segs) {
+    const text = seg.text.trim();
+    out.set(seg.t, sha256Hex(JSON.stringify([cleanTerms, prev, text])));
+    prev = text;
+  }
+  return out;
+}
+
+export function articleLineHashes(
+  lines: readonly { readonly t: number; readonly text: string }[],
+  terms: readonly string[] = [],
+): Map<number, string> {
+  const cleanTerms = normalizeTranslationTerms(terms);
+  const out = new Map<number, string>();
+  for (const line of lines) {
+    out.set(line.t, sha256Hex(JSON.stringify([cleanTerms, line.text.trim()])));
+  }
+  return out;
+}
+
+export function dedupeByHash<T extends { readonly t: number }>(
+  items: readonly T[],
+  hashes: ReadonlyMap<number, string>,
+): { readonly unique: T[]; readonly byHash: Map<string, T[]> } {
+  const unique: T[] = [];
+  const byHash = new Map<string, T[]>();
+  for (const item of items) {
+    const hash = hashes.get(item.t);
+    if (!hash) {
+      unique.push(item);
+      continue;
+    }
+    const list = byHash.get(hash);
+    if (list) {
+      list.push(item);
+    } else {
+      byHash.set(hash, [item]);
+      unique.push(item);
+    }
+  }
+  return { unique, byHash };
+}
 
 export function translationRequest(
   batch: readonly TranscriptSeg[],
@@ -23,15 +127,12 @@ export function translationRequest(
   terms: readonly string[] = [],
   article = false,
 ): RoutedChatRequest {
-  const cleanTerms = terms
-    .map((t) => t.trim())
-    .filter((t) => t !== "")
-    .slice(0, 200);
+  const cleanTerms = normalizeTranslationTerms(terms);
   const hint = cleanTerms.length ? `\nDomain vocabulary (preserve exact spelling): ${cleanTerms.join(", ")}` : "";
   return {
     slot: "fast",
     json: true,
-    maxTokens: 3000,
+    maxTokens: TRANSLATION_MAX_TOKENS,
     messages: [
       {
         role: "system",
@@ -73,10 +174,13 @@ export async function readCaptionSource(
     if (!gap) loaded.set(tr.cid, file.segs);
     else
       for (const s of file.segs) {
-        if (s.text.trim() && !segMap.has(s.t)) segMap.set(s.t, { t: s.t, d: 2000, sp: "1", text: s.text });
+        if (s.text.trim() && !segMap.has(s.t)) segMap.set(s.t, { t: s.t, d: DEFAULT_CUE_DURATION_MS, sp: "1", text: s.text });
         if (tr.by === city && s.text.trim()) cityGapPatchSegs.set(s.t, { t: s.t, text: s.text });
       }
   }
+  const normalized = normalizeCaptionSegs([...segMap.values()]);
+  segMap.clear();
+  for (const s of normalized) segMap.set(s.t, s);
   async function translations() {
     const byLang = new Map<string, Map<number, string>>();
     const humans = new Map<string, Set<number>>();

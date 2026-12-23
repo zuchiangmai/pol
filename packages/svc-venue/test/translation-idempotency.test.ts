@@ -17,6 +17,12 @@ import {
 import { CityServiceHub, defaultCityRoutes, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { cityArchiveWork } from "../src/billing.ts";
+import {
+  packTranslationBatches,
+  TRANSLATION_BATCH_MAX_CHARS,
+  TRANSLATION_BATCH_MAX_ITEMS,
+  TRANSLATION_MAX_TOKENS,
+} from "../src/captions.ts";
 import { createDefaultVenueComposer, VenueStore } from "../src/index.ts";
 import { boardFixture, setupHarness } from "./board-fixture.ts";
 
@@ -241,12 +247,28 @@ describe("venue archive translation idempotency, pre-flight validation, and char
       sp: "1",
       text: `Up ${i}.`,
     }));
+    const shortBatches = packTranslationBatches(workoutCues);
+    expect(shortBatches.length).toBeLessThanOrEqual(3);
+    expect(shortBatches.every((b) => b.length <= TRANSLATION_BATCH_MAX_ITEMS)).toBe(true);
+
     const shortOut = await shortFx.composer.translate(workoutCues, "th", { work: shortFx.work("take-tr:workout:th") });
     expect(shortOut).toHaveLength(300);
     expect(shortFx.bodies.length).toBeLessThanOrEqual(3);
     for (const body of shortFx.bodies) {
-      expect(body.max_tokens).toBe(8_000);
+      expect(body.max_tokens).toBe(TRANSLATION_MAX_TOKENS);
     }
+
+    const repeatFx = createHubFixture((body, idx) => chatOk(`repeat-${idx}`, extractPromptSegs(body), "TH"));
+    const repeatedCues: TranscriptSeg[] = Array.from({ length: 300 }, (_, i) => ({
+      t: i * 1_000,
+      d: 800,
+      sp: "1",
+      text: "Up.",
+    }));
+    const repeatedOut = await repeatFx.composer.translate(repeatedCues, "th", { work: repeatFx.work("take-tr:repeat:th") });
+    expect(repeatedOut).toHaveLength(300);
+    expect(repeatFx.bodies).toHaveLength(1);
+    expect(extractPromptSegs(repeatFx.bodies[0] ?? {})).toHaveLength(2);
 
     const longFx = createHubFixture((body, idx) => chatOk(`long-${idx}`, extractPromptSegs(body), "DE"));
     const longParas: TranscriptSeg[] = Array.from({ length: 10 }, (_, i) => ({
@@ -260,7 +282,7 @@ describe("venue archive translation idempotency, pre-flight validation, and char
     expect(longFx.bodies.length).toBeGreaterThanOrEqual(4);
     for (const body of longFx.bodies) {
       const batch = extractPromptSegs(body);
-      expect(JSON.stringify(batch).length).toBeLessThanOrEqual(4_000);
+      expect(JSON.stringify(batch).length).toBeLessThanOrEqual(TRANSLATION_BATCH_MAX_CHARS);
     }
 
     const cutFx = createHubFixture((body, idx) => {

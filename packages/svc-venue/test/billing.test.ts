@@ -233,7 +233,12 @@ test("every planner, translation batch, slide and note request reserves through 
   ];
   await planner.judgeBreak({ ...session, nowMs: 190000 });
   await planner.planAlignment(session);
-  const lines = Array.from({ length: 31 }, (_, i) => ({ t: i * 1000, d: 900, sp: "1", text: "Private sample" }));
+  const lines = Array.from({ length: 60 }, (_, i) => ({
+    t: i * 1000,
+    d: 900,
+    sp: "1",
+    text: `Private sample ${i} covering community planning notes for session room.`,
+  }));
   await composer.translate(lines, "fr", { work });
   const flips = await composer.alignSlides(photos, transcript, 180000, 0, work);
   await composer.composeDeckArticle(photos, flips, transcript, { work });
