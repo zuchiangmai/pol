@@ -136,25 +136,44 @@ test("formatPlanSummary and formatOutputs render approval table and workflow out
 
 test("workflows, CODEOWNERS, and production nginx enforce environment isolation and /version.json", () => {
   const prodWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-production.yml"), "utf8");
+  const prodParsed = parse(prodWorkflow) as {
+    jobs?: Record<string, { environment?: { name?: string; url?: string } }>;
+  };
+  expect(prodParsed.jobs?.["refresh-agent-vm"]).toBeUndefined();
+  expect(prodWorkflow).not.toContain("refresh-agent-vm:");
+  expect(prodWorkflow).not.toContain("deploy/agent-vm/apply.sh");
   const planSection = prodWorkflow.slice(prodWorkflow.indexOf("  plan:"), prodWorkflow.indexOf("  deploy:"));
-  const deploySection = prodWorkflow.slice(prodWorkflow.indexOf("  deploy:"), prodWorkflow.indexOf("  refresh-agent-vm:"));
-  const refreshVmSection = prodWorkflow.slice(prodWorkflow.indexOf("  refresh-agent-vm:"));
+  const deploySection = prodWorkflow.slice(prodWorkflow.indexOf("  deploy:"));
   expect(planSection).not.toContain("secrets.");
   expect(planSection).not.toContain("name: production");
   expect(deploySection).toContain("name: production");
   expect(deploySection).toContain("url: https://zuchiangmai.com");
   expect(deploySection).toContain("--auto-rollback");
   expect(deploySection).not.toContain("deploy/agent-vm/apply.sh");
-  expect(refreshVmSection).toContain("needs: plan");
-  expect(refreshVmSection).toContain("continue-on-error: true");
-  expect(refreshVmSection).toContain("name: production");
-  expect(refreshVmSection).toContain("deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base");
 
   const previewWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-preview.yml"), "utf8");
   expect(previewWorkflow).toContain("name: preview");
   expect(previewWorkflow).toContain("url: https://polis.exe.xyz");
 
   const agentVmWorkflow = readFileSync(join(ROOT, ".github/workflows/refresh-agent-vm.yml"), "utf8");
+  const agentVmParsed = parse(agentVmWorkflow) as {
+    on?: {
+      workflow_dispatch?: {
+        inputs?: {
+          target?: { options?: string[] };
+        };
+      };
+    };
+    jobs?: Record<
+      string,
+      {
+        needs?: string | string[];
+        if?: string;
+        concurrency?: { group?: string; "cancel-in-progress"?: boolean };
+        environment?: { name?: string; url?: string };
+      }
+    >;
+  };
   const agentOn = agentVmWorkflow.slice(0, agentVmWorkflow.indexOf("jobs:"));
   const agentPlan = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  plan:"), agentVmWorkflow.indexOf("  refresh_preview:"));
   const agentPreview = agentVmWorkflow.slice(
@@ -165,14 +184,24 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(agentOn).not.toContain("release:");
   expect(agentOn).toContain("workflow_run:");
   expect(agentOn).toContain("workflow_dispatch:");
+  expect(agentVmParsed.on?.workflow_dispatch?.inputs?.target?.options).toEqual(["preview", "production", "both"]);
   expect(agentPlan).not.toContain("secrets.");
   expect(agentPlan).not.toContain("github.event_name == 'release'");
   expect(agentPlan).toContain("github.event_name == 'workflow_run'");
   expect(agentPlan).toContain("github.event_name == 'workflow_dispatch'");
+  expect(agentPlan).toContain('echo "target=both"');
+  expect(agentVmParsed.jobs?.refresh_preview?.environment?.name).toBe("preview");
+  expect(agentVmParsed.jobs?.refresh_preview?.concurrency?.["cancel-in-progress"]).toBe(false);
   expect(agentPreview).toContain("name: preview");
   expect(agentPreview).toContain("pol-agent-base-preview");
   expect(agentPreview).toContain("auto) args+=(--auto) ;;");
-  expect(agentProd).toContain("name: production");
+  expect(agentVmParsed.jobs?.refresh_production?.environment?.name).toBe("agent-vm-production");
+  expect(agentVmParsed.jobs?.refresh_production?.concurrency?.["cancel-in-progress"]).toBe(false);
+  expect(agentVmParsed.jobs?.refresh_production?.needs).toEqual(["plan", "refresh_preview"]);
+  expect(agentVmParsed.jobs?.refresh_production?.if).toContain("needs.refresh_preview.result == 'success'");
+  expect(agentVmParsed.jobs?.refresh_production?.if).toContain("needs.refresh_preview.result == 'skipped'");
+  expect(agentProd).toContain("name: agent-vm-production");
+  expect(agentProd).not.toContain("name: production");
   expect(agentProd).toContain("pol-agent-base");
   expect(agentProd).toContain("auto) args+=(--auto) ;;");
 
