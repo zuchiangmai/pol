@@ -3,7 +3,6 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   agentToneOf,
-  CORE_CITY_MCP_PLUGINS,
   DEMOS_AGENT_TONES,
   DEMOS_BOT_SHAPES,
   type DemosAgentTone,
@@ -36,7 +35,7 @@ import {
   outcomeErrorMessage,
   pluginTitleOf,
 } from "./shared.ts";
-import type { BotCreateStep, BotEditorDraft, BotEditorPatch, BotFocusPresetId, DemosUiActions, DemosUiState } from "./store.ts";
+import type { BotEditorDraft, BotEditorPatch, DemosUiActions, DemosUiState } from "./store.ts";
 import { type StartTelegram, TelegramChannelSection } from "./telegram-connector.tsx";
 import "./bot-lifecycle.css";
 
@@ -47,15 +46,9 @@ const SHAPE_ROWS: readonly (readonly DemosBotShape[])[] = [
 ];
 const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.slice(0, 6), DEMOS_AGENT_TONES.slice(6, 12)];
 
-const CREATE_STEPS: readonly BotCreateStep[] = ["focus", "apps", "emblem", "brief"];
-
 export function BotEditorSheet({
   editor,
   replyMode,
-  availablePlugins = [],
-  disabledPlugins = [],
-  shellAppTitles,
-  shellApps,
   busy,
   onPatch,
   onSave,
@@ -64,10 +57,6 @@ export function BotEditorSheet({
 }: {
   readonly editor: BotEditorDraft;
   readonly replyMode: DemosBot["replyMode"];
-  readonly availablePlugins?: readonly AppCommandSummary[];
-  readonly disabledPlugins?: readonly string[];
-  readonly shellAppTitles?: ReadonlyMap<string, string>;
-  readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly busy: boolean;
   readonly onPatch: (patch: BotEditorPatch) => void;
   readonly onSave: (remove?: boolean) => void;
@@ -75,13 +64,11 @@ export function BotEditorSheet({
   readonly t: DemosTranslator;
 }): ReactNode {
   const creating = editor.mode === "create";
-  const activeStep: BotCreateStep = editor.step ?? "focus";
-  const activeFocus: BotFocusPresetId = editor.focus ?? "custom";
   const nameRef = useRef<HTMLInputElement>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (creating) {
-      if (activeStep === "emblem") nameRef.current?.focus();
+      nameRef.current?.focus();
       return;
     }
     if (avatarRef.current?.ariaExpanded === "true") avatarRef.current.focus();
@@ -89,7 +76,7 @@ export function BotEditorSheet({
       nameRef.current?.focus();
       nameRef.current?.select();
     }
-  }, [creating, activeStep]);
+  }, [creating]);
 
   const parsedIcon = parseBotIconSpec({
     id: editor.id ?? "new-bot",
@@ -112,95 +99,7 @@ export function BotEditorSheet({
     });
   };
 
-  const disabledSet = new Set(disabledPlugins);
-  const candidateAppIds: string[] = [];
-  const seenApps = new Set<string>();
-  for (const raw of [...CORE_CITY_MCP_PLUGINS, ...availablePlugins.map((p) => p.app)]) {
-    const clean = raw.trim();
-    if (!clean || SYSTEM_PLUGIN_APPS.has(clean) || disabledSet.has(clean) || seenApps.has(clean)) continue;
-    seenApps.add(clean);
-    candidateAppIds.push(clean);
-  }
-  const summaryByApp = new Map(availablePlugins.map((p) => [p.app, p]));
-  const appEntries = candidateAppIds.map((app) => ({
-    app,
-    label: pluginTitleOf(app, summaryByApp.get(app)?.title, shellAppTitles?.get(app), t),
-  }));
-  const activeApps = editor.plugins.length > 0 ? editor.plugins.filter((app) => seenApps.has(app)) : candidateAppIds;
-  const activeAppSet = new Set(activeApps);
-
-  const toggleCreateApp = (appName: string): void => {
-    onPatch((cur) => {
-      const curFocus: BotFocusPresetId = cur.focus ?? "custom";
-      const curActive = cur.plugins.length > 0 ? cur.plugins.filter((app) => seenApps.has(app)) : candidateAppIds;
-      const isChecked = curActive.includes(appName);
-      if (isChecked && curActive.length <= 1) return {};
-      const next = isChecked ? curActive.filter((id) => id !== appName) : [...curActive, appName];
-      return { plugins: next.length === candidateAppIds.length && curFocus === "custom" ? [] : next };
-    });
-  };
-
-  const focusPresets: readonly {
-    readonly id: BotFocusPresetId;
-    readonly label: string;
-    readonly shape: DemosBotShape;
-    readonly tone: DemosAgentTone;
-    readonly apps: readonly string[];
-    readonly badgeApps: readonly string[];
-    readonly brief: string;
-  }[] = [
-    {
-      id: "events",
-      label: t("Events & Venues"),
-      shape: "tholos",
-      tone: "teal",
-      apps: ["events", "spaces", "live", "bulletin"],
-      badgeApps: ["events", "spaces", "live", "bulletin"],
-      brief: t("Coordinate schedules, check venue availability, and prepare event notices."),
-    },
-    {
-      id: "press",
-      label: t("Press & Recap"),
-      shape: "stylus",
-      tone: "terracotta",
-      apps: ["post", "archive", "events", "bulletin"],
-      badgeApps: ["post", "archive", "events", "bulletin"],
-      brief: t("Draft event recaps and articles grounded in recordings, slides, and sources."),
-    },
-    {
-      id: "archive",
-      label: t("Archive & Research"),
-      shape: "scrolls",
-      tone: "aegean",
-      apps: ["archive", "who", "garden", "post"],
-      badgeApps: ["archive", "who", "garden", "post"],
-      brief: t("Search city archives, cross-check primary materials, and cite sources."),
-    },
-    {
-      id: "custom",
-      label: t("Custom"),
-      shape: "seal",
-      tone: "aegean",
-      apps: [],
-      badgeApps: ["events", "archive", "post", "spaces"],
-      brief: "",
-    },
-  ];
-
-  const stepLabelOf = (stepId: BotCreateStep): string => {
-    if (stepId === "focus") return t("Focus");
-    if (stepId === "apps") return t("Apps");
-    if (stepId === "emblem") return t("Emblem");
-    return t("Brief");
-  };
-
-  const stepIndex = CREATE_STEPS.indexOf(activeStep);
   const hasName = editor.name.trim() !== "";
-  const goStep = (nextStep: BotCreateStep): void => {
-    if (nextStep === "brief" && !hasName) return;
-    onPatch({ step: nextStep });
-  };
-
   const sheetTitle = creating ? t("New Bot") : t("Edit");
   const emblemPalette = (
     <div className="dm-creator-avatar">
@@ -249,6 +148,28 @@ export function BotEditorSheet({
     </div>
   );
 
+  const nameField = (
+    <label className="dm-creator-name">
+      <input
+        ref={nameRef}
+        maxLength={120}
+        dir="auto"
+        className="dm-creator-input"
+        type="text"
+        aria-label={t("Bot name")}
+        value={editor.name}
+        placeholder={t("Bot name")}
+        onChange={(e) => onPatch({ name: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && hasName && !busy) {
+            e.preventDefault();
+            onSave(false);
+          }
+        }}
+      />
+    </label>
+  );
+
   return (
     <div className="dm-modal-backdrop">
       <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
@@ -256,7 +177,6 @@ export function BotEditorSheet({
         className="dm-sheet dm-creator-sheet"
         data-manage={!creating || undefined}
         data-create={creating || undefined}
-        data-step={creating ? activeStep : undefined}
         data-tone={selectedTone}
         role="dialog"
         aria-modal="true"
@@ -276,155 +196,13 @@ export function BotEditorSheet({
           </button>
         </div>
 
-        {creating ? (
-          <nav className="dm-creator-steps" aria-label={t("Steps")}>
-            {CREATE_STEPS.map((stepId, idx) => (
-              <button
-                key={stepId}
-                type="button"
-                className="dm-creator-step"
-                data-create-step={stepId}
-                aria-current={activeStep === stepId ? "step" : undefined}
-                disabled={busy || (stepId === "brief" && !hasName)}
-                onClick={() => goStep(stepId)}
-              >
-                <span className="dm-creator-step-num" aria-hidden="true">
-                  {idx + 1}
-                </span>
-                <span>{stepLabelOf(stepId)}</span>
-              </button>
-            ))}
-          </nav>
-        ) : null}
-
         <div className="dm-creator-body">
           {creating ? (
-            activeStep === "focus" ? (
-              <div className="dm-focus-grid">
-                {focusPresets.map((preset) => {
-                  const presetApps = preset.apps.filter((app) => seenApps.has(app));
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className="dm-focus-card"
-                      data-focus-choice={preset.id}
-                      aria-pressed={activeFocus === preset.id}
-                      disabled={busy}
-                      onClick={() =>
-                        onPatch({
-                          focus: preset.id,
-                          icon: encodeBotIconSpec(preset.shape, preset.tone),
-                          plugins: preset.id === "custom" ? [] : presetApps,
-                          prompt: preset.brief,
-                        })
-                      }
-                    >
-                      <div className="dm-focus-top">
-                        <BotAvatar shape={preset.shape} tone={preset.tone} className="dm-focus-seal" />
-                        <span className="dm-focus-badges" aria-hidden="true">
-                          {preset.badgeApps
-                            .filter((app) => seenApps.has(app))
-                            .slice(0, 4)
-                            .map((app) => (
-                              <AppBadge key={app} app={app} plugins={availablePlugins} shellApps={shellApps} size="xs" />
-                            ))}
-                        </span>
-                      </div>
-                      <span className="dm-focus-title">{preset.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : activeStep === "apps" ? (
-              <div className="dm-creator-apps">
-                {appEntries.map((entry) => {
-                  const isConnected = activeAppSet.has(entry.app);
-                  return (
-                    <div key={entry.app} className="dm-drawer-routine-row dm-plugin-toggle" data-plugin-app={entry.app}>
-                      <span className="dm-drawer-glyph">
-                        <AppBadge app={entry.app} plugins={availablePlugins} shellApps={shellApps} size="md" />
-                      </span>
-                      <span className="dm-work-title">{entry.label}</span>
-                      <button
-                        type="button"
-                        role="switch"
-                        className="dm-switch"
-                        aria-checked={isConnected}
-                        aria-label={entry.label}
-                        disabled={busy || (isConnected && activeApps.length <= 1)}
-                        onClick={() => toggleCreateApp(entry.app)}
-                      >
-                        <span className="dm-switch-thumb" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : activeStep === "emblem" ? (
-              <>
-                <BotAvatar shape={selectedShape} tone={selectedTone} state="idle" className="dm-creator-preview-svg" />
-                <label className="dm-creator-name">
-                  <span className="dm-creator-label">{t("Name")}</span>
-                  <input
-                    ref={nameRef}
-                    maxLength={120}
-                    dir="auto"
-                    className="dm-creator-input"
-                    type="text"
-                    aria-label={t("Bot name")}
-                    value={editor.name}
-                    placeholder={t("Assistant name")}
-                    onChange={(e) => onPatch({ name: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && hasName && !busy) {
-                        e.preventDefault();
-                        goStep("brief");
-                      }
-                    }}
-                  />
-                </label>
-                {emblemPalette}
-              </>
-            ) : (
-              <>
-                <button type="button" className="dm-brief-summary" disabled={busy} onClick={() => goStep("emblem")}>
-                  <BotAvatar shape={selectedShape} tone={selectedTone} state="idle" className="dm-brief-seal" />
-                  <span className="dm-brief-name" dir="auto">
-                    {editor.name.trim() || t("Assistant name")}
-                  </span>
-                  <span className="dm-brief-edit" aria-hidden="true">
-                    <DrawerIcon icon="edit" />
-                  </span>
-                </button>
-                <label className="dm-creator-field">
-                  <span className="dm-creator-label">{t("Instructions")}</span>
-                  <textarea
-                    className="dm-creator-prompt"
-                    rows={4}
-                    maxLength={4000}
-                    dir="auto"
-                    aria-label={t("Instructions")}
-                    placeholder={t("Add an instruction…")}
-                    value={editor.prompt}
-                    onChange={(e) => onPatch({ prompt: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (
-                        (e.metaKey || e.ctrlKey) &&
-                        e.key === "Enter" &&
-                        !e.nativeEvent.isComposing &&
-                        e.keyCode !== 229 &&
-                        editor.name.trim() !== "" &&
-                        !busy
-                      ) {
-                        e.preventDefault();
-                        onSave(false);
-                      }
-                    }}
-                  />
-                </label>
-              </>
-            )
+            <>
+              <BotAvatar shape={selectedShape} tone={selectedTone} state="idle" className="dm-creator-preview-svg" />
+              {nameField}
+              {emblemPalette}
+            </>
           ) : (
             <>
               <button
@@ -440,25 +218,7 @@ export function BotEditorSheet({
                   <DrawerIcon icon="edit" />
                 </span>
               </button>
-              <label className="dm-creator-name">
-                <input
-                  ref={nameRef}
-                  maxLength={120}
-                  dir="auto"
-                  className="dm-creator-input"
-                  type="text"
-                  aria-label={t("Bot name")}
-                  value={editor.name}
-                  placeholder={t("Bot name")}
-                  onChange={(e) => onPatch({ name: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && editor.name.trim() !== "" && !busy) {
-                      e.preventDefault();
-                      onSave(false);
-                    }
-                  }}
-                />
-              </label>
+              {nameField}
               {editor.choosingAvatar ? emblemPalette : null}
               <label className="dm-creator-field">
                 <span className="dm-creator-label">{t("Instructions")}</span>
@@ -501,61 +261,18 @@ export function BotEditorSheet({
             </button>
           ) : null}
           <div className="dm-acts">
-            {creating ? (
-              <>
-                <button
-                  type="button"
-                  className="dm-creator-btn dm-creator-cancel"
-                  data-creator-back={stepIndex > 0 ? "true" : undefined}
-                  disabled={busy}
-                  onClick={() => {
-                    const prevStep = stepIndex > 0 ? CREATE_STEPS[stepIndex - 1] : undefined;
-                    if (prevStep) goStep(prevStep);
-                    else onClose();
-                  }}
-                >
-                  {stepIndex > 0 ? t("Back") : t("Cancel")}
-                </button>
-                {activeStep === "brief" ? (
-                  <button
-                    type="button"
-                    className="dm-creator-btn dm-creator-submit"
-                    data-creator-create="true"
-                    disabled={busy || !hasName}
-                    onClick={() => onSave(false)}
-                  >
-                    {t("Create")}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="dm-creator-btn dm-creator-submit"
-                    data-creator-next="true"
-                    disabled={busy || (activeStep === "emblem" && !hasName)}
-                    onClick={() => {
-                      const nextStep = CREATE_STEPS[stepIndex + 1];
-                      if (nextStep) goStep(nextStep);
-                    }}
-                  >
-                    {t("Next", { $ctx: "stepper" })}
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button type="button" className="dm-creator-btn dm-creator-cancel" onClick={onClose}>
-                  {t("Cancel")}
-                </button>
-                <button
-                  type="button"
-                  className="dm-creator-btn dm-creator-submit"
-                  disabled={busy || editor.name.trim() === ""}
-                  onClick={() => onSave(false)}
-                >
-                  {t("Save")}
-                </button>
-              </>
-            )}
+            <button type="button" className="dm-creator-btn dm-creator-cancel" disabled={creating ? busy : undefined} onClick={onClose}>
+              {t("Cancel")}
+            </button>
+            <button
+              type="button"
+              className="dm-creator-btn dm-creator-submit"
+              data-creator-create={creating ? "true" : undefined}
+              disabled={busy || !hasName}
+              onClick={() => onSave(false)}
+            >
+              {creating ? t("Create") : t("Save")}
+            </button>
           </div>
         </div>
       </div>
