@@ -174,7 +174,10 @@ function createTier1Sandbox(
         const match = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
         const vm = match?.[1] ? vmDirs.get(match[1]) : undefined;
         if (vm && match?.[2] && match[2].includes("rm -f") && match[2].includes(".pol-stage-")) {
-          const mapped = match[2].replaceAll("/workspace", vm.workspace).replaceAll("/tmp", vm.tmp);
+          const mapped = match[2].replace(
+            /(^|[\s'"])\/(workspace|tmp)(?=\/|'|"|\s|$)/g,
+            (_, prefix: string, root: string) => `${prefix}${root === "workspace" ? vm.workspace : vm.tmp}`,
+          );
           execFileSync("sh", ["-c", `sh -c ${mapped}`]);
         }
         return ndjsonReply();
