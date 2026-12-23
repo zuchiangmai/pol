@@ -77,6 +77,7 @@ import {
   applyEditedDeliverableText,
   archiveDeckCid,
   botPreviewText,
+  canScopeToolApproval,
   cloudSetupIssue,
   DEFAULT_PERSONAL_BOTS,
   type DemosAttachment,
@@ -99,6 +100,7 @@ import {
   deliverableToMarkdown,
   isAgentRole,
   isPlainRecord,
+  normalizePersistentRoomId,
   RETIRED_PRESET_BOT_IDS,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
@@ -131,7 +133,7 @@ import {
   raceClockPause,
   toSummary,
 } from "./storage.ts";
-import { isMailTool, parseEventJson } from "./turns.ts";
+import { parseEventJson } from "./turns.ts";
 import { isRunning, taskSubscriptions } from "./watch.ts";
 import { createWork } from "./work.ts";
 
@@ -205,24 +207,17 @@ function appApprovalFingerprint(app: string): string {
 }
 
 export function resolveTaskRoomId(task?: DemosTaskDetail, explicitRoomId?: string): string | undefined {
-  if (explicitRoomId?.trim()) return explicitRoomId.trim();
+  const explicit = normalizePersistentRoomId(explicitRoomId);
+  if (explicit) return explicit;
   if (!task) return undefined;
+  const direct = normalizePersistentRoomId(task.roomId);
+  if (direct) return direct;
   for (let i = task.events.length - 1; i >= 0; i--) {
     const ev = task.events[i];
     if (!ev) continue;
     const data = parseEventJson(ev.data);
-    if (typeof data?.roomId === "string" && data.roomId.trim()) return data.roomId.trim();
-    if (typeof data?.workRoomId === "string" && data.workRoomId.trim()) return data.workRoomId.trim();
-    if (ev.kind === "routine" && typeof data?.parentJob === "string" && data.parentJob.trim()) {
-      return `handoff:${data.parentJob.trim()}`;
-    }
-    if (
-      ev.kind === "delegation" ||
-      ev.kind === "handoff" ||
-      ((ev.kind === "tool_call" || ev.kind === "tool_result") && (data?.tool === "subagents" || isMailTool(data?.tool)))
-    ) {
-      return `handoff:${task.job}`;
-    }
+    const eventRoom = normalizePersistentRoomId(data?.roomId) ?? normalizePersistentRoomId(data?.workRoomId);
+    if (eventRoom) return eventRoom;
   }
   return undefined;
 }
@@ -238,9 +233,10 @@ function parseApprovalGrants(raw: unknown): readonly ScopedApprovalGrant[] {
     const target = typeof item.target === "string" ? item.target.trim() : "";
     const fingerprint = typeof item.fingerprint === "string" ? item.fingerprint.trim() : "";
     const botId = typeof item.botId === "string" ? item.botId.trim() : "";
-    const roomId = typeof item.roomId === "string" && item.roomId.trim() ? item.roomId.trim() : undefined;
+    const roomId = normalizePersistentRoomId(item.roomId);
     const createdAt = Number(item.createdAt ?? 0);
     if (!kind || !scope || !id || !target || !fingerprint || !botId) continue;
+    if (kind === "tool" && !canScopeToolApproval(target, "{}")) continue;
     if (scope === "room" && !roomId) continue;
     byId.set(id, {
       id,
@@ -2344,7 +2340,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (refreshed && refreshed.state === "waiting_approval") void resumeConnectedTask(refreshed);
       return;
     }
-    if (task.pending && !task.question && task.pending.tool !== "ask_owner" && task.pending.tool !== "personal_memory") {
+    if (task.pending && !task.question && canScopeToolApproval(task.pending.tool, task.pending.input)) {
       const key = JSON.stringify([revisionId, task.job, task.pending.callId, "tool"]);
       if (attemptedAutoClears.has(key)) return;
       const fp = toolApprovalFingerprint(task.pending.tool, task.pending.input);
@@ -3090,7 +3086,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           allow &&
           !isQuestion &&
           target.pending &&
-          target.pending.tool !== "personal_memory" &&
+          canScopeToolApproval(target.pending.tool, target.pending.input) &&
+          (overrideInput === undefined || canScopeToolApproval(target.pending.tool, overrideInput)) &&
           (input.approvalScope === "assistant" || input.approvalScope === "room")
         ) {
           attemptedAutoClears.add(JSON.stringify([revisionId, target.job, callId, "tool"]));
@@ -3984,6 +3981,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       now: ctx.clock.now(),
       task,
       deliverable: effectiveDeliverable,
+      expectedSource: deliverable,
       stillAllowed: () => {
         const current = requireMember();
         const latest = resolveTargetTask(task.job);

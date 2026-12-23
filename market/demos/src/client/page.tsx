@@ -955,13 +955,7 @@ function Workspace(props: DemosProps): ReactNode {
               <HomeChatStage
                 requests={props.requests}
                 work={props.work}
-                roomContextId={
-                  focusedEventRef
-                    ? `event:${focusedEventRef}`
-                    : handoffs.routedMail.some((entry) => entry.botId === snap.activeBot.id)
-                      ? `handoff:${snap.activeBot.id}`
-                      : undefined
-                }
+                roomContextId={workRoomId}
                 groupChat={props.groupChat}
                 openGroup={openGroup}
                 names={names}

@@ -22,6 +22,7 @@ import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
   agentToneOf,
+  canScopeToolApproval,
   cloudSetupIssue,
   type DemosAttachment,
   type DemosDeliverable,
@@ -1793,7 +1794,7 @@ export function HomeChatStage({
                           {t("Cancel")}
                         </Button>
                       </div>
-                    ) : (
+                    ) : canScopeToolApproval(activeForCurrentBot.pending.tool, rawPendingReview ?? activeForCurrentBot.pending.input) ? (
                       <ScopedApprovalActions
                         disabled={snap.busy || snap.mode !== "agent"}
                         canApprove={Boolean(review)}
@@ -1802,6 +1803,25 @@ export function HomeChatStage({
                         onDeny={() => void decide(false)}
                         t={t}
                       />
+                    ) : (
+                      <div className="dm-acts">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          disabled={snap.busy || snap.mode !== "agent" || !review}
+                          onClick={() => void decide(true, "once")}
+                        >
+                          {t("Approve")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={snap.busy || snap.mode !== "agent"}
+                          onClick={() => void decide(false)}
+                        >
+                          {t("Deny")}
+                        </Button>
+                      </div>
                     )}
                   </ActionCard>
                 )

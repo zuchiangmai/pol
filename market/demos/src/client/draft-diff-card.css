@@ -40,9 +40,10 @@
 }
 
 .dm-diff-del {
-  background: color-mix(in srgb, var(--ui-danger) 15%, transparent);
-  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+  color: var(--ui-ink);
   text-decoration: line-through;
+  text-decoration-color: var(--ui-danger);
   border-radius: var(--ui-radius-sm);
   padding-inline: 2px;
 }

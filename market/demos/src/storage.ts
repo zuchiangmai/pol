@@ -27,6 +27,7 @@ import {
   isPlainRecord,
   isRoutineTriggerKind,
   MEMORY_KINDS,
+  normalizePersistentRoomId,
   parseBodyJson,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
@@ -229,6 +230,8 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
     input.scope === "self" || (input.scope === undefined && owner && cityDid && owner !== cityDid) ? "self" : (existing?.scope ?? "city");
   const role: AgentRoleId = isAgentRole(input.role) ? input.role : (existing?.role ?? "general");
   const profile = typeof input.profile === "string" && input.profile.trim() ? input.profile.trim() : existing?.profile;
+  const roomId =
+    normalizePersistentRoomId(input.roomId) ?? normalizePersistentRoomId(input.workRoomId) ?? normalizePersistentRoomId(existing?.roomId);
   const bot = inferBotIdForTask(role, typeof input.bot === "string" ? input.bot : existing?.bot);
   const state = typeof input.state === "string" ? input.state : "done";
   const pending = state === "waiting_approval" ? parsePending(input.pending) : undefined;
@@ -238,6 +241,7 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
     scope,
     role,
     ...(profile ? { profile } : {}),
+    ...(roomId ? { roomId } : {}),
     bot,
     state,
     steps: Number(input.steps ?? existing?.steps ?? 0),

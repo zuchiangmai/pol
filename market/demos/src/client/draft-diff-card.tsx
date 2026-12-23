@@ -136,35 +136,63 @@ function WordDiffView({ before, after }: { readonly before: string; readonly aft
   );
 }
 
-const DRAFT_TEXT_FIELDS = ["text", "markdown", "body", "content"] as const;
+const PROPOSAL_OBJECT_TEXT_FIELDS = ["text", "content", "markdown", "body", "summary"] as const;
+const PROPOSAL_ROOT_TEXT_FIELDS = ["text", "content", "markdown", "body"] as const;
+
+function stripProposalDiffBaseline(record: Record<string, unknown>): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...record };
+  delete copy.previous;
+  delete copy.before;
+  return copy;
+}
 
 export function extractProposalDraft(raw: Record<string, unknown>): {
   readonly title: string;
   readonly beforeText: string;
   readonly initialText: string;
 } {
-  const nested = isPlainRecord(raw.draft) ? raw.draft : undefined;
+  const bodyObj = isPlainRecord(raw.body) ? raw.body : undefined;
+  const draftObj = isPlainRecord(raw.draft) ? raw.draft : undefined;
   const title =
     (typeof raw.title === "string" && raw.title.trim()) ||
-    (typeof nested?.title === "string" && nested.title.trim()) ||
+    (typeof bodyObj?.title === "string" && bodyObj.title.trim()) ||
+    (typeof draftObj?.title === "string" && draftObj.title.trim()) ||
     (typeof raw.summary === "string" && raw.summary.trim()) ||
     "";
   const beforeText =
     (typeof raw.previous === "string" ? raw.previous : undefined) ??
     (typeof raw.before === "string" ? raw.before : undefined) ??
     (typeof raw.original === "string" ? raw.original : undefined) ??
-    (typeof nested?.previous === "string" ? nested.previous : undefined) ??
-    (typeof nested?.before === "string" ? nested.before : undefined) ??
+    (typeof bodyObj?.previous === "string" ? bodyObj.previous : undefined) ??
+    (typeof bodyObj?.before === "string" ? bodyObj.before : undefined) ??
+    (typeof bodyObj?.original === "string" ? bodyObj.original : undefined) ??
+    (typeof draftObj?.previous === "string" ? draftObj.previous : undefined) ??
+    (typeof draftObj?.before === "string" ? draftObj.before : undefined) ??
+    (typeof draftObj?.original === "string" ? draftObj.original : undefined) ??
     "";
   let initialText = "";
-  for (const field of DRAFT_TEXT_FIELDS) {
-    if (typeof raw[field] === "string" && raw[field].trim()) {
-      initialText = raw[field];
-      break;
+  if (bodyObj) {
+    for (const field of PROPOSAL_OBJECT_TEXT_FIELDS) {
+      if (typeof bodyObj[field] === "string" && bodyObj[field].trim()) {
+        initialText = bodyObj[field];
+        break;
+      }
     }
-    if (nested && typeof nested[field] === "string" && nested[field].trim()) {
-      initialText = nested[field];
-      break;
+  }
+  if (!initialText && draftObj) {
+    for (const field of PROPOSAL_OBJECT_TEXT_FIELDS) {
+      if (typeof draftObj[field] === "string" && draftObj[field].trim()) {
+        initialText = draftObj[field];
+        break;
+      }
+    }
+  }
+  if (!initialText) {
+    for (const field of PROPOSAL_ROOT_TEXT_FIELDS) {
+      if (typeof raw[field] === "string" && raw[field].trim()) {
+        initialText = raw[field];
+        break;
+      }
     }
   }
   if (!initialText && typeof raw.draft === "string") initialText = raw.draft;
@@ -173,36 +201,57 @@ export function extractProposalDraft(raw: Record<string, unknown>): {
 }
 
 export function applyEditedProposal(raw: Record<string, unknown>, editedText: string): Record<string, unknown> {
-  const next: Record<string, unknown> = { ...raw };
+  const next = stripProposalDiffBaseline(raw);
   let updated = false;
-  for (const field of DRAFT_TEXT_FIELDS) {
+  for (const field of PROPOSAL_ROOT_TEXT_FIELDS) {
     if (typeof next[field] === "string") {
       next[field] = editedText;
       updated = true;
       break;
     }
   }
-  if (isPlainRecord(next.draft)) {
-    const draftCopy: Record<string, unknown> = { ...next.draft };
-    let nestedUpdated = false;
-    for (const field of DRAFT_TEXT_FIELDS) {
-      if (typeof draftCopy[field] === "string") {
-        draftCopy[field] = editedText;
-        nestedUpdated = true;
+  if (isPlainRecord(next.body)) {
+    const bodyCopy = stripProposalDiffBaseline(next.body);
+    let bodyUpdated = false;
+    for (const field of PROPOSAL_OBJECT_TEXT_FIELDS) {
+      if (typeof bodyCopy[field] === "string") {
+        bodyCopy[field] = editedText;
+        bodyUpdated = true;
         break;
       }
     }
-    if (!nestedUpdated && !updated) {
+    if (!bodyUpdated && !updated && !isPlainRecord(next.draft)) {
+      bodyCopy.text = editedText;
+      if (typeof next.summary === "string") next.summary = editedText;
+      bodyUpdated = true;
+    }
+    next.body = bodyCopy;
+    if (bodyUpdated) updated = true;
+  }
+  if (isPlainRecord(next.draft)) {
+    const draftCopy = stripProposalDiffBaseline(next.draft);
+    let draftUpdated = false;
+    for (const field of PROPOSAL_OBJECT_TEXT_FIELDS) {
+      if (typeof draftCopy[field] === "string") {
+        draftCopy[field] = editedText;
+        draftUpdated = true;
+        break;
+      }
+    }
+    if (!draftUpdated && !updated) {
       draftCopy.text = editedText;
-      nestedUpdated = true;
+      draftUpdated = true;
     }
     next.draft = draftCopy;
-    if (nestedUpdated) updated = true;
+    if (draftUpdated) updated = true;
   } else if (typeof next.draft === "string") {
     next.draft = editedText;
     updated = true;
   }
-  if (!updated) next.text = editedText;
+  if (!updated) {
+    if (typeof next.summary === "string") next.summary = editedText;
+    next.text = editedText;
+  }
   return next;
 }
 

@@ -1525,7 +1525,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "write",
       args: s.object({
         choice: s.optional(
-          s.doc(s.string(2000), "Answer, revised instruction when declining an event routine, or optional JSON tool argument override"),
+          s.doc(s.string(65536), "Answer, revised instruction when declining an event routine, or optional JSON tool argument override"),
         ),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
         callId: s.optional(s.doc(s.string(120), "Pending question or tool call identifier")),

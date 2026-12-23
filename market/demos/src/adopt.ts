@@ -925,8 +925,8 @@ async function buildStandalonePostArticleTargets(opts: {
   return [prepareTarget(DeckArticles, body, prefix), ...imageTargets];
 }
 
-function savedArchiveText(task: DemosTaskDetail, draft: DemosDeliverable) {
-  if (draft.kind !== "archive_batch" || savedTimeoutDraft(task)?.id !== draft.id) return false;
+function savedArchiveText(task: DemosTaskDetail, draft: DemosDeliverable, expectedSource: DemosDeliverable = draft) {
+  if (draft.kind !== "archive_batch" || savedTimeoutDraft(task)?.id !== expectedSource.id) return false;
   const body = parseBodyJson(draft.body);
   if (!body || !Object.keys(body).every((key) => ["title", "lead", "lang", "markdown", "items"].includes(key))) return false;
   const items = archiveEntries(body);
@@ -1011,6 +1011,7 @@ export async function adoptDeliverable(input: {
   readonly now: number;
   readonly task: DemosTaskDetail;
   readonly deliverable: DemosDeliverable;
+  readonly expectedSource?: DemosDeliverable;
   readonly slides?: SlideSource;
   readonly canUseAssistant?: boolean;
   readonly stillAllowed?: () => boolean;
@@ -1123,7 +1124,8 @@ export async function adoptDeliverable(input: {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
   const originalTargets = standalonePostArticle ? [] : publicTargets(deliverable, target);
-  const recovered = task.state === "stopped" && input.target === "archive_item" && savedArchiveText(task, deliverable);
+  const expectedSource = input.expectedSource ?? deliverable;
+  const recovered = task.state === "stopped" && input.target === "archive_item" && savedArchiveText(task, deliverable, expectedSource);
   if (
     target !== "post_draft" &&
     ((task.state !== "done" && !recovered) ||
@@ -1132,8 +1134,8 @@ export async function adoptDeliverable(input: {
   ) {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
-  const source = task.deliverables.find((d) => d.id === deliverable.id);
-  if (!source || hashCommandInput({ source }) !== hashCommandInput({ source: deliverable })) return writeConflict();
+  const source = task.deliverables.find((d) => d.id === expectedSource.id);
+  if (!source || hashCommandInput({ source }) !== hashCommandInput({ source: expectedSource })) return writeConflict();
   const publication = target === "post_draft" || target === "archive_item" ? publicationFor(deliverable) : undefined;
   const invalidPublication: ActionOutcome<never> = {
     ok: false,

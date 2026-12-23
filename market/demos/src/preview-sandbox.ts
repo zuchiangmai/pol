@@ -146,37 +146,8 @@ const SANDBOX_IIFE = `(() => {
 
 const INJECTED_SNIPPET = `<style data-demos-sandbox="1">${SANDBOX_STYLE}</style><script data-demos-sandbox="1">${SANDBOX_IIFE}</script>`;
 
-function findTagOutsideComments(html: string, pattern: RegExp): { readonly index: number; readonly end: number } | undefined {
-  let cursor = 0;
-  while (cursor < html.length) {
-    const commentStart = html.indexOf("<!--", cursor);
-    const slice = commentStart >= 0 ? html.slice(cursor, commentStart) : html.slice(cursor);
-    const match = pattern.exec(slice);
-    if (match) {
-      const index = cursor + match.index;
-      return { index, end: index + match[0].length };
-    }
-    if (commentStart < 0) return undefined;
-    const commentEnd = html.indexOf("-->", commentStart + 4);
-    if (commentEnd < 0) return undefined;
-    cursor = commentEnd + 3;
-  }
-  return undefined;
-}
-
 export function injectPreviewSandbox(html: string): string {
-  if (html.includes('data-demos-sandbox="1"')) return html;
-  const head = findTagOutsideComments(html, /<head\b[^>]*>/i);
-  if (head) {
-    return `${html.slice(0, head.end)}${INJECTED_SNIPPET}${html.slice(head.end)}`;
-  }
-  const root = findTagOutsideComments(html, /<html\b[^>]*>/i);
-  if (root) {
-    return `${html.slice(0, root.end)}<head>${INJECTED_SNIPPET}</head>${html.slice(root.end)}`;
-  }
-  const doctype = findTagOutsideComments(html, /<!doctype\b[^>]*>/i);
-  if (doctype) {
-    return `${html.slice(0, doctype.end)}<head>${INJECTED_SNIPPET}</head>${html.slice(doctype.end)}`;
-  }
-  return `${INJECTED_SNIPPET}${html}`;
+  const doctype = /^\s*<!doctype(?:\s[^>]*)?>/i.exec(html);
+  const offset = doctype ? doctype[0].length : 0;
+  return `${html.slice(0, offset)}${INJECTED_SNIPPET}${html.slice(offset)}`;
 }

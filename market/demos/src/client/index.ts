@@ -169,7 +169,7 @@ export function apply(ctx: Context): void {
       if (!isPreviewEscapeMessage(event.data)) return;
       for (const entry of [...previewEscapeHandlers]) {
         const target = entry.frame();
-        if (!target || event.source === target || event.source === null) {
+        if (target !== null && event.source === target) {
           entry.close();
         }
       }

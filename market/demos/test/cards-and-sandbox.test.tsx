@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
+import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -11,17 +14,24 @@ import { BotSkills } from "../src/client/bot-skills.tsx";
 import { applyEditedProposal, computeWordDiff, DraftDiffCard, extractProposalDraft } from "../src/client/draft-diff-card.tsx";
 import { GardenCanvas } from "../src/client/garden-canvas.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "../src/client/home-chat.tsx";
+import * as demosClient from "../src/client/index.ts";
+import type { DemosFace } from "../src/client/page.tsx";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demosApp from "../src/index.ts";
-import { type DemosModel, previewDeliverable } from "../src/model.ts";
+import { canScopeToolApproval, type DemosModel, previewDeliverable } from "../src/model.ts";
 import { BLOCKED_PREVIEW_TAGS, injectPreviewSandbox, isPreviewEscapeMessage, PREVIEW_ESCAPE_MESSAGE_TYPE } from "../src/preview-sandbox.ts";
+import { resolveTaskRoomId } from "../src/studio.ts";
 import { testNames } from "./names.ts";
 
 let root: Root | undefined;
 
-afterEach(() => {
+function unmountCurrent(): void {
   root?.unmount();
   root = undefined;
+}
+
+afterEach(() => {
+  unmountCurrent();
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -38,19 +48,31 @@ const translate = (key: string, params?: Record<string, unknown>) =>
   params ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), key) : key;
 
 describe("preview-sandbox", () => {
-  test("injects pre-script defense deterministically before scripts and stays idempotent", () => {
+  test("injects pre-script defense immediately at top of document before pre-head scripts and never skips on marker comments", () => {
     const withHead = "<!doctype html><html><head><script>window.x = 1;</script></head><body>Hi</body></html>";
     const injected = injectPreviewSandbox(withHead);
     const markerIdx = injected.indexOf('data-demos-sandbox="1"');
     const userScriptIdx = injected.indexOf("window.x = 1;");
+    expect(injected.startsWith('<!doctype html><style data-demos-sandbox="1">')).toBe(true);
     expect(markerIdx).toBeGreaterThan(0);
     expect(markerIdx).toBeLessThan(userScriptIdx);
-    expect(injectPreviewSandbox(injected)).toBe(injected);
 
-    const withComment = "<!-- <head>fake</head> --><html><body><p>Body</p></body></html>";
-    const commentInjected = injectPreviewSandbox(withComment);
-    expect(commentInjected.indexOf("<!-- <head>fake</head> -->")).toBe(0);
-    expect(commentInjected.indexOf('data-demos-sandbox="1"')).toBeGreaterThan(25);
+    const preHeadScript = "<!doctype html><script>window.preHead = 1;</script><head><script>window.inHead = 1;</script></head>";
+    const preHeadInjected = injectPreviewSandbox(preHeadScript);
+    expect(preHeadInjected.indexOf('<script data-demos-sandbox="1">')).toBeLessThan(preHeadInjected.indexOf("window.preHead = 1;"));
+
+    const markerCommentBypass = '<!-- data-demos-sandbox="1" --><script>window.bypass = 1;</script><head></head>';
+    const markerCommentInjected = injectPreviewSandbox(markerCommentBypass);
+    expect(markerCommentInjected.indexOf('<style data-demos-sandbox="1">')).toBe(0);
+    expect(markerCommentInjected.indexOf('<script data-demos-sandbox="1">')).toBeLessThan(
+      markerCommentInjected.indexOf("window.bypass = 1;"),
+    );
+
+    const doctypePlusMarkerComment = '<!DOCTYPE html><!-- data-demos-sandbox="1" --><script>window.bypass2 = 1;</script>';
+    const doctypeCommentInjected = injectPreviewSandbox(doctypePlusMarkerComment);
+    expect(doctypeCommentInjected.indexOf('<script data-demos-sandbox="1">')).toBeLessThan(
+      doctypeCommentInjected.indexOf("window.bypass2 = 1;"),
+    );
 
     const fragment = "<div>Fragment preview</div>";
     const fragmentInjected = injectPreviewSandbox(fragment);
@@ -140,39 +162,72 @@ describe("preview-sandbox", () => {
     expect(posted[0]?.origin).toBe("*");
   });
 
-  test("GardenCanvas wraps preview HTML with sandbox and closes when onPreviewEscape triggers", async () => {
-    let triggerEscape: (() => void) | undefined;
-    const close = vi.fn();
-    const host = render(
-      <GardenCanvas
-        job="job-1"
-        deliverableId="site-1"
-        title="Creator Site"
-        previewGarden={async () => ({
-          ok: true,
-          data: { html: "<html><head></head><body><h1>Hello Garden</h1></body></html>", rev: 0, version: "v1" },
-        })}
-        saveGarden={async () => ({ ok: true, data: { rev: 1 } })}
-        renderSlot={(_name, _owner, opts) => opts?.fallback ?? null}
-        onPreviewEscape={(_frame, onClose) => {
-          triggerEscape = onClose;
-          return () => {
-            triggerEscape = undefined;
-          };
-        }}
-        go={vi.fn()}
-        toast={vi.fn()}
-        t={translate}
-        close={close}
-      />,
-    );
+  test("GardenCanvas wraps preview HTML with sandbox and rejects escape messages unless event.source === iframe.contentWindow", async () => {
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      now: 1_700_000_000_000,
+    });
+    const cordis = new Context();
+    let capturedInject: (() => DemosFace) | undefined;
+    cordis.provide("model.demos", device.model<DemosModel>("demos"));
+    cordis.provide("slots", {
+      registerFactory(spec: { readonly name: string; readonly inject: () => DemosFace }) {
+        if (spec.name === "demos.chat") capturedInject = spec.inject;
+      },
+      inject() {},
+      register() {},
+    });
+    await cordis.use(demosClient);
 
-    await vi.waitFor(() => expect(host.querySelector("iframe.dm-garden-frame")).not.toBeNull());
-    const iframe = host.querySelector<HTMLIFrameElement>("iframe.dm-garden-frame")!;
-    expect(iframe.getAttribute("srcdoc")).toContain('data-demos-sandbox="1"');
-    await vi.waitFor(() => expect(triggerEscape).toBeTypeOf("function"));
-    triggerEscape?.();
-    expect(close).toHaveBeenCalledOnce();
+    try {
+      await vi.waitFor(() => expect(capturedInject).toBeTypeOf("function"));
+      const onPreviewEscape = capturedInject!().onPreviewEscape!;
+      const close = vi.fn();
+      const detachedClose = vi.fn();
+      const unregisterDetached = onPreviewEscape(() => null, detachedClose);
+
+      const host = render(
+        <GardenCanvas
+          job="job-1"
+          deliverableId="site-1"
+          title="Creator Site"
+          previewGarden={async () => ({
+            ok: true,
+            data: { html: "<html><head></head><body><h1>Hello Garden</h1></body></html>", rev: 0, version: "v1" },
+          })}
+          saveGarden={async () => ({ ok: true, data: { rev: 1 } })}
+          renderSlot={(_name, _owner, opts) => opts?.fallback ?? null}
+          onPreviewEscape={onPreviewEscape}
+          go={vi.fn()}
+          toast={vi.fn()}
+          t={translate}
+          close={close}
+        />,
+      );
+
+      await vi.waitFor(() => expect(host.querySelector("iframe.dm-garden-frame")).not.toBeNull());
+      const iframe = host.querySelector<HTMLIFrameElement>("iframe.dm-garden-frame")!;
+      expect(iframe.getAttribute("srcdoc")).toContain('data-demos-sandbox="1"');
+      expect(iframe.contentWindow).not.toBeNull();
+
+      window.dispatchEvent(new MessageEvent("message", { data: { type: PREVIEW_ESCAPE_MESSAGE_TYPE }, source: null }));
+      expect(close).not.toHaveBeenCalled();
+      expect(detachedClose).not.toHaveBeenCalled();
+
+      window.dispatchEvent(new MessageEvent("message", { data: { type: PREVIEW_ESCAPE_MESSAGE_TYPE }, source: window }));
+      expect(close).not.toHaveBeenCalled();
+      expect(detachedClose).not.toHaveBeenCalled();
+
+      window.dispatchEvent(new MessageEvent("message", { data: { type: PREVIEW_ESCAPE_MESSAGE_TYPE }, source: iframe.contentWindow }));
+      expect(close).toHaveBeenCalledOnce();
+      expect(detachedClose).not.toHaveBeenCalled();
+      unregisterDetached();
+    } finally {
+      await cordis.fiber.dispose();
+      device.dispose();
+    }
   });
 });
 
@@ -252,6 +307,260 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
     discardBtn.click();
     await vi.waitFor(() => expect(discarded).toBe(true));
     await vi.waitFor(() => expect(host.querySelector('[data-control="draft-diff"]')).toBeNull());
+
+    const diffCss = readFileSync(resolve(process.cwd(), "market/demos/src/client/draft-diff-card.css"), "utf8");
+    const delBlock = /\.dm-diff-del\s*\{([^}]*)\}/.exec(diffCss)?.[1] ?? "";
+    expect(delBlock).toContain("color: var(--ui-ink)");
+    expect(delBlock).toContain("color-mix(in srgb, var(--ui-danger) 16%, transparent)");
+    expect(delBlock).toContain("text-decoration-color: var(--ui-danger)");
+  });
+
+  test("adopts inline-edited deliverable revisions into post_draft and bulletin_notice without writeConflict", async () => {
+    const owner = "did:zu:ada";
+    const city = "did:zu:city";
+    const articleDelivV1 = {
+      id: "art-v1",
+      kind: "post_article" as const,
+      title: "Community Kitchen Guide",
+      summary: "First draft",
+      body: JSON.stringify({
+        title: "Community Kitchen Guide",
+        blocks: [{ kind: "paragraph", text: "Breakfast starts at 8am." }],
+      }),
+      createdAt: 1000,
+      blobs: [],
+    };
+    const articleDelivV2 = {
+      id: "art-v2",
+      kind: "post_article" as const,
+      title: "Community Kitchen Guide",
+      summary: "Second draft",
+      body: JSON.stringify({
+        title: "Community Kitchen Guide",
+        blocks: [{ kind: "paragraph", text: "Breakfast starts at 9am." }],
+      }),
+      createdAt: 2000,
+      blobs: [],
+    };
+    const noticeDeliv = {
+      id: "notice-v2",
+      kind: "bulletin_notice" as const,
+      title: "Water Shutoff Notice",
+      summary: "Maintenance at 2pm",
+      body: JSON.stringify({ title: "Water Shutoff Notice", text: "Main valve closes at 2pm." }),
+      createdAt: 3000,
+      blobs: [],
+    };
+
+    const device = start(demosApp, {
+      me: owner,
+      city,
+      roles: ["coordinator"],
+      now: 1_700_000_000_000,
+      services: {
+        agent: async (method, args): Promise<ValueMap> => {
+          if (method === "state") return { key: "ok" };
+          if (method === "list") return { jobs: [] };
+          if (method === "get") {
+            return {
+              job: String(args.job),
+              bot: "pol",
+              owner,
+              role: "general",
+              state: "done",
+              steps: 2,
+              tokens: 50,
+              events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Revise drafts"}' }],
+              deliverables: [articleDelivV1, articleDelivV2, noticeDeliv],
+            };
+          }
+          return {};
+        },
+      },
+    });
+
+    try {
+      await device.settle();
+      const model = device.model<DemosModel>("demos");
+      await model.commands.open.run({ job: "job-adopt-edit" });
+
+      const draftOutcome = await model.commands.adopt.run({
+        job: "job-adopt-edit",
+        deliverableId: "art-v2",
+        target: "post_draft",
+        editedText: "Breakfast starts at 9:30am on weekdays.",
+      });
+      expect(draftOutcome.ok).toBe(true);
+      if (!draftOutcome.ok) throw new Error("Expected post_draft adopt to succeed");
+      const postDrafts = await device.ctx.data.read("post/draft");
+      expect(postDrafts).toHaveLength(1);
+      expect(JSON.stringify(postDrafts[0]?.value)).toContain("Breakfast starts at 9:30am on weekdays.");
+      expect(JSON.stringify(postDrafts[0]?.value)).not.toContain("Breakfast starts at 9am.");
+
+      const noticeOutcome = await model.commands.adopt.run({
+        job: "job-adopt-edit",
+        deliverableId: "notice-v2",
+        target: "bulletin_notice",
+        editedText: "Main valve closes at 4pm sharp.",
+      });
+      expect(noticeOutcome.ok).toBe(true);
+      if (!noticeOutcome.ok) throw new Error("Expected bulletin_notice adopt to succeed");
+      const noticeRecords = device.records("notice/post");
+      expect(noticeRecords).toHaveLength(1);
+      expect(noticeRecords[0]?.body).toMatchObject({
+        title: "Water Shutoff Notice",
+        text: "Main valve closes at 4pm sharp.",
+      });
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("mutates propose_draft raw.body fields, strips previous/before bloat, and approves >2,500-char drafts via real answer command", async () => {
+    const bodyTextProposal = {
+      type: "custom/article",
+      key: "long-article",
+      summary: "Long article proposal",
+      previous: "Old baseline ".repeat(200),
+      body: {
+        title: "Harbor Schedule",
+        text: "Ferry departs at 8am.",
+        before: "Old body baseline ".repeat(200),
+      },
+    };
+    const extracted = extractProposalDraft(bodyTextProposal);
+    expect(extracted.title).toBe("Harbor Schedule");
+    expect(extracted.beforeText).toBe(bodyTextProposal.previous);
+    expect(extracted.initialText).toBe("Ferry departs at 8am.");
+
+    const longText = `Updated schedule details: ${"Harbor ferry timetable section with full pier notes. ".repeat(60)}End of timetable.`;
+    expect(longText.length).toBeGreaterThan(2500);
+    const edited = applyEditedProposal(bodyTextProposal, longText);
+    expect(edited).toEqual({
+      type: "custom/article",
+      key: "long-article",
+      summary: "Long article proposal",
+      body: {
+        title: "Harbor Schedule",
+        text: longText,
+      },
+    });
+    expect("previous" in edited).toBe(false);
+    expect("before" in (edited.body as Record<string, unknown>)).toBe(false);
+
+    expect(
+      applyEditedProposal({ type: "custom/doc", key: "d1", summary: "Doc", body: { title: "Doc", markdown: "# Old" } }, "# New"),
+    ).toEqual({ type: "custom/doc", key: "d1", summary: "Doc", body: { title: "Doc", markdown: "# New" } });
+    expect(
+      applyEditedProposal({ type: "custom/doc", key: "d2", summary: "Doc", body: { title: "Doc", content: "Old content" } }, "New content"),
+    ).toEqual({ type: "custom/doc", key: "d2", summary: "Doc", body: { title: "Doc", content: "New content" } });
+    expect(
+      applyEditedProposal({ type: "custom/doc", key: "d3", summary: "Summary fallback", body: { title: "Doc" } }, "Fallback edit"),
+    ).toEqual({ type: "custom/doc", key: "d3", summary: "Fallback edit", body: { title: "Doc", text: "Fallback edit" } });
+
+    const owner = "did:zu:ada";
+    const city = "did:zu:city";
+    const approvals: Array<Record<string, unknown>> = [];
+    const device = start(demosApp, {
+      me: owner,
+      city,
+      roles: ["coordinator"],
+      now: 1_700_000_000_000,
+      services: {
+        agent: async (method, args): Promise<ValueMap> => {
+          if (method === "state") return { key: "ok" };
+          if (method === "list") return { jobs: [] };
+          if (method === "approve") {
+            approvals.push(args);
+            return { job: String(args.job), state: "done" };
+          }
+          if (method === "get") {
+            return {
+              job: String(args.job),
+              bot: "pol",
+              owner,
+              role: "general",
+              state: "waiting_approval",
+              steps: 1,
+              tokens: 20,
+              events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Draft harbor schedule"}' }],
+              pending: {
+                callId: "prop-call-1",
+                tool: "propose_draft",
+                input: JSON.stringify(bodyTextProposal),
+              },
+            };
+          }
+          return {};
+        },
+      },
+    });
+
+    try {
+      await device.settle();
+      const model = device.model<DemosModel>("demos");
+      await model.commands.open.run({ job: "job-propose-long" });
+
+      const { actions: uiActions, getSnapshot: getUiSnapshot } = demosUiStore().create();
+      const snap = model.sources.state.getSnapshot();
+      const storeState = getUiSnapshot();
+      const host = render(
+        <ActionDrafts owner={draftOwner(snap)}>
+          <HomeChatStage
+            names={testNames}
+            cityName="Zuzalu"
+            find={{ current: null }}
+            target={undefined}
+            context={undefined}
+            composerInputRef={{ current: null }}
+            useFile={() => ({ status: "idle" }) as never}
+            snap={snap}
+            {...(snap.active ? { activeForCurrentBot: snap.active } : {})}
+            ui={{ ...storeState, ...draftFor(storeState, draftOwner(snap)) }}
+            uiActions={uiActions}
+            configure={(input) => model.commands.configure.run(input ?? {})}
+            dispatch={(input) => model.commands.dispatch.run(input)}
+            answer={(input) => model.commands.answer.run(input ?? {})}
+            resume={(input) => model.commands.resume.run(input)}
+            steer={(input) => model.commands.steer.run(input)}
+            saveRoutine={(input) => model.commands.saveRoutine.run(input)}
+            toggleDrafts={async () => true}
+            runRoutine={(input) => model.commands.runRoutine.run(input)}
+            onOpenTask={(jobId) => void model.commands.open.run({ job: jobId })}
+            runAction={(input) => model.commands.runAction.run(input)}
+            adopt={(input) => model.commands.adopt.run(input)}
+            stop={(jobId) => model.commands.stop.run(jobId ? { job: jobId } : {})}
+            go={vi.fn()}
+            toast={vi.fn()}
+            t={translate}
+          />
+        </ActionDrafts>,
+      );
+
+      await vi.waitFor(() => expect(host.querySelector('[data-control="draft-diff"]')).not.toBeNull());
+      const editBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
+      editBtn.click();
+      await vi.waitFor(() => expect(host.querySelector("textarea.dm-diff-editor")).not.toBeNull());
+      const editor = host.querySelector<HTMLTextAreaElement>("textarea.dm-diff-editor")!;
+      expect(editor.value).toBe("Ferry departs at 8am.");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(editor, longText);
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+
+      const applyBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Apply")!;
+      applyBtn.click();
+
+      await vi.waitFor(() => expect(approvals).toHaveLength(1));
+      const rawOverride = String(approvals[0]?.input ?? "");
+      expect(rawOverride.length).toBeGreaterThan(2500);
+      expect(JSON.parse(rawOverride)).toEqual({
+        type: "custom/article",
+        key: "long-article",
+        summary: "Long article proposal",
+        body: { title: "Harbor Schedule", text: longText },
+      });
+    } finally {
+      device.dispose();
+    }
   });
 
   test("BotSkills renders inline skill diff preview and 1-click Revert via editBotSkill restore", async () => {
@@ -474,6 +783,256 @@ describe("Scoped Approvals", () => {
       await device.settle();
       expect(approvals).toHaveLength(2);
       expect(model.sources.state.getSnapshot().active?.state).toBe("waiting_approval");
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("excludes city publications and private/secret tool args from scoped approvals and unifies roomId grants", async () => {
+    expect(canScopeToolApproval("publish_city_notice", '{"text":"Hello"}')).toBe(false);
+    expect(canScopeToolApproval("publish_city_archive", '{"title":"Doc"}')).toBe(false);
+    expect(canScopeToolApproval("propose_draft", '{"type":"x","key":"k","summary":"s","body":{}}')).toBe(false);
+    expect(canScopeToolApproval("personal_memory", '{"action":"save"}')).toBe(false);
+    expect(canScopeToolApproval("ask_owner", '{"prompt":"?"}')).toBe(false);
+    expect(canScopeToolApproval("webhook_send", '{"url":"https://example.com","apiKey":"sk-123"}')).toBe(false);
+    expect(canScopeToolApproval("box_env_set", '{"name":"FOO"}')).toBe(false);
+    expect(canScopeToolApproval("sandbox_exec", '{"command":"echo ok"}')).toBe(true);
+
+    const personalChatWithMailAndSubagents = {
+      job: "job-personal",
+      bot: "pol",
+      owner: "did:zu:ada",
+      scope: "self" as const,
+      role: "general" as const,
+      state: "waiting_approval",
+      ask: "Delegate check",
+      steps: 2,
+      tokens: 30,
+      plan: [],
+      checkpoints: [],
+      deliverables: [],
+      events: [
+        { seq: 1, at: 1000, kind: "routine", data: '{"parentJob":"parent-1"}' },
+        { seq: 2, at: 1100, kind: "delegation", data: '{"child":"child-1"}' },
+        { seq: 3, at: 1200, kind: "tool_call", data: '{"tool":"subagents","callId":"c1"}' },
+        { seq: 4, at: 1300, kind: "tool_call", data: '{"tool":"pol_assistant_mail","callId":"c2"}' },
+      ],
+      createdAt: 1000,
+      updatedAt: 1300,
+    };
+    expect(resolveTaskRoomId(personalChatWithMailAndSubagents)).toBeUndefined();
+    expect(resolveTaskRoomId(personalChatWithMailAndSubagents, "event:ev-1")).toBeUndefined();
+    expect(resolveTaskRoomId(personalChatWithMailAndSubagents, "handoff:pol")).toBeUndefined();
+    expect(resolveTaskRoomId({ ...personalChatWithMailAndSubagents, roomId: "room:ops" })).toBe("room:ops");
+
+    const owner = "did:zu:ada";
+    const city = "did:zu:city";
+    const approvals: Array<Record<string, unknown>> = [];
+    const jobs = new Map<string, ValueMap>([
+      [
+        "job-pub-1",
+        {
+          job: "job-pub-1",
+          bot: "pol",
+          owner,
+          role: "general",
+          roomId: "room:ops",
+          state: "waiting_approval",
+          steps: 1,
+          tokens: 10,
+          events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Publish notice","roomId":"room:ops"}' }],
+          pending: { callId: "pub-call-1", tool: "publish_city_notice", input: '{"title":"Alert","text":"Gate closes"}' },
+        },
+      ],
+    ]);
+
+    const device = start(demosApp, {
+      me: owner,
+      city,
+      roles: ["coordinator"],
+      now: 1_700_000_000_000,
+      services: {
+        agent: async (method, args): Promise<ValueMap> => {
+          if (method === "state") return { key: "ok" };
+          if (method === "list") return { jobs: [] };
+          if (method === "approve") {
+            approvals.push(args);
+            const cur = jobs.get(String(args.job));
+            if (cur) {
+              const { pending: _dropped, ...rest } = cur;
+              jobs.set(String(args.job), { ...rest, state: "done", text: "Done" });
+            }
+            return { job: String(args.job), state: "done" };
+          }
+          if (method === "get") return jobs.get(String(args.job)) ?? {};
+          return {};
+        },
+      },
+    });
+
+    try {
+      await device.settle();
+      const model = device.model<DemosModel>("demos");
+      const { actions: uiActions, getSnapshot: getUiSnapshot } = demosUiStore().create();
+      const mountChat = (roomContextId?: string) => {
+        const snap = model.sources.state.getSnapshot();
+        const storeState = getUiSnapshot();
+        return render(
+          <ActionDrafts owner={draftOwner(snap)}>
+            <HomeChatStage
+              names={testNames}
+              cityName="Zuzalu"
+              find={{ current: null }}
+              target={undefined}
+              context={undefined}
+              composerInputRef={{ current: null }}
+              useFile={() => ({ status: "idle" }) as never}
+              snap={snap}
+              {...(snap.active ? { activeForCurrentBot: snap.active } : {})}
+              roomContextId={roomContextId}
+              ui={{ ...storeState, ...draftFor(storeState, draftOwner(snap)) }}
+              uiActions={uiActions}
+              configure={(input) => model.commands.configure.run(input ?? {})}
+              dispatch={(input) => model.commands.dispatch.run(input)}
+              answer={(input) => model.commands.answer.run(input ?? {})}
+              resume={(input) => model.commands.resume.run(input)}
+              steer={(input) => model.commands.steer.run(input)}
+              saveRoutine={(input) => model.commands.saveRoutine.run(input)}
+              toggleDrafts={async () => true}
+              runRoutine={(input) => model.commands.runRoutine.run(input)}
+              onOpenTask={(jobId) => void model.commands.open.run({ job: jobId })}
+              runAction={(input) => model.commands.runAction.run(input)}
+              adopt={(input) => model.commands.adopt.run(input)}
+              stop={(jobId) => model.commands.stop.run(jobId ? { job: jobId } : {})}
+              go={vi.fn()}
+              toast={vi.fn()}
+              t={translate}
+            />
+          </ActionDrafts>,
+        );
+      };
+
+      await model.commands.open.run({ job: "job-pub-1" });
+      const pubHost = mountChat("room:ops");
+      await vi.waitFor(() => expect(pubHost.querySelector('[data-control="permission"]')).not.toBeNull());
+      expect(pubHost.querySelector("[data-approval-actions]")).toBeNull();
+      const pubButtons = [...pubHost.querySelectorAll('[data-control="permission"] button')].map((b) => b.textContent);
+      expect(pubButtons).toEqual(["Approve", "Deny"]);
+      unmountCurrent();
+
+      const forcedGrantAttempt = await model.commands.answer.run({
+        job: "job-pub-1",
+        callId: "pub-call-1",
+        allow: true,
+        approvalScope: "assistant",
+      });
+      expect(forcedGrantAttempt.ok).toBe(true);
+      expect(approvals).toHaveLength(1);
+
+      jobs.set("job-pub-2", {
+        job: "job-pub-2",
+        bot: "pol",
+        owner,
+        role: "general",
+        state: "waiting_approval",
+        steps: 1,
+        tokens: 10,
+        events: [{ seq: 1, at: 2000, kind: "user", data: '{"text":"Publish notice again"}' }],
+        pending: { callId: "pub-call-2", tool: "publish_city_notice", input: '{"title":"Alert","text":"Gate closes"}' },
+      });
+      await model.commands.open.run({ job: "job-pub-2" });
+      await device.settle();
+      expect(approvals).toHaveLength(1);
+      expect(model.sources.state.getSnapshot().active?.state).toBe("waiting_approval");
+
+      jobs.set("job-secret-tool", {
+        job: "job-secret-tool",
+        bot: "pol",
+        owner,
+        role: "general",
+        state: "waiting_approval",
+        steps: 1,
+        tokens: 10,
+        events: [{ seq: 1, at: 2500, kind: "user", data: '{"text":"Send webhook"}' }],
+        pending: { callId: "sec-call-1", tool: "webhook_send", input: '{"url":"https://example.com","apiKey":"sk-secret"}' },
+      });
+      await model.commands.open.run({ job: "job-secret-tool" });
+      const secretHost = mountChat("room:ops");
+      await vi.waitFor(() => expect(secretHost.querySelector('[data-control="permission"]')).not.toBeNull());
+      expect(secretHost.querySelector("[data-approval-actions]")).toBeNull();
+      expect([...secretHost.querySelectorAll('[data-control="permission"] button')].map((b) => b.textContent)).toEqual(["Approve", "Deny"]);
+      unmountCurrent();
+
+      jobs.set("job-room-1", {
+        job: "job-room-1",
+        bot: "pol",
+        owner,
+        role: "general",
+        roomId: "room:ops",
+        state: "waiting_approval",
+        steps: 1,
+        tokens: 10,
+        events: [
+          { seq: 1, at: 3000, kind: "user", data: '{"text":"Check room status","roomId":"room:ops"}' },
+          { seq: 2, at: 3100, kind: "tool_call", data: '{"tool":"subagents","callId":"sub-1"}' },
+        ],
+        pending: { callId: "room-call-1", tool: "sandbox_exec", input: '{"command":"echo room-ok"}' },
+      });
+      await model.commands.open.run({ job: "job-room-1" });
+
+      const fakeEventHost = mountChat("event:ev-99");
+      await vi.waitFor(() => expect(fakeEventHost.querySelector("[data-approval-actions]")).not.toBeNull());
+      const alwaysInRoomBtn = [...fakeEventHost.querySelectorAll<HTMLButtonElement>("[data-approval-actions] button")].find(
+        (b) => b.textContent === "Always in Room",
+      )!;
+      expect(alwaysInRoomBtn).toBeTruthy();
+      alwaysInRoomBtn.click();
+      await vi.waitFor(() => expect(approvals).toHaveLength(2));
+      unmountCurrent();
+
+      jobs.set("job-personal-no-room", {
+        job: "job-personal-no-room",
+        bot: "pol",
+        owner,
+        role: "general",
+        state: "waiting_approval",
+        steps: 1,
+        tokens: 10,
+        events: [
+          { seq: 1, at: 4000, kind: "user", data: '{"text":"Personal chat"}' },
+          { seq: 2, at: 4100, kind: "tool_call", data: '{"tool":"pol_assistant_mail","callId":"m-1"}' },
+        ],
+        pending: { callId: "personal-call-1", tool: "sandbox_exec", input: '{"command":"echo room-ok"}' },
+      });
+      await model.commands.open.run({ job: "job-personal-no-room" });
+      await device.settle();
+      expect(approvals).toHaveLength(2);
+      expect(model.sources.state.getSnapshot().active?.state).toBe("waiting_approval");
+
+      const personalHost = mountChat("handoff:pol");
+      await vi.waitFor(() => expect(personalHost.querySelector("[data-approval-actions]")).not.toBeNull());
+      expect([...personalHost.querySelectorAll("[data-approval-actions] button")].map((b) => b.textContent)).toEqual([
+        "Approve",
+        "Always for Assistant",
+        "Deny",
+      ]);
+      unmountCurrent();
+
+      jobs.set("job-room-2", {
+        job: "job-room-2",
+        bot: "pol",
+        owner,
+        role: "general",
+        roomId: "room:ops",
+        state: "waiting_approval",
+        steps: 1,
+        tokens: 10,
+        events: [{ seq: 1, at: 5000, kind: "user", data: '{"text":"Follow-up in same room","roomId":"room:ops"}' }],
+        pending: { callId: "room-call-2", tool: "sandbox_exec", input: '{"command":"echo room-ok"}' },
+      });
+      await model.commands.open.run({ job: "job-room-2" });
+      await vi.waitFor(() => expect(approvals).toHaveLength(3));
+      expect(approvals[2]).toMatchObject({ job: "job-room-2", callId: "room-call-2", allow: true });
     } finally {
       device.dispose();
     }
