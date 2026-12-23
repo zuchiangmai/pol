@@ -32,7 +32,6 @@ const LANES: readonly (readonly string[])[] = [
   ["check:words", "check:docs", "check:commits"],
   ["check:market"],
 ];
-const TYPECHECK_STATE = "node_modules/.cache/pol-static/tsconfig.tsbuildinfo";
 
 function formatDocProblem(p: DocProblem): string {
   return `[${p.rule}] ${p.file}:${p.line}:${p.col} — ${p.message}\n  Fix: ${p.fix}`;
@@ -60,13 +59,7 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
     case "check":
       return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "biome"), ["check", "."]);
     case "typecheck":
-      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "tsc"), [
-        "-p",
-        "tsconfig.json",
-        "--incremental",
-        "--tsBuildInfoFile",
-        join(root, TYPECHECK_STATE),
-      ]);
+      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "tsc"), ["-p", "tsconfig.json"]);
     case "check:entrypoints": {
       const problems = checkEntrypoints(root);
       return problems.length === 0
