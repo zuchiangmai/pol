@@ -823,7 +823,6 @@ export function AgentRosterDock({
             title={t("Connect Apps")}
           >
             <DrawerIcon icon="apps" />
-            <span>{t("Connect Apps")}</span>
           </button>
         </div>
         <button

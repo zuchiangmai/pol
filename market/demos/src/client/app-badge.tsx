@@ -23,6 +23,7 @@ export interface ShellAppLike {
   readonly id?: string | undefined;
   readonly name: string;
   readonly title: string;
+  readonly summary?: string | undefined;
   readonly icon?: string | undefined;
   readonly color?: string | undefined;
 }

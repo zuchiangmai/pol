@@ -10,6 +10,7 @@ import {
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { DemosBot, DemosImChannel, DemosSnapshot } from "../model.ts";
 import type { GuideInput, GuideTurn, ReviewInput } from "../telegram.ts";
+import { AppBadge, TELEGRAM_APP_ID } from "./app-badge.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { personalTelegram } from "./mention-connections.tsx";
@@ -28,11 +29,32 @@ type DirectoryProps = {
   refreshChannels: NonNullable<DemosFace["channels"]>;
   toggleChannel: NonNullable<DemosFace["toggleChannel"]>;
   onStart: StartTelegram;
+  filterQuery?: string;
+  refreshOnMount?: boolean;
 };
 
-function labelOf(bot: string, bots: readonly DemosBot[], t: DemosTranslator) {
+function labelOf(bot: string, bots: readonly DemosBot[], t: DemosTranslator): string {
   const target = bots.find((b) => b.id === bot);
   return target ? botTitleOf(target, t) : bot;
+}
+
+export { labelOf as telegramBotLabelOf };
+
+export function personalTelegramRows(
+  activeBot: DemosBot,
+  bots: readonly DemosBot[],
+  me: string,
+  channels: readonly DemosImChannel[],
+): {
+  readonly rows: readonly DemosImChannel[];
+  readonly next: DemosBot | undefined;
+} {
+  const rows = channels.filter(
+    (c) => c.platform === "telegram" && c.owner === me && c.bot !== "city" && bots.some((b) => b.scope === "self" && b.id === c.bot),
+  );
+  const available = bots.filter((b) => b.scope === "self" && !rows.some((c) => c.bot === b.id));
+  const next = available.find((b) => b.id === activeBot.id);
+  return { rows, next };
 }
 
 export function TelegramChannelSection({
@@ -46,17 +68,27 @@ export function TelegramChannelSection({
   refreshChannels,
   toggleChannel,
   onStart,
+  filterQuery = "",
+  refreshOnMount = true,
 }: DirectoryProps): ReactNode {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => {
-    if (mode === "agent") void refreshChannels({ scope: "self" });
-  }, [mode, refreshChannels]);
-  const rows = channels.filter(
-    (c) => c.platform === "telegram" && c.owner === me && c.bot !== "city" && bots.some((b) => b.scope === "self" && b.id === c.bot),
-  );
-  const available = bots.filter((b) => b.scope === "self" && !rows.some((c) => c.bot === b.id));
-  const next = available.find((b) => b.id === activeBot.id);
+    if (refreshOnMount && mode === "agent") void refreshChannels({ scope: "self" });
+  }, [refreshOnMount, mode, refreshChannels]);
+  const { rows, next } = personalTelegramRows(activeBot, bots, me, channels);
+  const needle = filterQuery.trim().toLowerCase();
+  const keywordMatch =
+    !needle || `telegram ${t("Communication")} ${t("Messaging")} ${t("Message your Bot in Telegram")}`.toLowerCase().includes(needle);
+  const visibleRows = keywordMatch
+    ? rows
+    : rows.filter((c) =>
+        `${c.botUsername ?? ""} ${c.chatTitle ?? ""} ${c.linkedAccountLabel ?? ""} ${c.bot} ${labelOf(c.bot, bots, t)}`
+          .toLowerCase()
+          .includes(needle),
+      );
+  const showNext = Boolean(next) && (keywordMatch || (next ? botTitleOf(next, t).toLowerCase().includes(needle) : false));
+  if (visibleRows.length === 0 && !showNext) return null;
   const disabled = busy || working || mode !== "agent";
   const toggle = async (c: DemosImChannel) => {
     setWorking(true);
@@ -71,19 +103,19 @@ export function TelegramChannelSection({
     }
   };
   return (
-    <section className="dm-brain-section" data-im-platform="telegram" data-im-state={rows[0]?.status ?? "disconnected"}>
-      <div className="dm-brain-head">
-        <span>{t("Messaging")}</span>
-      </div>
-      <div className="dm-drawer-card">
-        {rows.map((c) => (
-          <div key={c.owner + c.bot} data-bot={c.bot} data-status={c.status} className="dm-drawer-routine-row dm-tg-row">
+    <div className="dm-tg-group" data-im-platform="telegram" data-im-state={rows[0]?.status ?? "disconnected"}>
+      {visibleRows.map((c) => {
+        const botName = labelOf(c.bot, bots, t);
+        return (
+          <div key={c.owner + c.bot} data-bot={c.bot} data-status={c.status} className="dm-connector-card dm-tg-row">
             <span className="dm-drawer-glyph" aria-hidden="true">
-              <DrawerIcon icon="telegram" />
+              <AppBadge app={TELEGRAM_APP_ID} size="lg" />
             </span>
-            <div className="dm-work-main">
-              <strong className="dm-work-title">Telegram · {labelOf(c.bot, bots, t)}</strong>
-              <span className="dm-work-sub">
+            <div className="dm-connector-copy">
+              <span className="dm-work-title" dir="auto">
+                Telegram · {botName}
+              </span>
+              <span className="dm-connector-desc" dir="auto">
                 {[
                   c.botUsername && `@${c.botUsername}`,
                   c.chatTitle || c.linkedAccountLabel,
@@ -99,48 +131,53 @@ export function TelegramChannelSection({
                   .join(" · ")}
               </span>
             </div>
-            <button
-              className="dm-pill-btn"
-              type="button"
-              disabled={disabled || !c.enabled}
-              onClick={() => onStart(c.bot, c.status === "connected" ? "configure" : "resume")}
-            >
-              {c.status === "connected" ? t("Configure") : t("Continue Setup")}
-            </button>
-            <button
-              className="dm-switch"
-              type="button"
-              role="switch"
-              aria-checked={c.enabled}
-              aria-label={t("Telegram for {name}", { name: labelOf(c.bot, bots, t) })}
-              disabled={disabled}
-              onClick={() => void toggle(c)}
-            >
-              <span className="dm-switch-thumb" />
-            </button>
-          </div>
-        ))}
-        {next ? (
-          <div className="dm-drawer-routine-row dm-tg-row" data-bot={next.id}>
-            <span className="dm-drawer-glyph" aria-hidden="true">
-              <DrawerIcon icon="telegram" />
-            </span>
-            <div className="dm-work-main">
-              <strong className="dm-work-title">Telegram</strong>
-              <span className="dm-work-sub">{mode !== "agent" ? t("Unavailable") : botTitleOf(next, t)}</span>
+            <div className="dm-connector-actions">
+              <button
+                className="dm-connect-subbtn"
+                type="button"
+                disabled={disabled || !c.enabled}
+                onClick={() => onStart(c.bot, c.status === "connected" ? "configure" : "resume")}
+              >
+                {c.status === "connected" ? t("Configure") : t("Continue Setup")}
+              </button>
+              <button
+                className="dm-connect-pill"
+                type="button"
+                role="switch"
+                data-connected={c.enabled || undefined}
+                aria-checked={c.enabled}
+                aria-label={t("Telegram for {name}", { name: botName })}
+                disabled={disabled}
+                onClick={() => void toggle(c)}
+              >
+                {c.enabled ? t("Connected") : t("Connect")}
+              </button>
             </div>
-            <button type="button" className="dm-pill-btn" disabled={disabled} onClick={() => onStart(next.id, "start")}>
-              {rows.length ? t("New Bot") : t("Connect")}
-            </button>
           </div>
-        ) : null}
-        {error ? (
-          <p role="alert" className="dm-alert">
-            {t("Couldn’t update channel. Try again.")}
-          </p>
-        ) : null}
-      </div>
-    </section>
+        );
+      })}
+      {showNext && next ? (
+        <div className="dm-connector-card dm-tg-row" data-bot={next.id}>
+          <span className="dm-drawer-glyph" aria-hidden="true">
+            <AppBadge app={TELEGRAM_APP_ID} size="lg" />
+          </span>
+          <div className="dm-connector-copy">
+            <span className="dm-work-title">Telegram</span>
+            <span className="dm-connector-desc" dir="auto">
+              {mode !== "agent" ? t("Unavailable") : rows.length ? botTitleOf(next, t) : t("Message your Bot in Telegram")}
+            </span>
+          </div>
+          <button type="button" className="dm-connect-pill" disabled={disabled} onClick={() => onStart(next.id, "start")}>
+            {rows.length ? t("New Bot") : t("Connect")}
+          </button>
+        </div>
+      ) : null}
+      {error ? (
+        <p role="alert" className="dm-alert dm-connectors-span">
+          {t("Couldn’t update channel. Try again.")}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

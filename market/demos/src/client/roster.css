@@ -58,13 +58,19 @@
   }
   .dm-dock .dm-dock-iconbtn svg { width:18px; height:18px; }
   .dm-dock .dm-dock-iconbtn:hover { background:var(--ui-hover); color:var(--ui-ink); }
-  .dm-dock .dm-dock-foot { padding-bottom:16px; }
-  .dm-dock-foot .dm-dock-iconbtn {
-    width:auto;
-    padding:0 14px 0 11px;
-    height:38px;
-    font-weight:500;
+  .dm-dock .dm-dock-foot { justify-content:flex-start; padding-bottom:16px; }
+  .dm-dock .dm-dock-foot .dm-dock-iconbtn {
+    width:36px;
+    height:36px;
+    padding:0;
+    border:0;
+    box-shadow:none;
+    background:transparent;
+    border-radius:10px;
+    color:var(--ui-ink);
   }
+  .dm-dock .dm-dock-foot .dm-dock-iconbtn svg { width:20px; height:20px; }
+  .dm-dock .dm-dock-foot .dm-dock-iconbtn:hover { background:var(--ui-hover); color:var(--ui-ink); }
   .dm-dock .dm-dock-tile {
     width:100%;
     min-width:0;
@@ -154,8 +160,8 @@
     .dm-dock-pins .dm-dock-avatar,.dm-dock-pins .dm-dock-bot-svg { width:36px; height:36px; }
     .dm-dock-pins .dm-dock-pin-badge { width:16px; height:16px; }
     .dm-dock .dm-dock-foot { justify-content:center; }
-    .dm-dock .dm-dock-tools .dm-dock-iconbtn,
-    .dm-dock .dm-dock-foot .dm-dock-iconbtn { width:44px; height:36px; padding:0; box-shadow:none; border:none; background:transparent; border-radius:12px; }
+    .dm-dock .dm-dock-tools .dm-dock-iconbtn { width:44px; height:36px; padding:0; box-shadow:none; border:none; background:transparent; border-radius:12px; }
+    .dm-dock .dm-dock-foot .dm-dock-iconbtn { width:36px; height:36px; padding:0; box-shadow:none; border:0; background:transparent; border-radius:10px; }
     .dm-dock .dm-dock-iconbtn:hover { background:var(--ui-hover); }
     .dm-dock .dm-dock-heading[aria-expanded="false"] + .dm-dock-members { display:flex; }
   }
@@ -539,4 +545,11 @@
 
 .dm-connectors-search {
   width: 100%;
+}
+
+@media (pointer: coarse) {
+  .dm-dock .dm-dock-foot .dm-dock-iconbtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

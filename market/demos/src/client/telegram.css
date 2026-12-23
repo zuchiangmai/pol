@@ -10,7 +10,6 @@
 .dm-tg-card .dm-tg-hint { margin-top:-6px; }
 .dm-tg-peer { width:36px; height:36px; }
 .dm-tg-card .ui-connection-icon svg { width:23px; height:23px; }
-.dm-tg-row { flex-wrap:wrap; }
-.dm-tg-row .dm-work-main { min-width:96px; }
+.dm-tg-group { display:contents; }
 .dm-tg-card .ui-gen-actions [data-generated-primary] { order:2; }
 .dm-tg-card .ui-gen-actions .dm-tg-danger { margin-inline-end:auto; order:-1; color:var(--ui-danger); }
