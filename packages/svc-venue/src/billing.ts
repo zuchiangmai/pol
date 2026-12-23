@@ -68,6 +68,12 @@ export function cityArchiveWork(
   };
 }
 
+export class VenueUnansweredError extends Error {
+  constructor() {
+    super("This venue request has already been submitted.");
+  }
+}
+
 export function venueAttempt(work: VenueWork | undefined, purpose: string, step: string): AiBilling {
   if (!work) throw new Error("Venue processing requires a known billing account.");
   const { ledger, payer, task, accounts, microsPerMillionTokens } = work;
@@ -78,7 +84,8 @@ export function venueAttempt(work: VenueWork | undefined, purpose: string, step:
       const page = ledger.history(account, { task, before, limit: 100 });
       for (const item of page.items) {
         if (item.service !== "venue" || item.step !== step) continue;
-        if (item.state !== "void") throw new Error("This venue request has already been submitted.");
+        if (item.state === "held") throw new Error("This venue request has already been submitted.");
+        if (item.state !== "void") throw new VenueUnansweredError();
         retry = true;
       }
       before = page.next;

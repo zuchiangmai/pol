@@ -153,6 +153,13 @@ export function translationRequest(
   };
 }
 
+export function secondLineRequest(line: TranscriptSeg, lang: string, terms: readonly string[] = []): RoutedChatRequest {
+  const request = translationRequest([line], lang, terms, true);
+  const label = languageLabel(lang);
+  const ask = `The segment above is not in ${label} yet. Write its text in ${label}. Do not return the source text or any other language.`;
+  return { ...request, slot: "main", messages: [...request.messages, { role: "user", content: ask }] };
+}
+
 export async function readCaptionSource(
   city: string,
   take: ActiveRecord<TakeBody>,

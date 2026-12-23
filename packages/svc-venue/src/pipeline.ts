@@ -41,12 +41,13 @@ import {
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
 import { reconcileArchiveEditions, selectRecords, venueSourcesPublic } from "./archive-editions.ts";
-import { chatStep, VenueTruncatedError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
+import { chatStep, VenueTruncatedError, VenueUnansweredError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import {
   articleLineHashes,
   captionSegmentHashes,
   dedupeByHash,
   packTranslationBatches,
+  secondLineRequest,
   translationRequest,
   validCaptionSourceSegs,
 } from "./captions.ts";
@@ -652,6 +653,14 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             await bisect();
             return;
           }
+          const askAgain = async (): Promise<boolean> => {
+            const [line] = batch;
+            if (!opts.article || batch.length !== 1 || !line) return false;
+            const ans = await venueChat(hub, work, "translate", secondLineRequest(line, targetLang, opts.terms));
+            const validated = parseBatch(batch, ans.text);
+            if (validated) persistBatch(validated);
+            return validated !== undefined;
+          };
           try {
             const ans = await venueChat(hub, work, "translate", request);
             const validated = parseBatch(batch, ans.text);
@@ -664,16 +673,19 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
               await bisect();
               return;
             }
+            if (await askAgain()) return;
             singleParseFailures += 1;
             if (singleParseFailures >= 3 && persistedCount === 0) {
               throw new Error("The venue response was incomplete.");
             }
           } catch (err) {
-            if (err instanceof VenueTruncatedError && batch.length > 1) {
+            const unanswered = opts.article === true && err instanceof VenueUnansweredError;
+            if ((err instanceof VenueTruncatedError || unanswered) && batch.length > 1) {
               work.store.markStepSplit(work.task, step);
               await bisect();
               return;
             }
+            if (unanswered && (await askAgain())) return;
             throw err;
           }
         };
