@@ -58,6 +58,14 @@ const LEADING_PATH = /^[\w@.\-/]*/;
 const URL_FIELDS = new Set(["href", "pathname"]);
 const DECLARES = new Set(["const", "let", "var"]);
 const WALKS = new Set(["map", "flatMap", "forEach", "filter", "some", "every"]);
+const LOOKS = new Set([...WALKS, "length", "includes", "indexOf", "join", "at", "slice", "entries", "find", "reduce"]);
+const MODIFIERS = new Set(["async", "default", "function", ...DECLARES]);
+const CONTROLS = new Set(["if", "while", "for", "with"]);
+const STATEMENTS = new Set([...CONTROLS, "switch", "catch"]);
+const GLOB_PLUGIN = "viteImportGlobPlugin";
+const LISTERS = new Set(["readdirSync", "readdir", "opendirSync", "opendir"]);
+const CHANGES = new Set(["concat", "replace", "replaceAll", "slice", "substring", "split"]);
+const SHELL_PATH = /(?:^|[\s"'=(])((?:\.\/)?(?:apps|packages|market|vendor|scripts|deploy|docs|vectors|\.github|\.agents)\/[\w@.\-/]+)/g;
 const RUNNERS = new Set([
   "spawn",
   "spawnSync",
@@ -88,6 +96,8 @@ export function tokenize(text: string, start = 0, inHole = false): { readonly to
   const tokens: Token[] = [];
   const lex = new RegExp(LEX);
   lex.lastIndex = start;
+  const controls: boolean[] = [];
+  let afterControl = false;
   let depth = 0;
   for (let m = lex.exec(text); m; m = lex.exec(text)) {
     const v = m[0];
@@ -96,7 +106,11 @@ export function tokenize(text: string, start = 0, inHole = false): { readonly to
     if (v.startsWith("//") || v.startsWith("/*")) continue;
     if (v === "/") {
       const prev = tokens.at(-1);
-      const starts = !prev || (prev.kind === "mark" ? REGEX_BEFORE.test(prev.value) : prev.kind === "word" && REGEX_WORDS.has(prev.value));
+      const starts =
+        !prev ||
+        (prev.kind === "mark"
+          ? REGEX_BEFORE.test(prev.value) || (prev.value === ")" && afterControl)
+          : prev.kind === "word" && REGEX_WORDS.has(prev.value));
       if (starts) {
         REGEX_BODY.lastIndex = m.index;
         const body = REGEX_BODY.exec(text);
@@ -145,6 +159,8 @@ export function tokenize(text: string, start = 0, inHole = false): { readonly to
         depth--;
       }
     }
+    if (v === "(") controls.push(CONTROLS.has(tokens.at(-1)?.value ?? ""));
+    else if (v === ")") afterControl = controls.pop() ?? false;
     const word = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
     tokens.push({ kind: word ? "word" : "mark", value: v });
   }
@@ -161,6 +177,7 @@ class Reader {
   private readonly openOf: Int32Array;
   private readonly bounds: Bound[] = [];
   private readonly mains: (readonly [number, number])[] = [];
+  private readonly inHoles = new Set<string>();
 
   private readonly tokens: readonly Token[];
   private readonly file: string;
@@ -182,6 +199,13 @@ class Reader {
       this.openOf[i] = stack.at(-1) ?? -1;
       if (OPENERS.has(v)) stack.push(i);
     }
+    const note = (hole: readonly Token[]): void => {
+      for (const t of hole) {
+        if (t.kind === "word") this.inHoles.add(t.value);
+        for (const inner of t.holes ?? []) note(inner);
+      }
+    };
+    for (const t of tokens) for (const hole of t.holes ?? []) note(hole);
   }
 
   private mark(i: number): string {
@@ -317,6 +341,9 @@ class Reader {
     if (this.cwd && w === "process" && this.mark(i + 1) === "." && this.word(i + 2) === "cwd" && this.mark(i + 3) === "(") {
       return { val: { s: HOME, open: false }, next: this.close(i + 3) + 1 };
     }
+    if (this.cwd && w === "process" && this.word(i + 2) === "env" && (this.word(i + 4) === "PWD" || this.word(i + 4) === "INIT_CWD")) {
+      return { val: { s: HOME, open: false }, next: i + 5 };
+    }
     if (PATH_OBJECTS.has(w) && this.mark(i + 1) === "." && this.mark(i + 3) === "(") return this.primary(i + 2);
     if (JOINS.has(w) && this.mark(i + 1) === "(") return { val: this.joined(i + 1, w === "resolve"), next: this.close(i + 1) + 1 };
     if ((SAME.has(w) || w === "dirname") && this.mark(i + 1) === "(") {
@@ -364,9 +391,53 @@ class Reader {
         const after = got ? this.mark(got.next) : "";
         const ended =
           got !== undefined && (after === ";" || after === "," || after === "}" || got.next >= this.tokens.length || after === "");
-        this.bounds.push({ name: this.word(i + 1), from: i, to: this.blockEnd(i), val: ended && got?.val ? got.val : undefined });
+        const kept = this.word(i) === "const" || !Reader.anchored(got?.val) || !this.changed(this.word(i + 1), i + 2, this.blockEnd(i));
+        const val = kept ? (ended ? got?.val : undefined) : { s: HOME, open: true };
+        this.bounds.push({ name: this.word(i + 1), from: i, to: this.blockEnd(i), val });
       }
     }
+  }
+
+  private assigned(i: number): boolean {
+    const [a, b, c] = [this.mark(i + 1), this.mark(i + 2), this.mark(i + 3)];
+    if (a === "=") return b !== "=";
+    return "+-*/%|&?".includes(a || " ") && (b === "=" || (b === a && (c === "=" || a === "+" || a === "-")));
+  }
+
+  private changed(name: string, from: number, to: number): boolean {
+    for (let j = from; j <= to; j++) if (this.word(j) === name && this.mark(j - 1) !== "." && this.assigned(j)) return true;
+    return false;
+  }
+
+  private hidden(name: number): boolean {
+    let k = name - 1;
+    while (MODIFIERS.has(this.word(k))) k--;
+    return this.word(k) !== "export";
+  }
+
+  private rebound(name: string, from: number, to: number): boolean {
+    for (let j = from; j <= to; j++) {
+      if (this.word(j) !== name || this.mark(j - 1) === ".") continue;
+      if (DECLARES.has(this.word(j - 1)) || this.assigned(j)) return true;
+      for (let open = this.openOf[j] ?? -1; open >= from; open = this.openOf[open] ?? -1) {
+        if (DECLARES.has(this.word(open - 1))) return true;
+        const after = this.mark(this.close(open) + 1);
+        if (this.mark(open) !== "(" || STATEMENTS.has(this.word(open - 1))) continue;
+        const signature = this.word(open - 1) === "" || this.word(open - 2) === "function";
+        if (after === "=>" || after === "{" || (after === ":" && signature)) return true;
+      }
+    }
+    return false;
+  }
+
+  private fixed(name: string, declared: number): boolean {
+    if (!this.hidden(declared) || this.inHoles.has(name)) return false;
+    return this.tokens.every((_, j) => {
+      if (this.word(j) !== name || j === declared || this.mark(j - 1) === ".") return true;
+      if (this.word(j - 1) === "of" || this.mark(j - 1) === "...") return true;
+      if (this.mark(j + 1) === ".") return LOOKS.has(this.word(j + 2));
+      return this.mark(j - 1) === "(" && this.word(j - 2) === "each";
+    });
   }
 
   private equals(i: number): number {
@@ -390,12 +461,14 @@ class Reader {
   }
 
   private workdir(i: number): boolean {
-    const named =
-      this.mark(i - 1) === ":" ? this.word(i - 2) : this.mark(i - 1) === "=" && this.mark(i - 3) === ":" ? this.word(i - 4) : "";
+    const isDefault = this.mark(i - 1) === "=" && this.mark(i - 3) === ":";
+    const named = isDefault ? this.word(i - 4) : this.mark(i - 1) === ":" ? this.word(i - 2) : "";
     if (named !== "cwd" && named !== "root") return false;
     let open = this.openOf[i] ?? -1;
     while (open >= 0 && this.mark(open) !== "(") open = this.openOf[open] ?? -1;
-    return open < 0 || !TREE_TOOLS.has(this.tokens[open + 1]?.kind === "text" ? (this.tokens[open + 1]?.value ?? "") : "");
+    if (named === "root" && !isDefault) return this.word(open - 1) === GLOB_PLUGIN;
+    const command = this.tokens[open + 1];
+    return open < 0 || !TREE_TOOLS.has(command?.kind === "text" ? (command.value.trim().split(/\s/)[0] ?? "") : "");
   }
 
   private listOf(from: number, to: number): readonly string[] | undefined {
@@ -406,7 +479,7 @@ class Reader {
     }
     if (end - from !== 1 || this.word(from) === "") return undefined;
     const bound = this.lookup(this.word(from), from);
-    if (!bound || this.word(bound.from) !== "const") return undefined;
+    if (!bound || this.word(bound.from) !== "const" || !this.fixed(this.word(from), bound.from + 1)) return undefined;
     const eq = this.equals(bound.from + 2);
     let stop = eq + 1;
     while (stop < this.tokens.length && this.mark(stop) !== ";" && this.mark(stop) !== ",")
@@ -439,7 +512,7 @@ class Reader {
 
   private calledWith(open: number, name: number, depth: number): readonly string[] | undefined {
     const at = this.word(name);
-    if (at === "" || this.word(name - 2) === "export") return undefined;
+    if (at === "" || !this.hidden(name) || this.inHoles.has(at)) return undefined;
     const found: string[] = [];
     for (let j = 0; j < this.tokens.length; j++) {
       if (this.word(j) !== at || j === name || this.mark(j - 1) === ".") continue;
@@ -450,7 +523,7 @@ class Reader {
       if (!values) return undefined;
       found.push(...values);
     }
-    return this.mark(open) === "(" ? found : undefined;
+    return this.mark(open) === "(" && found.length > 0 ? found : undefined;
   }
 
   private choices(name: string, at: number, depth = 0): readonly string[] | undefined {
@@ -459,6 +532,7 @@ class Reader {
       if (this.word(k) !== name) continue;
       const open = this.openOf[k] ?? -1;
       if (this.mark(open) !== "(" || at > this.bodyEnd(open)) continue;
+      if (this.inHoles.has(name) || this.rebound(name, this.close(open) + 1, this.bodyEnd(open))) return undefined;
       if (DECLARES.has(this.word(k - 1)) && this.word(k + 1) === "of") return this.listOf(k + 2, this.close(open));
       if (k !== open + 1 || at < this.close(open) || (this.mark(k + 1) !== ":" && this.mark(k + 1) !== ")" && this.mark(k + 1) !== ","))
         continue;
@@ -479,6 +553,7 @@ class Reader {
       if (!t) continue;
       if (t.kind === "text") {
         if (t.value !== "") this.texts.push(t.value);
+        if (/\s/.test(t.value)) for (const m of t.value.matchAll(SHELL_PATH)) this.texts.push(m[1] ?? "");
         continue;
       }
       if (t.kind === "template") {
@@ -508,13 +583,17 @@ class Reader {
         continue;
       }
       if (this.mark(i + 1) === ":" && this.mark(i - 1) !== "?" && !this.lookup(t.value, i)?.val) continue;
+      const listed = LISTERS.has(t.value) && this.mark(i + 1) === "(" ? this.tokens[i + 2] : undefined;
+      if (listed?.kind === "text") this.texts.push(`${listed.value}/`);
       const got = this.value(i);
       const place = got ? Reader.anchored(got.val) : undefined;
       if (got && place) {
         const isKey = this.mark(i + 1) === ":" && (this.mark(i - 1) === "{" || this.mark(i - 1) === ",");
         const field = this.mark(got.next) === "." && got.next === i + 1;
         const compared = COMPARES.has(this.callee(i));
-        if (!isKey && !field && !compared && !this.declared(i)) this.add(i, place);
+        const changes = this.mark(got.next) === "." && CHANGES.has(this.word(got.next + 1)) && this.mark(got.next + 2) === "(";
+        if (changes) this.add(i, { s: HOME, open: true });
+        else if (!isKey && !field && !compared && !this.declared(i)) this.add(i, place);
         if (place.open) {
           for (let k = i + 1; k < got.next; k++) {
             const inner = this.mark(k) === "," ? this.value(k + 1) : undefined;
@@ -570,6 +649,7 @@ export function scanPaths(source: string | readonly Token[], file: string, optio
     if (t.kind !== "word" || !RUNNERS.has(t.value)) return false;
     const next = tokens[i + 1];
     const before = tokens[i - 1];
+    if (before?.value === "(" && tokens[i - 2]?.value === "promisify") return true;
     return next?.kind === "mark" && next.value === "(" && !(t.value === "exec" && before?.value === ".");
   });
   return { uses: reader.uses, texts: reader.texts, runs };

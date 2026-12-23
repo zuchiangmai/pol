@@ -34,7 +34,11 @@ const NOTE_RE = /(?:\.md|\/LICENSE[^/]*)$/;
 const TOP_PATH = /^(?:\.\/)?(?:apps|packages|market|vendor|scripts|deploy|docs|vectors|\.github|\.agents)\//;
 const PLAIN_PATH = /^[\w@.\-/*[\]{},+]+$/;
 const ANCHOR = /import\.meta\.(?:dirname|filename|url|glob)|__dirname|__filename/;
-const TOOL_ANCHOR = /process\.cwd\s*\(|["'`](?:\.\/)?(?:apps|packages|market|vendor|scripts|deploy|docs|vectors|\.github|\.agents)\//;
+const TOOL_ANCHOR =
+  /process\.(?:cwd\s*\(|env\.(?:PWD|INIT_CWD))|\b(?:readdir|opendir)(?:Sync)?\s*\(\s*["'`]|["'`](?:\.\/)?(?:apps|packages|market|vendor|scripts|deploy|docs|vectors|\.github|\.agents)\//;
+const META_VALUE = /=\s*import\.meta\s*[;,\n)]/;
+const CONFIG_RE = /\.(?:ya?ml|json)$/;
+const CONFIG_NAME = /(?<![\w@/-])(@pol(?:-market)?\/[a-z0-9-]+)/g;
 const WORKSPACE_NAME = /["'`](@pol(?:-market)?\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)["'`]/g;
 const DYNAMIC = /(?<![.\w$])import\s*\(\s*(?!["'\s])/;
 const SPECIFIER =
@@ -53,6 +57,7 @@ export function packageNameOfSpecifier(specifier: string): string | undefined {
 export interface ModuleScan {
   readonly specifiers: readonly string[];
   readonly computed: boolean;
+  readonly prefixes: readonly string[];
   readonly globs: readonly string[];
 }
 
@@ -67,14 +72,15 @@ function closing(tokens: readonly Token[], open: number): number {
   return tokens.length;
 }
 
-function computesImport(tokens: readonly Token[]): boolean {
+function computedImports(tokens: readonly Token[]): readonly string[] {
   const mark = (i: number): string => (tokens[i]?.kind === "mark" ? (tokens[i]?.value ?? "") : "");
-  return tokens.some((t, i) => {
-    if (t.kind === "template") return (t.holes ?? []).some(computesImport);
+  return tokens.flatMap((t, i) => {
+    if (t.kind === "template") return (t.holes ?? []).flatMap(computedImports);
     if (t.kind !== "word" || t.value !== "import" || mark(i + 1) !== "(" || mark(i - 1) === "." || tokens[i + 2]?.kind === "text")
-      return false;
+      return [];
     const after = closing(tokens, i + 1) + 1;
-    return mark(after) !== "{" && !(mark(after) === ":" && (mark(i + 3) === ":" || mark(i + 3) === "?"));
+    if (mark(after) === "{" || (mark(after) === ":" && (mark(i + 3) === ":" || mark(i + 3) === "?"))) return [];
+    return [tokens[i + 2]?.kind === "template" ? (tokens[i + 2]?.pieces?.[0] ?? "") : ""];
   });
 }
 
@@ -96,9 +102,11 @@ export function scanModule(text: string, tokens: () => readonly Token[] = () => 
     const spec = m[4] ?? "";
     if (!spec.includes("${")) specifiers.add(spec);
   }
+  const prefixes = DYNAMIC.test(text) ? computedImports(tokens()) : [];
   return {
     specifiers: [...specifiers],
-    computed: DYNAMIC.test(text) && computesImport(tokens()),
+    computed: prefixes.length > 0,
+    prefixes: prefixes.filter((prefix) => prefix !== ""),
     globs: text.includes("import.meta.glob") ? globsIn(tokens()) : [],
   };
 }
@@ -169,6 +177,7 @@ export class TestInputs {
   private readonly pkgByName = new Map<string, Pkg>();
   private readonly pkgByDir = new Map<string, Pkg>();
   private readonly dirs = new Set<string>([""]);
+  private readonly topFiles: ReadonlySet<string>;
   private readonly ids = new Map<string, number>();
   private readonly keys: string[] = [];
   private readonly hashes: (string | undefined)[] = [];
@@ -184,6 +193,9 @@ export class TestInputs {
     for (const path of repo.sorted) {
       for (let dir = posix.dirname(path); dir !== "." && !this.dirs.has(dir); dir = posix.dirname(dir)) this.dirs.add(dir);
     }
+    this.topFiles = new Set(
+      repo.sorted.filter((path) => !path.includes("/") && path !== LOCKFILE && !(RUNNER_FILES as readonly string[]).includes(path)),
+    );
     const pkgs: Pkg[] = [];
     for (const path of repo.sorted) {
       if (!path.endsWith("/package.json")) continue;
@@ -270,7 +282,7 @@ export class TestInputs {
     else if (kind === "file" || kind === "text") hash = this.repo.files.get(at) ?? "missing";
     else if (kind === "names") hash = sha256(JSON.stringify(namesOf(this.pkgByDir.get(at)?.manifest ?? {})));
     else if (kind === "manifest") hash = sha256(withoutVersion(this.pkgByDir.get(at)?.manifest ?? {}));
-    else if (kind !== "run" && kind !== "code" && kind !== "absent") hash = this.hashList(this.filesOf(key));
+    else if (kind !== "run" && kind !== "code") hash = this.hashList(this.filesOf(key));
     this.hashes[id] = hash;
     return hash;
   }
@@ -283,6 +295,8 @@ export class TestInputs {
     const at = key.slice(kind.length + 1);
     const out = new Set<string>();
     if (kind === "file" && CODE_RE.test(at) && this.repo.files.has(at)) this.moduleEdges(at, out);
+    else if (kind === "text") this.configEdges([at], out);
+    else if (kind === "assets") this.configEdges(this.filesOf(key), out);
     else if (kind === "run") {
       out.add(`file:${at}`);
       this.pathEdges(at, true, out);
@@ -347,7 +361,7 @@ export class TestInputs {
   }
 
   private moduleEdges(path: string, out: Set<string>): void {
-    const { computed, globs } = this.moduleOf(path);
+    const { computed, prefixes, globs } = this.moduleOf(path);
     const owner = this.ownerOf(path);
     if (owner) {
       out.add(`assets:${owner.dir}`);
@@ -357,6 +371,10 @@ export class TestInputs {
     this.importEdges(path, out);
     if (computed && (owner || !this.pathsOf(path, true).uses.some((use) => use.path !== path))) {
       out.add(`code:${owner ? owner.dir : posix.dirname(path)}`);
+    }
+    for (const prefix of prefixes) {
+      if (!prefix.startsWith(".")) for (const pkg of this.pkgs) if (`${pkg.name}/`.startsWith(prefix)) this.built(pkg, out);
+      if (prefix.startsWith(".")) out.add(`code:${posix.dirname(posix.join(posix.dirname(path), `${prefix}x`))}`);
     }
     for (const pattern of globs) {
       const wild = pattern.search(/[*{[]/);
@@ -373,6 +391,16 @@ export class TestInputs {
     if (path === WORD_LOOKUP) out.add(`tree:${L10N}`);
     if (path === WORD_LOADER) this.appNames(out);
     this.pathEdges(path, false, out);
+  }
+
+  private configEdges(paths: readonly string[], out: Set<string>): void {
+    for (const path of paths) {
+      if (!CONFIG_RE.test(path) || path.endsWith("package.json") || path === LOCKFILE || !this.repo.files.has(path)) continue;
+      for (const m of this.repo.text(path).matchAll(CONFIG_NAME)) {
+        const pkg = this.pkgByName.get(m[1] ?? "");
+        if (pkg) this.built(pkg, out);
+      }
+    }
   }
 
   private importEdges(path: string, out: Set<string>): void {
@@ -429,15 +457,6 @@ export class TestInputs {
     return scan;
   }
 
-  private literalsNear(path: string, scan: PathScan): ReadonlySet<string> {
-    const out = new Set(scan.texts);
-    for (const spec of this.moduleOf(path).specifiers) {
-      const file = this.resolveFile(path, spec);
-      if (file && CODE_RE.test(file)) for (const t of this.tokensOf(file)) if (t.kind === "text") out.add(t.value);
-    }
-    return out;
-  }
-
   private pathEdges(path: string, main: boolean, out: Set<string>): void {
     if (path === WORD_PACKER && !main) {
       out.add(`tree:${L10N}`);
@@ -447,44 +466,43 @@ export class TestInputs {
     const owner = this.ownerOf(path);
     const tool = this.isTool(path, owner);
     const text = this.repo.text(path);
-    if (!ANCHOR.test(text) && !(tool && TOOL_ANCHOR.test(text))) return;
+    if (META_VALUE.test(text)) out.add("tree:");
+    if (!ANCHOR.test(text) && !(tool && (TOOL_ANCHOR.test(text) || this.namesTopFile(text)))) return;
     const scan = this.pathsOf(path, tool);
     const runs = scan.runs || this.moduleOf(path).computed;
     const groups = path === MARKET_BUILDER;
     for (const use of scan.uses) {
       if (use.main !== main || (groups && use.path === "market" && !main)) continue;
       if (use.cwd && use.path === "") continue;
-      if (use.open && use.names && (GROUPS as readonly string[]).includes(use.path)) {
-        const named = [...this.literalsNear(path, scan)].filter((t) => this.pkgByDir.has(`${use.path}/${t}`));
-        if (named.length > 0) {
-          for (const name of named) this.target(`${use.path}/${name}`, runs, out);
-          continue;
-        }
-      }
       this.target(use.path, runs, out);
     }
     if (!tool || main) return;
     for (const raw of scan.texts) {
+      if (this.topFiles.has(raw)) out.add(`text:${raw}`);
       if (!TOP_PATH.test(raw) || !PLAIN_PATH.test(raw)) continue;
       const clean = posix.normalize(raw);
       const wild = clean.search(/[*{[]/);
-      if (wild < 0) this.target(clean.replace(/\/$/, ""), runs, out, !runs);
+      if (wild < 0) this.target(clean.replace(/\/$/, ""), runs, out);
       else this.target(clean.slice(0, Math.max(0, clean.lastIndexOf("/", wild))), runs, out);
     }
   }
 
-  private target(path: string, runs: boolean, out: Set<string>, textOnly = false): void {
+  private namesTopFile(text: string): boolean {
+    for (const m of text.matchAll(/["'`]([\w.-]+\.[\w]+)["'`]/g)) if (this.topFiles.has(m[1] ?? "")) return true;
+    return false;
+  }
+
+  private target(path: string, runs: boolean, out: Set<string>): void {
     if (path.split("/").includes("node_modules")) return;
     if (this.repo.files.has(path)) {
       if (WORD_TABLE.test(path)) out.add(`tree:${L10N}`);
-      else out.add(CODE_RE.test(path) && !textOnly ? `run:${path}` : `text:${path}`);
+      else out.add(CODE_RE.test(path) ? `run:${path}` : `text:${path}`);
     } else if (this.dirs.has(path)) {
       out.add(`tree:${path}`);
       if (runs) out.add(`code:${path}`);
     } else {
       const pkg = this.pkgByDir.get(/^(.*?)\/dist(?:\/|$)/.exec(path)?.[1] ?? "");
       if (pkg) this.built(pkg, out);
-      else out.add(`absent:${path}`);
     }
   }
 
