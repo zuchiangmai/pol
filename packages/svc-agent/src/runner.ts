@@ -1620,7 +1620,6 @@ export class AgentRunner {
     const fallbackConvId = job.conversationId !== undefined ? (job.conversationId as ConversationId) : undefined;
     const comp = this.resolveComputerContext(job);
     const cityPlugins = this.cityAllowedPlugins(job);
-    const resolvePreparedRecapDeck = () => this.active.get(job.id)?.preparedInputs?.recapDeck;
     return {
       ...(foreground &&
       ownerTurn?.source.directOwnerTurn &&
@@ -1704,9 +1703,6 @@ export class AgentRunner {
         this.touchJobActivity(job.id);
         signal?.throwIfAborted();
         return currentTurn?.preparedInputs;
-      },
-      get recapDeck() {
-        return resolvePreparedRecapDeck();
       },
       assertToolAllowed: (name) => {
         signal?.throwIfAborted();

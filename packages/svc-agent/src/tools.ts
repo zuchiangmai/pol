@@ -1563,7 +1563,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const source = ctx.store?.recap(ctx.jobId);
       let recapDeck = ctx.recapDeck;
       if (source?.presentationFile && !recapDeck && opts.getSandbox()) {
-        const prepared = await ctx.prepareComputer?.();
+        const prepared = await ctx.prepareComputer?.({ readOnly: true });
         recapDeck = prepared?.recapDeck ?? ctx.recapDeck;
       }
       const stagedEntry = !source && kind === "post_article" ? stagedRecapsByJob.get(ctx.jobId) : undefined;

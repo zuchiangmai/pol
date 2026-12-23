@@ -378,9 +378,10 @@ export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promis
       } catch (err) {
         if (err instanceof ChargedFailure) throw err;
         const payment = receipt();
-        if (payment) throw new ChargedFailure(err instanceof Error ? err : new Error(String(err)), payment);
-        if (accepted && err instanceof ProviderError) throw new ProviderError(err.provider, 502, "transcription status unknown");
-        throw err;
+        const failure =
+          accepted && err instanceof ProviderError ? new ProviderError(err.provider, 502, "transcription status unknown") : err;
+        if (payment) throw new ChargedFailure(failure instanceof Error ? failure : new Error(String(failure)), payment);
+        throw failure;
       }
     },
     (result) => {
