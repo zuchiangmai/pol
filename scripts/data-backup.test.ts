@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { openWorkflowStore } from "../vendor/dsh-kanban/index.js";
-import { backup, catalogFirst, copyData, push, restore, verify } from "./data-backup.ts";
+import { backup, catalogFirst, copyData, push, restore, takeDatabase, verify } from "./data-backup.ts";
 
 let tmp: string;
 let data: string;
@@ -412,4 +412,35 @@ test("*.owner.sqlite lock sentinels are skipped by copyData, backup, and verify 
     owner.close();
     live.close();
   }
+});
+
+test("takeDatabase retries transient SQLITE_BUSY locks and fails fast on genuine corruption", async () => {
+  const busyPath = join(data, "busy.sqlite");
+  const writer = new DatabaseSync(busyPath);
+  writer.exec("create table records (k integer primary key, v text) strict; insert into records (v) values ('before');");
+  writer.exec("BEGIN EXCLUSIVE; insert into records (v) values ('after');");
+  const dest = join(tmp, "busy-copy.sqlite");
+  writeFileSync(dest, "", { mode: 0o600 });
+  const release = setTimeout(() => {
+    writer.exec("COMMIT");
+  }, 120);
+  try {
+    await takeDatabase(busyPath, dest, { timeoutMs: 30, maxAttempts: 6, retryDelayMs: 25 });
+    expect(rows(dest)).toBe(2);
+    expect(statSync(dest).mode & 0o777).toBe(0o600);
+  } finally {
+    clearTimeout(release);
+    writer.close();
+  }
+
+  put("corrupt.sqlite", "not a sqlite database");
+  const started = Date.now();
+  await expect(
+    takeDatabase(join(data, "corrupt.sqlite"), join(tmp, "corrupt-copy.sqlite"), {
+      timeoutMs: 30,
+      maxAttempts: 6,
+      retryDelayMs: 500,
+    }),
+  ).rejects.toThrow(/file is not a database/);
+  expect(Date.now() - started).toBeLessThan(400);
 });
