@@ -107,6 +107,10 @@ function isObjectMap(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === "object" && !Array.isArray(x);
 }
 
+function isValueMap(x: unknown): x is ValueMap {
+  return isObjectMap(x);
+}
+
 const RECORDING_PREFIXES = new Set(
   "recording|录音|錄音|録音|녹음|aufnahme|grabación|enregistrement|gravação|аудиозапись|ghi âm|rekaman|रिकॉर्डिंग|เสียงที่อัด|အသံဖမ်းချက်|slides".split(
     "|",
@@ -907,6 +911,7 @@ async function reconcilePublicRecaps(
       const langCode = rec.body.lang.trim() === "" ? "" : translationLang(rec.body.lang.trim());
       const prev = editions.get(langCode);
       const byCity = rec.by === cityDid;
+      if (prev && !prev.generated && byCity && prev.record.body.file === rec.body.file) continue;
       const generated = byCity && isGenerated(rec.body, cityDid);
       if (prev && ((!prev.byCity && byCity) || (!prev.generated && generated))) continue;
       editions.set(langCode, { record: rec, manuscript: parsed.manuscript, byCity, generated });
@@ -1013,11 +1018,21 @@ async function reconcilePublicRecaps(
     fields,
     lineHashes,
   } of preparedRecaps) {
+    const workId32 = sha256Hex(workKey).slice(0, 32);
+    const deckId32 = deckRef ? sha256Hex(deckRef).slice(0, 32) : "";
+    const cityBaseKey = workKey.startsWith(`article:${cityDid}~`) ? workKey.slice(`article:${cityDid}~`.length) : "";
+    const editionKey = (lang: string): string =>
+      deckRef && !workName ? `${deckId32}-${lang}` : cityBaseKey ? `${cityBaseKey}:${lang}` : `${workId32}:${lang}`;
+    const isWritten = (lang: string): boolean => {
+      const edition = editions.get(lang);
+      if (!edition?.byCity) return edition !== undefined;
+      return sourceEntry.byCity && !edition.generated && edition.record.key !== editionKey(lang);
+    };
     const sourceManuscript = sourceEntry.manuscript;
     let zhHansManuscript: Manuscript | undefined =
       sourceLang === "zh-Hans"
         ? sourceManuscript
-        : !editions.get("zh-Hans")?.byCity
+        : isWritten("zh-Hans")
           ? editions.get("zh-Hans")?.manuscript
           : store.getArchiveEdition(`recap:${workKey}`, "zh-Hans")?.sourceHash === sourceHash
             ? editions.get("zh-Hans")?.manuscript
@@ -1105,15 +1120,22 @@ async function reconcilePublicRecaps(
     const sourceRecord = sourceEntry.record;
     const revision = corrections(sourceRecord.ref, (by) => by === sourceRecord.by, sourceRecord);
     const baseCredits = revision?.credits ?? archiveCreditsOf(sourceRecord.body);
-    const workId32 = sha256Hex(workKey).slice(0, 32);
-    const deckId32 = deckRef ? sha256Hex(deckRef).slice(0, 32) : "";
-    const cityBaseKey = workKey.startsWith(`article:${cityDid}~`) ? workKey.slice(`article:${cityDid}~`.length) : "";
 
     let hansRank: number | undefined;
     for (const targetLang of targetLangs) {
-      if (targetLang === sourceLang) continue;
       const existing = editions.get(targetLang);
-      if (existing && !existing.byCity) continue;
+      const artKey = editionKey(targetLang);
+      if (existing?.byCity && isWritten(targetLang)) {
+        const cover = group.find((rec) => rec.by === cityDid && rec.key === artKey);
+        const original: unknown = existing.record.body;
+        if (cover && cover.body.file !== existing.record.body.file && isValueMap(original)) {
+          const build = async () => {
+            await opts.putCityRecord(DeckArticles.type, artKey, original);
+          };
+          queue.push({ rank: RECAP_RANK.convert, build });
+        }
+      }
+      if (targetLang === sourceLang || isWritten(targetLang)) continue;
       const current = store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash;
       const stray = existing !== undefined && editionStrays(existing.manuscript, targetLang);
       if (existing && current && !stray) continue;
@@ -1144,8 +1166,6 @@ async function reconcilePublicRecaps(
         const cidStr = cid.toString();
         if (current && existing?.record.body.file === cidStr) return;
 
-        const artKey =
-          deckRef && !workName ? `${deckId32}-${targetLang}` : cityBaseKey ? `${cityBaseKey}:${targetLang}` : `${workId32}:${targetLang}`;
         const standalone = Boolean(workName) || !deckRef;
 
         let slidesVal: ValueMap | undefined;
@@ -1181,7 +1201,7 @@ async function reconcilePublicRecaps(
         const contributorVal = creatorListToValue(baseCredits.contributor);
         const roles: string[] = [];
         const converted = targetLang === "zh-Hant" || (targetLang === "zh-Hans" && sourceLang === "zh-Hant");
-        if (!converted || (!sourceLang.startsWith("zh") && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
+        if (!converted || (!sourceLang.startsWith("zh") && !isWritten("zh-Hans"))) roles.push("Translation");
         if (converted) roles.push("Script conversion");
         const artBody: ValueMap = {
           ...(deckRef ? { deck: deckRef } : {}),
