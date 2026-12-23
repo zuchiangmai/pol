@@ -317,3 +317,19 @@ test("the page and worker carry the same digests of the actual initial and city 
     );
   }
 });
+
+test("Chinese language packs emit one static l10n chunk each with zero opencc-js in browser bundles", () => {
+  const l10nFiles = listed().filter((p) => p.startsWith("/assets/l10n/") && p.endsWith(".js"));
+  for (const loc of ["zh-Hans", "zh-Hant", "zh-Hant-HK"]) {
+    const matches = l10nFiles.filter((p) => new RegExp(`^/assets/l10n/${loc}-[\\w-]{8}\\.js$`).test(p));
+    expect(matches, loc).toHaveLength(1);
+    expect(statSync(join(out, `.${matches[0]}`)).size, loc).toBeGreaterThan(10_000);
+  }
+  const openccModules = chunks.flatMap((chunk) => chunk.moduleIds).filter((id) => /opencc/i.test(id));
+  expect(openccModules).toEqual([]);
+  const hansInBoot = chunks
+    .filter((chunk) => bootFiles().has(`/${chunk.fileName}`))
+    .flatMap((chunk) => chunk.moduleIds)
+    .filter((id) => /[\\/]locale[\\/]l10n[\\/](?:hans|packs)[\\/]/.test(id));
+  expect(hansInBoot).toEqual([]);
+});

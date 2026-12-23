@@ -1,19 +1,19 @@
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { check as checkComments, listAt as commentsAt } from "./check-comments.ts";
+import { check as checkComments } from "./check-comments.ts";
 import { check as checkCommits, checkReleaseHygiene, messagesSince, releaseChangesSince } from "./check-commits.ts";
-import { check as checkDeps, listAt as depsAt, fixForProblem, rulesAt } from "./check-deps.ts";
+import { check as checkDeps, fixForProblem } from "./check-deps.ts";
 import { checkDocs, type DocProblem } from "./check-docs.ts";
 import { checkEntrypoints } from "./check-entrypoints.ts";
-import { check as checkExplicit, listAt as explicitAt } from "./check-explicit.ts";
+import { check as checkExplicit } from "./check-explicit.ts";
 import { check as checkFeatures } from "./check-features.ts";
-import { check as checkGarden, listAt as gardenAt } from "./check-garden.ts";
+import { check as checkGarden } from "./check-garden.ts";
 import { checkAllMarket } from "./check-market.ts";
 import { check as checkUi, listAt as uiAt } from "./check-ui.ts";
 import { checkWords } from "./check-words.ts";
 import { listCssAt } from "./css-audit.ts";
+import { lostProblem, lostSince } from "./words-live.ts";
 
 export interface GateResult {
   readonly name: string;
@@ -69,14 +69,12 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
         : { name, ok: false, lines: problems.map((p) => `BAD ${p}`) };
     }
     case "check:deps": {
-      const problems = checkDeps(root, depsAt(root, "origin/main"), false, rulesAt(root, "origin/main"));
+      const problems = checkDeps(root);
       if (problems.length === 0) {
         return {
           name,
           ok: true,
-          lines: [
-            "ok  each package lists what it imports, none imports another back, each imports what its kind may (scripts/check-deps-exempt.json lists what came before)",
-          ],
+          lines: ["ok  each package lists what it imports, none imports another back, each imports what its kind may"],
         };
       }
       const lines: string[] = [];
@@ -88,35 +86,35 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
       return { name, ok: false, lines };
     }
     case "check:explicit": {
-      const problems = checkExplicit(root, explicitAt(root, "origin/main"));
+      const problems = checkExplicit(root);
       return problems.length === 0
-        ? { name, ok: true, lines: ["ok  explicitness rules hold (scripts/check-explicit-exempt.json ratchets legacy debt)"] }
+        ? { name, ok: true, lines: ["ok  explicitness rules hold"] }
         : { name, ok: false, lines: problems.map((p) => `BAD ${p}`) };
     }
     case "check:comments": {
-      const problems = checkComments(root, commentsAt(root, "origin/main"));
+      const problems = checkComments(root);
       return problems.length === 0
         ? {
             name,
             ok: true,
-            lines: ["ok  zero implementation or internal comments (scripts/check-comments-exempt.json ratchets legacy comments downward)"],
+            lines: ["ok  zero implementation or internal comments"],
           }
         : { name, ok: false, lines: problems.map((p) => `BAD ${p}`) };
     }
     case "check:garden": {
-      const problems = checkGarden(root, gardenAt(root, "origin/main"));
+      const problems = checkGarden(root);
       return problems.length === 0
         ? {
             name,
             ok: true,
-            lines: ["ok  codebase garden is pruned (scripts/check-garden-exempt.json ratchets legacy dead code downward)"],
+            lines: ["ok  codebase garden is pruned"],
           }
         : { name, ok: false, lines: problems.map((p) => `BAD ${p}`) };
     }
     case "check:features": {
-      const problems = checkFeatures(root, false);
+      const problems = checkFeatures(root);
       return problems.length === 0
-        ? { name, ok: true, lines: ["ok  docs/feature-map.json matches all shell routes and workshop apps"] }
+        ? { name, ok: true, lines: ["ok  all shell routes and workshop apps are registered cleanly"] }
         : { name, ok: false, lines: problems.map((p) => `BAD ${p}`) };
     }
     case "check:docs": {
@@ -136,13 +134,12 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
         : { name, ok: false, lines: problems.map((p) => `BAD ${p}`) };
     }
     case "check:words": {
-      const exempt = JSON.parse(readFileSync(join(root, "scripts/check-words-exempt.json"), "utf8")) as string[];
-      const problems = checkWords(root, exempt);
+      const problems = [...checkWords(root), ...lostSince(root, "origin/main").map(lostProblem)];
       return problems.length === 0
         ? {
             name,
             ok: true,
-            lines: ["ok  the code says its sentences in English (scripts/check-words-exempt.json lists the files not yet moved)"],
+            lines: ["ok  the code says its sentences in English and all hans/*.json domains are sorted"],
           }
         : { name, ok: false, lines: problems };
     }

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
+import { builtinPack } from "../../locale/src/locale/l10n/load.ts";
 import { BOOT_DICTS, createLandingLocale, hashId, L10N_EVENT, readPreferredLanguages, siteNameOf } from "../src/l10n.ts";
 import { DAWN, DAY, DUSK, NIGHT, PERSON_GROUND, paletteFor, routeSegment, splashGroundFor } from "../src/palette.ts";
 import { flyLanding, startLanding } from "../src/runner.ts";
@@ -161,13 +162,12 @@ test("every sentence the landing says is in V0.2's catalogue under os, with the 
   expect(lost).toEqual([]);
 });
 
-test("the landing says its English sources as they are, and carries each Chinese pack's words for every sentence it says", () => {
-  const packOf = (lang: string) =>
-    JSON.parse(readFileSync(join(locales, `packs/${lang}.json`), "utf8")) as Record<string, Record<string, string>>;
+test("the landing says its English sources as they are, and carries each Chinese pack's words for every sentence it says", async () => {
+  const enPack = (await builtinPack("en")) ?? {};
   expect(BOOT_DICTS.en).toBeUndefined();
-  for (const [src, ctx] of SAID) expect(packOf("en").os?.[hashId(src, ctx)] ?? src, src).toBe(src);
+  for (const [src, ctx] of SAID) expect(enPack.os?.[hashId(src, ctx)] ?? src, src).toBe(src);
   for (const lang of ["zh-Hans", "zh-Hant", "zh-Hant-HK"]) {
-    const pack = packOf(lang);
+    const pack = (await builtinPack(lang)) ?? {};
     const own = BOOT_DICTS[lang] ?? {};
     const said = SAID.map(([src, ctx]) => hashId(src, ctx)).filter((id) => pack.os?.[id] !== undefined);
     expect(Object.keys(own).sort(), lang).toEqual(said.sort());

@@ -7,7 +7,6 @@ import {
   checkCliCatalogSync,
   checkCommandMetadataDebtShrink,
   countAsUnknown,
-  type ExplicitExempt,
   exportedUnitNames,
   exportedValueNames,
   extractCliCatalogEntries,
@@ -34,10 +33,8 @@ afterEach(() => {
   dir = undefined;
 });
 
-function fixture(files: Record<string, string>, exempt: ExplicitExempt[] = []): string {
+function fixture(files: Record<string, string>, _exempt: readonly unknown[] = []): string {
   dir = mkdtempSync(join(tmpdir(), "pol-explicit-"));
-  mkdirSync(join(dir, "scripts"), { recursive: true });
-  writeFileSync(join(dir, "scripts/check-explicit-exempt.json"), JSON.stringify(exempt, null, 2));
   for (const [rel, content] of Object.entries(files)) {
     const full = join(dir, rel);
     mkdirSync(join(full, ".."), { recursive: true });
@@ -47,11 +44,6 @@ function fixture(files: Record<string, string>, exempt: ExplicitExempt[] = []): 
 }
 
 describe("explicitness matchers", () => {
-  test("repository check-explicit-exempt.json has reached zero legacy exemptions", () => {
-    const raw = JSON.parse(readFileSync(join(import.meta.dirname, "check-explicit-exempt.json"), "utf8")) as unknown[];
-    expect(raw).toEqual([]);
-  });
-
   test("counts as unknown outside line comments", () => {
     expect(countAsUnknown("const x = a as unknown as B;\n// as unknown comment\nconst y = c as unknown;")).toBe(2);
   });
@@ -174,7 +166,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems.some((p) => p.includes("plugin-export-shape"))).toBe(true);
     expect(problems.some((p) => p.includes("entry-exports"))).toBe(true);
     expect(problems.some((p) => p.includes("domain-watch"))).toBe(true);
@@ -198,7 +190,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems.some((p) => p.includes("market/demo/src/index.ts: entry-exports") && p.includes("Records"))).toBe(true);
     expect(problems.some((p) => p.includes("market/demo/src/client/index.ts: entry-exports") && p.includes("internalHelper"))).toBe(true);
   });
@@ -218,7 +210,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(rootUntested, []);
+    const problems = check(rootUntested);
     expect(problems.some((p) => p.includes("no-market-settled"))).toBe(true);
     expect(problems.some((p) => p.includes('unit-tested: Unit "demoUnit" is not passed to checkUnit'))).toBe(true);
     expect(problems.some((p) => p.includes('unit-tested: registered Unit "privateUnit" must be exported'))).toBe(true);
@@ -240,28 +232,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    expect(check(rootTested, []).filter((p) => p.includes("unit-tested") || p.includes("no-market-settled"))).toEqual([]);
-  });
-
-  test("requires tightening when as-unknown count drops and rejects raising max above origin/main", () => {
-    const before: ExplicitExempt[] = [{ file: "market/demo/src/index.ts", rule: "as-unknown", max: 2, why: "legacy" }];
-    const rootLoose = fixture(
-      {
-        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
-        "market/demo/src/index.ts": "export const apply = () => (1 as unknown);",
-      },
-      before,
-    );
-    expect(check(rootLoose, before).some((p) => p.includes("tighten max"))).toBe(true);
-
-    const rootRaised = fixture(
-      {
-        "market/demo/package.json": JSON.stringify({ name: "@pol-market/demo" }),
-        "market/demo/src/index.ts": "export const apply = () => [1 as unknown, 2 as unknown, 3 as unknown];",
-      },
-      [{ file: "market/demo/src/index.ts", rule: "as-unknown", max: 3, why: "legacy" }],
-    );
-    expect(check(rootRaised, before).some((p) => p.includes("ratchet only shrinks"))).toBe(true);
+    expect(check(rootTested).filter((p) => p.includes("unit-tested") || p.includes("no-market-settled"))).toEqual([]);
   });
 
   test("enforces standing doc size budgets", () => {
@@ -272,7 +243,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems.some((p) => p.startsWith("ARCHITECTURE.md: doc-budget"))).toBe(true);
     expect(problems.some((p) => p.startsWith("docs/plugin-guide.md: doc-budget"))).toBe(true);
   });
@@ -296,7 +267,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []);
+    const problems = check(root);
     const ambient = problems.filter((p) => p.startsWith("[no-market-ambient]"));
     expect(ambient).toHaveLength(2);
     expect(ambient[0]).toContain("market/demo/src/index.ts:");
@@ -313,7 +284,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const ambient = check(root, []).filter((problem) => problem.startsWith("[no-market-ambient]"));
+    const ambient = check(root).filter((problem) => problem.startsWith("[no-market-ambient]"));
     expect(ambient).toHaveLength(2);
   });
 
@@ -343,7 +314,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems.some((p) => p.startsWith("[optional-svc-inject]") && p.includes("svc.ai"))).toBe(true);
   });
 
@@ -363,7 +334,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []).filter((p) => p.startsWith("[command-boundary-types]"));
+    const problems = check(root).filter((p) => p.startsWith("[command-boundary-types]"));
     expect(problems).toHaveLength(7);
     expect(problems.every((p) => p.includes("Fix:"))).toBe(true);
   });
@@ -382,7 +353,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []).filter((p) => p.startsWith("[command-file-required]"));
+    const problems = check(root).filter((p) => p.startsWith("[command-file-required]"));
     expect(problems.some((p) => p.includes("market/demo"))).toBe(true);
     expect(problems.some((p) => p.includes("packages/app-demo"))).toBe(true);
     expect(problems.some((p) => p.includes("market/health"))).toBe(false);
@@ -431,7 +402,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []).filter((p) => p.startsWith("[no-bare-date-now]"));
+    const problems = check(root).filter((p) => p.startsWith("[no-bare-date-now]"));
     expect(problems).toHaveLength(3);
     expect(problems.some((p) => p.includes("packages/app-notes/src/index.ts"))).toBe(true);
     expect(problems.some((p) => p.includes("packages/upgrade/src/host.ts"))).toBe(true);
@@ -552,7 +523,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const badProblems = check(rootBad, []).filter((p) => p.startsWith("[no-model-command-shadow]"));
+    const badProblems = check(rootBad).filter((p) => p.startsWith("[no-model-command-shadow]"));
     expect(badProblems).toHaveLength(3);
     expect(
       badProblems.some(
@@ -607,7 +578,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    expect(check(rootClean, []).filter((p) => p.startsWith("[no-model-command-shadow]"))).toEqual([]);
+    expect(check(rootClean).filter((p) => p.startsWith("[no-model-command-shadow]"))).toEqual([]);
   });
 
   test("enforces [cli-catalog-sync] for registered, missing, dangling, and duplicate apps", () => {
@@ -647,7 +618,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    expect(check(cleanRoot, []).filter((p) => p.startsWith("[cli-catalog-sync]"))).toEqual([]);
+    expect(check(cleanRoot).filter((p) => p.startsWith("[cli-catalog-sync]"))).toEqual([]);
 
     const parsed = extractCliCatalogEntries(`
       const APP_SPECS = [
@@ -687,7 +658,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const missingProblems = check(missingRoot, []).filter((p) => p.startsWith("[cli-catalog-sync]"));
+    const missingProblems = check(missingRoot).filter((p) => p.startsWith("[cli-catalog-sync]"));
     expect(missingProblems).toHaveLength(1);
     expect(missingProblems[0]).toContain("market/unlisted");
     expect(missingProblems[0]).toContain("Fix:");
@@ -712,7 +683,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const brokenProblems = check(brokenCatalogRoot, []).filter((p) => p.startsWith("[cli-catalog-sync]"));
+    const brokenProblems = check(brokenCatalogRoot).filter((p) => p.startsWith("[cli-catalog-sync]"));
     expect(brokenProblems).toHaveLength(2);
     expect(brokenProblems.some((p) => p.includes("duplicate APP_SPECS entry for app 'demo'"))).toBe(true);
     expect(brokenProblems.some((p) => p.includes("market/ghost/src/commands.ts"))).toBe(true);
@@ -774,7 +745,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []).filter((p) => p.startsWith("[command-doc-required]"));
+    const problems = check(root).filter((p) => p.startsWith("[command-doc-required]"));
     expect(problems).toHaveLength(5);
     expect(problems.some((p) => p.includes("'missingDoc'") && p.includes("missing a 'doc'"))).toBe(true);
     expect(problems.some((p) => p.includes("'emptyDoc'") && p.includes("empty or non-literal 'doc'"))).toBe(true);
@@ -827,7 +798,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const reexpNamedHits = check(reexportNamed, []).filter((p) => p.startsWith("[no-model-command-shadow]"));
+    const reexpNamedHits = check(reexportNamed).filter((p) => p.startsWith("[no-model-command-shadow]"));
     expect(reexpNamedHits).toHaveLength(1);
     expect(reexpNamedHits[0]).toContain('shadows command "publish"');
 
@@ -848,7 +819,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const reexpStarHits = check(reexportStar, []).filter((p) => p.startsWith("[no-model-command-shadow]"));
+    const reexpStarHits = check(reexportStar).filter((p) => p.startsWith("[no-model-command-shadow]"));
     expect(reexpStarHits).toHaveLength(1);
     expect(reexpStarHits[0]).toContain('shadows command "archive"');
 
@@ -1078,7 +1049,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const problems = check(root, []).filter((p) => p.startsWith("[no-volatile-startup-cache]"));
+    const problems = check(root).filter((p) => p.startsWith("[no-volatile-startup-cache]"));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/^\[no-volatile-startup-cache\] packages\/svc-demo\/src\/index\.ts:\d+:\d+ — /);
     expect(problems[0]).toContain(
@@ -1183,7 +1154,7 @@ describe("check ratchet and plugin gates", () => {
       [],
     );
     expect(
-      check(rootCompliantWithDebt, [], debt).filter(
+      check(rootCompliantWithDebt, debt).filter(
         (p) => p.startsWith("[command-ret-required]") || p.startsWith("[command-confirm-required]"),
       ),
     ).toEqual([]);
@@ -1215,7 +1186,7 @@ describe("check ratchet and plugin gates", () => {
       [],
     );
     expect(
-      check(rootDebtShrunk, [], debt).filter((p) => p.startsWith("[command-ret-required]") || p.startsWith("[command-confirm-required]")),
+      check(rootDebtShrunk, debt).filter((p) => p.startsWith("[command-ret-required]") || p.startsWith("[command-confirm-required]")),
     ).toEqual([]);
 
     const rootNewRegression = fixture(
@@ -1242,7 +1213,7 @@ describe("check ratchet and plugin gates", () => {
       },
       [],
     );
-    const regressionProblems = check(rootNewRegression, [], debt).filter(
+    const regressionProblems = check(rootNewRegression, debt).filter(
       (p) => p.startsWith("[command-ret-required]") || p.startsWith("[command-confirm-required]"),
     );
     expect(regressionProblems).toHaveLength(2);
@@ -1271,7 +1242,7 @@ describe("check ratchet and plugin gates", () => {
 
   test("repository passes [no-volatile-startup-cache], [command-ret-required], and [command-confirm-required]", () => {
     const repoRoot = join(import.meta.dirname, "..");
-    const problems = check(repoRoot, []);
+    const problems = check(repoRoot);
     expect(
       problems.filter(
         (p) =>

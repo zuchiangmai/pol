@@ -1,18 +1,10 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, normalize, posix } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, normalize, posix } from "node:path";
 import { type AstNode, parseModule, patternBoundNames, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 
-const EXEMPT_FILE = "scripts/check-garden-exempt.json";
 const GROUPS = ["apps", "packages", "packages/client", "market"] as const;
 const SKIP = new Set(["node_modules", "dist", "l10n", "vendor", "fixtures", "vectors"]);
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs"] as const;
-
-export interface GardenExempt {
-  readonly file: string;
-  readonly rule: "orphan-file" | "unused-export";
-  readonly symbols?: readonly string[];
-}
 
 interface PkgInfo {
   readonly name: string;
@@ -361,82 +353,20 @@ function scanFindings(root: string): {
   return { brokenExports, orphanFiles, unusedByFile };
 }
 
-export function listAt(root: string, ref: string): GardenExempt[] | undefined {
-  try {
-    return JSON.parse(
-      execFileSync("git", ["-C", root, "show", `${ref}:${EXEMPT_FILE}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
-    ) as GardenExempt[];
-  } catch {
-    return undefined;
-  }
-}
-
-export function scanBaseline(root: string): GardenExempt[] {
-  const { orphanFiles, unusedByFile } = scanFindings(root);
-  const out: GardenExempt[] = [];
-  for (const file of orphanFiles) out.push({ file, rule: "orphan-file" });
-  for (const [file, symbols] of unusedByFile) out.push({ file, rule: "unused-export", symbols });
-  return out.sort((a, b) => (a.rule !== b.rule ? (a.rule < b.rule ? -1 : 1) : a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-}
-
-export function check(root: string, before: readonly GardenExempt[] | undefined): string[] {
-  const problems: string[] = [];
-  const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as GardenExempt[];
-  const exemptOrphans = new Set<string>();
-  const exemptSymbols = new Map<string, Set<string>>();
-
-  for (const entry of exempt) {
-    if (entry.rule === "orphan-file") {
-      if (exemptOrphans.has(entry.file)) problems.push(`${EXEMPT_FILE}: duplicate orphan-file entry ${entry.file}`);
-      exemptOrphans.add(entry.file);
-    } else if (entry.rule === "unused-export") {
-      if (exemptSymbols.has(entry.file)) problems.push(`${EXEMPT_FILE}: duplicate unused-export entry ${entry.file}`);
-      exemptSymbols.set(entry.file, new Set(entry.symbols ?? []));
-    }
-  }
-
+export function check(root: string): string[] {
   const { brokenExports, orphanFiles, unusedByFile } = scanFindings(root);
-  problems.push(...brokenExports);
+  const problems: string[] = [...brokenExports];
 
   for (const file of orphanFiles) {
-    if (!exemptOrphans.has(file)) {
-      problems.push(
-        `${file}: orphan-file: unreferenced source module not reachable from package exports, tests, or scripts — Fix: delete ${file} or wire it into the package entry`,
-      );
-    }
+    problems.push(
+      `${file}: orphan-file: unreferenced source module not reachable from package exports, tests, or scripts — Fix: delete ${file} or wire it into the package entry`,
+    );
   }
 
   for (const [file, dead] of unusedByFile) {
-    const allowed = exemptSymbols.get(file);
-    const newlyDead = allowed ? dead.filter((s) => !allowed.has(s)) : dead;
-    if (newlyDead.length > 0) {
-      problems.push(
-        `${file}: unused-export: internal export(s) [${newlyDead.join(", ")}] are imported nowhere — Fix: drop 'export' or delete the dead declaration(s) to keep the codebase garden clean`,
-      );
-    }
-  }
-
-  if (before) {
-    const beforeOrphans = new Set(before.filter((e) => e.rule === "orphan-file").map((e) => e.file));
-    const beforeSymbols = new Map(before.filter((e) => e.rule === "unused-export").map((e) => [e.file, new Set(e.symbols ?? [])]));
-    for (const file of exemptOrphans) {
-      if (!beforeOrphans.has(file)) {
-        problems.push(`${EXEMPT_FILE}: orphan-file ${file} is not in origin/main's list; the garden ratchet only shrinks`);
-      }
-    }
-    for (const [file, syms] of exemptSymbols) {
-      const prev = beforeSymbols.get(file);
-      if (!prev) {
-        problems.push(`${EXEMPT_FILE}: unused-export ${file} is not in origin/main's list; the garden ratchet only shrinks`);
-        continue;
-      }
-      const added = [...syms].filter((s) => !prev.has(s));
-      if (added.length > 0) {
-        problems.push(
-          `${EXEMPT_FILE}: unused-export ${file} added [${added.join(", ")}] beyond origin/main; the garden ratchet only shrinks`,
-        );
-      }
-    }
+    problems.push(
+      `${file}: unused-export: internal export(s) [${dead.join(", ")}] are imported nowhere — Fix: drop 'export' or delete the dead declaration(s) to keep the codebase garden clean`,
+    );
   }
 
   return problems;
@@ -444,17 +374,8 @@ export function check(root: string, before: readonly GardenExempt[] | undefined)
 
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
-  if (process.argv.includes("--baseline") || process.argv.includes("--tighten")) {
-    const list = scanBaseline(root);
-    mkdirSync(dirname(join(root, EXEMPT_FILE)), { recursive: true });
-    writeFileSync(join(root, EXEMPT_FILE), `${JSON.stringify(list, null, 2)}\n`);
-    const orphans = list.filter((e) => e.rule === "orphan-file").length;
-    const exportsCount = list.filter((e) => e.rule === "unused-export").reduce((s, e) => s + (e.symbols?.length ?? 0), 0);
-    console.log(`wrote ${EXEMPT_FILE}: ${orphans} orphan-file, ${exportsCount} unused-export across ${list.length} entries`);
-    process.exit(0);
-  }
-  const problems = check(root, listAt(root, "origin/main"));
+  const problems = check(root);
   for (const p of problems) console.error(`BAD ${p}`);
   if (problems.length > 0) process.exit(1);
-  console.log(`ok  codebase garden is pruned (${EXEMPT_FILE} ratchets legacy dead code downward)`);
+  console.log("ok  codebase garden is pruned");
 }

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { type AstNode, lineColOf, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
@@ -9,15 +9,54 @@ const CJK = /[　-〿㐀-鿿豈-﫿＀-￯]/;
 const LETTER = /\p{L}/u;
 const SENTENCE = /^\p{Lu}[^\n]*\s[^\n]*[.?!]$/u;
 const PLACEHOLDER = /\{\w+\}/g;
-const HANS = "packages/locale/src/locale/l10n/packs/zh-Hans.json";
+const HANS_DIR = "packages/locale/src/locale/l10n/hans";
 const EN = "packages/locale/src/locale/l10n/packs/en.json";
-const EXEMPT = "scripts/check-words-exempt.json";
 
 type Pack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
 const readPack = (path: string): Pack => (isFile(path) ? (JSON.parse(readFileSync(path, "utf8")) as Pack) : {});
+
+const hansFileOf = (domain: string): string => `${HANS_DIR}/${domain}.json`;
+
+function topLevelJsonKeys(raw: string, rel: string): string[] {
+  const ast = parseModule(`(${raw})`, `${rel}.js`);
+  const stmt = (ast.body as AstNode[] | undefined)?.[0];
+  const expr = unwrapExpr(stmt?.expression);
+  if (expr?.type !== "ObjectExpression") return [];
+  const out: string[] = [];
+  for (const p of (expr.properties as AstNode[] | undefined) ?? []) {
+    const k = propKey(p);
+    if (k !== undefined) out.push(k);
+  }
+  return out;
+}
+
+function readAndCheckHansDomains(root: string, problems: string[]): Pack {
+  const dir = join(root, HANS_DIR);
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return {};
+  const out: Record<string, Record<string, string>> = {};
+  for (const name of readdirSync(dir).sort()) {
+    if (!name.endsWith(".json")) continue;
+    const rel = `${HANS_DIR}/${name}`;
+    const raw = readFileSync(join(root, rel), "utf8");
+    const entries = JSON.parse(raw) as Record<string, string>;
+    out[name.slice(0, -".json".length)] = entries;
+    const keys = topLevelJsonKeys(raw, rel);
+    for (let i = 1; i < keys.length; i++) {
+      const prev = keys[i - 1] ?? "";
+      const cur = keys[i] ?? "";
+      if (cur < prev) {
+        problems.push(
+          `${rel}: unsorted-keys: key ${JSON.stringify(cur)} appears after ${JSON.stringify(prev)} — Fix: sort keys in ${rel} lexicographically with Object.keys(entries).sort()`,
+        );
+        break;
+      }
+    }
+  }
+  return out;
+}
 
 const named = (node: unknown): string | undefined => {
   const n = node as AstNode | undefined;
@@ -221,8 +260,9 @@ function englishRefusalsIn(ast: AstNode, imported: ReadonlyMap<string, string>):
 const resolveRelative = (file: string, spec: string): string | undefined =>
   [spec, `${spec}.ts`, `${spec}.tsx`, `${spec}/index.ts`].map((s) => join(dirname(file), s)).find(isFile);
 
-export function checkWords(root: string, exempt: readonly string[]): string[] {
-  const hans = readPack(join(root, HANS));
+export function checkWords(root: string): string[] {
+  const problems: string[] = [];
+  const hans = readAndCheckHansDomains(root, problems);
   const english = readPack(join(root, EN));
   const known = new Set([...Object.keys(hans), ...Object.keys(english)]);
   const saidDir = join(root, "packages/locale/src/said");
@@ -232,9 +272,6 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
   const files = codeFiles(root);
   const localeOf = localesOf(root, files, (d) => known.has(d));
   const wordsOf = appWordsOf(root, files);
-  const listed = new Set(exempt);
-  const stillChinese = new Set<string>();
-  const problems: string[] = [];
   const exports = new Map<string, Map<string, string>>();
   const importedStrings = (file: string, ast: AstNode): Map<string, string> => {
     const out = new Map<string, string>();
@@ -263,10 +300,6 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       continue;
     }
     const at = (node: AstNode): string => `${rel}:${lineColOf(text, node.start).line}`;
-    const chinese = (problem: string): void => {
-      stillChinese.add(rel);
-      if (!listed.has(rel)) problems.push(problem);
-    };
     const imported = importedStrings(file, ast);
     for (const said of saidIn(ast, text, localeOf(rel, text), wordsOf.names(rel), wordsOf.keys(rel))) {
       const { ctx } = said;
@@ -275,8 +308,8 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       if (src === undefined) continue;
       if (CJK.test(src) && viaImport !== undefined) continue;
       if (CJK.test(src)) {
-        chinese(
-          `${at(said.call)}: han-source: ${JSON.stringify(src)} is a translation source in Chinese — Fix: say it in English, then add this Chinese under ${JSON.stringify(said.domain)} in ${HANS}, at the id the gate gives the English`,
+        problems.push(
+          `${at(said.call)}: han-source: ${JSON.stringify(src)} is a translation source in Chinese — Fix: say it in English, then add this Chinese to ${hansFileOf(said.domain)}, at the id the gate gives the English`,
         );
         continue;
       }
@@ -290,11 +323,11 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       }
       if (hans[said.domain]?.[id] !== undefined || (said.allowOs && hans.os?.[id] !== undefined)) continue;
       problems.push(
-        `${at(said.call)}: no-zh-Hans: ${JSON.stringify(src)} has no Simplified Chinese in domain ${JSON.stringify(said.domain)}${said.allowOs ? ' (or "os")' : ""} — Fix: add "${id}": "<Chinese>" under ${JSON.stringify(said.domain)} in ${HANS}`,
+        `${at(said.call)}: no-zh-Hans: ${JSON.stringify(src)} has no Simplified Chinese in domain ${JSON.stringify(said.domain)}${said.allowOs ? ' (or "os")' : ""} — Fix: add "${id}": "<Chinese>" to ${hansFileOf(said.domain)}`,
       );
     }
     for (const node of messagesIn(ast)) {
-      chinese(
+      problems.push(
         `${at(node)}: han-message: ${JSON.stringify(text.slice(node.start, Math.min(node.end, node.start + 80)))} makes a message for the person in Chinese — Fix: say it in English (refusal(s, values) from @pol/contract/refusal when it has values), then move each pack's entry for it from the Chinese id to the English one`,
       );
     }
@@ -304,7 +337,7 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
         const id = localeHashId(src, "");
         if (hans[marketApp]?.[id] !== undefined || hans.os?.[id] !== undefined || saidOurs.has(src)) continue;
         problems.push(
-          `${at(node)}: no-zh-Hans-refusal: ${JSON.stringify(src)} thrown in market/${marketApp} has no Simplified Chinese in domain ${JSON.stringify(marketApp)} (or "os") — Fix: add "${id}": "<Chinese>" under ${JSON.stringify(marketApp)} in ${HANS} and register the source in packages/locale/src/locale/l10n/added.json`,
+          `${at(node)}: no-zh-Hans-refusal: ${JSON.stringify(src)} thrown in market/${marketApp} has no Simplified Chinese in domain ${JSON.stringify(marketApp)} (or "os") — Fix: add "${id}": "<Chinese>" to ${hansFileOf(marketApp)}`,
         );
       }
     }
@@ -313,22 +346,18 @@ export function checkWords(root: string, exempt: readonly string[]): string[] {
       if (key !== "$ctx" && key !== "$note") return;
       const value = staticStringValue(node.value);
       if (value === undefined || !CJK.test(value)) return;
-      chinese(
+      problems.push(
         `${at(node)}: han-${key.slice(1)}: ${JSON.stringify(value)} is a translation ${key === "$ctx" ? "context" : "note"} in Chinese — Fix: write it in English`,
       );
     });
-  }
-  for (const rel of exempt) {
-    if (stillChinese.has(rel)) continue;
-    problems.push(`${EXEMPT}: stale: ${rel} says no Chinese to translate any more — Fix: remove it from ${EXEMPT}`);
   }
   return problems;
 }
 
 if (import.meta.main) {
   const root = new URL("..", import.meta.url).pathname;
-  const problems = checkWords(root, JSON.parse(readFileSync(join(root, EXEMPT), "utf8")) as string[]);
+  const problems = checkWords(root);
   for (const p of problems) console.error(p);
   if (problems.length > 0) process.exit(1);
-  console.info(`ok  the code says its sentences in English (${EXEMPT} lists the files not yet moved)`);
+  console.info("ok  the code says its sentences in English and all hans/*.json domains are sorted");
 }

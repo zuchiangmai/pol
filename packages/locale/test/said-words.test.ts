@@ -2,6 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { expect, test } from "vitest";
 import { shellWords } from "../../../scripts/shell-words.ts";
+import { hashId } from "../src/locale/i18n.ts";
+import HANS from "../src/locale/l10n/packs/zh-Hans.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const l10n = join(root, "packages/locale/src/locale/l10n");
@@ -9,11 +11,16 @@ const HAN = /[㐀-鿿豈-﫿]/;
 const STRING = /"((?:[^"\\]|\\.)*)"/g;
 
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Record<string, Record<string, { s: string }>>;
-const added = JSON.parse(readFileSync(join(l10n, "added.json"), "utf8")) as Record<string, { s: string }[]>;
+const english = JSON.parse(readFileSync(join(l10n, "packs/en.json"), "utf8")) as Record<string, Record<string, string>>;
 const ours = new Set(shellWords(root, ["packages/locale/src/said"]).map((s) => s.src));
-const sources = (domain: string): Set<string> =>
-  new Set([...Object.values(catalog[domain] ?? {}).map((x) => x.s), ...(added[domain] ?? []).map((x) => x.s)]);
-const os = sources("os");
+
+function hasTranslation(app: string, s: string): boolean {
+  if (ours.has(s)) return true;
+  const id = hashId(s);
+  if (catalog[app]?.[id]?.s === s || catalog.os?.[id]?.s === s) return true;
+  if (HAN.test(s)) return english[app]?.[id] !== undefined || english.os?.[id] !== undefined;
+  return HANS[app]?.[id] !== undefined || HANS.os?.[id] !== undefined;
+}
 
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
@@ -75,6 +82,6 @@ const apps = readdirSync(join(root, "market")).filter((name) => statSync(join(ro
 test("every sentence a workshop app throws for a person to read has its translations", () => {
   const all = apps.flatMap((app) => thrownBy(app).map((x) => ({ app, ...x })));
   expect(all.length).toBeGreaterThan(80);
-  const lost = all.filter(({ app, s }) => !sources(app).has(s) && !os.has(s) && !ours.has(s));
+  const lost = all.filter(({ app, s }) => !hasTranslation(app, s));
   expect(lost.map(({ app, where, s }) => `${where} ${app} ${s}`)).toEqual([]);
 });

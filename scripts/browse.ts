@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Role } from "@pol/zu";
@@ -6,7 +6,8 @@ import type { Context } from "cordis";
 import { Window } from "happy-dom";
 import { createServer, type ViteDevServer } from "vite";
 import type { AppModule } from "../packages/app-kit/src/testing.ts";
-import type { FeatureMap } from "./check-features.ts";
+import { buildFeatureMap } from "./check-features.ts";
+import { hantPacksPlugin } from "./hant-words.ts";
 
 export interface DomRootLike {
   readonly children: Iterable<unknown>;
@@ -270,6 +271,7 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
   if (!inVitest) {
     viteServer = await createServer({
       root: rootDir,
+      plugins: [hantPacksPlugin(rootDir)],
       server: { middlewareMode: true, ws: false },
       appType: "custom",
       logLevel: "silent",
@@ -438,8 +440,7 @@ function parseStepArgs(argv: readonly string[]): BrowseStep[] {
 }
 
 function printFeatureMapSummary(rootDir: string): void {
-  const mapPath = join(rootDir, "docs/feature-map.json");
-  const map = JSON.parse(readFileSync(mapPath, "utf8")) as FeatureMap;
+  const map = buildFeatureMap(rootDir);
   console.log(`Shell surfaces (${map.shell.length}):`);
   for (const s of map.shell) {
     console.log(`  ${s.package.padEnd(22)} routes=[${s.routes.join(", ")}] slots=[${s.slots.join(", ")}]`);

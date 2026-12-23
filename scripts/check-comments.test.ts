@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { type CommentExempt, check, findDisallowedComments, findDisallowedCssComments } from "./check-comments.ts";
+import { check, findDisallowedComments, findDisallowedCssComments } from "./check-comments.ts";
 
 let dir: string | undefined;
 afterEach(() => {
@@ -10,10 +10,8 @@ afterEach(() => {
   dir = undefined;
 });
 
-function fixture(files: Record<string, string>, exempt: CommentExempt[] = []): string {
+function fixture(files: Record<string, string>): string {
   dir = mkdtempSync(join(tmpdir(), "pol-comments-"));
-  mkdirSync(join(dir, "scripts"), { recursive: true });
-  writeFileSync(join(dir, "scripts/check-comments-exempt.json"), JSON.stringify(exempt, null, 2));
   for (const [rel, content] of Object.entries(files)) {
     const full = join(dir, rel);
     mkdirSync(dirname(full), { recursive: true });
@@ -131,7 +129,7 @@ describe("public API contract boundary", () => {
       ].join("\n"),
     });
 
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems.map((p) => p.split(": no-comments:")[0])).toEqual([
       "apps/web/src/config.ts:1:1",
       "market/events/src/index.ts:2:1",
@@ -143,8 +141,8 @@ describe("public API contract boundary", () => {
   });
 });
 
-describe("check comment ratchet", () => {
-  test("rejects any disallowed comment in a new unlisted file with Fix instructions", () => {
+describe("check comment enforcement", () => {
+  test("rejects any disallowed comment in a file with Fix instructions", () => {
     const root = fixture({
       "packages/demo/package.json": JSON.stringify({
         name: "@pol/demo",
@@ -152,45 +150,10 @@ describe("check comment ratchet", () => {
       }),
       "packages/demo/src/index.ts": "export function run(): number {\n  // excuse for hack\n  return 1;\n}\n",
     });
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("packages/demo/src/index.ts:2:3: no-comments:");
     expect(problems[0]).toContain("Fix:");
-  });
-
-  test("enforces monotonic shrinking on ratcheted legacy files", () => {
-    const baseline: CommentExempt[] = [{ file: "packages/demo/src/legacy.ts", max: 2 }];
-    const cleanPass = fixture(
-      {
-        "packages/demo/src/legacy.ts": "// legacy 1\n// legacy 2\nexport const x = 1;\n",
-      },
-      baseline,
-    );
-    expect(check(cleanPass, baseline)).toEqual([]);
-    rmSync(cleanPass, { recursive: true, force: true });
-
-    const exceeded = fixture(
-      {
-        "packages/demo/src/legacy.ts": "// legacy 1\n// legacy 2\n// added 3\nexport const x = 1;\n",
-      },
-      baseline,
-    );
-    expect(check(exceeded, baseline)[0]).toContain("exceed ratcheted max 2");
-    rmSync(exceeded, { recursive: true, force: true });
-
-    const shrunkPassesCleanly = fixture({ "packages/demo/src/legacy.ts": "// legacy 1\nexport const x = 1;\n" }, baseline);
-    expect(check(shrunkPassesCleanly, baseline)).toEqual([]);
-    rmSync(shrunkPassesCleanly, { recursive: true, force: true });
-
-    const raisedMax = fixture(
-      {
-        "packages/demo/src/legacy.ts": "// 1\n// 2\n// 3\nexport const x = 1;\n",
-      },
-      [{ file: "packages/demo/src/legacy.ts", max: 3 }],
-    );
-    expect(check(raisedMax, baseline)).toContain(
-      "scripts/check-comments-exempt.json: packages/demo/src/legacy.ts raised max from 2 to 3; the comment ratchet only shrinks",
-    );
   });
 
   test("rejects CSS block comments across workspace stylesheets while allowing biome-ignore directives and CSS strings", () => {
@@ -203,7 +166,7 @@ describe("check comment ratchet", () => {
     const root = fixture({
       "market/demo/src/client/demo.css": ".card {\n  /* section banner */\n  color: var(--ink);\n}\n",
     });
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("market/demo/src/client/demo.css:2:3: no-comments:");
     expect(problems[0]).toContain("Fix:");

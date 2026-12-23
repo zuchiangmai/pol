@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import {
   type AstNode,
@@ -15,7 +14,6 @@ import {
 } from "./ast.ts";
 import { kindOf } from "./check-deps.ts";
 
-const EXEMPT_FILE = "scripts/check-explicit-exempt.json";
 const CLI_CATALOG_FILE = "packages/bundle-cli/src/catalog.ts";
 const CLI_FIRST_EXEMPT_PKGS = new Set(["market/health", "market/health-desk", "packages/app-kit"]);
 const CLOCK_PROVIDER_FILES = new Set(["packages/device/src/clock.ts", "packages/app-kit/src/time.ts"]);
@@ -1905,13 +1903,6 @@ export interface MarketAmbientHit {
   readonly col: number;
 }
 
-export interface ExplicitExempt {
-  readonly file: string;
-  readonly rule: "domain-watch" | "as-unknown";
-  readonly max?: number;
-  readonly why: string;
-}
-
 interface SourceFile {
   readonly path: string;
   readonly pkgDir: string;
@@ -2641,42 +2632,8 @@ export function isUnitCheckedInTests(tests: string | readonly { path?: string; t
   return false;
 }
 
-export function listAt(root: string, ref: string): ExplicitExempt[] | undefined {
-  try {
-    return JSON.parse(
-      execFileSync("git", ["-C", root, "show", `${ref}:${EXEMPT_FILE}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
-    ) as ExplicitExempt[];
-  } catch {
-    return undefined;
-  }
-}
-
-export function scanBaseline(root: string): ExplicitExempt[] {
-  const out: ExplicitExempt[] = [];
-  for (const file of allSources(root)) {
-    if (kindOf(file.pkgName) === "domain" && hasDomainWatch(file.text, file.path)) {
-      out.push({
-        file: file.path,
-        rule: "domain-watch",
-        why: "pre-projection store.watch; migrate to ctx.projections.register(unit)",
-      });
-    }
-    const n = countAsUnknown(file.text, file.path);
-    if (n > 0) {
-      out.push({
-        file: file.path,
-        rule: "as-unknown",
-        max: n,
-        why: "pre-gate type cast; narrow or replace with typed contract",
-      });
-    }
-  }
-  return out.sort((a, b) => (a.rule !== b.rule ? (a.rule < b.rule ? -1 : 1) : a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-}
-
 export function check(
   root: string,
-  before: readonly ExplicitExempt[] | undefined,
   commandMetadataDebt: Readonly<Record<string, CommandMetadataDebtEntry>> = LEGACY_COMMAND_METADATA_DEBT,
 ): string[] {
   const problems: string[] = [];
@@ -2698,15 +2655,6 @@ export function check(
     }
   }
 
-  const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as ExplicitExempt[];
-  const byKey = new Map<string, ExplicitExempt>();
-  for (const e of exempt) {
-    const k = `${e.rule}:${e.file}`;
-    if (byKey.has(k)) problems.push(`${EXEMPT_FILE}: duplicate entry ${k}`);
-    if (e.why.trim() === "") problems.push(`${EXEMPT_FILE}: ${k} says no why`);
-    byKey.set(k, e);
-  }
-  const used = new Set<string>();
   const testCache = new Map<string, { path: string; text: string }[]>();
   const testsOf = (pkgDir: string): { path: string; text: string }[] => {
     const cached = testCache.get(pkgDir);
@@ -2931,12 +2879,9 @@ export function check(
       );
     }
     if (kindOf(file.pkgName) === "domain" && hasDomainWatch(file.text, file.path)) {
-      const k = `domain-watch:${file.path}`;
-      if (byKey.has(k)) used.add(k);
-      else
-        problems.push(
-          `${file.path}: domain-watch: domain plugin subscribes directly to store; register a projection unit instead — Fix: replace store.watch / ctx.on('store/...') with ctx.projections.register(unit) + derive(...)`,
-        );
+      problems.push(
+        `${file.path}: domain-watch: domain plugin subscribes directly to store; register a projection unit instead — Fix: replace store.watch / ctx.on('store/...') with ctx.projections.register(unit) + derive(...)`,
+      );
     }
     const unsafe = countUnsafeCasts(file.text, file.path);
     if (unsafe.any > 0)
@@ -2949,41 +2894,9 @@ export function check(
       );
     const casts = countAsUnknown(file.text, file.path);
     if (casts > 0) {
-      const k = `as-unknown:${file.path}`;
-      const entry = byKey.get(k);
-      if (!entry) {
-        problems.push(
-          `${file.path}: as-unknown: ${casts} 'as unknown' cast(s) not in ${EXEMPT_FILE} — Fix: replace double casts with a type guard or typed contract`,
-        );
-      } else {
-        used.add(k);
-        const max = entry.max ?? 0;
-        if (casts > max)
-          problems.push(`${file.path}: as-unknown: ${casts} casts exceed ratcheted max ${max} — Fix: remove the added 'as unknown' cast`);
-        else if (casts < max)
-          problems.push(
-            `${EXEMPT_FILE}: ${k} has max ${max} but actual count is ${casts}: tighten max — Fix: update max to ${casts} (or remove entry when 0) in ${EXEMPT_FILE}`,
-          );
-      }
-    }
-  }
-
-  for (const [k, entry] of byKey) {
-    if (!used.has(k)) problems.push(`${EXEMPT_FILE}: ${entry.file} (${entry.rule}) breaks it no more: remove the entry`);
-  }
-
-  if (before) {
-    const beforeMap = new Map(before.map((e) => [`${e.rule}:${e.file}`, e]));
-    for (const [k, entry] of byKey) {
-      const prev = beforeMap.get(k);
-      if (!prev) {
-        problems.push(`${EXEMPT_FILE}: ${k} is not in origin/main's list; the list only shrinks`);
-      } else if (entry.rule === "as-unknown" && (entry.max ?? 0) > (prev.max ?? 0)) {
-        problems.push(`${EXEMPT_FILE}: ${k} raised max from ${prev.max ?? 0} to ${entry.max ?? 0}; the ratchet only shrinks`);
-      }
-    }
-    if (exempt.length > before.length) {
-      problems.push(`${EXEMPT_FILE}: ${exempt.length} entries, origin/main has ${before.length}; the list only shrinks`);
+      problems.push(
+        `${file.path}: as-unknown: ${casts} 'as unknown' cast(s) not allowed — Fix: replace double casts with a type guard or typed contract`,
+      );
     }
   }
 
@@ -2992,16 +2905,8 @@ export function check(
 
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
-  if (process.argv.includes("--baseline")) {
-    const list = scanBaseline(root);
-    writeFileSync(join(root, EXEMPT_FILE), `${JSON.stringify(list, null, 2)}\n`);
-    const watches = list.filter((e) => e.rule === "domain-watch").length;
-    const casts = list.filter((e) => e.rule === "as-unknown").reduce((s, e) => s + (e.max ?? 0), 0);
-    console.log(`wrote ${EXEMPT_FILE}: ${watches} domain-watch, ${casts} as-unknown across ${list.length} entries`);
-    process.exit(0);
-  }
-  const problems = check(root, listAt(root, "origin/main"));
+  const problems = check(root);
   for (const p of problems) console.error(`BAD ${p}`);
   if (problems.length > 0) process.exit(1);
-  console.log(`ok  explicitness rules hold (${EXEMPT_FILE} ratchets legacy debt)`);
+  console.log("ok  explicitness rules hold");
 }

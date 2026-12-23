@@ -2,14 +2,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { check, type Exempt, importsOf, kindBreak, packageOf } from "./check-deps.ts";
+import { check, importsOf, kindBreak, packageOf } from "./check-deps.ts";
 
 let root: string;
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function repo(files: Record<string, string>, exempt: Exempt[] = []): string {
+function repo(files: Record<string, string>): string {
   root = mkdtempSync(join(tmpdir(), "check-deps-"));
-  for (const [path, text] of Object.entries({ ...files, "scripts/check-deps-exempt.json": JSON.stringify(exempt) })) {
+  for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   }
@@ -25,7 +25,7 @@ test("a package whose manifest lists what its code imports passes", () => {
     "packages/app-kit/package.json": manifest("@pol/app-kit"),
     "packages/app-kit/src/index.ts": "export const b = 1;",
   });
-  expect(check(r, [])).toEqual([]);
+  expect(check(r)).toEqual([]);
 });
 
 test("an import the manifest does not list fails; --write lists it, a workspace package as *, an npm one at another manifest's version", () => {
@@ -35,11 +35,11 @@ test("an import the manifest does not list fails; --write lists it, a workspace 
     "packages/app-kit/package.json": manifest("@pol/app-kit", { dependencies: { lib: "2.0.0" } }),
     "packages/app-kit/src/index.ts": `import { x } from "lib";\nexport type B = typeof x;`,
   });
-  expect(check(r, [])).toEqual([
+  expect(check(r)).toEqual([
     "@pol/ui-kit: undeclared: imports @pol/app-kit, which its package.json does not list",
     "@pol/ui-kit: undeclared: imports lib, which its package.json does not list",
   ]);
-  expect(check(r, [], true)).toEqual([]);
+  expect(check(r, true)).toEqual([]);
   expect(JSON.parse(readFileSync(join(r, "packages/ui-kit/package.json"), "utf8")).dependencies).toEqual({
     "@pol/app-kit": "*",
     lib: "2.0.0",
@@ -53,55 +53,34 @@ test("a workshop app's imports are listed in its devDependencies", () => {
     "packages/app-kit/package.json": manifest("@pol/app-kit"),
     "packages/app-kit/src/index.ts": "export const cell = 1;",
   });
-  expect(check(r, [], true)).toEqual([]);
+  expect(check(r, true)).toEqual([]);
   expect(JSON.parse(readFileSync(join(r, "market/board/package.json"), "utf8")).devDependencies).toEqual({ "@pol/app-kit": "*" });
 });
 
 test("an npm package listed and not imported fails, and --write takes it out; a workspace package listed and not imported does not count", () => {
   const files = {
-    "packages/ui-kit/package.json": manifest("@pol/ui-kit", { dependencies: { "@pol/app-kit": "*", left: "1.0.0", kept: "1.0.0" } }),
+    "packages/ui-kit/package.json": manifest("@pol/ui-kit", { dependencies: { "@pol/app-kit": "*", left: "1.0.0" } }),
     "packages/ui-kit/src/index.ts": "export const a = 1;",
     "packages/app-kit/package.json": manifest("@pol/app-kit"),
     "packages/app-kit/src/index.ts": "export const b = 1;",
   };
-  const keptEntry: Exempt = { from: "@pol/ui-kit", to: "kept", rule: "unused", why: "another package imports it without listing it" };
-  expect(check(repo(files, [keptEntry]), [keptEntry])).toEqual([
-    "@pol/ui-kit: unused: lists left in dependencies, which its code does not import",
-  ]);
-  expect(check(root, [keptEntry], true)).toEqual([]);
+  expect(check(repo(files))).toEqual(["@pol/ui-kit: unused: lists left in dependencies, which its code does not import"]);
+  expect(check(root, true)).toEqual([]);
   expect(JSON.parse(readFileSync(join(root, "packages/ui-kit/package.json"), "utf8")).dependencies).toEqual({
     "@pol/app-kit": "*",
-    kept: "1.0.0",
   });
 });
 
-test("packages that import each other fail, each import of the cycle named; listed, they pass", () => {
+test("packages that import each other fail, each import of the cycle named", () => {
   const files = {
     "packages/ui-kit/package.json": manifest("@pol/ui-kit", { dependencies: { "@pol/app-kit": "*" } }),
     "packages/ui-kit/src/index.ts": `import { b } from "@pol/app-kit";\nexport const a = b;`,
     "packages/app-kit/package.json": manifest("@pol/app-kit", { dependencies: { "@pol/ui-kit": "*" } }),
     "packages/app-kit/src/index.ts": `import type { a } from "@pol/ui-kit";\nexport const b = 1 as typeof a;`,
   };
-  expect(check(repo(files), [])).toEqual([
+  expect(check(repo(files))).toEqual([
     "@pol/app-kit: cycle: imports @pol/ui-kit, which imports it back, directly or around",
     "@pol/ui-kit: cycle: imports @pol/app-kit, which imports it back, directly or around",
-  ]);
-  const listed: Exempt[] = [
-    { from: "@pol/ui-kit", to: "@pol/app-kit", rule: "cycle", why: "for now" },
-    { from: "@pol/app-kit", to: "@pol/ui-kit", rule: "cycle", why: "for now" },
-  ];
-  expect(check(repo(files, listed), listed)).toEqual([]);
-});
-
-test("an entry that breaks nothing any more fails, and so does one main's list does not have", () => {
-  const entry: Exempt = { from: "@pol/ui-kit", to: "@pol/app-kit", rule: "cycle", why: "for now" };
-  const files = { "packages/ui-kit/package.json": manifest("@pol/ui-kit"), "packages/ui-kit/src/index.ts": "export const a = 1;" };
-  expect(check(repo(files, [entry]), [entry])).toEqual([
-    "scripts/check-deps-exempt.json: @pol/ui-kit → @pol/app-kit (cycle) breaks it no more: take the entry out",
-  ]);
-  expect(check(repo(files, [entry]), [])).toEqual([
-    "scripts/check-deps-exempt.json: @pol/ui-kit → @pol/app-kit (cycle) breaks it no more: take the entry out",
-    "scripts/check-deps-exempt.json: @pol/ui-kit → @pol/app-kit (cycle) is not in origin/main's list; the list only shrinks",
   ]);
 });
 
@@ -156,7 +135,7 @@ test("a package no kind names fails, and so does an import its kind may not make
     "packages/ui-theme/package.json": manifest("@pol/ui-theme"),
     "packages/ui-theme/src/index.ts": "export const name = 'ui-theme';",
   });
-  expect(check(r, [])).toEqual([
+  expect(check(r)).toEqual([
     "@pol/thing: kind: is of no kind: name its kind in KINDS (scripts/check-deps.ts)",
     expect.stringMatching(/^@pol\/ui-desk: kind: takes code of a framework plugin.*\(@pol\/device\)$/),
   ]);

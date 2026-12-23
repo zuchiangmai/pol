@@ -100,13 +100,15 @@ export function auditEnglishPack(root: string): string[] {
       const title = String(pkg.pol.title ?? "");
       const summary = String(pkg.pol.summary ?? "");
       if (HAN.test(title) && !hasEntry(enPack, appName, title, "manifest.name", false)) {
+        const id = localeHashId(title, "manifest.name");
         problems.push(
-          `market/${name}/package.json: untranslated-en (standard 10): pol.title ${JSON.stringify(title)} is missing from en.json[${JSON.stringify(appName)}] (ctx "manifest.name") — Fix: add { "s": ${JSON.stringify(title)}, "ctx": "manifest.name", "en": "..." } under ${JSON.stringify(appName)} in packages/locale/src/locale/l10n/added.json and run node scripts/hant-words.ts`,
+          `market/${name}/package.json: untranslated-en (standard 10): pol.title ${JSON.stringify(title)} is missing from en.json[${JSON.stringify(appName)}] (ctx "manifest.name") — Fix: add ${JSON.stringify(id)}: "..." under ${JSON.stringify(appName)} in packages/locale/src/locale/l10n/packs/en.json`,
         );
       }
       if (HAN.test(summary) && !hasEntry(enPack, appName, summary, "manifest.about", false)) {
+        const id = localeHashId(summary, "manifest.about");
         problems.push(
-          `market/${name}/package.json: untranslated-en (standard 10): pol.summary ${JSON.stringify(summary)} is missing from en.json[${JSON.stringify(appName)}] (ctx "manifest.about") — Fix: add { "s": ${JSON.stringify(summary)}, "ctx": "manifest.about", "en": "..." } under ${JSON.stringify(appName)} in packages/locale/src/locale/l10n/added.json and run node scripts/hant-words.ts`,
+          `market/${name}/package.json: untranslated-en (standard 10): pol.summary ${JSON.stringify(summary)} is missing from en.json[${JSON.stringify(appName)}] (ctx "manifest.about") — Fix: add ${JSON.stringify(id)}: "..." under ${JSON.stringify(appName)} in packages/locale/src/locale/l10n/packs/en.json`,
         );
       }
     }
@@ -159,8 +161,9 @@ export function auditEnglishPack(root: string): string[] {
         if (!val || !HAN.test(val)) continue;
         if (!hasEntry(enPack, pkgDomain, val, "", true)) {
           const { line } = lineColOf(text, prop.start);
+          const id = localeHashId(val, "");
           problems.push(
-            `${rel}:${line}: untranslated-en (standard 10): about.${k} ${JSON.stringify(val)} has no English entry in "os" (or ${JSON.stringify(pkgDomain)}) — Fix: add { "s": ${JSON.stringify(val)}, "en": "..." } under "os" in packages/locale/src/locale/l10n/added.json and run node scripts/hant-words.ts`,
+            `${rel}:${line}: untranslated-en (standard 10): about.${k} ${JSON.stringify(val)} has no English entry in "os" (or ${JSON.stringify(pkgDomain)}) — Fix: add ${JSON.stringify(id)}: "..." under "os" in packages/locale/src/locale/l10n/packs/en.json`,
           );
         }
       }
@@ -189,9 +192,9 @@ export function auditEnglishPack(root: string): string[] {
       const key = `${line}|${said.domain}|${ctx}|${src}`;
       if (reported.has(key)) continue;
       reported.add(key);
-      const ctxNote = ctx ? `, "ctx": ${JSON.stringify(ctx)}` : "";
+      const id = localeHashId(src, ctx);
       problems.push(
-        `${rel}:${line}: untranslated-en (standard 10): ${JSON.stringify(src)} has no English entry in domain ${JSON.stringify(said.domain)}${said.allowOs ? ' (or "os")' : ""} — Fix: add { "s": ${JSON.stringify(src)}${ctxNote}, "en": "..." } under ${JSON.stringify(said.domain)} in packages/locale/src/locale/l10n/added.json and run node scripts/hant-words.ts`,
+        `${rel}:${line}: untranslated-en (standard 10): ${JSON.stringify(src)} has no English entry in domain ${JSON.stringify(said.domain)}${said.allowOs ? ' (or "os")' : ""} — Fix: add ${JSON.stringify(id)}: "..." under ${JSON.stringify(said.domain)} in packages/locale/src/locale/l10n/packs/en.json`,
       );
     }
   }

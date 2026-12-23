@@ -5,6 +5,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { constants, gzip } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
+import { hantPacksPlugin } from "../../scripts/hant-words.ts";
 import { readShippedCatalog } from "../../scripts/shipped-catalog.ts";
 import { stamp, treeOf } from "../../scripts/version.ts";
 import bootWords from "./boot-words.json" with { type: "json" };
@@ -261,7 +262,7 @@ function shippedCatalog(): Plugin {
   };
 }
 
-const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
+const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|hans[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/](?:@deepseek-ai[\\/])?dsh-client-ui-renderer[\\/]/;
 const RELEASE_MODULES = /[\\/](?:packages[\\/]ui[\\/]src[\\/]release\.ts$|(?:@deepseek-ai[\\/])?dsh-client-modules[\\/])/;
@@ -295,7 +296,15 @@ export default defineConfig({
       "/ping": { target: relay, changeOrigin: false },
     },
   },
-  plugins: [graph.platform(), externalizeDeepFilterWasm(), shippedCatalog(), versionStamp(), precacheList(), inlineImportMap()],
+  plugins: [
+    hantPacksPlugin(),
+    graph.platform(),
+    externalizeDeepFilterWasm(),
+    shippedCatalog(),
+    versionStamp(),
+    precacheList(),
+    inlineImportMap(),
+  ],
   optimizeDeps: {
     entries: ["index.html", "../../market/*/src/**/*.worker.ts", "../../packages/*/src/**/*.worker.ts"],
   },

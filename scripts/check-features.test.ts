@@ -25,7 +25,7 @@ function fixtureRepo(files: Record<string, string>): string {
 }
 
 describe("check-features structured feature map gate", () => {
-  test("detects missing or drifted feature-map entries and missing main/client bundle wiring with Fix guidance", () => {
+  test("discovers shell and workshop feature map in-memory and detects missing main/client bundle wiring with Fix guidance", () => {
     const root = fixtureRepo({
       "packages/bundle-page/src/modules.ts": `export const pageModules = { "@pol-market/board": () => import("@pol-market/board"), "@pol-market/board/client": () => import("@pol-market/board/client") };`,
       "packages/client/ui-desk/package.json": JSON.stringify({ name: "@pol/ui-desk" }),
@@ -36,33 +36,26 @@ describe("check-features structured feature map gate", () => {
       }),
       "market/board/src/client/index.ts": "export function apply() {}",
     });
-    const missing = checkFeatures(root, false);
-    expect(missing).toHaveLength(1);
-    expect(missing[0]).toContain("Fix:");
-
-    expect(checkFeatures(root, true)).toEqual([]);
-    expect(checkFeatures(root, false)).toEqual([]);
+    const map = buildFeatureMap(root);
+    expect(map.shell).toEqual([
+      { package: "@pol/ui-desk", source: "packages/client/ui-desk/src/index.ts", routes: ["/"], slots: ["main"] },
+    ]);
+    expect(map.apps[0]?.id).toBe("board");
+    expect(checkFeatures(root)).toEqual([]);
 
     writeFileSync(
       join(root, "packages/bundle-page/src/modules.ts"),
       `export const pageModules = { "@pol-market/board/client": () => import("@pol-market/board/client") };`,
     );
-    const unwiredMain = checkFeatures(root, false);
+    const unwiredMain = checkFeatures(root);
     expect(unwiredMain.some((p) => p.includes("dual-surface app main module is not registered") && p.includes("Fix:"))).toBe(true);
 
     writeFileSync(
       join(root, "packages/bundle-page/src/modules.ts"),
-      `export const pageModules = { "@pol-market/board": () => import("@pol-market/board"), "@pol-market/board/client": () => import("@pol-market/board/client") };`,
+      `export const pageModules = { "@pol-market/board": () => import("@pol-market/board") };`,
     );
-    writeFileSync(
-      join(root, "market/board/package.json"),
-      JSON.stringify({
-        name: "@pol-market/board",
-        pol: { name: "board", title: "Renamed Board", summary: "City notices", category: "Space", default: true },
-      }),
-    );
-    const drifted = checkFeatures(root, false);
-    expect(drifted.some((p) => p.includes('workshop app "board" metadata drifted') && p.includes("Fix:"))).toBe(true);
+    const unwiredClient = checkFeatures(root);
+    expect(unwiredClient.some((p) => p.includes("client plugin is not registered") && p.includes("Fix:"))).toBe(true);
   });
 
   test("maps manifest title, summary, and category to English via en.json", () => {
@@ -114,8 +107,7 @@ describe("check-features structured feature map gate", () => {
         pol: { name: "polls", title: "Polls", summary: "Quick polls", category: "工具", icon: art, default: false },
       }),
     });
-    expect(checkFeatures(root, true)).toEqual([]);
-    const issues = checkFeatures(root, false);
+    const issues = checkFeatures(root);
     expect(issues.some((p) => p.includes("packages/bundle-device/src/modules.ts") && p.includes("@pol-market/board"))).toBe(true);
     expect(issues.some((p) => p.includes("SHIPPED_APPS") && p.includes('"board"'))).toBe(true);
     expect(issues.some((p) => p.includes("POL_APPS") && p.includes('"board"'))).toBe(true);
@@ -128,7 +120,7 @@ describe("check-features structured feature map gate", () => {
         pol: { name: "polls", title: "Polls", summary: "Quick polls", category: "工具", icon: "p-passport", default: false },
       }),
     );
-    const homeMark = checkFeatures(root, false);
+    const homeMark = checkFeatures(root);
     expect(homeMark.some((p) => p.includes('icon "p-passport" is reserved for home built-in apps'))).toBe(true);
   });
 });

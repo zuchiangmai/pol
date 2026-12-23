@@ -3,15 +3,15 @@ import { join } from "node:path";
 import { V02_APPS } from "@pol/ui-layout/addresses";
 import { expect, test } from "vitest";
 import { check, hashId } from "../../../packages/locale/src/locale/i18n.ts";
+import type { Pack } from "../../../packages/locale/src/locale/l10n/load.ts";
+import hans from "../../../packages/locale/src/locale/l10n/packs/zh-Hans.ts";
 import { shellWords } from "../../../scripts/shell-words.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
 const l10n = join(root, "packages/locale/src/locale/l10n");
 type Catalog = Record<string, Record<string, { s: string; ctx?: string }>>;
 const catalog = JSON.parse(readFileSync(join(l10n, "catalog.json"), "utf8")) as Catalog;
-type Pack = Record<string, Record<string, string>>;
 const english = JSON.parse(readFileSync(join(l10n, "packs/en.json"), "utf8")) as Pack;
-const hans = JSON.parse(readFileSync(join(l10n, "packs/zh-Hans.json"), "utf8")) as Pack;
 const otherOf = (src: string): Pack => (/[\u3400-\u9fff]/.test(src) ? english : hans);
 
 const all = shellWords(root);
