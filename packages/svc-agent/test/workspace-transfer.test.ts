@@ -15,6 +15,7 @@ import {
   buildVmTransferCommand,
   executeWorkspacePull,
   executeWorkspacePush,
+  isExcludedWorkspaceArchivePath,
   MAX_WORKSPACE_ARCHIVE_ENTRIES,
   MAX_WORKSPACE_TRANSFER_BYTES,
   parseVmTransferCommand,
@@ -22,6 +23,19 @@ import {
   sha256HexOf,
   WorkspaceTransferServer,
 } from "../src/workspace-transfer.ts";
+
+test("checkpoint archives skip transfer staging files at any depth", () => {
+  for (const path of [
+    "inputs/.pol-stage-7d3f0a.gz",
+    "./bots/.task-ag_0123456789abcdef/inputs/.pol-stage-0b1c",
+    ".pol-parts-0123456789abcdef0123456789abcdef/000001",
+    "bots/editor/.pol-ckpt-0123456789abcdef0123456789abcdef",
+  ]) {
+    expect(isExcludedWorkspaceArchivePath(path, false)).toBe(true);
+  }
+  expect(isExcludedWorkspaceArchivePath("inputs/pol-stage-notes.md", false)).toBe(false);
+  expect(isExcludedWorkspaceArchivePath("inputs/deck.pdf", false)).toBe(false);
+});
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
