@@ -4,6 +4,7 @@ import { builtinModules } from "node:module";
 import { join, posix } from "node:path";
 import { normalizeLockfileForDeps } from "./lockfile-digest.ts";
 import { type PathScan, scanPaths, type Token, tokenize } from "./test-paths.ts";
+import { Sentences, type Words } from "./test-words.ts";
 
 const GROUPS = ["apps", "packages", "packages/client", "market", "vendor"] as const;
 const TEST_ROOTS: ReadonlySet<string> = new Set(["apps", "packages", "market", "scripts"]);
@@ -16,6 +17,7 @@ const RUNNER_FILES = [
   "scripts/test-inputs.ts",
   "scripts/test-paths.ts",
   "scripts/test-shard.ts",
+  "scripts/test-words.ts",
 ] as const;
 const RUNNER_ENTRIES = ["vitest.config.ts", "packages/locale/test/hans-setup.ts"] as const;
 const LOCKFILE = "package-lock.json";
@@ -23,6 +25,8 @@ const VECTORS = "vectors/";
 const LOCALE = "packages/locale";
 const L10N = `${LOCALE}/src/locale/l10n`;
 const WORD_TABLE = new RegExp(`^${L10N}/(?:hans/|packs/[^/]+\\.json$|(?:catalog|meta|packs)\\.json$)`);
+const SENTENCES = new RegExp(`^${L10N}/(?:hans/([^/]+)|packs/[^/]+|catalog)\\.json$`);
+const WORDS = "words:";
 const WORD_COUNTER = `${L10N}/coverage.ts`;
 const WORD_LOOKUP = `${LOCALE}/src/locale/i18n.ts`;
 const WORD_LOADER = `${L10N}/load.ts`;
@@ -37,8 +41,9 @@ const ANCHOR = /import\.meta\.(?:dirname|filename|url|glob)|__dirname|__filename
 const TOOL_ANCHOR =
   /process\.(?:cwd\s*\(|env\.(?:PWD|INIT_CWD))|\b(?:readdir|opendir)(?:Sync)?\s*\(\s*["'`]|["'`](?:\.\/)?(?:apps|packages|market|vendor|scripts|deploy|docs|vectors|\.github|\.agents)\//;
 const META_VALUE = /=\s*import\.meta\s*[;,\n)]/;
+const TOOL_CONFIG = /^(?:[\w-]+\.config\.[cm]?[jt]s|\.\w+rc(?:\.\w+)?|\.env(?:\.[\w.]+)?|tsconfig[\w.-]*\.json)$/;
 const CONFIG_RE = /\.(?:ya?ml|json)$/;
-const CONFIG_NAME = /(?<![\w@/-])(@pol(?:-market)?\/[a-z0-9-]+)/g;
+const CONFIG_NAME = /(?<![\w@/-])(?:@[a-z0-9-]+\/)?[a-z0-9-]+/g;
 const WORKSPACE_NAME = /["'`](@pol(?:-market)?\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)["'`]/g;
 const DYNAMIC = /(?<![.\w$])import\s*\(\s*(?!["'\s])/;
 const SPECIFIER =
@@ -185,6 +190,9 @@ export class TestInputs {
   private readonly tokens = new Map<string, readonly Token[]>();
   private readonly modules = new Map<string, ModuleScan>();
   private readonly paths = new Map<string, PathScan>();
+  private readonly said = new Map<string, ReadonlySet<string>>();
+  private readonly saidBy: (number | undefined)[] = [];
+  private table: Sentences | undefined;
   private marks = new Int32Array(1 << 16);
   private epoch = 0;
 
@@ -271,6 +279,58 @@ export class TestInputs {
     );
   }
 
+  private get sentences(): Sentences {
+    if (this.table) return this.table;
+    const tables = new Map<string, Words>();
+    for (const path of this.under(L10N)) {
+      const m = SENTENCES.exec(path);
+      if (!m) continue;
+      const words = JSON.parse(this.repo.text(path)) as Words;
+      if (m[1] === undefined) tables.set(path, words);
+      else tables.set(`${L10N}/hans`, { ...tables.get(`${L10N}/hans`), [m[1]]: words as unknown as Words[string] });
+    }
+    const texts = this.repo.sorted.filter((path) => this.says(path)).map((path) => this.repo.text(path));
+    this.table = new Sentences(tables, texts);
+    return this.table;
+  }
+
+  private says(path: string): boolean {
+    return (CODE_RE.test(path) || path.endsWith(".json")) && !path.startsWith(`${L10N}/`) && path !== LOCKFILE;
+  }
+
+  private saidIn(path: string): ReadonlySet<string> {
+    let said = this.said.get(path);
+    if (!said) {
+      said = this.says(path) ? this.sentences.saidIn(this.repo.text(path)) : new Set();
+      this.said.set(path, said);
+    }
+    return said;
+  }
+
+  private unsaid(): string {
+    const said = new Set(this.repo.sorted.flatMap((path) => [...this.saidIn(path)]));
+    const names = this.under(L10N).filter((path) => !path.startsWith(`${L10N}/hans/`));
+    const rest = [...this.sentences.ids].filter((id) => !said.has(id));
+    const whole = names.filter((path) => path.endsWith(".json") && !SENTENCES.test(path));
+    return `${names.join("\n")}\0${this.hashList(whole)}\0${this.sentences.wordsOf(rest)}`;
+  }
+
+  private saidNode(id: number): number {
+    let node = this.saidBy[id];
+    if (node === undefined) {
+      const key = this.keys[id] ?? "";
+      const files = key.startsWith("names:") ? [] : this.filesOf(key);
+      const ids = new Set(files.flatMap((path) => [...this.saidIn(path)]));
+      node = -1;
+      if (ids.size > 0) {
+        node = this.id(`said:${key}`);
+        this.hashes[node] = sha256(this.sentences.wordsOf(ids));
+      }
+      this.saidBy[id] = node;
+    }
+    return node;
+  }
+
   private hashOf(id: number): string {
     const hit = this.hashes[id];
     if (hit !== undefined) return hit;
@@ -280,6 +340,7 @@ export class TestInputs {
     let hash = "";
     if (key === `file:${LOCALE}/package.json`) hash = sha256(withoutVersion(this.pkgByDir.get(LOCALE)?.manifest ?? {}));
     else if (kind === "file" || kind === "text") hash = this.repo.files.get(at) ?? "missing";
+    else if (key === WORDS) hash = sha256(this.unsaid());
     else if (kind === "names") hash = sha256(JSON.stringify(namesOf(this.pkgByDir.get(at)?.manifest ?? {})));
     else if (kind === "manifest") hash = sha256(withoutVersion(this.pkgByDir.get(at)?.manifest ?? {}));
     else if (kind !== "run" && kind !== "code") hash = this.hashList(this.filesOf(key));
@@ -357,7 +418,8 @@ export class TestInputs {
 
   private addFile(from: string, target: string, out: Set<string>): void {
     if (!WORD_TABLE.test(target)) out.add(`file:${target}`);
-    else if (!from.startsWith(`${LOCALE}/src/`) || from === WORD_COUNTER) out.add(`tree:${L10N}`);
+    if (!WORD_TABLE.test(target) && target !== WORD_LOOKUP && target !== WORD_LOADER) return;
+    if (!from.startsWith(`${LOCALE}/src/`) || from === WORD_COUNTER) out.add(`tree:${L10N}`);
   }
 
   private moduleEdges(path: string, out: Set<string>): void {
@@ -369,11 +431,9 @@ export class TestInputs {
       if (TEST_RE.test(path)) out.add(`manifest:${owner.dir}`);
     }
     this.importEdges(path, out);
-    if (computed && (owner || !this.pathsOf(path, true).uses.some((use) => use.path !== path))) {
-      out.add(`code:${owner ? owner.dir : posix.dirname(path)}`);
-    }
+    if (computed && owner) out.add(`code:${owner.dir}`);
     for (const prefix of prefixes) {
-      if (!prefix.startsWith(".")) for (const pkg of this.pkgs) if (`${pkg.name}/`.startsWith(prefix)) this.built(pkg, out);
+      if (!prefix.startsWith(".")) this.allNamed(prefix, out);
       if (prefix.startsWith(".")) out.add(`code:${posix.dirname(posix.join(posix.dirname(path), `${prefix}x`))}`);
     }
     for (const pattern of globs) {
@@ -388,16 +448,20 @@ export class TestInputs {
         for (const file of this.under(dir)) if (CODE_RE.test(file)) out.add(`file:${file}`);
       }
     }
-    if (path === WORD_LOOKUP) out.add(`tree:${L10N}`);
+    if (path === WORD_LOOKUP) out.add(WORDS);
     if (path === WORD_LOADER) this.appNames(out);
     this.pathEdges(path, false, out);
+  }
+
+  private allNamed(prefix: string, out: Set<string>): void {
+    for (const pkg of this.pkgs) if (`${pkg.name}/`.startsWith(prefix)) this.built(pkg, out);
   }
 
   private configEdges(paths: readonly string[], out: Set<string>): void {
     for (const path of paths) {
       if (!CONFIG_RE.test(path) || path.endsWith("package.json") || path === LOCKFILE || !this.repo.files.has(path)) continue;
       for (const m of this.repo.text(path).matchAll(CONFIG_NAME)) {
-        const pkg = this.pkgByName.get(m[1] ?? "");
+        const pkg = this.pkgByName.get(m[0]);
         if (pkg) this.built(pkg, out);
       }
     }
@@ -467,9 +531,10 @@ export class TestInputs {
     const tool = this.isTool(path, owner);
     const text = this.repo.text(path);
     if (META_VALUE.test(text)) out.add("tree:");
-    if (!ANCHOR.test(text) && !(tool && (TOOL_ANCHOR.test(text) || this.namesTopFile(text)))) return;
+    const { computed } = this.moduleOf(path);
+    if (!ANCHOR.test(text) && !(tool && (computed || TOOL_ANCHOR.test(text) || this.namesTopFile(text)))) return;
     const scan = this.pathsOf(path, tool);
-    const runs = scan.runs || this.moduleOf(path).computed;
+    const runs = scan.runs || computed;
     const groups = path === MARKET_BUILDER;
     for (const use of scan.uses) {
       if (use.main !== main || (groups && use.path === "market" && !main)) continue;
@@ -477,6 +542,10 @@ export class TestInputs {
       this.target(use.path, runs, out);
     }
     if (!tool || main) return;
+    if (scan.loads && !owner) {
+      for (const text of scan.texts) if (text.startsWith("@") && text.endsWith("*")) this.allNamed(text.slice(0, -1), out);
+      if (!scan.uses.some((use) => this.dirs.has(use.path))) this.target("", true, out);
+    }
     for (const raw of scan.texts) {
       if (this.topFiles.has(raw)) out.add(`text:${raw}`);
       if (!TOP_PATH.test(raw) || !PLAIN_PATH.test(raw)) continue;
@@ -519,6 +588,7 @@ export class TestInputs {
       for (const k of next) if (k.startsWith("file:")) queue.push(k.slice(5));
     }
     for (const path of this.under(VECTORS.slice(0, -1))) out.add(`text:${path}`);
+    for (const path of this.topFiles) if (TOOL_CONFIG.test(path)) out.add(`text:${path}`);
     return [...out].sort();
   }
 
@@ -544,6 +614,12 @@ export class TestInputs {
     };
     visit(this.id(`file:${test}`));
     for (let i = 0; i < seen.length; i++) for (const next of this.edgesOf(seen[i] ?? 0)) visit(next);
+    const reached = (key: string): boolean => this.marks[this.id(key)] === this.epoch;
+    if (!reached(WORDS) || reached(`tree:${L10N}`) || reached("tree:")) return seen;
+    for (const id of seen.slice()) {
+      const said = this.saidNode(id);
+      if (said >= 0) visit(said);
+    }
     return seen;
   }
 
