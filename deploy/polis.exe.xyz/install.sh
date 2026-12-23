@@ -149,8 +149,8 @@ relay_is() { [ -x "$1" ] && "$1" --version 2>/dev/null | grep -qF " $IROH_VERSIO
 # The pinned Node, nginx and the pinned relay, each installed only when it is not there.
 machine_ready() {
   local file target sum bin
-  # Node from nodejs.org, checked against its published SHA-256, unless this version is already here.
-  if [ "$(node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
+  # Node from nodejs.org, checked against its published SHA-256, unless /usr/local/bin/node is already this version.
+  if [ "$(/usr/local/bin/node -v 2>/dev/null || true)" != "$NODE_VERSION" ]; then
     file=node-$NODE_VERSION-linux-x64.tar.xz
     rm -rf "$TOOLS" && mkdir -p "$TOOLS"
     curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$file" -o "$TOOLS/$file"
@@ -165,7 +165,7 @@ machine_ready() {
     as_root npx-link
     rm -rf "$TOOLS"
   fi
-  if ! command -v nginx >/dev/null; then
+  if ! PATH=$SECURE_PATH command -v nginx >/dev/null; then
     as_root apt-update
     as_root nginx-install
   fi
@@ -253,11 +253,43 @@ browser_userns() {
 
 # The pinned browser at $BROWSER, with what it needs, unless all of it is
 # there and it starts; then it is started as the layer has the row start it.
-# Run at each install (not at a switch or a rollback). Nothing is downloaded
-# when the version stamp matches and the browser starts.
+# Run at each install (not at a switch or a rollback). Nothing is downloaded or
+# launched when the readiness stamp in $releases/.pol-ready matches.
 browser_ready() {
-  local stamp="$SHELL_VERSION $SHELL_SHA256" pkg missing="" sandbox
+  local stamp="$SHELL_VERSION $SHELL_SHA256" pkg missing="" sandbox restrict apparmor_userns browser_stamp ready_file="$releases/.pol-ready"
   [ "$(uname -m)" = x86_64 ] || die "no chrome-headless-shell build for $(uname -m); the shot row needs one"
+  # The row's sandbox as the release's layer has it (on unless it says false).
+  sandbox=$(node -e '
+    const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
+    process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$1/$HERE/layer.json")
+  restrict=$(grep -E '^RestrictNamespaces=' "$1/$HERE/pol.service" 2>/dev/null | tail -n 1 || true)
+  apparmor_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)
+  compute_browser_stamp() {
+    local bin_stat="" aa_current=""
+    [ -x "$BROWSER" ] || return 1
+    [ "$(cat "$SHELL_DIR/.pol-version" 2>/dev/null || true)" = "$stamp" ] || return 1
+    bin_stat=$(stat -c '%i:%s:%Y' "$BROWSER" 2>/dev/null || true)
+    [ -n "$bin_stat" ] || return 1
+    if [ "$sandbox" = on ] && [ "$apparmor_userns" = 1 ]; then
+      aa_current=$(cat /etc/apparmor.d/pol-chrome-headless-shell 2>/dev/null || true)
+      [ "$aa_current" = "$(browser_profile)" ] || return 1
+    fi
+    printf '%s\n' \
+      "version=$SHELL_VERSION:$SHELL_SHA256" \
+      "bin=$bin_stat" \
+      "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)" \
+      "user=$(id -un)" \
+      "sandbox=$sandbox" \
+      "restrict=$restrict" \
+      "aa=$apparmor_userns" \
+      "pkgs=$SHELL_PACKAGES" | sha256sum | cut -d' ' -f1
+  }
+  browser_stamp=$(compute_browser_stamp || true)
+  if [ -n "$browser_stamp" ] && [ "$(cat "$ready_file" 2>/dev/null || true)" = "$browser_stamp" ]; then
+    echo "chrome-headless-shell $SHELL_VERSION ready (${browser_stamp:0:12})"
+    return 0
+  fi
+  rm -f "$ready_file"
   for pkg in $SHELL_PACKAGES; do
     # shellcheck disable=SC2016 # dpkg-query's own field, not the shell's
     dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed' || missing="$missing $pkg"
@@ -287,10 +319,6 @@ browser_ready() {
     echo "chrome-headless-shell $SHELL_VERSION installed at $BROWSER"
   fi
   browser_tried off || die "$BROWSER does not start (above: what it said); the shot row cannot run"
-  # The row's sandbox as the release's layer has it (on unless it says false).
-  sandbox=$(node -e '
-    const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
-    process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$1/$HERE/layer.json")
   if [ "$sandbox" = on ]; then
     browser_userns
     browser_tried on || die "$BROWSER does not start with its sandbox, which needs unprivileged user namespaces, and $HERE/layer.json has the shot row keep its sandbox on. Allow them on this machine (unshare --user --map-root-user --net --pid --fork true, as $(id -un), shows whether they are), or set \"sandbox\": false on the shot row in $HERE/layer.json; README.md \"Headless Browser for Link Screenshots\""
@@ -298,6 +326,8 @@ browser_ready() {
   else
     echo "the shot row's browser starts; layer.json has it run without its sandbox"
   fi
+  browser_stamp=$(compute_browser_stamp || true)
+  [ -z "$browser_stamp" ] || printf '%s\n' "$browser_stamp" >"$ready_file"
 }
 
 # ---- install ----------------------------------------------------------------
@@ -314,7 +344,7 @@ discard() {
 
 # install <shipped>: sets `release`, the directory the shipped release now is.
 cmd_install() {
-  local shipped commit other said asked free
+  local shipped commit other said asked free npm_cache cache_kb
   shipped=$(physical "$1")
   commit=$(basename "$shipped")
   [ -n "$shipped" ] && [ "$(dirname "$shipped")" = "$releases/.incoming" ] && [[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
@@ -361,8 +391,12 @@ cmd_install() {
       echo "== reused runtime dependencies of $commit"
     else
       echo "== the runtime dependencies of $commit"
-      (cd "$shipped" && npm ci --omit=dev --no-audit --no-fund --cache "$shipped/.npm-cache")
-      rm -rf "$shipped/.npm-cache"
+      npm_cache="$releases/.npm-cache"
+      cache_kb=$(du -sk "$npm_cache" 2>/dev/null | awk '{ print $1 }' || true)
+      if [[ "$cache_kb" =~ ^[0-9]+$ ]] && [ "$cache_kb" -gt 524288 ]; then
+        rm -rf "$npm_cache"
+      fi
+      (cd "$shipped" && npm ci --prefer-offline --omit=dev --no-audit --no-fund --cache "$npm_cache")
       node "$checkout/scripts/preview-deps.ts" store "$releases" "$shipped"
     fi
     # One rename, in one directory tree: from here on it is a release.
@@ -390,20 +424,108 @@ a_release() {
   esac
 }
 
+# Validate a candidate site config without root privileges before touching /srv/pol.
+validate_nginx_conf() {
+  local conf=$1 nginx_bin tmp modules="" module_inc="" extra_temps="" err_flag=() status=0 out
+  nginx_bin=$(PATH=$SECURE_PATH command -v nginx || true)
+  [ -n "$nginx_bin" ] || die "nginx is not installed"
+  tmp=$(mktemp -d)
+  mkdir -p "$tmp/body" "$tmp/proxy" "$tmp/fastcgi" "$tmp/uwsgi" "$tmp/scgi"
+  modules=$("$nginx_bin" -V 2>&1 || true)
+  [[ "$modules" == *"--without-http_fastcgi_module"* ]] || extra_temps="${extra_temps}    fastcgi_temp_path $tmp/fastcgi;\n"
+  [[ "$modules" == *"--without-http_uwsgi_module"* ]] || extra_temps="${extra_temps}    uwsgi_temp_path $tmp/uwsgi;\n"
+  [[ "$modules" == *"--without-http_scgi_module"* ]] || extra_temps="${extra_temps}    scgi_temp_path $tmp/scgi;\n"
+  if compgen -G "/etc/nginx/modules-enabled/*.conf" >/dev/null 2>&1; then
+    module_inc='include /etc/nginx/modules-enabled/*.conf;\n'
+  fi
+  printf '%bpid %s/nginx.pid;\nerror_log %s/error.log;\nevents {}\nhttp {\n    client_body_temp_path %s/body;\n    proxy_temp_path %s/proxy;\n%b    access_log off;\n    include "%s";\n}\n' \
+    "$module_inc" "$tmp" "$tmp" "$tmp" "$tmp" "$extra_temps" "$conf" >"$tmp/nginx.conf"
+  if "$nginx_bin" -h 2>&1 | grep -q -- ' -e '; then
+    err_flag=(-e "$tmp/error.log")
+  fi
+  out=$("$nginx_bin" -t -p "$tmp" -c "$tmp/nginx.conf" "${err_flag[@]}" 2>&1) || status=$?
+  rm -rf "$tmp"
+  if [ "$status" != 0 ]; then
+    printf '%s\n' "$out" >&2
+    die "nginx config check failed for $conf; live symlink was not switched"
+  fi
+}
+
+relay_stamp() {
+  local pid bin_stat
+  pid=$(systemctl show -p MainPID --value pol-iroh-relay 2>/dev/null || echo 0)
+  bin_stat=$(stat -c '%i:%s:%Y' /usr/local/bin/iroh-relay 2>/dev/null || true)
+  [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" -gt 0 ] && [ -n "$bin_stat" ] || return 1
+  printf 'pid=%s\nbin=%s\n' "$pid" "$bin_stat"
+}
+
+# Wait for the host to become ready: prefer /.well-known/pol-ready (200 = ready,
+# 503 = booting), falling back to /.well-known/zu-svc (200) when an older release
+# returns 404. Fails fast if pol.service stops running instead of waiting 300 s.
+wait_host() {
+  local most=${1:-300} start=$SECONDS next_log=$((SECONDS + 15)) elapsed code="" svc_code="" ready_url=""
+  while :; do
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 "$HOST_URL/.well-known/pol-ready" 2>/dev/null || true)
+    if [ "$code" = 200 ]; then
+      ready_url="$HOST_URL/.well-known/pol-ready"
+      break
+    fi
+    if [ "$code" = 404 ]; then
+      svc_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 "$HOST_URL/.well-known/zu-svc" 2>/dev/null || true)
+      if [ "$svc_code" = 200 ]; then
+        ready_url="$HOST_URL/.well-known/zu-svc"
+        break
+      fi
+      code="404 (zu-svc: ${svc_code:-000})"
+    fi
+    if ! systemctl is-active --quiet pol; then
+      systemctl --no-pager --lines=20 status pol >&2 || true
+      die "pol is not running"
+    fi
+    elapsed=$((SECONDS - start))
+    if [ "$elapsed" -ge "$most" ]; then
+      systemctl --no-pager --lines=20 status pol >&2 || true
+      die "pol did not become ready on $HOST_URL within $most s (last status: ${code:-000})"
+    fi
+    if [ "$SECONDS" -ge "$next_log" ]; then
+      echo "  waiting for pol (${elapsed} s, last status: ${code:-000})"
+      next_log=$((SECONDS + 15))
+    fi
+    sleep 0.25
+  done
+  echo "pol ready at $ready_url after $((SECONDS - start)) s"
+}
+
 # activate <release>: the one operation that makes a release the live one, for
 # a new release and for going back alike. Run again on the live release it
 # leaves the same release live and the same one before it, puts the same files
 # in place and restarts the services once more.
 cmd_activate() {
-  local live file nobody
+  local live file nobody pass relay_restart=0 current_relay_stamp="" relay_start
   a_release "$1"
   # Checked before the switch: after it, these are copied from the live release.
-  for file in nginx.conf pol.service pol-iroh-relay.service; do
+  for file in nginx.conf pol.service pol-iroh-relay.service iroh-relay.toml; do
     [ -f "$release/$HERE/$file" ] || die "$release has no $HERE/$file"
   done
   machine_ready
+  validate_nginx_conf "$release/$HERE/nginx.conf"
 
   live=$(physical "$LIVE")
+  if [ -z "$live" ] || [ "$live" = "$release" ]; then
+    relay_restart=1
+  elif ! cmp -s "$release/$HERE/pol-iroh-relay.service" /etc/systemd/system/pol-iroh-relay.service 2>/dev/null; then
+    relay_restart=1
+  elif ! cmp -s "$live/$HERE/iroh-relay.toml" "$release/$HERE/iroh-relay.toml" 2>/dev/null; then
+    relay_restart=1
+  elif ! systemctl is-active --quiet pol-iroh-relay; then
+    relay_restart=1
+  else
+    current_relay_stamp=$(relay_stamp || true)
+    if [ -z "$current_relay_stamp" ] || [ "$current_relay_stamp" != "$(cat "$releases/.relay-running" 2>/dev/null || true)" ]; then
+      relay_restart=1
+    fi
+  fi
+
   if [ "$live" = "$release" ]; then
     echo "live already: $release"
   else
@@ -413,20 +535,27 @@ cmd_activate() {
     # One symlink, made beside the releases and renamed over the live one.
     ln -sfn "$release" "$RELEASES/.live.new"
     as_root live
-    # The release left behind is the one to go back to.
-    if [ -n "$live" ]; then
-      ln -sfn "$live" "$RELEASES/.previous.new"
-      as_root previous
-    fi
     echo "live: $release (was ${live:-nothing})"
   fi
 
-  # nginx and systemd get the files of the release that is live now.
+  # nginx gets the config of the release that is live now; if full nginx -t
+  # fails, restore the previous live symlink and site config before aborting.
   as_root nginx-site
   as_root nginx-enable
   # The image's own welcome site also listens on 8000.
   as_root nginx-default
-  as_root nginx-test
+  if ! as_root nginx-test; then
+    if [ -n "$live" ] && [ "$live" != "$release" ]; then
+      ln -sfn "$live" "$RELEASES/.live.new"
+      as_root live
+      as_root nginx-site || true
+    fi
+    die "nginx -t failed for $release/$HERE/nginx.conf"
+  fi
+  if [ -n "$live" ] && [ "$live" != "$release" ]; then
+    ln -sfn "$live" "$RELEASES/.previous.new"
+    as_root previous
+  fi
   as_root nginx-start
   as_root nginx-reload
   as_root unit-pol
@@ -434,19 +563,38 @@ cmd_activate() {
   as_root units-reload
   as_root pol-enable
   as_root pol-restart
-  # The relay reads its config from the live release when it starts.
+  # Only restart pol-iroh-relay when its unit, config, or binary changed, or it
+  # is not active, keeping live same-network transfer connections uninterrupted.
   as_root relay-enable
-  as_root relay-restart
-  # The relay's pass says no to an endpoint nobody holds. The host answers once its catalog is up to the stores:
-  # sub-second when warm, or up to 300 s during a full fill after a new catalog layout (packages/host/src/storage.ts).
-  for _ in $(seq 1 1200); do
-    curl -fsS -o /dev/null "$HOST_URL/.well-known/zu-svc" 2>/dev/null && break
+  if [ "$relay_restart" = 1 ]; then
+    as_root relay-restart
+    if current_relay_stamp=$(relay_stamp); then
+      printf '%s\n' "$current_relay_stamp" >"$releases/.relay-running"
+    else
+      rm -f "$releases/.relay-running"
+    fi
+  else
+    echo "pol-iroh-relay unchanged and active; skipping restart"
+  fi
+  wait_host 300
+  systemctl --no-pager --lines=8 status pol
+  relay_start=$SECONDS
+  while ! curl -sS -o /dev/null --max-time 2 http://127.0.0.1:3340/ 2>/dev/null; do
+    if ! systemctl is-active --quiet pol-iroh-relay; then
+      systemctl --no-pager --lines=20 status pol-iroh-relay >&2 || true
+      die "pol-iroh-relay is not running"
+    fi
+    if [ $((SECONDS - relay_start)) -ge 30 ]; then
+      systemctl --no-pager --lines=20 status pol-iroh-relay >&2 || true
+      die "nothing answers on 127.0.0.1:3340 within 30 s"
+    fi
     sleep 0.25
   done
-  systemctl --no-pager --lines=8 status pol
   systemctl --no-pager --lines=4 status pol-iroh-relay
   nobody=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
-  echo "relay pass for nobody: $(curl -fsS -X POST -H "X-Iroh-NodeId: $nobody" "$HOST_URL/.well-known/pol-near/_access")"
+  pass=$(curl -fsS --max-time 5 -X POST -H "X-Iroh-NodeId: $nobody" "$HOST_URL/.well-known/pol-near/_access")
+  [ "$pass" = false ] || die "the relay's pass answered '$pass' for an endpoint nobody holds"
+  echo "relay pass for nobody: $pass"
 }
 
 # ---- switch -----------------------------------------------------------------
