@@ -9,6 +9,7 @@ type GardenCanvasProps = Pick<DemosProps, "previewGarden" | "saveGarden" | "go" 
   readonly gardenSeats?: DemosProps["gardenSeats"] | undefined;
   readonly deployGarden?: DemosProps["deployGarden"] | undefined;
   readonly defaultSeat?: string | undefined;
+  readonly readOnly?: boolean | undefined;
   readonly job: string;
   readonly deliverableId: string;
   readonly title: string;
@@ -42,6 +43,7 @@ export function GardenCanvas({
   gardenSeats,
   deployGarden,
   defaultSeat,
+  readOnly,
   go,
   toast,
   t,
@@ -166,65 +168,67 @@ export function GardenCanvas({
               ),
             },
           )}
-          <div className="dm-canvas-foot">
-            {state.kind === "confirm" ? (
-              <>
-                <Button onClick={() => setState({ ...state, kind: "review" })}>{t("Cancel")}</Button>
-                <Button variant="primary" onClick={() => void save()}>
-                  {t("Replace Draft")}
+          {readOnly ? null : (
+            <div className="dm-canvas-foot">
+              {state.kind === "confirm" ? (
+                <>
+                  <Button onClick={() => setState({ ...state, kind: "review" })}>{t("Cancel")}</Button>
+                  <Button variant="primary" onClick={() => void save()}>
+                    {t("Replace Draft")}
+                  </Button>
+                </>
+              ) : state.kind === "visa" || state.kind === "deploying" ? (
+                <>
+                  <input
+                    className="ui-field-box dm-garden-seat"
+                    list={seatListId}
+                    aria-label={t("Handle")}
+                    placeholder="@handle"
+                    value={seatInput}
+                    disabled={state.kind === "deploying"}
+                    onChange={(e) => setSeatInput(e.target.value)}
+                  />
+                  <datalist id={seatListId}>
+                    {seats.map((seat) => (
+                      <option key={seat.cid} value={`@${seat.name}`} />
+                    ))}
+                  </datalist>
+                  <Button disabled={state.kind === "deploying"} onClick={() => setState({ ...state, kind: "review" })}>
+                    {t("Cancel")}
+                  </Button>
+                  <Button variant="primary" disabled={!seatInput.trim() || state.kind === "deploying"} onClick={() => void deploy()}>
+                    {t("Deploy")}
+                  </Button>
+                </>
+              ) : state.kind === "deployed" ? (
+                <Button variant="primary" onClick={() => go(`/@${state.handle}`)}>
+                  {t("Open Page")}
                 </Button>
-              </>
-            ) : state.kind === "visa" || state.kind === "deploying" ? (
-              <>
-                <input
-                  className="ui-field-box dm-garden-seat"
-                  list={seatListId}
-                  aria-label={t("Handle")}
-                  placeholder="@handle"
-                  value={seatInput}
-                  disabled={state.kind === "deploying"}
-                  onChange={(e) => setSeatInput(e.target.value)}
-                />
-                <datalist id={seatListId}>
-                  {seats.map((seat) => (
-                    <option key={seat.cid} value={`@${seat.name}`} />
-                  ))}
-                </datalist>
-                <Button disabled={state.kind === "deploying"} onClick={() => setState({ ...state, kind: "review" })}>
-                  {t("Cancel")}
-                </Button>
-                <Button variant="primary" disabled={!seatInput.trim() || state.kind === "deploying"} onClick={() => void deploy()}>
-                  {t("Deploy")}
-                </Button>
-              </>
-            ) : state.kind === "deployed" ? (
-              <Button variant="primary" onClick={() => go(`/@${state.handle}`)}>
-                {t("Open Page")}
-              </Button>
-            ) : (
-              <>
-                {revise ? (
-                  <Button disabled={state.kind === "saving"} onClick={revise}>
-                    {t("Revise")}
-                  </Button>
-                ) : null}
-                {deployGarden ? (
-                  <Button disabled={state.kind === "saving"} onClick={openVisa}>
-                    {t("Deploy Personal Page")}
-                  </Button>
-                ) : null}
-                {state.kind === "saved" ? (
-                  <Button variant="primary" onClick={() => go("/garden/studio")}>
-                    {t("Open Garden")}
-                  </Button>
-                ) : (
-                  <Button variant="primary" disabled={state.kind === "saving"} onClick={() => void save()}>
-                    {t("Save Draft", { $ctx: "Garden" })}
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
+              ) : (
+                <>
+                  {revise ? (
+                    <Button disabled={state.kind === "saving"} onClick={revise}>
+                      {t("Revise")}
+                    </Button>
+                  ) : null}
+                  {deployGarden ? (
+                    <Button disabled={state.kind === "saving"} onClick={openVisa}>
+                      {t("Deploy Personal Page")}
+                    </Button>
+                  ) : null}
+                  {state.kind === "saved" ? (
+                    <Button variant="primary" onClick={() => go("/garden/studio")}>
+                      {t("Open Garden")}
+                    </Button>
+                  ) : (
+                    <Button variant="primary" disabled={state.kind === "saving"} onClick={() => void save()}>
+                      {t("Save Draft", { $ctx: "Garden" })}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </>
       )}
     </aside>

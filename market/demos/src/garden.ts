@@ -8,6 +8,7 @@ import {
   type DemosTaskDetail,
   isPlainRecord,
   parseBodyJson,
+  previewDeliverable,
   resolveBotConnectedPlugins,
 } from "./model.ts";
 
@@ -37,6 +38,72 @@ type Deploy = DemosDraftRef & { readonly version: string; readonly seat: string;
 
 export function isGardenSite(d: DemosDeliverable): boolean {
   return d.kind === "report" && parseBodyJson(d.body)?.garden === true;
+}
+
+export function hasGardenPreview(d: DemosDeliverable): boolean {
+  if (isGardenSite(d)) return true;
+  if (d.kind !== "plugin_actions") return false;
+  const preview = previewDeliverable(d);
+  return preview.kind === "plugin_actions" && preview.actions.some((act) => act.app === "garden" && act.command === "import");
+}
+
+function inferPreviewMime(path: string, explicit?: string): string {
+  const clean = explicit?.trim();
+  if (clean) return clean;
+  const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
+  switch (ext) {
+    case ".html":
+      return "text/html";
+    case ".css":
+      return "text/css";
+    case ".js":
+    case ".mjs":
+      return "text/javascript";
+    case ".svg":
+      return "image/svg+xml";
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".webp":
+      return "image/webp";
+    case ".gif":
+      return "image/gif";
+    case ".avif":
+      return "image/avif";
+    case ".ico":
+      return "image/x-icon";
+    case ".woff2":
+      return "font/woff2";
+    case ".woff":
+      return "font/woff";
+    case ".ttf":
+      return "font/ttf";
+    case ".otf":
+      return "font/otf";
+    case ".mp4":
+      return "video/mp4";
+    case ".webm":
+      return "video/webm";
+    case ".mp3":
+      return "audio/mpeg";
+    case ".ogg":
+      return "audio/ogg";
+    case ".wav":
+      return "audio/wav";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function escapeHtml(raw: string): string {
+  return raw.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+function renderMarkdownPreviewHtml(title: string, markdown: string): string {
+  const heading = title ? `<h1>${escapeHtml(title)}</h1>` : "";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:32px 24px;font:16px/1.65 system-ui,-apple-system,sans-serif;color:#14202b;background:#f7f6f2}main{max-width:640px;margin:0 auto}h1{font-family:Georgia,serif;font-size:28px;line-height:1.25;margin:0 0 16px}pre{margin:0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><main>${heading}<pre>${escapeHtml(markdown.trim())}</pre></main></body></html>`;
 }
 
 function sitePaths(paths: readonly string[]) {
@@ -178,6 +245,126 @@ export function gardenActions(
     }
     return { bus, files, owner: candidate.owner, version: candidate.version };
   }
+  function importProposal(ref: DemosDraftRef) {
+    const snap = snapshot();
+    const task = taskFor(ref.job);
+    if (!connected(snap) || !task || task.bot !== snap.activeBot.id || task.scope !== "self" || task.owner !== snap.me) return;
+    const draft = task.deliverables.find((item) => item.id === ref.deliverableId);
+    if (!draft || draft.kind !== "plugin_actions") return;
+    const preview = previewDeliverable(draft);
+    const action =
+      preview.kind === "plugin_actions" ? preview.actions.find((item) => item.app === "garden" && item.command === "import") : undefined;
+    if (!action) return;
+    return { owner: snap.me, task, draft, action };
+  }
+  async function previewSiteDeliverable(ref: DemosDraftRef): Promise<ActionOutcome<Infer<typeof gardenPreview>>> {
+    const content = await read(ref);
+    if (!content) return unavailable();
+    const res = await content.bus.invoke("garden", "previewStudio", { files: content.files });
+    if (!res.ok) return res;
+    const data = res.data;
+    if (
+      !isPlainRecord(data) ||
+      data.owner !== content.owner ||
+      typeof data.html !== "string" ||
+      typeof data.rev !== "number" ||
+      site(ref)?.version !== content.version
+    ) {
+      console.error("Garden preview", "changed during render");
+      return unavailable();
+    }
+    return { ok: true, data: { html: data.html, rev: data.rev, version: content.version } };
+  }
+  async function previewImportProposal(
+    ref: DemosDraftRef,
+    proposal: NonNullable<ReturnType<typeof importProposal>>,
+  ): Promise<ActionOutcome<Infer<typeof gardenPreview>>> {
+    const bus = ctx.commandBus;
+    if (!bus) return unavailable();
+    const { args } = proposal.action;
+    if (Array.isArray(args.files) && args.files.length > 0) {
+      const entries: { readonly path: string; readonly cid?: string; readonly bytes?: Uint8Array; readonly type?: string }[] = [];
+      for (const raw of args.files) {
+        if (!isPlainRecord(raw) || typeof raw.path !== "string") return unavailable();
+        const cid = typeof raw.cid === "string" && raw.cid.trim() ? raw.cid.trim() : undefined;
+        const bytes = raw.bytes instanceof Uint8Array ? raw.bytes : undefined;
+        if (!cid && !bytes) return unavailable();
+        const type = typeof raw.type === "string" ? raw.type : undefined;
+        entries.push({ path: raw.path, ...(cid ? { cid } : {}), ...(bytes ? { bytes } : {}), ...(type ? { type } : {}) });
+      }
+      const paths = sitePaths(entries.map((entry) => entry.path));
+      if (!paths) return unavailable();
+      const files: StudioFile[] = [];
+      let totalBytes = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const path = paths[i];
+        if (!entry || !path) return unavailable();
+        let bytes = entry.bytes;
+        if (!bytes) {
+          const readFile = () => bus.invoke("garden", "readFile", { cid: entry.cid });
+          let result = await readFile();
+          if (
+            !result.ok &&
+            (result.error.code === "not_found" ||
+              (result.error.retryable && ["offline", "unavailable", "external_failed"].includes(result.error.code)))
+          ) {
+            if (importProposal(ref)?.draft.id !== proposal.draft.id) return unavailable();
+            result = await readFile();
+          }
+          if (!result.ok || !isPlainRecord(result.data) || !(result.data.bytes instanceof Uint8Array)) return unavailable();
+          bytes = result.data.bytes;
+        }
+        totalBytes += bytes.byteLength;
+        if (bytes.byteLength <= 0 || totalBytes > MAX_BYTES || importProposal(ref)?.draft.id !== proposal.draft.id) return unavailable();
+        files.push({ path, bytes, type: inferPreviewMime(path, entry.type) });
+      }
+      const res = await bus.invoke("garden", "previewStudio", { files });
+      if (!res.ok) return res;
+      if (!isPlainRecord(res.data) || typeof res.data.html !== "string" || importProposal(ref)?.draft.id !== proposal.draft.id) {
+        return unavailable();
+      }
+      return { ok: true, data: { html: res.data.html, rev: 0, version: proposal.draft.id } };
+    }
+    if (args.bytes instanceof Uint8Array || (typeof args.bytes === "string" && args.bytes.trim())) {
+      let bytes: Uint8Array;
+      if (args.bytes instanceof Uint8Array) {
+        bytes = args.bytes;
+      } else {
+        try {
+          bytes = Uint8Array.from(atob(args.bytes.trim()), (ch) => ch.charCodeAt(0));
+        } catch {
+          bytes = new TextEncoder().encode(args.bytes);
+        }
+      }
+      if (bytes.byteLength <= 0 || bytes.byteLength > MAX_BYTES) return unavailable();
+      const rawName = typeof args.filename === "string" && args.filename.trim() ? args.filename.trim().replace(/^\//, "") : "index.html";
+      const res = await bus.invoke("garden", "previewStudio", {
+        files: [{ path: rawName, bytes, type: inferPreviewMime(rawName) }],
+      });
+      if (res.ok && isPlainRecord(res.data) && typeof res.data.html === "string") {
+        if (importProposal(ref)?.draft.id !== proposal.draft.id) return unavailable();
+        return { ok: true, data: { html: res.data.html, rev: 0, version: proposal.draft.id } };
+      }
+      if (rawName.toLowerCase().endsWith(".html") || args.format === "html" || args.format === "static") {
+        return { ok: true, data: { html: new TextDecoder().decode(bytes), rev: 0, version: proposal.draft.id } };
+      }
+    }
+    if (typeof args.markdown === "string" && args.markdown.trim()) {
+      const title = typeof args.title === "string" && args.title.trim() ? args.title.trim() : proposal.draft.title.trim();
+      return {
+        ok: true,
+        data: { html: renderMarkdownPreviewHtml(title, args.markdown), rev: 0, version: proposal.draft.id },
+      };
+    }
+    const fallbackSite = proposal.task.deliverables.findLast((item) => isGardenSite(item));
+    if (fallbackSite) {
+      const res = await previewSiteDeliverable({ job: ref.job, deliverableId: fallbackSite.id });
+      if (!res.ok) return res;
+      return { ok: true, data: { html: res.data.html, rev: 0, version: proposal.draft.id } };
+    }
+    return unavailable();
+  }
   return {
     async gardenDraft(bot, seat) {
       const bus = ctx.commandBus;
@@ -219,22 +406,9 @@ export function gardenActions(
       };
     },
     async previewGarden(ref) {
-      const content = await read(ref);
-      if (!content) return unavailable();
-      const res = await content.bus.invoke("garden", "previewStudio", { files: content.files });
-      if (!res.ok) return res;
-      const data = res.data;
-      if (
-        !isPlainRecord(data) ||
-        data.owner !== content.owner ||
-        typeof data.html !== "string" ||
-        typeof data.rev !== "number" ||
-        site(ref)?.version !== content.version
-      ) {
-        console.error("Garden preview", "changed during render");
-        return unavailable();
-      }
-      return { ok: true, data: { html: data.html, rev: data.rev, version: content.version } };
+      const proposal = importProposal(ref);
+      if (proposal) return previewImportProposal(ref, proposal);
+      return previewSiteDeliverable(ref);
     },
     async saveGarden(input) {
       const content = await read(input, input.version);

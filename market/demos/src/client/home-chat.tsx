@@ -18,7 +18,7 @@ import {
 import { resumeAgentInput } from "../agent-events.ts";
 import { appAccess, delegatedJobs, editorialEvent, pendingInputs, projectChat } from "../chat.ts";
 import type { ApprovalScope } from "../commands.ts";
-import { isGardenSite } from "../garden.ts";
+import { hasGardenPreview, isGardenSite } from "../garden.ts";
 import { type Binding, endsName, mentionStart } from "../mention-bindings.ts";
 import {
   type AdoptTarget,
@@ -1626,6 +1626,11 @@ export function HomeChatStage({
                           cityClosed={snap.cityClosed}
                           busy={snap.busy}
                           runAction={runAction}
+                          onOpenCanvas={
+                            hasGardenPreview(turn.deliverable)
+                              ? () => uiActions.openCanvas({ job: task.job, deliverableId: turn.deliverable.id })
+                              : undefined
+                          }
                           t={t}
                         />
                       );

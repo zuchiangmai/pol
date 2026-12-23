@@ -48,6 +48,7 @@ import {
   isActionField,
   isPlainRecord,
   pluginOutcome,
+  pluginRefusalReason,
 } from "../model.ts";
 import { useActionDraft, useActionOwner } from "./action-drafts.tsx";
 import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
@@ -78,9 +79,47 @@ function validField(type: string, value: unknown, choices: readonly string[]): b
     return type === "integer" ? Number.isSafeInteger(Number(value)) : Number.isFinite(Number(value));
   }
   if (type === "boolean") return typeof value === "boolean";
-  if (type === "list") return Array.isArray(value);
-  if (type === "map") return typeof value === "object" && value !== null && !Array.isArray(value);
+  if (type === "list" || type === "array") return Array.isArray(value);
+  if (type === "map" || type === "object") return isPlainRecord(value);
   return type !== "string" || typeof value === "string";
+}
+
+function hasNonEmptyFieldValue(value: unknown): boolean {
+  if (value === undefined || value === null || value === "") return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (isPlainRecord(value)) return Object.keys(value).length > 0;
+  return true;
+}
+
+function isCohesiveGardenBundle(actions: readonly DemosPluginActionItem[]): boolean {
+  return (
+    actions.length >= 1 &&
+    actions.every((a) => a.app === "garden" && (a.command === "setCard" || a.command === "import" || a.command === "publish")) &&
+    actions.filter((a) => a.command === "setCard").length <= 1 &&
+    actions.filter((a) => a.command === "import").length <= 1
+  );
+}
+
+function extractGardenHandle(seats: readonly unknown[], title: string): string {
+  for (const raw of seats) {
+    if (typeof raw !== "string") continue;
+    const cleaned = raw.trim().replace(/^@+/, "");
+    if (cleaned && !/^(?:did|visa):/i.test(cleaned) && !/^[0-9a-f]{32,}$/i.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return /@([a-z0-9_-]+)/i.exec(title)?.[1] ?? "";
+}
+
+function hostLabel(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  try {
+    const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https:${String.fromCharCode(47, 47)}${trimmed}`;
+    const host = new URL(candidate).hostname.replace(/^www\./i, "");
+    if (host) return host;
+  } catch {}
+  return trimmed;
 }
 
 function choiceSurface(act: DemosPluginActionItem, selected: string | undefined, id: string, args: Record<string, unknown>) {
@@ -268,24 +307,41 @@ function actionForm(
     hidden.add(hint.binding);
     if (typeof values[hint.binding] === "string" && values[hint.binding]) args.set(hint.binding, values[hint.binding]);
   }
+  const genericFilter = !declaration && !act.fields;
+  let missingPlumbing = false;
   const fields = [...new Set([...(publishing ? Object.keys(declaration.fields).filter((k) => order.has(k)) : []), ...order])]
     .filter((key) => isActionField(key) && !hidden.has(key))
-    .map((key) => {
+    .flatMap((key) => {
       const rule = hintsByKey?.[key];
       const original = current?.eventSettings && own(current.eventSettings, key);
       const value = Object.hasOwn(values, key) ? values[key] : (original ?? rule?.defaultChoice);
+      const desc = properties[key];
+      const schemaType: string | undefined = desc?.type;
+      const isPlumbing =
+        rule?.control !== "file" &&
+        (schemaType === "bytes" || key === "bytes" || key === "files" || key === "expectedRev" || key === "expectedOwner");
+      if (isPlumbing) {
+        if (value !== undefined) args.set(key, value);
+        else if (required.has(key)) missingPlumbing = true;
+        return [];
+      }
+      if (genericFilter && !required.has(key) && !hasNonEmptyFieldValue(value) && !hasNonEmptyFieldValue(act.args[key])) {
+        if (Object.hasOwn(values, key) && value !== undefined) args.set(key, value);
+        return [];
+      }
       if (publishing && rule?.purpose === "limit" && value === "") required.add(key);
       if (eventEdit && key === "cap" && original !== undefined) required.add(key);
-      const desc = properties[key];
       const hint = hints.get(key);
       const initial = act.args[key] ?? value;
-      const type = desc && desc.type !== "any" ? desc.type : typeof initial;
+      const inferredType = Array.isArray(initial) ? "array" : typeof initial;
+      const type = desc && desc.type !== "any" ? desc.type : inferredType;
       const choices = extractEnumChoices(desc);
       const boolean = type === "boolean";
       const numeric = type === "integer" || type === "number";
-      const complex = value !== null && typeof value === "object";
+      const schemaComplex = schemaType === "array" || schemaType === "object" || schemaType === "list" || schemaType === "map";
+      const complex = schemaComplex || Array.isArray(value) || isPlainRecord(value);
       const text = value == null || complex ? "" : String(value);
-      const missing = !complex && !text.trim();
+      const missing = complex ? value == null : !text.trim();
       const multiline =
         !choices.length &&
         !boolean &&
@@ -319,20 +375,22 @@ function actionForm(
         if (args.get(key) === original) args.delete(key);
         if (key === "plan" && value === "") args.set("clearPlan", true);
       }
-      return {
-        rule,
-        key,
-        label: hint?.label,
-        value,
-        required: required.has(key),
-        choices,
-        boolean,
-        numeric,
-        complex,
-        text,
-        multiline,
-        valid,
-      };
+      return [
+        {
+          rule,
+          key,
+          label: hint?.label,
+          value,
+          required: required.has(key),
+          choices,
+          boolean,
+          numeric,
+          complex,
+          text,
+          multiline,
+          valid,
+        },
+      ];
     });
   const blocked =
     (eventEdit && Object.keys(values).some((key) => !Object.hasOwn(properties, key))) ||
@@ -375,6 +433,7 @@ function actionForm(
       (!current?.signup || (current.signup.state === "open" && !current.denied)) &&
       !invalidTime &&
       !schedule?.past &&
+      !missingPlumbing &&
       fields.every((field) => field.valid),
     args: Object.fromEntries(args),
   };
@@ -437,6 +496,7 @@ function bookingSummary(args: Record<string, unknown>, publishing: boolean, t: D
 interface PluginActionsProps {
   readonly promptHistory?: ReactNode;
   readonly go?: DemosProps["go"] | undefined;
+  readonly onOpenCanvas?: (() => void) | undefined;
   readonly job: string;
   readonly people?: readonly import("@pol/ui-kit/generative").GeneratedOption[];
   readonly cards?: DemosFace["cards"];
@@ -463,6 +523,7 @@ function ActionProposal({
   promptHistory,
   draftKey,
   go,
+  onOpenCanvas,
   people = [],
   cards,
   job,
@@ -484,12 +545,13 @@ function ActionProposal({
         receipt.targetKeys[0] === `${act.app}.${act.command}` &&
         (receipt.targetKeys[1] === act.id || (receipt.targetKeys.length === 1 && preview.actions.length === 1)),
     );
+  const cohesiveGarden = isCohesiveGardenBundle(preview.actions);
   const remember = preview.actions.every((act) => act.app === "events" && ["create", "update", "saveRules"].includes(act.command));
   const session = useActionDraft(draftKey, remember, preview.actions.every(receiptOf));
   const [signedHere, setSignedHere] = session.field("signed");
-  const signed = (act: DemosPluginActionItem) => signedHere.has(act.id) || !!receiptOf(act);
   const [selectedIds, setSelectedIds] = session.field("selectedIds");
-  const selected = (id: string) => (Object.hasOwn(selectedIds, id) ? selectedIds[id] === true : preview.actions.length === 1);
+  const selected = (id: string) => (Object.hasOwn(selectedIds, id) ? (selectedIds[id] ?? true) : true);
+  const [addingLink, setAddingLink] = useState(false);
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -507,7 +569,9 @@ function ActionProposal({
   const [outcomes, setOutcomes] = useState<Readonly<Record<string, DemosReceipt["outcome"]>>>({});
   const statuses = [...matchingReceipts.map((r) => r.outcome), ...Object.values(outcomes)];
   const warning = statuses.includes("declined")
-    ? t("Booking Declined")
+    ? preview.actions.some((a) => a.app === "spaces" && a.command === "book")
+      ? t("Booking Declined")
+      : (failure ?? t("Not Confirmed"))
     : statuses.includes("partial")
       ? t("Event created. Some settings still need attention.")
       : undefined;
@@ -536,6 +600,21 @@ function ActionProposal({
       ...(chosen?.args ?? {}),
       ...edits,
     };
+  };
+
+  const gardenImportAction = cohesiveGarden ? preview.actions.find((a) => a.command === "import") : undefined;
+  const signed = (act: DemosPluginActionItem): boolean => {
+    if (signedHere.has(act.id) || receiptOf(act)) return true;
+    if (
+      cohesiveGarden &&
+      act.command === "publish" &&
+      gardenImportAction &&
+      effectiveArgsFor(gardenImportAction).publish !== false &&
+      (signedHere.has(gardenImportAction.id) || !!receiptOf(gardenImportAction))
+    ) {
+      return true;
+    }
+    return false;
   };
 
   const setField = (act: DemosPluginActionItem, field: string, value: unknown, related: Record<string, unknown> = {}): void => {
@@ -651,12 +730,20 @@ function ActionProposal({
   }
 
   const checkedActions = forms.filter(({ act }) => !signed(act) && selected(act.id));
+  const hasImportOrPublish = cohesiveGarden && preview.actions.some((a) => a.command === "import" || a.command === "publish");
+  const skipRedundantGardenPublish =
+    cohesiveGarden &&
+    checkedActions.some((f) => f.act.command === "import" && f.args.publish !== false) &&
+    checkedActions.some((f) => f.act.command === "publish");
   const single = preview.actions.length === 1 ? preview.actions[0] : undefined;
   const verb = single ? forms[0]?.declaration?.action : undefined;
   const signup = single ? forms[0]?.current?.signup : undefined;
   const signupClosed = signup && (signup.state !== "open" || !!forms[0]?.current?.denied);
-  const actionLabel =
-    verb === "upload"
+  const actionLabel = cohesiveGarden
+    ? hasImportOrPublish
+      ? t("Deploy")
+      : t("Save")
+    : verb === "upload"
       ? t("Upload Image")
       : verb === "save"
         ? t("Submit")
@@ -692,7 +779,9 @@ function ActionProposal({
     !dismissed &&
     !locked &&
     checkedActions.length > 0 &&
-    checkedActions.every((form) => form.valid && !own(reading, form.act.id));
+    checkedActions.every(
+      (form) => (skipRedundantGardenPublish && form.act.command === "publish") || (form.valid && !own(reading, form.act.id)),
+    );
 
   const refresh = (id: string) => {
     setFailure(undefined);
@@ -717,8 +806,12 @@ function ActionProposal({
     setRunning(true);
     setChangedSpace(false);
     setFailure(undefined);
+    const skippedPublishIds = skipRedundantGardenPublish
+      ? checkedActions.filter((f) => f.act.command === "publish").map((f) => f.act.id)
+      : [];
     try {
       for (const { act, args, places, selections, current, schedule } of checkedActions) {
+        if (skipRedundantGardenPublish && act.command === "publish") continue;
         if (!mounted.current) return;
         const file = own(files, act.id);
         if (current?.signup && !(await checkSignup(act, current))) return;
@@ -796,9 +889,12 @@ function ActionProposal({
           return;
         }
         if (file) setFiles((p) => ({ ...p, [act.id]: undefined }));
+        let refusal: string | undefined;
         try {
           const result: unknown = JSON.parse(res.data.resultJson);
+          refusal = pluginRefusalReason(result);
           if (
+            !refusal &&
             act.app === "events" &&
             act.command === "create" &&
             isPlainRecord(result) &&
@@ -809,9 +905,14 @@ function ActionProposal({
             setEventLinks((prev) => ({ ...prev, [act.id]: slug }));
           }
           const status = pluginOutcome(act.app, act.command, result);
-          if (status) setOutcomes((prev) => ({ ...prev, [act.id]: status }));
+          if (!refusal && status) setOutcomes((prev) => ({ ...prev, [act.id]: status }));
         } catch {}
-        setSignedHere((previous) => new Set([...previous, act.id]));
+        if (refusal) {
+          setFailure(refusal);
+          return;
+        }
+        const completedIds = skipRedundantGardenPublish && act.command === "import" ? [act.id, ...skippedPublishIds] : [act.id];
+        setSignedHere((previous) => new Set([...previous, ...completedIds]));
       }
     } catch {
       setFailure(t("Couldn’t sign off deliverable. Try again."));
@@ -823,8 +924,12 @@ function ActionProposal({
   const isSignedOff = preview.actions.length > 0 && preview.actions.every(signed);
   const draft = verb === "publish" && forms[0]?.fields.some((f) => f.key === "title" && f.rule?.control === "text");
   const editedTitle = single && forms[0]?.created ? (forms[0]?.current?.name ?? t("Event")) : draft && forms[0]?.args.title;
-  const cardTitle =
-    typeof editedTitle === "string" && editedTitle.trim() ? editedTitle : (signup && forms[0]?.current?.name) || preview.title;
+  const actionHeading = cohesiveGarden ? (hasImportOrPublish ? t("Deploy") : actionName(preview.actions[0]?.command ?? "setCard", t)) : "";
+  const cardTitle = cohesiveGarden
+    ? preview.title || actionHeading
+    : typeof editedTitle === "string" && editedTitle.trim()
+      ? editedTitle
+      : (signup && forms[0]?.current?.name) || preview.title;
   if (dismissed && !isSignedOff)
     return (
       <GeneratedCard kind="receipt" state="cancelled" className="dm-paused" data-deliverable-id={deliverable.id}>
@@ -854,6 +959,8 @@ function ActionProposal({
           <Unsent pending={matchingReceipts.some((receipt) => receipt.pending)} />
           {promptHistory ? <Icon name="i-down" /> : null}
         </span>
+      ) : cohesiveGarden ? (
+        <AppBadge app="garden" plugins={plugins} shellApps={shellApps} size="xs" />
       ) : null}
     </>
   );
@@ -1009,494 +1116,618 @@ function ActionProposal({
           {promptHistory}
         </details>
       ) : (
-        (!draft || isSignedOff) && <div className="dm-action-head">{header}</div>
+        (cohesiveGarden || !draft || isSignedOff) && <div className="dm-action-head">{header}</div>
       )}
 
-      {!draft && !signup && !isSignedOff && preview.summary && preview.summary !== preview.title ? (
-        <p className="dm-page-excerpt" dir="auto">
-          {preview.summary}
-        </p>
-      ) : null}
-
-      {forms.map(({ act, fields, surface, invalidTime, schedule, args, ref, current, def, declaration, selections, created }) => {
-        const done = signed(act);
-        const multi = forms.length > 1;
-        const clash = [...selections.values()].find((v) => v.invalid && !v.props.loading && !v.props.failed && !v.props.suggest);
-        const target = (
-          <span className="dm-action-target">
-            <AppBadge app={act.app} plugins={plugins} shellApps={shellApps} size="xs" />
-            <span>
-              {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, shellApps?.find((item) => item.name === act.app)?.title, t)} ·{" "}
-              {actionName(act.command, t)}
-            </span>
-          </span>
-        );
-        if (created && !current?.name)
-          return (
-            <div key={act.id} className="dm-issued">
-              {current?.failed || !cards ? (
-                <Button onClick={() => refresh(act.id)} disabled={!cards}>
-                  {t("Retry")}
-                </Button>
-              ) : (
-                <span role="status">{t("Checking…")}</span>
-              )}
-            </div>
-          );
-        if (done && (!multi || created)) {
-          if (
-            !created &&
-            signedHere.has(act.id) &&
-            (declaration?.action === "publish" || (act.app === "spaces" && act.command === "book"))
-          ) {
-            const summary = bookingSummary({ ...args, space: current?.name ?? args.place }, declaration?.action === "publish", t);
-            const slug = own(eventLinks, act.id);
-            if (summary)
+      {cohesiveGarden
+        ? (() => {
+            const setCardForm = forms.find((f) => f.act.command === "setCard");
+            const importForm = forms.find((f) => f.act.command === "import");
+            const publishForm = forms.find((f) => f.act.command === "publish");
+            const setCardValues = setCardForm ? effectiveArgsFor(setCardForm.act) : undefined;
+            const importValues = importForm ? effectiveArgsFor(importForm.act) : undefined;
+            const publishValues = publishForm ? effectiveArgsFor(publishForm.act) : undefined;
+            const handle = extractGardenHandle(
+              [
+                importValues?.seat,
+                setCardValues?.seat,
+                publishValues?.seat,
+                importValues?.handle,
+                setCardValues?.handle,
+                publishValues?.handle,
+              ],
+              preview.title,
+            );
+            const nameValue = typeof setCardValues?.name === "string" ? setCardValues.name : "";
+            const bioValue = typeof setCardValues?.bio === "string" ? setCardValues.bio : "";
+            const importTitle = typeof importValues?.title === "string" ? importValues.title.trim() : "";
+            const cardName = nameValue.trim() || importTitle || handle || "";
+            const cardBio = bioValue.trim();
+            const initialName = setCardForm?.act.args.name;
+            const initialBio = setCardForm?.act.args.bio;
+            const initialHasName = typeof initialName === "string" && initialName.trim().length > 0;
+            const initialHasBio = typeof initialBio === "string" && initialBio.trim().length > 0;
+            const standaloneEmpty = !hasImportOrPublish && !initialHasName && !initialHasBio;
+            const showNameRow = initialHasName || standaloneEmpty;
+            const showBioRow = initialHasBio || standaloneEmpty;
+            const initialLinks = setCardForm?.act.args.links;
+            const initialHasLinks = Array.isArray(initialLinks) && initialLinks.length > 0;
+            const showLinkRow = initialHasLinks || addingLink;
+            const currentLinks = setCardValues?.links;
+            const firstLink = Array.isArray(currentLinks) && isPlainRecord(currentLinks[0]) ? currentLinks[0] : undefined;
+            const linkUrl = typeof firstLink?.url === "string" ? firstLink.url : "";
+            return (
+              <>
+                {hasImportOrPublish ? (
+                  <div className="dm-garden-site-row">
+                    <div className="dm-site-mini" aria-hidden="true">
+                      <strong dir="auto">{cardName || "—"}</strong>
+                      {cardBio ? <span dir="auto">{cardBio}</span> : null}
+                    </div>
+                    <div className="dm-site-meta">
+                      <strong dir="auto">{handle ? t("@{handle} Personal Page", { handle }) : t("Personal Page")}</strong>
+                      <span>{importValues?.format === "markdown" ? t("Markdown page") : t("Static page")}</span>
+                    </div>
+                    {onOpenCanvas ? (
+                      <Button type="button" onClick={onOpenCanvas}>
+                        {t("Preview")}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {!isSignedOff && setCardForm ? (
+                  <>
+                    {showNameRow || showBioRow || showLinkRow ? (
+                      <div className="dm-kv-table">
+                        {showNameRow ? (
+                          <div className="dm-kv-row">
+                            <span>{t("Name")}</span>
+                            <input
+                              className="dm-kv-input"
+                              type="text"
+                              dir="auto"
+                              disabled={locked}
+                              aria-label={t("Name")}
+                              value={nameValue}
+                              onChange={(e) => setField(setCardForm.act, "name", e.target.value)}
+                            />
+                          </div>
+                        ) : null}
+                        {showBioRow ? (
+                          <div className="dm-kv-row">
+                            <span>{t("Bio")}</span>
+                            <input
+                              className="dm-kv-input"
+                              type="text"
+                              dir="auto"
+                              disabled={locked}
+                              aria-label={t("Bio")}
+                              value={bioValue}
+                              onChange={(e) => setField(setCardForm.act, "bio", e.target.value)}
+                            />
+                          </div>
+                        ) : null}
+                        {showLinkRow ? (
+                          <div className="dm-kv-row">
+                            <span>{t("Link")}</span>
+                            <input
+                              className="dm-kv-input"
+                              type="url"
+                              disabled={locked}
+                              aria-label={t("Link")}
+                              placeholder="https://example.com"
+                              value={linkUrl}
+                              onChange={(e) => {
+                                const nextUrl = e.target.value;
+                                setField(
+                                  setCardForm.act,
+                                  "links",
+                                  nextUrl.trim() ? [{ label: hostLabel(nextUrl), url: nextUrl.trim() }] : undefined,
+                                );
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {!showLinkRow ? (
+                      <div className="dm-add-chip-row">
+                        <button type="button" className="dm-chip-btn" disabled={locked} onClick={() => setAddingLink(true)}>
+                          + {t("Add Link")}
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            );
+          })()
+        : forms.map(({ act, fields, surface, invalidTime, schedule, args, ref, current, def, declaration, selections, created }) => {
+            const done = signed(act);
+            const multi = forms.length > 1;
+            const clash = [...selections.values()].find((v) => v.invalid && !v.props.loading && !v.props.failed && !v.props.suggest);
+            const target = (
+              <span className="dm-action-target">
+                <AppBadge app={act.app} plugins={plugins} shellApps={shellApps} size="xs" />
+                <span>
+                  {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, shellApps?.find((item) => item.name === act.app)?.title, t)} ·{" "}
+                  {actionName(act.command, t)}
+                </span>
+              </span>
+            );
+            if (created && !current?.name)
               return (
                 <div key={act.id} className="dm-issued">
-                  {summary}
-                  {slug && go && (
-                    <button type="button" className="dm-mini-link" onClick={() => go(`/events/${slug}`)}>
-                      {t("View Event")}
-                    </button>
+                  {current?.failed || !cards ? (
+                    <Button onClick={() => refresh(act.id)} disabled={!cards}>
+                      {t("Retry")}
+                    </Button>
+                  ) : (
+                    <span role="status">{t("Checking…")}</span>
                   )}
                 </div>
               );
-          }
-          if (current?.name)
-            return (
-              <div className="dm-issued" key={act.id}>
-                <div className="dm-booked">
-                  <span dir="auto">{[current.name !== cardTitle ? current.name : "", current.detail].filter(Boolean).join(" · ")}</span>
-                  {current.start !== undefined && <span>{scheduleText(current.start, current.end, current.tz, current.allDay, t)}</span>}
+            if (done && (!multi || created)) {
+              if (
+                !created &&
+                signedHere.has(act.id) &&
+                (declaration?.action === "publish" || (act.app === "spaces" && act.command === "book"))
+              ) {
+                const summary = bookingSummary({ ...args, space: current?.name ?? args.place }, declaration?.action === "publish", t);
+                const slug = own(eventLinks, act.id);
+                if (summary)
+                  return (
+                    <div key={act.id} className="dm-issued">
+                      {summary}
+                      {slug && go && (
+                        <button type="button" className="dm-mini-link" onClick={() => go(`/events/${slug}`)}>
+                          {t("View Event")}
+                        </button>
+                      )}
+                    </div>
+                  );
+              }
+              if (current?.name)
+                return (
+                  <div className="dm-issued" key={act.id}>
+                    <div className="dm-booked">
+                      <span dir="auto">{[current.name !== cardTitle ? current.name : "", current.detail].filter(Boolean).join(" · ")}</span>
+                      {current.start !== undefined && (
+                        <span>{scheduleText(current.start, current.end, current.tz, current.allDay, t)}</span>
+                      )}
+                    </div>
+                    {current.eventSlug && go && (
+                      <button type="button" className="dm-mini-link" onClick={() => go(`/events/${current.eventSlug}`)}>
+                        {t("View Event")}
+                      </button>
+                    )}
+                  </div>
+                );
+              const first = signedHere.has(act.id) && fields.find((field) => !field.complex && field.text.trim());
+              return (
+                <div className="dm-row" key={act.id}>
+                  {target}
+                  {first && (
+                    <span className="dm-committed-v" dir="auto">
+                      {first.text}
+                    </span>
+                  )}
                 </div>
-                {current.eventSlug && go && (
-                  <button type="button" className="dm-mini-link" onClick={() => go(`/events/${current.eventSlug}`)}>
-                    {t("View Event")}
-                  </button>
+              );
+            }
+            return (
+              <fieldset
+                key={act.id}
+                data-action={declaration?.action}
+                disabled={locked}
+                className="dm-action-item"
+                data-action-id={act.id}
+                aria-label={act.label}
+              >
+                {(multi || !declaration) && (
+                  <div className="dm-row">
+                    {multi ? (
+                      <label className="dm-check-label">
+                        <input
+                          type="checkbox"
+                          disabled={done || locked}
+                          checked={done || selected(act.id)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            feedback(act, checked ? "selected" : "cancelled", args);
+                            setSelectedIds((prev) => ({ ...prev, [act.id]: checked }));
+                          }}
+                        />
+                        <span dir="auto">{act.label}</span>
+                      </label>
+                    ) : !act.choices?.length && act.label !== preview.title && act.label !== `${act.app}.${act.command}` ? (
+                      <span dir="auto">{act.label}</span>
+                    ) : null}
+                    {done && !isSignedOff ? (
+                      <span className="dm-badge" data-tone="ok">
+                        {t("Signed Off")}
+                      </span>
+                    ) : null}
+                    {target}
+                  </div>
                 )}
-              </div>
-            );
-          const first = signedHere.has(act.id) && fields.find((field) => !field.complex && field.text.trim());
-          return (
-            <div className="dm-row" key={act.id}>
-              {target}
-              {first && (
-                <span className="dm-committed-v" dir="auto">
-                  {first.text}
-                </span>
-              )}
-            </div>
-          );
-        }
-        return (
-          <fieldset
-            key={act.id}
-            data-action={declaration?.action}
-            disabled={locked}
-            className="dm-action-item"
-            data-action-id={act.id}
-            aria-label={act.label}
-          >
-            {(multi || !declaration) && (
-              <div className="dm-row">
-                {multi ? (
-                  <label className="dm-check-label">
-                    <input
-                      type="checkbox"
-                      disabled={done || locked}
-                      checked={done || selected(act.id)}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        feedback(act, checked ? "selected" : "cancelled", args);
-                        setSelectedIds((prev) => ({ ...prev, [act.id]: checked }));
+                {!done && current?.name && !selections.has(declaration?.lookup?.field ?? "") && !own(editing, act.id) ? (
+                  <div className="dm-place-ref">
+                    <div>
+                      {current.name !== cardTitle && !cardTitle.endsWith(current.name) && <strong dir="auto">{current.name}</strong>}
+                      {current.start !== undefined && (
+                        <span>{scheduleText(current.start, current.end, current.tz, current.allDay, t)}</span>
+                      )}
+                      {current.detail && current.detail !== current.name ? <span dir="auto">{current.detail}</span> : null}
+                      {current.signup && <span role="status">{current.denied ?? signupText(current.signup, t)}</span>}
+                      {current.changed && <span role="alert">{t("Settings changed. Check them and try again.")}</span>}
+                    </div>
+                    {(current.signup?.state === "full" || current.signup?.state === "pending" || current.denied) && (
+                      <button type="button" className="dm-mini-link" onClick={() => refresh(act.id)}>
+                        {t("Refresh")}
+                      </button>
+                    )}
+                    {declaration?.lookup?.editable ? (
+                      <button type="button" className="dm-mini-link" onClick={() => setEditing((p) => ({ ...p, [act.id]: true }))}>
+                        {t("Edit")}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {!done && surface ? (
+                  <GeneratedSurface
+                    surface={surface}
+                    onSelect={({ action }) => {
+                      const v = action.context.selection;
+                      const choice = act.choices?.find((c) => c.id === v);
+                      if (!choice) return;
+                      feedback(act, "selected", { ...args, ...choice.args }, choice.id);
+                      setChangedSpace(false);
+                      setSelectedChoiceByAction((prev) => ({ ...prev, [act.id]: choice.id }));
+                      setEditedArgsByAction((prev) => ({
+                        ...prev,
+                        [act.id]: Object.fromEntries(
+                          Object.entries(own(prev, act.id) ?? {}).filter(([k]) => !Object.hasOwn(choice.args ?? {}, k)),
+                        ),
+                      }));
+                      setFailure(undefined);
+                    }}
+                  />
+                ) : null}
+
+                {fields.length > 0 && !done ? (
+                  <div className="dm-schema-fields">
+                    <ActionSections
+                      fields={fields}
+                      values={args}
+                      t={t}
+                      publish={declaration?.action === "publish"}
+                      render={({ rule, key, label, required, choices, numeric, boolean, multiline, complex, text, valid, value }) => {
+                        if (
+                          act.app === "events" &&
+                          (act.command === "update" || act.command === "saveRules") &&
+                          key !== "event" &&
+                          !current?.eventSettings
+                        )
+                          return null;
+                        if (
+                          rule?.control !== "place" &&
+                          (key === declaration?.lookup?.field || (declaration?.lookup?.form && key === declaration.lookup.argument)) &&
+                          ref &&
+                          !own(editing, act.id) &&
+                          !current?.failed &&
+                          (current?.name || !current)
+                        )
+                          return null;
+                        const caption =
+                          (key === "cap" && act.app === "events"
+                            ? t("Signup limit")
+                            : key === "about" && rule?.section
+                              ? t("Description")
+                              : key === "link" && rule?.section
+                                ? t("Meeting link")
+                                : label) ??
+                          (key === "attendees"
+                            ? t("People")
+                            : key === "cap"
+                              ? t("Capacity")
+                              : act.app === "events" && key === "plan"
+                                ? t("Expected Attendance")
+                                : act.app === "events" && key === "approve"
+                                  ? t("Review Signups")
+                                  : act.app === "garden" && key === "seat"
+                                    ? t("Handle")
+                                    : fieldNameOf(key, t));
+                        const update = (next: unknown) => setField(act, key, next);
+                        const props = { label: caption, required, t, className: "dm-schema-field" };
+                        if (key === "title" && declaration?.action === "publish" && rule?.control === "text") {
+                          return (
+                            <GeneratedField
+                              key={key}
+                              className="dm-action-name"
+                              field={{
+                                type: "text",
+                                label: caption,
+                                required,
+                                ...(rule.maxLength ? { maxLength: rule.maxLength } : {}),
+                              }}
+                              value={text}
+                              invalid={!valid && text !== ""}
+                              onChange={update}
+                            />
+                          );
+                        }
+                        if (rule?.control === "tags")
+                          return (
+                            <TagInput
+                              key={key}
+                              label={t("Tags")}
+                              placeholder={t("Add tag")}
+                              removeLabel={(tag) => t("Remove {tag}", { tag })}
+                              max={rule.maxItems ?? 10}
+                              maxLength={rule.maxLength ?? 40}
+                              value={Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []}
+                              onChange={update}
+                            />
+                          );
+                        if (rule?.control === "agenda" && (value === undefined || validAgenda(value)))
+                          return (
+                            <GeneratedAgenda
+                              key={key}
+                              parts={value ?? []}
+                              max={rule.maxItems ?? 50}
+                              start={typeof args.start === "number" ? args.start : current?.start}
+                              tz={scheduleZone(args.tz)}
+                              t={t}
+                              onChange={update}
+                            />
+                          );
+                        if (rule?.purpose === "limit" && declaration?.action === "publish")
+                          return <SignupLimit key={key} t={t} max={rule.max ?? 999999} value={value} update={update} />;
+                        if (rule?.control === "boolean" && rule.section) {
+                          const title = key === "approve" ? t("Require approval") : key === "live" ? t("Live interaction") : caption;
+                          return (
+                            <div className="dm-rule-toggle" key={key}>
+                              {title}
+                              <Switch aria-label={title} checked={value === true} onCheckedChange={update} />
+                            </div>
+                          );
+                        }
+                        if (key === "checkin" && rule?.control === "slots")
+                          return (
+                            <GeneratedField
+                              key={key}
+                              className="dm-schema-field dm-audience"
+                              field={{
+                                type: "slots",
+                                label: t("Check-in"),
+                                options: choices.map((value) => ({ value, label: checkinLabel(value, t) })),
+                              }}
+                              value={text || "off"}
+                              invalid={!valid}
+                              onChange={update}
+                            />
+                          );
+                        if (key === "scope" && rule?.control === "slots") {
+                          return (
+                            <GeneratedField
+                              key={key}
+                              className="dm-schema-field dm-audience"
+                              field={{
+                                type: "slots",
+                                label: t("Visibility"),
+                                required: true,
+                                options: choices.map((value) => ({ value, label: audienceLabel(value, t) || value })),
+                              }}
+                              value={text}
+                              invalid={!valid}
+                              onChange={update}
+                            />
+                          );
+                        }
+                        if (rule?.control === "file")
+                          return (
+                            <GeneratedFilePicker
+                              key={key}
+                              {...props}
+                              label={label ?? t("Image")}
+                              value={own(files, act.id)}
+                              maxBytes={rule.maxBytes ?? 0}
+                              onBusyChange={(v) => setReading((p) => ({ ...p, [act.id]: v }))}
+                              onChange={(v) => {
+                                setFiles((p) => ({ ...p, [act.id]: v }));
+                                setFailure(undefined);
+                                feedback(act, "edited", args);
+                              }}
+                            />
+                          );
+                        if (rule?.control === "form" && def)
+                          return (
+                            <GeneratedQuestionnaire
+                              key={key + def.id}
+                              {...props}
+                              label={label ?? t("Questions")}
+                              fields={def.fields}
+                              value={isPlainRecord(value) ? value : {}}
+                              onChange={update}
+                            />
+                          );
+                        if (rule?.control === "place") {
+                          const selection = selections.get(key);
+                          const read = cards?.addresses;
+                          const source = { job, app: act.app, command: act.command, field: key };
+                          return (
+                            <GeneratedPlacePicker
+                              key={key}
+                              {...props}
+                              {...selection?.props}
+                              localOnly={rule.localOnly}
+                              maxLength={rule.maxLength ?? 120}
+                              value={
+                                rule.localOnly
+                                  ? (current?.name ?? "")
+                                  : (selection?.selected?.name ?? (selection?.props.selectedId ? "" : text))
+                              }
+                              search={rule.search && read ? (query) => read(source, query, lang()) : undefined}
+                              onChange={(name, id) =>
+                                setField(act, key, rule.localOnly ? id : name, rule.binding ? { [rule.binding]: id } : {})
+                              }
+                            />
+                          );
+                        }
+                        if (rule?.control === "people")
+                          return (
+                            <GeneratedPeoplePicker
+                              key={key}
+                              {...props}
+                              max={rule.maxItems}
+                              options={people}
+                              value={Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []}
+                              onChange={update}
+                            />
+                          );
+                        if (rule?.control === "datetime" && declaration?.fields.end?.after === "start") {
+                          if (key === "end" && fields.some((f) => f.key === "start")) return null;
+                          if (key === "start") {
+                            const rangeControl = schedule ? (
+                              <GeneratedSchedule
+                                t={t}
+                                lang={lang()}
+                                value={schedule}
+                                past={schedule.past}
+                                onChange={(range) => {
+                                  const shift =
+                                    schedule.start !== undefined && range.start !== undefined ? range.start - schedule.start : 0;
+                                  const agenda =
+                                    shift && validAgenda(args.agenda)
+                                      ? { agenda: args.agenda.map((row) => ({ ...row, at: row.at + shift })) }
+                                      : {};
+                                  setField(act, "start", range.start, { tz: range.tz, end: range.end, allDay: range.allDay, ...agenda });
+                                }}
+                              />
+                            ) : (
+                              <GeneratedDateRange
+                                key={key}
+                                {...props}
+                                label={t("Date & Time")}
+                                endRequired={fields.some((f) => f.key === "end" && f.required)}
+                                value={{
+                                  start: typeof args.start === "number" ? args.start : undefined,
+                                  end: typeof args.end === "number" ? args.end : undefined,
+                                }}
+                                onChange={(range) => {
+                                  setFailure(undefined);
+                                  setChangedSpace(false);
+                                  feedback(act, "edited", { ...args, start: range.start, end: range.end });
+                                  setEditedArgsByAction((prev) => ({
+                                    ...prev,
+                                    [act.id]: { ...own(prev, act.id), start: range.start, end: range.end },
+                                  }));
+                                }}
+                              />
+                            );
+                            const { start, end, tz, allDay } = schedule ?? args;
+                            if (typeof start !== "number" || !Number.isFinite(new Date(start).getTime())) return rangeControl;
+                            const date = scheduleText(start, end, tz, allDay, t);
+                            return (
+                              <details
+                                className="dm-edit-time"
+                                key={key}
+                                ref={(node) => {
+                                  if (node && (invalidTime || schedule?.past)) node.open = true;
+                                }}
+                              >
+                                <summary className="ui-gen-input">
+                                  <Icon name="a-cal" />
+                                  <span>{date}</span>
+                                </summary>
+                                {rangeControl}
+                              </details>
+                            );
+                          }
+                        }
+                        if (complex)
+                          return (
+                            <div key={key} className="dm-schema-field" data-wide="true">
+                              <span>{caption}</span>
+                              <ReviewValue value={value} label={caption} t={t} change={update} />
+                            </div>
+                          );
+                        const timeField = (act.app === "events" || act.app === "spaces") && numeric && (key === "start" || key === "end");
+                        const timestamp = timeField && text ? new Date(Number(text)) : undefined;
+                        const local =
+                          timestamp && Number.isFinite(timestamp.getTime())
+                            ? new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+                            : "";
+                        const control: GeneratedFieldSpec = boolean
+                          ? { type: "boolean", label: caption }
+                          : choices.length
+                            ? { type: "select", label: caption, required, options: choices.map((opt) => ({ value: opt, label: opt })) }
+                            : timeField
+                              ? { type: "datetime-local", label: t("{field} (your time)", { field: caption }), required }
+                              : numeric && rule?.control === "stepper"
+                                ? {
+                                    type: "stepper",
+                                    label: caption,
+                                    required,
+                                    min: rule.min ?? 1,
+                                    max: rule.max ?? 999999,
+                                    ...(rule.purpose === "estimate" ? { placeholder: t("Optional") } : {}),
+                                  }
+                                : {
+                                    type: numeric ? "number" : multiline || rule?.control === "textarea" ? "textarea" : "text",
+                                    label: caption,
+                                    required,
+                                    ...(rule?.maxLength ? { maxLength: rule.maxLength } : {}),
+                                  };
+                        return (
+                          <GeneratedField
+                            key={key}
+                            className="dm-schema-field"
+                            field={control}
+                            value={boolean ? value === true : timeField ? local : text}
+                            invalid={!valid && text !== ""}
+                            onChange={(v) =>
+                              update(timeField ? (v ? new Date(String(v)).getTime() : undefined) : choices.length && !v ? undefined : v)
+                            }
+                          />
+                        );
                       }}
                     />
-                    <span dir="auto">{act.label}</span>
-                  </label>
-                ) : !act.choices?.length && act.label !== preview.title && act.label !== `${act.app}.${act.command}` ? (
-                  <span dir="auto">{act.label}</span>
+                  </div>
                 ) : null}
-                {done && !isSignedOff ? (
-                  <span className="dm-badge" data-tone="ok">
-                    {t("Signed Off")}
-                  </span>
-                ) : null}
-                {target}
-              </div>
-            )}
-            {!done && current?.name && !selections.has(declaration?.lookup?.field ?? "") && !own(editing, act.id) ? (
-              <div className="dm-place-ref">
-                <div>
-                  {current.name !== cardTitle && !cardTitle.endsWith(current.name) && <strong dir="auto">{current.name}</strong>}
-                  {current.start !== undefined && <span>{scheduleText(current.start, current.end, current.tz, current.allDay, t)}</span>}
-                  {current.detail && current.detail !== current.name ? <span dir="auto">{current.detail}</span> : null}
-                  {current.signup && <span role="status">{current.denied ?? signupText(current.signup, t)}</span>}
-                  {current.changed && <span role="alert">{t("Settings changed. Check them and try again.")}</span>}
-                </div>
-                {(current.signup?.state === "full" || current.signup?.state === "pending" || current.denied) && (
-                  <button type="button" className="dm-mini-link" onClick={() => refresh(act.id)}>
-                    {t("Refresh")}
-                  </button>
+                {!done && !slotTaken && !failure && !venues.open && changedSpace && !clash && (
+                  <small className="dm-time-conflict" role="alert">
+                    {t("Check the updated space before confirming.")}
+                  </small>
                 )}
-                {declaration?.lookup?.editable ? (
-                  <button type="button" className="dm-mini-link" onClick={() => setEditing((p) => ({ ...p, [act.id]: true }))}>
-                    {t("Edit")}
-                  </button>
+                {!done && !slotTaken && !failure && !venues.open && clash && (
+                  <small role="status" className="dm-time-conflict">
+                    {clash.missing
+                      ? t("Choose Space")
+                      : clash.selected?.state === "small" && clash.selected.capacity
+                        ? t("This space holds {n}. Reduce the group size or choose a larger space.", { n: clash.selected.capacity })
+                        : t("Choose a different time or space.")}
+                  </small>
+                )}
+                {def && !def.open && !done ? <div role="alert">{t("Form unavailable.")}</div> : null}
+                {ref && !done && !selections.has(declaration?.lookup?.field ?? "") && own(lookups, act.id)?.key !== ref ? (
+                  <small role="status">{t("Checking…")}</small>
                 ) : null}
-              </div>
-            ) : null}
-            {!done && surface ? (
-              <GeneratedSurface
-                surface={surface}
-                onSelect={({ action }) => {
-                  const v = action.context.selection;
-                  const choice = act.choices?.find((c) => c.id === v);
-                  if (!choice) return;
-                  feedback(act, "selected", { ...args, ...choice.args }, choice.id);
-                  setChangedSpace(false);
-                  setSelectedChoiceByAction((prev) => ({ ...prev, [act.id]: choice.id }));
-                  setEditedArgsByAction((prev) => ({
-                    ...prev,
-                    [act.id]: Object.fromEntries(
-                      Object.entries(own(prev, act.id) ?? {}).filter(([k]) => !Object.hasOwn(choice.args ?? {}, k)),
-                    ),
-                  }));
-                  setFailure(undefined);
-                }}
-              />
-            ) : null}
-
-            {fields.length > 0 && !done ? (
-              <div className="dm-schema-fields">
-                <ActionSections
-                  fields={fields}
-                  values={args}
-                  t={t}
-                  publish={declaration?.action === "publish"}
-                  render={({ rule, key, label, required, choices, numeric, boolean, multiline, complex, text, valid, value }) => {
-                    if (
-                      act.app === "events" &&
-                      (act.command === "update" || act.command === "saveRules") &&
-                      key !== "event" &&
-                      !current?.eventSettings
-                    )
-                      return null;
-                    if (
-                      rule?.control !== "place" &&
-                      (key === declaration?.lookup?.field || (declaration?.lookup?.form && key === declaration.lookup.argument)) &&
-                      ref &&
-                      !own(editing, act.id) &&
-                      !current?.failed &&
-                      (current?.name || !current)
-                    )
-                      return null;
-                    const caption =
-                      (key === "cap" && act.app === "events"
-                        ? t("Signup limit")
-                        : key === "about" && rule?.section
-                          ? t("Description")
-                          : key === "link" && rule?.section
-                            ? t("Meeting link")
-                            : label) ??
-                      (key === "attendees"
-                        ? t("People")
-                        : key === "cap"
-                          ? t("Capacity")
-                          : act.app === "events" && key === "plan"
-                            ? t("Expected Attendance")
-                            : act.app === "events" && key === "approve"
-                              ? t("Review Signups")
-                              : fieldNameOf(key, t));
-                    const update = (next: unknown) => setField(act, key, next);
-                    const props = { label: caption, required, t, className: "dm-schema-field" };
-                    if (key === "title" && declaration?.action === "publish" && rule?.control === "text") {
-                      return (
-                        <GeneratedField
-                          key={key}
-                          className="dm-action-name"
-                          field={{
-                            type: "text",
-                            label: caption,
-                            required,
-                            ...(rule.maxLength ? { maxLength: rule.maxLength } : {}),
-                          }}
-                          value={text}
-                          invalid={!valid && text !== ""}
-                          onChange={update}
-                        />
-                      );
-                    }
-                    if (rule?.control === "tags")
-                      return (
-                        <TagInput
-                          key={key}
-                          label={t("Tags")}
-                          placeholder={t("Add tag")}
-                          removeLabel={(tag) => t("Remove {tag}", { tag })}
-                          max={rule.maxItems ?? 10}
-                          maxLength={rule.maxLength ?? 40}
-                          value={Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []}
-                          onChange={update}
-                        />
-                      );
-                    if (rule?.control === "agenda" && (value === undefined || validAgenda(value)))
-                      return (
-                        <GeneratedAgenda
-                          key={key}
-                          parts={value ?? []}
-                          max={rule.maxItems ?? 50}
-                          start={typeof args.start === "number" ? args.start : current?.start}
-                          tz={scheduleZone(args.tz)}
-                          t={t}
-                          onChange={update}
-                        />
-                      );
-                    if (rule?.purpose === "limit" && declaration?.action === "publish")
-                      return <SignupLimit key={key} t={t} max={rule.max ?? 999999} value={value} update={update} />;
-                    if (rule?.control === "boolean" && rule.section) {
-                      const title = key === "approve" ? t("Require approval") : key === "live" ? t("Live interaction") : caption;
-                      return (
-                        <div className="dm-rule-toggle" key={key}>
-                          {title}
-                          <Switch aria-label={title} checked={value === true} onCheckedChange={update} />
-                        </div>
-                      );
-                    }
-                    if (key === "checkin" && rule?.control === "slots")
-                      return (
-                        <GeneratedField
-                          key={key}
-                          className="dm-schema-field dm-audience"
-                          field={{
-                            type: "slots",
-                            label: t("Check-in"),
-                            options: choices.map((value) => ({ value, label: checkinLabel(value, t) })),
-                          }}
-                          value={text || "off"}
-                          invalid={!valid}
-                          onChange={update}
-                        />
-                      );
-                    if (key === "scope" && rule?.control === "slots") {
-                      return (
-                        <GeneratedField
-                          key={key}
-                          className="dm-schema-field dm-audience"
-                          field={{
-                            type: "slots",
-                            label: t("Visibility"),
-                            required: true,
-                            options: choices.map((value) => ({ value, label: audienceLabel(value, t) || value })),
-                          }}
-                          value={text}
-                          invalid={!valid}
-                          onChange={update}
-                        />
-                      );
-                    }
-                    if (rule?.control === "file")
-                      return (
-                        <GeneratedFilePicker
-                          key={key}
-                          {...props}
-                          label={label ?? t("Image")}
-                          value={own(files, act.id)}
-                          maxBytes={rule.maxBytes ?? 0}
-                          onBusyChange={(v) => setReading((p) => ({ ...p, [act.id]: v }))}
-                          onChange={(v) => {
-                            setFiles((p) => ({ ...p, [act.id]: v }));
-                            setFailure(undefined);
-                            feedback(act, "edited", args);
-                          }}
-                        />
-                      );
-                    if (rule?.control === "form" && def)
-                      return (
-                        <GeneratedQuestionnaire
-                          key={key + def.id}
-                          {...props}
-                          label={label ?? t("Questions")}
-                          fields={def.fields}
-                          value={isPlainRecord(value) ? value : {}}
-                          onChange={update}
-                        />
-                      );
-                    if (rule?.control === "place") {
-                      const selection = selections.get(key);
-                      const read = cards?.addresses;
-                      const source = { job, app: act.app, command: act.command, field: key };
-                      return (
-                        <GeneratedPlacePicker
-                          key={key}
-                          {...props}
-                          {...selection?.props}
-                          localOnly={rule.localOnly}
-                          maxLength={rule.maxLength ?? 120}
-                          value={
-                            rule.localOnly
-                              ? (current?.name ?? "")
-                              : (selection?.selected?.name ?? (selection?.props.selectedId ? "" : text))
-                          }
-                          search={rule.search && read ? (query) => read(source, query, lang()) : undefined}
-                          onChange={(name, id) =>
-                            setField(act, key, rule.localOnly ? id : name, rule.binding ? { [rule.binding]: id } : {})
-                          }
-                        />
-                      );
-                    }
-                    if (rule?.control === "people")
-                      return (
-                        <GeneratedPeoplePicker
-                          key={key}
-                          {...props}
-                          max={rule.maxItems}
-                          options={people}
-                          value={Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []}
-                          onChange={update}
-                        />
-                      );
-                    if (rule?.control === "datetime" && declaration?.fields.end?.after === "start") {
-                      if (key === "end" && fields.some((f) => f.key === "start")) return null;
-                      if (key === "start") {
-                        const rangeControl = schedule ? (
-                          <GeneratedSchedule
-                            t={t}
-                            lang={lang()}
-                            value={schedule}
-                            past={schedule.past}
-                            onChange={(range) => {
-                              const shift = schedule.start !== undefined && range.start !== undefined ? range.start - schedule.start : 0;
-                              const agenda =
-                                shift && validAgenda(args.agenda)
-                                  ? { agenda: args.agenda.map((row) => ({ ...row, at: row.at + shift })) }
-                                  : {};
-                              setField(act, "start", range.start, { tz: range.tz, end: range.end, allDay: range.allDay, ...agenda });
-                            }}
-                          />
-                        ) : (
-                          <GeneratedDateRange
-                            key={key}
-                            {...props}
-                            label={t("Date & Time")}
-                            endRequired={fields.some((f) => f.key === "end" && f.required)}
-                            value={{
-                              start: typeof args.start === "number" ? args.start : undefined,
-                              end: typeof args.end === "number" ? args.end : undefined,
-                            }}
-                            onChange={(range) => {
-                              setFailure(undefined);
-                              setChangedSpace(false);
-                              feedback(act, "edited", { ...args, start: range.start, end: range.end });
-                              setEditedArgsByAction((prev) => ({
-                                ...prev,
-                                [act.id]: { ...own(prev, act.id), start: range.start, end: range.end },
-                              }));
-                            }}
-                          />
-                        );
-                        const { start, end, tz, allDay } = schedule ?? args;
-                        if (typeof start !== "number" || !Number.isFinite(new Date(start).getTime())) return rangeControl;
-                        const date = scheduleText(start, end, tz, allDay, t);
-                        return (
-                          <details
-                            className="dm-edit-time"
-                            key={key}
-                            ref={(node) => {
-                              if (node && (invalidTime || schedule?.past)) node.open = true;
-                            }}
-                          >
-                            <summary className="ui-gen-input">
-                              <Icon name="a-cal" />
-                              <span>{date}</span>
-                            </summary>
-                            {rangeControl}
-                          </details>
-                        );
-                      }
-                    }
-                    if (complex)
-                      return (
-                        <div key={key} className="dm-schema-field" data-wide="true">
-                          <span>{caption}</span>
-                          <ReviewValue value={value} label={caption} t={t} change={update} />
-                        </div>
-                      );
-                    const timeField = (act.app === "events" || act.app === "spaces") && numeric && (key === "start" || key === "end");
-                    const timestamp = timeField && text ? new Date(Number(text)) : undefined;
-                    const local =
-                      timestamp && Number.isFinite(timestamp.getTime())
-                        ? new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-                        : "";
-                    const control: GeneratedFieldSpec = boolean
-                      ? { type: "boolean", label: caption }
-                      : choices.length
-                        ? { type: "select", label: caption, required, options: choices.map((opt) => ({ value: opt, label: opt })) }
-                        : timeField
-                          ? { type: "datetime-local", label: t("{field} (your time)", { field: caption }), required }
-                          : numeric && rule?.control === "stepper"
-                            ? {
-                                type: "stepper",
-                                label: caption,
-                                required,
-                                min: rule.min ?? 1,
-                                max: rule.max ?? 999999,
-                                ...(rule.purpose === "estimate" ? { placeholder: t("Optional") } : {}),
-                              }
-                            : {
-                                type: numeric ? "number" : multiline || rule?.control === "textarea" ? "textarea" : "text",
-                                label: caption,
-                                required,
-                                ...(rule?.maxLength ? { maxLength: rule.maxLength } : {}),
-                              };
-                    return (
-                      <GeneratedField
-                        key={key}
-                        className="dm-schema-field"
-                        field={control}
-                        value={boolean ? value === true : timeField ? local : text}
-                        invalid={!valid && text !== ""}
-                        onChange={(v) =>
-                          update(timeField ? (v ? new Date(String(v)).getTime() : undefined) : choices.length && !v ? undefined : v)
-                        }
-                      />
-                    );
-                  }}
-                />
-              </div>
-            ) : null}
-            {!done && !slotTaken && !failure && !venues.open && changedSpace && !clash && (
-              <small className="dm-time-conflict" role="alert">
-                {t("Check the updated space before confirming.")}
-              </small>
-            )}
-            {!done && !slotTaken && !failure && !venues.open && clash && (
-              <small role="status" className="dm-time-conflict">
-                {clash.missing
-                  ? t("Choose Space")
-                  : clash.selected?.state === "small" && clash.selected.capacity
-                    ? t("This space holds {n}. Reduce the group size or choose a larger space.", { n: clash.selected.capacity })
-                    : t("Choose a different time or space.")}
-              </small>
-            )}
-            {def && !def.open && !done ? <div role="alert">{t("Form unavailable.")}</div> : null}
-            {ref && !done && !selections.has(declaration?.lookup?.field ?? "") && own(lookups, act.id)?.key !== ref ? (
-              <small role="status">{t("Checking…")}</small>
-            ) : null}
-            {ref && !done && own(lookups, act.id)?.key === ref && own(lookups, act.id)?.failed ? (
-              <div role="alert">
-                {act.app === "events" && declaration?.lookup?.command === "show"
-                  ? t("Check the selection.")
-                  : t("Couldn’t load questions.")}{" "}
-                <Button onClick={() => refresh(act.id)}>{t("Retry")}</Button>
-              </div>
-            ) : null}
-            {invalidTime && declaration?.fields.end?.after !== "start" && !done ? (
-              <div role="alert">{t("Choose an end time after the start time.")}</div>
-            ) : null}
-          </fieldset>
-        );
-      })}
+                {ref && !done && own(lookups, act.id)?.key === ref && own(lookups, act.id)?.failed ? (
+                  <div role="alert">
+                    {act.app === "events" && declaration?.lookup?.command === "show"
+                      ? t("Check the selection.")
+                      : t("Couldn’t load questions.")}{" "}
+                    <Button onClick={() => refresh(act.id)}>{t("Retry")}</Button>
+                  </div>
+                ) : null}
+                {invalidTime && declaration?.fields.end?.after !== "start" && !done ? (
+                  <div role="alert">{t("Choose an end time after the start time.")}</div>
+                ) : null}
+              </fieldset>
+            );
+          })}
 
       {(slotTaken || failure || uncertain) && !isSignedOff ? (
         <div role="alert">
@@ -1523,7 +1754,7 @@ function ActionProposal({
           >
             {t("Cancel")}
           </Button>
-          {preview.actions.length > 1 ? (
+          {preview.actions.length > 1 && !cohesiveGarden ? (
             <span className="dm-badge" role="status">
               {t("{count} selected", { count: checkedActions.length })}
             </span>

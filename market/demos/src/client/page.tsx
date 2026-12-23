@@ -5,7 +5,7 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { buildArchiveHandoffPrompt, parseArchiveHandoffParams } from "../archive-handoff.ts";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { assignedRecaps, selectedDraft } from "../chat.ts";
-import { isGardenSite } from "../garden.ts";
+import { hasGardenPreview, isGardenSite } from "../garden.ts";
 import { deliverableToMarkdown, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { type PaletteActionId, projectRosterShortcutTargets } from "../palette-model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
@@ -266,10 +266,11 @@ function Workspace(props: DemosProps): ReactNode {
   const canArchive = recapBot && resolveBotConnectedPlugins(recapBot, snap.plugins, snap.disabledPlugins).includes("archive");
 
   const gardenRef =
-    canvasTask && canvasDeliverable && isGardenSite(canvasDeliverable)
+    canvasTask && canvasDeliverable && hasGardenPreview(canvasDeliverable)
       ? { job: canvasTask.job, deliverableId: canvasDeliverable.id }
       : undefined;
-  const canRevise = gardenRef && selectedDraft(activeForCurrentBot, canvasTask, gardenRef);
+  const canRevise =
+    gardenRef && canvasDeliverable && isGardenSite(canvasDeliverable) && selectedDraft(activeForCurrentBot, canvasTask, gardenRef);
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
   const verifyZuPostWithAgent = async (verifyInput: ZuPostVerifyInput): Promise<boolean> => {
     if (snap.busy || snap.cityClosed || snap.mode === "none") return false;
@@ -974,6 +975,7 @@ function Workspace(props: DemosProps): ReactNode {
                   gardenSeats={props.gardenSeats}
                   deployGarden={props.deployGarden}
                   defaultSeat={visaHandle ? `@${visaHandle}` : undefined}
+                  readOnly={!isGardenSite(canvasDeliverable)}
                   go={go}
                   toast={toast}
                   t={t}
@@ -1024,6 +1026,11 @@ function Workspace(props: DemosProps): ReactNode {
                         cityClosed={snap.cityClosed}
                         busy={snap.busy}
                         runAction={runAction}
+                        onOpenCanvas={
+                          hasGardenPreview(canvasDeliverable)
+                            ? () => uiActions.openCanvas({ job: canvasTask.job, deliverableId: canvasDeliverable.id })
+                            : undefined
+                        }
                         t={t}
                       />
                     ) : null

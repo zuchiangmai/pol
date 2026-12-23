@@ -24,6 +24,15 @@ export function actionName(tool: string, t: DemosTranslator): string {
       return t("Create");
     case "book":
       return t("Book");
+    case "setCard":
+    case "set-card":
+      return t("Update Card");
+    case "import":
+      return t("Import Page");
+    case "publish":
+      return t("Publish");
+    case "deploy":
+      return t("Deploy");
     case "publish_city_notice":
       return t("Post to Notices");
     case "publish_city_archive":
@@ -245,6 +254,18 @@ export function fieldNameOf(key: string, t: DemosTranslator): string {
       return t("Type");
     case "key":
       return t("Record");
+    case "bio":
+      return t("Bio");
+    case "links":
+      return t("Links");
+    case "seat":
+      return t("Seat");
+    case "format":
+      return t("Format");
+    case "markdown":
+      return t("Content");
+    case "filename":
+      return t("File Name");
     default:
       return readableName(key) || t("Field");
   }
