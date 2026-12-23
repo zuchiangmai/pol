@@ -383,7 +383,7 @@ current=$(readlink -e /srv/pol 2>/dev/null || true)
 if [ -n "$TARGET_RELEASE" ]; then
   target=$(readlink -e "/srv/pol-releases/$TARGET_RELEASE" 2>/dev/null || true)
   [ -n "$target" ] && [ -d "$target" ] || { echo "no kept release at /srv/pol-releases/$TARGET_RELEASE" >&2; exit 1; }
-  [ -f "$target/.complete" ] || [ -f "$target/deploy/zuchiangmai.com/layer.rendered.json" ] || {
+  [ -f "$target/.complete" ] || { [ -f "$target/deploy/zuchiangmai.com/layer.rendered.json" ] && [ -f "$target/site/index.html" ] && [ -d "$target/node_modules" ]; } || {
     echo "kept release at /srv/pol-releases/$TARGET_RELEASE is incomplete" >&2
     exit 1
   }

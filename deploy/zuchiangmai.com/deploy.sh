@@ -1018,7 +1018,7 @@ sudo systemctl stop pol-smoke 2>/dev/null || true
 sudo rm -f /etc/nginx/sites-enabled/pol-smoke /srv/pol-next
 sudo nginx -t -q && sudo systemctl reload nginx || true
 printf '%s %s\n' "$FULL_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STAGE_RELEASE/.complete"
-if [ -e "$RELEASE" ]; then
+if [ -e "$RELEASE" ] || [ -L "$RELEASE" ]; then
   old_target="${RELEASE}.replaced.$$"
   rm -rf -- "$old_target"
   mv -T "$RELEASE" "$old_target"
@@ -1061,14 +1061,17 @@ fi
 
 rollback_hint="deploy/zuchiangmai.com/rollback.sh"
 [ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
+read_live_release() {
+  ssh "${ssh_opts[@]}" -o ConnectTimeout=10 "$HOST" "readlink -e /srv/pol 2>/dev/null || true" 2>/dev/null || true
+}
 fail_after_switch() {
-  local reason=$1 live_after="" live_after_file
+  local reason=$1 live_after=""
   if [ "$auto_rollback" = 1 ] && [ "$first" = 0 ] && [ "$fresh" = 0 ] && [ "$dry" = 0 ]; then
-    live_after_file=$(mktemp "${TMPDIR:-/tmp}/pol-live-after.XXXXXX")
-    ssh "${ssh_opts[@]}" -o ConnectTimeout=10 "$HOST" "readlink -e /srv/pol 2>/dev/null || true" >"$live_after_file" 2>/dev/null || true
-    live_after=$(cat "$live_after_file" 2>/dev/null || true)
-    rm -f "$live_after_file"
-    if [ -n "$live_after" ] && [ "$live_after" != "$release" ]; then
+    live_after=$(read_live_release)
+    if [ -z "$live_after" ]; then
+      die "$reason; could not verify /srv/pol target; refusing blind automatic rollback — check /srv/pol and run $rollback_hint if needed"
+    fi
+    if [ "$live_after" != "$release" ]; then
       die "$reason; /srv/pol is still at $live_after (not switched to $release), skipping automatic rollback"
     fi
     echo "deploy: $reason; attempting automatic rollback to /srv/pol-previous" >&2
@@ -1237,7 +1240,7 @@ live=$(readlink -e /srv/pol 2>/dev/null || true)
 prev=$(readlink -e /srv/pol-previous 2>/dev/null || true)
 node -e '
   const fs = require("fs"), path = require("path");
-  const [root, live, prev] = process.argv.slice(1);
+  const [root, live, prev, activeStage] = process.argv.slice(1);
   const dirs = fs.readdirSync(root, { withFileTypes: true })
     .filter((e) => e.isDirectory() && /^[0-9a-f]{12}$/.test(e.name))
     .map((e) => {
@@ -1251,7 +1254,18 @@ node -e '
   for (const d of dirs) {
     if (!keep.has(d.full)) fs.rmSync(d.full, { recursive: true, force: true });
   }
-' /srv/pol-releases "$live" "$prev"
+  const incomingDir = path.join(root, ".incoming");
+  if (fs.existsSync(incomingDir)) {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    for (const entry of fs.readdirSync(incomingDir, { withFileTypes: true })) {
+      const full = path.join(incomingDir, entry.name);
+      if (activeStage && full === activeStage) continue;
+      try {
+        if (fs.lstatSync(full).mtimeMs < cutoff) fs.rmSync(full, { recursive: true, force: true });
+      } catch {}
+    }
+  }
+' /srv/pol-releases "$live" "$prev" "$STAGE_RELEASE"
 node /srv/pol/scripts/preview-deps.ts prune /srv/pol-releases
 REMOTE
 echo "== $sha is live at $SITE; the previous release stays for: $rollback_hint"

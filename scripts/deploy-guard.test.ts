@@ -137,14 +137,22 @@ test("deploy.sh rejects malformed CITY_DID before build and accepts valid did:zu
       const values = join(dir, "values.env");
       writeFileSync(
         values,
-        ["PROD_SSH_HOST=deploy@example.com", "SERVICE_USER=pol", "DID_DIRECTORY=https://plc.zuzalu.ink", `CITY_DID=${goodDid}`].join("\n"),
+        [
+          "PROD_SSH_HOST=deploy@example.com",
+          "SERVICE_USER=pol",
+          "DID_DIRECTORY=https://plc.zuzalu.ink",
+          `CITY_DID=${goodDid}`,
+          "IROH_RELAY_BIN=relative/path",
+        ].join("\n"),
       );
-      const run = runDeploy(["--dry-run", "--commit", "0".repeat(40)], {
+      const run = runDeploy(["--dry-run"], {
         HOME: dir,
         POL_DEPLOY_LOCK: join(dir, "deploy.lock"),
         POL_VALUES: values,
       });
+      expect(run.status, goodDid).toBe(1);
       expect(run.stderr, goodDid).not.toContain("CITY_DID must be");
+      expect(run.stderr, goodDid).toContain("IROH_RELAY_BIN must be an absolute path");
     });
   }
 });
@@ -203,6 +211,56 @@ test("deploy.sh stages into .incoming with 1 GiB disk guard, reuses cached deps/
   expect(smokeIdx).toBeGreaterThan(0);
   expect(completeIdx).toBeGreaterThan(smokeIdx);
   expect(promoteIdx).toBeGreaterThan(completeIdx);
+  expect(deployText).toContain('if [ -e "$RELEASE" ] || [ -L "$RELEASE" ]; then');
+  expect(deployText).toContain('const incomingDir = path.join(root, ".incoming");');
+});
+
+test("deploy.sh fail_after_switch requires positive confirmation that /srv/pol switched before calling rollback.sh", () => {
+  const deployText = readFileSync(DEPLOY, "utf8");
+  const failFn = extractBashFn(deployText, "fail_after_switch");
+
+  const runCase = (liveAfter: string) => {
+    let called = "";
+    let res: { status: number | null; stdout: string; stderr: string } = { status: null, stdout: "", stderr: "" };
+    withTempDir((dir) => {
+      const marker = join(dir, "rolled-back");
+      writeFileSync(join(dir, "rollback.sh"), '#!/usr/bin/env bash\nprintf "%s" "$POL_REMOTE_LOCK_TOKEN" >"$MARKER"\n');
+      res = spawnSync(
+        "bash",
+        [
+          "-c",
+          [
+            "set -euo pipefail",
+            'die() { echo "deploy: $*" >&2; exit 1; }',
+            `read_live_release() { printf '%s' ${JSON.stringify(liveAfter)}; }`,
+            'auto_rollback=1 first=0 fresh=0 dry=0 values=/dev/null rollback_hint="deploy/zuchiangmai.com/rollback.sh"',
+            "release=/srv/pol-releases/bbbbbbbbbbbb remote_lock_token=tok-123 remote_lock_dir=/srv/pol-releases/.deploy.lock",
+            `here=${JSON.stringify(dir)}`,
+            failFn,
+            'fail_after_switch "switch failed"',
+          ].join("\n"),
+        ],
+        { env: { PATH: process.env.PATH ?? "", MARKER: marker }, encoding: "utf8" },
+      );
+      if (existsSync(marker)) called = readFileSync(marker, "utf8");
+    });
+    return { res, called };
+  };
+
+  const emptyProbe = runCase("");
+  expect(emptyProbe.res.status).toBe(1);
+  expect(emptyProbe.res.stderr).toContain("refusing blind automatic rollback");
+  expect(emptyProbe.called).toBe("");
+
+  const stillOld = runCase("/srv/pol-releases/aaaaaaaaaaaa");
+  expect(stillOld.res.status).toBe(1);
+  expect(stillOld.res.stderr).toContain("skipping automatic rollback");
+  expect(stillOld.called).toBe("");
+
+  const switchedNew = runCase("/srv/pol-releases/bbbbbbbbbbbb");
+  expect(switchedNew.res.status).toBe(1);
+  expect(switchedNew.res.stderr).toContain("automatically rolled back to /srv/pol-previous");
+  expect(switchedNew.called).toBe("tok-123");
 });
 
 test("deploy.sh diffs live layer and pre-validates nginx before switch, removes || true on live wait_host, and auto-rolls back switch failures", () => {
@@ -425,7 +483,9 @@ test("rollback.sh --dry-run restores nginx, limits, handles, and backup units be
       expect(run.stdout).toContain("acquire remote deploy lock");
       expect(run.stdout).toContain("release remote deploy lock");
       expect(run.stdout).toContain(handles === "on" ? "HANDLE_DOMAIN=zuchiangmai.com" : "HANDLE_DOMAIN=''");
-      expect(run.stdout).toContain('[ -f "$target/.complete" ] || [ -f "$target/deploy/zuchiangmai.com/layer.rendered.json" ]');
+      expect(run.stdout).toContain(
+        '[ -f "$target/.complete" ] || { [ -f "$target/deploy/zuchiangmai.com/layer.rendered.json" ] && [ -f "$target/site/index.html" ] && [ -d "$target/node_modules" ]; }',
+      );
       const nginxTestIdx = run.stdout.indexOf("\nsudo nginx -t\n");
       expect(nginxTestIdx).toBeGreaterThan(0);
       for (const expected of [

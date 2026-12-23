@@ -131,7 +131,7 @@ jobs:
           POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
         run: |
           HOST=$(grep -E '^PROD_SSH_HOST=' "$POL_VALUES" | tail -n 1 | cut -d= -f2- | tr -d '"')
-          if ssh "$HOST" "test -f /srv/pol-releases/$SHORT_SHA/.complete || test -f /srv/pol-releases/$SHORT_SHA/deploy/zuchiangmai.com/layer.rendered.json"; then
+          if ssh "$HOST" "test -f /srv/pol-releases/$SHORT_SHA/.complete || (test -f /srv/pol-releases/$SHORT_SHA/deploy/zuchiangmai.com/layer.rendered.json && test -f /srv/pol-releases/$SHORT_SHA/site/index.html && test -d /srv/pol-releases/$SHORT_SHA/node_modules)"; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
