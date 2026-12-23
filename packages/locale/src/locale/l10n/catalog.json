@@ -10668,12 +10668,6 @@
     "src/apps/health/seca.tsx"
    ]
   },
-  "1bug464apx8": {
-   "s": "Can’t be calculated without waist circumference.",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
   "2c3dw4oiyse": {
    "s": "Appendicular skeletal muscle index (DXA)",
    "f": [

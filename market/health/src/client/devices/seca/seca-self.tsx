@@ -1,6 +1,6 @@
-import { domain, fmt } from "@pol/locale/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../../deps.ts";
 import { failText } from "../../identity.tsx";
 import { Confirm, TopBar } from "../../parts.tsx";
@@ -8,11 +8,7 @@ import { birthLabel, ethnicityLabel, sexLabel } from "../../personal.tsx";
 import { isComplete, type Profile as Saved } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
-import { C, WAIST_MAX, WAIST_MIN, waistOf } from "./seca-model.ts";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
-
-const DAY_MS = 86_400_000;
-const STALE_DAYS = 30;
 
 const t = domain("health");
 
@@ -22,7 +18,11 @@ function SecaSteps() {
       <p className="h-notice-t">{t("Take off your socks before measuring. Stand on the device barefoot.")}</p>
       <ol className="h-steps">
         <li>{t("Choose Start Test, then step onto the device.")}</li>
-        <li>{t("After about 10 to 20 seconds, “BIA” appears on the device’s screen. Then select the check mark at the bottom right.")}</li>
+        <li>
+          {t(
+            "When your weight appears, select the cm field with the waist icon (the lower one, not the one above it) and enter your waist. After about 10 to 20 seconds, “BIA” appears. Then select the check mark at the bottom right.",
+          )}
+        </li>
         <li>{t("When the screen says “Authorized personnel only,” select the check mark at the bottom right.")}</li>
         <li>
           {t(
@@ -32,64 +32,6 @@ function SecaSteps() {
         <li>{t("The report appears here within about 30 seconds after the data is submitted. If it doesn’t, refresh the page.")}</li>
       </ol>
     </>
-  );
-}
-
-function WaistField({
-  value,
-  set,
-  bad,
-  hint,
-  now,
-  inputRef,
-}: {
-  inputRef: RefObject<HTMLInputElement | null>;
-  value: string;
-  set: (v: string) => void;
-  bad: boolean;
-  hint: { cm: number; at: number } | null;
-  now: number;
-}) {
-  const id = useId();
-  const days = hint ? Math.floor((now - hint.at) / DAY_MS) : 0;
-  return (
-    <section className="h-card h-seca-waist">
-      <label className="h-field" htmlFor={`${id}-w`}>
-        <span>{t("Waist (optional)")}</span>
-      </label>
-      <span className="h-unit-in">
-        <input
-          ref={inputRef}
-          id={`${id}-w`}
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="off"
-          placeholder="82"
-          value={value}
-          onChange={(e) => set(e.target.value)}
-          aria-invalid={bad ? "true" : undefined}
-          aria-describedby={bad ? `${id}-e ${id}-h` : `${id}-h`}
-        />
-        <span aria-hidden="true">cm</span>
-      </span>
-      {bad ? (
-        <p className="h-warn" data-tone="bad" id={`${id}-e`}>
-          {t("Enter a whole number from {lo, number} to {hi, number}.", { lo: WAIST_MIN, hi: WAIST_MAX })}
-        </p>
-      ) : null}
-      <p className="h-note" id={`${id}-h`}>
-        {t("Measure 1 cm above the navel, after a normal breath out. Needed to work out visceral fat (VAT).")}
-      </p>
-      {hint && value.trim() === "" ? (
-        <div className="h-seca-hint">
-          <Button variant="secondary" onClick={() => set(String(hint.cm))}>
-            {t("Use {n, number} cm from {date}", { n: hint.cm, date: fmt.date(hint.at, "medium") })}
-          </Button>
-          {days > STALE_DAYS ? <p className="h-note">{t("Your waist may have changed. Measure it again first.")}</p> : null}
-        </div>
-      ) : null}
-    </section>
   );
 }
 
@@ -113,7 +55,7 @@ type State =
   | { s: "form"; err?: string; edit?: boolean }
   | { s: "registering" }
   | { s: "ready"; note?: "timeout" | "replaced" | "failed" | "error"; err?: string }
-  | { s: "confirm"; queue: number; waist: number | null }
+  | { s: "confirm"; queue: number }
   | { s: "waiting"; since: number; unsaved?: boolean };
 
 export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
@@ -124,11 +66,6 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
   const [eth, setEth] = useState<Ethnicity | null>(null);
   const [known, setKnown] = useState({ birth: false, gender: false });
   const [saved, setSaved] = useState<Saved>({});
-  const [waist, setWaist] = useState("");
-  const [waistBad, setWaistBad] = useState(false);
-  const [hint, setHint] = useState<{ cm: number; at: number } | null>(null);
-  const [sent, setSent] = useState<number | null>(null);
-  const waistRef = useRef<HTMLInputElement>(null);
   const [now, setNow] = useState(deps.now());
   const alive = useRef(true);
   const register = useCallback(
@@ -152,7 +89,6 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       setSaved(p);
       if (await deps.seca.idp()) {
         const since = await deps.seca.pending().catch(() => null);
-        if (since !== null) setSent(await deps.seca.sentWaist().catch(() => null));
         return live && setSt(since === null ? { s: "ready" } : { s: "waiting", since });
       }
       if (p.birth) {
@@ -170,22 +106,6 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       alive.current = false;
     };
   }, [deps, register]);
-
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      try {
-        const o = await deps.db.open();
-        if (o.state !== "ready") return;
-        const row = (await deps.db.rpc.latest()).find((r) => r.code === C.wc);
-        const cm = typeof row?.value === "number" ? Math.round(row.value * 100) : null;
-        if (live && row && cm !== null && cm >= WAIST_MIN && cm <= WAIST_MAX) setHint({ cm, at: row.start_ms });
-      } catch {}
-    })();
-    return () => {
-      live = false;
-    };
-  }, [deps]);
 
   const waiting = st.s === "waiting" ? st.since : null;
   useEffect(() => {
@@ -275,36 +195,21 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       },
     [],
   );
-  const go = useCallback(
-    async (cm: number | null) => {
-      const r = await deps.seca.start(device, cm ?? undefined);
-      if (!alive.current) return;
-      if (!r.ok) {
-        if (r.code === "waist") return setWaistBad(true);
-        return setSt(r.code === "noprofile" ? { s: "form" } : { s: "ready", err: r.code });
-      }
-      setSent(cm);
-      setSt({ s: "waiting", since: deps.now() });
-    },
-    [deps, device],
-  );
+  const go = useCallback(async () => {
+    const r = await deps.seca.start(device);
+    if (!alive.current) return;
+    if (!r.ok) return setSt(r.code === "noprofile" ? { s: "form" } : { s: "ready", err: r.code });
+    setSt({ s: "waiting", since: deps.now() });
+  }, [deps, device]);
 
   const begin = useCallback(async () => {
-    const cm = waistOf(waist);
-    if (cm === "bad") {
-      setWaistBad(true);
-      waistRef.current?.focus();
-      return;
-    }
-    setWaistBad(false);
     const w = await deps.seca.shouldWarn();
     if (!alive.current) return;
-    if (w.warn) setSt({ s: "confirm", queue: w.queue, waist: cm });
-    else await go(cm);
-  }, [deps, go, waist]);
+    if (w.warn) setSt({ s: "confirm", queue: w.queue });
+    else await go();
+  }, [deps, go]);
 
   const cancel = useCallback(async () => {
-    setSent(null);
     setSt({ s: "ready" });
     await deps.seca.cancel();
   }, [deps]);
@@ -387,17 +292,11 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       {st.s === "ready" || st.s === "confirm" ? (
         <>
           <Facts p={saved} edit={edit} />
-          <WaistField
-            inputRef={waistRef}
-            value={waist}
-            set={(v) => {
-              setWaist(v);
-              setWaistBad(false);
-            }}
-            bad={waistBad}
-            hint={hint}
-            now={now}
-          />
+          <p className="h-note">
+            {t(
+              "Before you start, measure your waist with a tape: 1 cm above the navel, after a normal breath out. You’ll enter it on the seca screen.",
+            )}
+          </p>
           {st.s === "ready" && st.note === "timeout" ? <p className="h-notice-t">{t("No new measurement came in.")}</p> : null}
           {st.s === "ready" && st.note === "replaced" ? (
             <p className="h-notice-t">{t("You started a new test elsewhere, so this wait has ended.")}</p>
@@ -422,7 +321,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         }
         cancelLabel={t("Cancel")}
         actionLabel={t("Continue")}
-        onAction={() => void once(go)(st.s === "confirm" ? st.waist : null)}
+        onAction={() => void once(go)()}
       />
       {st.s === "waiting" && st.unsaved ? (
         <div className="h-notice h-wait" role="status">
@@ -434,11 +333,6 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       {st.s === "waiting" && !st.unsaved ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("Step onto the device and follow these steps.")}</p>
-          {sent !== null ? (
-            <p className="h-note">
-              <b>{t("Waist sent: {n, number} cm", { n: sent })}</b> {t("To change it, stop waiting, then start the test again.")}
-            </p>
-          ) : null}
           <SecaSteps />
           <p className="h-note">{t("Waiting for the result… {n, number} min so far (up to 10 min)", { n: mins })}</p>
           <Button variant="secondary" onClick={() => void cancel()}>

@@ -23,10 +23,6 @@ function rig() {
   const db = { shut: false };
   const s = createSecaSelf({
     scratch: { get: async (k) => scratch.get(k), set: async (k, v) => void (v === undefined ? scratch.delete(k) : scratch.set(k, v)) },
-    box: {
-      seal: async (v) => ({ sealed: JSON.stringify(v) }),
-      open: async (b) => JSON.parse((b as { sealed: string }).sealed),
-    },
     keys: {
       registeredPk: async () => PK,
       register: async () => ({ ok: true, pk: PK }),
@@ -131,9 +127,10 @@ describe("measuring", () => {
     expect(r.posts[0]).toEqual({
       path: "/h/1/seca",
       type: "health/seca",
-      body: { op: "start", idp: "H-ABCDEFGHIJKLMNOPQRSTUVWX", pk: PK },
+      body: { op: "start", idp: "H-ABCDEFGHIJKLMNOPQRSTUVWX", pk: PK, vatRange: true },
       opts: { retryOn: ["unknown"] },
     });
+    expect(r.scratch.get("seca-ticket")).toEqual({ ticket: T, device: "seca-mbca-01", at: T0 });
     r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "waiting" });
     expect(await r.s.poll()).toEqual({ state: "waiting" });
     const at = T0 + 30_000;
@@ -223,55 +220,5 @@ describe("measuring", () => {
     r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct: wrong });
     expect(await r.s.poll()).toEqual({ state: "failed" });
     expect(r.ingested).toEqual([]);
-  });
-
-  it("sends the waist with this start only, keeps it sealed on the ticket, and marks the result as sent with a waist", async () => {
-    const r = rig();
-    r.scratch.set("seca-idp", "H-ABCDEFGHIJKLMNOPQRSTUVWX");
-    r.replies.push({ ticket: T });
-    expect(await r.s.start("seca-mbca-01", 82)).toEqual({ ok: true });
-    expect(r.posts[0]).toEqual({
-      path: "/h/1/seca",
-      type: "health/seca",
-      body: { op: "start", idp: "H-ABCDEFGHIJKLMNOPQRSTUVWX", pk: PK, waist: 82 },
-      opts: { retryOn: ["unknown"] },
-    });
-    const ticket = r.scratch.get("seca-ticket") as Record<string, unknown>;
-    expect(ticket.waist).toEqual({ sealed: "82" });
-    expect(await r.s.sentWaist()).toBe(82);
-    const at = T0 + 30_000;
-    const ct = await sealed(payload(at));
-    r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct });
-    expect(await r.s.poll()).toEqual({ state: "ready", at });
-    expect(await r.s.sentFor("seca-mbca-01", at)).toBe(true);
-    expect(r.scratch.get(`seca-sent:seca-mbca-01|${at}`)).toEqual({ sent: true, until: expect.any(Number) });
-    expect(await r.s.sentWaist()).toBeNull();
-    r.tick(8 * 86_400_000);
-    expect(await r.s.sentFor("seca-mbca-01", at)).toBeNull();
-  });
-
-  it("marks a result as sent without a waist when none was given, and knows nothing about other measurements", async () => {
-    const r = rig();
-    r.scratch.set("seca-idp", "H-ABCDEFGHIJKLMNOPQRSTUVWX");
-    r.replies.push({ ticket: T });
-    await r.s.start("seca-mbca-01");
-    expect(await r.s.sentWaist()).toBeNull();
-    const at = T0 + 30_000;
-    const ct = await sealed(payload(at));
-    r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct });
-    await r.s.poll();
-    expect(await r.s.sentFor("seca-mbca-01", at)).toBe(false);
-    expect(await r.s.sentFor("seca-mbca-01", at + 1)).toBeNull();
-  });
-
-  it("refuses a waist that is not a whole number from 30 to 200 without asking the backend", async () => {
-    const r = rig();
-    r.scratch.set("seca-idp", "H-ABCDEFGHIJKLMNOPQRSTUVWX");
-    for (const w of [82.5, 29, 201, Number.NaN, -80]) expect(await r.s.start("seca-mbca-01", w)).toEqual({ ok: false, code: "waist" });
-    expect(r.posts).toEqual([]);
-    for (const w of [30, 200]) {
-      r.replies.push({ ticket: T });
-      expect(await r.s.start("seca-mbca-01", w)).toEqual({ ok: true });
-    }
   });
 });

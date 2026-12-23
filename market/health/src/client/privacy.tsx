@@ -84,7 +84,7 @@ export function Privacy({ back }: { back: () => void }) {
           "When you test on VALD ForceDecks, VALD’s cloud receives your birth month (as the 1st of that month), your sex and a random number, but not your name. During the test, the screen shows a name made of the time the profile was created and 4 random characters, like 20261124200002 K7Q2.",
         ),
         t(
-          "When you test on the SECA mBCA, seca’s cloud receives your birth month, your sex, your ethnicity, your waist (only if you enter it) and the measurement, but not your name.",
+          "When you test on the SECA mBCA, seca’s cloud receives your birth month, your sex, your ethnicity and the measurement, including your waist if you enter it on the device, but not your name.",
         ),
         t(
           "After you connect WHOOP, Oura, Withings or Polar, synced data passes through the server and isn’t kept. Wahoo data comes straight to this device. On a phone, after you sign in, a page on this site takes you back to the app.",

@@ -162,3 +162,79 @@ test("the muscle gauge shows the z-score, flags values beyond the scale, and is 
   expect(none.querySelector(".h-smm")).toBeNull();
   expect(none.querySelector(".h-sec-about")?.textContent).not.toContain("half circle");
 });
+
+test("the VAT card shows the level in words, the bands, the boundaries and this time's waist", async () => {
+  const box = mount(
+    <SecaReport
+      scans={[
+        scan({
+          "x:visceral_adipose_tissue": 2.5,
+          "x:seca/vat_increased_from": 2.3,
+          "x:seca/vat_high_from": 3.6,
+          "x:seca/vat_level": "Increased",
+          "x:waist_circumference": 0.89,
+        }),
+      ]}
+      back={() => {}}
+    />,
+  );
+  await settle(2);
+  const card = box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement;
+  expect(card.querySelector(".h-sec-v")?.textContent).toBe("2.5 L");
+  expect(card.querySelector(".h-bands-lv span")?.textContent).toBe("Increased");
+  expect(card.querySelector(".h-bands")?.getAttribute("aria-label")).toBe(
+    "Visceral fat 2.5 L, Increased. Normal: below 2.3. Increased: 2.3 to 3.6. High: from 3.6.",
+  );
+  expect([...card.querySelectorAll(".h-bands-ticks small")].map((s) => s.textContent)).toEqual(["2.3", "3.6"]);
+  expect(card.textContent).toContain("Waist this time: 89 cm");
+});
+
+test("a VAT just under a boundary is shown with enough decimals to stay on its side", async () => {
+  const box = mount(
+    <SecaReport
+      scans={[scan({ "x:visceral_adipose_tissue": 2.29, "x:seca/vat_increased_from": 2.3, "x:seca/vat_high_from": 3.6 })]}
+      back={() => {}}
+    />,
+  );
+  await settle(2);
+  const card = box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement;
+  expect(card.querySelector(".h-sec-v")?.textContent).toBe("2.29 L");
+  expect(card.querySelector(".h-bands-lv span")?.textContent).toBe("Normal");
+});
+
+test("without both boundaries the VAT card shows only the value", async () => {
+  const box = mount(<SecaReport scans={[scan({ "x:visceral_adipose_tissue": 2.5, "x:seca/vat_increased_from": 2.3 })]} back={() => {}} />);
+  await settle(2);
+  const card = box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement;
+  expect(card.querySelector(".h-sec-v")?.textContent).toBe("2.5 L");
+  expect(card.querySelector(".h-bands")).toBeNull();
+  expect(card.textContent).not.toContain("Waist this time");
+});
+
+test("a missing VAT says why from whether the result has a waist", async () => {
+  const text = async (values: Record<string, number>) => {
+    const box = mount(<SecaReport scans={[scan(values)]} back={() => {}} />);
+    await settle(2);
+    return (
+      (
+        box.querySelector(
+          '[aria-label="Visceral adipose tissue"] .h-sec-vrow, [aria-label="Visceral adipose tissue"] .h-note',
+        ) as HTMLElement
+      ).textContent ?? ""
+    );
+  };
+  expect(await text({ "x:waist_circumference": 0.84 })).toBe("Visceral fat couldn’t be worked out this time.");
+  expect(await text({ "loinc:29463-7": 70 })).toBe(
+    "Visceral fat needs your waist. Next time, enter it on the seca screen in the cm field with the waist icon.",
+  );
+});
+
+test("the waist from the device is shown to one decimal, without a trailing .0", async () => {
+  const shown = async (m: number) => {
+    const box = mount(<SecaReport scans={[scan({ "x:visceral_adipose_tissue": 1.5, "x:waist_circumference": m })]} back={() => {}} />);
+    await settle(2);
+    return (box.querySelector('[aria-label="Visceral adipose tissue"]') as HTMLElement).textContent ?? "";
+  };
+  expect(await shown(0.845)).toContain("Waist this time: 84.5 cm");
+  expect(await shown(0.84)).toContain("Waist this time: 84 cm");
+});

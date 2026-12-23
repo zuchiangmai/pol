@@ -134,19 +134,6 @@ export function arcPoint(z: number, r: number, cx: number, cy: number): { x: num
   return { x: round(cx + r * Math.cos(a)), y: round(cy - r * Math.sin(a)) };
 }
 
-export const WAIST_MIN = 30;
-export const WAIST_MAX = 200;
-
-export function waistOf(text: string): number | null | "bad" {
-  const s = text.trim();
-  if (s === "") return null;
-  if (!/^\d{1,3}$/.test(s)) return "bad";
-  const n = Number(s);
-  return n >= WAIST_MIN && n <= WAIST_MAX ? n : "bad";
-}
-
-export const isWaist = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= WAIST_MIN && (n as number) <= WAIST_MAX;
-
 export function numOf(s: BodyScan | undefined, code: string): number | null {
   const v = s?.values[code];
   return typeof v === "number" && Number.isFinite(v) ? v : null;
