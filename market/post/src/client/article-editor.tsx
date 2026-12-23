@@ -82,6 +82,7 @@ import {
   tiptapDocToBlocks,
 } from "./article-doc.ts";
 import { cleanMaterialDisplayTitle, DRAG_MATERIAL_MIME, decodeDragPayload, mediaAttachmentFromItem } from "./article-reference.tsx";
+import type { ArticlePreviews } from "./content.ts";
 import { hydrateMaterialArticleBlocks, resolveSlideAttachment } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { useManuscript } from "./manuscript.tsx";
@@ -434,6 +435,8 @@ interface SubstackArticleEditorProps {
   readonly recordingRef?: string;
   readonly editorRef?: { current: ArticleEditorHandle | null };
   readonly draft: PostDraft;
+  readonly activeLang?: string;
+  readonly articlePreviews?: ArticlePreviews;
   readonly now: number;
   readonly aiAvailable: boolean;
   readonly polishing: boolean;
@@ -479,6 +482,8 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const {
     editorRef,
     draft,
+    activeLang,
+    articlePreviews,
     now,
     aiAvailable,
     polishing,
@@ -1747,6 +1752,8 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                       <InlineManuscript
                         key={item.id}
                         item={item}
+                        {...(activeLang ? { activeLang } : {})}
+                        {...(articlePreviews ? { articlePreviews } : {})}
                         t={t}
                         importingId={importingItemId}
                         onOpen={() => {
@@ -1808,19 +1815,25 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
 function InlineManuscript({
   item,
+  activeLang,
+  articlePreviews,
   t,
   importingId,
   onOpen,
   onInsert,
 }: {
   readonly item: MaterialItem;
+  readonly activeLang?: string;
+  readonly articlePreviews?: ArticlePreviews;
   readonly t: PostTranslate;
   readonly importingId: string;
   readonly onOpen: () => void;
   readonly onInsert: (lang?: string) => void;
 }): ReactNode {
-  const { preferredLang, selector } = useManuscript(item, t);
-  const title = cleanMaterialDisplayTitle(item);
+  const { preferredLang, resolvedEdition, selector } = useManuscript(item, t, activeLang);
+  const candidatePreview = resolvedEdition && articlePreviews?.get(resolvedEdition.cid);
+  const matchedPreview = candidatePreview && (!preferredLang || candidatePreview.lang === preferredLang) ? candidatePreview : undefined;
+  const title = matchedPreview?.title?.trim() || cleanMaterialDisplayTitle(item);
   const credit = formatCreatorSummary(item, t);
   return (
     <div className="ps-inline-work">

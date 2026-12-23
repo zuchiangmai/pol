@@ -22,6 +22,7 @@ import {
   ChevronLeft,
   Copy,
   ExternalLink,
+  Globe,
   ImagePlus,
   Link2,
   Plus,
@@ -656,6 +657,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handledSubRef = useRef("");
   const prevSubRef = useRef((props.sub ?? "").trim());
   const handledDraftParamRef = useRef("");
+  const openShelfItemRef = useRef<((entry: ContentEntry) => Promise<void>) | undefined>(undefined);
   const search = props.usePanelInfo((panel) => panel.search);
   const move = props.usePanelInfo((panel) => panel.move);
   const searchParams = useMemo(() => new URLSearchParams(search), [search]);
@@ -857,13 +859,36 @@ export function PostPage(props: PostPageProps): ReactNode {
       from: [ed.source.ref],
     };
   };
+  const shelfPathOf = (s: Shelf): InternalRoute =>
+    s === "calendar" ? "/post/calendar" : s === "replies" ? "/post/replies" : s === "history" ? "/post/history" : "/post";
+  const withOriginBack = (target: InternalRoute): InternalRoute => (backFrom === "/" ? target : withFrom(target, backFrom));
+  const syncPostRoute = (target: InternalRoute, replace = true): void => {
+    if (!canSyncAccountsRoute) return;
+    go(withOriginBack(target), { replace });
+  };
+  const syncWorkRoute = (opts: { readonly workRef?: string; readonly lang?: string; readonly draftId?: string }): void => {
+    if (!canSyncAccountsRoute) return;
+    if (opts.workRef) {
+      const langParam = opts.lang && opts.lang !== "und" ? `&lang=${encodeURIComponent(opts.lang)}` : "";
+      syncPostRoute(`/post?work=${encodeURIComponent(opts.workRef)}${langParam}` as InternalRoute, true);
+      return;
+    }
+    if (opts.draftId) {
+      syncPostRoute(`/post?draft=${encodeURIComponent(opts.draftId)}` as InternalRoute, true);
+    }
+  };
   const handleSelectWorkEdition = async (ed: PublishEditionOption): Promise<void> => {
+    const workRef = ed.source?.ref ?? ed.draft?.editionSource ?? activeDraft?.editionSource;
     if (ed.draft) {
       uiActions.setSelectedId(ed.draft.id);
+      syncWorkRoute({ ...(workRef ? { workRef } : {}), lang: ed.lang, draftId: ed.draft.id });
       return;
     }
     const created = await materializeWorkEdition(ed);
-    if (created) uiActions.setSelectedId(created.id);
+    if (created) {
+      uiActions.setSelectedId(created.id);
+      syncWorkRoute({ ...(workRef ? { workRef } : {}), lang: ed.lang, draftId: created.id });
+    }
   };
   const handleAddLanguageEdition = async (targetLang: string): Promise<void> => {
     if (!activeDraft || closed) return;
@@ -976,6 +1001,51 @@ export function PostPage(props: PostPageProps): ReactNode {
       uiActions.setModule("history");
       return;
     }
+    const wantedWork = searchParams.get("work")?.trim();
+    const wantedLang = searchParams.get("lang")?.trim();
+    if (wantedWork) {
+      const workKey = JSON.stringify([move, "work", wantedWork, wantedLang ?? ""]);
+      if (handledDraftParamRef.current === workKey) return;
+      const matchingDraft = snap.drafts.find((d) => {
+        if (d.withdrawn) return false;
+        const matchesRef = d.editionSource === wantedWork || Boolean(d.from?.includes(wantedWork));
+        if (!matchesRef) return false;
+        return !wantedLang || draftLanguage(d) === wantedLang;
+      });
+      if (matchingDraft) {
+        handledDraftParamRef.current = workKey;
+        uiActions.setScope("all");
+        uiActions.setMobilePane("write");
+        uiActions.setSelectedId(matchingDraft.id);
+        setOriginPage("content");
+        setReturnExternal(backFrom !== "/");
+        uiActions.setModule("edit");
+        return;
+      }
+      const mat = allMaterials.find((m) => m.ref === wantedWork || m.id === wantedWork);
+      if (mat) {
+        handledDraftParamRef.current = workKey;
+        const workKind = resolvedMaterialWorkKind(mat);
+        const entryKind = workKind === "recap" ? "recap" : workKind === "video" ? "video" : workKind === "article" ? "article" : "short";
+        const fallbackLang = wantedLang || mat.article?.articles?.[0]?.lang || mat.deck?.articles?.[0]?.lang || "und";
+        const entry: ContentEntry = {
+          id: `source:${mat.id}:${fallbackLang}`,
+          kind: entryKind,
+          at: mat.eventStart ?? mat.at,
+          title: mat.title,
+          subtitle: "",
+          excerpt: mat.excerpt,
+          lang: fallbackLang,
+          source: mat,
+        };
+        setOriginPage("content");
+        setReturnExternal(backFrom !== "/");
+        void openShelfItemRef.current?.(entry).catch((err: unknown) => {
+          toast(err instanceof Error ? err.message : t("Couldn’t open this item."));
+        });
+      }
+      return;
+    }
     const wanted = searchParams.get("draft")?.trim() || recapTarget;
     const key = JSON.stringify([move, wanted]);
     if (!wanted || handledDraftParamRef.current === key) return;
@@ -989,7 +1059,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       setReturnExternal(backFrom !== "/");
       uiActions.setModule("edit");
     }
-  }, [snap.drafts, snap.posted, uiActions, recapTarget, move, searchParams, sentBy, sentKey, backFrom]);
+  }, [snap.drafts, snap.posted, allMaterials, uiActions, recapTarget, move, searchParams, sentBy, sentKey, backFrom, t, toast]);
 
   useEffect(() => {
     if (!signInNotice) return;
@@ -1039,13 +1109,17 @@ export function PostPage(props: PostPageProps): ReactNode {
       uiActions.setModule("accounts");
       return;
     }
-    if (sub === "plan" || sub === "schedule") {
+    if (sub === "calendar" || sub === "plan" || sub === "schedule") {
       uiActions.setModule("calendar");
       return;
     }
-    if (sub === "reply") {
+    if (sub === "replies" || sub === "reply") {
       uiActions.setModule("replies");
       void refreshReplies({ force: false }).catch(() => {});
+      return;
+    }
+    if (sub === "history") {
+      uiActions.setModule("history");
       return;
     }
     if (sub === "write") {
@@ -1530,7 +1604,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     toast(t("Duplicated draft."));
   };
 
-  const handleQuickAddMaterial = async (item: MaterialItem): Promise<void> => {
+  const handleQuickAddMaterial = async (item: MaterialItem, preferredLang?: string): Promise<void> => {
     if (item.publication && !item.article) return handleBatchSplitMaterials([item]);
     if (isImportableArticleMaterial(item)) {
       if (createDraftFromDeck) {
@@ -1540,6 +1614,7 @@ export function PostPage(props: PostPageProps): ReactNode {
             item,
             allMaterials,
             format: "article",
+            ...(preferredLang !== undefined ? { preferredLang } : {}),
             ...(loadDeckChapters ? { loadDeckChapters } : {}),
             ...(readMaterialFile ? { readMaterialFile } : {}),
             saveMedia: saveCroppedMedia,
@@ -1547,6 +1622,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           const id = await createDraftFromDeck({
             itemId: item.id,
             format: "article",
+            ...(preferredLang !== undefined ? { preferredLang, exactLang: true } : {}),
             ...(extracted.slides.length > 0 ? { slides: extracted.slides } : {}),
             ...(Object.keys(extracted.slideTexts).length > 0 ? { slideTexts: extracted.slideTexts } : {}),
             ...(targets ? { targets } : {}),
@@ -2074,7 +2150,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const pending = saveState?.key === selectionKey ? saveState : undefined;
-  const chooseDraft = (id: string) => {
+  const chooseDraft = (id: string, routeMeta?: { readonly workRef?: string; readonly lang?: string }) => {
     if (shelf) setOriginPage(module);
     setReturnExternal(false);
     setDetailsOpen(false);
@@ -2085,6 +2161,13 @@ export function PostPage(props: PostPageProps): ReactNode {
     uiActions.setSelectedId(id);
     uiActions.setMobilePane("write");
     uiActions.setModule("edit");
+    if (routeMeta?.workRef) {
+      handledDraftParamRef.current = JSON.stringify([move, "work", routeMeta.workRef, routeMeta.lang ?? ""]);
+      syncWorkRoute({ workRef: routeMeta.workRef, ...(routeMeta.lang ? { lang: routeMeta.lang } : {}) });
+    } else {
+      handledDraftParamRef.current = JSON.stringify([move, id]);
+      syncWorkRoute({ draftId: id });
+    }
   };
   const materializeEntryDraft = async (entry: ContentEntry): Promise<PostDraft | undefined> => {
     if (entry.draft) return entry.draft;
@@ -2180,8 +2263,12 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
   const openShelfItem = async (entry: ContentEntry) => {
     const draft = await materializeEntryDraft(entry);
-    if (draft) chooseDraft(draft.id);
+    if (!draft) return;
+    const workRef = entry.source?.ref ?? draft.editionSource;
+    const workLang = entry.lang !== "und" ? entry.lang : draft.lang;
+    chooseDraft(draft.id, { ...(workRef ? { workRef } : {}), ...(workLang ? { lang: workLang } : {}) });
   };
+  openShelfItemRef.current = openShelfItem;
   const handleQueueBatch = async (entries: readonly ContentEntry[], opts?: { readonly eventId?: string }): Promise<void> => {
     if (entries.length === 0) return;
     if (!hasZuPost) {
@@ -2374,6 +2461,7 @@ export function PostPage(props: PostPageProps): ReactNode {
               return;
             }
             uiActions.setModule(originPage);
+            syncPostRoute(shelfPathOf(originPage), true);
           }}
         >
           <ChevronLeft size={17} />
@@ -2465,6 +2553,8 @@ export function PostPage(props: PostPageProps): ReactNode {
               filteredMaterials={filteredMaterials}
               unscheduledDrafts={unscheduledDrafts}
               activeDraftId={activeDraft?.id ?? ""}
+              {...(activeDraft ? { activeLang: draftLanguage(activeDraft) } : {})}
+              articlePreviews={previews}
               usedRefs={usedRefs}
               tapeQuotes={tapeQuotes}
               focusedItem={focusedRefItem}
@@ -2498,7 +2588,7 @@ export function PostPage(props: PostPageProps): ReactNode {
               onTriggerUpload={() => fileInputRef.current?.click()}
               onFocusItem={setFocusedRefItem}
               onOpenLoupe={(mat) => setLoupeItem(mat)}
-              onQuickInsertItem={(mat) => void handleQuickAddMaterial(mat)}
+              onQuickInsertItem={(mat, preferredLang) => void handleQuickAddMaterial(mat, preferredLang)}
               onBatchMergeItems={(items) => void handleBatchMergeMaterials(items)}
               onBatchSplitItems={(items) => void handleBatchSplitMaterials(items)}
               onInsertText={insertTextIntoDraft}
@@ -3006,28 +3096,31 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </details>
               ) : null}
               {!audioDraft ? (
-                <div className="ps-edition-tabs" role="tablist" aria-label={t("Language")}>
-                  {workEditions.map((ed) => {
-                    const isCurrent = ed.draft ? ed.draft.id === activeDraft.id : false;
-                    const label = languageName(ed.lang, t("Original"));
-                    return (
-                      <button
-                        key={ed.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isCurrent}
-                        aria-current={isCurrent ? "true" : undefined}
-                        className="ps-edition-tab"
-                        onClick={() => void handleSelectWorkEdition(ed)}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
+                <div className={isArticle ? "ps-edition-bar is-article" : "ps-edition-bar is-short"}>
+                  <Globe size={14} className="ps-edition-globe" aria-hidden="true" />
+                  <div className="ps-edition-seg" role="tablist" aria-label={t("Language")}>
+                    {workEditions.map((ed) => {
+                      const isCurrent = ed.draft ? ed.draft.id === activeDraft.id : false;
+                      const label = languageName(ed.lang, t("Original"));
+                      return (
+                        <button
+                          key={ed.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isCurrent}
+                          aria-current={isCurrent ? "true" : undefined}
+                          className="ps-edition-tab"
+                          onClick={() => void handleSelectWorkEdition(ed)}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   {!closed ? (
                     <Popover open={addLangOpen} onOpenChange={setAddLangOpen}>
                       <PopoverTrigger asChild>
-                        <button type="button" className="ps-edition-tab">
+                        <button type="button" className="ps-edition-add-btn">
                           <Plus size={13} aria-hidden="true" />
                           <span>{t("Add Language")}</span>
                         </button>
@@ -3183,6 +3276,8 @@ export function PostPage(props: PostPageProps): ReactNode {
                     }
                     editorRef={articleEditorRef}
                     draft={activeDraft}
+                    activeLang={draftLanguage(activeDraft)}
+                    articlePreviews={previews}
                     now={snap.now || Date.now()}
                     aiAvailable={snap.aiAvailable}
                     polishing={polishingArticle}
@@ -3943,6 +4038,8 @@ export function PostPage(props: PostPageProps): ReactNode {
         section={shelf ? module : originPage}
         change={(next) => {
           uiActions.setModule(next);
+          handledSubRef.current = next === "content" ? "" : next;
+          syncPostRoute(shelfPathOf(next), true);
           if (next === "replies") void refreshReplies({ force: false }).catch(() => {});
         }}
         scope={scope || (hasMultipleScopes || views.length ? "all" : "me")}

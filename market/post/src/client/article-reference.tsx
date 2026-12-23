@@ -16,6 +16,7 @@ import {
   resolvedMaterialWorkKind,
   type TapeQuote,
 } from "../model.ts";
+import type { ArticlePreviews } from "./content.ts";
 import { extractDeckAssetsForDraft, resolveSlideAttachment } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { useManuscript } from "./manuscript.tsx";
@@ -119,6 +120,8 @@ interface ArticleSideArchiveProps {
   readonly filteredMaterials: readonly MaterialItem[];
   readonly unscheduledDrafts: readonly PostDraft[];
   readonly activeDraftId: string;
+  readonly activeLang?: string;
+  readonly articlePreviews?: ArticlePreviews;
   readonly usedRefs: ReadonlySet<string>;
   readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
   readonly focusedItem: MaterialItem | null;
@@ -143,7 +146,7 @@ interface ArticleSideArchiveProps {
   readonly onTriggerUpload: () => void;
   readonly onFocusItem: (item: MaterialItem | null) => void;
   readonly onOpenLoupe: (item: MaterialItem) => void;
-  readonly onQuickInsertItem?: (item: MaterialItem) => void;
+  readonly onQuickInsertItem?: (item: MaterialItem, preferredLang?: string) => void;
   readonly onBatchMergeItems?: (items: readonly MaterialItem[]) => void;
   readonly onBatchSplitItems?: (items: readonly MaterialItem[]) => void;
   readonly onInsertText: (text: string, fromRef?: string) => void;
@@ -191,6 +194,8 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
     filteredMaterials,
     unscheduledDrafts,
     activeDraftId,
+    activeLang,
+    articlePreviews,
     usedRefs,
     tapeQuotes,
     focusedItem,
@@ -251,6 +256,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
         <SideReferenceReader
           item={focusedItem}
           {...(allMaterials ? { allMaterials } : {})}
+          {...(activeLang ? { activeLang } : {})}
           quotes={tapeQuotes[focusedItem.id] ?? []}
           t={t}
           useFile={useFile}
@@ -557,6 +563,8 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
               <ArticleSourceCard
                 key={item.id}
                 item={item}
+                {...(activeLang ? { activeLang } : {})}
+                {...(articlePreviews ? { articlePreviews } : {})}
                 used={usedRefs.has(item.ref)}
                 batchMode={batchMode}
                 selected={selectedIds.includes(item.id)}
@@ -564,7 +572,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                 useFile={useFile}
                 onRememberUrl={onRememberUrl}
                 onOpenReader={() => (batchMode ? toggleSelectId(item.id) : sourceCat === "deck" ? onFocusItem(item) : onOpenLoupe(item))}
-                onQuickInsert={() => {
+                onQuickInsert={(preferredLang) => {
                   if (batchMode) {
                     toggleSelectId(item.id);
                     return;
@@ -574,7 +582,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                     return;
                   }
                   if (onQuickInsertItem) {
-                    onQuickInsertItem(item);
+                    onQuickInsertItem(item, preferredLang);
                     return;
                   }
                   if (
@@ -715,6 +723,8 @@ function ContactPhotoTile(props: {
 
 function ArticleSourceCard(props: {
   readonly item: MaterialItem;
+  readonly activeLang?: string;
+  readonly articlePreviews?: ArticlePreviews;
   readonly used: boolean;
   readonly batchMode?: boolean;
   readonly selected?: boolean;
@@ -722,10 +732,25 @@ function ArticleSourceCard(props: {
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onOpenReader: () => void;
-  readonly onQuickInsert: () => void;
+  readonly onQuickInsert: (preferredLang?: string) => void;
 }): ReactNode {
-  const { item, used, batchMode = false, selected = false, t, useFile, onRememberUrl, onOpenReader, onQuickInsert } = props;
+  const {
+    item,
+    activeLang,
+    articlePreviews,
+    used,
+    batchMode = false,
+    selected = false,
+    t,
+    useFile,
+    onRememberUrl,
+    onOpenReader,
+    onQuickInsert,
+  } = props;
   const canImportArticle = isImportableArticleMaterial(item);
+  const { preferredLang, resolvedEdition } = useManuscript(item, t, activeLang);
+  const editionPreview = resolvedEdition && articlePreviews?.get(resolvedEdition.cid);
+  const matchedPreview = editionPreview && (!preferredLang || editionPreview.lang === preferredLang) ? editionPreview : undefined;
   const hasSlides = hasSlidePages(item);
   const isStructured = canImportArticle || hasSlides || resolvedMaterialWorkKind(item) === "replay";
   const pages = item.deck?.pages ?? item.article?.pages ?? 0;
@@ -743,10 +768,11 @@ function ArticleSourceCard(props: {
 
   const rawDurMs = item.kind === "video" ? item.durationMs : item.tapeDurationMs;
   const durationText = rawDurMs && rawDurMs > 0 ? formatDurationShort(rawDurMs) : "";
-  const displayTitle = cleanMaterialDisplayTitle(item);
+  const displayTitle = matchedPreview?.title?.trim() || cleanMaterialDisplayTitle(item);
   const creditLine = formatCreatorSummary(item, t);
   const quoteSnippet = item.inlineQuotes?.[0]?.text?.trim() ?? "";
-  const snippet = quoteSnippet || (item.excerpt && item.excerpt.trim() !== item.title.trim() ? item.excerpt.trim() : "");
+  const previewLead = matchedPreview?.lead?.trim() ?? "";
+  const snippet = quoteSnippet || previewLead || (item.excerpt && item.excerpt.trim() !== item.title.trim() ? item.excerpt.trim() : "");
   const isMediaThumb = !isStructured && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
   const quickLabel = batchMode
     ? t("Select")
@@ -813,7 +839,13 @@ function ArticleSourceCard(props: {
         )}
       </button>
 
-      <button type="button" className="ps-hover-add" title={quickLabel} aria-label={quickLabel} onClick={onQuickInsert}>
+      <button
+        type="button"
+        className="ps-hover-add"
+        title={quickLabel}
+        aria-label={quickLabel}
+        onClick={() => onQuickInsert(preferredLang)}
+      >
         {batchMode ? (
           selected ? (
             <Check size={13.5} aria-hidden="true" />
@@ -831,6 +863,7 @@ function ArticleSourceCard(props: {
 function SideReferenceReader(props: {
   readonly item: MaterialItem;
   readonly allMaterials?: readonly MaterialItem[];
+  readonly activeLang?: string;
   readonly quotes: readonly TapeQuote[];
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
@@ -864,6 +897,7 @@ function SideReferenceReader(props: {
   const {
     item,
     allMaterials,
+    activeLang,
     quotes,
     t,
     useFile,
@@ -895,7 +929,7 @@ function SideReferenceReader(props: {
   const readerWrapRef = useRef<HTMLDivElement>(null);
 
   const [slidePage, setSlidePage] = useState(1);
-  const { preferredLang, selector } = useManuscript(item, t);
+  const { preferredLang, selector } = useManuscript(item, t, activeLang);
   const [chapters, setChapters] = useState<readonly PostDeckChapter[]>([]);
   const textRef = isStructured ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
   const [loadingDeck, setLoadingDeck] = useState(false);

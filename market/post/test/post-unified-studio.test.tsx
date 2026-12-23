@@ -7,6 +7,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { ArticleSideArchive } from "../src/client/article-reference.tsx";
 import {
   channelSupportsEntry,
   contentAgenda,
@@ -19,6 +20,7 @@ import {
   weekCells,
 } from "../src/client/content.ts";
 import { ContentHome } from "../src/client/content-home.tsx";
+import { pickMaterialEditionLang } from "../src/client/manuscript.tsx";
 import { PostPage } from "../src/client/page.tsx";
 import {
   buildZuPostCityPayload,
@@ -808,7 +810,7 @@ test("Studio back button returns to safe ?from= route when entered directly and 
     await act(async () => {});
     const backBtn = unsafe.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!;
     await act(async () => backBtn.click());
-    expect(unsafe.went).toEqual([]);
+    expect(unsafe.went).toEqual(["/post"]);
     expect(unsafe.box.querySelector(".ps-home")).not.toBeNull();
   } finally {
     act(() => unsafe.root.unmount());
@@ -1369,12 +1371,12 @@ test("multilingual editions collapse into one ContentHome row, switch/add inside
     expect(box.querySelector(".ps-lang-pills")?.getAttribute("data-langs")).toBe("en,zh-Hans");
 
     await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
-    const tabs = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-tabs [role='tab']")];
+    const tabs = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar [role='tab']")];
     expect(tabs).toHaveLength(2);
     await act(async () => tabs[1]!.click());
     expect(tabs[1]?.getAttribute("aria-current")).toBe("true");
 
-    const addLangBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-tabs button")].find((b) =>
+    const addLangBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar button")].find((b) =>
       b.textContent?.includes(t("Add Language")),
     )!;
     await act(async () => addLangBtn.click());
@@ -1411,5 +1413,202 @@ test("multilingual editions collapse into one ContentHome row, switch/add inside
     delete document.documentElement.dataset.zupostEditions;
     act(() => root.unmount());
     spy.mockRestore();
+  }
+});
+
+test("URL preserves opened work & language across refresh (including guest) and shelf routes restore directly", async () => {
+  for (const shelfSub of ["calendar", "replies", "history"] as const) {
+    const mounted = await mountPostPage(EMPTY_SNAP, { sub: shelfSub });
+    try {
+      expect(mounted.box.querySelector(`.ps-home-nav [data-section="${shelfSub}"][aria-current="page"]`)).not.toBeNull();
+    } finally {
+      act(() => mounted.root.unmount());
+    }
+  }
+
+  const bilingualMat: MaterialItem = {
+    id: "arc:bi",
+    ref: "did:zu:ada~bi",
+    source: "archive",
+    kind: "text",
+    workKind: "recap",
+    title: "Fallback Title",
+    excerpt: "",
+    tags: [],
+    at: NOW,
+    article: {
+      workKey: "bi",
+      kind: "recap",
+      pages: 1,
+      articles: [
+        { lang: "en", cid: "cid-en", size: 10 },
+        { lang: "zh-Hans", cid: "cid-zh", size: 10 },
+      ],
+    },
+  };
+  const enJaMat: MaterialItem = {
+    ...bilingualMat,
+    id: "arc:enja",
+    ref: "did:zu:ada~enja",
+    title: "EN/JA Recap",
+    article: {
+      workKey: "enja",
+      kind: "recap",
+      pages: 1,
+      articles: [
+        { lang: "ja", cid: "cid-ja", size: 10 },
+        { lang: "en", cid: "cid-en2", size: 10 },
+      ],
+    },
+  };
+  const createFromDeck = vi.fn(async () => "guest-draft-zh");
+  const guestBox = document.createElement("div");
+  document.body.append(guestBox);
+  const guestRoot = createRoot(guestBox);
+  try {
+    await act(async () =>
+      guestRoot.render(
+        <PostPage
+          {...standardKit({
+            go: () => {},
+            toast: () => {},
+            useApps: hookOf([{ id: "p", name: "post", title: "Post", publisher: "pol", enabled: true }]),
+            useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: false, roles: [] }),
+            useFile: () => undefined,
+          })}
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: `?work=${encodeURIComponent(bilingualMat.ref)}&lang=zh-Hans`,
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
+          useStudio={hookOf(cell({ ...EMPTY_SNAP, me: null, drafts: [], archiveMaterials: [bilingualMat] }))}
+          useArticlePreviews={hookOf(new Map())}
+          useNames={hookOf(cell({ of: (d: string) => d }))}
+          useSignIn={hookOf(cell(null))}
+          clearSignIn={() => {}}
+          createDraft={async () => "d"}
+          createDraftFromDeck={createFromDeck}
+          saveDraft={async () => {}}
+          duplicateDraft={async () => "c"}
+          deleteDraft={async () => {}}
+          togglePinDraft={async () => {}}
+          setSlotTimes={async () => {}}
+          attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
+          saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
+          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
+          publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
+          scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+          unscheduleDraft={async () => {}}
+          takeDownNote={async () => {}}
+          refreshConnections={async () => {}}
+          startPlatformAuth={async () => ({ kind: "oauth" })}
+          connectPlatform={async () => {}}
+          disconnectPlatform={async () => {}}
+          setAccountGrant={async () => {}}
+          revokeAccountGrant={async () => {}}
+          openExternal={() => {}}
+          tSocial={domain("pol-services")}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
+          polishSegment={async (text) => text}
+          copyLink={async () => true}
+          loadTapeQuotes={async () => []}
+          updateMaterialPrefs={async () => {}}
+          createDraftFromRefs={async () => "r"}
+          createEventDraft={async () => "e"}
+          backTo={(fb) => fb}
+          splitTextToSegments={async (_, text) => [text]}
+          t={appWords("post")}
+        />,
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(createFromDeck).toHaveBeenCalledWith(expect.objectContaining({ itemId: "arc:bi", preferredLang: "zh-Hans", exactLang: true })),
+    );
+    expect(guestBox.querySelector(".ps-writing-head")).not.toBeNull();
+  } finally {
+    act(() => guestRoot.unmount());
+  }
+
+  expect(pickMaterialEditionLang(bilingualMat.article!.articles, "zh-Hans")).toBe("zh-Hans");
+  expect(pickMaterialEditionLang(enJaMat.article!.articles, "zh-Hans")).toBe("en");
+  const inserted: (string | undefined)[] = [];
+  const sideBox = document.createElement("div");
+  document.body.append(sideBox);
+  const sideRoot = createRoot(sideBox);
+  const previews = new Map([
+    ["cid-en", { lang: "en", title: "English Recap", lead: "EN lead" }],
+    ["cid-zh", { lang: "zh-Hans", title: "中文回顾", lead: "ZH lead" }],
+    ["cid-en2", { lang: "en", title: "English Fallback", lead: "EN fallback" }],
+    ["cid-ja", { lang: "ja", title: "日本語リキャップ", lead: "JA lead" }],
+  ]);
+  try {
+    await act(async () =>
+      sideRoot.render(
+        <ArticleSideArchive
+          shelfPane="sources"
+          sourceCat="all"
+          sourcePool="archive"
+          query=""
+          eventFilter=""
+          topicFilter=""
+          eventChannels={[]}
+          topicChannels={[]}
+          totalMaterialsCount={2}
+          allMaterials={[bilingualMat, enJaMat]}
+          filteredMaterials={[bilingualMat, enJaMat]}
+          unscheduledDrafts={[]}
+          activeDraftId="work-zh"
+          activeLang="zh-Hans"
+          articlePreviews={previews}
+          usedRefs={new Set()}
+          tapeQuotes={{}}
+          focusedItem={null}
+          t={appWords("post")}
+          useFile={() => undefined}
+          onRememberUrl={() => {}}
+          onCloseSidebar={() => {}}
+          onSetShelfPane={() => {}}
+          onSetQuery={() => {}}
+          onSetSourceCat={() => {}}
+          onSetSourcePool={() => {}}
+          onSetEventFilter={() => {}}
+          onSetTopicFilter={() => {}}
+          onSelectDraft={() => {}}
+          onNewDraft={() => {}}
+          onDeleteDraft={() => {}}
+          onTriggerUpload={() => {}}
+          onFocusItem={() => {}}
+          onOpenLoupe={() => {}}
+          onQuickInsertItem={(_item, lang) => inserted.push(lang)}
+          onInsertText={() => {}}
+          onInsertQuote={() => {}}
+          onInsertMedia={() => {}}
+          onOpenCropMaterial={() => {}}
+          onMakeQuoteCard={async () => {}}
+          onLoadQuotes={async () => []}
+          onSaveMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
+          onConvertDeck={async () => {}}
+        />,
+      ),
+    );
+    const cards = [...sideBox.querySelectorAll<HTMLElement>(".ps-source-row")];
+    expect(cards[0]?.textContent).toContain("中文回顾");
+    expect(cards[1]?.textContent).toContain("English Fallback");
+    await act(async () => cards[0]?.querySelector<HTMLButtonElement>(".ps-hover-add")?.click());
+    await act(async () => cards[1]?.querySelector<HTMLButtonElement>(".ps-hover-add")?.click());
+    expect(inserted).toEqual(["zh-Hans", "en"]);
+  } finally {
+    act(() => sideRoot.unmount());
   }
 });
