@@ -20,6 +20,10 @@ const EXTRA_EXCLUDED_SEGMENTS = [".pytest_cache", ".mypy_cache", ".ruff_cache"] 
 const EXTRA_EXCLUDED_SEGMENT_SET: ReadonlySet<string> = new Set(EXTRA_EXCLUDED_SEGMENTS);
 const TRANSFER_STAGING_SEGMENT = /^\.pol-(?:stage|parts|ckpt)-/;
 
+export function transferTimeout(bytes: number, timeoutMs: number): number {
+  return Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000);
+}
+
 export function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
   const clean = rel.replace(/^(?:\.\/)+/, "");
   if (clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json")) return true;

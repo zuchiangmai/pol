@@ -113,7 +113,6 @@ import {
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
-import { transferTimeout } from "./recap-deck.ts";
 import { readHostBlob } from "./record-scope.ts";
 import { canAccessJob, isPersonalBotOwner, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import { parseToolArgs, routineReview } from "./routine-schedule.ts";
@@ -147,7 +146,7 @@ import {
   turnContext,
 } from "./turn-context.ts";
 import { startTurnTiming, type TurnTiming } from "./turn-timing.ts";
-import { scopeBotWorkspaceArchive, type WorkspaceTransferServer } from "./workspace-transfer.ts";
+import { scopeBotWorkspaceArchive, transferTimeout, type WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 export type { AgentChatAnswer, AgentChatOptions, AgentChatRequest, AgentCompleter } from "./pi-models.ts";
 
