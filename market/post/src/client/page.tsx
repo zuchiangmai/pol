@@ -44,7 +44,14 @@ import {
   threadSegmentsToArticle,
 } from "../article.ts";
 import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
-import { draftEntity, type EditionPlan, type EditionRequest, editionCandidates } from "../edition-lock.ts";
+import {
+  draftEntity,
+  draftLanguage,
+  type EditionPlan,
+  type EditionRequest,
+  editionCandidates,
+  type TargetEdition,
+} from "../edition-lock.ts";
 import { cityAccounts, entityViews, liveScope, type PostScope, scopeDrafts, scopeNotes, scopeReplies, scopeTargets } from "../entities.ts";
 import {
   type AccountOwner,
@@ -121,7 +128,7 @@ import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } fro
 import { extractDeckAssetsForDraft, hydrateMaterialArticleBlocks } from "./deck-slides.ts";
 import { LinkEvent } from "./link-event.tsx";
 import { SourceLoupe } from "./loupe.tsx";
-import { PublishSheet } from "./publish-sheet.tsx";
+import { type PublishEditionOption, type PublishSelection, PublishSheet } from "./publish-sheet.tsx";
 import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf, recapRouteOf } from "./route.ts";
 import type { SignInReturn } from "./sign-in.ts";
@@ -620,6 +627,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [publishSheetOpen, setPublishSheetOpen] = useState(false);
   const [publishConfirmDraft, setPublishConfirmDraft] = useState<PostDraft | undefined>(undefined);
   const [schedSheetOpen, setSchedSheetOpen] = useState(false);
+  const [addLangOpen, setAddLangOpen] = useState(false);
   const [editionSheet, setEditionSheet] = useState<string>();
   const [schedInput, setSchedInput] = useState("");
   const [manualReceiptUrl, setManualReceiptUrl] = useState("");
@@ -764,6 +772,153 @@ export function PostPage(props: PostPageProps): ReactNode {
         ? [activeDraft, peer]
         : [peer, activeDraft]
       : undefined;
+  const workEditions = useMemo((): readonly PublishEditionOption[] => {
+    if (!activeDraft) return [];
+    const list: PublishEditionOption[] = [];
+    const seenDraftIds = new Set<string>();
+    const seenLangs = new Set<string>();
+    const pushDraft = (d: PostDraft) => {
+      if (seenDraftIds.has(d.id)) return;
+      seenDraftIds.add(d.id);
+      const l = draftLanguage(d);
+      if (l !== "und") seenLangs.add(l);
+      list.push({ id: d.id, lang: l, title: d.title || d.segments[0]?.text.slice(0, 48) || "", draft: d });
+    };
+    pushDraft(activeDraft);
+    for (const cand of editionCandidates(activeDraft, snap.drafts)) pushDraft(cand);
+    if (activeDraft.editionSource) {
+      for (const d of snap.drafts) {
+        if (d.withdrawn || d.id === activeDraft.id) continue;
+        if (d.editionSource === activeDraft.editionSource && (d.event ?? "") === (activeDraft.event ?? "")) {
+          pushDraft(d);
+        }
+      }
+    }
+    const sourceItem = allMaterials.find(
+      (m) =>
+        m.ref === activeDraft.editionSource ||
+        (activeDraft.from?.includes(m.ref) &&
+          materialEvent(m) === activeDraft.event &&
+          (m.article?.articles?.length || m.deck?.articles?.length)),
+    );
+    for (const art of sourceItem?.article?.articles ?? sourceItem?.deck?.articles ?? []) {
+      const l = art.lang || "und";
+      if (!sourceItem || seenLangs.has(l)) continue;
+      seenLangs.add(l);
+      list.push({
+        id: `source:${sourceItem.id}:${l}`,
+        lang: l,
+        title: sourceItem.title,
+        source: sourceItem,
+      });
+    }
+    return list;
+  }, [activeDraft, allMaterials, snap.drafts]);
+  const ADD_LANGUAGE_CHOICES = [
+    { code: "en", label: "English" },
+    { code: "zh-Hans", label: "简体中文" },
+    { code: "zh-Hant", label: "繁體中文" },
+    { code: "ja", label: "日本語" },
+    { code: "ko", label: "한국어" },
+    { code: "th", label: "ไทย" },
+    { code: "es", label: "Español" },
+    { code: "fr", label: "Français" },
+  ] as const;
+  const materializeWorkEdition = async (ed: PublishEditionOption): Promise<PostDraft | undefined> => {
+    if (ed.draft) return ed.draft;
+    if (!ed.source || !createDraftFromDeck || closed) return undefined;
+    const id = await createDraftFromDeck({
+      itemId: ed.source.id,
+      format: "article",
+      ...(ed.lang !== "und" ? { preferredLang: ed.lang, exactLang: true } : {}),
+      targets: activeDraft?.targets ?? [],
+    });
+    const sourceEvent = materialEvent(ed.source);
+    return {
+      id,
+      workKind: resolvedMaterialWorkKind(ed.source) === "recap" ? "recap" : "article",
+      format: "article",
+      ...(ed.lang !== "und" ? { lang: ed.lang, editionSource: ed.source.ref } : {}),
+      title: ed.title,
+      blocks: [],
+      segments: [],
+      targets: activeDraft?.targets ?? [],
+      channel: "",
+      insDark: false,
+      insTheme: "paper",
+      insCover: true,
+      insFrame: "matte",
+      xNumbered: false,
+      caption: "",
+      tag: "",
+      pinned: false,
+      updatedAt: snap.now || Date.now(),
+      ...(sourceEvent ? { event: sourceEvent } : {}),
+      from: [ed.source.ref],
+    };
+  };
+  const handleSelectWorkEdition = async (ed: PublishEditionOption): Promise<void> => {
+    if (ed.draft) {
+      uiActions.setSelectedId(ed.draft.id);
+      return;
+    }
+    const created = await materializeWorkEdition(ed);
+    if (created) uiActions.setSelectedId(created.id);
+  };
+  const handleAddLanguageEdition = async (targetLang: string): Promise<void> => {
+    if (!activeDraft || closed) return;
+    setAddLangOpen(false);
+    const existing = workEditions.find((e) => e.lang === targetLang);
+    if (existing) {
+      await handleSelectWorkEdition(existing);
+      return;
+    }
+    const now = snap.now || Date.now();
+    const anchor = activeDraft.editionSource || activeDraft.from?.[0] || activeDraft.id;
+    const nextFrom = [...new Set([...(activeDraft.from ?? []), anchor])];
+    const currentLang = draftLanguage(activeDraft) === "und" ? "en" : draftLanguage(activeDraft);
+    const format: "article" | "short" = activeDraft.format === "article" ? "article" : "short";
+    if (!activeDraft.editionSource || !activeDraft.lang || !activeDraft.from?.includes(anchor)) {
+      await saveDraft({ ...activeDraft, editionSource: anchor, lang: currentLang, from: nextFrom, updatedAt: now });
+    }
+    const id = await createDraft(
+      "",
+      undefined,
+      activeDraft.targets,
+      { ...(activeDraft.event ? { event: activeDraft.event } : {}), from: nextFrom },
+      undefined,
+      format,
+    );
+    const { scheduledAt: _s, outcomes: _o, ...clonedDraft } = activeDraft;
+    await saveDraft({
+      ...clonedDraft,
+      id,
+      lang: targetLang,
+      editionSource: anchor,
+      from: nextFrom,
+      updatedAt: now + 1,
+      submitted: false,
+      withdrawn: false,
+    });
+    uiActions.setSelectedId(id);
+  };
+  const applySelectionToDraft = (base: PostDraft, sel: PublishSelection): PostDraft => {
+    const nextFormat = sel.format ?? base.format;
+    if (!sel.customNote && nextFormat === base.format) return base;
+    if (nextFormat === "short") {
+      const text = sel.customNote || base.segments[0]?.text || base.lead || base.title || "";
+      const media = base.segments[0]?.media ?? [];
+      return {
+        ...base,
+        format: "short",
+        segments: [{ id: base.segments[0]?.id ?? newKey(snap.now || Date.now(), "seg"), text, media }],
+      };
+    }
+    return {
+      ...base,
+      ...(sel.customNote ? { lead: sel.customNote } : {}),
+    };
+  };
   const editionName = (draft: PostDraft) => recapEditionLabel(draft, t);
   const deck =
     activeDraft?.transcriptSlides && recap?.edition === "manuscript"
@@ -2850,6 +3005,44 @@ export function PostPage(props: PostPageProps): ReactNode {
                   </div>
                 </details>
               ) : null}
+              {!audioDraft ? (
+                <div className="ps-edition-tabs" role="tablist" aria-label={t("Language")}>
+                  {workEditions.map((ed) => {
+                    const isCurrent = ed.draft ? ed.draft.id === activeDraft.id : false;
+                    const label = languageName(ed.lang, t("Original"));
+                    return (
+                      <button
+                        key={ed.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isCurrent}
+                        aria-current={isCurrent ? "true" : undefined}
+                        className="ps-edition-tab"
+                        onClick={() => void handleSelectWorkEdition(ed)}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  {!closed ? (
+                    <Popover open={addLangOpen} onOpenChange={setAddLangOpen}>
+                      <PopoverTrigger asChild>
+                        <button type="button" className="ps-edition-tab">
+                          <Plus size={13} aria-hidden="true" />
+                          <span>{t("Add Language")}</span>
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="ps-edition-add-menu">
+                        {ADD_LANGUAGE_CHOICES.filter((c) => !workEditions.some((e) => e.lang === c.code)).map((choice) => (
+                          <button key={choice.code} type="button" onClick={() => void handleAddLanguageEdition(choice.code)}>
+                            {choice.label}
+                          </button>
+                        ))}
+                      </PopoverContent>
+                    </Popover>
+                  ) : null}
+                </div>
+              ) : null}
               {editions || (deck && activeDraft.transcriptSlides) ? (
                 <div className="ps-draft-meta-bar">
                   {editions ? (
@@ -4034,6 +4227,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           open={publishSheetOpen}
           onOpenChange={setPublishSheetOpen}
           draft={activeDraft}
+          editions={workEditions}
           isRecap={isRecap}
           isArticle={isArticle}
           audioDraft={Boolean(audioDraft)}
@@ -4055,35 +4249,91 @@ export function PostPage(props: PostPageProps): ReactNode {
             setPublishSheetOpen(false);
             setEditionSheet(selectionKey);
           }}
-          onPrepareBrowser={(apiTargets, browserChannelIds) => {
+          onPrepareBrowser={async (selections) => {
             setPublishSheetOpen(false);
-            const nextDraft: PostDraft = apiTargets.length > 0 ? { ...activeDraft, targets: apiTargets } : activeDraft;
-            if (apiTargets.length === 0 && browserChannelIds.length > 0) {
-              queueDraftsInZuPost([nextDraft], snap.drafts, {
-                autoQueue: true,
-                ...(nextDraft.event ? { eventId: nextDraft.event } : {}),
+            const resolvedMap = new Map<string, PostDraft>();
+            for (const sel of selections) {
+              if (resolvedMap.has(sel.editionId)) continue;
+              const ed = workEditions.find((e) => e.id === sel.editionId);
+              const base = ed ? await materializeWorkEdition(ed) : activeDraft;
+              if (base) resolvedMap.set(sel.editionId, base);
+            }
+            const apiSelections = selections.filter((s) => s.source === "api" && s.target);
+            const browserSelections = selections.filter((s) => s.source === "browser");
+            const allResolved = [...resolvedMap.values()];
+            const primary = allResolved[0] ?? activeDraft;
+            if (apiSelections.length > 0 && hasZuPostEditions()) {
+              const targetEditions: TargetEdition[] = apiSelections.flatMap((sel) => {
+                const d = resolvedMap.get(sel.editionId) ?? activeDraft;
+                const tgt = sel.target!;
+                const acc = accountOf(snap.platforms, tgt);
+                return [
+                  {
+                    ...tgt,
+                    ...(acc?.handle ? { handle: acc.handle } : {}),
+                    draftId: d.id,
+                    lang: sel.lang,
+                    updatedAt: d.updatedAt,
+                  },
+                ];
               });
-              toast(t("Queued {n} in ZuPost.", { n: 1 }));
+              const entity = draftEntity(snap, targetEditions, scope.startsWith("entity:") ? scope : undefined);
+              if (entity && openDraftInZuPost(primary, [...snap.drafts, ...allResolved], targetEditions, entity)) {
+                return;
+              }
+            }
+            if (apiSelections.length === 0 && browserSelections.length > 0) {
+              const batch = browserSelections.map((sel) => {
+                const base = resolvedMap.get(sel.editionId) ?? activeDraft;
+                return applySelectionToDraft(base, sel);
+              });
+              const uniqueBatch = [...new Map(batch.map((d) => [`${d.id}:${d.format}:${d.segments[0]?.text ?? ""}`, d])).values()];
+              queueDraftsInZuPost(uniqueBatch, [...snap.drafts, ...allResolved], {
+                autoQueue: true,
+                ...(primary.event ? { eventId: primary.event } : {}),
+              });
+              toast(t("Queued {n} in ZuPost.", { n: uniqueBatch.length }));
               return;
             }
-            if (
-              apiTargets.length > 0 &&
-              (apiTargets.length !== activeDraft.targets.length ||
-                apiTargets.some((tg) => !activeDraft.targets.some((cur) => sameTarget(snap.platforms, tg, cur))))
-            ) {
-              commitDraft(nextDraft);
-            }
+            const nextTargets = apiSelections.flatMap((s) => (s.target ? [s.target] : []));
+            const nextDraft: PostDraft = nextTargets.length > 0 ? { ...primary, targets: nextTargets } : primary;
             reviewInZuPost(nextDraft);
           }}
-          onScheduleCloud={async (runAt, apiTargets) => {
-            const targetDraft: PostDraft = { ...activeDraft, targets: apiTargets };
+          onScheduleCloud={async (runAt, selections) => {
             setPublishSheetOpen(false);
-            await handleScheduleAt(runAt, targetDraft);
+            const grouped = new Map<string, { draft: PostDraft; targets: DraftTarget[] }>();
+            for (const sel of selections) {
+              if (!sel.target) continue;
+              const ed = workEditions.find((e) => e.id === sel.editionId);
+              const base = ed ? await materializeWorkEdition(ed) : activeDraft;
+              if (!base) continue;
+              const tailored = applySelectionToDraft(base, sel);
+              const key = JSON.stringify([tailored.id, tailored.format, sel.customNote ?? ""]);
+              const entry = grouped.get(key) ?? { draft: tailored, targets: [] };
+              entry.targets.push(sel.target);
+              grouped.set(key, entry);
+            }
+            for (const { draft, targets } of grouped.values()) {
+              await handleScheduleAt(runAt, { ...draft, targets });
+            }
           }}
-          onPublishApi={async (apiTargets) => {
-            const targetDraft: PostDraft = { ...activeDraft, targets: apiTargets };
+          onPublishApi={async (selections) => {
             setPublishSheetOpen(false);
-            await handlePublish(targetDraft);
+            const grouped = new Map<string, { draft: PostDraft; targets: DraftTarget[] }>();
+            for (const sel of selections) {
+              if (!sel.target) continue;
+              const ed = workEditions.find((e) => e.id === sel.editionId);
+              const base = ed ? await materializeWorkEdition(ed) : activeDraft;
+              if (!base) continue;
+              const tailored = applySelectionToDraft(base, sel);
+              const key = JSON.stringify([tailored.id, tailored.format, sel.customNote ?? ""]);
+              const entry = grouped.get(key) ?? { draft: tailored, targets: [] };
+              entry.targets.push(sel.target);
+              grouped.set(key, entry);
+            }
+            for (const { draft, targets } of grouped.values()) {
+              await handlePublish({ ...draft, targets });
+            }
           }}
         />
       ) : null}

@@ -1232,3 +1232,184 @@ test("PublishSheet supports Cloud Schedule and API Now submissions for short pos
     act(() => mounted.root.unmount());
   }
 });
+
+test("multilingual editions collapse into one ContentHome row, switch/add inside editor, and assign per-account language in PublishSheet", async () => {
+  const saved: PostDraft[] = [];
+  const publishedDrafts: PostDraft[] = [];
+  const spy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  const t = appWords("post");
+  const enDraft: PostDraft = {
+    ...BASE_DRAFT,
+    id: "work-en",
+    format: "article",
+    workKind: "article",
+    lang: "en",
+    editionSource: "did:zu:ada~work",
+    from: ["did:zu:ada~work"],
+    title: "English Edition",
+    lead: "English lead.",
+    blocks: [{ id: "be", kind: "paragraph", text: "EN body" }],
+    segments: [],
+  };
+  const zhDraft: PostDraft = {
+    ...enDraft,
+    id: "work-zh",
+    lang: "zh-Hans",
+    title: "中文版本",
+    lead: "中文导语。",
+    blocks: [{ id: "bz", kind: "paragraph", text: "ZH body" }],
+  };
+  const grouped = shelfEntries([enDraft, zhDraft], [], undefined, "en");
+  expect(grouped).toHaveLength(1);
+  expect(grouped[0]?.languages).toEqual(["en", "zh-Hans"]);
+
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const studioCell = cell<PostSnapshot>({
+    ...EMPTY_SNAP,
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        accounts: [
+          { platform: "x", id: "x-en", handle: "zcm_en", name: "ZCM EN", owner: "me", broken: false },
+          { platform: "x", id: "x-zh", handle: "zcm_zh", name: "ZCM ZH", owner: "me", broken: false },
+        ],
+      },
+    ],
+    drafts: [enDraft, zhDraft],
+  });
+  document.documentElement.dataset.zupostExtension = "installed";
+  document.documentElement.dataset.zupostEditions = "1";
+  try {
+    await act(async () =>
+      root.render(
+        <PostPage
+          {...standardKit({
+            go: () => {},
+            toast: () => {},
+            useApps: hookOf([{ id: "p", name: "post", title: "Post", publisher: "pol", enabled: true }]),
+            useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
+            useFile: (cid) => (cid ? `blob:${cid}` : undefined),
+          })}
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: "",
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
+          useStudio={hookOf(studioCell)}
+          useArticlePreviews={hookOf(new Map())}
+          useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
+          useSignIn={hookOf(cell(null))}
+          clearSignIn={() => {}}
+          createDraft={async () => "work-ja"}
+          saveDraft={async (d) => {
+            saved.push(d);
+            const cur = studioCell.getSnapshot();
+            const exists = cur.drafts.some((x) => x.id === d.id);
+            studioCell.set({
+              ...cur,
+              drafts: exists ? cur.drafts.map((x) => (x.id === d.id ? d : x)) : [...cur.drafts, d],
+            });
+          }}
+          duplicateDraft={async () => "copy"}
+          deleteDraft={async () => {}}
+          togglePinDraft={async () => {}}
+          setSlotTimes={async () => {}}
+          attachFile={async () => ({ cid: "c1", mime: "image/jpeg", origin: "local" })}
+          saveCroppedMedia={async () => ({ cid: "c1", mime: "image/jpeg", origin: "local" })}
+          makeWaveCard={async () => ({ cid: "c1", mime: "image/jpeg", origin: "archive" })}
+          publishNow={async (d) => {
+            publishedDrafts.push(d);
+            return { sentCount: 1, errors: [], results: [] };
+          }}
+          scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+          unscheduleDraft={async () => {}}
+          takeDownNote={async () => {}}
+          refreshConnections={async () => {}}
+          startPlatformAuth={async () => ({ kind: "oauth" })}
+          connectPlatform={async () => {}}
+          disconnectPlatform={async () => {}}
+          setAccountGrant={async () => {}}
+          revokeAccountGrant={async () => {}}
+          openExternal={() => {}}
+          tSocial={domain("pol-services")}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
+          polishSegment={async (text) => text}
+          copyLink={async () => true}
+          loadTapeQuotes={async () => []}
+          updateMaterialPrefs={async () => {}}
+          createDraftFromRefs={async () => "d-ref"}
+          createEventDraft={async () => "d-ev"}
+          backTo={(fb) => fb}
+          splitTextToSegments={async (_, text) => [text]}
+          t={t}
+        />,
+      ),
+    );
+    expect(box.querySelector(".ps-language")).toBeNull();
+    expect(box.querySelectorAll(".ps-home-card")).toHaveLength(1);
+    expect(box.querySelector(".ps-lang-pills")?.getAttribute("data-langs")).toBe("en,zh-Hans");
+
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
+    const tabs = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-tabs [role='tab']")];
+    expect(tabs).toHaveLength(2);
+    await act(async () => tabs[1]!.click());
+    expect(tabs[1]?.getAttribute("aria-current")).toBe("true");
+
+    const addLangBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-tabs button")].find((b) =>
+      b.textContent?.includes(t("Add Language")),
+    )!;
+    await act(async () => addLangBtn.click());
+    const jaBtn = [...document.querySelectorAll<HTMLButtonElement>(".ps-edition-add-menu button")].find((b) => b.textContent === "日本語")!;
+    await act(async () => jaBtn.click());
+    expect(saved.at(-1)?.lang).toBe("ja");
+    expect(saved.at(-1)?.editionSource).toBe("did:zu:ada~work");
+
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const selects = [...dialog.querySelectorAll<HTMLSelectElement>(".ps-pub-select")];
+    expect(selects).toHaveLength(2);
+    await act(async () => {
+      selects[0]!.value = "work-en";
+      selects[0]!.dispatchEvent(new Event("change", { bubbles: true }));
+      selects[1]!.value = "work-zh";
+      selects[1]!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const formatBtns = [...dialog.querySelectorAll<HTMLButtonElement>(`[aria-label^="${t("Format")}"]`)];
+    expect(formatBtns).toHaveLength(2);
+    await act(async () => formatBtns[1]!.click());
+    spy.mockClear();
+    await act(async () => dialog.querySelector<HTMLButtonElement>(".ps-pub-foot .ps-primary-cta")!.click());
+    const openMsg = spy.mock.calls.find(([data]) => data?.type === "ZUPOST_OPEN_STUDIO")?.[0];
+    expect(
+      openMsg?.draft?.targetEditions?.map((te: { account: string; draftId: string; lang: string }) => [te.account, te.draftId, te.lang]),
+    ).toEqual([
+      ["x-en", "work-en", "en"],
+      ["x-zh", "work-zh", "zh-Hans"],
+    ]);
+    expect(publishedDrafts).toHaveLength(0);
+  } finally {
+    delete document.documentElement.dataset.zupostExtension;
+    delete document.documentElement.dataset.zupostEditions;
+    act(() => root.unmount());
+    spy.mockRestore();
+  }
+});

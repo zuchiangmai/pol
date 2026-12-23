@@ -1451,7 +1451,8 @@ test("Post starts on content and can open a saved edition from its day without c
   const { editionSource: _editionSource, ...synced } = draft;
   const fromSync = { ...synced, id: "recap-abc-en", from: ["talk~slides", source.ref] };
   expect(shelfEntries([fromSync], [source]).map((row) => row.id)).toEqual(["draft:recap-abc-en"]);
-  expect(shelfEntries([{ ...fromSync, lang: "ja" }], [source])).toHaveLength(2);
+  expect(shelfEntries([{ ...fromSync, lang: "ja" }], [source])).toHaveLength(1);
+  expect(shelfEntries([{ ...fromSync, lang: "ja" }], [source])[0]?.languages).toEqual(["ja", "en"]);
   expect(shelfEntries([{ ...fromSync, event: "other" }], [source])).toHaveLength(2);
   expect(shelfEntries([fromSync], [source, { ...source, ref: "talk~slides" }])).toHaveLength(3);
   const { box, root, published, savedDrafts, deckConversions } = await draw(
@@ -1700,12 +1701,14 @@ test("a language preview follows the selected manuscript while saved titles stay
     ["two", { lang: "zh-Hans", title: "谁能入座？", lead: "留一把空椅子。" }],
     ["three", { lang: "en", title: "Mismatched title", lead: "Unrelated" }],
   ]);
-  const rows = shelfEntries([], [source], previews);
-  expect(rows.map((row) => [row.lang, row.title, row.excerpt])).toEqual([
-    ["en", "Who joins the circle?", "Leave one chair open."],
-    ["zh-Hans", "谁能入座？", "留一把空椅子。"],
-    ["ja", source.title, source.excerpt],
-  ]);
+  const rows = shelfEntries([], [source], previews, "en");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    lang: "en",
+    title: "Who joins the circle?",
+    excerpt: "Leave one chair open.",
+    languages: ["en", "zh-Hans", "ja"],
+  });
   const saved: PostDraft = {
     ...SAMPLE.drafts[0]!,
     format: "article",
@@ -1717,8 +1720,8 @@ test("a language preview follows the selected manuscript while saved titles stay
     title: "My edit",
     lead: "My introduction",
   };
-  expect(shelfEntries([saved], [source], previews).filter((row) => row.lang === "en")).toMatchObject([
-    { title: "My edit", excerpt: "My introduction" },
+  expect(shelfEntries([saved], [source], previews, "en")).toMatchObject([
+    { title: "My edit", excerpt: "My introduction", languages: ["en", "zh-Hans", "ja"] },
   ]);
   const { box, root, deckConversions, savedDrafts, published } = await draw(
     [],
@@ -1726,16 +1729,13 @@ test("a language preview follows the selected manuscript while saved titles stay
     { sub: "", previews },
   );
   try {
+    expect(box.querySelector(".ps-language")).toBeNull();
     const card = () => box.querySelector<HTMLButtonElement>(".ps-home-card")!;
     expect(card().textContent).toContain("谁能入座？");
-    await act(async () => box.querySelector<HTMLButtonElement>(".ps-language button")!.click());
-    const en = [...document.querySelectorAll<HTMLButtonElement>("button")].find((el) => el.textContent === "English");
-    await act(async () => en!.click());
-    expect(card().textContent).toContain("Who joins the circle?");
-    expect(card().textContent).not.toContain("留一把空椅子。");
+    expect(card().querySelector(".ps-lang-pills")?.getAttribute("data-langs")).toBe("en,zh-Hans,ja");
     expect(deckConversions).toEqual([]);
     await act(async () => card().click());
-    expect(deckConversions).toMatchObject([{ itemId: source.id, preferredLang: "en", exactLang: true }]);
+    expect(deckConversions).toMatchObject([{ itemId: source.id, preferredLang: "zh-Hans", exactLang: true }]);
     expect(savedDrafts).toEqual([]);
     expect(published).toEqual([]);
   } finally {

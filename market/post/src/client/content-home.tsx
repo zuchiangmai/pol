@@ -7,7 +7,6 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -235,7 +234,6 @@ export function ContentHome(p: HomeProps) {
   const [kind, setKind] = useState<"all" | ContentKind>("all");
   const [layout, setLayout] = useState<ContentLayout>("covers");
   const [query, setQuery] = useState("");
-  const [language, setLanguage] = useState("");
   const [eventScope, setEventScope] = useState("all");
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedMediaRefs, setSelectedMediaRefs] = useState<ReadonlySet<string>>(() => new Set());
@@ -259,22 +257,17 @@ export function ContentHome(p: HomeProps) {
     card?.focus({ preventScroll: true });
     lastPosition.current = undefined;
   }, [p.visible]);
-  const rows = useMemo(() => shelfEntries(p.drafts, p.items, p.previews), [p.drafts, p.items, p.previews]);
-  const languages = useMemo(() => [...new Set(rows.map((row) => row.lang).filter((l) => l !== "und"))], [rows]);
   const locale = lang();
-  const picked = languages.includes(language)
-    ? language
-    : (languages.find((l) => l === locale) ?? languages.find((l) => l.split("-")[0] === locale.split("-")[0]) ?? languages[0] ?? "und");
-  const versionRows = useMemo(() => rows.filter((row) => row.lang === picked || row.lang === "und"), [rows, picked]);
+  const rows = useMemo(() => shelfEntries(p.drafts, p.items, p.previews, locale), [p.drafts, p.items, p.previews, locale]);
   const agenda = useMemo(
-    () => contentAgenda(versionRows, p.notes, zone, p.extensionState, p.now, p.drafts),
-    [p.drafts, p.extensionState, p.notes, p.now, versionRows, zone],
+    () => contentAgenda(rows, p.notes, zone, p.extensionState, p.now, p.drafts),
+    [p.drafts, p.extensionState, p.notes, p.now, rows, zone],
   );
   const triageChannels = useMemo(() => mergeTriageChannels(p.platforms, p.extensionState), [p.platforms, p.extensionState]);
   const listQuery = query.toLocaleLowerCase().trim();
   const filtered = useMemo(
     () =>
-      versionRows.filter(
+      rows.filter(
         (row) =>
           (!recent || row.draft) &&
           (kind === "all" || row.kind === kind) &&
@@ -292,7 +285,7 @@ export function ContentHome(p: HomeProps) {
               .toLocaleLowerCase()
               .includes(listQuery)),
       ),
-    [day, kind, listQuery, recent, versionRows, zone],
+    [day, kind, listQuery, recent, rows, zone],
   );
   const matrixGroups = useMemo(() => groupEntriesByEvent(filtered), [filtered]);
   const visibleMatrixGroups = useMemo(
@@ -435,27 +428,8 @@ export function ContentHome(p: HomeProps) {
       }}
     />
   );
-  const versions = languages.length ? (
-    <div className="ps-language">
-      <span>{t("Draft Language")}</span>
-      <Choice
-        title={t("Draft Language") + " · " + languageTitle(picked)}
-        style="ps-white"
-        label={
-          <>
-            {languageTitle(picked)}
-            <ChevronDown size={15} />
-          </>
-        }
-        value={picked}
-        choices={languages.map((code) => ({ key: code, label: languageTitle(code) }))}
-        onChoice={(value) => {
-          setLanguage(value);
-          setLimit(12);
-        }}
-      />
-    </div>
-  ) : null;
+  const compactLangTag = (code: string) =>
+    code === "zh-Hans" || code === "zh" ? "中文" : code === "zh-Hant" ? "繁體" : code.split("-")[0]!.toUpperCase();
   const currentScope = p.scopes.find((s) => s.key === p.scope) ?? p.scopes[0] ?? { key: "me", title: t("Personal") };
   const statusMeta = {
     scheduled: { label: t("Scheduled"), Icon: Clock },
@@ -634,10 +608,17 @@ export function ContentHome(p: HomeProps) {
           <span className="ps-card-meta">
             <b>{kinds[row.kind]}</b>
             <time>{clock(dayKey(row.at, zone))}</time>
+            {(row.languages?.length ?? 0) > 1 ? (
+              <span className="ps-lang-pills" data-langs={row.languages?.join(",")}>
+                {row.languages?.map((code) => compactLangTag(code)).join(" · ")}
+              </span>
+            ) : null}
             {busy === row.id ? <em>{t("Opening…")}</em> : row.draft?.scheduledAt ? <em>{t("Scheduled")}</em> : null}
           </span>
           <strong lang={row.lang}>{label}</strong>
-          <small>{row.subtitle && row.subtitle !== label ? row.subtitle : languageTitle(row.lang)}</small>
+          <small>
+            {row.subtitle && row.subtitle !== label ? row.subtitle : (row.languages?.length ?? 0) > 1 ? "" : languageTitle(row.lang)}
+          </small>
           {withTriage ? (
             <span className="ps-channel-pills">
               {entryChannelStates(row, triageChannels, p.notes, p.extensionState)
@@ -899,7 +880,6 @@ export function ContentHome(p: HomeProps) {
               </section>
               <div className="ps-calendar-bar">
                 <h2>{clock(selected)}</h2>
-                {versions}
               </div>
               <div className="ps-cal-day-list">
                 {agendaRows.length ? (
@@ -1023,7 +1003,6 @@ export function ContentHome(p: HomeProps) {
                     </button>
                   ))}
                 </div>
-                {versions}
                 <div className="ps-switch-layout">
                   {(
                     [

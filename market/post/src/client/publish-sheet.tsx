@@ -1,13 +1,35 @@
 import { Sheet } from "@pol/ui-kit/sheet";
 import { CalendarClock, ExternalLink, Globe, Send } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import type { DraftTarget, PlatformStatus, PostDraft, SocialAccount, SocialPlatform } from "../model.ts";
+import type { DraftTarget, MaterialItem, PlatformStatus, PostDraft, SocialAccount, SocialPlatform } from "../model.ts";
 import { sameTarget, targetKey } from "../model.ts";
+import { languageName } from "./edition-sheet.tsx";
 import type { PostTranslate } from "./loupe.tsx";
 import type { ZuPostExtensionChannel } from "./zupost-bridge.ts";
 import "./publish-sheet.css";
 
 type PublishMode = "browser" | "schedule" | "api";
+
+export interface PublishEditionOption {
+  readonly id: string;
+  readonly lang: string;
+  readonly title: string;
+  readonly draft?: PostDraft | undefined;
+  readonly source?: MaterialItem | undefined;
+}
+
+export interface PublishSelection {
+  readonly id: string;
+  readonly source: "api" | "browser";
+  readonly target?: DraftTarget | undefined;
+  readonly browserChannelId?: string | undefined;
+  readonly lang: string;
+  readonly editionId: string;
+  readonly format?: "article" | "short" | undefined;
+  readonly customNote?: string | undefined;
+}
+
+const MULTI_FORMAT_CHANNELS = new Set(["x", "x-article", "linkedin", "linkedin-article"]);
 
 const ZUPOST_RELEASE_URL = "https://github.com/zuchiangmai/zupost/releases/latest";
 const LONG_FORM_BROWSER_CHANNELS = new Set(["x-article", "x", "substack", "medium", "linkedin-article"]);
@@ -59,6 +81,7 @@ function nextSlotTimestamp(now: number, hhmm: string): number {
 interface TargetOption {
   readonly id: string;
   readonly source: "api" | "browser";
+  readonly channelKey: string;
   readonly platformLabel: string;
   readonly handle: string;
   readonly target?: DraftTarget;
@@ -69,6 +92,7 @@ interface PublishSheetProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly draft: PostDraft;
+  readonly editions: readonly PublishEditionOption[];
   readonly isRecap: boolean;
   readonly isArticle: boolean;
   readonly audioDraft: boolean;
@@ -84,9 +108,9 @@ interface PublishSheetProps {
   readonly t: PostTranslate;
   readonly onManageAccounts: () => void;
   readonly onOpenEditions?: () => void;
-  readonly onPrepareBrowser: (apiTargets: readonly DraftTarget[], browserChannelIds: readonly string[]) => void;
-  readonly onScheduleCloud: (runAt: number, apiTargets: readonly DraftTarget[]) => Promise<void>;
-  readonly onPublishApi: (apiTargets: readonly DraftTarget[]) => Promise<void>;
+  readonly onPrepareBrowser: (selections: readonly PublishSelection[]) => Promise<void> | void;
+  readonly onScheduleCloud: (runAt: number, selections: readonly PublishSelection[]) => Promise<void>;
+  readonly onPublishApi: (selections: readonly PublishSelection[]) => Promise<void>;
 }
 
 export function PublishSheet(props: PublishSheetProps): ReactNode {
@@ -94,6 +118,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     open,
     onOpenChange,
     draft,
+    editions,
     isRecap,
     isArticle,
     audioDraft,
@@ -125,6 +150,10 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
   const [mode, setMode] = useState<PublishMode>("browser");
   const [schedInput, setSchedInput] = useState(() => toLocalDatetimeValue(now + 3_600_000));
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [langByOption, setLangByOption] = useState<Readonly<Record<string, string>>>({});
+  const [formatByOption, setFormatByOption] = useState<Readonly<Record<string, "article" | "short">>>({});
+  const [noteByOption, setNoteByOption] = useState<Readonly<Record<string, string>>>({});
+  const [editingNoteId, setEditingNoteId] = useState("");
 
   const apiOptions = useMemo(
     (): readonly TargetOption[] =>
@@ -139,6 +168,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
         return {
           id: `api:${targetKey(target)}`,
           source: "api",
+          channelKey: acc.platform,
           platformLabel: label,
           handle: `@${acc.handle.replace(/^@/, "")}`,
           target,
@@ -157,6 +187,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
       out.push({
         id: `browser:${ch.id}`,
         source: "browser",
+        channelKey: key,
         platformLabel: label,
         handle: `@${ch.handle.replace(/^@/, "")}`,
         browserChannelId: ch.id,
@@ -170,10 +201,16 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     [apiOptions, browserOptions, mode],
   );
 
+  const activeEditionId = editions.find((e) => e.draft?.id === draft.id)?.id ?? editions[0]?.id ?? draft.id;
+
   useEffect(() => {
     if (!open) return;
     setMode("browser");
     setSchedInput(toLocalDatetimeValue(now + 3_600_000));
+    setEditingNoteId("");
+    setNoteByOption({});
+    setFormatByOption({});
+    setLangByOption({});
     const preselected = new Set<string>();
     const matchedApi = apiOptions.filter((opt) => opt.target && draft.targets.some((tg) => sameTarget(platforms, tg, opt.target!)));
     for (const opt of matchedApi.length > 0 ? matchedApi : apiOptions) preselected.add(opt.id);
@@ -182,10 +219,30 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
   }, [apiOptions, browserOptions, draft.targets, now, open, platforms]);
 
   const selectedVisible = visibleOptions.filter((opt) => selectedIds.has(opt.id));
-  const selectedApiTargets = selectedVisible.flatMap((opt) => (opt.target ? [opt.target] : []));
-  const selectedBrowserIds = selectedVisible.flatMap((opt) => (opt.browserChannelId ? [opt.browserChannelId] : []));
   const selectedCount = selectedVisible.length;
   const parsedRunAt = Date.parse(schedInput);
+
+  const buildSelections = (): PublishSelection[] =>
+    selectedVisible.map((opt) => {
+      const chosenEditionId = langByOption[opt.id] ?? activeEditionId;
+      const chosenEdition = editions.find((e) => e.id === chosenEditionId) ?? editions[0];
+      const chosenFormat = isRecap
+        ? "article"
+        : MULTI_FORMAT_CHANNELS.has(opt.channelKey)
+          ? (formatByOption[opt.id] ?? (isArticle ? "article" : "short"))
+          : undefined;
+      const customNote = noteByOption[opt.id]?.trim();
+      return {
+        id: opt.id,
+        source: opt.source,
+        ...(opt.target ? { target: opt.target } : {}),
+        ...(opt.browserChannelId ? { browserChannelId: opt.browserChannelId } : {}),
+        editionId: chosenEdition?.id ?? draft.id,
+        lang: chosenEdition?.lang ?? draft.lang ?? "und",
+        ...(chosenFormat ? { format: chosenFormat } : {}),
+        ...(customNote ? { customNote } : {}),
+      };
+    });
 
   const toggleOption = (id: string): void => {
     setSelectedIds((prev) => {
@@ -215,15 +272,16 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
 
   const handleSubmit = (): void => {
     if (submitDisabled) return;
+    const selections = buildSelections();
     if (mode === "browser") {
-      onPrepareBrowser(selectedApiTargets, selectedBrowserIds);
+      void onPrepareBrowser(selections);
       return;
     }
     if (mode === "schedule") {
-      void onScheduleCloud(parsedRunAt, selectedApiTargets);
+      void onScheduleCloud(parsedRunAt, selections);
       return;
     }
-    void onPublishApi(selectedApiTargets);
+    void onPublishApi(selections);
   };
 
   return (
@@ -318,16 +376,75 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
             </div>
           ) : (
             <div className="ps-pub-list">
-              {visibleOptions.map((opt) => (
-                <label key={opt.id} className="ps-pub-item">
-                  <input type="checkbox" checked={selectedIds.has(opt.id)} onChange={() => toggleOption(opt.id)} />
-                  <span className="ps-pub-item-main">
-                    <strong>{opt.platformLabel}</strong>
-                    <span className="ps-pub-item-handle">{opt.handle}</span>
-                  </span>
-                  <span className={`ps-pub-source is-${opt.source}`}>{opt.source === "browser" ? t("Browser") : t("API")}</span>
-                </label>
-              ))}
+              {visibleOptions.map((opt) => {
+                const checked = selectedIds.has(opt.id);
+                const chosenEditionId = langByOption[opt.id] ?? activeEditionId;
+                const chosenFormat = formatByOption[opt.id] ?? (isArticle ? "article" : "short");
+                const noteOpen = editingNoteId === opt.id;
+                const noteVal = noteByOption[opt.id] ?? "";
+                const showFormatToggle = !isRecap && MULTI_FORMAT_CHANNELS.has(opt.channelKey);
+                return (
+                  <div key={opt.id} className="ps-pub-item" data-option-id={opt.id}>
+                    <label className="ps-pub-item-row">
+                      <input type="checkbox" checked={checked} onChange={() => toggleOption(opt.id)} />
+                      <span className="ps-pub-item-main">
+                        <strong>{opt.platformLabel}</strong>
+                        <span className="ps-pub-item-handle">{opt.handle}</span>
+                      </span>
+                      <span className={`ps-pub-source is-${opt.source}`}>{opt.source === "browser" ? t("Browser") : t("API")}</span>
+                    </label>
+                    {checked ? (
+                      <div className="ps-pub-item-controls">
+                        {editions.length > 1 ? (
+                          <select
+                            className="ps-pub-select"
+                            aria-label={`${t("Language")} ${opt.handle}`}
+                            value={chosenEditionId}
+                            onChange={(e) => setLangByOption((prev) => ({ ...prev, [opt.id]: e.target.value }))}
+                          >
+                            {editions.map((ed) => (
+                              <option key={ed.id} value={ed.id}>
+                                {languageName(ed.lang, t("Original"))}
+                              </option>
+                            ))}
+                          </select>
+                        ) : null}
+                        {showFormatToggle ? (
+                          <button
+                            type="button"
+                            className="ps-pub-mini-btn"
+                            aria-label={`${t("Format")} ${opt.handle}`}
+                            aria-pressed={chosenFormat === "article"}
+                            onClick={() =>
+                              setFormatByOption((prev) => ({ ...prev, [opt.id]: chosenFormat === "article" ? "short" : "article" }))
+                            }
+                          >
+                            {chosenFormat === "article" ? t("Article") : t("Post")}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="ps-pub-mini-btn"
+                          aria-pressed={noteOpen || Boolean(noteVal.trim())}
+                          onClick={() => setEditingNoteId(noteOpen ? "" : opt.id)}
+                        >
+                          {t("Edit note")}
+                        </button>
+                        {noteOpen ? (
+                          <input
+                            type="text"
+                            className="ps-pub-note-input"
+                            aria-label={`${t("Custom note")} ${opt.handle}`}
+                            placeholder={t("Custom note")}
+                            value={noteVal}
+                            onChange={(e) => setNoteByOption((prev) => ({ ...prev, [opt.id]: e.target.value }))}
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

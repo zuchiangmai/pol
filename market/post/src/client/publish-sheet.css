@@ -88,14 +88,72 @@
 }
 
 .ps-pub-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  gap: 8px;
   padding: 10px 12px;
   border-radius: 9px;
   border: 1px solid var(--ui-line);
   background: var(--ui-raised);
+}
+
+.ps-pub-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   cursor: pointer;
+}
+
+.ps-pub-item-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 27px;
+}
+
+.ps-pub-select {
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.ps-pub-mini-btn {
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.ps-pub-mini-btn:hover {
+  background: var(--ui-hover);
+}
+
+.ps-pub-mini-btn[aria-pressed="true"] {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-raised));
+  color: var(--ui-soft-ink);
+}
+
+.ps-pub-note-input {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 12.5px;
 }
 
 .ps-pub-item input {

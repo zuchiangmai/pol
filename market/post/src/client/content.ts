@@ -1,5 +1,5 @@
 import type { DeckArticleContent } from "@pol/app-kit";
-import { isRecapDraft } from "../bridge-pairs.ts";
+import { isRecapDraft, recapEdition } from "../bridge-pairs.ts";
 import { draftLanguage } from "../edition-lock.ts";
 import {
   editionCredits,
@@ -18,6 +18,11 @@ import type { ZuPostExtensionLiveState, ZuPostExtensionRunSummary } from "./zupo
 export type ArticlePreviews = ReadonlyMap<string, Pick<DeckArticleContent, "lang" | "title" | "lead">>;
 
 export type ContentKind = "recap" | "short" | "video" | "article";
+interface ContentEdition {
+  readonly lang: string;
+  readonly draft?: PostDraft | undefined;
+  readonly source?: MaterialItem | undefined;
+}
 export interface ContentEntry {
   id: string;
   kind: ContentKind;
@@ -26,6 +31,8 @@ export interface ContentEntry {
   subtitle: string;
   excerpt: string;
   lang: string;
+  languages?: readonly string[] | undefined;
+  editions?: readonly ContentEdition[] | undefined;
   cover?: { cid: string; type: string } | undefined;
   duration?: number | undefined;
   draft?: PostDraft | undefined;
@@ -54,7 +61,40 @@ function editionId(source: MaterialItem, lang: string) {
   return JSON.stringify([source.ref, materialEvent(source), lang]);
 }
 
-export function shelfEntries(drafts: readonly PostDraft[], materials: readonly MaterialItem[], previews?: ArticlePreviews): ContentEntry[] {
+function workGroupKey(row: ContentEntry, byRef: ReadonlyMap<string, MaterialItem>): string {
+  if (row.source && (row.kind === "article" || row.kind === "recap")) {
+    return JSON.stringify(["src", row.source.ref, materialEvent(row.source) ?? row.draft?.event ?? ""]);
+  }
+  if (row.draft?.format === "article") {
+    const editionInfo = recapEdition(row.draft);
+    if (!editionInfo.edition) {
+      if (row.draft.editionSource) return JSON.stringify(["ed", row.draft.editionSource, row.draft.event ?? ""]);
+      if (row.draft.from?.length) {
+        const matchedSources = row.draft.from
+          .map((r) => byRef.get(r))
+          .filter(
+            (m): m is MaterialItem =>
+              m !== undefined &&
+              materialEvent(m) === row.draft?.event &&
+              (resolvedMaterialWorkKind(m) === "recap" || resolvedMaterialWorkKind(m) === "article"),
+          );
+        if (matchedSources.length === 1) {
+          return JSON.stringify(["src", matchedSources[0]!.ref, materialEvent(matchedSources[0]) ?? row.draft.event ?? ""]);
+        }
+      }
+      const prefix = /^(recap-[0-9a-fA-F]+)-[A-Za-z][A-Za-z0-9-]*$/.exec(row.draft.id)?.[1];
+      if (prefix && row.draft.event && row.draft.from?.[0]) return JSON.stringify(["recap", prefix, row.draft.event, row.draft.from[0]]);
+    }
+  }
+  return row.id;
+}
+
+export function shelfEntries(
+  drafts: readonly PostDraft[],
+  materials: readonly MaterialItem[],
+  previews?: ArticlePreviews,
+  preferredLang?: string,
+): ContentEntry[] {
   const rows: ContentEntry[] = [];
   const used = new Set<string>();
   const byRef = new Map(materials.map((item) => [item.ref, item]));
@@ -158,7 +198,46 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
       });
     }
   }
-  return rows;
+  const grouped = new Map<string, ContentEntry[]>();
+  for (const row of rows) {
+    const key = workGroupKey(row, byRef);
+    const list = grouped.get(key);
+    if (list) list.push(row);
+    else grouped.set(key, [row]);
+  }
+  const pref = preferredLang?.trim() ?? "";
+  const prefBase = pref.split("-")[0];
+  const pickPrimary = (group: readonly ContentEntry[]): ContentEntry => {
+    if (group.length === 1) return group[0]!;
+    if (pref) {
+      const exact = group.find((r) => r.lang === pref);
+      if (exact) return exact;
+      const base = group.find((r) => r.lang.split("-")[0] === prefBase);
+      if (base) return base;
+    }
+    const drafted = group.find((r) => r.draft);
+    if (drafted) return drafted;
+    const english = group.find((r) => r.lang === "en");
+    return english ?? group[0]!;
+  };
+  const out: ContentEntry[] = [];
+  for (const group of grouped.values()) {
+    const primary = pickPrimary(group);
+    const languages = [...new Set(group.map((r) => r.lang).filter((l) => l !== "und"))];
+    const editions: ContentEdition[] = group.map((r) => ({
+      lang: r.lang,
+      ...(r.draft ? { draft: r.draft } : {}),
+      ...(r.source ? { source: r.source } : {}),
+    }));
+    const cover = primary.cover ?? group.find((r) => r.cover)?.cover;
+    out.push({
+      ...primary,
+      ...(cover ? { cover } : {}),
+      ...(languages.length > 0 ? { languages } : {}),
+      ...(editions.length > 0 ? { editions } : {}),
+    });
+  }
+  return out;
 }
 
 export function dayKey(ms: number, offset: number) {
