@@ -1,7 +1,7 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import type { DemosCtx } from "../src/bus.ts";
-import { gardenActions } from "../src/garden.ts";
+import { gardenActions, hasGardenPreview } from "../src/garden.ts";
 import * as demos from "../src/index.ts";
 import { CORE_CITY_MCP_PLUGINS, type DemosModel, resolveBotConnectedPlugins } from "../src/model.ts";
 
@@ -389,6 +389,146 @@ test("gardenDraft attaches an open reserved visa webpage with did:seat owner whi
     seatOwner = me;
     const wrongOwner = await actions.gardenDraft("pol", "@alice");
     expect(wrongOwner.ok).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("previewGarden previews static files, markdown, and fallback site deliverables from plugin_actions garden.import proposals", async () => {
+  const { device } = await setup();
+  try {
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    const active = snap.active;
+    if (!active) throw new Error("Expected active task");
+    const staticProposal = {
+      id: "deploy-static",
+      kind: "plugin_actions" as const,
+      title: "Deploy personal page to @logan",
+      summary: "",
+      createdAt: 20,
+      blobs: [],
+      body: JSON.stringify({
+        actions: [
+          {
+            id: "card",
+            app: "garden",
+            command: "setCard",
+            label: "Set Card",
+            args: { seat: "@logan", name: "L", bio: "Decentralization" },
+          },
+          {
+            id: "site",
+            app: "garden",
+            command: "import",
+            label: "Import",
+            args: {
+              format: "static",
+              seat: "@logan",
+              files: [
+                { path: "index.html", cid: "index" },
+                { path: "cover.jpg", cid: "portrait" },
+              ],
+            },
+          },
+        ],
+      }),
+    };
+    const markdownProposal = {
+      id: "deploy-md",
+      kind: "plugin_actions" as const,
+      title: "Import Markdown page",
+      summary: "",
+      createdAt: 21,
+      blobs: [],
+      body: JSON.stringify({
+        actions: [
+          {
+            id: "md",
+            app: "garden",
+            command: "import",
+            label: "Import",
+            args: { format: "markdown", title: "Notes <1>", markdown: "# Hello\nDecentralized notes." },
+          },
+        ],
+      }),
+    };
+    const fallbackProposal = {
+      id: "deploy-fallback",
+      kind: "plugin_actions" as const,
+      title: "Deploy reviewed draft",
+      summary: "",
+      createdAt: 22,
+      blobs: [],
+      body: JSON.stringify({
+        actions: [{ id: "imp", app: "garden", command: "import", label: "Import", args: { format: "static", seat: "@logan" } }],
+      }),
+    };
+    const unrelatedProposal = {
+      id: "card-only",
+      kind: "plugin_actions" as const,
+      title: "Update card",
+      summary: "",
+      createdAt: 23,
+      blobs: [],
+      body: JSON.stringify({
+        actions: [{ id: "card", app: "garden", command: "setCard", label: "Set Card", args: { name: "L" } }],
+      }),
+    };
+
+    expect(hasGardenPreview(staticProposal)).toBe(true);
+    expect(hasGardenPreview(markdownProposal)).toBe(true);
+    expect(hasGardenPreview(unrelatedProposal)).toBe(false);
+
+    const previewedFiles: unknown[] = [];
+    const bus: NonNullable<DemosCtx["commandBus"]> = {
+      async listApps() {
+        return [{ app: "garden", title: "Garden", summary: "Website", commands: {} }];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke(app, action, input = {}) {
+        expect(app).toBe("garden");
+        if (action === "readFile") return { ok: true, data: { bytes: input.cid === "index" ? site : cover } };
+        if (action === "previewStudio") {
+          previewedFiles.push(input.files);
+          return { ok: true, data: { owner: me, rev: 4, html: "<main>Static Logan Page</main>" } };
+        }
+        return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Unexpected" } };
+      },
+    };
+    const taskWithProposals = {
+      ...active,
+      deliverables: [...active.deliverables, staticProposal, markdownProposal, fallbackProposal, unrelatedProposal],
+    };
+    const actions = gardenActions(
+      { commandBus: bus },
+      () => snap,
+      () => taskWithProposals,
+    );
+
+    const staticRes = await actions.previewGarden({ job: ref.job, deliverableId: staticProposal.id });
+    expect(staticRes).toEqual({
+      ok: true,
+      data: { html: "<main>Static Logan Page</main>", rev: 0, version: "deploy-static" },
+    });
+    expect(previewedFiles[0]).toEqual([
+      { path: "/index.html", bytes: site, type: "text/html" },
+      { path: "/cover.jpg", bytes: cover, type: "image/jpeg" },
+    ]);
+
+    const mdRes = await actions.previewGarden({ job: ref.job, deliverableId: markdownProposal.id });
+    if (!mdRes.ok) throw new Error(mdRes.error.messageKey);
+    expect(mdRes.data.rev).toBe(0);
+    expect(mdRes.data.version).toBe("deploy-md");
+    expect(mdRes.data.html).toContain("Notes &lt;1&gt;");
+    expect(mdRes.data.html).toContain("# Hello\nDecentralized notes.");
+
+    const fallbackRes = await actions.previewGarden({ job: ref.job, deliverableId: fallbackProposal.id });
+    expect(fallbackRes).toEqual({
+      ok: true,
+      data: { html: "<main>Static Logan Page</main>", rev: 0, version: "deploy-fallback" },
+    });
   } finally {
     device.dispose();
   }
