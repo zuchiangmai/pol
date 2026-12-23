@@ -57,34 +57,44 @@ test.each([
   await expect(transcribeHostAudio({ ...audio, hub })).rejects.toThrow(/timestamp/);
 });
 
-test.each([
-  { end_ms: 2000 },
-  { start_ms: 1000 },
-  { start_ms: -10, end_ms: 20 },
-  { start_ms: 500, end_ms: 500 },
-  { start_ms: 1000, end_ms: 999 },
-])("Soniox cannot recover a missing token time by grouping with adjacent speech (%j)", async (timing) => {
-  const { hub, calls } = service("soniox", SONIOX_ASYNC_MODEL, {
-    tokens: [
-      { text: "One ", start_ms: 0, end_ms: 500 },
-      { text: "two", ...timing },
-    ],
-  });
-  await expect(transcribeHostAudio({ ...audio, hub })).rejects.toThrow(/timestamp/);
-  expect(calls.slice(-2)).toEqual(["DELETE api.soniox.com/v1/transcriptions/job", "DELETE api.soniox.com/v1/files/clip"]);
-});
+test.each([{ end_ms: 2000 }, { start_ms: 1000 }, { start_ms: -10, end_ms: 20 }, { start_ms: 1000, end_ms: 999 }])(
+  "Soniox cannot recover a missing token time by grouping with adjacent speech (%j)",
+  async (timing) => {
+    const { hub, calls } = service("soniox", SONIOX_ASYNC_MODEL, {
+      tokens: [
+        { text: "One ", start_ms: 0, end_ms: 500 },
+        { text: "two", ...timing },
+      ],
+    });
+    await expect(transcribeHostAudio({ ...audio, hub })).rejects.toThrow(/timestamp/);
+    expect(calls.slice(-2)).toEqual(["DELETE api.soniox.com/v1/transcriptions/job", "DELETE api.soniox.com/v1/files/clip"]);
+  },
+);
 
-test("Soniox requires spoken tokens and ignores translations", async () => {
+test("Soniox requires spoken tokens, accepts zero-duration subwords, allows silent clips, and ignores translations", async () => {
   const missing = service("soniox", SONIOX_ASYNC_MODEL, { text: "No timing." });
   await expect(transcribeHostAudio({ ...audio, hub: missing.hub })).rejects.toThrow(/timestamp/);
+  const silent = service("soniox", SONIOX_ASYNC_MODEL, { tokens: [] });
+  await expect(transcribeHostAudio({ ...audio, hub: silent.hub })).resolves.toMatchObject({
+    durationMs: 0,
+    text: "",
+    segments: [],
+  });
+  const silentWhisper = service("groq", "whisper-large-v3-turbo", { text: "", segments: [] });
+  await expect(transcribeHostAudio({ ...audio, hub: silentWhisper.hub })).resolves.toMatchObject({
+    durationMs: 0,
+    text: "",
+    segments: [],
+  });
   const { hub } = service("soniox", SONIOX_ASYNC_MODEL, {
     tokens: [
       { text: "Wait", start_ms: 100, end_ms: 220 },
+      { text: " now", start_ms: 220, end_ms: 220 },
       { text: ".", start_ms: 220, end_ms: 220 },
       { text: "Translation", translation_status: "translation" },
     ],
   });
-  expect((await transcribeHostAudio({ ...audio, hub })).segments).toMatchObject([{ text: "Wait.", startMs: 100, endMs: 220 }]);
+  expect((await transcribeHostAudio({ ...audio, hub })).segments).toMatchObject([{ text: "Wait now.", startMs: 100 }]);
 });
 
 test("the configured OpenAI Whisper path preserves short timed speech", async () => {

@@ -3872,11 +3872,7 @@ export class AgentRunner {
     if (inputs.needsSetup) {
       turn.workspaceDirty = true;
       if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
-      turn.preparedInputs = await inputs.prepare(job, comp, sandbox, this.attachments, signal, timeoutMs, (name, key, args) => {
-        const tool = this.tools.get(name);
-        if (!tool || !this.allowedPolToolsForJob(job).has(tool.name)) throw new AgentInterruption("materials");
-        return tool.execute(args, this.buildToolRunContext(job, key, undefined, undefined, this.now(), signal));
-      });
+      turn.preparedInputs = await inputs.prepare(job, comp, sandbox, this.attachments, signal, timeoutMs);
     }
     return { ...(fallbackFork ? { fallbackFork } : {}) };
   }
@@ -6630,7 +6626,6 @@ export class AgentRunner {
           ? await this.prepareJobSandbox(current, activeTurn, materials ? "materials" : "compatibility")
           : await this.preflightWorkspace(current);
     } catch (err) {
-      taskInputs?.setupError(err);
       const connectionTimeout = err instanceof Error && /^sandbox timed out after \d+ms$/.test(err.message);
       const currentForRetry = this.store.getJob(job.id) ?? job;
       const attempt = currentForRetry.capacityAttempts;

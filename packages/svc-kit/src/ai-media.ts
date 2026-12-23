@@ -269,7 +269,7 @@ export async function drawCityImage(opts: CityImageOptions): Promise<GeneratedIm
               : await fetchImage({ ...opts, target, key, fetcher: hub?.fetcher ?? fetch, report });
           } catch (err) {
             const charged = receipt(false);
-            if (charged && err instanceof ProviderError && !(err instanceof ChargedFailure)) throw new ChargedFailure(err, charged);
+            if (charged && err instanceof Error && !(err instanceof ChargedFailure)) throw new ChargedFailure(err, charged);
             throw err;
           }
         },
@@ -378,10 +378,9 @@ export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promis
       } catch (err) {
         if (err instanceof ChargedFailure) throw err;
         const payment = receipt();
-        const failure =
-          accepted && err instanceof ProviderError ? new ProviderError(err.provider, 502, "transcription status unknown") : err;
-        if (payment) throw new ChargedFailure(failure instanceof ProviderError ? failure : new ProviderError(provider, 502), payment);
-        throw failure;
+        if (payment) throw new ChargedFailure(err instanceof Error ? err : new Error(String(err)), payment);
+        if (accepted && err instanceof ProviderError) throw new ProviderError(err.provider, 502, "transcription status unknown");
+        throw err;
       }
     },
     (result) => {
@@ -626,8 +625,10 @@ export async function transcribeWhisper(opts: WhisperTranscriptionOptions): Prom
     if (opts.requireTiming) requireSpeechTiming(o.start, o.end, 1000);
     segments.push({ text: trimmed, startMs: start, endMs: end, timed: hasEnd });
   }
-  if (opts.requireTiming && segments.length === 0) throw new Error("The recording needs timestamped speech.");
   const fullText = typeof answer?.text === "string" ? answer.text.trim() : "";
+  if (opts.requireTiming && segments.length === 0 && fullText !== "") {
+    throw new Error("The recording needs timestamped speech.");
+  }
   if (tokens.length === 0 && fullText !== "") {
     for (let i = 0; i < fullText.length && tokens.length < MAX_TRANSCRIPTION_TOKENS; i += 200) {
       tokens.push({ text: fullText.slice(i, i + 200), start: 0, end: 0 });
@@ -716,7 +717,16 @@ export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promis
           if (previous) tokens[tokens.length - 1] = { ...previous, text: (previous.text + o.text).slice(0, 200) };
           continue;
         }
-        requireSpeechTiming(o.start_ms, o.end_ms);
+        if (
+          typeof o.start_ms !== "number" ||
+          typeof o.end_ms !== "number" ||
+          o.start_ms < 0 ||
+          !Number.isSafeInteger(Math.round(o.start_ms)) ||
+          !Number.isSafeInteger(Math.round(o.end_ms)) ||
+          Math.round(o.end_ms) < Math.round(o.start_ms)
+        ) {
+          throw new Error("The recording has invalid speech timestamps. Retry recognition.");
+        }
       }
       const start = int(o.start_ms);
       const token: TranscriptionToken = { text: o.text.slice(0, 200), start, end: Math.max(start, int(o.end_ms)) };
@@ -724,7 +734,10 @@ export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promis
       tokens.push(token);
       if (tokens.length >= MAX_TRANSCRIPTION_TOKENS) break;
     }
-    if (opts.requireTiming && !tokens.length) throw new Error("The recording needs timestamped speech.");
+    const untimedText = typeof transcript?.text === "string" ? transcript.text.trim() : "";
+    if (opts.requireTiming && !tokens.length && untimedText !== "") {
+      throw new Error("The recording needs timestamped speech.");
+    }
     return {
       text: tokens
         .map((t) => t.text)

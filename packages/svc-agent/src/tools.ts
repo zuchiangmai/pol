@@ -13,6 +13,7 @@ import {
   readTranslation,
   reportActivity,
   requiresSecretInput,
+  type TranscriptSeg,
   transcriptBytes,
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
@@ -63,7 +64,6 @@ import { clipTranscript, cutRecapAudio, recapWindow } from "./recap-audio.ts";
 import { checkSlide, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
 import {
   bindRecapEdition,
-  prepareRecapRecording,
   pressParagraph,
   recapAlt,
   recapCaptions,
@@ -72,7 +72,7 @@ import {
   recapSubtitle,
   recordingFile,
 } from "./recap-delivery.ts";
-import { checkRecapSpeech } from "./recap-quality.ts";
+import { usableRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
 import { eventMaterials, type PrepareArticle, pendingMaterials, type RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
@@ -1694,10 +1694,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
         if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
-        const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-        const checked = raw && checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs);
-        const segs = checked?.usable ?? recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
-        const { archiveUrl, context, unverifiedGaps } = recapSession(
+        const raw = source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
+        const storedSegs = raw ? usableRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs) : undefined;
+        const segs = storedSegs?.length ? storedSegs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
+        const { archiveUrl, context } = recapSession(
           ctx.citySite,
           (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"),
           source,
@@ -1711,7 +1711,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           () => attempts,
           archiveUrl,
           blobs,
-          source.reviewOnly && source.recording && source.durationMs ? (checked?.gaps ?? unverifiedGaps) : undefined,
         );
         const bound = { ...edition, title };
         const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
@@ -1804,7 +1803,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           let segs = recapCaptions(activeAttachments, ctx.jobId);
           if (!segs?.length && stagedEntry.source.transcript) {
             const raw = await readAuthorizedHostBlob(ctx, stagedEntry.source.transcript).catch(() => undefined);
-            if (raw) segs = checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], stagedEntry.source.durationMs).usable;
+            if (raw) segs = usableRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], stagedEntry.source.durationMs);
           }
           if (!segs?.length) {
             const stagedTxt = activeAttachments.readFile(ctx.jobId, "inputs/transcript.txt");
@@ -2553,16 +2552,27 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const active = activeRecordings.get(ctx.jobId);
         if (active) return active;
         const prepare = async () => {
-          const raw = source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-          const breaks = await prepareRecapRecording(
-            source,
-            activeAttachments,
-            ctx.jobId,
-            transcribe,
-            raw ? readTranscript(raw)?.segs : undefined,
-            raw,
-          );
-          const result = recordingFile(activeAttachments, ctx.jobId, breaks);
+          const existing = recapCaptions(activeAttachments, ctx.jobId);
+          if (!existing?.length) {
+            const audioCid = source.audio;
+            if (!audioCid) throw new Error("This event has no raw audio.");
+            const parts = source.parts?.length ? source.parts : [{ cid: audioCid, offset: 0, ...(mimeArg ? { mime: mimeArg } : {}) }];
+            const segs: TranscriptSeg[] = [];
+            for (const part of parts) {
+              const res = await transcribe(part.cid, "mime" in part ? part.mime : mimeArg);
+              for (const s of res.segments) {
+                const text = s.text.trim();
+                if (!text) continue;
+                const start = Math.max(0, Math.round(s.startMs)) + part.offset;
+                const dur = Math.max(1, Math.round(s.endMs - s.startMs));
+                segs.push({ t: start, d: dur, sp: s.speaker ?? "", text });
+              }
+            }
+            const usable = usableRecapSpeech(segs, source.durationMs);
+            if (!usable.length) throw new Error("No speech was found in this recording.");
+            activeAttachments.stageFiles(ctx.jobId, [{ path: "inputs/recap-captions.json", bytes: transcriptBytes({ segs: usable }) }]);
+          }
+          const result = recordingFile(activeAttachments, ctx.jobId);
           if (!result) throw new Error("No speech was found in this recording.");
           if (opts.getSandbox()) await stageBinaryToWorkspace(ctx, result.file.path, result.file.bytes);
           return result.receipt;
