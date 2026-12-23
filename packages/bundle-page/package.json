@@ -23,6 +23,7 @@
     "@pol-market/echo": "*",
     "@pol-market/embassy": "*",
     "@pol-market/events": "*",
+    "@pol-market/feed": "*",
     "@pol-market/garden": "*",
     "@pol-market/health": "*",
     "@pol-market/health-desk": "*",

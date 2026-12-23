@@ -39,6 +39,7 @@ import {
   prefersMarkdown,
   renderCityManifest,
   robotsTxt,
+  rssFeedXml,
   sitemapIndexXml,
   sitemapXml,
   siteOf,
@@ -83,7 +84,7 @@ function cardOf(body: CardBody | undefined): Card | undefined {
   };
 }
 
-const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
+const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|feed(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
 const CREATOR_LLMS_ROUTE = /^\/@([^/]+)\/llms\.txt$/;
 const CREATOR_FEED_ROUTE = /^\/@([^/]+)\/feed\.(xml|json)$/;
 
@@ -159,9 +160,15 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         return text(content, "text/plain; charset=utf-8", { "x-content-type-options": "nosniff" });
       };
 
-      const serveCityFeed = async (format: "xml" | "json"): Promise<Response> => {
+      const serveCityFeed = async (format: "xml" | "json" | "rss", scope?: "feed"): Promise<Response> => {
         if (!indexed || !site) return problem(404, "not found");
-        const doc = (await ctx.bail("head/feed")) ?? emptyCityFeed(card, site, logo?.path);
+        const doc = scope
+          ? await ctx.bail("head/feed", { scope })
+          : ((await ctx.bail("head/feed")) ?? emptyCityFeed(card, site, logo?.path));
+        if (!doc) return problem(404, "not found");
+        if (format === "rss") {
+          return text(rssFeedXml(doc), "application/rss+xml; charset=utf-8", { "x-content-type-options": "nosniff" });
+        }
         return format === "xml"
           ? text(atomFeedXml(doc), "application/atom+xml; charset=utf-8", { "x-content-type-options": "nosniff" })
           : text(jsonFeedText(doc), "application/feed+json; charset=utf-8", { "x-content-type-options": "nosniff" });
@@ -184,6 +191,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           if (reqPath === "/llms-full.txt") return serveCityLlms(true);
           if (reqPath === "/feed.xml") return serveCityFeed("xml");
           if (reqPath === "/feed.json") return serveCityFeed("json");
+          if (reqPath === "/feed/rss.xml") return serveCityFeed("rss", "feed");
+          if (reqPath === "/feed/feed.xml") return serveCityFeed("xml", "feed");
+          if (reqPath === "/feed/feed.json") return serveCityFeed("json", "feed");
           if (reqPath === "/.well-known/agent.json") return serveAgentMap();
           if (reqPath) {
             const creatorLlms = CREATOR_LLMS_ROUTE.exec(reqPath);
@@ -301,6 +311,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           return serveCityFeed("xml");
         case "feed.json":
           return serveCityFeed("json");
+        case "feed/rss.xml":
+          return serveCityFeed("rss", "feed");
+        case "feed/feed.xml":
+          return serveCityFeed("xml", "feed");
+        case "feed/feed.json":
+          return serveCityFeed("json", "feed");
         case "agent.json":
           return serveAgentMap();
         case "manifest.webmanifest": {

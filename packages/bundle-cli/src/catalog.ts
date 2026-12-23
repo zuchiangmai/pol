@@ -93,6 +93,14 @@ const APP_SPECS: readonly AppCatalogSpec[] = [
     loadCommands: () => import("../../../market/events/src/commands.ts"),
   },
   {
+    app: "feed",
+    group: "market",
+    title: "Feed",
+    summary: "Short posts from ended public events",
+    exportName: "feedCommands",
+    loadCommands: () => import("../../../market/feed/src/commands.ts"),
+  },
+  {
     app: "garden",
     group: "market",
     title: "Garden",

@@ -48,6 +48,7 @@ export interface FeedDocument {
   readonly homePageUrl: string;
   readonly feedXmlUrl: string;
   readonly feedJsonUrl: string;
+  readonly rssXmlUrl?: string;
   readonly iconUrl?: string;
   readonly updated: string;
   readonly authors?: readonly FeedAuthor[];
@@ -95,9 +96,10 @@ export interface PagePreview {
   readonly markdown?: string;
   readonly markdownPath?: string;
   readonly feedPath?: string;
+  readonly rssPath?: string;
 }
 
-export type FeedScope = "all" | "articles";
+export type FeedScope = "all" | "articles" | "feed";
 
 declare module "cordis" {
   interface Events {
@@ -224,6 +226,7 @@ const KNOWN_SPA_FIRST_SEGMENTS = new Set([
   "demos",
   "echo",
   "embassy",
+  "feed",
   "garden",
   "health",
   "health-desk",
@@ -315,7 +318,7 @@ export function feedScopeOf(uri: string | null): FeedScope | null | undefined {
   const rawQuery = hashAt === -1 ? uri.slice(queryAt + 1) : uri.slice(queryAt + 1, hashAt);
   const scope = new URLSearchParams(rawQuery).get("scope");
   if (scope === null || scope === "") return undefined;
-  if (scope === "all" || scope === "articles") return scope;
+  if (scope === "all" || scope === "articles" || scope === "feed") return scope;
   return null;
 }
 
@@ -361,6 +364,9 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     if (indexed && place.site) {
       if (p.markdownPath?.startsWith("/")) {
         tags.push(`<link rel="alternate" type="text/markdown" href="${escapeHtml(place.site + p.markdownPath)}">`);
+      }
+      if (p.rssPath?.startsWith("/")) {
+        tags.push(`<link rel="alternate" type="application/rss+xml" href="${escapeHtml(place.site + p.rssPath)}">`);
       }
       if (p.markdownPath?.startsWith("/") || p.feedPath?.startsWith("/")) {
         const feedPath = p.feedPath ?? defaultFeedPath(p);
@@ -709,7 +715,7 @@ export function robotsTxt(site: string | undefined, indexed: boolean): string {
 }
 
 const PUBLIC_MD_ROUTE =
-  /^\/(?:$|events(?:\/(?!new$|host-apply$|peek$)[^/]+)?$|archive(?:\/(?:[ceb]\/[^/]+|c\/[^/]+\/b\/[^/]+))?$|plaza\/work\/[^/]+$|@[^/]+(?:\/[^/]+)*$)/;
+  /^\/(?:$|events(?:\/(?!new$|host-apply$|peek$)[^/]+)?$|feed(?:\/(?!rss\.xml$|feed\.(?:xml|json)$)[^/]+)?$|archive(?:\/(?:[ceb]\/[^/]+|c\/[^/]+\/b\/[^/]+))?$|plaza\/work\/[^/]+$|@[^/]+(?:\/[^/]+)*$)/;
 
 export function isPublicMarkdownRoute(path: string | undefined): boolean {
   if (!path || DOT_OR_ENCODED_SLASH.test(path) || /\\|\/\//.test(path)) return false;
@@ -885,6 +891,43 @@ export function atomFeedXml(doc: FeedDocument): string {
     lines.push("  </entry>");
   }
   lines.push("</feed>", "");
+  return lines.join("\n");
+}
+
+function rfc2822Date(iso: string): string {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? new Date(ms).toUTCString() : new Date(0).toUTCString();
+}
+
+export function rssFeedXml(doc: FeedDocument): string {
+  const selfUrl = doc.rssXmlUrl ?? doc.feedXmlUrl;
+  const description = doc.subtitle?.trim() || doc.title;
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    "  <channel>",
+    `    <title>${escapeXml(doc.title)}</title>`,
+    `    <link>${escapeXml(doc.homePageUrl)}</link>`,
+    `    <description>${escapeXml(description)}</description>`,
+    `    <lastBuildDate>${escapeXml(rfc2822Date(doc.updated))}</lastBuildDate>`,
+    `    <atom:link href="${escapeXml(selfUrl)}" rel="self" type="application/rss+xml"/>`,
+  ];
+  for (const item of doc.items.slice(0, MAX_FEED_OUTPUT_ITEMS)) {
+    const desc = item.contentHtml ?? item.summary ?? item.title;
+    lines.push(
+      "    <item>",
+      `      <guid isPermaLink="true">${escapeXml(item.url)}</guid>`,
+      `      <title>${escapeXml(item.title)}</title>`,
+      `      <link>${escapeXml(item.url)}</link>`,
+      `      <pubDate>${escapeXml(rfc2822Date(item.published))}</pubDate>`,
+      `      <description>${escapeXml(desc)}</description>`,
+    );
+    for (const tag of item.tags ?? []) {
+      if (tag.trim()) lines.push(`      <category>${escapeXml(tag.trim())}</category>`);
+    }
+    lines.push("    </item>");
+  }
+  lines.push("  </channel>", "</rss>", "");
   return lines.join("\n");
 }
 
