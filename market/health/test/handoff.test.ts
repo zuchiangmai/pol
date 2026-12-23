@@ -207,3 +207,46 @@ describe("closing and opening again in one tab", () => {
     expect((await db.open()).state).toBe("ready");
   });
 });
+
+describe("a tab whose holder stopped answering", () => {
+  it("shows the holder as working, then as not responding, never asks it again, and goes back to idle once ready", async () => {
+    let status: ReturnType<DbClient["status"]> = { state: "ready", first: false };
+    let stuck: ReturnType<DbClient["stuck"]> = null;
+    const subs = new Set<(s: ReturnType<DbClient["status"]>) => void>();
+    const emit = (s: ReturnType<DbClient["status"]>) => {
+      status = s;
+      for (const fn of [...subs]) fn(s);
+    };
+    const sent: unknown[] = [];
+    const channel: Channel = { onmessage: null, postMessage: (m) => void sent.push(m), close() {} };
+    const h = createHandoff({
+      db: {
+        status: () => status,
+        subscribe(fn) {
+          subs.add(fn);
+          return () => void subs.delete(fn);
+        },
+        open: async () => status,
+        working: () => false,
+        yieldTo: async () => {},
+        shared: () => true,
+        leading: () => false,
+        stuck: () => stuck,
+      },
+      channel,
+    });
+    stuck = "waiting";
+    emit({ state: "fail", code: "busy" });
+    expect(h.state()).toBe("waiting");
+    stuck = "silent";
+    emit({ state: "fail", code: "busy" });
+    expect(h.state()).toBe("silent");
+    await h.take();
+    expect(sent).toEqual([]);
+    expect(h.state()).toBe("silent");
+    stuck = null;
+    emit({ state: "ready", first: false });
+    expect(h.state()).toBe("idle");
+    h.stop();
+  });
+});

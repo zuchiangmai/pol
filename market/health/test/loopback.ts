@@ -11,7 +11,17 @@ export interface Loopback extends WorkerLike {
 }
 
 export function loopback(
-  opts: { fail?: WorkerEvent; crash?: boolean; poison?: string; files?: PlainFiles; now?: () => number; db?: Db; lib?: Db } = {},
+  opts: {
+    fail?: WorkerEvent;
+    crash?: boolean;
+    poison?: string;
+    hang?: string;
+    stall?: boolean;
+    files?: PlainFiles;
+    now?: () => number;
+    db?: Db;
+    lib?: Db;
+  } = {},
 ): {
   w: Loopback;
   log: unknown[];
@@ -37,6 +47,7 @@ export function loopback(
       }
       if (m && typeof m === "object" && "init" in m) {
         w.inits.push((m as { init: { uid: string; hexkey: string } }).init);
+        if (opts.stall) return;
         if (opts.crash) return queueMicrotask(() => w.onerror?.(new Error("x")));
         if (opts.fail) return reply(opts.fail);
         const db = opts.db ?? nodeDb();
@@ -53,6 +64,7 @@ export function loopback(
         return reply({ evt: "ready" });
       }
       if (isWire(m) && opts.poison === m.op) return queueMicrotask(() => w.onerror?.(new Error("x")));
+      if (isWire(m) && opts.hang === m.op) return;
       if (isWire(m) && handlers && main) {
         const h = handlers;
         const dbs = { main, lib: opts.lib };

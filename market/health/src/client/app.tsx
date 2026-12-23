@@ -23,7 +23,7 @@ import { watchTests } from "./devices/self-watch.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { CategoryCard, DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
+import { CategoryCard, DbNotice, DbPage, Home, ReadFailed, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
@@ -449,6 +449,17 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     );
   } else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
+  else if (
+    ready &&
+    readFailed &&
+    ((sub === "seca" && !scans) || (sub === "fd" && !fd) || (sub === "bike" && !rides) || (sub === "dynamo" && !dyn))
+  )
+    page = (
+      <div className="h-page">
+        <TopBar title={t("PhysiMind")} back="page" onBack={up} />
+        <ReadFailed onReload={refresh} />
+      </div>
+    );
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
   else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
   else if (sub === "bike")
