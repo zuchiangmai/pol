@@ -454,7 +454,7 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
   device.dispose();
 });
 
-test("falls back automatically from X Long Post to chapter-aligned illustrated X thread when X account lacks Premium long-post tier, and converts decks without arc/article", async () => {
+test("surfaces X Article refusal without silent thread downgrade for both Recap and standalone Article, and still supports manual publish", async () => {
   const xCalls: { text: string; media?: { cid: string }[] }[][] = [];
 
   const device = start(postApp, {
@@ -657,13 +657,11 @@ test("falls back automatically from X Long Post to chapter-aligned illustrated X
     ],
   });
   const essayOutcome = await model.publishDraft({ draftId: essayDraftId });
-  expect(essayOutcome.sentCount).toBe(1);
-  expect(essayOutcome.errors).toEqual([]);
-  expect(xCalls.length).toBe(3);
+  expect(essayOutcome.sentCount).toBe(0);
+  expect(essayOutcome.errors).toHaveLength(1);
+  expect(essayOutcome.errors[0]).toContain("403");
+  expect(xCalls.length).toBe(2);
   expect(xCalls[1]?.length).toBe(1);
-  expect(xCalls[2]?.length ?? 0).toBeGreaterThanOrEqual(2);
-  expect(xCalls[2]?.some((p) => p.media?.some((m) => m.cid === s1Pic.cid))).toBe(true);
-  expect(xCalls[2]?.some((p) => p.media?.some((m) => m.cid === s2Pic.cid))).toBe(true);
 
   const manualDraftId = await model.createDraftFromDeck({
     itemId: `arc:deck:${ADA}~deck-raw`,
@@ -677,7 +675,7 @@ test("falls back automatically from X Long Post to chapter-aligned illustrated X
   });
   expect(noteKey.length).toBeGreaterThan(0);
   await device.settle();
-  expect(device.records("post/note").length).toBe(2);
+  expect(device.records("post/note").length).toBe(1);
 });
 
 test("Pain, Posture & the Nervous System regression: zero duplicate title/lead, zero triplicated spoken headings/captions, clean X Articles root HTML without <article> wrapper, and AI article polish preserving slide figures", async () => {

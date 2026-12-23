@@ -276,6 +276,7 @@ const ARTICLE_IN = {
   fields: {
     title: { type: "string" },
     lead: { type: "string" },
+    cover: MEDIA_IN,
     blocks: { type: "list", items: ARTICLE_BLOCK_IN },
     draftOnly: {
       type: "boolean",

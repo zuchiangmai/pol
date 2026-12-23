@@ -104,13 +104,14 @@ interface PublishSheetProps {
   readonly now: number;
   readonly busy: boolean;
   readonly hasEditionSheet: boolean;
+  readonly canSaveXDrafts?: boolean;
   readonly supportsApiPlatform: (platform: SocialPlatform) => boolean;
   readonly t: PostTranslate;
   readonly onManageAccounts: () => void;
   readonly onOpenEditions?: () => void;
   readonly onPrepareBrowser: (selections: readonly PublishSelection[]) => Promise<void> | void;
   readonly onScheduleCloud: (runAt: number, selections: readonly PublishSelection[]) => Promise<void>;
-  readonly onPublishApi: (selections: readonly PublishSelection[]) => Promise<void>;
+  readonly onPublishApi: (selections: readonly PublishSelection[], opts?: { readonly draftOnly?: boolean }) => Promise<void>;
 }
 
 export function PublishSheet(props: PublishSheetProps): ReactNode {
@@ -130,6 +131,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     now,
     busy,
     hasEditionSheet,
+    canSaveXDrafts = true,
     supportsApiPlatform,
     t,
     onManageAccounts,
@@ -139,15 +141,17 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     onPublishApi,
   } = props;
 
-  const shortPostOnly = isRecap || isArticle || audioDraft;
   const usableApiAccounts = useMemo(
     () => accounts.filter((a) => !a.broken && supportsApiPlatform(a.platform)),
     [accounts, supportsApiPlatform],
   );
-  const canSchedule = !shortPostOnly && usableApiAccounts.length > 0;
-  const canApiNow = !shortPostOnly && usableApiAccounts.length > 0;
+  const xApiAccounts = useMemo(() => usableApiAccounts.filter((a) => a.platform === "x"), [usableApiAccounts]);
+  const eligibleDirectAccounts = isArticle ? xApiAccounts : usableApiAccounts;
+  const canSchedule = !audioDraft && eligibleDirectAccounts.length > 0;
+  const canApiNow = !audioDraft && (isArticle || usableApiAccounts.length > 0);
 
   const [mode, setMode] = useState<PublishMode>("browser");
+  const [draftOnly, setDraftOnly] = useState(false);
   const [schedInput, setSchedInput] = useState(() => toLocalDatetimeValue(now + 3_600_000));
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [langByOption, setLangByOption] = useState<Readonly<Record<string, string>>>({});
@@ -177,6 +181,28 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     [isRecap, usableApiAccounts],
   );
 
+  const directApiOptions = useMemo(
+    (): readonly TargetOption[] =>
+      eligibleDirectAccounts.map((acc) => {
+        const target: DraftTarget = {
+          platform: acc.platform,
+          owner: acc.owner,
+          account: acc.id,
+          ...(acc.holder ? { holder: acc.holder } : {}),
+        };
+        const label = isArticle && acc.platform === "x" ? "X Article" : PLATFORM_NAMES[acc.platform];
+        return {
+          id: `api:${targetKey(target)}`,
+          source: "api",
+          channelKey: acc.platform,
+          platformLabel: label,
+          handle: `@${acc.handle.replace(/^@/, "")}`,
+          target,
+        };
+      }),
+    [eligibleDirectAccounts, isArticle],
+  );
+
   const browserOptions = useMemo((): readonly TargetOption[] => {
     const out: TargetOption[] = [];
     for (const ch of browserChannels) {
@@ -197,8 +223,8 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
   }, [browserChannels, isRecap]);
 
   const visibleOptions = useMemo(
-    () => (mode === "browser" ? [...apiOptions, ...browserOptions] : apiOptions),
-    [apiOptions, browserOptions, mode],
+    () => (mode === "browser" ? [...apiOptions, ...browserOptions] : directApiOptions),
+    [apiOptions, browserOptions, directApiOptions, mode],
   );
 
   const activeEditionId = editions.find((e) => e.draft?.id === draft.id)?.id ?? editions[0]?.id ?? draft.id;
@@ -206,6 +232,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
   useEffect(() => {
     if (!open) return;
     setMode("browser");
+    setDraftOnly(false);
     setSchedInput(toLocalDatetimeValue(now + 3_600_000));
     setEditingNoteId("");
     setNoteByOption({});
@@ -214,9 +241,12 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     const preselected = new Set<string>();
     const matchedApi = apiOptions.filter((opt) => opt.target && draft.targets.some((tg) => sameTarget(platforms, tg, opt.target!)));
     for (const opt of matchedApi.length > 0 ? matchedApi : apiOptions) preselected.add(opt.id);
+    if (isArticle && !matchedApi.some((opt) => opt.channelKey === "x")) {
+      for (const opt of directApiOptions) preselected.add(opt.id);
+    }
     for (const opt of browserOptions) preselected.add(opt.id);
     setSelectedIds(preselected);
-  }, [apiOptions, browserOptions, draft.targets, now, open, platforms]);
+  }, [apiOptions, browserOptions, directApiOptions, draft.targets, isArticle, now, open, platforms]);
 
   const selectedVisible = visibleOptions.filter((opt) => selectedIds.has(opt.id));
   const selectedCount = selectedVisible.length;
@@ -226,12 +256,13 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     selectedVisible.map((opt) => {
       const chosenEditionId = langByOption[opt.id] ?? activeEditionId;
       const chosenEdition = editions.find((e) => e.id === chosenEditionId) ?? editions[0];
-      const chosenFormat = isRecap
-        ? "article"
-        : MULTI_FORMAT_CHANNELS.has(opt.channelKey)
-          ? (formatByOption[opt.id] ?? (isArticle ? "article" : "short"))
-          : undefined;
-      const customNote = noteByOption[opt.id]?.trim();
+      const chosenFormat =
+        isRecap || (isArticle && mode !== "browser")
+          ? "article"
+          : MULTI_FORMAT_CHANNELS.has(opt.channelKey)
+            ? (formatByOption[opt.id] ?? (isArticle ? "article" : "short"))
+            : undefined;
+      const customNote = mode === "api" && isArticle && draftOnly ? undefined : noteByOption[opt.id]?.trim();
       return {
         id: opt.id,
         source: opt.source,
@@ -253,14 +284,24 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     });
   };
 
+  const savingToXDrafts = mode === "api" && isArticle && draftOnly;
+
   const submitLabel =
     mode === "browser"
       ? t("Prepare Drafts ({n})", { n: selectedCount })
       : mode === "schedule"
         ? t("Schedule ({n})", { n: selectedCount })
-        : selectedCount === 1
-          ? t("Publish to 1 Account")
-          : t("Publish to {n} Accounts", { n: selectedCount });
+        : savingToXDrafts
+          ? selectedCount === 1
+            ? t("Save to X Drafts")
+            : t("Save {n} to X Drafts", { n: selectedCount })
+          : isArticle
+            ? selectedCount === 1
+              ? t("Publish article")
+              : t("Publish {n} articles", { n: selectedCount })
+            : selectedCount === 1
+              ? t("Publish to 1 Account")
+              : t("Publish to {n} Accounts", { n: selectedCount });
 
   const submitDisabled =
     busy ||
@@ -268,7 +309,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     selectedCount === 0 ||
     (mode === "browser" && !installed) ||
     (mode === "schedule" && (!canSchedule || !Number.isFinite(parsedRunAt))) ||
-    (mode === "api" && !canApiNow);
+    (mode === "api" && (!canApiNow || eligibleDirectAccounts.length === 0));
 
   const handleSubmit = (): void => {
     if (submitDisabled) return;
@@ -281,7 +322,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
       void onScheduleCloud(parsedRunAt, selections);
       return;
     }
-    void onPublishApi(selections);
+    void onPublishApi(selections, { draftOnly: savingToXDrafts });
   };
 
   return (
@@ -303,13 +344,13 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
           >
             <CalendarClock size={16} aria-hidden="true" />
             <strong>{t("Cloud Schedule")}</strong>
-            {shortPostOnly ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
+            {audioDraft ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
           </button>
 
           <button type="button" className="ps-pub-mode" aria-pressed={mode === "api"} disabled={!canApiNow} onClick={() => setMode("api")}>
             <Send size={16} aria-hidden="true" />
             <strong>{t("API Now")}</strong>
-            {shortPostOnly ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
+            {audioDraft ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
           </button>
         </fieldset>
 
@@ -354,7 +395,14 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
           </div>
         ) : null}
 
-        {mode === "api" && selectedVisible.length > 0 ? (
+        {mode === "api" && isArticle && visibleOptions.length > 0 && canSaveXDrafts ? (
+          <label className="ps-pub-toggle">
+            <input type="checkbox" checked={draftOnly} onChange={(e) => setDraftOnly(e.target.checked)} />
+            <span>{t("Save to X Drafts")}</span>
+          </label>
+        ) : null}
+
+        {mode === "api" && selectedVisible.length > 0 && !savingToXDrafts ? (
           <div className="ps-pub-banner is-warn">
             <span>{t("Publish to {accounts}?", { accounts: selectedVisible.map((opt) => opt.handle).join(", ") })}</span>
           </div>
@@ -369,7 +417,13 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
           </div>
           {visibleOptions.length === 0 ? (
             <div className="ps-pub-empty">
-              <span>{shortPostOnly && mode !== "browser" ? t("Short posts only.") : t("No compatible accounts connected.")}</span>
+              <span>
+                {audioDraft && mode !== "browser"
+                  ? t("Short posts only.")
+                  : isArticle && mode !== "browser"
+                    ? t("Connect an X account to publish articles via API.")
+                    : t("No compatible accounts connected.")}
+              </span>
               <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
                 {t("Manage Accounts")}
               </button>
@@ -382,7 +436,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
                 const chosenFormat = formatByOption[opt.id] ?? (isArticle ? "article" : "short");
                 const noteOpen = editingNoteId === opt.id;
                 const noteVal = noteByOption[opt.id] ?? "";
-                const showFormatToggle = !isRecap && MULTI_FORMAT_CHANNELS.has(opt.channelKey);
+                const showFormatToggle = !isRecap && !(isArticle && mode !== "browser") && MULTI_FORMAT_CHANNELS.has(opt.channelKey);
                 return (
                   <div key={opt.id} className="ps-pub-item" data-option-id={opt.id}>
                     <label className="ps-pub-item-row">
@@ -422,15 +476,17 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
                             {chosenFormat === "article" ? t("Article") : t("Post")}
                           </button>
                         ) : null}
-                        <button
-                          type="button"
-                          className="ps-pub-mini-btn"
-                          aria-pressed={noteOpen || Boolean(noteVal.trim())}
-                          onClick={() => setEditingNoteId(noteOpen ? "" : opt.id)}
-                        >
-                          {t("Edit note")}
-                        </button>
-                        {noteOpen ? (
+                        {!savingToXDrafts ? (
+                          <button
+                            type="button"
+                            className="ps-pub-mini-btn"
+                            aria-pressed={noteOpen || Boolean(noteVal.trim())}
+                            onClick={() => setEditingNoteId(noteOpen ? "" : opt.id)}
+                          >
+                            {t("Edit note")}
+                          </button>
+                        ) : null}
+                        {noteOpen && !savingToXDrafts ? (
                           <input
                             type="text"
                             className="ps-pub-note-input"

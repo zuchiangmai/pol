@@ -131,7 +131,7 @@ test("Archive reopens as a Post article and saves an ordered, illustrated X draf
         blocks: [
           { kind: "heading", text: "Getting started" },
           { kind: "paragraph", text: "Try moving every day.", html: "Try <strong>moving</strong> every day." },
-          { kind: "heading", text: "A routine" },
+          { kind: "heading", text: "A routine", html: "<h3>A routine</h3>" },
           { kind: "paragraph", text: "• Warm up", html: "<ul><li>Warm up</li></ul>" },
           { kind: "paragraph", text: "1. Repeat", html: "<ol><li>Repeat</li></ol>" },
           { kind: "quote", text: "Stay active.\n— Coach", html: "Stay <strong>active</strong>.<br />— Coach" },

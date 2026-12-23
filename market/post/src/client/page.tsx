@@ -78,6 +78,7 @@ import {
   type PostSnapshot,
   type PublishedNote,
   type PublishOutcome,
+  type PublishResult,
   type RecordManualPublishInput,
   type ReplyEntry,
   resolvedMaterialWorkKind,
@@ -817,14 +818,18 @@ export function PostPage(props: PostPageProps): ReactNode {
     { code: "es", label: "Español" },
     { code: "fr", label: "Français" },
   ] as const;
-  const materializeWorkEdition = async (ed: PublishEditionOption): Promise<PostDraft | undefined> => {
+  const materializeWorkEdition = async (
+    ed: PublishEditionOption,
+    targetsOverride?: readonly DraftTarget[],
+  ): Promise<PostDraft | undefined> => {
     if (ed.draft) return ed.draft;
     if (!ed.source || !createDraftFromDeck || closed) return undefined;
+    const targets = [...(targetsOverride ?? activeDraft?.targets ?? [])];
     const id = await createDraftFromDeck({
       itemId: ed.source.id,
       format: "article",
       ...(ed.lang !== "und" ? { preferredLang: ed.lang, exactLang: true } : {}),
-      targets: activeDraft?.targets ?? [],
+      targets,
     });
     const sourceEvent = materialEvent(ed.source);
     return {
@@ -835,7 +840,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       title: ed.title,
       blocks: [],
       segments: [],
-      targets: activeDraft?.targets ?? [],
+      targets,
       channel: "",
       insDark: false,
       insTheme: "paper",
@@ -4229,6 +4234,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           now={snap.now || Date.now()}
           busy={busy}
           hasEditionSheet={Boolean(hasZuPost && props.prepareEditions && hasZuPostEditions())}
+          canSaveXDrafts={Boolean(pushXArticleDraft)}
           supportsApiPlatform={(platform) => supportsDraft(activeDraft, platform, allMaterials)}
           t={t}
           onManageAccounts={() => {
@@ -4291,38 +4297,99 @@ export function PostPage(props: PostPageProps): ReactNode {
           }}
           onScheduleCloud={async (runAt, selections) => {
             setPublishSheetOpen(false);
-            const grouped = new Map<string, { draft: PostDraft; targets: DraftTarget[] }>();
+            const grouped = new Map<string, { ed?: PublishEditionOption; sample: PublishSelection; targets: DraftTarget[] }>();
             for (const sel of selections) {
               if (!sel.target) continue;
               const ed = workEditions.find((e) => e.id === sel.editionId);
-              const base = ed ? await materializeWorkEdition(ed) : activeDraft;
-              if (!base) continue;
-              const tailored = applySelectionToDraft(base, sel);
-              const key = JSON.stringify([tailored.id, tailored.format, sel.customNote ?? ""]);
-              const entry = grouped.get(key) ?? { draft: tailored, targets: [] };
+              const key = JSON.stringify([ed?.id ?? activeDraft.id, sel.format ?? "", sel.customNote ?? ""]);
+              const entry = grouped.get(key) ?? { ...(ed ? { ed } : {}), sample: sel, targets: [] };
               entry.targets.push(sel.target);
               grouped.set(key, entry);
             }
-            for (const { draft, targets } of grouped.values()) {
-              await handleScheduleAt(runAt, { ...draft, targets });
+            for (const { ed, sample, targets } of grouped.values()) {
+              if (ed && !ed.draft && ed.source) {
+                const created = await materializeWorkEdition(ed, targets);
+                if (created) await handleScheduleAt(runAt, created);
+                continue;
+              }
+              const base = ed?.draft ?? activeDraft;
+              const tailored = applySelectionToDraft(base, sample);
+              const nextDraft: PostDraft = { ...tailored, targets };
+              const sameTargets =
+                base.targets.length === targets.length && base.targets.every((t, i) => targetKey(t) === targetKey(targets[i]!));
+              if (!sameTargets || nextDraft.format !== base.format || (nextDraft.lead ?? "") !== (base.lead ?? "")) {
+                await saveDraft(nextDraft);
+              }
+              await handleScheduleAt(runAt, nextDraft);
             }
           }}
-          onPublishApi={async (selections) => {
+          onPublishApi={async (selections, opts) => {
             setPublishSheetOpen(false);
-            const grouped = new Map<string, { draft: PostDraft; targets: DraftTarget[] }>();
+            if (opts?.draftOnly) {
+              if (!pushXArticleDraft) {
+                toast(t("Saving X Article drafts isn’t available."));
+                return;
+              }
+              setBusy(true);
+              try {
+                const results: PublishResult[] = [];
+                let savedCount = 0;
+                for (const sel of selections) {
+                  if (!sel.target || sel.target.platform !== "x") continue;
+                  const ed = workEditions.find((e) => e.id === sel.editionId);
+                  const base = ed ? await materializeWorkEdition(ed, [sel.target]) : activeDraft;
+                  if (!base) continue;
+                  const acc = accountOf(snap.platforms, sel.target);
+                  const label = acc?.handle ? `@${acc.handle.replace(/^@/, "")}` : "X";
+                  try {
+                    const saved = await pushXArticleDraft(base.id, sel.target);
+                    savedCount += 1;
+                    results.push({
+                      platform: "x",
+                      label: saved.handle ? `@${saved.handle.replace(/^@/, "")}` : label,
+                      ok: true,
+                      url: saved.url,
+                    });
+                  } catch (err) {
+                    results.push({ platform: "x", label, ok: false, error: err instanceof Error ? err.message : String(err) });
+                  }
+                }
+                if (results.length > 0) setSentResults(results);
+                if (savedCount > 0 && results.every((r) => r.ok)) {
+                  toast(savedCount === 1 ? t("Saved to X Drafts.") : t("Saved {n} to X Drafts.", { n: savedCount }));
+                } else {
+                  const firstErr = results.find((r) => !r.ok)?.error;
+                  if (firstErr) toast(firstErr);
+                }
+              } finally {
+                setBusy(false);
+              }
+              return;
+            }
+            const grouped = new Map<string, { ed?: PublishEditionOption; sample: PublishSelection; targets: DraftTarget[] }>();
             for (const sel of selections) {
               if (!sel.target) continue;
               const ed = workEditions.find((e) => e.id === sel.editionId);
-              const base = ed ? await materializeWorkEdition(ed) : activeDraft;
-              if (!base) continue;
-              const tailored = applySelectionToDraft(base, sel);
-              const key = JSON.stringify([tailored.id, tailored.format, sel.customNote ?? ""]);
-              const entry = grouped.get(key) ?? { draft: tailored, targets: [] };
+              const key = JSON.stringify([ed?.id ?? activeDraft.id, sel.format ?? "", sel.customNote ?? ""]);
+              const entry = grouped.get(key) ?? { ...(ed ? { ed } : {}), sample: sel, targets: [] };
               entry.targets.push(sel.target);
               grouped.set(key, entry);
             }
-            for (const { draft, targets } of grouped.values()) {
-              await handlePublish({ ...draft, targets });
+            for (const { ed, sample, targets } of grouped.values()) {
+              if (ed && !ed.draft && ed.source) {
+                const created = await materializeWorkEdition(ed, targets);
+                if (created) await handlePublish(created);
+                continue;
+              }
+              const base = ed?.draft ?? activeDraft;
+              const tailored = applySelectionToDraft(base, sample);
+              const nextDraft: PostDraft = { ...tailored, targets };
+              const sameTargets =
+                base.targets.length === targets.length && base.targets.every((t, i) => targetKey(t) === targetKey(targets[i]!));
+              if (!sameTargets || nextDraft.format !== base.format || (nextDraft.lead ?? "") !== (base.lead ?? "")) {
+                await saveDraft(nextDraft);
+              }
+              await handlePublish(nextDraft);
             }
           }}
         />

@@ -323,6 +323,10 @@ export function fileQueueStore(root: string, city: string, warn?: (message: stri
         for (const post of job.posts) {
           for (const m of post.media ?? []) refs.add(m.cid);
         }
+        if (job.article?.cover?.cid) refs.add(job.article.cover.cid);
+        for (const block of job.article?.blocks ?? []) {
+          if (block.media?.cid) refs.add(block.media.cid);
+        }
       }
       return refs;
     },

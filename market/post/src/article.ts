@@ -24,7 +24,7 @@ import {
   type PostDraft,
   type ThreadSegment,
 } from "./model.ts";
-import { measureBlueskyPost, measureFarcasterCast, measureThreadsPost, measureXPost, splitIntoXThread } from "./x-text.ts";
+import { measureBlueskyPost, measureFarcasterCast, measureThreadsPost, splitIntoXThread } from "./x-text.ts";
 
 const X_LONG_POST_MAX = 25_000;
 const INS_CAPTION_MAX = 2_200;
@@ -775,33 +775,6 @@ export function articleToPlatformPosts(
   return posts;
 }
 
-export function isXLongPostTierRejection(message: string): boolean {
-  const lower = message.toLowerCase();
-  if (lower === "offline" || lower === "timeout") return false;
-  return /280|character|length|too long|long post|premium|not permitted|forbidden|400|403/.test(lower);
-}
-
-export function articleToXFallbackPosts(
-  draft: PostDraft,
-  now: number,
-  formatX: (texts: readonly string[]) => readonly string[],
-): { readonly text: string; readonly media?: readonly { readonly cid: string; readonly mime: string; readonly alt?: string }[] }[] {
-  const segs = articleToThreadSegments(draft, now);
-  const formatted = formatX(segs.map((s) => s.text));
-  return segs.map((s, idx) => {
-    const candidate = formatted[idx] ?? s.text;
-    const text = measureXPost(candidate).over ? s.text : candidate;
-    const media = s.media.slice(0, 4).map((m) => {
-      const resolved = mediaForPlatform(m, "x");
-      return { cid: resolved.cid, mime: resolved.mime, ...(m.alt ? { alt: m.alt } : {}) };
-    });
-    return {
-      text,
-      ...(media.length > 0 ? { media } : {}),
-    };
-  });
-}
-
 interface RichHtmlExportOptions {
   readonly mode?: "web-html" | "x-articles";
 }
@@ -921,7 +894,7 @@ interface XArticlePayloadBlock {
 }
 
 export function articleToXArticlePayload(
-  draft: Pick<PostDraft, "title" | "lead" | "blocks" | "segments"> & {
+  draft: Pick<PostDraft, "title" | "subtitle" | "lead" | "blocks" | "segments"> & {
     readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string };
   },
   opts?: { readonly draftOnly?: boolean; readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string } },
@@ -937,7 +910,7 @@ export function articleToXArticlePayload(
 } {
   const converted =
     draft.blocks && draft.blocks.length > 0
-      ? { title: cleanLine(draft.title), lead: cleanLine(draft.lead), blocks: draft.blocks }
+      ? { title: cleanLine(draft.title), lead: cleanLine(draft.lead) || cleanLine(draft.subtitle), blocks: draft.blocks }
       : threadSegmentsToArticle({ ...draft, tag: "" }, 0);
 
   const firstTextLine =
@@ -1014,7 +987,15 @@ export function articleToXArticlePayload(
     if (!txt) continue;
     const cleanCite = cleanLine(b.cite);
     const rawHtml = b.html?.trim();
-    const richHtml = rawHtml ? (b.kind === "quote" && cleanCite ? `${rawHtml}<br />— ${escHtml(cleanCite)}` : rawHtml) : undefined;
+    const richHtml = rawHtml
+      ? b.kind === "quote" && cleanCite
+        ? `${rawHtml}<br />— ${escHtml(cleanCite)}`
+        : b.kind === "heading" && b.level === 3 && !/^<h3\b/i.test(rawHtml)
+          ? `<h3>${rawHtml}</h3>`
+          : rawHtml
+      : b.kind === "heading" && b.level === 3
+        ? `<h3>${escHtml(txt)}</h3>`
+        : undefined;
     outBlocks.push({
       kind: b.kind === "heading" ? "heading" : b.kind === "quote" ? "quote" : "paragraph",
       text: b.kind === "quote" && cleanCite ? `${txt}\n— ${cleanCite}` : txt,

@@ -31,7 +31,7 @@ import {
   useZuPostExtensionState,
   type ZuPostExtensionLiveState,
 } from "../src/client/zupost-bridge.ts";
-import type { MaterialItem, PostDraft, PostSnapshot, PublishedNote } from "../src/model.ts";
+import type { DraftTarget, MaterialItem, PostDraft, PostSnapshot, PublishedNote } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -575,6 +575,11 @@ async function mountPostPage(
     readonly sub?: string;
     readonly onPublish?: (draft: PostDraft) => void;
     readonly onSchedule?: (draft: PostDraft, runAt: number) => void;
+    readonly onSave?: (draft: PostDraft) => void;
+    readonly onPushXDraft?: (
+      draftId: string,
+      target?: DraftTarget,
+    ) => Promise<{ readonly id: string; readonly url: string; readonly handle?: string }>;
     readonly onMarkSeen?: (uids: readonly string[]) => void;
     readonly onSendReply?: (uid: string, text: string) => void;
     readonly onSaveSlots?: (times: readonly string[]) => void;
@@ -621,6 +626,7 @@ async function mountPostPage(
         clearSignIn={() => {}}
         createDraft={async () => "draft-created"}
         saveDraft={async (d) => {
+          opts.onSave?.(d);
           if (!opts.persistDrafts) return;
           const cur = studioCell.getSnapshot();
           studioCell.set({ ...cur, drafts: cur.drafts.map((x) => (x.id === d.id ? d : x)) });
@@ -669,6 +675,7 @@ async function mountPostPage(
         createEventDraft={async () => "draft-from-event"}
         backTo={(fallback) => readSafeFrom(opts.search ?? "", fallback)}
         splitTextToSegments={async (_title, text) => [text]}
+        {...(opts.onPushXDraft ? { pushXArticleDraft: opts.onPushXDraft } : {})}
         t={t}
       />,
     ),
@@ -936,8 +943,9 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     const recapDialog = document.querySelector('[role="dialog"]')!;
     expect(recapDialog.textContent).toContain("X Article");
     const modeBtns = [...recapDialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
-    expect(modeBtns[1]?.disabled).toBe(true);
-    expect(modeBtns[2]?.disabled).toBe(true);
+    expect(modeBtns[1]?.disabled).toBe(false);
+    expect(modeBtns[2]?.disabled).toBe(false);
+    expect(recapDialog.textContent).not.toContain(t("Short posts only"));
     await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] .ui-sheet-close')?.click());
   } finally {
     delete document.documentElement.dataset.zupostExtension;
@@ -2239,5 +2247,178 @@ test("switching and adding language editions swaps visible title, lead, and body
     expect(box.querySelector(".ps-substack-prose")?.textContent ?? "").not.toContain("English Body");
   } finally {
     act(() => root.unmount());
+  }
+});
+
+test("PublishSheet enables API Now for Article and Recap, filters to X Article accounts, supports Save to X Drafts and per-account language editions, and links Chrome Web Store", async () => {
+  const t = appWords("post");
+  const enArticle: PostDraft = {
+    ...BASE_DRAFT,
+    id: "art-en",
+    workKind: "article",
+    format: "article",
+    lang: "en",
+    editionSource: "did:zu:ada~art1",
+    from: ["did:zu:ada~art1"],
+    title: "English Essay",
+    lead: "English lead",
+    blocks: [{ id: "b1", kind: "paragraph", text: "English body" }],
+    segments: [],
+  };
+  const zhArticle: PostDraft = {
+    ...enArticle,
+    id: "art-zh",
+    lang: "zh-Hans",
+    title: "中文文章",
+    lead: "中文导语",
+    blocks: [{ id: "b2", kind: "paragraph", text: "中文正文" }],
+  };
+  const published: PostDraft[] = [];
+  const saved: PostDraft[] = [];
+  const xDraftCalls: { id: string; account?: string }[] = [];
+
+  const withXAndBsky: PostSnapshot = {
+    ...EMPTY_SNAP,
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        accounts: [
+          { platform: "x", id: "x-en", handle: "zcm_en", name: "ZCM EN", owner: "me", broken: false },
+          { platform: "x", id: "x-zh", handle: "zcm_zh", name: "ZCM ZH", owner: "me", broken: false },
+        ],
+      },
+      {
+        platform: "bsky",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "password",
+        queued: 0,
+        accounts: [{ platform: "bsky", id: "bsky-1", handle: "zcm.bsky.social", name: "ZCM Bsky", owner: "me", broken: false }],
+      },
+    ],
+    drafts: [enArticle, zhArticle, RECAP_DRAFT],
+  };
+
+  const mounted = await mountPostPage(withXAndBsky, {
+    persistDrafts: true,
+    onSave: (d) => saved.push(d),
+    onPublish: (d) => published.push(d),
+    onPushXDraft: async (id, target) => {
+      xDraftCalls.push({ id, ...(target ? { account: target.account } : {}) });
+      const handle = target?.account === "x-zh" ? "zcm_zh" : "zcm_en";
+      return { id: `d-${id}`, url: `https://x.com/compose/articles/edit/d-${id}`, handle };
+    },
+  });
+  try {
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${enArticle.id}"]`)!.click());
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const installLink = dialog.querySelector<HTMLAnchorElement>('a[href*="chromewebstore.google.com"]');
+    expect(installLink?.href).toBe("https://chromewebstore.google.com/detail/zupost/mjbnpdpglidodmhpfkealfefkohbkobc");
+
+    const modeBtns = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
+    expect(modeBtns[1]?.disabled).toBe(false);
+    expect(modeBtns[2]?.disabled).toBe(false);
+    await act(async () => modeBtns[2]!.click());
+
+    expect(dialog.textContent).toContain("X Article");
+    expect(dialog.textContent).toContain("@zcm_en");
+    expect(dialog.textContent).toContain("@zcm_zh");
+    expect(dialog.textContent).not.toContain("@zcm.bsky.social");
+    expect(dialog.textContent).not.toContain(t("Short posts only"));
+    expect(dialog.querySelector(".ps-pub-banner.is-warn")?.textContent).toContain("@zcm_en");
+    expect(dialog.querySelector(".ps-pub-banner.is-warn")?.textContent).toContain("@zcm_zh");
+
+    const selects = [...dialog.querySelectorAll<HTMLSelectElement>(".ps-pub-select")];
+    expect(selects).toHaveLength(2);
+    await act(async () => {
+      selects[0]!.value = "art-en";
+      selects[0]!.dispatchEvent(new Event("change", { bubbles: true }));
+      selects[1]!.value = "art-zh";
+      selects[1]!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const submit = dialog.querySelector<HTMLButtonElement>(".ps-pub-foot .ps-primary-cta")!;
+    expect(submit.textContent).toBe(t("Publish {n} articles", { n: 2 }));
+    await act(async () => submit.click());
+    expect(saved.map((d) => [d.id, d.targets.map((tg) => tg.account)])).toEqual([
+      ["art-en", ["x-en"]],
+      ["art-zh", ["x-zh"]],
+    ]);
+    expect(published.map((d) => [d.id, d.targets.map((tg) => tg.account)])).toEqual([
+      ["art-en", ["x-en"]],
+      ["art-zh", ["x-zh"]],
+    ]);
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const dialog2 = document.querySelector('[role="dialog"]')!;
+    await act(async () => dialog2.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")[2]!.click());
+    const xZhRowCheck = dialog2.querySelector<HTMLInputElement>('[data-option-id$=":x-zh"] input[type="checkbox"]')!;
+    if (!xZhRowCheck.checked) {
+      await act(async () => xZhRowCheck.click());
+    }
+    const selects2 = [...dialog2.querySelectorAll<HTMLSelectElement>(".ps-pub-select")];
+    expect(selects2).toHaveLength(2);
+    await act(async () => {
+      selects2[0]!.value = "art-en";
+      selects2[0]!.dispatchEvent(new Event("change", { bubbles: true }));
+      selects2[1]!.value = "art-zh";
+      selects2[1]!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const draftToggle = dialog2.querySelector<HTMLInputElement>(".ps-pub-toggle input")!;
+    await act(async () => draftToggle.click());
+    expect(dialog2.querySelector(".ps-pub-banner.is-warn")).toBeNull();
+    const saveSubmit = dialog2.querySelector<HTMLButtonElement>(".ps-pub-foot .ps-primary-cta")!;
+    expect(saveSubmit.textContent).toBe(t("Save {n} to X Drafts", { n: 2 }));
+    await act(async () => saveSubmit.click());
+    expect(xDraftCalls).toEqual([
+      { id: "art-en", account: "x-en" },
+      { id: "art-zh", account: "x-zh" },
+    ]);
+    expect(mounted.box.querySelector(".ps-sent")?.textContent).toContain("@zcm_en");
+    expect(mounted.box.querySelector(".ps-sent")?.textContent).toContain("@zcm_zh");
+  } finally {
+    act(() => mounted.root.unmount());
+  }
+
+  const noX = await mountPostPage({
+    ...EMPTY_SNAP,
+    platforms: [
+      {
+        platform: "bsky",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "password",
+        queued: 0,
+        accounts: [{ platform: "bsky", id: "bsky-1", handle: "zcm.bsky.social", name: "ZCM Bsky", owner: "me", broken: false }],
+      },
+    ],
+    drafts: [RECAP_DRAFT],
+  });
+  try {
+    await act(async () => noX.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
+    await act(async () => noX.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const modeBtns = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
+    expect(modeBtns[2]?.disabled).toBe(false);
+    await act(async () => modeBtns[2]!.click());
+    expect(dialog.textContent).toContain(t("Connect an X account to publish articles via API."));
+    expect(dialog.textContent).not.toContain(t("Short posts only"));
+    const manageBtn = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-empty .ps-pub-link")].find(
+      (b) => b.textContent === t("Manage Accounts"),
+    )!;
+    await act(async () => manageBtn.click());
+    expect(noX.box.querySelector(".ps-accounts-page")).not.toBeNull();
+  } finally {
+    act(() => noX.root.unmount());
   }
 });

@@ -272,6 +272,28 @@
   color: var(--ui-ink);
 }
 
+.ps-pub-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.ps-pub-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-accent);
+}
+
 .ps-pub-empty {
   display: flex;
   align-items: center;
