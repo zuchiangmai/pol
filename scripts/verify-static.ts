@@ -21,9 +21,17 @@ export interface GateResult {
   readonly lines: readonly string[];
 }
 
-const PROC_GATES = new Set(["check", "typecheck"]);
-const LANE_A = new Set(["check:ui", "check:explicit", "check:entrypoints", "check:deps", "check:features"]);
-const LANE_B = new Set(["check:comments", "check:garden", "check:words", "check:docs", "check:commits"]);
+interface TimedResult extends GateResult {
+  readonly ms: number;
+}
+
+const LANES: readonly (readonly string[])[] = [
+  ["check:ui"],
+  ["check:explicit", "check:entrypoints", "check:deps", "check:features"],
+  ["check:comments", "check:garden"],
+  ["check:words", "check:docs", "check:commits"],
+  ["check:market"],
+];
 
 function formatDocProblem(p: DocProblem): string {
   return `[${p.rule}] ${p.file}:${p.line}:${p.col} — ${p.message}\n  Fix: ${p.fix}`;
@@ -155,6 +163,11 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
   }
 }
 
+async function timed(root: string, gate: string): Promise<TimedResult> {
+  const start = performance.now();
+  return { ...(await runBuiltinGate(root, gate)), ms: performance.now() - start };
+}
+
 export function parseGateArgs(args: readonly string[]): string[] {
   const out: string[] = [];
   for (const raw of args) {
@@ -164,13 +177,13 @@ export function parseGateArgs(args: readonly string[]): string[] {
   return out.filter((s) => s !== "");
 }
 
-function runWorkerLane(root: string, gates: readonly string[]): Promise<GateResult[]> {
+function runWorkerLane(root: string, gates: readonly string[]): Promise<TimedResult[]> {
   if (gates.length === 0) return Promise.resolve([]);
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
       workerData: { root, gates },
     });
-    worker.once("message", (results: GateResult[]) => resolve(results));
+    worker.once("message", (results: TimedResult[]) => resolve(results));
     worker.once("error", reject);
     worker.once("exit", (code) => {
       if (code !== 0) reject(new Error(`verify-static worker exited with code ${code}`));
@@ -180,10 +193,8 @@ function runWorkerLane(root: string, gates: readonly string[]): Promise<GateResu
 
 if (!isMainThread && parentPort) {
   const { root, gates } = workerData as { root: string; gates: readonly string[] };
-  const results: GateResult[] = [];
-  for (const gate of gates) {
-    results.push(await runBuiltinGate(root, gate));
-  }
+  const results: TimedResult[] = [];
+  for (const gate of gates) results.push(await timed(root, gate));
   parentPort.postMessage(results);
 } else if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
@@ -207,40 +218,34 @@ if (!isMainThread && parentPort) {
           "check:words",
         ];
 
-  const proc = gates.filter((g) => PROC_GATES.has(g));
-  const laneA = gates.filter((g) => LANE_A.has(g));
-  const laneB = gates.filter((g) => LANE_B.has(g));
-  const laneC = gates.filter((g) => g === "check:market");
-  const extra = gates.filter((g) => !PROC_GATES.has(g) && !LANE_A.has(g) && !LANE_B.has(g) && g !== "check:market");
-
-  const [resProc, resB, resC, resA, resExtra] = await Promise.all([
-    Promise.all(proc.map((gate) => runBuiltinGate(root, gate))),
-    runWorkerLane(root, laneB),
-    runWorkerLane(root, laneC),
-    (async (): Promise<GateResult[]> => {
-      const out: GateResult[] = [];
-      for (const gate of laneA) out.push(await runBuiltinGate(root, gate));
-      return out;
-    })(),
-    (async (): Promise<GateResult[]> => {
-      const out: GateResult[] = [];
-      for (const gate of extra) out.push(await runBuiltinGate(root, gate));
-      return out;
-    })(),
+  const laneGates = new Set(LANES.flat());
+  const results = await Promise.all([
+    ...gates.filter((gate) => !laneGates.has(gate)).map(async (gate) => [await timed(root, gate)]),
+    ...LANES.map((lane) =>
+      runWorkerLane(
+        root,
+        lane.filter((gate) => gates.includes(gate)),
+      ),
+    ),
   ]);
 
-  const byName = new Map<string, GateResult>();
-  for (const r of [...resProc, ...resA, ...resB, ...resC, ...resExtra]) byName.set(r.name, r);
+  const byName = new Map<string, TimedResult>();
+  for (const r of results.flat()) byName.set(r.name, r);
 
   let failed = false;
   for (const gate of gates) {
     const r = byName.get(gate);
-    if (!r) continue;
+    if (!r) {
+      console.error(`BAD ${gate} gave no result`);
+      failed = true;
+      continue;
+    }
     for (const line of r.lines) {
       if (r.ok) console.log(line);
       else console.error(line);
     }
     if (!r.ok) failed = true;
   }
+  console.log(`time  ${gates.map((gate) => `${gate} ${((byName.get(gate)?.ms ?? 0) / 1000).toFixed(1)}s`).join(", ")}`);
   if (failed) process.exit(1);
 }
