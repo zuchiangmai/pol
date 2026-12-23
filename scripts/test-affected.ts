@@ -7,6 +7,7 @@ import { externalLockfileDigest } from "./lockfile-digest.ts";
 const GROUPS = ["apps", "packages", "packages/client", "market", "vendor"] as const;
 const DEP_SECTIONS = ["dependencies", "peerDependencies", "devDependencies", "optionalDependencies"] as const;
 const FULL_SUITE_TRIGGERS = new Set(["package.json", "tsconfig.json"]);
+const WORDS_TEST = "scripts/words-live.test.ts";
 const GIT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 export interface WorkspaceNode {
@@ -167,6 +168,8 @@ export function resolveAffected(
       }
     }
   }
+
+  if (seedPkgs.size > 0 && statSync(join(root, WORDS_TEST), { throwIfNoEntry: false })?.isFile()) scriptTests.add(WORDS_TEST);
 
   const visited = new Set<string>(seedPkgs);
   if (!options.directOnly) {
