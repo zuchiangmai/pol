@@ -15,7 +15,8 @@ import {
   pruneAgentCollaborators,
 } from "./creator.ts";
 import type { Happening } from "./events.ts";
-import type { ArchiveMaterialItem } from "./materials.ts";
+import { type ArchiveMaterialItem, archiveMaterialEventKind, compareArchiveEventMaterials } from "./materials.ts";
+import { classifyDocumentRole, presentationLink } from "./presentation.ts";
 import { resolvePublicOriginalArticle } from "./public-articles.ts";
 import { normalizeArticleLang, recapBlockId } from "./recap.ts";
 import type { GardenSiteRouteInfo } from "./site.ts";
@@ -197,24 +198,54 @@ export function materialRefs(item: ArchiveMaterialItem): readonly string[] {
   return [...refs];
 }
 
-export type FeedMaterialKind = "recap" | "replay" | "slides" | "file";
+export const FEED_MATERIAL_KINDS = [
+  "recap",
+  "replay",
+  "article",
+  "audio",
+  "video",
+  "slides",
+  "file",
+  "post",
+  "link",
+  "transcript",
+  "questions",
+  "text",
+  "photo",
+] as const;
 
-const SLIDE_MIMES: ReadonlySet<string> = new Set([
-  "application/pdf",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.ms-powerpoint",
-]);
+export type FeedMaterialKind = (typeof FEED_MATERIAL_KINDS)[number];
 
 export function feedMaterialKind(item: ArchiveMaterialItem): FeedMaterialKind {
-  if (item.workKind === "recap" || item.workKind === "article") return "recap";
-  const dur = item.durationMs ?? item.tapeDurationMs ?? 0;
-  if (item.workKind === "replay" || item.kind === "video" || item.kind === "audio" || dur > 0 || item.deck?.takeRef) {
+  const eventKind = archiveMaterialEventKind(item);
+  if (eventKind === "recap") return "recap";
+  if (eventKind === "deck") {
+    const dur = item.durationMs ?? item.tapeDurationMs ?? 0;
+    if (item.deck && dur <= 0 && !item.deck.takeRef && !item.tapeTextCid) return "slides";
     return "replay";
   }
-  if (item.deck !== undefined || SLIDE_MIMES.has(item.mime ?? "") || SLIDE_MIMES.has(item.fileMime ?? "")) {
-    return "slides";
+  if (eventKind === "article") return "article";
+  if (eventKind === "audio") return "audio";
+  if (eventKind === "video") return "video";
+  if (eventKind === "file") {
+    const mime = item.fileMime ?? item.mime ?? "";
+    const role = classifyDocumentRole({
+      title: item.title,
+      mime,
+      pages: mime === "application/pdf" ? 2 : undefined,
+      width: item.width,
+      height: item.height,
+    });
+    return role === "slides" ? "slides" : "file";
   }
-  return "file";
+  if (eventKind === "post") return "post";
+  if (eventKind === "link") {
+    return item.url && presentationLink(item.url) ? "slides" : "link";
+  }
+  if (eventKind === "transcript") return "transcript";
+  if (eventKind === "questions") return "questions";
+  if (eventKind === "image") return "photo";
+  return "text";
 }
 
 export function collectSlideAndDeckCids(materials: readonly ArchiveMaterialItem[]): ReadonlySet<string> {
@@ -300,7 +331,8 @@ export function feedLinks(materials: readonly ArchiveMaterialItem[], events: rea
   const eventByRef = new Map(visible.map((e) => [e.ref, e]));
   return {
     material(item) {
-      if (feedMaterialKind(item) === "recap") {
+      const kind = feedMaterialKind(item);
+      if (kind === "recap" || kind === "article") {
         if (item.workKind === "article" && options?.siteOfDid) {
           const original = resolvePublicOriginalArticle(item, {
             city: options.cityScope,
@@ -432,20 +464,30 @@ function materialCardOf(
   person: (did: string) => FeedPerson | undefined,
 ): FeedMaterial {
   const kind = feedMaterialKind(item);
-  const rawCoverCid = kind === "recap" ? undefined : (item.posterCid ?? (item.kind === "image" ? (item.fileCid ?? item.cid) : undefined));
-  const rawCoverMime =
-    kind === "recap" ? undefined : (item.posterMime ?? (item.kind === "image" ? (item.fileMime ?? item.mime) : undefined));
-  const excerpt = (item.excerpt || item.article?.articles.find((a) => a.about?.trim())?.about || "").trim();
+  const cover =
+    kind === "recap" || kind === "article"
+      ? undefined
+      : item.posterCid && item.posterMime?.startsWith("image/")
+        ? { cid: item.posterCid, mime: item.posterMime }
+        : item.cid && item.mime?.startsWith("image/")
+          ? { cid: item.cid, mime: item.mime }
+          : item.fileCid && item.fileMime?.startsWith("image/")
+            ? { cid: item.fileCid, mime: item.fileMime }
+            : undefined;
+  const title = item.article?.articles.find((a) => a.title?.trim())?.title?.trim() || item.title;
+  const rawExcerpt = (item.excerpt || item.article?.articles.find((a) => a.about?.trim())?.about || "").trim();
+  const excerpt = rawExcerpt && rawExcerpt !== title ? rawExcerpt : "";
   const durationMs = item.durationMs ?? item.tapeDurationMs;
+  const hasDuration = kind === "replay" || kind === "audio" || kind === "video";
   const href = links.material(item);
   const creator = firstSpeakerCreatorName(item, cityScope, person) ?? fallbackCreator;
   return {
     ref,
     kind,
-    title: item.article?.articles.find((a) => a.title?.trim())?.title?.trim() || item.title,
-    ...(kind === "recap" && excerpt ? { excerpt } : {}),
-    ...(rawCoverCid && rawCoverMime?.startsWith("image/") ? { cover: { cid: rawCoverCid, mime: rawCoverMime } } : {}),
-    ...(kind === "replay" && durationMs && durationMs > 0 ? { durationMs } : {}),
+    title,
+    ...(excerpt ? { excerpt } : {}),
+    ...(cover ? { cover } : {}),
+    ...(hasDuration && durationMs && durationMs > 0 ? { durationMs } : {}),
     ...(creator ? { creator } : {}),
     ...(href ? { href } : {}),
   };
@@ -507,15 +549,35 @@ export function feedRows({ city, cityScope, posts, materials, events, person, re
 
     const primarySpeaker = speakers[0]?.name;
     const seenMaterials = new Set<string>();
-    const mats: FeedMaterial[] = [];
+    const rawCandidates: { readonly item: ArchiveMaterialItem; readonly ref: string }[] = [];
     const recapItem = findMaterialByRef(materials, p.body.recap);
     for (const ref of [p.body.recap, ...p.body.from]) {
       const item = findMaterialByRef(materials, ref);
-      if (!item || seenMaterials.has(item.id)) continue;
+      if (!item || item.source === "private" || seenMaterials.has(item.id)) continue;
       seenMaterials.add(item.id);
-      mats.push(materialCardOf(item, ref, links, primarySpeaker, scope, person));
+      rawCandidates.push({ item, ref });
     }
-    const eventMaterials = materials.filter((m) => m.eventRef === p.body.event || m.sourceEvent === p.body.event);
+    const eventMaterials = materials.filter(
+      (m) => m.source !== "private" && (m.eventRef === p.body.event || m.sourceEvent === p.body.event),
+    );
+    for (const item of eventMaterials) {
+      if (seenMaterials.has(item.id)) continue;
+      seenMaterials.add(item.id);
+      rawCandidates.push({ item, ref: item.ref });
+    }
+    const pairedTakeRefs = new Set<string>();
+    for (const { item } of rawCandidates) {
+      if (item.deck?.takeRef) pairedTakeRefs.add(item.deck.takeRef);
+    }
+    const mats = rawCandidates
+      .filter(({ item }) => !(!item.deck && !item.reelState && item.kind === "audio" && pairedTakeRefs.has(item.ref)))
+      .sort((a, b) =>
+        compareArchiveEventMaterials(
+          { kind: archiveMaterialEventKind(a.item), at: a.item.at, id: a.item.id },
+          { kind: archiveMaterialEventKind(b.item), at: b.item.at, id: b.item.id },
+        ),
+      )
+      .map(({ item, ref }) => materialCardOf(item, ref, links, primarySpeaker, scope, person));
     const cover = selectFeedPostCover(p.body.cover, recapItem, eventMaterials, slideCids);
     const publishedAt = p.body.publishedAt && p.body.publishedAt > 0 ? p.body.publishedAt : p.at;
     return {
