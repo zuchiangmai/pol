@@ -2619,13 +2619,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       }
       if (!agent) throw new Error("AI isn’t turned on in this city.");
       const started = await agent.call("start", { ask: prompt, slot: "fast", maxSteps: 2 });
-      let cursor = 0;
       for (let attempt = 0; attempt < 120; attempt++) {
-        const snap = await agent.call("get", { job: started.job, after: cursor });
-        for (const ev of snap.events) {
-          const seq = Number(ev.seq);
-          if (seq > cursor) cursor = seq;
-        }
+        const snap = await agent.call("get", { job: started.job });
         if (snap.state === "done") return (snap.text ?? "").trim();
         if (snap.state === "failed" || snap.state === "stopped") break;
         if (snap.state === "waiting_approval") {
@@ -2818,13 +2813,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             maxSteps: 10,
           });
 
-          let cursor = 0;
           for (let attempt = 0; attempt < 360; attempt++) {
-            const snap = await agent.call("get", { job: started.job, after: cursor });
-            for (const ev of snap.events) {
-              const seq = Number(ev.seq);
-              if (seq > cursor) cursor = seq;
-            }
+            const snap = await agent.call("get", { job: started.job });
             if (snap.state === "waiting_approval" && snap.pending) {
               if (snap.pending.tool === "ask_owner") {
                 await agent.call("approve", {
