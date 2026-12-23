@@ -368,7 +368,6 @@ describe("Team Computer shared VM runtime", () => {
         bot: "editor",
         continueBot: false,
         id: `dmp_${projectId}_${"b".repeat(64)}`,
-        projectContext: JSON.stringify({ id: projectId, title: "Project", tasks: [] }),
       });
       expect(h.vm.createdVms).toHaveLength(1);
       const ws = h.vm.vmDirs.get(h.vm.createdVms[0]!)!.workspace;
@@ -1203,6 +1202,74 @@ describe("Team Computer shared VM runtime", () => {
       expect(parked?.error).toBeUndefined();
     } finally {
       await h.cleanup();
+    }
+  }, 45_000);
+
+  it("migrates legacy Team VM /workspace/bots/pol directory to /workspace/bots/demos losslessly", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-team-migrate-bots-pol-"));
+    const h = await createTeamHarness(dir, async (req) => {
+      const last = req.messages.at(-1);
+      if (last?.role === "tool") {
+        return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
+      }
+      const ask = typeof last?.content === "string" ? last.content : "";
+      if (ask.includes("Init peer")) {
+        return {
+          text: "",
+          model: "pol-main",
+          tokens: 15,
+          cut: false,
+          calls: [
+            {
+              id: "c_peer_write",
+              type: "function",
+              function: { name: "write", arguments: JSON.stringify({ path: "peer.txt", content: "peer-intact" }) },
+            },
+          ],
+        };
+      }
+      return {
+        text: "",
+        model: "pol-main",
+        tokens: 15,
+        cut: false,
+        calls: [
+          {
+            id: "c_demos_read_legacy",
+            type: "function",
+            function: { name: "read", arguments: JSON.stringify({ path: "legacy-draft.md" }) },
+          },
+        ],
+      };
+    });
+
+    try {
+      await h.provider.call("start", { ask: "Init peer", bot: "writer", owner: ALICE, continueBot: true }, { asker: ALICE, to: CITY });
+      await h.runner.drain();
+
+      const teamKey = teamComputerKey(CITY, ALICE);
+      const vmName = h.sandbox.vmNameOf?.(teamKey);
+      const ws = h.vm.vmDirs.get(vmName ?? "")?.workspace;
+      if (!ws) throw new Error("Missing Team VM workspace");
+      mkdirSync(join(ws, "bots", "pol"), { recursive: true });
+      writeFileSync(join(ws, "bots", "pol", "legacy-draft.md"), "Preserved from Pol");
+
+      const started = await h.provider.call(
+        "start",
+        { ask: "Read migrated primary draft", bot: "demos", owner: ALICE, continueBot: true },
+        { asker: ALICE, to: CITY },
+      );
+      await h.runner.drain();
+
+      const { job } = await h.runner.get(ALICE, String(started.job));
+      expect(job?.state).toBe("done");
+      expect(job?.text).toContain("Preserved from Pol");
+      expect(existsSync(join(ws, "bots", "pol"))).toBe(false);
+      expect(readFileSync(join(ws, "bots", "demos", "legacy-draft.md"), "utf8")).toBe("Preserved from Pol");
+      expect(readFileSync(join(ws, "bots", "writer", "peer.txt"), "utf8")).toBe("peer-intact");
+    } finally {
+      await h.cleanup();
+      rmSync(dir, { recursive: true, force: true });
     }
   }, 45_000);
 });

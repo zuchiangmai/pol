@@ -272,7 +272,7 @@ test("cross-owner human-gated mail routes inline cards to owning Bots, lights at
       text: "Review formatting",
       state: "ready",
       job: "j1",
-      bot: "pol",
+      bot: "demos",
       answer: "Initial draft reply",
       reply: "",
       createdAt: 3,
@@ -322,7 +322,7 @@ test("cross-owner human-gated mail routes inline cards to owning Bots, lights at
   expect(box.querySelector("[data-handoff-mail='ready-specialist']")).toBeNull();
 
   expect(box.querySelector("[data-bot-id='one'] .dm-dock-dot[data-presence='attention']")).not.toBeNull();
-  expect(box.querySelector("[data-bot-id='pol'] .dm-dock-dot[data-presence='attention']")).not.toBeNull();
+  expect(box.querySelector("[data-bot-id='demos'] .dm-dock-dot[data-presence='attention']")).not.toBeNull();
 
   const composer = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
   expect(composer?.disabled).toBe(false);
@@ -359,7 +359,7 @@ test("cross-owner human-gated mail routes inline cards to owning Bots, lights at
   await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='check-item']")).toBeNull());
   expect(box.querySelector("[data-bot-id='one'] .dm-dock-dot[data-presence='attention']")).toBeNull();
 
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await device.settle();
   const specialistCard = await vi.waitFor(() => {
     const el = box.querySelector<HTMLElement>("[data-handoff-mail='ready-specialist']");
@@ -370,7 +370,7 @@ test("cross-owner human-gated mail routes inline cards to owning Bots, lights at
     .find((b) => b.textContent === "Decline")
     ?.click();
   await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='ready-specialist']")).toBeNull());
-  expect(box.querySelector("[data-bot-id='pol'] .dm-dock-dot[data-presence='attention']")).toBeNull();
+  expect(box.querySelector("[data-bot-id='demos'] .dm-dock-dot[data-presence='attention']")).toBeNull();
 });
 
 test("pol_assistant_mail tool calls fold quietly into work logs and specialist peer exchange turns", () => {
@@ -400,10 +400,10 @@ test("pol_assistant_mail tool calls fold quietly into work logs and specialist p
       cityDid: city,
       now: 3000,
       appendEvents: false,
-      remote: { state: "running", bot: "pol", steps: 1, tokens: 10, events },
+      remote: { state: "running", bot: "demos", steps: 1, tokens: 10, events },
     }),
     owner: me,
-    bot: "pol",
+    bot: "demos",
     scope: "self" as const,
   };
   expect(resolveLiveActivityStatus(runningTask, projectHomeTurns(runningTask))).toMatchObject({
@@ -451,7 +451,7 @@ test("pol_assistant_mail tool calls fold quietly into work logs and specialist p
   const collab = turns[1];
   if (collab?.kind !== "collaboration") throw new Error("Expected collaboration turn");
   expect(collab.participants).toEqual([{ bot: "review", name: "review", status: "completed" }]);
-  expect(collab.read("review", { owner: me, bot: "pol" })).toEqual({
+  expect(collab.read("review", { owner: me, bot: "demos" })).toEqual({
     request: "Check terminology.",
     answer: "Terminology verified.",
   });

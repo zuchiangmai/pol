@@ -108,13 +108,13 @@ test("projectCommandPalette orders bots, composite group chats, actions, setting
 });
 
 test("projectCommandPalette filters all sections by query and projects chat hits when query has >= 2 chars", () => {
-  const pol = makeBot("pol", "Pol");
+  const pol = makeBot("demos", "Demos");
   const writer = makeBot("writer", "Editorial Writer");
   const projected = projectCommandPalette({
     query: "usage",
     bots: [pol, writer],
     deletedBots: [],
-    activeBotId: "pol",
+    activeBotId: "demos",
     pinnedBots: [],
     hiddenBots: [],
     unreadBots: [],

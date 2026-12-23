@@ -46,7 +46,7 @@ function snapshot(status: string, room = true) {
       city,
       me,
       coordinators: [me, "did:zu:backup"],
-      primary: room ? "pol" : "",
+      primary: room ? "demos" : "",
       consent: true,
       agents: [{ id: "slides", name: "Slides", status: "active" }],
       tasks: [task, { ...task, id: "two", roomId: "", owner: "other", status: "waiting_review" }],
@@ -57,7 +57,7 @@ function snapshot(status: string, room = true) {
               id: "talk",
               owner: me,
               taskId: "one",
-              bot: "pol",
+              bot: "demos",
               state: status === "consulting" ? "open" : "waiting_review",
               messages: [{ author: "slides", role: "agent", text: "Which version?", at: 1 }],
             },
@@ -108,7 +108,7 @@ test("silent consulting stays out of the sidebar, while an escalated work room a
   expect(box.querySelector(".dm-mast .dm-work-notice")).toBeNull();
   expect(box.querySelector(".dm-dock-foot [aria-label='Assistant Inbox'], .dm-dock-foot [aria-label='City Work']")).toBeNull();
   expect(box.querySelector("[data-work-room-id='talk']")).toBeNull();
-  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
+  expect(attentionOn("[data-bot-id='demos']")).toBeNull();
   expect(box.textContent).not.toContain("Which version?");
 
   data = snapshot("waiting_review");
@@ -161,7 +161,7 @@ test("a roomless escalated task renders an inline decision card in mainBot chat 
     if (!el) throw new Error("Missing inline task card");
     return el;
   });
-  expect(attentionOn("[data-bot-id='pol']")).not.toBeNull();
+  expect(attentionOn("[data-bot-id='demos']")).not.toBeNull();
   expect(card.textContent).toContain("Compare slides");
   expect(card.textContent).toContain("Conflicting sources");
 
@@ -180,7 +180,7 @@ test("a roomless escalated task renders an inline decision card in mainBot chat 
   confirm.click();
   await vi.waitFor(() => expect(acts).toMatchObject([{ action: "approve", id: "one", revision: 2, confirmed: true }]));
   await vi.waitFor(() => expect(box.querySelector("[data-handoff-task='one']")).toBeNull());
-  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
+  expect(attentionOn("[data-bot-id='demos']")).toBeNull();
 });
 
 test("only actionable editorial assignments light mainBot attention, ?eventRef selects mainBot, and a disconnected workflow clears quietly", async () => {
@@ -209,22 +209,22 @@ test("only actionable editorial assignments light mainBot attention, ?eventRef s
   );
   const { model, device, root, box, attentionOn } = await setup(read);
   await model.commands.saveBot.run({ id: "writer", name: "Writer" });
-  await model.commands.configure.run({ bot: "writer", mainBot: "pol" });
+  await model.commands.configure.run({ bot: "writer", mainBot: "demos" });
   await device.settle();
 
-  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).not.toBeNull());
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='demos']")).not.toBeNull());
   expect(attentionOn("[data-bot-id='writer']")).toBeNull();
   expect(box.querySelector("[data-handoff-editorial]")).toBeNull();
 
   root.layout.go("/demos?eventRef=ev-one");
-  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol"));
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos"));
   await vi.waitFor(() => expect(box.querySelector("[data-handoff-editorial='ev-one']")?.textContent).toContain("Neighborhood Talk"));
   expect(box.textContent).not.toContain("Other host");
   expect(box.textContent).not.toContain("Writing");
 
   read.mockRejectedValue(new Error("unavailable"));
   window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).toBeNull());
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='demos']")).toBeNull());
   expect(box.querySelector("[data-handoff-editorial]")).toBeNull();
   expect(box.textContent).not.toContain("Couldn’t open city work");
 });
@@ -239,14 +239,14 @@ test("late responses from another account or another city cannot request attenti
   await vi.waitFor(() => expect(box.textContent).toContain("Only coordinators can use Assistant."));
   pending.resolve(snapshot("waiting_review", false));
   await device.settle();
-  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
+  expect(attentionOn("[data-bot-id='demos']")).toBeNull();
   device.as(me, ["coordinator"]);
   const stale = snapshot("waiting_review", false);
   stale.board.city = "did:zu:another";
   read.mockResolvedValue(stale);
   await device.settle();
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  expect(attentionOn("[data-bot-id='pol']")).toBeNull();
+  expect(attentionOn("[data-bot-id='demos']")).toBeNull();
 });
 
 test("a foreground chat sees new and resolved reviews without polling in the background or stacking slow reads", async () => {
@@ -270,16 +270,16 @@ test("a foreground chat sees new and resolved reviews without polling in the bac
   await vi.advanceTimersByTimeAsync(120_000);
   expect(read).toHaveBeenCalledTimes(2);
   slow.resolve(snapshot("waiting_review", false));
-  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).not.toBeNull());
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='demos']")).not.toBeNull());
   read.mockResolvedValue(snapshot("completed", false));
   await vi.advanceTimersByTimeAsync(60_000);
-  await vi.waitFor(() => expect(attentionOn("[data-bot-id='pol']")).toBeNull());
+  await vi.waitFor(() => expect(attentionOn("[data-bot-id='demos']")).toBeNull());
 });
 
 test("only a verified request in the owner's private conversation can show a result, refresh or unfollow", async () => {
   const job = "personal";
   const id = "a".repeat(64);
-  const key = { job, id, bot: "pol", cityId: city };
+  const key = { job, id, bot: "demos", cityId: city };
   const receipt = { job, id, service: "translation", status: "queued", language: "th", href: "https://example.invalid/", updatedAt: 2 };
   const events = [
     { seq: 1, at: 1, kind: "user", data: JSON.stringify({ inChat: true, text: "Add Thai subtitles." }) },
@@ -293,7 +293,7 @@ test("only a verified request in the owner's private conversation can show a res
   });
   const { device, box } = await setup(rpc, async (method): Promise<ValueMap> => {
     if (method === "state") return { key: "ok" };
-    if (method === "get") return { job, bot: "pol", owner: me, steps: 1, tokens: 5, state: "done", text: "Requested.", events };
+    if (method === "get") return { job, bot: "demos", owner: me, steps: 1, tokens: 5, state: "done", text: "Requested.", events };
     return { jobs: [], bots: [], memories: [], routines: [], items: [] };
   });
   const { commands } = device.model<DemosModel>("demos");
@@ -349,7 +349,7 @@ test("archive_transcribe receipt renders Transcript label, omits auto language p
   });
   const { device, box } = await setup(rpc, async (method): Promise<ValueMap> => {
     if (method === "state") return { key: "ok" };
-    if (method === "get") return { job, bot: "pol", owner: me, steps: 1, tokens: 5, state: "done", text: "Queued.", events };
+    if (method === "get") return { job, bot: "demos", owner: me, steps: 1, tokens: 5, state: "done", text: "Queued.", events };
     return { jobs: [], bots: [], memories: [], routines: [], items: [] };
   });
   const { commands } = device.model<DemosModel>("demos");
@@ -384,10 +384,10 @@ test("reopening demos renders SWR-cached escalated work rooms immediately while 
     if (method === "state") return { key: "ok" };
     if (method === "start") {
       started += 1;
-      return { job: `j_${started}`, bot: "pol", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
+      return { job: `j_${started}`, bot: "demos", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
     }
     if (method === "get") {
-      return { job: "j_1", bot: "pol", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
+      return { job: "j_1", bot: "demos", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
     }
     return { jobs: [], bots: [], memories: [], routines: [], items: [] };
   });
@@ -406,7 +406,7 @@ test("reopening demos renders SWR-cached escalated work rooms immediately while 
   root.layout.go("/demos");
   const { commands } = device.model<DemosModel>("demos");
   expect((await commands.saveBot.run({ id: "writer", name: "Writer" })).ok).toBe(true);
-  expect((await commands.configure.run({ bot: "pol" })).ok).toBe(true);
+  expect((await commands.configure.run({ bot: "demos" })).ok).toBe(true);
   await device.settle();
 
   const input = () => box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
@@ -419,17 +419,17 @@ test("reopening demos renders SWR-cached escalated work rooms immediately while 
     el.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
-  setDraft("Pol unsent draft");
+  setDraft("Demos unsent draft");
   expect(Object.keys(localStorage).some((k) => k.startsWith("demos.draft."))).toBe(true);
 
   expect((await commands.configure.run({ bot: "writer" })).ok).toBe(true);
   await vi.waitFor(() => expect(input()?.value).toBe(""));
   setDraft("Writer unsent draft");
 
-  expect((await commands.configure.run({ bot: "pol" })).ok).toBe(true);
-  await vi.waitFor(() => expect(input()?.value).toBe("Pol unsent draft"));
+  expect((await commands.configure.run({ bot: "demos" })).ok).toBe(true);
+  await vi.waitFor(() => expect(input()?.value).toBe("Demos unsent draft"));
 
   box.querySelector<HTMLFormElement>("form.dm-composer-wrap")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(input()?.value).toBe(""));
-  expect(Object.values(localStorage).some((v) => String(v).includes("Pol unsent draft"))).toBe(false);
+  expect(Object.values(localStorage).some((v) => String(v).includes("Demos unsent draft"))).toBe(false);
 });

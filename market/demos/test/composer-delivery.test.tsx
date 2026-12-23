@@ -52,7 +52,7 @@ test("lost mid-flight say receipt keeps composer clean, renders Checking deliver
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
-          return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
         }
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
@@ -61,7 +61,7 @@ test("lost mid-flight say receipt keeps composer clean, renders Checking deliver
             jobs: [
               {
                 job,
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 role: "general",
                 state: "done",
@@ -107,7 +107,7 @@ test("lost mid-flight say receipt keeps composer clean, renders Checking deliver
           const after = Number(input.after ?? 0);
           return {
             job,
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             role: "general",
             state: "done",
@@ -216,7 +216,7 @@ test("offline before send performs 0 wire calls, creates 0 server jobs or turns,
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
-          return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
         }
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
@@ -225,7 +225,7 @@ test("offline before send performs 0 wire calls, creates 0 server jobs or turns,
             jobs: [
               {
                 job,
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 role: "general",
                 state: "done",
@@ -241,7 +241,7 @@ test("offline before send performs 0 wire calls, creates 0 server jobs or turns,
         if (call === "get") {
           return {
             job,
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             role: "general",
             state: "done",
@@ -257,7 +257,7 @@ test("offline before send performs 0 wire calls, creates 0 server jobs or turns,
         if (call === "start") {
           if (failWireOffline) throw failure("offline", "agent/start: the host cannot be reached now", "agent", "start");
           startWireCalls += 1;
-          return { job: "dm_unexpected", bot: "pol", owner: ADA, role: "general", state: "done" };
+          return { job: "dm_unexpected", bot: "demos", owner: ADA, role: "general", state: "done" };
         }
         if (call === "say") {
           if (failWireOffline) throw failure("offline", "agent/say: the host cannot be reached now", "agent", "say");
@@ -336,7 +336,7 @@ test("repeated-text follow-up renders pending bubble in thread, transitions to M
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
-          return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
         }
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
@@ -345,7 +345,7 @@ test("repeated-text follow-up renders pending bubble in thread, transitions to M
             jobs: [
               {
                 job,
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 role: "general",
                 state: "done",
@@ -436,7 +436,7 @@ test("repeated-text follow-up renders pending bubble in thread, transitions to M
           const latestReply = committedTurns.at(-1)?.reply ?? "All green.";
           return {
             job,
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             role: "general",
             state: "done",

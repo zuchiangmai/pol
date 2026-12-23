@@ -164,10 +164,10 @@ function startDemos(options: StubOptions = {}) {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
-        if (call === "bot-home") return { bot: "pol", owner: ME, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+        if (call === "bot-home") return { bot: "demos", owner: ME, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
-        const bot = String(input.bot ?? "pol");
+        const bot = String(input.bot ?? "demos");
         const owner = bot === "city" ? CITY : ME;
         const row = channels.get(bot);
         if (call === "start") return { job: "room", bot, owner, role: "general", state: "done" };
@@ -247,7 +247,7 @@ function startDemos(options: StubOptions = {}) {
   return { device, calls, channels };
 }
 
-function connected(bot = "pol"): ValueMap {
+function connected(bot = "demos"): ValueMap {
   return {
     platform: "telegram",
     bot,
@@ -265,7 +265,7 @@ function connected(bot = "pol"): ValueMap {
 
 test("channel cursors page only the selected owner's connections and preserve unpaged reads", async () => {
   const { device, channels } = startDemos();
-  channels.set("pol", connected());
+  channels.set("demos", connected());
   channels.set("city", connected("city"));
   channels.set("writing", connected("writing"));
   try {
@@ -276,7 +276,7 @@ test("channel cursors page only the selected owner's connections and preserve un
     if (!all.ok || !first.ok || !first.data.nextCursor) throw new Error("Expected a second page");
     const second = await commands.channels.run({ scope: "self", limit: 1, cursor: first.data.nextCursor });
     if (!second.ok) throw new Error("Could not read the second page");
-    expect(all.data.channels.map((channel) => channel.bot).sort()).toEqual(["pol", "writing"]);
+    expect(all.data.channels.map((channel) => channel.bot).sort()).toEqual(["demos", "writing"]);
     expect(first.data.channels).toHaveLength(1);
     expect([...first.data.channels, ...second.data.channels]).toEqual(all.data.channels);
     expect(second.data.nextCursor).toBeUndefined();
@@ -300,18 +300,18 @@ test("Connect Apps hands off to the conversation, saves a private token, checks 
     expect(link.rel).toContain("noopener");
     expect(link.rel).toContain("noreferrer");
     expect(calls.filter((c) => c.call === "im-connect").map((c) => c.input)).toEqual([
-      expect.objectContaining({ platform: "telegram", bot: "pol", owner: ME, token: RAW_TOKEN }),
+      expect.objectContaining({ platform: "telegram", bot: "demos", owner: ME, token: RAW_TOKEN }),
     ]);
     expect(JSON.stringify(calls.filter((c) => c.call !== "im-connect"))).not.toContain(RAW_TOKEN);
     expect(JSON.stringify(model.sources.state.getSnapshot())).not.toContain(RAW_TOKEN);
     expect(box.innerHTML).not.toContain(RAW_TOKEN);
     expect(box.querySelector('input[type="password"]')).toBeNull();
     channels.set("city", { ...connected("city"), botUsername: "old_city_bot" });
-    channels.set("pol", connected());
+    channels.set("demos", connected());
     await click(claim, "Check Connection");
     await step(box, "prefs");
     const dialog = await openConnectApps(box);
-    const tile = await vi.waitFor(() => find(dialog, '[data-im-platform="telegram"] [data-bot="pol"]'));
+    const tile = await vi.waitFor(() => find(dialog, '[data-im-platform="telegram"] [data-bot="demos"]'));
     expect(tile.textContent).toContain("@pol_ada_bot");
     expect(tile.textContent).toContain("@alice");
     expect(button(tile, "Configure")).toBeDefined();
@@ -324,7 +324,7 @@ test("Connect Apps hands off to the conversation, saves a private token, checks 
     await vi.waitFor(() => expect(toggle().getAttribute("aria-checked")).toBe("false"));
     expect(calls.find((c) => c.call === "im-toggle")?.input).toMatchObject({
       platform: "telegram",
-      bot: "pol",
+      bot: "demos",
       owner: ME,
       enabled: false,
     });
@@ -336,7 +336,7 @@ test("Connect Apps hands off to the conversation, saves a private token, checks 
 test("a message stays in an editable review card until the owner confirms, and cancellation sends nothing", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos();
-  channels.set("pol", connected());
+  channels.set("demos", connected());
   try {
     const { box } = await mountDemos(device);
     const confirmations = () => calls.filter((c) => c.call === "im-confirm").map((c) => c.input);
@@ -353,7 +353,7 @@ test("a message stays in an editable review card until the owner confirms, and c
     expect(confirmations()).toEqual([]);
     await click(revised, "Send to Telegram");
     await vi.waitFor(() => expect(box.textContent).toContain("Message sent"));
-    expect(confirmations()).toMatchObject([{ bot: "pol", step: "send", ticket: "review-ticket", message: "Ready to share" }]);
+    expect(confirmations()).toMatchObject([{ bot: "demos", step: "send", ticket: "review-ticket", message: "Ready to share" }]);
     expect(calls.some((c) => c.call === "start" || c.call === "say")).toBe(false);
   } finally {
     device.dispose();
@@ -363,7 +363,7 @@ test("a message stays in an editable review card until the owner confirms, and c
 test("a connected bot opens settings, saves a reviewed preference and requires a second click to disconnect", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos();
-  channels.set("pol", connected());
+  channels.set("demos", connected());
   try {
     const { box, model } = await mountDemos(device);
     const confirmations = () => calls.filter((c) => c.call === "im-confirm").map((c) => c.input);
@@ -377,13 +377,13 @@ test("a connected bot opens settings, saves a reviewed preference and requires a
     expect(confirmations()).toEqual([]);
     await click(edit, "Save");
     await vi.waitFor(() => expect(box.textContent).toContain("Telegram settings saved"));
-    expect(confirmations()).toEqual([expect.objectContaining({ bot: "pol", step: "edit", ticket: "review-ticket", notify: "reply" })]);
+    expect(confirmations()).toEqual([expect.objectContaining({ bot: "demos", step: "edit", ticket: "review-ticket", notify: "reply" })]);
     await say(box, "Disconnect Telegram");
     const disconnect = await step(box, "disconnect");
     expect(confirmations()).toHaveLength(1);
     await click(disconnect, "Disconnect");
     await vi.waitFor(() => expect(box.textContent).toContain("Telegram disconnected"));
-    expect(confirmations().at(-1)).toMatchObject({ bot: "pol", step: "disconnect", ticket: "review-ticket" });
+    expect(confirmations().at(-1)).toMatchObject({ bot: "demos", step: "disconnect", ticket: "review-ticket" });
     expect(model.sources.state.getSnapshot().imChannels).toEqual([]);
   } finally {
     device.dispose();
@@ -435,7 +435,7 @@ test("personal setup for a coordinator suggests names, rotates a taken username 
     const claim = await step(box, "claim");
     expect(calls.find((c) => c.call === "im-connect")?.input).toMatchObject({
       platform: "telegram",
-      bot: "pol",
+      bot: "demos",
       owner: ME,
       mode: "managed",
       botLabel: "Garden Notes",
@@ -450,7 +450,7 @@ test("personal setup for a coordinator suggests names, rotates a taken username 
 test("an existing pending bot can resume setup and request a fresh claim", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos();
-  channels.set("pol", { ...connected(), status: "pending_claim", claimExpiresAt: Date.now() - 1000 });
+  channels.set("demos", { ...connected(), status: "pending_claim", claimExpiresAt: Date.now() - 1000 });
   try {
     const { box } = await mountDemos(device);
     const dialog = await openConnectApps(box);
@@ -458,7 +458,7 @@ test("an existing pending bot can resume setup and request a fresh claim", async
     const claim = await step(box, "claim");
     await click(claim, "Refresh Link");
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.call === "im-connect")?.input).toMatchObject({ mode: "reclaim", bot: "pol", owner: ME }),
+      expect(calls.find((c) => c.call === "im-connect")?.input).toMatchObject({ mode: "reclaim", bot: "demos", owner: ME }),
     );
     await vi.waitFor(() => expect(box.querySelector(`a[href="${CLAIM}"]`)).not.toBeNull());
   } finally {
@@ -474,7 +474,7 @@ test("older servers without im-list keep the rest of Demos usable and upstream e
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().mode).toBe("agent"));
     expect(model.sources.state.getSnapshot().imChannels).toEqual([]);
     expect(model.sources.state.getSnapshot().error).toBeUndefined();
-    const failed = await model.commands.connectChannel.run({ platform: "telegram", bot: "pol", token: RAW_TOKEN });
+    const failed = await model.commands.connectChannel.run({ platform: "telegram", bot: "demos", token: RAW_TOKEN });
     expect(failed.ok).toBe(false);
     if (!failed.ok) {
       expect(failed.error.messageKey).not.toContain(RAW_TOKEN);
@@ -542,17 +542,17 @@ test("safe HostLink errors appear in the secret form in English and zh-Hans", as
 test("the named personal bot owns the review and a bot name in the body never retargets it", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos();
-  channels.set("pol", connected());
+  channels.set("demos", connected());
   channels.set("writing", connected("writing"));
   try {
     const { model, box } = await mountDemos(device);
     const saved = await model.commands.saveBot.run({ id: "writing", name: "小满" });
     expect(saved.ok).toBe(true);
-    await model.commands.configure.run({ bot: "pol", mainBot: "pol" });
-    await vi.waitFor(() => expect(find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input").placeholder).toContain("Pol"));
-    await say(box, "用小满的 Telegram 发消息：Pol，明天见。");
+    await model.commands.configure.run({ bot: "demos", mainBot: "demos" });
+    await vi.waitFor(() => expect(find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input").placeholder).toContain("Demos"));
+    await say(box, "用小满的 Telegram 发消息：Demos，明天见。");
     const review = await step(box, "send");
-    expect(find<HTMLTextAreaElement>(review, '[data-card="form"] textarea').value).toBe("Pol，明天见。");
+    expect(find<HTMLTextAreaElement>(review, '[data-card="form"] textarea').value).toBe("Demos，明天见。");
     expect(calls.filter((c) => c.call === "im-guide").at(-1)?.input.bot).toBe("writing");
     expect(calls.filter((c) => c.call === "im-confirm")).toEqual([]);
   } finally {
@@ -563,7 +563,7 @@ test("the named personal bot owns the review and a bot name in the body never re
 async function openSecondary(device: ReturnType<typeof start>) {
   const { model, box } = await mountDemos(device);
   await model.commands.saveBot.run({ id: "writing", name: "Iris" });
-  await model.commands.configure.run({ bot: "writing", mainBot: "pol" });
+  await model.commands.configure.run({ bot: "writing", mainBot: "demos" });
   const composer = () => find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input");
   await vi.waitFor(() => expect(composer().placeholder).toContain("Iris"));
   return { model, box, composer };
@@ -592,7 +592,7 @@ test("connecting a secondary Bot opens setup in the main chat for that Bot", asy
     const { box, composer } = await openSecondary(device);
     await submit(box, "连接 Telegram");
     expect((await step(box, "mode")).textContent).toContain("Iris");
-    expect(composer().placeholder).toContain("Pol");
+    expect(composer().placeholder).toContain("Demos");
     expect(calls.some((c) => c.call === "start")).toBe(false);
   } finally {
     device.dispose();
@@ -612,7 +612,7 @@ test("a failed Telegram lookup keeps the secondary Bot's draft for retry", async
     options.guideError = false;
     find<HTMLButtonElement>(box, "button.dm-send-btn").click();
     expect((await step(box, "mode")).textContent).toContain("Iris");
-    expect(composer().placeholder).toContain("Pol");
+    expect(composer().placeholder).toContain("Demos");
     expect(calls.some((c) => c.call === "start")).toBe(false);
   } finally {
     device.dispose();
@@ -637,13 +637,13 @@ test.each(["Bot", "account"])("a late Telegram setup response cannot redirect a 
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().me).toBe("did:zu:bee"));
     }
     await model.commands.saveBot.run({ id: "other", name: "Nova" });
-    await model.commands.configure.run({ bot: "other", mainBot: "pol" });
+    await model.commands.configure.run({ bot: "other", mainBot: "demos" });
     await vi.waitFor(() => expect(composer().placeholder).toContain("Nova"));
     release();
     await device.settle();
     expect(composer().placeholder).toContain("Nova");
-    await model.commands.configure.run({ bot: "pol", mainBot: "pol" });
-    await vi.waitFor(() => expect(composer().placeholder).toContain("Pol"));
+    await model.commands.configure.run({ bot: "demos", mainBot: "demos" });
+    await vi.waitFor(() => expect(composer().placeholder).toContain("Demos"));
     expect(box.querySelector(".dm-tg-chat")).toBeNull();
   } finally {
     release();
@@ -654,9 +654,9 @@ test.each(["Bot", "account"])("a late Telegram setup response cannot redirect a 
 async function leaveAndReturn(box: HTMLElement, model: DemosModel) {
   for (const [bot, name] of [
     ["writing", "Iris"],
-    ["pol", "Pol"],
+    ["demos", "Demos"],
   ] as const) {
-    await model.commands.configure.run({ bot, mainBot: "pol" });
+    await model.commands.configure.run({ bot, mainBot: "demos" });
     await vi.waitFor(() => expect(find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input").placeholder).toContain(name));
   }
 }
@@ -664,12 +664,12 @@ async function leaveAndReturn(box: HTMLElement, model: DemosModel) {
 test("a Telegram review keeps edits across bot switches and requests a fresh review before retrying a failed send", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos({ failFirstReview: true });
-  channels.set("pol", connected());
+  channels.set("demos", connected());
   try {
     const { model, box } = await mountDemos(device);
     await model.commands.saveBot.run({ id: "writing", name: "Iris" });
-    await model.commands.configure.run({ bot: "pol", mainBot: "pol" });
-    await vi.waitFor(() => expect(find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input").placeholder).toContain("Pol"));
+    await model.commands.configure.run({ bot: "demos", mainBot: "demos" });
+    await vi.waitFor(() => expect(find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input").placeholder).toContain("Demos"));
     await say(box, "Send Telegram: First draft");
     const input = () => find<HTMLTextAreaElement>(box, '[data-im-step="send"] textarea');
     const confirmations = () => calls.filter((c) => c.call === "im-confirm").map((c) => c.input);
@@ -688,8 +688,8 @@ test("a Telegram review keeps edits across bot switches and requests a fresh rev
     await click(box, "Send to Telegram");
     await vi.waitFor(() => expect(box.textContent).toContain("Message sent"));
     expect(confirmations()).toMatchObject([
-      { bot: "pol", message: "Edited draft", ticket: "review-1" },
-      { bot: "pol", message: "Edited draft", ticket: "review-2" },
+      { bot: "demos", message: "Edited draft", ticket: "review-1" },
+      { bot: "demos", message: "Edited draft", ticket: "review-2" },
     ]);
     await say(box, "Send Telegram: Another draft");
     await step(box, "send");
@@ -703,12 +703,12 @@ test("a Telegram review keeps edits across bot switches and requests a fresh rev
 test("a Telegram settings review preserves all local changes across bot switches and a failed save", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos({ failFirstReview: true });
-  channels.set("pol", connected());
+  channels.set("demos", connected());
   try {
     const { model, box } = await mountDemos(device);
     await model.commands.saveBot.run({ id: "writing", name: "Iris" });
-    await model.commands.configure.run({ bot: "pol", mainBot: "pol" });
-    await vi.waitFor(() => expect(find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input").placeholder).toContain("Pol"));
+    await model.commands.configure.run({ bot: "demos", mainBot: "demos" });
+    await vi.waitFor(() => expect(find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input").placeholder).toContain("Demos"));
     await click(await openConnectApps(box), "Configure");
     const edit = await step(box, "edit");
     const select = () => find<HTMLSelectElement>(box, '[data-im-step="edit"] select');
@@ -725,7 +725,7 @@ test("a Telegram settings review preserves all local changes across bot switches
     await click(await step(box, "edit"), "Save");
     await vi.waitFor(() => expect(box.textContent).toContain("Telegram settings saved"));
     expect(calls.filter((c) => c.call === "im-confirm").at(-1)?.input).toMatchObject({
-      bot: "pol",
+      bot: "demos",
       ticket: "review-2",
       notify: "all",
       inlineApproval: false,
@@ -739,13 +739,13 @@ test("a Telegram settings review preserves all local changes across bot switches
 test("a retried Telegram review cannot silently switch recipients", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos({ failFirstReview: true });
-  channels.set("pol", connected());
+  channels.set("demos", connected());
   try {
     const { box } = await mountDemos(device);
     await say(box, "Send Telegram: Read later");
     await click(await step(box, "send"), "Send to Telegram");
     await vi.waitFor(() => button(box, "Try Again"));
-    channels.set("pol", { ...connected(), linkedAccountLabel: "@elsewhere" });
+    channels.set("demos", { ...connected(), linkedAccountLabel: "@elsewhere" });
     await click(box, "Try Again");
     await vi.waitFor(() => expect(find(box, '[data-im-step="send"] [role="alert"]').textContent).toContain("Couldn’t refresh Telegram"));
     const review = await step(box, "send");
@@ -785,7 +785,7 @@ test("@Telegram keeps the request unsent through pairing and opens a review only
     setInputValue(secret, RAW_TOKEN);
     await click(box, "Save Token");
     const claim = await step(box, "claim");
-    channels.set("pol", connected());
+    channels.set("demos", connected());
     await click(claim, "Check Connection");
     await step(box, "prefs");
     expect(input.value).toBe("@Telegram Meeting at noon");

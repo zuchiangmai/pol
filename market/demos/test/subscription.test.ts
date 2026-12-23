@@ -89,13 +89,13 @@ async function setup() {
   return { device, stream, model, streams, delays, list, get, approve, say, active: () => model.sources.state.getSnapshot().active };
 }
 
-const frame: Snapshot = { job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", events: [] };
+const frame: Snapshot = { job: "1", owner, bot: "demos", steps: 1, tokens: 10, state: "running", events: [] };
 const user = { seq: 1, at: 1, kind: "user", data: '{"text":"Read this"}' };
 const reply = { seq: 2, at: 2, kind: "assistant", data: '{"text":"Ready"}' };
 
 test("a short reply is visible only after commit and stays single across a missed result and duplicate frames", async () => {
   const { model, active, stream } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   const prompt = { ...user, data: '{"text":"Read this","replyMode":"messages"}' };
   const call = { seq: 2, at: 2, kind: "tool_call", data: '{"callId":"c","tool":"pol_message_user","input":{"message":"private"}}' };
@@ -125,7 +125,7 @@ test("a short reply is visible only after commit and stays single across a misse
 
 test("a gap keeps the accepted view and reopens from its cursor before showing a decision", async () => {
   const { device, model, active, stream, streams, delays } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user], draftText: "Reading" });
   const pending = { callId: "review", tool: "ask_owner", input: '{"prompt":"Proceed?"}' };
@@ -156,7 +156,7 @@ test("a gap keeps the accepted view and reopens from its cursor before showing a
 
 test("a late approval receipt does not reopen an already completed stream", async () => {
   const { model, active, stream, streams, approve } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   const pending = { callId: "review", tool: "ask_owner", input: '{"prompt":"Proceed?"}' };
   const review = { seq: 2, at: 2, kind: "approval_req", data: JSON.stringify(pending) };
@@ -175,7 +175,7 @@ test("a late approval receipt does not reopen an already completed stream", asyn
 
 test("only a newly queued turn reopens the stream when a send receipt arrives after completion", async () => {
   const { model, active, stream, streams, say } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user] });
   say.mockImplementationOnce(async (job) => {
@@ -200,7 +200,7 @@ test("only a newly queued turn reopens the stream when a send receipt arrives af
 
 test("replayed events cannot roll a live draft back or end a newer turn", async () => {
   const { model, stream, active } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user, reply], draftText: "New draft" });
   const accepted = active();
@@ -214,7 +214,7 @@ test("replayed events cannot roll a live draft back or end a newer turn", async 
 
 test("read checkpoints from the active stream and drop withdrawn content on the next frame", async () => {
   const { model, stream, active, device } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   const checkpoints = [{ seq: 1, label: "Review", createdAt: 1, bytes: 20 }];
   await first.next({
@@ -239,7 +239,7 @@ test("read checkpoints from the active stream and drop withdrawn content on the 
 
 test("one job stream carries drafts, resumes from the accepted cursor and detaches on completion without reads", async () => {
   const { device, model, active, stream, streams, delays } = await setup();
-  expect((await model.commands.dispatch.run({ ask: "Read this", bot: "pol" })).ok).toBe(true);
+  expect((await model.commands.dispatch.run({ ask: "Read this", bot: "demos" })).ok).toBe(true);
   const first = await stream(0);
   expect(first.after).toBe(0);
   await first.next({ ...frame, events: [user], draftText: "Re" });
@@ -269,7 +269,7 @@ test("one job stream carries drafts, resumes from the accepted cursor and detach
 
 test.each(["wake", "refresh"])("a single response from an older host stays idle until %s resumes its cursor", async (action) => {
   const { model, stream, streams, delays, active } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user] });
   first.end();
@@ -287,7 +287,7 @@ test.each(["wake", "refresh"])("a single response from an older host stays idle 
 
 test.each(["get", "watch"])("a newer completion from %s wins when opening a running task", async (source) => {
   const { model, active, stream, get } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user], draftText: "Re" });
   const done = { ...frame, state: "done", text: "Ready" } as const;
@@ -308,7 +308,7 @@ test.each(["get", "watch"])("a newer completion from %s wins when opening a runn
 
 test("opening a waiting approval accepts a newer completion without restarting on duplicate or older snapshots", async () => {
   const { model, active, stream, streams, get } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   const pending = { callId: "scope", tool: "ask_owner", input: '{"prompt":"Proceed?"}' };
   const review = { seq: 2, at: 2, kind: "approval_req", data: JSON.stringify(pending) };
@@ -334,7 +334,7 @@ test("opening a waiting approval accepts a newer completion without restarting o
 
 test("a one-shot read cannot move a live stream past a missing event", async () => {
   const { model, stream, active, get, streams } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user], draftText: "Reading" });
   get.mockResolvedValueOnce({ ...frame, events: [user, { ...reply, seq: 3 }], text: "Incomplete", state: "done" });
@@ -349,7 +349,7 @@ test("a one-shot read cannot move a live stream past a missing event", async () 
 
 test("opening a live chat fetches just the missing entries and keeps its stream", async () => {
   const { device, model, active, stream, streams, get } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user] });
   const earlier = active()?.events[0];
@@ -367,7 +367,7 @@ test("opening a live chat fetches just the missing entries and keeps its stream"
 
 test("opening a routine still revalidates the complete record", async () => {
   const { device, model, stream, get } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   const routine = { seq: 2, at: 2, kind: "routine", data: "{}" };
   await first.next({ ...frame, events: [user, routine] });
@@ -379,7 +379,7 @@ test("opening a routine still revalidates the complete record", async () => {
 
 test.each(["steer", "done"])("a queued follow-up survives %s arriving on the previous stream", async (firstEvent) => {
   const { model, active, stream, streams, say } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user] });
   say.mockResolvedValueOnce({ job: "1", state: "queued" });
@@ -407,13 +407,13 @@ test.each(["steer", "done"])("a queued follow-up survives %s arriving on the pre
 
 test("a delayed history response cannot restart a job completed by its stream", async () => {
   const { device, model, list, stream, streams, active } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user] });
   list.mockImplementationOnce(async () => {
     await first.next({ ...frame, events: [reply], state: "done", text: "Ready" });
     return {
-      jobs: [{ job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", ask: "Read this", createdAt: 1, updatedAt: 2 }],
+      jobs: [{ job: "1", owner, bot: "demos", steps: 1, tokens: 10, state: "running", ask: "Read this", createdAt: 1, updatedAt: 2 }],
     };
   });
   model.wake?.();
@@ -425,7 +425,7 @@ test("a delayed history response cannot restart a job completed by its stream", 
 
 test("stopping a private job rejects late drafts and accepts the confirmed stop at its cursor", async () => {
   const { model, stream, active } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user], draftText: "Re" });
   expect((await model.commands.stop.run({ job: "1" })).ok).toBe(true);
@@ -443,7 +443,7 @@ test("stopping a private job rejects late drafts and accepts the confirmed stop 
 
 test("a stream with the wrong owner is refused before gap recovery without saving a private reply", async () => {
   const { model, stream, active, delays, streams } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, owner: "did:zu:other", state: "done", text: "Private", events: [reply] });
   expect(first.closed).toBe(true);
@@ -455,7 +455,7 @@ test("a stream with the wrong owner is refused before gap recovery without savin
 
 test.each(["account change", "role revocation"])("%s discards in-flight snapshots and cancels the subscription", async (change) => {
   const { device, model, stream, active } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const stale = await stream(0);
   if (change === "account change") device.as("did:zu:other", ["coordinator"]);
   else device.as(owner, []);
@@ -468,7 +468,7 @@ test.each(["account change", "role revocation"])("%s discards in-flight snapshot
 test("identical messages share one live stream and reconnect from the last confirmation", async () => {
   const { device, model, active, stream, streams } = await setup();
   const inMemoryEvents = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === "1")?.events;
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   expect(active()?.events).toEqual([]);
   expect(inMemoryEvents() ?? []).toEqual([]);
@@ -498,15 +498,15 @@ test("identical messages share one live stream and reconnect from the last confi
 
 test("a completed conversation receives a late delegated answer off screen and retries a failed read without switching chats", async () => {
   const { model, stream, list, get, device, active } = await setup();
-  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, state: "done", text: "Ready", events: [user, reply] });
   expect(first.closed).toBe(true);
-  await model.commands.dispatch.run({ ask: "Another question", bot: "pol", continueBot: false });
+  await model.commands.dispatch.run({ ask: "Another question", bot: "demos", continueBot: false });
   await stream(1);
   expect(active()?.job).toBe("2");
   const answer = { seq: 3, at: 3, kind: "assistant", data: '{"text":"Review complete"}' };
-  const job = { job: "1", owner, bot: "pol", steps: 2, tokens: 20, state: "done", ask: "Read this", createdAt: 1, updatedAt: 3 };
+  const job = { job: "1", owner, bot: "demos", steps: 2, tokens: 20, state: "done", ask: "Read this", createdAt: 1, updatedAt: 3 };
   list.mockResolvedValue({ jobs: [job, { ...job, job: "private", owner: "did:zu:someone" }] });
   get.mockRejectedValueOnce(failure("offline")).mockResolvedValue({
     ...frame,

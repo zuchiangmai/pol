@@ -25,7 +25,7 @@ function memory(bot: string, text: string, id = "style") {
 function task(state: string, eventData = '{"tool":"write","memorySynced":true,"result":{"output":"ok"}}') {
   return {
     job: "job",
-    bot: "pol",
+    bot: "demos",
     owner: me,
     role: "general",
     state,
@@ -77,7 +77,7 @@ function agent(extra: FakeService): FakeService {
 
 test("equal memory IDs stay separate across Bots, deletion, service disconnect and account switch, with zero ctx.data writes", async () => {
   const app = await setup(agent(async () => ({})));
-  await app.commands.saveMemory.run({ bot: "pol", id: "style", text: "Short headings" });
+  await app.commands.saveMemory.run({ bot: "demos", id: "style", text: "Short headings" });
   await app.commands.saveMemory.run({ bot: "content", id: "style", text: "Use full names" });
   expect(app.texts()).toEqual(["Short headings", "Use full names"]);
   expect(await app.rows()).toEqual([]);
@@ -110,7 +110,7 @@ test("a background edit is visible on first open, reopening a finished chat and 
   }
   text = "A second Bot";
   expect(await app.commands.memories.run({ bot: "content" })).toMatchObject({ data: { memories: [{ bot: "content", text }] } });
-  expect(app.state().activeBot.id).toBe("pol");
+  expect(app.state().activeBot.id).toBe("demos");
   expect(app.texts()).toEqual(["A second Bot", "Second edit"]);
   expect(await app.rows()).toEqual([]);
   app.device.dispose();
@@ -121,8 +121,8 @@ test("a memory result updates a running chat before the final reply", async () =
   let gets = 0;
   const app = await setup(
     agent(async (call) => {
-      if (call === "memory-list") return { memories: gets ? [memory("pol", "Short headings")] : [] };
-      if (call === "start") return { job: "job", bot: "pol", owner: me, role: "general", state: "running" };
+      if (call === "memory-list") return { memories: gets ? [memory("demos", "Short headings")] : [] };
+      if (call === "start") return { job: "job", bot: "demos", owner: me, role: "general", state: "running" };
       if (call === "get") {
         if (++gets === 1) return task("running");
         await finish.promise;
@@ -143,7 +143,7 @@ test("a memory result updates a running chat before the final reply", async () =
 
 test("in-session local-only offline memory survives the first successful sync and can still be forgotten", async () => {
   const app = await setup();
-  await app.commands.saveMemory.run({ bot: "pol", id: "mem_0123456789", text: "Offline note" });
+  await app.commands.saveMemory.run({ bot: "demos", id: "mem_0123456789", text: "Offline note" });
   expect(app.texts()).toEqual(["Offline note"]);
   expect(await app.rows()).toEqual([]);
   app.device.serve(
@@ -161,8 +161,8 @@ test("in-session local-only offline memory survives the first successful sync an
 
 test("remote deletion clears synced memory in session, while failed reads and local-only notes survive", async () => {
   const app = await setup();
-  await app.commands.saveMemory.run({ bot: "pol", id: "local", text: "Offline note" });
-  let remote: ValueMap[] | undefined = [memory("pol", "Updated note", "old")];
+  await app.commands.saveMemory.run({ bot: "demos", id: "local", text: "Offline note" });
+  let remote: ValueMap[] | undefined = [memory("demos", "Updated note", "old")];
   app.device.serve(
     "agent",
     agent(async (call) => {
@@ -195,7 +195,7 @@ test.each(["save", "delete", "refresh"])("a delayed memory list cannot undo a ne
         delayed = true;
         return stale.promise;
       }
-      return { memories: [memory("pol", delayed ? "New" : "Before")] };
+      return { memories: [memory("demos", delayed ? "New" : "Before")] };
     }),
   );
   await vi.waitFor(() => expect(app.texts()).toEqual(["Before"]));
@@ -206,7 +206,7 @@ test.each(["save", "delete", "refresh"])("a delayed memory list cannot undo a ne
   if (action === "save") await app.commands.saveMemory.run({ id: "style", text: "New" });
   if (action === "delete") await app.commands.deleteMemory.run({ id: "style" });
   if (action === "refresh") await app.commands.configure.run({ refresh: true });
-  stale.resolve({ memories: [memory("pol", "Before")] });
+  stale.resolve({ memories: [memory("demos", "Before")] });
   await pending;
   const expected = action === "delete" ? [] : ["New"];
   expect(app.texts()).toEqual(expected);
@@ -219,8 +219,8 @@ test("legacy ctx.data memory rows are ignored on startup without moving into an 
     {
       ...demos,
       apply(ctx: DemosCtx) {
-        void ctx.data.write(type, "old", memory("pol", "Legacy note", "old"));
-        void ctx.data.write(type, "shared", { ...memory("pol", "Shared", "shared"), owner: city });
+        void ctx.data.write(type, "old", memory("demos", "Legacy note", "old"));
+        void ctx.data.write(type, "shared", { ...memory("demos", "Shared", "shared"), owner: city });
         demos.apply(ctx);
       },
     },
@@ -233,7 +233,7 @@ test("legacy ctx.data memory rows are ignored on startup without moving into an 
 });
 
 test("memory provenance updates on reclassification even without a change to the text or timestamp", async () => {
-  let record = { ...memory("pol", "Use short headings"), kind: "general", origin: "agent" };
+  let record = { ...memory("demos", "Use short headings"), kind: "general", origin: "agent" };
   const app = await setup(agent(async (call) => (call === "memory-list" ? { memories: [record] } : {})));
   try {
     expect(await app.commands.memories.run({})).toMatchObject({ data: { memories: [record] } });
@@ -251,14 +251,14 @@ test("the caller selects a category while the server decides the source", async 
   const app = await setup(async (call, args) => {
     if (call === "memory-save") {
       saves.push(args);
-      return { memory: { ...memory("pol", "Check sources"), kind: "project", origin: "owner" } };
+      return { memory: { ...memory("demos", "Check sources"), kind: "project", origin: "owner" } };
     }
     return agent(async () => ({}))(call, args);
   });
   try {
-    const result = await app.commands.saveMemory.run({ bot: "pol", kind: "project", text: "Check sources" });
+    const result = await app.commands.saveMemory.run({ bot: "demos", kind: "project", text: "Check sources" });
     expect(result).toMatchObject({ ok: true, data: { memory: { kind: "project", origin: "owner" } } });
-    expect(saves).toMatchObject([{ owner: me, bot: "pol", kind: "project", text: "Check sources" }]);
+    expect(saves).toMatchObject([{ owner: me, bot: "demos", kind: "project", text: "Check sources" }]);
     expect(saves[0]).not.toHaveProperty("origin");
   } finally {
     app.device.dispose();
@@ -266,7 +266,7 @@ test("the caller selects a category while the server decides the source", async 
 });
 
 test("only a confirmed article opening can replace a matching Bot's previous choice", async () => {
-  const first = { ...memory("pol", "Open with the main idea.", "first"), topic: "Article opening", kind: "article", origin: "owner" };
+  const first = { ...memory("demos", "Open with the main idea.", "first"), topic: "Article opening", kind: "article", origin: "owner" };
   const { device, commands, state, rows } = await setup(async (call, args) => {
     if (call === "memory-list") return { memories: [{ ...first, bot: String(args.bot) }] };
     if (call === "memory-save")
@@ -275,10 +275,10 @@ test("only a confirmed article opening can replace a matching Bot's previous cho
   });
   try {
     await commands.memories.run({ bot: "content" });
-    await commands.memories.run({ bot: "pol" });
-    const invalid = await commands.saveMemory.run({ bot: "pol", kind: "article", text: "Choose an unrelated opening." });
+    await commands.memories.run({ bot: "demos" });
+    const invalid = await commands.saveMemory.run({ bot: "demos", kind: "article", text: "Choose an unrelated opening." });
     expect(invalid).toMatchObject({ ok: false, error: { field: "text", code: "invalid" } });
-    const result = await commands.saveMemory.run({ bot: "pol", kind: "article", text: "Open with a question." });
+    const result = await commands.saveMemory.run({ bot: "demos", kind: "article", text: "Open with a question." });
     expect(result).toMatchObject({ ok: true, data: { memory: { id: "second", kind: "article", origin: "owner" } } });
     expect(
       state()
@@ -287,9 +287,9 @@ test("only a confirmed article opening can replace a matching Bot's previous cho
     ).toEqual(["first", "second"]);
     device.serve("agent", undefined);
     await device.settle();
-    expect((await commands.deleteMemory.run({ bot: "pol", id: "second" })).ok).toBe(false);
-    expect((await commands.saveMemory.run({ bot: "pol", kind: "article", text: first.text })).ok).toBe(false);
-    expect((await commands.saveMemory.run({ bot: "pol", id: " second ", text: "An offline edit." })).ok).toBe(false);
+    expect((await commands.deleteMemory.run({ bot: "demos", id: "second" })).ok).toBe(false);
+    expect((await commands.saveMemory.run({ bot: "demos", kind: "article", text: first.text })).ok).toBe(false);
+    expect((await commands.saveMemory.run({ bot: "demos", id: " second ", text: "An offline edit." })).ok).toBe(false);
     expect(state().memories).toContainEqual({ ...first, id: "second", text: "Open with a question." });
     expect(state().memories).toContainEqual({ ...first, bot: "content" });
     expect(await rows()).toEqual([]);
@@ -313,7 +313,7 @@ test.each(["profile", "project"])(
   "learned %s observations stay out of offline storage and require the owner’s server for changes",
   async (kind) => {
     const item = {
-      ...memory("pol", "Reviews in the morning", "obs_abc"),
+      ...memory("demos", "Reviews in the morning", "obs_abc"),
       topic: kind === "profile" ? "Work habits" : "Book club",
       kind,
       origin: "agent",
@@ -328,11 +328,11 @@ test.each(["profile", "project"])(
       await app.commands.memories.run({});
       expect(app.texts()).toEqual([item.text]);
       const text = "Reviews in the evening";
-      expect(await app.commands.saveMemory.run({ bot: "pol", id: item.id, text })).toMatchObject({
+      expect(await app.commands.saveMemory.run({ bot: "demos", id: item.id, text })).toMatchObject({
         ok: true,
         data: { memory: { id: item.id, origin: "owner", text } },
       });
-      expect((await app.commands.deleteMemory.run({ bot: "pol", id: item.id })).ok).toBe(false);
+      expect((await app.commands.deleteMemory.run({ bot: "demos", id: item.id })).ok).toBe(false);
       expect(app.texts()).toEqual([text]);
       expect(await app.rows()).toEqual([]);
     } finally {
@@ -341,8 +341,8 @@ test.each(["profile", "project"])(
     const offline = await setup();
     try {
       expect(offline.texts()).toEqual([]);
-      expect((await offline.commands.saveMemory.run({ bot: "pol", id: " obs_abc ", text: "Offline edit" })).ok).toBe(false);
-      expect((await offline.commands.deleteMemory.run({ bot: "pol", id: item.id })).ok).toBe(false);
+      expect((await offline.commands.saveMemory.run({ bot: "demos", id: " obs_abc ", text: "Offline edit" })).ok).toBe(false);
+      expect((await offline.commands.deleteMemory.run({ bot: "demos", id: item.id })).ok).toBe(false);
       expect(offline.texts()).toEqual([]);
     } finally {
       offline.device.dispose();

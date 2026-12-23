@@ -48,23 +48,7 @@ export interface TurnContext {
   readonly collaborators?: string;
   readonly interactionContext?: string;
   readonly articleStyles?: readonly string[];
-  readonly projectContext?: string;
 }
-
-const project = s.object({
-  id: s.text(24),
-  title: s.text(160),
-  brief: s.optional(s.string(1200)),
-  tasks: s.array({ is: (_): _ is unknown => true }, 4),
-});
-const progress = s.object({
-  job: s.text(240),
-  state: s.text(48),
-  completedSteps: s.optional(s.int()),
-  totalSteps: s.optional(s.int()),
-  event: s.optional(s.string(128)),
-  draft: s.string(160),
-});
 
 export function isRetiredGroupRoundClientId(clientId?: string): boolean {
   return Boolean(clientId?.startsWith("dmr_"));
@@ -127,40 +111,20 @@ export function cardContext(raw: string | undefined, bot: string | undefined, jo
 
 export function turnContext(
   input: TurnContext | undefined,
-  id: string | undefined,
   feedback?: string,
   assistant?: string,
   plugins?: readonly string[],
-) {
+): TurnContext {
   if (input?.replyMode !== undefined && input.replyMode !== "messages" && input.replyMode !== "chat")
     throw new SvcFailure("bad", "Choose chat or messages.");
   const styles = input?.articleStyles;
   if (styles && !articleStyles.is(styles)) throw new SvcFailure("bad", "Choose a supported writing style.");
-  const raw = input?.projectContext;
   const bots = selectedAssistants(input?.collaborators, assistant);
   const apps = selectedApplications(input?.selectedApps, assistant, plugins);
-  const choices: TurnContext = {
+  return {
     ...(apps.length ? { selectedApps: apps } : {}),
     ...(bots.length ? { collaborators: JSON.stringify(bots) } : {}),
     ...(styles?.length ? { articleStyles: [...new Set(styles)] } : {}),
     ...(feedback ? { interactionContext: feedback } : {}),
   };
-  if (raw === undefined) return choices;
-  const invalid = () => new SvcFailure("bad", "Refresh the selected project.");
-  if (!id || Buffer.byteLength(raw) > 4096) throw invalid();
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw invalid();
-  }
-  if (!project.is(value) || value.id !== id) throw invalid();
-  const tasks = value.tasks.map((item) => {
-    if (item === "unknown") return item;
-    if (!progress.is(item)) throw invalid();
-    const { job, state, completedSteps, totalSteps, event, draft } = item;
-    return { job, state, completedSteps, totalSteps, event, draft };
-  });
-  const { title, brief } = value;
-  return { ...choices, projectContext: JSON.stringify({ title, brief, tasks }) };
 }

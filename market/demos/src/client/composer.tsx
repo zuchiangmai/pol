@@ -63,7 +63,6 @@ interface HomeComposerProps {
   readonly answer: DemosFace["answer"];
   readonly steer: DemosFace["steer"];
   readonly toggleDrafts?: ToggleDrafts;
-  readonly learning?: DemosFace["learning"];
   readonly resume: DemosFace["resume"];
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
@@ -96,7 +95,6 @@ export function HomeComposer({
   answer,
   steer,
   toggleDrafts,
-  learning,
   resume,
   stop,
   toast,

@@ -368,7 +368,7 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
 
   test("guide offers personal mode, secret input and new username candidates without calling Telegram or the model", async () => {
     const h = await makeHarness();
-    const bot = "pol";
+    const bot = "demos";
     try {
       await expect(guide(h, { bot, text: "Connect Telegram" })).resolves.toMatchObject({ step: "mode", bot });
       await expect(guide(h, { bot, step: "mode", text: "Existing bot" })).resolves.toMatchObject({ step: "token", card: "secret_input" });

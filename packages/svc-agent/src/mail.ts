@@ -34,8 +34,8 @@ export function createMail(host: WorkHost, work: CityWorkService) {
     if (!roster?.main) return;
     const profile = (id: string) => {
       const entry = roster.bots.find((item) => item.id === id);
-      if (entry?.removed || (!entry && id !== "pol")) return;
-      return { id, name: entry?.name ?? "Pol", prompt: entry?.prompt ?? "" };
+      if (entry?.removed || (!entry && id !== "demos")) return;
+      return { id, name: entry?.name ?? "Demos", prompt: entry?.prompt ?? "" };
     };
     const main = profile(roster.main);
     const assigned = bot ? profile(bot) : main;
@@ -125,7 +125,7 @@ export function createMail(host: WorkHost, work: CityWorkService) {
     host.check(owner);
     const prompt = JSON.stringify({ kind: m.kind, request: m.text });
     if (prompt.length > host.maxChars()) throw new SvcFailure("big", "The request is too long.");
-    const profile = JSON.stringify({ name: selected?.name ?? "Pol", role: selected?.prompt ?? "" });
+    const profile = JSON.stringify({ name: selected?.name ?? "Demos", role: selected?.prompt ?? "" });
     const { job } = store.createJob({
       city,
       owner,
@@ -356,7 +356,7 @@ export function createMail(host: WorkHost, work: CityWorkService) {
     const roster = parseAssistantRoster(store.rosters.read({ city, owner }).state);
     if (!roster) throw denied();
     const team = roster.bots.filter((b) => !b.removed && b.id !== job.bot).map(({ id, name }) => ({ id, name }));
-    if (job.bot !== "pol" && !roster.bots.some((b) => b.id === "pol")) team.push({ id: "pol", name: "Pol" });
+    if (job.bot !== "demos" && !roster.bots.some((b) => b.id === "demos")) team.push({ id: "demos", name: "Demos" });
     if (input.action === "team") return team;
     if (input.action !== "draft" || (input.bot !== undefined && (input.to !== undefined || !team.some((b) => b.id === input.bot))))
       throw invalid();

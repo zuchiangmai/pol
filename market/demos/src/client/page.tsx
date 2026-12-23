@@ -27,7 +27,7 @@ import { BotAvatarStack } from "./mention-capsule.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { botTitleOf, type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import type { DemosShortcutHandlers } from "./shortcuts.ts";
-import { draftFor, draftOwner, personalLearning } from "./store.ts";
+import { draftFor, draftOwner } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
 import { Versions } from "./versions.tsx";
 import { renderInlineBotHandoffCards, useDemosHandoffs, useWorkPanel, WorkRoomStage } from "./work.tsx";
@@ -96,7 +96,6 @@ function Workspace(props: DemosProps): ReactNode {
   const cityName = props.useCity((city) => (city.loaded && city.did === snap.city ? city.name.trim() : ""));
 
   const state = useStore((s) => s);
-  const learning = personalLearning(snap);
   const owner = draftOwner(snap);
   const ui = { ...state, ...draftFor(state, owner) };
   const uiActions = actions;
@@ -152,7 +151,6 @@ function Workspace(props: DemosProps): ReactNode {
       void configure({ refresh: true });
   }, [ready, snap, signedIn, configure]);
 
-  const switching = useRef<{ bot: string; id: string } | null>(null);
   const { composerInputRef } = lifecycle;
   const [hiddenRoutineTips, setHiddenRoutineTips] = useState<ReadonlySet<string>>(() => new Set());
   const prefilled = useRef<string | null>(null);
@@ -168,32 +166,10 @@ function Workspace(props: DemosProps): ReactNode {
           },
           hide: () => setHiddenRoutineTips((previous) => new Set(previous).add(snap.activeBot.id)),
         };
-  const switchProject = async (id: string) => {
-    if (!props.learning || !learning || switching.current) return;
-    if ((learning.current ?? "") === id) {
-      composerInputRef.current?.focus({ preventScroll: true });
-      return;
-    }
-    const pending = { bot: learning.bot, id };
-    switching.current = pending;
-    const fallback = t("Couldn’t save changes. Try again.");
-    try {
-      const result = await props.learning({ type: "select", ...(id ? { id } : {}), bot: learning.bot, revision: learning.revision });
-      if (result.ok || switching.current !== pending) return;
-      toast(result.error.code === "conflict" ? t("Settings changed. Check them and try again.") : fallback, true);
-    } catch {
-      if (switching.current === pending) toast(fallback, true);
-    }
-    if (switching.current === pending) switching.current = null;
-  };
   useLayoutEffect(() => {
     if (!ready || !signedIn) return;
-    uiActions.syncDraftBot(snap.activeBot.id, learning?.current);
-    const pending = switching.current;
-    switching.current = null;
-    if (pending && pending.bot === learning?.bot && pending.id === (learning.current ?? ""))
-      composerInputRef.current?.focus({ preventScroll: true });
-  }, [ready, signedIn, snap.activeBot.id, learning?.bot, learning?.current, uiActions, composerInputRef]);
+    uiActions.syncDraftBot(snap.activeBot.id);
+  }, [ready, signedIn, snap.activeBot.id, uiActions]);
 
   useEffect(() => {
     const route = `${move}:${search}`;
@@ -861,8 +837,6 @@ function Workspace(props: DemosProps): ReactNode {
             {!inWorkRoom && ui.shareMenuOpen && snap.bots.length > 0 ? (
               <BotManagement
                 reminders={context?.reminders.open}
-                onProject={props.learning ? switchProject : undefined}
-                onProjectChange={props.learning}
                 onFind={() => {
                   uiActions.setDrawerOpen(false);
                   find.current?.();
@@ -948,7 +922,6 @@ function Workspace(props: DemosProps): ReactNode {
                 steer={steerWithHandoffs}
                 retrySubmission={retryWithHandoffs}
                 dismissSubmission={props.dismissSubmission}
-                learning={props.learning}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
                 onOpenTask={openTask}

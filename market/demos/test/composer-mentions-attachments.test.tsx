@@ -63,8 +63,8 @@ function mountDom(node: ReactNode): {
 
 const TEST_BOTS: readonly DemosBot[] = [
   {
-    id: "pol",
-    name: "Pol",
+    id: "demos",
+    name: "Demos",
     icon: "tholos:emerald",
     scope: "self",
     role: "general",
@@ -140,7 +140,7 @@ function makeSnapshot(overrides: Partial<DemosSnapshot> = {}): DemosSnapshot {
       {
         id: "rtn-morning",
         owner: "did:zu:coord",
-        bot: "pol",
+        bot: "demos",
         role: "general",
         name: "Morning Brief",
         prompt: "Check today",
@@ -157,7 +157,7 @@ function makeSnapshot(overrides: Partial<DemosSnapshot> = {}): DemosSnapshot {
       { app: "archive", title: "Archive", summary: "Archive", commands: {} },
     ],
     disabledPlugins: [],
-    pinnedBots: ["pol"],
+    pinnedBots: ["demos"],
     hiddenBots: [],
     unreadBots: [],
     botOrder: [],
@@ -229,7 +229,7 @@ test("@all and @skill appear in chatMentions, filter in English and Chinese, ren
     ok: true as const,
     data: {
       job: "job-1",
-      bot: "pol",
+      bot: "demos",
       state: "running",
       mode: "agent" as const,
       owner: snap.me,
@@ -297,7 +297,7 @@ test("@all and @skill appear in chatMentions, filter in English and Chinese, ren
   expect(dispatch).toHaveBeenCalledWith(
     expect.objectContaining({
       ask: "@Fact Check @all Audit the keynote transcript",
-      bot: "pol",
+      bot: "demos",
       collaborators: ["editor", "curator"],
     }),
   );
@@ -325,7 +325,7 @@ test("@all and @skill appear in chatMentions, filter in English and Chinese, ren
   expect(dispatch).toHaveBeenLastCalledWith(
     expect.objectContaining({
       ask: "@all 同步纪要",
-      bot: "pol",
+      bot: "demos",
       collaborators: ["editor", "curator"],
     }),
   );
@@ -392,7 +392,7 @@ test("persisted demos/connectors rows with legacy groups keys hydrate cleanly wi
   const snap = model.sources.state.getSnapshot();
   expect(snap.ready).toBe(true);
   expect(snap.webEnabled).toBe(false);
-  expect(snap.activeBot.id).toBe("pol");
+  expect(snap.activeBot.id).toBe("demos");
 });
 
 test("Backspace cleanly unwraps and removes @all, @skill, and multi-word mention capsules without leaving broken half-tokens", async () => {
@@ -580,7 +580,7 @@ test("zero-Base64 attachment staging computes raw CID, uses blob object URLs for
       ok: true as const,
       data: {
         job: "job-att",
-        bot: "pol",
+        bot: "demos",
         state: "running",
         mode: "agent" as const,
         owner: snap.me,
@@ -686,12 +686,12 @@ test("full Cordis client integration loads installed assistant skills from svc.a
         }
         if (call === "start") {
           capturedStart = input;
-          return { job: "job-skill-1", bot: "pol", owner: "did:zu:coord", role: "general", state: "done" };
+          return { job: "job-skill-1", bot: "demos", owner: "did:zu:coord", role: "general", state: "done" };
         }
         if (call === "get") {
           return {
             job: "job-skill-1",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:coord",
             role: "general",
             state: "done",

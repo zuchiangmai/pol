@@ -181,7 +181,6 @@ export function PrivateSkills({ onCatalog, api, props, snap, close }: Props) {
     { id: "checks", title: t("How to verify the result"), limit: 1700 },
     { id: "exception", title: t("When to stop and ask"), limit: 1700 },
   ] as const;
-  const project = snap.learning?.projects.find((p) => p.id === snap.learning?.current);
   const canSave = fields.every((f) => draft[f.id].trim());
   return (
     <Sheet
@@ -219,7 +218,7 @@ export function PrivateSkills({ onCatalog, api, props, snap, close }: Props) {
               </button>
             )}
             <div className="dm-work-row">
-              <strong>{[snap.activeBot.name, project?.title].filter(Boolean).join(" · ")}</strong>
+              <strong>{snap.activeBot.name}</strong>
               <Button disabled={!book || busy} variant="primary" onClick={() => show()}>
                 {t("New Skill")}
               </Button>

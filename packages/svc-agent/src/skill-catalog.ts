@@ -19,7 +19,7 @@ export function skillScope(store: AgentStore, personal: Scope, cityBot?: boolean
   }
   const { state } = store.rosters.read({ city, owner });
   const profile = state && parseAssistantRoster(state)?.bots.find((entry) => entry.id === bot);
-  if (profile ? profile.removed : bot !== "pol") throw new SvcFailure("deny", "Choose an active personal assistant.");
+  if (profile ? profile.removed : bot !== "demos") throw new SvcFailure("deny", "Choose an active personal assistant.");
   return personal;
 }
 

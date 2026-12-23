@@ -116,7 +116,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       visModel.commands.steer.run({ text: "Steer" }),
       visModel.commands.answer.run({ choice: "Yes" }),
       visModel.commands.saveBot.run({ name: "Rogue Bot" }),
-      visModel.commands.configure.run({ bot: "pol" }),
+      visModel.commands.configure.run({ bot: "demos" }),
       visModel.commands.saveMemory.run({ text: "Fact" }),
       visModel.commands.deleteMemory.run({ id: "mem_1" }),
       visModel.commands.saveRoutine.run({ name: "Daily", prompt: "Check", schedule: "daily:08:00" }),
@@ -180,12 +180,12 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
           if (call === "list") return { jobs: [] };
           if (call === "start") {
             residentOwners.push(input.owner);
-            return { job: "dm_bob_1", state: "done", bot: "pol", owner: String(input.owner), role: "general" };
+            return { job: "dm_bob_1", state: "done", bot: "demos", owner: String(input.owner), role: "general" };
           }
           if (call === "get") {
             return {
               job: "dm_bob_1",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "done",
@@ -237,8 +237,8 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     expect(residentOwners).toEqual([]);
     resident.as("did:zu:bob", ["coordinator"]);
     await resident.settle();
-    expect(resModel.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["pol"]);
-    const personalChat = await resModel.commands.dispatch.run({ ask: "Book Studio A", bot: "pol" });
+    expect(resModel.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["demos"]);
+    const personalChat = await resModel.commands.dispatch.run({ ask: "Book Studio A", bot: "demos" });
     expect(personalChat.ok).toBe(true);
     if (personalChat.ok) {
       expect(personalChat.data.owner).toBe("did:zu:bob");
@@ -276,8 +276,8 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
               if (type === "demos/connectors" && !seededConnectors) {
                 seededConnectors = true;
                 await ctx.data.write("demos/connectors", "city", {
-                  pinnedBots: ["pol", "city-editor"],
-                  botOrder: ["pol", "city-editor", "my-assistant", "content"],
+                  pinnedBots: ["demos", "city-editor"],
+                  botOrder: ["demos", "city-editor", "my-assistant", "content"],
                   unreadBots: ["my-assistant"],
                 });
               }
@@ -391,8 +391,8 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     await settle();
 
     const snap = model.sources.state.getSnapshot();
-    expect(snap.bots.map((b) => b.id)).toEqual(["pol"]);
-    expect(snap.pinnedBots).toEqual(["pol"]);
+    expect(snap.bots.map((b) => b.id)).toEqual(["demos"]);
+    expect(snap.pinnedBots).toEqual(["demos"]);
     expect(snap.botOrder).toEqual([]);
     expect(snap.unreadBots).toEqual([]);
     expect(snap.tasks).toEqual([]);
@@ -420,7 +420,7 @@ describe("dead-host offline cold read and local sign-off", () => {
         key: "job_offline_1",
         value: {
           job: "job_offline_1",
-          bot: "pol",
+          bot: "demos",
           owner: "did:zu:ada",
           scope: "self",
           role: "editor",
@@ -533,7 +533,7 @@ describe("dead-host offline cold read and local sign-off", () => {
     expect(status.ok).toBe(true);
     if (status.ok) {
       expect(status.data.canManageCity).toBe(true);
-      expect(status.data.activeBot).toBe("pol");
+      expect(status.data.activeBot).toBe("demos");
       expect(status.data.scope).toBe("self");
       expect(status.data.totalTasks).toBe(1);
     }
@@ -689,7 +689,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
         const job = `dm_job_${seqCounter}`;
         const owner = typeof input.owner === "string" ? input.owner : "";
         const role = typeof input.role === "string" ? input.role : "general";
-        const bot = typeof input.bot === "string" ? input.bot : "pol";
+        const bot = typeof input.bot === "string" ? input.bot : "demos";
         const ask = typeof input.ask === "string" ? input.ask : "";
         expect(role).toBe("general");
         const state = ask.startsWith("Synthesize") ? "waiting_approval" : "done";
@@ -890,8 +890,8 @@ describe("Personal assistant execution, large binary attachments, and local sign
     await settle();
     const model = coordDevice.model<DemosModel>("demos");
 
-    expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
-    expect(model.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["pol"]);
+    expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
+    expect(model.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["demos"]);
 
     const selfScoped = await model.commands.dispatch.run({
       ask: "Run a quick personal check",
@@ -907,7 +907,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
     const largeBase64 = "A".repeat(2_500_000);
     const d1 = await model.commands.dispatch.run({
       ask: "Synthesize townhall recording and slides into an illustrated article",
-      bot: "pol",
+      bot: "demos",
       attachments: [
         { name: "townhall.m4a", mime: "audio/mp4", base64: largeBase64 },
         {
@@ -922,12 +922,12 @@ describe("Personal assistant execution, large binary attachments, and local sign
     if (!d1.ok) return;
     expect(d1.data.owner).toBe("did:zu:ada");
     expect(d1.data.scope).toBe("self");
-    expect(d1.data.bot).toBe("pol");
+    expect(d1.data.bot).toBe("demos");
     expect(d1.data.role).toBe("general");
 
     const d1Dup = await model.commands.dispatch.run({
       ask: "Synthesize townhall recording and slides into an illustrated article",
-      bot: "pol",
+      bot: "demos",
       idempotencyKey: "idem_content_1",
     });
     expect(d1Dup.ok && d1Dup.data.job).toBe(d1.data.job);
@@ -999,7 +999,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
 
     const d4 = await model.commands.dispatch.run({
       ask: "Audit attendance CSV",
-      bot: "pol",
+      bot: "demos",
       attachments: [{ name: "checkins.bin", mime: "application/octet-stream", base64: "AQIDBA==" }],
     });
     expect(d4.ok).toBe(true);
@@ -1216,7 +1216,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
     expect(coordBots.ok).toBe(true);
     if (coordBots.ok) {
       const ids = coordBots.data.bots.map((b) => b.id);
-      expect(ids).toEqual(["pol"]);
+      expect(ids).toEqual(["demos"]);
       expect(ids).not.toContain("city-forged");
     }
 
@@ -1384,11 +1384,11 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       await model.commands.configure.run({ bot: "content" });
       const pending = model.commands.dispatch.run({ bot: "content", ask: "Prepare an article" });
       await didStart;
-      await model.commands.configure.run({ bot: "pol" });
+      await model.commands.configure.run({ bot: "demos" });
       release();
       expect((await pending).ok).toBe(true);
       const snap = model.sources.state.getSnapshot();
-      expect(snap.activeBot.id).toBe("pol");
+      expect(snap.activeBot.id).toBe("demos");
       expect(snap.active).toBeUndefined();
       expect(snap.tasks.some((task) => task.job === "delayed-content")).toBe(true);
       await model.commands.configure.run({ bot: "content" });
@@ -1517,7 +1517,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
                 : []),
               {
                 job: "job_deleted_1",
-                bot: "pol",
+                bot: "demos",
                 owner: "did:zu:ada",
                 role: "general",
                 state: "done",
@@ -1531,7 +1531,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
               },
               {
                 job: "job_reload_finished",
-                bot: "pol",
+                bot: "demos",
                 owner: "did:zu:ada",
                 role: "general",
                 state: "done",
@@ -1589,7 +1589,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
           if (jobId === "job_other_bot") {
             return {
               job: "job_other_bot",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: job2State,
@@ -1602,7 +1602,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
           if (jobId === "job_reload_finished") {
             return {
               job: "job_reload_finished",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "done",
@@ -1631,7 +1631,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
           }
           return {
             job: jobId,
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "done",
@@ -1687,7 +1687,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     expect(model1.sources.state.getSnapshot().active?.state).toBe("done");
     expect(model1.sources.state.getSnapshot().active?.text).toBe("Recovered after backoff.");
 
-    const dOther = await model1.commands.dispatch.run({ ask: "Check room calendar", bot: "pol" });
+    const dOther = await model1.commands.dispatch.run({ ask: "Check room calendar", bot: "demos" });
     expect(dOther.ok).toBe(true);
     await model1.commands.configure.run({ bot: "content" });
     job2State = "done";
@@ -2188,7 +2188,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     expect(model.sources.state.getSnapshot().memories).toHaveLength(0);
 
     const savedRt = await model.commands.saveRoutine.run({
-      bot: "pol",
+      bot: "demos",
       name: "Daily Event Check",
       prompt: "Check events and room conflicts.",
       schedule: "daily:08:00",
@@ -2197,11 +2197,11 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     expect(model.sources.state.getSnapshot().routines).toHaveLength(1);
     const rtId = savedRt.ok ? savedRt.data.routine.id : "";
 
-    const ranRt = await model.commands.runRoutine.run({ id: rtId, bot: "pol" });
+    const ranRt = await model.commands.runRoutine.run({ id: rtId, bot: "demos" });
     expect(ranRt.ok && ranRt.data.job).toBe("job_routine_run_1");
     await settle();
 
-    const delRt = await model.commands.deleteRoutine.run({ id: rtId, bot: "pol" });
+    const delRt = await model.commands.deleteRoutine.run({ id: rtId, bot: "demos" });
     expect(delRt.ok).toBe(true);
     expect(model.sources.state.getSnapshot().routines).toHaveLength(0);
 
@@ -2242,7 +2242,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
   test("projectHomeTurns projects ask_card, connector/approval permission_card, and routine_card controls in-place without raw trace clutter", () => {
     const detail: DemosTaskDetail = {
       job: "job_controls_1",
-      bot: "pol",
+      bot: "demos",
       owner: "did:zu:ada",
       scope: "self",
       role: "general",
@@ -2311,7 +2311,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
               widget: "routine",
               routine: {
                 id: "rtn_1",
-                bot: "pol",
+                bot: "demos",
                 name: "Morning Venue Check",
                 prompt: "Check overlaps",
                 enabled: true,
@@ -2343,7 +2343,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
               widget: "skill",
               skill: {
                 id: "mem_sk_1",
-                bot: "pol",
+                bot: "demos",
                 name: "Conflict Brief",
                 summary: "Summarize venue clashes",
                 steps: ["Query events", "Draft notice"],
@@ -2417,7 +2417,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
           if (call === "start") {
             grants.push(input.plugins);
             startSchemas.push(input.pluginSchemas);
-            return { job: "dm_cache_1", state: "done", bot: "pol", owner: "did:zu:bob", role: "general" };
+            return { job: "dm_cache_1", state: "done", bot: "demos", owner: "did:zu:bob", role: "general" };
           }
           if (call === "say") {
             saySchemas.push(input.pluginSchemas);
@@ -2427,7 +2427,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
           if (call === "get") {
             return {
               job: "dm_cache_1",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "done",
@@ -2451,7 +2451,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     await settle();
 
     const model = device.model<DemosModel>("demos");
-    const turn1 = await model.commands.dispatch.run({ ask: "Turn 1", bot: "pol" });
+    const turn1 = await model.commands.dispatch.run({ ask: "Turn 1", bot: "demos" });
     expect(turn1.ok).toBe(true);
     const firstTurnCalls = described.length;
     expect(firstTurnCalls).toBeGreaterThanOrEqual(2);
@@ -2473,11 +2473,11 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     expect(described.slice(firstTurnCalls)).not.toContain("events");
     expect(described.slice(firstTurnCalls)).toContain("spaces");
     expect(grants[0]).toEqual(expect.arrayContaining(["archive", "events", "post"]));
-    expect(grants[1]).toMatchObject({ bot: "pol", plugins: grants[0] });
-    expect(grants[2]).toMatchObject({ bot: "pol", plugins: expect.not.arrayContaining(["events"]) });
+    expect(grants[1]).toMatchObject({ bot: "demos", plugins: grants[0] });
+    expect(grants[2]).toMatchObject({ bot: "demos", plugins: expect.not.arrayContaining(["events"]) });
     expect(String(saySchemas[1])).toContain("spaces");
     expect(JSON.parse(String(saySchemas[1]))).not.toHaveProperty("events");
-    await model.commands.saveBot.run({ id: "pol", name: "Pol", plugins: ["events"] });
+    await model.commands.saveBot.run({ id: "demos", name: "Demos", plugins: ["events"] });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 4" })).ok).toBe(true);
     expect(grants[3]).toMatchObject({ plugins: [] });
 
@@ -2489,9 +2489,9 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     expect(saySchemas[4]).toBe(saySchemas[3]);
     expect(startSchemas).toHaveLength(1);
     expect(grants).toHaveLength(6);
-    await model.commands.saveBot.run({ id: "pol", name: "Pol", plugins: [] });
+    await model.commands.saveBot.run({ id: "demos", name: "Demos", plugins: [] });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 7" })).ok).toBe(true);
-    expect(grants[6]).toMatchObject({ bot: "pol", plugins: [] });
+    expect(grants[6]).toMatchObject({ bot: "demos", plugins: [] });
     expect(startSchemas).toHaveLength(1);
 
     device.dispose();
@@ -2500,7 +2500,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
   test("keeps awaitingVerification assistant text rendered while running during checkpoint export and hides it when stopped", () => {
     const runningDetail: DemosTaskDetail = {
       job: "dm_verify_1",
-      bot: "pol",
+      bot: "demos",
       owner: "did:zu:bob",
       scope: "self",
       role: "general",

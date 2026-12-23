@@ -170,6 +170,10 @@ class ImVault {
     else if (configured && /^[a-f0-9]{64}$/i.test(configured)) this.#key = Buffer.from(configured, "hex");
   }
 
+  hasKey(): boolean {
+    return this.#key !== undefined;
+  }
+
   requireKey(): Buffer {
     if (!this.#key) throw new ImVaultUnavailable();
     return this.#key;
@@ -329,6 +333,60 @@ export class ImStore {
 
   assertVaultAvailable(): void {
     this.#vault.requireKey();
+  }
+
+  migratePersonalPrimaryBot(): void {
+    if (!this.db.isOpen) return;
+    const polRows = this.db.prepare("select * from agent_im_channels where owner != city and bot = 'pol'").all() as Record<
+      string,
+      unknown
+    >[];
+    const hasCollision = this.db.prepare(
+      "select 1 from agent_im_channels where city = ? and owner = ? and bot = 'demos' and platform = ? limit 1",
+    );
+    const renameChannel = this.db.prepare(
+      "update agent_im_channels set bot = 'demos', bot_token = ?, webhook_secret = ? where channel_id = ?",
+    );
+    for (const row of polRows) {
+      const channelId = String(row.channel_id);
+      const hookId = String(row.hook_id);
+      const city = String(row.city);
+      const owner = String(row.owner);
+      const platform = parsePlatform(row.platform);
+      if (hasCollision.get(city, owner, platform)) continue;
+      const rawToken = typeof row.bot_token === "string" && row.bot_token !== "" ? row.bot_token : null;
+      const rawSecret = String(row.webhook_secret ?? "");
+      const needsVault = (rawToken !== null && rawToken.startsWith("v1.")) || rawSecret.startsWith("v1.");
+      if (needsVault && !this.#vault.hasKey()) continue;
+      const oldBinding = channelBinding({ channelId, city, owner, bot: "pol", platform, hookId });
+      const newBinding = channelBinding({ channelId, city, owner, bot: "demos", platform, hookId });
+      const nextToken =
+        rawToken === null
+          ? null
+          : rawToken.startsWith("v1.")
+            ? this.#vault.seal(`token:${newBinding}`, this.#vault.open(`token:${oldBinding}`, rawToken))
+            : rawToken;
+      const nextSecret = rawSecret.startsWith("v1.")
+        ? this.#vault.seal(`hook:${newBinding}`, this.#vault.open(`hook:${oldBinding}`, rawSecret))
+        : rawSecret;
+      renameChannel.run(nextToken, nextSecret, channelId);
+    }
+
+    const routedRows = this.db.prepare("select channel_id, bot, routed_bots from agent_im_channels where owner != city").all() as Record<
+      string,
+      unknown
+    >[];
+    const updateRouted = this.db.prepare("update agent_im_channels set routed_bots = ? where channel_id = ?");
+    for (const row of routedRows) {
+      const routed = parseRoutedBots(row.routed_bots);
+      if (!routed.includes("pol")) continue;
+      const selfBot = String(row.bot);
+      const next = [...new Set(routed.map((id) => (id === "pol" ? "demos" : id)))].filter((id) => id !== selfBot);
+      const encoded = JSON.stringify(next);
+      if (encoded !== String(row.routed_bots)) {
+        updateRouted.run(encoded, String(row.channel_id));
+      }
+    }
   }
 
   getChannelById(channelId: string): AgentImChannelRow | undefined {

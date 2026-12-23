@@ -29,7 +29,7 @@ async function fixture() {
   const config = Config({});
   const { meter } = quota.register(agentMeter(config));
   const roles = new Set([sender, target, third]);
-  const roster = (owner: string, main = "pol", name = "Reviewer", groups: Record<string, string> = {}) => {
+  const roster = (owner: string, main = "demos", name = "Reviewer", groups: Record<string, string> = {}) => {
     const key = { city, owner };
     return store.rosters.save(
       key,
@@ -86,7 +86,7 @@ async function fixture() {
 }
 
 function conversation(store: AgentStore) {
-  const { job } = store.createJob({ city, asker: sender, bot: "pol", slot: "assistant", think: false, ask: "Draft a request", now: 1 });
+  const { job } = store.createJob({ city, asker: sender, bot: "demos", slot: "assistant", think: false, ask: "Draft a request", now: 1 });
   store.updateJob(job.id, { state: "running", updatedAt: 2 });
   const active = store.getJob(job.id);
   if (!active) throw Error();
@@ -178,7 +178,7 @@ test("revoked or changed bindings, withdrawn requests, and refusals cannot start
 test("a private assignment uses only the selected specialist’s memory and returns to its owner", async () => {
   const { mail, runner, store, chat } = await fixture();
   store.saveMemory({ city, owner: sender, bot: "review", text: "Owner approved terms", now: 1 });
-  store.saveMemory({ city, owner: sender, bot: "pol", text: "Main assistant only", now: 1 });
+  store.saveMemory({ city, owner: sender, bot: "demos", text: "Main assistant only", now: 1 });
   const m = mail.act(sender, { ...invitation, to: sender, bot: "review" });
   await runner.drain();
   expect(mail.get(sender, m.id)).toMatchObject({ state: "replied", reply: "For your eyes only.", bot: "review" });
@@ -205,7 +205,7 @@ test("the main assistant drafts in a personal conversation, with no cross-owner 
       },
     ],
   });
-  const started = await provider.call("start", { bot: "pol", ask: "Please ask for a review.", uses: [], plugins: [] }, source);
+  const started = await provider.call("start", { bot: "demos", ask: "Please ask for a review.", uses: [], plugins: [] }, source);
   await runner.drain();
   expect(chat.mock.calls[0]?.[0].tools?.some((t) => t.function.name === "pol_assistant_mail")).toBe(true);
   expect(store.getJob(String(started.job))?.state).toBe("done");
@@ -242,7 +242,7 @@ test("only the originating main conversation can follow its auto-dispatched spec
   const brief = { action: "draft", kind: "ask", bot: "review", text: "Review this subtitle." };
   expect(mail.tool(active, "team", { action: "team" })).toEqual([{ id: "review", name: "Reviewer" }]);
   expect(() => mail.tool(active, "invalid", { ...brief, to: target })).toThrow();
-  expect(() => mail.tool(active, "invalid", { ...brief, bot: "pol" })).toThrow();
+  expect(() => mail.tool(active, "invalid", { ...brief, bot: "demos" })).toThrow();
   const result = mail.tool(active, "draft", brief);
   expect(result).toMatchObject({ bot: "review", state: "running" });
   expect(mail.tool(active, "draft", brief)).toEqual(result);
@@ -323,7 +323,7 @@ test("same-owner specialist delegation runs in-turn without approval and leaves 
     };
   });
 
-  const started = await provider.call("start", { bot: "pol", ask: "Ask Reviewer to check terminology.", uses: [], plugins: [] }, source);
+  const started = await provider.call("start", { bot: "demos", ask: "Ask Reviewer to check terminology.", uses: [], plugins: [] }, source);
   await runner.drain();
 
   expect(sawInTurnReply).toBe(true);
@@ -370,7 +370,7 @@ test("stopping a turn while awaiting same-owner specialist delegation aborts cle
         }),
     );
 
-  const started = await provider.call("start", { bot: "pol", ask: "Run long check.", uses: [], plugins: [] }, source);
+  const started = await provider.call("start", { bot: "demos", ask: "Run long check.", uses: [], plugins: [] }, source);
   await specialistReady;
   await provider.call("stop", { job: String(started.job) }, source);
   await runner.drain();
@@ -441,7 +441,7 @@ test("reading a delivered assignment keeps its separate private review eligible 
   await runner.drain();
   expect(viewed).toBe("replied");
   expect(store.listBotSkillFiles(city, sender, "review").map((f) => f.slug)).toContain("subtitle-breaks");
-  expect(store.listBotSkillFiles(city, sender, "pol")).toEqual([]);
+  expect(store.listBotSkillFiles(city, sender, "demos")).toEqual([]);
   expect(store.listBotSkillFiles(city, target, "review")).toEqual([]);
   mail.act(sender, { ...invitation, to: sender, bot: "review", requestId: "second", text: "Check subtitle-breaks." });
   await runner.drain();
@@ -454,13 +454,13 @@ test("unrelated roster edits preserve drafts, paid results, reply authorization 
   mail.tool(active, "external", { ...invitation, action: "draft" });
   const m = mail.list(sender)[0];
   if (!m) throw Error();
-  roster(sender, "pol", "Proofreader");
+  roster(sender, "demos", "Proofreader");
   mail.act(sender, { action: "approve", id: m.id });
   mail.act(target, { action: "accept", id: m.id, bot: "review" });
   await runner.drain();
   expect(mail.get(target, m.id).state).toBe("ready");
-  roster(sender, "pol", "Unrelated", { review: "Research" });
-  roster(target, "pol", "Reviewer", { review: "Editorial" });
+  roster(sender, "demos", "Unrelated", { review: "Research" });
+  roster(target, "demos", "Reviewer", { review: "Editorial" });
   expect(mail.list(sender)[0]).toMatchObject({ state: "ready", answer: "" });
   expect(mail.list(target)[0]).toMatchObject({ state: "ready", answer: "For your eyes only." });
   mail.act(target, { action: "reply", id: m.id, text: "Reviewed" });
@@ -479,7 +479,7 @@ test.each(["sender", "specialist", "authorization"])(
     await runner.drain();
     expect(mail.get(target, id).state).toBe("ready");
     if (change === "sender") roster(sender, "review");
-    else if (change === "specialist") roster(target, "pol", "Different specialist");
+    else if (change === "specialist") roster(target, "demos", "Different specialist");
     else roles.delete(sender);
     if (change !== "authorization") expect(mail.list(sender)[0]).toMatchObject({ state: "failed", answer: "", reply: "" });
     expect(mail.list(target)[0]).toMatchObject({ state: "failed", answer: "For your eyes only.", reply: "" });
@@ -498,7 +498,7 @@ test("a different specialist cannot inherit a running assignment or deliver the 
   await runner.drain();
   const second = mail.tool(active, "second", input);
   if (Array.isArray(first) || Array.isArray(second)) throw Error("expected draft receipts");
-  roster(sender, "pol", "New reviewer");
+  roster(sender, "demos", "New reviewer");
   await runner.drain();
   expect(mail.get(sender, second.id)).toMatchObject({ state: "failed" });
   expect(mail.get(sender, first.id)).toMatchObject({ state: "replied", answer: "For your eyes only." });

@@ -191,7 +191,6 @@ export function useMentionConnections({ bindings, ...props }: Props & { readonly
     snap.me,
     snap.activeBot.id,
     snap.active?.job,
-    snap.learning?.current,
     missing.id,
     snap.activeBot.restored,
     snap.activeBot.plugins,

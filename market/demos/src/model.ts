@@ -27,7 +27,6 @@ import type {
 } from "@pol/contract/svc/agent";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
-import type { LearningAction, LearningView } from "./learning-types.ts";
 import type { SlideSource } from "./publication.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
@@ -160,7 +159,6 @@ export interface DemosBot {
 }
 
 export interface DemosBotStatus {
-  readonly hasStudy?: boolean;
   readonly hasOpenWork?: boolean;
   readonly bot: string;
   readonly owner: string;
@@ -242,7 +240,7 @@ export function parseBotIconSpec(bot: Pick<DemosBot, "id" | "icon">): {
       return { shape: rawShape, tone: rawTone };
     }
   }
-  if (bot.id === "pol") return { shape: "tholos", tone: "emerald" };
+  if (bot.id === "demos") return { shape: "tholos", tone: "emerald" };
   if (bot.id === "content") return { shape: "stylus", tone: "terracotta" };
   let hash = 0;
   for (let i = 0; i < bot.id.length; i++) {
@@ -268,8 +266,8 @@ export const RETIRED_PRESET_BOT_IDS: ReadonlySet<string> = new Set([
 
 export const DEFAULT_PERSONAL_BOTS: readonly DemosBot[] = [
   {
-    id: "pol",
-    name: "Pol",
+    id: "demos",
+    name: "Demos",
     icon: "tholos:emerald",
     scope: "self",
     role: "general",
@@ -1583,7 +1581,6 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly residents?: readonly string[];
   readonly syncingHistory?: boolean;
-  readonly learning?: LearningView;
   readonly ready: boolean;
   readonly mode: DemosMode;
   readonly readiness?: ServiceReadinessState;
@@ -1652,7 +1649,6 @@ export interface DemosModel extends Model {
   readonly registerLocalStore?: (store: DemosLocalStore) => () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
-  readonly learning?: (action: LearningAction) => Promise<ActionOutcome<{ readonly saved: boolean }>>;
   readonly retrySubmission?: (
     requestId: string,
     uiLang?: string,

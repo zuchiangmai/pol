@@ -364,7 +364,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
           if (method === "get") {
             return {
               job: String(args.job),
-              bot: "pol",
+              bot: "demos",
               owner,
               role: "general",
               state: "done",
@@ -477,7 +477,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
           if (method === "get") {
             return {
               job: String(args.job),
-              bot: "pol",
+              bot: "demos",
               owner,
               role: "general",
               state: "waiting_approval",
@@ -651,7 +651,7 @@ describe("Scoped Approvals", () => {
         "job-1",
         {
           job: "job-1",
-          bot: "pol",
+          bot: "demos",
           owner,
           role: "general",
           state: "waiting_approval",
@@ -755,7 +755,7 @@ describe("Scoped Approvals", () => {
 
       jobs.set("job-2", {
         job: "job-2",
-        bot: "pol",
+        bot: "demos",
         owner,
         role: "general",
         state: "waiting_approval",
@@ -770,7 +770,7 @@ describe("Scoped Approvals", () => {
 
       jobs.set("job-3", {
         job: "job-3",
-        bot: "pol",
+        bot: "demos",
         owner,
         role: "general",
         state: "waiting_approval",
@@ -800,7 +800,7 @@ describe("Scoped Approvals", () => {
 
     const personalChatWithMailAndSubagents = {
       job: "job-personal",
-      bot: "pol",
+      bot: "demos",
       owner: "did:zu:ada",
       scope: "self" as const,
       role: "general" as const,
@@ -833,7 +833,7 @@ describe("Scoped Approvals", () => {
         "job-pub-1",
         {
           job: "job-pub-1",
-          bot: "pol",
+          bot: "demos",
           owner,
           role: "general",
           roomId: "room:ops",
@@ -931,7 +931,7 @@ describe("Scoped Approvals", () => {
 
       jobs.set("job-pub-2", {
         job: "job-pub-2",
-        bot: "pol",
+        bot: "demos",
         owner,
         role: "general",
         state: "waiting_approval",
@@ -947,7 +947,7 @@ describe("Scoped Approvals", () => {
 
       jobs.set("job-secret-tool", {
         job: "job-secret-tool",
-        bot: "pol",
+        bot: "demos",
         owner,
         role: "general",
         state: "waiting_approval",
@@ -965,7 +965,7 @@ describe("Scoped Approvals", () => {
 
       jobs.set("job-room-1", {
         job: "job-room-1",
-        bot: "pol",
+        bot: "demos",
         owner,
         role: "general",
         roomId: "room:ops",
@@ -992,7 +992,7 @@ describe("Scoped Approvals", () => {
 
       jobs.set("job-personal-no-room", {
         job: "job-personal-no-room",
-        bot: "pol",
+        bot: "demos",
         owner,
         role: "general",
         state: "waiting_approval",
@@ -1020,7 +1020,7 @@ describe("Scoped Approvals", () => {
 
       jobs.set("job-room-2", {
         job: "job-room-2",
-        bot: "pol",
+        bot: "demos",
         owner,
         role: "general",
         roomId: "room:ops",
@@ -1039,7 +1039,7 @@ describe("Scoped Approvals", () => {
   });
 
   test("AccessCard renders scoped approval actions and passes room scope when present", async () => {
-    const configure = vi.fn().mockResolvedValue({ ok: true, data: { activeBot: "pol", scope: "self", webEnabled: true } });
+    const configure = vi.fn().mockResolvedValue({ ok: true, data: { activeBot: "demos", scope: "self", webEnabled: true } });
     const answer = vi.fn().mockResolvedValue({ ok: true, data: { job: "j1", callId: "c1", allow: false, state: "running" } });
     const device = start(demosApp, {
       me: "did:zu:ada",
@@ -1134,7 +1134,7 @@ describe("Zero-Plaintext Secret Card", () => {
           if (method === "get") {
             return {
               job: String(args.job),
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "done",

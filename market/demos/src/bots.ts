@@ -239,7 +239,6 @@ export interface DemosPersonalBotRecord {
 export function projectPersonalBotRoster(
   records: readonly DemosPersonalBotRecord[],
   removedHere: (id: string) => boolean,
-  studies: readonly string[] = [],
   shortTextBots?: ReadonlySet<string>,
 ): { bots: DemosBot[]; deletedBots: DemosBot[]; managedBotIds: string[] } {
   const byId = new Map<string, DemosPersonalBotRecord>();
@@ -291,21 +290,6 @@ export function projectPersonalBotRoster(
       custom: true,
     });
   }
-  for (const id of new Set(studies)) {
-    if (defaultIds.has(id) || byId.has(id) || RETIRED_PRESET_BOT_IDS.has(id) || !/^[a-z0-9-]{1,64}$/.test(id)) continue;
-    out.push({
-      id,
-      name: id.replace(/^self-/, "").replaceAll("-", " "),
-      icon: "seal:aegean",
-      scope: "self",
-      role: "general",
-      prompt: "",
-      plugins: [],
-      restored: true,
-      custom: true,
-      updatedAt: 0,
-    });
-  }
   const bots = out.filter((bot) => {
     if (!removedHere(bot.id)) return true;
     deletedBots.push(bot);
@@ -339,5 +323,5 @@ export function botRemovalBlock(snap: DemosSnapshot, id: string): string | undef
 export function inferBotIdForTask(role: AgentRoleId, explicitBot?: string): string {
   if (explicitBot?.trim()) return explicitBot.trim();
   if (role === "editor") return "content";
-  return "pol";
+  return "demos";
 }

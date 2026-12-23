@@ -359,7 +359,6 @@ test("zero durable memory leakage in privateCall, Garden, Recap, delegated, and 
     continueBot: false,
     id: gardenClientId,
     ask: "Build garden site",
-    projectContext: JSON.stringify({ id: project, title: "Site", brief: "Brief", tasks: [] }),
   });
   await h.runner.drain();
   recordedRequests.length = 0;
@@ -522,22 +521,22 @@ test("memory-save, memory-delete, and skill-change skip waking a paused sandbox 
   });
 
   const ownerCtx = { asker: OWNER, to: CITY };
-  await provider.call("start", { bot: "pol", continueBot: true, ask: "Boot workspace" }, ownerCtx);
+  await provider.call("start", { bot: "demos", continueBot: true, ask: "Boot workspace" }, ownerCtx);
   await runner.drain();
 
   const teamKey = teamComputerKey(CITY, OWNER);
   await sandbox.pauseSession?.(teamKey);
   pausedWakeCount = 0;
 
-  const saved = await provider.call("memory-save", { bot: "pol", topic: "Lazy", text: "Lazy memory rule alpha" }, ownerCtx);
+  const saved = await provider.call("memory-save", { bot: "demos", topic: "Lazy", text: "Lazy memory rule alpha" }, ownerCtx);
   const savedId = String(asObject(saved.memory)?.id ?? "");
-  const second = await provider.call("memory-save", { bot: "pol", topic: "Keep", text: "Kept memory rule beta" }, ownerCtx);
+  const second = await provider.call("memory-save", { bot: "demos", topic: "Keep", text: "Kept memory rule beta" }, ownerCtx);
   expect(asObject(second.memory)?.id).toBeTruthy();
-  await provider.call("memory-delete", { bot: "pol", id: savedId }, ownerCtx);
+  await provider.call("memory-delete", { bot: "demos", id: savedId }, ownerCtx);
   await provider.call(
     "skill-change",
     {
-      bot: "pol",
+      bot: "demos",
       action: "save",
       slug: "",
       revision: "",
@@ -551,16 +550,16 @@ test("memory-save, memory-delete, and skill-change skip waking a paused sandbox 
   expect(pausedWakeCount).toBe(0);
   expect(sandbox.isSessionPaused?.(teamKey)).toBe(true);
 
-  await provider.call("start", { bot: "pol", continueBot: true, ask: "Run after paused mutations" }, ownerCtx);
+  await provider.call("start", { bot: "demos", continueBot: true, ask: "Run after paused mutations" }, ownerCtx);
   await runner.drain();
 
   expect(pausedWakeCount).toBe(1);
   const vmName = rawSandbox.vmNameOf?.(teamKey);
   const ws = vm.vmDirs.get(vmName ?? "")?.workspace;
   if (!ws) throw new Error("Missing VM workspace");
-  const stagedMemory = readFileSync(join(ws, "bots", "pol", ".pol", "MEMORY.md"), "utf8");
+  const stagedMemory = readFileSync(join(ws, "bots", "demos", ".pol", "MEMORY.md"), "utf8");
   expect(stagedMemory).toContain("Kept memory rule beta");
   expect(stagedMemory).not.toContain("Lazy memory rule alpha");
-  const stagedSkill = readFileSync(join(ws, "bots", "pol", ".pol", "bot-skills", "lazy-check", "SKILL.md"), "utf8");
+  const stagedSkill = readFileSync(join(ws, "bots", "demos", ".pol", "bot-skills", "lazy-check", "SKILL.md"), "utf8");
   expect(stagedSkill).toContain("Check lazy staging.");
 });

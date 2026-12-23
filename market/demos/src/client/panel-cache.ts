@@ -93,7 +93,6 @@ export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot
     city: s.city ?? "",
     me: s.me,
     bot: s.activeBot.id,
-    project: s.learning?.current ?? "",
   });
 
   const work: DemosWorkFace = {

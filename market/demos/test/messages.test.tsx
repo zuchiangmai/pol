@@ -910,7 +910,7 @@ test("event proposals check expected attendance, unlink free text and retire a s
 function scheduledCard(
   run: DemosFace["runAction"],
   {
-    owner = "pol",
+    owner = "demos",
     job = "talk",
     id = "publish",
     account = "city/self",
@@ -1093,43 +1093,37 @@ test("event drafts survive interruptions only within their own account, Bot, tas
 });
 
 test.each(["success", "unknown", "other city"])(
-  "an interrupted submission stays with its original project and account — %s",
+  "an interrupted submission stays with its original bot and account — %s",
   async (outcome) => {
     const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
     try {
       await device.settle();
       const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
-      const owner = (current: string) =>
+      const owner = (botId: string) =>
         draftOwner({
           ...snap,
           scope: "self",
-          activeBot: { ...snap.activeBot, scope: "self" },
-          learning: {
-            bot: snap.activeBot.id,
-            revision: "1",
-            projects: [],
-            current,
-          },
+          activeBot: { ...snap.activeBot, id: botId, scope: "self" },
         });
       let finish!: (value: unknown) => void;
       const pending = new Promise((resolve) => {
         finish = resolve;
       });
       const run = vi.fn().mockReturnValue(pending);
-      const card = (project: string, city = snap.city) =>
-        scheduledCard(run, { owner: owner(project), account: JSON.stringify([city, snap.me, snap.canManageCity]) });
-      const host = render(card("one"));
+      const card = (botId: string, city = snap.city) =>
+        scheduledCard(run, { owner: owner(botId), account: JSON.stringify([city, snap.me, snap.canManageCity]) });
+      const host = render(card("demos"));
       const primary = () => host.querySelector<HTMLButtonElement>("[data-generated-primary]");
       await vi.waitFor(() => expect(primary()?.disabled).toBe(false));
       primary()?.click();
       await vi.waitFor(() => expect(primary()?.disabled).toBe(true));
-      flushSync(() => root?.render(card("two")));
+      flushSync(() => root?.render(card("editor")));
       expect(primary()?.disabled).toBe(false);
-      flushSync(() => root?.render(card("one")));
+      flushSync(() => root?.render(card("demos")));
       expect(primary()?.disabled).toBe(true);
       primary()?.click();
       expect(run).toHaveBeenCalledOnce();
-      flushSync(() => root?.render(outcome === "other city" ? card("one", "did:zu:elsewhere") : card("two")));
+      flushSync(() => root?.render(outcome === "other city" ? card("demos", "did:zu:elsewhere") : card("editor")));
       finish(
         outcome === "unknown"
           ? { ok: false, error: { code: "outcome_unknown", retryable: false } }
@@ -1138,7 +1132,7 @@ test.each(["success", "unknown", "other city"])(
       await pending;
       expect(primary()?.disabled).toBe(false);
       expect(host.textContent).not.toMatch(/Created|Check the destination/);
-      flushSync(() => root?.render(card("one")));
+      flushSync(() => root?.render(card("demos")));
       if (outcome === "other city") {
         expect(primary()?.disabled).toBe(false);
         expect(host.textContent).not.toContain("Created");
@@ -1384,7 +1378,7 @@ test("a reloaded creation receipt opens the saved event with its current title, 
           by: "owner",
           at: 1,
           job: "talk",
-          bot: "pol",
+          bot: "demos",
           role: "general",
           scope: "self",
           kind: "plugin_actions",

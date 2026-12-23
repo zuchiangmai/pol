@@ -42,9 +42,9 @@ export function primaryEditor(store: AgentStore, city: string, owner: string): s
   if (owner === city || !isAccountHost(owner)) return;
   const roster = parseAssistantRoster(store.rosters.read({ city, owner }).state);
   if (!roster) return;
-  const main = roster.main || "pol";
+  const main = roster.main || "demos";
   const bot = roster.bots.find((entry) => entry.id === main);
-  if (bot?.removed || (!bot && main !== "pol")) return;
-  if (!roster.main && roster.bots.some((entry) => !entry.removed && entry.id !== "pol")) return;
+  if (bot?.removed || (!bot && main !== "demos")) return;
+  if (!roster.main && roster.bots.some((entry) => !entry.removed && entry.id !== "demos")) return;
   return main;
 }

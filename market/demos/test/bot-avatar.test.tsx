@@ -18,7 +18,7 @@ function mounted() {
   const box = document.createElement("div");
   const root = createRoot(box);
   const show = (status: string) => {
-    act(() => root.render(<BotAvatar bot={{ id: "pol", icon: "" }} state={taskFaceState(status)} />));
+    act(() => root.render(<BotAvatar bot={{ id: "demos", icon: "" }} state={taskFaceState(status)} />));
     return face();
   };
   const face = () => box.querySelector<HTMLElement>(".dm-bot-glyph")?.dataset.state;

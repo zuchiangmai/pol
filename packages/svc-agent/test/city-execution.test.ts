@@ -157,22 +157,22 @@ test("one city-paid attempt survives reloading without a second charge or a pers
   expect(f.chat).toHaveBeenCalledTimes(1);
 });
 
-test("a selected built-in Pol can receive city work without a custom profile, but an absent selection cannot", async () => {
+test("a selected built-in Demos can receive city work without a custom profile, but an absent selection cannot", async () => {
   const f = await fixture();
   f.roster("");
   expect(f.service.primaryBinding(owner)).toBeUndefined();
   f.roster("missing");
   expect(f.service.primaryBinding(owner)).toBeUndefined();
-  const { revision } = f.roster("pol");
-  expect(f.service.primaryBinding(owner)).toEqual({ bot: "pol", revision });
+  const { revision } = f.roster("demos");
+  expect(f.service.primaryBinding(owner)).toEqual({ bot: "demos", revision });
   const key = { city, owner };
   f.store.rosters.save(
     key,
     revision,
     JSON.stringify({
-      main: "pol",
+      main: "demos",
       groups: {},
-      bots: [{ id: "pol", name: "Pol", icon: "bird", prompt: "", removed: true, updatedAt: 2 }],
+      bots: [{ id: "demos", name: "Demos", icon: "bird", prompt: "", removed: true, updatedAt: 2 }],
     }),
   );
   expect(f.service.primaryBinding(owner)).toBeUndefined();

@@ -108,7 +108,7 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
         if (call === "get" && input.job === parentJob) {
           return {
             job: parentJob,
-            bot: "pol",
+            bot: "demos",
             owner: ME,
             role: "general",
             state: "done",
@@ -120,7 +120,7 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
         }
         if (call === "say" || call === "start") {
           dispatched.push({ call, ...input });
-          return { job: parentJob, bot: "pol", owner: ME, role: "general", state: "done", steps: 4, tokens: 50, events: parentEvents };
+          return { job: parentJob, bot: "demos", owner: ME, role: "general", state: "done", steps: 4, tokens: 50, events: parentEvents };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
       },
@@ -129,7 +129,7 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await model.commands.open.run({ job: parentJob });
   await device.settle();
 
@@ -137,11 +137,11 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
   expect(JSON.stringify(projected)).not.toMatch(/Use coordinator|Friday workshop/);
   const collab = projected.find((t) => t.kind === "collaboration");
   if (collab?.kind !== "collaboration") throw new Error("Expected collaboration turn");
-  expect(collab.readTurns?.("reviewer", { owner: ME, bot: "pol" })).toEqual([
+  expect(collab.readTurns?.("reviewer", { owner: ME, bot: "demos" })).toEqual([
     { request: "Verify terminology for city council.", answer: "Use coordinator instead of council." },
     { request: "Confirm the Friday workshop time.", answer: "Friday workshop starts at 14:00." },
   ]);
-  expect(collab.readTurns?.("reviewer", { owner: "did:zu:other", bot: "pol" })).toBeUndefined();
+  expect(collab.readTurns?.("reviewer", { owner: "did:zu:other", bot: "demos" })).toBeUndefined();
 
   const root = new Context();
   onTestFinished(async () => {
@@ -224,7 +224,7 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
         if (call === "get" && input.job === parentJob) {
           return {
             job: parentJob,
-            bot: "pol",
+            bot: "demos",
             owner: ME,
             role: "general",
             state: "done",
@@ -236,7 +236,7 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
         }
         if (call === "say" || call === "start") {
           dispatched.push({ call, ...input });
-          return { job: parentJob, bot: "pol", owner: ME, role: "general", state: "done", steps: 3, tokens: 40, events: parentEvents };
+          return { job: parentJob, bot: "demos", owner: ME, role: "general", state: "done", steps: 3, tokens: 40, events: parentEvents };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
       },
@@ -246,7 +246,7 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
   await model.commands.saveBot.run({ id: "writer", name: "Writer" });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await model.commands.open.run({ job: parentJob });
   await device.settle();
 
@@ -402,13 +402,13 @@ test.each(["running", "queued"] as const)("subagent rounds fold into readTurns a
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === job) {
-          return { job, bot: "pol", owner: ME, role: "general", state: taskState, steps: 2, tokens: 20, events };
+          return { job, bot: "demos", owner: ME, role: "general", state: taskState, steps: 2, tokens: 20, events };
         }
         if (call === "say") {
           await new Promise<void>((resolve) => {
             releaseSay = resolve;
           });
-          return { job, bot: "pol", owner: ME, role: "general", state: "running" };
+          return { job, bot: "demos", owner: ME, role: "general", state: "running" };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
       },
@@ -417,14 +417,14 @@ test.each(["running", "queued"] as const)("subagent rounds fold into readTurns a
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "reader", name: "Reader" });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await model.commands.open.run({ job });
   await device.settle();
 
   const turns = projectHomeTurns(model.sources.state.getSnapshot().active);
   const collabs = turns.filter((t) => t.kind === "collaboration");
   expect(collabs).toHaveLength(1);
-  expect(collabs[0]?.readTurns?.("reader", { owner: ME, bot: "pol" })).toEqual([
+  expect(collabs[0]?.readTurns?.("reader", { owner: ME, bot: "demos" })).toEqual([
     { request: "Summarize section 1.", answer: "Section 1 covers water meters." },
     { request: "Verify the three footnotes.", answer: "All three footnotes match." },
   ]);
@@ -536,7 +536,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
         if (call === "get" && input.job === parentJob) {
           return {
             job: parentJob,
-            bot: "pol",
+            bot: "demos",
             owner: ME,
             role: "general",
             state: "running",
@@ -549,7 +549,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
         if (call === "get" && input.job === childA) {
           return {
             job: childA,
-            bot: "pol",
+            bot: "demos",
             owner: ME,
             role: "editor",
             state: "running",
@@ -563,7 +563,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
         if (call === "get" && input.job === childB) {
           return {
             job: childB,
-            bot: "pol",
+            bot: "demos",
             owner: ME,
             role: "editor",
             state: "queued",
@@ -575,11 +575,11 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
         }
         if (call === "say") {
           sayCalls.push(input);
-          return { job: String(input.job), bot: "pol", owner: ME, role: "editor", state: "running" };
+          return { job: String(input.job), bot: "demos", owner: ME, role: "editor", state: "running" };
         }
         if (call === "start") {
           sayCalls.push({ call: "start", ...input });
-          return { job: "steered-followup", bot: "pol", owner: ME, role: "general", state: "running", steps: 1, tokens: 5, events: [] };
+          return { job: "steered-followup", bot: "demos", owner: ME, role: "general", state: "running", steps: 1, tokens: 5, events: [] };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
       },
@@ -589,7 +589,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "reader", name: "Reader" });
   await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await model.commands.open.run({ job: parentJob });
   await device.settle();
 
@@ -611,11 +611,11 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   const { box } = frame;
 
   const peekTrigger = await vi.waitFor(() => {
-    const btn = box.querySelector<HTMLButtonElement>("[data-tasks-peek-trigger='pol']");
+    const btn = box.querySelector<HTMLButtonElement>("[data-tasks-peek-trigger='demos']");
     if (!btn?.textContent?.includes("2 active tasks")) throw new Error("Waiting for 2 active tasks trigger");
     return btn;
   });
-  expect(peekTrigger.textContent).toContain("Pol · 2 active tasks");
+  expect(peekTrigger.textContent).toContain("Demos · 2 active tasks");
   expect(box.querySelector(".dm-dock-foot")).not.toBeNull();
 
   expectQuietBubble(userWrapOf(box, "Prioritize wheelchair-accessible halls."));
@@ -625,7 +625,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
 
   peekTrigger.click();
   const threadSheet = await vi.waitFor(() => {
-    const el = document.querySelector<HTMLElement>("[data-tasks-peek-sheet='pol']");
+    const el = document.querySelector<HTMLElement>("[data-tasks-peek-sheet='demos']");
     if (!el) throw new Error("Missing Task Thread sheet");
     return el;
   });
@@ -688,7 +688,7 @@ test("unassigned open city tasks (owner === '') never render Waiting on banners 
           board: {
             city: CITY,
             me: ME,
-            primary: "pol",
+            primary: "demos",
             consent: true,
             coordinators,
             agents: [{ id: "slides", name: "Slides", status: "active" }],
@@ -728,7 +728,7 @@ test("unassigned open city tasks (owner === '') never render Waiting on banners 
                 id: "room-unassigned",
                 owner: ME,
                 taskId: "task-room-unassigned",
-                bot: "pol",
+                bot: "demos",
                 state: roomTaskStatus === "completed" ? "closed" : "waiting_review",
                 messages: [{ author: "slides", role: "agent", text: "Confirm transcript section 2.", at: 1 }],
               },
@@ -862,7 +862,7 @@ test("assigned city tasks (owner === PEER_COORD) in a 3-coordinator city resolve
           board: {
             city: CITY,
             me: ME,
-            primary: "pol",
+            primary: "demos",
             consent: true,
             coordinators,
             agents: [{ id: "slides", name: "Slides", status: "active" }],
@@ -902,7 +902,7 @@ test("assigned city tasks (owner === PEER_COORD) in a 3-coordinator city resolve
                 id: "room-assigned",
                 owner: ME,
                 taskId: "task-room-assigned",
-                bot: "pol",
+                bot: "demos",
                 state: roomTask.status === "completed" ? "closed" : "waiting_review",
                 messages: [{ author: "slides", role: "agent", text: "Please confirm deck B.", at: 10 }],
               },
@@ -939,7 +939,7 @@ test("assigned city tasks (owner === PEER_COORD) in a 3-coordinator city resolve
   });
   expect(waitingCard.getAttribute("data-waiting-coordinator")).toBe(PEER_COORD);
   expect(waitingCard.textContent).toContain("Waiting on Grace to review…");
-  expect(box.querySelector("[data-bot-id='pol'] .dm-dock-dot[data-presence='attention']")).toBeNull();
+  expect(box.querySelector("[data-bot-id='demos'] .dm-dock-dot[data-presence='attention']")).toBeNull();
   const waitingButtons = Array.from(waitingCard.querySelectorAll("button")).map((b) => b.textContent);
   expect(waitingButtons).toEqual(["Open Board", "Transfer"]);
   expect(waitingButtons).not.toContain("Approve");

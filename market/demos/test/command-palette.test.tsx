@@ -46,7 +46,7 @@ async function setupDemos(includeWorkRoom = false) {
         board: {
           city: "did:zu:city",
           me: "did:zu:writer",
-          primary: "pol",
+          primary: "demos",
           consent: false,
           coordinators: ["did:zu:writer"],
           tasks: includeWorkRoom
@@ -102,7 +102,7 @@ async function setupDemos(includeWorkRoom = false) {
   await vi.waitFor(() => expect(hasMainEntry(root, "demos")).toBe(true));
   frame.open("demos");
   const { box } = frame;
-  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="pol"]')).not.toBeNull());
+  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="demos"]')).not.toBeNull());
   return { device, model, root, frame, box };
 }
 
@@ -115,7 +115,7 @@ test("Cmd+K opens the frameless Command Palette, renders GroupAvatar and 1..9 sh
   const { model, device, box } = await setupDemos(true);
   await model.commands.saveBot.run({ id: "ops", name: "Global Ops", icon: "stylus:amber" });
   await model.commands.saveBot.run({ id: "apple-care", name: "Apple Appeal", icon: "lampas:crimson" });
-  await model.commands.configure.run({ bot: "pol", pinnedBots: ["pol"], botOrder: ["pol", "ops", "apple-care"] });
+  await model.commands.configure.run({ bot: "demos", pinnedBots: ["demos"], botOrder: ["demos", "ops", "apple-care"] });
   await device.settle();
   await vi.waitFor(() => expect(box.querySelector('[data-work-room-id="room-apple"]')).not.toBeNull());
 
@@ -147,7 +147,7 @@ test("Cmd+K opens the frameless Command Palette, renders GroupAvatar and 1..9 sh
 
   searchInput?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
   expect(box.querySelector('.dm-palette[role="dialog"]')).not.toBeNull();
-  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
 
   searchInput?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(box.querySelector('.dm-palette[role="dialog"]')).toBeNull());
@@ -162,13 +162,13 @@ test("Cmd+K opens the frameless Command Palette, renders GroupAvatar and 1..9 sh
   window.dispatchEvent(cmd1);
   expect(cmd1.defaultPrevented).toBe(true);
   await vi.waitFor(() => expect(box.querySelector(".dm-work-stage")).toBeNull());
-  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol"));
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos"));
 });
 
 test("omni-search queries chat messages via demos.search while filtering bots, actions, and settings", async () => {
   const { model, device, box } = await setupDemos();
   await model.commands.saveBot.run({ id: "billing", name: "Billing Keeper" });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   const invJob = {
     job: "inv-job",
     bot: "billing",
@@ -236,10 +236,10 @@ test("actions, settings tabs, searchable Connect Apps with skills, and zh-Hans l
   expect(customCreated.ok).toBe(true);
   const customBotId = customCreated.ok ? customCreated.data.bot.id : "";
   expect(customBotId.startsWith("self-bot-")).toBe(true);
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await device.settle();
   const savedSkill = await model.commands.saveSkill.run({
-    bot: "pol",
+    bot: "demos",
     name: "Weekly Digest",
     steps: "Collect top talks",
     checks: "Verify speaker names",
@@ -266,7 +266,7 @@ test("actions, settings tabs, searchable Connect Apps with skills, and zh-Hans l
   expect(zhPalette.querySelector('[data-palette-setting="settings-usage"]')?.textContent).toBe("设置 > 用量");
 
   zhPalette.querySelector<HTMLButtonElement>('[data-palette-action="toggle-unread"]')?.click();
-  await vi.waitFor(() => expect(model.sources.state.getSnapshot().unreadBots).toContain("pol"));
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().unreadBots).toContain("demos"));
 
   await applyLanguages(["en"]);
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, bubbles: true, cancelable: true }));

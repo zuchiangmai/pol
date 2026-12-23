@@ -20,7 +20,7 @@ const NOW = Date.UTC(2026, 11, 10, 12, 0);
 const CITY = "did:zu:city";
 const ME = "did:zu:alex";
 
-function cachedTask(job: string, bot = "pol", owner = ME, media = false): ValueMap {
+function cachedTask(job: string, bot = "demos", owner = ME, media = false): ValueMap {
   const file = { text: job, attachments: ["archive/report.csv", ...(media ? ["clip.MP4"] : []), "local-test.json"], localContext: true };
   return {
     historyVersion: 1,
@@ -54,9 +54,9 @@ function cachedTask(job: string, bot = "pol", owner = ME, media = false): ValueM
 async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] = [], me = ME, media = false) {
   const seeded = [
     cachedTask("older"),
-    cachedTask("today", "pol", ME, media),
+    cachedTask("today", "demos", ME, media),
     cachedTask("post", "content"),
-    cachedTask("private", "pol", "did:zu:other"),
+    cachedTask("private", "demos", "did:zu:other"),
   ];
   const app: typeof demosApp = {
     ...demosApp,
@@ -99,7 +99,7 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
   await model.commands.saveBot.run({ id: "content", name: "Content" });
   await model.commands.configure.run({ refresh: true });
   await device.settle();
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await device.settle();
   device.serve("agent", undefined);
   device.online(false);
@@ -116,12 +116,12 @@ test("offline library follows the active Bot across cached tasks without sharing
 
 test("Library distinguishes same-name attachments across turns, hides local context, and restores stars only to their owner", async () => {
   const { state, device, model } = await offlineLibrary();
-  const items = libraryItems(state().libraryTasks, "pol");
+  const items = libraryItems(state().libraryTasks, "demos");
   const files = items.filter((item) => item.kind === "attachment");
   expect(files.map((item) => item.title)).toEqual(Array(4).fill("report.csv"));
   expect(new Set(files.map((item) => item.id)).size).toBe(4);
   const id = files[0]?.id ?? "";
-  const libraryStar = { bot: "pol", id, starred: true };
+  const libraryStar = { bot: "demos", id, starred: true };
   expect((await model.commands.configure.run({ libraryStar })).ok).toBe(true);
   expect(state().starredItems).toEqual([id]);
   await model.commands.configure.run({ bot: "content" });
@@ -150,7 +150,7 @@ test("Library lists each generated blob once, keeping the most recent producing 
     ...task,
     deliverables: task.deliverables.map((page) => ({ ...page, blobs: [blob, blob] })),
   }));
-  const files = libraryItems(tasks, "pol").filter((item) => item.kind === "file");
+  const files = libraryItems(tasks, "demos").filter((item) => item.kind === "file");
   expect(files).toHaveLength(1);
   expect(files[0]).toMatchObject({ job: tasks[0]?.job, title: "preview.png", blob });
   expect(libraryItems(tasks, "events")).toEqual([]);
@@ -159,11 +159,11 @@ test("Library lists each generated blob once, keeping the most recent producing 
 
 test("simultaneous star changes retain distinct files", async () => {
   const { state, device, model } = await offlineLibrary();
-  const files = libraryItems(state().libraryTasks, "pol").filter((item) => item.kind === "page");
+  const files = libraryItems(state().libraryTasks, "demos").filter((item) => item.kind === "page");
   const answers = await Promise.all(
     files.map((item) =>
       model.commands.configure.run({
-        libraryStar: { bot: "pol", id: item.id, starred: true },
+        libraryStar: { bot: "demos", id: item.id, starred: true },
       }),
     ),
   );
@@ -174,7 +174,7 @@ test("simultaneous star changes retain distinct files", async () => {
 
 test("Library filters files, shows source messages and opens a previous page without switching the active chat", async () => {
   const { state, device, model } = await offlineLibrary([], ME, true);
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   const active = state().active?.job;
   const root = new Context();
   await applyLanguages(["en"]);

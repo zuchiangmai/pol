@@ -75,7 +75,6 @@ export interface DemosFace
   readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: DemosWorkFace;
-  readonly learning?: DemosModel["learning"];
   readonly retrySubmission?: (
     requestId: string,
   ) => Promise<import("@pol/app-kit").ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;
@@ -122,7 +121,7 @@ export type DemosTranslator = DemosProps["t"];
 
 export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {
   if (bot.custom) return bot.name;
-  if (bot.id === "pol" || bot.name === "Pol") return t("Pol");
+  if (bot.id === "demos" || bot.name === "Demos") return t("Demos");
   if (bot.id === "content" || bot.name === "Content") return t("Content");
   return bot.name;
 }

@@ -214,7 +214,7 @@ const command =
 
 export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMain: (bot: string) => void) {
   const { t, guideChannel, confirmChannel, connectChannel, channels } = props;
-  const main = snap.mainBot || snap.bots.find((b) => b.id === "pol")?.id || snap.bots[0]?.id || "pol";
+  const main = snap.mainBot || snap.bots.find((b) => b.id === "demos")?.id || snap.bots[0]?.id || "demos";
   const [lines, setLines] = useState<(Line & { id: number })[]>([]);
   const [active, setActive] = useState<Active>();
   const [working, setWorking] = useState(false);
@@ -229,7 +229,7 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
   const identity = JSON.stringify([snap.city, snap.me, main, snap.canManageCity]);
   const conversation = visible ? (snap.active?.job ?? "") : undefined;
   const session = useRef({ identity, conversation, revision: 0 });
-  const fromChat = JSON.stringify([identity, snap.scope, snap.mode, snap.activeBot.id, snap.active?.job, snap.learning?.current]);
+  const fromChat = JSON.stringify([identity, snap.scope, snap.mode, snap.activeBot.id, snap.active?.job]);
   useLayoutEffect(
     () => () => {
       if (lock.current?.fromChat !== fromChat) return;

@@ -9,7 +9,7 @@ import { seedContent } from "./legacy-bot.ts";
 const CITY = "did:zu:city";
 const ME = "did:zu:ari";
 const JOB = "planning";
-const botGrants = { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
+const botGrants = { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
 const NOW = Date.UTC(2026, 1, 5, 14);
 const MIDNIGHT = Date.UTC(2026, 1, 6);
 const DAILY = "Your daily assistant limit has been reached. Try again after midnight UTC.";
@@ -20,7 +20,7 @@ const progress = { seq: 2, at: NOW - 100, kind: "assistant", data: JSON.stringif
 function interrupted(changes: ValueMap = {}): ValueMap {
   return {
     job: JOB,
-    bot: "pol",
+    bot: "demos",
     owner: ME,
     role: "general",
     steps: 2,
@@ -79,7 +79,7 @@ test("a follow-up that prepares a pair tracks the returned job without rewriting
     const result = await commands.steer.run({ job: JOB, text: question });
     expect(result).toMatchObject({ ok: true, data: { job: "pair" } });
     await vi.waitFor(() => expect(state().tasks.some((t) => t.job === "pair" && t.state === "done")).toBe(true));
-    expect(state().activeBot.id).toBe("pol");
+    expect(state().activeBot.id).toBe("demos");
     expect(state().tasks.filter((t) => t.job === JOB)).toHaveLength(1);
   } finally {
     device.dispose();

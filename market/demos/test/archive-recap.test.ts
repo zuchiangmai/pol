@@ -529,7 +529,7 @@ test("a conversation opens its writing job in the background and only a confirme
   const parent = {
     ...remote,
     job: "parent",
-    bot: "pol",
+    bot: "demos",
     profile: "assistant",
     deliverables: [],
     events: [
@@ -555,7 +555,7 @@ test("a conversation opens its writing job in the background and only a confirme
             ? parent
             : {
                 ...remote,
-                bot: "pol",
+                bot: "demos",
                 deliverables: [story],
                 events: [
                   { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ parentJob: "parent", manual: true, recap: source }) },
@@ -1066,7 +1066,7 @@ test("an unsolicited city assignment imports once without taking over a host's f
   const calls: unknown[] = [];
   const assignment = {
     ...remote,
-    bot: "pol",
+    bot: "demos",
     deliverables: [story],
     events: [
       { seq: 1, at: now - 5, kind: "user", data: JSON.stringify({ text: "Prepare a private event Recap" }) },
@@ -1117,7 +1117,7 @@ test("an unsolicited city assignment imports once without taking over a host's f
     ]);
     expect(view.libraryTasks.find((task) => task.job === remote.job)?.postDraftId).toBe("recap-verified-en");
     expect(view.active?.job).not.toBe(remote.job);
-    const chat = projectChat(view.active, view.libraryTasks, { owner: me, bot: "pol" });
+    const chat = projectChat(view.active, view.libraryTasks, { owner: me, bot: "demos" });
     expect(chat.rows.map((row) => row.turn.kind)).toEqual(["deliverable"]);
     expect(device.records("arc/article")).toHaveLength(0);
   } finally {

@@ -712,7 +712,7 @@ test("a failed reviewer cannot be verified as a completed review or hide the sur
 
 test("a bot can load one manual skill on demand after restart", async () => {
   const { first, restart, requests } = await setup();
-  const scope = { city, owner: asker, bot: "pol" };
+  const scope = { city, owner: asker, bot: "demos" };
   for (const [name, step] of [
     ["Checklist", "Cross-check the footer."],
     ["Formatting", "Replace capitals."],

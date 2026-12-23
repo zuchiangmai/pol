@@ -508,7 +508,7 @@ test("post_article adopt derives a stable (job, lang) demos-* draft key, overwri
         if (call === "get") {
           return {
             job: "job-revise",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "done",
@@ -641,7 +641,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
             jobs: [
               {
                 job: "job-lib",
-                bot: "pol",
+                bot: "demos",
                 owner: "did:zu:ada",
                 role: "general",
                 state: "done",
@@ -655,7 +655,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
                 ? [
                     {
                       job: "job-live",
-                      bot: "pol",
+                      bot: "demos",
                       owner: "did:zu:ada",
                       role: "general",
                       state: "done",
@@ -672,13 +672,13 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
         }
         if (call === "start") {
           startInputs.push(input);
-          return { job: "job-live", state: "done", bot: "pol", owner: "did:zu:ada", role: "general" };
+          return { job: "job-live", state: "done", bot: "demos", owner: "did:zu:ada", role: "general" };
         }
         if (call === "get") {
           if (input.job === "job-lib") {
             return {
               job: "job-lib",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "done",
@@ -694,7 +694,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
           if (input.job === "job-live") {
             return {
               job: "job-live",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "done",

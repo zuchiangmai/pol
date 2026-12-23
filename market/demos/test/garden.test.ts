@@ -35,7 +35,7 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
           return {
             job: ref.job,
             owner,
-            bot: "pol",
+            bot: "demos",
             role: "general",
             steps: 1,
             tokens: 1,
@@ -145,10 +145,10 @@ test("revisions recheck the original files and read private Studio files only on
       [{ name: "Selected-Garden.html", cid: "index" }, { name: "cover.jpg", cid: "portrait" }, { name: "Selected-Garden.json" }],
     ]);
     expect((await commands.gardenDraft.run({ bot: "different" })).ok).toBe(false);
-    const local = await commands.gardenDraft.run({ bot: "pol" });
+    const local = await commands.gardenDraft.run({ bot: "demos" });
     expect(local).toMatchObject({ ok: true, data: { draft: { rev: 4, files: [{ path: "/index.html", bytes: site }] } } });
     changeOwner();
-    expect((await commands.gardenDraft.run({ bot: "pol" })).ok).toBe(false);
+    expect((await commands.gardenDraft.run({ bot: "demos" })).ok).toBe(false);
     expect((await revise()).ok).toBe(false);
     expect(writes).toEqual([]);
   } finally {
@@ -365,11 +365,11 @@ test("gardenDraft attaches an open reserved visa webpage with did:seat owner whi
       () => snap,
       () => snap.active,
     );
-    const personal = await actions.gardenDraft("pol");
+    const personal = await actions.gardenDraft("demos");
     expect(personal).toMatchObject({ ok: true, data: { draft: { owner: me, rev: 4, files: [{ path: "/index.html", bytes: site }] } } });
     expect(calls[0]).toEqual({ includeFiles: true });
 
-    const seatDraft = await actions.gardenDraft("pol", "@alice");
+    const seatDraft = await actions.gardenDraft("demos", "@alice");
     expect(seatDraft).toMatchObject({
       ok: true,
       data: {
@@ -387,7 +387,7 @@ test("gardenDraft attaches an open reserved visa webpage with did:seat owner whi
     expect(calls[1]).toEqual({ includeFiles: true, seat: "@alice" });
 
     seatOwner = me;
-    const wrongOwner = await actions.gardenDraft("pol", "@alice");
+    const wrongOwner = await actions.gardenDraft("demos", "@alice");
     expect(wrongOwner.ok).toBe(false);
   } finally {
     device.dispose();

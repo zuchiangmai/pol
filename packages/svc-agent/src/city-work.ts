@@ -122,7 +122,7 @@ export function createCityWork(host: WorkHost): CityWorkService {
     const roster = parseAssistantRoster(state);
     if (!roster?.main) return;
     const selected = roster.bots.find((bot) => bot.id === roster.main);
-    if (selected?.removed || (!selected && roster.main !== "pol")) return;
+    if (selected?.removed || (!selected && roster.main !== "demos")) return;
     return { bot: roster.main, revision };
   }
 
