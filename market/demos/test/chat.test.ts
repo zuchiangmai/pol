@@ -774,4 +774,18 @@ test("a confirmed city commission survives a long transcript without trusting a 
   expect(receipts({ ...task, events: task.events.slice(1) })).toEqual([]);
   expect(receipts({ ...task, events: [message(1, 1, "user", { text: "No", inChat: false }), ...task.events.slice(1)] })).toEqual([]);
   expect(receipts({ ...task, events: [message(1, 1, "routine", { manual: true, parentJob: "parent" }), ...task.events] })).toEqual([]);
+
+  const trId = "ef".repeat(32);
+  const trReceipt = { id: trId, job: "job", service: "transcription", language: "auto", status: "queued", href: "", updatedAt: 3 };
+  const trTask = {
+    ...personal,
+    events: [
+      ...personal.events,
+      result(3, "archive_transcribe", trReceipt),
+      result(4, "pol_archive_transcribe", trReceipt),
+      ...Array.from({ length: 900 }, (_, i) => message(i + 5, i + 5, "tool_result", { tool: "unrelated" })),
+    ],
+  };
+  const restoredTr = parseStoredTask(trTask.job, serializeTask(trTask), "city");
+  expect(receipts(restoredTr)).toEqual([{ id: `receipt-${trId}`, kind: "service", ticket: trId, at: 3, seq: 3 }]);
 });

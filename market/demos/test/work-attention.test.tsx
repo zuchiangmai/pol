@@ -333,6 +333,40 @@ test("only a verified request in the owner's private conversation can show a res
   expect(line()).toBeNull();
 });
 
+test("archive_transcribe receipt renders Transcript label, omits auto language pill, shows explicit hint, and tracks progress", async () => {
+  const job = "personal-tr";
+  const id = "b".repeat(64);
+  const receipt = { job, id, service: "transcription", status: "running", language: "auto", href: "", updatedAt: 2 };
+  const events = [
+    { seq: 1, at: 1, kind: "user", data: JSON.stringify({ inChat: true, text: "Transcribe this recording." }) },
+    { seq: 2, at: 2, kind: "tool_result", data: JSON.stringify({ tool: "pol_archive_transcribe", callId: "call", result: { receipt } }) },
+    { seq: 3, at: 3, kind: "done", data: JSON.stringify({ verified: true, text: "Queued." }) },
+  ];
+  const rpc = vi.fn(async (method: string): Promise<ValueMap> => {
+    if (method === "progress") return { receipts: [{ ...receipt }] };
+    if (method === "withdraw") return { receipt: { ...receipt, status: "withdrawn" } };
+    return snapshot("completed", false);
+  });
+  const { device, box } = await setup(rpc, async (method): Promise<ValueMap> => {
+    if (method === "state") return { key: "ok" };
+    if (method === "get") return { job, bot: "pol", owner: me, steps: 1, tokens: 5, state: "done", text: "Queued.", events };
+    return { jobs: [], bots: [], memories: [], routines: [], items: [] };
+  });
+  const { commands } = device.model<DemosModel>("demos");
+  expect((await commands.open.run({ job })).ok).toBe(true);
+  const line = () => box.querySelector('.dm-participants[role="status"]');
+  await vi.waitFor(() => expect(line()?.textContent).toContain("Transcript"));
+  expect(line()?.textContent).not.toContain("AUTO");
+  expect(line()?.querySelector("bdi")).toBeNull();
+
+  receipt.language = "en";
+  receipt.status = "completed";
+  receipt.href = "/archive/b/long-talk";
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(line()?.querySelector("bdi")?.textContent).toBe("EN"));
+  expect(Array.from(line()?.querySelectorAll("button") ?? []).find((el) => el.textContent === "Open")).toBeDefined();
+});
+
 test("reopening demos renders SWR-cached escalated work rooms immediately while per-bot composer drafts persist in localStorage and clear on send", async () => {
   localStorage.clear();
   onTestFinished(() => {

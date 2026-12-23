@@ -954,7 +954,12 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
           : isPlainRecord(resVal)
             ? resVal
             : undefined;
-      if (tool === "archive_translate" || tool === "pol_archive_translate") {
+      if (
+        tool === "archive_translate" ||
+        tool === "pol_archive_translate" ||
+        tool === "archive_transcribe" ||
+        tool === "pol_archive_transcribe"
+      ) {
         const receipt = parsedRes?.receipt;
         if (
           detail.scope === "self" &&
@@ -1610,6 +1615,8 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   event_materials: "Checking event materials",
   inspect_deck: "Reading slide deck",
   transcribe_audio: "Transcribing audio",
+  archive_transcribe: "Transcribing audio",
+  pol_archive_transcribe: "Transcribing audio",
   synthesize_deck_article: "Organizing article draft",
   deliver_draft: "Preparing draft",
   write: "Preparing draft",
