@@ -74,9 +74,11 @@ export interface SandboxOpenEnvOptions {
   readonly cwd?: string;
   readonly teamScope?: TeamWorkspaceScope;
   readonly timeoutMs?: number;
+  readonly defaultTimeoutMs?: number | (() => number);
   readonly signal?: AbortSignal;
   readonly allowNet?: boolean;
   readonly shellEnv?: Readonly<Record<string, string>>;
+  readonly onActivity?: () => void;
 }
 
 export interface SandboxDirectCidTransfer {
@@ -1806,8 +1808,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       local: false,
       ...(envOpts.cwd ? { cwd: envOpts.cwd } : {}),
       ...(envOpts.teamScope ? { teamScope: envOpts.teamScope } : {}),
-      ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
+      ...(envOpts.defaultTimeoutMs !== undefined
+        ? { defaultTimeoutMs: envOpts.defaultTimeoutMs }
+        : envOpts.timeoutMs !== undefined
+          ? { defaultTimeoutMs: envOpts.timeoutMs }
+          : {}),
       ...(hasShellEnv ? { shellEnv: mergedShellEnv } : {}),
+      ...(envOpts.onActivity ? { onActivity: envOpts.onActivity } : {}),
       closeConnectionOnCleanup: Boolean(root),
     });
   }

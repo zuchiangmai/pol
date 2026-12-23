@@ -27,6 +27,9 @@ import type { SandboxBackend } from "./sandbox.ts";
 import { MAX_WORKSPACE_TRANSFER_BYTES } from "./workspace-transfer.ts";
 
 export const WORKSPACE_ROOT = "/workspace";
+export const DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS = 300_000;
+export const MAX_SANDBOX_COMMAND_TIMEOUT_SEC = 3_600;
+export const SANDBOX_ACTIVITY_HEARTBEAT_MS = 30_000;
 
 export interface TeamWorkspaceScope {
   readonly scope: ComputerMode;
@@ -43,6 +46,7 @@ export interface SandboxExecutionEnvOptions {
   readonly maxOutputBytes?: number;
   readonly allowNet?: () => boolean;
   readonly shellEnv?: Readonly<Record<string, string>>;
+  readonly onActivity?: () => void;
 }
 
 export interface PiDaemonExecutionEnvOptions {
@@ -55,6 +59,7 @@ export interface PiDaemonExecutionEnvOptions {
   readonly defaultTimeoutMs?: number | (() => number);
   readonly shellEnv?: Readonly<Record<string, string>>;
   readonly closeConnectionOnCleanup?: boolean;
+  readonly onActivity?: () => void;
 }
 
 interface NormalizedWorkspaceTarget {
@@ -64,7 +69,32 @@ interface NormalizedWorkspaceTarget {
 
 function readTimeoutMs(raw: number | (() => number) | undefined): number {
   const val = typeof raw === "function" ? raw() : raw;
-  return typeof val === "number" && Number.isFinite(val) && val >= 1_000 ? Math.trunc(val) : 120_000;
+  if (typeof val !== "number" || !Number.isFinite(val) || val < 1_000) {
+    return DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS;
+  }
+  return Math.min(MAX_SANDBOX_COMMAND_TIMEOUT_SEC * 1_000, Math.trunc(val));
+}
+
+async function withActivityHeartbeat<T>(onActivity: (() => void) | undefined, work: () => Promise<T>): Promise<T> {
+  if (!onActivity) return work();
+  try {
+    onActivity();
+  } catch {
+    undefined;
+  }
+  const timer = setInterval(() => {
+    try {
+      onActivity();
+    } catch {
+      undefined;
+    }
+  }, SANDBOX_ACTIVITY_HEARTBEAT_MS);
+  timer.unref?.();
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 function defaultTeamCwd(teamScope: TeamWorkspaceScope | undefined): string {
@@ -152,9 +182,12 @@ function resolveExecTarget(
     if (!Number.isFinite(execOpts.timeout) || execOpts.timeout <= 0) {
       return err(new ExecutionError("timeout", "Invalid timeout: must be a positive number of seconds"));
     }
-    return ok({ cwd: cwdNorm.value, timeoutSec: execOpts.timeout });
+    return ok({ cwd: cwdNorm.value, timeoutSec: Math.min(MAX_SANDBOX_COMMAND_TIMEOUT_SEC, execOpts.timeout) });
   }
-  return ok({ cwd: cwdNorm.value, timeoutSec: Math.max(1, Math.round(readTimeoutMs(defaultTimeoutMs) / 1_000)) });
+  return ok({
+    cwd: cwdNorm.value,
+    timeoutSec: Math.min(MAX_SANDBOX_COMMAND_TIMEOUT_SEC, Math.max(1, Math.round(readTimeoutMs(defaultTimeoutMs) / 1_000))),
+  });
 }
 
 function normalizePosixRoot(root: string, local: boolean): string {
@@ -393,10 +426,8 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
         local && realRoot !== WORKSPACE_ROOT && typeof command === "string"
           ? command.replace(/\/workspace(?![A-Za-z0-9_-])/g, realRoot)
           : command;
-      const res = await remote.exec(
-        rewrittenCmd,
-        { ...execOpts, cwd: toReal(target.value.cwd.relPath), timeout: target.value.timeoutSec },
-        context,
+      const res = await withActivityHeartbeat(options.onActivity, () =>
+        remote.exec(rewrittenCmd, { ...execOpts, cwd: toReal(target.value.cwd.relPath), timeout: target.value.timeoutSec }, context),
       );
       if (!res.ok) return res;
       const mappedSpill = res.value.spillPath ? toVirtual(res.value.spillPath) : undefined;
@@ -605,8 +636,10 @@ export async function openSandboxExecutionEnv(options: SandboxExecutionEnvOption
       ...(options.teamScope ? { teamScope: options.teamScope } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       timeoutMs: readTimeoutMs(options.defaultTimeoutMs),
+      ...(options.defaultTimeoutMs !== undefined ? { defaultTimeoutMs: options.defaultTimeoutMs } : {}),
       ...(options.allowNet ? { allowNet: options.allowNet() } : {}),
       ...(options.shellEnv ? { shellEnv: options.shellEnv } : {}),
+      ...(options.onActivity ? { onActivity: options.onActivity } : {}),
     });
   }
   return createSandboxExecutionEnv(options);
@@ -915,7 +948,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       const target = resolveExecTarget(currentCwd, command, execOpts, options.defaultTimeoutMs, options.teamScope, context);
       if (!target.ok) return target;
       const code = typeof command === "string" ? command : (command as readonly string[]).map(shellQuote).join(" ");
-      const timeoutMs = Math.trunc(target.value.timeoutSec * 1_000);
+      const timeoutMs = Math.max(1, Math.trunc(target.value.timeoutSec * 1_000));
       const cleanEnv: Record<string, string> = {};
       for (const src of [options.shellEnv, execOpts?.env]) {
         if (!src) continue;
@@ -924,17 +957,19 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         }
       }
       try {
-        const res = await sandbox.exec({
-          language: "sh",
-          code,
-          sessionId,
-          cwd: target.value.cwd.virtualPath,
-          timeoutMs,
-          maxOutputBytes,
-          allowNet: allowNetOf(),
-          ...(context.abortSignal ? { signal: context.abortSignal } : {}),
-          ...(Object.keys(cleanEnv).length > 0 ? { env: cleanEnv } : {}),
-        });
+        const res = await withActivityHeartbeat(options.onActivity, () =>
+          sandbox.exec({
+            language: "sh",
+            code,
+            sessionId,
+            cwd: target.value.cwd.virtualPath,
+            timeoutMs,
+            maxOutputBytes,
+            allowNet: allowNetOf(),
+            ...(context.abortSignal ? { signal: context.abortSignal } : {}),
+            ...(Object.keys(cleanEnv).length > 0 ? { env: cleanEnv } : {}),
+          }),
+        );
         if (context.abortSignal?.aborted) return err(new ExecutionError("aborted", "Command aborted"));
         const combined =
           res.stdout && res.stderr ? `${res.stdout}${res.stdout.endsWith("\n") ? "" : "\n"}${res.stderr}` : `${res.stdout}${res.stderr}`;
