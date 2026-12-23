@@ -36,7 +36,7 @@ Closes #
 ## Checklist
 
 - [ ] One focused change; core/kernel design changes were discussed with the repo owner first (if applicable)
-- [ ] `npm run verify:static` and affected/targeted tests pass locally (full `npm run verify` runs in sharded PR CI)
+- [ ] Targeted tests (`npx vitest run <pkg-or-test>`) and changed-file checks (`npx biome check <changed-files>`, plus `node scripts/check-market.ts <name>` for `market/<name>`) pass locally (full `npm run verify:static` and test suite run in PR CI `Gates` and sharded `Tests`)
 - [ ] Real browser verification run before opening PR when UI files changed (`dev-stack` + `browser` or `scripts/browse.ts`)
 - [ ] Regression tests added/updated (including offline coverage where applicable)
 - [ ] No package `version` or `CHANGELOG.md` changed (the owner changes them when cutting a version)

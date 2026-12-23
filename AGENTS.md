@@ -12,14 +12,14 @@ Pol implements Zu in Cordis plugins.
 
 ## Verification
 
+Run targeted checks locally (never full `npm run verify:static` or `npm run verify`; PR CI runs `Gates` and sharded `Tests`):
+
 ```sh
-npx vitest run <pkg-or-dir>         # targeted tests
-npm run verify:static               # pre-PR static gates
-npm run test:affected -- --direct   # pre-PR affected tests
-node scripts/check-market.ts <name> # bundle + offline + commands check
+npx vitest run <pkg-or-test>        # targeted tests
+npx biome check <changed-files>     # changed-file check
+node scripts/check-market.ts <name> # market/<name> check
 npm run build:cli                   # bundle apps/cli/dist/pol.mjs
 node scripts/check-deps.ts --write  # sync package.json deps
-npm run verify                      # full suite (sharded PR CI)
 ```
 
 ## Routing
