@@ -354,12 +354,12 @@ export function useDemosHandoffs({
   };
 }
 
-type EscalatedWorkTask = WorkInbox["tasks"][number] & {
+type EscalatedWorkTask = Omit<WorkInbox["tasks"][number], "owner"> & {
   readonly coordinator?: string | undefined;
   readonly owner?: string | undefined;
 };
 
-type EscalatedWorkRoom = WorkInbox["items"][number] & {
+type EscalatedWorkRoom = Omit<WorkInbox["items"][number], "owner"> & {
   readonly coordinator?: string | undefined;
   readonly owner?: string | undefined;
 };
@@ -371,21 +371,24 @@ type EscalatedWorkInbox = Omit<WorkInbox, "tasks" | "items"> & {
 
 function resolveWaitingTarget(input: {
   readonly me: string;
-  readonly mine?: boolean | undefined;
-  readonly explicit?: string | undefined;
-  readonly transferred?: string | undefined;
-  readonly coordinators: readonly string[];
+  readonly owner: string | undefined;
   readonly names: NamesSnapshot;
-}): { readonly id: string; readonly name: string } | undefined {
-  const target = input.explicit?.trim() || "";
-  if (target && target !== input.me) {
-    return { id: target, name: displayPerson(input.names, target) };
-  }
-  if (input.mine === false) {
-    const fallback = input.transferred?.trim() || (input.coordinators.length === 1 ? (input.coordinators[0]?.trim() ?? "") : "");
-    return { id: fallback, name: fallback ? displayPerson(input.names, fallback) : "" };
-  }
-  return undefined;
+}): { readonly id: string; readonly name: string } | null {
+  const target = input.owner?.trim() ?? "";
+  if (!target || target === input.me) return null;
+  const label = displayPerson(input.names, target);
+  return { id: target, name: label.startsWith("did:") ? "" : label };
+}
+
+function transferTargetsFor(coordinators: readonly string[], currentOwner: string | undefined): readonly string[] {
+  const excluded = currentOwner?.trim() ?? "";
+  return coordinators.filter((c) => Boolean(c) && c !== excluded);
+}
+
+function coordinatorOptionLabel(names: NamesSnapshot, did: string, me: string, t: DemosTranslator): string {
+  const label = displayPerson(names, did);
+  if (did === me && label.startsWith("did:")) return t("You");
+  return label;
 }
 
 export function WorkRoomStage({
@@ -417,7 +420,7 @@ export function WorkRoomStage({
   const [text, setText] = useState("");
   const [next, setNext] = useState("");
   const [approved, setApproved] = useState<string>();
-  const [transferredTo, setTransferredTo] = useState<string>();
+  const [transferred, setTransferred] = useState<{ readonly stamp: string; readonly coordinator: string }>();
 
   const room = waiting ? undefined : data?.items.find((item) => item.id === roomId);
   const roomTask = room ? data?.tasks.find((item) => item.id === room.taskId) : undefined;
@@ -427,20 +430,22 @@ export function WorkRoomStage({
     ? room.state !== "closed" &&
       (!roomTask || ["consulting", "waiting_review", "needs_attention"].includes(roomTask.status) || room.state === "human")
     : false;
+  const activeTransfer = transferred?.stamp === stamp ? transferred.coordinator : undefined;
+  const roomOwner =
+    activeTransfer ?? roomTask?.coordinator ?? roomTask?.owner ?? room?.coordinator ?? room?.owner ?? (roomTask?.mine ? snap.me : "");
   const waitingOn =
     room && roomOpen
       ? resolveWaitingTarget({
           me: snap.me,
-          mine: roomTask?.mine,
-          explicit: room.coordinator ?? room.owner ?? roomTask?.coordinator ?? roomTask?.owner,
-          transferred: transferredTo,
-          coordinators: data?.coordinators ?? [],
+          owner: roomOwner,
           names,
         })
-      : undefined;
+      : null;
+  const transferTargets = room && roomOpen ? transferTargetsFor(data?.coordinators ?? [], roomOwner) : [];
 
   const send = async (action: Decision) => {
-    if (!data || !room?.active || waitingOn || busy || runningRef.current) return;
+    const canAct = action === "transfer" ? Boolean(room && roomOpen) : Boolean(room?.active && !waitingOn);
+    if (!data || !canAct || !room || busy || runningRef.current) return;
     runningRef.current = true;
     setBusy(true);
     setError("");
@@ -457,7 +462,7 @@ export function WorkRoomStage({
         setError(t("Review the latest task and try again."));
         return;
       }
-      if (action === "transfer" && targetCoordinator) setTransferredTo(targetCoordinator);
+      if (action === "transfer" && targetCoordinator) setTransferred({ stamp, coordinator: targetCoordinator });
       setText("");
       setNext("");
       setApproved(undefined);
@@ -523,13 +528,16 @@ export function WorkRoomStage({
                 ))}
               </section>
               {waitingOn ? (
-                <section role="status" data-waiting-coordinator={waitingOn.id || "other"}>
-                  <p dir="auto">
-                    {waitingOn.name
-                      ? t("Waiting on {name} to review…", { name: waitingOn.name })
-                      : t("Waiting on another coordinator to review…")}
-                  </p>
-                </section>
+                <>
+                  {error ? <p role="alert">{error}</p> : null}
+                  <section role="status" data-waiting-coordinator={waitingOn.id}>
+                    <p dir="auto">
+                      {waitingOn.name
+                        ? t("Waiting on {name} to review…", { name: waitingOn.name })
+                        : t("Waiting on another coordinator to review…")}
+                    </p>
+                  </section>
+                </>
               ) : room.active ? (
                 <>
                   {error ? <p role="alert">{error}</p> : null}
@@ -571,22 +579,22 @@ export function WorkRoomStage({
                       {approved === "stop" + stamp ? t("Confirm Stop") : t("Stop Task")}
                     </Button>
                   </div>
-                  {data && data.coordinators.length > 0 ? (
-                    <div className="dm-work-row">
-                      <select aria-label={t("Coordinator")} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
-                        <option value="">{t("Choose Coordinator")}</option>
-                        {data.coordinators.map((c) => (
-                          <option key={c} value={c}>
-                            {displayPerson(names, c)}
-                          </option>
-                        ))}
-                      </select>
-                      <Button disabled={busy || !next} onClick={() => void send("transfer")}>
-                        {t("Transfer")}
-                      </Button>
-                    </div>
-                  ) : null}
                 </>
+              ) : null}
+              {(waitingOn || room.active) && transferTargets.length > 0 ? (
+                <div className="dm-work-row">
+                  <select aria-label={t("Coordinator")} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
+                    <option value="">{t("Choose Coordinator")}</option>
+                    {transferTargets.map((c) => (
+                      <option key={c} value={c}>
+                        {coordinatorOptionLabel(names, c, snap.me, t)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button disabled={busy || !next} onClick={() => void send("transfer")}>
+                    {t("Transfer")}
+                  </Button>
+                </div>
               ) : null}
             </>
           ) : (
@@ -732,7 +740,7 @@ function InlineMailCard({
   );
 }
 
-export function InlineEscalatedTaskCard({
+function InlineEscalatedTaskCard({
   task,
   me = "",
   coordinators,
@@ -754,19 +762,19 @@ export function InlineEscalatedTaskCard({
   const [error, setError] = useState("");
   const [nextCoord, setNextCoord] = useState("");
   const [confirmStamp, setConfirmStamp] = useState<string>();
-  const [transferredTo, setTransferredTo] = useState<string>();
+  const [transferred, setTransferred] = useState<{ readonly stamp: string; readonly coordinator: string }>();
   const stamp = `${task.id}:${task.revision}`;
+  const activeTransfer = transferred?.stamp === stamp ? transferred.coordinator : undefined;
+  const taskOwner = activeTransfer ?? task.coordinator ?? task.owner ?? (task.mine ? me : "");
   const waitingOn = resolveWaitingTarget({
     me,
-    mine: task.mine,
-    explicit: task.coordinator ?? task.owner,
-    transferred: transferredTo,
-    coordinators,
+    owner: taskOwner,
     names,
   });
+  const transferTargets = transferTargetsFor(coordinators, taskOwner);
 
   const decide = async (action: "approve" | "defer" | "transfer") => {
-    if (waitingOn || busy || runningRef.current) return;
+    if ((waitingOn && action !== "transfer") || busy || runningRef.current) return;
     runningRef.current = true;
     setBusy(true);
     setError("");
@@ -782,7 +790,7 @@ export function InlineEscalatedTaskCard({
         setError(t("Review the latest task and try again."));
         return;
       }
-      if (action === "transfer" && targetCoordinator) setTransferredTo(targetCoordinator);
+      if (action === "transfer" && targetCoordinator) setTransferred({ stamp, coordinator: targetCoordinator });
       setConfirmStamp(undefined);
       setNextCoord("");
     } finally {
@@ -794,31 +802,8 @@ export function InlineEscalatedTaskCard({
   const stageLabel = task.stage === "Delivery" ? t("Delivery") : task.stage === "Review" ? t("Review") : task.stage;
   const metaLine = [...task.contributors, task.agent, task.stage !== task.agent ? stageLabel : ""].filter(Boolean).join(" · ");
 
-  if (waitingOn) {
-    return (
-      <article className="dm-control-card" data-handoff-task={task.id} data-waiting-coordinator={waitingOn.id || "other"}>
-        <div className="dm-work-row">
-          <strong dir="auto">{task.title}</strong>
-          <span className="dm-badge" data-tone="warn">
-            {cityWorkStatus(t, task.status)}
-          </span>
-        </div>
-        {metaLine ? <small dir="auto">{metaLine}</small> : null}
-        {task.summary ? <p dir="auto">{task.summary}</p> : null}
-        <p role="status" dir="auto">
-          {waitingOn.name ? t("Waiting on {name} to review…", { name: waitingOn.name }) : t("Waiting on another coordinator to review…")}
-        </p>
-        <div className="dm-work-row">
-          <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
-            {t("Open Board")}
-          </Button>
-        </div>
-      </article>
-    );
-  }
-
   return (
-    <article className="dm-control-card" data-handoff-task={task.id}>
+    <article className="dm-control-card" data-handoff-task={task.id} {...(waitingOn ? { "data-waiting-coordinator": waitingOn.id } : {})}>
       <div className="dm-work-row">
         <strong dir="auto">{task.title}</strong>
         <span className="dm-badge" data-tone="warn">
@@ -828,33 +813,48 @@ export function InlineEscalatedTaskCard({
       {metaLine ? <small dir="auto">{metaLine}</small> : null}
       {task.summary ? <p dir="auto">{task.summary}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-      {confirmStamp === `stop:${stamp}` ? <p role="status">{t("Stop this task without changing the recording?")}</p> : null}
-      <div className="dm-work-row">
-        <Button
-          variant="primary"
-          disabled={busy}
-          onClick={() => (confirmStamp === `approve:${stamp}` ? void decide("approve") : setConfirmStamp(`approve:${stamp}`))}
-        >
-          {confirmStamp === `approve:${stamp}` ? t("Confirm Approval") : t("Approve")}
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={busy}
-          onClick={() => (confirmStamp === `stop:${stamp}` ? void decide("defer") : setConfirmStamp(`stop:${stamp}`))}
-        >
-          {confirmStamp === `stop:${stamp}` ? t("Confirm Stop") : t("Stop Task")}
-        </Button>
-        <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
-          {t("Open Board")}
-        </Button>
-      </div>
-      {coordinators.length > 0 ? (
+      {waitingOn ? (
+        <>
+          <p role="status" dir="auto">
+            {waitingOn.name ? t("Waiting on {name} to review…", { name: waitingOn.name }) : t("Waiting on another coordinator to review…")}
+          </p>
+          <div className="dm-work-row">
+            <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
+              {t("Open Board")}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          {confirmStamp === `stop:${stamp}` ? <p role="status">{t("Stop this task without changing the recording?")}</p> : null}
+          <div className="dm-work-row">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => (confirmStamp === `approve:${stamp}` ? void decide("approve") : setConfirmStamp(`approve:${stamp}`))}
+            >
+              {confirmStamp === `approve:${stamp}` ? t("Confirm Approval") : t("Approve")}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => (confirmStamp === `stop:${stamp}` ? void decide("defer") : setConfirmStamp(`stop:${stamp}`))}
+            >
+              {confirmStamp === `stop:${stamp}` ? t("Confirm Stop") : t("Stop Task")}
+            </Button>
+            <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
+              {t("Open Board")}
+            </Button>
+          </div>
+        </>
+      )}
+      {transferTargets.length > 0 ? (
         <div className="dm-work-row">
           <select aria-label={t("Coordinator")} value={nextCoord} onChange={(e) => setNextCoord(e.currentTarget.value)}>
             <option value="">{t("Choose Coordinator")}</option>
-            {coordinators.map((c) => (
+            {transferTargets.map((c) => (
               <option key={c} value={c}>
-                {displayPerson(names, c)}
+                {coordinatorOptionLabel(names, c, me, t)}
               </option>
             ))}
           </select>
