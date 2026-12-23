@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { articleOpening, isArticleOpening } from "../src/editorial-preferences.ts";
+import { articleOpening, isArticleOpening } from "../src/editorial-skills.ts";
 import type { AgentMemoryRow } from "../src/store.ts";
 
 const preference: AgentMemoryRow = {

@@ -48,7 +48,7 @@ import {
 } from "./city-pass.ts";
 import { cityNotes, createCityWork, evidencePolicy } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { isArticleOpening } from "./editorial-preferences.ts";
+import { isArticleOpening } from "./editorial-skills.ts";
 import { registerPublicReads } from "./host-reads.ts";
 import { ImConnectorService } from "./im-connector.ts";
 import { createTelegramGuide } from "./im-guide.ts";

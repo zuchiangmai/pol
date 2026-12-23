@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { buildBotMemoryFiles } from "../src/bot-skills.ts";
-import { articleDirections } from "../src/editorial-preferences.ts";
-import { editorialSkills } from "../src/editorial-skills.ts";
+import { articleDirections, editorialSkills } from "../src/editorial-skills.ts";
 import { recapBrief } from "../src/job-instructions.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import { AgentStore } from "../src/store.ts";
@@ -36,7 +35,8 @@ describe("writing skill", () => {
       const repoRoot = join(import.meta.dirname, "../../..");
       const packed = (name: string) => readFileSync(join(cwd, "skills/press", name), "utf8");
       const entry = packed("SKILL.md");
-      for (const source of ["archive-manuscript", "recording-materials", "garden-creator-site"]) {
+      expect(existsSync(join(cwd, "skills/archive-manuscript"))).toBe(false);
+      for (const source of ["event-recap", "recording-materials", "garden-creator-site"]) {
         const route = readFileSync(join(cwd, "skills", source, "SKILL.md"), "utf8");
         expect(route).not.toMatch(/optional (?:named )?human .Editor/);
         expect(route).toContain("contributor");

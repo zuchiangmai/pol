@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hashCommandInput } from "@pol/app-kit";
 import { SvcFailure } from "@pol/svc-kit";
 import { botMemoryMaxBytes, byteLength, stampMemoryEntry, wallClock } from "rakazo-memory";
-import { articleOpenings, isArticleOpening } from "./editorial-preferences.ts";
+import { articleOpenings, isArticleOpening } from "./editorial-skills.ts";
 import { EMPTY_MEMORY_MARKDOWN, renderMemoryMarkdown } from "./muse-memory.ts";
 import { builtins } from "./skill-catalog.ts";
 import { type AgentMemoryRow, type AgentStore, type MemoryKind, normalizeMemoryEndDate } from "./store.ts";

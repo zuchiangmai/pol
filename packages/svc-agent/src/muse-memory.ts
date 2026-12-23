@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDid } from "@pol/zu";
 import { endDate } from "rakazo-memory";
 import type { BotSkill } from "./bot-skills.ts";
 import type { AgentMemoryRow } from "./store.ts";
@@ -8,7 +9,13 @@ export const EMPTY_MEMORY_MARKDOWN = "# MEMORY.md\n";
 export const MAX_SKILL_SLUG_LENGTH = 64;
 
 const SKILL_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SKILL_VERSION_RE =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const MAX_SKILL_STEP_CHARS = 512;
+
+export function isValidSkillVersion(version: string): boolean {
+  return version.length > 0 && version.length <= 64 && SKILL_VERSION_RE.test(version);
+}
 
 function cleanLine(value: string, limit: number): string {
   return value
@@ -293,6 +300,8 @@ export interface ParsedBotSkillMarkdown {
   readonly slug: string;
   readonly name: string;
   readonly description: string;
+  readonly version?: string;
+  readonly contributor?: string;
   readonly body: string;
   readonly content: string;
   readonly skill: BotSkill;
@@ -347,6 +356,24 @@ export function parseBotSkillMarkdown(rawMarkdown: string, expectedSlug?: string
     throw new Error("SKILL.md frontmatter contains disallowed path or directive tokens.");
   }
 
+  let version: string | undefined;
+  if (fields.has("version")) {
+    const rawVersion = fields.get("version")?.trim() ?? "";
+    if (!isValidSkillVersion(rawVersion)) {
+      throw new Error('SKILL.md frontmatter version must be valid semver (for example "1.0.0").');
+    }
+    version = rawVersion;
+  }
+
+  let contributor: string | undefined;
+  if (fields.has("contributor")) {
+    const rawContributor = fields.get("contributor")?.trim() ?? "";
+    if (!isDid(rawContributor) || /disable[-_]model[-_]invocation/i.test(rawContributor)) {
+      throw new Error("SKILL.md frontmatter contributor must be a valid DID.");
+    }
+    contributor = rawContributor;
+  }
+
   const slug = expectedSlug !== undefined ? expectedSlug.trim() : normalizeSkillSlug(rawName);
   if (!isValidSkillSlug(slug)) {
     throw new Error(`Invalid skill slug "${slug}".`);
@@ -360,18 +387,32 @@ export function parseBotSkillMarkdown(rawMarkdown: string, expectedSlug?: string
 
   const steps = extractStepsFromBody(rawBody, description);
   const bodyLines = rawBody ? [rawBody] : [`# ${name}`, "", `1. ${description}`];
-  const content = ["---", `name: ${slug}`, `description: ${JSON.stringify(description)}`, "---", "", ...bodyLines, ""].join("\n");
+  const content = [
+    "---",
+    `name: ${slug}`,
+    `description: ${JSON.stringify(description)}`,
+    ...(version ? [`version: ${version}`] : []),
+    ...(contributor ? [`contributor: ${contributor}`] : []),
+    "---",
+    "",
+    ...bodyLines,
+    "",
+  ].join("\n");
 
   return {
     slug,
     name,
     description,
+    ...(version ? { version } : {}),
+    ...(contributor ? { contributor } : {}),
     body: rawBody,
     content,
     skill: {
       name,
       summary: description,
       steps,
+      ...(version ? { version } : {}),
+      ...(contributor ? { contributor } : {}),
     },
   };
 }
@@ -380,11 +421,19 @@ export function renderBotSkillMarkdown(slug: string, skill: BotSkill): string {
   if (!isValidSkillSlug(slug)) {
     throw new Error(`Invalid skill slug "${slug}".`);
   }
+  if (skill.version !== undefined && !isValidSkillVersion(skill.version)) {
+    throw new Error(`Invalid skill version "${skill.version}".`);
+  }
+  if (skill.contributor !== undefined && !isDid(skill.contributor)) {
+    throw new Error(`Invalid skill contributor DID "${skill.contributor}".`);
+  }
   const desc = skill.name === slug ? skill.summary : `${skill.name} — ${skill.summary}`;
   return [
     "---",
     `name: ${slug}`,
     `description: ${JSON.stringify(desc)}`,
+    ...(skill.version ? [`version: ${skill.version}`] : []),
+    ...(skill.contributor ? [`contributor: ${skill.contributor}`] : []),
     "---",
     "",
     `# ${skill.name}`,

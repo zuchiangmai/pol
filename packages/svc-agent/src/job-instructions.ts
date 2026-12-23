@@ -1,8 +1,7 @@
 import { automaticArticle, type RecapSource, recapSource } from "@pol/app-kit";
 import type { AiCapabilityProfileId, RoutedChatMessage } from "@pol/svc-kit";
 import { messagesModeReplyGuidance } from "rakazo-context/reply";
-import { articleDirections } from "./editorial-preferences.ts";
-import { editorialInstructions } from "./editorial-skills.ts";
+import { articleDirections, editorialInstructions } from "./editorial-skills.ts";
 import type { AgentChatRequest } from "./pi-models.ts";
 import { canClip } from "./recap-audio.ts";
 import { personalArticle } from "./recap-tracks.ts";
