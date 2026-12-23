@@ -21,13 +21,13 @@ import {
   cityIndexFor,
   DEV,
   DIRECTORY,
-  DIRECTORY_KEPT,
   EXPLICIT_CITY_INDEX,
   HAS_EXPLICIT_ENV_DIRECTORY,
   HOST,
   LOCAL_HOST,
   rememberDirectory,
   resolveDirectory,
+  shouldReloadForDirectory,
   USED_LOCAL_DEFAULT,
   validDirectoryUrl,
 } from "./config.ts";
@@ -331,11 +331,15 @@ const bootCityPage = async (): Promise<App> => {
           ...(askedDir ? { directory: askedDir } : {}),
         }),
       );
-      if (askedDir) storage?.setItem(DIRECTORY_KEPT, askedDir);
     } catch {}
     rememberSite(asked.site);
-    const directoryChanged =
-      askedDir !== undefined && activeDirectory !== undefined && askedDir !== activeDirectory && !HAS_EXPLICIT_ENV_DIRECTORY;
+    const directoryChanged = shouldReloadForDirectory({
+      askedDirectory: askedDir,
+      activeDirectory,
+      hasExplicitEnvDirectory: HAS_EXPLICIT_ENV_DIRECTORY,
+      storage,
+      session,
+    });
     if (asked.did !== started.did || directoryChanged) {
       markQuietBoot();
       location.reload();
