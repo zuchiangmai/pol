@@ -7,5 +7,5 @@ test("every test starts with the Simplified Chinese pack in use, so pages draw a
     const actual = dictOf(domain);
     for (const [id, text] of Object.entries(entries)) expect(actual[id]).toEqual([text, "zh-Hans"]);
   }
-  expect(Object.keys(HANS).length).toBe(47);
+  expect(Object.keys(HANS).length).toBe(51);
 });

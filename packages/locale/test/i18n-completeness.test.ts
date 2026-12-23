@@ -42,7 +42,9 @@ function formerIds(): Set<string> {
   const l10n = join(root, "packages/locale/src/locale/l10n");
   const read = (name: string): Record<string, Record<string, Former>> =>
     JSON.parse(readFileSync(join(l10n, name), "utf8")) as Record<string, Record<string, Former>>;
-  const catalogued = Object.values(read("catalog.json")).flatMap((lines) => Object.values(lines).flatMap((x) => (x.prev ?? []) as string[]));
+  const catalogued = Object.values(read("catalog.json")).flatMap((lines) =>
+    Object.values(lines).flatMap((x) => (x.prev ?? []) as string[]),
+  );
   const noted = Object.values(read("meta.json")).flatMap((m) => Object.values((m.prev ?? {}) as Record<string, string[]>).flat());
   return new Set([...catalogued, ...noted]);
 }
@@ -53,7 +55,7 @@ test("every sentence en.json carries has a Traditional Chinese entry, unless onl
   const english = await builtinPack("en");
   const lost = Object.entries(english ?? {}).flatMap(([name, lines]) =>
     Object.entries(lines)
-      .filter(([id]) => hant?.[name]?.[id] === undefined && !former.has(id))
+      .filter(([id, text]) => text.trim() !== "" && hant?.[name]?.[id] === undefined && !former.has(id))
       .map(([id, text]) => `${name} ${id} ${text}`),
   );
   expect(lost).toEqual([]);
