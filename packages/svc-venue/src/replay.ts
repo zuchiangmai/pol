@@ -49,11 +49,12 @@ import {
   venueSourcesPublic,
 } from "./archive-editions.ts";
 import { isDeckHumanEdited, type VenueEngine, type VenueEngineOptions } from "./pipeline.ts";
+import { type ReplayTranscriptions, TranscriptionOffice } from "./transcriptions.ts";
 import { CaptionOffice, type CaptionSource, type ReplayTranslations } from "./translations.ts";
 
 declare module "cordis" {
   interface Context {
-    venueBoard: ReplayWork & { readonly translations: ReplayTranslations };
+    venueBoard: ReplayWork & { readonly translations: ReplayTranslations; readonly transcriptions: ReplayTranscriptions };
   }
 }
 
@@ -318,6 +319,7 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
 
 export class VenueBoard implements ReplayWork {
   readonly translations: CaptionOffice;
+  readonly transcriptions: TranscriptionOffice;
   private readonly ctx: Context;
   private readonly options: VenueEngineOptions;
   private readonly engine: VenueEngine;
@@ -328,20 +330,18 @@ export class VenueBoard implements ReplayWork {
     this.ctx = ctx;
     this.options = options;
     this.engine = engine;
-    this.translations = new CaptionOffice(
-      engine,
-      options,
-      () => !this.closed && readLive(options.enabled) && this.ctx.cities.card()?.closed === undefined,
-      () => {
-        const rows = new Map<string, CaptionSource>();
-        for (const [id, row] of this.current()) {
-          const aliases = [sha256Hex(row.source.synthItemRef)];
-          if (row.deck && !row.locked) aliases.unshift(sha256Hex(row.deck.ref));
-          rows.set(id, { take: row.source.take, tracks: row.tracks, title: row.source.title, aliases });
-        }
-        return rows;
-      },
-    );
+    const open = () => !this.closed && readLive(options.enabled) && this.ctx.cities.card()?.closed === undefined;
+    const sources = () => {
+      const rows = new Map<string, CaptionSource>();
+      for (const [id, row] of this.current()) {
+        const aliases = [sha256Hex(row.source.synthItemRef)];
+        if (row.deck && !row.locked) aliases.unshift(sha256Hex(row.deck.ref));
+        rows.set(id, { take: row.source.take, tracks: row.tracks, title: row.source.title, aliases });
+      }
+      return rows;
+    };
+    this.translations = new CaptionOffice(engine, options, open, sources);
+    this.transcriptions = new TranscriptionOffice(engine, options, open, sources);
     ctx.effect(
       () => () => {
         this.closed = true;

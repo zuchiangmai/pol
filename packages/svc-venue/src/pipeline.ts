@@ -985,6 +985,7 @@ export type VenueTrigger = { readonly kind: "automatic" } | { readonly kind: "ma
 
 export interface VenueEngineOptions {
   readonly manageCaption?: (ref: string, lang: string, hansReady: boolean) => void;
+  readonly manageTranscript?: (ref: string) => void;
   readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly made: MadeBlobs;
@@ -1163,18 +1164,31 @@ export class VenueEngine {
     this.refreshing = true;
     this.enqueue(() => {
       this.refreshing = false;
-      return this.reconcileArchive(city, true);
+      return this.reconcileArchive(city, "captions");
     });
   }
 
-  private async reconcileArchive(cityDid: string, captionsOnly = false): Promise<void> {
+  private refreshingTranscripts = false;
+  refreshTranscripts() {
+    const city = this.opts.getCityDid();
+    if (!city || this.disposed || this.refreshingTranscripts) return;
+    this.refreshingTranscripts = true;
+    this.enqueue(() => {
+      this.refreshingTranscripts = false;
+      return this.reconcileArchive(city, "transcripts");
+    });
+  }
+
+  private async reconcileArchive(cityDid: string, mode: "all" | "captions" | "transcripts" = "all"): Promise<void> {
     if (this.disposed || !readLive(this.opts.enabled)) return;
-    if (!captionsOnly) this.pendingEditions = undefined;
+    if (mode === "all") this.pendingEditions = undefined;
     let calendar: ReturnType<typeof collectCandidateEvents> | undefined;
     let revision = this.calendarRevision;
     await reconcileArchiveEditions({
-      captionsOnly,
+      captionsOnly: mode === "captions",
+      transcriptsOnly: mode === "transcripts",
       manageCaption: (...args) => this.opts.manageCaption?.(...args),
+      manageTranscript: (ref) => this.opts.manageTranscript?.(ref),
       managedReplay: (take) => this.disposed || (this.opts.managedReplay?.(take) ?? false),
       storage: this.storage,
       store: this.store,

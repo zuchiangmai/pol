@@ -35,8 +35,10 @@ import {
   segsOfTokens,
   TAPE_FILE_TYPE,
   type TakeBody,
+  type TakePart,
   Takes,
   type TranscriptSeg,
+  type TranslatedSeg,
   transcriptGaps,
   translationBytes,
   translationLang,
@@ -141,7 +143,7 @@ export function orderedEditionLangs(rawLangs: readonly string[]): string[] {
   return normalized;
 }
 
-function normalizeSttHintLangs(langs: readonly string[]): string[] {
+export function normalizeSttHintLangs(langs: readonly string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of langs) {
@@ -151,6 +153,44 @@ function normalizeSttHintLangs(langs: readonly string[]): string[] {
     out.push(base);
   }
   return out.length > 0 ? out : ["en", "zh"];
+}
+
+export function orderedTakeParts(take: ActiveRecord<TakeBody>): TakePart[] {
+  return [...(take.body.parts ?? [])].sort((a, b) => a.n - b.n || a.t0 - b.t0);
+}
+
+export function takeDurationMs(take: ActiveRecord<TakeBody>, parts: readonly TakePart[]): number {
+  const partsDur = parts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
+  return partsDur > 0 ? partsDur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start);
+}
+
+export function takeGapCheckHash(take: ActiveRecord<TakeBody>, segs: readonly TranscriptSeg[], parts: readonly TakePart[]): string {
+  return sha256Hex(JSON.stringify([take.cid, segs.map((s) => s.t), parts.map((p) => p.file)]));
+}
+
+export async function writeGapPatch(
+  opts: Pick<ReconcileArchiveEditionsOptions, "made" | "putCityRecord" | "now">,
+  takeRef: string,
+  cityGapPatchSegs: Map<number, TranslatedSeg>,
+  added: readonly TranscriptSeg[],
+): Promise<string | undefined> {
+  const nowMs = opts.now();
+  for (const s of added) {
+    cityGapPatchSegs.set(s.t, { t: s.t, text: s.text });
+  }
+  const patchSegs = [...cityGapPatchSegs.values()].sort((a, b) => a.t - b.t);
+  const patchBytes = translationBytes({ lang: "", segs: patchSegs });
+  const patchCid = opts.made.put(patchBytes, nowMs);
+  const savedCid = patchCid.toString();
+  const takeHash32 = sha256Hex(takeRef).slice(0, 32);
+  const status = await opts.putCityRecord(ArchiveTranslations.type, `${takeHash32}-gap`, {
+    take: takeRef,
+    lang: "",
+    file: savedCid,
+    size: patchBytes.byteLength,
+    blob: makeBlobRef(patchCid, TAPE_FILE_TYPE, patchBytes.byteLength),
+  });
+  return status === "ok" ? savedCid : undefined;
 }
 
 export function selectRecords<T>(storage: Storage, cityDid: string, type: string, fits: (val: unknown) => val is T): ActiveRecord<T>[] {
@@ -355,7 +395,9 @@ function evenSlideFlips(pages: number, durationMs: number): { readonly t: number
 
 export interface ReconcileArchiveEditionsOptions {
   readonly captionsOnly?: boolean;
+  readonly transcriptsOnly?: boolean;
   readonly manageCaption?: (ref: string, lang: string, hansReady: boolean) => void;
+  readonly manageTranscript?: (ref: string) => void;
   readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly store: VenueStore;
@@ -394,9 +436,9 @@ export async function reconcileArchiveEditions(opts: ReconcileArchiveEditionsOpt
       ...(opts.microsPerMillionTokens > 0 ? { microsPerMillionTokens: opts.microsPerMillionTokens } : {}),
     });
 
-  if (!opts.captionsOnly) await reconcilePublicRecaps(opts, hidden, marksByKey, targetLangs, makeWork);
+  if (!opts.captionsOnly && !opts.transcriptsOnly) await reconcilePublicRecaps(opts, hidden, marksByKey, targetLangs, makeWork);
   const publicTakes = await reconcilePublicTakes(opts, hidden, marksByKey, connectedEvents, targetLangs, makeWork);
-  if (opts.captionsOnly) return;
+  if (opts.captionsOnly || opts.transcriptsOnly) return;
   await reconcileEventSingleSlides(opts, publicTakes, hidden, marksByKey, connectedEvents, makeWork);
 }
 
@@ -440,7 +482,7 @@ async function reconcilePublicTakes(
   targetLangs: readonly string[],
   makeWork: (scopeKey: string) => VenueWork | undefined,
 ): Promise<ResolvedPublicTake[]> {
-  const { storage, store, made, cityDid, officeDids } = opts;
+  const { storage, store, cityDid, officeDids } = opts;
   const allTrs = selectRecords(storage, cityDid, ArchiveTranslations.type, (v): v is ArchiveTranslation => ArchiveTranslations.fits(v));
   const trsByTake = new Map<string, ActiveRecord<ArchiveTranslation>[]>();
   for (const tr of allTrs) {
@@ -496,82 +538,77 @@ async function reconcilePublicTakes(
     const source = await readCaptionSource(cityDid, take, trsByTake.get(take.ref) ?? [], opts.readBlobBytes);
     if (!source) continue;
     const { segMap, cityGapPatchSegs } = source;
-    const parts = [...(take.body.parts ?? [])].sort((a, b) => a.n - b.n || a.t0 - b.t0);
-    const partsDur = parts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
-    const durationMs = partsDur > 0 ? partsDur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start);
-    const takeHash32 = sha256Hex(take.ref).slice(0, 32);
+    const parts = orderedTakeParts(take);
+    const durationMs = takeDurationMs(take, parts);
 
     let currentSegs = normalizeCaptionSegs([...segMap.values()]);
     if (!opts.captionsOnly && parts.length > 0 && durationMs > 0) {
       const gaps = transcriptGaps(currentSegs, durationMs);
-      const gapCheckHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
+      const gapCheckHash = takeGapCheckHash(take, currentSegs, parts);
       if (gaps.length > 0 && store.getArchiveEdition(`take-gap:${take.ref}`, "")?.sourceHash !== gapCheckHash) {
-        const overlapping = parts.filter((p) => gaps.some((g) => p.t0 < g.endMs && p.t0 + p.dur > g.startMs));
-        const partBytesList: { readonly part: (typeof parts)[number]; readonly bytes: Uint8Array }[] = [];
-        let allPresent = overlapping.length > 0;
-        for (const p of overlapping) {
-          const buf = await opts.readBlobBytes(p.file);
-          if (!buf) {
-            allPresent = false;
-            break;
-          }
-          partBytesList.push({ part: p, bytes: buf });
-        }
-        const gapWork = allPresent ? makeWork(`take-gap:${take.ref}:${gapCheckHash}`) : undefined;
-        if (allPresent && gapWork) {
-          const candidates: TranscriptSeg[] = [];
-          let transcribedOk = true;
-          for (const { part, bytes } of partBytesList) {
-            try {
-              const tokens = await opts.transcriber.transcribe(bytes, part.mime || take.body.mime || "audio/ogg", sttHintLangs, {
-                billing: venueAttempt(gapWork, "transcribe", `gap-part-${part.n}`),
-              });
-              const partSegs = segsOfTokens(
-                tokens.map((tok) => ({
-                  text: tok.text,
-                  start: tok.startMs,
-                  end: tok.endMs,
-                  ...(tok.speaker ? { speaker: tok.speaker } : {}),
-                })),
-                part.t0,
-              );
-              candidates.push(...partSegs);
-            } catch {
-              transcribedOk = false;
+        if (store.transcriptsManaged(cityDid)) {
+          opts.manageTranscript?.(take.ref);
+        } else {
+          const overlapping = parts.filter((p) => gaps.some((g) => p.t0 < g.endMs && p.t0 + p.dur > g.startMs));
+          const partBytesList: { readonly part: (typeof parts)[number]; readonly bytes: Uint8Array }[] = [];
+          let allPresent = overlapping.length > 0;
+          for (const p of overlapping) {
+            const buf = await opts.readBlobBytes(p.file);
+            if (!buf) {
+              allPresent = false;
               break;
             }
+            partBytesList.push({ part: p, bytes: buf });
           }
-          if (!eventVisible()) continue;
-          if (transcribedOk) {
-            const filled = fillTranscriptGaps(currentSegs, candidates, gaps);
-            const added = filled.filter((s) => !segMap.has(s.t) && s.text.trim() !== "");
-            let savedCid = "";
-            if (added.length > 0) {
-              const nowMs = opts.now();
-              for (const s of added) {
-                segMap.set(s.t, s);
-                cityGapPatchSegs.set(s.t, { t: s.t, text: s.text });
+          const gapWork = allPresent ? makeWork(`take-gap:${take.ref}:${gapCheckHash}`) : undefined;
+          if (allPresent && gapWork) {
+            const candidates: TranscriptSeg[] = [];
+            let transcribedOk = true;
+            for (const { part, bytes } of partBytesList) {
+              if (store.transcriptsManaged(cityDid) || !eventVisible()) {
+                transcribedOk = false;
+                break;
               }
-              const patchSegs = [...cityGapPatchSegs.values()].sort((a, b) => a.t - b.t);
-              const patchBytes = translationBytes({ lang: "", segs: patchSegs });
-              const patchCid = made.put(patchBytes, nowMs);
-              savedCid = patchCid.toString();
-              await opts.putCityRecord(ArchiveTranslations.type, `${takeHash32}-gap`, {
-                take: take.ref,
-                lang: "",
-                file: savedCid,
-                size: patchBytes.byteLength,
-                blob: makeBlobRef(patchCid, TAPE_FILE_TYPE, patchBytes.byteLength),
-              });
-              currentSegs = normalizeCaptionSegs([...segMap.values()]);
+              try {
+                const tokens = await opts.transcriber.transcribe(bytes, part.mime || take.body.mime || "audio/ogg", sttHintLangs, {
+                  billing: venueAttempt(gapWork, "transcribe", `gap-part-${part.n}`),
+                });
+                const partSegs = segsOfTokens(
+                  tokens.map((tok) => ({
+                    text: tok.text,
+                    start: tok.startMs,
+                    end: tok.endMs,
+                    ...(tok.speaker ? { speaker: tok.speaker } : {}),
+                  })),
+                  part.t0,
+                );
+                candidates.push(...partSegs);
+              } catch {
+                transcribedOk = false;
+                break;
+              }
             }
-            const nextGapHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
-            store.saveArchiveEdition(`take-gap:${take.ref}`, "", nextGapHash, savedCid, opts.now());
+            if (!eventVisible() || store.transcriptsManaged(cityDid)) continue;
+            if (transcribedOk) {
+              const filled = fillTranscriptGaps(currentSegs, candidates, gaps);
+              const added = filled.filter((s) => !segMap.has(s.t) && s.text.trim() !== "");
+              let savedCid = "";
+              if (added.length > 0) {
+                for (const s of added) segMap.set(s.t, s);
+                const written = await writeGapPatch(opts, take.ref, cityGapPatchSegs, added);
+                if (!written) continue;
+                savedCid = written;
+                currentSegs = normalizeCaptionSegs([...segMap.values()]);
+              }
+              const nextGapHash = takeGapCheckHash(take, currentSegs, parts);
+              store.saveArchiveEdition(`take-gap:${take.ref}`, "", nextGapHash, savedCid, opts.now());
+            }
           }
         }
       }
     }
 
+    if (opts.transcriptsOnly) continue;
     if (currentSegs.length === 0) continue;
     resolvedPublic.push({ record: take, eventRef, title, durationMs, segs: currentSegs });
     if (!validCaptionSourceSegs(currentSegs)) continue;
