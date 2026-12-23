@@ -220,7 +220,6 @@ export function ContentHome(p: HomeProps) {
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [day, setDay] = useState("");
   const [recent, setRecent] = useState(false);
-  const [onlyPosts, setOnlyPosts] = useState(false);
   const [kind, setKind] = useState<"all" | ContentKind>("all");
   const [layout, setLayout] = useState<ContentLayout>("covers");
   const [query, setQuery] = useState("");
@@ -482,7 +481,7 @@ export function ContentHome(p: HomeProps) {
       ) : null}
     </div>
   );
-  const entries = (date: string) => (agenda.get(date) ?? []).filter((e) => section !== "calendar" || !onlyPosts || e.kind !== "event");
+  const entries = (date: string) => agenda.get(date) ?? [];
   const grid = (mini: boolean) => (
     <div className={mini ? "ps-mini-grid" : "ps-month-grid"}>
       {[1, 2, 3, 4, 5, 6, 7].map((date) => (
@@ -664,10 +663,6 @@ export function ContentHome(p: HomeProps) {
           <div className="ps-home-mini">
             {section === "calendar" ? (
               <div className="ps-legend">
-                <span className="ps-calendar-line event">
-                  <i />
-                  {t("Event")}
-                </span>
                 <span className="ps-calendar-line plan">
                   <i />
                   {t("Scheduled")}
@@ -685,9 +680,9 @@ export function ContentHome(p: HomeProps) {
             )}
           </div>
           <div className="ps-home-foot">
-            <button type="button" className="ps-rail-accounts" onClick={p.settings}>
+            <button type="button" className="ps-rail-accounts" title={t("Channel Accounts")} onClick={p.settings}>
               <Link2 size={16} />
-              <span>{t("Channel Accounts")}</span>
+              <span>{t("Accounts")}</span>
               {connectedAccountCount > 0 ? <span className="ps-rail-count">{connectedAccountCount}</span> : null}
               {p.installed ? (
                 <span
@@ -698,7 +693,7 @@ export function ContentHome(p: HomeProps) {
                 </span>
               ) : null}
             </button>
-            <button type="button" aria-label={t("Theme")} onClick={changeTheme}>
+            <button type="button" className="ps-rail-theme" aria-label={t("Theme")} onClick={changeTheme}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </button>
           </div>
@@ -752,17 +747,7 @@ export function ContentHome(p: HomeProps) {
           </header>
           {section === "calendar" ? (
             <>
-              <div className="ps-calendar-bar">
-                {bar(false)}
-                <div className="ps-switch-layout">
-                  <button type="button" aria-pressed={!onlyPosts} onClick={() => setOnlyPosts(false)}>
-                    {t("Events & Posts")}
-                  </button>
-                  <button type="button" aria-pressed={onlyPosts} onClick={() => setOnlyPosts(true)}>
-                    {t("Posts Only")}
-                  </button>
-                </div>
-              </div>
+              <div className="ps-calendar-bar">{bar(false)}</div>
               {grid(false)}
               <div className="ps-calendar-bar">
                 <h2>{clock(selected)}</h2>

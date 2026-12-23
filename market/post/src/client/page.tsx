@@ -600,10 +600,16 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [editingNoteCredits, setEditingNoteCredits] = useState<{ key: string; value: CreatorCredits }>();
   const [savingNoteCredits, setSavingNoteCredits] = useState(false);
   const [noteCreditError, setNoteCreditError] = useState("");
+  const panelPath = props.usePanelInfo((panel) => panel.path);
+  const canSyncAccountsRoute = /(?:^|\/)(?:post|app\/[^/]+)(?:\/|$)/.test(panelPath);
   const openAccounts = () => {
     if (shelf) setOriginPage(module);
     setAccountsBack(module === "edit" ? "edit" : "shelf");
     uiActions.setModule("accounts");
+    if (canSyncAccountsRoute && (props.sub ?? "").trim() !== "accounts") {
+      handledSubRef.current = "accounts";
+      go(backFrom === "/" ? "/post/accounts" : withFrom("/post/accounts", backFrom));
+    }
   };
   const [loupeItem, setLoupeItem] = useState<MaterialItem | null>(null);
   const [focusedIdx, setFocusedIdx] = useState(0);
@@ -638,6 +644,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const copiedTimerRef = useRef<number | undefined>(undefined);
   const mediaUrlsRef = useRef<Map<string, string>>(new Map());
   const handledSubRef = useRef("");
+  const prevSubRef = useRef((props.sub ?? "").trim());
   const handledDraftParamRef = useRef("");
   const search = props.usePanelInfo((panel) => panel.search);
   const move = props.usePanelInfo((panel) => panel.move);
@@ -857,7 +864,18 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   useEffect(() => {
     const sub = (props.sub ?? "").trim();
-    if (!sub || handledSubRef.current === sub) return;
+    const prevSub = prevSubRef.current;
+    prevSubRef.current = sub;
+    if (prevSub === "accounts" && sub === "") {
+      handledSubRef.current = "";
+      uiActions.setModule(accountsBack === "edit" && activeDraft ? "edit" : originPage);
+      return;
+    }
+    if (!sub) {
+      handledSubRef.current = "";
+      return;
+    }
+    if (handledSubRef.current === sub) return;
     handledSubRef.current = sub;
     if (sub === "accounts") {
       setAccountsBack("shelf");
@@ -895,7 +913,19 @@ export function PostPage(props: PostPageProps): ReactNode {
       go(home, { replace: true });
       toast(err instanceof Error ? err.message : String(err));
     });
-  }, [backFrom, createDraftFromRefs, createEventDraft, go, props.sub, refreshReplies, toast, uiActions]);
+  }, [
+    accountsBack,
+    activeDraft,
+    backFrom,
+    createDraftFromRefs,
+    createEventDraft,
+    go,
+    originPage,
+    props.sub,
+    refreshReplies,
+    toast,
+    uiActions,
+  ]);
 
   const activeEntityAccounts = useMemo((): readonly SocialAccount[] => {
     if (scope === "all" || (scope === "" && (shelf || module === "edit"))) {
@@ -2147,7 +2177,12 @@ export function PostPage(props: PostPageProps): ReactNode {
       {...(snap.holders ? { holders: snap.holders } : {})}
       nameOf={(did) => names.of(did)}
       t={t}
-      onBack={() => uiActions.setModule(accountsBack === "edit" && activeDraft ? "edit" : originPage)}
+      onBack={() => {
+        uiActions.setModule(accountsBack === "edit" && activeDraft ? "edit" : originPage);
+        if (canSyncAccountsRoute && (props.sub ?? "").trim() === "accounts") {
+          go(backFrom === "/" ? "/post" : withFrom("/post", backFrom), { replace: true });
+        }
+      }}
       onSelectScope={(s) => uiActions.setScope(s)}
       onOpenZuPost={() => {
         void openZuPostSidePanel();
@@ -2155,6 +2190,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       onOpenZuPostChannels={(channel) => {
         void openZuPostChannels(channel);
       }}
+      onToast={toast}
       onStartOAuth={async (pl, owner) => {
         const res = await startPlatformAuth(pl, owner);
         if (res.url) openExternal(res.url);

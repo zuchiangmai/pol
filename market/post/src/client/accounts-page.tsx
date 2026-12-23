@@ -1,7 +1,7 @@
 import type { InternalRoute } from "@pol/contract/routes";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { ChevronLeft, ExternalLink, Plus } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { EntityView, PostScope } from "../entities.ts";
 import type {
   AccountOwner,
@@ -167,6 +167,7 @@ interface AccountsPageProps {
   readonly onSelectScope: (scope: PostScope) => void;
   readonly onOpenZuPost: () => void;
   readonly onOpenZuPostChannels: (channel?: string) => void;
+  readonly onToast?: (text: string) => void;
   readonly onStartOAuth: (platform: SocialPlatform, owner: AccountOwner) => Promise<void>;
   readonly onConnectPassword: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
   readonly onDisconnect: (platform: SocialPlatform, account: SocialAccount) => Promise<void>;
@@ -199,6 +200,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
     onSelectScope,
     onOpenZuPost,
     onOpenZuPostChannels,
+    onToast,
     onStartOAuth,
     onConnectPassword,
     onDisconnect,
@@ -207,6 +209,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
     onGoEmbassy,
   } = props;
 
+  const zupostCardRef = useRef<HTMLDivElement>(null);
   const [credFormPlatform, setCredFormPlatform] = useState<SocialPlatform | null>(null);
   const [handleInput, setHandleInput] = useState("");
   const [secretInput, setSecretInput] = useState("");
@@ -228,6 +231,16 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
   const activeRuns = activeRunCountOf(extensionState);
   const totalRuns = extensionState.runs.length;
   const cityAccountCount = platforms.reduce((sum, p) => sum + p.accounts.filter((a) => a.owner === "city").length, 0);
+
+  const handleBrowserChannel = (channel?: string): void => {
+    if (!installed) {
+      onToast?.(t("Install ZuPost to connect browser accounts."));
+      zupostCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      zupostCardRef.current?.focus?.({ preventScroll: true });
+      return;
+    }
+    onOpenZuPostChannels(channel);
+  };
 
   const startApiConnect = (platform: SocialPlatform, status: PlatformStatus | undefined, targetOwner: AccountOwner): void => {
     if (status?.authKind === "oauth") {
@@ -293,7 +306,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
       <main className="ps-accounts-body">
         <section className="ps-accounts-section" aria-labelledby="ps-step-zupost">
           <h2 id="ps-step-zupost">{t("Step 1 · ZuPost")}</h2>
-          <div className="ps-setup-card" data-zupost-card="true">
+          <div ref={zupostCardRef} tabIndex={-1} className="ps-setup-card" data-zupost-card="true">
             <div className="ps-setup-card-main">
               <strong>ZuPost</strong>
               {!installed ? (
@@ -450,7 +463,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
                         browserLabel={t("Browser (ZuPost)")}
                         apiLabel={t("API (city login)")}
                         addLabel={t("Add")}
-                        onBrowser={() => onOpenZuPostChannels(card.browserChannel)}
+                        onBrowser={() => handleBrowserChannel(card.browserChannel)}
                         onApi={() => startApiConnect(card.apiPlatform!, status, ownerMode)}
                       />
                     ) : canBrowser ? (
@@ -458,7 +471,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
                         type="button"
                         className="ps-add-btn"
                         aria-label={`${t("Add")} ${card.name}`}
-                        onClick={() => onOpenZuPostChannels(card.browserChannel)}
+                        onClick={() => handleBrowserChannel(card.browserChannel)}
                       >
                         <Plus size={14} aria-hidden="true" />
                         <span>{t("Add")}</span>
@@ -682,7 +695,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
                             <span className="ps-source-tag is-browser">{t("Browser")}</span>
                           </div>
                           <div className="ps-acct-actions">
-                            <button type="button" className="ps-acct-chip-btn is-danger" onClick={() => onOpenZuPostChannels(ch.channel)}>
+                            <button type="button" className="ps-acct-chip-btn is-danger" onClick={() => handleBrowserChannel(ch.channel)}>
                               {t("Remove")}
                             </button>
                           </div>

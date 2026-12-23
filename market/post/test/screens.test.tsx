@@ -1445,6 +1445,7 @@ test("Post starts on content and can open a saved edition from its day without c
     event: "talk",
     workKind: "recap",
     format: "article",
+    scheduledAt: NOW,
     blocks: [{ id: "b", kind: "paragraph", text: "My notes" }],
   };
   const { editionSource: _editionSource, ...synced } = draft;

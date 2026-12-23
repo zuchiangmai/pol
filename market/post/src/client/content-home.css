@@ -27,10 +27,11 @@
 .ps-home-nav small,.ps-language,.ps-home-search,.ps-home-actions,.ps-home-month button:first-child{margin-left:auto}
 .ps-home-nav small{color:inherit}
 .ps-home-nav button[aria-current=page],.ps-home .ps-recent[aria-pressed=true],.ps-home-menu button[aria-pressed=true]{color:var(--ui-soft-ink);background:var(--ph-tint);font-weight:630}
-.ps-home-foot{margin-top:auto;justify-content:space-between;gap:6px;border-top:1px solid var(--ui-line);padding-top:12px}
-.ps-home-foot button{padding:6px 8px;font-size:13px}
-.ps-rail-accounts{flex:1;justify-content:start;gap:7px;min-width:0}
+.ps-home-foot{margin-top:auto;justify-content:space-between;gap:4px;border-top:1px solid var(--ui-line);padding-top:12px}
+.ps-home-foot button{padding:6px;font-size:13px}
+.ps-rail-accounts{flex:1;justify-content:start;gap:6px;min-width:0;white-space:nowrap}
 .ps-rail-accounts>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-rail-theme{flex:none}
 .ps-rail-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding-inline:5px;border-radius:999px;background:var(--ui-hover);color:var(--ui-ink);font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
 .ps-rail-live{display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;border-radius:999px;background:var(--ui-ok);flex:none}
 .ps-rail-live.is-active{width:auto;min-width:19px;height:19px;padding-inline:5px;background:var(--ui-accent);color:var(--ui-on-accent);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}

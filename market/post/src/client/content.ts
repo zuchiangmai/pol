@@ -177,7 +177,7 @@ export function moveMonth(month: string, amount: number) {
 }
 interface AgendaItem {
   label: string;
-  kind: "event" | "plan" | "sent";
+  kind: "plan" | "sent";
   row?: ContentEntry;
   note?: PublishedNote;
 }
@@ -190,7 +190,6 @@ export function contentAgenda(rows: readonly ContentEntry[], notes: readonly Pub
     map.set(key, list);
   };
   for (const row of rows) {
-    if (row.source?.eventStart || row.kind === "recap") add(row.at, { row, label: row.source?.eventTitle || row.title, kind: "event" });
     if (row.draft?.scheduledAt) add(row.draft.scheduledAt, { row, label: row.title, kind: "plan" });
   }
   for (const note of notes) add(note.at, { note, label: note.text || note.segments[0] || "", kind: "sent" });

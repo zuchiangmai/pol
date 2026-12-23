@@ -9,6 +9,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   channelSupportsEntry,
+  contentAgenda,
+  dayKey,
   entryChannelStates,
   mediaContactGroups,
   mergeTriageChannels,
@@ -488,7 +490,7 @@ test("ContentHome removes top-bar Link Account/ZuPost, exposes bottom-left Chann
     expect(box.querySelector(".ps-home-actions .ps-accounts-btn")).toBeNull();
     expect(box.querySelector('[data-kind="podcast"]')).toBeNull();
     const accountsEntry = box.querySelector<HTMLButtonElement>(".ps-home-foot .ps-rail-accounts")!;
-    expect(accountsEntry.textContent).toContain(t("Channel Accounts"));
+    expect(accountsEntry.textContent).toContain(t("Accounts"));
     expect(accountsEntry.querySelector(".ps-rail-count")?.textContent).toBe("3");
     expect(accountsEntry.querySelector(".ps-rail-live.is-active")?.textContent).toBe("1");
     await act(async () => accountsEntry.click());
@@ -839,6 +841,7 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(mounted.box.textContent).not.toContain("Publish");
 
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-home-foot .ps-rail-accounts")!.click());
+    expect(mounted.went).toContain("/post/accounts");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const page = mounted.box.querySelector<HTMLElement>(".ps-accounts-page")!;
     expect(page).not.toBeNull();
@@ -849,6 +852,13 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(page.textContent).not.toContain("Share with city team");
     expect(page.querySelectorAll('[data-source="api"] .ps-source-tag')[0]?.textContent).toBe(t("API"));
     expect(page.textContent).toContain(t("Permissions…"));
+
+    spy.mockClear();
+    const subAddBeforeInstall = page.querySelector<HTMLButtonElement>('[data-platform="substack"] .ps-add-btn')!;
+    await act(async () => subAddBeforeInstall.click());
+    expect(spy.mock.calls.filter(([data]) => data?.type === "ZUPOST_OPEN_SIDEPANEL")).toHaveLength(0);
+    expect(mounted.toasts.at(-1)).toBe(t("Install ZuPost to connect browser accounts."));
+    expect(document.activeElement).toBe(page.querySelector('[data-zupost-card="true"]'));
 
     document.documentElement.dataset.zupostExtension = "installed";
     await act(async () => {
@@ -977,7 +987,35 @@ test("Replies shelf shows unread badge and marks seen; Calendar shelf manages sc
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-shelf-reply-item")!.click());
     expect(seen).toEqual(["x:r1"]);
 
+    const unscheduledEventEntry = shelfEntries(
+      [{ ...RECAP_DRAFT, updatedAt: NOW - 86_400_000 }],
+      [
+        { ...PHOTO_ITEM, eventStart: NOW - 86_400_000, at: NOW - 86_400_000 },
+        { ...DECK_ITEM, eventStart: NOW - 86_400_000, at: NOW - 86_400_000 },
+      ],
+    );
+    const scheduledDraft: PostDraft = { ...BASE_DRAFT, scheduledAt: NOW + 7_200_000 };
+    const sentNote: PublishedNote = {
+      key: "note-cal-1",
+      cid: "bafy-cal-1",
+      by: "did:zu:ada",
+      at: NOW + 86_400_000,
+      pending: false,
+      segments: ["Published update"],
+      media: [],
+      receipts: [],
+    };
+    const agenda = contentAgenda([...unscheduledEventEntry, ...shelfEntries([scheduledDraft], [])], [sentNote], 0);
+    expect(agenda.get(dayKey(NOW - 86_400_000, 0))).toBeUndefined();
+    expect(agenda.get(dayKey(NOW + 7_200_000, 0))?.map((i) => i.kind)).toEqual(["plan"]);
+    expect(agenda.get(dayKey(NOW + 86_400_000, 0))?.map((i) => i.kind)).toEqual(["sent"]);
+
     await act(async () => mounted.box.querySelector<HTMLButtonElement>('[data-section="calendar"]')!.click());
+    expect(mounted.box.textContent).not.toContain(t("Events & Posts"));
+    expect(mounted.box.textContent).not.toContain(t("Posts Only"));
+    expect(mounted.box.querySelector(".ps-calendar-line.event")).toBeNull();
+    expect(mounted.box.querySelector(".ps-legend .ps-calendar-line.plan")).not.toBeNull();
+    expect(mounted.box.querySelector(".ps-legend .ps-calendar-line.sent")).not.toBeNull();
     const panel = mounted.box.querySelector<HTMLElement>(".ps-shelf-panel")!;
     expect(panel.textContent).toContain(t("Slot Times"));
     expect(panel.textContent).toContain(t("Reschedule"));
