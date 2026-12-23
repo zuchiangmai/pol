@@ -1,5 +1,4 @@
 import { appSurface } from "@pol/boot/sandbox";
-import type { AppServices } from "@pol/contract/app";
 import {
   type IdentityAuthState,
   type ResolveServiceReadinessOptions,
@@ -12,6 +11,7 @@ import {
 import { type Cell, cell, type Source as ReactiveSource } from "@pol/contract/source";
 import { argsOf, type Cid, type Description, retOf, type ValueMap, valueProblem } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
+import type { ServiceWatch } from "./agent-watch.ts";
 import type {} from "./identity-session.ts";
 import type {} from "./link.ts";
 import { ServiceError } from "./link-error.ts";
@@ -37,7 +37,7 @@ export interface SvcBridge {
   /** The description, when the source has it. */
   readonly description: Description | undefined;
   call(call: string, input: ValueMap): Promise<ValueMap>;
-  readonly watch?: NonNullable<AppServices["svc.agent"]["watch"]>;
+  readonly watch?: ServiceWatch;
 }
 
 export interface ServiceDirectoryUpdate {

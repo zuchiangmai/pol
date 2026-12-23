@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { diffRevisions } from "@earendil-works/chord/delta";
 import { loadInCompartment, SandboxError } from "@pol/boot/sandbox";
 import { description as agent } from "@pol/contract/svc/agent";
 import { description as ai } from "@pol/contract/svc/ai";
@@ -9,7 +10,7 @@ import { createHandler, type Provider, type Services, Storage, SvcFailure, SvcRe
 import { type Description, encode, type Header, ROLE_TYPE, readAuthorization } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { agentWatch } from "../src/agent-watch.ts";
+import { agentWatch, streamServiceWatch } from "../src/agent-watch.ts";
 import { HostLink, KeyService, LinkService, type RegistrationState, ServiceError, ServiceTable } from "../src/index.ts";
 import { ALICE, alice, bob, CITY, LINK } from "./rig.ts";
 
@@ -523,3 +524,97 @@ test.each(["queued", "running", "waiting_approval", "empty"] as const)(
     await expect(new Promise((end) => watch("get", { job: "j" }, next, end))).resolves.toMatchObject({ word: "offline" });
   },
 );
+
+test("streamServiceWatch and agentWatch stream non-get watchable calls using retOf(description, call)", async () => {
+  await signedIn();
+  const extendedAgent: Description = {
+    ...agent,
+    calls: {
+      ...agent.calls,
+      view: {
+        args: { type: "map", req: ["job"], fields: { job: { type: "string" } } },
+        ret: {
+          type: "map",
+          req: ["job", "state", "seq"],
+          fields: {
+            job: { type: "string" },
+            state: { type: "string" },
+            seq: { type: "integer" },
+            draftText: { type: "string" },
+          },
+        },
+      },
+    },
+  };
+  host.svc.provide(CITY, {
+    description: extendedAgent,
+    allows: (asker) => asker === ALICE,
+    call: async () => ({ job: "j", state: "done", seq: 2 }),
+    watches: {
+      async *view(input) {
+        const job = String(input.job);
+        yield { job, state: "running", seq: 1, draftText: "Draft" };
+        yield { job, state: "running", seq: 1, draftText: "Draft update" };
+        yield { job, state: "done", seq: 2, draftText: "Draft update" };
+      },
+    },
+  });
+  await device.host.refresh();
+  await device.services.settled();
+
+  const frames: unknown[] = [];
+  const done = new Promise<Error | undefined>((resolve) =>
+    device.get("svc.agent").watch(
+      "view",
+      { job: "j" },
+      (snap: unknown) => {
+        frames.push(snap);
+      },
+      resolve,
+    ),
+  );
+  await expect(done).resolves.toBeUndefined();
+  expect(frames).toEqual([
+    { job: "j", state: "running", seq: 1, draftText: "Draft" },
+    { job: "j", state: "running", seq: 1, draftText: "Draft update" },
+    { job: "j", state: "done", seq: 2, draftText: "Draft update" },
+  ]);
+
+  const directFrames: unknown[] = [];
+  const customDesc: Description = {
+    $type: "svc",
+    v: 1,
+    name: "meter",
+    calls: {
+      status: {
+        args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+        ret: { type: "map", req: ["count"], fields: { count: { type: "integer" } } },
+      },
+    },
+  };
+  const customFetch = vi.fn(async () => {
+    const body = [
+      `data: ${JSON.stringify([["r", { count: 1 }]])}\n\n`,
+      `data: ${JSON.stringify(diffRevisions({ count: 1 }, { count: 2 }))}\n\n`,
+      "event: end\n\n",
+    ].join("");
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  });
+  const finalSnap = await streamServiceWatch(
+    {
+      origin: ORIGIN,
+      service: "meter",
+      description: customDesc,
+      statement: async () => "signed",
+      lifetime: new AbortController().signal,
+      fetch: customFetch,
+    },
+    "status",
+    { id: "m1" },
+    (snap) => {
+      directFrames.push(snap);
+    },
+  );
+  expect(finalSnap).toEqual({ count: 2 });
+  expect(directFrames).toEqual([{ count: 1 }, { count: 2 }]);
+});
