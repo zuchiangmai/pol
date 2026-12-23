@@ -1,4 +1,4 @@
-type MentionKind = "bot" | "all" | "group" | "routine" | "skill" | "app";
+type MentionKind = "bot" | "all" | "routine" | "skill" | "app";
 
 export interface Binding {
   readonly kind: MentionKind;
@@ -16,32 +16,6 @@ export function mentionStart(prefix: string) {
 const eastAsian = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ーｰ]/u;
 export function endsName(name: string, tail: string): boolean {
   return !/^[\p{L}\p{N}_-]/u.test(tail) || (eastAsian.test(tail) && !eastAsian.test([...name].at(-1) ?? ""));
-}
-
-export function namedRecipients(text: string, members: readonly { id: string; name: string }[]) {
-  const recipients = new Set<string>();
-  const hasLiteralAll = members.some(({ name }) => name.trim().toLowerCase() === "all");
-  for (const match of text.matchAll(/[@＠]/gu)) {
-    const at = match.index;
-    if (!mentionStart(text.slice(0, at))) continue;
-    const tail = text.slice(at + 1);
-    const names = members
-      .filter(
-        ({ name }) => name && tail.slice(0, name.length).toLowerCase() === name.toLowerCase() && endsName(name, tail.slice(name.length)),
-      )
-      .sort((a, b) => b.name.length - a.name.length);
-    if (!names[0]) {
-      if (!hasLiteralAll && members.length > 0 && tail.slice(0, 3).toLowerCase() === "all" && endsName("all", tail.slice(3))) {
-        for (const member of members) recipients.add(member.id);
-        continue;
-      }
-      if (!at) return;
-      continue;
-    }
-    if (names[1]?.name.length === names[0].name.length) return;
-    recipients.add(names[0].id);
-  }
-  return [...recipients];
 }
 
 export function collapseMentionRemoval(

@@ -27,7 +27,6 @@ import type {
 } from "@pol/contract/svc/agent";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
-import type { GroupChat, GroupCommand } from "./group-chat.ts";
 import type { LearningAction, LearningView } from "./learning-types.ts";
 import type { SlideSource } from "./publication.ts";
 
@@ -1578,7 +1577,6 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly residents?: readonly string[];
   readonly syncingHistory?: boolean;
-  readonly groups?: readonly GroupChat[];
   readonly learning?: LearningView;
   readonly ready: boolean;
   readonly mode: DemosMode;
@@ -1648,7 +1646,6 @@ export interface DemosModel extends Model {
   readonly registerLocalStore?: (store: DemosLocalStore) => () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
-  readonly groupChat?: GroupCommand;
   readonly learning?: (action: LearningAction) => Promise<ActionOutcome<{ readonly saved: boolean }>>;
   readonly retrySubmission?: (
     requestId: string,

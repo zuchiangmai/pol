@@ -14,16 +14,14 @@ import {
 } from "./mention-capsule.tsx";
 import { applicationMentions } from "./mention-connections.tsx";
 import type { DemosWorkFace } from "./panel-cache.ts";
-import { botTitleOf, type DemosTranslator, formatGroupBotCount, formatRoutineSubtitle } from "./shared.ts";
+import { botTitleOf, type DemosTranslator, formatBotCount, formatRoutineSubtitle } from "./shared.ts";
 import "./mentions.css";
 
 type Mention = { readonly id: string; readonly name: string } & (
   | { readonly kind: "bot"; readonly bot: DemosBot }
   | { readonly kind: "all"; readonly count: number; readonly subtitle: string }
-  | { readonly kind: "group"; readonly count: number }
   | { readonly kind: "routine"; readonly subtitle: string }
   | { readonly kind: "skill"; readonly subtitle: string }
-  | { readonly kind: "new" }
   | {
       readonly kind: "app";
       readonly status: string;
@@ -130,14 +128,13 @@ export function useInstalledMentionSkills(
   return peekWorkSkills(snap, scope);
 }
 
-export function botMentions(bots: readonly DemosBot[], t: DemosTranslator): Mention[] {
+function botMentions(bots: readonly DemosBot[], t: DemosTranslator): Mention[] {
   return bots.filter((b) => b.scope === "self").map((bot) => ({ kind: "bot", id: bot.id, name: botTitleOf(bot, t), bot }));
 }
 
 export function chatMentions(
   snap: DemosSnapshot,
   t: DemosTranslator,
-  groups: boolean,
   telegram = false,
   shellApps?: readonly ShellAppLike[],
   skills?: readonly MentionSkillInput[],
@@ -154,11 +151,6 @@ export function chatMentions(
       t,
     ),
   );
-  if (groups) {
-    for (const group of snap.groups ?? []) {
-      choices.push({ kind: "group", id: group.id, name: group.title, count: group.members.length });
-    }
-  }
   const resolvedSkills = skills !== undefined ? normalizeMentionSkills(skills) : peekWorkSkills(snap, mentionSkillScopeOf(snap));
   for (const skill of resolvedSkills) {
     choices.push({ kind: "skill", id: skill.id, name: skill.name, subtitle: skill.summary });
@@ -176,9 +168,6 @@ export function chatMentions(
   }
   for (const app of applicationMentions(snap, t, telegram, shellApps)) {
     choices.push({ kind: "app", ...app });
-  }
-  if (groups && snap.bots.filter((b) => b.scope === "self").length > 1) {
-    choices.push({ kind: "new", id: "new", name: t("New Group Chat") });
   }
   return choices;
 }
@@ -226,7 +215,7 @@ function findUnboundMentionAtCaret(
   if (tokenEnd <= 1) return undefined;
   const before = text.slice(0, tokenEnd);
   const sortedNames = candidates
-    .filter((item) => item.kind !== "new" && item.name.trim() !== "")
+    .filter((item) => item.name.trim() !== "")
     .map((item) => item.name)
     .sort((a, b) => b.length - a.length);
   for (const name of sortedNames) {
@@ -245,7 +234,6 @@ interface MentionsController {
   readonly edit: (el: HTMLTextAreaElement) => void;
   readonly highlights: ReactNode;
   readonly keyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
-  readonly toggleBot: (bot: DemosBot) => void;
   readonly attrs: {
     readonly onScroll: () => void;
     readonly "aria-autocomplete": "list";
@@ -265,7 +253,6 @@ export function useMentions({
   items,
   bindings = [],
   change,
-  create,
   t,
 }: {
   readonly input: RefObject<HTMLTextAreaElement | null>;
@@ -273,7 +260,6 @@ export function useMentions({
   readonly items: () => Mention[];
   readonly bindings?: readonly Binding[] | undefined;
   readonly change: (draft: string, bindings: Binding[]) => void;
-  readonly create?: (() => void) | undefined;
   readonly t: DemosTranslator;
 }): MentionsController {
   const id = useId();
@@ -306,10 +292,6 @@ export function useMentions({
   const pick = (row: Mention, range = current): void => {
     if (!range || input.current?.value !== value) return;
     close();
-    if (row.kind === "new") {
-      create?.();
-      return;
-    }
     const prefix = value.slice(0, range.start);
     const before = prefix && !mentionStart(prefix) ? `${prefix} ` : prefix;
     const start = before.length;
@@ -328,22 +310,6 @@ export function useMentions({
     requestAnimationFrame(() => {
       if (field && document.activeElement === field && field.value === draft) field.setSelectionRange(caret, caret);
     });
-  };
-  const toggleBot = (bot: DemosBot): void => {
-    const selected = bindings.find((b) => b.kind === "bot" && b.id === bot.id);
-    if (!selected) {
-      let start = 0;
-      for (const item of bindings) {
-        if (item.start !== start) break;
-        start = item.end + (value[item.end] === " " ? 1 : 0);
-      }
-      pick({ kind: "bot", id: bot.id, name: botTitleOf(bot, t), bot }, current ?? { value, term: "", start, end: start });
-      return;
-    }
-    close();
-    const draft = value.slice(0, selected.start) + value.slice(selected.end + (value[selected.end] === " " ? 1 : 0));
-    change(draft, editedBindings(value, draft, bindings, selected.start));
-    input.current?.focus({ preventScroll: true });
   };
   const removeCapsuleSpan = (field: HTMLTextAreaElement, start: number, end: number, tokenEnd: number): void => {
     close();
@@ -435,7 +401,6 @@ export function useMentions({
       </div>
     ) : null,
     keyDown,
-    toggleBot,
     attrs: {
       onScroll: sync,
       "aria-autocomplete": "list" as const,
@@ -463,23 +428,19 @@ export function useMentions({
             item.kind === "bot"
               ? t("Bot")
               : item.kind === "all"
-                ? formatGroupBotCount(item.count, t)
-                : item.kind === "group"
-                  ? t("Group", { $ctx: "mention.kind" })
-                  : item.kind === "routine"
-                    ? t("Routine")
-                    : item.kind === "skill"
-                      ? t("Skill")
-                      : item.kind === "app"
-                        ? item.status
-                        : undefined;
+                ? formatBotCount(item.count, t)
+                : item.kind === "routine"
+                  ? t("Routine")
+                  : item.kind === "skill"
+                    ? t("Skill")
+                    : item.status;
           return (
             <button
               key={key}
               type="button"
               id={`${id}-${i}`}
               role="option"
-              aria-label={item.kind === "new" ? item.name : `@${item.name}`}
+              aria-label={`@${item.name}`}
               aria-description={item.kind === "app" ? item.status : undefined}
               tabIndex={-1}
               aria-selected={i === active}
@@ -497,13 +458,7 @@ export function useMentions({
                 <AppBadge app={item.id} icon={item.icon} color={item.color} size="lg" />
               ) : (
                 <span className="dm-mention-icon" data-kind={item.kind} aria-hidden="true">
-                  {item.kind === "new" ? (
-                    "＋"
-                  ) : (
-                    <DrawerIcon
-                      icon={item.kind === "group" || item.kind === "all" ? "group" : item.kind === "skill" ? "skill" : "routine"}
-                    />
-                  )}
+                  <DrawerIcon icon={item.kind === "all" ? "all" : item.kind === "skill" ? "skill" : "routine"} />
                 </span>
               )}
               <span className="dm-mention-main">
@@ -511,9 +466,7 @@ export function useMentions({
                   {item.name}
                 </span>
                 {same && same.length > 1 ? <small className="dm-mention-dup">{same.indexOf(item) + 1}</small> : null}
-                {item.kind === "group" ? (
-                  <span className="dm-mention-sub">{formatGroupBotCount(item.count, t)}</span>
-                ) : (item.kind === "routine" || item.kind === "all" || item.kind === "skill") && item.subtitle ? (
+                {(item.kind === "routine" || item.kind === "all" || item.kind === "skill") && item.subtitle ? (
                   <span className="dm-mention-sub" dir="auto">
                     {item.subtitle}
                   </span>

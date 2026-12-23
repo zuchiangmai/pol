@@ -81,7 +81,6 @@ import { type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import type { EvidenceTurn, WorkHost } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { currentDelegation, type Delegation, delegatedUpdate, delegationInput, followDelegations, linkDelegation } from "./delegation.ts";
-import { groupRound, groupTurn } from "./group-round.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { applyDirections, instructions, replyInstructions, resolveJobRole, taskBrief } from "./job-instructions.ts";
 import { type PreparedInputs, workspaceFor, workspaceInputs } from "./job-workspace.ts";
@@ -136,8 +135,8 @@ import { availableTools, sharedSkills, toolContext } from "./tool-access.ts";
 import { type AgentTool, approvalContext, detectMediaMime, privateReader, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 import {
   cardContext,
+  isRetiredGroupRoundClientId,
   personalChat,
-  privateTurn,
   projectId,
   selectedApplications,
   selectedAssistants,
@@ -922,7 +921,7 @@ export class AgentRunner {
 
     let saved: Promise<HarnessInspection> | undefined;
     for (const job of this.store.listQueuedJobs(this.city, true)) {
-      if (job.dispatch?.kind === "evidence") {
+      if (job.dispatch?.kind === "evidence" || isRetiredGroupRoundClientId(job.clientId)) {
         this.cancelJob(job, undefined, false, "Interrupted. Check billing before retrying.");
         continue;
       }
@@ -979,7 +978,6 @@ export class AgentRunner {
       job.owner === job.asker &&
       !job.holder &&
       !job.cap &&
-      privateTurn(job.clientId) &&
       !job.queuedRoutine;
     let inputJson = pending.input;
     if (tool === "ask_owner" && allow && typeof decision.answer === "string") {
@@ -1341,7 +1339,6 @@ export class AgentRunner {
       job.bot &&
       !job.holder &&
       !job.cap &&
-      privateTurn(job.clientId) &&
       ((!job.queuedRoutine && !this.active.get(job.id)?.source.bgTriggers?.length) ||
         this.active.get(job.id)?.source.delegation ||
         (job.queuedRoutine && currentDelegation(this.store.eventsAfter(job.id, 0)))) &&
@@ -1389,7 +1386,12 @@ export class AgentRunner {
 
   private requireAccessible(asker: string, jobId: string): AgentJobRow {
     const job = this.store.getJobInCity(this.city, jobId);
-    if (!job || job.dispatch?.kind === "evidence" || !canAccessJob(this.city, asker, job.owner, this.isCoordinator)) {
+    if (
+      !job ||
+      job.dispatch?.kind === "evidence" ||
+      isRetiredGroupRoundClientId(job.clientId) ||
+      !canAccessJob(this.city, asker, job.owner, this.isCoordinator)
+    ) {
       throw new SvcFailure("none", `no agent job ${jobId}`);
     }
     if (job.bot) requirePersonalBotOwner(this.city, asker, job.owner, this.canUsePersonal);
@@ -1408,7 +1410,6 @@ export class AgentRunner {
   private canUseChatMemory(job: AgentJobRow, turn = this.active.get(job.id)): boolean {
     return Boolean(
       job.bot &&
-        privateTurn(job.clientId) &&
         !job.holder &&
         !job.cap &&
         !job.queuedRoutine &&
@@ -1453,10 +1454,10 @@ export class AgentRunner {
 
   private toolsForConversation(job: AgentJobRow) {
     const returning = !!this.active.get(job.id)?.source.delegation;
-    const coding = this.getSandbox() ? (groupTurn(job.clientId) ? ["read"] : CODING_TOOL_NAMES) : [];
+    const coding = this.getSandbox() ? CODING_TOOL_NAMES : [];
     const allowed = this.allowedPolToolsForJob(job);
-    const hostCode = !groupTurn(job.clientId) && !this.jobInputs.bound(job.id) && allowed.size > 0 ? ["codemode"] : [];
-    const recovery = !groupTurn(job.clientId) && (coding.length > 0 || allowed.size > 0) ? [READ_TOOL_RESULT] : [];
+    const hostCode = !this.jobInputs.bound(job.id) && allowed.size > 0 ? ["codemode"] : [];
+    const recovery = coding.length > 0 || allowed.size > 0 ? [READ_TOOL_RESULT] : [];
     const registry = new Map<string, ToolRegistration>();
     for (const { tool } of this.piRegistry?.snapshot().tools() ?? []) {
       if (!registry.has(tool.name)) registry.set(tool.name, tool);
@@ -1469,7 +1470,6 @@ export class AgentRunner {
   }
 
   private allowedPolToolsForJob(job: AgentJobRow): ReadonlySet<string> {
-    if (groupTurn(job.clientId)) return new Set();
     const source = this.active.get(job.id)?.source;
     return availableTools(this.store, job, this.tools, {
       web: Boolean(this.readWebPage || this.searchWeb || this.tools.hasCustomWeb || this.hub),
@@ -2845,7 +2845,13 @@ export class AgentRunner {
   }
 
   private sharesBotWorkspace(job: AgentJobRow): boolean {
-    return Boolean(job.bot && !job.holder && !job.cap && this.resolveComputerContext(job).botId === job.bot.trim().toLowerCase());
+    return Boolean(
+      job.bot &&
+        !job.holder &&
+        !job.cap &&
+        !isRetiredGroupRoundClientId(job.clientId) &&
+        this.resolveComputerContext(job).botId === job.bot.trim().toLowerCase(),
+    );
   }
 
   private async saveJobCheckpoint(
@@ -3031,13 +3037,7 @@ export class AgentRunner {
 
   private overlayMemoryState(job: AgentJobRow) {
     const bot = job.bot ?? "";
-    const isolated =
-      this.jobInputs.bound(job.id) ||
-      groupTurn(job.clientId) ||
-      job.holder ||
-      job.cap ||
-      job.owner !== job.asker ||
-      job.owner === this.city;
+    const isolated = this.jobInputs.bound(job.id) || job.holder || job.cap || job.owner !== job.asker || job.owner === this.city;
     if (!isolated && bot) {
       this.store.pruneEndedMemories(this.city, job.owner, bot, this.now());
     }
@@ -3604,10 +3604,8 @@ export class AgentRunner {
       this.store,
       job,
       {
-        grouped: groupTurn(job.clientId),
         returning: !!this.active.get(job.id)?.source.delegation,
         personal: this.canUseChatMemory(job) && this.isCoordinator(job.asker),
-        files: attachmentPaths,
       },
       {
         city: this.city,
@@ -4048,6 +4046,9 @@ export class AgentRunner {
     const receivedAt = performance.now();
     this.assertEnabled();
     const reqId = resolveStartRequestId(input.requestId, input.id);
+    if (isRetiredGroupRoundClientId(reqId) || isRetiredGroupRoundClientId(input.id?.trim())) {
+      throw new SvcFailure("none", `no agent job ${reqId ?? input.id?.trim() ?? ""}`.trim());
+    }
     const ask = input.ask.trim();
     const bot = input.bot?.trim() || undefined;
     const owner =
@@ -4164,8 +4165,7 @@ export class AgentRunner {
       botHead?.homeJobId && input.continueBot === true && !input.fromJob?.trim()
         ? this.store.getOwnedJob(this.city, owner, botHead.homeJobId)
         : undefined;
-    const deviceChat =
-      bot && !bgTrigger && !input.holder && !input.cap && input.role === "general" && input.plugins && input.uses && privateTurn(reqId);
+    const deviceChat = bot && !bgTrigger && !input.holder && !input.cap && input.role === "general" && input.plugins && input.uses;
     const home =
       candidateHome && personalChat(candidateHome, this.city, owner, bot) && (!deviceChat || this.directBotJob(asker, candidateHome))
         ? candidateHome
@@ -4180,23 +4180,11 @@ export class AgentRunner {
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
 
     const cleanClientId = reqId;
-    if (
-      groupTurn(cleanClientId) &&
-      (!bot ||
-        input.continueBot !== false ||
-        input.fromJob ||
-        bgTrigger ||
-        input.holder ||
-        input.cap ||
-        !/^dmr_[a-f0-9]{24}_[a-f0-9]{24}_[0-5]$/.test(cleanClientId ?? ""))
-    )
-      throw new SvcFailure("bad", "Choose a private group.");
     const project = projectId(cleanClientId);
     if (project && (!bot || input.continueBot !== false || bgTrigger || input.holder || input.cap))
       throw new SvcFailure("bad", "Choose your own project.");
     const { plugins, uses: effectiveUses } = this.resolveAccess(input, resolvedProfile);
-    const eligibleForCards =
-      !bgTrigger && !input.cap && !input.holder && owner === asker && owner !== this.city && !groupTurn(cleanClientId) && !input.fromJob;
+    const eligibleForCards = !bgTrigger && !input.cap && !input.holder && owner === asker && owner !== this.city && !input.fromJob;
     const replyMode = this.replyMode(
       input.replyMode,
       cleanClientId,
@@ -4279,7 +4267,7 @@ export class AgentRunner {
 
     if (input.fromJob !== undefined && input.fromJob.trim() !== "") {
       const srcJob = this.requireAccessible(asker, input.fromJob.trim());
-      if (groupTurn(srcJob.clientId) || taskProject(srcJob.clientId).projectId !== project || (project && srcJob.bot !== bot))
+      if (taskProject(srcJob.clientId).projectId !== project || (project && srcJob.bot !== bot))
         throw new SvcFailure("deny", "Choose a conversation from this project.");
       if (srcJob.owner !== owner || srcJob.asker !== asker || srcJob.holder !== input.holder || srcJob.cap !== input.cap)
         throw new SvcFailure("deny", "Choose one of your own sessions.");
@@ -4526,13 +4514,12 @@ export class AgentRunner {
     });
 
     if (created) {
-      if (directOwnerTurn && bot !== undefined && !groupTurn(cleanClientId) && !assignment && !taskProject(cleanClientId).projectId) {
+      if (directOwnerTurn && bot !== undefined && !assignment && !taskProject(cleanClientId).projectId) {
         this.store.upsertBotHead({
           city: this.city,
           owner,
           bot,
-          ...(privateTurn(cleanClientId) &&
-          (input.continueBot === true || !botHead?.homeJobId || !this.store.getOwnedJob(this.city, owner, botHead.homeJobId))
+          ...(input.continueBot === true || !botHead?.homeJobId || !this.store.getOwnedJob(this.city, owner, botHead.homeJobId)
             ? { homeJobId: job.id }
             : {}),
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
@@ -4704,7 +4691,6 @@ export class AgentRunner {
     const job = access ? { ...stored, ...access } : stored;
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
 
-    if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
     const eligibleForCards =
       !opts?.delegated &&
       !job.holder &&
@@ -4780,7 +4766,7 @@ export class AgentRunner {
 
     const explicitSoul = opts?.soul !== undefined ? opts.soul.trim() || undefined : undefined;
     const cleanSchemas = opts?.pluginSchemas !== undefined ? opts.pluginSchemas.trim() || undefined : undefined;
-    if (job.bot && !job.holder && !job.cap && !bound && privateTurn(job.clientId) && !taskProject(job.clientId).projectId) {
+    if (job.bot && !job.holder && !job.cap && !bound && !taskProject(job.clientId).projectId) {
       const botHead = this.store.getBotHead(this.city, job.owner, job.bot);
       this.store.upsertBotHead({
         city: this.city,
@@ -5661,7 +5647,6 @@ export class AgentRunner {
       delete activeTurn.streamDraft;
       activeTurn.controller.abort(new Error(reason));
     }
-    if (groupTurn(job.clientId)) this.pendingBootstraps.delete(job.id);
     const stopComp = this.resolveComputerContext(job);
     const cleanup: Promise<unknown>[] = [];
     if (job.dispatch?.kind !== "evidence" && !stopComp.isTeam && !this.hasOtherActiveSessionUser(stopComp.sessionId, job.id)) {
@@ -5808,7 +5793,6 @@ export class AgentRunner {
     this.assignments.checkContinuation(stored, "restore");
     const access = this.chatAccess(asker, stored, input);
     const job = access ? { ...stored, ...access } : stored;
-    if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
     if (job.owner === this.city && job.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
     if (job.state === "running" || job.state === "queued" || job.state === "waiting_approval") {
       throw new SvcFailure("busy", "stop the running job before restoring a checkpoint");
@@ -6276,7 +6260,7 @@ export class AgentRunner {
       }
     } else this.checkJobAccess(this.requireTurnJob(job.payer, job.id));
 
-    const peerWork = assignment(this.store, job) ?? groupRound(job);
+    const peerWork = assignment(this.store, job);
     if (peerWork) {
       this.pendingBootstraps.delete(job.id);
       const harness = this.ensureHarness();
@@ -6285,7 +6269,6 @@ export class AgentRunner {
         this.store,
         job,
         peerWork,
-        this.attachments,
         harness,
         this.resolveConversationModel(parseSlot(job.slot)),
         activeTurn.controller.signal,

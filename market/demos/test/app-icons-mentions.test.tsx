@@ -19,7 +19,6 @@ import { ConnectorsSheet } from "../src/client/agent-brain.tsx";
 import { AppBadge, resolveAppBadgeMeta } from "../src/client/app-badge.tsx";
 import { HomeComposer } from "../src/client/composer.tsx";
 import { defaults, inboxFor } from "../src/client/event-rules.ts";
-import { GroupStage } from "../src/client/group-chat.tsx";
 import * as client from "../src/client/index.ts";
 import { Markdown } from "../src/client/markdown.tsx";
 import { BotAvatarStack, buildMentionEntityMap } from "../src/client/mention-capsule.tsx";
@@ -28,9 +27,10 @@ import { chatMentions } from "../src/client/mentions.tsx";
 import { UserText } from "../src/client/message-actions.tsx";
 import { InlinePluginActionsCard } from "../src/client/plugin-actions.tsx";
 import { ServiceReply } from "../src/client/service-reply.tsx";
-import { formatGroupBotCount, pluginTitleOf } from "../src/client/shared.ts";
+import { pluginTitleOf } from "../src/client/shared.ts";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
+import { editedBindings } from "../src/mention-bindings.ts";
 import { type DemosBot, type DemosModel, type DemosSnapshot, previewDeliverable } from "../src/model.ts";
 
 function mountDom(node: ReactNode): HTMLElement {
@@ -99,18 +99,6 @@ function makeSnapshot(overrides: Partial<DemosSnapshot> = {}): DemosSnapshot {
         schedule: "daily:09:00",
         createdAt: 1,
         updatedAt: 1,
-      },
-    ],
-    groups: [
-      {
-        id: "grp-ops",
-        title: "Ops Desk",
-        members: [
-          { bot: "pol", since: 1 },
-          { bot: "editor", since: 1 },
-        ],
-        messages: [],
-        status: "ready",
       },
     ],
     imChannels: [],
@@ -204,12 +192,11 @@ test("applicationMentions sorts connected apps first and then by localized displ
   ]);
 });
 
-test("chatMentions and @ menu rows render distinct Bot, Group, Routine, and App hierarchy in English and Chinese", async () => {
+test("chatMentions and @ menu rows render distinct Bot, Routine, and App hierarchy in English and Chinese", async () => {
   await applyLanguages(["zh-Hans"]);
   const tZh = appWords("demos");
   const snap = makeSnapshot();
-  const mentionsZh = chatMentions(snap, tZh, true, true);
-  expect(mentionsZh.find((m) => m.kind === "group")).toMatchObject({ kind: "group", name: "Ops Desk", count: 2 });
+  const mentionsZh = chatMentions(snap, tZh, true);
   expect(mentionsZh.find((m) => m.kind === "routine")).toMatchObject({
     kind: "routine",
     name: "Morning Brief",
@@ -218,17 +205,14 @@ test("chatMentions and @ menu rows render distinct Bot, Group, Routine, and App 
 
   const store = demosUiStore().create();
   const owner = draftOwner(snap);
-  store.actions.setDraft(owner, "@Pol @Ops Desk @Morning Brief @水钟 ", [
+  store.actions.setDraft(owner, "@Pol @Morning Brief @水钟 ", [
     { kind: "bot", id: "editor", name: "Pol", start: 0, end: 4 },
-    { kind: "group", id: "grp-ops", name: "Ops Desk", start: 5, end: 14 },
-    { kind: "routine", id: "rtn-morning", name: "Morning Brief", start: 15, end: 29 },
-    { kind: "app", id: "clock", name: "水钟", start: 30, end: 33 },
+    { kind: "routine", id: "rtn-morning", name: "Morning Brief", start: 5, end: 19 },
+    { kind: "app", id: "clock", name: "水钟", start: 20, end: 23 },
   ]);
   const uiState = { ...store.getSnapshot(), ...draftFor(store.getSnapshot(), owner) };
   const box = mountDom(
     <HomeComposer
-      groupChat={vi.fn()}
-      openGroup={vi.fn()}
       onTelegram={vi.fn()}
       attachmentInput={{ takeFiles: vi.fn(), onPaste: vi.fn() }}
       rows={[]}
@@ -248,14 +232,9 @@ test("chatMentions and @ menu rows render distinct Bot, Group, Routine, and App 
   );
 
   const mirror = box.querySelector(".dm-mention-mirror");
-  expect(mirror?.textContent).toBe("@Pol @Ops Desk @Morning Brief @水钟 ");
+  expect(mirror?.textContent).toBe("@Pol @Morning Brief @水钟 ");
   expect(mirror?.querySelectorAll("svg")).toHaveLength(0);
-  expect([...(mirror?.querySelectorAll("mark") ?? [])].map((m) => m.getAttribute("data-mention-chip"))).toEqual([
-    "bot",
-    "group",
-    "routine",
-    "app",
-  ]);
+  expect([...(mirror?.querySelectorAll("mark") ?? [])].map((m) => m.getAttribute("data-mention-chip"))).toEqual(["bot", "routine", "app"]);
 
   const textarea = box.querySelector<HTMLTextAreaElement>("textarea.dm-capsule-input");
   if (!textarea) throw new Error("missing textarea");
@@ -263,8 +242,6 @@ test("chatMentions and @ menu rows render distinct Bot, Group, Routine, and App 
   const openUi = { ...store.getSnapshot(), ...draftFor(store.getSnapshot(), owner) };
   const popupBox = mountDom(
     <HomeComposer
-      groupChat={vi.fn()}
-      openGroup={vi.fn()}
       onTelegram={vi.fn()}
       attachmentInput={{ takeFiles: vi.fn(), onPaste: vi.fn() }}
       rows={[]}
@@ -292,11 +269,6 @@ test("chatMentions and @ menu rows render distinct Bot, Group, Routine, and App 
   expect(botRow?.querySelector(".dm-bot-glyph")).not.toBeNull();
   expect(botRow?.querySelector(".dm-mention-meta")?.textContent).toBe("Bot");
 
-  const groupRow = popupBox.querySelector('[data-mention="group:grp-ops"]');
-  expect(groupRow?.querySelector('.dm-mention-icon[data-kind="group"] svg path')?.getAttribute("d")).not.toBe("M4 6h16M4 12h16M4 18h10");
-  expect(groupRow?.querySelector(".dm-mention-sub")?.textContent).toBe("2 个 Bot");
-  expect(groupRow?.querySelector(".dm-mention-meta")?.textContent).toBe("群组");
-
   const routineRow = popupBox.querySelector('[data-mention="routine:rtn-morning"]');
   expect(routineRow?.querySelector('.dm-mention-icon[data-kind="routine"] svg')).not.toBeNull();
   expect(routineRow?.querySelector(".dm-mention-sub")?.textContent).toBe("每天 09:00");
@@ -311,7 +283,7 @@ test("chatMentions and @ menu rows render distinct Bot, Group, Routine, and App 
   expect(notesRow?.querySelector(".dm-mention-title")?.textContent).toBe("笔记");
 });
 
-test("inline MentionCapsule renders longest-name-first in UserText, Markdown, and GroupStage while ignoring code, links, URLs, and emails", async () => {
+test("inline MentionCapsule renders longest-name-first in UserText and Markdown while ignoring code, links, URLs, and emails", async () => {
   await applyLanguages(["en"]);
   const tEn = appWords("demos");
   const snap = makeSnapshot({
@@ -323,7 +295,6 @@ test("inline MentionCapsule renders longest-name-first in UserText, Markdown, an
   });
   const entities = buildMentionEntityMap({
     bots: snap.bots,
-    groups: snap.groups,
     routines: snap.routines,
     plugins: snap.plugins,
     includeTelegram: true,
@@ -332,7 +303,7 @@ test("inline MentionCapsule renders longest-name-first in UserText, Markdown, an
 
   const userBox = mountDom(
     <UserText
-      text={"Ask @Pol and @Podcast Hosting with @Ops Desk & @Morning Brief, not `@Events`, user@Pol.org, or https://zuzalu.city/@Pol"}
+      text={"Ask @Pol and @Podcast Hosting & @Morning Brief, not `@Events`, user@Pol.org, or https://zuzalu.city/@Pol"}
       entities={entities}
     />,
   );
@@ -342,7 +313,6 @@ test("inline MentionCapsule renders longest-name-first in UserText, Markdown, an
   ).toEqual([
     { kind: "bot", id: "pol", text: "@Pol" },
     { kind: "app", id: "podcast-r2", text: "@Podcast Hosting" },
-    { kind: "group", id: "grp-ops", text: "@Ops Desk" },
     { kind: "routine", id: "rtn-morning", text: "@Morning Brief" },
   ]);
 
@@ -365,33 +335,13 @@ test("inline MentionCapsule renders longest-name-first in UserText, Markdown, an
   expect(mdBox.querySelector("pre .dm-mention-pill")).toBeNull();
   expect(mdBox.querySelector("a .dm-mention-pill")).toBeNull();
 
-  const groupBox = mountDom(
-    <div>
-      <BotAvatarStack bots={snap.bots.slice(0, 2)} />
-      <small className="dm-group-list-meta">{formatGroupBotCount(2, tEn)}</small>
-      <GroupStage
-        bots={snap.bots}
-        room={{
-          id: "grp-ops",
-          title: "Ops Desk",
-          members: [
-            { bot: "pol", since: 1 },
-            { bot: "editor", since: 1 },
-          ],
-          messages: [{ id: "m1", author: "", name: "Coordinator", text: "Handing off to @Editor — ignore `@Pol`", seq: 1 }],
-          status: "ready",
-        }}
-        t={tEn}
-        change={vi.fn()}
-        open={vi.fn()}
-        locked={false}
-      />
-    </div>,
-  );
-  expect(groupBox.querySelectorAll(".dm-avatar-stack .dm-avatar-stack-item")).toHaveLength(2);
-  expect(groupBox.querySelector(".dm-group-list-meta")?.textContent).toBe("2 Bots");
-  const roomPills = [...groupBox.querySelectorAll(".dm-room-thread article .dm-mention-pill")];
-  expect(roomPills.map((el) => el.getAttribute("data-mention-id"))).toEqual(["editor"]);
+  const stackBox = mountDom(<BotAvatarStack bots={snap.bots.slice(0, 2)} />);
+  expect(stackBox.querySelectorAll(".dm-avatar-stack .dm-avatar-stack-item")).toHaveLength(2);
+
+  const token = { id: "r", kind: "bot" as const, name: "Reader", start: 1, end: 8 };
+  expect(editedBindings("请@Reader ", "请@Reader看看", [token])).toEqual([token]);
+  expect(editedBindings("请@Reader ", "请@Readers", [token])).toEqual([]);
+  expect(editedBindings("@阿 ", "@阿青", [{ ...token, name: "阿", start: 0, end: 2 }])).toEqual([]);
 });
 
 test("ConnectorsSheet, AccessCard, InlinePluginActionsCard, ServiceReply, and Composer + menu align real AppBadges and icons", async () => {

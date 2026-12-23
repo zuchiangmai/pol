@@ -66,8 +66,8 @@ const progress = s.object({
   draft: s.string(160),
 });
 
-export function privateTurn(clientId?: string) {
-  return !clientId?.startsWith("dmr_");
+export function isRetiredGroupRoundClientId(clientId?: string): boolean {
+  return Boolean(clientId?.startsWith("dmr_"));
 }
 
 export function projectId(clientId?: string) {
@@ -89,7 +89,7 @@ export function personalChat(job: AgentJobRow, city: string, owner: string, bot:
       !job.holder &&
       !job.cap &&
       job.dispatch?.kind !== "evidence" &&
-      privateTurn(job.clientId) &&
+      !isRetiredGroupRoundClientId(job.clientId) &&
       !taskProject(job.clientId).projectId,
   );
 }

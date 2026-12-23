@@ -1,3 +1,7 @@
+.dm-room-log{overflow:auto;overscroll-behavior:contain}
+.dm-room-thread{display:flex;flex-direction:column;gap:10px;min-width:0;overflow-wrap:anywhere;box-sizing:border-box;width:min(100%,740px);margin-inline:auto;padding:16px}
+.dm-room-back svg{transform:rotate(180deg);flex:none}
+.dm-room-back span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .dm-work-sheet .ui-sheet-close{width:var(--ui-control-h);height:var(--ui-control-h)}
 .dm-work,.dm-work section,.dm-work label,.dm-work article{display:flex;flex-direction:column;min-width:0;gap:10px;overflow-wrap:anywhere}
 .dm-work{gap:16px;color:var(--ui-ink)}

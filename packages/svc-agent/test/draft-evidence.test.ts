@@ -87,7 +87,6 @@ test.for<[string, RegExp]>([
   expect(text).not.toMatch(/private-slide|Private transcript/);
   expect(await store.reviewStatus({ ...parent, id: "another-chat" }, id)).toBeUndefined();
   expect(await store.reviewStatus({ ...parent, plugins: ["post"] }, id)).toBeUndefined();
-  expect(await store.reviewStatus({ ...parent, clientId: "dmr_group" }, id)).toBeUndefined();
   expect(await store.reviewStatus({ ...parent, bot: "other" }, id)).toBeUndefined();
   expect(await store.reviewStatus({ ...parent, cap: "pass" }, id)).toBeUndefined();
 });

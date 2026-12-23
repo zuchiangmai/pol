@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode } from "react";
-import type { GroupChat } from "../group-chat.ts";
 import { endsName, mentionStart } from "../mention-bindings.ts";
 import { type DemosBot, type DemosRoutineItem, SYSTEM_PLUGIN_APPS } from "../model.ts";
 import { AppBadge, type PluginAppLike, resolveAppBadgeMeta, type ShellAppLike, TELEGRAM_APP_ID } from "./app-badge.tsx";
@@ -74,7 +73,6 @@ export function clearInstalledMentionSkills(): void {
 type MentionEntity =
   | { readonly kind: "bot"; readonly id: string; readonly name: string; readonly bot: DemosBot }
   | { readonly kind: "all"; readonly id: "all"; readonly name: string }
-  | { readonly kind: "group"; readonly id: string; readonly name: string }
   | { readonly kind: "routine"; readonly id: string; readonly name: string }
   | { readonly kind: "skill"; readonly id: string; readonly name: string }
   | {
@@ -93,7 +91,6 @@ const EMPTY_MENTION_ENTITIES: MentionEntityMap = { sorted: [] };
 
 export function buildMentionEntityMap({
   bots = [],
-  groups = [],
   routines = [],
   plugins = [],
   shellApps = [],
@@ -103,7 +100,6 @@ export function buildMentionEntityMap({
   t,
 }: {
   readonly bots?: readonly DemosBot[] | undefined;
-  readonly groups?: readonly Pick<GroupChat, "id" | "title">[] | undefined;
   readonly routines?: readonly Pick<DemosRoutineItem, "id" | "name">[] | undefined;
   readonly plugins?: readonly PluginAppLike[] | undefined;
   readonly shellApps?: readonly ShellAppLike[] | undefined;
@@ -132,10 +128,6 @@ export function buildMentionEntityMap({
 
   if (includeAll ?? bots.some((b) => !b.restored)) {
     register({ kind: "all", id: "all", name: "all" });
-  }
-
-  for (const group of groups) {
-    register({ kind: "group", id: group.id, name: group.title });
   }
 
   if (includeTelegram) {
@@ -186,7 +178,7 @@ function MentionCapsule({ entity, label }: { readonly entity: MentionEntity; rea
         ) : entity.kind === "app" ? (
           <AppBadge app={entity.id} icon={entity.icon} color={entity.color} size="xs" />
         ) : (
-          <DrawerIcon icon={entity.kind === "group" || entity.kind === "all" ? "group" : entity.kind === "skill" ? "skill" : "routine"} />
+          <DrawerIcon icon={entity.kind === "all" ? "all" : entity.kind === "skill" ? "skill" : "routine"} />
         )}
       </span>
       <span className="dm-mention-pill-name" dir="auto">

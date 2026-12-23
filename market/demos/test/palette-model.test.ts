@@ -2,7 +2,6 @@
 
 import { expect, test } from "vitest";
 import { bindDemosShortcuts, checkForAppUpdates, formatModShortcut, matchesDemosShortcut } from "../src/client/shortcuts.ts";
-import type { GroupChat } from "../src/group-chat.ts";
 import type { DemosBot } from "../src/model.ts";
 import { cyclePaletteIndex, deriveOwnerInitials, projectCommandPalette } from "../src/palette-model.ts";
 
@@ -13,7 +12,6 @@ const LABELS: Parameters<typeof projectCommandPalette>[0]["labels"] = {
   sectionSettings: "Settings",
   sectionDeleted: "Deleted Bots",
   newBot: "New Bot",
-  createGroupChat: "Create Group Chat",
   markAsUnread: "Mark as Unread",
   markAsRead: "Mark as Read",
   currentBot: "Current Bot",
@@ -47,25 +45,6 @@ test("projectCommandPalette orders bots, composite group chats, actions, setting
   const bots = Array.from({ length: 8 }, (_, idx) => makeBot(`b${idx + 1}`, `Bot ${idx + 1}`));
   const hidden = makeBot("hidden-zu", "Zu Hidden");
   const deleted = makeBot("old-bot", "Retired Helper");
-  const rooms: readonly GroupChat[] = [
-    {
-      id: "room-apple",
-      title: "Apple Support",
-      members: [
-        { bot: "b1", since: 1 },
-        { bot: "b2", since: 1 },
-      ],
-      messages: [],
-      status: "ready",
-    },
-    {
-      id: "room-extra",
-      title: "Extra Room",
-      members: [{ bot: "b3", since: 1 }],
-      messages: [],
-      status: "ready",
-    },
-  ];
 
   const projected = projectCommandPalette({
     query: "",
@@ -79,9 +58,10 @@ test("projectCommandPalette orders bots, composite group chats, actions, setting
     botOrder: [],
     botStatuses: { b3: { bot: "b3", owner: "did:zu:me", unread: 4, memoryCount: 0, routineCount: 0, updatedAt: 1 } },
     tasks: [],
-    groups: rooms,
-    workRooms: [{ id: "work-1", title: "Compare slides", bot: "b1", needsAttention: true }],
-    groupChatEnabled: true,
+    workRooms: [
+      { id: "work-1", title: "Compare slides", bot: "b1", needsAttention: true },
+      { id: "work-2", title: "Extra Room", bot: "b3", needsAttention: true },
+    ],
     ownerDisplay: "Zhi Peng",
     locked: false,
     botTitle: (bot) => bot.name,
@@ -97,24 +77,21 @@ test("projectCommandPalette orders bots, composite group chats, actions, setting
     needsApproval: true,
   });
   expect(botSection?.items[8]?.item).toMatchObject({
-    kind: "group",
-    title: "Apple Support",
-    shortcutIndex: 9,
-    ownerInitials: "ZP",
-  });
-  expect(botSection?.items[9]?.item).toMatchObject({
-    kind: "group",
-    title: "Extra Room",
-  });
-  const tenth = botSection?.items[9]?.item;
-  expect(tenth?.kind === "group" ? tenth.shortcutIndex : undefined).toBeUndefined();
-  expect(botSection?.items[10]?.item).toMatchObject({
     kind: "work-room",
     roomId: "work-1",
     title: "Compare slides",
+    shortcutIndex: 9,
+    ownerInitials: "ZP",
     needsAttention: true,
   });
-  expect(botSection?.items[11]?.item).toMatchObject({
+  expect(botSection?.items[9]?.item).toMatchObject({
+    kind: "work-room",
+    roomId: "work-2",
+    title: "Extra Room",
+  });
+  const tenth = botSection?.items[9]?.item;
+  expect(tenth?.kind === "work-room" ? tenth.shortcutIndex : undefined).toBeUndefined();
+  expect(botSection?.items[10]?.item).toMatchObject({
     kind: "bot",
     title: "Zu Hidden",
     isHidden: true,
@@ -144,7 +121,6 @@ test("projectCommandPalette filters all sections by query and projects chat hits
     botOrder: [],
     botStatuses: {},
     tasks: [],
-    groupChatEnabled: true,
     chatHits: [
       {
         key: "job1:assistant-2-0",

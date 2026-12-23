@@ -488,8 +488,6 @@ interface HomeChatStageProps {
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly toggleDrafts: ToggleDrafts;
   readonly runRoutine: DemosFace["runRoutine"];
-  readonly openGroup?: ((id: string) => void) | undefined;
-  readonly groupChat?: DemosFace["groupChat"];
   readonly onOpenTask: (job: string, bot: string) => void;
   readonly runAction: DemosFace["runAction"];
   readonly adopt: DemosFace["adopt"];
@@ -536,8 +534,6 @@ export function HomeChatStage({
   saveRoutine,
   toggleDrafts,
   runRoutine,
-  groupChat,
-  openGroup,
   onOpenTask,
   runAction,
   adopt,
@@ -948,14 +944,13 @@ export function HomeChatStage({
     () =>
       buildMentionEntityMap({
         bots: snap.bots,
-        groups: snap.groups,
         routines: snap.routines,
         plugins: snap.plugins,
         shellApps,
         includeTelegram: Boolean(onTelegram || snap.imChannels?.length),
         t,
       }),
-    [snap.bots, snap.groups, snap.routines, snap.plugins, shellApps, onTelegram, snap.imChannels, t],
+    [snap.bots, snap.routines, snap.plugins, shellApps, onTelegram, snap.imChannels, t],
   );
   const liveActivity = useMemo(
     () =>
@@ -2052,8 +2047,6 @@ export function HomeChatStage({
             t={t}
           />
           <HomeComposer
-            openGroup={openGroup}
-            groupChat={groupChat}
             runRoutine={runRoutine}
             saveBot={saveBot}
             onTelegram={onTelegram}

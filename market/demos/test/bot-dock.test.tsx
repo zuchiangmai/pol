@@ -15,7 +15,7 @@ import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
-async function setupDock(groupChat?: DemosModel["groupChat"]) {
+async function setupDock() {
   await applyLanguages(["en"]);
   const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
   await device.settle();
@@ -30,9 +30,7 @@ async function setupDock(groupChat?: DemosModel["groupChat"]) {
   await root.use(locale);
   const frame = await framed(root);
   await root.use(client);
-  await root.use(
-    guarded({ apply: (ctx: Context) => void ctx.provide("model.demos", groupChat ? { ...model, groupChat } : model) }, "demos"),
-  );
+  await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.demos", model) }, "demos"));
   await vi.waitFor(() => expect(hasMainEntry(root, "demos")).toBe(true));
   frame.open("demos");
   const { box } = frame;
@@ -361,8 +359,8 @@ test("duplicate keeps the suffix within the Bot name limit even across emoji and
   expect(device.records("demos/bot")).toHaveLength(0);
 });
 
-async function eventChat(muted = false, groupChat?: DemosModel["groupChat"]) {
-  const dock = await setupDock(groupChat);
+async function eventChat(muted = false) {
+  const dock = await setupDock();
   const { device, root, model } = dock;
   const city = "did:zu:city";
   const me = "did:zu:writer";
@@ -629,58 +627,6 @@ test("the roster keeps the main face, drafts and selected Bot when collapsing an
   expect(input?.value).toBe("Review my article");
 });
 
-test("private @ waits for send and keeps group drafts with their original room", async () => {
-  const { box, model, button, device } = await eventChat(true);
-  await model.commands.saveBot.run({ id: "reviewer", name: "Review Bot" });
-  await model.commands.configure.run({ bot: "pol" });
-  await device.settle();
-  const id = await model.groupChat?.({ type: "save", title: "Team", members: ["pol", "reviewer"] });
-  expect(id).toBeTruthy();
-  await vi.waitFor(() => expect(box.querySelector(`[data-dock-section="groups"] [data-group-id="${id}"]`)).not.toBeNull());
-  const input = await vi.waitFor(() => {
-    const el = box.querySelector<HTMLTextAreaElement>('.dm-capsule-input[aria-label="Message Pol…"]');
-    if (!el) throw Error("Missing composer");
-    return el;
-  });
-  const type = (s: string) => {
-    input.focus();
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, s);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  type("private @");
-  await button('[role="option"][data-mention="bot:reviewer"]');
-  expect(box.querySelector('[role="option"][data-mention="bot:pol"]')).toBeNull();
-  type("private @Te");
-  (await button('[role="option"][data-mention="group:' + id + '"]')).click();
-  await vi.waitFor(() => expect(input.value).toBe("private @Team "));
-  expect(box.querySelector(".dm-room-compose")).toBeNull();
-  type("@Te");
-  (await button(`[data-mention="group:${id}"]`)).click();
-  await vi.waitFor(() => expect(input.value).toBe("@Team "));
-  (await button(".dm-send-btn")).click();
-  await button(".dm-room-compose textarea");
-  expect(model.sources.state.getSnapshot().groups?.[0]?.messages).toHaveLength(0);
-  const room = box.querySelector<HTMLTextAreaElement>(".dm-room-compose textarea");
-  room?.focus();
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(room, "Check @Rev");
-  room?.dispatchEvent(new Event("input", { bubbles: true }));
-  (await button('[data-mention="bot:reviewer"]')).click();
-  await vi.waitFor(() => expect(room?.value).toBe("Check @Review Bot "));
-  (await button(".dm-agent-capsule")).click();
-  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(""));
-  const next = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
-  next?.focus();
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(next, "@Te");
-  next?.dispatchEvent(new Event("input", { bubbles: true }));
-  (await button(`[data-mention="group:${id}"]`)).click();
-  await vi.waitFor(() => expect(next?.value).toBe("@Team "));
-  (await button(".dm-send-btn")).click();
-  await button(".dm-room-compose textarea");
-  expect(box.querySelector<HTMLTextAreaElement>(".dm-room-compose textarea")?.value).toBe("Check @Review Bot ");
-  expect(box.querySelector(".dm-room-compose [data-mention-chip]")?.textContent).toBe("@Review Bot");
-  expect(model.sources.state.getSnapshot().groups?.[0]?.messages).toHaveLength(0);
-});
-
 test("private @ preserves the selected name inline, sends to this Bot only and does not create a group", async () => {
   const { model, device, button, box } = await eventChat(true);
   const starts: Record<string, unknown>[] = [];
@@ -721,48 +667,6 @@ test("private @ preserves the selected name inline, sends to this Bot only and d
   expect(starts[0]).toMatchObject({ bot: "pol", owner: "did:zu:writer", ask: "请@Review Bot Check the title" });
   expect(JSON.parse(String(starts[0]?.collaborators))).toEqual([{ id: "reviewer", name: "Review Bot", instructions: expect.any(String) }]);
   expect(starts[0]).not.toHaveProperty("attachments");
-  expect(model.sources.state.getSnapshot().groups).toHaveLength(0);
   await vi.waitFor(() => expect(field()?.value).toBe(""));
   expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
-});
-
-test("a delayed group send clears the original draft without opening over another Bot", async () => {
-  let resolve!: (id: string) => void;
-  const pending = new Promise<string>((done) => {
-    resolve = done;
-  });
-  const change = vi.fn<NonNullable<DemosModel["groupChat"]>>(() => pending);
-  const { model, device, button, box } = await eventChat(true, (action) => change(action));
-  await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
-  await model.commands.configure.run({ bot: "pol" });
-  await device.settle();
-  const id = await model.groupChat?.({ type: "save", title: "Team", members: ["pol", "reviewer"] });
-  if (!id) throw Error("Missing group");
-  const field = () => box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
-  const type = (text: string) => {
-    const el = field();
-    el?.focus();
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(el, text);
-    el?.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  await button('.dm-capsule-input[aria-label="Message Pol…"]');
-  type("@Te");
-  (await button(`[data-mention="group:${id}"]`)).click();
-  await vi.waitFor(() => expect(field()?.value).toBe("@Team "));
-  type("@Team Check @Rev");
-  (await button('[data-mention="bot:reviewer"]')).click();
-  await vi.waitFor(() => expect(field()?.value).toBe("@Team Check @Reviewer "));
-  (await button(".dm-send-btn")).click();
-  await vi.waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith({ type: "send", id, text: "Check @Reviewer", target: "reviewer" }));
-  await model.commands.configure.run({ bot: "reviewer" });
-  await button('.dm-capsule-input[aria-label="Message Reviewer…"]');
-  type("Other draft");
-  resolve(id);
-  await pending;
-  await device.settle();
-  expect(field()?.value).toBe("Other draft");
-  expect(box.querySelector(".dm-room")).toBeNull();
-  await model.commands.configure.run({ bot: "pol" });
-  await button('.dm-capsule-input[aria-label="Message Pol…"]');
-  expect(field()?.value).toBe("");
 });

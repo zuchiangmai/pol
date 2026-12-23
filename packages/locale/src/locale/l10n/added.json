@@ -22914,52 +22914,19 @@
       "s": "Details"
     },
     {
-      "s": "New Group Chat"
-    },
-    {
       "s": "Working…"
-    },
-    {
-      "s": "Edit Group"
-    },
-    {
-      "s": "Group Name"
-    },
-    {
-      "s": "Choose 2–6 Bots"
     },
     {
       "s": "Confirm Delete"
     },
     {
-      "s": "Delete Group"
-    },
-    {
       "s": "Check the recipient and try again."
-    },
-    {
-      "s": "Update the group to continue."
     },
     {
       "s": "You"
     },
     {
-      "s": "Six replies reached."
-    },
-    {
-      "s": "Couldn’t finish."
-    },
-    {
       "s": "Continue"
-    },
-    {
-      "s": "Choose a file under 1 MB."
-    },
-    {
-      "s": "Attach File"
-    },
-    {
-      "s": "Message group"
     },
     {
       "s": "Group"
@@ -23035,9 +23002,6 @@
     },
     {
       "s": "Review the attachments."
-    },
-    {
-      "s": "Attach one file at a time."
     },
     {
       "s": "Keep attachments under 32 MB in total."
@@ -23537,10 +23501,6 @@
     },
     {
       "s": "{count} Bots"
-    },
-    {
-      "s": "Group",
-      "ctx": "mention.kind"
     },
     {
       "s": "Routine"

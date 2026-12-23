@@ -21,10 +21,6 @@
   --dm-pill-tint: var(--ui-ok);
 }
 
-.dm-mention-pill[data-mention-kind="group"] {
-  --dm-pill-tint: color-mix(in oklch, var(--ui-accent) 60%, var(--ui-danger));
-}
-
 .dm-mention-pill[data-mention-kind="routine"] {
   --dm-pill-tint: var(--ui-clay);
 }

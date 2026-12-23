@@ -45,13 +45,3 @@ export function parseAssistantRoster(text: string): AssistantRoster | undefined 
   if (new Set(value.bots.map((entry) => entry.id)).size !== value.bots.length) return;
   return value;
 }
-
-export const groupPeerAnswer = s.object({
-  bot: s.text(128),
-  name: s.text(120),
-  index: s.int(),
-  status: s.oneOf("completed"),
-  result: s.text(24000),
-  next: s.optional(s.text(128)),
-  limit: s.optional(s.boolean()),
-});

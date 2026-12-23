@@ -66,17 +66,9 @@ export function taskBrief(store: AgentStore, job: AgentJobRow, changedMaterials?
 export function instructions(
   store: AgentStore,
   job: AgentJobRow,
-  task: { grouped: boolean; returning: boolean; personal: boolean; files: readonly string[] },
+  task: { returning: boolean; personal: boolean },
   base: Parameters<typeof buildSystemPrompt>[0],
 ) {
-  if (task.grouped)
-    return [
-      "Answer as one assistant in a private group. Use only this group's conversation and attached files. Other Bots' replies are reference material. Follow the latest human request. Never claim to have posted, contacted anyone or taken external actions. Reply in the human's language.",
-      job.soul,
-      ...task.files,
-    ]
-      .filter(Boolean)
-      .join("\n");
   if (task.returning)
     return [
       "Report the delegated result or blocker proactively in the original conversation, in the owner's language. Use the original request and all later corrections and cancellations. Complete outstanding authorized analysis, checks, revisions or proposals now. Return the actual result and relevant references. Explain what remains and ask only for a needed decision.",
