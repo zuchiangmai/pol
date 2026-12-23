@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
   startTransition,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -63,6 +64,7 @@ import { RecoveryCard } from "./recovery-card.tsx";
 import { ServiceReply } from "./service-reply.tsx";
 import {
   adoptNavButtonOf,
+  botTitleOf,
   type DemosFace,
   type DemosProps,
   type DemosTranslator,
@@ -76,6 +78,7 @@ import {
   recapPath,
 } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
+import { TasksPeek } from "./tasks-peek.tsx";
 import { useTurnTiming } from "./turn-timing.ts";
 import { useRecentStep, WorkLogView, WorkSteps } from "./work-log.tsx";
 
@@ -674,6 +677,7 @@ export function HomeChatStage({
     });
   }, [snap.pendingSubmissions, activeForCurrentBot, rows, pendingForBot]);
 
+  const shownPreview = preview && !uncertainSubmissions.some((sub) => (sub.text ?? "") === preview.text) ? preview : undefined;
   const timing = useTurnTiming(activeForCurrentBot, latestMessage, dispatch, steer);
   const startMessage: DemosFace["dispatch"] = (input) => send(input.ask, input, timing.dispatch(input));
   const continueMessage: DemosFace["steer"] = (input) => send(input.text, input, timing.steer(input));
@@ -749,8 +753,11 @@ export function HomeChatStage({
     }
     return logs;
   }, [rows, turns, activeForCurrentBot?.job, snap.me, knownAppIds]);
-  const appLabelOf = (app: string) =>
-    pluginTitleOf(app, snap.plugins.find((item) => item.app === app)?.title, shellApps?.find((item) => item.name === app)?.title, t);
+  const appLabelOf = useCallback(
+    (app: string) =>
+      pluginTitleOf(app, snap.plugins.find((item) => item.app === app)?.title, shellApps?.find((item) => item.name === app)?.title, t),
+    [snap.plugins, shellApps, t],
+  );
   const mentionEntities = useMemo(
     () =>
       buildMentionEntityMap({
@@ -792,16 +799,35 @@ export function HomeChatStage({
     liveActivity?.participants?.flatMap((id) =>
       snap.bots.filter((b) => b.scope === "self" && b.id === id && id !== snap.activeBot.id && !b.restored && !b.pending),
     ) ?? [];
+  const workingNames =
+    working.length > 1
+      ? new Intl.ListFormat(globalThis.document?.documentElement.lang || undefined, { type: "conjunction" }).format(
+          working.map((b) => botTitleOf(b, t)),
+        )
+      : "";
   const progress =
     working.length && working.length === liveActivity?.participants?.length ? (
-      <div role="status" className="dm-participants">
-        {working.map((b) => (
-          <span className="dm-participant" key={b.id}>
-            <BotAvatar bot={b} className="dm-participant-avatar" state="working" />
-            <bdi>{b.name}</bdi>
-          </span>
-        ))}
-        <span className="dm-shimmer-text">{t("Working…")}</span>
+      <div role="status" className="dm-participants" data-working-count={working.length}>
+        {working.length > 1 ? (
+          <>
+            {working.map((b) => (
+              <BotAvatar key={b.id} bot={b} className="dm-participant-avatar" state="working" />
+            ))}
+            <span className="dm-shimmer-text" dir="auto">
+              {t("{names} are working…", { names: workingNames })}
+            </span>
+          </>
+        ) : (
+          <>
+            {working.map((b) => (
+              <span className="dm-participant" key={b.id}>
+                <BotAvatar bot={b} className="dm-participant-avatar" state="working" />
+                <bdi>{botTitleOf(b, t)}</bdi>
+              </span>
+            ))}
+            <span className="dm-shimmer-text">{t("Working…")}</span>
+          </>
+        )}
       </div>
     ) : liveActivity ? (
       <>
@@ -972,7 +998,7 @@ export function HomeChatStage({
           {!activeForCurrentBot && !rows.length ? (
             telegram ? null : messages.length ? (
               messages.map(renderNotice)
-            ) : preview || pendingForBot.length > 0 || uncertainSubmissions.length > 0 || handoffs ? null : (
+            ) : shownPreview || pendingForBot.length > 0 || uncertainSubmissions.length > 0 || handoffs ? null : (
               <div className="dm-stream-intro">
                 <div className="dm-time-divider">{t("Today")}</div>
                 <BotAvatar bot={snap.activeBot} state="idle" className="dm-greeting-bot" />
@@ -1037,7 +1063,42 @@ export function HomeChatStage({
                     />
                   ) : null;
                 if (turn.kind === "collaboration")
-                  return <PeerExchange key={messageKey} turn={turn} parent={task.job} stop={stop} snap={snap} t={t} />;
+                  return (
+                    <PeerExchange
+                      key={messageKey}
+                      turn={turn}
+                      parent={task.job}
+                      stop={stop}
+                      snap={snap}
+                      t={t}
+                      onContinue={(peer, rounds) => {
+                        const peerName = botTitleOf(peer, t);
+                        const latest =
+                          rounds
+                            .findLast((r) => r.answer.trim())
+                            ?.answer.replace(/\s+/g, " ")
+                            .trim() ||
+                          rounds
+                            .findLast((r) => r.request.trim())
+                            ?.request.replace(/\s+/g, " ")
+                            .trim() ||
+                          "";
+                        const summary = latest.length > 140 ? `${latest.slice(0, 139).trimEnd()}…` : latest;
+                        const prefix = `@${peerName} `;
+                        const nextDraft = summary ? `${prefix}(${summary}) ` : prefix;
+                        const nextBindings =
+                          snap.canManageCity && !snap.cityClosed
+                            ? [{ kind: "bot" as const, id: peer.id, name: peerName, start: 0, end: 1 + peerName.length }]
+                            : [];
+                        uiActions.setDraft(draftOwner(snap), nextDraft, nextBindings);
+                        const el = composerInputRef.current;
+                        if (el) {
+                          el.focus();
+                          el.setSelectionRange(nextDraft.length, nextDraft.length);
+                        }
+                      }}
+                    />
+                  );
                 if (turn.kind === "routine") {
                   if (turn.manual && !turn.routineId) return work;
                   return (
@@ -1060,13 +1121,19 @@ export function HomeChatStage({
 
                 if (turn.kind === "user") {
                   const userText = turn.resumed ? t("Resume") : turn.text;
+                  const steerPill = turn.isSteer ? (current && task.state === "queued" ? "queued" : "steered") : undefined;
                   return (
                     <Fragment key={messageKey}>
-                      <div className="dm-user-wrap" data-user-seq={turn.seq}>
+                      <div className="dm-user-wrap" data-user-seq={turn.seq} data-steer={turn.isSteer ? "true" : undefined}>
                         {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                         <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
                           {userBubble(userText, turn, messageKey)}
                         </Message>
+                        {steerPill ? (
+                          <span className="dm-badge dm-steer-pill" data-steer-status={steerPill}>
+                            {steerPill === "queued" ? t("Queued") : t("Steered")}
+                          </span>
+                        ) : null}
                       </div>
                       {work}
                     </Fragment>
@@ -1426,7 +1493,7 @@ export function HomeChatStage({
                     {item.question?.prompt || t("Needs Your Input")}
                   </button>
                 ))}
-              {preview || pendingForBot.length > 0 ? null : progress}
+              {shownPreview || pendingForBot.length > 0 ? null : progress}
 
               {inputs ? (
                 <AccessCard
@@ -1581,14 +1648,24 @@ export function HomeChatStage({
           {pendingForBot.map((item) => (
             <div key={item.clientNonce} className="dm-user-wrap" aria-busy="true">
               {userBubble(item.text, item)}
+              {isRunning ? (
+                <span className="dm-badge dm-steer-pill" data-steer-status="queued">
+                  {t("Queued")}
+                </span>
+              ) : null}
             </div>
           ))}
-          {preview && (
+          {shownPreview && (
             <div className="dm-user-wrap" aria-busy="true">
-              {userBubble(preview.text, preview)}
+              {userBubble(shownPreview.text, shownPreview)}
+              {isRunning ? (
+                <span className="dm-badge dm-steer-pill" data-steer-status="queued">
+                  {t("Queued")}
+                </span>
+              ) : null}
             </div>
           )}
-          {preview || pendingForBot.length > 0 ? progress : null}
+          {shownPreview || pendingForBot.length > 0 ? progress : null}
           {telegram}
         </div>
       </div>
@@ -1623,39 +1700,52 @@ export function HomeChatStage({
         </button>
       ) : null}
       {!snap.cityClosed ? (
-        <HomeComposer
-          openGroup={openGroup}
-          groupChat={groupChat}
-          runRoutine={runRoutine}
-          saveBot={saveBot}
-          onTelegram={onTelegram}
-          chatFileInput={fileInput}
-          attachmentInput={attachmentInput}
-          toggleDrafts={toggleDrafts}
-          gardenDraft={gardenDraft}
-          gardenSeats={gardenSeats}
-          fromGarden={fromGarden}
-          fromGardenSeat={fromGardenSeat}
-          onAttachVisa={onAttachVisa}
-          context={context}
-          rows={rows}
-          skipQuestion={skipQuestion}
-          snap={snap}
-          shellApps={shellApps}
-          {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
-          ui={ui}
-          uiActions={uiActions}
-          configure={configure}
-          dispatch={startMessage}
-          answer={answer}
-          steer={continueMessage}
-          learning={learning}
-          resume={resume}
-          stop={stop}
-          toast={toast}
-          t={t}
-          externalTextareaRef={composerInputRef}
-        />
+        <>
+          <TasksPeek
+            snap={snap}
+            activeForCurrentBot={activeForCurrentBot}
+            turns={turns}
+            rows={rows}
+            knownAppIds={knownAppIds}
+            appLabelOf={appLabelOf}
+            steer={steer}
+            toast={toast}
+            t={t}
+          />
+          <HomeComposer
+            openGroup={openGroup}
+            groupChat={groupChat}
+            runRoutine={runRoutine}
+            saveBot={saveBot}
+            onTelegram={onTelegram}
+            chatFileInput={fileInput}
+            attachmentInput={attachmentInput}
+            toggleDrafts={toggleDrafts}
+            gardenDraft={gardenDraft}
+            gardenSeats={gardenSeats}
+            fromGarden={fromGarden}
+            fromGardenSeat={fromGardenSeat}
+            onAttachVisa={onAttachVisa}
+            context={context}
+            rows={rows}
+            skipQuestion={skipQuestion}
+            snap={snap}
+            shellApps={shellApps}
+            {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
+            ui={ui}
+            uiActions={uiActions}
+            configure={configure}
+            dispatch={startMessage}
+            answer={answer}
+            steer={continueMessage}
+            learning={learning}
+            resume={resume}
+            stop={stop}
+            toast={toast}
+            t={t}
+            externalTextareaRef={composerInputRef}
+          />
+        </>
       ) : null}
       {context?.reminders.opened && <ReminderOptions context={context} t={t} go={go} />}
     </main>

@@ -91,6 +91,7 @@ export const inbox = s.object({
       stage: s.string(),
       status: s.string(),
       updatedAt: s.int(),
+      owner: s.string(),
       mine: s.boolean(),
     }),
   ),
@@ -112,6 +113,7 @@ export const inbox = s.object({
     s.object({
       id: s.text(128),
       taskId: s.text(128),
+      owner: s.string(),
       title: s.string(),
       summary: s.string(),
       source: s.optional(s.object({ titles: s.string(), multiple: s.boolean(), href: s.string() })),
@@ -126,8 +128,9 @@ export const inbox = s.object({
 });
 export type WorkInbox = Infer<typeof inbox>;
 
-const taskNeedsReview = (task: WorkInbox["tasks"][number]): boolean =>
-  task.mine && ["waiting_review", "needs_attention"].includes(task.status);
+const taskEscalated = (task: WorkInbox["tasks"][number]): boolean => ["waiting_review", "needs_attention"].includes(task.status);
+
+const taskNeedsReview = (task: WorkInbox["tasks"][number]): boolean => task.mine && taskEscalated(task);
 
 const eventNeedsReview = (item: WorkInbox["editorial"][number]): boolean =>
   item.canOpen && ["needs_recording", "needs_slides", "needs_check", "review", "failed"].includes(item.assignment);
@@ -232,15 +235,16 @@ export function projectDemosHandoffs(input: {
       : [];
   const roomlessTasks =
     canManage && workData
-      ? workData.tasks.filter((task) => taskNeedsReview(task) && !workData.items.some((room) => room.active && room.taskId === task.id))
+      ? workData.tasks.filter((task) => taskEscalated(task) && !workData.items.some((room) => room.active && room.taskId === task.id))
       : [];
+  const actionableTasks = roomlessTasks.filter(taskNeedsReview);
   const actionableEditorial = canManage && workData ? workData.editorial.filter(eventNeedsReview) : [];
   const visibleEditorial =
     canManage && workData
       ? workData.editorial.filter((item) => eventNeedsReview(item) || (Boolean(focusedEventRef) && item.event === focusedEventRef))
       : [];
   if (primaryBotId && canManage) {
-    if (roomlessTasks.length > 0 || actionableEditorial.length > 0) attentionBots.add(primaryBotId);
+    if (actionableTasks.length > 0 || actionableEditorial.length > 0) attentionBots.add(primaryBotId);
     const primaryUnread = (snap.botStatuses[primaryBotId]?.unread ?? 0) > 0;
     if (primaryUnread && snap.me && assignedRecaps(snap.libraryTasks, snap.me, primaryBotId).length > 0) {
       attentionBots.add(primaryBotId);
@@ -623,6 +627,7 @@ export function createWork(
         {
           id: r.id,
           taskId: r.taskId,
+          owner: task.owner,
           bot: r.bot,
           revision: Number(task.revision),
           canReturn: task.canReturn === true,
@@ -632,7 +637,7 @@ export function createWork(
           ...(source ? { source } : {}),
           active:
             r.state !== "closed" &&
-            task.owner === board.me &&
+            (!task.owner || task.owner === board.me) &&
             task.roomId === r.id &&
             (["consulting", "waiting_review", "needs_attention"].includes(task.status) || r.state === "human"),
           messages: r.messages.map((m) => ({
@@ -650,7 +655,7 @@ export function createWork(
         items,
         primary: board.primary,
         consent: board.consent,
-        coordinators: board.coordinators.filter((c) => c !== board.me),
+        coordinators: [...board.coordinators],
         tasks: board.tasks.map((task) => ({
           id: task.id,
           title: task.title,
@@ -662,7 +667,8 @@ export function createWork(
           stage: task.stage,
           status: task.status,
           updatedAt: Number(task.updatedAt),
-          mine: task.owner === board.me,
+          owner: task.owner,
+          mine: !task.owner || task.owner === board.me,
         })),
         editorial: board.editorial.map((item) => ({
           event: item.event,

@@ -47,6 +47,11 @@ interface DemosRoutineTurn {
   readonly manual: boolean;
 }
 
+export interface PeerExchangeRound {
+  readonly request: string;
+  readonly answer: string;
+}
+
 export interface CollaborationTurn {
   readonly id: string;
   readonly kind: "collaboration";
@@ -54,6 +59,7 @@ export interface CollaborationTurn {
   readonly unsummarized?: boolean;
   readonly visible: (viewer: { owner: string; bot: string }) => boolean;
   readonly read: (bot: string, viewer: { owner: string; bot: string }) => { request: string; answer: string } | undefined;
+  readonly readTurns?: (bot: string, viewer: { owner: string; bot: string }) => readonly PeerExchangeRound[] | undefined;
   readonly seq: number;
   readonly at: number;
   readonly participants: readonly {
@@ -396,12 +402,58 @@ function materialReminder(payload: Record<string, unknown>) {
   }
 }
 
+function extractPeerRounds(raw: Record<string, unknown> | undefined): readonly PeerExchangeRound[] {
+  if (!raw) return [];
+  if (Array.isArray(raw.exchanges)) {
+    const out: PeerExchangeRound[] = [];
+    for (const item of raw.exchanges) {
+      if (!isPlainRecord(item)) continue;
+      const req = typeof item.request === "string" ? item.request.trim() : "";
+      const ans = typeof item.answer === "string" ? item.answer.trim() : "";
+      if (req || ans) out.push({ request: req, answer: ans });
+    }
+    if (out.length > 0) return out;
+  }
+  if (Array.isArray(raw.messages)) {
+    const out: PeerExchangeRound[] = [];
+    let pendingReq = "";
+    for (const item of raw.messages) {
+      if (!isPlainRecord(item) || typeof item.text !== "string") continue;
+      const text = item.text.trim();
+      if (!text) continue;
+      const role = typeof item.role === "string" ? item.role : "";
+      if (role === "source" || role === "user" || role === "caller") {
+        if (pendingReq) out.push({ request: pendingReq, answer: "" });
+        pendingReq = text;
+      } else {
+        out.push({ request: pendingReq, answer: text });
+        pendingReq = "";
+      }
+    }
+    if (pendingReq) out.push({ request: pendingReq, answer: "" });
+    if (out.length > 0) return out;
+  }
+  return [];
+}
+
+function summarizePeerRounds(rounds: readonly PeerExchangeRound[]): { request: string; answer: string } | undefined {
+  if (!rounds.length) return undefined;
+  if (rounds.length === 1) {
+    const only = rounds[0];
+    return only ? { request: only.request, answer: only.answer } : undefined;
+  }
+  const firstReq = rounds.find((r) => r.request)?.request ?? "";
+  const lastAns = rounds.findLast((r) => r.answer)?.answer ?? "";
+  return firstReq || lastAns ? { request: firstReq, answer: lastAns } : undefined;
+}
+
 function collaboration(
   detail: DemosTaskDetail,
   event: { seq: number; at: number },
   request: Record<string, unknown> | undefined,
   replies: unknown,
   queued = false,
+  priorRounds?: ReadonlyMap<string, readonly PeerExchangeRound[]>,
 ): CollaborationTurn | undefined {
   if (detail.scope !== "self" || !detail.owner || !Array.isArray(replies) || !replies.length || replies.length > 3) return;
   const participants: Array<CollaborationTurn["participants"][number]> = [];
@@ -432,8 +484,9 @@ function collaboration(
     (!Array.isArray(ids) || ids.length !== participants.length || participants.some((person, i) => ids[i] !== person.bot))
   )
     return;
+  const frozenPrior = priorRounds ? new Map(priorRounds) : undefined;
   const visible: CollaborationTurn["visible"] = (viewer) => viewer.owner === detail.owner && viewer.bot === detail.bot;
-  const read: CollaborationTurn["read"] = (bot, viewer) => {
+  const roundsFor = (bot: string, viewer: { owner: string; bot: string }): readonly PeerExchangeRound[] | undefined => {
     if (!request || !visible(viewer)) return;
     const index = participants.findIndex((p) => p.bot === bot);
     const result = replies[index];
@@ -452,9 +505,18 @@ function collaboration(
             ? brief.replaceAll("{previous}", () => previous)
             : brief + "\n\nPrevious result:\n" + previous;
     }
-    return brief || answer ? { request: brief, answer } : undefined;
+    const structured = !queued ? extractPeerRounds(result) : [];
+    const current = structured.length > 0 ? structured : brief || answer ? [{ request: brief, answer }] : [];
+    const prior = frozenPrior?.get(bot) ?? [];
+    const merged = [...prior, ...current];
+    return merged.length > 0 ? merged : undefined;
   };
-  return { kind: "collaboration", id: "participants-" + event.seq, seq: event.seq, at: event.at, participants, visible, read };
+  const read: CollaborationTurn["read"] = (bot, viewer) => {
+    const rounds = roundsFor(bot, viewer);
+    return rounds ? summarizePeerRounds(rounds) : undefined;
+  };
+  const readTurns: NonNullable<CollaborationTurn["readTurns"]> = (bot, viewer) => roundsFor(bot, viewer);
+  return { kind: "collaboration", id: "participants-" + event.seq, seq: event.seq, at: event.at, participants, visible, read, readTurns };
 }
 
 const EMPTY_HOME_TURNS: readonly DemosHomeTurn[] = [];
@@ -495,9 +557,34 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
   let messages = false;
 
   let sawAnyPromptOrTurn = cityEditorial;
+  interface MailRoundState {
+    brief: string;
+    state: unknown;
+    reply: unknown;
+    structured: readonly PeerExchangeRound[];
+  }
+  interface MailThreadEntry {
+    readonly index: number;
+    readonly botId: string;
+    readonly turnId: string;
+    readonly seq: number;
+    readonly at: number;
+    readonly rounds: MailRoundState[];
+  }
   const completedQuestions = new Set<string>();
   const collaborations = new Set<string>();
-  const mailCollabs = new Map<string, { index: number; botId: string; brief: string; turnId: string; seq: number; at: number }>();
+  const mailThreadsByBot = new Map<string, MailThreadEntry>();
+  const mailCollabs = new Map<string, { readonly thread: MailThreadEntry; readonly roundIndex: number }>();
+  let activeSubagentTurn:
+    | {
+        readonly index: number;
+        readonly id: string;
+        readonly seq: number;
+        readonly at: number;
+        readonly bots: readonly string[];
+        readonly roundsByBot: Map<string, readonly PeerExchangeRound[]>;
+      }
+    | undefined;
   const peerCalls = new Map<string, Record<string, unknown>>();
   const background = new Map<string, { callId: string; request: Record<string, unknown>; waiting: CollaborationTurn }>();
   const tickets = new Set<string>();
@@ -680,6 +767,9 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
     }
 
     if (ev.kind === "routine") {
+      collaborations.clear();
+      mailThreadsByBot.clear();
+      activeSubagentTurn = undefined;
       messages = false;
       pendingAssistant = undefined;
       lastTurnAssistantText = undefined;
@@ -765,6 +855,8 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
 
     if (ev.kind === "user" || ev.kind === "steer") {
       collaborations.clear();
+      mailThreadsByBot.clear();
+      activeSubagentTurn = undefined;
       lastPublication = undefined;
       const meta = parseUserEventPayload(ev.data);
       if (ev.kind === "user") {
@@ -868,29 +960,48 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
       const resRec = parsedRes;
       if (isMailTool(tool)) {
         const recordedMailInput = callId ? toolInputByCallId.get(callId) : undefined;
-        const makeMailCollaboration = (
-          turnId: string,
-          seq: number,
-          at: number,
-          botId: string,
-          state: unknown,
-          brief: string,
-          reply: unknown,
-        ): CollaborationTurn => {
+        const makeMailCollaboration = (thread: MailThreadEntry): CollaborationTurn => {
+          const latestRound = thread.rounds.at(-1);
+          const latestState = latestRound?.state;
           const status: CollaborationTurn["participants"][number]["status"] =
-            state === "replied" ? "completed" : state === "running" ? "working" : state === "withdrawn" ? "aborted" : "failed";
-          const answer = state === "replied" && typeof reply === "string" ? reply : "";
+            latestState === "replied"
+              ? "completed"
+              : latestState === "running"
+                ? "working"
+                : latestState === "withdrawn"
+                  ? "aborted"
+                  : "failed";
           const visible: CollaborationTurn["visible"] = (viewer) => viewer.owner === detail.owner && viewer.bot === detail.bot;
-          const read: CollaborationTurn["read"] = (bot, viewer) =>
-            bot === botId && visible(viewer) && (brief || answer) ? { request: brief, answer } : undefined;
+          const projectRounds = (): readonly PeerExchangeRound[] => {
+            const out: PeerExchangeRound[] = [];
+            for (const r of thread.rounds) {
+              if (r.structured.length > 0) {
+                out.push(...r.structured);
+                continue;
+              }
+              const ans = r.state === "replied" && typeof r.reply === "string" ? r.reply : "";
+              if (r.brief || ans) out.push({ request: r.brief, answer: ans });
+            }
+            return out;
+          };
+          const readTurns: NonNullable<CollaborationTurn["readTurns"]> = (bot, viewer) => {
+            if (bot !== thread.botId || !visible(viewer)) return undefined;
+            const rounds = projectRounds();
+            return rounds.length > 0 ? rounds : undefined;
+          };
+          const read: CollaborationTurn["read"] = (bot, viewer) => {
+            const rounds = readTurns(bot, viewer);
+            return rounds ? summarizePeerRounds(rounds) : undefined;
+          };
           return {
             kind: "collaboration",
-            id: turnId,
-            seq,
-            at,
-            participants: [{ bot: botId, name: botId, status }],
+            id: thread.turnId,
+            seq: thread.seq,
+            at: thread.at,
+            participants: [{ bot: thread.botId, name: thread.botId, status }],
             visible,
             read,
+            readTurns,
           };
         };
         if (!payload?.isError && !payload?.error && detail.scope === "self" && detail.owner) {
@@ -911,15 +1022,13 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
               if (!isPlainRecord(entry) || typeof entry.id !== "string") continue;
               const tracked = mailCollabs.get(entry.id.trim());
               if (!tracked) continue;
-              turns[tracked.index] = makeMailCollaboration(
-                tracked.turnId,
-                tracked.seq,
-                tracked.at,
-                tracked.botId,
-                entry.state,
-                tracked.brief,
-                entry.reply,
-              );
+              const round = tracked.thread.rounds[tracked.roundIndex];
+              if (!round) continue;
+              round.state = entry.state;
+              round.reply = entry.reply;
+              const extra = extractPeerRounds(entry);
+              if (extra.length > 0) round.structured = extra;
+              turns[tracked.thread.index] = makeMailCollaboration(tracked.thread);
             }
           } else if (
             callId &&
@@ -931,13 +1040,26 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
           ) {
             const botId = resRec.bot.trim();
             const brief = typeof recordedMailInput?.text === "string" ? recordedMailInput.text.trim() : "";
-            const turnId = "mail-" + (callId || ev.seq);
             const mailId = typeof resRec.id === "string" ? resRec.id.trim() : "";
             collaborations.add(callId);
-            const index = turns.length;
-            turns.push(makeMailCollaboration(turnId, ev.seq, ev.at, botId, resRec.state, brief, resRec.reply));
-            if (mailId) {
-              mailCollabs.set(mailId, { index, botId, brief, turnId, seq: ev.seq, at: ev.at });
+            const round: MailRoundState = {
+              brief,
+              state: resRec.state,
+              reply: resRec.reply,
+              structured: extractPeerRounds(resRec),
+            };
+            const existing = mailThreadsByBot.get(botId);
+            if (existing) {
+              const roundIndex = existing.rounds.push(round) - 1;
+              turns[existing.index] = makeMailCollaboration(existing);
+              if (mailId) mailCollabs.set(mailId, { thread: existing, roundIndex });
+            } else {
+              const turnId = `mail-${callId || ev.seq}`;
+              const index = turns.length;
+              const thread: MailThreadEntry = { index, botId, turnId, seq: ev.seq, at: ev.at, rounds: [round] };
+              mailThreadsByBot.set(botId, thread);
+              turns.push(makeMailCollaboration(thread));
+              if (mailId) mailCollabs.set(mailId, { thread, roundIndex: 0 });
             }
           }
         }
@@ -955,10 +1077,38 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
           background.set(job, { callId, request, waiting: pending });
           turns.push(pending);
         } else if (!collaborations.has(callId)) {
-          const result = collaboration(detail, ev, request, resRec.results);
-          if (result) {
+          const probe = collaboration(detail, ev, request, resRec.results);
+          if (probe) {
             collaborations.add(callId);
-            turns.push(result);
+            const bots = probe.participants.map((p) => p.bot);
+            const viewer = { owner: detail.owner, bot: detail.bot };
+            if (
+              activeSubagentTurn &&
+              activeSubagentTurn.bots.length === bots.length &&
+              activeSubagentTurn.bots.every((b, idx) => b === bots[idx])
+            ) {
+              const merged = collaboration(detail, ev, request, resRec.results, false, activeSubagentTurn.roundsByBot);
+              if (merged) {
+                for (const b of bots) {
+                  const nextRounds = merged.readTurns?.(b, viewer);
+                  if (nextRounds) activeSubagentTurn.roundsByBot.set(b, nextRounds);
+                }
+                turns[activeSubagentTurn.index] = {
+                  ...merged,
+                  id: activeSubagentTurn.id,
+                  seq: activeSubagentTurn.seq,
+                  at: activeSubagentTurn.at,
+                };
+              }
+            } else {
+              const roundsByBot = new Map<string, readonly PeerExchangeRound[]>();
+              for (const b of bots) {
+                const initRounds = probe.readTurns?.(b, viewer);
+                if (initRounds) roundsByBot.set(b, initRounds);
+              }
+              activeSubagentTurn = { index: turns.length, id: probe.id, seq: probe.seq, at: probe.at, bots, roundsByBot };
+              turns.push(probe);
+            }
           }
         }
         continue;
@@ -1578,7 +1728,20 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number, known
     if (isMailTool(tool)) {
       const input = isPlainRecord(payload?.input) ? payload.input : isPlainRecord(payload?.args) ? payload.args : undefined;
       if (input?.action === "draft" && typeof input.bot === "string" && input.bot.trim()) {
-        return { labelKey: "Working…", participants: [input.bot.trim()] };
+        const peerIds: string[] = [];
+        for (let k = 0; k <= i; k++) {
+          const earlier = events[k];
+          if (!earlier || earlier.seq <= after || earlier.kind !== "tool_call") continue;
+          const ep = parseEventJson(earlier.data);
+          const cid = typeof ep?.callId === "string" ? ep.callId.trim() : "";
+          if (!cid || finished.has(cid)) continue;
+          const et = typeof ep?.tool === "string" ? ep.tool.trim() : typeof ep?.name === "string" ? ep.name.trim() : "";
+          if (!isMailTool(et)) continue;
+          const ei = isPlainRecord(ep?.input) ? ep.input : isPlainRecord(ep?.args) ? ep.args : undefined;
+          const bid = ei?.action === "draft" && typeof ei.bot === "string" ? ei.bot.trim() : "";
+          if (bid && !peerIds.includes(bid) && peerIds.length < 3) peerIds.push(bid);
+        }
+        return { labelKey: "Working…", participants: peerIds.length > 0 ? peerIds : [input.bot.trim()] };
       }
       if (input?.action === "draft" && typeof input.to === "string" && input.to.trim()) {
         return { labelKey: "Preparing draft" };

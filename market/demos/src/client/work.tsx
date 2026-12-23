@@ -354,6 +354,43 @@ export function useDemosHandoffs({
   };
 }
 
+type EscalatedWorkTask = Omit<WorkInbox["tasks"][number], "owner"> & {
+  readonly coordinator?: string | undefined;
+  readonly owner?: string | undefined;
+};
+
+type EscalatedWorkRoom = Omit<WorkInbox["items"][number], "owner"> & {
+  readonly coordinator?: string | undefined;
+  readonly owner?: string | undefined;
+};
+
+type EscalatedWorkInbox = Omit<WorkInbox, "tasks" | "items"> & {
+  readonly tasks: readonly EscalatedWorkTask[];
+  readonly items: readonly EscalatedWorkRoom[];
+};
+
+function resolveWaitingTarget(input: {
+  readonly me: string;
+  readonly owner: string | undefined;
+  readonly names: NamesSnapshot;
+}): { readonly id: string; readonly name: string } | null {
+  const target = input.owner?.trim() ?? "";
+  if (!target || target === input.me) return null;
+  const label = displayPerson(input.names, target);
+  return { id: target, name: label.startsWith("did:") ? "" : label };
+}
+
+function transferTargetsFor(coordinators: readonly string[], currentOwner: string | undefined): readonly string[] {
+  const excluded = currentOwner?.trim() ?? "";
+  return coordinators.filter((c) => Boolean(c) && c !== excluded);
+}
+
+function coordinatorOptionLabel(names: NamesSnapshot, did: string, me: string, t: DemosTranslator): string {
+  const label = displayPerson(names, did);
+  if (did === me && label.startsWith("did:")) return t("You");
+  return label;
+}
+
 export function WorkRoomStage({
   roomId,
   data,
@@ -367,7 +404,7 @@ export function WorkRoomStage({
   t,
 }: {
   readonly roomId: string;
-  readonly data: WorkInbox | undefined;
+  readonly data: EscalatedWorkInbox | undefined;
   readonly waiting: boolean;
   readonly failed: boolean;
   readonly onRetry: () => void;
@@ -383,28 +420,49 @@ export function WorkRoomStage({
   const [text, setText] = useState("");
   const [next, setNext] = useState("");
   const [approved, setApproved] = useState<string>();
+  const [transferred, setTransferred] = useState<{ readonly stamp: string; readonly coordinator: string }>();
 
   const room = waiting ? undefined : data?.items.find((item) => item.id === roomId);
+  const roomTask = room ? data?.tasks.find((item) => item.id === room.taskId) : undefined;
   const source = room?.source;
   const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
+  const roomOpen = room
+    ? room.state !== "closed" &&
+      (!roomTask || ["consulting", "waiting_review", "needs_attention"].includes(roomTask.status) || room.state === "human")
+    : false;
+  const activeTransfer = transferred?.stamp === stamp ? transferred.coordinator : undefined;
+  const roomOwner =
+    activeTransfer ?? roomTask?.coordinator ?? roomTask?.owner ?? room?.coordinator ?? room?.owner ?? (roomTask?.mine ? snap.me : "");
+  const waitingOn =
+    room && roomOpen
+      ? resolveWaitingTarget({
+          me: snap.me,
+          owner: roomOwner,
+          names,
+        })
+      : null;
+  const transferTargets = room && roomOpen ? transferTargetsFor(data?.coordinators ?? [], roomOwner) : [];
 
   const send = async (action: Decision) => {
-    if (!data || !room?.active || busy || runningRef.current) return;
+    const canAct = action === "transfer" ? Boolean(room && roomOpen) : Boolean(room?.active && !waitingOn);
+    if (!data || !canAct || !room || busy || runningRef.current) return;
     runningRef.current = true;
     setBusy(true);
     setError("");
     try {
+      const targetCoordinator = next;
       const res = await actWork({
         action,
         id: room.taskId,
         revision: room.revision,
         ...(action === "reply" || action === "return" ? { text: text.trim() } : {}),
-        ...(action === "transfer" ? { coordinator: next } : {}),
+        ...(action === "transfer" ? { coordinator: targetCoordinator } : {}),
       });
       if (!res.ok) {
         setError(t("Review the latest task and try again."));
         return;
       }
+      if (action === "transfer" && targetCoordinator) setTransferred({ stamp, coordinator: targetCoordinator });
       setText("");
       setNext("");
       setApproved(undefined);
@@ -433,7 +491,7 @@ export function WorkRoomStage({
                 <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(room.taskId)}`)}>
                   {t("Open Task")}
                 </Button>
-                {!room.active ? <span className="dm-badge">{t("Closed")}</span> : null}
+                {!room.active && !waitingOn ? <span className="dm-badge">{t("Closed")}</span> : null}
               </div>
               {!source && room.summary ? <p dir="auto">{room.summary}</p> : null}
               <section role="log">
@@ -469,7 +527,18 @@ export function WorkRoomStage({
                   </article>
                 ))}
               </section>
-              {room.active ? (
+              {waitingOn ? (
+                <>
+                  {error ? <p role="alert">{error}</p> : null}
+                  <section role="status" data-waiting-coordinator={waitingOn.id}>
+                    <p dir="auto">
+                      {waitingOn.name
+                        ? t("Waiting on {name} to review…", { name: waitingOn.name })
+                        : t("Waiting on another coordinator to review…")}
+                    </p>
+                  </section>
+                </>
+              ) : room.active ? (
                 <>
                   {error ? <p role="alert">{error}</p> : null}
                   {approved === "stop" + stamp ? <p role="status">{t("Stop this task without changing the recording?")}</p> : null}
@@ -510,22 +579,22 @@ export function WorkRoomStage({
                       {approved === "stop" + stamp ? t("Confirm Stop") : t("Stop Task")}
                     </Button>
                   </div>
-                  {data && data.coordinators.length > 0 ? (
-                    <div className="dm-work-row">
-                      <select aria-label={t("Coordinator")} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
-                        <option value="">{t("Choose Coordinator")}</option>
-                        {data.coordinators.map((c) => (
-                          <option key={c} value={c}>
-                            {displayPerson(names, c)}
-                          </option>
-                        ))}
-                      </select>
-                      <Button disabled={busy || !next} onClick={() => void send("transfer")}>
-                        {t("Transfer")}
-                      </Button>
-                    </div>
-                  ) : null}
                 </>
+              ) : null}
+              {(waitingOn || room.active) && transferTargets.length > 0 ? (
+                <div className="dm-work-row">
+                  <select aria-label={t("Coordinator")} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
+                    <option value="">{t("Choose Coordinator")}</option>
+                    {transferTargets.map((c) => (
+                      <option key={c} value={c}>
+                        {coordinatorOptionLabel(names, c, snap.me, t)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button disabled={busy || !next} onClick={() => void send("transfer")}>
+                    {t("Transfer")}
+                  </Button>
+                </div>
               ) : null}
             </>
           ) : (
@@ -597,7 +666,11 @@ function InlineMailCard({
       </div>
       <p dir="auto">{item.text}</p>
       {error ? <p role="alert">{error}</p> : null}
-      {item.state === "draft" ? (
+      {item.to && item.to !== snap.me && item.state !== "draft" && item.state !== "check" ? (
+        <p role="status" data-waiting-coordinator={item.to} dir="auto">
+          {t("Waiting on {name} to review…", { name: displayPerson(names, item.to) })}
+        </p>
+      ) : item.state === "draft" ? (
         <div className="dm-work-row">
           <Button variant="primary" disabled={busy} onClick={() => void run({ id: item.id, action: "approve" })}>
             {t("Send")}
@@ -669,13 +742,15 @@ function InlineMailCard({
 
 function InlineEscalatedTaskCard({
   task,
+  me = "",
   coordinators,
   names,
   actWork,
   go,
   t,
 }: {
-  readonly task: WorkInbox["tasks"][number];
+  readonly task: EscalatedWorkTask;
+  readonly me?: string | undefined;
   readonly coordinators: readonly string[];
   readonly names: NamesSnapshot;
   readonly actWork: (input: Omit<WorkIntent, "confirmed">) => Promise<{ ok: true; data: WorkInbox } | { ok: false }>;
@@ -687,24 +762,35 @@ function InlineEscalatedTaskCard({
   const [error, setError] = useState("");
   const [nextCoord, setNextCoord] = useState("");
   const [confirmStamp, setConfirmStamp] = useState<string>();
+  const [transferred, setTransferred] = useState<{ readonly stamp: string; readonly coordinator: string }>();
   const stamp = `${task.id}:${task.revision}`;
+  const activeTransfer = transferred?.stamp === stamp ? transferred.coordinator : undefined;
+  const taskOwner = activeTransfer ?? task.coordinator ?? task.owner ?? (task.mine ? me : "");
+  const waitingOn = resolveWaitingTarget({
+    me,
+    owner: taskOwner,
+    names,
+  });
+  const transferTargets = transferTargetsFor(coordinators, taskOwner);
 
   const decide = async (action: "approve" | "defer" | "transfer") => {
-    if (busy || runningRef.current) return;
+    if ((waitingOn && action !== "transfer") || busy || runningRef.current) return;
     runningRef.current = true;
     setBusy(true);
     setError("");
     try {
+      const targetCoordinator = nextCoord;
       const res = await actWork({
         action,
         id: task.id,
         revision: task.revision,
-        ...(action === "transfer" ? { coordinator: nextCoord } : {}),
+        ...(action === "transfer" ? { coordinator: targetCoordinator } : {}),
       });
       if (!res.ok) {
         setError(t("Review the latest task and try again."));
         return;
       }
+      if (action === "transfer" && targetCoordinator) setTransferred({ stamp, coordinator: targetCoordinator });
       setConfirmStamp(undefined);
       setNextCoord("");
     } finally {
@@ -717,7 +803,7 @@ function InlineEscalatedTaskCard({
   const metaLine = [...task.contributors, task.agent, task.stage !== task.agent ? stageLabel : ""].filter(Boolean).join(" · ");
 
   return (
-    <article className="dm-control-card" data-handoff-task={task.id}>
+    <article className="dm-control-card" data-handoff-task={task.id} {...(waitingOn ? { "data-waiting-coordinator": waitingOn.id } : {})}>
       <div className="dm-work-row">
         <strong dir="auto">{task.title}</strong>
         <span className="dm-badge" data-tone="warn">
@@ -727,33 +813,48 @@ function InlineEscalatedTaskCard({
       {metaLine ? <small dir="auto">{metaLine}</small> : null}
       {task.summary ? <p dir="auto">{task.summary}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-      {confirmStamp === `stop:${stamp}` ? <p role="status">{t("Stop this task without changing the recording?")}</p> : null}
-      <div className="dm-work-row">
-        <Button
-          variant="primary"
-          disabled={busy}
-          onClick={() => (confirmStamp === `approve:${stamp}` ? void decide("approve") : setConfirmStamp(`approve:${stamp}`))}
-        >
-          {confirmStamp === `approve:${stamp}` ? t("Confirm Approval") : t("Approve")}
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={busy}
-          onClick={() => (confirmStamp === `stop:${stamp}` ? void decide("defer") : setConfirmStamp(`stop:${stamp}`))}
-        >
-          {confirmStamp === `stop:${stamp}` ? t("Confirm Stop") : t("Stop Task")}
-        </Button>
-        <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
-          {t("Open Board")}
-        </Button>
-      </div>
-      {coordinators.length > 0 ? (
+      {waitingOn ? (
+        <>
+          <p role="status" dir="auto">
+            {waitingOn.name ? t("Waiting on {name} to review…", { name: waitingOn.name }) : t("Waiting on another coordinator to review…")}
+          </p>
+          <div className="dm-work-row">
+            <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
+              {t("Open Board")}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          {confirmStamp === `stop:${stamp}` ? <p role="status">{t("Stop this task without changing the recording?")}</p> : null}
+          <div className="dm-work-row">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => (confirmStamp === `approve:${stamp}` ? void decide("approve") : setConfirmStamp(`approve:${stamp}`))}
+            >
+              {confirmStamp === `approve:${stamp}` ? t("Confirm Approval") : t("Approve")}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => (confirmStamp === `stop:${stamp}` ? void decide("defer") : setConfirmStamp(`stop:${stamp}`))}
+            >
+              {confirmStamp === `stop:${stamp}` ? t("Confirm Stop") : t("Stop Task")}
+            </Button>
+            <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
+              {t("Open Board")}
+            </Button>
+          </div>
+        </>
+      )}
+      {transferTargets.length > 0 ? (
         <div className="dm-work-row">
           <select aria-label={t("Coordinator")} value={nextCoord} onChange={(e) => setNextCoord(e.currentTarget.value)}>
             <option value="">{t("Choose Coordinator")}</option>
-            {coordinators.map((c) => (
+            {transferTargets.map((c) => (
               <option key={c} value={c}>
-                {displayPerson(names, c)}
+                {coordinatorOptionLabel(names, c, me, t)}
               </option>
             ))}
           </select>
@@ -785,7 +886,7 @@ export function renderInlineBotHandoffCards({
   readonly names: NamesSnapshot;
   readonly primaryBotId: string;
   readonly mailItems: readonly RoutedMailItem[];
-  readonly roomlessTasks: readonly WorkInbox["tasks"][number][];
+  readonly roomlessTasks: readonly EscalatedWorkTask[];
   readonly editorialItems: readonly WorkInbox["editorial"][number][];
   readonly focusedEventRef?: string | undefined;
   readonly coordinators: readonly string[];
@@ -820,6 +921,7 @@ export function renderInlineBotHandoffCards({
         <InlineEscalatedTaskCard
           key={`${task.id}:${task.revision}:${task.status}`}
           task={task}
+          me={snap.me}
           coordinators={coordinators}
           names={names}
           actWork={actWork}
