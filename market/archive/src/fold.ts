@@ -220,6 +220,7 @@ export function tapesOf(
   here: (ref: string) => string,
   memo?: TapeMemo,
   extraTrs?: readonly Item<TrRecord>[],
+  cityDid?: string,
 ): Map<string, ArcTape> {
   const out = new Map<string, ArcTape>();
   if (!r) return out;
@@ -271,6 +272,8 @@ export function tapesOf(
       if (!file) continue;
       const rawLang = tr.body.lang.trim();
       if (rawLang === "") {
+        if (cityDid && tr.by !== take.by && tr.by !== cityDid) continue;
+        if (cityDid && take.by === cityDid && take.key.startsWith("venue-take-") && tr.at < take.at) continue;
         for (const s of file.segs) {
           if (s.text.trim() !== "" && !segs.has(s.t)) {
             segs.set(s.t, { t: s.t, d: 2000, sp: "1", text: s.text });
@@ -460,7 +463,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const events = new Map<string, ArcEvent>();
   const byRef = new Map<string, string>();
   const hereFn = how.here ?? ((ref: string) => ref);
-  const tapes = tapesOf(r.tapes, hereFn, how.tapes, r.trs);
+  const tapes = tapesOf(r.tapes, hereFn, how.tapes, r.trs, city.did);
   const spaceNameByRef = new Map<string, string>();
   for (const sp of r.spaces ?? []) {
     if (!office.has(sp.by)) continue;

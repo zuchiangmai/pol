@@ -8,7 +8,7 @@ import type {} from "@pol/svc-venue";
 import type { Context } from "cordis";
 import { CityBoard } from "./board.ts";
 import { openKernel } from "./kernel/index.ts";
-import { registerCommissions, translationDriver } from "./replay-service.ts";
+import { registerCommissions, transcriptionDriver, translationDriver } from "./replay-service.ts";
 import { cleanRequestId, parseRequestId } from "./rules.ts";
 import type { CityServices } from "./services.ts";
 import { RegistryStore } from "./store.ts";
@@ -136,7 +136,7 @@ export function apply(ctx: Context, config: Config): void {
     roster: ctx.agent.cityRoster,
     assigningEditor: ctx.agent.assigningEditor,
     replay: ctx.venueBoard,
-    services: [translationDriver(ctx.venueBoard.translations)],
+    services: [translationDriver(ctx.venueBoard.translations), transcriptionDriver(ctx.venueBoard.transcriptions)],
     coordinators,
     cityOpen: () => ctx.cities.card()?.closed === undefined,
     now: Date.now,

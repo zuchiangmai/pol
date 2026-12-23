@@ -300,6 +300,8 @@ export class VenueStore {
 
       CREATE TABLE IF NOT EXISTS venue_managed_captions (city TEXT PRIMARY KEY);
 
+      CREATE TABLE IF NOT EXISTS venue_managed_transcripts (city TEXT PRIMARY KEY);
+
       CREATE TABLE IF NOT EXISTS venue_slide_conflicts (
         event_ref TEXT PRIMARY KEY,
         take_ref TEXT NOT NULL,
@@ -760,6 +762,14 @@ export class VenueStore {
 
   manageCaptions(city: string) {
     this.db.prepare("INSERT OR IGNORE INTO venue_managed_captions(city) VALUES(?)").run(city);
+  }
+
+  transcriptsManaged(city: string) {
+    return this.closed || !!this.db.prepare("SELECT 1 FROM venue_managed_transcripts WHERE city=?").get(city);
+  }
+
+  manageTranscripts(city: string) {
+    this.db.prepare("INSERT OR IGNORE INTO venue_managed_transcripts(city) VALUES(?)").run(city);
   }
 
   boardActive(city: string): boolean {

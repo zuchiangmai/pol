@@ -61,12 +61,14 @@ export function ServiceReply({ api: { serviceProgress, unfollowService, onWake }
     if (result?.ok && result.data.status === "withdrawn") setReceipt(result.data);
     else setLeaving(false);
   };
+  const isTranscription = receipt?.service === "transcription";
+  const showLanguage = !!receipt && (!isTranscription || (receipt.language !== "" && receipt.language.toLowerCase() !== "auto"));
   return (
     <div className="dm-participants" role="status">
       <span className="dm-participant">
         <Icon name="a-caption" />
-        {t("Subtitles")}
-        {receipt && <bdi>{receipt.language.toUpperCase()}</bdi>}
+        {isTranscription ? t("Transcript") : t("Subtitles")}
+        {showLanguage && <bdi>{receipt.language.toUpperCase()}</bdi>}
       </span>
       {open ? (
         <button type="button" className="dm-pill-btn" onClick={() => go(open)}>

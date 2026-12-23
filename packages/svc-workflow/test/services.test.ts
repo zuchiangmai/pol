@@ -334,3 +334,39 @@ test("two verified batches share one remaining review budget and a failed review
   expect(reviews).toHaveLength(1);
   expect(s.seen).toHaveLength(2);
 });
+
+test("direct chunked drivers report incremental progress and spend without submitting agent jobs or practice reviews", async () => {
+  const s = await setup();
+  let calls = 0;
+  s.driver.step = async (_, _answers, allowed, budgetMicros) => {
+    if (!allowed()) return { kind: "blocked" };
+    calls += 1;
+    if (calls === 1) {
+      expect(budgetMicros).toBe(500);
+      return { kind: "progress", summary: "Transcribed part 1 of 2", spentMicros: 150 };
+    }
+    expect(budgetMicros).toBe(350);
+    return { kind: "done", spentMicros: 120 };
+  };
+  s.agents.reviewPractice = () => {
+    throw new Error("Should not review direct steps");
+  };
+  s.activate();
+  const ticket = await s.board.services.commission("a", s.request);
+  await s.board.tick();
+  expect(s.seen).toEqual([]);
+  expect(s.board.snapshot("lead").tasks[0]).toMatchObject({
+    status: "running",
+    summary: "Transcribed part 1 of 2",
+    spent: 150,
+  });
+  expect(s.board.snapshot("lead").services?.[0]).toMatchObject({ spent: 150, held: 0 });
+  await s.board.tick();
+  expect(s.board.snapshot("lead").tasks[0]).toMatchObject({
+    status: "completed",
+    summary: "Verified delivery",
+    spent: 270,
+  });
+  expect(s.board.snapshot("lead").services?.[0]).toMatchObject({ spent: 270, held: 0 });
+  expect(s.board.services.progress("a", { id: ticket.id })).toMatchObject([{ status: "completed", href: s.request.href }]);
+});
