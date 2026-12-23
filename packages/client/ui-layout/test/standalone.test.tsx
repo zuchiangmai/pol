@@ -38,6 +38,10 @@ test("the city shell loads a personal site from the host instead of drawing a mi
     expect(pushState).not.toHaveBeenCalled();
     expect(root.layout.panelInfo.getSnapshot().path).toBe("/garden");
 
+    root.layout.go("/@alice#Gis8TV5vcIGSo7TF1uf4CQ");
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(root.layout.panelInfo.getSnapshot()).toMatchObject({ path: "/@alice", hash: "#Gis8TV5vcIGSo7TF1uf4CQ" });
+
     root.layout.go("/settings");
     expect(assign).toHaveBeenCalledTimes(1);
     expect(pushState).toHaveBeenCalledWith(expect.anything(), "", "/settings");
