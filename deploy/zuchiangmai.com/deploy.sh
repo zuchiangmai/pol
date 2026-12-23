@@ -154,12 +154,34 @@ if ! mkdir "$lockdir" 2>/dev/null; then
 fi
 printf '%s\n' "$$" >"$lockdir/pid"
 stage=
+remote_lock_owned=0
+remote_stage_created=0
+remote_lock_dir=${POL_REMOTE_LOCK_DIR:-/srv/pol-releases/.deploy.lock}
+remote_lock_ttl=${POL_REMOTE_LOCK_TTL:-1800}
+[[ "$remote_lock_ttl" =~ ^[1-9][0-9]*$ ]] || die "POL_REMOTE_LOCK_TTL must be a positive integer"
+host_tag=$(hostname -s 2>/dev/null || echo local)
+host_tag=${host_tag//[^A-Za-z0-9._-]/_}
+user_tag=${GITHUB_ACTOR:-${USER:-operator}}
+user_tag=${user_tag//[^A-Za-z0-9._-]/_}
+if [ -n "${GITHUB_RUN_ID:-}" ]; then
+  remote_lock_actor="gha:${user_tag}:run-${GITHUB_RUN_ID}"
+else
+  remote_lock_actor="${user_tag}@${host_tag}:pid-$$"
+fi
+remote_lock_token="${host_tag}-$$-$(date -u +%s)-${RANDOM}${RANDOM}"
+staging=
+
 cleanup_local() {
+  if [ "$dry" = 0 ] && [ "$remote_lock_owned" = 1 ]; then
+    release_remote_lock || true
+  fi
   [ -z "$stage" ] || rm -rf "$stage"
   if [ "$(cat "$lockdir/pid" 2>/dev/null || true)" = "$$" ]; then
     rm -rf "$lockdir"
   fi
 }
+trap 'exit 130' INT
+trap 'exit 143' TERM
 trap cleanup_local EXIT
 
 # ---- the operator's values -------------------------------------------------
@@ -206,6 +228,7 @@ fi
 [[ "$HOST" =~ ^[A-Za-z0-9@._-]+$ ]] || die "PROD_SSH_HOST is missing or not a plain SSH destination"
 [[ "$SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "SERVICE_USER is missing or not a user name"
 [[ "$DID_DIRECTORY" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "DID_DIRECTORY must be the directory's https origin"
+[ -z "$CITY_DID" ] || [[ "$CITY_DID" =~ ^did:zu:[a-z2-7]{24}$ ]] || die "CITY_DID must be a did:zu DID (did:zu:<24 base32 chars>), or empty"
 [ -z "$IROH_RELAY_BIN" ] || [[ "$IROH_RELAY_BIN" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "IROH_RELAY_BIN must be an absolute path, or empty"
 if [ "$first" = 1 ]; then
   [[ "$V02_DATA_DIR" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "--first needs V02_DATA_DIR, an absolute path"
@@ -227,6 +250,10 @@ fi
 full_sha=$(git rev-parse HEAD)
 sha=$(git rev-parse --short=12 HEAD)
 release=/srv/pol-releases/$sha
+staging=/srv/pol-releases/.incoming/$sha.$$
+remote_lock_action="deploy:$sha"
+[ "$layer_only" = 1 ] && remote_lock_action="layer-only:$sha"
+[ "$import_dry" = 1 ] && remote_lock_action="import-dry-run:$sha"
 echo "== release $sha ($(git log -1 --format=%s))"
 
 # ---- 2. rendered layers and unit (first: a wrong value stops it before the long steps) ----
@@ -247,7 +274,9 @@ done
 
 # The values a step on the machine reads, quoted for the remote shell.
 remote_env=(
+  "SHA=$(printf %q "$sha")"
   "RELEASE=$(printf %q "$release")"
+  "STAGE_RELEASE=$(printf %q "$staging")"
   "FULL_SHA=$(printf %q "$full_sha")"
   "HANDLE_DOMAIN=$(printf %q "$HANDLE_DOMAIN")"
   "SERVICE_USER=$(printf %q "$SERVICE_USER")"
@@ -262,6 +291,12 @@ remote_env=(
   "SHELL_PACKAGES=$(printf %q "$SHELL_PACKAGES")"
   "V02_DATA_DIR=$(printf %q "$V02_DATA_DIR")"
   "V02_UNITS=$(printf %q "$V02_UNITS")"
+  "LOCK_DIR=$(printf %q "$remote_lock_dir")"
+  "LOCK_TOKEN=$(printf %q "$remote_lock_token")"
+  "LOCK_ACTION=$(printf %q "$remote_lock_action")"
+  "LOCK_ACTOR=$(printf %q "$remote_lock_actor")"
+  "LOCK_TTL=$(printf %q "$remote_lock_ttl")"
+  "LOCK_INHERITED=0"
   "FIRST=$first"
   "FRESH=$fresh"
   "CREATE=$create"
@@ -270,13 +305,154 @@ remote_env=(
   "UPGRADE=$([ -n "$(value V02_IMPORT_KEEP)" ] && echo 1 || true)"
 )
 
-# What every step on the machine starts with: wait_host <port> <unit> <seconds> waits for a host on 127.0.0.1 to
-# answer zu-svc, saying every 15 seconds that it still waits and what the host last logged (one bringing its catalog
-# up to the stores says how far it is, packages/host/src/storage.ts), and stops at once when the unit is not running.
+# Remote deploy lock shared with rollback.sh at /srv/pol-releases/.deploy.lock.
+# Uses atomic mkdir with metadata + heartbeat TTL and a short critical section
+# (flock on Linux, ctl dir fallback elsewhere) for safe stale-lock recovery.
 # shellcheck disable=SC2016 # expanded on the machine
-prelude='wait_host() {
-  local port=$1 unit=$2 most=$3 ticks=0 max_ticks=$(( $3 * 4 ))
-  until curl -fsS -o /dev/null "http://127.0.0.1:$port/.well-known/zu-svc" 2>/dev/null; do
+remote_lock_lib='_lock_field() {
+  local file=$1 key=$2 line
+  line=$(grep -E "^${key}=" "$file" 2>/dev/null | tail -n 1 || true)
+  printf "%s" "${line#*=}"
+}
+_lock_mtime() {
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
+}
+_lock_write_meta() {
+  local dir=$1 token=$2 action=$3 actor=$4 acq_at=$5 acq_iso=$6 hb_at=$7 ttl=$8 tmp
+  tmp="$dir/meta.tmp.$$"
+  printf "token=%s\naction=%s\nactor=%s\nacquired_at=%s\nacquired_iso=%s\nheartbeat_at=%s\nttl=%s\n" \
+    "$token" "$action" "$actor" "$acq_at" "$acq_iso" "$hb_at" "$ttl" >"$tmp"
+  mv -f "$tmp" "$dir/meta"
+}
+_lock_with_ctl() {
+  local fn=$1
+  (
+    set -euo pipefail
+    local ctl_dir="${LOCK_DIR}.ctl" i=0
+    if command -v flock >/dev/null 2>&1; then
+      exec 9>>"${LOCK_DIR}.flock"
+      flock -w 10 9 || { echo "timed out waiting for remote lock mutex ${LOCK_DIR}.flock" >&2; exit 1; }
+    else
+      while ! mkdir "$ctl_dir" 2>/dev/null; do
+        i=$((i + 1))
+        if [ "$i" -ge 100 ]; then
+          echo "timed out waiting for remote lock mutex $ctl_dir" >&2
+          exit 1
+        fi
+        sleep 0.1
+      done
+      trap "rmdir \"$ctl_dir\" 2>/dev/null || true" EXIT
+    fi
+    "$fn"
+  )
+}
+_lock_acquire_inner() {
+  local now now_iso cur_token cur_action cur_actor cur_acq_at cur_acq_iso cur_hb_at cur_ttl eff_ttl eff_hb age stale_dir
+  now=$(date -u +%s)
+  now_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  if [ "${LOCK_INHERITED:-0}" = 1 ]; then
+    [ -f "$LOCK_DIR/meta" ] || { echo "inherited remote deploy lock missing at $LOCK_DIR" >&2; exit 1; }
+    cur_token=$(_lock_field "$LOCK_DIR/meta" token)
+    [ "$cur_token" = "$LOCK_TOKEN" ] || { echo "inherited remote deploy lock token mismatch at $LOCK_DIR" >&2; exit 1; }
+    cur_action=$(_lock_field "$LOCK_DIR/meta" action)
+    cur_actor=$(_lock_field "$LOCK_DIR/meta" actor)
+    cur_acq_at=$(_lock_field "$LOCK_DIR/meta" acquired_at)
+    cur_acq_iso=$(_lock_field "$LOCK_DIR/meta" acquired_iso)
+    cur_ttl=$(_lock_field "$LOCK_DIR/meta" ttl)
+    _lock_write_meta "$LOCK_DIR" "$cur_token" "${cur_action:-$LOCK_ACTION}" "${cur_actor:-$LOCK_ACTOR}" "${cur_acq_at:-$now}" "${cur_acq_iso:-$now_iso}" "$now" "${cur_ttl:-$LOCK_TTL}"
+    echo "using inherited remote deploy lock ($LOCK_DIR, actor ${cur_actor:-unknown})"
+    return 0
+  fi
+  if mkdir "$LOCK_DIR" 2>/dev/null; then
+    _lock_write_meta "$LOCK_DIR" "$LOCK_TOKEN" "$LOCK_ACTION" "$LOCK_ACTOR" "$now" "$now_iso" "$now" "$LOCK_TTL"
+    echo "acquired remote deploy lock ($LOCK_DIR, actor $LOCK_ACTOR, action $LOCK_ACTION)"
+    return 0
+  fi
+  if [ -f "$LOCK_DIR/meta" ]; then
+    cur_token=$(_lock_field "$LOCK_DIR/meta" token)
+    cur_action=$(_lock_field "$LOCK_DIR/meta" action)
+    cur_actor=$(_lock_field "$LOCK_DIR/meta" actor)
+    cur_acq_at=$(_lock_field "$LOCK_DIR/meta" acquired_at)
+    cur_acq_iso=$(_lock_field "$LOCK_DIR/meta" acquired_iso)
+    cur_hb_at=$(_lock_field "$LOCK_DIR/meta" heartbeat_at)
+    cur_ttl=$(_lock_field "$LOCK_DIR/meta" ttl)
+    eff_ttl=$LOCK_TTL
+    [[ "$cur_ttl" =~ ^[1-9][0-9]*$ ]] && eff_ttl=$cur_ttl
+    eff_hb=0
+    if [[ "$cur_hb_at" =~ ^[0-9]+$ ]]; then
+      eff_hb=$cur_hb_at
+    elif [[ "$cur_acq_at" =~ ^[0-9]+$ ]]; then
+      eff_hb=$cur_acq_at
+    fi
+    age=$((now - eff_hb))
+    [ "$age" -lt 0 ] && age=0
+    if [ "$age" -lt "$eff_ttl" ]; then
+      echo "remote deploy lock at $LOCK_DIR is held by ${cur_actor:-unknown} (${cur_action:-unknown}, acquired ${cur_acq_iso:-unknown}, last heartbeat ${age}s ago, ttl ${eff_ttl}s); wait for it to finish" >&2
+      exit 1
+    fi
+    stale_dir="${LOCK_DIR}.stale.$$.${RANDOM}"
+    mv "$LOCK_DIR" "$stale_dir"
+    rm -rf -- "$stale_dir"
+    mkdir "$LOCK_DIR"
+    _lock_write_meta "$LOCK_DIR" "$LOCK_TOKEN" "$LOCK_ACTION" "$LOCK_ACTOR" "$now" "$now_iso" "$now" "$LOCK_TTL"
+    echo "reclaimed stale remote deploy lock at $LOCK_DIR (previous holder: ${cur_actor:-unknown}, ${cur_action:-unknown}, last heartbeat ${age}s ago, ttl ${eff_ttl}s)"
+    return 0
+  fi
+  age=$((now - $(_lock_mtime "$LOCK_DIR")))
+  [ "$age" -lt 0 ] && age=0
+  if [ "$age" -lt 15 ]; then
+    echo "remote deploy lock at $LOCK_DIR is being initialized (${age}s old); wait and retry" >&2
+    exit 1
+  fi
+  stale_dir="${LOCK_DIR}.stale.$$.${RANDOM}"
+  mv "$LOCK_DIR" "$stale_dir"
+  rm -rf -- "$stale_dir"
+  mkdir "$LOCK_DIR"
+  _lock_write_meta "$LOCK_DIR" "$LOCK_TOKEN" "$LOCK_ACTION" "$LOCK_ACTOR" "$now" "$now_iso" "$now" "$LOCK_TTL"
+  echo "reclaimed incomplete remote deploy lock at $LOCK_DIR (${age}s old)"
+}
+_lock_heartbeat_inner() {
+  local now cur_token cur_action cur_actor cur_acq_at cur_acq_iso cur_ttl
+  [ -f "$LOCK_DIR/meta" ] || { echo "remote deploy lock at $LOCK_DIR disappeared unexpectedly" >&2; exit 1; }
+  cur_token=$(_lock_field "$LOCK_DIR/meta" token)
+  [ "$cur_token" = "$LOCK_TOKEN" ] || { echo "remote deploy lock at $LOCK_DIR was lost to another actor" >&2; exit 1; }
+  now=$(date -u +%s)
+  cur_action=$(_lock_field "$LOCK_DIR/meta" action)
+  cur_actor=$(_lock_field "$LOCK_DIR/meta" actor)
+  cur_acq_at=$(_lock_field "$LOCK_DIR/meta" acquired_at)
+  cur_acq_iso=$(_lock_field "$LOCK_DIR/meta" acquired_iso)
+  cur_ttl=$(_lock_field "$LOCK_DIR/meta" ttl)
+  _lock_write_meta "$LOCK_DIR" "$cur_token" "${cur_action:-$LOCK_ACTION}" "${cur_actor:-$LOCK_ACTOR}" "${cur_acq_at:-$now}" "${cur_acq_iso:-unknown}" "$now" "${cur_ttl:-$LOCK_TTL}"
+}
+_lock_release_inner() {
+  if [ -f "$LOCK_DIR/meta" ] && [ "$(_lock_field "$LOCK_DIR/meta" token)" = "$LOCK_TOKEN" ]; then
+    rm -rf -- "$LOCK_DIR"
+  fi
+}
+remote_lock_acquire() { _lock_with_ctl _lock_acquire_inner; }
+remote_lock_heartbeat() { _lock_with_ctl _lock_heartbeat_inner; }
+remote_lock_release() { _lock_with_ctl _lock_release_inner; }'
+
+# What every step on the machine starts with: wait_host <port> <unit> <seconds> polls /.well-known/pol-ready first
+# (200 = ready, 503 = still starting, 404 = older release fallback to /.well-known/zu-svc), saying every 15 seconds
+# that it still waits and what the host last logged (packages/host/src/storage.ts), and stops at once when the unit
+# is not running.
+# shellcheck disable=SC2016 # expanded on the machine
+prelude="$remote_lock_lib"'
+wait_host() {
+  local port=$1 unit=$2 most=$3 ticks=0 max_ticks=$(( $3 * 4 )) code
+  while :; do
+    code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 2 "http://127.0.0.1:$port/.well-known/pol-ready" 2>/dev/null) || code=000
+    if [ "$code" = 200 ]; then
+      printf "%s ready on %s after %d.%02d s (pol-ready)\n" "$unit" "$port" "$((ticks / 4))" "$(((ticks % 4) * 25))"
+      return 0
+    fi
+    if [ "$code" = 404 ]; then
+      if curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:$port/.well-known/zu-svc" 2>/dev/null; then
+        printf "%s answers on %s after %d.%02d s (zu-svc fallback)\n" "$unit" "$port" "$((ticks / 4))" "$(((ticks % 4) * 25))"
+        return 0
+      fi
+    fi
     if ! systemctl is-active --quiet "$unit"; then
       sudo journalctl -u "$unit" --no-pager -n 40 >&2 || true
       echo "$unit is not running" >&2
@@ -284,19 +460,19 @@ prelude='wait_host() {
     fi
     if [ "$ticks" -ge "$max_ticks" ]; then
       sudo journalctl -u "$unit" --no-pager -n 40 >&2 || true
-      echo "$unit does not answer on $port after $most s" >&2
+      echo "$unit is not ready on $port after $most s (last pol-ready status: $code)" >&2
       return 1
     fi
     if [ "$ticks" -gt 0 ] && [ $((ticks % 60)) = 0 ]; then
-      echo "  waiting for $unit ($((ticks / 4)) s): $(sudo journalctl -u "$unit" --no-pager -n 1 -o cat 2>/dev/null || true)"
+      echo "  waiting for $unit ($((ticks / 4)) s, pol-ready=$code): $(sudo journalctl -u "$unit" --no-pager -n 1 -o cat 2>/dev/null || true)"
     fi
     sleep 0.25
     ticks=$((ticks + 1))
   done
-  printf "%s answers on %s after %d.%02d s\n" "$unit" "$port" "$((ticks / 4))" "$(((ticks % 4) * 25))"
 }
 upgrade_smoke_stamp() {
   [ -n "${UPGRADE:-}" ] || return 1
+  local target_release=${1:-$RELEASE}
   sudo -u "$SERVICE_USER" /usr/local/bin/node -e '\''
     const fs = require("fs"), path = require("path"), crypto = require("crypto");
     const [release, dataDir] = process.argv.slice(1);
@@ -332,7 +508,7 @@ upgrade_smoke_stamp() {
       if (typeof val === "string" && val !== "") statInput(val);
     }
     process.stdout.write(hash.digest("hex"));
-  '\'' "$RELEASE" /srv/pol-data 2>/dev/null
+  '\'' "$target_release" /srv/pol-data 2>/dev/null
 }'
 
 # Ignore any ControlMaster / ControlPath in ~/.ssh/config: tool runners that
@@ -341,10 +517,56 @@ upgrade_smoke_stamp() {
 ssh_opts=(-o ControlMaster=no -o ControlPath=none)
 ssh_cmd="ssh -o ControlMaster=no -o ControlPath=none"
 
+acquire_remote_lock() {
+  local script
+  # shellcheck disable=SC2016 # expanded on the machine
+  script="$remote_lock_lib"'
+lock_parent=$(dirname "$LOCK_DIR")
+if [ ! -d "$lock_parent" ]; then
+  sudo -n true || { echo "the SSH user needs sudo without a password prompt" >&2; exit 1; }
+  sudo mkdir -p "$lock_parent"
+  sudo chown "$(id -un)": "$lock_parent"
+fi
+remote_lock_acquire'
+  if [ "$dry" = 1 ]; then
+    printf '\n# --- on the machine: acquire remote deploy lock\n%s %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
+      "$ssh_cmd" "$HOST" "${remote_env[*]}" "$script"
+    return 0
+  fi
+  echo "== on the machine: acquire remote deploy lock"
+  ssh "${ssh_opts[@]}" "$HOST" env "${remote_env[@]}" bash -s <<<"set -euo pipefail
+$script"
+  remote_lock_owned=1
+}
+
+release_remote_lock() {
+  local cleanup_stage="" script
+  [ "$remote_stage_created" = 1 ] && cleanup_stage="$staging"
+  # shellcheck disable=SC2016 # expanded on the machine
+  script="$remote_lock_lib"'
+if [ -n "${CLEANUP_STAGE:-}" ] && [ -e "$CLEANUP_STAGE" ]; then
+  rm -rf -- "$CLEANUP_STAGE" || true
+fi
+remote_lock_release'
+  if [ "$dry" = 1 ]; then
+    printf '\n# --- on the machine: release remote deploy lock\n%s %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
+      "$ssh_cmd" "$HOST" "${remote_env[*]}" "$script"
+    return 0
+  fi
+  ssh "${ssh_opts[@]}" -o ConnectTimeout=10 "$HOST" env \
+    "LOCK_DIR=$(printf %q "$remote_lock_dir")" \
+    "LOCK_TOKEN=$(printf %q "$remote_lock_token")" \
+    "CLEANUP_STAGE=$(printf %q "$cleanup_stage")" \
+    bash -s <<<"set -euo pipefail
+$script"
+  remote_lock_owned=0
+}
+
 # Runs the script on stdin on the machine; with --dry-run, prints it.
 on_machine() {
   local what=$1 script
   script="$prelude
+remote_lock_heartbeat
 $(cat)"
   if [ "$dry" = 1 ]; then
     printf '\n# --- on the machine: %s\n%s %q env %s bash -s <<'\''REMOTE'\''\nset -euo pipefail\n%s\nREMOTE\n' \
@@ -374,6 +596,7 @@ if [ "$import_dry" = 1 ]; then
   for name in V02_IMPORT_KEEP V02_CITY V02_ROSTER; do
     [ -n "$(value "$name")" ] || die "--import-dry-run needs $name in $values (see deploy/zuchiangmai.com/README.md)"
   done
+  acquire_remote_lock
   send "import layer" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.smoke.json") $(printf %q "$HOST:/tmp/pol-layer.import.json")"
   on_machine "the import of V0.2's data, on a copy of the data" <<'REMOTE'
 [ "$(readlink -f /srv/pol)" = "$RELEASE" ] || { echo "$RELEASE is not the live release" >&2; exit 1; }
@@ -402,6 +625,7 @@ REMOTE
     ssh "${ssh_opts[@]}" "$HOST" rm -f /tmp/pol-upgrade-report.json
     echo "== the import's report is in $out: read it before the real import"
   else
+    release_remote_lock
     echo && echo "dry run: nothing was sent to the machine"
   fi
   exit 0
@@ -410,10 +634,14 @@ fi
 # ---- --layer-only: the live release's layer, rendered again --------------------------------
 
 if [ "$layer_only" = 1 ]; then
+  acquire_remote_lock
   send "rendered layer for $sha" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.rendered.json") $(printf %q "$HOST:/tmp/pol-layer.rendered.json")"
   on_machine "a new layer for the live release $sha" <<'REMOTE'
 [ "$(readlink -f /srv/pol)" = "$RELEASE" ] || { echo "$RELEASE is not the live release: a new commit is a full release" >&2; exit 1; }
 layer="$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"
+if [ -f "$layer" ]; then
+  diff -u "$layer" /tmp/pol-layer.rendered.json || true
+fi
 # The layer replaced is kept beside it, dated, to put back by hand if needed.
 cp "$layer" "$layer.before-$(date -u +%Y%m%dT%H%M%SZ)"
 mv /tmp/pol-layer.rendered.json "$layer"
@@ -422,7 +650,10 @@ wait_host 4100 pol 900
 cd /srv/pol
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head ${UPGRADE:+--upgrade}
 REMOTE
-  [ "$dry" = 1 ] && echo && echo "dry run: nothing was sent to the machine"
+  if [ "$dry" = 1 ]; then
+    release_remote_lock
+    echo && echo "dry run: nothing was sent to the machine"
+  fi
   exit 0
 fi
 
@@ -440,6 +671,8 @@ VITE_DIRECTORY="$DID_DIRECTORY" VITE_CITY="$CITY_DID" npx vite build apps/web --
 [ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] || die "the build has no page or no service worker"
 
 # ---- 4. upload ------------------------------------------------------------------------
+
+acquire_remote_lock
 
 on_machine "check the machine is ready for $sha" <<'REMOTE'
 sudo -n true || { echo "the SSH user needs sudo without a password prompt" >&2; exit 1; }
@@ -478,10 +711,18 @@ sudo chown "$(id -un)": /srv/pol-releases
 sudo chown "$SERVICE_USER": /srv/pol-data
 # The data holds the city's keys; V0.2's backups hold V0.2's keys.
 sudo chmod 0700 /srv/pol-data /srv/pol-backups
-# A directory of this commit that is not live is what a failed run left: made again from nothing.
-rm -rf "$RELEASE"
-mkdir -p "$RELEASE"
+free_kib=$(df -Pk /srv/pol-releases | awk 'NR == 2 { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+%$/) { print $(i-1); exit } }')
+if ! [[ "$free_kib" =~ ^[0-9]+$ ]] || [ "$free_kib" -lt 1048576 ]; then
+  echo "too little disk space on /srv/pol-releases: ${free_kib:-unknown} KiB free, 1048576 KiB (1 GiB) needed" >&2
+  exit 1
+fi
+echo "disk: $((free_kib / 1024)) MiB free on /srv/pol-releases"
+# Stage into .incoming/<sha12>.<pid>; promoted into /srv/pol-releases/<sha12> only after smoke passes.
+mkdir -p /srv/pol-releases/.incoming
+rm -rf -- /srv/pol-releases/.incoming/"$SHA".* "$STAGE_RELEASE"
+mkdir -p "$STAGE_RELEASE"
 REMOTE
+[ "$dry" = 1 ] || remote_stage_created=1
 
 mkdir -p "$stage/src"
 git -C "$root" archive --format=tar "$sha" | tar -x -C "$stage/src"
@@ -492,8 +733,8 @@ cp "$stage/layer.rendered.json" "$stage/layer.smoke.json" "$stage/layer.create.j
   "$stage/pol.service" "$stage/pol-iroh-relay.service" "$stage/pol-backup.service" "$stage/pol-backup.timer" \
   "$stage/src/deploy/zuchiangmai.com/"
 
-send "source tree, rendered layers and systemd units for $sha (hardlinking unchanged /srv/pol files)" "rsync -rlptDcz --delete --link-dest=/srv/pol --exclude='/site/' --exclude='node_modules/' --exclude='**/node_modules/' -e '$ssh_cmd' $(printf %q "$stage/src/") $(printf %q "$HOST:$release/")"
-send "built site assets for $sha (hardlinking unchanged /srv/pol/site blobs and prebuilt .gz files)" "rsync -rlptDc --compress --skip-compress=gz/png/webp/woff2/zip/tgz --delete --link-dest=/srv/pol/site -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
+send "source tree, rendered layers and systemd units for $sha (hardlinking unchanged /srv/pol files)" "rsync -rlptDcz --delete --link-dest=/srv/pol --exclude='/site/' --exclude='node_modules/' --exclude='**/node_modules/' -e '$ssh_cmd' $(printf %q "$stage/src/") $(printf %q "$HOST:$staging/")"
+send "built site assets for $sha (hardlinking unchanged /srv/pol/site blobs and prebuilt .gz files)" "rsync -rlptDc --compress --skip-compress=gz/png/webp/woff2/zip/tgz --delete --link-dest=/srv/pol/site -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$staging/site/")"
 
 # ---- 5. set up the release ------------------------------------------------------------
 
@@ -589,8 +830,8 @@ else
   # The sandbox, as the rendered layer has the row and pol.service lets it.
   row_sandbox=$(node -e '
     const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
-    process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$RELEASE/deploy/zuchiangmai.com/layer.rendered.json")
-  restrict=$(grep -E '^RestrictNamespaces=' "$RELEASE/deploy/zuchiangmai.com/pol.service" | tail -n 1 || true)
+    process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$STAGE_RELEASE/deploy/zuchiangmai.com/layer.rendered.json")
+  restrict=$(grep -E '^RestrictNamespaces=' "$STAGE_RELEASE/deploy/zuchiangmai.com/pol.service" | tail -n 1 || true)
   apparmor_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)
   profile=$(cat <<'EOF'
 abi <abi/4.0>,
@@ -687,20 +928,20 @@ EOF
     fi
   fi
 fi
-cd "$RELEASE"
-if node "$RELEASE/scripts/preview-deps.ts" restore /srv/pol-releases "$RELEASE"; then
+cd "$STAGE_RELEASE"
+if node "$STAGE_RELEASE/scripts/preview-deps.ts" restore /srv/pol-releases "$STAGE_RELEASE"; then
   echo "reused runtime dependencies"
 else
   npm ci --omit=dev --no-audit --no-fund
-  node "$RELEASE/scripts/preview-deps.ts" store /srv/pol-releases "$RELEASE"
+  node "$STAGE_RELEASE/scripts/preview-deps.ts" store /srv/pol-releases "$STAGE_RELEASE"
 fi
-node "$RELEASE/scripts/gzip-site.ts" "$RELEASE/site" /srv/pol/site
+node "$STAGE_RELEASE/scripts/gzip-site.ts" "$STAGE_RELEASE/site" /srv/pol/site
 # A page opened before this release still asks for the scripts of its own
 # build. Carry the outgoing build and recent /assets/ (plus any legacy
 # /market/*.js) via hardlinks so tabs open across rapid releases never hit
 # lazy-chunk 404s.
 if [ -d /srv/pol/site ]; then
-  node "$RELEASE/scripts/preview-assets.ts" /srv/pol/site "$RELEASE/site"
+  node "$STAGE_RELEASE/scripts/preview-assets.ts" /srv/pol/site "$STAGE_RELEASE/site"
 fi
 REMOTE
 
@@ -711,7 +952,7 @@ if [ "$create" = 1 ]; then
 # The host of the new release, started once on the side port with
 # cities.create, makes the city's keys and its DID in the directory, then is
 # stopped. The DID is printed: the operator records it in CITY_DID.
-sudo systemd-run --quiet --collect --unit=pol-create --uid="$SERVICE_USER" --working-directory="$RELEASE" \
+sudo systemd-run --quiet --collect --unit=pol-create --uid="$SERVICE_USER" --working-directory="$STAGE_RELEASE" \
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.create.json
 for _ in $(seq 1 60); do sudo test -f /srv/pol-data/city.json && break; sleep 1; done
 sleep 2
@@ -740,11 +981,11 @@ trap cleanup EXIT
 # says it was not closed, so the side host compares each store with it and takes in what came after (seconds).
 sudo rm -rf /srv/pol-smoke
 sudo install -d -o "$SERVICE_USER" -m 0700 /srv/pol-smoke
-(cd / && sudo -u "$SERVICE_USER" /usr/local/bin/node --disable-warning=ExperimentalWarning "$RELEASE/scripts/data-backup.ts" copy /srv/pol-data /srv/pol-smoke)
-sudo ln -sfn "$RELEASE" /srv/pol-next
+(cd / && sudo -u "$SERVICE_USER" /usr/local/bin/node --disable-warning=ExperimentalWarning "$STAGE_RELEASE/scripts/data-backup.ts" copy /srv/pol-data /srv/pol-smoke)
+sudo ln -sfn "$STAGE_RELEASE" /srv/pol-next
 # The request limits both servers apply (locations.inc), defined once for nginx's http context.
-sudo cp "$RELEASE/deploy/zuchiangmai.com/limits.conf" /etc/nginx/conf.d/pol-limits.conf
-sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx-smoke.conf" /etc/nginx/sites-available/pol-smoke
+sudo cp "$STAGE_RELEASE/deploy/zuchiangmai.com/limits.conf" /etc/nginx/conf.d/pol-limits.conf
+sudo cp "$STAGE_RELEASE/deploy/zuchiangmai.com/nginx-smoke.conf" /etc/nginx/sites-available/pol-smoke
 sudo ln -sfn /etc/nginx/sites-available/pol-smoke /etc/nginx/sites-enabled/pol-smoke
 # The distribution's own welcome site; this machine serves pol only. Nothing
 # else is in it (it is the stock page), and the file stays in sites-available.
@@ -752,14 +993,14 @@ sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t
 sudo systemctl enable --now nginx
 sudo systemctl reload nginx
-sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --working-directory="$RELEASE" \
+sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --working-directory="$STAGE_RELEASE" \
   /usr/local/bin/node apps/cli/src/main.ts --profile host --patch deploy/zuchiangmai.com/layer.smoke.json
 # Up to 15 minutes: a catalog of an older layout is filled from every store first.
 wait_host 4190 pol-smoke 900
-cd "$RELEASE"
+cd "$STAGE_RELEASE"
 smoke_upgrade_flag=
 if [ -n "${UPGRADE:-}" ]; then
-  up_stamp=$(upgrade_smoke_stamp || true)
+  up_stamp=$(upgrade_smoke_stamp "$STAGE_RELEASE" || true)
   if [ "$FIRST" = 0 ] && [ -n "$up_stamp" ] && [ "$(cat /srv/pol-releases/.upgrade-smoke.stamp 2>/dev/null || true)" = "$up_stamp" ]; then
     echo "ok   V0.2 upgrade corpus and packages/upgrade unchanged (${up_stamp:0:12})"
   else
@@ -771,7 +1012,28 @@ node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRE
   exit 1
 }
 echo "the new release passed on the side port"
+# Stop side host and unlink /srv/pol-next before atomically promoting the staged release into /srv/pol-releases/<sha12>.
+cd /
+sudo systemctl stop pol-smoke 2>/dev/null || true
+sudo rm -f /etc/nginx/sites-enabled/pol-smoke /srv/pol-next
+sudo nginx -t -q && sudo systemctl reload nginx || true
+printf '%s %s\n' "$FULL_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STAGE_RELEASE/.complete"
+if [ -e "$RELEASE" ]; then
+  old_target="${RELEASE}.replaced.$$"
+  rm -rf -- "$old_target"
+  mv -T "$RELEASE" "$old_target"
+  if ! mv -T "$STAGE_RELEASE" "$RELEASE"; then
+    mv -T "$old_target" "$RELEASE" || true
+    echo "failed to promote staged release into $RELEASE" >&2
+    exit 1
+  fi
+  rm -rf -- "$old_target"
+else
+  mv -T "$STAGE_RELEASE" "$RELEASE"
+fi
+echo "promoted complete release into $RELEASE"
 REMOTE
+remote_stage_created=0
 
 # ---- 8. V0.2 stopped and backed up (--first) ------------------------------------------
 
@@ -797,7 +1059,65 @@ fi
 
 # ---- 9. the switch -------------------------------------------------------------------------
 
-on_machine "switch to $sha" <<'REMOTE'
+rollback_hint="deploy/zuchiangmai.com/rollback.sh"
+[ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
+fail_after_switch() {
+  local reason=$1 live_after="" live_after_file
+  if [ "$auto_rollback" = 1 ] && [ "$first" = 0 ] && [ "$fresh" = 0 ] && [ "$dry" = 0 ]; then
+    live_after_file=$(mktemp "${TMPDIR:-/tmp}/pol-live-after.XXXXXX")
+    ssh "${ssh_opts[@]}" -o ConnectTimeout=10 "$HOST" "readlink -e /srv/pol 2>/dev/null || true" >"$live_after_file" 2>/dev/null || true
+    live_after=$(cat "$live_after_file" 2>/dev/null || true)
+    rm -f "$live_after_file"
+    if [ -n "$live_after" ] && [ "$live_after" != "$release" ]; then
+      die "$reason; /srv/pol is still at $live_after (not switched to $release), skipping automatic rollback"
+    fi
+    echo "deploy: $reason; attempting automatic rollback to /srv/pol-previous" >&2
+    if POL_VALUES="$values" POL_REMOTE_LOCK_TOKEN="$remote_lock_token" POL_REMOTE_LOCK_DIR="$remote_lock_dir" bash "$here/rollback.sh"; then
+      die "$reason; automatically rolled back to /srv/pol-previous"
+    else
+      die "$reason; automatic rollback FAILED — intervene immediately ($rollback_hint)"
+    fi
+  fi
+  die "$reason; rollback hint (deploy/zuchiangmai.com/README.md): $rollback_hint"
+}
+
+on_machine "diff layer and validate nginx for $sha" <<'REMOTE'
+current=$(readlink -e /srv/pol 2>/dev/null || true)
+if [ -n "$current" ] && [ -f "$current/deploy/zuchiangmai.com/layer.rendered.json" ]; then
+  if cmp -s "$current/deploy/zuchiangmai.com/layer.rendered.json" "$RELEASE/deploy/zuchiangmai.com/layer.rendered.json"; then
+    echo "layer.rendered.json: unchanged"
+  else
+    echo "layer.rendered.json diff (live -> $SHA):"
+    diff -u "$current/deploy/zuchiangmai.com/layer.rendered.json" "$RELEASE/deploy/zuchiangmai.com/layer.rendered.json" || true
+  fi
+fi
+nginx_precheck=$(mktemp -d /tmp/pol-nginx-precheck.XXXXXX)
+trap 'rm -rf "$nginx_precheck"' EXIT
+sed "s|/srv/pol/|$RELEASE/|g; s|/srv/pol;|$RELEASE;|g" "$RELEASE/deploy/zuchiangmai.com/nginx.conf" >"$nginx_precheck/pol.conf"
+handles_include=""
+if [ -n "$HANDLE_DOMAIN" ]; then
+  sed -e "s/__DOMAIN_RE__/$(printf %s "$HANDLE_DOMAIN" | sed 's/\./\\\\./g')/g" -e "s/__DOMAIN__/$HANDLE_DOMAIN/g" \
+    -e "s|/srv/pol/|$RELEASE/|g" \
+    "$RELEASE/deploy/zuchiangmai.com/handles.conf" >"$nginx_precheck/pol-handles.conf"
+  handles_include="include $nginx_precheck/pol-handles.conf;"
+fi
+cat >"$nginx_precheck/nginx.conf" <<EOF
+pid $nginx_precheck/nginx.pid;
+events {}
+http {
+  include /etc/nginx/mime.types;
+  default_type application/octet-stream;
+  access_log off;
+  error_log stderr warn;
+  include $RELEASE/deploy/zuchiangmai.com/limits.conf;
+  include $nginx_precheck/pol.conf;
+  $handles_include
+}
+EOF
+sudo nginx -t -c "$nginx_precheck/nginx.conf"
+REMOTE
+
+on_machine "switch to $sha" <<'REMOTE' || fail_after_switch "the switch to $sha failed"
 # -e, not -f: on the first release /srv/pol does not exist, and readlink -f
 # would still print "/srv/pol", making /srv/pol-previous point at /srv/pol.
 current=$(readlink -e /srv/pol 2>/dev/null || true)
@@ -851,34 +1171,18 @@ else
 fi
 sudo nginx -t
 sudo systemctl reload nginx
-# Not fatal here: the check after the switch says what is wrong, with the way back.
-wait_host 4100 pol 900 || true
+wait_host 4100 pol 900
 systemctl --no-pager --lines=8 status pol
 REMOTE
 
 # ---- 10. checks after the switch -------------------------------------------------------------
-
-rollback_hint="deploy/zuchiangmai.com/rollback.sh"
-[ "$first" = 1 ] && rollback_hint="deploy/zuchiangmai.com/rollback.sh --to-v02"
-fail_after_switch() {
-  local reason=$1
-  if [ "$auto_rollback" = 1 ] && [ "$first" = 0 ] && [ "$fresh" = 0 ] && [ "$dry" = 0 ]; then
-    echo "deploy: $reason; attempting automatic rollback to /srv/pol-previous" >&2
-    if POL_VALUES="$values" bash "$here/rollback.sh"; then
-      die "$reason; automatically rolled back to /srv/pol-previous"
-    else
-      die "$reason; automatic rollback FAILED — intervene immediately ($rollback_hint)"
-    fi
-  fi
-  die "$reason; rollback hint (deploy/zuchiangmai.com/README.md): $rollback_hint"
-}
 
 on_machine "smoke check on the live port" <<'REMOTE' || fail_after_switch "the live check failed"
 cd /srv/pol
 live_upgrade_flag=
 up_stamp=
 if [ -n "${UPGRADE:-}" ]; then
-  up_stamp=$(upgrade_smoke_stamp || true)
+  up_stamp=$(upgrade_smoke_stamp "$RELEASE" || true)
   if [ "$FIRST" = 0 ] && [ -n "$up_stamp" ] && [ "$(cat /srv/pol-releases/.upgrade-smoke.stamp 2>/dev/null || true)" = "$up_stamp" ]; then
     echo "ok   V0.2 upgrade corpus and packages/upgrade unchanged (${up_stamp:0:12})"
   else
@@ -887,7 +1191,7 @@ if [ -n "${UPGRADE:-}" ]; then
 fi
 node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head --commit "$FULL_SHA" ${live_upgrade_flag:+$live_upgrade_flag}
 if [ -n "$live_upgrade_flag" ]; then
-  up_stamp=$(upgrade_smoke_stamp || true)
+  up_stamp=$(upgrade_smoke_stamp "$RELEASE" || true)
   [ -z "$up_stamp" ] || printf '%s\n' "$up_stamp" >/srv/pol-releases/.upgrade-smoke.stamp
 fi
 # The iroh relay: running, answering on 127.0.0.1:3340, and the host's pass
@@ -902,18 +1206,23 @@ echo "ok   pol-iroh-relay is running; the pass says false for an endpoint nobody
 REMOTE
 
 check_public() {
-  local label=$1 url=$2 attempt
-  for attempt in 1 2 3; do
+  local label=$1 url=$2 attempt=0 delay
+  for delay in 1 2 3 5 8 0; do
+    attempt=$((attempt + 1))
     if curl -fsS --max-time 15 -o /dev/null -w "$label %{http_code}\n" "$url"; then
       return 0
     fi
-    [ "$attempt" -lt 3 ] && sleep "$attempt"
+    if [ "$delay" -gt 0 ]; then
+      echo "  retrying $label ($url) in ${delay}s (attempt $attempt/6)" >&2
+      sleep "$delay"
+    fi
   done
   return 1
 }
 
 if [ "$dry" = 1 ]; then
   printf '\n# --- the public address\ncurl -fsS -o /dev/null -w "page %%{http_code}\\n" %s/\ncurl -fsS -o /dev/null -w "zu-svc %%{http_code}\\n" %s/.well-known/zu-svc\n' "$SITE" "$SITE"
+  release_remote_lock
   echo
   echo "dry run: nothing was sent to the machine"
   exit 0

@@ -324,7 +324,7 @@ location / {
 # (packages/city-head, zumind 0173). / reaches here through `index`, every
 # other path of the app through the try_files above; $request_uri is still the
 # address asked for, and goes to the host as X-Original-URI. The host has a
-# second to take the request and three to answer; its 200 and 404 page answers
+# second to take the request and ten to answer; its 200 and 404 page answers
 # pass straight through, while rate limits and upstream failures (429/5xx) fall
 # back to the built page as it is.
 location = /index.html {
@@ -337,7 +337,7 @@ location = /index.html {
     proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
     proxy_connect_timeout 1s;
     proxy_send_timeout 3s;
-    proxy_read_timeout 3s;
+    proxy_read_timeout 10s;
     proxy_intercept_errors on;
     error_page 400 403 405 429 500 502 503 504 = @page_as_built;
 }
