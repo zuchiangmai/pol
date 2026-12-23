@@ -143,6 +143,71 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
   timers.setInterval(() => {
     if (doc.visibilityState === "visible") check();
   }, CHECK_EVERY);
+  check();
+}
+
+export type SoftwareAction = "control" | "ready" | "failed" | "open" | "install" | "uninstall";
+
+export interface ReleaseBridgeOptions {
+  readonly sw: Pick<ServiceWorkerContainer, "controller" | "addEventListener"> | undefined;
+  readonly workerPath: string;
+  readonly doc: Document;
+  readonly software: (action: SoftwareAction, ids?: string[]) => Promise<void>;
+}
+
+export interface ReleaseBridge {
+  readonly save: (action: "open" | "install" | "uninstall", ids: string[]) => Promise<void>;
+  readonly observeReady: () => void;
+}
+
+export function createReleaseBridge({ sw, workerPath, doc, software }: ReleaseBridgeOptions): ReleaseBridge {
+  const openedIds = new Set<string>();
+  let observing = false;
+
+  const isReady = (): boolean => doc.documentElement.dataset.polReady === "1";
+
+  sw?.addEventListener("controllerchange", () => {
+    if (openedIds.size > 0) {
+      void software("open", [...openedIds]).catch(() => undefined);
+    }
+    if (isReady()) {
+      void software("ready").catch(() => undefined);
+    }
+  });
+
+  const save = async (action: "open" | "install" | "uninstall", ids: string[]): Promise<void> => {
+    if (action === "open") {
+      for (const id of ids) openedIds.add(id);
+    } else if (action === "uninstall") {
+      for (const id of ids) openedIds.delete(id);
+    }
+    const pending = software(action, ids);
+    if (action === "open" && sw?.controller && !sw.controller.scriptURL.endsWith(workerPath)) {
+      void pending.catch(() => undefined);
+      return;
+    }
+    try {
+      await pending;
+    } catch (err) {
+      if (action === "open" && err instanceof Error && err.message === "Missing release") return;
+      throw err;
+    }
+  };
+
+  const observeReady = (): void => {
+    if (!sw || observing) return;
+    observing = true;
+    const confirm = (): void => {
+      if (!isReady()) return;
+      ready.disconnect();
+      void software("ready").catch(() => undefined);
+    };
+    const ready = new MutationObserver(confirm);
+    ready.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-pol-ready"] });
+    confirm();
+  };
+
+  return { save, observeReady };
 }
 
 type BootStage = "city-shell" | "city-kernel" | "boot-shell";

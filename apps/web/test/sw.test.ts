@@ -1455,10 +1455,10 @@ function city() {
       listeners.get(name)?.({ ...args, waitUntil: (p: Promise<unknown>) => waits.push(p) });
       await Promise.all(waits);
     };
-    const message = async (type: string, ids: string[] | undefined = eventIds, rev = release) => {
+    const message = async (type: string, ids: string[] = eventIds, rev = release) => {
       let answer: { ok: boolean } | undefined;
       await dispatch("message", {
-        data: { type: `pol:${type}`, release: rev, ...(ids ? { ids } : {}) },
+        data: { type: `pol:${type}`, release: rev, ...(ids.length ? { ids } : {}) },
         source: { id: `tab-${rev}` },
         ports: [{ postMessage: (data: { ok: boolean }) => (answer = data) }],
       });
@@ -1809,9 +1809,10 @@ test("browser reload and /health or /@handle routes serve a newly deployed relea
   expect(await a.load("/", { isReloadNavigation: true })).toBe(b.html);
   expect(a.updates()).toBe(2);
 
-  for (const livePath of ["/health", "/health/", "/health/more", "/@alice"]) {
+  for (const livePath of ["/health", "/health/", "/health/more"]) {
     expect(await a.load(livePath, true)).toBe(b.html);
   }
+  expect(await a.load("/@alice", true)).toBeUndefined();
   expect(await c.stored.get("/")?.clone().text()).toBe(a.html);
 
   await b.install();
@@ -1834,7 +1835,7 @@ test("pol:failed records a broken live release even before its worker stages it 
   b.publish(true);
 
   expect(await a.load("/", { cache: "no-cache" })).toBe(b.html);
-  expect(await a.message("failed", undefined, "b")).toBe(true);
+  expect(await a.message("failed", [], "b")).toBe(true);
   expect(await a.load("/", { cache: "no-cache" })).toBe(a.html);
   expect(await a.load("/health/", true)).toBe(a.html);
 
@@ -1846,7 +1847,12 @@ test("pol:failed records a broken live release even before its worker stages it 
   const next = c.version("c");
   next.publish(true);
   expect(await b.load("/", { cache: "no-cache" })).toBe(next.html);
+  expect(await b.message("failed", [], "c")).toBe(true);
+  expect(await b.load("/", { cache: "no-cache" })).toBe(a.html);
   await next.install();
+  expect(await next.load("/", { cache: "no-cache" })).toBe(a.html);
   expect(await next.message("ready")).toBe(true);
   expect(await next.navigate()).toBe(next.html);
+  expect(await next.load("/", { cache: "no-cache" })).toBe(next.html);
+  expect(await next.load("/health/", true)).toBe(next.html);
 });

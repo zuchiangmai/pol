@@ -181,11 +181,34 @@ async function promote(cache, state, release) {
   await cache.put("/", html);
   state.current = release;
   delete state.candidate;
+  if (state.failed === release) delete state.failed;
 }
 
 function command({ type, release, ids }, client) {
   return update(async (cache, state, garbage) => {
     const version = state.versions[release];
+    if (type === "pol:failed") {
+      if (!release) throw new Error("Missing release");
+      if (client && version && !version.clients.includes(client)) version.clients.push(client);
+      const ahead = release === state.candidate || !version?.pins;
+      const fallback = ahead ? state.current : release === state.current ? state.previous : undefined;
+      if (!fallback) {
+        if (!version?.pins) {
+          state.failed = release;
+          await cache.put(INDEX, Response.json(state));
+        }
+        throw new Error("No previous release");
+      }
+      const old = state.versions[fallback];
+      if (ids && !ids.some((id) => Object.hasOwn(old.pins, id) && old.modules[id][0] !== version?.modules[id]?.[0])) {
+        throw new Error("No previous plugin version");
+      }
+      state.failed = release;
+      await ensure(cache, old, required(old));
+      await promote(cache, state, fallback);
+      if (state.previous === fallback) delete state.previous;
+      return;
+    }
     if (!version?.pins) throw new Error("Missing release");
     if (client && !version.clients.includes(client)) version.clients.push(client);
     if (type === "pol:ready") {
@@ -194,17 +217,8 @@ function command({ type, release, ids }, client) {
         await promote(cache, state, release);
       }
       if (release !== state.current && release !== state.previous) throw new Error("Inactive release");
+      if (state.failed === release) delete state.failed;
       await prune(state, garbage);
-    } else if (type === "pol:failed") {
-      const fallback = release === state.candidate ? state.current : release === state.current ? state.previous : undefined;
-      if (!fallback) throw new Error("No previous release");
-      const old = state.versions[fallback];
-      if (ids && !ids.some((id) => Object.hasOwn(old.pins, id) && old.modules[id][0] !== version.modules[id]?.[0])) {
-        throw new Error("No previous plugin version");
-      }
-      await ensure(cache, old, required(old));
-      await promote(cache, state, fallback);
-      if (state.previous === fallback) delete state.previous;
     } else {
       if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== "string" || !Object.hasOwn(version.modules, id)))
         throw new Error("Unknown modules");
@@ -226,7 +240,7 @@ self.addEventListener("install", (event) => event.waitUntil(stage()));
 self.addEventListener("message", (event) => {
   const type = event.data?.type;
   if (type === "pol:refresh") {
-    event.waitUntil(self.registration?.update().catch(() => undefined) ?? Promise.resolve());
+    event.waitUntil(Promise.resolve(self.registration?.update?.()).catch(() => undefined));
     return;
   }
   if (!["pol:ready", "pol:failed", "pol:open", "pol:install", "pol:uninstall"].includes(type)) return;
@@ -276,14 +290,18 @@ function isRoutePreviewHtml(html) {
   }
 }
 
-function sameRelease(html, release) {
-  if (!release) return true;
+function releaseOf(html) {
   const marker = /<script[^>]*id=["']boot-assets["'][^>]*>([^<]+)<\/script>/.exec(html);
   try {
-    return marker && JSON.parse(marker[1]).release === release;
+    const release = marker ? JSON.parse(marker[1])?.release : undefined;
+    return typeof release === "string" && release !== "" ? release : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function sameRelease(html, release) {
+  return !release || releaseOf(html) === release;
 }
 
 async function isSharedShell(res, release) {
@@ -364,10 +382,10 @@ function within(ms, work) {
 }
 
 async function cachedPage(cache, state) {
-  if (state.candidate && (!state.tried || !state.current)) {
+  if (state.candidate && state.candidate !== state.failed && (!state.tried || !state.current)) {
     const next = await cache.match(shell(state.candidate), ANY);
     if (await isSharedShell(next, state.candidate)) {
-      if (!state.current) return next;
+      if (!state.current) return { kept: next, wonTrial: true };
       const trial = await update(async (store, latest, garbage) => {
         if (latest.candidate !== state.candidate || latest.tried) return false;
         const candidate = latest.versions[latest.candidate];
@@ -378,7 +396,7 @@ async function cachedPage(cache, state) {
         latest.tried = true;
         return true;
       }).catch(() => false);
-      if (trial) return next;
+      if (trial) return { kept: next, wonTrial: true };
     }
   }
   if (state.previous && state.current) {
@@ -390,18 +408,19 @@ async function cachedPage(cache, state) {
         await ensure(cache, current, missing);
       } catch {
         await command({ type: "pol:failed", release: state.current }).catch(() => undefined);
-        return cache.match("/", ANY);
+        return { kept: await cache.match("/", ANY), wonTrial: false };
       }
     }
   }
   const active = await cache.match("/", ANY);
-  if (await isSharedShell(active, state.current)) return active;
+  if (await isSharedShell(active, state.current)) return { kept: active, wonTrial: false };
   if (active) await cache.delete("/", ANY);
   for (const id of [state.current, state.previous]) {
     if (!id) continue;
     const backup = await cache.match(shell(id), ANY);
-    if (await isSharedShell(backup, id)) return backup;
+    if (await isSharedShell(backup, id)) return { kept: backup, wonTrial: false };
   }
+  return { kept: undefined, wonTrial: false };
 }
 
 async function page(event) {
@@ -411,22 +430,38 @@ async function page(event) {
   }
   const cache = await caches.open(KEPT);
   const state = await catalog(cache);
-  const kept = isStaticAssetPath(url.pathname) ? undefined : await cachedPage(cache, state);
-  const preview = event.request.cache === "reload" || event.request.cache === "no-store";
-  if (kept && (!preview || state.candidate)) return kept;
+  const { kept, wonTrial } = isStaticAssetPath(url.pathname) ? { kept: undefined, wonTrial: false } : await cachedPage(cache, state);
+  const isReload =
+    event.request.isReloadNavigation === true ||
+    event.request.cache === "no-cache" ||
+    event.request.cache === "reload" ||
+    event.request.cache === "no-store";
+  const liveRoute = url.pathname === "/health" || url.pathname.startsWith("/health/");
+  const preview = liveRoute || isReload;
+  if (kept && !preview) return kept;
+  const timeoutMs = kept ? 1500 : 3000;
   try {
-    let res = await within(3000, fetch(event.request));
+    let res = await within(timeoutMs, fetch(event.request));
     if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
-      res = await within(3000, fetch(new Request(event.request.url, { cache: "reload" })));
+      res = await within(timeoutMs, fetch(new Request(event.request.url, { cache: "reload" })));
     }
     if (res.ok && !isHtml(res) && isStaticAssetPath(url.pathname)) return res;
     if ((res.status === 404 || res.status === 410) && isSameOriginResponse(res)) return res;
     const html = await readShellHtml(res);
-    if (!html?.includes('id="app"') || !sameRelease(html, state.current ?? RELEASE)) return kept ?? res;
-    if (await isSharedShell(res)) {
+    const activeRelease = state.current ?? RELEASE;
+    const rel = html ? releaseOf(html) : undefined;
+    if (!html?.includes('id="app"') || (activeRelease && !rel)) return kept ?? res;
+    if ((rel && state.failed === rel) || (!isReload && rel && state.candidate === rel && !wonTrial)) {
+      return kept ?? res;
+    }
+    if (rel && rel !== activeRelease) {
+      event.waitUntil(Promise.resolve(self.registration?.update?.()).catch(() => undefined));
+      return res;
+    }
+    if (await isSharedShell(res, activeRelease)) {
       event.waitUntil(cache.put("/", res.clone()));
     } else if (!kept) {
-      event.waitUntil(fetchAndCacheShell(cache, state.current ?? RELEASE));
+      event.waitUntil(fetchAndCacheShell(cache, activeRelease));
     }
     return res;
   } catch {
