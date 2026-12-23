@@ -42,11 +42,14 @@ export function next(rule: BoardRule) {
 export function target(item: BoardAgent | BoardTask | BoardRule | BoardService) {
   return { id: item.id, revision: Number(item.revision) };
 }
-export function agentName(b: BoardSnapshot, id: string) {
+export function agentName(b: BoardSnapshot, id: string, t?: T) {
+  if (id === "assigning-editor" && t) return t("Assigning editor");
   return b.agents.find((a) => a.id === id)?.name ?? id;
 }
 export function serviceName(service: BoardService, t: T) {
-  return service.name === "Replay subtitles" ? t("Replay subtitles") : service.name;
+  if (service.name === "Replay subtitles") return t("Replay subtitles");
+  if (service.name === "Replay transcription") return t("Replay transcription");
+  return service.name;
 }
 export function sources(board: BoardSnapshot, t: T) {
   return [...board.rules, ...(board.services ?? []).map((service) => ({ ...service, name: serviceName(service, t) }))];

@@ -1,6 +1,6 @@
 import type { BoardRule, BoardSnapshot, RuleInput } from "@pol/contract/svc/workflow";
 import { useState } from "react";
-import { ASSIGNING_EDITOR, agentName, Badge, Confirm, Evidence, field, money, next, owner, type Panel, type T, target } from "./shared.tsx";
+import { ASSIGNING_EDITOR, agentName, Badge, Confirm, field, money, next, owner, type Panel, type T, target } from "./shared.tsx";
 
 function Stages({ board, rule, t }: { board: BoardSnapshot; rule: RuleInput; t: T }) {
   const stages = [
@@ -390,12 +390,7 @@ export function Rules({ panel }: { panel: Panel }) {
   return (
     <>
       <div className="cb-head">
-        <h2>{t("Rules")}</h2>
-        {!readOnly ? (
-          <Evidence go={panel.go} href="/demos?skills=1">
-            {t("Personal Skills")}
-          </Evidence>
-        ) : null}
+        <h3>{t("Workflow rules")}</h3>
         {!readOnly ? (
           <button type="button" className="cb-cta" onClick={() => edit("new")}>
             {t("New Rule")}
