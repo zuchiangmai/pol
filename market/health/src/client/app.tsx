@@ -94,7 +94,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   useEffect(() => setEditing(null), [sub]);
   const poller = useRef<Poller | null>(null);
   const [trying, setTrying] = useState(false);
-  const retry = useCallback(() => void deps.db.open(), [deps]);
   const retryNow = useCallback(() => {
     setTrying(true);
     void deps.db.open().finally(() => setTrying(false));
@@ -177,18 +176,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       live = false;
     };
   }, [ready, deps, version]);
-
-  useEffect(() => {
-    if (raw !== "busy") return;
-    const timer = setInterval(() => {
-      if (deps.visible()) retry();
-    }, 3000);
-    const off = deps.onVisible(retry);
-    return () => {
-      clearInterval(timer);
-      off();
-    };
-  }, [raw, retry, deps]);
 
   useEffect(() => {
     if (!ready || !deps.receiving) return;
