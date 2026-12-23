@@ -215,7 +215,9 @@ test("PassportGardenPreview and AssistantPreview isolate untrusted static HTML i
 
   const passportFrame = host.querySelector<HTMLIFrameElement>("iframe.dr-plot-frame");
   expect(passportFrame?.getAttribute("src")).toBe("/@ada");
-  expect(passportFrame?.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(passportFrame?.getAttribute("sandbox")).toBe(
+    "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation",
+  );
 
   const assistantFrame = host.querySelector<HTMLIFrameElement>("iframe.dm-garden-frame");
   expect(assistantFrame?.getAttribute("srcdoc")).toBe("<h1>Draft</h1>");

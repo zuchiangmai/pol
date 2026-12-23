@@ -6,6 +6,7 @@ import { lang } from "@pol/locale/words";
 import { profiles } from "@pol/profiles";
 import {
   BootModuleError,
+  breakOutOfStaleShell,
   createReleaseBridge,
   createStaleChunkRecovery,
   isDynamicImportError,
@@ -91,6 +92,8 @@ const session = ((): Storage | undefined => {
     return undefined;
   }
 })();
+
+breakOutOfStaleShell(location, sw, session);
 
 let quietBoot: (() => void) | undefined;
 const FRESH_TARGET_KEY = "pol.fresh-target";

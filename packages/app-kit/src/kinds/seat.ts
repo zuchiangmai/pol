@@ -275,7 +275,12 @@ export function seatsOf(held: readonly V02Held[], city: string, office: SeatOffi
           continue;
         }
         const s = byCid.get(path.seat);
-        if (!s || (s.by !== item.by && !office(item.by, item.at)) || (s.claim && item.at > s.claim.at)) continue;
+        if (
+          !s ||
+          (s.by !== item.by && !(city !== "" && item.by === city) && !office(item.by, item.at)) ||
+          (s.claim && item.at > s.claim.at)
+        )
+          continue;
         out.push({ ...item, by: seatDid(s.cid), key: path.key });
       }
       return out;

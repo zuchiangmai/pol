@@ -95,6 +95,15 @@ test("records the issuer signs after the claim no longer count", () => {
   expect(out.map((i) => i.key)).toEqual(["card"]);
 });
 
+test("the city's own key fills an unclaimed visa's seat records, until the claim", () => {
+  const open = seatsOf([invite()], CITY);
+  const out = open.with([item(CITY, seatKey(INV, "site"), 300), item(BOB, seatKey(INV, "card"), 300)]);
+  expect(out.map((i) => [i.by, i.key])).toEqual([[seatDid(INV), "site"]]);
+  const claimed = seatsOf([invite(), claim(ALICE, 400)], CITY);
+  expect(claimed.with([item(CITY, seatKey(INV, "site"), 450)])).toEqual([]);
+  expect(seatsOf([invite()], "").with([item("", seatKey(INV, "site"), 300)])).toEqual([]);
+});
+
 test("a claim after the visa ran out does not count, and the visa reads expired", () => {
   const seats = seatsOf([invite(100, 1000), claim(ALICE, 1001)], CITY);
   const s = seats.named("alice");

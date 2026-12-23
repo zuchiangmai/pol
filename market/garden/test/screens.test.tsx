@@ -97,7 +97,9 @@ test("PassportGardenPreview renders a sandboxed iframe targeting the canonical /
   const frame = box.querySelector<HTMLIFrameElement>("iframe.dr-plot-frame");
   expect(frame).not.toBeNull();
   expect(frame?.getAttribute("src")).toBe("/@ada");
-  expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(frame?.getAttribute("sandbox")).toBe(
+    "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation",
+  );
 });
 
 for (const [name, draw] of Object.entries(SCREENS)) {

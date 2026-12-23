@@ -781,7 +781,7 @@ test("an uploaded reserved site controls previews before and after claim, down t
   };
   add(
     "/index.html",
-    utf8(`<title>River · Workshop · City</title>
+    utf8(`<title>River</title>
     <meta name="description" content="Trees &amp; rivers.">
     <div class="portrait"><img src="data:image/png;base64,${photo}"></div><h1>River</h1>`),
   );
@@ -820,6 +820,9 @@ test("an uploaded reserved site controls previews before and after claim, down t
   const page = async (path: string) => (await fetchPublic(path)).text();
   const home = await page("/@reader?ref=source");
   expect(home).toContain("<title>River</title>");
+  expect(home).toContain('<base href="/@reader/" target="_top">');
+  expect(home).toContain('<div class="portrait">');
+  expect(home).not.toContain("garden-articles");
   expect(home).toContain('property="og:site_name" content="River"');
   expect(home).toContain('property="og:description" content="Trees &amp; rivers."');
   expect(home).toContain(`property="og:url" content="${origin}/@reader"`);
@@ -836,6 +839,7 @@ test("an uploaded reserved site controls previews before and after claim, down t
   expect((await fetchPublic(`${picture}old`)).status).toBe(404);
   expect((await fetchPublic("/@reader/missing")).status).toBe(404);
   const sub = await page("/@reader/writing");
+  expect(sub).toContain('<base target="_top">');
   expect(sub).toContain('property="og:type" content="article"');
   expect(sub).toContain('property="og:title" content="Rain &amp; roots"');
   expect(sub).toContain('property="og:description" content="&lt;Water&gt;"');
@@ -853,6 +857,60 @@ test("an uploaded reserved site controls previews before and after claim, down t
   await vi.waitFor(async () => expect((await fetchPublic("/@reader")).status).toBe(404));
   expect((await fetchPublic(picture)).status).toBe(404);
   expect(await page("/")).not.toContain("River");
+});
+
+test("a city-signed 4-file theme fills an unclaimed visa: templates stay private, fonts load cross-origin, links leave the frame", async () => {
+  await start();
+  const issuer = await person();
+  await signIn(issuer);
+  await appoint(issuer.did);
+  const seat = await visa("andy");
+  const files: Record<string, ValueMap> = {};
+  const blobs: Uint8Array[] = [];
+  const add = (path: string, bytes: Uint8Array, mime: string) => {
+    const ref = blobCid(bytes);
+    files[path] = { hash: ref.toString(), mime, size: bytes.length, blob: { $type: "blob", ref, mime, size: bytes.length } };
+    blobs.push(bytes);
+  };
+  add(
+    "/home.html",
+    utf8(
+      '<!doctype html><html lang="en"><head><link rel="stylesheet" href="{{&site.basePath}}/assets/site.css"></head><body><h1 class="andy-home">{{profile.name}}</h1><a class="andy-feed" href="{{&site.feedXmlHref}}">RSS</a></body></html>',
+    ),
+    "text/html",
+  );
+  add(
+    "/post.html",
+    utf8('<!doctype html><html><body><article class="andy-post">{{post.title}}{{{post.bodyHtml}}}</article></body></html>'),
+    "text/html",
+  );
+  add("/index.html", utf8("<!doctype html><title>Preview</title><p>preview only</p>"), "text/html");
+  add("/assets/site.css", utf8("@font-face{font-family:A;src:url(/@andy/assets/a.woff2)}"), "text/css");
+  add("/assets/a.woff2", Uint8Array.from([0x77, 0x4f, 0x46, 0x32, 1, 2, 3, 4]), "font/woff2");
+  await asCity([{ type: "site/index", key: seatKey(seat, "site"), body: { kind: "static", files } }], blobs);
+
+  const site = (path: string) => fetch(`${origin}/.well-known/pol-garden/site/${path}`);
+  await vi.waitFor(async () => expect(await (await site("andy")).text()).toContain('class="andy-home"'));
+  const home = await site("andy");
+  const homeHtml = await home.text();
+  expect(homeHtml).toContain('<base target="_top">');
+  expect(homeHtml).toContain('href="/@andy/assets/site.css"');
+  expect(homeHtml).toContain('href="/@andy/feed.xml"');
+  expect(homeHtml).not.toContain("preview only");
+  expect(home.headers.get("access-control-allow-origin")).toBeNull();
+  for (const raw of ["andy/home.html", "andy/post.html"]) expect((await site(raw)).status).toBe(404);
+  const font = await site("andy/assets/a.woff2");
+  expect(font.status).toBe(200);
+  expect(font.headers.get("content-type")).toBe("font/woff2");
+  expect(font.headers.get("access-control-allow-origin")).toBe("*");
+  expect((await site("andy/assets/site.css")).headers.get("access-control-allow-origin")).toBe("*");
+
+  const { buildPublicIndex } = await import("../src/public-preview.ts");
+  const storage = host.ctx.get("records")?.storage;
+  const citiesSvc = host.ctx.get("cities");
+  if (!storage || !citiesSvc) throw new Error("Missing host services");
+  const idx = buildPublicIndex(storage, city, citiesSvc.state(city), citiesSvc.terms(city));
+  expect(idx.resolveGardenSite?.(seatDid(seat))).toMatchObject({ handle: "andy", active: true });
 });
 
 function webpVp8x(w: number, h: number): Uint8Array {
@@ -1720,6 +1778,8 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(miraRes.status).toBe(200);
   expect(miraRes.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
   expect(miraRes.headers.get("content-security-policy")).not.toMatch(/allow-same-origin/);
+  expect(miraRes.headers.get("content-security-policy")).toContain("allow-top-navigation-by-user-activation");
+  expect(miraRes.headers.get("content-security-policy")).not.toMatch(/allow-top-navigation(?!-by-user-activation)/);
   expect(miraRes.headers.get("x-llms-txt")).toBe("/@mira/llms.txt");
   expect(miraRes.headers.get("link")).toContain('</@mira/llms.txt>; rel="llms-txt"');
   const miraHtml = await miraRes.text();
@@ -4017,7 +4077,8 @@ test("open reserved-visa /@<handle>#<secret> static page forwards top-level invi
 
   const claimedRes = await fetch(`${origin}/.well-known/pol-garden/site/invitee`);
   expect(claimedRes.status).toBe(200);
-  expect(claimedRes.headers.get("content-security-policy") ?? "").not.toContain("allow-top-navigation");
+  expect(claimedRes.headers.get("content-security-policy") ?? "").toContain("allow-top-navigation-by-user-activation");
+  expect(claimedRes.headers.get("content-security-policy") ?? "").not.toMatch(/allow-top-navigation(?!-by-user-activation)/);
   expect(await claimedRes.text()).not.toContain("/passport/claim/@invitee");
 });
 

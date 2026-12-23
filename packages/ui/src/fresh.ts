@@ -317,3 +317,69 @@ export function createStaleChunkRecovery(options: StaleChunkRecoveryOptions): St
 
   return { recover, guard, wrap };
 }
+
+const AT_SITE_PATH = /^\/@[a-z0-9]/i;
+const PLAIN_ANCHOR = /^[a-z]+(?:[-_][a-z0-9]+)*$/;
+const HEX_SECRET = /^[0-9a-f]{32}(?:[0-9a-f]{32})?$/i;
+const BREAKOUT_KEY = "pol.at-breakout";
+const ACTIVATE_WAIT_MS = 3000;
+
+interface BreakoutPlace {
+  readonly pathname: string;
+  readonly hash: string;
+  reload(): void;
+}
+
+interface BreakoutWorkers {
+  getRegistrations(): Promise<readonly ServiceWorkerRegistration[]>;
+}
+
+const carriesInvite = (hash: string): boolean => {
+  if (hash.length <= 1) return false;
+  let token: string;
+  try {
+    token = decodeURIComponent(hash.slice(1));
+  } catch {
+    return true;
+  }
+  return HEX_SECRET.test(token) || !PLAIN_ANCHOR.test(token);
+};
+
+const settled = (worker: ServiceWorker | null | undefined): Promise<void> =>
+  new Promise((resolve) => {
+    if (!worker || worker.state === "activated" || worker.state === "redundant") return resolve();
+    const timer = setTimeout(resolve, ACTIVATE_WAIT_MS);
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "activated" || worker.state === "redundant") {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+
+/**
+ * Updates service workers once per `/@<handle>` path and reloads so stale shells yield to static sites.
+ * Paths carrying a visa secret in the hash stay with the app shell to finish claiming.
+ */
+export function breakOutOfStaleShell(place: BreakoutPlace, workers: BreakoutWorkers | undefined, session: Storage | undefined): boolean {
+  if (!workers || !AT_SITE_PATH.test(place.pathname) || carriesInvite(place.hash)) return false;
+  try {
+    if (session?.getItem(BREAKOUT_KEY) === place.pathname) return false;
+    session?.setItem(BREAKOUT_KEY, place.pathname);
+  } catch {
+    return false;
+  }
+  void workers
+    .getRegistrations()
+    .then((regs) =>
+      Promise.all(
+        regs.map(async (reg) => {
+          await reg.update().catch(() => undefined);
+          await settled(reg.installing ?? reg.waiting);
+        }),
+      ),
+    )
+    .catch(() => undefined)
+    .finally(() => place.reload());
+  return true;
+}

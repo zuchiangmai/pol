@@ -17,7 +17,7 @@ export function PassportGardenPreview({ sub }: { readonly sub: string }): ReactN
     <div className="dr-read-page dr-read-frame">
       <iframe
         className="dr-plot-frame"
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
         referrerPolicy="no-referrer"
         title={`@${handle}`}
         src={`/@${encodeURIComponent(handle)}`}
