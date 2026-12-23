@@ -82,7 +82,11 @@ async function makeActor(routes: Map<string, () => Response>): Promise<{
   return { actor: { did: gen.did, signer }, secretHex: toHex(secret), rotSecretHex: toHex(rotSecret) };
 }
 
-export async function setupHarness(opts: { readonly translateCalls: string[]; readonly sttTokens?: readonly VenueSpeechToken[] }) {
+export async function setupHarness(opts: {
+  readonly translateCalls: string[];
+  readonly sttTokens?: readonly VenueSpeechToken[];
+  readonly onTranslate?: (segs: readonly { readonly t: number; readonly text: string }[], targetLang: string) => void;
+}) {
   const dataDir = mkdtempSync(join(tmpdir(), "pol-venue-editions-"));
   cleanupDirs.push(dataDir);
   const routes = new Map<string, () => Response>();
@@ -193,6 +197,7 @@ export async function setupHarness(opts: { readonly translateCalls: string[]; re
   const composer: VenueComposer = {
     async translate(segs, targetLang) {
       opts.translateCalls.push(targetLang);
+      opts.onTranslate?.(segs, targetLang);
       if (targetLang === "zh-Hans") {
         return segs.map((s) => ({ t: s.t, text: `简体译文（标签与数据）：${s.text}`, of: s.text }));
       }
