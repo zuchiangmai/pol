@@ -148,13 +148,14 @@ async function device(
   dirAt = directory,
   cityDid = city,
   devMode = false,
+  link: { readonly deadlineMs?: number } = {},
 ): Promise<{ app: App; ctx: Context; identity: () => UiIdentityService }> {
   const layer: Layer = {
     source: "test",
     patches: [
       { op: "config", id: "log", config: { level: 0 } },
       { op: "config", id: "host", config: { origin: at, city: cityDid } },
-      { op: "config", id: "link", config: { origin: at } },
+      { op: "config", id: "link", config: { origin: at, ...link } },
       { op: "config", id: "store", config: { directory: dirAt, dev: true, keep: "memory", name: `identity-${n++}` } },
       { op: "config", id: "city", config: { city: cityDid, label: "测试城" } },
       { op: "config", id: "garden", config: { origin: at, city: cityDid, label: "测试城" } },
@@ -281,7 +282,7 @@ test("signing out needs no recovery key, returns to a clean visitor view while k
 
 test("with no network a new identity says the city cannot be asked, and nothing is made", async () => {
   const nowhere = `http://127.0.0.1:${await freePort()}`;
-  const { identity } = await device(nowhere, nowhere);
+  const { identity } = await device(nowhere, nowhere, city, false, { deadlineMs: 500 });
   expect(await identity().create.check("cy")).toBe("unknown");
   await expect(identity().create.make("cy")).rejects.toMatchObject({ made: false });
   expect(await identity().load()).toBeUndefined();

@@ -268,17 +268,32 @@ export function extractVitestTimings(reportPath: string, root: string): Record<s
   return out;
 }
 
+export function vitestCommand(
+  root: string,
+  assigned: readonly string[],
+): { readonly args: readonly string[]; readonly env: { readonly POL_TEST_ORDER: string } } {
+  const own = new Set(assigned);
+  const alsoMatched = discoverTestFiles(root).filter((path) => !own.has(path) && assigned.some((filter) => path.includes(filter)));
+  return {
+    args: ["run", ...assigned, ...alsoMatched.flatMap((path) => ["--exclude", path])],
+    env: { POL_TEST_ORDER: JSON.stringify(assigned) },
+  };
+}
+
 function runVitest(root: string, assigned: readonly string[], vitestArgs: readonly string[], timingsOut?: string): number {
   const bin = join(root, "node_modules", ".bin", "vitest");
+  const { args, env: order } = vitestCommand(root, assigned);
+  const env = { ...process.env, ...order };
   if (!timingsOut) {
-    const res = spawnSync(bin, ["run", ...assigned, ...vitestArgs], { cwd: root, stdio: "inherit" });
+    const res = spawnSync(bin, [...args, ...vitestArgs], { cwd: root, stdio: "inherit", env });
     return res.status ?? 1;
   }
   mkdirSync(dirname(timingsOut), { recursive: true });
   const rawReport = `${timingsOut}.vitest.json`;
-  const res = spawnSync(bin, ["run", ...assigned, ...vitestArgs, "--reporter=default", "--reporter=json", `--outputFile=${rawReport}`], {
+  const res = spawnSync(bin, [...args, ...vitestArgs, "--reporter=default", "--reporter=json", `--outputFile=${rawReport}`], {
     cwd: root,
     stdio: "inherit",
+    env,
   });
   try {
     if (res.status === 0 && statSync(rawReport, { throwIfNoEntry: false })?.isFile()) {
