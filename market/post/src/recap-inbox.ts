@@ -19,7 +19,6 @@ import type { PostCtx } from "./studio.ts";
 
 const JOB_LIMIT = 100;
 const REFRESH_MS = 30_000;
-const Verified = s.object({ verified: s.boolean() });
 const Trigger = s.object({ manual: s.boolean() });
 const SeparateDraft = s.object({ article: s.object({ keepOriginal: s.boolean() }) });
 const Fingerprint = s.object({ title: s.text(64), subtitle: s.optional(s.text(64)), lead: s.text(64), blocks: s.array(s.text(64), 360) });
@@ -392,35 +391,37 @@ export function recapInbox(
     }
     for (const [job, expected] of wanted) {
       if (!current()) return;
-      const result = await agent.call("get", { job }).catch(() => undefined);
+      const result = await agent.call("view", { job, limit: 1 }).catch(() => undefined);
       if (!current()) return;
-      if (!result) {
+      if (!result?.meta) {
         checked = undefined;
         continue;
       }
-      const owner = result.owner;
+      const meta = result.meta;
+      const owner = meta.owner;
+      const bot = meta.bot;
       if (
         result.job !== job ||
-        !result.bot ||
+        !bot ||
         owner !== viewer ||
-        (expected.bot && result.bot !== expected.bot) ||
-        result.state !== "done" ||
-        result.profile !== "writing"
+        (expected.bot && bot !== expected.bot) ||
+        meta.state !== "done" ||
+        meta.profile !== "writing"
       )
         continue;
-      const trigger = result.events.findLast((e) => e.kind === "routine");
-      const editorial = trigger && cityArticle(trigger.data);
+      const provenance = result.recapProvenance;
+      const triggerData = provenance?.triggerJson;
+      const editorial = triggerData ? cityArticle(triggerData) : undefined;
       if (editorial && requested !== job) continue;
       const auto: { language: string; signature: string } | undefined = editorial
-        ? { language: editorial.language, signature: hashCommandInput({ cityEditorial: true, city, viewer, bot: result.bot }) }
-        : trigger && automaticArticle(trigger.data);
-      const manual: ReturnType<typeof manualSource> = auto ? undefined : manualSource(trigger?.data ?? "");
-      const source: RecapSource | undefined = auto && trigger ? recapSource(trigger.data) : manual?.source;
+        ? { language: editorial.language, signature: hashCommandInput({ cityEditorial: true, city, viewer, bot }) }
+        : triggerData
+          ? automaticArticle(triggerData)
+          : undefined;
+      const manual: ReturnType<typeof manualSource> = auto ? undefined : manualSource(triggerData ?? "");
+      const source: RecapSource | undefined = auto && triggerData ? recapSource(triggerData) : manual?.source;
       if (source?.reviewOnly) {
-        const done = result.events.findLast((e) => e.kind === "done");
-        if (!coordinator || (!auto && requested !== job) || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
-        const proof: unknown = JSON.parse(done.data);
-        if (!Verified.is(proof) || !proof.verified) continue;
+        if (!coordinator || (!auto && requested !== job) || !provenance?.verified) continue;
       }
       if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
       if (!source || (expected.id && source.id !== expected.id)) continue;
@@ -434,7 +435,7 @@ export function recapInbox(
               viewer,
               city,
               event: source.event,
-              ...(auto ? { bot: result.bot, rule: auto.signature } : {}),
+              ...(auto ? { bot, rule: auto.signature } : {}),
               recording: source.replacement?.original ?? source.from[0],
               lang: articles[0]?.lang,
             }))
@@ -481,7 +482,7 @@ export function recapInbox(
         job,
         owner,
         version: source.id,
-        ...(auto ? { autoBot: result.bot, autoRule: auto.signature } : {}),
+        ...(auto ? { autoBot: bot, autoRule: auto.signature } : {}),
         received: at,
         ...(source.recording ? { recording: source.recording } : {}),
         ...(identity ? { identity } : {}),

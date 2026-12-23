@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { type ActionErrorCode, type ActionOutcome, type CommandMap, type CommandRunContext, defineCommands, s } from "@pol/app-kit";
-import type { streamAgentGet } from "@pol/device/agent-watch";
-import { authorize, callService, fromHex, isValueMap, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
+import type { description as agentDescription } from "@pol/contract/svc/agent";
+import type { streamAgentView } from "@pol/device/agent-watch";
+import { type Args, authorize, callService, fromHex, isValueMap, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { stringifyJson } from "./json-codec.ts";
 import { identityFromScopedPass, type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
@@ -18,8 +19,8 @@ interface AgentCliIo {
 
 const AGENT_USAGE = `usage:
   pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--json]
-  pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
-  pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent get --host <url> --job <id> [--after <entryId>] [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  pol host-agent watch --host <url> --job <id> [--after <entryId>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent say --host <url> --job <id> --text <msg> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent stop --host <url> --job <id> [--key-file <file>] [--dir <path>] [--city <did>] [--json]
@@ -29,12 +30,12 @@ const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
   start: `Usage: pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
 
 Start a new host agent job.`,
-  get: `Usage: pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+  get: `Usage: pol host-agent get --host <url> --job <id> [--after <entryId>] [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
-Fetch current status and events for an agent job.`,
-  watch: `Usage: pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
+Fetch current status and entries for an agent job.`,
+  watch: `Usage: pol host-agent watch --host <url> --job <id> [--after <entryId>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
-Stream events for an agent job until it reaches a terminal state.`,
+Stream entries for an agent job until it reaches a terminal state.`,
   approve: `Usage: pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
 
 Approve or deny a pending tool call for an agent job.`,
@@ -104,7 +105,77 @@ interface AgentOptions {
   readonly identity?: KeyringIdentity;
   readonly fromKeyring?: boolean;
   readonly fetch?: typeof fetch;
-  readonly stream?: typeof streamAgentGet | undefined;
+  readonly stream?: typeof streamAgentView | undefined;
+}
+
+interface AgentEntry {
+  readonly entryId: number;
+  readonly kind: string;
+  readonly at: number;
+  readonly requestId?: string;
+  readonly text?: string;
+  readonly mode?: string;
+  readonly callId?: string;
+  readonly tool?: string;
+  readonly isError?: boolean;
+  readonly data?: string;
+}
+
+interface AgentJobDetail {
+  readonly job: string;
+  readonly state: string;
+  readonly steps: number;
+  readonly tokens: number;
+  readonly model?: string;
+  readonly text?: string;
+  readonly error?: string;
+  readonly pending?: { readonly callId: string; readonly tool: string; readonly input: string };
+  readonly entries: readonly AgentEntry[];
+  readonly hasMoreBefore?: boolean;
+  readonly nextCursor?: string;
+}
+
+function isMissingEndpointResponse(res: Response): boolean {
+  if (res.status !== 404) return false;
+  const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+  return res.headers.get("x-zu-svc-missing") === "1" || !ct.includes("application/cbor");
+}
+
+function trackMissingEndpoint(baseFetch: typeof fetch): {
+  readonly fetch: typeof fetch;
+  readonly isMissing: () => boolean;
+  readonly reset: () => void;
+} {
+  let missing = false;
+  return {
+    fetch: async (input, init) => {
+      const res = await baseFetch(input, init);
+      if (isMissingEndpointResponse(res)) missing = true;
+      return res;
+    },
+    isMissing: () => missing,
+    reset: () => {
+      missing = false;
+    },
+  };
+}
+
+function isViewFallbackError(err: unknown, missingEndpoint: boolean): boolean {
+  if (!(err instanceof SvcError)) return false;
+  return err.status === 406 || (err.status === 404 && err.err === "none" && missingEndpoint);
+}
+
+function viewInput(job: string, after: number, limit?: number): ValueMap {
+  return {
+    job,
+    ...(after > 0 ? { fromEntryId: after + 1 } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+function viewStateOf(res: ValueMap): string {
+  if (isValueMap(res.meta)) return String(res.meta.state ?? "");
+  return String(res.state ?? "");
 }
 
 async function invokeAgent(
@@ -139,9 +210,6 @@ async function invokeAgent(
   try {
     return await send(auth);
   } catch (err) {
-    if (subscribe && err instanceof SvcError && (err.status === 406 || (err.status === 404 && err.err === "none"))) {
-      return invokeAgent(host, call, input, opts);
-    }
     if (!opts.fromKeyring || !isUnrecognizedKeyringAuthError(err)) {
       throw err;
     }
@@ -156,30 +224,117 @@ async function invokeAgent(
   }
 }
 
-function formatEvent(ev: ValueMap): string {
-  const seq = Number(ev.seq ?? 0);
-  const kind = String(ev.kind ?? "");
-  const data = String(ev.data ?? "");
-  return `[#${seq} ${kind}] ${data}`;
+async function invokeViewOrLegacyGet(
+  host: string,
+  job: string,
+  after: number,
+  opts: AgentOptions,
+): Promise<{ readonly res: ValueMap; readonly legacy: boolean }> {
+  const tracker = trackMissingEndpoint(opts.fetch ?? fetch);
+  const trackedOpts: AgentOptions = { ...opts, fetch: tracker.fetch };
+  try {
+    const res = await invokeAgent(host, "view", viewInput(job, after), trackedOpts);
+    return { res, legacy: false };
+  } catch (err) {
+    if (!isViewFallbackError(err, tracker.isMissing())) throw err;
+    const res = await invokeAgent(host, "get", { job, after }, opts);
+    return { res, legacy: true };
+  }
 }
 
-function printGetResult(res: ValueMap, jsonMode: boolean, io: AgentCliIo, includeText = true): void {
+function parseEntryCursor(raw: string | undefined): number | undefined {
+  const trimmed = raw?.trim() ?? "";
+  if (trimmed === "") return undefined;
+  const match = /^(?:after:)?(\d+)$/.exec(trimmed);
+  if (!match?.[1]) return Number.NaN;
+  return Number.parseInt(match[1], 10);
+}
+
+async function fetchJobDetail(
+  host: string,
+  job: string,
+  after: number,
+  opts: AgentOptions,
+  limit?: number,
+  cursor?: string,
+): Promise<AgentJobDetail> {
+  const safeAfter = Math.max(0, Math.trunc(after));
+  const hasPage = limit !== undefined || (cursor !== undefined && cursor.trim() !== "");
+  const tracker = trackMissingEndpoint(opts.fetch ?? fetch);
+  const trackedOpts: AgentOptions = { ...opts, fetch: tracker.fetch };
+
+  if (!hasPage) {
+    try {
+      const res = await invokeAgent(host, "view", viewInput(job, safeAfter), trackedOpts);
+      const entries = normalizeAgentEntries(res.entries).filter((entry) => entry.entryId > safeAfter);
+      return normalizeAgentJobDetail(res, job, {
+        entries,
+        hasMoreBefore: Boolean(res.hasMoreBefore),
+      });
+    } catch (err) {
+      if (!isViewFallbackError(err, tracker.isMissing())) throw err;
+      const legacy = await invokeAgent(host, "get", { job, after: safeAfter }, opts);
+      return normalizeAgentJobDetail(legacy, job);
+    }
+  }
+
+  const cap = limit !== undefined ? Math.max(1, Math.min(200, Math.trunc(limit))) : 50;
+  const parsedCursor = parseEntryCursor(cursor);
+  try {
+    const viewRes = await invokeAgent(host, "view", { job, limit: 1 }, trackedOpts);
+    if (parsedCursor !== undefined && Number.isNaN(parsedCursor)) {
+      return normalizeAgentJobDetail(viewRes, job, {
+        entries: [],
+        hasMoreBefore: Boolean(viewRes.hasMoreBefore),
+      });
+    }
+    const afterEntryId = parsedCursor !== undefined ? Math.max(safeAfter, parsedCursor) : safeAfter;
+    tracker.reset();
+    const entriesRes = await invokeAgent(host, "entries", { job, afterEntryId, limit: cap }, trackedOpts);
+    const pageEntries = normalizeAgentEntries(entriesRes.entries);
+    const last = pageEntries.at(-1);
+    const nextCursor = entriesRes.hasMoreAfter === true && last !== undefined ? String(last.entryId) : undefined;
+    return normalizeAgentJobDetail(viewRes, job, {
+      entries: pageEntries,
+      hasMoreBefore: Boolean(entriesRes.hasMoreBefore),
+      ...(nextCursor !== undefined ? { nextCursor } : {}),
+    });
+  } catch (err) {
+    if (!isViewFallbackError(err, tracker.isMissing())) throw err;
+    const legacy = await invokeAgent(host, "get", { job, after: safeAfter }, opts);
+    return normalizeAgentJobDetail(legacy, job, {
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
+  }
+}
+
+function entrySummary(entry: AgentEntry): string {
+  const text = entry.text && entry.text.length > 0 ? entry.text : undefined;
+  const tool = entry.tool && entry.tool.length > 0 ? entry.tool : undefined;
+  const data = entry.data && entry.data.length > 0 ? entry.data : undefined;
+  if (text) return tool ? `${tool} ${text}` : text;
+  if (tool) return data ? `${tool} ${data}` : tool;
+  return data ?? "";
+}
+
+function formatEntry(entry: AgentEntry): string {
+  const body = entrySummary(entry);
+  return body ? `[#${entry.entryId} ${entry.kind}] ${body}` : `[#${entry.entryId} ${entry.kind}]`;
+}
+
+function printJobDetail(detail: AgentJobDetail, jsonMode: boolean, io: AgentCliIo, includeText = true): void {
   if (jsonMode) {
-    io.stdout(stringifyJson(res));
+    io.stdout(stringifyJson(detail));
     return;
   }
-  const events = Array.isArray(res.events) ? (res.events as ValueMap[]) : [];
-  for (const ev of events) io.stdout(formatEvent(ev));
-  const state = String(res.state ?? "");
-  const steps = Number(res.steps ?? 0);
-  const tokens = Number(res.tokens ?? 0);
-  io.stdout(`job=${String(res.job)} state=${state} steps=${steps} tokens=${tokens}`);
-  if (res.pending && typeof res.pending === "object" && !Array.isArray(res.pending)) {
-    const pending = res.pending as ValueMap;
-    io.stdout(`approval required: call=${String(pending.callId)} tool=${String(pending.tool)} input=${String(pending.input)}`);
+  for (const entry of detail.entries) io.stdout(formatEntry(entry));
+  io.stdout(`job=${detail.job} state=${detail.state} steps=${detail.steps} tokens=${detail.tokens}`);
+  if (detail.pending) {
+    io.stdout(`approval required: call=${detail.pending.callId} tool=${detail.pending.tool} input=${detail.pending.input}`);
   }
-  if (includeText && typeof res.text === "string" && res.text.length > 0) io.stdout(res.text);
-  if (typeof res.error === "string" && res.error.length > 0) io.stderr(`error: ${res.error}`);
+  if (includeText && detail.text && detail.text.length > 0) io.stdout(detail.text);
+  if (detail.error && detail.error.length > 0) io.stderr(`error: ${detail.error}`);
 }
 
 async function followJob(
@@ -188,44 +343,74 @@ async function followJob(
   after: number,
   intervalMs: number,
   opts: AgentOptions,
-  emit: (event: ValueMap) => void,
+  emit: (entry: AgentEntry) => void,
   signal = new AbortController().signal,
-): Promise<ValueMap> {
+): Promise<AgentJobDetail> {
   signal.throwIfAborted();
-  let cursor = after;
-  const receive = (res: ValueMap) => {
-    if (!Array.isArray(res.events)) return;
-    for (const ev of res.events) {
-      if (!isValueMap(ev) || Number(ev.seq) <= cursor) continue;
-      cursor = Number(ev.seq);
-      emit(ev);
+  let cursor = Math.max(0, Math.trunc(after));
+  const receiveEntries = (entries: readonly AgentEntry[]) => {
+    for (const entry of entries) {
+      if (entry.entryId <= cursor) continue;
+      cursor = entry.entryId;
+      emit(entry);
     }
   };
+  const watchOptions: AgentOptions = { ...opts, fromKeyring: false };
+  let useLegacyGet = false;
+  let res: ValueMap;
   const { stream } = opts;
-  const subscribe =
-    stream && new URL(host).pathname === "/"
-      ? (authorization: string) =>
-          stream(
-            {
-              origin: host,
-              ...(opts.city && { city: opts.city }),
-              fetch: opts.fetch ?? fetch,
-              statement: async () => authorization,
-              lifetime: signal,
-              stopAtApproval: true,
-            },
-            { job, after },
-            receive,
-          )
-      : undefined;
-  const watchOptions = { ...opts, fromKeyring: false };
-  let res = await invokeAgent(host, "get", { job, after }, watchOptions, subscribe);
+  if (stream && opts.identity && new URL(host).pathname === "/") {
+    const tracker = trackMissingEndpoint(opts.fetch ?? fetch);
+    const trackedOpts: AgentOptions = { ...watchOptions, fetch: tracker.fetch };
+    const subscribe = (authorization: string) =>
+      stream(
+        {
+          origin: host,
+          ...(opts.city ? { city: opts.city } : {}),
+          fetch: tracker.fetch,
+          statement: async () => authorization,
+          lifetime: signal,
+          stopAtApproval: true,
+        },
+        viewInput(job, cursor) as Args<typeof agentDescription, "view">,
+        (snap) => {
+          receiveEntries(normalizeAgentEntries(snap.entries));
+        },
+      );
+    try {
+      res = await invokeAgent(host, "view", viewInput(job, cursor), trackedOpts, subscribe);
+    } catch (err) {
+      if (signal.aborted) throw err;
+      if (err instanceof SvcError && err.status === 404 && err.err === "none" && tracker.isMissing()) {
+        useLegacyGet = true;
+        res = await invokeAgent(host, "get", { job, after: cursor }, watchOptions);
+      } else if (err instanceof SvcError && err.status === 406) {
+        const fallback = await invokeViewOrLegacyGet(host, job, cursor, watchOptions);
+        useLegacyGet = fallback.legacy;
+        res = fallback.res;
+      } else {
+        throw err;
+      }
+    }
+  } else {
+    const initial = await invokeViewOrLegacyGet(host, job, cursor, watchOptions);
+    useLegacyGet = initial.legacy;
+    res = initial.res;
+  }
+
   while (true) {
     signal.throwIfAborted();
-    receive(res);
-    if (TERMINAL_STATES.has(String(res.state))) return res;
-    await sleep(intervalMs, undefined, { signal });
-    res = await invokeAgent(host, "get", { job, after: cursor }, watchOptions);
+    if (useLegacyGet) {
+      receiveEntries(normalizeAgentEntries(res.events));
+      if (TERMINAL_STATES.has(String(res.state ?? ""))) return normalizeAgentJobDetail(res, job);
+      await sleep(intervalMs, undefined, { signal });
+      res = await invokeAgent(host, "get", { job, after: cursor }, watchOptions);
+    } else {
+      receiveEntries(normalizeAgentEntries(res.entries));
+      if (TERMINAL_STATES.has(viewStateOf(res))) return normalizeAgentJobDetail(res, job);
+      await sleep(intervalMs, undefined, { signal });
+      res = await invokeAgent(host, "view", viewInput(job, cursor), watchOptions);
+    }
   }
 }
 
@@ -238,9 +423,11 @@ async function watchJob(
   opts: AgentOptions,
   io: AgentCliIo,
 ): Promise<number> {
-  const res = await followJob(host, job, startAfter, intervalMs, opts, (ev) => io.stdout(jsonMode ? stringifyJson(ev) : formatEvent(ev)));
-  printGetResult({ ...res, events: [] }, jsonMode, io, false);
-  return res.state === "failed" ? 1 : 0;
+  const detail = await followJob(host, job, startAfter, intervalMs, opts, (entry) =>
+    io.stdout(jsonMode ? stringifyJson(entry) : formatEntry(entry)),
+  );
+  printJobDetail({ ...detail, entries: [] }, jsonMode, io, false);
+  return detail.state === "failed" ? 1 : 0;
 }
 
 function normalizeLeadingPassArgs(argv: readonly string[]): readonly string[] {
@@ -253,11 +440,10 @@ function normalizeLeadingPassArgs(argv: readonly string[]): readonly string[] {
   return argv;
 }
 
-/** Runs the `pol host-agent` subcommand against a host zu-svc endpoint. */
 export async function runAgentCli(
   rawArgv: readonly string[],
   io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line) },
-  stream?: typeof streamAgentGet,
+  stream?: typeof streamAgentView,
 ): Promise<number> {
   const argv = normalizeLeadingPassArgs(rawArgv);
   const [sub, ...rest] = argv;
@@ -526,8 +712,9 @@ export async function runAgentCli(
         return emitAgentError("invalid", "--job <id> is required.", 'Run "pol host-agent get --help" for usage.', false, jsonMode, io, 2);
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
-      const res = await invokeAgent(host, "get", { job: values.job, after }, callOpts);
-      printGetResult(res, jsonMode, io);
+      const limit = values.limit !== undefined ? Math.max(1, Math.min(200, Number.parseInt(values.limit, 10) || 50)) : undefined;
+      const detail = await fetchJobDetail(host, values.job, after, callOpts, limit, values.cursor);
+      printJobDetail(detail, jsonMode, io);
       return 0;
     }
 
@@ -654,7 +841,7 @@ export async function runAgentCli(
 }
 
 export interface HostAgentCommandDefaults {
-  readonly stream?: typeof streamAgentGet | undefined;
+  readonly stream?: typeof streamAgentView | undefined;
   readonly getDataDir?: () => string | undefined;
   readonly getCity?: () => string | undefined;
   readonly getFetch?: () => typeof fetch | undefined;
@@ -915,11 +1102,17 @@ function catchAgentCallError(err: unknown): ActionOutcome<never> {
   };
 }
 
-const agentEventSchema = s.object({
-  seq: s.int(),
+const agentEntrySchema = s.object({
+  entryId: s.int(),
   kind: s.string(64),
   at: s.int(),
-  data: s.string(200_000),
+  requestId: s.optional(s.string(256)),
+  text: s.optional(s.string(200_000)),
+  mode: s.optional(s.string(64)),
+  callId: s.optional(s.string(256)),
+  tool: s.optional(s.string(256)),
+  isError: s.optional(s.boolean()),
+  data: s.optional(s.string(200_000)),
 });
 
 const agentPendingSchema = s.object({
@@ -937,7 +1130,8 @@ const agentJobDetailSchema = s.object({
   text: s.optional(s.string(200_000)),
   error: s.optional(s.string(20_000)),
   pending: s.optional(agentPendingSchema),
-  events: s.array(agentEventSchema, 10_000),
+  entries: s.array(agentEntrySchema, 10_000),
+  hasMoreBefore: s.optional(s.boolean()),
   nextCursor: s.optional(s.string(256)),
 });
 
@@ -952,51 +1146,54 @@ const agentJobSummarySchema = s.object({
   updatedAt: s.int(),
 });
 
-function normalizeAgentEvents(
-  raw: unknown,
-): readonly { readonly seq: number; readonly kind: string; readonly at: number; readonly data: string }[] {
+function normalizeAgentEntries(raw: unknown): readonly AgentEntry[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map((ev) => {
-    const rec = ev !== null && typeof ev === "object" && !Array.isArray(ev) ? (ev as ValueMap) : {};
-    return {
-      seq: Math.trunc(Number(rec.seq ?? 0)),
-      kind: String(rec.kind ?? ""),
-      at: Math.trunc(Number(rec.at ?? 0)),
-      data: String(rec.data ?? ""),
-    };
-  });
+  const out: AgentEntry[] = [];
+  for (const item of raw) {
+    if (!isValueMap(item)) continue;
+    out.push({
+      entryId: Math.trunc(Number(item.entryId ?? item.seq ?? 0)),
+      kind: String(item.kind ?? ""),
+      at: Math.trunc(Number(item.at ?? 0)),
+      ...(typeof item.requestId === "string" && item.requestId.length > 0 ? { requestId: item.requestId } : {}),
+      ...(typeof item.text === "string" ? { text: item.text } : {}),
+      ...(typeof item.mode === "string" && item.mode.length > 0 ? { mode: item.mode } : {}),
+      ...(typeof item.callId === "string" && item.callId.length > 0 ? { callId: item.callId } : {}),
+      ...(typeof item.tool === "string" && item.tool.length > 0 ? { tool: item.tool } : {}),
+      ...(typeof item.isError === "boolean" ? { isError: item.isError } : {}),
+      ...(typeof item.data === "string" ? { data: item.data } : {}),
+    });
+  }
+  return out;
 }
 
 function normalizeAgentJobDetail(
   res: ValueMap,
   fallbackJob: string,
-  limit?: number,
-  cursor?: string,
-): {
-  readonly job: string;
-  readonly state: string;
-  readonly steps: number;
-  readonly tokens: number;
-  readonly model?: string;
-  readonly text?: string;
-  readonly error?: string;
-  readonly pending?: { readonly callId: string; readonly tool: string; readonly input: string };
-  readonly events: readonly { readonly seq: number; readonly kind: string; readonly at: number; readonly data: string }[];
-  readonly nextCursor?: string;
-} {
-  const allEvents = normalizeAgentEvents(res.events);
-  const hasPage = limit !== undefined || (cursor !== undefined && cursor.trim() !== "");
-  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
-  const paged = hasPage ? paginateKeyedItems(allEvents, cap, cursor, (ev) => String(ev.seq)) : { items: allEvents };
-  const rawPending = res.pending && typeof res.pending === "object" && !Array.isArray(res.pending) ? (res.pending as ValueMap) : undefined;
+  opts: {
+    readonly entries?: readonly AgentEntry[];
+    readonly hasMoreBefore?: boolean;
+    readonly nextCursor?: string;
+    readonly limit?: number;
+    readonly cursor?: string;
+  } = {},
+): AgentJobDetail {
+  const meta = isValueMap(res.meta) ? res.meta : res;
+  const sourceEntries = opts.entries ?? normalizeAgentEntries(isValueMap(res.meta) ? res.entries : res.events);
+  const hasPage = opts.entries === undefined && (opts.limit !== undefined || (opts.cursor !== undefined && opts.cursor.trim() !== ""));
+  const cap = opts.limit !== undefined ? Math.max(1, Math.trunc(opts.limit)) : undefined;
+  const paged = hasPage ? paginateKeyedItems(sourceEntries, cap, opts.cursor, (entry) => String(entry.entryId)) : { items: sourceEntries };
+  const nextCursor = opts.nextCursor ?? paged.nextCursor;
+  const hasMoreBefore = opts.hasMoreBefore ?? (typeof res.hasMoreBefore === "boolean" ? res.hasMoreBefore : undefined);
+  const rawPending = isValueMap(res.pending) ? res.pending : undefined;
   return {
     job: typeof res.job === "string" && res.job !== "" ? res.job : fallbackJob,
-    state: String(res.state ?? ""),
-    steps: Math.trunc(Number(res.steps ?? 0)),
-    tokens: Math.trunc(Number(res.tokens ?? 0)),
-    ...(typeof res.model === "string" ? { model: res.model } : {}),
-    ...(typeof res.text === "string" ? { text: res.text } : {}),
-    ...(typeof res.error === "string" ? { error: res.error } : {}),
+    state: String(meta.state ?? ""),
+    steps: Math.trunc(Number(meta.steps ?? 0)),
+    tokens: Math.trunc(Number(meta.tokens ?? 0)),
+    ...(typeof meta.model === "string" ? { model: meta.model } : {}),
+    ...(typeof meta.text === "string" ? { text: meta.text } : {}),
+    ...(typeof meta.error === "string" ? { error: meta.error } : {}),
     ...(rawPending
       ? {
           pending: {
@@ -1006,8 +1203,9 @@ function normalizeAgentJobDetail(
           },
         }
       : {}),
-    events: paged.items,
-    ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+    entries: paged.items,
+    ...(hasMoreBefore !== undefined ? { hasMoreBefore } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
   };
 }
 
@@ -1076,13 +1274,13 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
       },
     },
     get: {
-      doc: "Fetch current state and incremental events for a host agent job.",
+      doc: "Fetch current state and incremental entries for a host agent job.",
       effect: "read",
       args: s.object({
         ...connFields,
         job: s.doc(s.text(256), "Agent job identifier"),
-        after: s.optional(s.doc(s.int(), "Return only events with sequence number greater than after")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        after: s.optional(s.doc(s.int(), "Return only entries with entryId greater than after")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of entries to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: agentJobDetailSchema,
@@ -1096,8 +1294,8 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
-          const res = await invokeAgent(conn.host, "get", { job: args.job, after: args.after ?? 0 }, conn.callOpts);
-          return { ok: true, data: normalizeAgentJobDetail(res, args.job, args.limit, args.cursor) };
+          const data = await fetchJobDetail(conn.host, args.job, args.after ?? 0, conn.callOpts, args.limit, args.cursor);
+          return { ok: true, data };
         } catch (err) {
           return catchAgentCallError(err);
         }
@@ -1109,9 +1307,9 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
       args: s.object({
         ...connFields,
         job: s.doc(s.text(256), "Agent job identifier"),
-        after: s.optional(s.doc(s.int(), "Initial event sequence cursor")),
+        after: s.optional(s.doc(s.int(), "Initial entryId cursor")),
         intervalMs: s.optional(s.doc(s.int(), "Polling interval in milliseconds for older hosts")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of entries to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
       ret: agentJobDetailSchema,
@@ -1125,27 +1323,38 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         const intervalMs = Math.max(50, args.intervalMs ?? 400);
-        const collected: ValueMap[] = [];
+        const collected: AgentEntry[] = [];
         try {
-          const res = await followJob(
+          const detail = await followJob(
             conn.host,
             args.job,
             args.after ?? 0,
             intervalMs,
             conn.callOpts,
-            (ev) => {
-              collected.push(ev);
+            (entry) => {
+              collected.push(entry);
               env?.emit?.({
                 type: "agent_event",
                 job: args.job,
-                seq: Number(ev.seq),
-                kind: String(ev.kind ?? ""),
-                message: formatEvent(ev),
+                entryId: entry.entryId,
+                seq: entry.entryId,
+                kind: entry.kind,
+                message: formatEntry(entry),
               });
             },
             env?.signal,
           );
-          return { ok: true, data: normalizeAgentJobDetail({ ...res, events: collected }, args.job, args.limit, args.cursor) };
+          const hasPage = args.limit !== undefined || (args.cursor !== undefined && args.cursor.trim() !== "");
+          const cap = args.limit !== undefined ? Math.max(1, Math.trunc(args.limit)) : undefined;
+          const paged = hasPage ? paginateKeyedItems(collected, cap, args.cursor, (entry) => String(entry.entryId)) : { items: collected };
+          return {
+            ok: true,
+            data: {
+              ...detail,
+              entries: paged.items,
+              ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+            },
+          };
         } catch (err) {
           if (env?.signal?.aborted) {
             return {

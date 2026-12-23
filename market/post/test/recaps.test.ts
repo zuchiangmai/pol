@@ -50,11 +50,49 @@ const summary = {
   updatedAt: now,
   createdAt: now,
 };
-const complete = {
-  ...summary,
-  events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }],
+function viewOf(
+  base: typeof summary,
+  opts: {
+    readonly trigger?: unknown;
+    readonly verified?: boolean | undefined;
+    readonly deliverables?: ReturnType<typeof draft>[] | undefined;
+    readonly job?: string | undefined;
+    readonly owner?: string | undefined;
+    readonly bot?: string | undefined;
+    readonly profile?: string | undefined;
+    readonly state?: string | undefined;
+    readonly updatedAt?: number | undefined;
+    readonly entries?: ValueMap[] | undefined;
+  } = {},
+) {
+  const triggerJson =
+    typeof opts.trigger === "string" ? opts.trigger : opts.trigger !== undefined ? JSON.stringify(opts.trigger) : undefined;
+  return {
+    job: opts.job ?? base.job,
+    revision: 1,
+    meta: {
+      state: opts.state ?? base.state,
+      owner: opts.owner ?? base.owner,
+      role: base.role,
+      steps: base.steps,
+      tokens: base.tokens,
+      createdAt: base.createdAt,
+      updatedAt: opts.updatedAt ?? base.updatedAt,
+      bot: opts.bot ?? base.bot,
+      profile: opts.profile ?? base.profile,
+      ask: base.ask,
+    },
+    entries: opts.entries ?? [],
+    hasMoreBefore: false,
+    ...(opts.deliverables !== undefined ? { deliverables: opts.deliverables } : {}),
+    ...(triggerJson !== undefined ? { recapProvenance: { triggerJson, verified: opts.verified ?? false } } : {}),
+  };
+}
+
+const complete = viewOf(summary, {
+  trigger: { manual: true, recap },
   deliverables: [draft("en", storyEn), draft("zh-Hans", storyZh)],
-};
+});
 
 const comms = {
   ...summary,
@@ -63,11 +101,10 @@ const comms = {
   bot: "bot-reports",
   ask: "Turn the latest recording and slides into a story and an edited transcript.",
 };
-const finished = {
-  ...complete,
-  ...comms,
-  events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }],
-};
+const finished = viewOf(comms, {
+  trigger: { manual: true, recap },
+  deliverables: [draft("en", storyEn), draft("zh-Hans", storyZh)],
+});
 
 function editorial(agent: FakeService, coordinator = false) {
   const device = start(postApp, { city, me, now, roles: coordinator ? ["coordinator"] : [], residents: [me], services: { agent } });
@@ -191,11 +228,10 @@ function checkBridge(snapshot: PostSnapshot) {
 test("an older recap with a distinct opening photo arrives with a cover, preserving explicit inline choices", async () => {
   const hero = { kind: "image", cid: "portrait", caption: "Opening scene" };
   const source = { ...recap, pictures: [...recap.pictures, { cid: hero.cid, ref: from[0], mime: "image/jpeg", size: 240 }] };
-  const delivery = {
-    ...finished,
-    events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap: source }) }],
+  const delivery = viewOf(comms, {
+    trigger: { manual: true, recap: source },
     deliverables: [draft("en", [hero, ...storyEn]), draft("zh-Hans", [{ ...hero, cover: false }, ...storyZh])],
-  };
+  });
   const { device, snapshot } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : delivery));
   await device.settle();
   const { drafts } = buildZuPostCityPayload(snapshot());
@@ -218,14 +254,13 @@ test("both bilingual recap editions keep a distinct cover and full source text f
     timeLabel: `${i}:15`,
   }));
   const closing = { kind: "quote", text: `The last question. ${link}`, cite: "Speaker", timeLabel: "357:15" };
-  const delivery = {
-    ...finished,
-    events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap: source }) }],
+  const delivery = viewOf(comms, {
+    trigger: { manual: true, recap: source },
     deliverables: [
       draft("zh-Hans", [opening, cover, { kind: "paragraph", text: `中文精编长文。 ${link}` }]),
       draft("en", [cover, opening, ...chapters, closing]),
     ],
-  };
+  });
   const { device, model, drafts, snapshot } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : delivery));
   await device.settle();
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
@@ -306,12 +341,15 @@ test("a declined X Article never falls back to a public thread for either recap 
 test("only the last routine snapshot can authorize the source references and images of both editions", async () => {
   const latestRef = `${me}~revised`;
   const source = { ...recap, from: [latestRef], pictures: [{ cid, ref: latestRef, mime: "image/webp", size: 123 }] };
-  const events = [
-    ...finished.events,
-    { kind: "routine", at: now + 1, seq: 2, data: JSON.stringify({ manual: true, recap: source }) },
-    { kind: "user", at: now + 2, seq: 3, data: "" },
-  ];
-  const { device, drafts, snapshot } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : { ...finished, events }));
+  const view = viewOf(comms, {
+    trigger: { manual: true, recap: source },
+    deliverables: finished.deliverables,
+    entries: [
+      { entryId: 1, kind: "routine", at: now, data: JSON.stringify({ manual: true, recap }) },
+      { entryId: 2, kind: "user", at: now + 2, text: "stale entry" },
+    ],
+  });
+  const { device, drafts, snapshot } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : view));
   await device.settle();
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
   for (const draft of buildZuPostCityPayload(snapshot()).drafts) {
@@ -323,10 +361,14 @@ test("only the last routine snapshot can authorize the source references and ima
 test.each(["{}", JSON.stringify({ manual: true, recap: { ...recap, pictures: [{ ...recap.pictures[0], cid: "replacement" }] } })])(
   "does not recover withdrawn media from an older routine snapshot (%#)",
   async (data) => {
-    const events = [...finished.events, { kind: "routine", at: now + 1, seq: 2, data }];
-    const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : { ...finished, events }));
+    const view = viewOf(comms, {
+      trigger: data,
+      deliverables: finished.deliverables,
+      entries: [{ entryId: 1, kind: "routine", at: now, data: JSON.stringify({ manual: true, recap }) }],
+    });
+    const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : view));
     await device.settle();
-    expect(device.calls.some((c) => c.call === "get")).toBe(true);
+    expect(device.calls.some((c) => c.call === "view")).toBe(true);
     expect(drafts()).toHaveLength(0);
   },
 );
@@ -361,12 +403,12 @@ test("short-post destinations cannot publish or schedule an article recap as a t
 test("an editor’s own ad hoc recap arrives as one linked, unscheduled ZuPost pair", async () => {
   const { device, model, drafts, snapshot } = editorial(async (method, input) => {
     if (method === "list" && input.owner === me) return { jobs: [comms] };
-    if (method === "get" && input.job === comms.job) return finished;
+    if (method === "view" && input.job === comms.job) return finished;
     throw new Error(method);
   });
   await device.settle();
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
-  expect(device.calls.map((c) => c.call)).toEqual(["list", "get"]);
+  expect(device.calls.map((c) => c.call)).toEqual(["list", "view"]);
   const { lead } = checkBridge(snapshot());
   expect(await model.commands.syncRecaps.run({ job: comms.job })).toEqual({ ok: true, data: { draftId: lead } });
   expect(drafts()).toMatchObject([
@@ -382,7 +424,7 @@ function setup(detail: ValueMap, coordinator = true, older = false) {
   const agent: FakeService = async (method) => {
     calls.push(method);
     if (method === "list") return { jobs: older ? [] : [summary] };
-    if (method === "get") return detail;
+    if (method === "view") return detail;
     throw new Error(method);
   };
   const device = start(postApp, { city, me, now, roles: coordinator ? ["coordinator"] : [], residents: [me], services: { agent } });
@@ -398,11 +440,12 @@ test("a new bilingual recap opens the Chinese edition first and preserves slides
     { kind: "image", cid, slide: 2, caption: "实验数据" },
     { kind: "paragraph", text: "第二部分展示数据。", timeLabel: "0:15", slide: 2 },
   ];
-  const { model, device, drafts } = setup({
-    ...complete,
-    events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap: { ...recap, pictures, slideCount: 160 } }) }],
-    deliverables: [draft("en", storyEn), draft("zh-Hans", zhBlocks)],
-  });
+  const { model, device, drafts } = setup(
+    viewOf(summary, {
+      trigger: { manual: true, recap: { ...recap, pictures, slideCount: 160 } },
+      deliverables: [draft("en", storyEn), draft("zh-Hans", zhBlocks)],
+    }),
+  );
   await device.settle();
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
   const zh = drafts().find((d) => d.id === `recap-${id}-zh-Hans`);
@@ -460,13 +503,13 @@ test("imports a completed personal recap once as two editable, unscheduled bilin
     blocks: [storyEn[0], { kind: "image", caption: "At the door", media: { cid, origin: "archive", fromRef: from[1], mime: "image/png" } }],
   });
   expect(drafts().some((d) => d.scheduledAt || d.submitted)).toBe(false);
-  expect(calls.filter((c) => c === "get")).toHaveLength(1);
+  expect(calls.filter((c) => c === "view")).toHaveLength(1);
   if (!lead || !english) throw new Error("Missing pair");
   await model.saveDraft({ ...lead, title: "Reviewed by the coordinator" });
   await model.deleteDraft(english.id);
   await model.refreshConnections();
   expect(drafts().map((d) => d.title)).toEqual(["Reviewed by the coordinator"]);
-  expect(calls.every((c) => ["list", "get"].includes(c))).toBe(true);
+  expect(calls.every((c) => ["list", "view"].includes(c))).toBe(true);
   expect(
     device.calls
       .filter((c) => c.call === "list")
@@ -480,9 +523,9 @@ test("imports a completed personal recap once as two editable, unscheduled bilin
 });
 
 test.each([
-  { ...complete, owner: "did:zu:another" },
-  { ...complete, state: "stopped" },
-  { ...complete, events: [] },
+  viewOf(summary, { owner: "did:zu:another", trigger: { manual: true, recap }, deliverables: complete.deliverables }),
+  viewOf(summary, { state: "stopped", trigger: { manual: true, recap }, deliverables: complete.deliverables }),
+  viewOf(summary, { deliverables: complete.deliverables }),
   { ...complete, deliverables: [] },
   { ...complete, deliverables: [draft("en", storyEn), draft("en", storyEn)] },
   {
@@ -544,7 +587,7 @@ test("a disconnected host never blocks the local editor or a direct link", async
 test.each([true, false])("neither scans nor imports retired city jobs, even from a direct link (coordinator %s)", async (coordinator) => {
   const { device, drafts, model } = editorial(async (method) => {
     if (method === "list") return { jobs: [{ ...comms, owner: city }] };
-    return { ...finished, owner: city };
+    return viewOf(comms, { owner: city, trigger: { manual: true, recap }, deliverables: finished.deliverables });
   }, coordinator);
   await device.settle();
   expect(device.calls.map((c) => [c.call, c.input.owner])).toEqual([["list", me]]);
@@ -556,13 +599,13 @@ test.each([true, false])("neither scans nor imports retired city jobs, even from
 test("a job link outside the latest 100 works despite an empty previous scan", async () => {
   const { device, model, drafts } = editorial(async (method, input) => {
     if (method === "list") return { jobs: [] };
-    if (method === "get" && input.job === comms.job) return finished;
+    if (method === "view" && input.job === comms.job) return finished;
     throw new Error(method);
   });
   await device.settle();
   await Promise.all([model.commands.syncRecaps.run({ job: comms.job }), model.commands.syncRecaps.run({ job: comms.job })]);
   await vi.waitFor(() => expect(drafts()).toHaveLength(2));
-  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(1);
+  expect(device.calls.filter((c) => c.call === "view")).toHaveLength(1);
   expect(await model.commands.syncRecaps.run({ job: comms.job })).toMatchObject({ data: { draftId: `recap-${id}-zh-Hans` } });
   device.as("did:zu:other", []);
   expect(drafts()).toEqual([]);
@@ -572,7 +615,7 @@ test("new completions become visible and a retried job cannot replace edits or r
   let job = "";
   const { device, model, drafts } = editorial(async (method) => {
     if (method === "list") return { jobs: job ? [{ ...comms, job }] : [] };
-    if (method === "get") return { ...finished, job };
+    if (method === "view") return { ...finished, job };
     throw new Error(method);
   });
   await device.settle();
@@ -589,23 +632,26 @@ test("new completions become visible and a retried job cannot replace edits or r
   await model.refreshConnections();
   await vi.waitFor(async () => expect(await model.commands.syncRecaps.run({ job })).toMatchObject({ data: { draftId: lead.id } }));
   expect(drafts().map((d) => d.title)).toEqual(["Cut by the editor"]);
-  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(2);
+  expect(device.calls.filter((c) => c.call === "view")).toHaveLength(2);
 });
 
 test.each([
-  { owner: city },
-  { owner: "did:zu:someone" },
-  { bot: "other-bot" },
-  { profile: "assistant" },
-  { state: "running" },
-  { job: "another" },
-  { events: [{ kind: "user", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }] },
-  { events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ recap }) }] },
-  { deliverables: [] },
-])("keeps unrelated, hidden or incomplete results out of personal Post (%#)", async (patch) => {
-  const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : { ...finished, ...patch }));
+  viewOf(comms, { owner: city, trigger: { manual: true, recap }, deliverables: finished.deliverables }),
+  viewOf(comms, { owner: "did:zu:someone", trigger: { manual: true, recap }, deliverables: finished.deliverables }),
+  viewOf(comms, { bot: "other-bot", trigger: { manual: true, recap }, deliverables: finished.deliverables }),
+  viewOf(comms, { profile: "assistant", trigger: { manual: true, recap }, deliverables: finished.deliverables }),
+  viewOf(comms, { state: "running", trigger: { manual: true, recap }, deliverables: finished.deliverables }),
+  viewOf(comms, { job: "another", trigger: { manual: true, recap }, deliverables: finished.deliverables }),
+  viewOf(comms, {
+    deliverables: finished.deliverables,
+    entries: [{ entryId: 1, kind: "user", at: now, data: JSON.stringify({ manual: true, recap }) }],
+  }),
+  viewOf(comms, { trigger: { recap }, deliverables: finished.deliverables }),
+  viewOf(comms, { trigger: { manual: true, recap }, deliverables: [] }),
+])("keeps unrelated, hidden or incomplete results out of personal Post (%#)", async (candidate) => {
+  const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : candidate));
   await device.settle();
-  expect(device.calls.some((c) => c.call === "get")).toBe(true);
+  expect(device.calls.some((c) => c.call === "view")).toBe(true);
   expect(drafts()).toHaveLength(0);
 });
 
@@ -615,25 +661,17 @@ test.each([true, false])("only verified automatic drafts reach the owner's Post 
     async (method) =>
       method === "list"
         ? { jobs: [comms] }
-        : {
-            ...finished,
-            events: [
-              {
-                kind: "routine",
-                seq: 1,
-                at: now,
-                data: JSON.stringify({
-                  manual: false,
-                  draftRule: "rtn_test",
-                  draftFilter: "*",
-                  schedule: "draft-event:0:zh-Hans:-:3",
-                  recap: source,
-                }),
-              },
-              { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified }) },
-            ],
+        : viewOf(comms, {
+            trigger: {
+              manual: false,
+              draftRule: "rtn_test",
+              draftFilter: "*",
+              schedule: "draft-event:0:zh-Hans:-:3",
+              recap: source,
+            },
+            verified,
             deliverables: [draft("zh-Hans", storyZh)],
-          },
+          }),
     true,
   );
   device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
@@ -649,27 +687,18 @@ test("different personal rules for one event cannot overwrite another assistant'
   const jobs = [comms, { ...comms, job: "another", bot: "another-bot" }];
   const { device, drafts } = editorial(async (method, input) => {
     if (method === "list") return { jobs };
-    const job = jobs.find((j) => j.job === input.job);
-    return {
-      ...finished,
-      ...job,
-      events: [
-        {
-          kind: "routine",
-          seq: 1,
-          at: now,
-          data: JSON.stringify({
-            manual: false,
-            draftRule: job?.job,
-            draftFilter: "*",
-            schedule: "draft-event:0:zh-Hans:-:3",
-            recap: { ...recap, reviewOnly: true },
-          }),
-        },
-        { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
-      ],
+    const job = jobs.find((j) => j.job === input.job) ?? comms;
+    return viewOf(job, {
+      trigger: {
+        manual: false,
+        draftRule: job.job,
+        draftFilter: "*",
+        schedule: "draft-event:0:zh-Hans:-:3",
+        recap: { ...recap, reviewOnly: true },
+      },
+      verified: true,
       deliverables: [draft("zh-Hans", storyZh)],
-    };
+    });
   }, true);
   device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
   await device.settle();
@@ -681,21 +710,20 @@ test("different personal rules for one event cannot overwrite another assistant'
 test("rechecks the saved personal article, updates its photos and retains an edited title across source revisions", async () => {
   const { device, model, drafts } = editorial(async (method, input) => {
     if (method === "list") return { jobs: [] };
-    if (method !== "get") return { routines: [] };
+    if (method !== "view") return { routines: [] };
     const revision = input.job === "revised";
     const source = revision ? { ...recap, id: "be".repeat(16), from: [...from, `${me}~photo`] } : recap;
-    return {
-      ...finished,
+    return viewOf(comms, {
       job: String(input.job),
       updatedAt: now + (revision ? 500 : 0),
-      events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap: source }) }],
+      trigger: { manual: true, recap: source },
       deliverables: [
         draft(
           "zh-Hans",
           revision ? storyZh.map((block) => (block.kind === "image" ? { ...block, caption: "补传的原图" } : block)) : storyZh,
         ),
       ],
-    };
+    });
   }, true);
   await device.settle();
   const first = await model.commands.syncRecaps.run({ job: "first", wait: true });
@@ -766,18 +794,15 @@ test("a guarded Post read requires the viewer’s own settled receipt even for a
 
 function personalRevisions() {
   return editorial(async (method, input) => {
-    if (method !== "get") return method === "list" ? { jobs: [] } : { routines: [] };
+    if (method !== "view") return method === "list" ? { jobs: [] } : { routines: [] };
     const changed = input.job === "updated";
     const source = { ...recap, reviewOnly: true, id: changed ? "ab".repeat(16) : id };
-    return {
-      ...finished,
+    return viewOf(comms, {
       job: String(input.job),
-      events: [
-        { ...finished.events[0], data: JSON.stringify({ manual: true, recap: source }) },
-        { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: input.job !== "unverified" }) },
-      ],
+      trigger: { manual: true, recap: source },
+      verified: input.job !== "unverified",
       deliverables: [{ ...draft("zh-Hans", storyZh), title: changed ? "Revision" : "Original" }],
-    };
+    });
   }, true);
 }
 
@@ -908,18 +933,15 @@ test.each([true, false])(
   "a requested independent personal draft keeps both job receipts on the same source (review %s)",
   async (reviewOnly) => {
     const { device, model, drafts } = editorial(async (method, input) => {
-      if (method !== "get") return method === "list" ? { jobs: [] } : { routines: [] };
+      if (method !== "view") return method === "list" ? { jobs: [] } : { routines: [] };
       const keepOriginal = input.job === "rewrite";
       const data = JSON.stringify({ manual: true, recap: { ...recap, reviewOnly }, article: { language: "zh-Hans", keepOriginal } });
-      return {
-        ...finished,
+      return viewOf(comms, {
         job: String(input.job),
-        events: [
-          { kind: "routine", seq: 1, at: now, data },
-          { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
-        ],
+        trigger: data,
+        verified: true,
         deliverables: [{ ...draft("zh-Hans", storyZh), title: keepOriginal ? "Rewrite" : "Original" }],
-      };
+      });
     }, true);
     device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
     try {
@@ -966,7 +988,7 @@ test("does not import across an account change while waiting for a result", asyn
     return finished;
   });
   await device.settle();
-  expect(device.calls.some((c) => c.call === "get")).toBe(true);
+  expect(device.calls.some((c) => c.call === "view")).toBe(true);
   device.as("did:zu:someone", []);
   release();
   await device.settle();
@@ -999,13 +1021,13 @@ test("unchanged unrelated two-draft conversations are not downloaded again", asy
   let updatedAt = now;
   const { device, model, drafts } = editorial(async (method) => {
     if (method === "list") return { jobs: [{ ...comms, updatedAt }] };
-    return updatedAt === now ? { ...finished, events: [] } : finished;
+    return updatedAt === now ? viewOf(comms, { deliverables: finished.deliverables }) : finished;
   });
   await device.settle();
   device.tick(60_000);
   await model.refreshConnections();
   await device.settle();
-  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(1);
+  expect(device.calls.filter((c) => c.call === "view")).toHaveLength(1);
   updatedAt += 1;
   device.tick(60_000);
   await model.refreshConnections();
@@ -1045,25 +1067,17 @@ test("only an untouched personal automatic draft can authorize an extension fill
     async (method) =>
       method === "list"
         ? { jobs: [comms] }
-        : {
-            ...finished,
-            events: [
-              {
-                kind: "routine",
-                seq: 1,
-                at: now,
-                data: JSON.stringify({
-                  manual: false,
-                  draftRule: "rtn_test",
-                  draftFilter: "*",
-                  schedule: "draft-event:0:zh-Hans:-:3",
-                  recap: source,
-                }),
-              },
-              { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
-            ],
+        : viewOf(comms, {
+            trigger: {
+              manual: false,
+              draftRule: "rtn_test",
+              draftFilter: "*",
+              schedule: "draft-event:0:zh-Hans:-:3",
+              recap: source,
+            },
+            verified: true,
             deliverables: [draft("zh-Hans", storyZh)],
-          },
+          }),
     true,
   );
   device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
@@ -1094,25 +1108,17 @@ test.each([
   "city editorial drafts need a verified personal handoff for the requested language (%#)",
   async ({ coordinator, verified, language, owner, allowed }) => {
     const source = { ...recap, reviewOnly: true, recordingParts: [{ cid: "audio", offset: 0 }] };
-    const delivery = {
-      ...finished,
+    const delivery = viewOf(comms, {
       owner,
-      events: [
-        {
-          kind: "routine",
-          seq: 1,
-          at: now,
-          data: JSON.stringify({
-            manual: false,
-            cityEditorial: true,
-            article: { language, subtitleLanguages: [] },
-            recap: source,
-          }),
-        },
-        { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified }) },
-      ],
+      trigger: {
+        manual: false,
+        cityEditorial: true,
+        article: { language, subtitleLanguages: [] },
+        recap: source,
+      },
+      verified,
       deliverables: [draft("zh-Hans", storyZh)],
-    };
+    });
     const { device, drafts, snapshot, model } = editorial(
       async (method) => (method === "list" ? { jobs: [comms] } : delivery),
       coordinator,
@@ -1153,3 +1159,43 @@ test.each([
     }
   },
 );
+
+test("recap inbox reads view.recapProvenance.verified via agent/view with limit 1 without pulling transcript entries", async () => {
+  const source = { ...recap, reviewOnly: true };
+  const trigger = {
+    manual: false,
+    draftRule: "rtn_limit1",
+    draftFilter: "*",
+    schedule: "draft-event:0:zh-Hans:-:3",
+    recap: source,
+  };
+  const viewInputs: ValueMap[] = [];
+  const { device, drafts } = editorial(async (method, input) => {
+    if (method === "list") return { jobs: [comms, { ...comms, job: "unverified-job" }] };
+    if (method === "view") {
+      viewInputs.push(input);
+      const verified = input.job === comms.job;
+      return viewOf(comms, {
+        job: String(input.job),
+        trigger,
+        verified,
+        entries: [],
+        deliverables: [draft("zh-Hans", storyZh)],
+      });
+    }
+    throw new Error(`unexpected agent call: ${method}`);
+  }, true);
+  device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+  try {
+    await device.settle();
+    expect(device.calls.some((c) => c.call === "get")).toBe(false);
+    expect(viewInputs).toEqual([
+      { job: comms.job, limit: 1 },
+      { job: "unverified-job", limit: 1 },
+    ]);
+    expect(drafts()).toHaveLength(1);
+    expect(drafts()[0]).toMatchObject({ lang: "zh-Hans", event, from });
+  } finally {
+    device.dispose();
+  }
+});

@@ -10,7 +10,7 @@ import { loadDefaultKeyringIdentity } from "@pol/command/keyring-auth";
 import { runSvcCli } from "@pol/command/svc";
 import { encodeHeld } from "@pol/contract/identity";
 import { LISTING_TYPE, listingBody } from "@pol/contract/market";
-import { streamAgentGet } from "@pol/device/agent-watch";
+import { streamAgentView } from "@pol/device/agent-watch";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import {
   base64urlDecode,
@@ -628,7 +628,7 @@ test("keyring-auth loads device SQLite unlocked identity for pol svc and pol age
         return new Response(null, { status: 401 });
       },
     },
-    streamAgentGet,
+    streamAgentView,
   );
   expect(denied).toBe(1);
   expect(watchHeaders).toHaveLength(1);
