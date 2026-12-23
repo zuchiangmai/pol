@@ -13,7 +13,7 @@ import {
   type PublishedNote,
   resolvedMaterialWorkKind,
 } from "../model.ts";
-import type { ZuPostExtensionLiveState } from "./zupost-bridge.ts";
+import type { ZuPostExtensionLiveState, ZuPostExtensionRunSummary } from "./zupost-bridge.ts";
 
 export type ArticlePreviews = ReadonlyMap<string, Pick<DeckArticleContent, "lang" | "title" | "lead">>;
 
@@ -175,24 +175,148 @@ export function moveMonth(month: string, amount: number) {
   anchor.setUTCMonth(anchor.getUTCMonth() + amount);
   return anchor.toISOString().slice(0, 7);
 }
-interface AgendaItem {
-  label: string;
-  kind: "plan" | "sent";
-  row?: ContentEntry;
-  note?: PublishedNote;
+export function weekCells(day: string): readonly string[] {
+  const date = new Date(`${day}T00:00:00Z`);
+  const shift = (date.getUTCDay() + 6) % 7;
+  const monday = date.getTime() - shift * 86_400_000;
+  return Array.from({ length: 7 }, (_, i) => dayKey(monday + i * 86_400_000, 0));
 }
-export function contentAgenda(rows: readonly ContentEntry[], notes: readonly PublishedNote[], offset: number) {
-  const map = new Map<string, AgendaItem[]>();
-  const add = (time: number, item: AgendaItem) => {
-    const key = dayKey(time, offset);
+export function moveDay(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  return dayKey(date.getTime() + days * 86_400_000, 0);
+}
+export type PublishTaskStatus = "scheduled" | "running" | "published" | "failed" | "cancelled" | "unverified";
+export interface CalendarTask {
+  readonly id: string;
+  readonly status: PublishTaskStatus;
+  readonly at: number;
+  readonly label: string;
+  readonly platforms: readonly string[];
+  readonly row?: ContentEntry;
+  readonly note?: PublishedNote;
+  readonly run?: ZuPostExtensionRunSummary;
+}
+function classifyRunTaskStatus(run: ZuPostExtensionRunSummary): PublishTaskStatus {
+  if (run.targets.length === 0) return "running";
+  const states = run.targets.map((tg) => tg.state.trim().toLowerCase());
+  if (run.targets.some((tg, i) => Boolean(tg.error) || states[i] === "error" || states[i] === "failed")) return "failed";
+  if (states.some((s) => s === "queued" || s === "filling" || s === "active" || s === "running" || s === "sending" || s === "in-progress"))
+    return "running";
+  if (states.every((s) => s === "skipped" || s === "cancelled" || s === "canceled")) return "cancelled";
+  if (states.some((s) => s === "draft-ready" || s === "ready")) return "unverified";
+  if (
+    run.targets.every(
+      (tg, i) =>
+        Boolean(tg.publishedUrl) || states[i] === "published" || states[i] === "sent" || states[i] === "done" || states[i] === "succeeded",
+    )
+  )
+    return "published";
+  return "unverified";
+}
+function classifyDraftTaskStatus(draft: PostDraft): PublishTaskStatus | undefined {
+  if (draft.withdrawn && (draft.scheduledAt !== undefined || (draft.outcomes?.length ?? 0) > 0)) return "cancelled";
+  if (draft.outcomes?.some((o) => o.state === "failed" || o.state === "partial" || Boolean(o.error))) return "failed";
+  if (draft.outcomes?.some((o) => o.state === "undelivered" || o.state === "missed")) return "unverified";
+  if (draft.scheduledAt !== undefined && !draft.withdrawn && !draft.submitted) return "scheduled";
+  return undefined;
+}
+export function contentAgenda(
+  rows: readonly ContentEntry[],
+  notes: readonly PublishedNote[],
+  offset: number,
+  extensionState?: ZuPostExtensionLiveState,
+  now?: number,
+  extraDrafts?: readonly PostDraft[],
+): Map<string, CalendarTask[]> {
+  const map = new Map<string, CalendarTask[]>();
+  const add = (item: CalendarTask) => {
+    const key = dayKey(item.at, offset);
     const list = map.get(key) ?? [];
     list.push(item);
     map.set(key, list);
   };
+  const draftRowMap = new Map<string, ContentEntry>();
+  const seenDraftIds = new Set<string>();
+  const runsByDraft = new Map<string, ZuPostExtensionRunSummary>();
+  const runsByNote = new Map<string, ZuPostExtensionRunSummary>();
+  const unmatchedRuns: ZuPostExtensionRunSummary[] = [];
+  const noteKeys = new Set(notes.map((n) => n.key));
+
   for (const row of rows) {
-    if (row.draft?.scheduledAt) add(row.draft.scheduledAt, { row, label: row.title, kind: "plan" });
+    if (row.draft) draftRowMap.set(row.draft.id, row);
   }
-  for (const note of notes) add(note.at, { note, label: note.text || note.segments[0] || "", kind: "sent" });
+  for (const run of extensionState?.runs ?? []) {
+    if (run.draftId && (draftRowMap.has(run.draftId) || extraDrafts?.some((d) => d.id === run.draftId))) {
+      runsByDraft.set(run.draftId, run);
+    } else if (run.noteKey && noteKeys.has(run.noteKey)) {
+      runsByNote.set(run.noteKey, run);
+    } else {
+      unmatchedRuns.push(run);
+    }
+  }
+
+  const pushDraft = (draft: PostDraft, row?: ContentEntry) => {
+    if (seenDraftIds.has(draft.id)) return;
+    seenDraftIds.add(draft.id);
+    const matchedRun = runsByDraft.get(draft.id);
+    const draftStatus = classifyDraftTaskStatus(draft);
+    const status = matchedRun ? classifyRunTaskStatus(matchedRun) : draftStatus;
+    if (!status) return;
+    const at = matchedRun?.at ?? draft.scheduledAt ?? draft.updatedAt;
+    const platforms = [
+      ...new Set([
+        ...draft.targets.map((tg) => normalizeTriageChannel(tg.platform)),
+        ...(matchedRun?.targets.map((tg) => normalizeTriageChannel(tg.channel)) ?? []),
+      ]),
+    ];
+    add({
+      id: matchedRun ? `run:${matchedRun.runId}` : `draft:${draft.id}`,
+      status,
+      at,
+      label: matchedRun?.title || row?.title || draft.title?.trim() || draft.segments[0]?.text.trim() || "",
+      platforms,
+      ...(row ? { row } : {}),
+      ...(matchedRun ? { run: matchedRun } : {}),
+    });
+  };
+
+  for (const row of rows) {
+    if (row.draft) pushDraft(row.draft, row);
+  }
+  for (const draft of extraDrafts ?? []) {
+    pushDraft(draft, draftRowMap.get(draft.id));
+  }
+  for (const note of notes) {
+    const matchedRun = runsByNote.get(note.key);
+    const status: PublishTaskStatus = matchedRun ? classifyRunTaskStatus(matchedRun) : note.pending ? "unverified" : "published";
+    const platforms = [
+      ...new Set([
+        ...note.receipts.map((r) => normalizeTriageChannel(r.platform)),
+        ...(matchedRun?.targets.map((tg) => normalizeTriageChannel(tg.channel)) ?? []),
+      ]),
+    ];
+    add({
+      id: matchedRun ? `run:${matchedRun.runId}` : `note:${note.by}:${note.key}`,
+      status,
+      at: matchedRun?.at ?? note.at,
+      label: note.text || note.segments[0] || matchedRun?.title || "",
+      platforms,
+      note,
+      ...(matchedRun ? { run: matchedRun } : {}),
+    });
+  }
+  for (const run of unmatchedRuns) {
+    const at = run.at ?? now;
+    if (at === undefined) continue;
+    add({
+      id: `run:${run.runId}`,
+      status: classifyRunTaskStatus(run),
+      at,
+      label: run.title,
+      platforms: [...new Set(run.targets.map((tg) => normalizeTriageChannel(tg.channel)))],
+      run,
+    });
+  }
   return map;
 }
 

@@ -121,6 +121,7 @@ import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } fro
 import { extractDeckAssetsForDraft, hydrateMaterialArticleBlocks } from "./deck-slides.ts";
 import { LinkEvent } from "./link-event.tsx";
 import { SourceLoupe } from "./loupe.tsx";
+import { PublishSheet } from "./publish-sheet.tsx";
 import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf, recapRouteOf } from "./route.ts";
 import type { SignInReturn } from "./sign-in.ts";
@@ -616,6 +617,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [igSlideIdx, setIgSlideIdx] = useState(0);
   const [busy, setBusy] = useState(false);
   const [sentResults, setSentResults] = useState<PublishOutcome["results"] | undefined>(undefined);
+  const [publishSheetOpen, setPublishSheetOpen] = useState(false);
   const [publishConfirmDraft, setPublishConfirmDraft] = useState<PostDraft | undefined>(undefined);
   const [schedSheetOpen, setSchedSheetOpen] = useState(false);
   const [editionSheet, setEditionSheet] = useState<string>();
@@ -694,14 +696,14 @@ export function PostPage(props: PostPageProps): ReactNode {
   const extensionState = useZuPostExtensionState();
   const hasBrowserChannels = hasZuPost && extensionState.channels.length > 0;
   const selectionKey = JSON.stringify([snap.me, snap.cityDid, activeDraft?.id, scope]);
-  const reviewInZuPost = () => {
-    if (!activeDraft || !hasZuPost || audioDraft) return;
-    const multiple = activeDraft.targets.length > 1 || editionCandidates(activeDraft, snap.drafts).length > 1;
+  const reviewInZuPost = (targetDraft = activeDraft) => {
+    if (!targetDraft || !hasZuPost || audioDraft) return;
+    const multiple = targetDraft.targets.length > 1 || editionCandidates(targetDraft, snap.drafts).length > 1;
     if (module === "edit" && isArticle) {
       if (!reviewAccounts.length && hasBrowserChannels) {
-        queueDraftsInZuPost([activeDraft], snap.drafts, {
+        queueDraftsInZuPost([targetDraft], snap.drafts, {
           autoQueue: true,
-          ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
+          ...(targetDraft.event ? { eventId: targetDraft.event } : {}),
         });
         toast(t("Queued {n} in ZuPost.", { n: 1 }));
         return;
@@ -709,11 +711,11 @@ export function PostPage(props: PostPageProps): ReactNode {
       if (
         !hasZuPostEditions() &&
         !multiple &&
-        activeDraft.targets.length === 1 &&
-        reviewAccounts.some((a) => targetKey(a) === targetKey(activeDraft.targets[0]!)) &&
-        draftEntity(snap, activeDraft.targets)
+        targetDraft.targets.length === 1 &&
+        reviewAccounts.some((a) => targetKey(a) === targetKey(targetDraft.targets[0]!)) &&
+        draftEntity(snap, targetDraft.targets)
       ) {
-        if (!openDraftInZuPost(activeDraft, snap.drafts)) toast(t("Update ZuPost to choose draft versions by account."));
+        if (!openDraftInZuPost(targetDraft, snap.drafts)) toast(t("Update ZuPost to choose draft versions by account."));
         return;
       }
       if (!props.prepareEditions || !hasZuPostEditions()) {
@@ -728,9 +730,9 @@ export function PostPage(props: PostPageProps): ReactNode {
       return;
     }
     if (!reviewAccounts.length && !activeEntityAccounts.some((a) => !a.broken) && hasBrowserChannels) {
-      queueDraftsInZuPost([activeDraft], snap.drafts, {
+      queueDraftsInZuPost([targetDraft], snap.drafts, {
         autoQueue: true,
-        ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
+        ...(targetDraft.event ? { eventId: targetDraft.event } : {}),
       });
       toast(t("Queued {n} in ZuPost.", { n: 1 }));
       return;
@@ -739,8 +741,8 @@ export function PostPage(props: PostPageProps): ReactNode {
       toast(t("Update ZuPost to choose draft versions by account."));
       return;
     }
-    if (activeDraft.targets.length && props.prepareEditions && hasZuPostEditions()) {
-      if (!draftEntity(snap, activeDraft.targets, scope.startsWith("entity:") ? scope : undefined)) {
+    if (targetDraft.targets.length && props.prepareEditions && hasZuPostEditions()) {
+      if (!draftEntity(snap, targetDraft.targets, scope.startsWith("entity:") ? scope : undefined)) {
         setArticleDistributeOpen(true);
         toast(t("Choose accounts from one workspace at a time."));
         return;
@@ -748,7 +750,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       setEditionSheet(selectionKey);
       return;
     }
-    openDraftInZuPost(activeDraft, snap.drafts);
+    openDraftInZuPost(targetDraft, snap.drafts);
   };
   const recap = useMemo(
     () =>
@@ -2245,73 +2247,20 @@ export function PostPage(props: PostPageProps): ReactNode {
           </button>
         ) : null}
         {!closed ? (
-          <>
-            {canSchedule ? (
-              <button
-                type="button"
-                className="ps-ghost-btn"
-                onClick={() => {
-                  setSchedInput(toLocalDatetimeValue((snap.now || Date.now()) + 3600000));
-                  setSchedSheetOpen(true);
-                }}
-                disabled={!!pending && pending.state !== "done"}
-              >
-                {t("Schedule…")}
-              </button>
-            ) : null}
-            {canPublishApiShort && activeDraft ? (
-              <button
-                type="button"
-                className="ps-ghost-btn"
-                disabled={
-                  busy || (!!pending && pending.state !== "done") || !activeDraft.segments.some((s) => s.text.trim() || s.media.length)
-                }
-                onClick={() => setPublishConfirmDraft(activeDraft)}
-              >
-                {busy ? t("Sending…") : t("Publish")}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="ps-primary-cta"
-              disabled={
-                !activeDraft ||
-                audioDraft ||
-                busy ||
-                (!!pending && pending.state !== "done") ||
-                (isArticle ? !draftHasArticleContent(activeDraft) : !activeDraft.segments.some((s) => s.text.trim() || s.media.length))
-              }
-              onClick={() => {
-                const hasPolReview = isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken);
-                if (!hasZuPost || (!hasPolReview && !hasBrowserChannels)) {
-                  openAccounts();
-                  return;
-                }
-                if (!hasPolReview && hasBrowserChannels && activeDraft) {
-                  queueDraftsInZuPost([activeDraft], snap.drafts, {
-                    autoQueue: true,
-                    ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
-                  });
-                  toast(t("Queued {n} in ZuPost.", { n: 1 }));
-                  return;
-                }
-                if (!isArticle && !activeDraft?.targets.length) {
-                  setArticleDistributeOpen(true);
-                  uiActions.setMobilePane("preview");
-                  return;
-                }
-                reviewInZuPost();
-              }}
-            >
-              {audioDraft
-                ? t("Draft Only")
-                : !hasZuPost
-                  ? t("Connect ZuPost")
-                  : (isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken)) || hasBrowserChannels
-                    ? t("Prepare Drafts")
-                    : t("Channel Accounts")}
-            </button>
-          </>
+          <button
+            type="button"
+            className="ps-primary-cta"
+            disabled={
+              !activeDraft ||
+              audioDraft ||
+              busy ||
+              (!!pending && pending.state !== "done") ||
+              (isArticle ? !draftHasArticleContent(activeDraft) : !activeDraft.segments.some((s) => s.text.trim() || s.media.length))
+            }
+            onClick={() => setPublishSheetOpen(true)}
+          >
+            {audioDraft ? t("Draft Only") : busy ? t("Sending…") : t("Publish")}
+          </button>
         ) : null}
       </div>
 
@@ -3511,7 +3460,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                               type="button"
                               className="ps-primary-cta"
                               disabled={!draftHasArticleContent(activeDraft)}
-                              onClick={reviewInZuPost}
+                              onClick={() => reviewInZuPost()}
                             >
                               <Send size={13.5} aria-hidden="true" />
                               <span>{t("Open in ZuPost")}</span>
@@ -3620,7 +3569,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     <div className="ps-paste-banner">
                       <div className="ps-paste-actions">
                         {hasZuPost ? (
-                          <button type="button" className="ps-primary-cta" onClick={reviewInZuPost}>
+                          <button type="button" className="ps-primary-cta" onClick={() => reviewInZuPost()}>
                             <Send size={13.5} aria-hidden="true" />
                             <span>{t("Open in ZuPost")}</span>
                           </button>
@@ -4078,6 +4027,64 @@ export function PostPage(props: PostPageProps): ReactNode {
           {...(scope.startsWith("entity:") ? { entityId: scope } : {})}
           close={() => setEditionSheet(undefined)}
           t={t}
+        />
+      ) : null}
+      {activeDraft ? (
+        <PublishSheet
+          open={publishSheetOpen}
+          onOpenChange={setPublishSheetOpen}
+          draft={activeDraft}
+          isRecap={isRecap}
+          isArticle={isArticle}
+          audioDraft={Boolean(audioDraft)}
+          installed={hasZuPost}
+          platforms={snap.platforms}
+          accounts={activeEntityAccounts}
+          browserChannels={extensionState.channels}
+          slotTimes={snap.slotTimes}
+          now={snap.now || Date.now()}
+          busy={busy}
+          hasEditionSheet={Boolean(hasZuPost && props.prepareEditions && hasZuPostEditions())}
+          supportsApiPlatform={(platform) => supportsDraft(activeDraft, platform, allMaterials)}
+          t={t}
+          onManageAccounts={() => {
+            setPublishSheetOpen(false);
+            openAccounts();
+          }}
+          onOpenEditions={() => {
+            setPublishSheetOpen(false);
+            setEditionSheet(selectionKey);
+          }}
+          onPrepareBrowser={(apiTargets, browserChannelIds) => {
+            setPublishSheetOpen(false);
+            const nextDraft: PostDraft = apiTargets.length > 0 ? { ...activeDraft, targets: apiTargets } : activeDraft;
+            if (apiTargets.length === 0 && browserChannelIds.length > 0) {
+              queueDraftsInZuPost([nextDraft], snap.drafts, {
+                autoQueue: true,
+                ...(nextDraft.event ? { eventId: nextDraft.event } : {}),
+              });
+              toast(t("Queued {n} in ZuPost.", { n: 1 }));
+              return;
+            }
+            if (
+              apiTargets.length > 0 &&
+              (apiTargets.length !== activeDraft.targets.length ||
+                apiTargets.some((tg) => !activeDraft.targets.some((cur) => sameTarget(snap.platforms, tg, cur))))
+            ) {
+              commitDraft(nextDraft);
+            }
+            reviewInZuPost(nextDraft);
+          }}
+          onScheduleCloud={async (runAt, apiTargets) => {
+            const targetDraft: PostDraft = { ...activeDraft, targets: apiTargets };
+            setPublishSheetOpen(false);
+            await handleScheduleAt(runAt, targetDraft);
+          }}
+          onPublishApi={async (apiTargets) => {
+            const targetDraft: PostDraft = { ...activeDraft, targets: apiTargets };
+            setPublishSheetOpen(false);
+            await handlePublish(targetDraft);
+          }}
         />
       ) : null}
       <Sheet

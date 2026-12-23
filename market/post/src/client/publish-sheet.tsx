@@ -1,0 +1,351 @@
+import { Sheet } from "@pol/ui-kit/sheet";
+import { CalendarClock, ExternalLink, Globe, Send } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import type { DraftTarget, PlatformStatus, PostDraft, SocialAccount, SocialPlatform } from "../model.ts";
+import { sameTarget, targetKey } from "../model.ts";
+import type { PostTranslate } from "./loupe.tsx";
+import type { ZuPostExtensionChannel } from "./zupost-bridge.ts";
+import "./publish-sheet.css";
+
+type PublishMode = "browser" | "schedule" | "api";
+
+const ZUPOST_RELEASE_URL = "https://github.com/zuchiangmai/zupost/releases/latest";
+const LONG_FORM_BROWSER_CHANNELS = new Set(["x-article", "x", "substack", "medium", "linkedin-article"]);
+
+const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
+  x: "X",
+  ins: "Instagram",
+  fb: "Facebook",
+  threads: "Threads",
+  bsky: "Bluesky",
+  farcaster: "Farcaster",
+};
+
+const BROWSER_CHANNEL_LABELS: Readonly<Record<string, string>> = {
+  x: "X",
+  "x-article": "X Article",
+  substack: "Substack",
+  "substack-note": "Substack Notes",
+  medium: "Medium",
+  linkedin: "LinkedIn",
+  "linkedin-article": "LinkedIn Article",
+  bsky: "Bluesky",
+  bluesky: "Bluesky",
+  threads: "Threads",
+  ins: "Instagram",
+  instagram: "Instagram",
+  fb: "Facebook",
+  facebook: "Facebook",
+  reddit: "Reddit",
+  farcaster: "Farcaster",
+};
+
+function toLocalDatetimeValue(ms: number): string {
+  const dt = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+function nextSlotTimestamp(now: number, hhmm: string): number {
+  const [hStr = "12", mStr = "00"] = hhmm.split(":");
+  const h = Number.parseInt(hStr, 10);
+  const m = Number.parseInt(mStr, 10);
+  const dt = new Date(now);
+  dt.setHours(Number.isFinite(h) ? h : 12, Number.isFinite(m) ? m : 0, 0, 0);
+  if (dt.getTime() <= now) dt.setDate(dt.getDate() + 1);
+  return dt.getTime();
+}
+
+interface TargetOption {
+  readonly id: string;
+  readonly source: "api" | "browser";
+  readonly platformLabel: string;
+  readonly handle: string;
+  readonly target?: DraftTarget;
+  readonly browserChannelId?: string;
+}
+
+interface PublishSheetProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly draft: PostDraft;
+  readonly isRecap: boolean;
+  readonly isArticle: boolean;
+  readonly audioDraft: boolean;
+  readonly installed: boolean;
+  readonly platforms: readonly PlatformStatus[];
+  readonly accounts: readonly SocialAccount[];
+  readonly browserChannels: readonly ZuPostExtensionChannel[];
+  readonly slotTimes: readonly string[];
+  readonly now: number;
+  readonly busy: boolean;
+  readonly hasEditionSheet: boolean;
+  readonly supportsApiPlatform: (platform: SocialPlatform) => boolean;
+  readonly t: PostTranslate;
+  readonly onManageAccounts: () => void;
+  readonly onOpenEditions?: () => void;
+  readonly onPrepareBrowser: (apiTargets: readonly DraftTarget[], browserChannelIds: readonly string[]) => void;
+  readonly onScheduleCloud: (runAt: number, apiTargets: readonly DraftTarget[]) => Promise<void>;
+  readonly onPublishApi: (apiTargets: readonly DraftTarget[]) => Promise<void>;
+}
+
+export function PublishSheet(props: PublishSheetProps): ReactNode {
+  const {
+    open,
+    onOpenChange,
+    draft,
+    isRecap,
+    isArticle,
+    audioDraft,
+    installed,
+    platforms,
+    accounts,
+    browserChannels,
+    slotTimes,
+    now,
+    busy,
+    hasEditionSheet,
+    supportsApiPlatform,
+    t,
+    onManageAccounts,
+    onOpenEditions,
+    onPrepareBrowser,
+    onScheduleCloud,
+    onPublishApi,
+  } = props;
+
+  const shortPostOnly = isRecap || isArticle || audioDraft;
+  const usableApiAccounts = useMemo(
+    () => accounts.filter((a) => !a.broken && supportsApiPlatform(a.platform)),
+    [accounts, supportsApiPlatform],
+  );
+  const canSchedule = !shortPostOnly && usableApiAccounts.length > 0;
+  const canApiNow = !shortPostOnly && usableApiAccounts.length > 0;
+
+  const [mode, setMode] = useState<PublishMode>("browser");
+  const [schedInput, setSchedInput] = useState(() => toLocalDatetimeValue(now + 3_600_000));
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const apiOptions = useMemo(
+    (): readonly TargetOption[] =>
+      usableApiAccounts.map((acc) => {
+        const target: DraftTarget = {
+          platform: acc.platform,
+          owner: acc.owner,
+          account: acc.id,
+          ...(acc.holder ? { holder: acc.holder } : {}),
+        };
+        const label = isRecap && acc.platform === "x" ? "X Article" : PLATFORM_NAMES[acc.platform];
+        return {
+          id: `api:${targetKey(target)}`,
+          source: "api",
+          platformLabel: label,
+          handle: `@${acc.handle.replace(/^@/, "")}`,
+          target,
+        };
+      }),
+    [isRecap, usableApiAccounts],
+  );
+
+  const browserOptions = useMemo((): readonly TargetOption[] => {
+    const out: TargetOption[] = [];
+    for (const ch of browserChannels) {
+      if (ch.source === "city") continue;
+      const key = ch.channel.trim().toLowerCase();
+      if (isRecap && !LONG_FORM_BROWSER_CHANNELS.has(key)) continue;
+      const label = isRecap && key === "x" ? "X Article" : ch.label?.trim() || BROWSER_CHANNEL_LABELS[key] || ch.channel;
+      out.push({
+        id: `browser:${ch.id}`,
+        source: "browser",
+        platformLabel: label,
+        handle: `@${ch.handle.replace(/^@/, "")}`,
+        browserChannelId: ch.id,
+      });
+    }
+    return out;
+  }, [browserChannels, isRecap]);
+
+  const visibleOptions = useMemo(
+    () => (mode === "browser" ? [...apiOptions, ...browserOptions] : apiOptions),
+    [apiOptions, browserOptions, mode],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setMode("browser");
+    setSchedInput(toLocalDatetimeValue(now + 3_600_000));
+    const preselected = new Set<string>();
+    const matchedApi = apiOptions.filter((opt) => opt.target && draft.targets.some((tg) => sameTarget(platforms, tg, opt.target!)));
+    for (const opt of matchedApi.length > 0 ? matchedApi : apiOptions) preselected.add(opt.id);
+    for (const opt of browserOptions) preselected.add(opt.id);
+    setSelectedIds(preselected);
+  }, [apiOptions, browserOptions, draft.targets, now, open, platforms]);
+
+  const selectedVisible = visibleOptions.filter((opt) => selectedIds.has(opt.id));
+  const selectedApiTargets = selectedVisible.flatMap((opt) => (opt.target ? [opt.target] : []));
+  const selectedBrowserIds = selectedVisible.flatMap((opt) => (opt.browserChannelId ? [opt.browserChannelId] : []));
+  const selectedCount = selectedVisible.length;
+  const parsedRunAt = Date.parse(schedInput);
+
+  const toggleOption = (id: string): void => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const submitLabel =
+    mode === "browser"
+      ? t("Prepare Drafts ({n})", { n: selectedCount })
+      : mode === "schedule"
+        ? t("Schedule ({n})", { n: selectedCount })
+        : selectedCount === 1
+          ? t("Publish to 1 Account")
+          : t("Publish to {n} Accounts", { n: selectedCount });
+
+  const submitDisabled =
+    busy ||
+    audioDraft ||
+    selectedCount === 0 ||
+    (mode === "browser" && !installed) ||
+    (mode === "schedule" && (!canSchedule || !Number.isFinite(parsedRunAt))) ||
+    (mode === "api" && !canApiNow);
+
+  const handleSubmit = (): void => {
+    if (submitDisabled) return;
+    if (mode === "browser") {
+      onPrepareBrowser(selectedApiTargets, selectedBrowserIds);
+      return;
+    }
+    if (mode === "schedule") {
+      void onScheduleCloud(parsedRunAt, selectedApiTargets);
+      return;
+    }
+    void onPublishApi(selectedApiTargets);
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title={t("Publish")} closeLabel={t("Close")}>
+      <div className="ps-pub-sheet">
+        <fieldset className="ps-pub-modes" aria-label={t("Publishing mode")}>
+          <button type="button" className="ps-pub-mode" aria-pressed={mode === "browser"} onClick={() => setMode("browser")}>
+            <Globe size={16} aria-hidden="true" />
+            <strong>{t("Browser (ZuPost)")}</strong>
+            {!installed ? <span className="ps-pub-mode-tag">{t("Not installed")}</span> : null}
+          </button>
+
+          <button
+            type="button"
+            className="ps-pub-mode"
+            aria-pressed={mode === "schedule"}
+            disabled={!canSchedule}
+            onClick={() => setMode("schedule")}
+          >
+            <CalendarClock size={16} aria-hidden="true" />
+            <strong>{t("Cloud Schedule")}</strong>
+            {shortPostOnly ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
+          </button>
+
+          <button type="button" className="ps-pub-mode" aria-pressed={mode === "api"} disabled={!canApiNow} onClick={() => setMode("api")}>
+            <Send size={16} aria-hidden="true" />
+            <strong>{t("API Now")}</strong>
+            {shortPostOnly ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
+          </button>
+        </fieldset>
+
+        {mode === "browser" && !installed ? (
+          <div className="ps-pub-banner">
+            <span>{t("Install ZuPost to connect browser accounts.")}</span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <a className="ps-pub-link" href={ZUPOST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+                <span>{t("Install ZuPost")}</span>
+                <ExternalLink size={13} aria-hidden="true" />
+              </a>
+              <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
+                {t("Manage Accounts")}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {mode === "schedule" ? (
+          <div className="ps-pub-schedule">
+            <input
+              type="datetime-local"
+              className="ps-pub-input"
+              value={schedInput}
+              onChange={(e) => setSchedInput(e.target.value)}
+              aria-label={t("Schedule")}
+            />
+            {slotTimes.length > 0 ? (
+              <div className="ps-pub-slots">
+                {slotTimes.map((tm) => (
+                  <button
+                    key={tm}
+                    type="button"
+                    className="ps-pub-slot-btn"
+                    onClick={() => setSchedInput(toLocalDatetimeValue(nextSlotTimestamp(now, tm)))}
+                  >
+                    {tm}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mode === "api" && selectedVisible.length > 0 ? (
+          <div className="ps-pub-banner is-warn">
+            <span>{t("Publish to {accounts}?", { accounts: selectedVisible.map((opt) => opt.handle).join(", ") })}</span>
+          </div>
+        ) : null}
+
+        <div className="ps-pub-section">
+          <div className="ps-pub-section-head">
+            <strong>{t("Target accounts")}</strong>
+            <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
+              {t("Manage Accounts")}
+            </button>
+          </div>
+          {visibleOptions.length === 0 ? (
+            <div className="ps-pub-empty">
+              <span>{shortPostOnly && mode !== "browser" ? t("Short posts only.") : t("No compatible accounts connected.")}</span>
+              <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
+                {t("Manage Accounts")}
+              </button>
+            </div>
+          ) : (
+            <div className="ps-pub-list">
+              {visibleOptions.map((opt) => (
+                <label key={opt.id} className="ps-pub-item">
+                  <input type="checkbox" checked={selectedIds.has(opt.id)} onChange={() => toggleOption(opt.id)} />
+                  <span className="ps-pub-item-main">
+                    <strong>{opt.platformLabel}</strong>
+                    <span className="ps-pub-item-handle">{opt.handle}</span>
+                  </span>
+                  <span className={`ps-pub-source is-${opt.source}`}>{opt.source === "browser" ? t("Browser") : t("API")}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="ps-pub-foot">
+          {hasEditionSheet && mode === "browser" && onOpenEditions ? (
+            <button type="button" className="ps-ghost-btn" onClick={onOpenEditions}>
+              {t("Draft Language")}
+            </button>
+          ) : null}
+          <button type="button" className="ps-ghost-btn" onClick={() => onOpenChange(false)}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="ps-primary-cta" disabled={submitDisabled} onClick={handleSubmit}>
+            {busy ? t("Sending…") : submitLabel}
+          </button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}

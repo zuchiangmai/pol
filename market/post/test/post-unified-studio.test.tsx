@@ -16,6 +16,7 @@ import {
   mergeTriageChannels,
   resolveMediaTileAttachment,
   shelfEntries,
+  weekCells,
 } from "../src/client/content.ts";
 import { ContentHome } from "../src/client/content-home.tsx";
 import { PostPage } from "../src/client/page.tsx";
@@ -571,6 +572,7 @@ async function mountPostPage(
     readonly search?: string;
     readonly sub?: string;
     readonly onPublish?: (draft: PostDraft) => void;
+    readonly onSchedule?: (draft: PostDraft, runAt: number) => void;
     readonly onMarkSeen?: (uids: readonly string[]) => void;
     readonly onSaveSlots?: (times: readonly string[]) => void;
     readonly onUnschedule?: (id: string) => void;
@@ -628,7 +630,10 @@ async function mountPostPage(
           opts.onPublish?.(d);
           return { sentCount: d.targets.length, errors: [], results: [] };
         }}
-        scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+        scheduleAt={async (d, runAt) => {
+          opts.onSchedule?.(d, runAt);
+          return { sentCount: d.targets.length, errors: [] };
+        }}
         unscheduleDraft={async (id) => {
           opts.onUnschedule?.(id);
         }}
@@ -677,8 +682,11 @@ test("Studio Prepare Drafts dispatches directly to ZuPost when browser channels 
         await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
         spy.mockClear();
         const cta = box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!;
-        expect(cta.textContent).toBe(appWords("post")("Prepare Drafts"));
+        expect(cta.textContent).toBe(appWords("post")("Publish"));
         await act(async () => cta.click());
+        const submitBtn = document.querySelector<HTMLButtonElement>('[role="dialog"] .ps-pub-foot .ps-primary-cta')!;
+        expect(submitBtn.textContent).toBe(appWords("post")("Prepare Drafts ({n})", { n: 1 }));
+        await act(async () => submitBtn.click());
         const batchCalls = spy.mock.calls.filter(([data]) => data?.type === "ZUPOST_QUEUE_BATCH");
         expect(batchCalls).toHaveLength(1);
         expect(batchCalls[0]?.[0]?.draftIds).toEqual([draft.id]);
@@ -895,21 +903,32 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(mounted.box.querySelector(".ps-home")).not.toBeNull();
 
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${BASE_DRAFT.id}"]`)!.click());
-    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).toContain(t("Schedule…"));
+    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Schedule…"));
     expect(mounted.box.querySelector(".ps-writing-head")?.textContent).toContain(t("Publish"));
 
     const publishBtn = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-writing-head button")].find(
       (b) => b.textContent === t("Publish"),
     )!;
     await act(async () => publishBtn.click());
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain("@zcm_api");
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain(t("Browser (ZuPost)"));
+    expect(dialog.textContent).toContain(t("Cloud Schedule"));
+    expect(dialog.textContent).toContain(t("API Now"));
+    expect(dialog.textContent).toContain("@zcm_api");
     await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] .ui-sheet-close')?.click());
 
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click());
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
-    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Schedule…"));
-    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Publish"));
+    const recapPubBtn = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-writing-head button")].find(
+      (b) => b.textContent === t("Publish"),
+    )!;
+    await act(async () => recapPubBtn.click());
+    const recapDialog = document.querySelector('[role="dialog"]')!;
+    expect(recapDialog.textContent).toContain("X Article");
+    const modeBtns = [...recapDialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
+    expect(modeBtns[1]?.disabled).toBe(true);
+    expect(modeBtns[2]?.disabled).toBe(true);
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] .ui-sheet-close')?.click());
   } finally {
     delete document.documentElement.dataset.zupostExtension;
     delete document.documentElement.dataset.zupostWorkspace;
@@ -924,8 +943,11 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
   try {
     await act(async () => noAccount.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${BASE_DRAFT.id}"]`)!.click());
     await act(async () => noAccount.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const manageBtn = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ps-pub-link')].find(
+      (b) => b.textContent === t("Manage Accounts"),
+    )!;
+    await act(async () => manageBtn.click());
     expect(noAccount.box.querySelector(".ps-accounts-page")).not.toBeNull();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
   } finally {
     act(() => noAccount.root.unmount());
   }
@@ -1049,7 +1071,20 @@ test("Replies shelf shows unread badge and marks seen; Calendar shelf manages sc
         { ...DECK_ITEM, eventStart: NOW - 86_400_000, at: NOW - 86_400_000 },
       ],
     );
-    const scheduledDraft: PostDraft = { ...BASE_DRAFT, scheduledAt: NOW + 7_200_000 };
+    const scheduledDraft: PostDraft = { ...BASE_DRAFT, id: "d-sched", scheduledAt: NOW + 7_200_000 };
+    const cancelledDraft: PostDraft = { ...BASE_DRAFT, id: "d-cancel", withdrawn: true, scheduledAt: NOW + 2 * 86_400_000 };
+    const failedDraft: PostDraft = {
+      ...BASE_DRAFT,
+      id: "d-fail",
+      scheduledAt: NOW + 3 * 86_400_000,
+      outcomes: [{ platform: "x", owner: "me", account: "x-1", state: "failed", error: "429" }],
+    };
+    const unknownDraft: PostDraft = {
+      ...BASE_DRAFT,
+      id: "d-unk",
+      scheduledAt: NOW + 4 * 86_400_000,
+      outcomes: [{ platform: "x", owner: "me", account: "x-1", state: "undelivered" }],
+    };
     const sentNote: PublishedNote = {
       key: "note-cal-1",
       cid: "bafy-cal-1",
@@ -1058,19 +1093,74 @@ test("Replies shelf shows unread badge and marks seen; Calendar shelf manages sc
       pending: false,
       segments: ["Published update"],
       media: [],
-      receipts: [],
+      receipts: [{ platform: "x", id: "1", url: "https://x.com/1" }],
     };
-    const agenda = contentAgenda([...unscheduledEventEntry, ...shelfEntries([scheduledDraft], [])], [sentNote], 0);
+    const pendingNote: PublishedNote = { ...sentNote, key: "note-cal-2", at: NOW + 5 * 86_400_000, pending: true };
+    const extRuns: ZuPostExtensionLiveState = {
+      channels: [],
+      runs: [
+        { runId: "r-run", title: "Live run", at: NOW + 6 * 86_400_000, targets: [{ id: "t1", channel: "substack", state: "filling" }] },
+        {
+          runId: "r-err",
+          title: "Failed run",
+          at: NOW + 7 * 86_400_000,
+          targets: [{ id: "t2", channel: "x", state: "error", error: "net" }],
+        },
+        { runId: "r-skip", title: "Skipped run", at: NOW + 8 * 86_400_000, targets: [{ id: "t3", channel: "bsky", state: "skipped" }] },
+        {
+          runId: "r-ready",
+          title: "Ready run",
+          at: NOW + 9 * 86_400_000,
+          targets: [{ id: "t4", channel: "medium", state: "draft-ready" }],
+        },
+        {
+          runId: "r-pub",
+          title: "Done run",
+          at: NOW + 10 * 86_400_000,
+          targets: [{ id: "t5", channel: "x", state: "published", publishedUrl: "https://x.com/2" }],
+        },
+      ],
+    };
+    const agenda = contentAgenda(
+      [...unscheduledEventEntry, ...shelfEntries([scheduledDraft, failedDraft, unknownDraft], [])],
+      [sentNote, pendingNote],
+      0,
+      extRuns,
+      NOW,
+      [cancelledDraft],
+    );
     expect(agenda.get(dayKey(NOW - 86_400_000, 0))).toBeUndefined();
-    expect(agenda.get(dayKey(NOW + 7_200_000, 0))?.map((i) => i.kind)).toEqual(["plan"]);
-    expect(agenda.get(dayKey(NOW + 86_400_000, 0))?.map((i) => i.kind)).toEqual(["sent"]);
+    expect(agenda.get(dayKey(NOW + 7_200_000, 0))?.map((i) => i.status)).toEqual(["scheduled"]);
+    expect(agenda.get(dayKey(NOW + 86_400_000, 0))?.map((i) => i.status)).toEqual(["published"]);
+    expect(agenda.get(dayKey(NOW + 2 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["cancelled"]);
+    expect(agenda.get(dayKey(NOW + 3 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["failed"]);
+    expect(agenda.get(dayKey(NOW + 4 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["unverified"]);
+    expect(agenda.get(dayKey(NOW + 5 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["unverified"]);
+    expect(agenda.get(dayKey(NOW + 6 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["running"]);
+    expect(agenda.get(dayKey(NOW + 7 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["failed"]);
+    expect(agenda.get(dayKey(NOW + 8 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["cancelled"]);
+    expect(agenda.get(dayKey(NOW + 9 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["unverified"]);
+    expect(agenda.get(dayKey(NOW + 10 * 86_400_000, 0))?.map((i) => i.status)).toEqual(["published"]);
+    expect(weekCells("2026-12-20")).toEqual([
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+    ]);
 
     await act(async () => mounted.box.querySelector<HTMLButtonElement>('[data-section="calendar"]')!.click());
     expect(mounted.box.textContent).not.toContain(t("Events & Posts"));
     expect(mounted.box.textContent).not.toContain(t("Posts Only"));
     expect(mounted.box.querySelector(".ps-calendar-line.event")).toBeNull();
-    expect(mounted.box.querySelector(".ps-legend .ps-calendar-line.plan")).not.toBeNull();
-    expect(mounted.box.querySelector(".ps-legend .ps-calendar-line.sent")).not.toBeNull();
+    expect(mounted.box.querySelectorAll(".ps-cal-legend [data-legend]")).toHaveLength(6);
+    const weekBtn = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-calendar-bar button")].find(
+      (b) => b.textContent === t("Week"),
+    )!;
+    await act(async () => weekBtn.click());
+    expect(mounted.box.querySelectorAll(".ps-month-grid.is-week .ps-cal-cell")).toHaveLength(7);
     const panel = mounted.box.querySelector<HTMLElement>(".ps-shelf-panel")!;
     expect(panel.textContent).toContain(t("Slot Times"));
     expect(panel.textContent).toContain(t("Reschedule"));
@@ -1088,6 +1178,56 @@ test("Replies shelf shows unread badge and marks seen; Calendar shelf manages sc
     const withdrawBtn = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("Withdraw"))!;
     await act(async () => withdrawBtn.click());
     expect(unscheduled).toEqual([BASE_DRAFT.id]);
+  } finally {
+    act(() => mounted.root.unmount());
+  }
+});
+
+test("PublishSheet supports Cloud Schedule and API Now submissions for short posts", async () => {
+  const scheduled: { id: string; runAt: number }[] = [];
+  const published: string[] = [];
+  const t = appWords("post");
+  const snap: PostSnapshot = {
+    ...EMPTY_SNAP,
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        accounts: [{ platform: "x", id: "x-1", handle: "zcm_api", name: "ZCM", owner: "me", broken: false }],
+      },
+    ],
+    drafts: [{ ...BASE_DRAFT, targets: [{ platform: "x", owner: "me", account: "x-1" }] }],
+  };
+  const mounted = await mountPostPage(snap, {
+    onSchedule: (d, runAt) => scheduled.push({ id: d.id, runAt }),
+    onPublish: (d) => published.push(d.id),
+  });
+  try {
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${BASE_DRAFT.id}"]`)!.click());
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const modeBtns = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
+
+    await act(async () => modeBtns[1]!.click());
+    const schedSubmit = dialog.querySelector<HTMLButtonElement>(".ps-pub-foot .ps-primary-cta")!;
+    expect(schedSubmit.textContent).toBe(t("Schedule ({n})", { n: 1 }));
+    await act(async () => schedSubmit.click());
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]?.id).toBe(BASE_DRAFT.id);
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const dialog2 = document.querySelector('[role="dialog"]')!;
+    const modeBtns2 = [...dialog2.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
+    await act(async () => modeBtns2[2]!.click());
+    const apiSubmit = dialog2.querySelector<HTMLButtonElement>(".ps-pub-foot .ps-primary-cta")!;
+    expect(apiSubmit.textContent).toBe(t("Publish to 1 Account"));
+    await act(async () => apiSubmit.click());
+    expect(published).toEqual([BASE_DRAFT.id]);
   } finally {
     act(() => mounted.root.unmount());
   }

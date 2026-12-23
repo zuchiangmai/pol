@@ -2,12 +2,16 @@ import { lang } from "@pol/locale/words";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import {
+  AlertCircle,
   ArrowRight,
   CalendarDays,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Circle,
+  Clock,
   Clock3,
   FileText,
   History,
@@ -15,6 +19,7 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Loader2,
   MessageCircle,
   Mic,
   Moon,
@@ -26,6 +31,7 @@ import {
   Table2,
   Video,
   X,
+  XCircle,
 } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -40,6 +46,7 @@ import {
 } from "../model.ts";
 import {
   type ArticlePreviews,
+  type CalendarTask,
   type ContentEntry,
   type ContentKind,
   contentAgenda,
@@ -49,8 +56,11 @@ import {
   mediaContactGroups,
   mergeTriageChannels,
   monthCells,
+  moveDay,
   moveMonth,
+  type PublishTaskStatus,
   shelfEntries,
+  weekCells,
 } from "./content.ts";
 import { languageName } from "./edition-sheet.tsx";
 import type { PostTranslate } from "./loupe.tsx";
@@ -219,6 +229,8 @@ export function ContentHome(p: HomeProps) {
   const today = dayKey(p.now, zone);
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [day, setDay] = useState("");
+  const [calView, setCalView] = useState<"month" | "week">("month");
+  const [selectedTaskId, setSelectedTaskId] = useState("");
   const [recent, setRecent] = useState(false);
   const [kind, setKind] = useState<"all" | ContentKind>("all");
   const [layout, setLayout] = useState<ContentLayout>("covers");
@@ -254,7 +266,10 @@ export function ContentHome(p: HomeProps) {
     ? language
     : (languages.find((l) => l === locale) ?? languages.find((l) => l.split("-")[0] === locale.split("-")[0]) ?? languages[0] ?? "und");
   const versionRows = useMemo(() => rows.filter((row) => row.lang === picked || row.lang === "und"), [rows, picked]);
-  const agenda = useMemo(() => contentAgenda(versionRows, p.notes, zone), [versionRows, p.notes, zone]);
+  const agenda = useMemo(
+    () => contentAgenda(versionRows, p.notes, zone, p.extensionState, p.now, p.drafts),
+    [p.drafts, p.extensionState, p.notes, p.now, versionRows, zone],
+  );
   const triageChannels = useMemo(() => mergeTriageChannels(p.platforms, p.extensionState), [p.platforms, p.extensionState]);
   const listQuery = query.toLocaleLowerCase().trim();
   const filtered = useMemo(
@@ -442,15 +457,35 @@ export function ContentHome(p: HomeProps) {
     </div>
   ) : null;
   const currentScope = p.scopes.find((s) => s.key === p.scope) ?? p.scopes[0] ?? { key: "me", title: t("Personal") };
+  const statusMeta = {
+    scheduled: { label: t("Scheduled"), Icon: Clock },
+    running: { label: t("Running"), Icon: Loader2 },
+    published: { label: t("Published"), Icon: CheckCircle2 },
+    failed: { label: t("Failed"), Icon: XCircle },
+    cancelled: { label: t("Cancelled"), Icon: Circle },
+    unverified: { label: t("Unverified"), Icon: AlertCircle },
+  } as const satisfies Record<PublishTaskStatus, { readonly label: string; readonly Icon: typeof Clock }>;
+  const statusOrder: readonly PublishTaskStatus[] = ["scheduled", "running", "published", "failed", "cancelled", "unverified"];
+  const visibleWeek = weekCells(selected);
+  const rangeTitle =
+    !section || section !== "calendar" || calView === "month"
+      ? clock(`${month}-01`, true)
+      : `${clock(visibleWeek[0] ?? selected)} – ${clock(visibleWeek[6] ?? selected)}`;
   const bar = (mini: boolean) => (
     <div className="ps-home-month">
       <button type="button" onClick={() => p.change("calendar")}>
-        {clock(month + "-01", true)}
+        {mini ? clock(`${month}-01`, true) : rangeTitle}
       </button>
       <button
         type="button"
-        aria-label={t("Previous Month")}
+        aria-label={!mini && calView === "week" ? t("Previous Week") : t("Previous Month")}
         onClick={() => {
+          if (!mini && calView === "week") {
+            const next = moveDay(selected, -7);
+            setDay(next);
+            setMonth(next.slice(0, 7));
+            return;
+          }
           setMonth(moveMonth(month, -1));
           setDay("");
         }}
@@ -459,8 +494,14 @@ export function ContentHome(p: HomeProps) {
       </button>
       <button
         type="button"
-        aria-label={t("Next Month")}
+        aria-label={!mini && calView === "week" ? t("Next Week") : t("Next Month")}
         onClick={() => {
+          if (!mini && calView === "week") {
+            const next = moveDay(selected, 7);
+            setDay(next);
+            setMonth(next.slice(0, 7));
+            return;
+          }
           setMonth(moveMonth(month, 1));
           setDay("");
         }}
@@ -481,50 +522,100 @@ export function ContentHome(p: HomeProps) {
       ) : null}
     </div>
   );
-  const entries = (date: string) => agenda.get(date) ?? [];
-  const grid = (mini: boolean) => (
-    <div className={mini ? "ps-mini-grid" : "ps-month-grid"}>
-      {[1, 2, 3, 4, 5, 6, 7].map((date) => (
-        <small key={date}>
-          {new Intl.DateTimeFormat(locale, { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, date)))}
-        </small>
-      ))}
-      {monthCells(month).map((d) => {
-        const items = entries(d);
-        return (
-          <button
-            key={d}
-            type="button"
-            data-day={d}
-            aria-label={d + " · " + items.length}
-            aria-pressed={(mini ? day : selected) === d}
-            aria-current={today === d ? "date" : undefined}
-            className={d.startsWith(month) ? "" : "ps-other-month"}
-            onClick={() => {
-              setMonth(d.slice(0, 7));
-              setDay(day === d && mini ? "" : d);
-              if (mini) p.change("content");
-              setLimit(12);
-            }}
-          >
-            <span>
-              {Number(d.slice(-2))}
-              {!mini && items.length > 2 ? <small>+{items.length - 2}</small> : null}
-            </span>
-            {items.slice(0, mini ? 1 : 2).map((item) => (
-              <span
-                key={JSON.stringify([item.kind, item.row?.id, item.note?.by, item.note?.key])}
-                className={"ps-calendar-line " + item.kind}
+  const entries = (date: string): readonly CalendarTask[] => agenda.get(date) ?? [];
+  const grid = (mini: boolean) => {
+    const cells = !mini && calView === "week" ? visibleWeek : monthCells(month);
+    const maxChips = calView === "week" ? 8 : 3;
+    return (
+      <div className={mini ? "ps-mini-grid" : calView === "week" ? "ps-month-grid is-week" : "ps-month-grid"}>
+        {[1, 2, 3, 4, 5, 6, 7].map((date) => (
+          <small key={date}>
+            {new Intl.DateTimeFormat(locale, { weekday: mini ? "narrow" : "short", timeZone: "UTC" }).format(
+              new Date(Date.UTC(2024, 0, date)),
+            )}
+          </small>
+        ))}
+        {cells.map((d) => {
+          const items = entries(d);
+          if (mini) {
+            return (
+              <button
+                key={d}
+                type="button"
+                data-day={d}
+                aria-label={`${d} · ${items.length}`}
+                aria-pressed={day === d}
+                aria-current={today === d ? "date" : undefined}
+                className={d.startsWith(month) ? "" : "ps-other-month"}
+                onClick={() => {
+                  setMonth(d.slice(0, 7));
+                  setDay(day === d ? "" : d);
+                  p.change("content");
+                  setLimit(12);
+                }}
               >
-                <i />
-                {mini ? null : <span>{item.label}</span>}
-              </span>
-            ))}
-          </button>
-        );
-      })}
-    </div>
-  );
+                <span>{Number(d.slice(-2))}</span>
+                {items.slice(0, 1).map((item) => (
+                  <span key={item.id} className={`ps-calendar-line is-${item.status}`}>
+                    <i />
+                  </span>
+                ))}
+              </button>
+            );
+          }
+          const extra = items.length - maxChips;
+          return (
+            <div
+              key={d}
+              data-day={d}
+              aria-current={today === d ? "date" : undefined}
+              data-selected={selected === d ? "true" : undefined}
+              className={d.startsWith(month) || calView === "week" ? "ps-cal-cell" : "ps-cal-cell ps-other-month"}
+            >
+              <button
+                type="button"
+                className="ps-cal-day-btn"
+                aria-label={`${d} · ${items.length}`}
+                aria-pressed={selected === d}
+                onClick={() => {
+                  setMonth(d.slice(0, 7));
+                  setDay(d);
+                  setSelectedTaskId("");
+                  setLimit(12);
+                }}
+              >
+                <span>{Number(d.slice(-2))}</span>
+                {extra > 0 ? <small>+{extra}</small> : null}
+              </button>
+              <div className="ps-cal-chips">
+                {items.slice(0, maxChips).map((task) => {
+                  const { Icon, label: statusLabel } = statusMeta[task.status];
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      className={`ps-task-chip is-${task.status}`}
+                      data-status={task.status}
+                      aria-pressed={selectedTaskId === task.id}
+                      title={`${statusLabel} · ${task.label || t("Untitled Draft")}`}
+                      onClick={() => {
+                        setMonth(d.slice(0, 7));
+                        setDay(d);
+                        setSelectedTaskId(task.id);
+                      }}
+                    >
+                      <Icon size={12} aria-hidden="true" />
+                      <span>{task.label || t("Untitled Draft")}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
   const tile = (row: ContentEntry, idx?: number, withTriage = false) => {
     const label = row.title || t("No name");
     const card = (
@@ -617,6 +708,21 @@ export function ContentHome(p: HomeProps) {
   };
   const scopeTitle = currentScope.title;
   const agendaRows = entries(selected);
+  const schedulableChoices = [
+    ...rows
+      .filter((r) => !r.draft?.scheduledAt && !r.draft?.withdrawn)
+      .slice(0, 5)
+      .map((r) => ({ key: `entry:${r.id}`, label: r.title || t("Untitled Draft"), icon: <Clock size={16} /> })),
+    { key: "new:short", label: t("Photo & Text"), icon: <Plus size={16} /> },
+    { key: "new:article", label: t("Article"), icon: <FileText size={16} /> },
+  ];
+  const openTaskRow = (task: CalendarTask): void => {
+    if (task.row) {
+      void run(task.row.id, () => p.onOpen(task.row!));
+      return;
+    }
+    if (task.note) p.onSent(task.note);
+  };
   return (
     <div ref={home} className="ps-home">
       <div className="ps-home-shell">
@@ -663,14 +769,15 @@ export function ContentHome(p: HomeProps) {
           <div className="ps-home-mini">
             {section === "calendar" ? (
               <div className="ps-legend">
-                <span className="ps-calendar-line plan">
-                  <i />
-                  {t("Scheduled")}
-                </span>
-                <span className="ps-calendar-line sent">
-                  <i />
-                  {t("Published")}
-                </span>
+                {statusOrder.map((st) => {
+                  const { Icon, label } = statusMeta[st];
+                  return (
+                    <span key={st} className={`ps-legend-item is-${st}`}>
+                      <Icon size={13} aria-hidden="true" />
+                      <span>{label}</span>
+                    </span>
+                  );
+                })}
               </div>
             ) : (
               <>
@@ -722,6 +829,26 @@ export function ContentHome(p: HomeProps) {
             <div className="ps-home-actions">
               {p.addingFile ? (
                 <span role="status">{t("Saving…")}</span>
+              ) : !p.closed && section === "calendar" ? (
+                <Choice
+                  title={t("Schedule")}
+                  style="ps-home-new"
+                  label={
+                    <>
+                      <Plus size={17} />
+                      {t("Schedule")}
+                    </>
+                  }
+                  choices={schedulableChoices}
+                  onChoice={(key) => {
+                    if (key === "new:short") void run("new", () => p.onNew("short"));
+                    else if (key === "new:article") void run("new", () => p.onNew("article"));
+                    else if (key.startsWith("entry:")) {
+                      const entry = rows.find((r) => `entry:${r.id}` === key);
+                      if (entry) void run(entry.id, () => p.onOpen(entry));
+                    }
+                  }}
+                />
               ) : !p.closed ? (
                 <Choice
                   title={t("New")}
@@ -747,15 +874,80 @@ export function ContentHome(p: HomeProps) {
           </header>
           {section === "calendar" ? (
             <>
-              <div className="ps-calendar-bar">{bar(false)}</div>
+              <div className="ps-calendar-bar">
+                {bar(false)}
+                <fieldset className="ps-switch-layout" aria-label={t("Calendar")}>
+                  <button type="button" aria-pressed={calView === "month"} onClick={() => setCalView("month")}>
+                    {t("Month")}
+                  </button>
+                  <button type="button" aria-pressed={calView === "week"} onClick={() => setCalView("week")}>
+                    {t("Week")}
+                  </button>
+                </fieldset>
+              </div>
               {grid(false)}
+              <section className="ps-cal-legend" aria-label={t("Status")}>
+                {statusOrder.map((st) => {
+                  const { Icon, label } = statusMeta[st];
+                  return (
+                    <span key={st} className={`ps-legend-item is-${st}`} data-legend={st}>
+                      <Icon size={13} aria-hidden="true" />
+                      <span>{label}</span>
+                    </span>
+                  );
+                })}
+              </section>
               <div className="ps-calendar-bar">
                 <h2>{clock(selected)}</h2>
                 {versions}
               </div>
-              <div className="ps-row-list">
+              <div className="ps-cal-day-list">
                 {agendaRows.length ? (
-                  agendaRows.map((item) => (item.row ? tile(item.row) : item.note ? note(item.note) : null))
+                  agendaRows.map((task) => {
+                    const { Icon, label: statusLabel } = statusMeta[task.status];
+                    const draft = task.row?.draft;
+                    const viewUrl = task.run?.targets.find((tg) => tg.publishedUrl)?.publishedUrl;
+                    return (
+                      <div
+                        key={task.id}
+                        className={`ps-cal-task-card is-${task.status}`}
+                        data-task-id={task.id}
+                        data-status={task.status}
+                        data-focused={selectedTaskId === task.id ? "true" : undefined}
+                      >
+                        <div className="ps-cal-task-main">
+                          <span className={`ps-task-badge is-${task.status}`}>
+                            <Icon size={12} aria-hidden="true" />
+                            {statusLabel}
+                          </span>
+                          <strong>{task.label || t("Untitled Draft")}</strong>
+                          {task.platforms.length > 0 ? <small>{task.platforms.join(" · ")}</small> : null}
+                        </div>
+                        <div className="ps-cal-task-actions">
+                          {task.status === "failed" && draft && !p.closed && p.onResumePartial ? (
+                            <button type="button" className="ps-white" onClick={() => p.onResumePartial?.(draft)}>
+                              {t("Retry")}
+                            </button>
+                          ) : null}
+                          {task.status === "scheduled" && draft && !p.closed && p.onWithdrawSchedule ? (
+                            <button type="button" className="ps-white" onClick={() => void p.onWithdrawSchedule?.(draft.id)}>
+                              {t("Cancel")}
+                            </button>
+                          ) : null}
+                          {viewUrl ? (
+                            <a className="ps-white ps-cal-link" href={viewUrl} target="_blank" rel="noopener noreferrer">
+                              {t("View")}
+                            </a>
+                          ) : null}
+                          {task.row || task.note ? (
+                            <button type="button" className="ps-white" onClick={() => openTaskRow(task)}>
+                              {task.note ? t("View") : t("Open")}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })
                 ) : (
                   <p>{t("Nothing on this day.")}</p>
                 )}

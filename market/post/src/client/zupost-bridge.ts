@@ -813,11 +813,12 @@ interface ZuPostExtensionTargetRunState {
   readonly error?: string;
 }
 
-interface ZuPostExtensionRunSummary {
+export interface ZuPostExtensionRunSummary {
   readonly runId: string;
   readonly draftId?: string;
   readonly title: string;
   readonly noteKey?: string;
+  readonly at?: number;
   readonly targets: readonly ZuPostExtensionTargetRunState[];
 }
 
@@ -891,6 +892,8 @@ export function parseZuPostExtensionState(raw: unknown): ZuPostExtensionLiveStat
       const draftId = nonEmptyString(rec.draftId);
       const noteKey = nonEmptyString(rec.noteKey);
       const title = typeof rec.title === "string" ? rec.title : "";
+      const rawAt = rec.updatedAt ?? rec.createdAt ?? rec.at;
+      const at = typeof rawAt === "number" && Number.isFinite(rawAt) && rawAt > 0 ? rawAt : undefined;
       const targets: ZuPostExtensionTargetRunState[] = [];
       if (Array.isArray(rec.targets)) {
         for (const rawTarget of rec.targets) {
@@ -921,6 +924,7 @@ export function parseZuPostExtensionState(raw: unknown): ZuPostExtensionLiveStat
         targets,
         ...(draftId ? { draftId } : {}),
         ...(noteKey ? { noteKey } : {}),
+        ...(at !== undefined ? { at } : {}),
       });
     }
   }

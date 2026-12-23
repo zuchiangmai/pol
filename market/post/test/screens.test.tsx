@@ -1466,15 +1466,17 @@ test("Post starts on content and can open a saved edition from its day without c
     expect(box.querySelectorAll(".ps-home-card")).toHaveLength(1);
     expect(box.querySelector(".ps-home-card")?.textContent).toContain("My saved version");
     await act(async () => box.querySelector<HTMLButtonElement>('[data-section="calendar"]')!.click());
-    await act(async () => box.querySelector<HTMLButtonElement>('.ps-month-grid [data-day="2026-11-25"]')!.click());
-    await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-month-grid [data-day="2026-11-25"] .ps-cal-day-btn')!.click());
+    await act(async () =>
+      box.querySelector<HTMLButtonElement>('[data-status="scheduled"] .ps-cal-task-actions button:last-child')!.click(),
+    );
     expect(box.querySelector(".ps-home")).toBeNull();
     expect(box.querySelector(".ps-studio-layout.is-article")).not.toBeNull();
     expect(box.querySelector(".ps-mob-subnav, .ps-ed-distribute, .ps-topbar, .ps-entity-wrap")).toBeNull();
     expect(box.querySelector(".ps-writing-tools")).not.toBeNull();
     await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click());
     expect(box.querySelector('.ps-home-nav [aria-current="page"]')?.getAttribute("data-section")).toBe("calendar");
-    expect(box.querySelector(".ps-month-grid [aria-pressed=true]")?.getAttribute("data-day")).toBe("2026-11-25");
+    expect(box.querySelector('.ps-month-grid [data-selected="true"]')?.getAttribute("data-day")).toBe("2026-11-25");
     expect(savedDrafts).toEqual([]);
     expect(deckConversions).toEqual([]);
     expect(published).toEqual([]);
@@ -1615,6 +1617,8 @@ test("a legacy extension can open one reviewed article but never a second accoun
         await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
         post.mockClear();
         await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+        const submitBtn = document.querySelector<HTMLButtonElement>('[role="dialog"] .ps-pub-foot .ps-primary-cta');
+        await act(async () => submitBtn?.click());
         const outgoing = post.mock.calls.filter(([data]) => data?.type === "ZUPOST_OPEN_STUDIO");
         expect(outgoing.length).toBe(drafts.length === 1 && drafts[0]!.targets.length === 1 ? 1 : 0);
       } finally {
