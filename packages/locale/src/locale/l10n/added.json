@@ -23722,6 +23722,36 @@
     },
     {
       "s": "Search city archives, cross-check primary materials, and cite sources."
+    },
+    {
+      "s": "View-only"
+    },
+    {
+      "s": "Continue Together"
+    },
+    {
+      "s": "Waiting on {name} to review…"
+    },
+    {
+      "s": "Waiting on another coordinator to review…"
+    },
+    {
+      "s": "{name} · {count} active task"
+    },
+    {
+      "s": "{name} · {count} active tasks"
+    },
+    {
+      "s": "Task Thread"
+    },
+    {
+      "s": "Steer task"
+    },
+    {
+      "s": "Steered"
+    },
+    {
+      "s": "{names} are working…"
     }
   ]
 }
