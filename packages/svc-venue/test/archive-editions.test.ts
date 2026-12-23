@@ -23,7 +23,7 @@ import {
 import { describe, expect, test, vi } from "vitest";
 import { fold, visible } from "../../../market/archive/src/fold.ts";
 import { resolveBlockId } from "../../../market/archive/src/routes.ts";
-import { selectRecords } from "../src/archive-editions.ts";
+import { selectRecords, sha256Hex } from "../src/archive-editions.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "../src/index.ts";
 import { boardFixture, setupHarness } from "./board-fixture.ts";
 
@@ -339,6 +339,74 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     await h.engine.settled();
     const french = h.listCityRecords(DeckArticles.type).filter((r) => r.body.lang === "fr");
     expect(french.at(-1)?.body.title).toBe("[fr] The original");
+  });
+
+  test("puts a city original back where its own machine translation covered it", async () => {
+    const translateCalls: string[] = [];
+    let modelDown = true;
+    const h = await setupHarness({
+      translateCalls,
+      onTranslate: () => {
+        if (modelDown) throw new Error("model down");
+      },
+    });
+    const work = "red-light";
+    const slot = sha256Hex(`work:${work}`).slice(0, 32);
+    const publish = async (key: string, lang: string, title: string, agent: readonly { name: string; roleName: string }[] = []) => {
+      const bytes = utf8(
+        JSON.stringify({ lang, title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      const stat = await h.root.cities.put(DeckArticles.type, key, {
+        kind: "recap",
+        work,
+        title,
+        lang,
+        file: blob.cid.toString(),
+        size: bytes.byteLength,
+        blob: blob.ref,
+        ...(agent.length > 0 ? { agent: agent.map((a) => ({ ...a, operator: { type: "Organization", did: h.cityDid } })) } : {}),
+      });
+      expect(stat).toBe("ok");
+      return blob;
+    };
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const at = (key: string) => h.listCityRecords(DeckArticles.type).find((r) => r.key === key)?.body;
+    const machine = [{ name: "Archive", roleName: "Translation" }];
+    const originals = [
+      await publish(`${work}:zh-Hans`, "zh-Hans", "红光的剂量边界"),
+      await publish(`${work}:en`, "en", "Dosing red light"),
+    ];
+    const covers = [
+      await publish(`${slot}:en`, "en", "Delivering red light", machine),
+      await publish(`${slot}:zh-Hans`, "zh-Hans", "將紅光劑量精準投遞到關節", machine),
+    ];
+    for (const blob of [...covers, ...originals]) await blob.upload();
+    await settle();
+    modelDown = false;
+    translateCalls.length = 0;
+    await h.deliver(h.coordinator, Marks.type, `${h.cityDid}~first`, { to: "open" });
+    await settle();
+
+    expect(at(`${slot}:zh-Hans`)).toEqual(at(`${work}:zh-Hans`));
+    expect(at(`${slot}:en`)).toEqual(at(`${work}:en`));
+    expect(at(`${work}:zh-Hans`)?.title).toBe("红光的剂量边界");
+    expect(translateCalls).not.toContain("zh-Hans");
+    expect(translateCalls).not.toContain("en");
+    expect(at(`${slot}:zh-Hant`)?.title).toBe("紅光的劑量邊界");
+    expect(at(`${slot}:zh-Hant`)?.agent).toMatchObject([{ roleName: "Script conversion" }]);
+    expect(at(`${slot}:fr`)?.title).toBe("[fr] Dosing red light");
+
+    translateCalls.length = 0;
+    const before = h.listCityRecords(DeckArticles.type);
+    await h.deliver(h.coordinator, Marks.type, `${h.cityDid}~second`, { to: "open" });
+    await settle();
+    expect(translateCalls).toEqual([]);
+    expect(h.listCityRecords(DeckArticles.type)).toEqual(before);
   });
 
   test("converts scripts first, then repairs wrong-language editions, then fills missing ones", async () => {
