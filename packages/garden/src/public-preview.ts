@@ -12,6 +12,9 @@ import {
   detectArticleLang,
   EVENT_SPAN_MS,
   eventSlug,
+  FEED_POST_TYPE,
+  type FeedPostBody,
+  FeedPosts,
   fileCid,
   formatEventTime,
   GARDEN_REVOKE_TYPE,
@@ -22,6 +25,7 @@ import {
   inspectGardenSiteRoutes,
   isCreatorDid,
   isPublicOriginalArticleCandidate,
+  isValidFeedPostKey,
   type Manuscript,
   Materials,
   normalizeArticleLang,
@@ -54,6 +58,7 @@ import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug, resolveRecordSlug, titleSlug } from "@pol/contract/routes";
 import type { PersonStore, Storage } from "@pol/host";
 import { Cid, type CityState, decode, type Header, heldAt, INVITE_TYPE, type OfficeTerm, ROLE_TYPE, toHex, type ValueMap } from "@pol/zu";
+import { feedRoutePreview, feedSitemapEntries, type IndexedFeedPost } from "./feed-seo.ts";
 import {
   BCP47_LANG,
   type BreadcrumbItem,
@@ -158,6 +163,7 @@ export function isPublicPreviewRecordType(type: string): boolean {
     type === "v02/link" ||
     type === "city/role" ||
     type === "city/invite" ||
+    type === FEED_POST_TYPE ||
     type === CITY_CARD_TYPE ||
     type.startsWith("seat/")
   );
@@ -200,6 +206,7 @@ export interface PublicIndex {
   readonly blockCodes: ReadonlyMap<string, string>;
   readonly plazaWorks: readonly { readonly id: string; readonly blockId: string; readonly item: ArchiveMaterialItem }[];
   readonly plazaWorkCodes: ReadonlyMap<string, string>;
+  readonly feedPosts?: readonly IndexedFeedPost[];
   readonly materials: readonly ArchiveMaterialItem[];
   readonly eventByRef: ReadonlyMap<string, Happening>;
   readonly blockByItemId: ReadonlyMap<string, BlockEntry>;
@@ -466,6 +473,7 @@ export interface PublicIndexIncrementalCache {
   unit: ReturnType<typeof archiveMaterialsUnit>;
   state: ReturnType<ReturnType<typeof archiveMaterialsUnit>["init"]>;
   sitePaths: Paths<HeldRecord>;
+  feedPaths: Paths<HeldRecord>;
   rawWorkRevisions: HeldRecord[];
   seenCids: Set<string>;
   cityLabel: string;
@@ -480,6 +488,7 @@ export function createPublicIndexCache(city: string): PublicIndexIncrementalCach
     unit,
     state: unit.init(),
     sitePaths: EMPTY_PATHS,
+    feedPaths: EMPTY_PATHS,
     rawWorkRevisions: [],
     seenCids: new Set(),
     cityLabel: "",
@@ -513,6 +522,9 @@ export function applyPublicIndexRecord(cache: PublicIndexIncrementalCache, stora
   if (isSiteRoutingRecordType(header.type)) {
     cache.sitePaths = latest(cache.sitePaths, rec, (r) => r);
   }
+  if (header.type === FEED_POST_TYPE && header.to === cache.city) {
+    cache.feedPaths = latest(cache.feedPaths, rec, (r) => r);
+  }
   if ((header.type === "arc/article" || header.type === "arc/item") && body !== undefined) {
     cache.rawWorkRevisions.push(rec);
   }
@@ -532,6 +544,7 @@ export function buildPublicIndex(
   let unit: ReturnType<typeof archiveMaterialsUnit>;
   let state: ReturnType<ReturnType<typeof archiveMaterialsUnit>["init"]>;
   let sitePaths: Paths<HeldRecord>;
+  let feedPaths: Paths<HeldRecord>;
   let rawWorkRevisions: HeldRecord[];
   let cityLabel: string;
 
@@ -539,12 +552,14 @@ export function buildPublicIndex(
     unit = inc.unit;
     state = inc.state;
     sitePaths = inc.sitePaths;
+    feedPaths = inc.feedPaths;
     rawWorkRevisions = inc.rawWorkRevisions;
     cityLabel = inc.cityLabel;
   } else {
     unit = inc?.unit ?? archiveMaterialsUnit(city, city, true);
     state = unit.init();
     sitePaths = EMPTY_PATHS;
+    feedPaths = EMPTY_PATHS;
     rawWorkRevisions = [];
     cityLabel = "";
     const seenCids = new Set<string>();
@@ -563,6 +578,9 @@ export function buildPublicIndex(
         if (isSiteRoutingRecordType(header.type)) {
           sitePaths = latest(sitePaths, rec, (r) => r);
         }
+        if (header.type === FEED_POST_TYPE && header.to === city) {
+          feedPaths = latest(feedPaths, rec, (r) => r);
+        }
         if ((header.type === "arc/article" || header.type === "arc/item") && header.body !== null && body !== undefined) {
           rawWorkRevisions.push(rec);
         }
@@ -571,6 +589,7 @@ export function buildPublicIndex(
     if (inc) {
       inc.state = state;
       inc.sitePaths = sitePaths;
+      inc.feedPaths = feedPaths;
       inc.rawWorkRevisions = rawWorkRevisions;
       inc.seenCids = seenCids;
       inc.cityLabel = cityLabel;
@@ -784,6 +803,19 @@ export function buildPublicIndex(
     hasBlob,
     workOrigins,
   });
+  const feedByKey = new Map<string, { readonly cid: string; readonly at: number; readonly body: FeedPostBody }>();
+  for (const { value } of entriesOf(feedPaths)) {
+    const at = Number(value.header.at);
+    const authorized = value.header.by === city || heldAt(terms, value.header.by, "coordinator", at);
+    if (!authorized) continue;
+    const parsed = FeedPosts.parse(value);
+    if (!parsed || !isValidFeedPostKey(parsed.key, parsed.body.event, parsed.body.lang)) continue;
+    const had = feedByKey.get(parsed.key);
+    if (!had || parsed.at > had.at || (parsed.at === had.at && compareCid(parsed.cid, had.cid) > 0)) {
+      feedByKey.set(parsed.key, { cid: parsed.cid, at: parsed.at, body: parsed.body });
+    }
+  }
+  const feedPosts: IndexedFeedPost[] = [...feedByKey.entries()].map(([key, v]) => ({ key, at: v.at, body: v.body }));
   return {
     visibleEvents,
     eventCodes,
@@ -795,6 +827,7 @@ export function buildPublicIndex(
     blockCodes,
     plazaWorks,
     plazaWorkCodes,
+    feedPosts,
     materials: archiveMaterials,
     eventByRef,
     blockByItemId,
@@ -892,7 +925,7 @@ function firstEventMaterial(index: PublicIndex, eventRef: string): readonly Arch
   return index.materials.filter((m) => m.sourceEvent === eventRef || m.eventRef === eventRef);
 }
 
-async function loadPictureByCid(cidText: string | undefined, readBlob: ReadBlobBytes): Promise<Picture | undefined> {
+export async function loadPictureByCid(cidText: string | undefined, readBlob: ReadBlobBytes): Promise<Picture | undefined> {
   if (!cidText) return undefined;
   try {
     const cid = Cid.parse(cidText);
@@ -1428,6 +1461,7 @@ export async function buildPublicSitemapEntries(
   }
 
   entries.push(...workEntries);
+  entries.push(...feedSitemapEntries(index, city));
 
   return entries;
 }
@@ -1440,7 +1474,7 @@ function decodeSegment(raw: string): string | undefined {
   }
 }
 
-function encodePreviewPath(path: string, version: string): string {
+export function encodePreviewPath(path: string, version: string): string {
   const encoded = path
     .slice(1)
     .split("/")
@@ -1491,6 +1525,10 @@ export async function publicRoutePreview(
   const cityName = city?.cityName ?? "";
   const homeCrumbName = cityName || "Home";
   const cache = options?.cache;
+
+  if (segments[0] === "feed") {
+    return feedRoutePreview(path, index, readBlob, city, options?.lang);
+  }
 
   if (segments.length === 0) {
     const orderedEvents = orderEventsForDirectory(index.visibleEvents, city?.now ?? 0).slice(0, 10);

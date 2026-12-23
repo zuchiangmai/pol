@@ -14,6 +14,7 @@ export const marketObjectModules = {
   "@pol-market/echo": () => import("@pol-market/echo"),
   "@pol-market/embassy": () => import("@pol-market/embassy"),
   "@pol-market/events": () => import("@pol-market/events"),
+  "@pol-market/feed": () => import("@pol-market/feed"),
   "@pol-market/garden": () => import("@pol-market/garden"),
   "@pol-market/health": () => import("@pol-market/health"),
   "@pol-market/health-desk": () => import("@pol-market/health-desk"),

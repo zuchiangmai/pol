@@ -238,6 +238,7 @@ export const POL_APPS: readonly string[] = [
   "echo",
   "embassy",
   "events",
+  "feed",
   "garden",
   "health",
   "health-desk",

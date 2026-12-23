@@ -1,6 +1,7 @@
 import { compileManuscript, eventSlug, type Happening, type Manuscript, publicationBody } from "@pol/app-kit/kinds";
 import type { AgentMapPage, FeedAuthor, FeedDocument, FeedItem } from "@pol/city-head/head";
 import { recordSlug } from "@pol/contract/routes";
+import { feedAgentPages, feedLlmsLines, feedPostToFeedItem, feedRowsOf } from "./feed-seo.ts";
 import {
   type BlockEntry,
   eventEndOf,
@@ -119,6 +120,7 @@ export async function buildCityLlmsTxt(
     ...(base ? [`- [Website](${base}/): Canonical web home${namedCity ? ` for ${namedCity}` : ""}`] : []),
     `- [Home](${base}/index.md)${city.cityTagline ? `: ${cleanLine(city.cityTagline, 200)}` : ""}`,
     `- [Events](${base}/events.md): Public events and gatherings`,
+    `- [Feed](${base}/feed.md): Short factual posts from ended public events`,
     `- [Archive](${base}/archive.md): Published recaps, articles, and event archives`,
     `- [Full Corpus](${base}/llms-full.txt): Expanded Markdown corpus of latest published works`,
     `- [Atom Feed](${base}/feed.xml): Latest public works and events`,
@@ -137,6 +139,7 @@ export async function buildCityLlmsTxt(
   }
 
   const events = orderEventsForDirectory(index.visibleEvents, city.now).slice(0, MAX_LLMS_EVENTS_ITEMS);
+  lines.push(...feedLlmsLines(index, city));
   if (events.length > 0) {
     lines.push("", "## Events");
     for (const ev of events) {
@@ -358,6 +361,9 @@ export async function buildCityFeedDocument(
     const item = eventToFeedItem(ev, index, site, city);
     if (item) ranked.push(item);
   }
+  for (const post of feedRowsOf(index, city)) {
+    ranked.push({ atMs: post.at, item: feedPostToFeedItem(post, site) });
+  }
   ranked.sort((a, b) => b.atMs - a.atMs || a.item.id.localeCompare(b.item.id));
   const items = ranked.slice(0, MAX_FEED_ITEMS).map((r) => r.item);
   const title = cleanLine(city.cityName, 120) || "Polis";
@@ -415,6 +421,8 @@ export async function buildPublicAgentPages(
       actions: [],
     },
   ];
+
+  pages.push(...feedAgentPages(index, city, Math.max(0, MAX_AGENT_PAGES_ITEMS - pages.length)));
 
   const works = await collectIndexedWorks(index, readBlob, cache, undefined, { city });
   for (const w of works) {
