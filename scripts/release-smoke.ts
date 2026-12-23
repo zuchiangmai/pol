@@ -72,6 +72,41 @@ async function pollStatusWithin(url: string, status: number, waitMs: number): Pr
   }
 }
 
+function isStaticShellFallback(html: string): boolean {
+  return html.includes("<title>Polis</title>") && !html.includes('property="og:type"');
+}
+
+async function pollPageSettled(url: string, waitMs: number): Promise<{ readonly res: Response; readonly html: string }> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const res = await getSettled(url);
+    if (res.status !== 200) return { res, html: "" };
+    const html = await res.text();
+    if (!isStaticShellFallback(html) || Date.now() >= until) return { res, html };
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+async function pollMissingPage(url: string, waitMs: number): Promise<Response> {
+  const until = Date.now() + waitMs;
+  let gatewayErrors = 0;
+  for (;;) {
+    const res = await get(url);
+    if (res.status === 404) return res;
+    if (res.status === 200) {
+      const body = await res.text();
+      if (!isStaticShellFallback(body) || Date.now() >= until) return res;
+      await new Promise((r) => setTimeout(r, 250));
+      continue;
+    }
+    if (TRANSIENT_GATEWAY_STATUSES.has(res.status) && ++gatewayErrors < 3 && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 250));
+      continue;
+    }
+    return res;
+  }
+}
+
 function cacheControl(res: Response): string {
   return (res.headers.get("cache-control") ?? "").toLowerCase();
 }
@@ -97,27 +132,14 @@ async function makeIdentity(file: string): Promise<void> {
 
 async function checkPage(origin: string, headers: boolean): Promise<void> {
   const missing = `${origin}/@smoke-check`;
-  let missingGatewayErrors = 0;
-  const [page, , , sw, precache] = await Promise.all([
+  const [page, , missingRes, sw, precache] = await Promise.all([
     expectStatus(`${origin}/`, 200),
     expectStatus(`${origin}/settings`, 200),
-    waitFor(
-      `${missing}: expected 404 after the static fallback`,
-      async () => {
-        const res = await get(missing);
-        if (res.status === 404) return true;
-        if (res.status === 200) {
-          const body = await res.text();
-          if (body.includes("<title>Polis</title>") && !body.includes('property="og:type"')) return false;
-        }
-        if (TRANSIENT_GATEWAY_STATUSES.has(res.status) && ++missingGatewayErrors < 3) return false;
-        return fail(`${missing}: ${res.status}, expected 404`);
-      },
-      HEAD_FILES_WAIT_MS,
-    ),
+    pollMissingPage(missing, HEAD_FILES_WAIT_MS),
     expectStatus(`${origin}/sw.js`, 200),
     expectStatus(`${origin}/precache.json`, 200),
   ]);
+  assertStatus(missing, missingRes, 404);
   const [html, files] = await Promise.all([page.text(), precache.json() as Promise<unknown>]);
   if (!/<script/i.test(html)) fail(`${origin}/: no <script> in the page`);
   ok("page 200");
@@ -148,21 +170,21 @@ const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", "
 async function checkHead(origin: string): Promise<void> {
   const robotsPromise = pollStatusWithin(`${origin}/robots.txt`, 200, HEAD_FILES_WAIT_MS);
   const sitemapPromise = pollStatusWithin(`${origin}/sitemap.xml`, 200, HEAD_FILES_WAIT_MS);
-  const [cardRes, homeRes, otherRes, missingRes, logo, publicSw] = await Promise.all([
+  const [cardRes, homePage, otherPage, missingRes, logo, publicSw] = await Promise.all([
     getSettled(`${origin}/.well-known/pol-city`),
-    getSettled(`${origin}/`),
-    getSettled(`${origin}/settings`),
-    getSettled(`${origin}/@smoke-check`),
+    pollPageSettled(`${origin}/`, HEAD_FILES_WAIT_MS),
+    pollPageSettled(`${origin}/settings`, HEAD_FILES_WAIT_MS),
+    pollMissingPage(`${origin}/@smoke-check`, HEAD_FILES_WAIT_MS),
     get(`${origin}/.well-known/pol-head/logo`),
     origin.startsWith("https://") ? getSettled(`${origin}/sw.js`) : Promise.resolve(undefined),
   ]);
+  const { res: homeRes, html: home } = homePage;
+  const { res: otherRes, html: other } = otherPage;
   assertStatus(`${origin}/.well-known/pol-city`, cardRes, 200);
   assertStatus(`${origin}/`, homeRes, 200);
   assertStatus(`${origin}/settings`, otherRes, 200);
-  const [card, home, other, picture] = await Promise.all([
+  const [card, picture] = await Promise.all([
     cardRes.json() as Promise<{ name?: unknown; tagline?: unknown; listed?: unknown }>,
-    homeRes.text(),
-    otherRes.text(),
     logo.status === 200 ? logo.arrayBuffer().then((buf) => new Uint8Array(buf)) : Promise.resolve(undefined),
   ]);
   const name = typeof card.name === "string" ? card.name : "";

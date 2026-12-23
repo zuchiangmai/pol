@@ -246,6 +246,64 @@ test("head retries transient 502 responses up to 3 attempts and fails when 502 p
   expect(failed.out).toContain("502, expected 200");
 }, 30_000);
 
+test("head waits for cold static fallbacks on /, /settings, and /@smoke-check before validating the rendered head", async () => {
+  const origin = await host({ name: "测试城" }, false);
+  const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
+  let coldHome = 2;
+  let coldSettings = 2;
+  let coldMissing = 2;
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/" && coldHome > 0) {
+      coldHome -= 1;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(PAGE.replace("<title>城</title>", "<title>Polis</title>"));
+      return;
+    }
+    if (path === "/settings" && coldSettings > 0) {
+      coldSettings -= 1;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(PAGE.replace("<title>城</title>", "<title>Polis</title>"));
+      return;
+    }
+    if (path === "/@smoke-check" && coldMissing > 0) {
+      coldMissing -= 1;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(PAGE.replace("<title>城</title>", "<title>Polis</title>"));
+      return;
+    }
+    ready?.(req, res);
+  });
+  const { code, out } = await smoke(origin);
+  expect(coldHome).toBe(0);
+  expect(coldSettings).toBe(0);
+  expect(coldMissing).toBe(0);
+  expect(out).toContain(`ok   the page's head is the city's card: "测试城"`);
+  expect(code).toBe(0);
+}, 30_000);
+
+test("head fails immediately when a rendered page with og:type carries the fallback title Polis for another city", async () => {
+  const origin = await host({ name: "测试城" }, false);
+  const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
+  let probes = 0;
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/") {
+      probes += 1;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(fillPage(PAGE, headOf({ name: "Polis" }, { site: origin, path, logo: undefined, noindex: false })));
+      return;
+    }
+    ready?.(req, res);
+  });
+  const { code, out } = await smoke(origin);
+  expect(probes).toBe(1);
+  expect(code).not.toBe(0);
+  expect(out).toContain('the title is "Polis", not "测试城"');
+}, 30_000);
+
 test("verifyWorkerCacheHeader accepts no-cache/no-store and rejects Cloudflare max-age=14400 rewrites", () => {
   expect(() => verifyWorkerCacheHeader("/sw.js", "no-cache, no-store, must-revalidate")).not.toThrow();
   expect(() => verifyWorkerCacheHeader("/sw.js", "no-store")).not.toThrow();
