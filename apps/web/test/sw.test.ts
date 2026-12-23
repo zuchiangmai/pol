@@ -1401,9 +1401,12 @@ function city() {
     };
     const stamp = (files: string[]) => Object.fromEntries(files.map((path) => [path, eventHash(path)]));
     const html = `<main id="app"></main><script type="application/json" id="boot-assets">${JSON.stringify({ release })}</script>`;
+    let updates = 0;
     const publish = (keepPrevious = false) => {
       if (!keepPrevious) network.clear();
-      network.set("/", new Response(html, { headers: { "Content-Type": "text/html" } }));
+      for (const path of ["/", "/health", "/health/", "/health/more", "/@alice"]) {
+        network.set(path, new Response(html, { headers: { "Content-Type": "text/html" } }));
+      }
       for (const path of [...core, ...Object.values(modules).flat()]) {
         network.set(path, path.endsWith(".css") ? new Response(path, { headers: { "Content-Type": "text/css" } }) : bootJs(path));
       }
@@ -1427,6 +1430,11 @@ function city() {
       __POL_MODULES__: modules,
       __POL_LAZY__: [manage],
       location: { origin },
+      registration: {
+        update: async () => {
+          updates += 1;
+        },
+      },
       clients: { claim: async () => {}, matchAll: async () => Array.from(tabs, (id) => ({ id })) },
       skipWaiting: async () => {
         active = release;
@@ -1447,19 +1455,28 @@ function city() {
       listeners.get(name)?.({ ...args, waitUntil: (p: Promise<unknown>) => waits.push(p) });
       await Promise.all(waits);
     };
-    const message = async (type: string, ids = eventIds, rev = release) => {
+    const message = async (type: string, ids: string[] | undefined = eventIds, rev = release) => {
       let answer: { ok: boolean } | undefined;
       await dispatch("message", {
-        data: { type: `pol:${type}`, release: rev, ids },
+        data: { type: `pol:${type}`, release: rev, ...(ids ? { ids } : {}) },
         source: { id: `tab-${rev}` },
         ports: [{ postMessage: (data: { ok: boolean }) => (answer = data) }],
       });
       return answer?.ok;
     };
-    const load = async (path: string, navigate = false) => {
+    const load = async (path: string, navigate: boolean | { cache?: RequestCache; isReloadNavigation?: boolean } = false) => {
       let result: Promise<Response> | undefined;
+      const navOpts = typeof navigate === "object" ? navigate : undefined;
       await dispatch("fetch", {
-        request: navigate ? { method: "GET", url: origin + path, mode: "navigate" } : new LocalRequest(path),
+        request: navigate
+          ? {
+              method: "GET",
+              url: origin + path,
+              mode: "navigate",
+              cache: navOpts?.cache ?? "default",
+              ...(navOpts?.isReloadNavigation !== undefined ? { isReloadNavigation: navOpts.isReloadNavigation } : {}),
+            }
+          : new LocalRequest(path),
         respondWith: (response: Promise<Response>) => (result = response),
       });
       return (await result)?.text();
@@ -1483,6 +1500,7 @@ function city() {
       load,
       navigate: () => load("/events/id", true),
       message,
+      updates: () => updates,
     };
   }
   return { version, network, stored, tabs, fetched, legacy, active: () => active, peak: () => peak };
@@ -1768,4 +1786,67 @@ test("an unprepared plugin cannot roll a confirmed page back to a release withou
   expect(await b.navigate()).toBe(b.html);
   expect(await b.message("failed", eventIds)).toBe(true);
   expect(await b.navigate()).toBe(a.html);
+});
+
+test("browser reload and /health or /@handle routes serve a newly deployed release immediately without overwriting cached '/' before pol:ready", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+
+  const b = c.version("b");
+  b.publish(true);
+  c.fetched.length = 0;
+
+  expect(await a.navigate()).toBe(a.html);
+  expect(c.fetched).toEqual([]);
+
+  expect(await a.load("/", { cache: "no-cache" })).toBe(b.html);
+  expect(a.updates()).toBe(1);
+  expect(await c.stored.get("/")?.clone().text()).toBe(a.html);
+
+  expect(await a.load("/", { isReloadNavigation: true })).toBe(b.html);
+  expect(a.updates()).toBe(2);
+
+  for (const livePath of ["/health", "/health/", "/health/more", "/@alice"]) {
+    expect(await a.load(livePath, true)).toBe(b.html);
+  }
+  expect(await c.stored.get("/")?.clone().text()).toBe(a.html);
+
+  await b.install();
+  expect(await b.load("/health/", true)).toBe(b.html);
+  expect(await b.load("/health/", true)).toBe(a.html);
+  expect(await b.load("/", { cache: "no-cache" })).toBe(b.html);
+  expect(await b.message("ready")).toBe(true);
+  expect(await c.stored.get("/")?.clone().text()).toBe(b.html);
+  expect(await b.load("/health/", true)).toBe(b.html);
+});
+
+test("pol:failed records a broken live release even before its worker stages it and blocks reload and /health from serving it again", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+
+  const b = c.version("b");
+  b.publish(true);
+
+  expect(await a.load("/", { cache: "no-cache" })).toBe(b.html);
+  expect(await a.message("failed", undefined, "b")).toBe(true);
+  expect(await a.load("/", { cache: "no-cache" })).toBe(a.html);
+  expect(await a.load("/health/", true)).toBe(a.html);
+
+  await b.install();
+  expect(await b.navigate()).toBe(a.html);
+  expect(await b.load("/", { cache: "no-cache" })).toBe(a.html);
+  expect(await b.load("/health/", true)).toBe(a.html);
+
+  const next = c.version("c");
+  next.publish(true);
+  expect(await b.load("/", { cache: "no-cache" })).toBe(next.html);
+  await next.install();
+  expect(await next.message("ready")).toBe(true);
+  expect(await next.navigate()).toBe(next.html);
 });
