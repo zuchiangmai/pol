@@ -1,3 +1,4 @@
+import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -219,9 +220,9 @@ const projectId = "a".repeat(24);
 const otherId = "b".repeat(24);
 
 async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueMap>, current = projectId, assistant = bot) {
-  const empty = { title: "", id: "", brief: "", jobs: [], excluded: [], examples: [], ignored: [], rules: [] };
+  const empty = { title: "", id: "", brief: "", jobs: [] as string[] };
   const areas = [empty, { ...empty, id: projectId, title: "Course", jobs }, { ...empty, id: otherId, title: "Other" }];
-  let saved = JSON.stringify({ book: { areas, current, enabled: true, revision: "c".repeat(32) }, evidence: [] });
+  const savedBook = { areas, current, revision: "c".repeat(32) };
   const recent = Array.from({ length: 50 }, (_, i) => ({
     job: `newer-${i}`,
     owner,
@@ -238,7 +239,7 @@ async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueM
   const device = start(demos, {
     city: "did:zu:city",
     me: owner,
-    roles: ["coordinator"],
+    roles: [],
     services: {
       agent: async (method, args) => {
         if (method === "state") return { key: "ok" };
@@ -256,11 +257,6 @@ async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueM
           return { revision: "1".repeat(32), state: JSON.stringify({ bots: [profile], main: assistant, groups: {} }), conflict: false };
         }
         if (method === "start") return { job: "fresh-lesson", owner, bot: assistant, state: "done" };
-        if (method === "study-read" || method === "study-save") {
-          if (args.bot !== assistant) return { revision: "", state: "", pending: false, conflict: false, learned: "[]" };
-          if (method === "study-save") saved = String(args.state);
-          return { revision: "1", state: saved, pending: false, conflict: false, learned: "[]" };
-        }
         if (method === "list") return { jobs: recent.slice(0, Number(args.limit)) };
         if (method === "get") {
           const id = String(args.job);
@@ -272,6 +268,15 @@ async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueM
     },
   });
   onTestFinished(() => device.dispose());
+  const learningKey = "learning." + hashCommandInput({ city: "did:zu:city", owner, bot: assistant });
+  await device.ctx.data.write("demos/bots", learningKey, {
+    kind: "learning",
+    bot: assistant,
+    state: JSON.stringify(savedBook),
+  });
+  device.as("", []);
+  await device.settle();
+  device.as(owner, ["coordinator"]);
   const model = device.model<DemosModel>("demos");
   const view = () => model.sources.state.getSnapshot();
   async function select(id: string) {
@@ -281,11 +286,9 @@ async function freshDevice(jobs: string[], read: (job: string) => Promise<ValueM
   }
   await vi.waitFor(() => expect(view().learning?.current).toBe(current));
   async function addRemoteJob(job: string) {
-    jobs.push(job);
-    saved = JSON.stringify({ book: { areas, current, enabled: true, revision: "d".repeat(32) }, evidence: [] });
     const revision = view().learning?.revision;
     if (!revision || !model.learning) throw new Error("Missing project");
-    await model.learning({ bot: assistant, revision, type: "refresh" });
+    await model.learning({ bot: assistant, revision, type: "link", job });
   }
   return { model, view, device, select, addRemoteJob };
 }

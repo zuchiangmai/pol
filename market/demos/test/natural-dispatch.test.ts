@@ -65,11 +65,11 @@ async function setup() {
   return { commands, device, turns, listApps, apps, invoke };
 }
 
-test("a natural delegation on start and say keeps the selected app on Pol only and expires after each turn", async () => {
+test("explicit delegation on start and say keeps the selected app on Pol only and expires after each turn", async () => {
   const { commands, turns, invoke } = await setup();
-  expect((await commands.dispatch.run({ bot: "pol", ask, selectedApps: ["events"] })).ok).toBe(true);
+  expect((await commands.dispatch.run({ bot: "pol", ask, collaborators: [reader.id], selectedApps: ["events"] })).ok).toBe(true);
   const text = "Ask Review Bot to check the event description";
-  expect((await commands.steer.run({ job: chat.job, text, selectedApps: ["events"] })).ok).toBe(true);
+  expect((await commands.steer.run({ job: chat.job, text, collaborators: [reviewer.id], selectedApps: ["events"] })).ok).toBe(true);
   expect((await commands.steer.run({ job: chat.job, text: "他们回复了吗？" })).ok).toBe(true);
   expect(turns()).toMatchObject([
     { call: "start", input: { ask, bot: "pol", plugins: ["events"], selectedApps: ["events"] } },
@@ -90,18 +90,18 @@ test("explicit selections keep their order and override natural text without add
   expect(turns().map(({ input }) => JSON.parse(String(input.collaborators)))).toEqual([[reviewer, reader], [reviewer]]);
 });
 
-test("a mixed self or unknown addressee stays in the original chat without partial delegation", async () => {
+test("a mixed self or unknown addressee is rejected without partial delegation", async () => {
   const { commands, turns } = await setup();
-  expect((await commands.dispatch.run({ bot: "pol", ask: "请让阅读助手和 Pol 一起检查报名表" })).ok).toBe(true);
-  expect((await commands.steer.run({ job: chat.job, text: "请让阅读助手和陌生助手一起检查报名表" })).ok).toBe(true);
-  expect(turns().map(({ input }) => input.collaborators)).toEqual([undefined, undefined]);
+  expect((await commands.dispatch.run({ bot: "pol", ask: "Check the form", collaborators: [reader.id, "pol"] })).ok).toBe(false);
+  expect((await commands.steer.run({ job: chat.job, text: "Check the form", collaborators: [reader.id, "unknown"] })).ok).toBe(false);
+  expect(turns()).toEqual([]);
 });
 
 test("a collaborator's connected app cannot extend Pol's access on start or say", async () => {
   const { commands, turns } = await setup();
-  expect((await commands.dispatch.run({ bot: "pol", ask, selectedApps: ["spaces"] })).ok).toBe(false);
+  expect((await commands.dispatch.run({ bot: "pol", ask, collaborators: [reader.id], selectedApps: ["spaces"] })).ok).toBe(false);
   expect((await commands.dispatch.run({ bot: "pol", ask: "Hello" })).ok).toBe(true);
-  expect((await commands.steer.run({ job: chat.job, text: ask, selectedApps: ["spaces"] })).ok).toBe(false);
+  expect((await commands.steer.run({ job: chat.job, text: ask, collaborators: [reader.id], selectedApps: ["spaces"] })).ok).toBe(false);
   expect(turns().map(({ input }) => input.ask)).toEqual(["Hello"]);
 });
 
@@ -111,11 +111,11 @@ test("switching owners during the app lookup prevents the original start from le
     device.as(other, ["coordinator"]);
     return apps;
   });
-  expect((await commands.dispatch.run({ bot: "pol", ask, selectedApps: ["events"] })).ok).toBe(false);
+  expect((await commands.dispatch.run({ bot: "pol", ask, collaborators: [reader.id], selectedApps: ["events"] })).ok).toBe(false);
   expect(turns()).toEqual([]);
 });
 
-test("losing coordinator access during the app lookup cancels a natural follow-up", async () => {
+test("losing coordinator access during the app lookup cancels a follow-up", async () => {
   const { device, commands, turns, listApps, apps } = await setup();
   expect((await commands.dispatch.run({ bot: "pol", ask: "Hello" })).ok).toBe(true);
   listApps.mockImplementationOnce(async () => {
@@ -123,6 +123,6 @@ test("losing coordinator access during the app lookup cancels a natural follow-u
     device.as(owner, []);
     return apps;
   });
-  expect((await commands.steer.run({ job: chat.job, text: ask, selectedApps: ["events"] })).ok).toBe(false);
+  expect((await commands.steer.run({ job: chat.job, text: ask, collaborators: [reader.id], selectedApps: ["events"] })).ok).toBe(false);
   expect(turns().map(({ call }) => call)).toEqual(["start"]);
 });

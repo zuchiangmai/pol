@@ -23752,6 +23752,45 @@
     },
     {
       "s": "{names} are working…"
+    },
+    {
+      "s": "Always for Assistant"
+    },
+    {
+      "s": "Always in Room"
+    },
+    {
+      "s": "Revert"
+    },
+    {
+      "s": "Draft text"
+    },
+    {
+      "s": "Discard"
+    },
+    {
+      "s": "Revised Draft"
+    },
+    {
+      "s": "Secret"
+    },
+    {
+      "s": "API Key"
+    },
+    {
+      "s": "Environment Secret"
+    },
+    {
+      "s": "Enter a valid secret."
+    },
+    {
+      "s": "Couldn’t save secret. Try again."
+    },
+    {
+      "s": "Saving…"
+    },
+    {
+      "s": "Save Secret"
     }
   ]
 }

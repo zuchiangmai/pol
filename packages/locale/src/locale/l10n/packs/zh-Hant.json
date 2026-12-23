@@ -10042,7 +10042,20 @@
   "02p5lr7m7i7": "任務線程",
   "06irph9ij2b": "補充指示",
   "1nlwt2vowzp": "已插話",
-  "1tct79y7bzu": "{names} 處理中…"
+  "1tct79y7bzu": "{names} 處理中…",
+  "06wf5nwkgv7": "此助手始終允許",
+  "0grp70jnheq": "此討論組始終允許",
+  "0ycqyogyy3s": "還原",
+  "10qk6o7g9o8": "草稿正文",
+  "0f16f8ceiio": "放棄",
+  "03orwn5wiiv": "修訂草稿",
+  "1tj63yfiriw": "密鑰",
+  "1sol7fgwzd8": "API 密鑰",
+  "07y4tk92bl7": "環境密鑰",
+  "048aj507qmu": "請輸入有效的密鑰。",
+  "1tig2u2vrrw": "無法保存密鑰，請重試。",
+  "19gybtkafs4": "正在保存…",
+  "1j6inqs2yr2": "保存密鑰"
  },
  "pol-identity": {
   "0000cc15qdv": "你已登錄的其他設備照常可以用。",

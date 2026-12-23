@@ -55,13 +55,13 @@ import {
   postArticleMetaOf,
   previewDeliverable,
 } from "./model.ts";
-import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
+import { type DemosOutboxMeta, reviewWrite, submitDeviceWrite, writeConflict } from "./outbox-sync.ts";
 import { articleBlocks, imageDimensions, type Publication, prepareFigures, publicationFor, type SlideSource } from "./publication.ts";
 import { savedTimeoutDraft } from "./recovery.ts";
-import { HISTORY_VERSION } from "./storage.ts";
+import { HISTORY_VERSION, LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
 import { actionReceiptKey, Receipts, receiptKeyOf } from "./units.ts";
 
-export { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
+export { LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
 
 function serializeLocalReceipt(receipt: DemosReceipt, cityDid: string): ValueMap {
   return {
@@ -85,7 +85,7 @@ function serializeLocalReceipt(receipt: DemosReceipt, cityDid: string): ValueMap
 }
 
 export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosReceipt | undefined {
-  if (key.startsWith("operation.")) return undefined;
+  if (key.startsWith("operation.") || typeof value.requestId === "string") return undefined;
   const recKey = typeof value.key === "string" && value.key.trim() ? value.key.trim() : key;
   const job = typeof value.job === "string" ? value.job.trim() : "";
   const deliverableId = typeof value.deliverableId === "string" ? value.deliverableId.trim() : "";
@@ -1005,6 +1005,7 @@ function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
 export async function adoptDeliverable(input: {
   readonly store: AppServices["store"];
   readonly data: AppServices["data"];
+  readonly outbox?: import("@pol/app-kit").ReliableOutbox<DemosOutboxMeta> | undefined;
   readonly files?: AppServices["files"];
   readonly city: CityView;
   readonly now: number;
@@ -1150,8 +1151,11 @@ export async function adoptDeliverable(input: {
     ok: true,
     data: { adopted: true, job: task.job, deliverableId: deliverable.id, target, keys, receiptKey },
   });
-  return runDeviceWrite<AdoptResult>({
+  return submitDeviceWrite<AdoptResult>({
     data,
+    outbox: input.outbox,
+    cityDid,
+    me,
     now: input.now,
     identity: {
       cityDid,

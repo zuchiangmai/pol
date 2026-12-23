@@ -1,22 +1,8 @@
-import { Unsent } from "@pol/ui-kit/unsent";
-import { type KeyboardEvent, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { LearningChange, LearningView, StudyProject } from "../learning-types.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { DemosFace, DemosTranslator } from "./shared.ts";
 import "./learning-panel.css";
-
-export function useDraftReview(view: LearningView | undefined, change: DemosFace["learning"], subscribe: DemosFace["onDraftReview"]) {
-  const review = view?.enabled && view.sources.some((source) => source.included && source.available);
-  const active = change && view ? JSON.stringify([view.bot, view.current, review]) : undefined;
-  const refresh = useEffectEvent((entering: boolean) => {
-    if (!active || !view || (entering && !review)) return;
-    return change?.({ type: "refresh", bot: view.bot, revision: view.revision });
-  });
-  useEffect(() => {
-    if (!active) return;
-    return subscribe?.(refresh);
-  }, [active, subscribe]);
-}
 
 interface ProjectMenuProps {
   readonly view: LearningView | undefined;
@@ -239,7 +225,6 @@ export function ProjectMenu({ view, select, change, disabled, close, t, children
         )}
         <button type="button" ref={createButton} className="dm-popover-item" disabled={disabled} onClick={() => setEditing("new")}>
           {t("New Project")}
-          <Unsent pending={!!view.unsent} />
         </button>
       </div>
       {children}

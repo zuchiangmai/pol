@@ -13,6 +13,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import {
   applySurface,
+  GeneratedActions,
   GeneratedAgenda,
   GeneratedCard,
   GeneratedDateRange,
@@ -26,6 +27,7 @@ import {
   GeneratedSchedule,
   GeneratedSurface,
   POL_CATALOG,
+  SecretControl,
   scheduleZone,
   validAgenda,
 } from "@pol/ui-kit/generative";
@@ -34,6 +36,7 @@ import { TagInput } from "@pol/ui-kit/tag-input";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { hasPrefilledSecretValue, isSecretPluginAction } from "../bus.ts";
 import type { CardForm } from "../interaction-loop.ts";
 import {
   type DemosDeliverable,
@@ -139,6 +142,47 @@ function sameSignup(previous: Lookup, next: Lookup) {
     previous.end === next.end
   );
 }
+const SECRET_EXCLUDED_FIELDS = new Set(["key", "value", "values", "secret", "token", "apiKey", "password", "passphrase", "credential"]);
+
+function buildSecretActionArgs(
+  act: DemosPluginActionItem,
+  nonSecretArgs: Record<string, unknown>,
+  secret: string,
+): Record<string, unknown> {
+  if (act.app === "box-env") {
+    const name =
+      typeof nonSecretArgs.name === "string" && nonSecretArgs.name.trim()
+        ? nonSecretArgs.name.trim()
+        : typeof nonSecretArgs.env === "string" && nonSecretArgs.env.trim()
+          ? nonSecretArgs.env.trim()
+          : "";
+    return { ...nonSecretArgs, ...(name ? { name } : {}), value: secret };
+  }
+  if (act.app === "embassy" && act.command === "setKey") {
+    return { ...nonSecretArgs, value: secret };
+  }
+  if (act.app === "embassy" && (act.command === "setAppKeys" || act.command === "setProviderCredentials")) {
+    const fieldName =
+      typeof nonSecretArgs.field === "string" && nonSecretArgs.field.trim()
+        ? nonSecretArgs.field.trim()
+        : act.command === "setAppKeys" && nonSecretArgs.platform === "farcaster"
+          ? "apiKey"
+          : "key";
+    const cleaned = Object.fromEntries(Object.entries(nonSecretArgs).filter(([k]) => k !== "field"));
+    return { ...cleaned, values: { [fieldName]: secret } };
+  }
+  return { ...nonSecretArgs, key: secret };
+}
+
+function secretFieldLabel(act: DemosPluginActionItem, args: Record<string, unknown>, t: DemosTranslator): string {
+  if (act.app === "box-env") {
+    const name = typeof args.name === "string" && args.name.trim() ? args.name.trim() : "";
+    return name ? `${t("Secret")} (${name})` : t("Secret");
+  }
+  if (act.app === "echo" || act.app === "embassy") return t("API Key");
+  return t("Secret");
+}
+
 function actionForm(
   act: DemosPluginActionItem,
   plugin: AppCommandSummary | undefined,
@@ -146,6 +190,7 @@ function actionForm(
   file: GeneratedFile | undefined,
   lookup: Lookup | undefined,
 ) {
+  const secretAction = isSecretPluginAction(act.app, act.command);
   const schema = plugin?.commands[act.command]?.args;
   const properties = schema?.fields ?? {};
   const declaration = readInteraction(schema);
@@ -153,6 +198,9 @@ function actionForm(
   const attachment = Object.entries(hintsByKey ?? {}).find(([, v]) => v.control === "file");
   const formHint = Object.entries(hintsByKey ?? {}).find(([, v]) => v.control === "form");
   const hidden = new Set<string>();
+  if (secretAction) {
+    for (const key of SECRET_EXCLUDED_FIELDS) hidden.add(key);
+  }
   if (attachment) {
     for (const key of [attachment[1].typeField, attachment[1].nameField]) if (key) hidden.add(key);
   }
@@ -288,10 +336,13 @@ function actionForm(
     });
   const blocked =
     (eventEdit && Object.keys(values).some((key) => !Object.hasOwn(properties, key))) ||
-    requiresSecretInput(act.app, act.command) ||
+    (!secretAction && requiresSecretInput(act.app, act.command)) ||
+    (secretAction && (hasPrivateValue(act.args) || hasPrefilledSecretValue(act.args))) ||
     hasPrivateValue(act.choices) ||
-    [...Object.keys(values), ...required].some((key) => !isActionField(key)) ||
-    hasPrivateValue(values);
+    [...Object.keys(values), ...required]
+      .filter((key) => !(secretAction && SECRET_EXCLUDED_FIELDS.has(key)))
+      .some((key) => !isActionField(key)) ||
+    (!secretAction && hasPrivateValue(values));
   if (defKey && def) args.set(defKey, def);
   if (defKey && lookupSpec && !properties[lookupSpec.argument]) args.delete(lookupSpec.argument);
   const invalidTime = schedule
@@ -306,6 +357,7 @@ function actionForm(
   }
   return {
     act,
+    secretAction,
     fields,
     blocked,
     invalidTime,
@@ -805,6 +857,138 @@ function ActionProposal({
       ) : null}
     </>
   );
+  if (single && forms[0]?.secretAction) {
+    const secretForm = forms[0];
+    const done = isSignedOff;
+    const contextFields = secretForm.fields;
+    const boxEnvMissingName = single.app === "box-env" && !(typeof secretForm.args.name === "string" && secretForm.args.name.trim());
+    const secretReady = !locked && secretForm.valid && !boxEnvMissingName;
+    const targetBadge = (
+      <span className="dm-action-target">
+        <AppBadge app={single.app} plugins={plugins} shellApps={shellApps} size="xs" />
+        <span>
+          {single.app === "box-env"
+            ? t("Environment Secret")
+            : pluginTitleOf(single.app, pluginMap.get(single.app)?.title, shellApps?.find((item) => item.name === single.app)?.title, t)}
+        </span>
+      </span>
+    );
+    return (
+      <GeneratedCard
+        kind="secret_input"
+        state={done ? "ready" : running ? "working" : failure ? "failed" : "pending"}
+        className="dm-action-box"
+        data-card="secret_input"
+        data-control="actions"
+        data-committed={done ? "true" : "false"}
+        data-deliverable-id={deliverable.id}
+        aria-label={cardTitle}
+      >
+        <div className="dm-action-head">
+          <h3 className="dm-action-title" dir="auto">
+            {cardTitle}
+          </h3>
+          {done ? (
+            <span className="dm-badge" data-tone="ok" role="status">
+              {t("Saved")}
+            </span>
+          ) : (
+            targetBadge
+          )}
+        </div>
+        {!done && contextFields.length > 0 ? (
+          <div className="dm-schema-fields">
+            {contextFields.map((f) => (
+              <GeneratedField
+                key={f.key}
+                className="dm-schema-field"
+                field={
+                  f.choices.length
+                    ? {
+                        type: "select",
+                        label: f.label ?? fieldNameOf(f.key, t),
+                        required: f.required,
+                        options: f.choices.map((opt) => ({ value: opt, label: opt })),
+                      }
+                    : {
+                        type: f.numeric ? "number" : "text",
+                        label: f.label ?? fieldNameOf(f.key, t),
+                        required: f.required,
+                      }
+                }
+                value={f.text}
+                invalid={!f.valid && f.text !== ""}
+                onChange={(v) => setField(single, f.key, f.numeric ? Number(v) : String(v))}
+              />
+            ))}
+          </div>
+        ) : null}
+        {!done && single.app === "box-env" && !contextFields.some((f) => f.key === "name") ? (
+          <div className="dm-schema-fields">
+            <GeneratedField
+              className="dm-schema-field"
+              field={{ type: "text", label: t("Name"), required: true, maxLength: 128 }}
+              value={typeof secretForm.args.name === "string" ? secretForm.args.name : ""}
+              onChange={(v) => setField(single, "name", String(v))}
+            />
+          </div>
+        ) : null}
+        {failure && !done ? <div role="alert">{failure}</div> : null}
+        {!done && !cityClosed ? (
+          <SecretControl
+            label={secretFieldLabel(single, secretForm.args, t)}
+            invalidMessage={t("Enter a valid secret.")}
+            disabled={!secretReady}
+            validate={(secret) => secret.length > 0 && secret.length <= 4096}
+            submit={async (secret) => {
+              if (session.read().running) return;
+              setRunning(true);
+              setFailure(undefined);
+              try {
+                const payloadArgs = buildSecretActionArgs(single, secretForm.args, secret);
+                const res = await runAction({
+                  job,
+                  deliverableId: deliverable.id,
+                  actionId: single.id,
+                  app: single.app,
+                  command: single.command,
+                  argsJson: JSON.stringify(payloadArgs),
+                });
+                if (!res.ok || !res.data.executed) {
+                  setFailure(
+                    !res.ok ? outcomeErrorMessage(res, t("Couldn’t save secret. Try again.")) : t("Couldn’t save secret. Try again."),
+                  );
+                  return;
+                }
+                setSignedHere((previous) => new Set([...previous, single.id]));
+              } catch {
+                setFailure(t("Couldn’t save secret. Try again."));
+              } finally {
+                setRunning(false);
+              }
+            }}
+          >
+            <GeneratedActions className="dm-acts dm-action-submit">
+              <Button type="submit" variant="primary" data-generated-primary="" disabled={!secretReady}>
+                {running ? t("Saving…") : t("Save Secret")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={locked}
+                onClick={() => {
+                  if (!session.read().running) setDismissed(true);
+                }}
+              >
+                {t("Cancel")}
+              </Button>
+            </GeneratedActions>
+          </SecretControl>
+        ) : null}
+      </GeneratedCard>
+    );
+  }
+
   return (
     <GeneratedCard
       kind="approval"
@@ -1028,18 +1212,19 @@ function ActionProposal({
                     const props = { label: caption, required, t, className: "dm-schema-field" };
                     if (key === "title" && declaration?.action === "publish" && rule?.control === "text") {
                       return (
-                        <div className="dm-action-name" key={key} data-field="text">
-                          <input
-                            type="text"
-                            dir="auto"
-                            value={text}
-                            required={required}
-                            aria-label={caption}
-                            placeholder={caption}
-                            maxLength={rule.maxLength}
-                            onChange={(e) => update(e.target.value)}
-                          />
-                        </div>
+                        <GeneratedField
+                          key={key}
+                          className="dm-action-name"
+                          field={{
+                            type: "text",
+                            label: caption,
+                            required,
+                            ...(rule.maxLength ? { maxLength: rule.maxLength } : {}),
+                          }}
+                          value={text}
+                          invalid={!valid && text !== ""}
+                          onChange={update}
+                        />
                       );
                     }
                     if (rule?.control === "tags")

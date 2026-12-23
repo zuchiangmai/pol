@@ -6,6 +6,8 @@ interface Draft {
   selectedIds: Readonly<Record<string, boolean>>;
   choices: Readonly<Record<string, string>>;
   edits: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  draftTexts: Readonly<Record<string, string>>;
+  discardedDrafts: ReadonlySet<string>;
   dismissed: boolean;
   running: boolean;
   uncertain: boolean;
@@ -17,6 +19,8 @@ const initial: Draft = {
   selectedIds: {},
   choices: {},
   edits: {},
+  draftTexts: {},
+  discardedDrafts: new Set(),
   dismissed: false,
   running: false,
   uncertain: false,

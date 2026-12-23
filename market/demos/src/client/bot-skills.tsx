@@ -4,6 +4,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DemosSnapshot } from "../model.ts";
 import type { BotMethod, CityNote } from "../team.ts";
+import { SkillDiffPreview } from "./draft-diff-card.tsx";
 import type { DemosProps, DemosTranslator } from "./shared.ts";
 
 type Props = { api: NonNullable<DemosProps["work"]>; snap: DemosSnapshot; t: DemosTranslator; cityAgent?: string; close: () => void };
@@ -57,6 +58,40 @@ export function BotSkills(props: Props) {
     .filter(Boolean);
   const valid =
     !!draft?.name.trim() && !!draft.summary.trim() && lines.length > 0 && lines.length <= 8 && lines.every((line) => line.length <= 512);
+  const savedItem = draft?.slug ? items?.find((i) => i.slug === draft.slug) : undefined;
+  const hasDraftDiff =
+    Boolean(savedItem) &&
+    (draft?.name.trim() !== savedItem?.name ||
+      draft?.summary.trim() !== savedItem?.summary ||
+      lines.join("\n") !== savedItem?.steps.join("\n"));
+  async function revertNow(target: BotMethod) {
+    if (!target.slug || !target.canRestore || busy) return;
+    ++seq.current;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await editBotSkill({
+        owner,
+        cityId,
+        bot,
+        cityBot,
+        slug: target.slug,
+        revision: target.revision,
+        action: "restore",
+        confirmed: true,
+      });
+      if (!res.ok) {
+        setError(res.error.messageKey);
+        return;
+      }
+      setItems(res.data.skills);
+      select();
+    } catch {
+      setError("Couldn’t reach the assistant. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function commit() {
     if (!draft || busy || !action) return;
     ++seq.current;
@@ -141,6 +176,16 @@ export function BotSkills(props: Props) {
               {t("Steps, one per line (up to 8)")}
               <textarea disabled={!!action} dir="auto" rows={5} value={steps} onChange={(e) => setSteps(e.target.value)} />
             </label>
+            {savedItem && (hasDraftDiff || draft.canRestore) ? (
+              <SkillDiffPreview
+                before={savedItem}
+                after={{ name: draft.name.trim() || draft.name, summary: draft.summary.trim() || draft.summary, steps: lines }}
+                canRevert={draft.canRestore}
+                busy={busy}
+                onRevert={() => revertNow(savedItem)}
+                t={t}
+              />
+            ) : null}
             {action ? (
               <>
                 <p>
@@ -162,12 +207,13 @@ export function BotSkills(props: Props) {
                 {draft.canRestore && (
                   <Button
                     variant="ghost"
+                    disabled={busy}
                     onClick={() => {
-                      select(items?.find((i) => i.slug === draft.slug));
-                      setAction("restore");
+                      const target = items?.find((i) => i.slug === draft.slug) ?? draft;
+                      void revertNow(target);
                     }}
                   >
-                    {t("Restore Previous")}
+                    {t("Revert")}
                   </Button>
                 )}
                 {draft.slug && (
@@ -201,13 +247,20 @@ export function BotSkills(props: Props) {
             </div>
             {items?.length === 0 && <p>{t("No skills yet.")}</p>}
             {items?.map((item) => (
-              <button type="button" className="dm-work-item" key={item.slug} onClick={() => select(item)}>
-                <div>
-                  <strong dir="auto">{item.name}</strong>
-                  <p dir="auto">{item.summary}</p>
-                </div>
-                <span>{item.learned ? t("Learned") : t("Protected")}</span>
-              </button>
+              <div className="dm-work-item-row" key={item.slug}>
+                <button type="button" className="dm-work-item" onClick={() => select(item)}>
+                  <div>
+                    <strong dir="auto">{item.name}</strong>
+                    <p dir="auto">{item.summary}</p>
+                  </div>
+                  <span>{item.learned ? t("Learned") : t("Protected")}</span>
+                </button>
+                {item.canRestore ? (
+                  <Button variant="ghost" disabled={busy} onClick={() => void revertNow(item)}>
+                    {t("Revert")}
+                  </Button>
+                ) : null}
+              </div>
             ))}
           </>
         )}

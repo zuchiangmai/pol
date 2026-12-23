@@ -18,7 +18,7 @@ import { gardenAttachments } from "../garden.ts";
 import { withoutMention } from "../mention-bindings.ts";
 import { agentToneOf, type DemosAttachment, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
-import { eventDraftRequest, privateWritingChat, writingRequest, writingSelection } from "../writing-skill.ts";
+import { eventDraftRequest, privateWritingChat } from "../writing-skill.ts";
 import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import {
   AttachmentThumbnail,
@@ -451,11 +451,10 @@ export function HomeComposer({
           return;
         }
       }
-      const request = writingRequest(message);
       const draftChange = eventDraftRequest(message);
-      if (request || draftChange !== undefined) {
+      if (draftChange !== undefined) {
         if (
-          (draftChange !== undefined && ui.draftRef) ||
+          ui.draftRef ||
           quote ||
           event ||
           garden ||
@@ -468,33 +467,11 @@ export function HomeComposer({
           toast(t("Send the writing request on its own."), true);
           return;
         }
-        if (draftChange !== undefined) {
-          if (!toggleDrafts || !privateWritingChat(snap)) {
-            toast(t("Unavailable"), true);
-            return;
-          }
-          if (await toggleDrafts(draftChange)) uiActions.markSent(owner, sentDraft);
+        if (!toggleDrafts || !privateWritingChat(snap)) {
+          toast(t("Unavailable"), true);
           return;
         }
-        if (!request) return;
-        const action = writingSelection(snap, request, ui.draftRef);
-        if (!action || !learning) {
-          toast(t("Open one Post draft or use its exact title."), true);
-          return;
-        }
-        const result = await learning(action).catch(() => undefined);
-        if (!result?.ok || !result.data.saved) {
-          toast(t("Couldn’t update this draft. Reopen it and try again."), true);
-          return;
-        }
-        uiActions.markSent(owner, sentDraft);
-        toast(
-          action.type === "example"
-            ? t("Saved as a writing example.")
-            : action.type === "exclude"
-              ? t("Excluded from future writing.")
-              : t("Using this draft again."),
-        );
+        if (await toggleDrafts(draftChange)) uiActions.markSent(owner, sentDraft);
         return;
       }
       if (

@@ -33,10 +33,11 @@ import {
 import { messageTurnStart, parseEventJson, visibleMessage } from "./turns.ts";
 
 export const HISTORY_VERSION = 1;
-export const TASKS_STORE_TYPE = "demos/tasks";
-export const DELETED_TASKS_STORE_TYPE = "demos/deleted-tasks";
-export const MEMORIES_STORE_TYPE = "demos/memories";
-export const ROUTINES_STORE_TYPE = "demos/routines";
+export const LOCAL_RECEIPTS_STORE_TYPE = "demos/local-receipts";
+
+export function currentHistory(value: ValueMap, cityDid: string): boolean {
+  return value.historyVersion === HISTORY_VERSION && value.cityDid === cityDid;
+}
 
 export const MAX_CACHED_TASKS_ITEMS = 50;
 export const MAX_DELETED_TASKS_ITEMS = 200;

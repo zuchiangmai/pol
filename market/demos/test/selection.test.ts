@@ -2,7 +2,6 @@ import { hashCommandInput } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
-import { clearPreviousHistory } from "../src/history.ts";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
@@ -54,69 +53,17 @@ test("only coordinators can connect and they always start in their own roster", 
   }
 });
 
-test("clearPreviousHistory purges legacy rows safely and personal bots/prefs reload across account switches without writing chat stores to ctx.data", async () => {
+test("personal bots, stars, and prefs reload across account switches without writing chat stores to ctx.data", async () => {
   const device = start(demosApp, { me: ME, city: CITY, roles: [] });
   try {
     const second = "did:zu:second";
     const elsewhere = "did:zu:elsewhere";
     const data = device.ctx.data;
-    const rows: Record<string, ValueMap> = {
-      mine: { owner: ME, scope: "self", cityDid: CITY },
-      theirs: { owner: second },
-      shared: { owner: CITY, scope: "city", cityDid: CITY },
-      ownerless: {},
-      legacy: { owner: CITY },
-      otherCity: { owner: elsewhere, scope: "city", cityDid: elsewhere },
-      wrongCity: { owner: ME, scope: "self", cityDid: elsewhere },
-    };
-    const stores = ["demos/tasks", "demos/routines", "demos/deleted-tasks"];
     const keys = async (type: string) => (await data.read(type)).map((row) => row.key).sort();
-    for (const [key, value] of Object.entries(rows)) {
-      await data.write("demos/tasks", key, {
-        ...value,
-        bot: "pol",
-        ask: key,
-        text: key,
-        state: "waiting_approval",
-        pending: { tool: "write", callId: key, input: key },
-        deliverables: [{ id: key, body: key }],
-        events: [{ kind: "user", seq: 1, data: JSON.stringify({ attachments: ["photo.jpg"] }) }],
-      });
-      await data.write("demos/routines", key, { ...value, bot: "pol", name: key, prompt: key });
-      await data.write("demos/deleted-tasks", key, { ...value, job: key });
-      await data.write("demos/memories", key, { ...value, bot: "pol", text: key });
-      await data.write("demos/local-receipts", key, { job: key, by: ME, target: "plugin_command", title: key });
-    }
     const library = (city: string, me: string) => `library:${hashCommandInput({ city, me, bot: "pol" })}`;
-    const mine = JSON.stringify(["attachment", "mine", 1, 0]);
     const unknown = JSON.stringify(["attachment", "unrelated", 1, 0]);
     for (const key of [library(CITY, ME), library(elsewhere, ME), library(CITY, second)]) {
-      await data.write("demos/connectors", key, { items: [mine, unknown] });
-    }
-    await data.write("demos/local-receipts", "start.old", { requestId: "old" });
-    await data.write("demos/local-receipts", "operation.keep", { digest: "operation", confirmed: true });
-
-    await clearPreviousHistory({
-      data,
-      cityDid: CITY,
-      me: ME,
-      active: () => true,
-      taskRows: await data.read("demos/tasks"),
-      deletedRows: await data.read("demos/deleted-tasks"),
-      routineRows: await data.read("demos/routines"),
-      localReceiptRows: await data.read("demos/local-receipts"),
-      memRows: await data.read("demos/memories"),
-      connectorRows: await data.read("demos/connectors"),
-    });
-
-    for (const type of stores) expect(await keys(type)).toEqual(["otherCity", "wrongCity"]);
-    expect(await keys("demos/memories")).toEqual(["mine", "otherCity", "ownerless", "theirs", "wrongCity"]);
-    expect(await keys("demos/local-receipts")).toEqual(["operation.keep", "otherCity", "wrongCity"]);
-    for (const row of await data.read("demos/connectors"))
-      expect(row.value.items).toEqual(row.key === library(CITY, ME) ? [unknown] : [mine, unknown]);
-
-    for (const type of ["demos/tasks", "demos/routines", "demos/deleted-tasks", "demos/memories"]) {
-      for (const row of await data.read(type)) await data.remove(type, row.key);
+      await data.write("demos/connectors", key, { items: [unknown] });
     }
 
     const model = device.model<DemosModel>("demos");
@@ -172,85 +119,6 @@ test("clearPreviousHistory purges legacy rows safely and personal bots/prefs rel
     expect(state().disabledPlugins).toEqual(["post"]);
     expect(state().libraryTasks.map((t) => t.job)).toEqual(["fresh"]);
     expect(state().routines.map((r) => r.id)).toEqual(["daily"]);
-  } finally {
-    device.dispose();
-  }
-});
-
-test("old direct handoffs delete only matching unsent Post drafts and retry a failed removal", async () => {
-  let fail = true;
-  const app: typeof demosApp = {
-    ...demosApp,
-    apply(ctx) {
-      demosApp.apply({
-        ...ctx,
-        data: {
-          ...ctx.data,
-          async remove(type, key) {
-            if (type === "post/draft" && key === "retry" && fail) throw new Error("Unavailable");
-            await ctx.data.remove(type, key);
-          },
-        },
-      });
-    },
-  };
-  const device = start(app, { me: ME, city: CITY, roles: [], offline: true });
-  try {
-    const data = device.ctx.data;
-    const drafts: Record<string, ValueMap> = {
-      edited: { title: "Updated by hand" },
-      scheduled: { scheduledAt: 5000, submitted: false },
-      submitted: { submitted: true },
-      delivered: { state: "sent" },
-      sent: { outcomes: [{ state: "failed", sent: 1 }] },
-      partial: { outcomes: [{ state: "partial" }] },
-      manual: {},
-      current: {},
-      "recap-paired": {},
-      foreign: {},
-      other: {},
-      mismatch: { id: "different" },
-      archive: {},
-      retry: {},
-    };
-    const kept = Object.keys(drafts)
-      .filter((k) => !["edited", "scheduled", "retry"].includes(k))
-      .sort();
-    const keys = async (type: string) => (await data.read(type)).map((row) => row.key).sort();
-    for (const [key, draft] of Object.entries(drafts)) {
-      await data.write("post/draft", key, { id: key, ...draft });
-      if (key === "manual") continue;
-      await data.write("demos/local-receipts", key, {
-        key,
-        job: key,
-        by: key === "other" ? "did:zu:other" : ME,
-        scope: "self",
-        deliverableId: "article",
-        target: key === "archive" ? "archive_item" : "post_draft",
-        targetKeys: [key],
-        ...(key === "current" ? { historyVersion: 1, cityDid: CITY } : {}),
-        ...(key === "foreign" ? { cityDid: "did:zu:elsewhere" } : {}),
-      });
-    }
-    device.as(ME, ["coordinator"]);
-    await device.settle();
-    expect(await keys("post/draft")).toEqual([...kept, "retry"].sort());
-    expect(await keys("demos/local-receipts")).toEqual(["current", "foreign", "other", "retry"]);
-    expect(
-      device
-        .model<DemosModel>("demos")
-        .sources.state.getSnapshot()
-        .receipts.map((r) => r.key),
-    ).toEqual(["current"]);
-    fail = false;
-    device.as(ME, []);
-    await device.settle();
-    device.as(ME, ["coordinator"]);
-    await device.settle();
-    expect(await keys("post/draft")).toEqual(kept);
-    expect(await keys("demos/local-receipts")).toEqual(["current", "foreign", "other"]);
-    expect(device.records("arc/item")).toEqual([]);
-    expect(device.records("post/note")).toEqual([]);
   } finally {
     device.dispose();
   }

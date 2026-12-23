@@ -961,6 +961,71 @@ function blobUrlOf(cid: string): string {
   return `/.well-known/rasl/${encodeURIComponent(cid)}`;
 }
 
+export function deliverableEditableText(d: DemosDeliverable): string {
+  const preview = previewDeliverable(d);
+  if (preview.kind === "bulletin_notice") return preview.text;
+  if (preview.kind === "report") return preview.text;
+  if (preview.kind === "archive_batch") {
+    if (preview.manuscript) return preview.manuscript;
+    return preview.items
+      .map((item) => item.text ?? item.desc ?? item.about ?? "")
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  if (preview.kind === "post_article") {
+    return preview.blocks
+      .filter((block) => block.kind !== "image" && block.kind !== "divider")
+      .map((block) => {
+        const text = (block.text ?? (block.richBlocks ? richBlocksToPlainText(block.richBlocks) : "")).trim();
+        if (!text) return "";
+        if (block.kind === "heading") return `${block.level === 3 ? "###" : "##"} ${text}`;
+        if (block.kind === "quote") return `> ${text}`;
+        return text;
+      })
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  return d.summary;
+}
+
+export function applyEditedDeliverableText(d: DemosDeliverable, editedText: string): DemosDeliverable {
+  const trimmed = editedText.trim();
+  const parsed = parseBodyJson(d.body);
+  if (d.kind === "bulletin_notice") {
+    const body = parsed ? JSON.stringify({ ...parsed, text: trimmed }) : trimmed;
+    return { ...d, summary: trimmed.slice(0, 280), body };
+  }
+  if (d.kind === "report") {
+    const body = parsed ? JSON.stringify({ ...parsed, text: trimmed }) : JSON.stringify({ title: d.title, text: trimmed });
+    return { ...d, summary: trimmed.slice(0, 280), body };
+  }
+  if (d.kind === "archive_batch") {
+    if (parsed && "markdown" in parsed) {
+      return { ...d, body: JSON.stringify({ ...parsed, markdown: trimmed }) };
+    }
+    if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0 && isPlainRecord(parsed.items[0])) {
+      const first = { ...parsed.items[0], text: trimmed };
+      return { ...d, body: JSON.stringify({ ...parsed, items: [first, ...parsed.items.slice(1)] }) };
+    }
+    return { ...d, body: JSON.stringify({ title: d.title, markdown: trimmed }) };
+  }
+  if (d.kind === "post_article") {
+    const imageBlocks = Array.isArray(parsed?.blocks) ? parsed.blocks.filter((item) => isPlainRecord(item) && item.kind === "image") : [];
+    const textBlocks = paragraphsToBlocks(trimmed).map((block) => ({
+      kind: block.kind,
+      ...(block.level ? { level: block.level } : {}),
+      ...(block.text ? { text: block.text } : {}),
+    }));
+    const body = JSON.stringify({
+      ...(parsed ?? { title: d.title }),
+      lead: "",
+      blocks: [...imageBlocks, ...textBlocks],
+    });
+    return { ...d, summary: trimmed.slice(0, 280), body };
+  }
+  return d;
+}
+
 export function deliverableToCleanArticleText(d: DemosDeliverable): string {
   const preview = previewDeliverable(d);
   if (preview.kind === "post_article") {

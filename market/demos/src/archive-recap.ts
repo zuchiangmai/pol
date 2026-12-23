@@ -53,7 +53,7 @@ import {
   previewDeliverable,
   resolveBotConnectedPlugins,
 } from "./model.ts";
-import { reviewWrite, writeConflict } from "./operations.ts";
+import { reviewWrite, writeConflict } from "./outbox-sync.ts";
 import { imageDimensions } from "./publication.ts";
 import { demosEventsUnit } from "./units.ts";
 

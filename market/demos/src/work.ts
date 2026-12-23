@@ -14,8 +14,7 @@ import { hexId } from "./bots.ts";
 import { type DemosCtx, isDefiniteHostRefusal, isPreWireOfflineError } from "./bus.ts";
 import { assignedRecaps, inChat } from "./chat.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
-import { writeConflict } from "./operations.ts";
-import { assertServicePreflight, type DemosOutboxMeta } from "./outbox-sync.ts";
+import { assertServicePreflight, type DemosOutboxMeta, writeConflict } from "./outbox-sync.ts";
 import { createTeam, type MailItem } from "./team.ts";
 import { isMailTool, parseEventJson, projectHomeTurns } from "./turns.ts";
 
@@ -399,7 +398,7 @@ export function createWork(
       : snap.libraryTasks.filter((t) => !snap.learning?.projects.some((p) => p.jobs.includes(t.job))).map((t) => t.job);
     const seen = new Set(rows.filter((r) => r.key.startsWith(`${key}.dismiss.`)).map((r) => r.key));
     const examples =
-      snap.learning?.enabled === false || (snap.learning && snap.learning.bot !== snap.activeBot.id)
+      snap.learning && snap.learning.bot !== snap.activeBot.id
         ? []
         : methodExamples(snap.receipts, snap.libraryTasks, snap.me, snap.activeBot.id, jobs).filter(
             (e) => !seen.has(`${key}.dismiss.${e.id}`),

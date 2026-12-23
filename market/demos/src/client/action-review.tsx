@@ -1,8 +1,11 @@
 import { recapSlidesHref } from "@pol/app-kit";
-import { ButtonLink } from "@pol/ui-kit/button";
+import { Button, ButtonLink } from "@pol/ui-kit/button";
+import { GeneratedField } from "@pol/ui-kit/generative";
 import type { ReactNode } from "react";
+import type { ApprovalScope } from "../commands.ts";
 import { isPlainRecord } from "../model.ts";
 import type { DemosHomeTurn } from "../turns.ts";
+import { SkillDiffPreview } from "./draft-diff-card.tsx";
 import type { DemosTranslator } from "./shared.ts";
 
 function readableName(key: string): string {
@@ -107,15 +110,72 @@ function actionStatus(status: Permission["status"], t: DemosTranslator): { badge
   }
 }
 
-export function ActionReceipt({ turn, city, cityName, t }: ActionContext & { readonly turn: Permission }): ReactNode {
-  const { status, record, tool } = turn;
+export function ScopedApprovalActions({
+  disabled,
+  canApprove = true,
+  roomId,
+  onApprove,
+  onDeny,
+  t,
+}: {
+  readonly disabled: boolean;
+  readonly canApprove?: boolean | undefined;
+  readonly roomId?: string | undefined;
+  readonly onApprove: (scope: ApprovalScope) => void;
+  readonly onDeny: () => void;
+  readonly t: DemosTranslator;
+}): ReactNode {
+  return (
+    <div className="dm-acts" data-approval-actions="">
+      <Button type="button" variant="primary" disabled={disabled || !canApprove} onClick={() => onApprove("once")}>
+        {t("Approve")}
+      </Button>
+      <Button type="button" variant="secondary" disabled={disabled || !canApprove} onClick={() => onApprove("assistant")}>
+        {t("Always for Assistant")}
+      </Button>
+      {roomId ? (
+        <Button type="button" variant="secondary" disabled={disabled || !canApprove} onClick={() => onApprove("room")}>
+          {t("Always in Room")}
+        </Button>
+      ) : null}
+      <Button type="button" variant="ghost" disabled={disabled} onClick={onDeny}>
+        {t("Deny")}
+      </Button>
+    </div>
+  );
+}
+
+export function ActionReceipt({
+  turn,
+  city,
+  cityName,
+  revertingSkill,
+  onRevertSkill,
+  t,
+}: ActionContext & {
+  readonly turn: Permission;
+  readonly revertingSkill?: boolean | undefined;
+  readonly onRevertSkill?: (() => void | Promise<void>) | undefined;
+}): ReactNode {
+  const { status, record, tool, skillDiff } = turn;
   const ref = status === "published" && city && record?.key ? `${city}~${record.key}` : undefined;
   const notice = tool === "publish_city_notice" && record?.type === "notice/post";
   const archive = tool === "publish_city_archive" && record?.type === "arc/item";
   const fields = { ...(turn.title ? { title: turn.title } : {}), ...(turn.summary ? { text: turn.summary } : {}) };
   return (
     <ActionCard tool={tool ?? ""} city={city} cityName={cityName} t={t} {...actionStatus(status, t)}>
-      {turn.title || turn.summary ? <ReviewValue value={fields} t={t} /> : null}
+      {skillDiff ? (
+        <SkillDiffPreview
+          before={skillDiff.before}
+          after={skillDiff.after}
+          canRevert={skillDiff.canRestore !== false && Boolean(onRevertSkill)}
+          busy={revertingSkill}
+          onRevert={onRevertSkill}
+          t={t}
+        />
+      ) : turn.title || turn.summary ? (
+        <ReviewValue value={fields} t={t} />
+      ) : null}
       {ref && (notice || archive) ? (
         <div className="dm-acts">
           <ButtonLink href={notice ? `/bulletin?notice=${encodeURIComponent(ref)}` : recapSlidesHref(ref)}>
@@ -240,15 +300,13 @@ export function ReviewValue({
     );
   if (change) {
     if (typeof value === "boolean")
-      return <input type="checkbox" aria-label={label} checked={value} onChange={(e) => change(e.target.checked)} />;
+      return <GeneratedField field={{ type: "boolean", label: label ?? "" }} value={value} onChange={(next) => change(next === true)} />;
     const numeric = typeof value === "number";
     return (
-      <input
-        className="dm-input"
-        type={numeric ? "number" : "text"}
-        aria-label={label}
+      <GeneratedField
+        field={{ type: numeric ? "number" : "text", label: label ?? "" }}
         value={String(value ?? "")}
-        onChange={(e) => change(numeric ? Number(e.target.value) : e.target.value)}
+        onChange={(next) => change(numeric ? Number(next) : String(next))}
       />
     );
   }
