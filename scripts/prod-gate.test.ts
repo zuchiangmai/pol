@@ -149,6 +149,11 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(deploySection).toContain("name: production");
   expect(deploySection).toContain("url: https://zuchiangmai.com");
   expect(deploySection).toContain("--auto-rollback");
+  expect(deploySection).toContain("path: ~/.npm");
+  expect(deploySection).toContain("pol-npm-v1-");
+  expect(deploySection).toContain(
+    "test -f /srv/pol-releases/$SHORT_SHA/.complete || (test -f /srv/pol-releases/$SHORT_SHA/deploy/zuchiangmai.com/layer.rendered.json && test -f /srv/pol-releases/$SHORT_SHA/site/index.html && test -d /srv/pol-releases/$SHORT_SHA/node_modules)",
+  );
   expect(deploySection).not.toContain("deploy/agent-vm/apply.sh");
 
   const previewWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-preview.yml"), "utf8");
