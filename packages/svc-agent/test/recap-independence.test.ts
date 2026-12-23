@@ -1452,6 +1452,15 @@ test.each([false, true])("a Recap refreshes only its own files once and stops on
     return { exitCode: 0, stderr: "", stdout: JSON.stringify({ source, pages: [{ digest: source, text: "Slide" }] }) };
   });
   chat.mockImplementation(async () => {
+    if (rendered.length === 0) {
+      return {
+        text: "",
+        model: "writing",
+        tokens: 5,
+        cut: false,
+        calls: [{ id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } }],
+      };
+    }
     if (rendered.length === 1) {
       mkdirSync(join(workspace(), "bots/peer"), { recursive: true });
       writeFileSync(join(workspace(), "bots/peer/note"), "Peer notes");
@@ -1474,7 +1483,7 @@ test.each([false, true])("a Recap refreshes only its own files once and stops on
   await runner.drain();
   if (twice) expect(store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringContaining("event source changed") });
   expect(rendered).toEqual([Buffer.from(SAMPLE_SLIDES_PDF_4P), updated]);
-  expect(chat).toHaveBeenCalledTimes(2);
+  expect(chat).toHaveBeenCalledTimes(3);
   expect(vm.createdVms).toHaveLength(1);
   expect(vm.removedVms).toHaveLength(0);
   expect(readFileSync(join(workspace(), "bots/peer/note"), "utf8")).toBe("Peer notes");

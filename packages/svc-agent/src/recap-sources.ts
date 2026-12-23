@@ -99,7 +99,7 @@ interface RecapInput {
   readonly published: boolean;
   readonly title: string;
   readonly material: string;
-  readonly attachments: readonly { name: string; mime: string; text?: string; cid?: string }[];
+  readonly attachments: readonly { name: string; mime: string; text?: string; cid?: string; skipModel?: boolean }[];
   readonly version: string;
   readonly attempt: number;
 }
@@ -208,7 +208,7 @@ async function preparePictures(
   | {
       readonly pictures: RecapPicture[];
       readonly visuals: object[];
-      readonly attachments: { name: string; cid: string; mime: string }[];
+      readonly attachments: { name: string; cid: string; mime: string; skipModel: true }[];
       readonly slideCount: number;
       readonly presentationFile?: RecapPresentationFile;
       readonly deckPath?: string;
@@ -219,7 +219,7 @@ async function preparePictures(
   const pictures: RecapPicture[] = [];
   const slideCount = Math.max(deck.body.pages ?? 0, deck.body.files.length);
   const visuals: object[] = [];
-  const attachments: { name: string; cid: string; mime: string }[] = [];
+  const attachments: { name: string; cid: string; mime: string; skipModel: true }[] = [];
   let remaining = 200 * 1024 * 1024;
   const add = (pic: RecapPicture, info: object) => {
     if (pictures.length >= 240 || pictures.some((p) => p.cid === pic.cid && p.slide === pic.slide)) return;
@@ -227,7 +227,7 @@ async function preparePictures(
     const extension = rasterExtensions.get(pic.mime);
     if (extension && pic.size <= remaining && attachments.length < 64) {
       const name = `visual-${pictures.length}.${extension}`;
-      attachments.push({ name, cid: pic.cid, mime: pic.mime });
+      attachments.push({ name, cid: pic.cid, mime: pic.mime, skipModel: true });
       remaining -= pic.size;
       visuals.push({ asset: pictures.length, path: `/workspace/inputs/${name}`, ...info });
     } else visuals.push({ asset: pictures.length, ...info });
@@ -251,7 +251,7 @@ async function preparePictures(
     }
     const ext = format === "pdf" ? "pdf" : "pptx";
     const name = `deck.${ext}`;
-    attachments.push({ name, cid: first.cid, mime: first.type });
+    attachments.push({ name, cid: first.cid, mime: first.type, skipModel: true });
     const inferredPages = !deck.body.pages ? inferPresentationSlides(bytes, first)?.pages : undefined;
     return {
       pictures,

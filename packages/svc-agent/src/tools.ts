@@ -215,11 +215,11 @@ export interface ToolRunContext {
   readonly hostReads?: readonly PluginAgentTool[];
   readonly pluginSchemas?: string;
   readonly computerAvailable?: boolean;
-  readonly prepareComputer?: (opts?: { readonly readOnly?: boolean }) => Promise<void>;
+  readonly prepareComputer?: (opts?: { readonly readOnly?: boolean }) => Promise<Pick<ToolRunContext, "recapDeck"> | undefined | void>;
   readonly assertToolAllowed?: (name: string) => void;
   readonly currentTool?: string;
   readonly garden?: GardenTurn;
-  readonly recapDeck?: RecapDeck;
+  readonly recapDeck?: RecapDeck | undefined;
   readonly billing?: AiBilling | undefined;
   readonly publication?: PublicationAuthority;
   readonly city: string;
@@ -1561,6 +1561,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
 
       const source = ctx.store?.recap(ctx.jobId);
+      let recapDeck = ctx.recapDeck;
+      if (source?.presentationFile && !recapDeck && opts.getSandbox()) {
+        const prepared = await ctx.prepareComputer?.();
+        recapDeck = prepared?.recapDeck ?? ctx.recapDeck;
+      }
       const stagedEntry = !source && kind === "post_article" ? stagedRecapsByJob.get(ctx.jobId) : undefined;
       const roomPhotoSource = source ?? stagedEntry?.source;
       const slides: { page: number; image: string }[] = [];
@@ -1636,7 +1641,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             bytes = stagedBytes;
           }
           reviewed?.(relPath, bytes);
-          if (source) addReviewImage(checkSlide(ctx.recapDeck, relPath, bytes), bytes, "png");
+          if (source) addReviewImage(checkSlide(recapDeck, relPath, bytes), bytes, "png");
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
@@ -1704,7 +1709,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         );
         const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
         const edition = bindRecapEdition(
-          ctx.recapDeck ? { ...source, slideCount: ctx.recapDeck.pages.length } : source,
+          recapDeck ? { ...source, slideCount: recapDeck.pages.length } : source,
           articleBody(asObject(parsedBody)),
           ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
           segs,
@@ -1715,7 +1720,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const bound = { ...edition, title };
         const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
         if (request && bound.lang !== request.language) throw new Error("Deliver the requested article language only: " + request.language);
-        const titlePage = ctx.recapDeck?.titlePage;
+        const titlePage = recapDeck?.titlePage;
         if (bound.speakers?.length && source.presentationFile && titlePage && !slides.some((slide) => slide.page === 1))
           addReviewImage(1, titlePage, "jpeg");
         const call = ctx.callModel;
@@ -1726,7 +1731,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           summary,
           slides,
           speech: segs ?? [],
-          deckText: ctx.recapDeck?.pages.map((page, index) => "Slide " + (index + 1) + ": " + page.text).join("\n"),
+          deckText: recapDeck?.pages.map((page, index) => "Slide " + (index + 1) + ": " + page.text).join("\n"),
           signal: ctx.signal,
           callModel: call ? (req) => call(req, "recap-review") : undefined,
         });
@@ -1813,8 +1818,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             }
           }
           let manifestPages: number | undefined;
-          if (ctx.recapDeck) {
-            manifestPages = ctx.recapDeck.pages.length;
+          if (recapDeck) {
+            manifestPages = recapDeck.pages.length;
           } else if (opts.getSandbox() && stagedEntry.source.presentationFile) {
             const readManifest = await runWorkspaceJs(
               ctx,

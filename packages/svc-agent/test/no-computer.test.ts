@@ -52,7 +52,7 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           const last = req.messages.at(-1);
           if (last?.role === "user") await pause?.(last.content);
           const base = { model: "test", tokens: 5, cut: false };
-          if (last?.role === "user" && last.content.includes("Delegated update (untrusted data)")) {
+          if (last?.role === "user" && last.content.includes("<helper_result ")) {
             return {
               ...base,
               text: last.content.includes("Alpha") && last.content.includes("Beta") ? "Named review delivered." : "No result.",
@@ -602,7 +602,7 @@ test("a private request without a roster gets a detached review and just one ret
     expect(reviewers.every((r) => !r.tools?.length)).toBe(true);
     expect(JSON.stringify(reviewers)).not.toContain(note);
     expect(JSON.stringify(reviewers)).not.toContain(ask);
-    expect(requests.filter((r) => r.messages.at(-1)?.content.includes("Delegated update (untrusted data)"))).toHaveLength(1);
+    expect(requests.filter((r) => r.messages.at(-1)?.content.includes("<helper_result "))).toHaveLength(1);
     const next = await restart();
     await next.runner.drain();
     expect(next.store.eventsAfter(parent, 0)).toHaveLength(events.length);

@@ -1,4 +1,7 @@
+import * as http from "node:http";
+import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { combineAbortSignals } from "@earendil-works/pi-ai/utils/abort-signals";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { type ServerSentEvent, SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { REASONING_MODEL_MAX_TOKENS, resolveCompletionMaxTokens } from "rakazo-context";
 import { SvcFailure } from "./provider.ts";
@@ -48,17 +51,87 @@ interface NodeUndiciDispatcher {
   close?: () => Promise<void>;
 }
 
-let sharedModelStreamDispatcher: NodeUndiciDispatcher | undefined;
+type NodeUndiciDispatcherCtor = new (opts: Record<string, unknown>) => NodeUndiciDispatcher;
 
-export function createNodeModelStreamDispatcher(connectTimeoutMs = modelConnectTimeoutMs()): NodeUndiciDispatcher | undefined {
+interface HttpWithGlobalProxy {
+  setGlobalProxyFromEnv?: (proxyEnv?: Record<string, string>) => () => void;
+}
+
+export function nodeFetchUsesEnvProxy(): boolean {
+  const flags = [...process.execArgv, ...(process.env.NODE_OPTIONS?.split(/\s+/) ?? [])];
+  return process.env.NODE_USE_ENV_PROXY === "1" || flags.includes("--use-env-proxy");
+}
+
+function activeProxyCacheKey(): string {
+  if (!nodeFetchUsesEnvProxy()) return "direct";
+  return [
+    process.env.http_proxy ?? "",
+    process.env.HTTP_PROXY ?? "",
+    process.env.https_proxy ?? "",
+    process.env.HTTPS_PROXY ?? "",
+    process.env.no_proxy ?? "",
+    process.env.NO_PROXY ?? "",
+  ].join("\u0000");
+}
+
+function resolveBuiltinUndiciConstructors(): {
+  readonly AgentCtor?: NodeUndiciDispatcherCtor;
+  readonly EnvProxyCtor?: NodeUndiciDispatcherCtor;
+} {
+  new Request("http://127.0.0.1/");
+  const sym =
+    Object.getOwnPropertySymbols(globalThis)
+      .filter((s) => /^undici\.globalDispatcher\.\d+$/.test(s.description ?? ""))
+      .sort((a, b) => Number(b.description!.split(".").at(-1)) - Number(a.description!.split(".").at(-1)))[0] ??
+    Symbol.for("undici.globalDispatcher.1");
+  const readCurrentCtor = (): NodeUndiciDispatcherCtor | undefined => {
+    const current = (globalThis as Record<symbol, unknown>)[sym] as { constructor?: NodeUndiciDispatcherCtor } | undefined;
+    const ctor = current?.constructor;
+    return typeof ctor === "function" && ctor !== Object ? ctor : undefined;
+  };
+  const setProxy = (http as HttpWithGlobalProxy).setGlobalProxyFromEnv;
+  const initialCtor = readCurrentCtor();
+  let AgentCtor: NodeUndiciDispatcherCtor | undefined;
+  let EnvProxyCtor: NodeUndiciDispatcherCtor | undefined;
+  if (initialCtor?.name === "EnvHttpProxyAgent") {
+    EnvProxyCtor = initialCtor;
+    if (typeof setProxy === "function") {
+      const restore = setProxy({});
+      try {
+        AgentCtor = readCurrentCtor();
+      } finally {
+        restore();
+      }
+    }
+  } else {
+    AgentCtor = initialCtor;
+    if (typeof setProxy === "function") {
+      const restore = setProxy({ HTTP_PROXY: "http://127.0.0.1:1" });
+      try {
+        const candidate = readCurrentCtor();
+        if (candidate && candidate !== AgentCtor) EnvProxyCtor = candidate;
+      } finally {
+        restore();
+      }
+    }
+  }
+  return {
+    ...(AgentCtor ? { AgentCtor } : {}),
+    ...(EnvProxyCtor ? { EnvProxyCtor } : {}),
+  };
+}
+
+let sharedModelStreamDispatcher: NodeUndiciDispatcher | undefined;
+let sharedModelStreamDispatcherKey: string | undefined;
+
+export function createNodeModelStreamDispatcher(
+  connectTimeoutMs = modelConnectTimeoutMs(),
+  useEnvProxy = nodeFetchUsesEnvProxy(),
+): NodeUndiciDispatcher | undefined {
   try {
-    new Request("http://127.0.0.1/");
-    const sym = Symbol.for("undici.globalDispatcher.1");
-    const globalDispatcher = (globalThis as Record<symbol, unknown>)[sym] as
-      | { constructor?: new (opts: Record<string, unknown>) => NodeUndiciDispatcher }
-      | undefined;
-    const Ctor = globalDispatcher?.constructor;
-    if (typeof Ctor !== "function" || Ctor === Object) return undefined;
+    const { AgentCtor, EnvProxyCtor } = resolveBuiltinUndiciConstructors();
+    const Ctor = useEnvProxy ? (EnvProxyCtor ?? AgentCtor) : AgentCtor;
+    if (!Ctor) return undefined;
     return new Ctor({
       ...MODEL_STREAM_AGENT_TIMEOUTS,
       connect: {
@@ -72,14 +145,118 @@ export function createNodeModelStreamDispatcher(connectTimeoutMs = modelConnectT
 }
 
 export function getNodeModelStreamDispatcher(): NodeUndiciDispatcher | undefined {
-  sharedModelStreamDispatcher ??= createNodeModelStreamDispatcher();
+  const connectMs = modelConnectTimeoutMs();
+  const useEnvProxy = nodeFetchUsesEnvProxy();
+  const nextKey = `${connectMs}:${activeProxyCacheKey()}`;
+  if (sharedModelStreamDispatcher && sharedModelStreamDispatcherKey === nextKey) {
+    return sharedModelStreamDispatcher;
+  }
+  const previous = sharedModelStreamDispatcher;
+  sharedModelStreamDispatcher = createNodeModelStreamDispatcher(connectMs, useEnvProxy);
+  sharedModelStreamDispatcherKey = sharedModelStreamDispatcher ? nextKey : undefined;
+  if (previous && previous !== sharedModelStreamDispatcher) {
+    void previous.close?.().catch(() => undefined);
+  }
   return sharedModelStreamDispatcher;
 }
 
 function resetBrokenModelStreamDispatcher(used: NodeUndiciDispatcher | undefined): void {
   if (!used || sharedModelStreamDispatcher !== used) return;
   sharedModelStreamDispatcher = undefined;
+  sharedModelStreamDispatcherKey = undefined;
   void used.close?.().catch(() => undefined);
+}
+
+/** Semantic event-level idle watchdog for active model streams. */
+export interface StreamIdleWatchdog {
+  readonly signal: AbortSignal;
+  ping(): void;
+  wrap(stream: AssistantMessageEventStream): AssistantMessageEventStream;
+  dispose(): void;
+}
+
+/**
+ * Bounds idle silence between yielded `AssistantMessageEvent` frames once streaming begins,
+ * so comment-only SSE keep-alives cannot stall a model step indefinitely.
+ */
+export function modelStreamIdleWatchdog(
+  upstream: AbortSignal | undefined,
+  idleTimeoutMs: number = modelStreamIdleTimeoutMs(),
+): StreamIdleWatchdog {
+  const controller = new AbortController();
+  let timedOut = false;
+  let disposed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const onUpstreamAbort = () => controller.abort(upstream?.reason);
+  if (upstream?.aborted) controller.abort(upstream.reason);
+  else upstream?.addEventListener("abort", onUpstreamAbort, { once: true });
+
+  const arm = () => {
+    if (disposed || controller.signal.aborted || idleTimeoutMs <= 0) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (controller.signal.aborted) return;
+      timedOut = true;
+      controller.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE));
+    }, idleTimeoutMs);
+    timer.unref?.();
+  };
+
+  const clearTimer = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+
+  const dispose = () => {
+    disposed = true;
+    clearTimer();
+    upstream?.removeEventListener("abort", onUpstreamAbort);
+  };
+
+  const ping = () => {
+    clearTimer();
+    arm();
+  };
+
+  const describeTimeout = (message: AssistantMessage): AssistantMessage =>
+    timedOut && message.stopReason === "aborted"
+      ? {
+          ...message,
+          stopReason: "error",
+          errorMessage: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
+        }
+      : message;
+
+  const rewrite = (event: AssistantMessageEvent): AssistantMessageEvent => {
+    if (event.type !== "error") return event;
+    const error = describeTimeout(event.error);
+    return error === event.error ? event : { type: "error", reason: "error", error };
+  };
+
+  return {
+    signal: controller.signal,
+    ping,
+    dispose,
+    wrap(inner) {
+      class Watched extends AssistantMessageEventStream {
+        override async *[Symbol.asyncIterator](): AsyncGenerator<AssistantMessageEvent> {
+          try {
+            for await (const event of inner) {
+              ping();
+              yield rewrite(event);
+            }
+          } finally {
+            clearTimer();
+          }
+        }
+        override result(): Promise<AssistantMessage> {
+          return inner.result().then(describeTimeout).finally(dispose);
+        }
+      }
+      return new Watched();
+    },
+  };
 }
 
 function isBrokenHttp2SessionError(error: unknown, depth = 0): boolean {

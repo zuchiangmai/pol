@@ -27,8 +27,14 @@ import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { articleHarnessAccess, articleTools, readableDraft } from "../src/article-tools.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { delegatedUpdate } from "../src/delegation.ts";
-import { AgentInterruption } from "../src/interruption.ts";
+import { delegatedUpdate, formatDelegatedUpdate } from "../src/delegation.ts";
+import { safeJobReason } from "../src/draft-evidence.ts";
+import {
+  AgentInterruption,
+  normalizeAgentRunFailure,
+  PROVIDER_OVERLOADED_MESSAGE,
+  PROVIDER_REQUEST_TOO_LARGE_MESSAGE,
+} from "../src/interruption.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import * as recaps from "../src/recap-sources.ts";
 import { personalArticle } from "../src/recap-tracks.ts";
@@ -630,4 +636,64 @@ test("followDelegations and delegatedUpdate preserve failed state and sanitized 
   expect(standaloneConv).toBeDefined();
   const meta = standaloneConv ? await store.runtime.harness.snapshot(PolSessionMetaDoc, standaloneConv, BACKGROUND_CONTEXT) : undefined;
   expect(meta?.foreground).toBe(false);
+});
+
+test("formatDelegatedUpdate wraps child outcomes in <helper_result> and normalizeAgentRunFailure scrubs secrets, paths, stacks, and DB diagnostics", async ({
+  onTestFinished,
+}) => {
+  const { store, parent, id, trigger } = await fixture();
+  onTestFinished(() => store.close());
+
+  store.appendEvent(id, "routine", { ...trigger, followUp: true }, 9);
+  store.finishJob(id, { state: "failed", word: "busy", error: PROVIDER_OVERLOADED_MESSAGE, kind: "provider" }, 10);
+  expect(safeJobReason(store.getJob(id)!)).toBe(PROVIDER_OVERLOADED_MESSAGE);
+
+  const failedReport = await delegatedUpdate(store, parent, { job: id, seq: store.maxEventSeq(id) }, async () => true);
+  expect(failedReport).toBeDefined();
+  const failedPrompt = formatDelegatedUpdate(failedReport!);
+  expect(failedPrompt).toContain(`<helper_result from="${id}" status="failed">`);
+  expect(failedPrompt).toContain(PROVIDER_OVERLOADED_MESSAGE);
+  expect(failedPrompt).toContain("Tell the user briefly that it could not finish and why.");
+
+  store.finishJob(id, { state: "failed", word: "busy", error: "private details", kind: "provider" }, 11);
+  expect(safeJobReason(store.getJob(id)!)).toBeUndefined();
+  const redactedReport = await delegatedUpdate(store, parent, { job: id, seq: store.maxEventSeq(id) }, async () => true);
+  const redactedPrompt = formatDelegatedUpdate(redactedReport!);
+  expect(redactedPrompt).not.toContain("private details");
+  expect(redactedPrompt).toContain(`<helper_result from="${id}" status="failed">`);
+
+  store.finishJob(id, { state: "failed", word: "busy", error: PROVIDER_REQUEST_TOO_LARGE_MESSAGE }, 12);
+  expect(safeJobReason(store.getJob(id)!)).toBe(PROVIDER_REQUEST_TOO_LARGE_MESSAGE);
+
+  const article = { id: "art-1", title: "Fermentation Notes" };
+  store.addDeliverable(
+    id,
+    {
+      ...article,
+      kind: "post_article",
+      summary: "Notes",
+      body: JSON.stringify({ blocks: [{ kind: "paragraph", text: "Measured brine pH." }] }),
+      createdAt: 13,
+    },
+    13,
+  );
+  store.finishJob(id, { state: "done", steps: 2, tokens: 20, verified: true }, 14);
+  const completedReport = await delegatedUpdate(store, parent, { job: id, seq: store.maxEventSeq(id) }, async () => true);
+  const completedPrompt = formatDelegatedUpdate(completedReport!);
+  expect(completedPrompt).toContain(`<helper_result from="${id}" status="completed">`);
+  expect(completedPrompt).toContain("Fermentation Notes");
+
+  const leaked = new Error(
+    "Connect failed with key city-secret-token-99 and Bearer sk-live-12345 at /srv/pol/packages/svc-agent/src/runner.ts:512:9\n    at Object.execute (/srv/pol/packages/svc-agent/src/runner.ts:512:9)",
+  );
+  const scrubbed = normalizeAgentRunFailure(leaked, ["city-secret-token-99"]);
+  expect(scrubbed.message).not.toContain("city-secret-token-99");
+  expect(scrubbed.message).not.toContain("sk-live-12345");
+  expect(scrubbed.message).not.toContain("/srv/pol/");
+  expect(scrubbed.message).not.toContain("at Object.execute");
+  expect(scrubbed.message).toContain("[redacted]");
+  expect(scrubbed.message).toContain("[path]");
+
+  const dbErr = new Error("SQLITE_BUSY: database is locked");
+  expect(normalizeAgentRunFailure(dbErr).message).toBe("Internal server error");
 });
