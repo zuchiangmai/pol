@@ -133,8 +133,11 @@ const VALIGN_TD: Readonly<Record<string, string>> = { up: "top", mid: "middle", 
 function element(e: El | undefined, depth = 0): string {
   if (!e || typeof e !== "object" || depth > 8) return "";
   switch (e.type) {
-    case "text":
-      return `<div class="el" style="${at(e)}${turn(e)}${fillCss(e.fill)}${border(e)}">${words(e)}</div>`;
+    case "text": {
+      const f = fillCss(e.fill);
+      const b = border(e);
+      return `<div class="el" style="${at(e)}${turn(e)}${f}${b}${!f && !b ? "overflow:visible;" : ""}">${words(e)}</div>`;
+    }
     case "shape": {
       const path = typeof e.path === "string" && /^[MmLlHhVvCcSsQqTtAaZz0-9\s.,eE+-]*$/.test(e.path) ? e.path : "";
       if (!path) return `<div class="el" style="${at(e)}${turn(e)}${fillCss(e.fill)}${border(e)}">${words(e)}</div>`;
@@ -251,7 +254,7 @@ function slideText(slide: El | undefined, includeNotes: boolean): string {
 export async function openDeck(bytes: Uint8Array, type: string): Promise<Deck> {
   const format = presentationBinary(bytes) ?? presentationFile({ type });
   if (format === "pdf") return openPdf(bytes);
-  if (format !== "ppt" && format !== "key") return openPptx(bytes);
+  if (format !== "ppt" && format !== "key") return openPptxReader(bytes);
   const pages = await readPresentationPages(bytes, format);
   return {
     kind: format,

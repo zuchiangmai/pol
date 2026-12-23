@@ -236,7 +236,7 @@ function canonicalInputString(value: unknown): string {
   if (typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
   if (typeof value === "number") return Number.isFinite(value) ? (Object.is(value, -0) ? "0" : JSON.stringify(value)) : "null";
   if (typeof value === "bigint") return `bigint:${JSON.stringify(value.toString())}`;
-  if (value instanceof Uint8Array) return `bytes:${JSON.stringify(toHex(value))}`;
+  if (value instanceof Uint8Array) return `bytes:${value.byteLength}:${toHex(sha256(value))}`;
   if (Cid.isCid(value)) return `cid:${JSON.stringify(value.toString())}`;
   if (Array.isArray(value)) return `[${value.map((item) => canonicalInputString(item)).join(",")}]`;
   if (isPlainRecord(value)) {
@@ -1187,7 +1187,7 @@ export class CommandService extends Service {
       const pending = this.activeStore.pending().length;
       return { pending, flushed: pending === 0, offline: false };
     }
-    return sync
+    const recOutcome = await sync
       .flushOutbox({
         timeoutMs: flushOptions?.timeoutMs ?? this.config.syncTimeoutMs,
         ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
@@ -1196,6 +1196,18 @@ export class CommandService extends Service {
         const pending = this.activeStore.pending().length;
         return { pending, flushed: pending === 0, offline: true };
       });
+    const files = this.ctx.get("files", false);
+    if (!recOutcome.offline && files && typeof files.flush === "function" && files.pending().length > 0) {
+      const leftFiles = await files
+        .flush({
+          ...(flushOptions?.timeoutMs !== undefined ? { timeoutMs: flushOptions.timeoutMs } : {}),
+          ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
+        })
+        .catch(() => files.pending().length);
+      const totalPending = recOutcome.pending + leftFiles;
+      return { pending: totalPending, flushed: totalPending === 0, offline: recOutcome.offline };
+    }
+    return recOutcome;
   }
 
   async schemas(): Promise<readonly AppSchemaEntry[]> {

@@ -13,7 +13,7 @@ import type { KeptBlobRef } from "./tools.ts";
 
 const { dirname, join, posix } = path;
 export const WORKSPACE_CID_MIN_BYTES = 65_536;
-export const MAX_WORKSPACE_TRANSFER_BYTES = 104_857_600;
+export const MAX_WORKSPACE_TRANSFER_BYTES = 200 * 1024 * 1024;
 export const MAX_WORKSPACE_ARCHIVE_ENTRIES = 16_384;
 const CID_MANIFEST_REL_PATH = ".pol/cid-files.json";
 const EXTRA_EXCLUDED_SEGMENTS = [".pytest_cache", ".mypy_cache", ".ruff_cache"] as const;

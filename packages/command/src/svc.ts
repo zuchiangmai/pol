@@ -26,6 +26,7 @@ import {
   toJsonSchema,
   type ValueMap,
 } from "@pol/zu";
+import { readStdinSync } from "./cli-runner.ts";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { formatHumanData, formatTable } from "./format.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
@@ -44,7 +45,7 @@ export interface SvcCliIo {
 const DEFAULT_IO: SvcCliIo = {
   stdout: (line) => process.stdout.write(`${line}\n`),
   stderr: (line) => process.stderr.write(`${line}\n`),
-  readStdin: () => readFileSync(0, "utf8"),
+  readStdin: readStdinSync,
   isTTY: Boolean(process.stdout.isTTY),
 };
 
@@ -170,7 +171,7 @@ function formatTruncationNote(meta: ShapingMeta | undefined): string | undefined
 }
 
 function readInputObject(raw: string, io: SvcCliIo): Record<string, unknown> {
-  const text = raw === "-" ? (io.readStdin ? io.readStdin() : readFileSync(0, "utf8")) : raw;
+  const text = raw === "-" ? (io.readStdin ? io.readStdin() : readStdinSync()) : raw;
   const parsed: unknown = JSON.parse(text);
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("--input must be a JSON object");

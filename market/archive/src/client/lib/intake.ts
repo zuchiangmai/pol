@@ -2,7 +2,7 @@ import { type ArchiveTextKind, isCameraPhotoFileLike, isImageFileLike, presentat
 import { pastedText } from "../../query.ts";
 import { hostOf, linkParts } from "./link.ts";
 
-export const ATTACH_MAX = 50 * 1024 * 1024;
+export const ATTACH_MAX = 200 * 1024 * 1024;
 
 type IntakeKind = "image" | "video" | "audio" | "file" | "link" | ArchiveTextKind;
 export type IntakeItem = {

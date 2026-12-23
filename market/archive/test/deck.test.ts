@@ -336,7 +336,7 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     expect(tape?.parts[2]?.t0).toBe((tape?.parts[0]?.dur ?? 0) + (tape?.parts[1]?.dur ?? 0));
 
     const overNonWav = new File([chunk18Mb, chunk18Mb, chunk18Mb], "oversized.bin", { type: "audio/mpeg" });
-    await expect(prepareDeckAudioParts(overNonWav, 50 * 1024 * 1024)).rejects.toThrow("Audio file is invalid or exceeds the 50 MB limit.");
+    await expect(prepareDeckAudioParts(overNonWav, 50 * 1024 * 1024)).rejects.toThrow("Audio file is invalid or exceeds the 200 MB limit.");
   });
 
   test("translateTake translates transcript via svc.ai and persists arc/tr overlay into ArcTape.langs", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { recentPresentation } from "../src/client/lib/deck.ts";
+import { openDeck, recentPresentation } from "../src/client/lib/deck.ts";
 import type { PptxRequest } from "../src/client/lib/pptx.worker.ts";
 import { readPptx } from "../src/client/lib/pptx-reader.ts";
 
@@ -37,7 +37,7 @@ test("a silent worker during startup is terminated and the caller can fall back"
   vi.useFakeTimers();
   const { terminate } = instrument(() => true);
   const opening = readPptx(new Uint8Array([1]));
-  vi.advanceTimersByTime(5000);
+  vi.advanceTimersByTime(15_000);
   expect(terminate).toHaveBeenCalledTimes(1);
   await expect(opening).rejects.toThrow("Can’t preview");
   expect(vi.getTimerCount()).toBe(0);
@@ -48,7 +48,7 @@ test("a stalled batch fails all its readers and queued batches, then ignores fur
   const { terminate } = instrument((req) => req.op === "read");
   const reader = await readPptx(new Uint8Array([1]));
   const results = Promise.allSettled([reader.page(0), reader.page(2), reader.page(48)]);
-  vi.advanceTimersByTime(9999);
+  vi.advanceTimersByTime(24_999);
   expect(terminate).not.toHaveBeenCalled();
   vi.advanceTimersByTime(1);
   expect(terminate).toHaveBeenCalledTimes(1);
@@ -131,5 +131,20 @@ test("reading 30 slides concurrently resolves every batch without rejecting queu
   expect(requests).toEqual([0, 3, 6, 9, 12, 15, 18, 21, 24, 27]);
   deck.close();
   recent.dispose();
+  expect(terminate).toHaveBeenCalledTimes(1);
+});
+
+test("openDeck uses worker-batched readPptx for PPTX so cover generation only decodes the first batch", async () => {
+  const { requests, terminate } = instrument();
+  const deck = await openDeck(
+    new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  );
+  expect(deck.kind).toBe("pptx");
+  expect(deck.count).toBe(79);
+  expect(requests).toEqual([]);
+  expect(await deck.text(0)).toContain("Sleep Regularity 1");
+  expect(requests).toEqual([0]);
+  deck.close();
   expect(terminate).toHaveBeenCalledTimes(1);
 });

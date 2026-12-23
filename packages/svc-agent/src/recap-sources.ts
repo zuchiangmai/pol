@@ -220,7 +220,7 @@ async function preparePictures(
   const slideCount = Math.max(deck.body.pages ?? 0, deck.body.files.length);
   const visuals: object[] = [];
   const attachments: { name: string; cid: string; mime: string }[] = [];
-  let remaining = 48 * 1024 * 1024;
+  let remaining = 200 * 1024 * 1024;
   const add = (pic: RecapPicture, info: object) => {
     if (pictures.length >= 240 || pictures.some((p) => p.cid === pic.cid && p.slide === pic.slide)) return;
     pictures.push(pic);

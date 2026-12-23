@@ -1063,3 +1063,22 @@ test("FileService reserves slots for visual show(), prioritizes visual covers ah
     await ctx.fiber.dispose().catch(() => undefined);
   }
 });
+
+test("FileService defaults to 200 MiB maxBytes/maxReadBytes and 300s uploadMs, and flush() waits for in-flight blob uploads", async () => {
+  await start();
+  const parsed = FileService.Config({});
+  expect(parsed.maxBytes.get()).toBe(200 * 1024 * 1024);
+  expect(parsed.maxReadBytes.get()).toBe(200 * 1024 * 1024);
+  expect(parsed.uploadMs.get()).toBe(300_000);
+
+  const payload = utf8("delayed-flush-blob-payload");
+  const kept = await asApp(r.device, ["text/plain"], async (ctx) => {
+    const f = await ctx.files.put(payload, "text/plain");
+    await ctx.store.write({ type: PIC, key: "flush-k1", to: CITY, body: { file: f.ref } });
+    return f;
+  });
+  await r.device.sync.flushOutbox({ timeoutMs: 5_000 });
+  const remaining = await r.device.files.flush({ timeoutMs: 5_000 });
+  expect(remaining).toBe(0);
+  expect(await onHost(kept.cid)).toEqual(payload);
+});

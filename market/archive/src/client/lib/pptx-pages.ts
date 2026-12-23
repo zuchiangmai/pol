@@ -5,8 +5,8 @@ import { type tNode, parse as xml } from "txml/txml";
 const PRESENTATION = "ppt/presentation.xml";
 const SLIDE = /^ppt\/slides\/slide(\d+)\.xml$/;
 const MAX_PAGES = 2_000;
-const MAX_METADATA_BYTES = 16 * 1024 * 1024;
-const MAX_BATCH_BYTES = 96 * 1024 * 1024;
+const MAX_METADATA_BYTES = 32 * 1024 * 1024;
+const MAX_BATCH_BYTES = 256 * 1024 * 1024;
 const invalid = (): never => {
   throw new Error("Can’t preview this file.");
 };

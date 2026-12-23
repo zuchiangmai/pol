@@ -194,7 +194,7 @@ function canonicalString(value: unknown): string {
   if (typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
   if (typeof value === "number") return Number.isFinite(value) ? (Object.is(value, -0) ? "0" : JSON.stringify(value)) : "null";
   if (typeof value === "bigint") return `bigint:${JSON.stringify(value.toString())}`;
-  if (value instanceof Uint8Array) return `bytes:${JSON.stringify(toHex(value))}`;
+  if (value instanceof Uint8Array) return `bytes:${value.byteLength}:${toHex(sha256(value))}`;
   if (Cid.isCid(value)) return `cid:${JSON.stringify(value.toString())}`;
   if (Array.isArray(value)) return `[${value.map((item) => canonicalString(item)).join(",")}]`;
   if (isPlainRecord(value)) {

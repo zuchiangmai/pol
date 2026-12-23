@@ -590,6 +590,9 @@ export async function tryExecViaDaemon(options: {
   readonly city?: string;
   readonly stdin?: string;
 }): Promise<DaemonExecResult | undefined> {
+  if (options.stdin !== undefined && Buffer.byteLength(options.stdin, "utf8") >= MAX_MESSAGE_BYTES / 2) {
+    return undefined;
+  }
   const dataDir = resolve(options.dataDir);
   let meta: DaemonMeta | undefined;
   try {
