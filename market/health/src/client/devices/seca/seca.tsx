@@ -82,7 +82,6 @@ const levelLabel = (k: number) => [t("Low"), t("Normal"), t("High"), t("Very hig
 interface Ctx {
   scans: readonly BodyScan[];
   i: number;
-  sent?: boolean | null;
   birth?: string | null;
 }
 
@@ -469,11 +468,9 @@ function VatCard({ ctx }: { ctx: Ctx }) {
   const wc = numOf(s, C.wc);
   const digits = v !== null && b ? sideDigits(v, [b.from, b.high]) : 1;
   const missing =
-    ctx.sent === true
+    wc !== null
       ? t("Visceral fat couldn’t be worked out this time.")
-      : ctx.sent === false
-        ? `${t("Can’t be calculated without waist circumference.")} ${t("Enter your waist next time you measure to get it.")}`
-        : t("Can’t be calculated without waist circumference.");
+      : t("Visceral fat needs your waist. Next time, enter it on the seca screen in the cm field with the waist icon.");
   const about = [
     t(
       "Visceral fat is the fat stored deep inside the belly, around the organs, rather than under the skin. seca works it out in litres from the measurement together with your waist. Lower is better.",
@@ -506,7 +503,7 @@ function VatCard({ ctx }: { ctx: Ctx }) {
           ]}
         />
       ) : null}
-      {wc !== null ? <p className="h-note">{t("Waist this time: {n, number} cm", { n: Math.round(wc * 100) })}</p> : null}
+      {wc !== null ? <p className="h-note">{t("Waist this time: {n, number} cm", { n: Math.round(wc * 1000) / 10 })}</p> : null}
     </Card>
   );
 }
@@ -740,13 +737,11 @@ export function SecaReport({
   scans,
   back,
   pdfFor,
-  sentFor,
   profile,
 }: {
   scans: readonly BodyScan[] | null;
   back: () => void;
   pdfFor?: (device: string, at: number) => Promise<string | null>;
-  sentFor?: (device: string, at: number) => Promise<boolean | null>;
   profile?: { get(): Promise<{ birth?: string }> };
 }) {
   const [i, setI] = useState(0);
@@ -755,7 +750,6 @@ export function SecaReport({
   const at = Math.min(i, Math.max(0, list.length - 1));
   const cur = list[at];
   const [pdf, setPdf] = useState<string | null>(null);
-  const [sent, setSent] = useState<boolean | null>(null);
   const [birth, setBirth] = useState<string | null>(null);
   useEffect(() => {
     if (!profile) return;
@@ -765,15 +759,6 @@ export function SecaReport({
       live = false;
     };
   }, [profile]);
-  useEffect(() => {
-    setSent(null);
-    if (!cur || !sentFor) return;
-    let live = true;
-    void sentFor(cur.device, cur.start_ms).then((v) => live && setSent(v));
-    return () => {
-      live = false;
-    };
-  }, [cur, sentFor]);
   useEffect(() => {
     setPdf(null);
     if (!cur || !pdfFor) return;
@@ -842,7 +827,7 @@ export function SecaReport({
           {t("PDF report")}
         </a>
       ) : null}
-      {cur ? <Report ctx={{ scans: list, i: at, sent, birth }} /> : null}
+      {cur ? <Report ctx={{ scans: list, i: at, birth }} /> : null}
       {cur ? (
         <p className="h-note">
           {t(

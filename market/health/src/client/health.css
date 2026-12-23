@@ -1118,11 +1118,6 @@
   .h-smm-mid { stroke: var(--h-muted); stroke-width: 1.5; }
   .h-smm-pt { fill: var(--h-ink); stroke: var(--h-card); stroke-width: 2; }
   .h-smm .h-sec-ends { inline-size: min(100%, 220px); justify-self: center; font-size: 12px; }
-  .h-seca-waist { display: grid; gap: 8px; }
-  .h-unit-in { display: flex; align-items: center; gap: 8px; }
-  .h-unit-in input { flex: 1; min-inline-size: 0; font: inherit; font-size: 16px; min-block-size: 44px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--h-card); color: inherit; }
-  .h-unit-in input[aria-invalid="true"] { border-color: var(--h-bad); }
-  .h-seca-hint { display: grid; gap: 6px; justify-items: start; }
   .h-seca-facts { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .h-segs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "ra fig la" "rl t ll"; align-items: center; gap: 6px 10px; }
   .h-limb { display: flex; flex-direction: column; gap: 1px; font-size: 13px; font-variant-numeric: tabular-nums; min-inline-size: 0; }

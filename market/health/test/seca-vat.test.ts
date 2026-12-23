@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { C, sideDigits, vatBands, vatLevel, waistOf } from "../src/client/devices/seca/seca-model.ts";
+import { C, sideDigits, vatBands, vatLevel } from "../src/client/devices/seca/seca-model.ts";
 import { ingestResult } from "../src/client/lib/health/db/ingest.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb } from "./sqlite.ts";
@@ -37,22 +37,6 @@ describe("the VAT value shown next to its bands", () => {
     expect(sideDigits(2.29, [2.3, 3.6])).toBe(2);
     expect(sideDigits(2.296, [2.3, 3.6])).toBe(3);
     expect(sideDigits(3.58, [2.3, 3.6])).toBe(2);
-  });
-});
-
-describe("the waist typed before a test", () => {
-  it("is a whole number of centimetres from 30 to 200, and empty means none this time", () => {
-    expect(["", "  ", "82", " 82 ", "30", "200"].map(waistOf)).toEqual([null, null, 82, 82, 30, 200]);
-    expect(["82.5", "82,5", "29", "201", "abc", "-80", "1e2", "0082"].map(waistOf)).toEqual([
-      "bad",
-      "bad",
-      "bad",
-      "bad",
-      "bad",
-      "bad",
-      "bad",
-      "bad",
-    ]);
   });
 });
 

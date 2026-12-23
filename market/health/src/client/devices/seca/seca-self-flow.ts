@@ -2,7 +2,6 @@ import { hpkeOpen } from "../../lib/health/proto/hpke.ts";
 import { type Failure, type Net, readReply } from "../../lib/health/proto/request.ts";
 import type { KeyStore } from "../../lib/health/store/keys.ts";
 import { unb64url } from "../../lib/sig.ts";
-import { isWaist } from "./seca-model.ts";
 
 export const SECA_INFO = new TextEncoder().encode("sibian-health-seca-1");
 
@@ -24,13 +23,11 @@ const K_IDP = "seca-idp";
 const K_TICKET = "seca-ticket";
 const K_GEN = "seca-gen";
 const kPdf = (device: string, at: number) => `seca-pdf:${device}|${at}`;
-const kSent = (device: string, at: number) => `seca-sent:${device}|${at}`;
 const IDP = /^[A-Za-z0-9-]{8,64}$/;
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
 
 interface SecaSelfDeps {
   scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
-  box: { seal(v: unknown): Promise<unknown>; open(b: unknown): Promise<unknown> };
   keys: Pick<KeyStore, "registeredPk" | "register" | "secret" | "post">;
   net: Pick<Net, "fetch" | "base">;
   ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
@@ -47,13 +44,11 @@ export interface SecaSelf {
   forget(): Promise<void>;
   register(p: Profile): Promise<{ ok: true; idp: string } | Failure | { ok: false; code: "server" }>;
   shouldWarn(): Promise<{ warn: boolean; queue: number }>;
-  start(device: string, waist?: number): Promise<{ ok: true } | Failure | { ok: false; code: "noprofile" | "server" | "waist" }>;
+  start(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "noprofile" | "server" }>;
   cancel(): Promise<void>;
   pending(): Promise<number | null>;
-  sentWaist(): Promise<number | null>;
   poll(): Promise<PollState>;
   pdfFor(device: string, at: number): Promise<string | null>;
-  sentFor(device: string, at: number): Promise<boolean | null>;
 }
 
 export const needsWarning = (s: { busy: boolean; last: number | null }, now: number): boolean =>
@@ -63,7 +58,6 @@ interface Ticket {
   ticket: string;
   device: string;
   at: number;
-  waist?: unknown;
 }
 
 export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
@@ -108,7 +102,6 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
     await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${t.device}`, at, tz, obs });
     if (typeof pdf === "string" && /^\/h\/1\/seca\/pdf\/[A-Za-z0-9_-]{43}$/.test(pdf) && typeof pdfUntil === "number")
       await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
-    await d.scratch.set(kSent(t.device, at), { sent: t.waist !== undefined, until: d.now() + KEEP_MS });
     return at;
   };
 
@@ -138,8 +131,7 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
       const queue = typeof s.queue === "number" && Number.isSafeInteger(s.queue) && s.queue > 0 ? s.queue : 0;
       return { warn: needsWarning({ busy: s.busy, last: typeof s.last === "number" ? s.last : null }, d.now()), queue };
     },
-    async start(device, waist) {
-      if (waist !== undefined && !isWaist(waist)) return { ok: false, code: "waist" };
+    async start(device) {
       const idp = await this.idp();
       if (!idp) return { ok: false, code: "noprofile" };
       let pk = await d.keys.registeredPk();
@@ -148,16 +140,16 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
         if (!r.ok) return r;
         pk = r.pk;
       }
-      const body = waist === undefined ? { op: "start", idp, pk } : { op: "start", idp, pk, waist };
-      const r = await d.keys.post<{ ticket?: unknown }>("/h/1/seca", "health/seca", body, { retryOn: ["unknown"] });
+      const r = await d.keys.post<{ ticket?: unknown }>(
+        "/h/1/seca",
+        "health/seca",
+        { op: "start", idp, pk, vatRange: true },
+        { retryOn: ["unknown"] },
+      );
       if (!r.ok) return r;
       const ticket = r.body.ticket;
       if (typeof ticket !== "string" || !TICKET.test(ticket)) return { ok: false, code: "server" };
-      const at = d.now();
-      await d.scratch.set(
-        K_TICKET,
-        (waist === undefined ? { ticket, device, at } : { ticket, device, at, waist: await d.box.seal(waist) }) satisfies Ticket,
-      );
+      await d.scratch.set(K_TICKET, { ticket, device, at: d.now() } satisfies Ticket);
       return { ok: true };
     },
     async cancel() {
@@ -167,16 +159,6 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
       await d.keys.post("/h/1/seca", "health/seca", { op: "cancel", ticket: t.ticket });
     },
     pending: async () => (await ticketOf())?.at ?? null,
-    async sentWaist() {
-      const t = await ticketOf();
-      if (t?.waist === undefined) return null;
-      try {
-        const v = await d.box.open(t.waist);
-        return isWaist(v) ? v : null;
-      } catch {
-        return null;
-      }
-    },
     async poll() {
       const t = await ticketOf();
       if (!t) return { state: "none" };
@@ -203,10 +185,6 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
     async pdfFor(device, at) {
       const v = (await d.scratch.get(kPdf(device, at))) as { url?: unknown; until?: unknown } | undefined;
       return v && typeof v.url === "string" && typeof v.until === "number" && v.until > d.now() ? v.url : null;
-    },
-    async sentFor(device, at) {
-      const v = (await d.scratch.get(kSent(device, at))) as { sent?: unknown; until?: unknown } | undefined;
-      return v && typeof v.sent === "boolean" && typeof v.until === "number" && v.until > d.now() ? v.sent : null;
     },
   };
 }
