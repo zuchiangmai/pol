@@ -12,6 +12,7 @@ import type {
   PostDraft,
   PostModel,
   RecordManualPublishInput,
+  ReplyEntry,
   SocialPlatform,
   ThreadSegment,
 } from "../model.ts";
@@ -227,6 +228,10 @@ export function apply(ctx: Context): void {
         ...(opts.fromRef ? { fromRef: opts.fromRef } : {}),
       });
     },
+    publishNow: async (draft: PostDraft, cityHost: string, resolveUrl?: (cid: string, mime: string) => string | undefined) => {
+      const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
+      return cmds.publish({ id: draft.id, ...(insSlides ? { insSlides } : {}) });
+    },
     scheduleAt: async (
       draft: PostDraft,
       runAt: number,
@@ -272,6 +277,24 @@ export function apply(ctx: Context): void {
     },
     openExternal: (url: string) => window.location.assign(url),
     tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => tSocial(key, values),
+    refreshReplies: async (opts?: { readonly force?: boolean }) => {
+      await cmds.refreshReplies(opts ?? {});
+    },
+    sendReply: async (entry: ReplyEntry, text: string) => {
+      await cmds.sendReply({
+        uid: entry.uid,
+        text,
+        platform: entry.platform,
+        id: entry.id,
+        postId: entry.postId,
+        ...(entry.owner ? { owner: entry.owner } : {}),
+        ...(entry.holder ? { holder: entry.holder } : {}),
+        ...(entry.account ? { account: entry.account } : {}),
+      });
+    },
+    markRepliesSeen: async (uids: readonly string[]) => {
+      await cmds.markRepliesSeen({ uids });
+    },
     polishSegment: async (text, mode) => (await cmds.polish({ text, mode })).text,
     polishArticle: async (draftId) => {
       await cmds.polishArticle({ id: draftId });
@@ -345,12 +368,39 @@ export function apply(ctx: Context): void {
   );
 
   ctx.effect(() => {
+    let lastRefreshAt = 0;
+    let initialLoaded = false;
+
+    const hasConnected = (): boolean =>
+      model.sources.studio.getSnapshot().platforms.some((p) => p.connected || p.accounts.some((a) => !a.broken));
+
+    const pull = (minGapMs: number): void => {
+      if (!hasConnected()) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const nowMs = Date.now();
+      if (nowMs - lastRefreshAt < minGapMs) return;
+      lastRefreshAt = nowMs;
+      void cmds.refreshReplies({ force: false }).catch(() => {});
+    };
+
+    const onStudioChange = (): void => {
+      if (initialLoaded || !hasConnected()) return;
+      initialLoaded = true;
+      pull(0);
+    };
+
+    const onFocus = (): void => pull(10_000);
     const onVisible = (): void => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       void cmds.syncRecaps({}).catch(() => {});
+      pull(10_000);
     };
 
+    const unsubStudio = model.sources.studio.subscribe(onStudioChange);
+    onStudioChange();
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(() => pull(15_000), 15_000);
     const drafts = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       const view = model.sources.studio.getSnapshot();
@@ -358,10 +408,13 @@ export function apply(ctx: Context): void {
     }, 60_000);
 
     return () => {
+      unsubStudio();
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
       window.clearInterval(drafts);
     };
-  }, "post.recaps.poll");
+  }, "post.replies.poll");
 
   ctx.effect(
     () =>

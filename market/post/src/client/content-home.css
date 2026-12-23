@@ -139,7 +139,7 @@
 .ps-home .ps-workspace{padding-inline:9px 6px;gap:5px}
 .ps-workspace-name{display:block;line-height:44px}
 .ps-home-mini,.ps-home-foot{display:none}.ps-small-settings{display:block}
-.ps-home-nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:grid;grid-template-columns:repeat(3,1fr);gap:0;align-items:stretch;height:calc(64px + env(safe-area-inset-bottom,0px));padding:3px 6px calc(3px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--ui-line);background:color-mix(in srgb,var(--ui-raised) 94%,transparent);backdrop-filter:blur(22px) saturate(145%)}
+.ps-home-nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);gap:0;align-items:stretch;height:calc(64px + env(safe-area-inset-bottom,0px));padding:3px 6px calc(3px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--ui-line);background:color-mix(in srgb,var(--ui-raised) 94%,transparent);backdrop-filter:blur(22px) saturate(145%)}
 .ps-home-nav button,.ps-home-nav button[aria-current=page]{flex-direction:column;gap:4px;min-height:44px;font-size:12px;background:none;line-height:1.25;justify-content:center;padding:3px 6px}
 .ps-home-nav button svg{width:22px;height:22px;stroke-width:1.75}.ps-home-nav button[aria-current=page] svg{stroke-width:2.15}.ps-home-nav small{display:none}
 .ps-home-body{padding:20px 16px calc(88px + env(safe-area-inset-bottom,0px))}.ps-home-body header{margin-bottom:14px}

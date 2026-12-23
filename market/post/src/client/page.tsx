@@ -45,7 +45,7 @@ import {
 } from "../article.ts";
 import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
 import { draftEntity, type EditionPlan, type EditionRequest, editionCandidates } from "../edition-lock.ts";
-import { cityAccounts, entityViews, liveScope, type PostScope, scopeDrafts, scopeNotes, scopeTargets } from "../entities.ts";
+import { cityAccounts, entityViews, liveScope, type PostScope, scopeDrafts, scopeNotes, scopeReplies, scopeTargets } from "../entities.ts";
 import {
   type AccountOwner,
   type ArticleBlock,
@@ -75,7 +75,9 @@ import {
   type PostRelations,
   type PostSnapshot,
   type PublishedNote,
+  type PublishOutcome,
   type RecordManualPublishInput,
+  type ReplyEntry,
   resolvedMaterialWorkKind,
   type SetAccountGrantInput,
   type SocialAccount,
@@ -119,6 +121,7 @@ import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } fro
 import { extractDeckAssetsForDraft, hydrateMaterialArticleBlocks } from "./deck-slides.ts";
 import { LinkEvent } from "./link-event.tsx";
 import { SourceLoupe } from "./loupe.tsx";
+import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf, recapRouteOf } from "./route.ts";
 import type { SignInReturn } from "./sign-in.ts";
 
@@ -167,6 +170,11 @@ export interface PostFace {
     readonly wave?: string;
     readonly fromRef?: string;
   }) => Promise<MediaAttachment>;
+  readonly publishNow: (
+    draft: PostDraft,
+    cityHost: string,
+    resolveUrl?: (cid: string, mime: string) => string | undefined,
+  ) => Promise<PublishOutcome>;
   readonly scheduleAt: (
     draft: PostDraft,
     runAt: number,
@@ -196,6 +204,9 @@ export interface PostFace {
   }) => Promise<void>;
   readonly openExternal: (url: string) => void;
   readonly tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => string;
+  readonly refreshReplies: (opts?: { readonly force?: boolean }) => Promise<void>;
+  readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
+  readonly markRepliesSeen: (uids: readonly string[]) => Promise<void>;
   readonly polishSegment: (text: string, mode: "polish" | "continue" | "article") => Promise<string>;
   readonly polishArticle?: (draftId: string) => Promise<void>;
   readonly copyLink: (path: string) => Promise<boolean>;
@@ -303,6 +314,7 @@ export interface PostUiState {
   shelfPane: ShelfPane;
   mobilePane: MobilePane;
   selectedId: string;
+  activeReplyUid: string;
   proofTab: ProofTab;
   scope: string;
   query: string;
@@ -317,6 +329,7 @@ const DEFAULT_POST_UI: PostUiState = {
   shelfPane: "sources",
   mobilePane: "write",
   selectedId: "",
+  activeReplyUid: "",
   proofTab: "x",
   scope: "",
   query: "",
@@ -331,6 +344,7 @@ export interface PostUiActions {
   setShelfPane(shelfPane: ShelfPane): void;
   setMobilePane(mobilePane: MobilePane): void;
   setSelectedId(selectedId: string): void;
+  setActiveReplyUid(activeReplyUid: string): void;
   setProofTab(proofTab: ProofTab): void;
   setScope(scope: string): void;
   setQuery(query: string): void;
@@ -357,6 +371,9 @@ export const postUiStore = () =>
       },
       setSelectedId(state, selectedId: string) {
         state.selectedId = selectedId;
+      },
+      setActiveReplyUid(state, activeReplyUid: string) {
+        state.activeReplyUid = activeReplyUid;
       },
       setProofTab(state, proofTab: ProofTab) {
         state.proofTab = proofTab;
@@ -398,6 +415,7 @@ function usePostUi(
       setShelfPane: (shelfPane) => setLocal((s) => ({ ...s, shelfPane })),
       setMobilePane: (mobilePane) => setLocal((s) => ({ ...s, mobilePane })),
       setSelectedId: (selectedId) => setLocal((s) => ({ ...s, selectedId })),
+      setActiveReplyUid: (activeReplyUid) => setLocal((s) => ({ ...s, activeReplyUid })),
       setProofTab: (proofTab) => setLocal((s) => ({ ...s, proofTab })),
       setScope: (scope) => setLocal((s) => ({ ...s, scope })),
       setQuery: (query) => setLocal((s) => ({ ...s, query })),
@@ -498,7 +516,9 @@ export function PostPage(props: PostPageProps): ReactNode {
     attachFile,
     saveCroppedMedia,
     makeWaveCard,
+    publishNow,
     scheduleAt,
+    unscheduleDraft,
     setCredits,
     takeDownNote,
     clearSignIn,
@@ -511,6 +531,9 @@ export function PostPage(props: PostPageProps): ReactNode {
     revokeAccountGrant,
     openExternal,
     tSocial,
+    refreshReplies,
+    sendReply,
+    markRepliesSeen,
     polishSegment,
     polishArticle,
     copyLink,
@@ -557,6 +580,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     shelfPane,
     mobilePane,
     selectedId,
+    activeReplyUid,
     proofTab: selectedProofTab,
     scope: rawScope,
     query,
@@ -566,7 +590,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     topicFilter,
   } = ui;
 
-  const shelf = module === "content" || module === "calendar" || module === "history";
+  const shelf = module === "content" || module === "calendar" || module === "replies" || module === "history";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [originPage, setOriginPage] = useState<Shelf>("content");
   const [accountsBack, setAccountsBack] = useState<"shelf" | "edit">("shelf");
@@ -585,6 +609,8 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [focusedIdx, setFocusedIdx] = useState(0);
   const [igSlideIdx, setIgSlideIdx] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [sentResults, setSentResults] = useState<PublishOutcome["results"] | undefined>(undefined);
+  const [publishConfirmDraft, setPublishConfirmDraft] = useState<PostDraft | undefined>(undefined);
   const [schedSheetOpen, setSchedSheetOpen] = useState(false);
   const [editionSheet, setEditionSheet] = useState<string>();
   const [schedInput, setSchedInput] = useState("");
@@ -642,6 +668,10 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const scopedDrafts = useMemo(() => scopeDrafts(scope, views, snap.platforms, snap.drafts), [scope, snap.drafts, snap.platforms, views]);
   const unscheduledDrafts = useMemo(() => scopedDrafts.filter((d) => d.scheduledAt === undefined), [scopedDrafts]);
+  const scopedReplies = useMemo(
+    () => scopeReplies(scope, views, snap.platforms, snap.replies),
+    [scope, snap.platforms, snap.replies, views],
+  );
   const scopedNotes = useMemo(() => scopeNotes(scope, views, snap.platforms, snap.posted), [scope, snap.platforms, snap.posted, views]);
 
   const activeDraft: PostDraft | undefined = useMemo(() => scopedDrafts.find((d) => d.id === selectedId), [scopedDrafts, selectedId]);
@@ -834,7 +864,16 @@ export function PostPage(props: PostPageProps): ReactNode {
       uiActions.setModule("accounts");
       return;
     }
-    if (sub === "write" || sub === "plan" || sub === "schedule" || sub === "reply") {
+    if (sub === "plan" || sub === "schedule") {
+      uiActions.setModule("calendar");
+      return;
+    }
+    if (sub === "reply") {
+      uiActions.setModule("replies");
+      void refreshReplies({ force: false }).catch(() => {});
+      return;
+    }
+    if (sub === "write") {
       uiActions.setModule("content");
       return;
     }
@@ -856,7 +895,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       go(home, { replace: true });
       toast(err instanceof Error ? err.message : String(err));
     });
-  }, [backFrom, createDraftFromRefs, createEventDraft, go, props.sub, toast, uiActions]);
+  }, [backFrom, createDraftFromRefs, createEventDraft, go, props.sub, refreshReplies, toast, uiActions]);
 
   const activeEntityAccounts = useMemo((): readonly SocialAccount[] => {
     if (scope === "all" || (scope === "" && (shelf || module === "edit"))) {
@@ -1467,15 +1506,58 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const resolveKnownMediaUrl = (cid: string, mime: string): string | undefined => mediaUrlsRef.current.get(`${cid}|${mime}`);
 
-  const handleScheduleAt = async (runAt: number): Promise<void> => {
-    if (audioDraft) {
+  const handlePublish = async (targetDraft = activeDraft): Promise<void> => {
+    if (!targetDraft || busy || closed) return;
+    if (targetDraft.segments.some((s) => s.media.some((m) => m.mime.startsWith("audio/")))) {
       toast(t("Draft Only"));
       return;
     }
-    if (!activeDraft || busy) return;
+    if (targetDraft.targets.length === 0) {
+      openAccounts();
+      toast(t("Choose at least one destination."));
+      return;
+    }
+    if (targetDraft.format !== "article" && targetDraft.targets.some((tg) => tg.platform === "x")) {
+      const targetXTexts = buildXSegmentTexts(targetDraft.segments, targetDraft.xNumbered);
+      if (targetXTexts.some((tx) => measureXPost(tx).over)) {
+        toast(t("A post is over X’s character limit. Shorten it or split into a thread."));
+        return;
+      }
+    }
+    const targetVideoIssues = validateDraftVideo(
+      targetDraft,
+      targetDraft.targets.map((tg) => tg.platform),
+      t,
+    );
+    if (targetVideoIssues.length > 0) {
+      toast(targetVideoIssues[0]!.message);
+      return;
+    }
     setBusy(true);
     try {
-      const res = await scheduleAt(activeDraft, runAt, cityName, resolveKnownMediaUrl);
+      const res = await publishNow(targetDraft, cityName, resolveKnownMediaUrl);
+      setSentResults(res.results);
+      if (res.errors.length === 0 && res.sentCount > 0) {
+        toast(t("Published to {n} destination(s).", { n: res.sentCount }));
+      } else if (res.errors[0]) {
+        toast(res.errors[0]);
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleScheduleAt = async (runAt: number, targetDraft = activeDraft): Promise<void> => {
+    if (targetDraft?.segments.some((s) => s.media.some((m) => m.mime.startsWith("audio/")))) {
+      toast(t("Draft Only"));
+      return;
+    }
+    if (!targetDraft || busy) return;
+    setBusy(true);
+    try {
+      const res = await scheduleAt(targetDraft, runAt, cityName, resolveKnownMediaUrl);
       setSchedSheetOpen(false);
       if (res.errors.length === 0) {
         toast(t("Scheduled."));
@@ -2022,13 +2104,21 @@ export function PostPage(props: PostPageProps): ReactNode {
     return found?.handle ? `@${found.handle.replace(/^@/, "")}` : `@${activeEntityName.toLowerCase().replace(/\s+/g, "_")}`;
   }, [activeEntityAccounts, activeEntityName, proofTab, snap.platforms]);
 
-  const hasApiTarget = Boolean(
-    activeDraft &&
-      activeDraft.targets.some((tg) =>
-        activeEntityAccounts.some((a) => !a.broken && sameTarget(snap.platforms, tg, { ...a, account: a.id })),
-      ),
-  );
-  const canSchedule = Boolean(!closed && activeDraft && !audioDraft && !isRecap && !isArticle && hasApiTarget);
+  const apiTargetAccounts = activeDraft
+    ? activeEntityAccounts.filter(
+        (a) => !a.broken && activeDraft.targets.some((tg) => sameTarget(snap.platforms, tg, { ...a, account: a.id })),
+      )
+    : [];
+  const canSchedule = Boolean(!closed && activeDraft && !audioDraft && !isRecap && !isArticle && apiTargetAccounts.length > 0);
+  const canPublishApiShort = canSchedule;
+  const confirmTargetHandles = publishConfirmDraft
+    ? publishConfirmDraft.targets
+        .map((tg) => {
+          const acc = accountOf(snap.platforms, tg);
+          return acc ? `@${acc.handle.replace(/^@/, "")}` : PLATFORM_NAMES[tg.platform];
+        })
+        .join(", ")
+    : "";
   const selectedNote = openNote ? scopedNotes.find((n) => n.key === openNote.key && n.by === openNote.by) : undefined;
   const connectedAccountCount =
     snap.platforms.reduce((sum, pl) => sum + pl.accounts.length, 0) + extensionState.channels.filter((ch) => ch.source !== "city").length;
@@ -2133,6 +2223,18 @@ export function PostPage(props: PostPageProps): ReactNode {
                 {t("Schedule…")}
               </button>
             ) : null}
+            {canPublishApiShort && activeDraft ? (
+              <button
+                type="button"
+                className="ps-ghost-btn"
+                disabled={
+                  busy || (!!pending && pending.state !== "done") || !activeDraft.segments.some((s) => s.text.trim() || s.media.length)
+                }
+                onClick={() => setPublishConfirmDraft(activeDraft)}
+              >
+                {busy ? t("Sending…") : t("Publish")}
+              </button>
+            ) : null}
             <button
               type="button"
               className="ps-primary-cta"
@@ -2171,7 +2273,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   ? t("Connect ZuPost")
                   : (isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken)) || hasBrowserChannels
                     ? t("Prepare Drafts")
-                    : t("Link Account")}
+                    : t("Channel Accounts")}
             </button>
           </>
         ) : null}
@@ -2721,6 +2823,11 @@ export function PostPage(props: PostPageProps): ReactNode {
                         .join(" · ")}
                     </div>
                   </div>
+                  {canPublishApiShort ? (
+                    <button type="button" className="ps-primary-cta" disabled={busy} onClick={() => setPublishConfirmDraft(activeDraft)}>
+                      {t("Send Remaining")}
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -3648,6 +3755,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           }}
         />
       ) : null}
+      {sentResults ? <SendResults results={sentResults} t={t} onClose={() => setSentResults(undefined)} /> : null}
       <ContentHome
         appSwitcher={appSwitcher}
         cityStatus={appSwitcher ? cityStatus : undefined}
@@ -3655,7 +3763,10 @@ export function PostPage(props: PostPageProps): ReactNode {
         visible={shelf}
         key={JSON.stringify([snap.me, snap.cityDid, scope])}
         section={shelf ? module : originPage}
-        change={uiActions.setModule}
+        change={(next) => {
+          uiActions.setModule(next);
+          if (next === "replies") void refreshReplies({ force: false }).catch(() => {});
+        }}
         scope={scope || (hasMultipleScopes || views.length ? "all" : "me")}
         scopes={[
           { key: "me", title: snap.me ? names.of(snap.me) : t("Personal") },
@@ -3673,6 +3784,24 @@ export function PostPage(props: PostPageProps): ReactNode {
         accountCount={connectedAccountCount}
         onQueueBatch={handleQueueBatch}
         onComposeFromMedia={handleComposeFromMedia}
+        replies={scopedReplies}
+        loadingReplies={snap.loadingReplies}
+        activeReplyUid={activeReplyUid}
+        {...(snap.replyErrors ? { replyErrors: snap.replyErrors } : {})}
+        aiAvailable={snap.aiAvailable}
+        slotTimes={snap.slotTimes}
+        onSelectReply={(uid) => {
+          uiActions.setActiveReplyUid(uid);
+          const target = scopedReplies.find((r) => r.uid === uid);
+          if (target && target.seenAt === undefined) void markRepliesSeen([uid]).catch(() => {});
+        }}
+        onRefreshReplies={() => void refreshReplies({ force: true })}
+        onSendReply={sendReply}
+        onDraftReply={(commentText) => polishSegment(commentText, "continue")}
+        onReschedule={(draft, runAt) => handleScheduleAt(runAt, draft)}
+        onWithdrawSchedule={unscheduleDraft}
+        onResumePartial={(draft) => setPublishConfirmDraft(draft)}
+        onSaveSlotTimes={setSlotTimes}
         settings={openAccounts}
         items={allMaterials}
         previews={previews}
@@ -3684,10 +3813,10 @@ export function PostPage(props: PostPageProps): ReactNode {
         onOpen={openShelfItem}
         onNew={async (format) => {
           if (closed) return;
-          if (format === "video") {
+          if (format === "video" || format === "audio") {
             const input = mediaInputRef.current;
             if (input) {
-              input.accept = "video/mp4,video/quicktime";
+              input.accept = format === "video" ? "video/mp4,video/quicktime" : "audio/*";
               input.click();
             }
             return;
@@ -3915,6 +4044,32 @@ export function PostPage(props: PostPageProps): ReactNode {
           t={t}
         />
       ) : null}
+      <Sheet
+        open={Boolean(publishConfirmDraft)}
+        onOpenChange={(open) => {
+          if (!open) setPublishConfirmDraft(undefined);
+        }}
+        title={t("Publish to {accounts}?", { accounts: confirmTargetHandles })}
+        closeLabel={t("Close")}
+      >
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "8px 0" }}>
+          <button type="button" className="ps-ghost-btn" onClick={() => setPublishConfirmDraft(undefined)}>
+            {t("Cancel")}
+          </button>
+          <button
+            type="button"
+            className="ps-primary-cta"
+            disabled={busy}
+            onClick={() => {
+              const target = publishConfirmDraft;
+              setPublishConfirmDraft(undefined);
+              if (target) void handlePublish(target);
+            }}
+          >
+            {busy ? t("Sending…") : t("Publish")}
+          </button>
+        </div>
+      </Sheet>
       <Sheet open={schedSheetOpen} onOpenChange={setSchedSheetOpen} title={t("Schedule Post")} closeLabel={t("Close")}>
         <form
           onSubmit={(e) => {

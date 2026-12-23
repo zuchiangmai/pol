@@ -16,6 +16,7 @@ import {
   Link2,
   List,
   MessageCircle,
+  Mic,
   Moon,
   Play,
   Plus,
@@ -27,7 +28,16 @@ import {
   X,
 } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { hasSlidePages, type MaterialItem, materialEvent, type PlatformStatus, type PostDraft, type PublishedNote } from "../model.ts";
+import {
+  hasSlidePages,
+  type MaterialItem,
+  materialEvent,
+  type PlatformStatus,
+  type PostDraft,
+  type PublishedNote,
+  type ReplyEntry,
+  replyWaiting,
+} from "../model.ts";
 import {
   type ArticlePreviews,
   type ContentEntry,
@@ -44,10 +54,11 @@ import {
 } from "./content.ts";
 import { languageName } from "./edition-sheet.tsx";
 import type { PostTranslate } from "./loupe.tsx";
+import { RepliesShelf, ScheduleQueue } from "./shelves.tsx";
 import type { ZuPostExtensionLiveState } from "./zupost-bridge.ts";
 import "./content-home.css";
 
-export type Shelf = "content" | "calendar" | "history";
+export type Shelf = "content" | "calendar" | "history" | "replies";
 type ContentLayout = "covers" | "list" | "matrix" | "media";
 interface HomeProps {
   appSwitcher: ReactNode;
@@ -69,20 +80,35 @@ interface HomeProps {
   previews: ArticlePreviews;
   drafts: readonly PostDraft[];
   notes: readonly PublishedNote[];
+  replies?: readonly ReplyEntry[];
+  loadingReplies?: boolean;
+  activeReplyUid?: string;
+  replyErrors?: Readonly<Record<string, string>>;
+  aiAvailable?: boolean;
+  slotTimes?: readonly string[];
   now: number;
   zone: number;
   useFile: (cid: string, type: string) => string | undefined;
   onOpen: (entry: ContentEntry) => Promise<void>;
-  onNew: (kind: Exclude<ContentKind, "recap">) => Promise<void>;
+  onNew: (kind: Exclude<ContentKind, "recap"> | "audio") => Promise<void>;
   onQueueBatch?: (entries: readonly ContentEntry[], opts?: { readonly eventId?: string }) => Promise<void>;
   onComposeFromMedia?: (items: readonly MaterialItem[], format: "short" | "article") => Promise<void>;
+  onSelectReply?: (uid: string) => void;
+  onRefreshReplies?: () => void;
+  onSendReply?: (entry: ReplyEntry, text: string) => Promise<void>;
+  onDraftReply?: (commentText: string) => Promise<string>;
+  onReschedule?: (draft: PostDraft, runAt: number) => Promise<void>;
+  onWithdrawSchedule?: (draftId: string) => Promise<void>;
+  onResumePartial?: (draft: PostDraft) => void;
+  onSaveSlotTimes?: (times: readonly string[]) => Promise<void>;
   onSent: (note: PublishedNote) => void;
   t: PostTranslate;
   toast: (text: string) => void;
 }
 
 const formats = ["short", "video", "article"] as const;
-const glyphs = { recap: FileText, short: MessageCircle, video: Video, article: FileText };
+const newFormats = ["short", "video", "audio", "article"] as const;
+const glyphs = { recap: FileText, short: MessageCircle, video: Video, audio: Mic, article: FileText };
 
 function MediaTile({
   item,
@@ -304,10 +330,12 @@ export function ContentHome(p: HomeProps) {
     recap: t("Recap"),
     short: t("Photo & Text"),
     video: t("Video"),
+    audio: t("Audio"),
     article: t("Article"),
   };
-  const pages = { content: t("Content"), calendar: t("Calendar"), history: t("Publishing History") };
-  const navIcons = { content: LayoutGrid, calendar: CalendarDays, history: History };
+  const pages = { content: t("Content"), calendar: t("Calendar"), replies: t("Replies"), history: t("Publishing History") };
+  const navIcons = { content: LayoutGrid, calendar: CalendarDays, replies: MessageCircle, history: History };
+  const unreadRepliesCount = (p.replies ?? []).filter(replyWaiting).length;
   const history = p.notes.filter(
     (n) => !listQuery || [n.text, ...n.segments, ...n.receipts.map((r) => r.handle)].join(" ").toLocaleLowerCase().includes(listQuery),
   );
@@ -615,7 +643,7 @@ export function ContentHome(p: HomeProps) {
           )}
           <div className="ps-small-settings">{menu}</div>
           <div className="ps-home-nav">
-            {(["content", "calendar", "history"] as const).map((key) => {
+            {(["content", "calendar", "replies", "history"] as const).map((key) => {
               const Icon = navIcons[key];
               return (
                 <button
@@ -627,6 +655,7 @@ export function ContentHome(p: HomeProps) {
                 >
                   <Icon size={18} />
                   {pages[key]}
+                  {key === "replies" && unreadRepliesCount > 0 ? <small>{unreadRepliesCount}</small> : null}
                   {key === "history" && p.notes.length > 0 ? <small>{p.notes.length}</small> : null}
                 </button>
               );
@@ -708,12 +737,12 @@ export function ContentHome(p: HomeProps) {
                       {t("New")}
                     </>
                   }
-                  choices={formats.map((key) => {
+                  choices={newFormats.map((key) => {
                     const Icon = glyphs[key];
                     return { key, label: kinds[key], icon: <Icon size={18} /> };
                   })}
                   onChoice={(key) => {
-                    const format = formats.find((f) => f === key);
+                    const format = newFormats.find((f) => f === key);
                     if (format) void run("new", () => p.onNew(format));
                   }}
                 />
@@ -746,7 +775,52 @@ export function ContentHome(p: HomeProps) {
                   <p>{t("Nothing on this day.")}</p>
                 )}
               </div>
+              {p.onReschedule && p.onWithdrawSchedule && p.onResumePartial && p.onSaveSlotTimes ? (
+                <ScheduleQueue
+                  now={p.now}
+                  slotTimes={p.slotTimes ?? []}
+                  drafts={p.drafts}
+                  closed={p.closed}
+                  t={t}
+                  onOpenDraft={(draftId) => {
+                    const target = p.drafts.find((d) => d.id === draftId);
+                    if (target) {
+                      const row = rows.find((r) => r.draft?.id === draftId) ?? {
+                        id: `draft:${target.id}`,
+                        kind: target.format === "article" ? "article" : "short",
+                        at: target.updatedAt,
+                        title: target.title || target.segments[0]?.text || "",
+                        subtitle: "",
+                        excerpt: "",
+                        lang: "und",
+                        draft: target,
+                      };
+                      void run(row.id, () => p.onOpen(row));
+                    }
+                  }}
+                  onReschedule={p.onReschedule}
+                  onWithdraw={p.onWithdrawSchedule}
+                  onResumePartial={p.onResumePartial}
+                  onSaveSlotTimes={p.onSaveSlotTimes}
+                />
+              ) : null}
             </>
+          ) : section === "replies" ? (
+            <RepliesShelf
+              replies={p.replies ?? []}
+              posted={p.notes}
+              loading={Boolean(p.loadingReplies)}
+              activeReplyUid={p.activeReplyUid ?? ""}
+              {...(p.replyErrors ? { replyErrors: p.replyErrors } : {})}
+              {...(p.aiAvailable !== undefined ? { aiAvailable: p.aiAvailable } : {})}
+              t={t}
+              onSelectReply={(uid) => p.onSelectReply?.(uid)}
+              onRefresh={() => p.onRefreshReplies?.()}
+              onSendReply={async (entry, text) => {
+                if (p.onSendReply) await p.onSendReply(entry, text);
+              }}
+              {...(p.onDraftReply ? { onDraftReply: p.onDraftReply } : {})}
+            />
           ) : section === "history" ? (
             <>
               {search}
