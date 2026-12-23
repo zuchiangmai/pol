@@ -529,6 +529,9 @@
   z-index: 8;
   border-bottom: 1px solid color-mix(in srgb, var(--ui-ink) 8%, transparent);
 }
+.dm-root > .city-line {
+  display: none;
+}
 
 .dm-agent-capsule {
   position: absolute;
@@ -3055,6 +3058,9 @@
   }
   .dm-roster-toggle {
     display: inline-flex;
+  }
+  .dm-mast .v2bar {
+    gap: 8px;
   }
   .dm-share-pill,
   .dm-roster-toggle {

@@ -7,11 +7,11 @@ import type { SyncStatus } from "@pol/device";
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CityBar, CityButton } from "../src/client/bar.tsx";
-import { Line, Word } from "../src/client/parts.tsx";
+import { BarStatus, Line, Word } from "../src/client/parts.tsx";
 import { CitySheetView } from "../src/client/sheet.tsx";
 import type { BarPicture, CitySheetUi } from "../src/model.ts";
 import { type CityState, SETTLE } from "../src/state.ts";
-import { type Device, device, draw, kit, markProps, modelOf, sheetProps, WORDS } from "./rig.tsx";
+import { type Device, device, draw, kit, markProps, modelOf, sheetProps, T, WORDS } from "./rig.tsx";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -65,7 +65,11 @@ function back(): CityState {
 
 const word = (status: SyncStatus, quiet = true): Promise<string> =>
   html(<Word word={settled(status, quiet).sources.mark.getSnapshot().word} words={WORDS} />);
-const line = (status: SyncStatus): Promise<string> => html(<Line line={settled(status).sources.mark.getSnapshot().line} />);
+const statusOf = (m: CityState): Promise<string> => {
+  const props = markProps(m);
+  return html(<BarStatus useMark={props.useMark} need={props.need} t={T} />);
+};
+const status = (s: SyncStatus): Promise<string> => statusOf(settled(s));
 
 function bar(
   title: string,
@@ -110,19 +114,22 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "word-news": () => word(data.UP, false),
   "word-unregistered": () => word(data.UNREGISTERED),
   "word-back": () => html(<Word word={back().sources.mark.getSnapshot().word} words={WORDS} />),
-  "line-none": () => line(data.UP),
-  "line-first": () => line(data.FIRST),
-  "line-sending": () => line(data.SENDING),
-  "line-done": async () => {
+  "line-none": () => html(<Line />),
+  "status-none": () => status(data.UP),
+  "status-first": () => status(data.FIRST),
+  "status-sending": () => status(data.SENDING),
+  "status-done": async () => {
     const { model: m, device: d } = model({ quiet: true, status: data.FIRST });
     d.status = data.UP;
     m.again();
     vi.advanceTimersByTime(SETTLE + 100);
-    return html(<Line line={m.sources.mark.getSnapshot().line} />);
+    return statusOf(m);
   },
-  "line-offline": () => line(data.DOWN),
-  "line-offline-never": () => line({ ...data.DOWN, syncedAt: undefined }),
-  "line-back": () => html(<Line line={back().sources.mark.getSnapshot().line} />),
+  "status-offline": () => status(data.DOWN),
+  "status-offline-never": () => status({ ...data.DOWN, syncedAt: undefined }),
+  "status-offline-pending": () => status({ ...data.DOWN, pending: 2 }),
+  "status-back": () => statusOf(back()),
+  "status-unregistered": () => status(data.UNREGISTERED),
   bar: () => bar("便条", { art: "tholos" }, true),
   "bar-unnamed": () => bar("工坊", { art: "stoa", ground: "kiln" }, false, data.DOWN),
   "bar-app": () => bar("布告栏", { app: { icon: "a-sheet", color: "clay" } }, false),

@@ -6,7 +6,7 @@ import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import type { UiCityService } from "../index.ts";
 import type { CityMarkFace, CitySheetFace, CitySheetUi, CityWords, CommandPaletteFace, CommandPaletteUi, SwitchApp } from "../model.ts";
-import { CityBar, CityButton, CityLine, CitySwitcherPart } from "./bar.tsx";
+import { CityBar, CityButton, CityLine, CityStatus, CitySwitcherPart } from "./bar.tsx";
 import { CommandPaletteView, isAppleShortcutPlatform, matchesCommandShortcut, shortcutHint } from "./command.tsx";
 import { searchWatcher } from "./search-watch.ts";
 import { CitySheetView } from "./sheet.tsx";
@@ -155,6 +155,7 @@ export function apply(ctx: Context): void {
   ctx.slots.registerFactory({ name: "city.bar", scope: "root", locale: "pol-shell", inject: () => mark }, CityBar);
   ctx.slots.registerFactory({ name: "city.switcher", scope: "root", locale: "pol-shell", inject: () => mark }, CitySwitcherPart);
   ctx.slots.registerFactory({ name: "city.line", scope: "root", inject: () => mark }, CityLine);
+  ctx.slots.registerFactory({ name: "city.status", scope: "root", locale: "pol-shell", inject: () => mark }, CityStatus);
   ctx.slots.registerFactory({ name: "city.button", scope: "root", locale: "pol-shell", inject: () => mark }, CityButton);
 
   const sheet: CitySheetFace = {

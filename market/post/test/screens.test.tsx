@@ -201,6 +201,8 @@ async function draw(
                   <button type="button" data-test-switch="">
                     Post
                   </button>
+                ) : name === "city.status" ? (
+                  <span data-test-status="" />
                 ) : (
                   (options?.fallback ?? null)
                 ),
@@ -1678,7 +1680,8 @@ test("the content rail uses one host app switcher and changes workspaces indepen
   const { box, root, savedDrafts, published } = await draw([], WITH_ENTITIES, { sub: "", appSwitch: true });
   try {
     expect(box.querySelectorAll("[data-test-switch]")).toHaveLength(1);
-    expect(box.querySelector(".ps-home-brand, .v2bar")).toBeNull();
+    expect(box.querySelectorAll("[data-test-status]")).toHaveLength(1);
+    expect(box.querySelector(".ps-home-brand, .v2bar, .city-line")).toBeNull();
     const select = box.querySelector<HTMLButtonElement>('.ps-home-rail [role="combobox"]')!;
     expect(select).toBeTruthy();
     await act(async () => select.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));

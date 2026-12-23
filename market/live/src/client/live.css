@@ -21,7 +21,6 @@
   --lv-s0: oklch(0.75 0.09 252); --lv-s1: oklch(0.74 0.115 20); --lv-s2: oklch(0.8 0.105 82); --lv-s3: oklch(0.77 0.09 145); --lv-s4: oklch(0.75 0.1 328);
 }
 .lv > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
-.lv > .city-line { margin: -12px 16px 8px; }
 
 .lv .s0, .lv-fill .s0 { --c: var(--lv-s0); }
 .lv .s1, .lv-fill .s1 { --c: var(--lv-s1); }

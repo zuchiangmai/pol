@@ -14,6 +14,8 @@ import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { isAppleShortcutPlatform, matchesCommandShortcut, shortcutHint } from "../src/client/command.tsx";
 import { UiCityService } from "../src/index.ts";
+import { SETTLE } from "../src/state.ts";
+import { clockOf } from "../src/status.ts";
 import { DROP } from "../src/steady.ts";
 import * as data from "./screens/data.ts";
 
@@ -37,6 +39,16 @@ function Page({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {
       {renderFactorySlot("city.bar", { title: "便条", picture: { art: "tholos" } }, { fallback: <i className="no-bar" /> })}
       {renderFactorySlot("city.line", {}, { fallback: <i className="no-line" /> })}
       {renderFactorySlot("city.button", {}, { fallback: <i className="no-button" /> })}
+    </div>
+  );
+}
+
+function StatusPage({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {
+  return (
+    <div className="test-page">
+      {renderFactorySlot("city.bar", { title: "便条", picture: { art: "tholos" } })}
+      {renderFactorySlot("city.line", {})}
+      <div className="standalone-status">{renderFactorySlot("city.status", {})}</div>
     </div>
   );
 }
@@ -94,6 +106,7 @@ test("a page draws the city's bar, line and button; the bar has no city's mark, 
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("便条");
   expect(box.querySelector(".v2bar .sigil")).toBeNull();
   expect(box.querySelector(".v2bar .city-bar-word")?.childElementCount).toBe(0);
+  expect(box.querySelector(".test-page .city-line")?.getAttribute("aria-hidden")).toBe("true");
   expect(box.querySelector(".test-page .city-line")?.hasAttribute("data-flow")).toBe(false);
   expect(box.querySelector(".test-page .city-line")?.textContent).toBe("");
   expect(box.querySelector(".test-page .city-btn .city-name")?.textContent).toBe(data.HERE.name);
@@ -116,22 +129,71 @@ test("the same status again writes nothing to the page; one that changes shows, 
   expect(changes).toEqual([]);
 
   emit({ ...data.UP, held: "unregistered", pending: 1 });
-  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-word")?.className).toBe("city-word bad"));
+  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-status-pill")?.className).toBe("city-status-pill bad"));
+  expect(box.querySelector(".city-bar-word .city-status-count")?.textContent).toBe("1");
   expect(document.documentElement.dataset.held).toBe("unregistered");
   emit(data.UP);
-  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-word")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-status-pill")).toBeNull());
   expect(document.documentElement.dataset.link).toBe("up");
   expect(document.documentElement.dataset.held).toBeUndefined();
 
+  const offlineWhen = clockOf(data.SYNCED, Date.now());
   emit(data.DOWN);
   expect(document.documentElement.dataset.link).toBe("retrying");
-  await vi.waitFor(() => expect(box.querySelector(".city-bar-word .city-word")?.textContent).toBe("离线"), { timeout: DROP + 1000 });
-  expect(box.querySelector(".city-bar-word button")).toBeNull();
+  await vi.waitFor(
+    () => expect(box.querySelector(".city-bar-word .city-status-pill.off .city-status-label")?.textContent).toBe(`离线 · ${offlineWhen}`),
+    { timeout: DROP + 1000 },
+  );
   expect(document.documentElement.dataset.link).toBe("down");
-  expect(box.querySelector(".test-page > .city-line")?.getAttribute("data-flow")).toBe("off");
-  expect(box.querySelector(".city-line-bar")?.className).toBe("city-line-bar off");
+  expect(box.querySelector(".test-page > .city-line")?.textContent).toBe("");
+  expect(box.querySelector(".test-page > .city-line")?.hasAttribute("data-flow")).toBe(false);
+  expect(box.querySelector(".city-line-bar")).toBeNull();
   expect(box.querySelector(".city-btn .city-word")?.textContent).toBe("离线");
 });
+
+test("the status capsule shows offline details in a popover and standalone city.status slot", async () => {
+  const { box, emit } = await start(StatusPage);
+
+  const when = clockOf(data.SYNCED, Date.now());
+  emit({ ...data.DOWN, pending: 2, cut: [{ to: data.HERE.did, type: "ev/*" }] });
+  await vi.waitFor(() => expect(box.querySelector(".v2bar .city-status-pill.off .city-status-count")?.textContent).toBe("2"), {
+    timeout: DROP + 1000,
+  });
+  expect(box.querySelector(".standalone-status .city-status-pill.off .city-status-label")?.textContent).toBe(`离线 · ${when}`);
+
+  (box.querySelector(".v2bar .city-status-pill.off") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(document.querySelector(".city-status-pop")).not.toBeNull());
+  const pop = document.querySelector(".city-status-pop") as HTMLElement;
+  expect(pop.querySelector(".city-status-pop-title")?.textContent).toBe(`离线 · 更新于 ${when}`);
+  expect(pop.querySelector(".city-status-pop-note")?.textContent).toBe("本地可正常读写，联网后自动同步");
+  expect(pop.querySelector(".city-status-pop-foot")?.textContent).toBe("2 项未发送");
+  expect(pop.querySelectorAll(".city-status-dots i")).toHaveLength(2);
+  expect(pop.querySelector(".city-status-pop-cut")?.textContent).toBe("只显示最近的记录");
+});
+
+test("the status capsule shows syncing progress ring, popover track, and done checkmark", async () => {
+  const { box, emit } = await start();
+
+  emit(data.FIRST);
+  await vi.waitFor(() => expect(box.querySelector(".v2bar .city-status-pill.both")).not.toBeNull(), { timeout: 2000 });
+  const syncPill = box.querySelector(".v2bar .city-status-pill.both") as HTMLButtonElement;
+  expect(syncPill.querySelector(".city-status-label")?.textContent).toBe("同步中 43%");
+  expect(syncPill.querySelector(".city-status-pct")?.textContent).toBe("43");
+  const bar = syncPill.querySelector('[role="progressbar"]');
+  expect(bar?.getAttribute("aria-valuenow")).toBe("43");
+  expect(box.querySelector(".test-page > .city-line")?.textContent).toBe("");
+
+  syncPill.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-status-pop .city-status-pop-track")).not.toBeNull());
+  expect(document.querySelector(".city-status-pop-title")?.textContent).toBe("同步中 · 43%");
+  expect(document.querySelector<HTMLElement>(".city-status-pop-fill")?.style.width).toBe("43%");
+
+  emit(data.UP);
+  await vi.waitFor(() => expect(box.querySelector(".v2bar .city-status-pill.done .city-status-label")?.textContent).toBe("已同步"), {
+    timeout: SETTLE + 1000,
+  });
+  await vi.waitFor(() => expect(box.querySelector(".v2bar .city-status-pill")).toBeNull(), { timeout: 2500 });
+}, 10_000);
 
 test("when the city's row unloads, its sheet goes and the page draws what it draws without it", async () => {
   const { box, city, mounted } = await start();
@@ -154,10 +216,12 @@ test("when the city's row unloads, its sheet goes and the page draws what it dra
 test("while only the person can register their identity again, a press on 身份未注册 asks them; the rest of the desktop's button opens the sheet, whose note and 申请加入 ask too", async () => {
   const { box, emit } = await start();
   emit(data.UNREGISTERED);
-  const word = (): HTMLElement => box.querySelector(".city-bar-word button.city-word") as HTMLElement;
-  await vi.waitFor(() => expect(word().textContent).toBe("身份未注册"));
+  const word = (): HTMLElement => box.querySelector(".city-bar-word button.city-status-pill.bad") as HTMLElement;
+  await vi.waitFor(() => expect(word()?.querySelector(".city-status-label")?.textContent).toBe("身份未注册"));
+  expect(word().querySelector(".city-status-count")?.textContent).toBe("2");
   word().click();
   expect(asked).toEqual(["need"]);
+  expect(document.querySelector(".city-status-pop")).toBeNull();
   expect(document.querySelector(".ui-sheet")).toBeNull();
   (box.querySelector(".city-btn .city-word") as HTMLElement).click();
   expect(asked).toEqual(["need", "need"]);

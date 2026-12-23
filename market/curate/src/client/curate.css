@@ -1,6 +1,5 @@
 .cu-frame { display: flex; flex-direction: column; overflow: hidden; }
 .cu-frame > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
-.cu-frame > .city-line { margin: -12px 16px 0; flex: none; }
 .cu-frame > .cu, .cu-frame > .cu-nocity { flex: 1 1 0; min-height: 0; }
 
 .cu, .cu-nocity { --cu: #4A3A7A; --cu-soft: color-mix(in srgb, #4A3A7A 12%, transparent); --cu-card: #FFFFFF; --cu-on: #FFFFFF; --cu-attn: #B3402E; --cu-attn-on: #FFFFFF; --cu-warn: #7A5410; --cu-warn-soft: #F6EBD5;

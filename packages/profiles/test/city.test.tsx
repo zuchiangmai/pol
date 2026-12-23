@@ -80,32 +80,37 @@ async function open(address: string): Promise<{ ctx: Context; app: HTMLElement }
   return { ctx, app };
 }
 
-test("with no way to the city the page is drawn all the same, the bar's end says 离线, and the line under it how old what is here is", async () => {
+test("with no way to the city the page is drawn all the same, the bar's end shows the offline capsule, and the line stays quiet", async () => {
   const { ctx, app } = await open("/app/nothing");
   await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar .city-bar-word")).not.toBeNull(), { timeout: 10_000 });
   expect(app.querySelector(".pol-page .v2bar .sigil")).toBeNull();
   vi.spyOn(ctx.sync, "status").mockReturnValue({ ...ctx.sync.status(), link: "down", syncedAt: undefined });
   ctx.emit("sync/status");
-  await vi.waitFor(() => expect(app.querySelector(".v2bar .city-bar-word .city-word")?.textContent).toBe("离线"), { timeout: 3000 });
-  expect(app.querySelector(".v2bar + .city-line")?.getAttribute("data-flow")).toBe("off");
-  expect(app.querySelector(".city-line .city-line-bar")?.className).toBe("city-line-bar off");
+  await vi.waitFor(
+    () => expect(app.querySelector(".v2bar .city-bar-word .city-status-pill.off .city-status-label")?.textContent).toBe("离线"),
+    { timeout: 3000 },
+  );
+  expect(app.querySelector(".v2bar + .city-line")?.getAttribute("aria-hidden")).toBe("true");
+  expect(app.querySelector(".v2bar + .city-line")?.textContent).toBe("");
   expect(document.documentElement.dataset.link).toBe("down");
 });
 
-test("the line moves while records are read for the first time, shows green as that ends, then goes", async () => {
+test("the status capsule shows syncing progress while records are read for the first time, then done, then clears", async () => {
   const { ctx, app } = await open("/app/nothing");
   await vi.waitFor(() => expect(app.querySelector(".pol-page .v2bar + .city-line")).not.toBeNull(), { timeout: 10_000 });
   const status = vi.spyOn(ctx.sync, "status");
   const base: SyncStatus = { ...ctx.sync.status(), link: "up", pending: 0, held: undefined };
   status.mockReturnValue({ ...base, first: { done: 2, of: 5 } });
   ctx.emit("sync/status");
-  const line = (): Element | null => app.querySelector(".v2bar + .city-line");
-  await vi.waitFor(() => expect(line()?.textContent).toBe("同步中"));
-  expect(line()?.querySelector(".city-line-bar")?.className).toBe("city-line-bar both");
+  const pill = (): Element | null => app.querySelector(".v2bar .city-bar-word .city-status-pill");
+  await vi.waitFor(() => expect(pill()?.className).toBe("city-status-pill both"));
+  expect(pill()?.querySelector(".city-status-label")?.textContent).toBe("同步中 40%");
+  expect(pill()?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("40");
+  expect(app.querySelector(".v2bar + .city-line")?.textContent).toBe("");
   status.mockReturnValue({ ...base, first: undefined, syncedAt: Date.now() });
   ctx.emit("sync/status");
-  await vi.waitFor(() => expect(line()?.querySelector(".city-line-bar")?.className).toBe("city-line-bar done"), { timeout: 5000 });
-  await vi.waitFor(() => expect(line()?.hasAttribute("data-flow")).toBe(false), { timeout: 3000 });
+  await vi.waitFor(() => expect(pill()?.className).toBe("city-status-pill done"), { timeout: 5000 });
+  await vi.waitFor(() => expect(pill()).toBeNull(), { timeout: 3000 });
 });
 
 test("the desktop's city button opens the city's sheet over the page, listing this city and the others this device keeps", async () => {

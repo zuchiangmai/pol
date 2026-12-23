@@ -2093,6 +2093,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     shelf && backFrom === "/"
       ? props.renderFactorySlot("city.switcher", { title: appTitle, picture: POST_PICTURE, named: false }, { fallback: plainBar })
       : undefined;
+  const cityStatus = props.renderFactorySlot("city.status", {});
   const cityLine = props.renderFactorySlot("city.line", {});
 
   const videoIssues = useMemo(
@@ -3992,7 +3993,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   return (
     <div className={module === "edit" ? "frame ps-shell ps-writing" : "frame ps-shell"}>
       {!appSwitcher && cityBar}
-      {cityLine}
+      {!appSwitcher && cityLine}
 
       <input
         ref={fileInputRef}
@@ -4036,6 +4037,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       ) : null}
       <ContentHome
         appSwitcher={appSwitcher}
+        cityStatus={appSwitcher ? cityStatus : undefined}
         addingFile={addingFile}
         visible={shelf}
         key={JSON.stringify([snap.me, snap.cityDid, scope])}

@@ -42,10 +42,6 @@
   flex: none;
 }
 
-.pz-frame > .city-line {
-  margin: -8px 16px 8px;
-}
-
 .pz {
   min-height: 100%;
   padding-block: 8px 88px;
