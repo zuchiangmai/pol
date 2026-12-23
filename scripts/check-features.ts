@@ -1,10 +1,9 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { APP_ART } from "@pol/contract/market";
 import { type AstNode, memberPropName, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
 
-const FEATURE_MAP_PATH = "docs/feature-map.json";
 const EN_PACK_PATH = "packages/locale/src/locale/l10n/packs/en.json";
 const CATEGORY_EN: Readonly<Record<string, string>> = {
   活动: "Events",
@@ -380,57 +379,13 @@ export function buildFeatureMap(root: string): FeatureMap {
   };
 }
 
-export function check(root: string, write = false): string[] {
+export function check(root: string): string[] {
   const expected = buildFeatureMap(root);
-  const mapFile = join(root, FEATURE_MAP_PATH);
-  if (write) {
-    mkdirSync(dirname(mapFile), { recursive: true });
-    writeFileSync(mapFile, `${JSON.stringify(expected, null, 2)}\n`);
-    return [];
-  }
-  if (!statSync(mapFile, { throwIfNoEntry: false })?.isFile()) {
-    return [
-      `${FEATURE_MAP_PATH}: missing structured feature map — Fix: run 'node scripts/check-features.ts --write' to generate ${FEATURE_MAP_PATH}`,
-    ];
-  }
-  let actual: FeatureMap;
-  try {
-    actual = JSON.parse(readFileSync(mapFile, "utf8")) as FeatureMap;
-  } catch {
-    return [`${FEATURE_MAP_PATH}: invalid JSON — Fix: run 'node scripts/check-features.ts --write' to regenerate ${FEATURE_MAP_PATH}`];
-  }
-
   const problems: string[] = [];
-  const actualShellBySrc = new Map((actual.shell ?? []).map((s) => [s.source, s]));
-  const expectedShellBySrc = new Map(expected.shell.map((s) => [s.source, s]));
-
-  for (const [src, exp] of expectedShellBySrc) {
-    const act = actualShellBySrc.get(src);
-    if (!act) {
-      problems.push(
-        `${FEATURE_MAP_PATH}: shell feature "${exp.package}" (${src}) is missing — Fix: run 'node scripts/check-features.ts --write' to sync ${FEATURE_MAP_PATH}`,
-      );
-      continue;
-    }
-    if (JSON.stringify(act) !== JSON.stringify(exp)) {
-      problems.push(
-        `${FEATURE_MAP_PATH}: shell feature "${exp.package}" (${src}) drifted from source routes/slots — Fix: run 'node scripts/check-features.ts --write'`,
-      );
-    }
-  }
-  for (const src of actualShellBySrc.keys()) {
-    if (!expectedShellBySrc.has(src)) {
-      problems.push(
-        `${FEATURE_MAP_PATH}: stale shell feature "${src}" no longer registers layout.page — Fix: run 'node scripts/check-features.ts --write'`,
-      );
-    }
-  }
-
   const bundled = discoverBundledModules(root);
   const deviceBundled = discoverDeviceMarketModules(root);
   const shippedRoutes = discoverShippedRoutes(root);
   const upgradeApps = discoverUpgradeApps(root);
-  const actualApps = new Map((actual.apps ?? []).map((a) => [a.id, a]));
   const expectedApps = new Map(expected.apps.map((a) => [a.id, a]));
   for (const [id, exp] of expectedApps) {
     const hasClientDir = statSync(join(root, `market/${id}/src/client/index.ts`), { throwIfNoEntry: false })?.isFile() === true;
@@ -459,25 +414,6 @@ export function check(root: string, write = false): string[] {
         `market/${id}/package.json: built-in market app "${id}" is missing from POL_APPS in packages/upgrade/src/records.ts — Fix: add "${id}" to POL_APPS`,
       );
     }
-    const act = actualApps.get(id);
-    if (!act) {
-      problems.push(
-        `${FEATURE_MAP_PATH}: workshop app "${id}" is missing from feature map — Fix: run 'node scripts/check-features.ts --write'`,
-      );
-      continue;
-    }
-    if (JSON.stringify(act) !== JSON.stringify(exp)) {
-      problems.push(
-        `${FEATURE_MAP_PATH}: workshop app "${id}" metadata drifted from market/${id}/package.json — Fix: run 'node scripts/check-features.ts --write'`,
-      );
-    }
-  }
-  for (const id of actualApps.keys()) {
-    if (!expectedApps.has(id)) {
-      problems.push(
-        `${FEATURE_MAP_PATH}: stale workshop app "${id}" no longer exists under market/ — Fix: run 'node scripts/check-features.ts --write'`,
-      );
-    }
   }
   problems.push(...checkShippedIcons(root));
 
@@ -486,14 +422,8 @@ export function check(root: string, write = false): string[] {
 
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
-  const write = process.argv.includes("--write");
-  const problems = check(root, write);
-  if (write) {
-    const map = buildFeatureMap(root);
-    console.log(`wrote ${FEATURE_MAP_PATH}: ${map.shell.length} shell surfaces, ${map.apps.length} workshop apps`);
-    process.exit(0);
-  }
+  const problems = check(root);
   for (const p of problems) console.error(`BAD ${p}`);
   if (problems.length > 0) process.exit(1);
-  console.log(`ok  ${FEATURE_MAP_PATH} matches all shell routes and workshop apps`);
+  console.log("ok  all shell routes and workshop apps are registered cleanly");
 }

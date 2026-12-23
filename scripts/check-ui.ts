@@ -1157,7 +1157,7 @@ const RULES: readonly Rule[] = [
     id: "bare-han",
     item: "10",
     says: "a component renders bare Chinese JSX text or attribute instead of going through locale t(...)",
-    fix: "wrap user-facing text in t(...) from the slot's locale and add its English entry to packages/locale/src/locale/l10n/added.json",
+    fix: "wrap user-facing text in English t(...) from the slot's locale and add its Simplified Chinese entry to packages/locale/src/locale/l10n/hans/<domain>.json",
     applies: (path) => inUi(path) && path.endsWith(".tsx"),
     breaks: (source) => {
       const ast = astOf(source);

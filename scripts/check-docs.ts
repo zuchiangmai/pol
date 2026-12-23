@@ -45,7 +45,7 @@ const TOMBSTONE_RULES: readonly TombstoneRule[] = [
   {
     pattern: /canonical Chinese source keys/i,
     label: "retired Chinese t() source key instruction",
-    fix: "check:words requires English t() and refusal() source strings with Simplified Chinese entries in packages/locale/src/locale/l10n/packs/zh-Hans.json.",
+    fix: "check:words requires English t() and refusal() source strings with Simplified Chinese entries in packages/locale/src/locale/l10n/hans/<domain>.json.",
   },
   {
     pattern: /\bsrc\/client\/face\.tsx?\b/,

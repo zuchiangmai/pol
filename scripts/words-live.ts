@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AstNode, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
 import { localeHashId } from "./i18n-audit.ts";
@@ -15,12 +15,6 @@ export interface Entry {
   readonly [more: string]: unknown;
 }
 
-export interface Added {
-  readonly s: string;
-  readonly ctx?: string;
-  readonly [more: string]: unknown;
-}
-
 export interface MetaDomain {
   readonly key?: readonly string[];
   readonly prev?: Readonly<Record<string, readonly string[]>>;
@@ -30,7 +24,6 @@ type Pack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 export interface Book {
   readonly catalog: Readonly<Record<string, Readonly<Record<string, Entry>>>>;
-  readonly added: Readonly<Record<string, readonly Added[]>>;
   readonly meta: Readonly<Record<string, MetaDomain>>;
   readonly packs: Readonly<Record<string, Pack>>;
 }
@@ -48,9 +41,18 @@ export function readBook(root: string): Book {
   for (const name of readdirSync(join(dir, "packs")).sort()) {
     if (name.endsWith(".json")) packs[name.slice(0, -".json".length)] = readJson<Pack>(join(dir, "packs", name));
   }
+  const hansDir = join(dir, "hans");
+  if (statSync(hansDir, { throwIfNoEntry: false })?.isDirectory()) {
+    const hans: Record<string, Record<string, string>> = {};
+    for (const name of readdirSync(hansDir).sort()) {
+      if (name.endsWith(".json")) {
+        hans[name.slice(0, -".json".length)] = readJson<Record<string, string>>(join(hansDir, name));
+      }
+    }
+    packs["zh-Hans"] = hans;
+  }
   return {
     catalog: readJson(join(dir, "catalog.json")),
-    added: readJson(join(dir, "added.json")),
     meta: readJson(join(dir, "meta.json")),
     packs,
   };
@@ -58,12 +60,39 @@ export function readBook(root: string): Book {
 
 const json = (o: unknown, indent: number): string => `${JSON.stringify(o, null, indent)}\n`;
 
+const sortRecord = (entries: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(
+    Object.keys(entries)
+      .sort()
+      .map((k) => [k, entries[k] as string]),
+  );
+
 function writeBook(root: string, book: Book): void {
   const dir = join(root, L10N);
   writeFileSync(join(dir, "catalog.json"), json(book.catalog, 1));
-  writeFileSync(join(dir, "added.json"), json(book.added, 2));
   writeFileSync(join(dir, "meta.json"), json(book.meta, 1));
-  for (const [loc, pack] of Object.entries(book.packs)) writeFileSync(join(dir, "packs", `${loc}.json`), json(pack, 1));
+  for (const [loc, pack] of Object.entries(book.packs)) {
+    if (loc === "zh-Hans") {
+      const hansDir = join(dir, "hans");
+      mkdirSync(hansDir, { recursive: true });
+      const wanted = new Set<string>();
+      for (const domain of Object.keys(pack).sort()) {
+        const file = `${domain}.json`;
+        wanted.add(file);
+        writeFileSync(join(hansDir, file), json(sortRecord(pack[domain] ?? {}), 2));
+      }
+      for (const existing of readdirSync(hansDir)) {
+        if (existing.endsWith(".json") && !wanted.has(existing)) rmSync(join(hansDir, existing), { force: true });
+      }
+      continue;
+    }
+    const sortedPack = Object.fromEntries(
+      Object.keys(pack)
+        .sort()
+        .map((domain) => [domain, sortRecord(pack[domain] ?? {})]),
+    );
+    writeFileSync(join(dir, "packs", `${loc}.json`), json(sortedPack, 1));
+  }
 }
 
 function files(dir: string, out: string[] = [], inL10n = false): string[] {
@@ -71,7 +100,7 @@ function files(dir: string, out: string[] = [], inL10n = false): string[] {
   for (const name of readdirSync(dir)) {
     if (SKIP.has(name)) continue;
     const isL10n = inL10n || name === "l10n";
-    if (isL10n && name === "packs") continue;
+    if (isL10n && (name === "packs" || name === "hans")) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) files(path, out, isL10n);
     else if (/\.(ts|tsx|html)$/.test(name) && !/\.(test|d)\.tsx?$/.test(name)) out.push(path);
@@ -91,46 +120,66 @@ const keyName = (prop: AstNode): string | undefined => {
   return key?.type === "Identifier" ? String(key.name) : staticStringValue(key);
 };
 
-function ctxOf(node: unknown, objects: ReadonlyMap<string, string>): string | undefined {
+function ctxOf(node: unknown, objects: ReadonlyMap<string, string>, strings: ReadonlyMap<string, string>): string | undefined {
   const n = unwrapExpr(node);
   if (n?.type === "Identifier") return objects.get(String(n.name));
   if (n?.type !== "ObjectExpression") return staticStringValue(n);
   for (const p of (n.properties as AstNode[]) ?? []) {
     if (p.type === "SpreadElement") {
-      const spread = ctxOf(p.argument, objects);
+      const spread = ctxOf(p.argument, objects, strings);
       if (spread !== undefined) return spread;
-    } else if (keyName(p) === "$ctx") return staticStringValue(p.value);
+    } else if (keyName(p) === "$ctx") {
+      const val = unwrapExpr(p.value);
+      return val?.type === "Identifier" ? strings.get(String(val.name)) : staticStringValue(val);
+    }
   }
   return undefined;
 }
 
 function saidIn(ast: AstNode, said: Set<string>, pairs: Set<string>): void {
+  const fileSaid = new Set<string>();
+  const fileCtxs = new Set<string>();
   const strings = new Map<string, string>();
   const objects = new Map<string, string>();
   walkAst(ast, (node) => {
     if (node.type === "Literal" || (node.type === "TemplateLiteral" && ((node.expressions as unknown[]) ?? []).length === 0)) {
       const v = staticStringValue(node);
-      if (v !== undefined) said.add(v);
+      if (v !== undefined) {
+        said.add(v);
+        fileSaid.add(v);
+      }
     } else if (node.type === "VariableDeclarator" && (node.id as AstNode)?.type === "Identifier") {
       const name = String((node.id as AstNode).name);
       const init = unwrapExpr(node.init);
       const v = staticStringValue(init);
       if (v !== undefined) strings.set(name, v);
       else if (init?.type === "ObjectExpression") {
-        const ctx = ctxOf(init, objects);
-        if (ctx !== undefined) objects.set(name, ctx);
+        const ctx = ctxOf(init, objects, strings);
+        if (ctx !== undefined) {
+          objects.set(name, ctx);
+          fileCtxs.add(ctx);
+        }
       }
     }
   });
   walkAst(ast, (node) => {
+    if (node.type === "Property" && keyName(node) === "$ctx") {
+      const val = unwrapExpr(node.value);
+      const ctx = val?.type === "Identifier" ? strings.get(String(val.name)) : staticStringValue(val);
+      if (ctx) fileCtxs.add(ctx);
+      return;
+    }
     if (node.type !== "CallExpression") return;
     const [first, second] = (node.arguments as unknown[]) ?? [];
     if (second === undefined) return;
     const a = unwrapExpr(first);
     const s = a?.type === "Identifier" ? strings.get(String(a.name)) : staticStringValue(a);
-    const ctx = ctxOf(second, objects);
+    const ctx = ctxOf(second, objects, strings);
     if (s !== undefined && ctx) pairs.add(`${ctx}\u0004${s}`);
   });
+  for (const ctx of fileCtxs) {
+    for (const s of fileSaid) pairs.add(`${ctx}\u0004${s}`);
+  }
 }
 
 export function liveOf(root: string): Live {
@@ -180,13 +229,6 @@ export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) =
     }
     if (entries(kept) > 0 || entries(lines) === 0) catalog[d] = kept;
   }
-  const added: Record<string, Added[]> = {};
-  for (const [d, list] of Object.entries(book.added)) {
-    const kept = list.filter((x) => keep(x.s, x.ctx));
-    sentences += list.length - kept.length;
-    for (const x of kept) ids.add(hash(x.s, x.ctx ?? ""));
-    if (kept.length > 0 || list.length === 0) added[d] = kept;
-  }
   const meta: Record<string, MetaDomain> = {};
   for (const [d, m] of Object.entries(book.meta)) {
     const prev = Object.fromEntries(Object.entries(m.prev ?? {}).filter(([id]) => ids.has(id)));
@@ -208,7 +250,7 @@ export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) =
     }
     packs[loc] = out;
   }
-  return { book: { catalog, added, meta, packs } satisfies Book, dropped: { sentences, entries: dropped } };
+  return { book: { catalog, meta, packs } satisfies Book, dropped: { sentences, entries: dropped } };
 }
 
 if (import.meta.main) {

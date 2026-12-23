@@ -1,18 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, normalize, posix } from "node:path";
 import { type AstNode, collectImportedBindings, lineColOf, parseModule, patternBoundNames, staticStringValue, walkAst } from "./ast.ts";
 import { kindOf } from "./check-deps.ts";
 
-const EXEMPT_FILE = "scripts/check-comments-exempt.json";
 const GROUPS = ["apps", "packages", "packages/client", "market"] as const;
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs"] as const;
 const PLUGIN_WIRING = new Set(["name", "inject", "grants", "Config", "apply"]);
-
-export interface CommentExempt {
-  readonly file: string;
-  readonly max: number;
-}
 
 export interface DisallowedComment {
   readonly line: number;
@@ -848,44 +842,8 @@ export function collectPublicContractSymbols(root: string, fileTexts?: ReadonlyM
   return result;
 }
 
-export function listAt(root: string, ref: string): CommentExempt[] | undefined {
-  try {
-    return JSON.parse(
-      execFileSync("git", ["-C", root, "show", `${ref}:${EXEMPT_FILE}`], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
-    ) as CommentExempt[];
-  } catch {
-    return undefined;
-  }
-}
-
-export function scanBaseline(root: string): CommentExempt[] {
-  const files = allCheckedFiles(root);
-  const texts = new Map<string, string>(files.map((f) => [f, readFileSync(join(root, f), "utf8")]));
-  const publicMap = collectPublicContractSymbols(root, texts);
-  const empty = new Set<string>();
-  const out: CommentExempt[] = [];
-  for (const file of files) {
-    const count = findDisallowedComments(texts.get(file) ?? "", file, publicMap.get(file) ?? empty).length;
-    if (count > 0) out.push({ file, max: count });
-  }
-  return out;
-}
-
-export function check(root: string, before: readonly CommentExempt[] | undefined): string[] {
+export function check(root: string): string[] {
   const problems: string[] = [];
-  const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as CommentExempt[];
-  const byFile = new Map<string, number>();
-  for (const entry of exempt) {
-    if (byFile.has(entry.file)) problems.push(`${EXEMPT_FILE}: duplicate entry ${entry.file}`);
-    if (!Number.isInteger(entry.max) || entry.max <= 0) {
-      problems.push(`${EXEMPT_FILE}: ${entry.file} must have a positive integer max (got ${String(entry.max)})`);
-    }
-    byFile.set(entry.file, entry.max);
-  }
-
   const files = allCheckedFiles(root);
   const texts = new Map<string, string>(files.map((f) => [f, readFileSync(join(root, f), "utf8")]));
   const publicMap = collectPublicContractSymbols(root, texts);
@@ -894,20 +852,10 @@ export function check(root: string, before: readonly CommentExempt[] | undefined
   for (const file of files) {
     const hits = findDisallowedComments(texts.get(file) ?? "", file, publicMap.get(file) ?? empty);
     const count = hits.length;
-    const max = byFile.get(file);
-    if (max === undefined) {
-      if (count > 0) {
-        const first = hits[0];
-        problems.push(
-          `${file}:${first?.line ?? 1}:${first?.col ?? 1}: no-comments: ${count} disallowed comment(s) (first: ${first?.preview ?? ""}) — Fix: delete '//', '/* */', and internal '/** */' comments; only public API contracts (SDK package.json 'exports' or cross-package imported symbols) may carry '/** ... */' JSDoc`,
-        );
-      }
-      continue;
-    }
-    if (count > max) {
-      const extra = hits[max] ?? hits[0];
+    if (count > 0) {
+      const first = hits[0];
       problems.push(
-        `${file}:${extra?.line ?? 1}:${extra?.col ?? 1}: no-comments: ${count} disallowed comments exceed ratcheted max ${max} (e.g. ${extra?.preview ?? ""}) — Fix: remove added comments instead of rationalizing in prose`,
+        `${file}:${first?.line ?? 1}:${first?.col ?? 1}: no-comments: ${count} disallowed comment(s) (first: ${first?.preview ?? ""}) — Fix: delete '//', '/* */', and internal '/** */' comments; only public API contracts (SDK package.json 'exports' or cross-package imported symbols) may carry '/** ... */' JSDoc`,
       );
     }
   }
@@ -922,35 +870,13 @@ export function check(root: string, before: readonly CommentExempt[] | undefined
     }
   }
 
-  if (before) {
-    const beforeMap = new Map(before.map((e) => [e.file, e.max]));
-    for (const [file, max] of byFile) {
-      const prev = beforeMap.get(file);
-      if (prev === undefined) {
-        problems.push(`${EXEMPT_FILE}: ${file} is not in origin/main's list; new files must have zero implementation comments`);
-      } else if (max > prev) {
-        problems.push(`${EXEMPT_FILE}: ${file} raised max from ${prev} to ${max}; the comment ratchet only shrinks`);
-      }
-    }
-    if (exempt.length > before.length) {
-      problems.push(`${EXEMPT_FILE}: ${exempt.length} entries, origin/main has ${before.length}; the list only shrinks`);
-    }
-  }
-
   return problems;
 }
 
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
-  if (process.argv.includes("--baseline") || process.argv.includes("--tighten")) {
-    const list = scanBaseline(root);
-    writeFileSync(join(root, EXEMPT_FILE), `${JSON.stringify(list, null, 2)}\n`);
-    const total = list.reduce((sum, e) => sum + e.max, 0);
-    console.log(`wrote ${EXEMPT_FILE}: ${total} legacy comments ratcheted across ${list.length} files`);
-    process.exit(0);
-  }
-  const problems = check(root, listAt(root, "origin/main"));
+  const problems = check(root);
   for (const problem of problems) console.error(`BAD ${problem}`);
   if (problems.length > 0) process.exit(1);
-  console.log(`ok  zero implementation or internal comments (${EXEMPT_FILE} ratchets legacy comments downward)`);
+  console.log("ok  zero implementation or internal comments");
 }

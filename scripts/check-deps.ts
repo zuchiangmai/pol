@@ -1,17 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join } from "node:path";
 import { type AstNode, parseModule, staticStringValue, walkAst } from "./ast.ts";
-
-const EXEMPT_FILE = "scripts/check-deps-exempt.json";
-
-export interface Exempt {
-  readonly from: string;
-  readonly to: string;
-  readonly rule: string;
-  readonly why: string;
-}
 
 export const KINDS = {
   base: ["@pol/zu", "@pol/boot", "@pol/contract"],
@@ -264,33 +254,8 @@ function cycleEdges(uses: readonly Use[]): Use[] {
   return uses.filter((u) => component.get(u.from) === component.get(u.to) && (size.get(component.get(u.from) ?? -1) ?? 0) > 1);
 }
 
-export function rulesAt(root: string, ref: string): string[] {
-  try {
-    const text = execFileSync("git", ["-C", root, "show", `${ref}:scripts/check-deps.ts`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    return [...(text.match(/const RULES = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "");
-  } catch {
-    return [];
-  }
-}
-
-export function listAt(root: string, ref: string): Exempt[] | undefined {
-  try {
-    return JSON.parse(
-      execFileSync("git", ["-C", root, "show", `${ref}:${EXEMPT_FILE}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-const RULES = ["undeclared", "unused", "cycle", "kind"] as const;
-
-export function check(root: string, before: readonly Exempt[] | undefined, write = false, known?: readonly string[]): string[] {
+export function check(root: string, write = false): string[] {
   const problems: string[] = [];
-  const exempt = JSON.parse(readFileSync(join(root, EXEMPT_FILE), "utf8")) as Exempt[];
   const packages = CHECKED.flatMap((group) => packagesIn(root, group));
   const workspace = new Set([...packages, ...packagesIn(root, VENDOR)].map((p) => p.name));
   const versionOf = (name: string): string => {
@@ -331,8 +296,7 @@ export function check(root: string, before: readonly Exempt[] | undefined, write
       const listed = (pkg.manifest[section] as Record<string, string> | undefined) ?? {};
       for (const to of Object.keys(listed)) {
         if (imported.has(to) || workspace.has(to)) continue;
-        const kept = exempt.some((e) => e.from === pkg.name && e.to === to && e.rule === "unused");
-        if (write && !kept) {
+        if (write) {
           delete listed[to];
           writeFileSync(join(root, pkg.dir, "package.json"), `${JSON.stringify(pkg.manifest, null, 2)}\n`);
         } else found.push({ from: pkg.name, to, rule: "unused", says: `lists ${to} in ${section}, which its code does not import` });
@@ -358,39 +322,20 @@ export function check(root: string, before: readonly Exempt[] | undefined, write
   }
   for (const u of cycleEdges(uses)) found.push({ ...u, rule: "cycle", says: `imports ${u.to}, which imports it back, directly or around` });
 
-  const used = new Set<Exempt>();
   for (const f of found) {
-    const entry = exempt.find((e) => e.from === f.from && e.to === f.to && e.rule === f.rule);
-    if (entry) used.add(entry);
-    else problems.push(`${f.from}: ${f.rule}: ${f.says}`);
-  }
-  for (const entry of exempt) {
-    const name = `${entry.from} → ${entry.to} (${entry.rule})`;
-    if (!(RULES as readonly string[]).includes(entry.rule)) problems.push(`${EXEMPT_FILE}: ${name} names no rule called ${entry.rule}`);
-    else if (!used.has(entry)) problems.push(`${EXEMPT_FILE}: ${name} breaks it no more: take the entry out`);
-    if (entry.why.trim() === "") problems.push(`${EXEMPT_FILE}: ${name} says no why`);
-  }
-  if (before) {
-    for (const entry of exempt) {
-      if (known !== undefined && !known.includes(entry.rule)) continue;
-      if (!before.some((b) => b.from === entry.from && b.to === entry.to && b.rule === entry.rule)) {
-        problems.push(`${EXEMPT_FILE}: ${entry.from} → ${entry.to} (${entry.rule}) is not in origin/main's list; the list only shrinks`);
-      }
-    }
+    problems.push(`${f.from}: ${f.rule}: ${f.says}`);
   }
   return problems;
 }
 
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
-  const problems = check(root, listAt(root, "origin/main"), process.argv.includes("--write"), rulesAt(root, "origin/main"));
+  const problems = check(root, process.argv.includes("--write"));
   for (const problem of problems) {
     console.error(`BAD ${problem}`);
     const fix = fixForProblem(problem);
     if (fix) console.error(`    ${fix}`);
   }
   if (problems.length > 0) process.exit(1);
-  console.log(
-    `ok  each package lists what it imports, none imports another back, each imports what its kind may (${EXEMPT_FILE} lists what came before)`,
-  );
+  console.log("ok  each package lists what it imports, none imports another back, each imports what its kind may");
 }

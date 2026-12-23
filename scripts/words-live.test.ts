@@ -15,12 +15,6 @@ const book = (): Book => ({
     },
     gone: { only: { s: "整域都没了" } },
   },
-  added: {
-    hall: [
-      { s: "新加的", en: "Added" },
-      { s: "删掉的", en: "Removed" },
-    ],
-  },
   meta: {
     hall: { key: ["live", "dead"], prev: { live: ["old1"], dead: ["old2"] } },
     gone: { key: ["only"] },
@@ -38,20 +32,17 @@ const ID: Record<string, string> = {
   死了: "dead",
   "manifest.name\u0004旧应用": "app",
   整域都没了: "only",
-  新加的: "new",
-  删掉的: "cut",
   只在包里: "stray",
   "某处\u0004带语境": "ctxed",
 };
 const hash = (s: string, ctx = ""): string => ID[ctx ? `${ctx}\u0004${s}` : s] ?? `?${s}`;
 
-test("a sentence no longer said in the code leaves the catalogue, added.json, meta and every pack", () => {
-  const out = pruned(book(), { said: new Set(["活着", "新加的"]), pairs: new Set() }, hash);
+test("a sentence no longer said in the code leaves the catalogue, meta and every pack", () => {
+  const out = pruned(book(), { said: new Set(["活着"]), pairs: new Set() }, hash);
   expect(out.book.catalog).toEqual({ hall: { live: { s: "活着" }, app: { s: "旧应用", ctx: "manifest.name" } } });
-  expect(out.book.added).toEqual({ hall: [{ s: "新加的", en: "Added" }] });
   expect(out.book.meta).toEqual({ hall: { key: ["live"], prev: { live: ["old1"] } } });
   expect(out.book.packs.en).toEqual({ hall: { live: "Alive", app: "Old app", old1: "Alive once" } });
-  expect(out.dropped).toEqual({ sentences: 3, entries: 5 });
+  expect(out.dropped).toEqual({ sentences: 2, entries: 5 });
 });
 
 test("a line said in a context the code no longer writes leaves, with its pack entries", () => {

@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeAll, expect, test } from "vitest";
+import { buildHantPacks } from "../../../scripts/hant-words.ts";
 import { auditEnglishPack } from "../../../scripts/i18n-audit.ts";
+import { builtinPack } from "../src/locale/l10n/load.ts";
 import { applyLanguages, appTitle, domain } from "../src/words.ts";
 
 const root = join(import.meta.dirname, "../../..");
@@ -27,13 +28,10 @@ test("every workshop manifest and client or shell translation call resolves in e
   expect(auditEnglishPack(root)).toEqual([]);
 }, 20_000);
 
-test("en.json, zh-Hant.json, and zh-Hant-HK.json stay synchronized with added.json and shellWords", () => {
-  const res = spawnSync(process.execPath, [join(root, "scripts/hant-words.ts"), "--check"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  expect(res.stderr).toBe("");
-  expect(res.status).toBe(0);
+test("zh-Hant and zh-Hant-HK load-time packs match deterministic opencc-js conversion of hans/*.json and catalog.json", async () => {
+  const expected = await buildHantPacks(root);
+  expect(await builtinPack("zh-Hant")).toEqual(expected["zh-Hant"]);
+  expect(await builtinPack("zh-Hant-HK")).toEqual(expected["zh-Hant-HK"]);
 });
 
 test("every shipped plugin about title and summary is mapped in workshop words", () => {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { check, type GardenExempt } from "./check-garden.ts";
+import { check } from "./check-garden.ts";
 
 let dir: string | undefined;
 afterEach(() => {
@@ -10,10 +10,8 @@ afterEach(() => {
   dir = undefined;
 });
 
-function fixture(files: Record<string, string>, exempt: GardenExempt[] = []): string {
+function fixture(files: Record<string, string>): string {
   dir = mkdtempSync(join(tmpdir(), "pol-garden-"));
-  mkdirSync(join(dir, "scripts"), { recursive: true });
-  writeFileSync(join(dir, "scripts/check-garden-exempt.json"), JSON.stringify(exempt, null, 2));
   for (const [rel, content] of Object.entries(files)) {
     const full = join(dir, rel);
     mkdirSync(dirname(full), { recursive: true });
@@ -34,7 +32,7 @@ describe("check-garden dead-code and orphan-file pruner", () => {
       "packages/demo/src/svc/ping.ts": "export interface PingContract { readonly ok: boolean; }",
       "packages/demo/src/worker.ts": "const ok = 1; void ok;",
     });
-    expect(check(root, [])).toEqual([]);
+    expect(check(root)).toEqual([]);
   });
 
   test("flags broken package.json exports, orphaned src files, and dead internal exports with Fix guidance", () => {
@@ -48,7 +46,7 @@ describe("check-garden dead-code and orphan-file pruner", () => {
         "export const live = 1;\nexport function deadHelper(): number { return 0; }\nexport type DeadType = string;",
       "packages/demo/src/orphan.ts": "export const forgotten = true;",
     });
-    const problems = check(root, []);
+    const problems = check(root);
     expect(problems.some((p) => p.includes("broken-export") && p.includes("./src/ghost.ts") && p.includes("Fix:"))).toBe(true);
     expect(problems.some((p) => p.includes("packages/demo/src/orphan.ts: orphan-file") && p.includes("Fix:"))).toBe(true);
     expect(
@@ -56,29 +54,5 @@ describe("check-garden dead-code and orphan-file pruner", () => {
         (p) => p.includes("packages/demo/src/internal.ts: unused-export") && p.includes("deadHelper") && p.includes("DeadType"),
       ),
     ).toBe(true);
-  });
-
-  test("ratchets legacy exemptions downward without failing when dead exports are deleted", () => {
-    const baseline: GardenExempt[] = [{ file: "packages/demo/src/internal.ts", rule: "unused-export", symbols: ["oldDead"] }];
-    const cleaned = fixture(
-      {
-        "packages/demo/package.json": JSON.stringify({ name: "@pol/demo", exports: { ".": "./src/index.ts" } }),
-        "packages/demo/src/index.ts": `import { live } from "./internal.ts";\nexport const out = live;`,
-        "packages/demo/src/internal.ts": "export const live = 1;",
-      },
-      baseline,
-    );
-    expect(check(cleaned, baseline)).toEqual([]);
-    rmSync(cleaned, { recursive: true, force: true });
-
-    const expanded = fixture(
-      {
-        "packages/demo/package.json": JSON.stringify({ name: "@pol/demo", exports: { ".": "./src/index.ts" } }),
-        "packages/demo/src/index.ts": `import { live } from "./internal.ts";\nexport const out = live;`,
-        "packages/demo/src/internal.ts": "export const live = 1;\nexport const newDead = 2;",
-      },
-      [{ file: "packages/demo/src/internal.ts", rule: "unused-export", symbols: ["oldDead", "newDead"] }],
-    );
-    expect(check(expanded, baseline).some((p) => p.includes("garden ratchet only shrinks"))).toBe(true);
   });
 });

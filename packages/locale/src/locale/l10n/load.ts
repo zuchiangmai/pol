@@ -1,4 +1,3 @@
-/* 内置的语言包：packs/<语言>.json 是 { 域: { 编号: 译文 } }，跟着城邦的代码走，算「作者自带」。 */
 import { VERSION } from "../../version.ts";
 import { chain, type Layer, type Meta, packsFor, resolve, use } from "../i18n.ts";
 import META from "./meta.json" with { type: "json" };
@@ -15,23 +14,30 @@ export interface CatalogEntry {
 
 export type Pack = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
-const PACKS = import.meta.glob<Pack>("./packs/*.json", { import: "default" });
+const PACK_NAME = /^\.\/packs\/(.+)\.(?:json|ts)$/;
+const PACKS: Readonly<Record<string, () => Promise<Pack>>> = Object.fromEntries(
+  Object.entries(import.meta.glob<Pack>(["./packs/*.json", "./packs/*.ts"], { import: "default" })).flatMap(([path, load]) => {
+    const loc = PACK_NAME.exec(path)?.[1];
+    return loc ? [[loc, load] as const] : [];
+  }),
+);
 const REV = VERSION;
 let builtin: Layer[] = [];
 
-export const builtinLocales = (): string[] => Object.keys(PACKS).map((p) => p.slice("./packs/".length, -".json".length));
+export const builtinLocales = (): string[] => Object.keys(PACKS);
 
 export const catalog = (): Promise<Readonly<Record<string, Readonly<Record<string, CatalogEntry>>>>> =>
-  import("./catalog.json").then((m) => m.default as Readonly<Record<string, Readonly<Record<string, CatalogEntry>>>>);
+  import("./catalog.json", { with: { type: "json" } }).then(
+    (m) => m.default as Readonly<Record<string, Readonly<Record<string, CatalogEntry>>>>,
+  );
 
 export async function builtinPack(loc: string): Promise<Pack | null> {
-  const f = PACKS[`./packs/${loc}.json`];
+  const f = PACKS[loc];
   return f ? await f() : null;
 }
 
-/** Returns the built-in locale packs needed for `chainList`: those of the languages `packsFor` reads that pol has. */
 export function bootPacksFor(chainList: readonly string[]): string[] {
-  return packsFor(chainList).filter((l) => `./packs/${l}.json` in PACKS);
+  return packsFor(chainList).filter((l) => l in PACKS);
 }
 
 export async function bootL10n(): Promise<void> {
