@@ -1472,8 +1472,22 @@ test("multilingual editions collapse into one ContentHome row, switch/add inside
     await act(async () => addLangBtn.click());
     const jaBtn = [...document.querySelectorAll<HTMLButtonElement>(".ps-edition-add-menu button")].find((b) => b.textContent === "日本語")!;
     await act(async () => jaBtn.click());
-    expect(saved.at(-1)?.lang).toBe("ja");
-    expect(saved.at(-1)?.editionSource).toBe("did:zu:ada~work");
+    const addedDraft = saved.at(-1)!;
+    expect(addedDraft.lang).toBe("ja");
+    expect(addedDraft.editionSource).toBe("did:zu:ada~work");
+    expect(addedDraft.title).toBe("");
+    expect(addedDraft.subtitle).toBe("");
+    expect(addedDraft.lead).toBe("");
+    expect(addedDraft.blocks).toEqual([]);
+    expect(addedDraft.segments).toEqual([]);
+    const withEmptyJa = shelfEntries([enDraft, zhDraft, addedDraft], [], undefined, "ja");
+    expect(withEmptyJa).toHaveLength(1);
+    expect(withEmptyJa[0]?.title).toBe("English Edition");
+    expect([...(withEmptyJa[0]?.languages ?? [])].sort()).toEqual(["en", "ja", "zh-Hans"]);
+
+    const updatedTabs = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar [role='tab']")];
+    expect(updatedTabs).toHaveLength(3);
+    await act(async () => updatedTabs.find((el) => el.textContent?.includes("English"))!.click());
 
     await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -2059,6 +2073,170 @@ test("Materials separates Replays from standalone Recaps and importing a Chinese
     expect(box.querySelector(".ps-studio-layout")?.getAttribute("data-mpane")).toBe("write");
     expect(box.querySelector(".ps-mob-subnav")).toBeNull();
     expect(box.querySelector(".ps-right-stage.is-article-drawer")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test("switching and adding language editions swaps visible title, lead, and body cleanly without route snapback", async () => {
+  const t = appWords("post");
+  const enArticle: PostDraft = {
+    ...RECAP_DRAFT,
+    id: "lang-en",
+    lang: "en",
+    editionSource: "did:zu:ada~lang-src",
+    from: ["did:zu:ada~lang-src"],
+    title: "English Title",
+    lead: "English Lead",
+    blocks: [{ id: "b-en", kind: "paragraph", text: "English Body" }],
+  };
+  const sourceMat: MaterialItem = {
+    id: "arc:lang-src",
+    ref: "did:zu:ada~lang-src",
+    source: "archive",
+    kind: "text",
+    workKind: "recap",
+    title: "English Title",
+    excerpt: "",
+    tags: [],
+    at: NOW,
+    article: {
+      workKey: "lang-src",
+      kind: "recap",
+      pages: 1,
+      articles: [{ lang: "en", cid: "cid-en-only", size: 10 }],
+    },
+  };
+  const studioCell = cell<PostSnapshot>({ ...EMPTY_SNAP, drafts: [enArticle], archiveMaterials: [sourceMat] });
+  let curSearch = "";
+  let curMove = 0;
+  const panelCell = cell({
+    activePanelId: "post",
+    app: "post",
+    rest: "",
+    missing: null,
+    path: "/post",
+    search: curSearch,
+    hash: "",
+    from: undefined,
+    move: curMove,
+    moved: false,
+    y: 0,
+  });
+  const createFromDeck = vi.fn(async () => "should-not-materialize");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () =>
+      root.render(
+        <PostPage
+          {...standardKit({
+            go: (to: string) => {
+              const qIdx = to.indexOf("?");
+              curSearch = qIdx >= 0 ? to.slice(qIdx) : "";
+              curMove += 1;
+              panelCell.set({ ...panelCell.getSnapshot(), search: curSearch, move: curMove });
+            },
+            toast: () => {},
+            useApps: hookOf([{ id: "p", name: "post", title: "Post", publisher: "pol", enabled: true }]),
+            useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
+            useFile: () => undefined,
+          })}
+          usePanelInfo={hookOf(panelCell)}
+          sub=""
+          useStudio={hookOf(studioCell)}
+          useArticlePreviews={hookOf(new Map())}
+          useNames={hookOf(cell({ of: (d: string) => d }))}
+          useSignIn={hookOf(cell(null))}
+          clearSignIn={() => {}}
+          createDraft={async () => "lang-zh"}
+          createDraftFromDeck={createFromDeck}
+          saveDraft={async (d) => {
+            const cur = studioCell.getSnapshot();
+            const exists = cur.drafts.some((x) => x.id === d.id);
+            studioCell.set({
+              ...cur,
+              drafts: exists ? cur.drafts.map((x) => (x.id === d.id ? d : x)) : [...cur.drafts, d],
+            });
+          }}
+          duplicateDraft={async () => "c"}
+          deleteDraft={async () => {}}
+          togglePinDraft={async () => {}}
+          setSlotTimes={async () => {}}
+          attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
+          saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
+          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
+          publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
+          scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+          unscheduleDraft={async () => {}}
+          takeDownNote={async () => {}}
+          refreshConnections={async () => {}}
+          startPlatformAuth={async () => ({ kind: "oauth" })}
+          connectPlatform={async () => {}}
+          disconnectPlatform={async () => {}}
+          setAccountGrant={async () => {}}
+          revokeAccountGrant={async () => {}}
+          openExternal={() => {}}
+          tSocial={domain("pol-services")}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
+          polishSegment={async (text) => text}
+          copyLink={async () => true}
+          loadTapeQuotes={async () => []}
+          updateMaterialPrefs={async () => {}}
+          createDraftFromRefs={async () => "r"}
+          createEventDraft={async () => "e"}
+          backTo={(fb) => fb}
+          splitTextToSegments={async (_, text) => [text]}
+          t={t}
+        />,
+      ),
+    );
+    await act(async () => box.querySelector<HTMLButtonElement>(`[data-entry="draft:${enArticle.id}"]`)!.click());
+    expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("English Title");
+    expect(box.querySelector(".ps-substack-prose")?.textContent).toContain("English Body");
+
+    const addLangBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar button")].find((b) =>
+      b.textContent?.includes(t("Add Language")),
+    )!;
+    await act(async () => addLangBtn.click());
+    const zhBtn = [...document.querySelectorAll<HTMLButtonElement>(".ps-edition-add-menu button")].find(
+      (b) => b.textContent === "简体中文",
+    )!;
+    await act(async () => zhBtn.click());
+
+    await vi.waitFor(() => {
+      expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("");
+    });
+    expect(box.querySelector<HTMLTextAreaElement>("textarea.ps-substack-subtitle:not(.ps-subheading)")?.value).toBe("");
+    expect(box.querySelector(".ps-substack-prose")?.textContent ?? "").not.toContain("English Body");
+    expect(createFromDeck).not.toHaveBeenCalled();
+
+    const titleEl = box.querySelector<HTMLTextAreaElement>(".ps-substack-title")!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      setter.call(titleEl, "中文标题");
+      titleEl.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(studioCell.getSnapshot().drafts.find((d) => d.id === "lang-zh")?.title).toBe("中文标题");
+    });
+
+    const getTab = (label: string) =>
+      [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar [role='tab']")].find((b) => b.textContent === label)!;
+    await act(async () => getTab("English").click());
+    await vi.waitFor(() => {
+      expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("English Title");
+    });
+    expect(box.querySelector(".ps-substack-prose")?.textContent).toContain("English Body");
+
+    await act(async () => getTab("简体中文").click());
+    await vi.waitFor(() => {
+      expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("中文标题");
+    });
+    expect(box.querySelector(".ps-substack-prose")?.textContent ?? "").not.toContain("English Body");
   } finally {
     act(() => root.unmount());
   }

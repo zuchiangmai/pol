@@ -211,16 +211,18 @@ export function shelfEntries(
   const prefBase = pref.split("-")[0];
   const pickPrimary = (group: readonly ContentEntry[]): ContentEntry => {
     if (group.length === 1) return group[0]!;
+    const nonEmpty = group.filter((r) => Boolean(r.title.trim() || r.excerpt.trim()));
+    const pool = nonEmpty.length > 0 ? nonEmpty : group;
     if (pref) {
-      const exact = group.find((r) => r.lang === pref);
+      const exact = pool.find((r) => r.lang === pref);
       if (exact) return exact;
-      const base = group.find((r) => r.lang.split("-")[0] === prefBase);
+      const base = pool.find((r) => r.lang.split("-")[0] === prefBase);
       if (base) return base;
     }
-    const drafted = group.find((r) => r.draft);
+    const drafted = pool.find((r) => r.draft);
     if (drafted) return drafted;
-    const english = group.find((r) => r.lang === "en");
-    return english ?? group[0]!;
+    const english = pool.find((r) => r.lang === "en");
+    return english ?? pool[0]!;
   };
   const out: ContentEntry[] = [];
   for (const group of grouped.values()) {

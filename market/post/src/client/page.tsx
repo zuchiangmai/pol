@@ -647,6 +647,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handledSubRef = useRef("");
   const prevSubRef = useRef((props.sub ?? "").trim());
   const handledDraftParamRef = useRef("");
+  const lastSyncedSearchRef = useRef("");
   const openShelfItemRef = useRef<((entry: ContentEntry) => Promise<void>) | undefined>(undefined);
   const search = props.usePanelInfo((panel) => panel.search);
   const move = props.usePanelInfo((panel) => panel.move);
@@ -854,17 +855,23 @@ export function PostPage(props: PostPageProps): ReactNode {
   const withOriginBack = (target: InternalRoute): InternalRoute => (backFrom === "/" ? target : withFrom(target, backFrom));
   const syncPostRoute = (target: InternalRoute, replace = true): void => {
     if (!canSyncAccountsRoute) return;
+    if (!target.includes("?")) lastSyncedSearchRef.current = "";
     go(withOriginBack(target), { replace });
   };
   const syncWorkRoute = (opts: { readonly workRef?: string; readonly lang?: string; readonly draftId?: string }): void => {
     if (!canSyncAccountsRoute) return;
     if (opts.workRef) {
-      const langParam = opts.lang && opts.lang !== "und" ? `&lang=${encodeURIComponent(opts.lang)}` : "";
-      syncPostRoute(`/post?work=${encodeURIComponent(opts.workRef)}${langParam}` as InternalRoute, true);
+      const cleanLang = opts.lang && opts.lang !== "und" ? opts.lang : "";
+      const langParam = cleanLang ? `&lang=${encodeURIComponent(cleanLang)}` : "";
+      const nextSearch = `?work=${encodeURIComponent(opts.workRef)}${langParam}`;
+      lastSyncedSearchRef.current = nextSearch;
+      syncPostRoute(`/post${nextSearch}` as InternalRoute, true);
       return;
     }
     if (opts.draftId) {
-      syncPostRoute(`/post?draft=${encodeURIComponent(opts.draftId)}` as InternalRoute, true);
+      const nextSearch = `?draft=${encodeURIComponent(opts.draftId)}`;
+      lastSyncedSearchRef.current = nextSearch;
+      syncPostRoute(`/post${nextSearch}` as InternalRoute, true);
     }
   };
   const handleSelectWorkEdition = async (ed: PublishEditionOption): Promise<void> => {
@@ -910,18 +917,36 @@ export function PostPage(props: PostPageProps): ReactNode {
         undefined,
         format,
       );
-      const { scheduledAt: _s, outcomes: _o, ...clonedDraft } = activeDraft;
+      const freshDraft: PostDraft = {
+        id,
+        ...(activeDraft.workKind ? { workKind: activeDraft.workKind } : {}),
+        format,
+        lang: targetLang,
+        editionSource: anchor,
+        title: "",
+        subtitle: "",
+        lead: "",
+        blocks: [],
+        segments: format === "short" ? [{ id: newKey(now + 1, "seg"), text: "", media: [] }] : [],
+        targets: activeDraft.targets,
+        channel: activeDraft.channel,
+        insDark: activeDraft.insDark,
+        insTheme: activeDraft.insTheme,
+        insCover: activeDraft.insCover,
+        insFrame: activeDraft.insFrame,
+        xNumbered: activeDraft.xNumbered,
+        caption: "",
+        tag: activeDraft.tag,
+        pinned: false,
+        updatedAt: now + 1,
+        ...creditsOf(activeDraft),
+        ...(activeDraft.event ? { event: activeDraft.event } : {}),
+        from: nextFrom,
+        submitted: false,
+        withdrawn: false,
+      };
       try {
-        await saveDraft({
-          ...clonedDraft,
-          id,
-          lang: targetLang,
-          editionSource: anchor,
-          from: nextFrom,
-          updatedAt: now + 1,
-          submitted: false,
-          withdrawn: false,
-        });
+        await saveDraft(freshDraft);
       } catch (err) {
         await deleteDraft(id).catch(() => {});
         throw err;
@@ -1009,15 +1034,23 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     const wantedWork = searchParams.get("work")?.trim();
     const wantedLang = searchParams.get("lang")?.trim();
+    const normalizedSearch = search ? (search.startsWith("?") ? search : `?${search}`) : "";
+    if (lastSyncedSearchRef.current && normalizedSearch === lastSyncedSearchRef.current) {
+      lastSyncedSearchRef.current = "";
+      if (wantedWork) handledDraftParamRef.current = JSON.stringify([move, "work", wantedWork, wantedLang ?? ""]);
+      else {
+        const wanted = searchParams.get("draft")?.trim();
+        if (wanted) handledDraftParamRef.current = JSON.stringify([move, wanted]);
+      }
+      return;
+    }
     if (wantedWork) {
       const workKey = JSON.stringify([move, "work", wantedWork, wantedLang ?? ""]);
       if (handledDraftParamRef.current === workKey) return;
-      const matchingDraft = snap.drafts.find((d) => {
-        if (d.withdrawn) return false;
-        const matchesRef = d.editionSource === wantedWork || Boolean(d.from?.includes(wantedWork));
-        if (!matchesRef) return false;
-        return !wantedLang || draftLanguage(d) === wantedLang;
-      });
+      const matchesLang = (d: PostDraft) => !wantedLang || draftLanguage(d) === wantedLang;
+      const matchingDraft =
+        snap.drafts.find((d) => !d.withdrawn && d.editionSource === wantedWork && matchesLang(d)) ??
+        snap.drafts.find((d) => !d.withdrawn && Boolean(d.from?.includes(wantedWork)) && matchesLang(d));
       if (matchingDraft) {
         handledDraftParamRef.current = workKey;
         uiActions.setScope("all");
@@ -1065,7 +1098,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       setReturnExternal(backFrom !== "/");
       uiActions.setModule("edit");
     }
-  }, [snap.drafts, snap.posted, allMaterials, uiActions, recapTarget, move, searchParams, sentBy, sentKey, backFrom, t, toast]);
+  }, [snap.drafts, snap.posted, allMaterials, uiActions, recapTarget, move, search, searchParams, sentBy, sentKey, backFrom, t, toast]);
 
   useEffect(() => {
     if (!signInNotice) return;
@@ -2047,10 +2080,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     uiActions.setMobilePane("write");
     uiActions.setModule("edit");
     if (routeMeta?.workRef) {
-      handledDraftParamRef.current = JSON.stringify([move, "work", routeMeta.workRef, routeMeta.lang ?? ""]);
       syncWorkRoute({ workRef: routeMeta.workRef, ...(routeMeta.lang ? { lang: routeMeta.lang } : {}) });
     } else {
-      handledDraftParamRef.current = JSON.stringify([move, id]);
       syncWorkRoute({ draftId: id });
     }
   };
@@ -3150,7 +3181,7 @@ export function PostPage(props: PostPageProps): ReactNode {
               {isArticle ? (
                 <>
                   <SubstackArticleEditor
-                    key={recordingRef}
+                    key={`${activeDraft.id}:${recordingRef ?? ""}`}
                     {...(recordingRef ? { recordingRef } : {})}
                     focused={module === "edit"}
                     onOpenSettings={() => setDetailsOpen(true)}
