@@ -13,6 +13,7 @@ import { checkAllMarket } from "./check-market.ts";
 import { check as checkUi, listAt as uiAt } from "./check-ui.ts";
 import { checkWords } from "./check-words.ts";
 import { listCssAt } from "./css-audit.ts";
+import { lostProblem, lostSince } from "./words-live.ts";
 
 export interface GateResult {
   readonly name: string;
@@ -133,7 +134,7 @@ export async function runBuiltinGate(root: string, name: string): Promise<GateRe
         : { name, ok: false, lines: problems.map((p) => `BAD ${p}`) };
     }
     case "check:words": {
-      const problems = checkWords(root);
+      const problems = [...checkWords(root), ...lostSince(root, "origin/main").map(lostProblem)];
       return problems.length === 0
         ? {
             name,

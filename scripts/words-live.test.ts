@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { type Book, liveOf, pruned, readBook } from "./words-live.ts";
+import { localeHashId } from "./i18n-audit.ts";
+import { type Book, liveOf, lostSince, pruned, readBook } from "./words-live.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 
@@ -91,3 +93,47 @@ test("the repository's language files hold no sentence the code no longer says",
   const out = pruned(readBook(root), liveOf(root));
   expect(out.dropped).toEqual({ sentences: 0, entries: 0 });
 }, 120_000);
+
+test("a translation taken out while the code still says its sentence is reported, and one moved or no longer said is not", () => {
+  const dir = mkdtempSync(join(tmpdir(), "words-lost-"));
+  const git = (...args: string[]): void => {
+    execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+      stdio: "ignore",
+    });
+  };
+  const hans = (domain: string, words: Readonly<Record<string, string>>): void => {
+    mkdirSync(join(dir, "packages/locale/src/locale/l10n/hans"), { recursive: true });
+    writeFileSync(
+      join(dir, `packages/locale/src/locale/l10n/hans/${domain}.json`),
+      JSON.stringify(Object.fromEntries(Object.entries(words).map(([s, text]) => [localeHashId(s), text]))),
+    );
+  };
+  const code = (labels: Readonly<Record<string, string>>): void => {
+    mkdirSync(join(dir, "market/demo/src"), { recursive: true });
+    writeFileSync(join(dir, "market/demo/src/index.ts"), `export const LABELS = ${JSON.stringify(labels)};\n`);
+  };
+  try {
+    git("init", "-q", "-b", "main");
+    hans("demo", { Claimed: "已领取", Wednesday: "周三" });
+    code({ claimed: "Claimed", day: "Wednesday" });
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    expect(lostSince(dir, "main")).toEqual([]);
+
+    hans("demo", { Wednesday: "周三" });
+    expect(lostSince(dir, "main")).toEqual([{ domain: "demo", id: localeHashId("Claimed"), text: "已领取" }]);
+
+    hans("other", { Claimed: "已领取" });
+    expect(lostSince(dir, "main")).toEqual([]);
+
+    rmSync(join(dir, "packages/locale/src/locale/l10n/hans/other.json"));
+    code({ day: "Wednesday" });
+    expect(lostSince(dir, "main")).toEqual([]);
+
+    rmSync(join(dir, "packages/locale/src/locale/l10n/hans/demo.json"));
+    expect(lostSince(dir, "main")).toEqual([{ domain: "demo", id: localeHashId("Wednesday"), text: "周三" }]);
+    expect(lostSince(dir, "no-such-branch")).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -32,6 +32,7 @@ function writeFixtureRepo(): string {
   mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(join(dir, "scripts", "test-cache.ts"), "export const X = 1;\n");
   writeFileSync(join(dir, "scripts", "test-shard.ts"), "export const Y = 1;\n");
+  writeFileSync(join(dir, "scripts", "hant-words.ts"), "export const Z = 1;\n");
   writeFileSync(join(dir, "scripts", "build-market.ts"), "export async function buildApp(t: string) { return t; }\n");
 
   mkdirSync(join(dir, "packages/locale/src"), { recursive: true });
@@ -154,6 +155,28 @@ describe("scripts/test-cache", () => {
       for (const [k, v] of afterLocale) {
         expect(v).not.toBe(afterBase.get(k));
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reruns every test when the script or an app name that makes the Traditional Chinese packs changes, and not for a version", () => {
+    const root = writeFixtureRepo();
+    try {
+      const base = computeAllTestDigests(root);
+      writeFileSync(join(root, "scripts/hant-words.ts"), "export const Z = 2;\n");
+      const afterScript = computeAllTestDigests(root);
+      for (const [k, v] of afterScript) expect(v).not.toBe(base.get(k));
+
+      const manifest = { name: "@pol-market/beta", version: "0.1.0", pol: { name: "beta", title: "测试", summary: "" } };
+      writeFileSync(join(root, "market/beta/package.json"), JSON.stringify(manifest));
+      const named = computeAllTestDigests(root);
+      for (const [k, v] of named) expect(v).not.toBe(afterScript.get(k));
+
+      writeFileSync(join(root, "market/beta/package.json"), JSON.stringify({ ...manifest, version: "0.1.1" }));
+      const bumped = computeAllTestDigests(root);
+      expect(bumped.get("packages/kit/test/unit.test.ts")).toBe(named.get("packages/kit/test/unit.test.ts"));
+      expect(bumped.get("market/beta/test/unit.test.ts")).not.toBe(named.get("market/beta/test/unit.test.ts"));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

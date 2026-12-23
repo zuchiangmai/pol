@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AstNode, parseModule, staticStringValue, unwrapExpr, walkAst } from "./ast.ts";
@@ -203,8 +204,7 @@ export function liveOf(root: string): Live {
 
 const entries = (o: Readonly<Record<string, unknown>>): number => Object.keys(o).length;
 
-export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) => string = localeHashId) {
-  const keep = (s: string, ctx = ""): boolean => MANIFEST.has(ctx) || (live.said.has(s) && (ctx === "" || live.said.has(ctx)));
+function idsOf(live: Live, hash: (s: string, ctx?: string) => string): Set<string> {
   const ids = new Set<string>();
   for (const s of live.said) {
     ids.add(hash(s));
@@ -214,6 +214,12 @@ export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) =
     const at = pair.indexOf("\u0004");
     ids.add(hash(pair.slice(at + 1), pair.slice(0, at)));
   }
+  return ids;
+}
+
+export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) => string = localeHashId) {
+  const keep = (s: string, ctx = ""): boolean => MANIFEST.has(ctx) || (live.said.has(s) && (ctx === "" || live.said.has(ctx)));
+  const ids = idsOf(live, hash);
   let sentences = 0;
   const catalog: Record<string, Record<string, Entry>> = {};
   for (const [d, lines] of Object.entries(book.catalog)) {
@@ -252,6 +258,51 @@ export function pruned(book: Book, live: Live, hash: (s: string, ctx?: string) =
   }
   return { book: { catalog, meta, packs } satisfies Book, dropped: { sentences, entries: dropped } };
 }
+
+export interface Lost {
+  readonly domain: string;
+  readonly id: string;
+  readonly text: string;
+}
+
+function gitOut(root: string, args: readonly string[]): string | undefined {
+  try {
+    return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return undefined;
+  }
+}
+
+export function lostSince(root: string, ref: string): Lost[] {
+  const dir = `${L10N}/hans`;
+  const base = gitOut(root, ["merge-base", ref, "HEAD"])?.trim();
+  const before = base ? gitOut(root, ["ls-tree", "--name-only", `${base}:${dir}`]) : undefined;
+  if (!before) return [];
+  const listed = (names: readonly string[]): string[] => names.filter((name) => name.endsWith(".json"));
+  const was = new Set(listed(before.split("\n")));
+  const now = statSync(join(root, dir), { throwIfNoEntry: false }) ? listed(readdirSync(join(root, dir))) : [];
+  const touched = new Set(
+    listed((gitOut(root, ["diff", "--name-only", "--no-renames", base ?? "", "--", dir]) ?? "").split("\n")).map((file) =>
+      file.slice(dir.length + 1),
+    ),
+  );
+  const added = new Set<string>();
+  const removed: Lost[] = [];
+  for (const name of new Set([...touched, ...now.filter((n) => !was.has(n))])) {
+    const old = was.has(name) ? (JSON.parse(gitOut(root, ["show", `${base}:${dir}/${name}`]) ?? "{}") as Record<string, string>) : {};
+    const kept = now.includes(name) ? readJson<Record<string, string>>(join(root, dir, name)) : {};
+    for (const id of Object.keys(kept)) if (old[id] === undefined) added.add(id);
+    const domain = name.slice(0, -".json".length);
+    for (const [id, text] of Object.entries(old)) if (kept[id] === undefined) removed.push({ domain, id, text });
+  }
+  const gone = removed.filter((x) => !added.has(x.id));
+  if (gone.length === 0) return [];
+  const said = idsOf(liveOf(root), localeHashId);
+  return gone.filter((x) => said.has(x.id));
+}
+
+export const lostProblem = (x: Lost): string =>
+  `${L10N}/hans/${x.domain}.json: lost-zh-Hans: "${x.id}" (${JSON.stringify(x.text)}) was taken out, and the code still says its sentence — Fix: put the entry back; node scripts/words-live.ts --write takes out what the code no longer says`;
 
 if (import.meta.main) {
   const root = new URL("..", import.meta.url).pathname;

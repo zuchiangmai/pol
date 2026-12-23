@@ -19,6 +19,7 @@ const GLOBAL_ROOT_FILES = [
   "package-lock.json",
   "tsconfig.json",
   "vitest.config.ts",
+  "scripts/hant-words.ts",
   "scripts/test-cache.ts",
   "scripts/test-shard.ts",
 ] as const;
@@ -439,7 +440,6 @@ export function computeAllTestDigests(root: string): Map<string, string> {
       globalEntries.push([rel, hash]);
     }
   }
-  const globalDigest = sha256Pairs("global", globalEntries);
 
   const pkgDirs: PkgManifestDir[] = [];
   for (const group of GROUPS) {
@@ -453,6 +453,11 @@ export function computeAllTestDigests(root: string): Map<string, string> {
       if (typeof manifest.name === "string") pkgDirs.push({ name: manifest.name, dir, manifest });
     }
   }
+  for (const { dir, manifest } of pkgDirs) {
+    const pol = manifest.pol as { readonly name?: unknown; readonly title?: unknown; readonly summary?: unknown } | undefined;
+    if (dir.startsWith("market/") && pol) globalEntries.push([`words:${dir}`, JSON.stringify([pol.name, pol.title, pol.summary])]);
+  }
+  const globalDigest = sha256Pairs("global", globalEntries);
   pkgDirs.sort((a, b) => b.dir.length - a.dir.length);
   const pkgDirByName = new Map(pkgDirs.map((p) => [p.name, p]));
   const knownPkgs = new Set(pkgDirs.map((p) => p.name));
