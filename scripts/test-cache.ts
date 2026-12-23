@@ -83,17 +83,30 @@ export function writePassCacheFile(cacheFile: string, incoming: readonly string[
   return added;
 }
 
-export function buildDigestManifest(
-  root: string,
-  meta?: { readonly head?: string | undefined; readonly tree?: string | undefined },
-): DigestManifest {
+export interface ManifestMeta {
+  readonly head?: string | undefined;
+  readonly tree?: string | undefined;
+}
+
+export interface MergeManifestResult {
+  readonly totalDigests: number;
+  readonly addedDigests: number;
+  readonly measuredTimings: number;
+  readonly totalTimings: number;
+  readonly changed: boolean;
+}
+
+export function validateManifestMeta(meta?: ManifestMeta): void {
   if (meta?.head !== undefined && !FULL_SHA.test(meta.head)) {
     throw new Error(`Invalid --head SHA: ${meta.head}`);
   }
   if (meta?.tree !== undefined && !FULL_SHA.test(meta.tree)) {
     throw new Error(`Invalid --tree SHA: ${meta.tree}`);
   }
-  const digests = computeAllTestDigests(root);
+}
+
+export function buildDigestManifestFromDigests(digests: ReadonlyMap<string, string>, meta?: ManifestMeta): DigestManifest {
+  validateManifestMeta(meta);
   return {
     version: 1,
     schema: CACHE_SCHEMA,
@@ -101,6 +114,11 @@ export function buildDigestManifest(
     ...(meta?.tree !== undefined ? { tree: meta.tree } : {}),
     files: Object.fromEntries([...digests.entries()].sort(([a], [b]) => a.localeCompare(b))),
   };
+}
+
+export function buildDigestManifest(root: string, meta?: ManifestMeta): DigestManifest {
+  validateManifestMeta(meta);
+  return buildDigestManifestFromDigests(computeAllTestDigests(root), meta);
 }
 
 export function loadTimingsFile(timingsFile: string): Record<string, number> {
@@ -192,6 +210,39 @@ export function mergeTimingsDir(
   return { total, measured, changed };
 }
 
+export function mergeDigestManifestFile(
+  manifestPath: string,
+  cachePath: string,
+  options: { readonly timingsFile?: string | undefined; readonly timingsDir?: string | undefined } = {},
+): MergeManifestResult {
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Partial<DigestManifest>;
+  if (manifest.version !== 1 || manifest.schema !== CACHE_SCHEMA) {
+    throw new Error(`Incompatible digest manifest schema: ${String(manifest.schema)}`);
+  }
+  if (!manifest.files || typeof manifest.files !== "object" || Array.isArray(manifest.files)) {
+    throw new Error("Invalid digest manifest files map");
+  }
+  const incoming = Object.values(manifest.files).filter((d): d is string => typeof d === "string");
+  const addedDigests = writePassCacheFile(cachePath, incoming);
+  if (options.timingsFile) {
+    const merged = mergeTimingsDir(options.timingsFile, options.timingsDir, new Set(Object.keys(manifest.files)));
+    return {
+      totalDigests: incoming.length,
+      addedDigests,
+      measuredTimings: merged.measured,
+      totalTimings: merged.total,
+      changed: addedDigests > 0 || merged.changed,
+    };
+  }
+  return {
+    totalDigests: incoming.length,
+    addedDigests,
+    measuredTimings: 0,
+    totalTimings: 0,
+    changed: addedDigests > 0,
+  };
+}
+
 function flagValue(args: readonly string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
   if (idx === -1) return undefined;
@@ -244,21 +295,15 @@ if (import.meta.main) {
     if (!manifestPath || !cachePath) throw new Error("Usage: --merge-manifest <manifest.json> <digests.json>");
     const timingsFile = flagValue(args, "--timings-file");
     const timingsDir = flagValue(args, "--timings-dir");
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as DigestManifest;
-    if (manifest.version !== 1 || manifest.schema !== CACHE_SCHEMA) {
-      throw new Error(`Incompatible digest manifest schema: ${manifest.schema}`);
-    }
-    const incoming = Object.values(manifest.files);
-    const added = writePassCacheFile(cachePath, incoming);
-    let timingsChanged = false;
+    const merged = mergeDigestManifestFile(manifestPath, cachePath, { timingsFile, timingsDir });
     if (timingsFile) {
-      const merged = mergeTimingsDir(timingsFile, timingsDir, new Set(Object.keys(manifest.files)));
-      timingsChanged = merged.changed;
-      console.error(`test-cache: merged ${incoming.length} digest(s) (${added} new), ${merged.measured} timing(s) (${merged.total} total)`);
+      console.error(
+        `test-cache: merged ${merged.totalDigests} digest(s) (${merged.addedDigests} new), ${merged.measuredTimings} timing(s) (${merged.totalTimings} total)`,
+      );
     } else {
-      console.error(`test-cache: merged ${incoming.length} digest(s) (${added} new) into ${cachePath}`);
+      console.error(`test-cache: merged ${merged.totalDigests} digest(s) (${merged.addedDigests} new) into ${cachePath}`);
     }
-    console.log(`changed=${added > 0 || timingsChanged ? "true" : "false"}`);
+    console.log(`changed=${merged.changed ? "true" : "false"}`);
     process.exit(0);
   }
 
