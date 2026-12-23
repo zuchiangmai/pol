@@ -3,7 +3,7 @@ import { SvcFailure } from "@pol/svc-kit";
 import { teamBotWorkspaceDirectory } from "rakazo-computer";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import { WORKSPACE_ROOT } from "./pi-env.ts";
-import { inputTransfer, prepareRecapDeck, recapTransferTimeout, recapWorkspace } from "./recap-deck.ts";
+import { inputTransfer, prepareRecapDeck, recapWorkspace } from "./recap-deck.ts";
 import { personalArticle } from "./recap-tracks.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { type AgentJobRow, type AgentStore, teamComputerKey } from "./store.ts";
@@ -61,7 +61,6 @@ export function workspaceInputs(store: AgentStore, jobId: string) {
       return { sandbox: backend(sandbox, comp), ...(offline ? { allowNet: () => false } : {}) };
     },
     stage: (files: readonly SandboxStagedFile[], timeoutMs: number) => inputTransfer(files, timeoutMs, !!source),
-    timeout: (bytes: number, timeoutMs: number) => (offline ? recapTransferTimeout(bytes, timeoutMs) : timeoutMs),
     async prepare(
       job: AgentJobRow,
       comp: Workspace,

@@ -3,6 +3,7 @@ import { s } from "@pol/app-kit";
 import { shellQuote } from "rakazo-computer";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
+import { transferTimeout } from "./workspace-transfer.ts";
 
 export function recapWorkspace(backend: SandboxBackend, sessionId: string, directory: string): SandboxBackend {
   if (!/^bots\/\.task-ag_[a-f0-9]{16}$/.test(directory)) throw new Error("Invalid writing workspace.");
@@ -38,10 +39,6 @@ export function recapWorkspace(backend: SandboxBackend, sessionId: string, direc
   };
 }
 
-export function recapTransferTimeout(bytes: number, timeoutMs: number): number {
-  return Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000);
-}
-
 export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: number, recap: boolean) {
   if (!recap) return { files, timeoutMs };
   const bytes = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
@@ -49,7 +46,7 @@ export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: nu
     files: files.map((file) =>
       /^(?:bots\/\.task-ag_[a-f0-9]{16}\/)?inputs\//.test(file.path) ? { ...file, reuseIfUnchanged: true } : file,
     ),
-    timeoutMs: recapTransferTimeout(bytes, timeoutMs),
+    timeoutMs: transferTimeout(bytes, timeoutMs),
   };
 }
 

@@ -5,9 +5,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { zstdCompressSync } from "node:zlib";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { Connection, localDaemon, RemoteError } from "@earendil-works/pi-env";
+import { Connection, localDaemon, RemoteError, type SshConnectOptions } from "@earendil-works/pi-env";
 import { createVolatile, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
 import {
@@ -209,7 +209,7 @@ test.each(["transfer", "normal", "connect", "cancel"])(
       fetcher: async (_, init) => {
         const body = String(init?.body);
         if (body.startsWith("new ") && mode === "connect") vi.advanceTimersByTime(1100);
-        if (body.includes("dd of=")) {
+        if (partUpload.test(body)) {
           vi.advanceTimersByTime(1100);
           if (mode === "cancel") controller.abort(new Error("Cancelled"));
         }
@@ -253,7 +253,8 @@ function runVmCommand(body: string, vmDirs: ReadonlyMap<string, { workspace: str
   const inner = unquote(m[2])
     .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
     .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${dirs.tmp}`)
-    .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
+    .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
+    .replace(/\/tmp\/\.pol-ckpt-/g, `${dirs.tmp}/.pol-ckpt-`);
   const proc = spawnSync("sh", ["-c", inner], {
     cwd: dirs.workspace,
     env: {
@@ -2144,7 +2145,7 @@ test("Tier 2 bridge hides secret from argv, enforces O_NOFOLLOW on PUT/GET, dele
     },
   });
 
-  const runLocalBridge = async (mode: "PUT" | "GET", target: string, data: Buffer) => {
+  const runLocalBridge = async (mode: "PUT" | "GET", target: string, data: Buffer, auth: "user" | "token" | "wrong" = "user") => {
     const id = randomBytes(4).toString("hex");
     const scriptLocal = join(workDir, `br-${id}.mjs`);
     const pidLocal = join(workDir, `br-${id}.pid`);
@@ -2162,7 +2163,7 @@ test("Tier 2 bridge hides secret from argv, enforces O_NOFOLLOW on PUT/GET, dele
     writeFileSync(scriptLocal, src, { mode: 0o600 });
     const proc = execFile(process.execPath, [scriptLocal]);
     try {
-      for (let i = 0; i < 40 && !existsSync(portLocal); i++) {
+      for (let i = 0; i < 200 && !existsSync(portLocal); i++) {
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       const port = readFileSync(portLocal, "utf8").trim();
@@ -2170,13 +2171,13 @@ test("Tier 2 bridge hides secret from argv, enforces O_NOFOLLOW on PUT/GET, dele
       const res = await fetch(`http://127.0.0.1:${port}/xfer`, {
         method: mode,
         headers: {
-          "x-exedev-userid": "u-1",
-          "x-pol-bridge-token": secretMatch?.[1] ?? "",
+          ...(auth === "user" ? { "x-exedev-userid": "u-1" } : {}),
+          "x-pol-bridge-token": auth === "wrong" ? "0".repeat(64) : (secretMatch?.[1] ?? ""),
         },
         ...(mode === "PUT" ? { body: new Uint8Array(data) } : {}),
       });
       const body = await res.text();
-      await new Promise<void>((resolve) => proc.once("exit", () => resolve()));
+      if (res.status !== 403) await new Promise<void>((resolve) => proc.once("exit", () => resolve()));
       return { status: res.status, body, scriptExists: existsSync(scriptLocal), pidExists: existsSync(pidLocal) };
     } finally {
       proc.kill("SIGKILL");
@@ -2219,8 +2220,259 @@ test("Tier 2 bridge hides secret from argv, enforces O_NOFOLLOW on PUT/GET, dele
     expect(putOk.pidExists).toBe(false);
     expect(readFileSync(targetFile).equals(goodData)).toBe(true);
     expect(lstatSync(targetFile).isFile()).toBe(true);
+
+    writeFileSync(targetFile, "", { mode: 0o600 });
+    expect((await runLocalBridge("PUT", targetFile, goodData, "wrong")).status).toBe(403);
+    expect(readFileSync(targetFile)).toHaveLength(0);
+    const tokenOnly = await runLocalBridge("PUT", targetFile, goodData, "token");
+    expect(tokenOnly.status).toBe(200);
+    expect(readFileSync(targetFile).equals(goodData)).toBe(true);
   } finally {
     await sandbox.dispose?.();
     rmSync(workDir, { recursive: true, force: true });
   }
 }, 20_000);
+
+const okReply = (text = "ok\n") => new Response(text, { status: 200, headers: { "x-exe-exit": "0" } });
+const deniedReply = () => new Response("command not allowed by token permissions", { status: 403, headers: { "x-exe-exit": "1" } });
+const ndjsonReply = (stdout?: Uint8Array) =>
+  new Response(
+    [
+      ...(stdout?.byteLength ? [JSON.stringify({ stdout: Buffer.from(stdout).toString("base64") })] : []),
+      JSON.stringify({ exit_code: 0 }),
+    ].join("\n"),
+    { status: 200, headers: { "content-type": "application/x-ndjson" } },
+  );
+const partUpload = /\| base64 -d (?:\| dd of=|> \S*\/tmp\/\.pol-ckpt-)/;
+
+function addVm(body: string, vmRoot: string, vmDirs: Map<string, { readonly workspace: string; readonly tmp: string }>) {
+  const vmName = /--name\s+([a-z0-9-]+)/i.exec(body)?.[1] ?? "pol-sbx-fixture";
+  const workspace = join(vmRoot, vmName, "workspace");
+  const tmp = join(vmRoot, vmName, "tmp");
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(tmp, { recursive: true });
+  vmDirs.set(vmName, { workspace, tmp });
+}
+
+test("a computer without host egress exports directly even when offered a push ticket", async () => {
+  const archive = zstdCompressSync(randomBytes(4_000));
+  const bodies: string[] = [];
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_push_tok",
+    image: "exeuntu",
+    egress: "none",
+    async fetcher(_input, init) {
+      const body = String(init?.body ?? "");
+      bodies.push(body);
+      if (body.startsWith("ssh-key ")) return deniedReply();
+      if (body.startsWith("ssh ") && body.includes("tar ") && !body.includes("pol-export-")) {
+        return new Response(archive, { headers: { "x-exe-exit": "0" } });
+      }
+      return okReply();
+    },
+  });
+  try {
+    await sandbox.ensureSession?.("push", 5_000);
+    const push = { mode: "push" as const, url: "https://gate.invalid/transfer", token: "pgx_push", takeArchive: () => undefined };
+    const result = await sandbox.exportWorkspace?.("push", 5_000, undefined, undefined, push);
+    expect(result && Buffer.compare(result, archive)).toBe(0);
+    expect(bodies.filter((body) => body.includes("POL_XFER_JSON"))).toEqual([]);
+  } finally {
+    await sandbox.dispose?.();
+  }
+});
+
+test("Tier 3 restore uploads parts in parallel and resumes after a timeout without resending finished parts", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-tier3-resume-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  let started = 0;
+  let finished = 0;
+  let active = 0;
+  let peak = 0;
+  let stallAfter = Number.POSITIVE_INFINITY;
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_resume_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        addVm(body, vmRoot, vmDirs);
+        return okReply("created\n");
+      }
+      if (body.startsWith("ssh-key ")) return deniedReply();
+      if (!body.startsWith("ssh ")) return okReply();
+      if (!partUpload.test(body)) return runVmCommand(body, vmDirs);
+      if (started++ >= stallAfter) {
+        const signal = init?.signal;
+        return new Promise<Response>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active--;
+      const reply = runVmCommand(body, vmDirs);
+      finished++;
+      return reply;
+    },
+  });
+  try {
+    const source = randomBytes(600_000);
+    await sandbox.stageFiles?.("resume-src", [{ path: "inputs/deck.bin", bytes: source }], 15_000);
+    const archive = await sandbox.exportWorkspace?.("resume-src", 15_000);
+    if (!archive) throw new Error("expected a workspace archive");
+    const total = Math.ceil(archive.byteLength / ((STAGE_BASE64_CHUNK_BYTES * 3) / 4));
+    expect(total).toBeGreaterThan(8);
+
+    started = 0;
+    finished = 0;
+    stallAfter = 5;
+    await expect(
+      sandbox.importWorkspace?.("resume-dst", archive, 15_000, undefined, undefined, undefined, undefined, false, 1_500),
+    ).rejects.toThrow(/timed out/);
+    expect(finished).toBe(5);
+    const dst = [...vmDirs.values()][1];
+    if (!dst) throw new Error("expected the restore computer");
+    const staging = readdirSync(dst.tmp).filter((name) => name.startsWith(".pol-ckpt-"));
+    expect(staging).toHaveLength(1);
+    expect(readdirSync(join(dst.tmp, staging[0] ?? ""))).toHaveLength(5);
+
+    started = 0;
+    finished = 0;
+    peak = 0;
+    stallAfter = Number.POSITIVE_INFINITY;
+    await sandbox.importWorkspace?.("resume-dst", archive, 15_000);
+    expect(finished).toBe(total - 5);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(readFileSync(join(dst.workspace, "inputs", "deck.bin")).equals(source)).toBe(true);
+    expect(readdirSync(dst.tmp).filter((name) => name.startsWith(".pol-ckpt-") || name.startsWith("pol-ckpt."))).toEqual([]);
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("a stalled Tier 2 bridge falls back to Tier 3 within the restore budget", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let bridged = 0;
+  const parts: string[] = [];
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_stall_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const signal = init?.signal;
+      if (url.includes(".exe.xyz:")) {
+        bridged++;
+        const stalled = new Promise<Response>((_, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+        vi.advanceTimersByTime(30_000);
+        if (!signal?.aborted) vi.advanceTimersByTime(300_000);
+        return stalled;
+      }
+      signal?.throwIfAborted();
+      const body = String(init?.body ?? "");
+      if (body.startsWith("ssh-key generate-api-key ")) return Response.json({ token: "exe1_vm_stall" });
+      if (!body.startsWith("ssh ")) return okReply();
+      if (body.includes(".pol-br-") && body.includes("node ")) return ndjsonReply(Buffer.from("4567\n"));
+      if (/\| base64 -d (?:\| dd of=|> )/.test(body)) parts.push(body);
+      return ndjsonReply();
+    },
+  });
+  try {
+    await sandbox.importWorkspace?.("stall", randomBytes(100_000), 5_000, undefined, false, undefined, undefined, false, 300_000);
+    expect(bridged).toBe(1);
+    expect(parts.length).toBeGreaterThan(0);
+  } finally {
+    vi.useRealTimers();
+    await sandbox.dispose?.();
+  }
+});
+
+test("Tier 1 SSH uses a stable host-key alias and the packaged daemon, and a failed connection falls back to Tier 3", async () => {
+  const connects: SshConnectOptions[] = [];
+  const failures: string[] = [];
+  const parts: string[] = [];
+  const archive = zstdCompressSync(randomBytes(2_000));
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_tier1_fallback",
+    image: "exeuntu",
+    egress: "none",
+    sshIdentityFile: "/tmp/id_ed25519",
+    sshKnownHostsFile: "/tmp/known_hosts",
+    onProviderFailure: (phase, category) => failures.push(`${phase}:${category}`),
+    createSshConnection: (connectOpts) => {
+      connects.push(connectOpts);
+      return new Connection({ command: [join(tmpdir(), "pol-missing-pi-env-daemon")] });
+    },
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("ssh-key ")) return deniedReply();
+      if (!body.startsWith("ssh ")) return okReply();
+      if (/\| base64 -d (?:\| dd of=|> )/.test(body)) parts.push(body);
+      if (body.includes("tar ") && !body.includes("pol-export-")) return ndjsonReply(archive);
+      return ndjsonReply();
+    },
+  });
+  try {
+    await sandbox.importWorkspace?.("t1-fallback", archive, 10_000);
+    await sandbox.importWorkspace?.("t1-fallback", archive, 10_000);
+    const exported = await sandbox.exportWorkspace?.("t1-fallback", 10_000);
+    expect(exported && Buffer.compare(exported, archive)).toBe(0);
+    expect(connects.length).toBeGreaterThan(0);
+    for (const connectOpts of connects) {
+      expect(connectOpts.hostKeyAlias).toBe("pol-sbx.exe.xyz");
+      expect(connectOpts.binary).toBeUndefined();
+    }
+    expect(parts).toHaveLength(2);
+    expect(failures.filter((entry) => entry.startsWith("ssh:"))).toHaveLength(1);
+  } finally {
+    await sandbox.dispose?.();
+  }
+});
+
+test("checkpoint exports leave transfer staging files behind", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-export-temps-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_temps_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher: async (_input, init) => {
+      const body = String(init?.body ?? "");
+      if (body.startsWith("new ")) {
+        addVm(body, vmRoot, vmDirs);
+        return okReply("created\n");
+      }
+      if (body.startsWith("ssh-key ")) return deniedReply();
+      if (body.startsWith("ssh ")) return runVmCommand(body, vmDirs);
+      return okReply();
+    },
+  });
+  try {
+    await sandbox.stageFiles?.("temps", [{ path: "inputs/deck.pdf", bytes: Buffer.from("deck") }], 10_000);
+    const vm = [...vmDirs.values()][0];
+    if (!vm) throw new Error("expected a computer");
+    writeFileSync(join(vm.workspace, "inputs", ".pol-stage-5f0c8e.gz"), "partial upload");
+    mkdirSync(join(vm.workspace, ".pol-parts-0123456789abcdef0123456789abcdef"));
+    writeFileSync(join(vm.workspace, ".pol-parts-0123456789abcdef0123456789abcdef", "000000"), "part");
+    mkdirSync(join(vm.workspace, "bots", ".pol-ckpt-0123456789abcdef0123456789abcdef"), { recursive: true });
+    writeFileSync(join(vm.workspace, "bots", ".pol-ckpt-0123456789abcdef0123456789abcdef", "000000"), "part");
+    const archive = await sandbox.exportWorkspace?.("temps", 10_000);
+    if (!archive) throw new Error("expected a workspace archive");
+    const listing = spawnSync("tar", ["-tf", "-"], { input: zstdDecompressSync(archive) }).stdout.toString("utf8");
+    expect(listing).toContain("inputs/deck.pdf");
+    expect(listing).not.toMatch(/\.pol-(?:stage|parts|ckpt)-/);
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
+});

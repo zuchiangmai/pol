@@ -115,17 +115,13 @@ function attachment(name: string) {
   return { name, mime: "text/plain", text: name };
 }
 
-test("only offline Recap restores with a deck size the transfer from the compressed archive", async () => {
+test("every restore sizes its transfer from the compressed archive", async () => {
   const h = await mount(workspace());
   const load = vi.spyOn(h.sandbox, "importWorkspace").mockResolvedValue(undefined);
   const job = { id: "restore", city, asker, owner: asker };
-  const source = { id: "b1".repeat(16), event: `${asker}~talk`, from: [`${asker}~recording`], pictures: [], transcript: "text" };
-  const deck = { ...source, presentationFile: { cid: "slides", mime: "application/pdf", size: 100 } };
-  const recap = vi.spyOn(h.store, "recap");
   const signal = new AbortController().signal;
   const archive = new Uint8Array(131_073);
   const restore = (net: boolean) => h.runner["importSandboxWorkspace"](h.sandbox, job, archive, 120_000, signal, net);
-  recap.mockReturnValue(deck);
   await restore(false);
   expect(load).toHaveBeenLastCalledWith(job.id, archive, 120_000, signal, false, undefined, undefined, false, 122_000);
   await restore(true);
@@ -138,14 +134,30 @@ test("only offline Recap restores with a deck size the transfer from the compres
     expect.objectContaining({ mode: "pull" }),
     undefined,
     false,
+    122_000,
   );
-  recap.mockReturnValue(source);
-  await restore(false);
-  expect(load).toHaveBeenLastCalledWith(job.id, archive, 120_000, signal, false, undefined, undefined, false, 120_000);
-  recap.mockReturnValue(undefined);
-  await restore(false);
-  expect(load).toHaveBeenLastCalledWith(job.id, archive, 120_000, signal, false, undefined, undefined, false, 120_000);
-  expect(load).toHaveBeenCalledTimes(4);
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+test("a computer that cannot reach the gate restores and saves in one direct transfer sized to the archive", async () => {
+  const h = await mount(workspace());
+  const reach = vi.fn(() => false);
+  Object.assign(h.sandbox, { canReachHost: reach });
+  const load = vi.spyOn(h.sandbox, "importWorkspace").mockRejectedValue(new Error("sandbox timed out after 170000ms"));
+  const save = vi.spyOn(h.sandbox, "exportWorkspace").mockResolvedValue(new Uint8Array([1]));
+  const job = { id: "restore", city, asker, owner: asker };
+  const signal = new AbortController().signal;
+  const archive = new Uint8Array(50 * 131_072);
+  await expect(h.runner["importSandboxWorkspace"](h.sandbox, job, archive, 120_000, signal, undefined)).rejects.toThrow(/timed out/);
+  expect(load).toHaveBeenCalledTimes(1);
+  const [restoredId, restoredBytes, ...restoreArgs] = load.mock.calls[0] ?? [];
+  expect(restoredId).toBe(job.id);
+  expect(restoredBytes).toBe(archive);
+  expect(restoreArgs).toEqual([120_000, signal, undefined, undefined, undefined, false, 170_000]);
+  expect(reach).toHaveBeenCalledWith(job.id, undefined);
+  await h.runner["exportSandboxWorkspace"](h.sandbox, job as never, 120_000, signal, undefined);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith(job.id, 120_000, signal, undefined, undefined);
 });
 
 test("a cold personal chat reuses restored materials but updates changed and new inputs", async () => {

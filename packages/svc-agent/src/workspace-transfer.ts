@@ -18,11 +18,16 @@ export const MAX_WORKSPACE_ARCHIVE_ENTRIES = 16_384;
 const CID_MANIFEST_REL_PATH = ".pol/cid-files.json";
 const EXTRA_EXCLUDED_SEGMENTS = [".pytest_cache", ".mypy_cache", ".ruff_cache"] as const;
 const EXTRA_EXCLUDED_SEGMENT_SET: ReadonlySet<string> = new Set(EXTRA_EXCLUDED_SEGMENTS);
+const TRANSFER_STAGING_SEGMENT = /^\.pol-(?:stage|parts|ckpt)-/;
+
+export function transferTimeout(bytes: number, timeoutMs: number): number {
+  return Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000);
+}
 
 export function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
   const clean = rel.replace(/^(?:\.\/)+/, "");
   if (clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json")) return true;
-  if (clean.split("/").some((seg) => EXTRA_EXCLUDED_SEGMENT_SET.has(seg))) return true;
+  if (clean.split("/").some((seg) => EXTRA_EXCLUDED_SEGMENT_SET.has(seg) || TRANSFER_STAGING_SEGMENT.test(seg))) return true;
   return shouldSkipPortableWorkspaceFile(clean, isDir);
 }
 
@@ -988,7 +993,7 @@ export function executeWorkspacePush(
   });
 }
 
-const VM_SKIP_FILE_EXPR = `((extra) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean.split("/").some((seg) => extra.has(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}))`;
+const VM_SKIP_FILE_EXPR = `((extra, staging) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean.split("/").some((seg) => extra.has(seg) || staging.test(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}), new RegExp(${JSON.stringify(TRANSFER_STAGING_SEGMENT.source)}))`;
 
 function buildVmExportStageScript(): string {
   return [

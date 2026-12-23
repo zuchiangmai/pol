@@ -1499,7 +1499,7 @@ function createHostSandbox(
 ): SandboxBackend {
   const sshKeyPath = join(root, "exe-agent.key");
   const sshKnownHostsPath = join(root, "exe-agent.known_hosts");
-  const hasSshDaemonCreds =
+  const hasSshDaemonCreds = () =>
     existsSync(sshKnownHostsPath) && (existsSync(sshKeyPath) || isOpenSshPrivateKey(resolveExeSandboxToken(config, root, city)));
   return exeDevSandbox({
     baseUrl: config.exeBase,
@@ -1512,12 +1512,8 @@ function createHostSandbox(
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
     maxSessions: config.sandboxMaxSessions,
     warmStandby: config.sandboxWarmStandby,
-    ...(hasSshDaemonCreds
-      ? {
-          sshIdentityFile: () => syncRuntimeSshKey(root, resolveExeSandboxToken(config, root, city)),
-          sshKnownHostsFile: sshKnownHostsPath,
-        }
-      : {}),
+    sshIdentityFile: () => (hasSshDaemonCreds() ? syncRuntimeSshKey(root, resolveExeSandboxToken(config, root, city)) : undefined),
+    sshKnownHostsFile: () => (existsSync(sshKnownHostsPath) ? sshKnownHostsPath : undefined),
     ...lifecycle,
     integrations: () => {
       const configured = parseIntegrationList(readLive(config.exeIntegrations));
