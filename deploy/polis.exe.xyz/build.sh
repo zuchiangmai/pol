@@ -3,10 +3,6 @@
 # this checkout; Actions can also use it to build an older checkout.
 set -euo pipefail
 
-SITE=https://polis.exe.xyz
-# The test environment's did:zu directory (deploy/devplc.zuzalu.ink), with the city index at /cities.
-DIRECTORY=https://devplc.zuzalu.ink
-
 die() {
   echo "build: $*" >&2
   exit 1
@@ -30,11 +26,11 @@ trap 'rm -rf "$stage"' EXIT
 # accounts, must be able to read that one.
 chmod 755 "$stage"
 
-echo "== the page, built for $SITE"
-VITE_DIRECTORY="$DIRECTORY" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
+echo "== the page (environment-agnostic)"
+npx vite build apps/web --outDir "$stage/site" --emptyOutDir
 [ -f "$stage/site/index.html" ] || die "the build made no page"
 if [ ! -f "$stage/site/version.json" ]; then
-  node -e 'console.log(JSON.stringify({ commit: process.argv[1], builtAt: new Date().toISOString(), dirty: false }))'     "$sha" >"$stage/site/version.json"
+  node -e 'console.log(JSON.stringify({ commit: process.argv[1], builtAt: new Date().toISOString(), dirty: false }))' "$sha" >"$stage/site/version.json"
 fi
 
 echo "== release $sha"

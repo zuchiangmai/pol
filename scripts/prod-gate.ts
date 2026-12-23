@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { CHECK } from "./ci-verified.ts";
+import { CHECK, WORKFLOW_FILE } from "./ci-verified.ts";
 import { FULL_SHA, parse as parseVersion } from "./version.ts";
 
 export type Action = "deploy" | "rollback";
@@ -22,6 +22,7 @@ export interface GateDeps {
   subject(commit: string): string;
   verifyPassed(commit: string): Promise<boolean>;
   siteVersion(origin: string): Promise<string | null>;
+  releaseRunId(commit: string): Promise<number | null>;
 }
 
 export interface ProductionPlan {
@@ -33,6 +34,64 @@ export interface ProductionPlan {
   readonly previewCommit: string | null;
   readonly liveCommit: string | null;
   readonly previewChecked: boolean;
+  readonly ciRunId: number | null;
+}
+
+interface CiWorkflowRun {
+  readonly id?: unknown;
+  readonly head_sha?: unknown;
+  readonly head_branch?: unknown;
+  readonly event?: unknown;
+  readonly status?: unknown;
+  readonly conclusion?: unknown;
+  readonly path?: unknown;
+}
+
+interface CiArtifact {
+  readonly name?: unknown;
+  readonly expired?: unknown;
+}
+
+const MAX_RELEASE_RUNS_TO_CHECK = 5;
+
+export async function findReleaseRunId(commit: string, getJson: <T>(path: string) => Promise<T>): Promise<number | null> {
+  if (!FULL_SHA.test(commit)) return null;
+  let runs: readonly CiWorkflowRun[];
+  try {
+    const res = await getJson<{ workflow_runs?: readonly CiWorkflowRun[] }>(
+      `/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${commit}&status=completed&per_page=10`,
+    );
+    runs = res.workflow_runs ?? [];
+  } catch {
+    return null;
+  }
+  const matching = runs
+    .filter(
+      (run): run is CiWorkflowRun & { readonly id: number } =>
+        typeof run.id === "number" &&
+        Number.isSafeInteger(run.id) &&
+        run.id > 0 &&
+        run.head_sha === commit &&
+        (run.head_branch === undefined || run.head_branch === "main") &&
+        run.event === "push" &&
+        run.status === "completed" &&
+        run.conclusion === "success" &&
+        (run.path === undefined || run.path === WORKFLOW_FILE),
+    )
+    .slice(0, MAX_RELEASE_RUNS_TO_CHECK);
+
+  const artifactName = `pol-release-${commit}`;
+  for (const run of matching) {
+    try {
+      const { artifacts = [] } = await getJson<{ artifacts?: readonly CiArtifact[] }>(
+        `/actions/runs/${run.id}/artifacts?name=${artifactName}&per_page=10`,
+      );
+      if (artifacts.some((a) => a.name === artifactName && a.expired === false)) {
+        return run.id;
+      }
+    } catch {}
+  }
+  return null;
 }
 
 const DEFAULT_PREVIEW_ORIGIN = "https://polis.exe.xyz";
@@ -52,6 +111,7 @@ export async function planProduction(input: GateInput, deps: GateDeps): Promise<
       previewCommit,
       liveCommit,
       previewChecked: false,
+      ciRunId: null,
     };
   }
 
@@ -96,6 +156,8 @@ export async function planProduction(input: GateInput, deps: GateDeps): Promise<
     throw new Error(`Commit ${commit} is already live on ${input.prodOrigin}`);
   }
 
+  const ciRunId = input.action === "deploy" ? await deps.releaseRunId(commit).catch(() => null) : null;
+
   return {
     action: input.action,
     mode: input.action === "deploy" ? "deploy" : "commit",
@@ -105,6 +167,7 @@ export async function planProduction(input: GateInput, deps: GateDeps): Promise<
     previewCommit,
     liveCommit,
     previewChecked: input.action === "deploy" && !input.skipPreviewCheck,
+    ciRunId,
   };
 }
 
@@ -121,6 +184,11 @@ export function formatPlanSummary(plan: ProductionPlan, repo?: string): string {
     `| Current production | ${short(plan.liveCommit)} |`,
     `| Current preview | ${short(plan.previewCommit)} |`,
     `| Preview gate | ${plan.action === "deploy" ? (plan.previewChecked ? "verified on preview" : "skipped (emergency)") : "n/a (rollback)"} |`,
+    ...(plan.action === "deploy"
+      ? [
+          `| Build artifact | ${plan.ciRunId !== null ? `promote CI run \`#${plan.ciRunId}\`` : "build from source (artifact unavailable)"} |`,
+        ]
+      : []),
   ];
   if (repo && plan.liveCommit && plan.commit && plan.liveCommit !== plan.commit) {
     lines.push(
@@ -138,6 +206,7 @@ export function formatOutputs(plan: ProductionPlan): string {
     `short_sha=${plan.shortSha}`,
     `live_commit=${plan.liveCommit ?? ""}`,
     `preview_commit=${plan.previewCommit ?? ""}`,
+    `ci_run_id=${plan.ciRunId === null ? "" : String(plan.ciRunId)}`,
   ].join("\n");
 }
 
@@ -193,6 +262,18 @@ function liveDeps(): GateDeps {
       } catch {
         return null;
       }
+    },
+    async releaseRunId(commit) {
+      const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN } = process.env;
+      if (!GITHUB_API_URL || !GITHUB_REPOSITORY || !GITHUB_TOKEN) return null;
+      return findReleaseRunId(commit, async <T>(path: string): Promise<T> => {
+        const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}${path}`, {
+          headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: "application/vnd.github+json" },
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!res.ok) throw new Error(`GitHub GET ${path} returned ${res.status}`);
+        return (await res.json()) as T;
+      });
     },
   };
 }
