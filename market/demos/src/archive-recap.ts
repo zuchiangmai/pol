@@ -352,7 +352,7 @@ export async function archiveVerifiedRecap(opts: {
   if (!city || !task || task.job !== input.job || task.owner !== me || task.state !== "done") return writeConflict();
   const edit = input.editedWithAgent === true;
   if (edit && (!isCreatorDid(me) || isCitySelfCredit({ did: me }, ctx.city.source.getSnapshot()))) return writeConflict();
-  const allowed = (allowCityScope = false) => {
+  const allowed = () => {
     const state = opts.snapshot();
     const bot = state.bots.find((b) => b.id === task.bot);
     return (
@@ -360,18 +360,18 @@ export async function archiveVerifiedRecap(opts: {
       !state.cityClosed &&
       state.me === me &&
       state.city === city &&
-      (task.scope === "self" || allowCityScope) &&
+      task.scope === "self" &&
       !!bot &&
-      (bot.scope === "self" || allowCityScope) &&
+      bot.scope === "self" &&
       resolveBotConnectedPlugins(bot, state.plugins, state.disabledPlugins).includes("archive")
     );
   };
-  if (!allowed(true)) return coordinatorForbiddenOutcome();
+  if (!allowed()) return coordinatorForbiddenOutcome();
   if (!agent) return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   const remote = await agent.call("get", { job: input.job, after: 0 }).catch(() => undefined);
   if (!remote) return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   if (
-    !allowed(remote.profile === "assistant") ||
+    !allowed() ||
     opts.task() !== task ||
     remote.bot !== task.bot ||
     remote.job !== task.job ||
