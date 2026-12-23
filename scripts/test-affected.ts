@@ -2,10 +2,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { importsOf, packageOf } from "./check-deps.ts";
+import { externalLockfileDigest } from "./lockfile-digest.ts";
 
 const GROUPS = ["apps", "packages", "packages/client", "market", "vendor"] as const;
 const DEP_SECTIONS = ["dependencies", "peerDependencies", "devDependencies", "optionalDependencies"] as const;
-const FULL_SUITE_TRIGGERS = new Set(["package.json", "package-lock.json", "tsconfig.json"]);
+const FULL_SUITE_TRIGGERS = new Set(["package.json", "tsconfig.json"]);
+const GIT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 export interface WorkspaceNode {
   readonly name: string;
@@ -18,6 +20,13 @@ export interface AffectedPlan {
   readonly all: boolean;
   readonly targets: readonly string[];
   readonly packages: readonly string[];
+}
+
+export interface ResolveAffectedOptions {
+  readonly directOnly?: boolean;
+  readonly base?: string;
+  readonly baseLockfile?: string;
+  readonly currentLockfile?: string;
 }
 
 function collectSourceFiles(root: string, relDir: string, out: string[] = []): string[] {
@@ -70,14 +79,55 @@ export function buildWorkspaceGraph(root: string): Map<string, WorkspaceNode> {
   return nodes;
 }
 
+function readGitFileAtBase(root: string, base: string, relPath: string): string | undefined {
+  let ref = base;
+  try {
+    const merged = execFileSync("git", ["-C", root, "merge-base", base, "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (merged !== "") ref = merged;
+  } catch {
+    ref = base;
+  }
+  try {
+    return execFileSync("git", ["-C", root, "show", `${ref}:${relPath}`], {
+      encoding: "utf8",
+      maxBuffer: GIT_MAX_BUFFER_BYTES,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+function didExternalLockfileChange(root: string, options: ResolveAffectedOptions): boolean {
+  const baseRaw = options.baseLockfile ?? readGitFileAtBase(root, options.base ?? "HEAD", "package-lock.json");
+  if (baseRaw === undefined) return true;
+  let currentRaw = options.currentLockfile;
+  if (currentRaw === undefined) {
+    const lockPath = join(root, "package-lock.json");
+    if (!statSync(lockPath, { throwIfNoEntry: false })?.isFile()) return true;
+    try {
+      currentRaw = readFileSync(lockPath, "utf8");
+    } catch {
+      return true;
+    }
+  }
+  return externalLockfileDigest(baseRaw) !== externalLockfileDigest(currentRaw);
+}
+
 export function resolveAffected(
   root: string,
   graph: ReadonlyMap<string, WorkspaceNode>,
   changedFiles: readonly string[],
-  options: { readonly directOnly?: boolean } = {},
+  options: ResolveAffectedOptions = {},
 ): AffectedPlan {
   const normalized = [...new Set(changedFiles.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")).filter((f) => f !== ""))];
-  if (normalized.some((f) => FULL_SUITE_TRIGGERS.has(f) || /^vitest\.config\./.test(f))) {
+  const fullTrigger =
+    normalized.some((f) => FULL_SUITE_TRIGGERS.has(f) || /^vitest\.config\./.test(f)) ||
+    (normalized.includes("package-lock.json") && didExternalLockfileChange(root, options));
+  if (fullTrigger) {
     const allPkgs = [...graph.values()].filter((n) => n.hasTests);
     return {
       all: true,
@@ -202,7 +252,7 @@ if (import.meta.main) {
   const { base, directOnly, listOnly, vitestArgs } = parseCliArgs(process.argv.slice(2));
   const changed = detectChangedFiles(root, base);
   const graph = buildWorkspaceGraph(root);
-  const plan = resolveAffected(root, graph, changed, { directOnly });
+  const plan = resolveAffected(root, graph, changed, { directOnly, base });
 
   if (listOnly) {
     if (plan.all) console.log("all");
