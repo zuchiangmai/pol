@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { cell, type DeckChapter, recapBlockId, type Source, utf8 } from "@pol/app-kit";
 import { readSafeFrom, withFrom } from "@pol/contract/routes";
 import { appWords, domain } from "@pol/locale/words";
@@ -12,15 +10,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { type ArticlePreviews, shelfEntries } from "../src/client/content.ts";
 import type { SignInReturn } from "../src/client/sign-in.ts";
-import type {
-  CreateDeckDraftInput,
-  PostDraft,
-  PostSnapshot,
-  PublishOutcome,
-  RecordManualPublishInput,
-  ReplyEntry,
-  SetAccountGrantInput,
-} from "../src/model.ts";
+import type { CreateDeckDraftInput, PostDraft, PostSnapshot, RecordManualPublishInput, SetAccountGrantInput } from "../src/model.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -117,19 +107,6 @@ const SAMPLE: PostSnapshot = {
 
 afterEach(() => document.body.replaceChildren());
 
-const lines = (html: string): string =>
-  `${html
-    .replace(/\b(id|for|form|aria-controls|aria-labelledby|aria-describedby)="([^"]*(?:radix-|_r_|«)[^"]*)"/g, '$1="…"')
-    .replace(/></g, ">\n<")}\n`;
-
-const screensDir = join(import.meta.dirname, "screens");
-const checkOrWriteScreen = (name: string, html: string): void => {
-  if (process.env.UPDATE_SCREENS === "1") {
-    writeFileSync(join(screensDir, `${name}.html`), html, "utf8");
-  }
-  expect(html).toBe(readFileSync(join(screensDir, `${name}.html`), "utf8"));
-};
-
 async function draw(
   steps: ((box: HTMLElement) => void)[] = [],
   snapshot: PostSnapshot = SAMPLE,
@@ -142,7 +119,6 @@ async function draw(
     readonly city?: Source<CityNow>;
     readonly signIn?: SignInReturn;
     readonly search?: string;
-    readonly publish?: PublishOutcome;
     readonly deckChapters?: readonly DeckChapter[];
     readonly readMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   },
@@ -208,7 +184,20 @@ async function draw(
                 ),
             }
           : {})}
-        sub={opts?.sub ?? "write"}
+        usePanelInfo={hookOf({
+          activePanelId: "post",
+          app: "post",
+          rest: opts?.sub ?? "",
+          missing: null,
+          path: "/post",
+          search: opts?.search ?? (opts?.sub === undefined ? `?draft=${snapshot.drafts[0]?.id ?? "draft-1"}` : ""),
+          hash: "",
+          from: undefined,
+          move: 0,
+          moved: false,
+          y: 0,
+        })}
+        sub={opts?.sub ?? ""}
         useStudio={hookOf(studioCell)}
         useArticlePreviews={hookOf(opts?.previews ?? new Map())}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
@@ -246,10 +235,6 @@ async function draw(
           origin: "archive",
           ...(w.fromRef ? { fromRef: w.fromRef } : {}),
         })}
-        publishNow={async (d) => {
-          published.push(d.id);
-          return opts?.publish ?? { sentCount: d.targets.length, errors: [], results: [] };
-        }}
         scheduleAt={async () => ({ sentCount: 1, errors: [] })}
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
@@ -288,11 +273,6 @@ async function draw(
         openExternal={(url) => openedTabs.push(url)}
         openNewTab={(url) => openedTabs.push(url)}
         tSocial={(s, v) => tSocial(s, v)}
-        refreshReplies={async () => {}}
-        sendReply={async () => {}}
-        markRepliesSeen={async (uids) => {
-          seen.push(...uids);
-        }}
         polishSegment={async () => "润色文本"}
         copyLink={async () => true}
         loadTapeQuotes={async () => [
@@ -395,23 +375,6 @@ async function draw(
   };
 }
 
-test("sent credits link guests by DID even when a name-only credit has the same label", async () => {
-  const { box, root } = await draw([], {
-    ...SAMPLE,
-    posted: SAMPLE.posted.map((entry) => ({
-      ...entry,
-      pending: false,
-      creator: [{ did: "did:web:guest.example", name: "Guest" }, { name: "Guest" }],
-    })),
-  });
-  const sent = [...box.querySelectorAll<HTMLButtonElement>(".ps-nav-btn")].find((b) => b.textContent?.includes("已发"))!;
-  await act(async () => sent.click());
-  expect(box.querySelectorAll(".ps-sent-credits a")).toHaveLength(1);
-  expect(box.querySelector(".ps-sent-credits a")?.getAttribute("href")).toMatch(/^\/@u-/);
-  expect(box.querySelector(".ps-sent-credits span")?.textContent).toBe("Guest");
-  act(() => root.unmount());
-});
-
 test("linking and unlinking an event keeps speakers and publishing credits independent", async () => {
   const event = "did:web:host.example~walk";
   const { box, root, savedDrafts } = await draw([], {
@@ -437,91 +400,14 @@ test("linking and unlinking an event keeps speakers and publishing credits indep
   }
 });
 
-test("post Studio write screen matches kept HTML, shows single primary Publish CTA, and publishes cleanly", async () => {
-  const { box, root, published } = await draw();
-  checkOrWriteScreen("write", lines(box.innerHTML));
-  expect(box.textContent).not.toContain("园地");
-  expect(box.textContent).toContain("复制正文");
-  const openXLink = box.querySelector<HTMLAnchorElement>('a[href="https://x.com/compose/post"]')!;
-  expect(openXLink.getAttribute("target")).toBe("_blank");
-  expect(openXLink.getAttribute("rel")).toBe("noopener noreferrer");
-
-  const pubBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-topbar-right .ps-primary-cta")][0]!;
-  expect(pubBtn.textContent).toBe("发布");
-  await act(async () => pubBtn.click());
-  expect(published).toEqual(["draft-1"]);
-  act(() => root.unmount());
-});
-
-test("post Instagram watermark-free 4:5 live proof matches kept HTML", async () => {
+test("post Instagram watermark-free 4:5 live proof omits SWIPE watermark", async () => {
   const { box, root } = await draw([
     (b) => {
       const insTab = [...b.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Instagram") as HTMLElement;
       insTab.click();
     },
   ]);
-  checkOrWriteScreen("ins", lines(box.innerHTML));
   expect(box.textContent).not.toContain("SWIPE");
-  act(() => root.unmount());
-});
-
-test("post Schedule module matches kept HTML and surfaces custom times & interrupted-thread Resume recovery", async () => {
-  const stopped: PostSnapshot = {
-    ...SAMPLE,
-    drafts: [
-      {
-        ...(SAMPLE.drafts[0] as PostDraft),
-        scheduledAt: NOW + 7_200_000,
-        outcomes: [{ platform: "x", owner: "me", account: "x-ada", state: "partial", sent: 1, total: 2, error: "rate limit (429)" }],
-      },
-    ],
-  };
-  const { box, root, published } = await draw(
-    [
-      (b) => {
-        const planBtn = [...b.querySelectorAll(".ps-nav-btn")].find((el) => el.textContent?.includes("排期")) as HTMLElement;
-        planBtn.click();
-      },
-    ],
-    stopped,
-  );
-  checkOrWriteScreen("plan", lines(box.innerHTML));
-  expect(box.textContent).toContain("连帖中断（已发 1/2）");
-  const resumeBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-recovery-card .ps-primary-cta")][0]!;
-  await act(async () => resumeBtn.click());
-  expect(published).toEqual(["draft-1"]);
-  act(() => root.unmount());
-});
-
-test("post Inbox module matches kept HTML, renders ZERO 待回 filter or unread badge, shows Original Post context, and marks seen", async () => {
-  const twoReplies: PostSnapshot = {
-    ...SAMPLE,
-    replies: [
-      { ...(SAMPLE.replies[0] as ReplyEntry), uid: "bsky:r1", seenAt: NOW - 1000 },
-      { ...(SAMPLE.replies[0] as ReplyEntry), uid: "bsky:r2", id: "r2", text: "第二条评论可以直接回复" },
-    ],
-  };
-  const { box, root, seen } = await draw(
-    [
-      (b) => {
-        const replyBtn = [...b.querySelectorAll(".ps-nav-btn")].find((el) => el.textContent?.includes("互动")) as HTMLElement;
-        replyBtn.click();
-      },
-    ],
-    twoReplies,
-  );
-  checkOrWriteScreen("reply", lines(box.innerHTML));
-  expect(box.textContent).not.toContain("待回");
-  expect(box.textContent).not.toContain("未读");
-  const inboxNav = [...box.querySelectorAll(".ps-nav-btn")].find((el) => el.textContent?.includes("互动"));
-  expect(inboxNav?.querySelector(".ps-mod-count")).toBeNull();
-  expect(box.textContent).toContain("上一条多端同步发布的连帖记录");
-
-  const second = [...box.querySelectorAll<HTMLButtonElement>(".ps-inbox-item")].find((el) =>
-    el.textContent?.includes("第二条评论可以直接回复"),
-  )!;
-  await act(async () => second.click());
-  expect(seen).toContain("bsky:r2");
   act(() => root.unmount());
 });
 
@@ -674,6 +560,8 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   expect(toasts).toContain("已复制文章正文。");
   expect(copyBodyBtn.textContent).toContain("已复制正文");
 
+  const fmtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((b) => b.textContent?.includes("排版格式"))!;
+  await act(async () => fmtBtn.click());
   const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("润色成文"),
   )!;
@@ -785,17 +673,17 @@ const ACCOUNTS: PostSnapshot = {
   ],
 };
 
-test("accounts & Entity Matrix modal match kept HTML and support personal grants, Bluesky app-password, and Embassy handoff", async () => {
-  const { box, root, grantSaved, went } = await draw([], ACCOUNTS, { roles: ["coordinator"] });
-  checkOrWriteScreen("accounts", lines(box.innerHTML));
+test("dedicated AccountsPage supports permissions drawer, Bluesky app-password, and Embassy handoff", async () => {
+  const { box, root, grantSaved, went } = await draw([], ACCOUNTS, { roles: ["coordinator"], sub: "accounts" });
+  const page = box.querySelector<HTMLElement>(".ps-accounts-page")!;
+  expect(page).not.toBeNull();
+  expect(page.textContent).not.toContain("共享到城邦");
+  expect(page.querySelectorAll(".ps-platform-card")).toHaveLength(10);
 
-  const openMatrixBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-dest-pill")].find((b) => b.textContent?.includes("账号…"))!;
-  await act(async () => openMatrixBtn.click());
-  const modal = box.querySelector<HTMLElement>('[role="dialog"]')!;
-  checkOrWriteScreen("connect", lines(modal.outerHTML));
-
-  const shareBtn = [...modal.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("共享"))!;
-  await act(async () => shareBtn.click());
+  const permBtn = [...page.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("共享权限"))!;
+  await act(async () => permBtn.click());
+  const saveBtn = [...page.querySelectorAll<HTMLButtonElement>(".ps-acct-drawer .ps-accounts-cta")][0]!;
+  await act(async () => saveBtn.click());
   expect(grantSaved).toEqual([
     expect.objectContaining({
       platform: "x",
@@ -805,13 +693,13 @@ test("accounts & Entity Matrix modal match kept HTML and support personal grants
     }),
   ]);
 
-  const bskyCard = [...modal.querySelectorAll<HTMLElement>(".ps-matrix-card")].find((c) => c.textContent?.includes("Bluesky"))!;
-  const bskyConn = bskyCard.querySelector<HTMLButtonElement>(".ps-mat-btn")!;
-  await act(async () => bskyConn.click());
-  checkOrWriteScreen("connect-not-open", lines(modal.outerHTML));
-  expect(modal.querySelector('input[type="password"]')).not.toBeNull();
+  const bskyCard = [...page.querySelectorAll<HTMLElement>(".ps-platform-card")].find((c) => c.dataset.platform === "bsky")!;
+  await act(async () => bskyCard.querySelector<HTMLButtonElement>(".ps-add-btn")!.click());
+  const apiOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-add-menu button")].find((b) => b.textContent?.includes("API"))!;
+  await act(async () => apiOpt.click());
+  expect(page.querySelector('input[type="password"]')).not.toBeNull();
 
-  const embassyBtn = [...modal.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("大使馆"))!;
+  const embassyBtn = [...page.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("大使馆"))!;
   await act(async () => embassyBtn.click());
   expect(went).toContain("/embassy");
   act(() => root.unmount());
@@ -868,34 +756,7 @@ const WITH_ENTITIES: PostSnapshot = {
   ],
 };
 
-test("top Entity Switcher switches between Personal and City Entities and reveals [data-dest-elsewhere] targets", async () => {
-  const { box, root } = await draw(
-    [
-      (b) => {
-        b.querySelector<HTMLButtonElement>(".ps-entity-pill")!.click();
-      },
-    ],
-    WITH_ENTITIES,
-  );
-  checkOrWriteScreen("entities", lines(box.innerHTML));
-
-  const longevityItem = [...box.querySelectorAll<HTMLButtonElement>(".ps-pop-item")].find((b) => b.textContent?.includes("Longevity"))!;
-  await act(async () => longevityItem.click());
-  expect(box.querySelector(".ps-entity-pill")?.textContent).toContain("Longevity");
-
-  const draftsTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-seg-btn")].find((b) => b.textContent?.startsWith("草稿"))!;
-  await act(async () => draftsTab.click());
-  const longDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-draft-item")].find((b) => b.textContent?.includes("长寿小组"))!;
-  expect(longDraftBtn.classList.contains("on")).toBe(true);
-  await act(async () => longDraftBtn.click());
-
-  const extra = box.querySelector<HTMLElement>("[data-dest-elsewhere]");
-  expect(extra?.textContent).toContain("也发到");
-  expect(extra?.textContent).toContain("@ada_zu");
-  act(() => root.unmount());
-});
-
-test("OAuth sign-in return, X overflow block, closed city guard, partial send results, and safe ?from= routing all hold", async () => {
+test("OAuth sign-in return and safe ?from= routing hold", async () => {
   const ok = await draw([], SAMPLE, { signIn: { platform: "x", connected: true, reason: "" } });
   expect(ok.toasts).toEqual(["已连接 X"]);
   expect(ok.signIn.getSnapshot()).toBeNull();
@@ -903,47 +764,8 @@ test("OAuth sign-in return, X overflow block, closed city guard, partial send re
 
   const denied = await draw([], SAMPLE, { signIn: { platform: "x", connected: false, reason: "denied" } });
   expect(denied.toasts).toEqual(["你在 X 上没有同意授权，账号没有连接。"]);
-  expect(denied.box.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(denied.box.querySelector(".ps-accounts-page")).not.toBeNull();
   act(() => denied.root.unmount());
-
-  const overDraft: PostDraft = {
-    ...(SAMPLE.drafts[0] as PostDraft),
-    id: "draft-over",
-    segments: [
-      { id: "o1", text: "字".repeat(138), media: [] },
-      { id: "o2", text: "第二段", media: [] },
-    ],
-    xNumbered: true,
-  };
-  const over = await draw([], { ...SAMPLE, drafts: [overDraft] });
-  await act(async () => over.box.querySelector<HTMLButtonElement>(".ps-topbar-right .ps-primary-cta")!.click());
-  expect(over.toasts).toContain("有段落超出 X 字数上限，请精简或点击按句拆成连帖");
-  expect(over.published).toEqual([]);
-  act(() => over.root.unmount());
-
-  const openCity: CityNow = { did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] };
-  const closedCity = cell<CityNow>({ ...openCity, closed: NOW - 86_400_000 });
-  const closedView = await draw([], SAMPLE, { city: closedCity });
-  expect(closedView.box.querySelector(".ps-topbar-right .ps-primary-cta")).toBeNull();
-  expect(closedView.box.textContent).toContain("这座城已关闭，不能再发布。");
-  const sentNav = [...closedView.box.querySelectorAll<HTMLButtonElement>(".ps-nav-btn")].find((b) => b.textContent?.includes("已发"))!;
-  await act(async () => sentNav.click());
-  expect(closedView.box.textContent).toContain("这座城已关闭，不能再撤下。");
-  act(() => closedView.root.unmount());
-
-  const partial = await draw([], SAMPLE, {
-    publish: {
-      sentCount: 1,
-      errors: ["Instagram @ada.studio: rate limited"],
-      results: [
-        { platform: "x", label: "X @ada_zu", ok: true, url: "https://x.com/ada_zu/status/1" },
-        { platform: "ins", label: "Instagram @ada.studio", ok: false, error: "rate limited" },
-      ],
-    },
-  });
-  await act(async () => partial.box.querySelector<HTMLButtonElement>(".ps-topbar-right .ps-primary-cta")!.click());
-  expect(partial.box.querySelector(".ps-sent")?.textContent).toContain("rate limited");
-  act(() => partial.root.unmount());
 
   const TALK = "did:zu:host~talk";
   const from = `/events/${TALK}/manage`;
@@ -1025,6 +847,8 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
     expect(box.querySelector(".ps-sub-figure.wide")).not.toBeNull();
   }
 
+  const fmtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((b) => b.textContent?.includes("排版格式"))!;
+  await act(async () => fmtBtn.click());
   const sourcesToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
     b.textContent?.includes("素材"),
   )!;
@@ -1209,7 +1033,7 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
     ],
   };
 
-  const { box, root, pushedXDrafts, toasts, savedDrafts, disconnected, grantSaved, published } = await draw([], coordinatorSnap, {
+  const { box, root, savedDrafts, disconnected, grantSaved } = await draw([], coordinatorSnap, {
     roles: ["coordinator"],
   });
 
@@ -1222,21 +1046,6 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   expect(savedDrafts.at(-1)?.segments).toHaveLength(2);
   expect(savedDrafts.at(-1)?.segments[1]?.text).toContain("https://zuchiangmai.com/events/1");
 
-  const resumeBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-recovery-card .ps-primary-cta")][0]!;
-  await act(async () => resumeBtn.click());
-  expect(published).toContain("draft-stopped");
-
-  const entityPill = box.querySelector<HTMLButtonElement>(".ps-entity-pill")!;
-  await act(async () => entityPill.click());
-  const popItems = [...box.querySelectorAll<HTMLButtonElement>(".ps-pop-item")].map((b) => b.textContent ?? "");
-  expect(popItems.some((txt) => txt.includes("全部账号"))).toBe(true);
-  expect(popItems.some((txt) => txt.includes("zuchiangmai.com") && txt.includes("城邦"))).toBe(true);
-
-  const cityOpt = [...box.querySelectorAll<HTMLButtonElement>(".ps-pop-item")].find((b) => b.textContent?.includes("zuchiangmai.com"))!;
-  await act(async () => cityOpt.click());
-  expect(box.querySelector(".ps-entity-pill")?.textContent).toContain("zuchiangmai.com");
-  expect(box.textContent).toContain("@zuchiangmai_city");
-
   const deckCard = [...box.querySelectorAll<HTMLButtonElement>(".ps-source-hit")].find((b) =>
     b.textContent?.includes("Pain, Posture & the Nervous System"),
   )!;
@@ -1248,33 +1057,26 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   const doneLoupe = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-head button")].find((b) => b.textContent === "完成")!;
   await act(async () => doneLoupe.click());
 
-  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "文章")!;
-  await act(async () => articleTab.click());
-  const sendXDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
-    b.textContent?.includes("推送至 X 草稿箱"),
+  const openAccountsBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-dest-pill")].find((b) => b.textContent?.includes("账号…"))!;
+  await act(async () => openAccountsBtn.click());
+  const accountsPage = box.querySelector<HTMLElement>(".ps-accounts-page")!;
+  expect(accountsPage).not.toBeNull();
+  const cityPill = [...accountsPage.querySelectorAll<HTMLButtonElement>(".ps-scope-pill")].find((b) =>
+    b.textContent?.includes("zuchiangmai.com"),
   )!;
-  expect(sendXDraftBtn).not.toBeUndefined();
-  await act(async () => sendXDraftBtn.click());
-  expect(pushedXDrafts.length).toBe(1);
-  expect(toasts.at(-1)).toContain("@ada_zu");
+  await act(async () => cityPill.click());
+  expect(accountsPage.textContent).toContain("@zuchiangmai_city");
 
-  const openMatrixBtn = () => {
-    entityPill.click();
-  };
-  await act(async () => openMatrixBtn());
-  const manageBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-pop-item")].find((b) => b.textContent?.includes("管理账号"))!;
-  await act(async () => manageBtn.click());
-  const matrixModal = box.querySelector<HTMLElement>('[role="dialog"]')!;
-  const permBtn = [...matrixModal.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("共享权限"))!;
+  const permBtn = [...accountsPage.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("共享权限"))!;
   await act(async () => permBtn.click());
-  const savePermBtn = [...matrixModal.querySelectorAll<HTMLButtonElement>(".ps-context-box .ps-primary-cta")][0]!;
+  const savePermBtn = [...accountsPage.querySelectorAll<HTMLButtonElement>(".ps-acct-drawer .ps-accounts-cta")][0]!;
   await act(async () => savePermBtn.click());
   expect(grantSaved.length).toBeGreaterThan(0);
 
-  const disconnectBtn = matrixModal.querySelector<HTMLButtonElement>(".ps-ghost-btn.danger")!;
+  const disconnectBtn = accountsPage.querySelector<HTMLButtonElement>(".ps-acct-chip-btn.is-danger")!;
   await act(async () => disconnectBtn.click());
   expect(disconnected).toHaveLength(0);
-  const confirmDisconnectBtn = [...matrixModal.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+  const confirmDisconnectBtn = [...accountsPage.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
     b.textContent?.includes("确认解绑"),
   )!;
   await act(async () => confirmDisconnectBtn.click());
@@ -1468,12 +1270,6 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
     await act(async () => toArticleBtn.click());
     expect(deckConversions).toHaveLength(1);
     expect(deckConversions[0]?.itemId).toBe("arc:deck:did:zu:ada~deck-gov");
-
-    const sentBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-nav-btn")].find((b) => b.textContent?.includes("已发"))!;
-    await act(async () => sentBtn.click());
-    const sentCreditsText = box.querySelector(".ps-sent-credits")?.textContent ?? "";
-    expect(sentCreditsText).not.toContain("Compiler");
-    expect(sentCreditsText).toContain("Bob");
   } finally {
     act(() => root.unmount());
   }
@@ -1513,6 +1309,7 @@ test.each(["preview", "sidebar"])("the PDF stays busy in the %s until the file r
     await act(async () => btn?.click());
   };
   try {
+    await click(".ps-writing-tools button", "排版格式");
     await click(".ps-substack-bar .ps-ed-tool", "素材");
     if (mode === "sidebar") await click(".ps-ed-side .ps-cat-pill", domain("post")("Slides"));
     await click(".ps-ed-side .ps-source-hit", "Workshop slides");

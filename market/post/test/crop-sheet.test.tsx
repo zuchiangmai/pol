@@ -383,7 +383,20 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
             useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
             useFile: (cid) => (cid ? `blob:${cid}` : undefined),
           })}
-          sub="write"
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: "?draft=draft-crop",
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
           useStudio={hookOf(studioCell)}
           useArticlePreviews={hookOf(new Map())}
           useNames={hookOf(cell({ of: (d: string) => d.slice(-4) }))}
@@ -413,7 +426,6 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
             };
           }}
           makeWaveCard={async () => ({ cid: "bafy-wave", mime: "image/jpeg" })}
-          publishNow={async () => ({ sentCount: 1, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 1, errors: [] })}
           unscheduleDraft={async () => {}}
           takeDownNote={async () => {}}
@@ -425,9 +437,6 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
           revokeAccountGrant={async () => {}}
           openExternal={() => {}}
           tSocial={(s, v) => tSocial(s, v)}
-          refreshReplies={async () => {}}
-          sendReply={async () => {}}
-          markRepliesSeen={async () => {}}
           polishSegment={async (text) => text}
           copyLink={async () => true}
           loadTapeQuotes={async () => []}

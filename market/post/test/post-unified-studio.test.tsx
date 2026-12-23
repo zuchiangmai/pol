@@ -19,6 +19,7 @@ import { ContentHome } from "../src/client/content-home.tsx";
 import { PostPage } from "../src/client/page.tsx";
 import {
   buildZuPostCityPayload,
+  openZuPostChannels,
   openZuPostSidePanel,
   parseZuPostExtensionState,
   queueDraftsInZuPost,
@@ -259,7 +260,7 @@ test("buildZuPostCityPayload chooses an entity with accounts when city has none 
   expect((delPayload.session as { activeEntityId: string }).activeEntityId).toBe("delegated:did:zu:editor");
 });
 
-test("openZuPostSidePanel and queueDraftsInZuPost emit expected bridge messages", () => {
+test("openZuPostSidePanel, openZuPostChannels, and queueDraftsInZuPost emit expected bridge messages", () => {
   const spy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
   try {
     expect(openZuPostSidePanel({ draftId: "draft-1", eventId: "ev-1" })).toBe(true);
@@ -270,6 +271,29 @@ test("openZuPostSidePanel and queueDraftsInZuPost emit expected bridge messages"
         type: "ZUPOST_OPEN_SIDEPANEL",
         draftId: "draft-1",
         eventId: "ev-1",
+      },
+      window.location.origin,
+    );
+
+    expect(openZuPostChannels("substack")).toBe(true);
+    expect(spy).toHaveBeenLastCalledWith(
+      {
+        channel: "zupost-city-bridge",
+        direction: "from-city",
+        type: "ZUPOST_OPEN_SIDEPANEL",
+        openChannels: true,
+        payload: { channel: "substack" },
+      },
+      window.location.origin,
+    );
+
+    expect(openZuPostChannels()).toBe(true);
+    expect(spy).toHaveBeenLastCalledWith(
+      {
+        channel: "zupost-city-bridge",
+        direction: "from-city",
+        type: "ZUPOST_OPEN_SIDEPANEL",
+        openChannels: true,
       },
       window.location.origin,
     );
@@ -364,13 +388,37 @@ test("triage helpers merge channels, resolve 3-state pills, exclude short X for 
   expect(resolveMediaTileAttachment(DECK_ITEM)?.cid).toBe("bafy-poster-1");
 });
 
-test("ContentHome separates ZuPost and Accounts, supports List/Matrix/Media triage, keyboard nav, and batch docks", async () => {
-  const onOpenZuPost = vi.fn();
+test("ContentHome removes top-bar Link Account/ZuPost, exposes bottom-left Channel Accounts entry, drops podcast kind, and supports List/Matrix/Media triage", async () => {
   const onSettings = vi.fn();
   const onOpen = vi.fn(async () => {});
   const onQueueBatch = vi.fn(async () => {});
   const onComposeFromMedia = vi.fn(async () => {});
   const t = appWords("post");
+  const audioItem: MaterialItem = {
+    id: "mat-audio-1",
+    ref: "did:zu:ada~audio1",
+    source: "archive",
+    kind: "audio",
+    workKind: "audio",
+    title: "Raw Recording",
+    excerpt: "Audio source",
+    tags: [],
+    at: NOW,
+  };
+  const dupTitleItem: MaterialItem = {
+    id: "mat-dup-1",
+    ref: "did:zu:ada~dup1",
+    source: "archive",
+    kind: "video",
+    workKind: "video",
+    title: "Summit Opening",
+    eventTitle: "Summit Opening",
+    excerpt: "",
+    tags: [],
+    at: NOW,
+  };
+  expect(shelfEntries([BASE_DRAFT], [audioItem, dupTitleItem]).find((r) => r.source?.id === "mat-audio-1")).toBeUndefined();
+  expect(shelfEntries([], [dupTitleItem])[0]?.subtitle).toBe("");
   const note: PublishedNote = {
     key: "n-recap",
     cid: "bafy-n",
@@ -411,7 +459,6 @@ test("ContentHome separates ZuPost and Accounts, supports List/Matrix/Media tria
           addingFile={false}
           change={() => {}}
           closed={false}
-          linked={false}
           installed
           platforms={EMPTY_SNAP.platforms}
           extensionState={extState}
@@ -419,11 +466,7 @@ test("ContentHome separates ZuPost and Accounts, supports List/Matrix/Media tria
           scopes={[{ key: "me", title: "Ada" }]}
           chooseScope={() => {}}
           settings={onSettings}
-          onOpenZuPost={onOpenZuPost}
-          studio={() => {}}
-          inbox={() => {}}
-          plans={() => {}}
-          items={[PHOTO_ITEM, DECK_ITEM]}
+          items={[PHOTO_ITEM, DECK_ITEM, audioItem]}
           previews={new Map()}
           drafts={[BASE_DRAFT, RECAP_DRAFT]}
           notes={[note]}
@@ -441,15 +484,14 @@ test("ContentHome separates ZuPost and Accounts, supports List/Matrix/Media tria
       ),
     );
 
-    const zupostBtn = box.querySelector<HTMLButtonElement>(".ps-bind")!;
-    expect(zupostBtn.textContent).toContain("ZuPost");
-    expect(zupostBtn.querySelector(".ps-bind-count")?.textContent).toBe("1");
-    await act(async () => zupostBtn.click());
-    expect(onOpenZuPost).toHaveBeenCalledOnce();
-    expect(onSettings).not.toHaveBeenCalled();
-
-    const accountsBtn = box.querySelector<HTMLButtonElement>(".ps-accounts-btn")!;
-    await act(async () => accountsBtn.click());
+    expect(box.querySelector(".ps-home-actions .ps-bind")).toBeNull();
+    expect(box.querySelector(".ps-home-actions .ps-accounts-btn")).toBeNull();
+    expect(box.querySelector('[data-kind="podcast"]')).toBeNull();
+    const accountsEntry = box.querySelector<HTMLButtonElement>(".ps-home-foot .ps-rail-accounts")!;
+    expect(accountsEntry.textContent).toContain(t("Channel Accounts"));
+    expect(accountsEntry.querySelector(".ps-rail-count")?.textContent).toBe("3");
+    expect(accountsEntry.querySelector(".ps-rail-live.is-active")?.textContent).toBe("1");
+    await act(async () => accountsEntry.click());
     expect(onSettings).toHaveBeenCalledOnce();
 
     await act(async () => box.querySelector<HTMLButtonElement>(`[aria-label="${t("List")}"]`)!.click());
@@ -568,7 +610,6 @@ async function mountPostPage(snapshot: PostSnapshot, opts: { readonly search?: s
         attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
         saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
         makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
-        publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
         scheduleAt={async () => ({ sentCount: 0, errors: [] })}
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
@@ -580,9 +621,6 @@ async function mountPostPage(snapshot: PostSnapshot, opts: { readonly search?: s
         revokeAccountGrant={async () => {}}
         openExternal={() => {}}
         tSocial={tSocial}
-        refreshReplies={async () => {}}
-        sendReply={async () => {}}
-        markRepliesSeen={async () => {}}
         polishSegment={async (text) => text}
         copyLink={async () => true}
         loadTapeQuotes={async () => []}
@@ -675,7 +713,6 @@ test("PostPage List Batch Dock materializes a source entry and dispatches ZUPOST
           attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
-          publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 0, errors: [] })}
           unscheduleDraft={async () => {}}
           takeDownNote={async () => {}}
@@ -687,9 +724,6 @@ test("PostPage List Batch Dock materializes a source entry and dispatches ZUPOST
           revokeAccountGrant={async () => {}}
           openExternal={() => {}}
           tSocial={domain("pol-services")}
-          refreshReplies={async () => {}}
-          sendReply={async () => {}}
-          markRepliesSeen={async () => {}}
           polishSegment={async (text) => text}
           copyLink={async () => true}
           loadTapeQuotes={async () => []}
@@ -741,5 +775,108 @@ test("Studio back button returns to safe ?from= route when entered directly and 
     expect(unsafe.box.querySelector(".ps-home")).not.toBeNull();
   } finally {
     act(() => unsafe.root.unmount());
+  }
+});
+
+test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell and Publish are gone, and editor Schedule only shows for API short posts", async () => {
+  const spy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  const t = appWords("post");
+  const snapWithApi: PostSnapshot = {
+    ...EMPTY_SNAP,
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        accounts: [{ platform: "x", id: "x-1", handle: "zcm_api", name: "ZCM", owner: "me", broken: false }],
+      },
+      { platform: "bsky", available: true, known: true, connected: false, broken: false, authKind: "password", queued: 0, accounts: [] },
+      { platform: "threads", available: true, known: true, connected: false, broken: false, authKind: "oauth", queued: 0, accounts: [] },
+      { platform: "farcaster", available: true, known: true, connected: false, broken: false, authKind: "signer", queued: 0, accounts: [] },
+    ],
+    drafts: [
+      { ...BASE_DRAFT, targets: [{ platform: "x", owner: "me", account: "x-1" }] },
+      { ...RECAP_DRAFT, targets: [{ platform: "x", owner: "me", account: "x-1" }] },
+    ],
+  };
+
+  const mounted = await mountPostPage(snapWithApi);
+  try {
+    expect(mounted.box.querySelector(".ps-topbar")).toBeNull();
+    expect(mounted.box.querySelector(".ps-nav-btn")).toBeNull();
+    expect(mounted.box.querySelector(".ps-home-actions .ps-bind")).toBeNull();
+    expect(mounted.box.textContent).not.toContain("Publish");
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-home-foot .ps-rail-accounts")!.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const page = mounted.box.querySelector<HTMLElement>(".ps-accounts-page")!;
+    expect(page).not.toBeNull();
+    expect(page.querySelector(".ps-setup-card a")?.textContent).toContain(t("Install"));
+    expect(page.querySelectorAll(".ps-platform-card")).toHaveLength(10);
+    expect(page.textContent).not.toContain("Not available yet");
+    expect(page.textContent).not.toContain("Unavailable");
+    expect(page.textContent).not.toContain("Share with city team");
+    expect(page.querySelectorAll('[data-source="api"] .ps-source-tag')[0]?.textContent).toBe(t("API"));
+    expect(page.textContent).toContain(t("Permissions…"));
+
+    document.documentElement.dataset.zupostExtension = "installed";
+    await act(async () => {
+      window.dispatchEvent(new Event("zupost:ready"));
+      emitExtensionState({
+        version: "0.4.2",
+        workspaceMode: true,
+        channels: [{ id: "sub-1", channel: "substack", handle: "@zcm_sub", source: "browser" }],
+        runs: [{ runId: "r-1", draftId: "draft-1", title: "Run", targets: [{ id: "t1", channel: "substack", state: "queued" }] }],
+      });
+    });
+    expect(page.querySelector(".ps-setup-card")?.textContent).toContain("v0.4.2");
+    expect(page.querySelector(".ps-setup-card")?.textContent).toContain(t("{n} active", { n: 1 }));
+    expect(page.querySelectorAll('[data-source="browser"] .ps-source-tag')[0]?.textContent).toBe(t("Browser"));
+
+    spy.mockClear();
+    const subAdd = page.querySelector<HTMLButtonElement>('[data-platform="substack"] .ps-add-btn')!;
+    await act(async () => subAdd.click());
+    expect(spy).toHaveBeenLastCalledWith(
+      {
+        channel: "zupost-city-bridge",
+        direction: "from-city",
+        type: "ZUPOST_OPEN_SIDEPANEL",
+        openChannels: true,
+        payload: { channel: "substack" },
+      },
+      window.location.origin,
+    );
+
+    await act(async () => page.querySelector<HTMLButtonElement>(".ps-accounts-head button")!.click());
+    expect(mounted.box.querySelector(".ps-home")).not.toBeNull();
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${BASE_DRAFT.id}"]`)!.click());
+    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).toContain(t("Schedule…"));
+    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Publish"));
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click());
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
+    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Schedule…"));
+  } finally {
+    act(() => mounted.root.unmount());
+    spy.mockRestore();
+  }
+
+  delete document.documentElement.dataset.zupostExtension;
+  delete document.documentElement.dataset.zupostWorkspace;
+  emitExtensionState({ channels: [], runs: [] });
+
+  const noAccount = await mountPostPage({ ...EMPTY_SNAP, drafts: [BASE_DRAFT] });
+  try {
+    await act(async () => noAccount.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${BASE_DRAFT.id}"]`)!.click());
+    await act(async () => noAccount.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    expect(noAccount.box.querySelector(".ps-accounts-page")).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  } finally {
+    act(() => noAccount.root.unmount());
   }
 });

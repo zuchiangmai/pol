@@ -735,7 +735,20 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
             }),
             useFile: (cid) => (cid ? `blob:${cid}` : undefined),
           })}
-          sub="write"
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: "?draft=draft-imported-recap-1",
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
           useStudio={hookOf(studioCell)}
           useArticlePreviews={hookOf(new Map())}
           useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
@@ -750,7 +763,6 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "bafy-crop", mime: "image/jpeg", origin: "local" })}
           makeWaveCard={async () => ({ cid: "bafy-wave", mime: "image/jpeg", origin: "archive" })}
-          publishNow={async () => ({ sentCount: 1, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 1, errors: [] })}
           unscheduleDraft={async () => {}}
           takeDownNote={async () => {}}
@@ -763,9 +775,6 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           openExternal={() => {}}
           openNewTab={() => {}}
           tSocial={(s, v) => tSocial(s, v)}
-          refreshReplies={async () => {}}
-          sendReply={async () => {}}
-          markRepliesSeen={async () => {}}
           polishSegment={async (txt) => txt}
           copyLink={async () => true}
           loadTapeQuotes={async () => []}
@@ -795,6 +804,10 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
 
     expect(box.querySelector(".ps-substack-bar .ps-mode-group")).toBeNull();
 
+    const fmtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((btn) =>
+      btn.textContent?.includes("Formatting"),
+    );
+    await act(async () => fmtBtn?.click());
     const distributeBtn = box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
     expect(distributeBtn).not.toBeNull();
     await act(async () => {
