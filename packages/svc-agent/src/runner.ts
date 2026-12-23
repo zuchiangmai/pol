@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { basename, posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
-import { contentText, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
+import { type AssistantMessage, contentText, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
 import type { CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import {
   type AgentChange,
@@ -80,6 +80,14 @@ import {
 } from "./checkpoints.ts";
 import { type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import type { EvidenceTurn, WorkHost } from "./city-work.ts";
+import {
+  cutReplyAtLimitPrompt,
+  joinCutReply,
+  joinStreamingCutReply,
+  MAX_SELF_RECOVERIES_PER_RUN,
+  MAX_SILENT_TOOL_CONTINUATIONS,
+  SILENT_TOOL_CONTINUATION_PROMPT,
+} from "./continuation.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { currentDelegation, type Delegation, delegatedUpdate, delegationInput, followDelegations, linkDelegation } from "./delegation.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
@@ -131,8 +139,10 @@ import {
   type PlanStepItem,
   type ReceiptPassScope,
   teamComputerKey,
+  type UpdateJobPatch,
 } from "./store.ts";
 import { availableTools, sharedSkills, toolContext } from "./tool-access.ts";
+import { beginToolLoopBatch, createToolLoopGuardState, recordToolLoopOutcome, type ToolLoopGuardState } from "./tool-loop.ts";
 import {
   type AgentTool,
   approvalContext,
@@ -174,7 +184,31 @@ function isZstdFrame(bytes: Uint8Array): boolean {
 
 export type { AgentChatAnswer, AgentChatOptions, AgentChatRequest, AgentCompleter } from "./pi-models.ts";
 
-const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 120_000;
+const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 300_000;
+
+export function resolveTurnStepCap(requestedMaxSteps: number | undefined, hostMaxSteps: number): number | undefined {
+  const reqCap =
+    requestedMaxSteps !== undefined && Number.isFinite(requestedMaxSteps) && requestedMaxSteps > 0
+      ? Math.trunc(requestedMaxSteps)
+      : undefined;
+  const hostCap = Number.isFinite(hostMaxSteps) && hostMaxSteps > 0 ? Math.trunc(hostMaxSteps) : undefined;
+  if (reqCap !== undefined && hostCap !== undefined) return Math.min(reqCap, hostCap);
+  return reqCap ?? hostCap;
+}
+
+export function effectiveJobMaxSteps(job: Pick<AgentJobRow, "maxSteps" | "explicitMaxSteps">): number | undefined {
+  return job.explicitMaxSteps ? job.maxSteps : undefined;
+}
+
+function staleMaxStepsScrub(
+  job: Pick<AgentJobRow, "maxSteps" | "explicitMaxSteps">,
+): Pick<UpdateJobPatch, "maxSteps" | "explicitMaxSteps"> {
+  return !job.explicitMaxSteps && job.maxSteps !== undefined ? { maxSteps: null, explicitMaxSteps: false } : {};
+}
+
+function extractRawAssistantText(msg: AssistantMessage): string {
+  return contentText(msg.content.filter((part) => part.type === "text" && part.text));
+}
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
@@ -244,6 +278,7 @@ export interface SayJobOptions extends TurnContext, ChatAccess {
   readonly uiLang?: string;
   readonly attachments?: readonly StartAttachmentInput[];
   readonly soul?: string;
+  readonly maxSteps?: number;
 }
 
 export interface BackgroundBotTrigger {
@@ -413,7 +448,8 @@ interface ResourceLease {
   startedAtMs: number;
   finishing: boolean;
   cancelled: boolean;
-  savedProgress?: boolean;
+  lastProgressSaveAtMs?: number;
+  lastProgressSaveStep?: number;
   workspaceUsed?: boolean;
   unsavedFiles?: boolean;
   workspaceReady?: Promise<void>;
@@ -424,7 +460,11 @@ interface ResourceLease {
   memoryQueries?: Map<string, Record<string, unknown>>;
   stagedSkills?: ReadonlyMap<string, number>;
   toolRecovery?: ToolResultRecovery;
-  toolRepeat?: { sig: string; count: number } | undefined;
+  toolLoop?: ToolLoopGuardState;
+  toolResultsInTurn?: number;
+  cutReplyPrefix?: string;
+  joinedFinalText?: string;
+  outputCutFailed?: boolean;
   streamDraft?: string;
 
   readonly runId: string;
@@ -1813,7 +1853,7 @@ export class AgentRunner {
             if (!jobId) return;
             this.touchJobActivity(jobId);
             const activeScope = this.active.get(jobId);
-            if (activeScope) {
+            if (activeScope && activeScope.cutReplyPrefix === undefined) {
               delete activeScope.streamDraft;
             }
             const usedTokens = Math.max(0, Math.trunc(message.usage.totalTokens || 0));
@@ -1842,9 +1882,13 @@ export class AgentRunner {
                   activeScope.toolModels.set(call.id, model);
                 }
               }
-            }
-            if (activeScope && toolCalls.length !== 1) {
-              activeScope.toolRepeat = undefined;
+              if (toolCalls.length > 0) {
+                delete activeScope.cutReplyPrefix;
+                delete activeScope.streamDraft;
+                delete activeScope.joinedFinalText;
+                delete activeScope.outputCutFailed;
+                activeScope.toolLoop = beginToolLoopBatch(activeScope.toolLoop ?? createToolLoopGuardState(), toolCalls);
+              }
             }
           },
           onToolResult: async (call, result, api, meta, context) => {
@@ -1892,6 +1936,7 @@ export class AgentRunner {
                     cwd: comp.defaultCwd,
                     ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
                     defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
+                    onActivity: () => this.touchJobActivity(jobId),
                   });
                   if (!this.canUseChatMemory(currentJob)) throw new SvcFailure("deny", "Edit skills in your own chat.");
                   const allowed = this.allowedPolToolsForJob(currentJob);
@@ -1966,13 +2011,14 @@ export class AgentRunner {
               activeTurn?.controller.abort(intr);
               return effectiveResult !== result ? effectiveResult : undefined;
             }
-            if (activeTurn) {
-              const sig = `${call.name}:${hashCommandInput({ args: call.arguments ?? {}, out: rawResultText })}`;
-              if (activeTurn.toolRepeat?.sig === sig) {
-                activeTurn.toolRepeat.count += 1;
-              } else {
-                activeTurn.toolRepeat = { sig, count: 1 };
-              }
+            if (activeTurn && !call.parent) {
+              activeTurn.toolResultsInTurn = (activeTurn.toolResultsInTurn ?? 0) + 1;
+              activeTurn.toolLoop = recordToolLoopOutcome(activeTurn.toolLoop ?? createToolLoopGuardState(), {
+                name: call.name,
+                args: call.arguments ?? {},
+                output: rawResultText,
+                isError: Boolean(effectiveResult.isError),
+              });
             }
             if (!isPrivateMemoryTool(call.name) && !call.parent) {
               if (memorySynced && activeTurn) {
@@ -2314,6 +2360,7 @@ export class AgentRunner {
                 ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
                 defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
                 shellEnv,
+                onActivity: () => this.touchJobActivity(jobId),
               });
               try {
                 const latest = await this.requireWorkspace(jobId);
@@ -2406,24 +2453,29 @@ export class AgentRunner {
         signal.throwIfAborted();
         req = { ...req, signal: req.signal ? AbortSignal.any([req.signal, signal]) : signal };
       }
-      if (activeTurn?.toolRepeat && activeTurn.toolRepeat.count >= 3) {
+      if (activeTurn?.toolLoop?.stuck) {
         throw new AgentInterruption("no_progress");
       }
-      if (job && activeTurn) {
-        const elapsed = Math.max(0, this.now() - activeTurn.startedAtMs);
-        const budget = this.turnWallTime();
-        if (!privateCall && activeTurn.conv && !activeTurn.savedProgress && job.stepsUsed > job.turnStartSteps && elapsed >= budget / 2) {
-          activeTurn.savedProgress = true;
-          if ((job.checkpoints.at(-1)?.createdAt ?? 0) < activeTurn.startedAtMs) {
-            await this.saveJobCheckpoint(jobId, "Progress saved", activeTurn.conv.id, activeTurn.controller.signal).catch(() => undefined);
-            activeTurn.controller.signal.throwIfAborted();
-          }
+      if (job && activeTurn && !privateCall && activeTurn.conv) {
+        const nowMs = this.now();
+        const intervalMs = this.turnWallTime() / 2;
+        const lastSavedAtMs = Math.max(
+          activeTurn.startedAtMs,
+          activeTurn.lastProgressSaveAtMs ?? 0,
+          job.checkpoints.at(-1)?.createdAt ?? 0,
+        );
+        const lastSavedStep = activeTurn.lastProgressSaveStep ?? job.turnStartSteps;
+        if (job.stepsUsed > lastSavedStep && nowMs - lastSavedAtMs >= intervalMs) {
+          activeTurn.lastProgressSaveAtMs = nowMs;
+          activeTurn.lastProgressSaveStep = job.stepsUsed;
+          await this.saveJobCheckpoint(jobId, "Progress saved", activeTurn.conv.id, activeTurn.controller.signal).catch(() => undefined);
+          activeTurn.controller.signal.throwIfAborted();
         }
       }
       if (job) {
-        const maxStepsForTurn = job.maxSteps ?? readLive(this.limits.maxSteps);
+        const maxStepsForTurn = resolveTurnStepCap(effectiveJobMaxSteps(job), readLive(this.limits.maxSteps));
         const turnStepsUsed = Math.max(0, job.stepsUsed - job.turnStartSteps);
-        if (turnStepsUsed >= maxStepsForTurn) {
+        if (maxStepsForTurn !== undefined && maxStepsForTurn > 0 && turnStepsUsed >= maxStepsForTurn) {
           throw new AgentInterruption("turn_steps", "step limit reached");
         }
       }
@@ -2607,13 +2659,15 @@ export class AgentRunner {
                 timing?.mark("draft");
               }
               if (visible && activeTurn) {
-                activeTurn.streamDraft = draft;
+                activeTurn.streamDraft =
+                  activeTurn.cutReplyPrefix !== undefined ? joinStreamingCutReply(activeTurn.cutReplyPrefix, draft) : draft;
                 this.store.notifyChange(jobId);
               }
             }
             req.onDelta?.(delta);
           },
         };
+        let failed = false;
         try {
           if (this.assignments.requiresVerification(job)) await this.assignments.verify(job);
           req.signal?.throwIfAborted();
@@ -2628,11 +2682,18 @@ export class AgentRunner {
           activeTurn?.touchActivity();
           return brief && evidence ? brief.receive(evidence, rawAnswer) : rawAnswer;
         } catch (error) {
+          failed = true;
           if (liveDraft && visible && !req.signal?.aborted && !serviceInterruption(error))
             throw new AgentInterruption("incomplete", "The reply was interrupted. Retry to start a new draft.");
           throw error;
         } finally {
-          if (activeTurn) delete activeTurn.streamDraft;
+          if (activeTurn) {
+            if (activeTurn.cutReplyPrefix !== undefined) {
+              if (failed || !visible) activeTurn.streamDraft = activeTurn.cutReplyPrefix;
+            } else {
+              delete activeTurn.streamDraft;
+            }
+          }
         }
       };
       const answer = await invoke(req.think, firstBilling);
@@ -3935,6 +3996,10 @@ export class AgentRunner {
           ...(msg.responseModel || msg.model ? { model: msg.responseModel ?? msg.model } : {}),
         };
         if (calls.length > 0) {
+          delete activeTurn.cutReplyPrefix;
+          delete activeTurn.streamDraft;
+          delete activeTurn.joinedFinalText;
+          delete activeTurn.outputCutFailed;
           if (rawText.length > 0 && current.replyMode !== "messages") {
             this.store.appendEvent(current.id, "assistant", { ...basePayload, durableConversation, calls: calls.length }, at);
           }
@@ -3965,6 +4030,7 @@ export class AgentRunner {
         }
         if (
           !this.jobInputs.bound(current.id) &&
+          activeTurn.cutReplyPrefix === undefined &&
           changes.some(
             (c) => c.type === "submission" && activeTurn.inputs.has(c.value.id) && c.value.status === "done" && c.value.answer === entry.id,
           ) &&
@@ -4002,7 +4068,7 @@ export class AgentRunner {
       instructions,
       model: this.resolveConversationModel(parseSlot(job.slot)),
       tools,
-      maxTurns: job.maxSteps ?? readLive(this.limits.maxSteps),
+      maxTurns: resolveTurnStepCap(effectiveJobMaxSteps(job), readLive(this.limits.maxSteps)) ?? null,
       thinkingLevel: job.think ? "high" : "minimal",
     };
   }
@@ -4482,8 +4548,10 @@ export class AgentRunner {
     const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
     const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
     const maxStepsLimit = readLive(this.limits.maxSteps);
-    const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
-    const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
+    const hasExplicitMaxSteps = input.maxSteps !== undefined && input.maxSteps > 0;
+    const requestedSteps =
+      input.maxSteps !== undefined ? (input.maxSteps > 0 ? Math.trunc(input.maxSteps) : 0) : resolvedProfile?.budget.maxSteps;
+    const maxSteps = hasExplicitMaxSteps ? resolveTurnStepCap(requestedSteps, maxStepsLimit) : undefined;
 
     const explicitSoul = input.soul !== undefined ? input.soul.trim() || undefined : undefined;
     const effectiveSoul = input.soul !== undefined ? explicitSoul : botHead?.soul;
@@ -4572,6 +4640,8 @@ export class AgentRunner {
           : {};
       const nextUses = isBusy ? homeJob.uses : (effectiveUses ?? homeJob.uses);
       const nextSoul = input.soul !== undefined ? explicitSoul : (homeJob.soul ?? botHead.soul);
+      const homeMaxStepsPatch: Pick<UpdateJobPatch, "maxSteps" | "explicitMaxSteps"> =
+        input.maxSteps !== undefined ? { maxSteps: maxSteps ?? null, explicitMaxSteps: hasExplicitMaxSteps } : staleMaxStepsScrub(homeJob);
 
       if (isBusy) {
         if (!directOwnerTurn || bgTrigger) this.suppressPersonalChoices(homeJob.id);
@@ -4587,6 +4657,7 @@ export class AgentRunner {
         }
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
+          ...homeMaxStepsPatch,
           ...(deviceChat && plugins && effectiveUses
             ? {
                 role,
@@ -4609,7 +4680,10 @@ export class AgentRunner {
           { ...message, uiLang: cleanUiLang },
           preparedAtts,
           now,
-          input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
+          input.soul !== undefined ||
+            input.plugins !== undefined ||
+            input.pluginSchemas !== undefined ||
+            homeMaxStepsPatch.maxSteps !== undefined,
           bot,
           !directOwnerTurn || Boolean(bgTrigger),
           reqId,
@@ -4647,7 +4721,7 @@ export class AgentRunner {
         ...(cleanUiLang !== undefined ? { uiLang: cleanUiLang } : {}),
         ...(input.slot !== undefined || resolvedProfile ? { slot } : {}),
         ...(input.think !== undefined || resolvedProfile ? { think } : {}),
-        ...(input.maxSteps !== undefined && maxSteps !== undefined ? { maxSteps } : {}),
+        ...homeMaxStepsPatch,
         role: nextRole,
         ...(profileId ? { profile: profileId } : {}),
         ...(nextUses !== undefined ? { uses: nextUses } : {}),
@@ -4737,7 +4811,7 @@ export class AgentRunner {
       ask,
       slot,
       think,
-      ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(hasExplicitMaxSteps && maxSteps !== undefined ? { maxSteps, explicitMaxSteps: true } : {}),
       ...(branchedPlan ? { plan: branchedPlan } : {}),
       ...(branchedDeliverables ? { deliverables: branchedDeliverables } : {}),
       now: createdAt,
@@ -4864,6 +4938,7 @@ export class AgentRunner {
             projectContext: opts?.projectContext,
             articleStyles: opts?.articleStyles ? [...opts.articleStyles] : undefined,
             uiLang: normalizeUiLang(opts?.uiLang),
+            ...(opts?.maxSteps !== undefined ? { maxSteps: Math.trunc(opts.maxSteps) } : {}),
             holder: resolvedHolder,
             cap: resolvedCap,
           })
@@ -4996,6 +5071,17 @@ export class AgentRunner {
 
     const explicitSoul = opts?.soul !== undefined ? opts.soul.trim() || undefined : undefined;
     const cleanSchemas = opts?.pluginSchemas !== undefined ? opts.pluginSchemas.trim() || undefined : undefined;
+    const resolvedSayMaxSteps =
+      opts?.maxSteps !== undefined
+        ? resolveTurnStepCap(opts.maxSteps > 0 ? Math.trunc(opts.maxSteps) : 0, readLive(this.limits.maxSteps))
+        : undefined;
+    const sayMaxStepsPatch: Pick<UpdateJobPatch, "maxSteps" | "explicitMaxSteps"> =
+      opts?.maxSteps !== undefined
+        ? {
+            maxSteps: resolvedSayMaxSteps ?? null,
+            explicitMaxSteps: opts.maxSteps > 0 && resolvedSayMaxSteps !== undefined,
+          }
+        : staleMaxStepsScrub(job);
     if (job.bot && !job.holder && !job.cap && !bound && !taskProject(job.clientId).projectId) {
       const botHead = this.store.getBotHead(this.city, job.owner, job.bot);
       this.store.upsertBotHead({
@@ -5017,6 +5103,7 @@ export class AgentRunner {
       else this.updateTurnContext(job.id, context);
       this.store.updateJob(job.id, {
         ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
+        ...sayMaxStepsPatch,
         ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
         updatedAt: now,
       });
@@ -5036,7 +5123,7 @@ export class AgentRunner {
         { ...parsedInput, uiLang: cleanUiLang },
         preparedAtts,
         now,
-        access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined,
+        access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined || sayMaxStepsPatch.maxSteps !== undefined,
         undefined,
         Boolean(opts?.delegated),
         reqId,
@@ -5079,6 +5166,7 @@ export class AgentRunner {
         : {}),
       ...(cleanUiLang !== undefined ? { uiLang: cleanUiLang } : {}),
       ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
+      ...sayMaxStepsPatch,
       ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
       updatedAt: now,
     });
@@ -5359,7 +5447,11 @@ export class AgentRunner {
     }
     if (!inputs.length) return;
     source.hadSteer = true;
-    turn.toolRepeat = undefined;
+    delete turn.toolLoop;
+    delete turn.cutReplyPrefix;
+    delete turn.streamDraft;
+    delete turn.joinedFinalText;
+    delete turn.outputCutFailed;
     const ctx = withAbortSignal(controller.signal, BACKGROUND_CONTEXT);
     const admission = Promise.resolve(turn.admitting).then(async () => {
       try {
@@ -5730,6 +5822,7 @@ export class AgentRunner {
     );
     this.store.updateJob(job.id, {
       ...access,
+      ...staleMaxStepsScrub(job),
       state: "queued",
       stopReason: null,
       pending: null,
@@ -6097,6 +6190,7 @@ export class AgentRunner {
       this.store.selectWorkspace(job.id, seq);
       if (restoreComp.isTeam) this.store.setPendingBotRestore(job.id, seq, restoreComp.botId ?? null, now);
       this.store.updateJob(job.id, {
+        ...staleMaxStepsScrub(job),
         ...(followUpAsk
           ? { ...startTurn(asker), ...access, ask: followUpAsk }
           : {
@@ -6314,7 +6408,7 @@ export class AgentRunner {
                 ? !this.isReady()
                   ? new AgentInterruption("provider_setup")
                   : modelInterruption(new Error(typeof settled?.detail === "string" ? settled.detail : "Model generation failed."))
-                : lastMsg?.stopReason === "length"
+                : lastMsg?.stopReason === "length" || activeTurn.outputCutFailed
                   ? new AgentInterruption("output")
                   : undefined));
     if (interruption) {
@@ -6324,13 +6418,14 @@ export class AgentRunner {
       throw interruption;
     }
 
-    const rawFinalText = lastMsg ? extractAssistantText(lastMsg) : "";
+    const entryText = lastMsg ? extractAssistantText(lastMsg) : "";
+    const rawFinalText = activeTurn.joinedFinalText ?? entryText;
     const postTurnJob = this.store.getJob(job.id) ?? job;
     const delivery = await this.delivery.plan(postTurnJob, conv.id, rawFinalText);
     if (this.isTurnStopped(activeTurn)) return;
     const { finalText, recheck } = delivery;
     let { verdict } = delivery;
-    const answer = reply && finalText === rawFinalText && finalText ? reply.ref : finalText;
+    const answer = reply && finalText === entryText && finalText ? reply.ref : finalText;
     if (!recheck && verdict.ok && finalText.trim() !== "") {
       this.store.transaction(() => {
         this.showAnswer(postTurnJob, reply, finalText);
@@ -6728,10 +6823,132 @@ export class AgentRunner {
             : item.prompt,
       );
     }
+    const admitInternalContinuation = async (content: string, tag: string) => {
+      delete activeTurn.receipt;
+      const liveJob = this.store.getJob(job.id) ?? latestJob;
+      const requestId = `auto:${job.id}:${liveJob.taskId ?? liveJob.submittedEventSeq}:${tag}`;
+      const admittedAuto = await conv.commit(async (tx) => {
+        const previous = await tx.submissionByRequest(conv.id, requestId);
+        if (previous) return previous;
+        return conv.admit(tx, {
+          type: "input",
+          content,
+          whenBusy: "followUp",
+          requestId,
+        });
+      }, ctx);
+      if (typeof admittedAuto === "number") inputs.add(admittedAuto);
+      else {
+        inputs.add(admittedAuto.id);
+        if (admittedAuto.type !== "write" && (admittedAuto.status === "done" || admittedAuto.status === "unanswered")) {
+          activeTurn.receipt = admittedAuto;
+        }
+      }
+    };
+
+    const settleWithAutoContinuation = async (
+      initial: Exclude<SettledSubmissionRecord, { type: "write" }> | undefined,
+      scopeTag: string,
+    ) => {
+      let current = initial;
+      let lengthRecoveries = 0;
+      let silentContinuations = 0;
+      delete activeTurn.cutReplyPrefix;
+      delete activeTurn.joinedFinalText;
+      delete activeTurn.outputCutFailed;
+
+      while (!this.isTurnStopped(activeTurn) && !activeTurn.parked.signal.aborted && this.active.get(job.id) === activeTurn) {
+        const liveJob = this.store.getJob(job.id) ?? latestJob;
+        const policy = this.evidencePolicy(liveJob);
+        if (
+          policy ||
+          current?.status !== "done" ||
+          this.lastJobInterruptions.has(job.id) ||
+          liveJob.state !== "running" ||
+          liveJob.pending ||
+          liveJob.question
+        ) {
+          break;
+        }
+        const maxStepsForTurn = resolveTurnStepCap(effectiveJobMaxSteps(liveJob), readLive(this.limits.maxSteps));
+        const turnStepsUsed = Math.max(0, liveJob.stepsUsed - liveJob.turnStartSteps);
+        const stepsExhausted = maxStepsForTurn !== undefined && maxStepsForTurn > 0 && turnStepsUsed >= maxStepsForTurn;
+        const jobTokenCap = readLive(this.limits.maxTokensPerJob);
+        const turnTokensUsed = Math.max(0, liveJob.tokensUsed - liveJob.turnStartTokens);
+        const tokensExhausted = jobTokenCap > 0 && turnTokensUsed >= jobTokenCap;
+
+        const reply = await this.replyAt(conv, current.answer);
+        const lastMsg = reply?.message;
+        if (!lastMsg || lastMsg.stopReason === "error" || lastMsg.stopReason === "aborted") {
+          break;
+        }
+
+        if (lastMsg.stopReason === "length") {
+          const chunkRaw = extractRawAssistantText(lastMsg);
+          activeTurn.cutReplyPrefix =
+            activeTurn.cutReplyPrefix !== undefined ? joinCutReply(activeTurn.cutReplyPrefix, chunkRaw, true) : chunkRaw;
+          if (stepsExhausted || tokensExhausted || lengthRecoveries >= MAX_SELF_RECOVERIES_PER_RUN) {
+            activeTurn.outputCutFailed = true;
+            delete activeTurn.cutReplyPrefix;
+            delete activeTurn.streamDraft;
+            break;
+          }
+          activeTurn.streamDraft = activeTurn.cutReplyPrefix;
+          this.store.notifyChange(job.id);
+          lengthRecoveries += 1;
+          await admitInternalContinuation(cutReplyAtLimitPrompt(activeTurn.cutReplyPrefix), `${scopeTag}:cut-${lengthRecoveries}`);
+          current = await receipt();
+          continue;
+        }
+
+        if (activeTurn.cutReplyPrefix !== undefined) {
+          const prevPrefix = activeTurn.cutReplyPrefix;
+          const chunkRaw = extractRawAssistantText(lastMsg);
+          const joined = joinCutReply(prevPrefix, chunkRaw, true);
+          const addedNewText =
+            joined.slice(prevPrefix.trimEnd().length).trim().length > 0 || (!prevPrefix.trim() && joined.trim().length > 0);
+          if (!addedNewText) {
+            if (!stepsExhausted && !tokensExhausted && lengthRecoveries < MAX_SELF_RECOVERIES_PER_RUN) {
+              activeTurn.streamDraft = prevPrefix;
+              lengthRecoveries += 1;
+              await admitInternalContinuation(cutReplyAtLimitPrompt(prevPrefix), `${scopeTag}:cut-${lengthRecoveries}`);
+              current = await receipt();
+              continue;
+            }
+            activeTurn.outputCutFailed = true;
+            delete activeTurn.cutReplyPrefix;
+            delete activeTurn.streamDraft;
+            break;
+          }
+          activeTurn.joinedFinalText = joined.trim();
+          delete activeTurn.cutReplyPrefix;
+          delete activeTurn.streamDraft;
+        }
+
+        const effectiveText = activeTurn.joinedFinalText ?? extractAssistantText(lastMsg);
+        if (effectiveText.trim() === "" && (activeTurn.toolResultsInTurn ?? 0) > 0) {
+          if (!stepsExhausted && !tokensExhausted && silentContinuations < MAX_SILENT_TOOL_CONTINUATIONS) {
+            const planned = await this.delivery.plan(liveJob, conv.id, "");
+            if (!planned.verdict.ok && !this.isTurnStopped(activeTurn)) {
+              silentContinuations += 1;
+              await admitInternalContinuation(SILENT_TOOL_CONTINUATION_PROMPT, `${scopeTag}:silent-${silentContinuations}`);
+              current = await receipt();
+              continue;
+            }
+          }
+        }
+        break;
+      }
+      return current;
+    };
+
     let settled = savedAnswer === undefined ? await receipt() : activeTurn.receipt;
     if (settled?.type === "continue" && settled.status === "unanswered" && settled.reason === "nothing_to_answer") {
       await submitInput(this.buildResumeContinuationPrompt(latestJob), admitted?.seq ?? item.promptSeq);
       settled = await receipt();
+    }
+    if (savedAnswer === undefined) {
+      settled = await settleWithAutoContinuation(settled, "main");
     }
     if (taskInputs?.bound && settled?.status !== "unanswered") {
       const refreshedJob = this.store.getJob(job.id) ?? latestJob;
@@ -6744,7 +6961,7 @@ export class AgentRunner {
         delete activeTurn.conv;
         inputs.clear();
         await submitInput(taskInputs.prompt(latestJob));
-        settled = await receipt();
+        settled = await settleWithAutoContinuation(await receipt(), "refresh");
         if (settled?.status !== "unanswered") await taskInputs.assertCurrent(this.store.getJob(job.id) ?? latestJob);
       }
     }
