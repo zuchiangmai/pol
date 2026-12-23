@@ -232,7 +232,9 @@ test("converts browser File objects including .srt/.vtt transcripts, .m4a audio,
   expect(pptxRes.ok).toBe(true);
   if (pptxRes.ok) {
     expect(pptxRes.attachment.mime).toBe("application/vnd.openxmlformats-officedocument.presentationml.presentation");
-    expect((pptxRes.attachment.base64 ?? "").length).toBeGreaterThan(2_500_000);
+    expect(pptxRes.attachment.base64).toBeUndefined();
+    expect(pptxRes.attachment.cid).toMatch(/^b[a-z2-7]+$/);
+    expect(pptxRes.attachment.size).toBe(2 * 1024 * 1024);
   }
 
   const hugeText = new File(["x".repeat(200_000)], "huge.txt", { type: "text/plain" });

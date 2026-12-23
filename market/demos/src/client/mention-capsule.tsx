@@ -8,10 +8,75 @@ import { DrawerIcon } from "./drawer-icon.tsx";
 import { botTitleOf, type DemosTranslator } from "./shared.ts";
 import "./mention-capsule.css";
 
+export interface MentionSkillInput {
+  readonly id?: string | undefined;
+  readonly slug?: string | undefined;
+  readonly name: string;
+  readonly summary?: string | undefined;
+}
+
+export interface NormalizedMentionSkill {
+  readonly id: string;
+  readonly name: string;
+  readonly summary: string;
+}
+
+const MAX_CACHED_SKILL_SCOPES_ITEMS = 32;
+const installedSkillsByScope = new Map<string, readonly NormalizedMentionSkill[]>();
+let latestSkillScope = "";
+
+export function normalizeMentionSkills(items: readonly MentionSkillInput[] | undefined): readonly NormalizedMentionSkill[] {
+  if (!items?.length) return [];
+  const seen = new Set<string>();
+  const out: NormalizedMentionSkill[] = [];
+  for (const raw of items) {
+    const name = raw.name.trim();
+    if (!name) continue;
+    const lower = name.toLocaleLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    const id = (raw.slug?.trim() || raw.id?.trim() || lower).slice(0, 80);
+    const summary = (raw.summary?.trim() ?? "").slice(0, 240);
+    out.push({ id, name, summary });
+  }
+  return out;
+}
+
+export function rememberInstalledMentionSkills(scope: string, items: readonly MentionSkillInput[]): readonly NormalizedMentionSkill[] {
+  const normalized = normalizeMentionSkills(items);
+  if (!scope) return normalized;
+  installedSkillsByScope.delete(scope);
+  installedSkillsByScope.set(scope, normalized);
+  latestSkillScope = scope;
+  while (installedSkillsByScope.size > MAX_CACHED_SKILL_SCOPES_ITEMS) {
+    const oldest = installedSkillsByScope.keys().next().value;
+    if (oldest === undefined) break;
+    installedSkillsByScope.delete(oldest);
+  }
+  return normalized;
+}
+
+export function peekInstalledMentionSkills(scope?: string): readonly NormalizedMentionSkill[] {
+  if (scope !== undefined) return installedSkillsByScope.get(scope) ?? [];
+  if (latestSkillScope && installedSkillsByScope.has(latestSkillScope)) {
+    return installedSkillsByScope.get(latestSkillScope) ?? [];
+  }
+  const merged: MentionSkillInput[] = [];
+  for (const list of installedSkillsByScope.values()) merged.push(...list);
+  return normalizeMentionSkills(merged);
+}
+
+export function clearInstalledMentionSkills(): void {
+  installedSkillsByScope.clear();
+  latestSkillScope = "";
+}
+
 type MentionEntity =
   | { readonly kind: "bot"; readonly id: string; readonly name: string; readonly bot: DemosBot }
+  | { readonly kind: "all"; readonly id: "all"; readonly name: string }
   | { readonly kind: "group"; readonly id: string; readonly name: string }
   | { readonly kind: "routine"; readonly id: string; readonly name: string }
+  | { readonly kind: "skill"; readonly id: string; readonly name: string }
   | {
       readonly kind: "app";
       readonly id: string;
@@ -32,7 +97,9 @@ export function buildMentionEntityMap({
   routines = [],
   plugins = [],
   shellApps = [],
+  skills,
   includeTelegram = false,
+  includeAll,
   t,
 }: {
   readonly bots?: readonly DemosBot[] | undefined;
@@ -40,7 +107,9 @@ export function buildMentionEntityMap({
   readonly routines?: readonly Pick<DemosRoutineItem, "id" | "name">[] | undefined;
   readonly plugins?: readonly PluginAppLike[] | undefined;
   readonly shellApps?: readonly ShellAppLike[] | undefined;
+  readonly skills?: readonly MentionSkillInput[] | undefined;
   readonly includeTelegram?: boolean | undefined;
+  readonly includeAll?: boolean | undefined;
   readonly t: DemosTranslator;
 }): MentionEntityMap {
   const byLowerName = new Map<string, MentionEntity>();
@@ -59,6 +128,10 @@ export function buildMentionEntityMap({
     if (bot.name.trim() && bot.name.trim() !== botTitleOf(bot, t)) {
       register({ kind: "bot", id: bot.id, name: bot.name.trim(), bot });
     }
+  }
+
+  if (includeAll ?? bots.some((b) => !b.restored)) {
+    register({ kind: "all", id: "all", name: "all" });
   }
 
   for (const group of groups) {
@@ -91,6 +164,11 @@ export function buildMentionEntityMap({
     });
   }
 
+  const resolvedSkills = skills !== undefined ? normalizeMentionSkills(skills) : peekInstalledMentionSkills();
+  for (const skill of resolvedSkills) {
+    register({ kind: "skill", id: skill.id, name: skill.name });
+  }
+
   for (const routine of routines) {
     register({ kind: "routine", id: routine.id, name: routine.name });
   }
@@ -108,7 +186,7 @@ function MentionCapsule({ entity, label }: { readonly entity: MentionEntity; rea
         ) : entity.kind === "app" ? (
           <AppBadge app={entity.id} icon={entity.icon} color={entity.color} size="xs" />
         ) : (
-          <DrawerIcon icon={entity.kind === "group" ? "group" : "routine"} />
+          <DrawerIcon icon={entity.kind === "group" || entity.kind === "all" ? "group" : entity.kind === "skill" ? "skill" : "routine"} />
         )}
       </span>
       <span className="dm-mention-pill-name" dir="auto">

@@ -20,12 +20,21 @@ import { agentToneOf, type DemosAttachment, type DemosSnapshot, type DemosTaskDe
 import { recoveryFor } from "../recovery.ts";
 import { eventDraftRequest, privateWritingChat, writingRequest, writingSelection } from "../writing-skill.ts";
 import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
-import { AttachmentThumbnail, bytesToBase64, FILE_INPUT_ACCEPT, type useAttachmentInput } from "./attachment-input.tsx";
+import {
+  AttachmentThumbnail,
+  FILE_INPUT_ACCEPT,
+  prepareWireAttachments,
+  releaseStagedAttachment,
+  releaseStagedAttachments,
+  stageBytesAttachment,
+  type useAttachmentInput,
+} from "./attachment-input.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
 import { EventPicker, type HomeContext } from "./event-home.tsx";
+import type { MentionSkillInput } from "./mention-capsule.tsx";
 import { useMentionConnections } from "./mention-connections.tsx";
-import { chatMentions, useMentions } from "./mentions.tsx";
+import { chatMentions, useInstalledMentionSkills, useMentions } from "./mentions.tsx";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner, outgoingDraft } from "./store.ts";
 
@@ -46,6 +55,7 @@ interface HomeComposerProps {
   readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly snap: DemosSnapshot;
   readonly shellApps?: readonly ShellAppLike[] | undefined;
+  readonly skills?: readonly MentionSkillInput[] | undefined;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
   readonly skipQuestion: boolean;
@@ -80,6 +90,7 @@ export function HomeComposer({
   rows,
   snap,
   shellApps,
+  skills,
   activeForCurrentBot,
   ui,
   skipQuestion,
@@ -130,11 +141,46 @@ export function HomeComposer({
   }, [fromGardenSeat]);
   useEffect(() => {
     if (ui.draftRef) {
-      setGarden(undefined);
+      setGarden((prev) => {
+        if (prev) releaseStagedAttachments(prev.attachments);
+        return undefined;
+      });
       setGardenPrompt(false);
       setVisaOpen(false);
     }
   }, [ui.draftRef]);
+  const clearGarden = () => {
+    setGarden((prev) => {
+      if (prev) releaseStagedAttachments(prev.attachments);
+      return undefined;
+    });
+  };
+  const gardenAttachmentsRef = useRef<readonly DemosAttachment[]>([]);
+  gardenAttachmentsRef.current = garden?.attachments ?? [];
+  const inFlightCidsRef = useRef(new Set<string>());
+  const prevAttachmentCidsRef = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const currentCids = ui.attachments.flatMap((att) => (att.cid ? [att.cid] : []));
+    const remaining = new Map<string, number>();
+    for (const cid of currentCids) remaining.set(cid, (remaining.get(cid) ?? 0) + 1);
+    for (const cid of prevAttachmentCidsRef.current) {
+      const count = remaining.get(cid) ?? 0;
+      if (count > 0) {
+        remaining.set(cid, count - 1);
+      } else if (!inFlightCidsRef.current.has(cid)) {
+        releaseStagedAttachment(cid);
+      }
+    }
+    prevAttachmentCidsRef.current = currentCids;
+  }, [ui.attachments]);
+  useEffect(
+    () => () => {
+      if (gardenAttachmentsRef.current.length > 0) {
+        releaseStagedAttachments(gardenAttachmentsRef.current);
+      }
+    },
+    [],
+  );
   const draftRef =
     !garden && snap.mode === "agent" && activeForCurrentBot?.bot === botId && !quote && !ui.includeLocalContext ? ui.draftRef : null;
   const selected = draftRef
@@ -155,7 +201,9 @@ export function HomeComposer({
   const toolsDisabled = readingGarden || snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled;
-  const items = () => chatMentions(snap, t, Boolean(groupChat && openGroup), Boolean(onTelegram), shellApps);
+  const mentionQueryActive = ui.draft.includes("@") || ui.draft.includes("＠");
+  const installedSkills = useInstalledMentionSkills(snap, mentionQueryActive, skills);
+  const items = () => chatMentions(snap, t, Boolean(groupChat && openGroup), Boolean(onTelegram), shellApps, installedSkills);
   const bindings = ui.bindings ?? [];
   const connections = useMentionConnections({
     snap,
@@ -167,7 +215,13 @@ export function HomeComposer({
     onTelegram,
     open: () => uiActions.setConnectorsOpen(true),
   });
-  const bots = [...new Set(bindings.filter((b) => b.kind === "bot").map((b) => b.id))];
+  const hasAllMention = bindings.some((b) => b.kind === "all");
+  const explicitBots = [...new Set(bindings.filter((b) => b.kind === "bot").map((b) => b.id))];
+  const allPeerBots = hasAllMention
+    ? snap.bots.filter((b) => b.scope === "self" && b.id !== botId && !b.restored && !b.pending).map((b) => b.id)
+    : [];
+  const bots = [...new Set([...explicitBots, ...allPeerBots])].slice(0, 3);
+  const selectedSkills = [...new Set(bindings.filter((b) => b.kind === "skill").map((b) => b.id))];
   const selectedApps = [...new Set(bindings.filter((b) => b.kind === "app").map((b) => b.id))];
   const delegation = {
     ...(bots.length ? { collaborators: bots } : {}),
@@ -239,9 +293,17 @@ export function HomeComposer({
       const { draft } = result.data;
       const cleanHandle =
         draft.handle?.trim() || (targetSeat.startsWith("@") ? targetSeat.replace(/^@+/, "").toLowerCase() : undefined) || undefined;
-      const attachments = gardenAttachments(draft.files.map((f) => ({ path: f.path, mime: f.type, base64: bytesToBase64(f.bytes) })));
+      const attachments = gardenAttachments(
+        draft.files.map((f) => {
+          const staged = stageBytesAttachment({ name: f.path, mime: f.type, bytes: f.bytes });
+          return { path: f.path, mime: staged.mime, ...(staged.cid ? { cid: staged.cid } : {}) };
+        }),
+      );
       uiActions.removeDraftReference();
-      setGarden({ rev: draft.rev, ...(cleanHandle ? { handle: cleanHandle } : {}), attachments });
+      setGarden((prev) => {
+        if (prev) releaseStagedAttachments(prev.attachments);
+        return { rev: draft.rev, ...(cleanHandle ? { handle: cleanHandle } : {}), attachments };
+      });
       onAttachVisa?.(cleanHandle);
       setVisaOpen(false);
       setGardenPrompt(false);
@@ -279,11 +341,13 @@ export function HomeComposer({
     }
     const files = garden ? [...garden.attachments, ...ui.attachments] : ui.attachments;
     if (files.some((file) => blockTelegramToken(file.name) || blockTelegramToken(file.text ?? ""))) return;
-    const attachments = files.length > 0 ? { attachments: files } : {};
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
     const field = textareaRef.current;
     const stillHere = () => field?.isConnected && textareaRef.current === field;
     const sentDraft = outgoingDraft(ui, owner);
+    const inFlightCids = ui.attachments.flatMap((att) => (att.cid ? [att.cid] : []));
+    for (const cid of inFlightCids) inFlightCidsRef.current.add(cid);
+    let releaseSentFiles = false;
     sending.current = true;
     try {
       if (bindings.length) {
@@ -318,9 +382,15 @@ export function HomeComposer({
           return;
         }
         if (selectedApps.length && (route || selectedApps.length > 32 || answerQuestion || isPendingToolApproval)) return invalid();
-        if (!route && bots.length && (bots.length > 3 || answerQuestion || isPendingToolApproval)) return invalid();
+        if (
+          !route &&
+          (explicitBots.length > 3 ||
+            ((bots.length || hasAllMention || selectedSkills.length) && (answerQuestion || isPendingToolApproval)))
+        )
+          return invalid();
         if (route) {
           if (
+            selectedSkills.length ||
             quote ||
             event ||
             garden ||
@@ -334,8 +404,9 @@ export function HomeComposer({
           const body = withoutMention(ui.draft, route);
           if (route.kind === "group" && groupChat && openGroup) {
             const room = snap.groups?.find((g) => g.id === route.id);
-            const target = bots.length > 1 ? bots : bots[0];
-            if (!room || bots.some((id) => !room.members.some((m) => m.bot === id)) || (body && room.status === "working"))
+            const roomTargets = hasAllMention && room ? room.members.map((m) => m.bot) : explicitBots;
+            const target = roomTargets.length > 1 ? roomTargets : roomTargets[0];
+            if (!room || explicitBots.some((id) => !room.members.some((m) => m.bot === id)) || (body && room.status === "working"))
               return invalid();
             if (body) {
               const ok = await groupChat({ type: "send", id: room.id, text: body, ...(target ? { target } : {}) }).catch(() => undefined);
@@ -496,6 +567,8 @@ export function HomeComposer({
         }
       }
 
+      const wireFiles = files.length > 0 ? await prepareWireAttachments(files) : [];
+      const attachments = wireFiles.length > 0 ? { attachments: wireFiles } : {};
       const res = continuing
         ? await steer({
             job: activeForCurrentBot.job,
@@ -519,11 +592,22 @@ export function HomeComposer({
         if (res.error.code !== "outcome_unknown") {
           uiActions.restoreDraft(owner, sentDraft);
           toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
-        } else if (garden) {
-          setGarden(undefined);
+        } else {
+          releaseSentFiles = true;
+          if (garden) clearGarden();
         }
-      } else if (garden) setGarden(undefined);
+      } else {
+        releaseSentFiles = true;
+        if (garden) clearGarden();
+      }
     } finally {
+      for (const cid of inFlightCids) {
+        inFlightCidsRef.current.delete(cid);
+        if (releaseSentFiles) releaseStagedAttachment(cid);
+      }
+      if (releaseSentFiles) {
+        prevAttachmentCidsRef.current = prevAttachmentCidsRef.current.filter((cid) => !inFlightCids.includes(cid));
+      }
       sending.current = false;
     }
   };
@@ -894,7 +978,7 @@ export function HomeComposer({
               ? t("Garden · @{handle}", { handle: garden.handle })
               : t("Garden draft · {version}", { version: String(garden.rev) })}
           </blockquote>
-          <button type="button" className="dm-file-rm" aria-label={t("Remove Draft Reference")} onClick={() => setGarden(undefined)}>
+          <button type="button" className="dm-file-rm" aria-label={t("Remove Draft Reference")} onClick={clearGarden}>
             ×
           </button>
         </div>
