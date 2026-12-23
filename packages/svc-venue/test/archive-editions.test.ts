@@ -341,6 +341,63 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     expect(french.at(-1)?.body.title).toBe("[fr] The original");
   });
 
+  test("converts scripts first, then repairs wrong-language editions, then fills missing ones", async () => {
+    let waiting = true;
+    const calls: { readonly lang: string; readonly text: string }[] = [];
+    let convertedAtFirstCall: string | undefined;
+    const h = await setupHarness({
+      translateCalls: [],
+      strayLang: () => (waiting ? "de" : undefined),
+      onTranslate: (segs, lang) => {
+        const text = segs[0]?.text ?? "";
+        if (waiting) {
+          if (text === "Older article") throw new Error("model down");
+          return;
+        }
+        if (calls.length === 0) convertedAtFirstCall = titleOf("script", "zh-Hans");
+        calls.push({ lang, text });
+      },
+    });
+    const titleOf = (work: string, lang: string) => {
+      const found = h.listCityRecords(DeckArticles.type).find((r) => r.body.work === work && r.body.lang === lang);
+      return found ? String(found.body.title) : undefined;
+    };
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const publish = async (work: string, lang: string, title: string) => {
+      const bytes = utf8(
+        JSON.stringify({ lang, title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      const body = { kind: "recap", work, title, lang, file: blob.cid.toString(), size: bytes.byteLength, blob: blob.ref };
+      await h.deliver(h.coordinator, DeckArticles.type, `${work}:${lang}`, body);
+      await blob.upload();
+      return body;
+    };
+    await publish("older", "en", "Older article");
+    await publish("newer", "en", "Newer article");
+    await publish("script", "zh-Hant", "講座的劑量說明");
+    const revised = await publish("draft", "zh-Hant", "講座的組織深度說明");
+    await settle();
+    expect(titleOf("older", "de")).toBeUndefined();
+    expect(titleOf("newer", "de")).toBe("模型把原文照抄了回来");
+    expect(titleOf("script", "zh-Hans")).toBe("讲座的剂量说明");
+
+    waiting = false;
+    await h.deliver(h.coordinator, DeckArticles.type, "script:zh-Hant", { ...revised, work: "script" });
+    await settle();
+    expect(convertedAtFirstCall).toBe("讲座的组织深度说明");
+    const firstFill = calls.findIndex((call) => call.lang !== "de");
+    expect(calls.slice(0, firstFill).map((call) => call.text)).toContain("Newer article");
+    expect(calls.slice(firstFill).map((call) => call.text)).toContain("Older article");
+    expect(calls.findIndex((call) => call.text === "Older article")).toBeGreaterThanOrEqual(firstFill);
+    expect(titleOf("newer", "de")).toBe("[de] Newer article");
+    expect(titleOf("older", "de")).toBe("[de] Older article");
+  });
+
   test("translates waiting articles before waiting captions in the same pass", async () => {
     let modelDown = true;
     const texts: string[] = [];

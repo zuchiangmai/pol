@@ -737,6 +737,7 @@ async function reconcilePublicTakes(
   );
 }
 
+const RECAP_RANK = { convert: 0, repair: 1, fill: 2 };
 const RECAP_HEADING_MAX = 200;
 const RECAP_PARA_MAX = 4000;
 const RECAP_ALT_MAX = 1000;
@@ -998,6 +999,7 @@ async function reconcilePublicRecaps(
     });
   }
 
+  const queue: { readonly rank: number; readonly build: () => Promise<void> }[] = [];
   for (const {
     workKey,
     group,
@@ -1107,102 +1109,114 @@ async function reconcilePublicRecaps(
     const deckId32 = deckRef ? sha256Hex(deckRef).slice(0, 32) : "";
     const cityBaseKey = workKey.startsWith(`article:${cityDid}~`) ? workKey.slice(`article:${cityDid}~`.length) : "";
 
+    let hansRank: number | undefined;
     for (const targetLang of targetLangs) {
       if (targetLang === sourceLang) continue;
       const existing = editions.get(targetLang);
       if (existing && !existing.byCity) continue;
       const current = store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash;
-      if (existing && current && !editionStrays(existing.manuscript, targetLang)) continue;
+      const stray = existing !== undefined && editionStrays(existing.manuscript, targetLang);
+      if (existing && current && !stray) continue;
 
-      let built: Manuscript | undefined;
-      if (targetLang === "zh-Hant") {
-        if (!zhHansManuscript) zhHansManuscript = await translateManuscript("zh-Hans");
-        if (!zhHansManuscript) continue;
-        built = cleanManuscript(manuscriptToTraditionalChinese(zhHansManuscript));
-      } else if (targetLang === "zh-Hans" && sourceLang === "zh-Hant") {
-        built = cleanManuscript(manuscriptToSimplifiedChinese(sourceManuscript));
-        zhHansManuscript = built;
-      } else {
-        built = await translateManuscript(targetLang);
-        if (targetLang === "zh-Hans" && built) zhHansManuscript = built;
-      }
-      if (!built) continue;
+      let rank = stray ? RECAP_RANK.repair : RECAP_RANK.fill;
+      if (targetLang === "zh-Hans" && sourceLang === "zh-Hant") rank = RECAP_RANK.convert;
+      if (targetLang === "zh-Hant" && (hansRank !== undefined || zhHansManuscript)) rank = hansRank ?? RECAP_RANK.convert;
+      if (targetLang === "zh-Hans") hansRank = rank;
 
-      const nowMs = opts.now();
-      const bytes = utf8(JSON.stringify({ lang: targetLang, ...built }));
-      const cid = made.put(bytes, nowMs);
-      const cidStr = cid.toString();
-      if (current && existing?.record.body.file === cidStr) continue;
+      const build = async () => {
+        let built: Manuscript | undefined;
+        if (targetLang === "zh-Hant") {
+          if (!zhHansManuscript) zhHansManuscript = await translateManuscript("zh-Hans");
+          if (!zhHansManuscript) return;
+          built = cleanManuscript(manuscriptToTraditionalChinese(zhHansManuscript));
+        } else if (targetLang === "zh-Hans" && sourceLang === "zh-Hant") {
+          built = cleanManuscript(manuscriptToSimplifiedChinese(sourceManuscript));
+          zhHansManuscript = built;
+        } else {
+          built = await translateManuscript(targetLang);
+          if (targetLang === "zh-Hans" && built) zhHansManuscript = built;
+        }
+        if (!built) return;
 
-      const artKey =
-        deckRef && !workName ? `${deckId32}-${targetLang}` : cityBaseKey ? `${cityBaseKey}:${targetLang}` : `${workId32}:${targetLang}`;
-      const standalone = Boolean(workName) || !deckRef;
+        const nowMs = opts.now();
+        const bytes = utf8(JSON.stringify({ lang: targetLang, ...built }));
+        const cid = made.put(bytes, nowMs);
+        const cidStr = cid.toString();
+        if (current && existing?.record.body.file === cidStr) return;
 
-      let slidesVal: ValueMap | undefined;
-      if (standalone && metaSlides) {
-        try {
-          const sCid = Cid.parse(metaSlides.cid);
-          slidesVal = {
-            cid: metaSlides.cid,
-            type: metaSlides.type,
-            size: metaSlides.size,
-            ...(metaSlides.name ? { name: metaSlides.name } : {}),
-            blob: makeBlobRef(sCid, metaSlides.type, metaSlides.size),
-          };
-        } catch {}
-      }
+        const artKey =
+          deckRef && !workName ? `${deckId32}-${targetLang}` : cityBaseKey ? `${cityBaseKey}:${targetLang}` : `${workId32}:${targetLang}`;
+        const standalone = Boolean(workName) || !deckRef;
 
-      let coverVal: ValueMap | undefined;
-      if (standalone && metaCover) {
-        try {
-          const cCid = Cid.parse(metaCover.cid);
-          coverVal = {
-            cid: metaCover.cid,
-            type: metaCover.type,
-            size: metaCover.size,
-            w: metaCover.w,
-            h: metaCover.h,
-            blob: makeBlobRef(cCid, metaCover.type, metaCover.size),
-          };
-        } catch {}
-      }
+        let slidesVal: ValueMap | undefined;
+        if (standalone && metaSlides) {
+          try {
+            const sCid = Cid.parse(metaSlides.cid);
+            slidesVal = {
+              cid: metaSlides.cid,
+              type: metaSlides.type,
+              size: metaSlides.size,
+              ...(metaSlides.name ? { name: metaSlides.name } : {}),
+              blob: makeBlobRef(sCid, metaSlides.type, metaSlides.size),
+            };
+          } catch {}
+        }
 
-      const creatorVal = creatorListToValue(baseCredits.creator);
-      const contributorVal = creatorListToValue(baseCredits.contributor);
-      const roles: string[] = [];
-      const converted = targetLang === "zh-Hant" || (targetLang === "zh-Hans" && sourceLang === "zh-Hant");
-      if (!converted || (!sourceLang.startsWith("zh") && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
-      if (converted) roles.push("Script conversion");
-      const artBody: ValueMap = {
-        ...(deckRef ? { deck: deckRef } : {}),
-        ...(standalone ? { kind: "recap" } : {}),
-        ...(workName ? { work: workName } : {}),
-        ...(standalone && (built.title || sourceEntry.record.body.title)
-          ? { title: (built.title ?? sourceEntry.record.body.title ?? "Recap").slice(0, 300) }
-          : {}),
-        ...(standalone && (built.lead || sourceEntry.record.body.about)
-          ? { about: (built.lead ?? sourceEntry.record.body.about ?? "").slice(0, 1000) }
-          : {}),
-        ...(standalone && eventRef ? { event: eventRef } : {}),
-        ...(standalone && metaFrom ? { from: [...metaFrom] } : {}),
-        ...(slidesVal ? { slides: slidesVal } : {}),
-        ...(standalone && metaPages !== undefined ? { pages: metaPages } : {}),
-        ...(coverVal ? { cover: coverVal } : {}),
-        ...(creatorVal ? { creator: creatorVal } : {}),
-        ...(contributorVal ? { contributor: contributorVal } : {}),
-        ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
-        agent: roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: cityDid } })),
-        lang: targetLang,
-        file: cidStr,
-        size: bytes.byteLength,
-        blob: makeBlobRef(cid, TAPE_FILE_TYPE, bytes.byteLength),
+        let coverVal: ValueMap | undefined;
+        if (standalone && metaCover) {
+          try {
+            const cCid = Cid.parse(metaCover.cid);
+            coverVal = {
+              cid: metaCover.cid,
+              type: metaCover.type,
+              size: metaCover.size,
+              w: metaCover.w,
+              h: metaCover.h,
+              blob: makeBlobRef(cCid, metaCover.type, metaCover.size),
+            };
+          } catch {}
+        }
+
+        const creatorVal = creatorListToValue(baseCredits.creator);
+        const contributorVal = creatorListToValue(baseCredits.contributor);
+        const roles: string[] = [];
+        const converted = targetLang === "zh-Hant" || (targetLang === "zh-Hans" && sourceLang === "zh-Hant");
+        if (!converted || (!sourceLang.startsWith("zh") && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
+        if (converted) roles.push("Script conversion");
+        const artBody: ValueMap = {
+          ...(deckRef ? { deck: deckRef } : {}),
+          ...(standalone ? { kind: "recap" } : {}),
+          ...(workName ? { work: workName } : {}),
+          ...(standalone && (built.title || sourceEntry.record.body.title)
+            ? { title: (built.title ?? sourceEntry.record.body.title ?? "Recap").slice(0, 300) }
+            : {}),
+          ...(standalone && (built.lead || sourceEntry.record.body.about)
+            ? { about: (built.lead ?? sourceEntry.record.body.about ?? "").slice(0, 1000) }
+            : {}),
+          ...(standalone && eventRef ? { event: eventRef } : {}),
+          ...(standalone && metaFrom ? { from: [...metaFrom] } : {}),
+          ...(slidesVal ? { slides: slidesVal } : {}),
+          ...(standalone && metaPages !== undefined ? { pages: metaPages } : {}),
+          ...(coverVal ? { cover: coverVal } : {}),
+          ...(creatorVal ? { creator: creatorVal } : {}),
+          ...(contributorVal ? { contributor: contributorVal } : {}),
+          ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
+          agent: roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: cityDid } })),
+          lang: targetLang,
+          file: cidStr,
+          size: bytes.byteLength,
+          blob: makeBlobRef(cid, TAPE_FILE_TYPE, bytes.byteLength),
+        };
+
+        if (!DeckArticles.fits(artBody)) return;
+        await opts.putCityRecord(DeckArticles.type, artKey, artBody);
+        store.saveArchiveEdition(`recap:${workKey}`, targetLang, sourceHash, cidStr, nowMs);
       };
-
-      if (!DeckArticles.fits(artBody)) continue;
-      await opts.putCityRecord(DeckArticles.type, artKey, artBody);
-      store.saveArchiveEdition(`recap:${workKey}`, targetLang, sourceHash, cidStr, nowMs);
+      queue.push({ rank, build });
     }
   }
+  queue.sort((a, b) => a.rank - b.rank);
+  for (const { build } of queue) await build();
 }
 
 export function publicSlides(
