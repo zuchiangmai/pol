@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { parseGateArgs, runBuiltinGate } from "./verify-static.ts";
 
 test("parseGateArgs extracts npm script names while preserving bare gate names", () => {
@@ -34,3 +34,22 @@ test("the typecheck reports a global that a declaration file no longer has, on e
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("two runs on one machine start the typecheck and the lint one after the other", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-static-turn-"));
+  const log = join(dir, "log");
+  vi.stubEnv("CI", "");
+  vi.stubEnv("TMPDIR", dir);
+  try {
+    mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
+    for (const bin of ["tsc", "biome"]) {
+      writeFileSync(join(dir, "node_modules/.bin", bin), `#!/bin/sh\necho start >> "${log}"\nsleep 0.3\necho end >> "${log}"\n`, { mode: 0o755 });
+    }
+    const results = await Promise.all(["typecheck", "check", "typecheck", "check"].map((gate) => runBuiltinGate(dir, gate)));
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(["start", "end", "start", "end", "start", "end", "start", "end"]);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
