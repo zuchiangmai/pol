@@ -193,6 +193,167 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
   expect(JSON.parse(String(dispatched[0]?.collaborators))).toMatchObject([{ id: "reviewer", name: "Reviewer" }]);
 });
 
+test("Continue Together preserves existing unsent composer draft text, shifts existing @ mention bindings cleanly, and avoids duplicating @Peer on repeat clicks", async () => {
+  await applyLanguages(["en"]);
+  const dispatched: ValueMap[] = [];
+  const parentJob = "job-peer-preserve-draft";
+
+  const parentEvents = [
+    ev(1, "user", { inChat: true, text: "Coordinate terminology and dates with Reviewer." }),
+    ev(2, "tool_call", {
+      callId: "m1",
+      tool: "pol_assistant_mail",
+      input: { action: "draft", kind: "ask", bot: "reviewer", text: "Confirm the Friday workshop time." },
+    }),
+    ev(3, "tool_result", {
+      callId: "m1",
+      tool: "pol_assistant_mail",
+      result: { id: "mail-1", bot: "reviewer", state: "replied", reply: "Friday workshop starts at 14:00." },
+    }),
+    ev(4, "done", { verified: true, text: "Workshop schedule verified." }),
+  ];
+
+  const device = start(demos, {
+    me: ME,
+    city: CITY,
+    roles: ["coordinator"],
+    services: {
+      agent: async (call, input): Promise<ValueMap> => {
+        if (call === "state") return { key: "ok" };
+        if (call === "mail-list") return { items: [] };
+        if (call === "get" && input.job === parentJob) {
+          return {
+            job: parentJob,
+            bot: "pol",
+            owner: ME,
+            role: "general",
+            state: "done",
+            steps: 2,
+            tokens: 30,
+            text: "Workshop schedule verified.",
+            events: parentEvents,
+          };
+        }
+        if (call === "say" || call === "start") {
+          dispatched.push({ call, ...input });
+          return { job: parentJob, bot: "pol", owner: ME, role: "general", state: "done", steps: 3, tokens: 40, events: parentEvents };
+        }
+        return { jobs: [], bots: [], memories: [], routines: [] };
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
+  await model.commands.saveBot.run({ id: "writer", name: "Writer" });
+  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.open.run({ job: parentJob });
+  await device.settle();
+
+  const root = new Context();
+  onTestFinished(async () => {
+    await root.fiber.dispose();
+    device.dispose();
+  });
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
+  const frame = await framed(root);
+  root.layout.page({ key: "demos", exact: ["/demos"], prefixes: ["/demos/"], title: () => undefined });
+  await root.use(client);
+  await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.demos", model) }, "demos"));
+  await vi.waitFor(() => expect(hasMainEntry(root, "demos")).toBe(true));
+  root.layout.go("/demos");
+
+  const { box } = frame;
+  const composer = await vi.waitFor(() => {
+    const el = box.querySelector<HTMLTextAreaElement>("textarea.dm-capsule-input");
+    if (!el) throw new Error("Missing composer textarea");
+    return el;
+  });
+
+  const typeInComposer = (value: string, caret = value.length): void => {
+    composer.focus();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(composer, value);
+    composer.setSelectionRange(caret, caret);
+    flushSync(() => {
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  typeInComposer("@Wri");
+  const writerOption = await vi.waitFor(() => {
+    const btn = box.querySelector<HTMLButtonElement>('[data-mention="bot:writer"]');
+    if (!btn) throw new Error("Missing @Writer mention option");
+    return btn;
+  });
+  flushSync(() => writerOption.click());
+  expect(composer.value).toBe("@Writer ");
+
+  typeInComposer("@Writer Also check appendix B.");
+  expect(Array.from(box.querySelectorAll(".dm-mention-mirror mark")).map((m) => m.textContent)).toEqual(["@Writer"]);
+
+  const trigger = await vi.waitFor(() => {
+    const btn = box.querySelector<HTMLButtonElement>("button.dm-participant");
+    if (!btn) throw new Error("Missing peer participant button");
+    return btn;
+  });
+  trigger.click();
+
+  const clickContinueTogether = async (): Promise<void> => {
+    const sheet = await vi.waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-exchange-sheet='reviewer']");
+      if (!el) throw new Error("Missing peer exchange sheet");
+      return el;
+    });
+    const continueBtn = sheet.querySelector<HTMLButtonElement>("[data-continue-together='reviewer']");
+    if (!continueBtn) throw new Error("Missing Continue Together button");
+    continueBtn.click();
+    await vi.waitFor(() => expect(document.querySelector("[data-exchange-sheet='reviewer']")).toBeNull());
+  };
+
+  await clickContinueTogether();
+
+  expect(composer.value).toBe("@Reviewer (Friday workshop starts at 14:00.) @Writer Also check appendix B.");
+  expect(Array.from(box.querySelectorAll(".dm-mention-mirror mark")).map((m) => m.textContent)).toEqual(["@Reviewer", "@Writer"]);
+
+  trigger.click();
+  await clickContinueTogether();
+  expect(composer.value).toBe("@Reviewer (Friday workshop starts at 14:00.) @Writer Also check appendix B.");
+  expect(Array.from(box.querySelectorAll(".dm-mention-mirror mark")).map((m) => m.textContent)).toEqual(["@Reviewer", "@Writer"]);
+
+  box.querySelector<HTMLFormElement>("form.dm-composer-wrap")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(dispatched.length).toBeGreaterThanOrEqual(1));
+  expect(dispatched[0]?.text).toBe("@Reviewer (Friday workshop starts at 14:00.) @Writer Also check appendix B.");
+  expect(JSON.parse(String(dispatched[0]?.collaborators))).toMatchObject([
+    { id: "reviewer", name: "Reviewer" },
+    { id: "writer", name: "Writer" },
+  ]);
+
+  await vi.waitFor(() => expect(composer.value).toBe(""));
+  typeInComposer("@Rev");
+  const reviewerOption = await vi.waitFor(() => {
+    const btn = box.querySelector<HTMLButtonElement>('[data-mention="bot:reviewer"]');
+    if (!btn) throw new Error("Missing @Reviewer mention option");
+    return btn;
+  });
+  flushSync(() => reviewerOption.click());
+  typeInComposer("@Reviewer @Wri");
+  const writerOption2 = await vi.waitFor(() => {
+    const btn = box.querySelector<HTMLButtonElement>('[data-mention="bot:writer"]');
+    if (!btn) throw new Error("Missing @Writer mention option");
+    return btn;
+  });
+  flushSync(() => writerOption2.click());
+  typeInComposer("@Reviewer @Writer Check room 204.");
+  expect(Array.from(box.querySelectorAll(".dm-mention-mirror mark")).map((m) => m.textContent)).toEqual(["@Reviewer", "@Writer"]);
+
+  trigger.click();
+  await clickContinueTogether();
+  expect(composer.value).toBe("@Reviewer (Friday workshop starts at 14:00.) @Writer Check room 204.");
+  expect(Array.from(box.querySelectorAll(".dm-mention-mirror mark")).map((m) => m.textContent)).toEqual(["@Reviewer", "@Writer"]);
+});
+
 test("multi-round subagents exchanges fold into readTurns and optimistic mid-turn steer shows Queued before committing as Steered", async () => {
   await applyLanguages(["en"]);
   let releaseSay: (() => void) | undefined;

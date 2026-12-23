@@ -19,6 +19,7 @@ import { resumeAgentInput } from "../agent-events.ts";
 import { appAccess, delegatedJobs, editorialEvent, pendingInputs, projectChat } from "../chat.ts";
 import type { ApprovalScope } from "../commands.ts";
 import { isGardenSite } from "../garden.ts";
+import { type Binding, endsName, mentionStart } from "../mention-bindings.ts";
 import {
   type AdoptTarget,
   agentToneOf,
@@ -88,6 +89,109 @@ import { useTurnTiming } from "./turn-timing.ts";
 import { useRecentStep, WorkLogView, WorkSteps } from "./work-log.tsx";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
+
+function isValidDraftBinding(text: string, item: Binding): boolean {
+  return (
+    item.start >= 0 &&
+    item.end <= text.length &&
+    text.slice(item.start, item.end) === `@${item.name}` &&
+    mentionStart(text.slice(0, item.start)) &&
+    endsName(item.name, text.slice(item.end))
+  );
+}
+
+function shiftBindingsForEdit(
+  nextText: string,
+  bindings: readonly Binding[],
+  replaceStart: number,
+  replaceEnd: number,
+  insertedLength: number,
+): Binding[] {
+  const delta = insertedLength - (replaceEnd - replaceStart);
+  return bindings.flatMap((item) => {
+    if (item.start < replaceEnd && item.end > replaceStart) return [];
+    const shift = item.start >= replaceEnd ? delta : 0;
+    const shifted = { ...item, start: item.start + shift, end: item.end + shift };
+    return isValidDraftBinding(nextText, shifted) ? [shifted] : [];
+  });
+}
+
+function mergeContinueTogetherDraft(input: {
+  readonly existingDraft: string;
+  readonly existingBindings: readonly Binding[] | undefined;
+  readonly peerId: string;
+  readonly peerName: string;
+  readonly summary: string;
+  readonly canBind: boolean;
+}): { readonly draft: string; readonly bindings: Binding[] } {
+  const { existingDraft, peerId, peerName, summary, canBind } = input;
+  const prefix = `@${peerName} `;
+  const seedText = summary ? `${prefix}(${summary}) ` : prefix;
+  const leading = /^\s+/.exec(existingDraft)?.[0].length ?? 0;
+  const rest = existingDraft.slice(leading);
+  if (!rest) {
+    return {
+      draft: seedText,
+      bindings: canBind ? [{ kind: "bot", id: peerId, name: peerName, start: 0, end: 1 + peerName.length }] : [],
+    };
+  }
+
+  const validExisting = (input.existingBindings ?? [])
+    .filter((item) => isValidDraftBinding(existingDraft, item))
+    .sort((a, b) => a.start - b.start);
+  const hasPeerBinding = validExisting.some((item) => item.kind === "bot" && item.id === peerId);
+  const peerTokenEnd = leading + 1 + peerName.length;
+  const overlapsLeadingToken = validExisting.some((item) => item.start < peerTokenEnd && item.end > leading);
+  const startsWithPeer =
+    rest.startsWith(`@${peerName}`) &&
+    endsName(peerName, rest.slice(1 + peerName.length)) &&
+    (hasPeerBinding
+      ? validExisting.some((item) => item.kind === "bot" && item.id === peerId && item.start === leading)
+      : !overlapsLeadingToken);
+  const hasSummary = !summary || existingDraft.includes(`(${summary})`);
+
+  if (hasPeerBinding || startsWithPeer) {
+    const withLeadingPeerBinding = (draft: string, bindings: Binding[], peerStart: number): Binding[] => {
+      if (!canBind || bindings.some((item) => item.kind === "bot" && item.id === peerId)) return bindings;
+      const candidate: Binding = { kind: "bot", id: peerId, name: peerName, start: peerStart, end: peerStart + 1 + peerName.length };
+      return isValidDraftBinding(draft, candidate) ? [...bindings, candidate].sort((a, b) => a.start - b.start) : bindings;
+    };
+    if (hasSummary) {
+      return {
+        draft: existingDraft,
+        bindings: startsWithPeer ? withLeadingPeerBinding(existingDraft, validExisting, leading) : validExisting,
+      };
+    }
+    if (startsWithPeer) {
+      const afterToken = existingDraft.slice(peerTokenEnd);
+      const spacesAfter = /^[ ]+/.exec(afterToken)?.[0].length ?? 0;
+      const tail = afterToken.slice(spacesAfter);
+      const inserted = !tail || !/^[\r\n]/.test(tail) ? ` (${summary}) ` : ` (${summary})`;
+      const replaceStart = peerTokenEnd;
+      const replaceEnd = peerTokenEnd + spacesAfter;
+      const nextDraft = existingDraft.slice(0, replaceStart) + inserted + existingDraft.slice(replaceEnd);
+      const shifted = shiftBindingsForEdit(nextDraft, validExisting, replaceStart, replaceEnd, inserted.length);
+      return {
+        draft: nextDraft,
+        bindings: withLeadingPeerBinding(nextDraft, shifted, leading),
+      };
+    }
+    const summaryPrefix = `(${summary}) `;
+    const nextDraft = summaryPrefix + rest;
+    const shifted = shiftBindingsForEdit(nextDraft, validExisting, 0, leading, summaryPrefix.length);
+    return { draft: nextDraft, bindings: shifted };
+  }
+
+  const nextDraft = seedText + rest;
+  const shifted = shiftBindingsForEdit(nextDraft, validExisting, 0, leading, seedText.length);
+  const peerBinding: Binding | undefined = canBind
+    ? { kind: "bot", id: peerId, name: peerName, start: 0, end: 1 + peerName.length }
+    : undefined;
+  return {
+    draft: nextDraft,
+    bindings: peerBinding && isValidDraftBinding(nextDraft, peerBinding) ? [peerBinding, ...shifted] : shifted,
+  };
+}
 
 function ArticleCard({
   draft,
@@ -1166,17 +1270,19 @@ export function HomeChatStage({
                             .trim() ||
                           "";
                         const summary = latest.length > 140 ? `${latest.slice(0, 139).trimEnd()}…` : latest;
-                        const prefix = `@${peerName} `;
-                        const nextDraft = summary ? `${prefix}(${summary}) ` : prefix;
-                        const nextBindings =
-                          snap.canManageCity && !snap.cityClosed
-                            ? [{ kind: "bot" as const, id: peer.id, name: peerName, start: 0, end: 1 + peerName.length }]
-                            : [];
-                        uiActions.setDraft(draftOwner(snap), nextDraft, nextBindings);
+                        const merged = mergeContinueTogetherDraft({
+                          existingDraft: ui.draft,
+                          existingBindings: ui.bindings,
+                          peerId: peer.id,
+                          peerName,
+                          summary,
+                          canBind: snap.canManageCity && !snap.cityClosed,
+                        });
+                        uiActions.setDraft(draftOwner(snap), merged.draft, merged.bindings);
                         const el = composerInputRef.current;
                         if (el) {
                           el.focus();
-                          el.setSelectionRange(nextDraft.length, nextDraft.length);
+                          el.setSelectionRange(merged.draft.length, merged.draft.length);
                         }
                       }}
                     />
