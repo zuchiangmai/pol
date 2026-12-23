@@ -2,42 +2,18 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
-import { build, parseSync, type Rolldown } from "vite";
+import { pageModules } from "@pol/bundle-page/modules";
+import { parseSync } from "vite";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import web from "../package.json" with { type: "json" };
+import { buildWeb, WEB, type WebBuild } from "./web-build.ts";
 
-const WEB = join(import.meta.dirname, "..");
 const out = mkdtempSync(join(tmpdir(), "pol-web-chunks-"));
-let chunks: Rolldown.OutputChunk[] = [];
-const buildWarnings: { readonly code?: string | undefined; readonly message: string }[] = [];
+let chunks: WebBuild["chunks"] = [];
+let buildWarnings: WebBuild["warnings"] = [];
 
 beforeAll(async () => {
-  const mode = process.env.NODE_ENV;
-  process.env.NODE_ENV = "production";
-  try {
-    await build({
-      configFile: join(WEB, "vite.config.ts"),
-      logLevel: "silent",
-      build: {
-        outDir: out,
-        emptyOutDir: true,
-        rolldownOptions: {
-          onwarn(warning) {
-            buildWarnings.push({ code: warning.code, message: warning.message });
-          },
-        },
-      },
-      plugins: [
-        {
-          name: "test-chunks",
-          writeBundle(_options, bundle) {
-            chunks = Object.values(bundle).filter((file): file is Rolldown.OutputChunk => file.type === "chunk");
-          },
-        },
-      ],
-    });
-  } finally {
-    process.env.NODE_ENV = mode;
-  }
+  ({ chunks, warnings: buildWarnings } = await buildWeb(out));
 }, 180_000);
 
 afterAll(() => rmSync(out, { recursive: true, force: true }));
@@ -252,46 +228,48 @@ test("build emits zero INEFFECTIVE_DYNAMIC_IMPORT warnings so lazy chunks stay c
   expect(ineffective).toEqual([]);
 });
 
-test("all builds keep ui-widgets and its computer and edit screens deferred in route chunks", async () => {
-  const polisOut = mkdtempSync(join(tmpdir(), "pol-web-polis-chunks-"));
-  const prevDir = process.env.VITE_DIRECTORY;
-  const prevCity = process.env.VITE_CITY;
-  const mode = process.env.NODE_ENV;
-  let polisChunks: Rolldown.OutputChunk[] = [];
-  process.env.NODE_ENV = "production";
-  process.env.VITE_DIRECTORY = "https://devplc.zuzalu.ink";
-  delete process.env.VITE_CITY;
-  try {
-    await build({
-      configFile: join(WEB, "vite.config.ts"),
-      logLevel: "silent",
-      build: { outDir: polisOut, emptyOutDir: true },
-      plugins: [
-        {
-          name: "test-polis-chunks",
-          writeBundle(_options, bundle) {
-            polisChunks = Object.values(bundle).filter((file): file is Rolldown.OutputChunk => file.type === "chunk");
-          },
-        },
-      ],
-    });
-    const hasWidgets = polisChunks.some((one) =>
-      one.moduleIds.some((id) => id.endsWith("/packages/client/ui-widgets/src/client/index.ts")),
-    );
-    expect(hasWidgets).toBe(true);
-    for (const home of ["wide.tsx", "wide-keys.ts", "wide-shelves.ts", "edit.tsx"]) {
-      const chunk = polisChunks.find((one) => one.moduleIds.some((id) => id.endsWith(`/packages/client/ui-widgets/src/client/${home}`)));
-      expect(chunk?.fileName).toMatch(/^assets\/routes\//);
-    }
-  } finally {
-    process.env.NODE_ENV = mode;
-    if (prevDir === undefined) delete process.env.VITE_DIRECTORY;
-    else process.env.VITE_DIRECTORY = prevDir;
-    if (prevCity === undefined) delete process.env.VITE_CITY;
-    else process.env.VITE_CITY = prevCity;
-    rmSync(polisOut, { recursive: true, force: true });
+test("the shipped market release pins each entry to its static scripts, styles and nested assets", () => {
+  const read = (path: string) => readFileSync(join(out, path), "utf8");
+  const { release, modules, files, entries, external, rev, lazy } = JSON.parse(read("release-assets.json"));
+  const version = JSON.parse(read("version.json"));
+  expect(version.version).toBe(web.version);
+  expect(release).toEqual({ version: web.version, commit: version.dirty ? "" : version.commit });
+  expect(JSON.parse(read("precache.json"))).not.toContain("/release-assets.json");
+  const expected = Object.keys(pageModules)
+    .filter((key) => key.startsWith("@pol-market/") && !key.startsWith("@pol-market/health"))
+    .map((key) => key.replace(/^@pol-market\/([^/]+)\/client$/, "@pol-view/$1"));
+  expect(Object.keys(modules).sort()).toEqual(expected.sort());
+  expect(read("index.html")).toContain(`"release":"${rev}"`);
+  expect(external["@pol-view/events"]).toContain("react");
+  expect(lazy.every((path: string) => files[path])).toBe(true);
+  expect(Object.keys(entries).sort()).toEqual(expected.sort());
+  expect(new Set(Object.values(entries)).size).toEqual(expected.length);
+  const used = new Set<string>();
+  for (const id of expected) {
+    const paths: string[] = modules[id];
+    expect(paths[0]).toBe(entries[id]);
+    expect(paths[0]).toMatch(/^\/assets\/.+\.js$/);
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const path of paths) used.add(path);
   }
-}, 180_000);
+  const demos: string[] = modules["@pol-view/demos"];
+  expect(demos[0]).not.toBe(modules["@pol-market/demos"][0]);
+  expect(demos.some((path) => path.includes("/tag-input-") && path.endsWith(".js"))).toBe(true);
+  expect(demos.some((path) => path.includes("/tag-input-") && path.endsWith(".css"))).toBe(true);
+  expect(demos.some((path) => path.endsWith(".wasm") && path.includes("/sqlite3-"))).toBe(true);
+  expect(demos.some((path) => path.endsWith(".bcmap"))).toBe(false);
+  expect(new Set(Object.keys(files))).toEqual(used);
+  const digests: Record<string, string> = {};
+  for (const path of used) {
+    const bytes = readFileSync(join(out, path));
+    const integrity = `sha256-${createHash("sha256").update(bytes).digest("base64")}`;
+    expect(files[path]).toEqual({ bytes: bytes.byteLength, integrity });
+    digests[path] = integrity;
+  }
+  const sw = read("sw.js");
+  const assignment = /^self\.__POL_MODULE_ASSETS__ = (.+);$/m.exec(sw)?.[1];
+  expect(JSON.parse(assignment ?? "{}")).toEqual(digests);
+});
 
 test("the page and worker carry the same digests of the actual initial and city files and all recovery languages", () => {
   const html = readFileSync(join(out, "index.html"), "utf8");
