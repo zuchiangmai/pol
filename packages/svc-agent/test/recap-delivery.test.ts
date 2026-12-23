@@ -412,12 +412,39 @@ describe("scheduled event draft evidence", () => {
     expect(() => submit({ ...story, blocks: [intro, { kind: "image", cid: "unknown" }] })).toThrow(/picture|asset/);
     expect(() => submit({ ...story, blocks: [intro] })).toThrow();
   });
-  test("embeds verified timed captions for raw-audio sessions without requiring a separate manuscript draft", () => {
-    const long = segs.map((s) => ({ ...s, t: s.t * 100 }));
-    const result = bindRecapEdition(source, { ...story, lead: "Library opening details." }, [], long);
-    expect(result.captions).toHaveLength(long.length);
-    expect(result.captions?.[0]).toMatchObject({ t: 120_000, text: "Welcome to" });
-    expect(result.captions?.at(-1)).toMatchObject({ t: 7_000_000, text: "How do I join?" });
+  test("omits timed subtitle captions from delivered Recap JSON while validating quote timestamps against spoken cues", () => {
+    const long = segs.map((s) => ({ ...s, t: s.t * 100, d: s.d * 100 }));
+    const result = bindRecapEdition(
+      source,
+      {
+        ...story,
+        lead: "Library opening details.",
+        blocks: [
+          { kind: "paragraph", text: "A new reading space opens." },
+          { kind: "quote", text: "Welcome to", timeLabel: "2:00" },
+          { kind: "image", asset: 1, caption: "The library" },
+        ],
+      },
+      [],
+      long,
+    );
+    expect(result).not.toHaveProperty("captions");
+    expect(result.captions).toBeUndefined();
+    expect(() =>
+      bindRecapEdition(
+        source,
+        {
+          ...story,
+          lead: "Library opening details.",
+          blocks: [
+            { kind: "quote", text: "Welcome to", timeLabel: "9:59" },
+            { kind: "image", asset: 1, caption: "The library" },
+          ],
+        },
+        [],
+        long,
+      ),
+    ).toThrow(/timestamp|recording/i);
   });
   test("a clean article does not require visible timestamps on headings or paragraphs, while still validating provided timestamps", () => {
     const bound = { ...source, recordingParts: [{ cid: "audio", offset: 0 }], presentation: "slides" };
@@ -516,7 +543,7 @@ describe("scheduled event draft evidence", () => {
   });
 });
 
-test("natural pauses in a stored transcript still prevent bridging quotes across a pause while preserving spoken captions", () => {
+test("natural pauses in a stored transcript still prevent bridging quotes across a pause without embedding spoken captions", () => {
   const draft = { ...source, transcript: "original", reviewOnly: true };
   const bind = (text: string, timeLabel: string) =>
     bindRecapEdition(
@@ -531,5 +558,7 @@ test("natural pauses in a stored transcript still prevent bridging quotes across
       segs,
     );
   expect(() => bind("the neighborhood. The doors open at ten.", "0:03")).toThrow(/exact quotation/);
-  expect(bind("Welcome to", "0:01").captions).toHaveLength(segs.length);
+  const bound = bind("Welcome to", "0:01");
+  expect(bound).not.toHaveProperty("captions");
+  expect(bound.captions).toBeUndefined();
 });

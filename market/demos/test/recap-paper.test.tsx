@@ -391,7 +391,7 @@ test("a single received language opens its personal Post receipt and disabled Po
   }
 });
 
-test("one private article keeps the same cue and recording link when switching subtitle languages", () => {
+test("Recap reader omits legacy subtitle cue drawer while preserving quote recording timestamp links", () => {
   const article = {
     ...storyZh,
     body: JSON.stringify({
@@ -413,19 +413,9 @@ test("one private article keeps the same cue and recording link when switching s
   });
   try {
     panel.select(article.id);
-    const cue = () => panel.box.querySelector(".dm-recording-line a")?.getAttribute("href");
-    expect(cue()).toMatch(/^\/archive\/b\/.+\?t=14$/);
-    expect(panel.box.querySelector(".dm-quote a")?.getAttribute("href")).toBe(cue());
-    const link = cue();
-    for (const [lang, text] of [
-      ["en", "Bring seeds."],
-      ["th", "นำเมล็ดพันธุ์มา"],
-      ["Original", "带上种子来。"],
-    ] as const) {
-      flushSync(() => panel.button(lang)?.click());
-      expect(panel.box.querySelector(".dm-recording-line p")?.textContent).toBe(text);
-      expect(cue()).toBe(link);
-    }
+    expect(panel.box.querySelector(".dm-article-cues")).toBeNull();
+    expect(panel.box.textContent).not.toContain("Subtitles");
+    expect(panel.box.querySelector(".dm-quote a")?.getAttribute("href")).toMatch(/^\/archive\/b\/.+\?t=14$/);
     expect(panel.box.querySelectorAll(".dm-article-title")).toHaveLength(1);
   } finally {
     panel.close();
