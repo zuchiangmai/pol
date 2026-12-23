@@ -27,7 +27,11 @@ export const PHALA = {
     "3059301306072a8648ce3d020106082a8648ce3d03010703420004ea1c6e8bc884ba04d64ca8ffe6ceb7d9e23d8e85fb261f31e31dd60bde7a28181ce327c6989d3263a2ca9abbe81dfa218dd7027df22eab479176396b0f4c637e",
   ],
   upstreamRpcs: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
-  upstreamApps: ["0xb8a4e3ed9324782a1327184c47049609ba4a6cd6"],
+  upstreamApps: [
+    "0xb8a4e3ed9324782a1327184c47049609ba4a6cd6",
+    "0x9cf58b93a073030303b50de444769ad216759ae0",
+    "0x013bae645e55def970b601a4d940706a023fd03e",
+  ],
   upstreamOwner: "0x5a257d1c7a65a36ec5762a2dd493fe7c1aeead14",
   upstreamVerifier: "private-ai-verifier/phala-direct/v1",
   nrasProxy: `${HEALTH_BACKEND}/h/1/nras/gpu`,

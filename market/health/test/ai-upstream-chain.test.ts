@@ -56,6 +56,31 @@ describe("the model node's on-chain allow list", () => {
     expect(asked.every((a) => a.to === `0x${APP}`)).toBe(true);
   });
 
+  it("pins every node app Phala serves DeepSeek Flash from, so a pass does not hang on one node's hourly session", async () => {
+    const apps = [
+      "b8a4e3ed9324782a1327184c47049609ba4a6cd6",
+      "9cf58b93a073030303b50de444769ad216759ae0",
+      "013bae645e55def970b601a4d940706a023fd03e",
+    ];
+    for (const app of apps) {
+      const asked: string[] = [];
+      const fetchImpl = async (_rpc: string, init?: RequestInit) => {
+        const { to, data } = (JSON.parse(String(init?.body)) as { params: [{ to: string; data: string }] }).params[0];
+        asked.push(to);
+        const result = data === `0x${sel("owner()")}` ? word(PHALA.upstreamOwner) : word("1");
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+      };
+      const checks = await allowedOnChain([app], COMPOSE, fetchImpl);
+      expect(statuses(checks)).toEqual([
+        ["up-c0", "pass"],
+        ["up-c1", "pass"],
+        ["up-c2", "pass"],
+      ]);
+      expect(asked.length).toBeGreaterThan(0);
+      expect(asked.every((to) => to === `0x${app}`)).toBe(true);
+    }
+  });
+
   it("reads a 0x-prefixed, upper-case app id and compose hash the same way", async () => {
     const checks = await allowedOnChain([`0x${APP.toUpperCase()}`], `0x${COMPOSE.toUpperCase()}`, chain({}).fetchImpl);
     expect(checks.every((c) => c.status === "pass")).toBe(true);
