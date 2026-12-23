@@ -75,11 +75,15 @@ function pair(store: AgentStore, child: AgentJobRow, parent: AgentJobRow, articl
   );
 }
 
-export function linkDelegation(store: AgentStore, child: AgentJobRow, at: number) {
+export function linkDelegation(store: AgentStore, child: AgentJobRow, at: number): string | undefined {
   const link = origin(store.eventsAfter(child.id, 0));
-  if (!link) return;
+  if (!link) return undefined;
   const parent = store.getJobInCity(child.city, link.parent);
-  if (parent && pair(store, child, parent, link.article)) store.appendEvent(parent.id, "delegation", { child: child.id }, at);
+  if (parent && pair(store, child, parent, link.article)) {
+    store.appendEvent(parent.id, "delegation", { child: child.id }, at);
+    return parent.id;
+  }
+  return undefined;
 }
 
 function answeredDraftWait(history: readonly AgentEventRow[], child: string) {

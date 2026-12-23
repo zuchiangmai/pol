@@ -37,6 +37,121 @@ export type AgentEventKind =
   | "stopped"
   | "error";
 
+export type PolTurnEntryKind =
+  | "user"
+  | "assistant"
+  | "tool_call"
+  | "tool_result"
+  | "approval"
+  | "question"
+  | "routine"
+  | "delegation"
+  | "deliverable"
+  | "checkpoint"
+  | "status";
+
+const POL_TURN_ENTRY_SHAPE = {
+  type: "map",
+  req: ["entryId", "kind", "at"],
+  fields: {
+    entryId: { type: "integer", doc: "Native pi-durable EntryId (monotonic, fork-scoped)." },
+    kind: {
+      type: "string",
+      doc: "user|assistant|tool_call|tool_result|approval|question|routine|delegation|deliverable|checkpoint|status",
+    },
+    at: { type: "integer" },
+    requestId: { type: "string", doc: "Client idempotency key for ReliableOutbox join." },
+    text: { type: "string", doc: "Visible user/assistant/status text." },
+    mode: { type: "string", doc: "steer|followUp|messages|interim|final" },
+    callId: { type: "string" },
+    tool: { type: "string" },
+    isError: { type: "boolean" },
+    data: { type: "string", doc: "Sanitized JSON card payload (never raw tool output/secrets)." },
+  },
+} as const satisfies FieldShape;
+
+const AGENT_VIEW_META_SHAPE = {
+  type: "map",
+  req: ["state", "owner", "role", "steps", "tokens", "createdAt", "updatedAt"],
+  fields: {
+    state: { type: "string" },
+    owner: { type: "string" },
+    role: { type: "string" },
+    steps: { type: "integer" },
+    tokens: { type: "integer" },
+    createdAt: { type: "integer" },
+    updatedAt: { type: "integer" },
+    bot: { type: "string" },
+    projectId: { type: "string" },
+    roomId: { type: "string" },
+    holder: { type: "string" },
+    cap: { type: "string" },
+    profile: { type: "string" },
+    model: { type: "string" },
+    replyMode: { type: "string" },
+    ask: { type: "string" },
+    text: { type: "string" },
+    stopReason: { type: "string" },
+    error: { type: "string" },
+    errorKind: { type: "string", doc: "daily|provider_setup|provider_payment|budget|price|no_progress|context|settlement" },
+    unread: { type: "integer" },
+    pollMs: { type: "integer", doc: "Omitted on SSE stream frames." },
+    inChat: { type: "boolean" },
+    hasBackgroundOrigin: { type: "boolean" },
+    delegatedChildren: { type: "list", items: { type: "string" } },
+  },
+} as const satisfies FieldShape;
+
+const LIVE_TOOL_SLOT_SHAPE = {
+  type: "map",
+  req: ["callId", "name", "status"],
+  fields: {
+    callId: { type: "string" },
+    name: { type: "string" },
+    status: { type: "string", doc: "pending|running|sleeping|waiting|done" },
+    app: { type: "string" },
+    detail: { type: "string", doc: "Owner-only single-line summary <= 600 chars." },
+    participants: { type: "list", items: { type: "string" } },
+  },
+} as const satisfies FieldShape;
+
+const AGENT_LIVE_SHAPE = {
+  type: "map",
+  req: ["phase"],
+  fields: {
+    phase: { type: "string", doc: "queued|thinking|streaming|tool|compacting" },
+    text: { type: "string", doc: "In-progress streaming assistant text (ephemeral; never cached)." },
+    tools: { type: "list", items: LIVE_TOOL_SLOT_SHAPE },
+    retryAt: { type: "integer" },
+    compacting: { type: "boolean" },
+  },
+} as const satisfies FieldShape;
+
+const QUEUED_INPUT_SHAPE = {
+  type: "map",
+  req: ["submissionId", "mode"],
+  fields: {
+    submissionId: { type: "integer" },
+    mode: { type: "string", doc: "steer|followUp" },
+    requestId: { type: "string", doc: "Caller-scoped client requestId stripped from clientSubmissionKey." },
+    text: { type: "string" },
+  },
+} as const satisfies FieldShape;
+
+const RECAP_PROVENANCE_SHAPE = {
+  type: "map",
+  req: ["triggerJson", "verified"],
+  fields: {
+    triggerJson: { type: "string", doc: "Latest routine trigger JSON (recapSource/cityArticle/automaticArticle/manual)." },
+    verified: { type: "boolean", doc: "True iff verified done settlement committed after latest routine trigger." },
+    cityEditorial: { type: "boolean" },
+    manual: { type: "boolean" },
+    eventTitle: { type: "string" },
+    eventPath: { type: "string" },
+    waitingFor: { type: "string", doc: "JSON RecapWait while queued for Archive materials." },
+  },
+} as const satisfies FieldShape;
+
 const EVENT_SHAPE = {
   type: "map",
   req: ["seq", "kind", "at", "data"],
@@ -462,6 +577,63 @@ export const description = service({
         },
       },
     },
+    view: {
+      doc: "Returns native pi-durable conversation view window, metadata, live streaming state, approvals, queued inputs, and provenance.",
+      args: {
+        type: "map",
+        req: ["job"],
+        fields: {
+          job: { type: "string" },
+          fromEntryId: { type: "integer", doc: "Optional inclusive native entryId cursor for initial window." },
+          limit: { type: "integer", doc: "Window minimum size (default 50, clamped 1..200)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["job", "revision", "meta", "entries", "hasMoreBefore"],
+        fields: {
+          job: { type: "string" },
+          conversationId: { type: "integer" },
+          revision: { type: "integer" },
+          meta: AGENT_VIEW_META_SHAPE,
+          entries: { type: "list", items: POL_TURN_ENTRY_SHAPE },
+          beforeEntryId: { type: "integer" },
+          hasMoreBefore: { type: "boolean" },
+          live: AGENT_LIVE_SHAPE,
+          pending: PENDING_SHAPE,
+          question: QUESTION_SHAPE,
+          queued: { type: "list", items: QUEUED_INPUT_SHAPE },
+          deliverables: { type: "list", items: DELIVERABLE_SHAPE },
+          checkpoints: { type: "list", items: CHECKPOINT_SHAPE },
+          plan: { type: "list", items: PLAN_STEP_SHAPE },
+          recapProvenance: RECAP_PROVENANCE_SHAPE,
+        },
+      },
+    },
+    entries: {
+      doc: "Returns a paginated slice of committed native pi-durable entries in ascending entryId order.",
+      args: {
+        type: "map",
+        req: ["job"],
+        fields: {
+          job: { type: "string" },
+          beforeEntryId: { type: "integer", doc: "Exclusive upper entryId bound." },
+          afterEntryId: { type: "integer", doc: "Exclusive lower entryId bound." },
+          limit: { type: "integer", doc: "Page size (default 50, clamped 1..200)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["job", "entries", "hasMoreBefore"],
+        fields: {
+          job: { type: "string" },
+          entries: { type: "list", items: POL_TURN_ENTRY_SHAPE },
+          beforeEntryId: { type: "integer" },
+          hasMoreBefore: { type: "boolean" },
+          hasMoreAfter: { type: "boolean" },
+        },
+      },
+    },
     approve: {
       doc: "Approves, answers, or rejects a paused tool call or owner question and resumes the job.",
       args: {
@@ -610,6 +782,7 @@ export const description = service({
           job: { type: "string" },
           state: { type: "string" },
           seq: { type: "integer" },
+          entryId: { type: "integer" },
           restoredSeq: { type: "integer" },
           item: MAIL_SHAPE,
           createdAt: { type: "integer" },
@@ -1081,3 +1254,12 @@ export const description = service({
     key: KEY_CALL,
   },
 });
+
+export type PolTurnEntry = Ret<typeof description, "view">["entries"][number];
+export type AgentViewSnapshot = Ret<typeof description, "view">;
+export type AgentEntriesPage = Ret<typeof description, "entries">;
+export type AgentViewMeta = AgentViewSnapshot["meta"];
+export type AgentLiveState = NonNullable<AgentViewSnapshot["live"]>;
+export type LiveToolSlot = NonNullable<AgentLiveState["tools"]>[number];
+export type QueuedInputItem = NonNullable<AgentViewSnapshot["queued"]>[number];
+export type RecapProvenance = NonNullable<AgentViewSnapshot["recapProvenance"]>;

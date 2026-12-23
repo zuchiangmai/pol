@@ -511,7 +511,9 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
         ...ctx,
         "svc.agent": {
           ...agent,
-          watch(_method, input, next) {
+          watch(...args) {
+            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            const [, input, next] = args;
             const stream = { job: input.job, after: Number(input.after), next, closed: false };
             watches.push(stream);
             return () => {

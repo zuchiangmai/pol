@@ -1,10 +1,12 @@
 import type { Context } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import { type AssistantMessage, contentText } from "@earendil-works/pi-ai";
 import { CodemodeSandbox, type CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import {
   type ConversationId,
   configure,
   defineDoc,
+  defineEntry,
   defineExtension,
   defineSignal,
   defineTool,
@@ -43,7 +45,7 @@ import { cityPublications } from "./city-publication.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import type { AgentJobRow } from "./store.ts";
-import { boundCliToolOutput, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
+import { boundCliToolOutput, redactKeptToolText, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
 import type { AgentTool, SubagentBatch, ToolRunContext } from "./tools.ts";
 
 const checkpointAt16 = (_v: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }) => info.deltasSinceBase >= 16;
@@ -92,9 +94,52 @@ export function clientSubmissionKey(asker: string, requestId: string, holder?: s
   return cleanHolder || cleanCap ? `req:${asker}:${cleanHolder}:${cleanCap}:${requestId}` : `req:${asker}:${requestId}`;
 }
 
+export function extractClientRequestId(rawKey: string | undefined, asker: string, holder?: string, cap?: string): string | undefined {
+  if (!rawKey) return undefined;
+  const cleanHolder = holder?.trim() ?? "";
+  const cleanCap = cap?.trim() ?? "";
+  const prefix = cleanHolder || cleanCap ? `req:${asker}:${cleanHolder}:${cleanCap}:` : `req:${asker}:`;
+  if (!rawKey.startsWith(prefix)) return undefined;
+  const extracted = rawKey.slice(prefix.length);
+  return extracted || undefined;
+}
+
 export function submissionKey(job: string, turn: number | string | undefined, type: "input" | "continue"): string {
   return JSON.stringify(type === "continue" ? [job, turn, type] : [job, turn]);
 }
+
+export type PolUserEntryData = {
+  turn?: string;
+  requestId?: string;
+  isSteer?: boolean;
+  resumed?: boolean;
+  resumeSeq?: number;
+  restoredSeq?: number;
+  replyMode?: "chat" | "messages";
+  attachments?: Array<{ name: string; mime: string; size?: number; cid?: string }>;
+  localContext?: JsonObject;
+  uiLang?: string;
+  inChat?: boolean;
+  visibleText?: string;
+};
+
+export type RecapProvenanceState = {
+  triggerJson: string;
+  verified: boolean;
+  cityEditorial?: boolean;
+  manual?: boolean;
+  eventTitle?: string;
+  eventPath?: string;
+  waitingFor?: string;
+};
+
+export const PolUserEntry = defineEntry<JsonValue>("pol.user");
+export const PolApprovalEntry = defineEntry<JsonObject>("pol.approval");
+export const PolDeliverableEntry = defineEntry<JsonObject>("pol.deliverable");
+export const PolCheckpointEntry = defineEntry<JsonObject>("pol.checkpoint");
+export const PolRoutineEntry = defineEntry<JsonObject>("pol.routine");
+export const PolDelegationEntry = defineEntry<JsonObject>("pol.delegation");
+export const PolStatusEntry = defineEntry<JsonObject>("pol.status");
 
 export type PolSessionMetaState = {
   jobId?: string;
@@ -114,6 +159,13 @@ export type PolSessionMetaState = {
   delegate?: { id: string; name: string };
   reviews?: ConversationId[];
   dispatched?: boolean;
+  deliverables?: JsonObject[];
+  plan?: JsonObject[];
+  recapProvenance?: RecapProvenanceState;
+  delegatedChildren?: string[];
+  hasBackgroundOrigin?: boolean;
+  errorKind?: string;
+  syncedCalls?: string[];
 };
 
 export const PolSessionMetaDoc = defineDoc<PolSessionMetaState>({
@@ -158,6 +210,9 @@ export interface PolQuotaExtensionOptions {
   readonly payerOf?: (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined) => string;
   readonly maxTokensPerJob?: number | (() => number);
   readonly maxCodemodeNestedCalls?: number;
+  readonly maxToolOutputBytes?: number;
+  readonly resolveToolRecovery?: (sessionKey: string) => ToolResultRecovery | undefined;
+  readonly runtimeSecrets?: () => readonly string[];
   readonly onToolStart?: (
     call: ToolHookCall,
     api: HookApi,
@@ -200,6 +255,69 @@ function acquireCodemodeWorker(): () => void {
     if (released) return;
     released = true;
     activeCodemodeWorkers = Math.max(0, activeCodemodeWorkers - 1);
+  };
+}
+
+function boundAndRedactToolResult(
+  call: ToolHookCall,
+  result: ToolExecutionResult,
+  sessionKey: string,
+  options: PolQuotaExtensionOptions,
+): ToolExecutionResult {
+  const secrets = options.runtimeSecrets?.() ?? [];
+  const recovery = options.resolveToolRecovery?.(sessionKey);
+  const existingNotice = recovery?.notice(call.id);
+  let changed = false;
+
+  const nextDiagnostics = result.diagnostics?.map((diag) => {
+    const clean = redactKeptToolText(diag.message, secrets);
+    if (clean !== diag.message) changed = true;
+    return clean === diag.message ? diag : { ...diag, message: clean };
+  });
+
+  const rawOutput = result.output;
+  if (!rawOutput || rawOutput.length === 0) {
+    return changed ? { ...result, ...(nextDiagnostics ? { diagnostics: nextDiagnostics } : {}) } : result;
+  }
+
+  const nextOutput: NonNullable<ToolExecutionResult["output"]> = [];
+  for (const part of rawOutput) {
+    if (part.type !== "text") {
+      nextOutput.push(part);
+      continue;
+    }
+    const redacted = redactKeptToolText(part.text, secrets);
+    if (redacted !== part.text) changed = true;
+    if (call.name === READ_TOOL_RESULT || (existingNotice !== undefined && redacted.startsWith(existingNotice))) {
+      nextOutput.push(redacted === part.text ? part : { type: "text", text: redacted });
+      continue;
+    }
+    const bounded = boundCliToolOutput({
+      toolName: call.name,
+      text: redacted,
+      ...(options.maxToolOutputBytes !== undefined ? { maxBytes: options.maxToolOutputBytes } : {}),
+      ...(recovery
+        ? {
+            onShorten: (info) => {
+              recovery.offer(call.id, info.fullText);
+              return recovery.notice(call.id, info.fullText);
+            },
+          }
+        : {}),
+    });
+    if (bounded) {
+      changed = true;
+      nextOutput.push({ type: "text", text: bounded.text });
+    } else {
+      nextOutput.push(redacted === part.text ? part : { type: "text", text: redacted });
+    }
+  }
+
+  if (!changed) return result;
+  return {
+    ...result,
+    output: nextOutput,
+    ...(nextDiagnostics ? { diagnostics: nextDiagnostics } : {}),
   };
 }
 
@@ -259,9 +377,12 @@ function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}): Extens
           if (call.name === "codemode") {
             nestedCallsByParent.delete(`${String(api.conversationId)}:${String(api.taskId)}`);
           }
-          if (!options.onToolResult) return undefined;
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-          return options.onToolResult(call, result, api, meta, context);
+          const sessionKey = meta?.jobId ?? String(api.conversationId);
+          const sanitized = boundAndRedactToolResult(call, result, sessionKey, options);
+          const handled = options.onToolResult ? await options.onToolResult(call, sanitized, api, meta, context) : undefined;
+          if (handled) return handled;
+          return sanitized !== result ? sanitized : undefined;
         },
       }),
       hook(GenerationTask, {
@@ -441,7 +562,7 @@ export interface BridgePolToolsOptions {
   ) => string | undefined;
 }
 
-function createWorkspaceLsTool(): ToolRegistration {
+function createWorkspaceLsTool(options?: Pick<BridgePolToolsOptions, "maxToolOutputBytes" | "onShorten">): ToolRegistration {
   return defineTool({
     name: "ls",
     description: "List files and directories inside a workspace directory.",
@@ -460,7 +581,25 @@ function createWorkspaceLsTool(): ToolRegistration {
         .map((item) => (item.kind === "directory" ? `${item.name}/` : item.name))
         .sort()
         .join("\n");
-      return { output: [{ type: "text", text: lines }] };
+      const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
+      const sessionKey = meta?.jobId ?? String(api.conversationId);
+      const bounded = boundCliToolOutput({
+        toolName: "ls",
+        text: lines,
+        ...(options?.maxToolOutputBytes !== undefined ? { maxBytes: options.maxToolOutputBytes } : {}),
+        ...(options?.onShorten
+          ? {
+              onShorten: (info) =>
+                options.onShorten?.({
+                  ...info,
+                  callId: api.callId,
+                  conversationId: api.conversationId,
+                  sessionKey,
+                }),
+            }
+          : {}),
+      });
+      return { output: [{ type: "text", text: bounded ? bounded.text : lines }] };
     },
   });
 }
@@ -724,7 +863,7 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
       },
     }),
   );
-  return [createWorkspaceLsTool(), ...bridged];
+  return [createWorkspaceLsTool(options), ...bridged];
 }
 
 export interface InstallPolDurableSuiteOptions {
@@ -796,7 +935,11 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
       });
     options.registry.install(createCodemodeExtension({ sandbox: codemodeSandbox, models: false }));
   }
-  options.registry.install(createPolQuotaExtension(options.quota));
+  const quotaOpts: PolQuotaExtensionOptions = {
+    ...options.quota,
+    ...(options.quota?.resolveToolRecovery ? {} : options.resolveToolRecovery ? { resolveToolRecovery: options.resolveToolRecovery } : {}),
+  };
+  options.registry.install(createPolQuotaExtension(quotaOpts));
   options.registry.install(createPolGovernanceExtension(options.governance));
   if (options.resolveToolRecovery) {
     options.registry.install(

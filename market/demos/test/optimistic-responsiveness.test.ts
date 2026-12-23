@@ -65,8 +65,10 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
         ...ctx,
         "svc.agent": {
           ...agent,
-          watch(method, input, next, end) {
-            expect(method).toBe("get");
+          watch(...args) {
+            expect(args[0]).toBe("get");
+            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            const [, input, next, end] = args;
             const channel: WatchStream = { after: Number(input.after), job: input.job, next, end, closed: false };
             streams.push(channel);
             return () => {
@@ -407,8 +409,10 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
         },
         "svc.agent": {
           ...agent,
-          watch(method, input, next, end) {
-            expect(method).toBe("get");
+          watch(...args) {
+            expect(args[0]).toBe("get");
+            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            const [, input, next, end] = args;
             const channel: WatchStream = { after: Number(input.after), job: input.job, next, end, closed: false };
             streams.push(channel);
             return () => {

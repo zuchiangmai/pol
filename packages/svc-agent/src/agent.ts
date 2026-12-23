@@ -1,8 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
+import {
+  AssistantEntry,
+  type ConversationId,
+  type ConversationView,
+  type ConversationWindow,
+  type Cursor,
+  type EntryId,
+  type EntryRecord,
+  InboxDoc,
+  type InboxState,
+  LiveDoc,
+  type LiveState,
+  type Observation,
+  ToolTask,
+} from "@earendil-works/pi-durable";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
-import { CITY_NOTE_LIMITS, description } from "@pol/contract/svc/agent";
+import { CITY_NOTE_LIMITS, description, type PolTurnEntry, type QueuedInputItem } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
@@ -55,8 +71,9 @@ import { createTelegramGuide } from "./im-guide.ts";
 import { describeStop } from "./interruption.ts";
 import { createAssignments } from "./job-assignments.ts";
 import { createDelivery } from "./job-delivery.ts";
-import { isPrivateMemoryTool } from "./ledger.ts";
+import { extractAssistantText, isPrivateMemoryTool, isShortTextTool } from "./ledger.ts";
 import { createMail } from "./mail.ts";
+import { clientSubmissionKey, PolApprovalSignal, PolSessionMetaDoc, type PolSessionMetaState } from "./pi-extensions.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { createJobInputs } from "./recap-refresh.ts";
@@ -79,7 +96,18 @@ import {
   type SandboxBackend,
 } from "./sandbox.ts";
 import { changeSkill, skillCatalog, skillScope } from "./skill-catalog.ts";
-import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath, cleanRequestId, isEditorialJob } from "./store.ts";
+import {
+  type AgentJobRow,
+  type AgentMemoryRow,
+  type AgentRoutineRow,
+  AgentStore,
+  agentDbPath,
+  approvalDetails,
+  cleanRequestId,
+  isEditorialJob,
+  type OwnerQuestion,
+  type PendingApproval,
+} from "./store.ts";
 import {
   createBuiltinTools,
   type IllustrationPicture,
@@ -92,6 +120,15 @@ import {
   ToolRegistry,
 } from "./tools.ts";
 import { isRetiredGroupRoundClientId, personalChat, shortTextsEnabled, taskProject } from "./turn-context.ts";
+import {
+  collectToolCallArgs,
+  isHiddenRawEntry,
+  projectEntriesForClient,
+  projectEntryForClient,
+  projectLiveState,
+  projectQueuedInputs,
+  type ToolCallLookupItem,
+} from "./view-projection.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
@@ -571,9 +608,569 @@ export function agentProvider(opts: AgentProviderOptions): {
 
   function checkDelegation(ctx: CallContext, id: string) {
     if (ctx.holder === undefined && ctx.cap === undefined) return;
-    const job = opts.store.getJobInCity(opts.city, id);
+    const job = opts.store.peekJobInCity(opts.city, id);
     if (!job || !ctx.holder || !ctx.cap || job.holder !== ctx.holder || job.cap !== ctx.cap)
       throw new SvcFailure("deny", "This pass does not control this conversation.");
+  }
+
+  function clampViewLimit(raw: number | bigint | undefined): number {
+    if (raw === undefined) return 50;
+    const n = Number(raw);
+    if (!Number.isSafeInteger(n) || n < 1) throw new SvcFailure("bad", "limit must be a positive integer");
+    return Math.min(200, Math.max(1, n));
+  }
+
+  function parseCursorId(raw: number | bigint | undefined, name: string, minValue: number): number | undefined {
+    if (raw === undefined) return undefined;
+    const n = Number(raw);
+    if (!Number.isSafeInteger(n) || n < minValue) throw new SvcFailure("bad", `${name} must be an integer >= ${minValue}`);
+    return n;
+  }
+
+  async function resolveViewVisibility(job: Readonly<AgentJobRow>, ctx: CallContext, asker: string) {
+    const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
+    const direct = job.asker === asker && job.holder === undefined && job.cap === undefined && !delegated;
+    const assigned = isEditorialJob(job);
+    const source = assigned || job.deliverables.length ? opts.store.recap(job.id) : undefined;
+    const wait = assigned && !source ? asObject(JSON.parse(opts.store.recapTrigger(job.id) ?? "null"))?.waitingFor : undefined;
+    const event = source?.event ?? (RecapWait.is(wait) ? wait.event : undefined);
+    const authorized = !assigned || (!!event && (await runner.assignments.assignedToEditor(job, event, source, true)));
+    const recap = job.deliverables.length ? source : undefined;
+    const available =
+      !recap ||
+      ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
+        !!opts.storage &&
+        (job.payer !== opts.city || job.owner === opts.city || (assigned && authorized)) &&
+        (await recapStillPublic(
+          { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
+          recap,
+          job.state === "done" ? "history" : "delivery",
+        )));
+    const withheld = assigned && (!authorized || !available || !runner.assignments.editor.active());
+    return { delegated, direct, assigned, available, withheld };
+  }
+
+  async function resolveJobTextValue(
+    job: Readonly<AgentJobRow>,
+    rawEntries: readonly EntryRecord[] | undefined,
+  ): Promise<string | undefined> {
+    if (job.text !== undefined) return job.text;
+    const ref = job.textRef;
+    if (!ref) return undefined;
+    const hit = rawEntries?.find((entry) => Number(entry.conversationId) === ref.conversationId && Number(entry.id) === ref.entryId);
+    if (hit && AssistantEntry.is(hit) && hit.model?.[0]?.role === "assistant") {
+      return extractAssistantText(hit.model[0]);
+    }
+    const storage = await opts.store.openDurableStorage();
+    const loaded = (await storage.entry(ref.conversationId as ConversationId, ref.entryId as EntryId, BACKGROUND_CONTEXT))?.entry;
+    if (loaded && AssistantEntry.is(loaded) && loaded.model?.[0]?.role === "assistant") {
+      return extractAssistantText(loaded.model[0]);
+    }
+    return undefined;
+  }
+
+  async function resolveSleepingApproval(
+    job: Readonly<AgentJobRow>,
+    liveDoc: Readonly<LiveState> | undefined,
+    callMap: ReadonlyMap<string, ToolCallLookupItem>,
+  ): Promise<{ readonly pending?: PendingApproval; readonly question?: OwnerQuestion }> {
+    if (job.pending) {
+      return {
+        pending: job.pending,
+        ...(job.question
+          ? { question: job.question }
+          : approvalDetails(job.pending).question
+            ? { question: approvalDetails(job.pending).question }
+            : {}),
+      };
+    }
+    const sleepingSlot = liveDoc?.tools?.find((slot) => slot.status === "sleeping" && slot.taskId !== undefined);
+    if (!sleepingSlot?.taskId) return {};
+    const harness = runner.ensureHarness();
+    const task = await harness.getTask(sleepingSlot.taskId, BACKGROUND_CONTEXT);
+    if (
+      !task ||
+      task.kind !== ToolTask.definition.name ||
+      task.state.status !== "sleeping" ||
+      !task.state.signals?.some((sig) => sig.signal === PolApprovalSignal.name)
+    ) {
+      return {};
+    }
+    const args = callMap.get(sleepingSlot.callId)?.args ?? {};
+    const pending: PendingApproval = {
+      callId: sleepingSlot.callId,
+      tool: sleepingSlot.name,
+      input: JSON.stringify(args),
+    };
+    const question = approvalDetails(pending).question;
+    return { pending, ...(question ? { question } : {}) };
+  }
+
+  async function hasVisibleEntryBefore(convId: ConversationId, maxEntryId: number): Promise<boolean> {
+    if (maxEntryId < 1) return false;
+    const storage = await opts.store.openDurableStorage();
+    let cursor: Cursor | undefined;
+    for (;;) {
+      const page = await storage.scanEntries(
+        { conversationId: convId, maxEntryId: maxEntryId as EntryId, order: "descending" },
+        32,
+        cursor,
+        BACKGROUND_CONTEXT,
+      );
+      for (const entry of page.items) {
+        if (!isHiddenRawEntry(entry)) return true;
+      }
+      if (!page.next) return false;
+      cursor = page.next;
+    }
+  }
+
+  async function hydrateLeadingShortTextCalls(
+    convId: ConversationId,
+    rawEntries: readonly EntryRecord[],
+    callMap: Map<string, ToolCallLookupItem>,
+  ): Promise<void> {
+    const first = rawEntries[0];
+    if (!first) return;
+    let needsLookup = false;
+    for (const entry of rawEntries) {
+      const msg = entry.model?.[0];
+      if (msg?.role === "toolResult" && isShortTextTool(msg.toolName) && !callMap.has(msg.toolCallId)) {
+        needsLookup = true;
+        break;
+      }
+    }
+    if (!needsLookup || Number(first.id) <= 1) return;
+    const storage = await opts.store.openDurableStorage();
+    const prior = await storage.scanEntries(
+      { conversationId: convId, maxEntryId: (Number(first.id) - 1) as EntryId, order: "descending" },
+      16,
+      undefined,
+      BACKGROUND_CONTEXT,
+    );
+    for (const entry of [...prior.items].reverse()) {
+      if (!AssistantEntry.is(entry)) continue;
+      const msg = entry.model?.[0];
+      if (msg?.role !== "assistant") continue;
+      for (const part of msg.content) {
+        if (part.type === "toolCall") {
+          callMap.set(part.id, { tool: part.name, args: (asObject(part.arguments) ?? {}) as Record<string, unknown> });
+        }
+      }
+    }
+  }
+
+  async function loadQueuedInputs(
+    inboxDoc: Readonly<InboxState> | undefined,
+    asker: string,
+    ctx: CallContext,
+    delegated: boolean,
+    withheld: boolean,
+  ): Promise<QueuedInputItem[]> {
+    if (withheld || delegated || !inboxDoc?.items?.length) return [];
+    const missingIds = inboxDoc.items
+      .filter((item) => (item.mode === "steer" || item.mode === "followUp") && !asObject(item.entry?.data)?.requestId)
+      .map((item) => item.id);
+    const submissionRequestIds = new Map<number, string>();
+    if (missingIds.length > 0) {
+      const storage = await opts.store.openDurableStorage();
+      for (const subId of missingIds) {
+        const sub = await storage.submission(subId, BACKGROUND_CONTEXT);
+        if (sub?.requestId) submissionRequestIds.set(Number(subId), sub.requestId);
+      }
+    }
+    return projectQueuedInputs(inboxDoc, {
+      asker,
+      ...(ctx.holder !== undefined ? { holder: ctx.holder } : {}),
+      ...(ctx.cap !== undefined ? { cap: ctx.cap } : {}),
+      submissionRequestIds,
+    });
+  }
+
+  function assembleViewFrame(params: {
+    readonly job: Readonly<AgentJobRow>;
+    readonly convId: ConversationId | undefined;
+    readonly revision: number;
+    readonly entries: PolTurnEntry[];
+    readonly beforeEntryId: number | undefined;
+    readonly hasMoreBefore: boolean;
+    readonly live: Ret<typeof description, "view">["live"];
+    readonly pending: PendingApproval | undefined;
+    readonly question: OwnerQuestion | undefined;
+    readonly queued: QueuedInputItem[];
+    readonly metaDoc: Readonly<PolSessionMetaState> | undefined;
+    readonly resolvedText: string | undefined;
+    readonly asker: string;
+    readonly visibility: {
+      readonly delegated: boolean;
+      readonly direct: boolean;
+      readonly assigned: boolean;
+      readonly available: boolean;
+      readonly withheld: boolean;
+    };
+    readonly stream: boolean;
+  }): Ret<typeof description, "view"> {
+    const {
+      job,
+      convId,
+      revision,
+      entries,
+      beforeEntryId,
+      hasMoreBefore,
+      live,
+      pending,
+      question,
+      queued,
+      metaDoc,
+      resolvedText,
+      asker,
+      visibility,
+      stream,
+    } = params;
+    const { delegated, direct, assigned, available, withheld } = visibility;
+    const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
+    const hasBackgroundOrigin = metaDoc?.hasBackgroundOrigin ?? opts.store.hasBackgroundOrigin(job.id);
+    const inChat = Boolean(direct && job.bot && job.owner === asker && !hasBackgroundOrigin);
+    const delegatedChildren =
+      !delegated && !withheld
+        ? metaDoc?.delegatedChildren?.length
+          ? [...metaDoc.delegatedChildren]
+          : opts.store.delegatedChildrenForJob(job.id)
+        : [];
+    const errorKind = !withheld ? (metaDoc?.errorKind ?? opts.store.latestErrorKind(job.id)) : undefined;
+    const effectiveState = job.state === "running" && pending ? "waiting_approval" : job.state;
+    const recapProvenance = !withheld ? (metaDoc?.recapProvenance ?? opts.store.recapProvenanceForJob(job.id)) : undefined;
+    const canSeePending = !withheld && pending !== undefined && (!isPrivateMemoryTool(pending.tool) || (!delegated && asker === job.owner));
+
+    const meta: Ret<typeof description, "view">["meta"] = {
+      state: effectiveState,
+      owner: job.owner,
+      role: job.role,
+      steps: job.stepsUsed,
+      tokens: job.tokensUsed,
+      createdAt: job.createdAt,
+      updatedAt: job.updatedAt,
+      ...(job.bot !== undefined ? { bot: job.bot } : {}),
+      ...taskProject(job.clientId),
+      ...(job.holder !== undefined ? { holder: job.holder } : {}),
+      ...(job.cap !== undefined ? { cap: job.cap } : {}),
+      ...(job.profile !== undefined ? { profile: job.profile } : {}),
+      ...(job.model !== undefined ? { model: job.model } : {}),
+      ...(job.replyMode !== undefined ? { replyMode: job.replyMode } : {}),
+      ask: job.ask,
+      ...(!withheld && resolvedText !== undefined ? { text: resolvedText } : {}),
+      ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
+      ...(!withheld && job.error !== undefined ? { error: job.error } : {}),
+      ...(errorKind ? { errorKind } : {}),
+      ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
+      ...(!stream
+        ? {
+            pollMs:
+              effectiveState === "running"
+                ? live?.text !== undefined
+                  ? 150
+                  : 450
+                : effectiveState === "queued"
+                  ? Math.min(15000, Math.max(400, job.retryAt - readNow()))
+                  : 0,
+          }
+        : {}),
+      ...(inChat ? { inChat: true } : {}),
+      ...(hasBackgroundOrigin ? { hasBackgroundOrigin: true } : {}),
+      ...(delegatedChildren.length > 0 ? { delegatedChildren } : {}),
+    };
+
+    return {
+      job: job.id,
+      ...(convId !== undefined ? { conversationId: Number(convId) } : {}),
+      revision,
+      meta,
+      entries: withheld ? [] : entries,
+      ...(!withheld && hasMoreBefore && beforeEntryId !== undefined ? { beforeEntryId } : {}),
+      hasMoreBefore: withheld ? false : hasMoreBefore,
+      ...(!withheld && live !== undefined ? { live } : {}),
+      ...(canSeePending
+        ? {
+            pending: {
+              callId: pending.callId,
+              tool: pending.tool,
+              input: pending.input,
+            },
+          }
+        : {}),
+      ...(!withheld && question ? { question: { callId: question.callId, prompt: question.prompt, options: [...question.options] } } : {}),
+      ...(!withheld && queued.length > 0 ? { queued } : {}),
+      ...(!withheld &&
+        available &&
+        job.deliverables.length > 0 && {
+          deliverables: job.deliverables.map(({ blobs, ...item }) => ({
+            ...item,
+            ...(blobs?.length ? { blobs: blobs.map((blob) => ({ ...blob })) } : {}),
+          })),
+        }),
+      ...(!assigned &&
+        !delegated &&
+        job.checkpoints.length > 0 && {
+          checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
+        }),
+      ...(!withheld && job.plan.length > 0 ? { plan: job.plan.map(({ title, status }) => ({ title, status })) } : {}),
+      ...(recapProvenance ? { recapProvenance } : {}),
+    };
+  }
+
+  async function readView(
+    input: Args<typeof description, "view">,
+    ctx: CallContext,
+    stream = false,
+  ): Promise<Ret<typeof description, "view">> {
+    const asker = requireAsker(ctx.asker);
+    checkDelegation(ctx, input.job);
+    const limit = clampViewLimit(input.limit);
+    const fromEntryId = parseCursorId(input.fromEntryId, "fromEntryId", 1);
+    const job = runner.peekAccessibleJob(asker, input.job);
+    const visibility = await resolveViewVisibility(job, ctx, asker);
+    checkDelegation(ctx, job.id);
+
+    const convId = (job.conversationId ?? (await opts.store.homeConversation(job.id))) as ConversationId | undefined;
+    if (convId === undefined) {
+      const live = projectLiveState(job, undefined, new Map(), {
+        delegated: visibility.delegated,
+        withheld: visibility.withheld,
+        ...(job.replyMode ? { replyMode: job.replyMode } : {}),
+        streamEnabled: process.env.POL_AGENT_STREAM !== "0",
+      });
+      return assembleViewFrame({
+        job,
+        convId: undefined,
+        revision: 0,
+        entries: [],
+        beforeEntryId: undefined,
+        hasMoreBefore: false,
+        live,
+        pending: job.pending,
+        question: job.question,
+        queued: [],
+        metaDoc: undefined,
+        resolvedText: job.text,
+        asker,
+        visibility,
+        stream,
+      });
+    }
+
+    const harness = runner.ensureHarness();
+    const [liveDoc, inboxDoc, metaDoc] = await Promise.all([
+      harness.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT),
+      harness.snapshot(InboxDoc, convId, BACKGROUND_CONTEXT),
+      harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT),
+    ]);
+    const storage = await opts.store.openDurableStorage();
+    const rawEntries: EntryRecord[] = [];
+    let hasMoreBefore = false;
+    let beforeEntryId: number | undefined;
+
+    if (!visibility.withheld) {
+      if (fromEntryId !== undefined) {
+        const maxScan = 2 * limit;
+        let cursor: Cursor | undefined;
+        do {
+          const page = await storage.scanEntries(
+            { conversationId: convId, minEntryId: fromEntryId as EntryId, order: "ascending" },
+            Math.min(256, maxScan + 1 - rawEntries.length),
+            cursor,
+            BACKGROUND_CONTEXT,
+          );
+          rawEntries.push(...page.items);
+          cursor = page.next;
+        } while (cursor !== undefined && rawEntries.length <= maxScan);
+        if (rawEntries.length > maxScan) {
+          rawEntries.length = 0;
+        } else {
+          hasMoreBefore = await hasVisibleEntryBefore(convId, fromEntryId - 1);
+          if (hasMoreBefore) beforeEntryId = rawEntries[0] ? Number(rawEntries[0].id) : fromEntryId;
+        }
+      }
+      if (fromEntryId === undefined || (rawEntries.length === 0 && !hasMoreBefore)) {
+        const collected: EntryRecord[] = [];
+        let visibleCount = 0;
+        let cursor: Cursor | undefined;
+        let moreBefore = false;
+        while (visibleCount <= limit) {
+          const page = await storage.scanEntries({ conversationId: convId, order: "descending" }, 128, cursor, BACKGROUND_CONTEXT);
+          for (const entry of page.items) {
+            if (!isHiddenRawEntry(entry)) {
+              if (visibleCount >= limit) {
+                moreBefore = true;
+                break;
+              }
+              visibleCount += 1;
+            }
+            collected.push(entry);
+          }
+          if (moreBefore || !page.next) break;
+          cursor = page.next;
+        }
+        collected.reverse();
+        rawEntries.push(...collected);
+        hasMoreBefore = moreBefore;
+      }
+    }
+
+    const callMap = collectToolCallArgs(rawEntries);
+    if (!visibility.withheld) await hydrateLeadingShortTextCalls(convId, rawEntries, callMap);
+    const hasBgOrigin = metaDoc?.hasBackgroundOrigin ?? opts.store.hasBackgroundOrigin(job.id);
+    const inChat = Boolean(visibility.direct && job.bot && job.owner === asker && !hasBgOrigin);
+    const syncedCalls = metaDoc?.syncedCalls?.length ? new Set(metaDoc.syncedCalls) : undefined;
+    const { entries } = projectEntriesForClient(
+      rawEntries,
+      {
+        delegated: visibility.delegated,
+        isOwner: asker === job.owner,
+        direct: visibility.direct,
+        inChat,
+        ...(job.replyMode ? { replyMode: job.replyMode } : {}),
+        ...(syncedCalls ? { syncedCalls } : {}),
+        fallbackAt: job.updatedAt,
+      },
+      callMap,
+    );
+    if (hasMoreBefore && beforeEntryId === undefined) {
+      beforeEntryId = entries[0] !== undefined ? Number(entries[0].entryId) : undefined;
+    }
+
+    const [resolvedText, approval, queued] = await Promise.all([
+      resolveJobTextValue(job, rawEntries),
+      resolveSleepingApproval(job, liveDoc, callMap),
+      loadQueuedInputs(inboxDoc, asker, ctx, visibility.delegated, visibility.withheld),
+    ]);
+    checkDelegation(ctx, job.id);
+    const cutReplyPrefix = runner.getCutReplyPrefix(job.id);
+    const live = projectLiveState(job, liveDoc, callMap, {
+      delegated: visibility.delegated,
+      withheld: visibility.withheld,
+      ...(job.replyMode ? { replyMode: job.replyMode } : {}),
+      ...(cutReplyPrefix !== undefined ? { cutReplyPrefix } : {}),
+      streamEnabled: process.env.POL_AGENT_STREAM !== "0",
+    });
+
+    const lastEntry = entries.at(-1);
+    return assembleViewFrame({
+      job,
+      convId,
+      revision: lastEntry !== undefined ? Number(lastEntry.entryId) : 0,
+      entries,
+      beforeEntryId,
+      hasMoreBefore,
+      live,
+      pending: approval.pending,
+      question: approval.question,
+      queued,
+      metaDoc,
+      resolvedText,
+      asker,
+      visibility,
+      stream,
+    });
+  }
+
+  async function readEntries(input: Args<typeof description, "entries">, ctx: CallContext): Promise<Ret<typeof description, "entries">> {
+    const asker = requireAsker(ctx.asker);
+    checkDelegation(ctx, input.job);
+    const limit = clampViewLimit(input.limit);
+    const beforeCursor = parseCursorId(input.beforeEntryId, "beforeEntryId", 1);
+    const afterCursor = parseCursorId(input.afterEntryId, "afterEntryId", 0);
+    const job = runner.peekAccessibleJob(asker, input.job);
+    const visibility = await resolveViewVisibility(job, ctx, asker);
+    checkDelegation(ctx, job.id);
+
+    const convId = (job.conversationId ?? (await opts.store.homeConversation(job.id))) as ConversationId | undefined;
+    if (visibility.withheld || convId === undefined) {
+      return { job: job.id, entries: [], hasMoreBefore: false, hasMoreAfter: false };
+    }
+    const minEntryId = afterCursor !== undefined ? afterCursor + 1 : undefined;
+    const maxEntryId = beforeCursor !== undefined ? beforeCursor - 1 : undefined;
+    if ((maxEntryId !== undefined && maxEntryId < 1) || (minEntryId !== undefined && maxEntryId !== undefined && minEntryId > maxEntryId)) {
+      return { job: job.id, entries: [], hasMoreBefore: false, hasMoreAfter: false };
+    }
+
+    const harness = runner.ensureHarness();
+    const metaDoc = await harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT);
+    const storage = await opts.store.openDurableStorage();
+    const forward = afterCursor !== undefined && beforeCursor === undefined;
+    const rawEntries: EntryRecord[] = [];
+    let visibleCount = 0;
+    let hasMoreInDirection = false;
+    let cursor: Cursor | undefined;
+
+    for (;;) {
+      const page = await storage.scanEntries(
+        {
+          conversationId: convId,
+          ...(minEntryId !== undefined ? { minEntryId: minEntryId as EntryId } : {}),
+          ...(maxEntryId !== undefined ? { maxEntryId: maxEntryId as EntryId } : {}),
+          order: forward ? "ascending" : "descending",
+        },
+        128,
+        cursor,
+        BACKGROUND_CONTEXT,
+      );
+      for (const entry of page.items) {
+        if (!isHiddenRawEntry(entry)) {
+          if (visibleCount >= limit) {
+            hasMoreInDirection = true;
+            break;
+          }
+          visibleCount += 1;
+        }
+        rawEntries.push(entry);
+      }
+      if (hasMoreInDirection || !page.next) break;
+      cursor = page.next;
+    }
+
+    if (!forward) rawEntries.reverse();
+    const callMap = collectToolCallArgs(rawEntries);
+    await hydrateLeadingShortTextCalls(convId, rawEntries, callMap);
+    const hasBgOrigin = metaDoc?.hasBackgroundOrigin ?? opts.store.hasBackgroundOrigin(job.id);
+    const inChat = Boolean(visibility.direct && job.bot && job.owner === asker && !hasBgOrigin);
+    const syncedCalls = metaDoc?.syncedCalls?.length ? new Set(metaDoc.syncedCalls) : undefined;
+    const { entries } = projectEntriesForClient(
+      rawEntries,
+      {
+        delegated: visibility.delegated,
+        isOwner: asker === job.owner,
+        direct: visibility.direct,
+        inChat,
+        ...(job.replyMode ? { replyMode: job.replyMode } : {}),
+        ...(syncedCalls ? { syncedCalls } : {}),
+        fallbackAt: job.updatedAt,
+      },
+      callMap,
+    );
+
+    const firstEntryId = entries[0] !== undefined ? Number(entries[0].entryId) : undefined;
+    const hasMoreBefore = forward ? await hasVisibleEntryBefore(convId, (firstEntryId ?? minEntryId ?? 1) - 1) : hasMoreInDirection;
+    let hasMoreAfter = false;
+    if (forward) {
+      hasMoreAfter = hasMoreInDirection;
+    } else if (beforeCursor !== undefined) {
+      const probe = await storage.scanEntries(
+        { conversationId: convId, minEntryId: beforeCursor as EntryId, order: "ascending" },
+        32,
+        undefined,
+        BACKGROUND_CONTEXT,
+      );
+      hasMoreAfter = probe.items.some((entry) => !isHiddenRawEntry(entry));
+    }
+    const beforeEntryId = hasMoreBefore ? firstEntryId : undefined;
+    checkDelegation(ctx, job.id);
+    return {
+      job: job.id,
+      entries,
+      ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
+      hasMoreBefore,
+      hasMoreAfter,
+    };
   }
 
   async function readJob(
@@ -731,6 +1328,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         });
       },
       get: readJob,
+      view: (input, ctx) => readView(input, ctx, false),
+      entries: readEntries,
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
         checkDelegation(ctx, input.job);
@@ -878,12 +1477,25 @@ export function agentProvider(opts: AgentProviderOptions): {
           }
           const storedState = typeof stored?.state === "string" ? stored.state : undefined;
           const state = opts.store.settledReceiptState(row, liveJob, storedState);
+          let entryId = row.entryId;
+          if (entryId === undefined && liveJob.conversationId !== undefined && (row.operation === "start" || row.operation === "say")) {
+            const durable = await opts.store.openDurableStorage();
+            const sub = await durable.submissionByRequest(
+              liveJob.conversationId as ConversationId,
+              clientSubmissionKey(asker, reqId, ctx.holder, ctx.cap),
+              BACKGROUND_CONTEXT,
+            );
+            if (sub?.type === "input" && sub.entry !== undefined) {
+              entryId = Number(sub.entry);
+            }
+          }
           return {
             found: true,
             operation: row.operation,
             job: jobId,
             state,
             ...(row.eventSeq !== undefined && row.operation !== "stop" ? { seq: row.eventSeq } : {}),
+            ...(entryId !== undefined && row.operation !== "stop" ? { entryId } : {}),
             ...(row.restoredSeq !== undefined ? { restoredSeq: row.restoredSeq } : {}),
             createdAt: row.createdAt,
           };
@@ -1391,6 +2003,316 @@ export function agentProvider(opts: AgentProviderOptions): {
         } finally {
           closed.removeEventListener("abort", stop);
           detach();
+        }
+      },
+      async *view(input, ctx, signal) {
+        const closed = AbortSignal.any([signal, shutdown.signal]);
+        const asker = requireAsker(ctx.asker);
+        checkDelegation(ctx, input.job);
+        const limit = clampViewLimit(input.limit);
+        const fromEntryId = parseCursorId(input.fromEntryId, "fromEntryId", 1);
+        const rawMin = fromEntryId !== undefined ? limit : Math.min(400, Math.max(limit * 3, 60));
+        const rawMax = Math.max(2 * rawMin, 400);
+        const window: ConversationWindow = {
+          ...(fromEntryId !== undefined ? { from: fromEntryId as EntryId } : {}),
+          min: rawMin,
+          max: rawMax,
+        };
+        const harness = runner.ensureHarness();
+        const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
+
+        let revision = 0;
+        let dirty = true;
+        let metaDirty = true;
+        let latestRawView: ConversationView | undefined;
+        let prevRawEntries: readonly EntryRecord[] | undefined;
+        let prevRawBefore: EntryId | undefined;
+        let prevInboxDoc: unknown;
+        let cachedEntries: PolTurnEntry[] = [];
+        let cachedCallMap = new Map<string, ToolCallLookupItem>();
+        let cachedBeforeEntryId: number | undefined;
+        let cachedHasMoreBefore = false;
+        let cachedQueued: QueuedInputItem[] = [];
+        let cachedWithheld = false;
+        let lastFrame: Ret<typeof description, "view"> | undefined;
+        let attachedConvId: ConversationId | undefined;
+        let convObs: Observation<ConversationView> | undefined;
+
+        let wake: (() => void) | undefined;
+        const notify = (isMeta: boolean) => {
+          dirty = true;
+          if (isMeta) metaDirty = true;
+          wake?.();
+        };
+
+        const detachMeta = opts.store.onJobMetaChange(input.job, () => notify(true));
+        const detachConv = () => {
+          convObs?.detach();
+          convObs = undefined;
+          attachedConvId = undefined;
+        };
+        const stop = () => {
+          detachMeta();
+          detachConv();
+          wake?.();
+        };
+        closed.addEventListener("abort", stop, { once: true });
+
+        try {
+          while (!closed.aborted) {
+            if (!dirty) {
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+            if (closed.aborted) break;
+            wake = undefined;
+            dirty = false;
+
+            const job = runner.peekAccessibleJob(asker, input.job);
+            checkDelegation(ctx, job.id);
+            const targetConvId =
+              job.conversationId !== undefined
+                ? (job.conversationId as ConversationId)
+                : ((await opts.store.homeConversation(job.id)) as ConversationId | undefined);
+
+            if (targetConvId !== attachedConvId) {
+              detachConv();
+              latestRawView = undefined;
+              prevRawEntries = undefined;
+              prevRawBefore = undefined;
+              prevInboxDoc = undefined;
+              cachedEntries = [];
+              cachedCallMap = new Map();
+              cachedBeforeEntryId = undefined;
+              cachedHasMoreBefore = false;
+              cachedQueued = [];
+              metaDirty = true;
+              if (targetConvId !== undefined) {
+                const obsCtx = withAbortSignal(closed, BACKGROUND_CONTEXT);
+                let sawAdvance = false;
+                convObs = await harness.observeConversation(
+                  targetConvId,
+                  {
+                    advance(call) {
+                      if (call.kind === "value") {
+                        sawAdvance = true;
+                        latestRawView = call.value;
+                        notify(false);
+                      }
+                    },
+                    end() {
+                      notify(true);
+                    },
+                  },
+                  obsCtx,
+                  window,
+                );
+                attachedConvId = targetConvId;
+                if (!sawAdvance) latestRawView = convObs.value;
+              }
+            }
+            if (closed.aborted) break;
+
+            const rawView = latestRawView;
+            const liveDoc = rawView?.docs[LiveDoc.definition.kind] as Readonly<LiveState> | undefined;
+            const hasSleepingTool = Boolean(liveDoc?.tools?.some((slot) => slot.status === "sleeping"));
+            const hadSleepingPending = Boolean(lastFrame?.pending);
+            const entriesUnchanged = rawView !== undefined && rawView.entries === prevRawEntries && rawView.before === prevRawBefore;
+            const inboxUnchanged = rawView !== undefined && rawView.docs[InboxDoc.definition.kind] === prevInboxDoc;
+
+            if (
+              lastFrame !== undefined &&
+              !metaDirty &&
+              job.state === lastFrame.meta.state &&
+              entriesUnchanged &&
+              inboxUnchanged &&
+              !hasSleepingTool &&
+              !hadSleepingPending &&
+              rawView !== undefined
+            ) {
+              const cutReplyPrefix = runner.getCutReplyPrefix(job.id);
+              const nextLive = projectLiveState(job, liveDoc, cachedCallMap, {
+                delegated,
+                withheld: cachedWithheld,
+                ...(job.replyMode ? { replyMode: job.replyMode } : {}),
+                ...(cutReplyPrefix !== undefined ? { cutReplyPrefix } : {}),
+                streamEnabled: process.env.POL_AGENT_STREAM !== "0",
+              });
+              if (JSON.stringify(nextLive) === JSON.stringify(lastFrame.live)) {
+                continue;
+              }
+              const { live: _oldLive, ...baseFrame } = lastFrame;
+              const frame: Ret<typeof description, "view"> = {
+                ...baseFrame,
+                ...(nextLive !== undefined ? { live: nextLive } : {}),
+              };
+              lastFrame = frame;
+              yield frame;
+              if (frame.meta.state !== "running" && frame.meta.state !== "queued" && frame.meta.state !== "waiting_approval") break;
+              continue;
+            }
+
+            metaDirty = false;
+            const visibility = await resolveViewVisibility(job, ctx, asker);
+            cachedWithheld = visibility.withheld;
+            checkDelegation(ctx, job.id);
+
+            const metaDoc =
+              targetConvId !== undefined ? await harness.snapshot(PolSessionMetaDoc, targetConvId, BACKGROUND_CONTEXT) : undefined;
+            const hasBgOrigin = metaDoc?.hasBackgroundOrigin ?? opts.store.hasBackgroundOrigin(job.id);
+            const inChat = Boolean(visibility.direct && job.bot && job.owner === asker && !hasBgOrigin);
+            const syncedCalls = metaDoc?.syncedCalls?.length ? new Set(metaDoc.syncedCalls) : undefined;
+            const projectOpts = {
+              delegated: visibility.delegated,
+              isOwner: asker === job.owner,
+              direct: visibility.direct,
+              inChat,
+              ...(job.replyMode ? { replyMode: job.replyMode } : {}),
+              ...(syncedCalls ? { syncedCalls } : {}),
+              fallbackAt: job.updatedAt,
+            };
+
+            if (rawView !== undefined && targetConvId !== undefined) {
+              if (!entriesUnchanged) {
+                const canAppend =
+                  prevRawEntries !== undefined &&
+                  rawView.before === prevRawBefore &&
+                  rawView.entries.length >= prevRawEntries.length &&
+                  (prevRawEntries.length === 0 || rawView.entries[0] === prevRawEntries[0]);
+
+                if (canAppend && prevRawEntries !== undefined) {
+                  const deltaRaw = rawView.entries.slice(prevRawEntries.length);
+                  const added: PolTurnEntry[] = [];
+                  for (const rawEntry of deltaRaw) {
+                    const projected = projectEntryForClient(rawEntry, projectOpts, cachedCallMap);
+                    if (projected) added.push(projected);
+                  }
+                  if (added.length > 0) {
+                    let nextEntries = cachedEntries.concat(added);
+                    const maxKept = 2 * limit;
+                    if (nextEntries.length > maxKept) {
+                      nextEntries = nextEntries.slice(nextEntries.length - limit);
+                      cachedHasMoreBefore = true;
+                      cachedBeforeEntryId = nextEntries[0] !== undefined ? Number(nextEntries[0].entryId) : undefined;
+                    }
+                    cachedEntries = nextEntries;
+                  }
+                } else {
+                  let rawSlice: EntryRecord[] = [...rawView.entries];
+                  let scanBefore = rawView.before;
+                  let callMap = collectToolCallArgs(rawSlice);
+                  await hydrateLeadingShortTextCalls(targetConvId, rawSlice, callMap);
+                  let { entries: allProjected } = projectEntriesForClient(rawSlice, projectOpts, callMap);
+                  let moreBeforeInStore = false;
+
+                  if (fromEntryId === undefined && allProjected.length < limit && scanBefore !== undefined) {
+                    const storage = await opts.store.openDurableStorage();
+                    const needed = limit - allProjected.length;
+                    const olderRaw: EntryRecord[] = [];
+                    let olderVisible = 0;
+                    let cursor: Cursor | undefined;
+                    while (olderVisible <= needed) {
+                      const page = await storage.scanEntries(
+                        { conversationId: targetConvId, maxEntryId: scanBefore, order: "descending" },
+                        128,
+                        cursor,
+                        BACKGROUND_CONTEXT,
+                      );
+                      for (const entry of page.items) {
+                        if (!isHiddenRawEntry(entry)) {
+                          if (olderVisible >= needed) {
+                            moreBeforeInStore = true;
+                            break;
+                          }
+                          olderVisible += 1;
+                        }
+                        olderRaw.push(entry);
+                      }
+                      if (moreBeforeInStore || !page.next) break;
+                      cursor = page.next;
+                    }
+                    if (olderRaw.length > 0) {
+                      olderRaw.reverse();
+                      rawSlice = olderRaw.concat(rawSlice);
+                      callMap = collectToolCallArgs(rawSlice);
+                      await hydrateLeadingShortTextCalls(targetConvId, rawSlice, callMap);
+                      allProjected = projectEntriesForClient(rawSlice, projectOpts, callMap).entries;
+                    }
+                    scanBefore = undefined;
+                  }
+
+                  let sliced = allProjected;
+                  let droppedFromFront = false;
+                  if (fromEntryId === undefined && allProjected.length > limit) {
+                    sliced = allProjected.slice(-limit);
+                    droppedFromFront = true;
+                  }
+                  const earlierVisible =
+                    droppedFromFront ||
+                    moreBeforeInStore ||
+                    (scanBefore !== undefined && (await hasVisibleEntryBefore(targetConvId, Number(scanBefore))));
+                  cachedCallMap = callMap;
+                  cachedEntries = sliced;
+                  cachedHasMoreBefore = earlierVisible;
+                  cachedBeforeEntryId = earlierVisible
+                    ? sliced[0] !== undefined
+                      ? Number(sliced[0].entryId)
+                      : scanBefore !== undefined
+                        ? Number(scanBefore) + 1
+                        : undefined
+                    : undefined;
+                }
+                prevRawEntries = rawView.entries;
+                prevRawBefore = rawView.before;
+              }
+              if (!inboxUnchanged) {
+                const inboxDoc = rawView.docs[InboxDoc.definition.kind] as Readonly<InboxState> | undefined;
+                cachedQueued = await loadQueuedInputs(inboxDoc, asker, ctx, visibility.delegated, visibility.withheld);
+                prevInboxDoc = inboxDoc;
+              }
+            }
+
+            const [resolvedText, approval] = await Promise.all([
+              resolveJobTextValue(job, rawView?.entries),
+              resolveSleepingApproval(job, liveDoc, cachedCallMap),
+            ]);
+            checkDelegation(ctx, job.id);
+            const cutReplyPrefix = runner.getCutReplyPrefix(job.id);
+            const live = projectLiveState(job, liveDoc, cachedCallMap, {
+              delegated: visibility.delegated,
+              withheld: visibility.withheld,
+              ...(job.replyMode ? { replyMode: job.replyMode } : {}),
+              ...(cutReplyPrefix !== undefined ? { cutReplyPrefix } : {}),
+              streamEnabled: process.env.POL_AGENT_STREAM !== "0",
+            });
+
+            revision += 1;
+            const frame = assembleViewFrame({
+              job,
+              convId: targetConvId,
+              revision,
+              entries: cachedEntries,
+              beforeEntryId: cachedBeforeEntryId,
+              hasMoreBefore: cachedHasMoreBefore,
+              live,
+              pending: approval.pending,
+              question: approval.question,
+              queued: cachedQueued,
+              metaDoc,
+              resolvedText,
+              asker,
+              visibility,
+              stream: true,
+            });
+            lastFrame = frame;
+            yield frame;
+            if (frame.meta.state !== "running" && frame.meta.state !== "queued" && frame.meta.state !== "waiting_approval") break;
+          }
+        } finally {
+          closed.removeEventListener("abort", stop);
+          detachMeta();
+          detachConv();
         }
       },
     },

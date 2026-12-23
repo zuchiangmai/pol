@@ -49,7 +49,9 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
         },
         "svc.agent": {
           ...agent,
-          watch(_method, input, next) {
+          watch(...args) {
+            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            const [, input, next] = args;
             const stream = { job: input.job, after: Number(input.after), next, closed: false };
             watches.push(stream);
             return () => {
@@ -316,7 +318,9 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
         ...ctx,
         "svc.agent": {
           ...agent,
-          watch(_method, input, next, end) {
+          watch(...args) {
+            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            const [, input, next, end] = args;
             const stream = { job: input.job, after: Number(input.after), next, end, closed: false };
             watches.push(stream);
             return () => {

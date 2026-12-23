@@ -408,6 +408,9 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
         );
 
         let latest: AssistantMessage | undefined;
+        let sawPiAiEvent = false;
+        let deltaText = "";
+        let deltaStarted = false;
         const pending = new Set<number>();
         const local = (message: AssistantMessage, final = false): AssistantMessage => ({
           ...message,
@@ -420,6 +423,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
           ),
         });
         const onPiAiEvent = (ev: AssistantMessageEvent) => {
+          sawPiAiEvent = true;
           if (signal?.aborted || ev.type === "error" || ev.type === "start") return;
           if (ev.type === "done") {
             latest = ev.message;
@@ -435,6 +439,19 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
               : { ...ev, partial },
           );
         };
+        const onDelta = (delta: string) => {
+          if (sawPiAiEvent || signal?.aborted || !delta) return;
+          deltaText += delta;
+          const partial: AssistantMessage = {
+            ...output,
+            content: [{ type: "text", text: deltaText }],
+          };
+          if (!deltaStarted) {
+            deltaStarted = true;
+            stream.push({ type: "text_start", contentIndex: 0, partial });
+          }
+          stream.push({ type: "text_delta", contentIndex: 0, delta, partial });
+        };
 
         await options.beforeInvoke?.({ slot, ...(streamOptions?.sessionId ? { sessionId: streamOptions.sessionId } : {}) });
         const answer = await options.invoke({
@@ -449,6 +466,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
           ...(streamOptions?.sessionId ? { sessionId: streamOptions.sessionId } : {}),
           ...(streamOptions?.timeoutMs ? { timeoutMs: streamOptions.timeoutMs } : {}),
           ...(signal ? { signal } : {}),
+          onDelta,
           onPiAiEvent,
         });
 

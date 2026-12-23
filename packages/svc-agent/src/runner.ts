@@ -17,6 +17,7 @@ import {
   type Harness,
   type HarnessInspection,
   InboxDoc,
+  type JsonObject,
   LiveDoc,
   ProviderDoc,
   type Registry,
@@ -43,6 +44,7 @@ import {
   type AiQueryablePlugin,
   type AiSlot,
   type AiSubCapability,
+  asArray,
   asObject,
   billingAttempt,
   type CityServiceHub,
@@ -126,9 +128,16 @@ import {
   getDefaultPhotonImageProcessor,
   installPolDurableSuite,
   type PolApprovalDecision,
+  PolApprovalEntry,
   PolApprovalSignal,
+  PolCheckpointEntry,
+  PolDelegationEntry,
+  PolDeliverableEntry,
+  PolRoutineEntry,
   PolSessionMetaDoc,
   type PolSessionMetaState,
+  PolStatusEntry,
+  type PolUserEntryData,
   PolWorkspaceDoc,
   submissionKey,
 } from "./pi-extensions.ts";
@@ -154,6 +163,7 @@ import {
   type AgentEventRow,
   type AgentJobRow,
   type AgentStore,
+  approvalDetails,
   cleanRequestId,
   type DeliverableItem,
   type PendingApproval,
@@ -186,6 +196,7 @@ import {
   turnContext,
 } from "./turn-context.ts";
 import { startTurnTiming, type TurnTiming } from "./turn-timing.ts";
+import { buildRecapProvenance, toRecapProvenanceState } from "./view-projection.ts";
 import {
   externalizeArchiveCids,
   extractArchiveCidManifest,
@@ -427,6 +438,10 @@ interface ApprovalWake {
   readonly toolName: string;
   readonly pending: PendingApproval;
   readonly decision: PolApprovalDecision;
+  readonly answer?: string;
+  readonly ready?: JsonObject;
+  readonly revised?: boolean;
+  readonly requestId?: string;
 }
 
 interface TurnInput {
@@ -1084,6 +1099,8 @@ export class AgentRunner {
       const args = parseToolArgs(inputJson);
       if (args.answer === undefined) inputJson = JSON.stringify({ ...args, answer: decision.answer });
     }
+    const approvalReqId = approval.acceptedSeq !== undefined ? this.store.eventRequestId(job.id, approval.acceptedSeq) : undefined;
+    const readyObj = asObject(decision.ready) as JsonObject | undefined;
     return {
       jobId: job.id,
       payer: job.payer,
@@ -1105,6 +1122,10 @@ export class AgentRunner {
           ...(pending.priorCid !== undefined ? { priorCid: pending.priorCid ?? "" } : {}),
           ...(stale ? { stale: true } : {}),
         },
+        ...(typeof decision.answer === "string" ? { answer: decision.answer } : {}),
+        ...(readyObj ? { ready: readyObj } : {}),
+        ...(decision.revised === true ? { revised: true } : {}),
+        ...(approvalReqId ? { requestId: approvalReqId } : {}),
       },
     };
   }
@@ -1332,6 +1353,156 @@ export class AgentRunner {
     const turn = this.active.get(jobId.trim());
     if (!turn || turn.parked.signal.aborted) return undefined;
     return turn?.streamDraft;
+  }
+
+  getCutReplyPrefix(jobId: string): string | undefined {
+    const turn = this.active.get(jobId.trim());
+    if (!turn || turn.parked.signal.aborted) return undefined;
+    return turn.cutReplyPrefix;
+  }
+
+  peekAccessibleJob(asker: string, jobId: string): Readonly<AgentJobRow> {
+    const job = this.store.peekJobInCity(this.city, jobId);
+    if (
+      !job ||
+      job.dispatch?.kind === "evidence" ||
+      isRetiredGroupRoundClientId(job.clientId) ||
+      !canAccessJob(this.city, asker, job.owner, this.isCoordinator)
+    ) {
+      throw new SvcFailure("none", `no agent job ${jobId}`);
+    }
+    if (job.bot) requirePersonalBotOwner(this.city, asker, job.owner, this.canUsePersonal);
+    return job;
+  }
+
+  private async commitNativeDelegationChild(parentJobId: string, childJobId: string, at: number): Promise<void> {
+    const parent = this.store.peekJobInCity(this.city, parentJobId);
+    const convId = parent?.conversationId as ConversationId | undefined;
+    if (convId === undefined || !this.harness) return;
+    await this.harness
+      .commit(async (tx) => {
+        const meta = await tx.doc(PolSessionMetaDoc, convId);
+        const existing = meta.delegatedChildren ?? [];
+        if (existing.includes(childJobId)) return;
+        meta.delegatedChildren = [...existing, childJobId];
+        await tx.appendEntry(PolDelegationEntry, convId, { data: { child: childJobId, at } });
+      }, BACKGROUND_CONTEXT)
+      .catch(() => undefined);
+  }
+
+  private async commitNativeStatus(
+    convId: ConversationId | undefined,
+    payload: {
+      readonly state: "done" | "stopped" | "failed";
+      readonly error?: string;
+      readonly errorKind?: string;
+      readonly stopReason?: string;
+      readonly verified?: boolean;
+      readonly stitchedText?: string;
+      readonly steps?: number;
+      readonly tokens?: number;
+      readonly at: number;
+    },
+  ): Promise<number | undefined> {
+    if (convId === undefined || !this.harness) return undefined;
+    return this.harness
+      .commit(async (tx) => {
+        const meta = await tx.doc(PolSessionMetaDoc, convId);
+        if (payload.state === "done" && payload.verified === true && meta.recapProvenance) {
+          meta.recapProvenance = { ...meta.recapProvenance, verified: true };
+        }
+        if (payload.errorKind) meta.errorKind = payload.errorKind;
+        else delete meta.errorKind;
+        const entry = await tx.appendEntry(PolStatusEntry, convId, {
+          data: {
+            state: payload.state,
+            ...(payload.error !== undefined ? { error: payload.error } : {}),
+            ...(payload.errorKind !== undefined ? { errorKind: payload.errorKind } : {}),
+            ...(payload.stopReason !== undefined ? { stopReason: payload.stopReason } : {}),
+            ...(payload.verified === true ? { verified: true } : {}),
+            ...(payload.stitchedText !== undefined ? { stitchedText: payload.stitchedText } : {}),
+            ...(payload.steps !== undefined ? { steps: payload.steps } : {}),
+            ...(payload.tokens !== undefined ? { tokens: payload.tokens } : {}),
+            at: payload.at,
+          },
+        });
+        return Number(entry.id);
+      }, BACKGROUND_CONTEXT)
+      .catch(() => undefined);
+  }
+
+  private async syncNativeRoutineTrigger(
+    convId: ConversationId,
+    jobId: string,
+    bgTriggers?: readonly BackgroundBotTrigger[],
+  ): Promise<void> {
+    if (!this.harness) return;
+    const rawTrigger = this.store.recapTrigger(jobId);
+    const hasBgOrigin = this.store.hasBackgroundOrigin(jobId);
+    const routineEvents = this.store.eventsAfter(jobId, 0).filter((e) => e.kind === "routine");
+    const latestRoutine = routineEvents.at(-1);
+    const triggerJson = rawTrigger ?? latestRoutine?.data;
+    const triggerAt = latestRoutine?.at ?? this.now();
+    if (!triggerJson && !hasBgOrigin && !bgTriggers?.length) return;
+    await this.harness
+      .commit(async (tx) => {
+        const meta = await tx.doc(PolSessionMetaDoc, convId);
+        if (hasBgOrigin) meta.hasBackgroundOrigin = true;
+        if (!triggerJson) return;
+        if (meta.recapProvenance?.triggerJson === triggerJson) return;
+        const provenance = buildRecapProvenance(triggerJson, false);
+        if (provenance) meta.recapProvenance = toRecapProvenanceState(provenance);
+        let parsed: JsonObject = {};
+        try {
+          parsed = (asObject(JSON.parse(triggerJson)) ?? {}) as JsonObject;
+        } catch {
+          parsed = {};
+        }
+        if (Object.keys(parsed).length > 0) {
+          await tx.appendEntry(PolRoutineEntry, convId, { data: { ...parsed, at: triggerAt } });
+        }
+      }, BACKGROUND_CONTEXT)
+      .catch(() => undefined);
+  }
+
+  private buildPolUserEntryData(
+    job: AgentJobRow,
+    seq: number | undefined,
+    visibleText: string,
+    opts: { readonly turn?: string; readonly isSteer?: boolean; readonly uiLang?: string } = {},
+  ): PolUserEntryData {
+    const ev = seq !== undefined && seq > 0 ? this.store.eventsAfter(job.id, seq - 1)[0] : undefined;
+    const payload = ev && ev.seq === seq ? asObject(JSON.parse(ev.data)) : undefined;
+    const requestId = ev && ev.seq === seq ? ev.requestId : undefined;
+    const rawAtts = asArray(payload?.attachments);
+    const attachments = rawAtts
+      ?.map((item) => asObject(item))
+      .filter(
+        (item): item is Record<string, unknown> => item !== undefined && typeof item.name === "string" && typeof item.mime === "string",
+      )
+      .map((item) => ({
+        name: String(item.name),
+        mime: String(item.mime),
+        ...(typeof item.size === "number" ? { size: Math.trunc(item.size) } : {}),
+        ...(typeof item.cid === "string" ? { cid: item.cid } : {}),
+      }));
+    const localContext = asObject(payload?.localContext) as JsonObject | undefined;
+    const uiLang = opts.uiLang ?? (typeof payload?.uiLang === "string" ? payload.uiLang : undefined);
+    const replyMode = payload?.replyMode === "messages" ? "messages" : job.replyMode;
+    return {
+      ...(opts.turn ? { turn: opts.turn } : {}),
+      ...(requestId ? { requestId } : {}),
+      ...(opts.isSteer ? { isSteer: true } : {}),
+      ...(payload?.resumed === true || typeof payload?.resumeSeq === "number" ? { resumed: true } : {}),
+      ...(typeof payload?.resumeSeq === "number" ? { resumeSeq: Math.trunc(payload.resumeSeq) } : {}),
+      ...(typeof payload?.restoredSeq === "number" ? { restoredSeq: Math.trunc(payload.restoredSeq) } : {}),
+      ...(replyMode ? { replyMode } : {}),
+      ...(attachments?.length ? { attachments } : {}),
+      ...(localContext ? { localContext } : {}),
+      ...(uiLang ? { uiLang } : {}),
+      ...(typeof payload?.inChat === "boolean" ? { inChat: payload.inChat } : {}),
+      ...(visibleText ? { visibleText } : {}),
+    };
   }
 
   private turnWallTime(): number {
@@ -1676,11 +1847,13 @@ export class AgentRunner {
                 job: child,
                 created,
                 receipt,
+                linkedParent,
               } = this.store.transaction(() => {
                 const queued = queuePeers(this.store, live, callId, batch, at, request);
-                if (queued.created) linkDelegation(this.store, queued.job, at);
-                return queued;
+                const linkedParent = queued.created ? linkDelegation(this.store, queued.job, at) : undefined;
+                return { ...queued, linkedParent };
               });
+              if (linkedParent) await this.commitNativeDelegationChild(linkedParent, child.id, at);
               if (created) this.submit(this.recoverInput(this.store.getJob(child.id)!));
               await this.store.persist();
               return receipt;
@@ -1772,9 +1945,44 @@ export class AgentRunner {
       onDeliverableAdded: async (deliverable) => {
         await this.withJobDeliveryCommit(job.id, async () => {
           signal?.throwIfAborted();
+          const at = this.now();
           const model = this.active.get(job.id)?.toolModels?.get(callId);
           const receipt = this.delivery.receipt(deliverable, job, model);
-          this.store.addDeliverable(job.id, receipt, this.now());
+          this.store.addDeliverable(job.id, receipt, at);
+          const latest = this.store.peekJob(job.id);
+          const convId = (latest?.conversationId ?? job.conversationId) as ConversationId | undefined;
+          if (convId !== undefined && this.harness) {
+            await this.harness
+              .commit(async (tx) => {
+                const meta = await tx.doc(PolSessionMetaDoc, convId);
+                const deliverableDoc: JsonObject = {
+                  id: receipt.id,
+                  kind: receipt.kind,
+                  title: receipt.title,
+                  summary: receipt.summary,
+                  body: receipt.body,
+                  createdAt: receipt.createdAt,
+                  ...(receipt.blobs?.length
+                    ? {
+                        blobs: receipt.blobs.map(
+                          (blob): JsonObject => ({
+                            path: blob.path,
+                            cid: blob.cid,
+                            mime: blob.mime,
+                            size: blob.size,
+                            ...(blob.alt !== undefined ? { alt: blob.alt } : {}),
+                          }),
+                        ),
+                      }
+                    : {}),
+                };
+                meta.deliverables = [...(meta.deliverables ?? []), deliverableDoc];
+                await tx.appendEntry(PolDeliverableEntry, convId, {
+                  data: { id: receipt.id, kind: receipt.kind, title: receipt.title, at },
+                });
+              }, BACKGROUND_CONTEXT)
+              .catch(() => undefined);
+          }
           await this.saveJobCheckpoint(job.id, `Deliverable: ${deliverable.title}`, undefined, signal);
         });
       },
@@ -1870,6 +2078,9 @@ export class AgentRunner {
         quota: {
           meter: this.meter,
           ...(this.ledger ? { ledger: this.ledger } : {}),
+          ...(this.maxToolOutputBytes !== undefined ? { maxToolOutputBytes: this.maxToolOutputBytes } : {}),
+          resolveToolRecovery: (sessionKey) => this.active.get(sessionKey)?.toolRecovery,
+          runtimeSecrets: () => this.runtimeSecrets(),
           payerOf: (_convId, meta) => meta?.payer || meta?.owner || meta?.asker || "anonymous",
           onToolStart: async (_call, api, meta) => {
             const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
@@ -2057,11 +2268,31 @@ export class AgentRunner {
               });
             }
             if (!isPrivateMemoryTool(call.name) && !call.parent) {
-              if (memorySynced && activeTurn) {
-                activeTurn.syncedCalls ??= new Set();
-                activeTurn.syncedCalls.add(call.id);
+              if (memorySynced) {
+                if (activeTurn) {
+                  activeTurn.syncedCalls ??= new Set();
+                  activeTurn.syncedCalls.add(call.id);
+                }
+                if (this.harness) {
+                  await this.harness
+                    .commit(async (tx) => {
+                      const doc = await tx.doc(PolSessionMetaDoc, api.conversationId);
+                      const prev = doc.syncedCalls ?? [];
+                      if (!prev.includes(call.id)) doc.syncedCalls = [...prev.slice(-63), call.id];
+                    }, BACKGROUND_CONTEXT)
+                    .catch(() => undefined);
+                }
               }
               return effectiveResult !== result ? effectiveResult : undefined;
+            }
+            if (memorySynced && this.harness) {
+              await this.harness
+                .commit(async (tx) => {
+                  const doc = await tx.doc(PolSessionMetaDoc, api.conversationId);
+                  const prev = doc.syncedCalls ?? [];
+                  if (!prev.includes(call.id)) doc.syncedCalls = [...prev.slice(-63), call.id];
+                }, BACKGROUND_CONTEXT)
+                .catch(() => undefined);
             }
             const eventResult = isPrivateMemoryTool(call.name)
               ? redactPrivateToolResult(callArgsObj, Boolean(effectiveResult.isError))
@@ -2231,13 +2462,26 @@ export class AgentRunner {
             const at = this.now();
             const activeTurn = this.active.get(job.id);
             if (existingActive !== activeTurn) return undefined;
-            this.store.parkApproval(
-              job.id,
-              Number(info.taskId),
-              pending,
-              isPrivateMemoryTool(info.toolName) ? redactPrivateToolApprovalInput(argsObj) : undefined,
-              at,
-            );
+            const publicInput = isPrivateMemoryTool(info.toolName) ? redactPrivateToolApprovalInput(argsObj) : undefined;
+            const parkQuestion = approvalDetails(pending).question;
+            await harness
+              .commit(async (tx) => {
+                await tx.appendEntry(PolApprovalEntry, info.conversationId, {
+                  data: {
+                    phase: "req",
+                    callId: pending.callId,
+                    ...(pending.signalCallId ? { signalCallId: pending.signalCallId } : {}),
+                    tool: pending.tool,
+                    input: publicInput ?? pending.input,
+                    ...(parkQuestion
+                      ? { question: { callId: parkQuestion.callId, prompt: parkQuestion.prompt, options: [...parkQuestion.options] } }
+                      : {}),
+                    at,
+                  },
+                });
+              }, BACKGROUND_CONTEXT)
+              .catch(() => undefined);
+            this.store.parkApproval(job.id, Number(info.taskId), pending, publicInput, at);
             await this.store.persist();
             const parkedJob = this.store.getJob(job.id) ?? job;
             try {
@@ -2353,6 +2597,10 @@ export class AgentRunner {
           steeringMode: "one-at-a-time",
           followUpMode: "one-at-a-time",
           toolExecution: "sequential",
+          progress: {
+            partialIntervalMs: this.customClock ? 0 : 40,
+            outputIntervalMs: this.customClock ? 0 : 100,
+          },
           retry: {
             enabled: true,
             maxRetries: 2,
@@ -3271,9 +3519,8 @@ export class AgentRunner {
             if (fileVersion) wsDoc.archiveHash = fileVersion.sha256;
             else delete wsDoc.archiveHash;
             wsDoc.updatedAt = at;
-            const marker = await tx.appendEntry(convId, {
-              kind: "pol.checkpoint",
-              data: { seq: record.seq },
+            const marker = await tx.appendEntry(PolCheckpointEntry, convId, {
+              data: { seq: record.seq, label: record.label, bytes: record.bytes, at },
             });
             entryId = Number(marker.id);
           }, BACKGROUND_CONTEXT);
@@ -4003,9 +4250,17 @@ export class AgentRunner {
         const current = this.store.getJob(activeTurn.jobId);
         if (!current || current.dispatch?.kind === "evidence" || current.conversationId !== conversation || current.city !== this.city)
           continue;
-        if (msg?.role === "user" && entry.kind === "pol.user" && typeof entry.data === "string") {
-          const uiLang = normalizeUiLang(entry.data);
+        if (msg?.role === "user" && entry.kind === "pol.user") {
+          const rawLang = typeof entry.data === "string" ? entry.data : asObject(entry.data)?.uiLang;
+          const uiLang = typeof rawLang === "string" ? normalizeUiLang(rawLang) : undefined;
           if (uiLang) this.store.updateJob(current.id, { uiLang, updatedAt: this.now() });
+          const rawReqId = asObject(entry.data)?.requestId;
+          if (typeof rawReqId === "string" && rawReqId.trim()) {
+            this.store.updateReceiptEntryId(current.city, current.asker, rawReqId, numericId, {
+              ...(current.holder !== undefined ? { holder: current.holder } : {}),
+              ...(current.cap !== undefined ? { cap: current.cap } : {}),
+            });
+          }
           continue;
         }
         if (current.state === "stopped" || current.state === "done" || current.state === "failed") continue;
@@ -4409,7 +4664,38 @@ export class AgentRunner {
       asker,
       reqId,
       async () => {
+        const before = this.store.peekJobInCity(this.city, input.job);
+        const beforePending = before?.pending;
+        const beforeConv = before?.conversationId as ConversationId | undefined;
         const accepted = this.approve(asker, input);
+        if (
+          !input.allow &&
+          accepted.state === "stopped" &&
+          beforePending?.callId === input.callId &&
+          beforeConv !== undefined &&
+          this.harness
+        ) {
+          const at = this.now();
+          const skipEntryId = await this.harness
+            .commit(async (tx) => {
+              const entry = await tx.appendEntry(PolApprovalEntry, beforeConv, {
+                data: {
+                  phase: "res",
+                  callId: input.callId,
+                  tool: beforePending.tool,
+                  allow: false,
+                  skipped: true,
+                  ...(reqId ? { requestId: reqId } : {}),
+                  at,
+                },
+              });
+              return Number(entry.id);
+            }, BACKGROUND_CONTEXT)
+            .catch(() => undefined);
+          if (reqId && skipEntryId !== undefined) {
+            this.store.updateReceiptEntryId(this.city, asker, reqId, skipEntryId, pass);
+          }
+        }
         await this.store.persist();
         return accepted;
       },
@@ -4928,7 +5214,8 @@ export class AgentRunner {
         const payload = bgTrigger.eventPayload;
         const linked = payload.manual === true && typeof payload.parentJob === "string" && payload.followUp !== false;
         this.store.appendEvent(job.id, bgTrigger.kind, linked ? { ...payload, followUp: true } : payload, createdAt);
-        if (linked) linkDelegation(this.store, job, createdAt);
+        const linkedParent = linked ? linkDelegation(this.store, job, createdAt) : undefined;
+        if (linkedParent) void this.commitNativeDelegationChild(linkedParent, job.id, createdAt);
         this.store.updateJob(job.id, { queuedRoutine: true, updatedAt: createdAt });
       }
       if (branchedFromJobId) {
@@ -5575,12 +5862,16 @@ export class AgentRunner {
           const content: UserMessage["content"] = resolvedImages.images.length
             ? [{ type: "text", text: note }, ...resolvedImages.images]
             : note;
+          const polUserData = this.buildPolUserEntryData(job, seq, text, {
+            isSteer: whenBusy === "steer",
+            ...(uiLang ? { uiLang } : {}),
+          });
           await this.admitSubmission(
             turn,
             conv,
             job,
             seq,
-            { type: "input", content, whenBusy, ...(uiLang ? { entry: { kind: "pol.user", data: uiLang } } : {}) },
+            { type: "input", content, whenBusy, entry: { kind: "pol.user", data: polUserData } },
             ctx,
           );
           source.pendingImages?.delete(seq);
@@ -6085,6 +6376,15 @@ export class AgentRunner {
           .conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT)
           .then((conv) => conv?.abort(BACKGROUND_CONTEXT)),
       );
+      if (job.state !== "done" && job.state !== "failed" && job.state !== "stopped") {
+        cleanup.push(
+          this.commitNativeStatus(job.conversationId as ConversationId, {
+            state: "stopped",
+            stopReason: reason,
+            at: this.now(),
+          }),
+        );
+      }
     }
     if (cleanup.length) {
       const abortPromise = Promise.allSettled(cleanup).then(() => {
@@ -6283,6 +6583,22 @@ export class AgentRunner {
     }
     check();
     const now = this.now();
+    let restoreEntryId: number | undefined;
+    const restoreTargetConv = fork?.id ?? (job.conversationId as ConversationId | undefined);
+    if (restoreTargetConv !== undefined && this.harness) {
+      restoreEntryId = await this.harness
+        .commit(async (tx) => {
+          const marker = await tx.appendEntry(PolCheckpointEntry, restoreTargetConv, {
+            data: {
+              restoredSeq: seq,
+              at: now,
+              ...(reqId && !followUpAsk ? { requestId: reqId } : {}),
+            },
+          });
+          return Number(marker.id);
+        }, BACKGROUND_CONTEXT)
+        .catch(() => undefined);
+    }
     const completed = Boolean(snap?.textRef || snap?.text?.trim());
     const state = followUpAsk ? "queued" : completed ? "done" : "stopped";
     const result = { job: job.id, state: state as AgentJobState, restoredSeq: seq };
@@ -6319,6 +6635,7 @@ export class AgentRunner {
           payloadHash,
           jobId: job.id,
           eventSeq: (userEv ?? ckptEv).seq,
+          ...(!followUpAsk && restoreEntryId !== undefined ? { entryId: restoreEntryId } : {}),
           restoredSeq: seq,
           response: result,
           createdAt: now,
@@ -6543,6 +6860,7 @@ export class AgentRunner {
 
     if (!verdict.ok) {
       if (hasQueuedFollowup) return;
+      await this.commitNativeStatus(conv.id, { state: "stopped", stopReason: verdict.reason, at });
       this.store.finishJob(job.id, { state: "stopped", reason: verdict.reason }, at, { text: null });
       await this.notifyComplete(job, { state: "stopped", error: verdict.reason }, item.bgTriggers);
       return;
@@ -6550,6 +6868,15 @@ export class AgentRunner {
 
     if (recheck) this.showAnswer(postCkptJob, reply, finalText);
     if (hasQueuedFollowup) return;
+    const stitchedText = activeTurn.joinedFinalText && finalText && finalText !== entryText ? finalText : undefined;
+    await this.commitNativeStatus(conv.id, {
+      state: "done",
+      verified: true,
+      steps: postCkptJob.stepsUsed,
+      tokens: postCkptJob.tokensUsed,
+      ...(stitchedText ? { stitchedText } : {}),
+      at,
+    });
     this.store.finishJob(job.id, { state: "done", steps: postCkptJob.stepsUsed, tokens: postCkptJob.tokensUsed, verified: true }, at, {
       text: answer,
     });
@@ -6772,6 +7099,26 @@ export class AgentRunner {
     const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
     const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials && !item.recovered;
     let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
+    await this.syncNativeRoutineTrigger(conv.id, latestJob.id, item.bgTriggers);
+    if (item.delegation) {
+      const delEv = this.store
+        .eventsAfter(latestJob.id, 0)
+        .findLast((e) => e.kind === "delegation" && asObject(JSON.parse(e.data))?.delegation !== undefined);
+      const delData = delEv ? (asObject(JSON.parse(delEv.data)) as JsonObject | undefined) : undefined;
+      if (delData) {
+        await harness
+          .commit(async (tx) => {
+            await tx.appendEntry(PolDelegationEntry, conv.id, {
+              data: {
+                delegation: delData.delegation as JsonObject,
+                ...(delData.peers !== undefined ? { peers: delData.peers as JsonObject } : {}),
+                at: delEv?.at ?? this.now(),
+              },
+            });
+          }, BACKGROUND_CONTEXT)
+          .catch(() => undefined);
+      }
+    }
     await this.delivery.selectInputs(conv, latestJob.plugins, turnAttachments);
     const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
     const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
@@ -6831,6 +7178,13 @@ export class AgentRunner {
       const content: UserMessage["content"] = resolvedImages.images.length
         ? [{ type: "text", text: promptText }, ...resolvedImages.images]
         : promptText;
+      const turnMarker =
+        !item.isResume && !taskInputs?.bound && !item.bgTriggers?.length && latestJob.taskId && prompt === item.prompt
+          ? latestJob.taskId
+          : undefined;
+      const polUserData = this.buildPolUserEntryData(latestJob, seq, prompt, {
+        ...(turnMarker ? { turn: turnMarker } : {}),
+      });
       await this.admitSubmission(
         activeTurn,
         conv,
@@ -6840,9 +7194,7 @@ export class AgentRunner {
           type: "input",
           content,
           whenBusy: "steer",
-          ...(!item.isResume && !taskInputs?.bound && !item.bgTriggers?.length && latestJob.taskId && prompt === item.prompt
-            ? { entry: { kind: "pol.user", data: { turn: latestJob.taskId } } }
-            : {}),
+          entry: { kind: "pol.user", data: polUserData },
         },
         ctx,
         resetTurnMeta && !changedMaterials ? foreground : undefined,
@@ -6864,17 +7216,18 @@ export class AgentRunner {
       acceptSteers(admitted?.seq);
       while (activeTurn.admitting) await activeTurn.admitting;
       activeTurn.controller.signal.throwIfAborted();
-      const { taskId, signalCallId, decision } = item.approvalWake;
+      const wake = item.approvalWake;
+      const { taskId, signalCallId, decision } = wake;
       if (taskId === undefined) throw new SvcFailure("conflict", "This approval has no matching task.");
       const fingerprint = hashCommandInput({ job: job.id, taskId, signalCallId, decision });
-      await conv.commit(async (tx) => {
+      const approvalEntryId = await conv.commit(async (tx) => {
         const target = await tx.task(taskId as TaskId);
         const meta = await tx.doc(PolSessionMetaDoc, conv.id);
         if (target?.conversationId !== conv.id || meta.jobId !== job.id || meta.city !== this.city || meta.owner !== job.owner)
           throw new SvcFailure("conflict", "This approval is no longer available.");
         if (meta.approval?.taskId === taskId && meta.approval.key === signalCallId) {
           if (meta.approval.digest !== fingerprint) throw new SvcFailure("conflict", "The approved operation changed.");
-          return;
+          return undefined;
         }
         const input = asObject(target.input);
         const call = input?.kind === "nested" ? asObject(input.call)?.id : input?.callId;
@@ -6888,7 +7241,31 @@ export class AgentRunner {
         const result = await tx.signal(target.id, PolApprovalSignal, signalCallId, decision);
         if (result !== "delivered" && result !== "duplicate") throw new SvcFailure("conflict", "This approval is no longer available.");
         meta.approval = { taskId, key: signalCallId, digest: fingerprint };
+        if (result === "delivered") {
+          const entry = await tx.appendEntry(PolApprovalEntry, conv.id, {
+            data: {
+              phase: "res",
+              callId: wake.callId,
+              ...(signalCallId !== wake.callId ? { signalCallId } : {}),
+              tool: wake.toolName,
+              allow: decision.allow,
+              ...(wake.answer !== undefined ? { answer: wake.answer } : {}),
+              ...(wake.ready ? { ready: wake.ready } : {}),
+              ...(wake.revised ? { revised: true } : {}),
+              ...(wake.requestId ? { requestId: wake.requestId } : {}),
+              at: this.now(),
+            },
+          });
+          return Number(entry.id);
+        }
+        return undefined;
       }, ctx);
+      if (wake.requestId && approvalEntryId !== undefined) {
+        this.store.updateReceiptEntryId(job.city, decision.approver ?? job.asker, wake.requestId, approvalEntryId, {
+          ...(job.holder !== undefined ? { holder: job.holder } : {}),
+          ...(job.cap !== undefined ? { cap: job.cap } : {}),
+        });
+      }
       delete item.approvalWake;
     } else if (existing !== undefined && !changedMaterials) {
       if (!live && admitted?.input.status === "queued") {
@@ -7128,7 +7505,15 @@ export class AgentRunner {
             error: failure.message,
             ...(failure instanceof AgentInterruption ? { kind: failure.kind } : {}),
           };
-    this.store.finishJob(job.id, outcome, this.now());
+    const at = this.now();
+    const statusConv = activeTurn.conv?.id ?? (this.store.peekJob(job.id)?.conversationId as ConversationId | undefined);
+    await this.commitNativeStatus(statusConv, {
+      state: outcome.state,
+      ...(outcome.state === "failed" ? { error: outcome.error } : { stopReason: outcome.reason }),
+      ...(failure instanceof AgentInterruption ? { errorKind: failure.kind } : {}),
+      at,
+    });
+    this.store.finishJob(job.id, outcome, at);
     await this.notifyComplete(job, { state: outcome.state, error: failure.message }, item.bgTriggers);
   }
 
