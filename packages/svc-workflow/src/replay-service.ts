@@ -1,14 +1,16 @@
 import type { AgentCommandEnv } from "@pol/svc-agent";
 import { isWho, SvcFailure } from "@pol/svc-kit";
-import type { ReplayTranslations } from "@pol/svc-venue";
+import type { ReplayTranscriptions, ReplayTranslations } from "@pol/svc-venue";
 import type { Context } from "cordis";
 import { hash } from "./rules.ts";
 import type { CityServices, ServiceDriver } from "./services.ts";
 
-const service = "translation";
+const translationService = "translation";
+const transcriptionService = "transcription";
+
 export function translationDriver(port: ReplayTranslations): ServiceDriver {
   return {
-    id: service,
+    id: translationService,
     name: "Replay subtitles",
     request: (href, lang) => port.request(href, lang),
     manage: (fn) => port.manage(fn),
@@ -19,11 +21,25 @@ export function translationDriver(port: ReplayTranslations): ServiceDriver {
   };
 }
 
-function fields(properties: Record<string, string>) {
+export function transcriptionDriver(port: ReplayTranscriptions): ServiceDriver {
+  return {
+    id: transcriptionService,
+    name: "Replay transcription",
+    request: (href, lang) => port.request(href, lang),
+    manage: (fn) => port.manage(fn),
+    enable: () => port.enable(),
+    current: (item) => port.current(item),
+    refresh: () => port.refresh(),
+    step: (item, answers, allowed, budgetMicros) => port.step(item, answers, allowed, budgetMicros),
+  };
+}
+
+function fields(properties: Record<string, string>, optional: readonly string[] = []) {
+  const optionalSet = new Set(optional);
   return {
     type: "map" as const,
     fields: Object.fromEntries(Object.entries(properties).map(([id, doc]) => [id, { type: "string" as const, doc }])),
-    req: Object.keys(properties),
+    req: Object.keys(properties).filter((id) => !optionalSet.has(id)),
   };
 }
 export function registerCommissions(ctx: Context, services: CityServices) {
@@ -45,7 +61,7 @@ export function registerCommissions(ctx: Context, services: CityServices) {
     name: "archive_services",
     command: {
       effect: "read",
-      doc: "List active city services before requesting work on a public Replay.",
+      doc: "List active city services before requesting Replay subtitles or transcription on a public Replay.",
       args: fields({}),
       async run(_, env) {
         owner(env);
@@ -63,11 +79,11 @@ export function registerCommissions(ctx: Context, services: CityServices) {
       async run({ href, language }, env) {
         const asker = owner(env);
         if (typeof href !== "string" || typeof language !== "string") throw new SvcFailure("bad");
-        const requestId = hash(env.personalJob, service, href, language);
+        const requestId = hash(env.personalJob, translationService, href, language);
         try {
           const receipt = await services.commission(
             asker,
-            { service, href, language, requestId },
+            { service: translationService, href, language, requestId },
             env.personalJob,
             () => owner(env) === asker,
           );
@@ -81,10 +97,43 @@ export function registerCommissions(ctx: Context, services: CityServices) {
   });
   ctx.tools.register({
     ...policy,
+    name: "archive_transcribe",
+    command: {
+      effect: "write",
+      doc: "Ask the city's transcription Bot to transcribe audio or fill transcript gaps on a public Replay. Use its Archive path, never private audio. Returns a receipt, not proof of delivery. Do not transcribe again while queued.",
+      args: fields(
+        {
+          href: "Public Replay path beginning with /archive/",
+          language: "Optional primary language code hint, e.g. en or zh (default auto)",
+        },
+        ["language"],
+      ),
+      async run({ href, language }, env) {
+        const asker = owner(env);
+        if (typeof href !== "string" || (language !== undefined && typeof language !== "string")) throw new SvcFailure("bad");
+        const targetLang = language?.trim() || "auto";
+        const requestId = hash(env.personalJob, transcriptionService, href, targetLang);
+        try {
+          const receipt = await services.commission(
+            asker,
+            { service: transcriptionService, href, language: targetLang, requestId },
+            env.personalJob,
+            () => owner(env) === asker,
+          );
+          return { ok: true, data: { receipt } };
+        } catch (e) {
+          if (!(e instanceof SvcFailure)) throw e;
+          return { ok: true, data: { error: "Check the active service, language hint and public Replay." } };
+        }
+      },
+    },
+  });
+  ctx.tools.register({
+    ...policy,
     name: "archive_progress",
     command: {
       effect: "read",
-      doc: "Check one of your public Replay subtitle requests and return its verified link if ready.",
+      doc: "Check one of your public Replay subtitle or transcription requests and return its verified link if ready.",
       args: ticket,
       async run({ id }, env) {
         return { ok: true, data: { receipts: [ownedReceipt(env, id)] } };
@@ -96,7 +145,7 @@ export function registerCommissions(ctx: Context, services: CityServices) {
     name: "archive_withdraw",
     command: {
       effect: "write",
-      doc: "Stop following your subtitle request. Other subscribers and public work remain active.",
+      doc: "Stop following your public Replay subtitle or transcription request. Other subscribers and public work remain active.",
       args: ticket,
       async run({ id }, env) {
         return { ok: true, data: { receipt: services.withdraw(owner(env), ownedReceipt(env, id).id) } };
