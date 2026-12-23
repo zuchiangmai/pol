@@ -202,7 +202,7 @@ describe("when things go wrong", () => {
     expect((await read).observations).toBe(0);
   });
 
-  it("a tab taking over gives up after a few rounds when the database never opens, instead of trying without end", async () => {
+  it("a tab taking over gives up after one series of retries when the database never opens, and tells the other tabs", async () => {
     const w = world();
     const a = w.tab();
     const b = w.tab();
@@ -214,10 +214,42 @@ describe("when things go wrong", () => {
       () => "ok",
       (e: { code?: string }) => e.code,
     );
-    await tick(70_000);
+    await tick(20_000);
     expect(b.db.status()).toMatchObject({ state: "fail", code: "open" });
     expect(await read).toBe("closed");
-    expect(b.spawned()).toBeLessThanOrEqual(18);
+    expect(b.spawned()).toBeLessThanOrEqual(7);
+  });
+
+  it("shows a failure at once when the database worker cannot even start, instead of retrying it", async () => {
+    const w = world({ crash: true });
+    const a = w.tab();
+    const b = w.tab();
+    const opened = a.db.open();
+    await tick(1_000);
+    expect(await opened).toMatchObject({ state: "fail", code: "crash" });
+    expect(a.spawned()).toBe(1);
+    const other = b.db.open();
+    await tick(2_000);
+    expect(await other).toMatchObject({ state: "fail" });
+    expect(b.spawned()).toBeLessThanOrEqual(1);
+  });
+
+  it("a tab that opens, closes and opens again in one go ends up holding the database it locked, and a new tab can still read", async () => {
+    const w = world();
+    const a = w.tab();
+    void a.db.open();
+    void a.db.close();
+    void a.db.open();
+    await tick(10_000);
+    expect(a.db.leading()).toBe(true);
+    const read = a.db.rpc.counts();
+    await tick(1_000);
+    expect((await read).observations).toBe(0);
+    const b = w.tab();
+    await ready(b.db.open());
+    const other = b.db.rpc.counts();
+    await tick(1_000);
+    expect((await other).observations).toBe(0);
   });
 
   it("a call made after the tab let go of the database fails at once", async () => {
@@ -243,6 +275,20 @@ describe("when things go wrong", () => {
 });
 
 describe("a tab that is hidden", () => {
+  it("opens on its own when it starts hidden and no other tab is open, without saying another tab has it", async () => {
+    const w = world({ freezes: false });
+    const a = w.tab();
+    a.show(false);
+    const opened = a.db.open();
+    await tick(3_000);
+    expect(await opened).toMatchObject({ state: "ready" });
+    expect(a.spawned()).toBe(1);
+    a.show(true);
+    const read = a.db.rpc.counts();
+    await tick(1_000);
+    expect((await read).observations).toBe(0);
+  });
+
   it("lets the database go in browsers that never freeze a page, and takes it back when shown", async () => {
     const w = world({ freezes: false });
     const a = w.tab();

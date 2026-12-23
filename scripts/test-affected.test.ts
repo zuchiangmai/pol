@@ -122,6 +122,13 @@ describe("scripts/test-affected", () => {
       const scriptChange = resolveAffected(root, graph, ["scripts/foo.ts", "docs/README.md"]);
       expect(scriptChange.targets).toEqual(["scripts/foo.test.ts"]);
 
+      writeFileSync(join(root, "scripts/words-live.test.ts"), "export {};\n");
+      expect(resolveAffected(root, graph, ["packages/kit/src/index.ts"], { directOnly: true }).targets).toEqual([
+        "packages/kit/test",
+        "scripts/words-live.test.ts",
+      ]);
+      expect(resolveAffected(root, graph, ["scripts/foo.ts"]).targets).toEqual(["scripts/foo.test.ts"]);
+
       const docsOnly = resolveAffected(root, graph, ["ARCHITECTURE.md"]);
       expect(docsOnly).toEqual({ all: false, targets: [], packages: [] });
 

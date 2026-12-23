@@ -334,7 +334,8 @@ interface BreakoutWorkers {
   getRegistrations(): Promise<readonly ServiceWorkerRegistration[]>;
 }
 
-const carriesInvite = (hash: string): boolean => {
+/** Whether an address's `#` part is a visa secret rather than a plain anchor. */
+export const carriesInvite = (hash: string): boolean => {
   if (hash.length <= 1) return false;
   let token: string;
   try {

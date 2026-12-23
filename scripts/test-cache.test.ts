@@ -1,8 +1,7 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { importsOf } from "./check-deps.ts";
 import {
   buildDigestManifest,
   CACHE_SCHEMA,
@@ -12,15 +11,9 @@ import {
   mergePassCache,
   mergeTimings,
   mergeTimingsDir,
-  packageNameOfSpecifier,
-  scanModuleText,
-  stripCommentsPreserveStrings,
   writePassCacheFile,
   writeTimingsFile,
 } from "./test-cache.ts";
-
-const REPO_ROOT = join(import.meta.dirname, "..");
-const SKIP = new Set([".git", "node_modules", "dist", ".worktrees", ".delta", ".claude", ".cache"]);
 
 function writeFixtureRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "pol-test-cache-"));
@@ -33,7 +26,7 @@ function writeFixtureRepo(): string {
   writeFileSync(join(dir, "scripts", "test-cache.ts"), "export const X = 1;\n");
   writeFileSync(join(dir, "scripts", "test-shard.ts"), "export const Y = 1;\n");
   writeFileSync(join(dir, "scripts", "hant-words.ts"), "export const Z = 1;\n");
-  writeFileSync(join(dir, "scripts", "build-market.ts"), "export async function buildApp(t: string) { return t; }\n");
+  writeFileSync(join(dir, "scripts", "build-market.ts"), "export async function buildApp(dir: string) { return dir; }\n");
 
   mkdirSync(join(dir, "packages/locale/src"), { recursive: true });
   mkdirSync(join(dir, "packages/locale/test"), { recursive: true });
@@ -72,51 +65,17 @@ function writeFixtureRepo(): string {
     "@pol/cli",
     {},
     "export const CLI = true;\n",
-    'import { buildApp } from "../../../scripts/build-market.ts";\nconst a = buildApp("alpha");\n',
+    'import { join } from "node:path";\nimport { buildApp } from "../../../scripts/build-market.ts";\nconst MARKET = join(import.meta.dirname, "../../../market");\nconst a = buildApp(join(MARKET, "alpha"));\n',
   );
   writeFileSync(
     join(dir, "apps/cli/test/escape.test.ts"),
-    'import { join } from "node:path";\nconst root = join(import.meta.dirname, "../../..");\n',
+    'import { readdirSync } from "node:fs";\nimport { join } from "node:path";\nreaddirSync(join(import.meta.dirname, "../../.."));\n',
   );
   writeFileSync(join(dir, "README.md"), "hello\n");
   return dir;
 }
 
 describe("scripts/test-cache", () => {
-  it("extracts every import specifier found by Vite parseAst across the entire repository", () => {
-    const missing: string[] = [];
-    const walk = (rel: string): void => {
-      const full = rel === "" ? REPO_ROOT : join(REPO_ROOT, rel);
-      for (const name of readdirSync(full)) {
-        if (SKIP.has(name)) continue;
-        const path = rel === "" ? name : `${rel}/${name}`;
-        const st = statSync(join(REPO_ROOT, path));
-        if (st.isDirectory()) walk(path);
-        else if (/\.(ts|tsx|js|jsx|mjs)$/.test(name) && !name.endsWith(".d.ts")) {
-          const text = readFileSync(join(REPO_ROOT, path), "utf8");
-          const expected = importsOf(text, path).map((x) => x.specifier);
-          const actual = new Set(scanModuleText(text).specifiers);
-          for (const spec of expected) {
-            if (!actual.has(spec)) missing.push(`${path}: ${spec}`);
-          }
-        }
-      }
-    };
-    walk("");
-    expect(missing).toEqual([]);
-  }, 30_000);
-
-  it("handles regex literals containing comment-like sequences and resolves bare package names", () => {
-    const sample = 'const rx = /[/*]//g;\n// import "fake"\nimport { x } from "@pol/zu/sub?raw";\n';
-    const stripped = stripCommentsPreserveStrings(sample);
-    expect(stripped.stripped).not.toContain("fake");
-    const mod = scanModuleText(sample);
-    expect(mod.specifiers).toEqual(["@pol/zu/sub?raw"]);
-    expect(packageNameOfSpecifier("@pol/zu/sub?raw")).toBe("@pol/zu");
-    expect(packageNameOfSpecifier("node:fs")).toBeUndefined();
-    expect(packageNameOfSpecifier("./local.ts")).toBeUndefined();
-  });
-
   it("invalidates only affected transitive packages, buildApp targets, cross-package helpers, and repo-wide tests", () => {
     const root = writeFixtureRepo();
     try {
@@ -149,34 +108,45 @@ describe("scripts/test-cache", () => {
       expect(afterBase.get("packages/kit/test/unit.test.ts")).not.toBe(afterRig.get("packages/kit/test/unit.test.ts"));
       expect(afterBase.get("market/alpha/test/unit.test.ts")).not.toBe(afterRig.get("market/alpha/test/unit.test.ts"));
       expect(afterBase.get("market/beta/test/unit.test.ts")).toBe(afterRig.get("market/beta/test/unit.test.ts"));
-
-      writeFileSync(join(root, "packages/locale/src/index.ts"), "export const LANG = 'zh-Hans';\n");
-      const afterLocale = computeAllTestDigests(root);
-      for (const [k, v] of afterLocale) {
-        expect(v).not.toBe(afterBase.get(k));
-      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it("reruns every test when the script or an app name that makes the Traditional Chinese packs changes, and not for a version", () => {
+  it("reruns every test when the runner changes, and only the tests that can look a word up when the words change", () => {
     const root = writeFixtureRepo();
+    const l10n = "packages/locale/src/locale/l10n";
     try {
-      const base = computeAllTestDigests(root);
-      writeFileSync(join(root, "scripts/hant-words.ts"), "export const Z = 2;\n");
-      const afterScript = computeAllTestDigests(root);
-      for (const [k, v] of afterScript) expect(v).not.toBe(base.get(k));
+      mkdirSync(join(root, l10n, "hans"), { recursive: true });
+      writeFileSync(join(root, l10n, "hans/beta.json"), '{"1":"一"}\n');
+      writeFileSync(join(root, l10n, "load.ts"), 'import "../i18n.ts";\n');
+      writeFileSync(join(root, "packages/locale/src/locale/i18n.ts"), "export const use = 1;\n");
+      writeFileSync(join(root, "market/beta/src/index.ts"), 'import "@pol/locale";\nexport const BETA = 42;\n');
+      writeFileSync(
+        join(root, "packages/locale/src/index.ts"),
+        'export * from "./locale/i18n.ts";\nexport * from "./locale/l10n/load.ts";\n',
+      );
+      writeFileSync(join(root, "packages/locale/package.json"), JSON.stringify({ name: "@pol/locale", exports: "./src/index.ts" }));
+      const changed = (write: () => void): string[] => {
+        const before = computeAllTestDigests(root);
+        write();
+        return [...computeAllTestDigests(root)].filter(([test, digest]) => before.get(test) !== digest).map(([test]) => test);
+      };
+      const everything = [...computeAllTestDigests(root).keys()];
+      const words = ["apps/cli/test/escape.test.ts", "market/beta/test/unit.test.ts"];
 
-      const manifest = { name: "@pol-market/beta", version: "0.1.0", pol: { name: "beta", title: "测试", summary: "" } };
-      writeFileSync(join(root, "market/beta/package.json"), JSON.stringify(manifest));
-      const named = computeAllTestDigests(root);
-      for (const [k, v] of named) expect(v).not.toBe(afterScript.get(k));
+      expect(changed(() => writeFileSync(join(root, "vitest.config.ts"), "export default { test: {} };\n"))).toEqual(everything);
+      expect(changed(() => writeFileSync(join(root, "packages/locale/test/hans-setup.ts"), "export const SETUP = 2;\n"))).toEqual(
+        everything,
+      );
+      expect(changed(() => writeFileSync(join(root, l10n, "hans/beta.json"), '{"1":"壹"}\n'))).toEqual(words);
 
-      writeFileSync(join(root, "market/beta/package.json"), JSON.stringify({ ...manifest, version: "0.1.1" }));
-      const bumped = computeAllTestDigests(root);
-      expect(bumped.get("packages/kit/test/unit.test.ts")).toBe(named.get("packages/kit/test/unit.test.ts"));
-      expect(bumped.get("market/beta/test/unit.test.ts")).not.toBe(named.get("market/beta/test/unit.test.ts"));
+      const manifest = { name: "@pol-market/alpha", version: "0.1.0", pol: { name: "alpha", title: "测试", summary: "" } };
+      const write = (value: unknown) => () => writeFileSync(join(root, "market/alpha/package.json"), JSON.stringify(value));
+      changed(write(manifest));
+      const own = ["apps/cli/test/escape.test.ts", "apps/cli/test/unit.test.ts", "market/alpha/test/unit.test.ts"];
+      expect(changed(write({ ...manifest, pol: { ...manifest.pol, title: "改名" } }))).toEqual([...own, "market/beta/test/unit.test.ts"]);
+      expect(changed(write({ ...manifest, pol: { ...manifest.pol, title: "改名" }, version: "0.1.1" }))).toEqual(own.slice(0, 2));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
