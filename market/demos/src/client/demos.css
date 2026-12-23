@@ -5,7 +5,6 @@
   --dm-drawer-bg: color-mix(in srgb, var(--ui-ink) 1.8%, var(--ui-bg));
   --dm-agent-bg: var(--ui-ink);
   --dm-agent-fg: var(--ui-bg);
-  --dm-eye-fg: var(--ui-bg);
   --dm-serif: Georgia, "Iowan Old Style", "Noto Serif SC", "Songti SC", serif;
   color: var(--ui-ink);
   background: var(--ui-bg);
@@ -19,80 +18,68 @@
 [data-tone="charcoal"] {
   --dm-agent-bg: oklch(0.24 0.02 248);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="walnut"] {
   --dm-agent-bg: oklch(0.45 0.08 58);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="terracotta"] {
   --dm-agent-bg: oklch(0.58 0.14 39);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="amber"] {
   --dm-agent-bg: oklch(0.59 0.11 74);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="gold"] {
   --dm-agent-bg: oklch(0.68 0.11 84);
   --dm-agent-fg: oklch(0.22 0.02 75);
-  --dm-eye-fg: oklch(0.975 0.008 88);
 }
 
 [data-tone="crimson"] {
   --dm-agent-bg: oklch(0.43 0.12 12);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="emerald"] {
   --dm-agent-bg: oklch(0.53 0.11 143);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="forest"] {
   --dm-agent-bg: oklch(0.39 0.06 158);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="teal"] {
   --dm-agent-bg: oklch(0.5 0.08 192);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="aegean"] {
   --dm-agent-bg: oklch(0.52 0.11 248);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="violet"] {
   --dm-agent-bg: oklch(0.42 0.11 292);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 [data-tone="slate"] {
   --dm-agent-bg: oklch(0.52 0.02 245);
   --dm-agent-fg: oklch(0.968 0.011 88);
-  --dm-eye-fg: oklch(0.968 0.011 88);
 }
 
 .dm-bot-glyph {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--dm-eye-fg);
+  color: var(--dm-agent-fg);
   flex-shrink: 0;
   line-height: 0;
 }
@@ -105,18 +92,20 @@
 
 .dm-seal-ground {
   fill: var(--dm-agent-bg);
+  stroke: color-mix(in srgb, var(--dm-agent-fg) 24%, transparent);
+  stroke-width: 1;
 }
 
 .dm-seal-rim {
   fill: none;
-  stroke: var(--dm-eye-fg);
-  stroke-width: 1.2;
-  opacity: 0.24;
+  stroke: var(--dm-agent-fg);
+  stroke-width: 1.25;
+  opacity: 0.34;
 }
 
 .dm-seal-mark {
-  fill: var(--dm-eye-fg);
-  color: var(--dm-eye-fg);
+  fill: var(--dm-agent-fg);
+  color: var(--dm-agent-fg);
 }
 
 .dm-sr-only {
@@ -3135,6 +3124,7 @@
   height: 22px;
   border-radius: var(--ui-radius-full);
   background: var(--dm-agent-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-ink) 24%, transparent);
   display: block;
 }
 

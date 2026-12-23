@@ -23688,6 +23688,43 @@
     },
     {
       "s": "Open Board"
+    },
+    {
+      "s": "Focus"
+    },
+    {
+      "s": "Emblem"
+    },
+    {
+      "s": "Brief"
+    },
+    {
+      "s": "Next",
+      "ctx": "stepper"
+    },
+    {
+      "s": "Events & Venues"
+    },
+    {
+      "s": "Press & Recap"
+    },
+    {
+      "s": "Archive & Research"
+    },
+    {
+      "s": "Custom"
+    },
+    {
+      "s": "Assistant name"
+    },
+    {
+      "s": "Coordinate schedules, check venue availability, and prepare event notices."
+    },
+    {
+      "s": "Draft event recaps and articles grounded in recordings, slides, and sources."
+    },
+    {
+      "s": "Search city archives, cross-check primary materials, and cite sources."
     }
   ]
 }
