@@ -159,7 +159,8 @@ export function createDbClient(deps: DbDeps): DbClient {
   let claimTimer: ReturnType<typeof setInterval> | undefined;
   let claimDeadline: ReturnType<typeof setTimeout> | undefined;
   let claiming: { id: string; at: number } | null = null;
-  const claims = new Map<string, { tab: string; at: number; seen: number }>();
+  const claims = new Map<string, { tab: string; at: number; seen: number; soft?: true }>();
+  let servedAt = 0;
   const passed = new Set<string>();
   let bus: Peer | null = null;
   let stuck: "waiting" | "silent" | null = null;
@@ -398,7 +399,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       case "hello":
         if (role === "leader") bus?.post(serving ? { t: "leader", tab: me, ...ver } : { t: "starting", tab: me, ...ver });
         if (claiming) bus?.post({ t: "claim", tab: me, claimId: claiming.id, at: claiming.at });
-        if (taking) bus?.post({ t: "claim", tab: me, claimId: taking.id, at: taking.at });
+        if (taking) bus?.post({ t: "claim", tab: me, claimId: taking.id, at: taking.at, soft: true });
         return;
       case "leader":
         if (msg.tab === me) return;
@@ -427,6 +428,7 @@ export function createDbClient(deps: DbDeps): DbClient {
         unclaim();
         untake();
         stuck = null;
+        stuckOn = null;
         ticks = 0;
         own.clear();
         caller.failAll(msg.code);
@@ -437,7 +439,7 @@ export function createDbClient(deps: DbDeps): DbClient {
         return;
       case "claim":
         if (msg.tab === me) return;
-        claims.set(msg.claimId, { tab: msg.tab, at: msg.at, seen: tabs.now() });
+        claims.set(msg.claimId, { tab: msg.tab, at: msg.at, seen: tabs.now(), ...(msg.soft ? { soft: true } : {}) });
         return maybeYield();
       case "unclaim":
         claims.delete(msg.claimId);
@@ -550,7 +552,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     }
     taking = { id: crypto.randomUUID(), at: tabs.now(), why };
     const c = taking;
-    const say = () => bus?.post({ t: "claim", tab: tabs.id, claimId: c.id, at: c.at });
+    const say = () => bus?.post({ t: "claim", tab: tabs.id, claimId: c.id, at: c.at, soft: true });
     say();
     takeTimer = setInterval(say, CLAIM_EVERY_MS);
     ensureQueue();
@@ -632,7 +634,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (!wantLock()) return done();
     bus?.post({ t: "hello", tab: tabs.id, ...ver });
     await sleep(GATHER_MS);
-    const top = validClaims()[0];
+    const top = validClaims().filter(([, c]) => !c.soft)[0];
     if (top && top[1].tab !== tabs.id && !passed.has(top[0])) {
       passed.add(top[0]);
       done();
@@ -667,6 +669,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       stuck = null;
       stuckOn = null;
       ticks = 0;
+      servedAt = tabs.now();
       serving = true;
       bus?.serve(true);
       bus?.post({ t: "leader", tab: tabs.id, ...ver });
@@ -696,6 +699,10 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
 
   const giveUp = (s: DbStatus) => {
+    untake();
+    stuck = null;
+    stuckOn = null;
+    ticks = 0;
     role = "none";
     serving = false;
     bus?.serve(false);
@@ -725,6 +732,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     serving = false;
     bus?.serve(false);
     role = "follower";
+    leaderTab = null;
     await shut(o.now ?? false, o.keep);
     held?.();
     held = null;
@@ -734,7 +742,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   let yielding = false;
   const maybeYield = () => {
     if (!tabs || role !== "leader" || !serving || yielding || busy()) return;
-    const top = validClaims()[0];
+    const top = validClaims().filter(([, c]) => !(c.soft && c.at < servedAt))[0];
     const hiddenLet = !tabs.visible() && !tabs.freezes;
     if (!(top && top[1].tab !== tabs.id) && !hiddenLet) return;
     yielding = true;
@@ -837,7 +845,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     leading: () => (tabs ? role === "leader" && serving : status.state === "ready"),
     stuck: () => stuck,
     open() {
-      if (tabs && stuck && !stopped) {
+      if (tabs && stuck && !stopped && role !== "leader") {
         ensureQueue();
         return Promise.resolve(status);
       }

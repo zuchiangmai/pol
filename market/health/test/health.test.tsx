@@ -828,24 +828,34 @@ test("数据来源 opened before the database is: it reads once the database ope
   expect(again.textContent).toContain("手动1 次");
 });
 
-test("a report page whose reading fails offers Try Again instead of opening without end, and shows the report after it", async () => {
-  const { deps } = await openDeps();
-  const h = domain("health");
-  let fail = true;
-  const rpc = deps.db.rpc;
-  deps.db = {
-    ...deps.db,
-    rpc: new Proxy(rpc, {
-      get: (o, k) => (k === "bodyScans" && fail ? () => Promise.reject(new Error("down")) : Reflect.get(o, k)),
-    }),
-  };
-  const page = mount(<App deps={deps} sub="seca" />);
-  await settle(5);
-  expect(page.textContent).toContain(h("Can’t read the data."));
-  expect(page.textContent).not.toContain(h("Opening…"));
-  fail = false;
-  await act(async () => ([...page.querySelectorAll("button")].find((b) => b.textContent === h("Try Again")) as HTMLButtonElement).click());
-  await settle(5);
-  expect(page.textContent).not.toContain(h("Can’t read the data."));
-  expect(page.textContent).not.toContain(h("Opening…"));
-});
+test.each([
+  ["seca", "bodyScans"],
+  ["fd", "fdTrials"],
+  ["bike", "bikeRides"],
+  ["dynamo", "dynamoTests"],
+])(
+  "the %s report page whose reading fails offers Try Again instead of opening without end, and shows the report after it",
+  async (sub, op) => {
+    const { deps } = await openDeps();
+    const h = domain("health");
+    let fail = true;
+    const rpc = deps.db.rpc;
+    deps.db = {
+      ...deps.db,
+      rpc: new Proxy(rpc, {
+        get: (o, k) => (k === op && fail ? () => Promise.reject(new Error("down")) : Reflect.get(o, k)),
+      }),
+    };
+    const page = mount(<App deps={deps} sub={sub} />);
+    await settle(5);
+    expect(page.textContent).toContain(h("Can’t read the data."));
+    expect(page.textContent).not.toContain(h("Opening…"));
+    fail = false;
+    await act(async () =>
+      ([...page.querySelectorAll("button")].find((b) => b.textContent === h("Try Again")) as HTMLButtonElement).click(),
+    );
+    await settle(5);
+    expect(page.textContent).not.toContain(h("Can’t read the data."));
+    expect(page.textContent).not.toContain(h("Opening…"));
+  },
+);

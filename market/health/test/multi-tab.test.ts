@@ -451,18 +451,84 @@ describe("a tab whose holder stops answering", () => {
     expect(w.main.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0]?.n).toBe(1);
   });
 
-  it("takes over when the holder answers a read again", async () => {
+  it("goes back to ready when the holder answers again after the tab gave up waiting", async () => {
     const w = world();
+    w.slow({ op: "counts", ms: 30_000 });
     const a = w.tab();
-    const b = w.tab();
     await ready(a.db.open());
+    w.slow(undefined);
+    const b = w.tab();
     await ready(b.db.open());
-    const release = a.db.pin();
-    const read = b.db.rpc.counts();
-    await tick(100);
-    expect((await read).observations).toBe(0);
-    release();
+    const read = code(b.db.rpc.counts());
+    await tick(21_000);
+    expect(await read).toBe("busy");
+    expect(b.db.stuck()).toBe("waiting");
+    await tick(10_000);
+    expect(b.db.stuck()).toBe(null);
+    expect(b.db.status()).toMatchObject({ state: "ready" });
+    expect(a.db.leading() !== b.db.leading()).toBe(true);
+    const again = b.db.rpc.latest();
+    await tick(3_000);
+    expect(Array.isArray(await again)).toBe(true);
+  });
+
+  it("two stuck tabs take over with one opening once the holder closes, and a slow opening is not taken back and forth", async () => {
+    const w = world();
+    w.hang("counts");
+    const a = w.tab();
+    await ready(a.db.open());
+    w.hang(undefined);
+    const b = w.tab();
+    const c = w.tab();
+    await ready(b.db.open());
+    await ready(c.db.open());
+    void code(b.db.rpc.counts());
+    void code(c.db.rpc.counts());
+    await tick(21_000);
+    expect(b.db.stuck()).toBe("waiting");
+    expect(c.db.stuck()).toBe("waiting");
+    w.slowOpens(25_000);
+    await a.db.close({ now: true });
+    const reads = setInterval(() => {
+      for (const t of [b, c]) if (!t.db.leading() && t.db.status().state === "ready") void code(t.db.rpc.counts());
+    }, 1_000);
+    await tick(120_000);
+    clearInterval(reads);
+    expect(b.spawned() + c.spawned()).toBe(1);
+    expect(b.db.leading() || c.db.leading()).toBe(true);
+    expect(b.db.stuck()).toBe(null);
+    expect(c.db.stuck()).toBe(null);
+  });
+
+  it("the holder runs a request sent again only once", async () => {
+    const w = world();
+    w.slow({ op: "enterManual", ms: 8_000 });
+    const a = w.tab();
+    await ready(a.db.open());
+    w.slow(undefined);
+    const b = w.tab();
+    await ready(b.db.open());
+    const wrote = b.db.rpc.enterManual(weight(70));
     await tick(1_000);
+    const d = w.tab();
+    void d.db.open();
+    await tick(10_000);
+    await wrote;
+    expect(w.main.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0]?.n).toBe(1);
+  });
+
+  it("a freeze that lets one late tick through does not count as being stuck", async () => {
+    const w = world();
+    w.slow({ op: "counts", ms: 3_000 });
+    const a = w.tab();
+    await ready(a.db.open());
+    w.slow(undefined);
+    const b = w.tab();
+    await ready(b.db.open());
+    const read = b.db.rpc.counts();
+    vi.setSystemTime(Date.now() + 60_000);
+    await tick(4_000);
+    expect((await read).observations).toBe(0);
     expect(b.db.stuck()).toBe(null);
   });
 
@@ -549,6 +615,20 @@ describe("tabs on different versions", () => {
     await ready(d.db.open());
     await tick(10_000);
     expect(a.db.leading()).toBe(true);
+  });
+
+  it("a newer tab that is hidden before it takes over leaves the older holder alone until it is shown", async () => {
+    const w = world();
+    const a = w.tab();
+    await ready(a.db.open());
+    const b = w.tab({ version: "0.1.48" });
+    b.show(false);
+    await ready(b.db.open());
+    await tick(10_000);
+    expect(a.db.leading()).toBe(true);
+    b.show(true);
+    await tick(3_000);
+    expect(b.db.leading()).toBe(true);
   });
 
   it("a hidden newer tab does not take the database back and forth in browsers that never freeze a page", async () => {

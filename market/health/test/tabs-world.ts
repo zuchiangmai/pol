@@ -115,6 +115,8 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
   let openFails = 0;
   let hang: string | undefined;
   let stall = false;
+  let slow: { op: string; ms: number } | undefined;
+  let openMs = 0;
   const locks = fifoLocks();
   const channel = channels();
   const main: Db = nodeDb();
@@ -171,6 +173,8 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
           ...(o.poison ? { poison: o.poison } : {}),
           ...(hang ? { hang } : {}),
           ...(stall ? { stall } : {}),
+          ...(slow ? { slow } : {}),
+          ...(openMs ? { openMs } : {}),
         }).w;
         const end = w.terminate.bind(w);
         let over = false;
@@ -198,6 +202,12 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
     locks,
     main,
     most: () => most,
+    slow(op: { op: string; ms: number } | undefined) {
+      slow = op;
+    },
+    slowOpens(ms: number) {
+      openMs = ms;
+    },
     stallOpens(on: boolean) {
       stall = on;
     },
