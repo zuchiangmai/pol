@@ -11,9 +11,10 @@ import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { pickNewBotIcon } from "../src/bots.ts";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
-import type { DemosModel } from "../src/model.ts";
+import { DEMOS_AGENT_TONES, DEMOS_BOT_SHAPES, type DemosModel, parseBotIconSpec, resolveBotConnectedPlugins } from "../src/model.ts";
 
 async function setupDock() {
   await applyLanguages(["en"]);
@@ -76,70 +77,70 @@ test("only supporting hosts offer short texts and the editor saves or discards t
   expect(await model.commands.bots.run({})).toMatchObject({ ok: true, data: { bots: [{ id: "pol", replyMode: "messages" }] } });
 });
 
-test("four-step civic setup creates general or role-scoped assistants while edit mode stays single-view fast", async () => {
+test("single-step New Bot creates general assistants with balanced default emblems while edit mode manages instructions", async () => {
   const { model, box, button, device } = await setupDock();
   const active = () => model.sources.state.getSnapshot().activeBot;
+  const snap = () => model.sources.state.getSnapshot();
   await button('[data-bot-id="pol"]');
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
+
+  const balancedRoster: Array<{ id: string; icon: string }> = [];
+  for (let i = 0; i < 12; i++) {
+    balancedRoster.push({ id: `bot-${i}`, icon: pickNewBotIcon(balancedRoster) });
+  }
+  expect(new Set(balancedRoster.map((b) => parseBotIconSpec(b).shape)).size).toBe(DEMOS_BOT_SHAPES.length);
+  expect(new Set(balancedRoster.map((b) => parseBotIconSpec(b).tone)).size).toBe(DEMOS_AGENT_TONES.length);
+  const thirteenth = parseBotIconSpec({ id: "bot-12", icon: pickNewBotIcon(balancedRoster) });
+  expect(thirteenth.shape).toBe(parseBotIconSpec(balancedRoster[0]!).shape);
+  expect(thirteenth.tone).not.toBe(parseBotIconSpec(balancedRoster[0]!).tone);
+
   (await button('.dm-dock [aria-label="New Bot"]')).click();
-  await button('[data-create-step="focus"][aria-current="step"]');
-  expect(Array.from(box.querySelectorAll("[data-create-step]"), (el) => el.getAttribute("data-create-step"))).toEqual([
-    "focus",
-    "apps",
-    "emblem",
-    "brief",
-  ]);
-  expect(box.querySelectorAll("[data-focus-choice]")).toHaveLength(4);
-  expect(box.querySelector(".dm-creator-sheet select, .dm-bot-connectors-box")).toBeNull();
-  const briefStep = await button('[data-create-step="brief"]');
-  expect(briefStep.disabled).toBe(true);
-  briefStep.click();
-  expect(box.querySelector('[data-create-step="focus"]')?.getAttribute("aria-current")).toBe("step");
-  (await button('[data-create-step="emblem"]')).click();
-  const nextFromEmblem = await button("[data-creator-next]");
-  expect(nextFromEmblem.disabled).toBe(true);
-  expect(briefStep.disabled).toBe(true);
-  const field = box.querySelector<HTMLInputElement>(".dm-creator-input");
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"][data-create]')).not.toBeNull());
+  const dialog = () => box.querySelector<HTMLElement>('[role="dialog"][aria-label="New Bot"]')!;
+  expect(dialog().querySelectorAll("[data-create-step]")).toHaveLength(0);
+  expect(dialog().querySelectorAll("[data-focus-choice]")).toHaveLength(0);
+  expect(dialog().querySelector('textarea[aria-label="Instructions"]')).toBeNull();
+  expect(dialog().querySelector('[role="switch"], select, .dm-bot-connectors-box, [data-creator-next], [data-creator-back]')).toBeNull();
+  expect(dialog().querySelectorAll("[data-shape-choice]")).toHaveLength(12);
+  expect(dialog().querySelectorAll("[data-tone-choice]")).toHaveLength(12);
+  expect(dialog().querySelector('.dm-creator-preview-svg[data-shape="stylus"][data-tone="aegean"]')).not.toBeNull();
+
+  const create = await button("[data-creator-create]");
+  expect(create.disabled).toBe(true);
+  const field = dialog().querySelector<HTMLInputElement>('.dm-creator-input[aria-label="Bot name"]');
   await vi.waitFor(() => expect(document.activeElement).toBe(field));
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "   ");
   field?.dispatchEvent(new Event("input", { bubbles: true }));
-  expect(nextFromEmblem.disabled).toBe(true);
-  expect(briefStep.disabled).toBe(true);
-  (await button('[data-shape-choice="stylus"]')).click();
+  expect(create.disabled).toBe(true);
+  field?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).not.toBeNull();
+
+  (await button('[data-shape-choice="scrolls"]')).click();
   (await button('[data-tone-choice="teal"]')).click();
-  await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="stylus"][data-tone="teal"]')).not.toBeNull());
+  await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="scrolls"][data-tone="teal"]')).not.toBeNull());
+
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "Reader");
   field?.dispatchEvent(new Event("input", { bubbles: true }));
-  await vi.waitFor(() => expect(nextFromEmblem.disabled).toBe(false));
-  expect(briefStep.disabled).toBe(false);
-  nextFromEmblem.click();
-  await button('[data-create-step="brief"][aria-current="step"]');
-  (await button(".dm-brief-summary")).click();
-  await button('[data-create-step="emblem"][aria-current="step"]');
-  const returnedField = box.querySelector<HTMLInputElement>(".dm-creator-input");
-  await vi.waitFor(() => expect(document.activeElement).toBe(returnedField));
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(returnedField, "");
-  returnedField?.dispatchEvent(new Event("input", { bubbles: true }));
-  await vi.waitFor(() => expect(briefStep.disabled).toBe(true));
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(returnedField, "Reader");
-  returnedField?.dispatchEvent(new Event("input", { bubbles: true }));
-  await vi.waitFor(() => expect(briefStep.disabled).toBe(false));
-  briefStep.click();
-  await button('[data-create-step="brief"][aria-current="step"]');
-  const create = await button("[data-creator-create]");
-  expect(create.disabled).toBe(false);
+  await vi.waitFor(() => expect(create.disabled).toBe(false));
   create.click();
-  await vi.waitFor(() => expect(active()).toMatchObject({ name: "Reader", role: "general", prompt: "", icon: "stylus:teal", plugins: [] }));
+  await vi.waitFor(() =>
+    expect(active()).toMatchObject({ name: "Reader", role: "general", prompt: "", icon: "scrolls:teal", plugins: [] }),
+  );
   await device.settle();
   const id = active().id;
+  expect(resolveBotConnectedPlugins(active(), snap().plugins, snap().disabledPlugins)).toEqual(
+    expect.arrayContaining(["events", "spaces", "archive", "post"]),
+  );
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
+
   (await button(".dm-agent-capsule")).click();
   await button(".dm-drawer .dm-hero-avatar");
   expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
   (await button(".dm-bot-settings")).click();
   (await button(".dm-manage-cover button:last-child")).click();
   const saveBtn = await button(".dm-creator-submit");
-  expect(box.querySelector("[data-create-step]")).toBeNull();
+  expect(box.querySelector('.dm-creator-sheet[data-manage][role="dialog"][aria-label="Edit"]')).not.toBeNull();
+  expect(box.querySelector("[data-create-step], [data-creator-create]")).toBeNull();
   expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet [aria-label=SOUL]")).toBeNull();
   expect(box.querySelector(".dm-creator-sheet")?.textContent).not.toMatch(/SOUL|Standing Instructions|Choose a Role/i);
   expect(box.querySelectorAll(".dm-creator-sheet input[type=text], .dm-creator-sheet input:not([type])")).toHaveLength(1);
@@ -151,35 +152,28 @@ test("four-step civic setup creates general or role-scoped assistants while edit
   await vi.waitFor(() => expect(active()).toMatchObject({ id, name: "Reader", prompt: "Summarize in 3 bullets." }));
 
   (await button('.dm-dock [aria-label="New Bot"]')).click();
-  (await button('[data-focus-choice="events"]')).click();
-  (await button("[data-creator-next]")).click();
-  await button('[data-create-step="apps"][aria-current="step"]');
-  const liveSwitch = await button('[data-plugin-app="live"] [role="switch"]');
-  const archiveSwitch = await button('[data-plugin-app="archive"] [role="switch"]');
-  expect(liveSwitch.getAttribute("aria-checked")).toBe("true");
-  expect(archiveSwitch.getAttribute("aria-checked")).toBe("false");
-  liveSwitch.click();
-  archiveSwitch.click();
-  await vi.waitFor(() => expect(liveSwitch.getAttribute("aria-checked")).toBe("false"));
-  expect(archiveSwitch.getAttribute("aria-checked")).toBe("true");
-  (await button("[data-creator-next]")).click();
-  await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="tholos"][data-tone="teal"]')).not.toBeNull());
-  const hostName = box.querySelector<HTMLInputElement>(".dm-creator-input");
+  await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="stylus"][data-tone="aegean"]')).not.toBeNull());
+  const hostName = box.querySelector<HTMLInputElement>('.dm-creator-input[aria-label="Bot name"]');
+  await vi.waitFor(() => expect(document.activeElement).toBe(hostName));
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(hostName, "Agora Host");
   hostName?.dispatchEvent(new Event("input", { bubbles: true }));
-  (await button("[data-creator-next]:not(:disabled)")).click();
-  const createHost = await button("[data-creator-create]:not(:disabled)");
-  const briefArea = box.querySelector<HTMLTextAreaElement>('.dm-creator-sheet textarea[aria-label="Instructions"]');
-  expect(briefArea?.value).toContain("Coordinate schedules");
-  createHost.click();
+  await vi.waitFor(() => expect((box.querySelector("[data-creator-create]") as HTMLButtonElement).disabled).toBe(false));
+  hostName?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() =>
     expect(active()).toMatchObject({
       name: "Agora Host",
-      icon: "tholos:teal",
-      plugins: ["events", "spaces", "bulletin", "archive"],
-      prompt: "Coordinate schedules, check venue availability, and prepare event notices.",
+      role: "general",
+      icon: "stylus:aegean",
+      plugins: [],
+      prompt: "",
     }),
   );
+  await device.settle();
+
+  (await button('.dm-dock [aria-label="New Bot"]')).click();
+  await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="seal"][data-tone="terracotta"]')).not.toBeNull());
+  (await button('.dm-creator-sheet [aria-label="Close"]')).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).toBeNull());
 });
 
 test("dock menus keep the current conversation, require confirmation and recover the last Bot", async () => {

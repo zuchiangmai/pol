@@ -1,11 +1,73 @@
 import {
   type AgentRoleId,
   DEFAULT_PERSONAL_BOTS,
+  DEMOS_BOT_SHAPES,
+  type DemosAgentTone,
   type DemosBot,
+  type DemosBotShape,
   type DemosSnapshot,
+  encodeBotIconSpec,
+  parseBotIconSpec,
   RETIRED_PRESET_BOT_IDS,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
+
+const NEW_BOT_TONE_ORDER: readonly DemosAgentTone[] = [
+  "aegean",
+  "teal",
+  "terracotta",
+  "amber",
+  "emerald",
+  "violet",
+  "crimson",
+  "forest",
+  "gold",
+  "walnut",
+  "slate",
+  "charcoal",
+];
+
+export function pickNewBotIcon(existingBots: readonly Pick<DemosBot, "id" | "icon">[] = []): string {
+  const shapeCounts = new Map<DemosBotShape, number>();
+  const toneCounts = new Map<DemosAgentTone, number>();
+  const pairedByShape = new Map<DemosBotShape, Set<DemosAgentTone>>();
+  for (const bot of existingBots) {
+    const { shape, tone } = parseBotIconSpec(bot);
+    shapeCounts.set(shape, (shapeCounts.get(shape) ?? 0) + 1);
+    toneCounts.set(tone, (toneCounts.get(tone) ?? 0) + 1);
+    let tones = pairedByShape.get(shape);
+    if (!tones) {
+      tones = new Set();
+      pairedByShape.set(shape, tones);
+    }
+    tones.add(tone);
+  }
+
+  let chosenShape: DemosBotShape = DEMOS_BOT_SHAPES[0] ?? "seal";
+  let minShapeCount = Number.POSITIVE_INFINITY;
+  for (const shape of DEMOS_BOT_SHAPES) {
+    const count = shapeCounts.get(shape) ?? 0;
+    if (count < minShapeCount) {
+      minShapeCount = count;
+      chosenShape = shape;
+    }
+  }
+
+  const pairedTones = pairedByShape.get(chosenShape);
+  const unpairedTones = pairedTones ? NEW_BOT_TONE_ORDER.filter((tone) => !pairedTones.has(tone)) : NEW_BOT_TONE_ORDER;
+  const tonePool = unpairedTones.length > 0 ? unpairedTones : NEW_BOT_TONE_ORDER;
+  let chosenTone: DemosAgentTone = tonePool[0] ?? "aegean";
+  let minToneCount = Number.POSITIVE_INFINITY;
+  for (const tone of tonePool) {
+    const count = toneCounts.get(tone) ?? 0;
+    if (count < minToneCount) {
+      minToneCount = count;
+      chosenTone = tone;
+    }
+  }
+
+  return encodeBotIconSpec(chosenShape, chosenTone);
+}
 
 export function hexId(bytes: Uint8Array): string {
   let out = "";
