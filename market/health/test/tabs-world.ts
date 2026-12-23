@@ -113,6 +113,10 @@ export interface Tab {
 
 export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string } = {}) {
   let openFails = 0;
+  let hang: string | undefined;
+  let stall = false;
+  let slow: { op: string; ms: number } | undefined;
+  let openMs = 0;
   const locks = fifoLocks();
   const channel = channels();
   const main: Db = nodeDb();
@@ -135,7 +139,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
   let n = 0;
   let live = 0;
   let most = 0;
-  const tab = (): Tab => {
+  const tab = (t: { version?: string } = {}): Tab => {
     const id = `tab-${++n}`;
     let shown = true;
     const watchers = new Set<(v: boolean) => void>();
@@ -155,6 +159,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
     const db = createDbClient({
       os,
       tabs: env,
+      ...(t.version ? { version: t.version } : {}),
       hasDb: async () => false,
       storage: {},
       hold: () => () => {},
@@ -166,6 +171,10 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
           db: main,
           ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : openFails-- > 0 ? { fail: { evt: "fail", code: "open" } } : {}),
           ...(o.poison ? { poison: o.poison } : {}),
+          ...(hang ? { hang } : {}),
+          ...(stall ? { stall } : {}),
+          ...(slow ? { slow } : {}),
+          ...(openMs ? { openMs } : {}),
         }).w;
         const end = w.terminate.bind(w);
         let over = false;
@@ -193,6 +202,18 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string 
     locks,
     main,
     most: () => most,
+    slow(op: { op: string; ms: number } | undefined) {
+      slow = op;
+    },
+    slowOpens(ms: number) {
+      openMs = ms;
+    },
+    stallOpens(on: boolean) {
+      stall = on;
+    },
+    hang(op: string | undefined) {
+      hang = op;
+    },
     failOpens(n: number) {
       openFails = n;
     },

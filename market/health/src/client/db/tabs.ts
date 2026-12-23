@@ -25,12 +25,12 @@ export interface TabEnv {
 }
 
 export type TabMsg =
-  | { t: "hello"; tab: string }
-  | { t: "leader"; tab: string }
-  | { t: "starting"; tab: string }
+  | { t: "hello"; tab: string; v?: string }
+  | { t: "leader"; tab: string; v?: string }
+  | { t: "starting"; tab: string; v?: string }
   | { t: "failed"; code: FailCode; detail?: string }
   | { t: "changed"; by: string }
-  | { t: "claim"; tab: string; claimId: string; at: number }
+  | { t: "claim"; tab: string; claimId: string; at: number; soft?: true }
   | { t: "unclaim"; claimId: string }
   | { t: "req"; tab: string; m: Wire }
   | { t: "got"; id: number }

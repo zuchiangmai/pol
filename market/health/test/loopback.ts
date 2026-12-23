@@ -11,7 +11,19 @@ export interface Loopback extends WorkerLike {
 }
 
 export function loopback(
-  opts: { fail?: WorkerEvent; crash?: boolean; poison?: string; files?: PlainFiles; now?: () => number; db?: Db; lib?: Db } = {},
+  opts: {
+    fail?: WorkerEvent;
+    crash?: boolean;
+    poison?: string;
+    hang?: string;
+    stall?: boolean;
+    slow?: { op: string; ms: number };
+    openMs?: number;
+    files?: PlainFiles;
+    now?: () => number;
+    db?: Db;
+    lib?: Db;
+  } = {},
 ): {
   w: Loopback;
   log: unknown[];
@@ -20,6 +32,7 @@ export function loopback(
   let handlers: HandlerMap | null = null;
   let main: Db | null = null;
   let queue: Promise<unknown> = Promise.resolve();
+  let waited = false;
   const w: Loopback = {
     terminated: false,
     inits: [],
@@ -37,6 +50,12 @@ export function loopback(
       }
       if (m && typeof m === "object" && "init" in m) {
         w.inits.push((m as { init: { uid: string; hexkey: string } }).init);
+        if (opts.stall) return;
+        if (opts.openMs && !waited) {
+          waited = true;
+          w.inits.pop();
+          return void setTimeout(() => w.postMessage(m), opts.openMs);
+        }
         if (opts.crash) return queueMicrotask(() => w.onerror?.(new Error("x")));
         if (opts.fail) return reply(opts.fail);
         const db = opts.db ?? nodeDb();
@@ -53,6 +72,12 @@ export function loopback(
         return reply({ evt: "ready" });
       }
       if (isWire(m) && opts.poison === m.op) return queueMicrotask(() => w.onerror?.(new Error("x")));
+      if (isWire(m) && opts.hang === m.op) return;
+      if (isWire(m) && opts.slow?.op === m.op && handlers && main) {
+        const h = handlers;
+        const dbs = { main, lib: opts.lib };
+        return void setTimeout(() => void dispatchOnce(h, m, dbs, (opts.now ?? Date.now)()).then(reply), opts.slow.ms);
+      }
       if (isWire(m) && handlers && main) {
         const h = handlers;
         const dbs = { main, lib: opts.lib };

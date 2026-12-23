@@ -398,13 +398,7 @@ export function Home(p: HomeProps) {
           {t("Couldn’t refresh. Showing the data from the last update.")}
         </Banner>
       ) : null}
-      {view === "ready" && !p.rows && p.readFailed ? (
-        <Notice
-          title={t("Can’t read the data.")}
-          body={t("Try again. If it still doesn’t work, refresh the page.")}
-          action={<Button onClick={p.onReload}>{t("Try Again")}</Button>}
-        />
-      ) : null}
+      {view === "ready" && !p.rows && p.readFailed ? <ReadFailed onReload={p.onReload} /> : null}
       {view !== "ready" && view !== "opening" ? (
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
@@ -810,6 +804,16 @@ export function DbNotice({
         />
       ) : null}
     </>
+  );
+}
+
+export function ReadFailed({ onReload }: { readonly onReload: (() => void) | undefined }) {
+  return (
+    <Notice
+      title={t("Can’t read the data.")}
+      body={t("Try again. If it still doesn’t work, refresh the page.")}
+      action={<Button onClick={onReload}>{t("Try Again")}</Button>}
+    />
   );
 }
 

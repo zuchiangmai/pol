@@ -29,6 +29,7 @@ interface DbDeps {
   closeMs?: number;
   hasDb?: () => Promise<boolean>;
   tabs?: TabEnv | null;
+  version?: string;
 }
 
 export interface DbClient {
@@ -45,6 +46,7 @@ export interface DbClient {
   onChanged(fn: () => void): () => void;
   shared(): boolean;
   leading(): boolean;
+  stuck(): "waiting" | "silent" | null;
 }
 
 const K_OPENED = "opened";
@@ -61,6 +63,25 @@ const LEASE_MS = 8_000;
 const CLAIM_EVERY_MS = 2_000;
 const CHANGED_MS = 300;
 const CLAIM_WAIT_MS = 30_000;
+const TICK_MS = 1_000;
+const STUCK_WAIT = 20;
+const STUCK_SILENT = 90;
+
+const parts = (v: string): number[] | null => (/^\d+(\.\d+)*$/.test(v) ? v.split(".").map(Number) : null);
+const olderThan = (mine: string | undefined, theirs: string | undefined): boolean => {
+  if (mine === undefined) return false;
+  const a = parts(mine);
+  if (!a) return false;
+  if (theirs === undefined) return true;
+  const b = parts(theirs);
+  if (!b) return false;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return y < x;
+  }
+  return false;
+};
 
 const realWorker = (): WorkerLike => {
   const w = new Worker(new URL("../db.worker.ts", import.meta.url), { type: "module" });
@@ -93,6 +114,7 @@ type Sent = { m: Wire; transfer: Transferable[]; heavy: boolean };
 export function createDbClient(deps: DbDeps): DbClient {
   const { os } = deps;
   const tabs = deps.tabs === undefined ? null : deps.tabs;
+  const ver = deps.version ? { v: deps.version } : {};
   let status: DbStatus = { state: "idle" };
   let worker: WorkerLike | null = null;
   let opening: Promise<DbStatus> | null = null;
@@ -137,9 +159,18 @@ export function createDbClient(deps: DbDeps): DbClient {
   let claimTimer: ReturnType<typeof setInterval> | undefined;
   let claimDeadline: ReturnType<typeof setTimeout> | undefined;
   let claiming: { id: string; at: number } | null = null;
-  const claims = new Map<string, { tab: string; at: number; seen: number }>();
+  const claims = new Map<string, { tab: string; at: number; seen: number; soft?: true }>();
+  let servedAt = 0;
   const passed = new Set<string>();
   let bus: Peer | null = null;
+  let stuck: "waiting" | "silent" | null = null;
+  let stuckOn: string | null = null;
+  let ticks = 0;
+  let tickTimer: ReturnType<typeof setInterval> | undefined;
+  let leaderTab: string | null = null;
+  let leaderOld = false;
+  let taking: { id: string; at: number; why: "version" | "stuck" } | null = null;
+  let takeTimer: ReturnType<typeof setInterval> | undefined;
   let offVisible: (() => void) | null = null;
 
   const shut = (now = false, keep = false): Promise<void> => {
@@ -213,6 +244,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     }
     if (stopped && !joined) throw new RpcError("closed");
     const heavy = opSpec(m.op)?.kind === "heavy";
+    if (stuck && role !== "leader" && opSpec(m.op)?.kind === "read") throw new RpcError("busy");
     const s: Sent = {
       m: heavy ? m : { ...m, from: { tab: tabs.id, seq: m.id, at: tabs.now() } },
       transfer: heavy ? (transfer ?? []) : [],
@@ -365,17 +397,22 @@ export function createDbClient(deps: DbDeps): DbClient {
     const me = tabs.id;
     switch (msg.t) {
       case "hello":
-        if (role === "leader") bus?.post(serving ? { t: "leader", tab: me } : { t: "starting", tab: me });
+        if (role === "leader") bus?.post(serving ? { t: "leader", tab: me, ...ver } : { t: "starting", tab: me, ...ver });
         if (claiming) bus?.post({ t: "claim", tab: me, claimId: claiming.id, at: claiming.at });
+        if (taking) bus?.post({ t: "claim", tab: me, claimId: taking.id, at: taking.at, soft: true });
         return;
       case "leader":
         if (msg.tab === me) return;
         heard();
         for (const [id, c] of claims) if (c.tab === msg.tab) claims.delete(id);
         if (role !== "leader") {
+          if (stuck && msg.tab !== stuckOn) unstick();
+          leaderTab = msg.tab;
+          leaderOld = olderThan(deps.version, msg.v);
           role = "follower";
           leaderSeen = true;
-          if (status.state !== "ready") set({ state: "ready", first: false });
+          versionTake();
+          if (!stuck && status.state !== "ready") set({ state: "ready", first: false });
           for (const s of [...own.values()].sort((a, b) => a.m.id - b.m.id)) if (!s.heavy) send(s);
         }
         if (claiming) bus?.post({ t: "claim", tab: me, claimId: claiming.id, at: claiming.at });
@@ -389,6 +426,10 @@ export function createDbClient(deps: DbDeps): DbClient {
         if (role === "leader") return;
         dropQueue();
         unclaim();
+        untake();
+        stuck = null;
+        stuckOn = null;
+        ticks = 0;
         own.clear();
         caller.failAll(msg.code);
         if (status.state !== "fail") set({ state: "fail", code: msg.code, ...(msg.detail ? { detail: msg.detail } : {}) });
@@ -398,13 +439,18 @@ export function createDbClient(deps: DbDeps): DbClient {
         return;
       case "claim":
         if (msg.tab === me) return;
-        claims.set(msg.claimId, { tab: msg.tab, at: msg.at, seen: tabs.now() });
+        claims.set(msg.claimId, { tab: msg.tab, at: msg.at, seen: tabs.now(), ...(msg.soft ? { soft: true } : {}) });
         return maybeYield();
       case "unclaim":
         claims.delete(msg.claimId);
         return;
       case "req":
         if (role !== "leader" || !serving || !worker) return;
+        for (const f of forwarded.values())
+          if (f.tab === msg.tab && f.id === msg.m.id) {
+            bus?.to(msg.tab, { t: "got", id: msg.m.id });
+            return;
+          }
         {
           const id = nextForward--;
           forwarded.set(id, { tab: msg.tab, id: msg.m.id, op: msg.m.op });
@@ -425,6 +471,8 @@ export function createDbClient(deps: DbDeps): DbClient {
         heard();
         return;
       case "res":
+        ticks = 0;
+        if (stuck) unstick();
         heard();
         if (!own.has(msg.id)) return;
         reply(
@@ -441,7 +489,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     clearTimeout(quietTimer);
     clearTimeout(helloTimer);
     armed = false;
-    if (role === "follower" && status.state === "fail" && status.code === "busy") set({ state: "ready", first: false });
+    if (role === "follower" && !stuck && status.state === "fail" && status.code === "busy") set({ state: "ready", first: false });
     if (own.size && role === "follower") {
       quietTimer = setTimeout(silent, ms);
       armed = true;
@@ -451,7 +499,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   const silent = () => {
     armed = false;
     if (role !== "follower" || stopped || !tabs) return;
-    bus?.post({ t: "hello", tab: tabs.id });
+    bus?.post({ t: "hello", tab: tabs.id, ...ver });
     clearTimeout(helloTimer);
     helloTimer = setTimeout(() => {
       if (role === "follower" && !stopped) set({ state: "fail", code: "busy" });
@@ -494,7 +542,69 @@ export function createDbClient(deps: DbDeps): DbClient {
     clearTimeout(claimDeadline);
   };
 
-  const wantLock = () => !stopped && (tabs?.visible() || own.size > 0 || claiming !== null);
+  const wantLock = () => !stopped && (tabs?.visible() || own.size > 0 || claiming !== null || taking !== null);
+
+  const take = (why: "version" | "stuck") => {
+    if (!tabs || role === "leader") return;
+    if (taking) {
+      if (why === "stuck") taking.why = why;
+      return;
+    }
+    taking = { id: crypto.randomUUID(), at: tabs.now(), why };
+    const c = taking;
+    const say = () => bus?.post({ t: "claim", tab: tabs.id, claimId: c.id, at: c.at, soft: true });
+    say();
+    takeTimer = setInterval(say, CLAIM_EVERY_MS);
+    ensureQueue();
+  };
+
+  const untake = () => {
+    if (!taking) return;
+    bus?.post({ t: "unclaim", claimId: taking.id });
+    taking = null;
+    clearInterval(takeTimer);
+  };
+
+  const versionTake = () => {
+    if (!tabs || stopped || role === "leader") return;
+    if (leaderOld && tabs.visible()) take("version");
+    else if (taking?.why === "version") untake();
+  };
+
+  const unstick = () => {
+    stuck = null;
+    stuckOn = null;
+    ticks = 0;
+    if (taking?.why === "stuck") {
+      untake();
+      versionTake();
+    }
+    if (role === "follower" && status.state === "fail" && status.code === "busy") set({ state: "ready", first: false });
+  };
+
+  const onTick = () => {
+    if (!tabs || stopped || role !== "follower") {
+      ticks = 0;
+      return;
+    }
+    const reads = [...own.values()].some((x) => opSpec(x.m.op)?.kind === "read");
+    if (!stuck && (!reads || status.state !== "ready")) {
+      ticks = 0;
+      return;
+    }
+    ticks++;
+    if (!stuck && ticks >= STUCK_WAIT) {
+      stuck = "waiting";
+      stuckOn = leaderTab;
+      take("stuck");
+      for (const [id, x] of [...own]) if (opSpec(x.m.op)?.kind === "read") reply({ id, ok: false, code: "busy" });
+      set({ state: "fail", code: "busy" });
+      settled();
+    } else if (stuck === "waiting" && ticks >= STUCK_SILENT) {
+      stuck = "silent";
+      set(status);
+    }
+  };
 
   const dropQueue = () => {
     queued?.abort();
@@ -522,9 +632,9 @@ export function createDbClient(deps: DbDeps): DbClient {
   const granted = async (done: () => void) => {
     if (!tabs) return done();
     if (!wantLock()) return done();
-    bus?.post({ t: "hello", tab: tabs.id });
+    bus?.post({ t: "hello", tab: tabs.id, ...ver });
     await sleep(GATHER_MS);
-    const top = validClaims()[0];
+    const top = validClaims().filter(([, c]) => !c.soft)[0];
     if (top && top[1].tab !== tabs.id && !passed.has(top[0])) {
       passed.add(top[0]);
       done();
@@ -541,7 +651,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     role = "leader";
     held = done;
     serving = false;
-    bus?.post({ t: "starting", tab: tabs.id });
+    bus?.post({ t: "starting", tab: tabs.id, ...ver });
     const fresh = status.state !== "ready";
     if (fresh) set({ state: "opening" });
     let s: DbStatus = { state: "idle" };
@@ -555,9 +665,14 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (s.state === "ready") {
       rounds = 0;
       unclaim();
+      untake();
+      stuck = null;
+      stuckOn = null;
+      ticks = 0;
+      servedAt = tabs.now();
       serving = true;
       bus?.serve(true);
-      bus?.post({ t: "leader", tab: tabs.id });
+      bus?.post({ t: "leader", tab: tabs.id, ...ver });
       set(status);
       for (const x of [...own.values()].sort((a, b) => a.m.id - b.m.id)) {
         try {
@@ -584,6 +699,10 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
 
   const giveUp = (s: DbStatus) => {
+    untake();
+    stuck = null;
+    stuckOn = null;
+    ticks = 0;
     role = "none";
     serving = false;
     bus?.serve(false);
@@ -613,6 +732,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     serving = false;
     bus?.serve(false);
     role = "follower";
+    leaderTab = null;
     await shut(o.now ?? false, o.keep);
     held?.();
     held = null;
@@ -622,7 +742,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   let yielding = false;
   const maybeYield = () => {
     if (!tabs || role !== "leader" || !serving || yielding || busy()) return;
-    const top = validClaims()[0];
+    const top = validClaims().filter(([, c]) => !(c.soft && c.at < servedAt))[0];
     const hiddenLet = !tabs.visible() && !tabs.freezes;
     if (!(top && top[1].tab !== tabs.id) && !hiddenLet) return;
     yielding = true;
@@ -636,13 +756,16 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (!tabs || joined) return;
     joined = true;
     bus = tabBus(tabs, onBus);
+    tickTimer = setInterval(onTick, TICK_MS);
     offVisible = tabs.onVisible((shown) => {
       if (stopped) return;
       if (shown) {
+        versionTake();
         ensureQueue();
-        if (role !== "leader") bus?.post({ t: "hello", tab: tabs.id });
+        if (role !== "leader") bus?.post({ t: "hello", tab: tabs.id, ...ver });
       } else {
-        if (role === "follower" && !own.size && !claiming) dropQueue();
+        if (taking?.why === "version") untake();
+        if (role === "follower" && !own.size && !claiming && !taking) dropQueue();
         maybeYield();
       }
     });
@@ -687,7 +810,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     ensureQueue();
     leaderSeen = false;
     startingSeen = false;
-    bus?.post({ t: "hello", tab: tabs.id });
+    bus?.post({ t: "hello", tab: tabs.id, ...ver });
     const waited = await new Promise<"leader" | "starting" | "none">((resolve) => {
       const started = Date.now();
       const tick = () => {
@@ -720,7 +843,12 @@ export function createDbClient(deps: DbDeps): DbClient {
     },
     shared: () => tabs !== null,
     leading: () => (tabs ? role === "leader" && serving : status.state === "ready"),
+    stuck: () => stuck,
     open() {
+      if (tabs && stuck && !stopped && role !== "leader") {
+        ensureQueue();
+        return Promise.resolve(status);
+      }
       if (status.state === "ready" && (!tabs || role !== "none")) return Promise.resolve(status);
       opening ??= closing ? closing.then(() => (tabs ? tabOpen() : doOpen())) : tabs ? tabOpen() : doOpen();
       return opening;
@@ -735,6 +863,10 @@ export function createDbClient(deps: DbDeps): DbClient {
       term++;
       dropQueue();
       unclaim();
+      untake();
+      stuck = null;
+      stuckOn = null;
+      ticks = 0;
       clearTimeout(quietTimer);
       clearTimeout(helloTimer);
       const keep = o?.now ?? false;
@@ -751,6 +883,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       if (!keep) {
         offVisible?.();
         offVisible = null;
+        clearInterval(tickTimer);
         bus?.close();
         bus = null;
         joined = false;

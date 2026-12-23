@@ -74,6 +74,7 @@ export interface Deps {
     | "onChanged"
     | "shared"
     | "leading"
+    | "stuck"
   >;
   channel(): Channel | null;
   keys: Pick<KeyStore, "registeredPk" | "register" | "post" | "identityCode" | "drops">;
@@ -181,7 +182,7 @@ export function createDeps(
   };
   const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
   const links = createLinkLog({ scratch: own, box });
-  const db = createDbClient({ os, tabs: browserTabs() });
+  const db = createDbClient({ os, tabs: browserTabs(), version: VERSION });
   const ingest = async (doc: Record<string, unknown>) =>
     (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
   const uids = async (): Promise<string[]> => {

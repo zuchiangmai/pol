@@ -28,7 +28,7 @@ export function createHandoff({
   silentMs = SILENT_MS,
   sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
 }: {
-  db: Pick<DbClient, "status" | "subscribe" | "open" | "working" | "yieldTo" | "shared" | "leading">;
+  db: Pick<DbClient, "status" | "subscribe" | "open" | "working" | "yieldTo" | "shared" | "leading" | "stuck">;
   channel: Channel | null;
   silentMs?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -47,7 +47,13 @@ export function createHandoff({
     if ((s.state === "ready" || s.state === "away") && state !== "idle") {
       quiet();
       set("idle");
+      return;
     }
+    const k = db.stuck();
+    if (s.state !== "fail" || s.code !== "busy" || !k) return;
+    quiet();
+    const want = k === "silent" ? "silent" : "waiting";
+    if (state !== want) set(want);
   });
 
   const openAfterGone = async () => {
@@ -86,7 +92,7 @@ export function createHandoff({
   return {
     async take() {
       const s = await db.open();
-      if (s.state !== "fail" || s.code !== "busy" || !channel || stopped) return;
+      if (s.state !== "fail" || s.code !== "busy" || !channel || stopped || db.stuck()) return;
       set("asking");
       channel.postMessage({ t: "ask" });
       quiet();
