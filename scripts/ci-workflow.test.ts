@@ -7,7 +7,13 @@ import { parse } from "yaml";
 interface Job {
   readonly if?: string;
   readonly needs?: string | readonly string[];
-  readonly steps: readonly { readonly name: string; readonly run?: string }[];
+  readonly "continue-on-error"?: boolean;
+  readonly steps: readonly {
+    readonly name: string;
+    readonly run?: string;
+    readonly env?: Readonly<Record<string, string>>;
+    readonly "continue-on-error"?: boolean;
+  }[];
 }
 
 type Result = "success" | "failure" | "cancelled" | "skipped";
@@ -64,4 +70,13 @@ test("Verify waits for every job that checks the code, and not for the preview a
   expect(preview?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
   expect(preview?.needs).toBeUndefined();
   expect(checks.web?.if).toBe(checks.gates?.if);
+  for (const job of Object.keys(checks)) {
+    expect(verify?.steps[0]?.env?.[job.toUpperCase()]).toBe(`\${{ needs.${job}.result }}`);
+  }
+});
+
+test("a web page that does not build fails its job", () => {
+  const { web } = jobs;
+  expect(web?.steps.at(-1)?.run).toMatch(/^npx vite build apps\/web /);
+  for (const part of [web, ...(web?.steps ?? [])]) expect(part?.["continue-on-error"]).toBeUndefined();
 });
