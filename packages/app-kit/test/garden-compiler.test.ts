@@ -10,30 +10,7 @@ function textOf(bytes: Uint8Array | undefined): string {
 }
 
 describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/AEO + incremental edition cache)", () => {
-  test("bakes flat 1-level routes, all 7 Ghost 6 SEO/AEO outputs, #internal tags, Set series prev/next, multi-lang hreflang, and legacy bridge stripping", async () => {
-    const legacyHtml = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>Old Title</title>
-  <style>:root { --lib-bg: #f5f1e6; --lib-ink: #231f1a; --lib-accent: #a6402c; } body { background: #f5f1e6; }</style>
-  <style data-portfolio-style>.old-bridge { display: block; }</style>
-</head>
-<body>
-  <header>
-    <a data-garden-home href="./index.html"><span class="mark">Lin Studio</span></a>
-    <button type="button" data-garden-portfolio="articles" hidden></button>
-    <a href="https://github.com/lin-example" rel="me">GitHub</a>
-  </header>
-  <main>
-    <p>Independent researcher studying sleep architecture and civic archives.</p>
-    <section data-garden-portfolio="articles" data-limit="3" hidden><h2 data-collection-title></h2><div data-garden-article-links></div><div data-output></div></section>
-    <section data-garden-portfolio="events" hidden><h2 data-collection-title></h2><div data-output></div></section>
-  </main>
-  <script data-portfolio-bridge>window.addEventListener("message", () => {});</script>
-</body>
-</html>`;
-
+  test("bakes flat 1-level routes, all 7 Ghost 6 SEO/AEO outputs, #internal tags, Set series prev/next, multi-lang hreflang, and the built-in default theme", async () => {
     const walkEnMs = cleanManuscript({
       title: "Walking Home",
       sections: [
@@ -97,9 +74,6 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
       profile: {
         name: "Dr. Lin",
         links: [{ label: "X", url: "https://x.com/drlin" }],
-      },
-      theme: {
-        legacyStaticHtml: legacyHtml,
       },
       pages: [
         {
@@ -234,8 +208,8 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     });
 
     const homeHtml = textOf(compiled.files.get("/index.html")?.bytes);
-    expect(homeHtml).not.toContain("data-portfolio-bridge");
-    expect(homeHtml).not.toContain("data-portfolio-style");
+    expect(homeHtml).toContain('<base target="_top">');
+    expect(homeHtml).not.toContain("garden:portfolio");
     expect(homeHtml).toContain("/passport/claim/@lin");
     expect(homeHtml).toContain('href="/@lin/walking-home"');
     expect(homeHtml).toContain('href="/@lin/sleep-and-cognition-roundtable"');
@@ -243,7 +217,6 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(homeHtml).toContain('property="og:description"');
     expect(homeHtml).toContain('"@id":"https://zuchiangmai.com/@lin#person"');
     expect(homeHtml).toContain('"identifier":"did:zu:lin000000000000000000000000000000"');
-    expect(homeHtml).toContain("https://github.com/lin-example");
     expect(homeHtml).toContain("https://x.com/drlin");
 
     const page2Html = textOf(compiled.files.get("/page/2/index.html")?.bytes);
@@ -277,7 +250,8 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(walkHtml).toContain('name="twitter:label2" content="Filed under"');
     expect(walkHtml).toContain('href="/@lin/sleep-field-series"');
     expect(walkHtml).toContain('href="/@lin/sleep-and-cognition-roundtable"');
-    expect(walkHtml).toContain("Lin Studio");
+    expect(walkHtml).toContain('<base target="_top">');
+    expect(walkHtml).toContain("← Dr. Lin");
     expect(walkHtml).toMatch(/\/@lin\/_og\/walking-home-[0-9a-f]{16}\.png/);
 
     const walkZhHtml = textOf(compiled.queryVariants.get("/walking-home?article=zh-Hans")?.bytes);
@@ -484,5 +458,170 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
 
     const fallbackPostHtml = textOf(compiledZhSite.files.get("/untranslated-sketch/index.html")?.bytes);
     expect(fallbackPostHtml).toContain("<title>Untranslated Sketch</title>");
+  });
+
+  const enc = new TextEncoder();
+  const asset = (text: string, mime = "text/html") => ({ bytes: enc.encode(text), mime });
+  const credit = { roleKind: "author" as const, roleLabel: "Author", name: "Lin", handle: "lin", entityType: "Person" as const };
+  const contractWorks: GardenWorkInput[] = [
+    {
+      workRef: "work:a",
+      workKind: "article",
+      publishedAt: Date.UTC(2026, 1, 1),
+      updatedAt: Date.UTC(2026, 1, 1),
+      soleOwnerAuthor: true,
+      ownerTags: ["Essays"],
+      editions: [
+        {
+          lang: "en",
+          isDefault: true,
+          cid: "bafy-a",
+          title: "First Essay",
+          subtitle: "On paths",
+          about: "Short summary.",
+          publishedAt: Date.UTC(2026, 1, 1),
+          updatedAt: Date.UTC(2026, 1, 1),
+          credits: [credit],
+        },
+      ],
+    },
+    {
+      workRef: "work:r",
+      workKind: "recap",
+      publishedAt: Date.UTC(2026, 1, 5),
+      updatedAt: Date.UTC(2026, 1, 5),
+      soleOwnerAuthor: true,
+      event: { title: "Night Talk", path: "/events/night-talk-1", start: Date.UTC(2026, 1, 4) },
+      editions: [
+        {
+          lang: "en",
+          isDefault: true,
+          cid: "bafy-r",
+          title: "Night Talk Recap",
+          publishedAt: Date.UTC(2026, 1, 5),
+          updatedAt: Date.UTC(2026, 1, 5),
+          credits: [credit],
+        },
+      ],
+    },
+  ];
+  const contractEvents = [
+    {
+      ref: "did:zu:city~night",
+      slug: "night-talk-1",
+      path: "/events/night-talk-1",
+      title: "Night Talk",
+      start: Date.UTC(2026, 1, 4),
+      end: Date.UTC(2026, 1, 4, 2),
+      place: "Hall",
+      ended: true,
+    },
+    {
+      ref: "did:zu:city~next",
+      slug: "next-1",
+      path: "/events/next-1",
+      title: "Next Walk",
+      start: Date.UTC(2027, 1, 4),
+      end: Date.UTC(2027, 1, 4, 2),
+      ended: false,
+    },
+  ];
+
+  test("a 4-file theme renders every route from its own templates and the documented view, never shipping template sources", async () => {
+    const home = `<!doctype html><html lang="en"><head><style>.mine{}</style></head><body>
+<p id="site">{{&site.basePath}}|{{&site.homeHref}}|{{&site.feedXmlHref}}|{{&site.articlesFeedXmlHref}}|{{&site.llmsTxtHref}}|{{site.lang}}</p>
+<p id="profile">{{profile.name}}|{{profile.bio}}|{{#profile.hasAvatar}}{{&profile.avatarUrl}}{{/profile.hasAvatar}}|{{#profile.links}}{{label}}={{&url}}{{/profile.links}}</p>
+<ul id="articles">{{#articles}}<li>{{title}}|{{typeLabel}}|{{&href}}</li>{{/articles}}</ul>
+<ul id="recaps">{{#recaps}}<li>{{title}}|{{#isRecap}}recap{{/isRecap}}|{{&eventHref}}</li>{{/recaps}}</ul>
+<ul id="events">{{#events}}<li>{{title}}|{{status}}|{{actionLabel}}|{{&actionHref}}|{{#hasRecap}}{{recapTitle}}{{/hasRecap}}</li>{{/events}}</ul>
+<ul id="tags">{{#tags}}<li>{{name}}={{&href}}</li>{{/tags}}</ul>
+</body></html>`;
+    const post = `<!doctype html><html><head></head><body><article>
+<h1>{{post.title}}</h1>{{#post.hasSubtitle}}<h2>{{post.subtitle}}</h2>{{/post.hasSubtitle}}
+<p id="meta">{{post.typeLabel}}|{{post.bylineText}}|{{#post.credits}}{{roleLabel}}:{{name}}@{{&href}}{{/post.credits}}|{{#post.publicTags}}{{name}}{{/post.publicTags}}|{{#post.hasEvent}}{{post.eventTitle}}={{&post.eventHref}}{{/post.hasEvent}}</p>
+<div>{{{post.bodyHtml}}}</div></article></body></html>`;
+    const tag = `<!doctype html><html><head></head><body><h1 id="collection">{{collection.kind}}|{{collection.title}}|{{collection.countLabel}}</h1>{{#collection.posts}}<a href="{{href}}">{{title}}</a>{{/collection.posts}}</body></html>`;
+    const compiled = await compilePersonalStaticSite({
+      handle: "lin",
+      did: "did:zu:lin",
+      siteOrigin: "https://zuchiangmai.com",
+      profile: {
+        name: "Lin",
+        bio: "Walker",
+        avatarSrc: "/.well-known/rasl/bafyavatar",
+        links: [{ label: "Site", url: "https://lin.example" }],
+      },
+      theme: {
+        homeTemplate: home,
+        postTemplate: post,
+        tagTemplate: tag,
+        staticFiles: {
+          "/home.html": asset(home),
+          "/post.html": asset(post),
+          "/index.html": asset("<p>preview</p>"),
+          "/style.css": asset(".a{}", "text/css"),
+        },
+      },
+      works: contractWorks,
+      events: contractEvents,
+    });
+    const homeHtml = textOf(compiled.files.get("/index.html")?.bytes);
+    expect(homeHtml).toContain('<base target="_top">');
+    expect(homeHtml).toContain("/@lin|/@lin|/@lin/feed.xml|/@lin/feed.xml?scope=articles|/@lin/llms.txt|en");
+    expect(homeHtml).toContain("Lin|Walker|/.well-known/rasl/bafyavatar|Site=https://lin.example");
+    expect(homeHtml).toContain("<li>First Essay|Article|/@lin/first-essay</li>");
+    expect(homeHtml).not.toMatch(/id="articles">[\s\S]*Night Talk Recap[\s\S]*<\/ul>\s*<ul id="recaps"/);
+    expect(homeHtml).toContain("<li>Night Talk Recap|recap|/events/night-talk-1</li>");
+    expect(homeHtml).toContain("<li>Next Walk|upcoming|Register|/events/next-1|</li>");
+    expect(homeHtml).toContain("<li>Night Talk|past|Read recap|/@lin/night-talk-recap|Night Talk Recap</li>");
+    expect(homeHtml).toContain("<li>Essays=/@lin/tag/essays</li>");
+    expect(homeHtml).not.toContain("<p>preview</p>");
+    const postHtml = textOf(compiled.files.get("/first-essay/index.html")?.bytes);
+    expect(postHtml).toContain('<base target="_top">');
+    expect(postHtml).toContain("<h2>On paths</h2>");
+    expect(postHtml).toContain("Article|Author: Lin|Author:Lin@/@lin|Essays|");
+    expect(postHtml).not.toContain(".mine");
+    const recapHtml = textOf(compiled.files.get("/night-talk-recap/index.html")?.bytes);
+    expect(recapHtml).toContain("Night Talk=/events/night-talk-1");
+    const tagHtml = textOf(compiled.files.get("/tag/essays/index.html")?.bytes);
+    expect(tagHtml).toContain("tag|Essays|1 post");
+    expect(compiled.files.has("/home.html")).toBe(false);
+    expect(compiled.files.has("/post.html")).toBe(false);
+    expect(compiled.files.has("/style.css")).toBe(true);
+  });
+
+  test("a plain index.html site passes through untouched while its works use the built-in inner templates", async () => {
+    const plain = `<!doctype html><html lang="en"><head><title>Kit Mah</title><style>body{background:#0b191e;--lib-accent:#efb673}</style></head><body><header><button type="button" data-garden-portfolio="articles" hidden></button></header><section data-garden-portfolio="events" hidden><div data-output></div></section><img src="assets/me.png"><a href="#about">About</a></body></html>`;
+    const compiled = await compilePersonalStaticSite({
+      handle: "kitmah",
+      did: "did:zu:kit",
+      siteOrigin: "https://zuchiangmai.com",
+      profile: { name: "" },
+      theme: {
+        staticFiles: {
+          "/index.html": asset(plain),
+          "/assets/me.png": asset("png", "image/png"),
+          "/notes/index.html": asset('<html><head></head><body><img src="a.png"></body></html>'),
+        },
+      },
+      works: contractWorks,
+      events: contractEvents,
+    });
+    const homeHtml = textOf(compiled.files.get("/index.html")?.bytes);
+    expect(homeHtml).toContain('<base href="/@kitmah/" target="_top">');
+    expect(homeHtml).toContain("<title>Kit Mah</title>");
+    expect(homeHtml).toContain('<section data-garden-portfolio="events" hidden=""><div data-output=""></div></section>');
+    expect(homeHtml).toContain('<button type="button" data-garden-portfolio="articles" hidden=""></button>');
+    expect(homeHtml).toContain('<img src="assets/me.png">');
+    expect(homeHtml).not.toContain("garden-articles");
+    expect(homeHtml).not.toContain("garden:portfolio");
+    expect(homeHtml).not.toContain("data-garden-static");
+    const postHtml = textOf(compiled.files.get("/first-essay/index.html")?.bytes);
+    expect(postHtml).toContain('<base target="_top">');
+    expect(postHtml).toContain("--lib-accent: #2f6f55");
+    expect(postHtml).not.toContain("#efb673");
+    expect(postHtml).not.toContain("#0b191e");
+    const notesHtml = textOf(compiled.files.get("/notes/index.html")?.bytes);
+    expect(notesHtml).toContain('<base href="/@kitmah/notes/" target="_top">');
   });
 });

@@ -27,6 +27,16 @@ const MAX_LLMS_FULL_BYTES = 5 * 1024 * 1024;
 const MAX_FEED_ITEMS = 50;
 const MAX_SAME_AS_ITEMS = 24;
 const EPOCH_ISO = "1970-01-01T00:00:00.000Z";
+const THEME_TEMPLATE_PATHS = [
+  "/home.html",
+  "/post.html",
+  "/page.html",
+  "/tag.html",
+  "/templates/home.html",
+  "/templates/post.html",
+  "/templates/page.html",
+  "/templates/tag.html",
+] as const;
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;",
@@ -210,7 +220,6 @@ export interface GardenStaticThemeInput {
   readonly postTemplate?: string | undefined;
   readonly pageTemplate?: string | undefined;
   readonly tagTemplate?: string | undefined;
-  readonly legacyStaticHtml?: string | undefined;
   readonly staticFiles?: Readonly<Record<string, GardenThemeStaticAsset>> | ReadonlyMap<string, GardenThemeStaticAsset> | undefined;
 }
 
@@ -263,6 +272,7 @@ export interface CompilePersonalSiteInput {
     readonly links?: readonly CardLink[] | undefined;
   };
   readonly theme?: GardenStaticThemeInput | undefined;
+  readonly now?: number | undefined;
   readonly pages?: readonly GardenEvergreenPageInput[] | undefined;
   readonly sets?: readonly GardenSetInput[] | undefined;
   readonly works?: readonly GardenWorkInput[] | undefined;
@@ -629,23 +639,6 @@ function rewriteCssAssetUrls(cssText: string, handle: string): string {
   });
 }
 
-export interface ExtractedLegacyDesign {
-  readonly cleanedHtml: string;
-  readonly lang?: string | undefined;
-  readonly headAssetsHtml: string;
-  readonly bg: string;
-  readonly ink: string;
-  readonly accent: string;
-  readonly title?: string | undefined;
-  readonly description?: string | undefined;
-  readonly ogImage?: string | undefined;
-  readonly ogType?: "website" | "article" | undefined;
-  readonly homeMarkHtml?: string | undefined;
-  readonly artHtml?: string | undefined;
-  readonly plainText: string;
-  readonly sameAs: readonly string[];
-}
-
 function collectPlainTextFromAst(node: Node, out: string[]): void {
   if (node.type === TEXT_NODE) {
     out.push(node.value);
@@ -658,193 +651,11 @@ function collectPlainTextFromAst(node: Node, out: string[]): void {
   for (const child of node.children) collectPlainTextFromAst(child, out);
 }
 
-/**
- * Strips legacy `[data-portfolio-bridge]` scripts and `[data-portfolio-style]` styles from an HTML document,
- * rewrites site-local asset URLs to `/@<handle>/...`, and extracts inherited visual DNA (`@font-face`, `--lib-*` CSS tokens,
- * `[data-garden-home]` mark, `template[data-garden-art]`) for static inner-page compilation.
- */
-export function stripLegacyPortfolioBridge(html: string, handle: string, siteOrigin?: string): ExtractedLegacyDesign {
-  const tree = parse(html);
-  let lang: string | undefined;
-  let bg = "#faf8f4";
-  let ink = "#1f1d1a";
-  let accent = "#2f6f55";
-  let homeMarkHtml: string | undefined;
-  let artHtml: string | undefined;
-  let rawTitle = "";
-  let rawHeading = "";
-  let hasPortrait = false;
-  const metaMap = new Map<string, string>();
-  const headAssets: string[] = [];
-  const sameAs = new Set<string>();
-
-  const parseTokensFromCss = (css: string) => {
-    const bgMatch =
-      /--(?:lib-bg|bg)\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css) ?? /\bbackground(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css);
-    const inkMatch = /--(?:lib-ink|ink)\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css) ?? /\bcolor\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css);
-    const accMatch = /--(?:lib-accent|accent)\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css);
-    if (bgMatch?.[1]) bg = cleanColor(bgMatch[1], bg);
-    if (inkMatch?.[1]) ink = cleanColor(inkMatch[1], ink);
-    if (accMatch?.[1]) accent = cleanColor(accMatch[1], accent);
-  };
-
-  const pruneChildren = (parent: DocumentNode | ElementNode, stripButtons: boolean) => {
-    parent.children = parent.children.filter((child: Node) => {
-      if (child.type !== ELEMENT_NODE) return true;
-      const el = child as ElementNode;
-      const tag = (el.name ?? "").toLowerCase();
-      const attrs = el.attributes ?? {};
-      if (Object.hasOwn(attrs, "data-portfolio-bridge") || Object.hasOwn(attrs, "data-portfolio-style")) {
-        return false;
-      }
-      if (attrs.id === "garden-portfolio-data" || (tag === "dialog" && attrs.id === "reading")) {
-        return false;
-      }
-      if (stripButtons && tag === "button" && Object.hasOwn(attrs, "data-garden-portfolio")) {
-        return false;
-      }
-      if (tag === "script") {
-        const text = el.children
-          .filter((c) => c.type === TEXT_NODE)
-          .map((c) => c.value)
-          .join("");
-        if (text.includes("garden:portfolio") && (text.includes("MessageChannel") || text.includes("PORTFOLIO_BRIDGE"))) {
-          return false;
-        }
-      }
-      pruneChildren(el, stripButtons);
-      return true;
-    });
-  };
-
-  pruneChildren(tree, false);
-
-  walkSync(tree, (node) => {
-    if (node.type !== ELEMENT_NODE) return;
-    const el = node as ElementNode;
-    const tag = (el.name ?? "").toLowerCase();
-    const attrs = el.attributes ?? {};
-
-    if (tag === "html" && !lang && attrs.lang) {
-      const candidate = decodeHTMLAttribute(attrs.lang).trim();
-      if (BCP47_LANG.test(candidate)) lang = candidate;
-    }
-
-    if (tag === "meta") {
-      const metaKey = (attrs.property || attrs.name || "").toLowerCase();
-      if (metaKey && attrs.content && !metaMap.has(metaKey)) {
-        metaMap.set(metaKey, decodeHTMLAttribute(attrs.content).replace(/\s+/g, " ").trim());
-      }
-      if ((metaKey === "og:image" || metaKey === "twitter:image") && attrs.content) {
-        attrs.content = rewriteSiteAssetUrl(attrs.content, handle);
-      }
-    }
-
-    if (tag === "title" && !rawTitle) {
-      const pieces: string[] = [];
-      collectPlainTextFromAst(el, pieces);
-      rawTitle = decodeHTML(pieces.join(" ")).replace(/\s+/g, " ").trim();
-    } else if (tag === "h1" && !rawHeading) {
-      const pieces: string[] = [];
-      collectPlainTextFromAst(el, pieces);
-      rawHeading =
-        decodeHTMLAttribute(attrs["aria-label"] ?? "")
-          .replace(/\s+/g, " ")
-          .trim() || decodeHTML(pieces.join(" ")).replace(/\s+/g, " ").trim();
-    }
-
-    if (tag === "img" && attrs.src) {
-      const parent = el.parent as ElementNode | undefined;
-      if (
-        Object.hasOwn(attrs, "data-share-image") ||
-        Object.hasOwn(attrs, "data-owner") ||
-        /(?:^|\s)portrait(?:$|\s)/.test(attrs.class ?? "") ||
-        (parent?.type === ELEMENT_NODE && /(?:^|\s)portrait(?:$|\s)/.test(parent.attributes?.class ?? ""))
-      ) {
-        hasPortrait = true;
-      }
-    }
-
-    if (attrs.href) {
-      if ((tag === "a" || tag === "link") && sameAs.size < MAX_SAME_AS_ITEMS) {
-        const isRelMe = Boolean(attrs.rel && /(?:^|\s)me(?:$|\s)/i.test(attrs.rel));
-        const ext = parseExternalProfileUrl(decodeHTMLAttribute(attrs.href), siteOrigin, !isRelMe);
-        if (ext) sameAs.add(ext);
-      }
-      attrs.href = rewriteSiteAssetUrl(attrs.href, handle);
-    }
-    if (attrs.src) {
-      attrs.src = rewriteSiteAssetUrl(attrs.src, handle);
-    }
-    if (attrs.poster) {
-      attrs.poster = rewriteSiteAssetUrl(attrs.poster, handle);
-    }
-
-    if (tag === "style") {
-      for (const child of el.children) {
-        if (child.type === TEXT_NODE) {
-          child.value = rewriteCssAssetUrls(child.value, handle);
-          parseTokensFromCss(child.value);
-        }
-      }
-      headAssets.push(renderSync(el));
-    } else if (tag === "link" && /(?:^|\s)stylesheet(?:$|\s)/i.test(attrs.rel ?? "") && attrs.href) {
-      headAssets.push(renderSync(el));
-    }
-
-    if (Object.hasOwn(attrs, "data-garden-home") && !homeMarkHtml) {
-      const cloneAttrs = { ...attrs, href: `/@${handle}` };
-      const cloneEl: ElementNode = { ...el, name: tag === "a" ? "a" : "a", attributes: cloneAttrs };
-      homeMarkHtml = renderSync(cloneEl);
-    }
-
-    if (tag === "template" && Object.hasOwn(attrs, "data-garden-art") && !artHtml) {
-      artHtml = el.children.map((c) => renderSync(c)).join("");
-    }
-  });
-
-  const plainPieces: string[] = [];
-  for (const child of tree.children) collectPlainTextFromAst(child, plainPieces);
-  const extractedTitle =
-    metaMap.get("og:title") ||
-    metaMap.get("twitter:title") ||
-    (hasPortrait && rawHeading && rawTitle.startsWith(`${rawHeading} · `) ? rawHeading : rawTitle) ||
-    rawHeading ||
-    undefined;
-  const extractedDescription =
-    metaMap.get("description") || metaMap.get("og:description") || metaMap.get("twitter:description") || undefined;
-  const rawOgImage = metaMap.get("og:image") || metaMap.get("twitter:image");
-  const extractedOgImage = rawOgImage && !rawOgImage.startsWith("data:") ? rewriteSiteAssetUrl(rawOgImage, handle) : undefined;
-  const rawOgType = (metaMap.get("og:type") ?? "").toLowerCase();
-  const extractedOgType: "website" | "article" | undefined =
-    rawOgType === "article" ? "article" : rawOgType === "website" ? "website" : undefined;
-
-  return {
-    cleanedHtml: renderSync(tree),
-    ...(lang ? { lang } : {}),
-    headAssetsHtml: headAssets.join("\n"),
-    bg,
-    ink,
-    accent,
-    ...(extractedTitle ? { title: extractedTitle } : {}),
-    ...(extractedDescription ? { description: extractedDescription } : {}),
-    ...(extractedOgImage ? { ogImage: extractedOgImage } : {}),
-    ...(extractedOgType ? { ogType: extractedOgType } : {}),
-    ...(homeMarkHtml ? { homeMarkHtml } : {}),
-    ...(artHtml ? { artHtml } : {}),
-    plainText: decodeHTML(plainPieces.join(" ")).replace(/\s+/g, " ").trim(),
-    sameAs: [...sameAs],
-  };
-}
-
 /** Builds the default clean 4-file pure static Mustache templates (`home.html`, `post.html`, `page.html`, `tag.html`). */
 export function buildDefaultGardenThemeTemplates(options?: {
   readonly bg?: string | undefined;
   readonly ink?: string | undefined;
   readonly accent?: string | undefined;
-  readonly inheritedHeadAssetsHtml?: string | undefined;
-  readonly inheritedHomeMarkHtml?: string | undefined;
-  readonly inheritedArtHtml?: string | undefined;
 }): {
   readonly homeTemplate: string;
   readonly postTemplate: string;
@@ -858,11 +669,7 @@ export function buildDefaultGardenThemeTemplates(options?: {
   const border = dark ? "rgba(255,255,255,0.14)" : "rgba(31,29,26,0.12)";
   const muted = dark ? "rgba(236,233,226,0.7)" : "rgba(31,29,26,0.65)";
   const cardBg = dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.72)";
-  const extraHead = options?.inheritedHeadAssetsHtml ?? "";
-  const artBanner = options?.inheritedArtHtml ? `<div class="g-art" aria-hidden="true">${options.inheritedArtHtml}</div>` : "";
-  const markHeader = options?.inheritedHomeMarkHtml
-    ? `<div class="g-topbar">${options.inheritedHomeMarkHtml}</div>`
-    : `<div class="g-topbar"><a class="g-back" data-garden-home href="{{site.homeHref}}">← {{profile.name}}</a></div>`;
+  const markHeader = `<div class="g-topbar"><a class="g-back" href="{{site.homeHref}}">← {{profile.name}}</a></div>`;
 
   const sharedCss = `<style>
     :root {
@@ -932,18 +739,16 @@ export function buildDefaultGardenThemeTemplates(options?: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  ${extraHead}
   ${sharedCss}
 </head>
 <body>
   <main class="g-shell">
-    ${artBanner}
     <header class="g-hero">
       <div class="g-hero-id">
-        {{#profile.avatarSrc}}<img class="g-avatar" data-owner src="{{&profile.avatarSrc}}" alt="{{profile.name}}" />{{/profile.avatarSrc}}
+        {{#profile.hasAvatar}}<img class="g-avatar" src="{{&profile.avatarUrl}}" alt="{{profile.name}}" />{{/profile.hasAvatar}}
         <div>
           {{#profile.kicker}}<div class="g-kicker">{{profile.kicker}}</div>{{/profile.kicker}}
-          <h1><a data-garden-home href="{{site.homeHref}}" style="text-decoration:none">{{profile.name}}</a></h1>
+          <h1><a href="{{site.homeHref}}" style="text-decoration:none">{{profile.name}}</a></h1>
         </div>
       </div>
       {{#profile.bio}}<p class="g-bio">{{profile.bio}}</p>{{/profile.bio}}
@@ -958,11 +763,11 @@ export function buildDefaultGardenThemeTemplates(options?: {
         {{#sets}}<a href="{{&href}}">{{title}}</a>{{/sets}}
       </nav>
       {{/hasSets}}{{/hasPages}}
-      {{#hasLinks}}
+      {{#profile.hasLinks}}
       <nav class="g-links" aria-label="Links">
-        {{#links}}<a href="{{&href}}" rel="me noopener noreferrer">{{label}}</a>{{/links}}
+        {{#profile.links}}<a href="{{&url}}" rel="me noopener noreferrer">{{label}}</a>{{/profile.links}}
       </nav>
-      {{/hasLinks}}
+      {{/profile.hasLinks}}
     </header>
 
     {{#homeIntroHtml}}<section class="g-intro g-prose">{{{homeIntroHtml}}}</section>{{/homeIntroHtml}}
@@ -973,7 +778,7 @@ export function buildDefaultGardenThemeTemplates(options?: {
       <div class="g-list">
         {{#featured}}
         <a class="g-card {{postClass}}" href="{{&href}}">
-          <div class="g-meta"><span class="g-badge g-badge-kind">{{kindLabel}}</span>{{#date}}<time datetime="{{publishedIso}}">{{date}}</time>{{/date}}</div>
+          <div class="g-meta"><span class="g-badge g-badge-kind">{{typeLabel}}</span>{{#date}}<time datetime="{{publishedIso}}">{{date}}</time>{{/date}}</div>
           <h3>{{title}}</h3>
           {{#summary}}<p>{{summary}}</p>{{/summary}}
         </a>
@@ -986,16 +791,16 @@ export function buildDefaultGardenThemeTemplates(options?: {
     <section class="g-sec" data-section="posts">
       <div class="g-sec-head">
         <h2>Writing &amp; Talks</h2>
-        {{#hasPublicTags}}
+        {{#hasTags}}
         <div class="g-tags" style="margin-top:0">
-          {{#publicTags}}<a href="{{&href}}">{{name}}</a>{{/publicTags}}
+          {{#tags}}<a href="{{&href}}">{{name}}</a>{{/tags}}
         </div>
-        {{/hasPublicTags}}
+        {{/hasTags}}
       </div>
       <div class="g-list">
         {{#posts}}
         <a class="g-card {{postClass}}" href="{{&href}}">
-          <div class="g-meta"><span class="g-badge g-badge-kind">{{kindLabel}}</span>{{#date}}<time datetime="{{publishedIso}}">{{date}}</time>{{/date}}{{#eventTitle}}<span>· {{eventTitle}}</span>{{/eventTitle}}</div>
+          <div class="g-meta"><span class="g-badge g-badge-kind">{{typeLabel}}</span>{{#date}}<time datetime="{{publishedIso}}">{{date}}</time>{{/date}}{{#eventTitle}}<span>· {{eventTitle}}</span>{{/eventTitle}}</div>
           <h3>{{title}}</h3>
           {{#summary}}<p>{{summary}}</p>{{/summary}}
         </a>
@@ -1031,12 +836,12 @@ export function buildDefaultGardenThemeTemplates(options?: {
       <div class="g-sec-head"><h2>Events</h2></div>
       <div>
         {{#events}}
-        <a class="g-ev-row" href="{{&href}}">
+        <a class="g-ev-row" href="{{&actionHref}}">
           <div>
             <strong>{{title}}</strong>
-            {{#place}}<div class="g-ev-sub">{{place}}</div>{{/place}}
+            {{#hasPlace}}<div class="g-ev-sub">{{place}}</div>{{/hasPlace}}
           </div>
-          <time class="g-meta" datetime="{{startIso}}">{{date}}</time>
+          <time class="g-meta" datetime="{{startIso}}">{{date}} · {{actionLabel}}</time>
         </a>
         {{/events}}
       </div>
@@ -1051,7 +856,6 @@ export function buildDefaultGardenThemeTemplates(options?: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  ${extraHead}
   ${sharedCss}
 </head>
 <body class="{{post.postClass}}">
@@ -1060,30 +864,30 @@ export function buildDefaultGardenThemeTemplates(options?: {
     <article class="{{post.postClass}}">
       <header class="g-post-head">
         <div class="g-meta">
-          <span class="g-badge g-badge-kind">{{post.kindLabel}}</span>
+          <span class="g-badge g-badge-kind">{{post.typeLabel}}</span>
           {{#post.date}}<time datetime="{{post.publishedIso}}">{{post.date}}</time>{{/post.date}}
           {{#post.publicTags}}<a href="{{&href}}" style="color:var(--lib-accent);text-decoration:none">{{name}}</a>{{/post.publicTags}}
         </div>
         <h1>{{post.title}}</h1>
-        {{#post.subtitle}}<p class="g-post-sub">{{post.subtitle}}</p>{{/post.subtitle}}
-        {{#post.summary}}<p class="g-post-sub">{{post.summary}}</p>{{/post.summary}}
+        {{#post.hasSubtitle}}<p class="g-post-sub">{{post.subtitle}}</p>{{/post.hasSubtitle}}
+        {{#post.hasSummary}}<p class="g-post-sub">{{post.summary}}</p>{{/post.hasSummary}}
         {{#post.bylineHtml}}<div class="g-byline">{{{post.bylineHtml}}}</div>{{/post.bylineHtml}}
       </header>
       {{#post.showHeroCover}}
-      <figure class="g-cover"><img src="{{&post.cover.src}}" alt="{{post.cover.alt}}" /></figure>
+      <figure class="g-cover"><img src="{{&post.coverUrl}}" alt="{{post.coverAlt}}" /></figure>
       {{/post.showHeroCover}}
       <div class="g-prose">{{{post.bodyHtml}}}</div>
-      {{#post.event}}
+      {{#post.hasEvent}}
       <aside class="g-event-box">
-        <span>Session: </span><a href="{{&path}}">{{title}}</a>{{#date}} · <time datetime="{{startIso}}">{{date}}</time>{{/date}}
+        <span>Session: </span><a href="{{&post.eventHref}}">{{post.eventTitle}}</a>{{#post.eventDate}} · <time datetime="{{post.eventStartIso}}">{{post.eventDate}}</time>{{/post.eventDate}}
       </aside>
-      {{/post.event}}
+      {{/post.hasEvent}}
       {{#post.series}}
       <nav class="g-series-nav" aria-label="Series navigation">
         <div style="margin-bottom:10px">Part of <a href="{{&setHref}}" style="color:var(--lib-accent);text-decoration:none;font-weight:600">{{setTitle}}</a></div>
         <div class="g-series-links">
-          <span>{{#prev}}<a href="{{&href}}">← {{title}}</a>{{/prev}}</span>
-          <span>{{#next}}<a href="{{&href}}">{{title}} →</a>{{/next}}</span>
+          <span>{{#hasPrev}}<a href="{{&prevHref}}">← {{prevTitle}}</a>{{/hasPrev}}</span>
+          <span>{{#hasNext}}<a href="{{&nextHref}}">{{nextTitle}} →</a>{{/hasNext}}</span>
         </div>
       </nav>
       {{/post.series}}
@@ -1097,7 +901,6 @@ export function buildDefaultGardenThemeTemplates(options?: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  ${extraHead}
   ${sharedCss}
 </head>
 <body class="{{page.postClass}}">
@@ -1106,7 +909,7 @@ export function buildDefaultGardenThemeTemplates(options?: {
     <article class="{{page.postClass}}">
       <header class="g-post-head">
         <h1>{{page.title}}</h1>
-        {{#page.summary}}<p class="g-post-sub">{{page.summary}}</p>{{/page.summary}}
+        {{#page.hasSummary}}<p class="g-post-sub">{{page.summary}}</p>{{/page.hasSummary}}
       </header>
       <div class="g-prose">{{{page.bodyHtml}}}</div>
     </article>
@@ -1119,7 +922,6 @@ export function buildDefaultGardenThemeTemplates(options?: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  ${extraHead}
   ${sharedCss}
 </head>
 <body>
@@ -1128,12 +930,12 @@ export function buildDefaultGardenThemeTemplates(options?: {
     <header class="g-post-head">
       <div class="g-meta"><span>{{collection.kicker}}</span> · <span>{{collection.countLabel}}</span></div>
       <h1>{{collection.title}}</h1>
-      {{#collection.description}}<p class="g-post-sub">{{collection.description}}</p>{{/collection.description}}
+      {{#collection.hasDescription}}<p class="g-post-sub">{{collection.description}}</p>{{/collection.hasDescription}}
     </header>
     <div class="g-list">
       {{#collection.posts}}
       <a class="g-card {{postClass}}" href="{{&href}}">
-        <div class="g-meta"><span class="g-badge g-badge-kind">{{kindLabel}}</span>{{#date}}<time datetime="{{publishedIso}}">{{date}}</time>{{/date}}</div>
+        <div class="g-meta"><span class="g-badge g-badge-kind">{{typeLabel}}</span>{{#date}}<time datetime="{{publishedIso}}">{{date}}</time>{{/date}}</div>
         <h3>{{title}}</h3>
         {{#summary}}<p>{{summary}}</p>{{/summary}}
       </a>
@@ -1167,6 +969,7 @@ function injectHeadTagsIntoHtml(
     readonly metaTags: readonly string[];
     readonly bodyClass?: string | undefined;
     readonly unclaimedSeatHandle?: string | undefined;
+    readonly baseHref?: string | undefined;
   },
 ): string {
   const tree = parse(rawHtml);
@@ -1249,12 +1052,14 @@ function injectHeadTagsIntoHtml(
   if (headEl) {
     let hasCharset = false;
     let hasViewport = false;
+    let hasBase = false;
     headEl.children = headEl.children.filter((child) => {
       if (child.type !== ELEMENT_NODE) return true;
       const el = child as ElementNode;
       const tag = (el.name ?? "").toLowerCase();
       const attrs = el.attributes ?? {};
       if (tag === "title") return false;
+      if (tag === "base") hasBase = true;
       if (tag === "meta") {
         if (attrs.charset) hasCharset = true;
         if ((attrs.name ?? "").toLowerCase() === "viewport") hasViewport = true;
@@ -1288,9 +1093,91 @@ function injectHeadTagsIntoHtml(
 
     const frag: DocumentNode = parse(injectedLines.join("\n"));
     headEl.children.push(...frag.children);
+    if (!hasBase) headEl.children.unshift(...parse(baseTagOf(options.baseHref)).children);
   }
 
   return renderSync(tree);
+}
+
+function plainBaseOf(basePrefix: string, assetPath: string): string {
+  const dir = assetPath.slice(0, assetPath.lastIndexOf("/") + 1);
+  return `${basePrefix}${dir.startsWith("/") ? dir : `/${dir}`}`;
+}
+
+function baseTagOf(href: string | undefined): string {
+  return href ? `<base href="${escapeHtml(href)}" target="_top">` : '<base target="_top">';
+}
+
+function injectBaseIntoHtml(rawHtml: string, baseHref: string): string {
+  if (/<base[\s>]/i.test(rawHtml)) return rawHtml;
+  const tag = baseTagOf(baseHref);
+  const headOpen = /<head\b[^>]*>/i.exec(rawHtml);
+  if (headOpen)
+    return `${rawHtml.slice(0, headOpen.index + headOpen[0].length)}${tag}${rawHtml.slice(headOpen.index + headOpen[0].length)}`;
+  const htmlOpen = /<html\b[^>]*>/i.exec(rawHtml);
+  if (htmlOpen)
+    return `${rawHtml.slice(0, htmlOpen.index + htmlOpen[0].length)}<head>${tag}</head>${rawHtml.slice(htmlOpen.index + htmlOpen[0].length)}`;
+  return `${tag}${rawHtml}`;
+}
+
+interface HtmlDocumentMeta {
+  readonly lang?: string | undefined;
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+  readonly ogImage?: string | undefined;
+  readonly ogType?: "website" | "article" | undefined;
+  readonly plainText: string;
+  readonly sameAs: readonly string[];
+}
+
+function readHtmlDocumentMeta(html: string, siteOrigin?: string): HtmlDocumentMeta {
+  const tree = parse(html);
+  const sameAs = new Set<string>();
+  let lang: string | undefined;
+  let title = "";
+  let heading = "";
+  const metaMap = new Map<string, string>();
+  walkSync(tree, (node) => {
+    if (node.type !== ELEMENT_NODE) return;
+    const el = node as ElementNode;
+    const tag = (el.name ?? "").toLowerCase();
+    const attrs = el.attributes ?? {};
+    if ((tag === "a" || tag === "link") && attrs.href && sameAs.size < MAX_SAME_AS_ITEMS) {
+      const isRelMe = Boolean(attrs.rel && /(?:^|\s)me(?:$|\s)/i.test(attrs.rel));
+      const ext = parseExternalProfileUrl(decodeHTMLAttribute(attrs.href), siteOrigin, !isRelMe);
+      if (ext) sameAs.add(ext);
+    }
+    if (tag === "html" && !lang && attrs.lang) {
+      const candidate = decodeHTMLAttribute(attrs.lang).trim();
+      if (BCP47_LANG.test(candidate)) lang = candidate;
+    } else if (tag === "meta") {
+      const key = (attrs.property || attrs.name || "").toLowerCase();
+      if (key && attrs.content && !metaMap.has(key)) metaMap.set(key, decodeHTMLAttribute(attrs.content).replace(/\s+/g, " ").trim());
+    } else if (tag === "title" && !title) {
+      const pieces: string[] = [];
+      for (const child of el.children) if (child.type === TEXT_NODE) pieces.push(child.value);
+      title = decodeHTML(pieces.join(" ")).replace(/\s+/g, " ").trim();
+    } else if (tag === "h1" && !heading) {
+      const pieces: string[] = [];
+      collectPlainTextFromAst(el, pieces);
+      heading = decodeHTML(pieces.join(" ")).replace(/\s+/g, " ").trim();
+    }
+  });
+  const plainPieces: string[] = [];
+  for (const child of tree.children) collectPlainTextFromAst(child, plainPieces);
+  const ogType = (metaMap.get("og:type") ?? "").toLowerCase();
+  const ogImage = metaMap.get("og:image") || metaMap.get("twitter:image");
+  const resolvedTitle = metaMap.get("og:title") || title || heading;
+  const description = metaMap.get("description") || metaMap.get("og:description");
+  return {
+    ...(lang ? { lang } : {}),
+    ...(resolvedTitle ? { title: resolvedTitle } : {}),
+    ...(description ? { description } : {}),
+    ...(ogImage && !ogImage.startsWith("data:") ? { ogImage } : {}),
+    ...(ogType === "article" || ogType === "website" ? { ogType } : {}),
+    plainText: decodeHTML(plainPieces.join(" ")).replace(/\s+/g, " ").trim(),
+    sameAs: [...sameAs],
+  };
 }
 
 interface CompiledWorkPostCard {
@@ -1324,435 +1211,15 @@ interface CompiledWorkPostCard {
   readonly authorLabel: string;
   readonly authors: readonly GardenCreditActor[];
   readonly lang: string;
-  readonly editionHrefs?: Readonly<Record<string, string>> | undefined;
-}
-
-const LEGACY_STATIC_ENHANCER_CSS = `<style data-garden-static="1">:where([data-garden-tools]){display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:1.25em;padding:1.1em 4%}:where([data-garden-tools]) [data-garden-home]{margin-inline-end:auto;color:inherit;text-decoration:none}:where([data-garden-tools]) :is(button,a[data-view]){color:inherit;appearance:none;background:none;font:inherit;border:none;padding:0;min-height:44px;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer}.loc{display:inline-flex;align-items:center;position:relative;vertical-align:middle;line-height:1.3;color:var(--lib-ink,var(--ink,#1f1d1a));font:500 15px var(--lib-font,system-ui,-apple-system,sans-serif);text-align:left;z-index:12}.loc button.loc-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0;background:none;border:0;cursor:pointer;text-decoration:none;white-space:nowrap;letter-spacing:0;font:500 14px var(--lib-font,system-ui,-apple-system,sans-serif);color:inherit}.loc-trigger svg{flex:none;width:17px;height:17px}.loc button.loc-trigger:hover,.loc-trigger[aria-expanded=true]{color:var(--lib-accent,var(--tint,#2f6f55));text-decoration:none}.loc .loc-choices{position:absolute;right:-9px;top:calc(100% + 6px);z-index:15;display:grid;width:180px;border-radius:var(--event-radius,13px);box-shadow:0 10px 42px #0002,0 2px 4px #0001;padding:6px;background:var(--lib-bg,var(--paper,#faf8f4));color:var(--lib-ink,var(--ink,#1f1d1a));border:1px solid var(--lib-rule,color-mix(in srgb,var(--lib-ink,var(--ink,#1f1d1a)) 22%,transparent));overflow:hidden}.loc .loc-choices[hidden]{display:none!important}.loc .loc-choices button{padding:0 14px;display:flex;gap:12px;justify-content:space-between;align-items:center;min-height:46px;text-align:left;font-size:15px;line-height:1.5;text-decoration:none;letter-spacing:0;background:none;border:0;color:inherit;cursor:pointer;white-space:nowrap;border-radius:var(--event-radius,7px)}.loc .loc-choices button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--lib-accent,var(--tint,#2f6f55)) 8%,var(--lib-bg,var(--paper,#faf8f4)));text-decoration:none}.loc .loc-choices button[aria-checked=true]{color:var(--lib-accent,var(--tint,#2f6f55));font-weight:600}header:has(.loc){z-index:20}:where([data-garden-agenda],[data-garden-articles]){font-family:var(--lib-font,system-ui,-apple-system,sans-serif);margin:clamp(44px,7vw,88px) 6%;color:var(--lib-ink,var(--ink,#1f1d1a))}:where([data-garden-agenda],[data-garden-articles]) [data-collection-title]{font:var(--lib-weight,500) clamp(30px,4.5vw,64px)/1.2 var(--lib-head,inherit);letter-spacing:var(--lib-kern,-.03em);margin:0 0 .65em}:where([data-garden-articles-head]){display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}:where([data-garden-article-links]){display:flex;gap:14px;font-size:14px}:where([data-garden-article-links]) a{color:var(--lib-accent,var(--tint,#2f6f55));text-decoration:none}:where([data-garden-portfolio] [data-output])>a[data-open]{display:grid;grid-template-columns:minmax(96px,.22fr) minmax(0,1fr) auto;align-items:center;text-align:left;gap:clamp(14px,2.4vw,40px);min-height:68px;width:100%;padding:1.4em 0;color:inherit;text-decoration:none;font:500 14px/1.5 var(--lib-font,system-ui,-apple-system,sans-serif);border-top:1px solid var(--lib-rule,color-mix(in srgb,var(--lib-ink,var(--ink,#1f1d1a)) 22%,transparent))}:where([data-garden-portfolio] [data-output])>a[data-open] [data-title]{font:var(--lib-weight,500) clamp(20px,2vw,32px)/1.28 var(--lib-head,inherit)}:where([data-garden-portfolio] [data-output])>a[data-open] [data-summary]{grid-column:2/-1;margin:.35em 0 0;opacity:.78;font-weight:400}:where([data-garden-portfolio] [data-output])>a[data-open] :is([data-action],.open){color:var(--lib-accent,var(--tint,#2f6f55));display:inline-flex;align-items:center;gap:10px}@media(max-width:760px){:where([data-garden-portfolio] [data-output])>a[data-open]{grid-template-columns:1fr auto;gap:8px 12px}:where([data-garden-portfolio] [data-output])>a[data-open] [data-title]{grid-row:2;grid-column:1/-1}:where([data-garden-portfolio] [data-output])>a[data-open] [data-summary]{grid-row:3;grid-column:1/-1}}</style>`;
-
-function eventShortKeyOf(slug: string): string {
-  const dash = slug.lastIndexOf("-");
-  const tail = dash >= 0 ? slug.slice(dash + 1) : slug;
-  return tail || slug;
-}
-
-function buildLegacyStaticEnhancerScript(
-  handle: string,
-  posts: readonly CompiledWorkPostCard[],
-  events: readonly GardenEventInput[],
-): string {
-  const hrefMap: Record<string, string> = {};
-  const langMap: Record<string, Record<string, string>> = {};
-  for (const p of posts) {
-    if (p.editionHrefs && Object.keys(p.editionHrefs).length > 0) {
-      langMap[p.href] = { ...p.editionHrefs };
-    }
-  }
-  const payloadArticles = posts
-    .filter((p) => p.workKind === "article")
-    .map((p) => {
-      const id = `article/${p.slug}`;
-      hrefMap[id] = p.href;
-      hrefMap[p.href] = p.href;
-      return {
-        id,
-        href: p.href,
-        kind: "article",
-        title: p.title,
-        at: p.publishedAt,
-        lang: p.lang,
-        ...(p.summary ? { lead: p.summary, summary: p.summary } : {}),
-        primaryPath: p.href,
-        primaryHandle: handle,
-      };
-    });
-
-  const payloadEvents = events.map((ev) => {
-    const code = eventShortKeyOf(ev.slug);
-    const id = `event/${code}`;
-    const href = ev.recapSlug ? `/@${handle}/${ev.recapSlug}` : ev.path;
-    hrefMap[id] = href;
-    hrefMap[code] = href;
-    hrefMap[ev.path] = href;
-    const recapCard = ev.recapSlug ? posts.find((p) => p.slug === ev.recapSlug) : undefined;
-    const evArticles = recapCard
-      ? [
-          {
-            id: `article/${recapCard.slug}`,
-            href: recapCard.href,
-            kind: "article",
-            editorial: true,
-            title: recapCard.title,
-            at: recapCard.publishedAt,
-            lang: recapCard.lang,
-            primaryPath: recapCard.href,
-            primaryHandle: handle,
-          },
-        ]
-      : [];
-    for (const a of evArticles) hrefMap[a.id] = a.href;
-    return {
-      id,
-      href,
-      title: ev.title,
-      at: ev.start,
-      end: ev.end,
-      zone: ev.tz ?? "UTC",
-      place: ev.place ?? "",
-      about: ev.about ?? "",
-      allDay: ev.allDay === true,
-      ended: ev.ended !== false,
-      canAttend: false,
-      articles: evArticles,
-    };
-  });
-
-  const jsonPayload = escapeJsonLd({
-    events: payloadEvents,
-    articles: payloadArticles,
-    hrefs: hrefMap,
-    langs: langMap,
-    eventsAnchor: "#garden-events",
-  });
-  return `<script data-garden-static="1">(()=>{const D=${jsonPayload};const L=["en","zh-Hans","th"];const q=/(?:^|[?&])(?:garden-lang|lang)=(en|zh(?:-hans|-hant)?|th)(?:&|$)/i.exec(location.search)?.[1];const init=(q||document.documentElement.lang||navigator.language||"en").split(/[-_]/)[0].toLowerCase();let idx=init==="zh"?1:init==="th"?2:0;const tr=(a,b,c)=>[a,b,c][idx]||a;const withLang=(u)=>{if(!u)return u;const b=u.split("?")[0];return D.langs?.[b]?.[L[idx]]||b;};const open=(id)=>{const key=String(id||"");const to=D.hrefs[key]||D.hrefs[key.split("?")[0]]||(key.startsWith("/")?key:"");if(to)location.assign(withLang(to));};function renderLoc(){document.documentElement.lang=L[idx];for(const el of document.querySelectorAll("[data-locale]")){el.innerHTML='<span class="loc"><button type="button" aria-haspopup="menu" class="loc-trigger" aria-expanded="false" aria-label="'+tr("Language, English","语言，简体中文","ภาษา ไทย")+'"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.4" ry="8"/><path d="M2 10h16"/></svg><span>'+tr("EN","中文","ไทย")+'</span></button><span class="loc-choices" role="menu" hidden>'+["English","简体中文","ไทย"].map((t,i)=>'<button type="button" data-lang-index="'+i+'" lang="'+L[i]+'" role="menuitemradio" aria-checked="'+(i===idx)+'">'+t+'<span aria-hidden="true">'+(i===idx?"✓":"")+"</span></button>").join("")+"</span></span>";}for(const el of document.querySelectorAll("[data-i]")){try{const v=JSON.parse(el.dataset.i);if(Array.isArray(v))el.textContent=v[idx]||v[0]||"";}catch{}}for(const a of document.querySelectorAll("a[data-open]")){const raw=a.dataset.baseHref||(a.dataset.baseHref=a.getAttribute("href")||"");if(raw)a.setAttribute("href",withLang(raw));}window.dispatchEvent(new CustomEvent("garden:portfolio",{detail:{events:D.events,articles:D.articles,locale:L[idx],open}}));}function closeMenu(ex){for(const r of document.querySelectorAll(".loc")){if(r===ex)continue;const m=r.querySelector(".loc-choices"),b=r.querySelector(".loc-trigger");if(m)m.hidden=true;if(b)b.setAttribute("aria-expanded","false");}}document.addEventListener("click",(e)=>{const t=e.target&&e.target.closest?e.target:null;if(!t)return;const loc=t.closest(".loc");if(loc){const b=loc.querySelector(".loc-trigger"),m=loc.querySelector(".loc-choices");if(t.closest(".loc-trigger")&&m&&b){closeMenu(loc);m.hidden=!m.hidden;b.setAttribute("aria-expanded",String(!m.hidden));return;}const opt=t.closest("[data-lang-index]");if(opt){closeMenu();idx=Number(opt.dataset.langIndex)||0;renderLoc();return;}}else{closeMenu();}const op=t.closest("button[data-open]");if(op&&!e.defaultPrevented){const id=op.dataset.open||op.dataset.href;if(id){e.preventDefault();open(id);return;}}const cal=t.closest("button[data-calendar],button.full-calendar");if(cal&&!e.defaultPrevented){const sec=cal.closest("[data-garden-portfolio]");if(sec){for(const c of sec.querySelectorAll("[data-output] > [hidden]"))c.hidden=false;sec.style.setProperty("--show-all","1");const st=document.createElement("style");st.textContent="[data-garden-portfolio]>[data-output]>:nth-child(n+4){display:grid!important}";document.head.append(st);cal.remove();}}});document.addEventListener("keydown",(e)=>{if(e.key==="Escape")closeMenu();},true);renderLoc();})();</script>`;
-}
-
-function renderRowFromTemplateAst(
-  templateEl: ElementNode,
-  values: {
-    readonly itemId: string;
-    readonly href: string;
-    readonly title: string;
-    readonly summary?: string | undefined;
-    readonly dateText: string;
-    readonly isoText: string;
-    readonly actionText: string;
-    readonly statusText: string;
-    readonly postClass?: string | undefined;
-  },
-): Node[] {
-  const cloned = parse(templateEl.children.map((c) => renderSync(c)).join(""));
-  walkSync(cloned, (node) => {
-    if (node.type !== ELEMENT_NODE) return;
-    const el = node as ElementNode;
-    const tag = (el.name ?? "").toLowerCase();
-    const attrs = el.attributes ?? {};
-    if (Object.hasOwn(attrs, "data-title")) {
-      el.children = parse(escapeHtml(values.title)).children;
-    }
-    if (Object.hasOwn(attrs, "data-summary") || Object.hasOwn(attrs, "data-lead")) {
-      el.children = values.summary ? parse(escapeHtml(values.summary)).children : [];
-    }
-    if (tag === "time" && Object.hasOwn(attrs, "data-date")) {
-      attrs.datetime = values.isoText;
-      el.children = parse(escapeHtml(values.dateText)).children;
-    } else if (Object.hasOwn(attrs, "data-date")) {
-      el.children = parse(escapeHtml(values.dateText)).children;
-    }
-    if (Object.hasOwn(attrs, "data-action")) {
-      el.children = parse(escapeHtml(values.actionText)).children;
-    }
-    if (Object.hasOwn(attrs, "data-status")) {
-      el.children = parse(escapeHtml(values.statusText)).children;
-    }
-    if (Object.hasOwn(attrs, "data-open") && (tag === "button" || tag === "a")) {
-      el.name = "a";
-      delete attrs.type;
-      attrs["data-open"] = values.itemId;
-      attrs.href = values.href;
-      if (values.postClass) {
-        attrs.class = [attrs.class ?? "", values.postClass].filter(Boolean).join(" ").trim();
-      }
-    }
-  });
-  return cloned.children;
-}
-
-function hideSubpagePortfolioButtons(html: string): string {
-  if (!html.includes("data-garden-portfolio")) return html;
-  const tree = parse(html);
-  walkSync(tree, (node) => {
-    if (node.type === ELEMENT_NODE && Object.hasOwn(node.attributes, "data-garden-portfolio")) {
-      node.attributes.hidden = "";
-    }
-  });
-  return renderSync(tree);
-}
-
-function populateLegacyHomeCollections(
-  cleanedHtml: string,
-  handle: string,
-  posts: readonly CompiledWorkPostCard[],
-  events: readonly GardenEventInput[],
-  hasMorePostsHref: string | undefined,
-): string {
-  const needsStaticLocaleOrPortfolio =
-    cleanedHtml.includes("data-garden-portfolio") ||
-    cleanedHtml.includes("data-locale") ||
-    cleanedHtml.includes("data-i=") ||
-    cleanedHtml.includes("garden:portfolio");
-  if (!needsStaticLocaleOrPortfolio) {
-    return cleanedHtml;
-  }
-
-  const tree = parse(cleanedHtml);
-  const byId = new Map<string, ElementNode>();
-  let articlesSectionEl: ElementNode | undefined;
-  let eventsSectionEl: ElementNode | undefined;
-  let hasPortfolioArticlesButton = false;
-  let mainEl: ElementNode | undefined;
-  let bodyEl: ElementNode | undefined;
-  let headEl: ElementNode | undefined;
-
-  walkSync(tree, (node) => {
-    if (node.type !== ELEMENT_NODE) return;
-    const el = node as ElementNode;
-    const tag = (el.name ?? "").toLowerCase();
-    const attrs = el.attributes ?? {};
-    if (attrs.id && !byId.has(attrs.id)) byId.set(attrs.id, el);
-    if (tag === "head" && !headEl) headEl = el;
-    if (tag === "body" && !bodyEl) bodyEl = el;
-    if (tag === "main" && !mainEl) mainEl = el;
-    const kind = attrs["data-garden-portfolio"];
-    if (kind === "articles") {
-      if (tag === "button") hasPortfolioArticlesButton = true;
-      else if (!articlesSectionEl) articlesSectionEl = el;
-    } else if (kind === "events" && tag !== "button" && !eventsSectionEl) {
-      eventsSectionEl = el;
-    }
-  });
-
-  if (posts.length > 0 && !articlesSectionEl && (hasPortfolioArticlesButton || eventsSectionEl)) {
-    const autoSectionDoc = parse(
-      '<section id="garden-articles" data-garden-articles data-garden-portfolio="articles" data-limit="6"><div data-garden-articles-head><h2 data-collection-title><span data-i="[&quot;Writing&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Writing</span></h2><div data-garden-article-links></div></div><div data-output></div></section>',
-    );
-    const createdSec = autoSectionDoc.children.find((c: Node): c is ElementNode => c.type === ELEMENT_NODE);
-    if (createdSec) {
-      let inserted = false;
-      if (eventsSectionEl?.parent && "children" in eventsSectionEl.parent) {
-        const siblings = (eventsSectionEl.parent as DocumentNode | ElementNode).children;
-        const idx = siblings.indexOf(eventsSectionEl);
-        if (idx >= 0) {
-          siblings.splice(idx, 0, createdSec);
-          inserted = true;
-        }
-      }
-      if (!inserted) {
-        const targetParent = mainEl ?? bodyEl ?? tree;
-        const footerIdx = targetParent.children.findIndex(
-          (c: Node) => c.type === ELEMENT_NODE && ((c as ElementNode).name ?? "").toLowerCase() === "footer",
-        );
-        targetParent.children.splice(footerIdx >= 0 ? footerIdx : targetParent.children.length, 0, createdSec);
-      }
-      articlesSectionEl = createdSec;
-    }
-  }
-
-  if (articlesSectionEl && posts.length > 0 && !articlesSectionEl.attributes.id) {
-    articlesSectionEl.attributes.id = "garden-articles";
-  }
-  if (eventsSectionEl && events.length > 0 && !eventsSectionEl.attributes.id) {
-    eventsSectionEl.attributes.id = "garden-events";
-  }
-  const articlesAnchorId = articlesSectionEl?.attributes.id || "garden-articles";
-  const eventsAnchorId = eventsSectionEl?.attributes.id || "garden-events";
-
-  walkSync(tree, (node) => {
-    if (node.type !== ELEMENT_NODE) return;
-    const el = node as ElementNode;
-    const tag = (el.name ?? "").toLowerCase();
-    const kind = el.attributes?.["data-garden-portfolio"];
-    if (kind !== "articles" && kind !== "events") return;
-
-    if (tag === "button") {
-      const hasItems = kind === "articles" ? posts.length > 0 : events.length > 0;
-      if (!hasItems) {
-        el.attributes.hidden = "";
-        return;
-      }
-      el.name = "a";
-      delete el.attributes.type;
-      delete el.attributes.hidden;
-      el.attributes["data-view"] = kind;
-      el.attributes.href = `#${kind === "articles" ? articlesAnchorId : eventsAnchorId}`;
-      const existingPieces: string[] = [];
-      collectPlainTextFromAst(el, existingPieces);
-      if (!existingPieces.join("").trim()) {
-        if (el.attributes["data-i"]) {
-          try {
-            const parsed: unknown = JSON.parse(decodeHTMLAttribute(el.attributes["data-i"]));
-            if (Array.isArray(parsed) && typeof parsed[0] === "string" && parsed[0].trim()) {
-              el.children = parse(escapeHtml(parsed[0].trim())).children;
-            }
-          } catch {}
-        }
-        if (el.children.length === 0) {
-          el.children =
-            kind === "articles"
-              ? parse('<span data-i="[&quot;Articles&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Articles</span>').children
-              : parse('<span data-i="[&quot;Events&quot;,&quot;活动&quot;,&quot;กิจกรรม&quot;]">Events</span>').children;
-        }
-      }
-      return;
-    }
-
-    if (kind === "articles") {
-      if (posts.length === 0) {
-        el.attributes.hidden = "";
-        return;
-      }
-      delete el.attributes.hidden;
-      const limitRaw = Number.parseInt(el.attributes["data-limit"] ?? "", 10);
-      const shown = Number.isFinite(limitRaw) && limitRaw > 0 ? posts.slice(0, limitRaw) : posts;
-      const templateEl = el.children.find(
-        (c: Node): c is ElementNode => c.type === ELEMENT_NODE && (c.name ?? "").toLowerCase() === "template",
-      );
-
-      let outputNodes: Node[];
-      if (templateEl) {
-        outputNodes = shown.flatMap((p) =>
-          renderRowFromTemplateAst(templateEl, {
-            itemId: `article/${p.slug}`,
-            href: p.href,
-            title: p.title,
-            summary: p.summary,
-            dateText: p.date,
-            isoText: p.publishedIso,
-            actionText: p.workKind === "recap" ? "Read recap" : "Read article",
-            statusText: p.kindLabel,
-            postClass: p.postClass,
-          }),
-        );
-      } else {
-        const cardsHtml = shown
-          .map(
-            (p) =>
-              `<a class="card ${escapeHtml(p.postClass)}" data-open="article/${escapeHtml(p.slug)}" href="${escapeHtml(p.href)}"><time data-date datetime="${escapeHtml(p.publishedIso)}">${escapeHtml(p.date)}</time><span data-title>${escapeHtml(p.title)}</span>${p.summary ? `<p data-summary>${escapeHtml(p.summary)}</p>` : ""}<span class="open"><span data-action>${p.workKind === "recap" ? "Read recap" : "Read article"}</span></span></a>`,
-          )
-          .join("");
-        outputNodes = parse(cardsHtml).children;
-      }
-
-      const labelledBy = el.attributes["aria-labelledby"]?.trim();
-      if (labelledBy) {
-        const headingEl = byId.get(labelledBy);
-        if (headingEl && headingEl.children.length === 0) {
-          headingEl.children = parse('<span data-i="[&quot;Writing&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Writing</span>').children;
-        }
-      }
-
-      let replacedOutput = false;
-      walkSync(el, (sub) => {
-        if (sub.type !== ELEMENT_NODE) return;
-        const subEl = sub as ElementNode;
-        if (Object.hasOwn(subEl.attributes, "data-collection-title") && subEl.children.length === 0) {
-          subEl.children = parse('<span data-i="[&quot;Writing&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Writing</span>').children;
-        }
-        if (Object.hasOwn(subEl.attributes, "data-garden-article-links")) {
-          const linksParts = [`<a href="/@${escapeHtml(handle)}/feed.xml">RSS</a>`];
-          if (hasMorePostsHref && posts.length > shown.length) {
-            linksParts.unshift(`<a href="${escapeHtml(hasMorePostsHref)}">All (${posts.length}) →</a>`);
-          }
-          subEl.children = parse(linksParts.join(" ")).children;
-        }
-        if (Object.hasOwn(subEl.attributes, "data-output")) {
-          subEl.children = outputNodes;
-          replacedOutput = true;
-        }
-      });
-      if (!replacedOutput) {
-        const wrap = parse("<div data-output></div>");
-        const outDiv = wrap.children.find((c: Node): c is ElementNode => c.type === ELEMENT_NODE);
-        if (outDiv) {
-          outDiv.children = outputNodes;
-          el.children.push(outDiv);
-        }
-      }
-      return;
-    }
-
-    if (events.length === 0) {
-      el.attributes.hidden = "";
-      return;
-    }
-    delete el.attributes.hidden;
-    const evLimitRaw = Number.parseInt(el.attributes["data-limit"] ?? "", 10);
-    const shownEvents = Number.isFinite(evLimitRaw) && evLimitRaw > 0 ? events.slice(0, evLimitRaw) : events;
-    const templateEl = el.children.find(
-      (c: Node): c is ElementNode => c.type === ELEMENT_NODE && (c.name ?? "").toLowerCase() === "template",
-    );
-
-    let evOutputNodes: Node[];
-    if (templateEl) {
-      evOutputNodes = shownEvents.flatMap((ev) => {
-        const href = ev.recapSlug ? `/@${handle}/${ev.recapSlug}` : ev.path;
-        const code = eventShortKeyOf(ev.slug);
-        return renderRowFromTemplateAst(templateEl, {
-          itemId: `event/${code}`,
-          href,
-          title: ev.title,
-          summary: ev.about,
-          dateText: formatYmd(ev.start),
-          isoText: isoDateOf(ev.start) ?? EPOCH_ISO,
-          actionText: ev.recapSlug ? "Read recap" : ev.place || "Details",
-          statusText: ev.ended === false ? "Upcoming" : "Past event",
-        });
-      });
-    } else {
-      const rowsHtml = shownEvents
-        .map((ev) => {
-          const href = ev.recapSlug ? `/@${handle}/${ev.recapSlug}` : ev.path;
-          const code = eventShortKeyOf(ev.slug);
-          const date = formatYmd(ev.start);
-          const action = ev.recapSlug ? "Read recap" : ev.place || "Details";
-          return `<a class="ev-row date" data-open="event/${escapeHtml(code)}" href="${escapeHtml(href)}"><time data-date datetime="${escapeHtml(isoDateOf(ev.start) ?? EPOCH_ISO)}">${escapeHtml(date)}</time><strong class="subject" data-title>${escapeHtml(ev.title)}</strong><span class="entry step open"><span data-action>${escapeHtml(action)}</span></span></a>`;
-        })
-        .join("");
-      evOutputNodes = parse(rowsHtml).children;
-    }
-
-    const evLabelledBy = el.attributes["aria-labelledby"]?.trim();
-    if (evLabelledBy) {
-      const headingEl = byId.get(evLabelledBy);
-      if (headingEl && headingEl.children.length === 0) {
-        headingEl.children = parse('<span data-i="[&quot;Events&quot;,&quot;活动&quot;,&quot;กิจกรรม&quot;]">Events</span>').children;
-      }
-    }
-
-    let replacedEvOutput = false;
-    walkSync(el, (sub) => {
-      if (sub.type !== ELEMENT_NODE) return;
-      const subEl = sub as ElementNode;
-      if (Object.hasOwn(subEl.attributes, "data-collection-title") && subEl.children.length === 0) {
-        subEl.children = parse('<span data-i="[&quot;Events&quot;,&quot;活动&quot;,&quot;กิจกรรม&quot;]">Events</span>').children;
-      }
-      if (Object.hasOwn(subEl.attributes, "data-output")) {
-        subEl.children = evOutputNodes;
-        replacedEvOutput = true;
-      }
-    });
-    if (!replacedEvOutput) {
-      const wrap = parse("<div data-output></div>");
-      const outDiv = wrap.children.find((c: Node): c is ElementNode => c.type === ELEMENT_NODE);
-      if (outDiv) {
-        outDiv.children = evOutputNodes;
-        el.children.push(outDiv);
-      }
-    }
-  });
-
-  if (headEl) {
-    headEl.children.push(...parse(LEGACY_STATIC_ENHANCER_CSS).children);
-  } else {
-    tree.children.unshift(...parse(LEGACY_STATIC_ENHANCER_CSS).children);
-  }
-  const enhancerNodes = parse(buildLegacyStaticEnhancerScript(handle, posts, events)).children;
-  if (bodyEl) {
-    bodyEl.children.push(...enhancerNodes);
-  } else {
-    tree.children.push(...enhancerNodes);
-  }
-
-  return renderSync(tree);
+  readonly typeLabel: string;
+  readonly isArticle: boolean;
+  readonly isRecap: boolean;
+  readonly hasSubtitle: boolean;
+  readonly hasSummary: boolean;
+  readonly hasCover: boolean;
+  readonly coverUrl: string;
+  readonly hasEvent: boolean;
+  readonly eventHref: string;
 }
 
 function renderCreditsBylineHtml(credits: readonly GardenCreditActor[], creditText?: string): string {
@@ -1767,6 +1234,12 @@ function renderCreditsBylineHtml(credits: readonly GardenCreditActor[], creditTe
     parts.push(`<span>${escapeHtml(c.roleLabel)}: ${linked}</span>`);
   }
   if (creditText?.trim()) parts.push(`<span>${escapeHtml(creditText.trim())}</span>`);
+  return parts.join(" · ");
+}
+
+function renderCreditsBylineText(credits: readonly GardenCreditActor[], creditText?: string): string {
+  const parts = credits.map((c) => `${c.roleLabel}: ${c.name}`);
+  if (creditText?.trim()) parts.push(creditText.trim().replace(/\s+/g, " "));
   return parts.join(" · ");
 }
 
@@ -1956,55 +1429,30 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     }
   }
 
-  const legacyExtracted = input.theme?.legacyStaticHtml
-    ? stripLegacyPortfolioBridge(input.theme.legacyStaticHtml, handle, origin || undefined)
-    : undefined;
+  for (const templatePath of THEME_TEMPLATE_PATHS) staticAssetEntries.delete(templatePath);
 
-  const bg = cleanColor(input.theme?.bg, legacyExtracted?.bg ?? "#faf8f4");
-  const ink = cleanColor(input.theme?.ink, legacyExtracted?.ink ?? "#1f1d1a");
-  const accent = cleanColor(input.theme?.accent, legacyExtracted?.accent ?? "#2f6f55");
+  const bg = cleanColor(input.theme?.bg, "#faf8f4");
+  const ink = cleanColor(input.theme?.ink, "#1f1d1a");
+  const accent = cleanColor(input.theme?.accent, "#2f6f55");
 
-  const defaults = buildDefaultGardenThemeTemplates({
-    bg,
-    ink,
-    accent,
-    inheritedHeadAssetsHtml: legacyExtracted?.headAssetsHtml,
-    inheritedHomeMarkHtml: legacyExtracted?.homeMarkHtml,
-    inheritedArtHtml: legacyExtracted?.artHtml,
-  });
+  const defaults = buildDefaultGardenThemeTemplates({ bg, ink, accent });
 
-  const homeTemplate = input.theme?.homeTemplate ?? defaults.homeTemplate;
+  const customHomeTemplate = input.theme?.homeTemplate;
+  const homeTemplate = customHomeTemplate ?? defaults.homeTemplate;
   const postTemplate = input.theme?.postTemplate ?? defaults.postTemplate;
   const pageTemplate = input.theme?.pageTemplate ?? input.theme?.postTemplate ?? defaults.pageTemplate;
   const tagTemplate = input.theme?.tagTemplate ?? defaults.tagTemplate;
 
-  const designHash = toHex(
-    sha256(
-      utf8(
-        JSON.stringify([
-          bg,
-          ink,
-          accent,
-          postTemplate,
-          pageTemplate,
-          tagTemplate,
-          legacyExtracted?.headAssetsHtml ?? "",
-          legacyExtracted?.homeMarkHtml ?? "",
-        ]),
-      ),
-    ),
-  ).slice(0, 24);
+  const plainIndexAsset = customHomeTemplate === undefined ? staticAssetEntries.get("/index.html") : undefined;
+  const plainIndexHtml = plainIndexAsset ? new TextDecoder().decode(plainIndexAsset.bytes) : undefined;
+  const plainIndexMeta = plainIndexHtml === undefined ? undefined : readHtmlDocumentMeta(plainIndexHtml, origin || undefined);
 
-  const homeTemplateLang = (() => {
-    if (!input.theme?.homeTemplate) return undefined;
-    const m = /<html\b[^>]*\blang\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(input.theme.homeTemplate);
-    const candidate = (m?.[1] ?? m?.[2] ?? "").trim();
-    return candidate && BCP47_LANG.test(candidate) ? candidate : undefined;
-  })();
+  const designHash = toHex(sha256(utf8(JSON.stringify([bg, ink, accent, postTemplate, pageTemplate, tagTemplate])))).slice(0, 24);
+
   const explicitSiteLang =
     (input.profile.lang && BCP47_LANG.test(input.profile.lang) ? input.profile.lang : undefined) ??
-    homeTemplateLang ??
-    legacyExtracted?.lang;
+    (customHomeTemplate === undefined ? undefined : readHtmlDocumentMeta(customHomeTemplate).lang) ??
+    plainIndexMeta?.lang;
   const siteLang = explicitSiteLang ?? "en";
 
   const pickSiteDefaultEdition = (editions: readonly GardenWorkEditionInput[]): GardenWorkEditionInput => {
@@ -2020,13 +1468,41 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     }
     return editions.find((e) => e.isDefault) ?? first;
   };
-  const siteTitle = input.profile.name.trim() || legacyExtracted?.title || `@${handle}`;
-  const explicitBio = input.profile.bio?.trim() || legacyExtracted?.description || undefined;
+  const siteTitle = input.profile.name.trim() || plainIndexMeta?.title || `@${handle}`;
+  const explicitBio = input.profile.bio?.trim() || plainIndexMeta?.description || undefined;
   const resolvedContacts = resolveCardContacts(input.profile.links);
   const openLinks = resolvedContacts
     .filter((c): c is Extract<typeof c, { readonly mode: "open" | "email" }> => c.mode === "open" || c.mode === "email")
     .map((c) => ({ label: c.label, href: c.href }));
-  const sameAs = collectSameAsUrls(input.profile.links, legacyExtracted?.sameAs ?? [], origin || undefined);
+  const sameAs = collectSameAsUrls(input.profile.links, plainIndexMeta?.sameAs ?? [], origin || undefined);
+  const avatarUrl = input.profile.avatarSrc ? rewriteSiteAssetUrl(input.profile.avatarSrc, handle) : "";
+  const siteView = {
+    handle,
+    title: siteTitle,
+    basePath: basePrefix,
+    homeHref: basePrefix,
+    feedXmlHref: `${basePrefix}/feed.xml`,
+    feedJsonHref: `${basePrefix}/feed.json`,
+    articlesFeedXmlHref: `${basePrefix}/feed.xml?scope=articles`,
+    llmsTxtHref: `${basePrefix}/llms.txt`,
+    lang: siteLang,
+  };
+  const profileLinks = openLinks.map((l) => {
+    const email = l.href.startsWith("mailto:") ? l.href.slice(7) : "";
+    return { label: l.label, url: l.href, href: l.href, email, showEmail: email !== "" && l.label.toLowerCase() !== email.toLowerCase() };
+  });
+  const profileView = {
+    name: siteTitle,
+    bio: explicitBio ?? "",
+    tagline: explicitBio ?? "",
+    kicker: input.profile.kicker ?? "",
+    direction: input.profile.direction ?? "",
+    avatarUrl,
+    avatarSrc: avatarUrl || undefined,
+    hasAvatar: avatarUrl !== "",
+    links: profileLinks,
+    hasLinks: profileLinks.length > 0,
+  };
 
   const homePages = (input.pages ?? []).filter((p) => p.home === true);
   const evergreenPages: GardenEvergreenPageInput[] = (input.pages ?? []).filter((p) => p.home !== true);
@@ -2039,6 +1515,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     if (s) existingPageSlugs.add(s);
   }
   const promotedStaticAssetPaths = new Set<string>();
+  const plainBaseBySlug = new Map<string, string>();
   for (const [assetPath, asset] of staticAssetEntries) {
     const clean = assetPath.replace(/^\/+|\/+$/g, "");
     if (!clean || /^index\.html?$/i.test(clean) || /(?:^|\/)404\.html?$/i.test(clean)) continue;
@@ -2049,7 +1526,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     const subSlug = m[1].toLowerCase();
     if (PROTECTED_SLUG_SET.has(subSlug) || existingPageSlugs.has(subSlug)) continue;
     const rawHtml = new TextDecoder().decode(asset.bytes);
-    const parsedSub = stripLegacyPortfolioBridge(rawHtml, handle, origin || undefined);
+    const parsedSub = readHtmlDocumentMeta(rawHtml, origin || undefined);
+    plainBaseBySlug.set(`static:${subSlug}`, plainBaseOf(basePrefix, assetPath));
     evergreenPages.push({
       key: `static:${subSlug}`,
       title: parsedSub.title || subSlug,
@@ -2199,15 +1677,10 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
 
   for (const [assetPath, asset] of staticAssetEntries) {
     if (assetPath === "/index.html" || promotedStaticAssetPaths.has(assetPath)) continue;
-    const isCustomHtml =
-      assetPath !== "/404.html" &&
-      !assetPath.endsWith("/404.html") &&
-      (assetPath.endsWith(".html") || assetPath.endsWith(".htm") || asset.mime.toLowerCase().startsWith("text/html"));
+    const isCustomHtml = assetPath.endsWith(".html") || assetPath.endsWith(".htm") || asset.mime.toLowerCase().startsWith("text/html");
     if (isCustomHtml) {
-      const rawHtml = new TextDecoder().decode(asset.bytes);
-      const cleaned = stripLegacyPortfolioBridge(rawHtml, handle, origin || undefined);
-      const safeSubpageHtml = hideSubpagePortfolioButtons(cleaned.cleanedHtml);
-      files.set(assetPath, makeCompiledAsset(assetPath, UTF8_ENC.encode(safeSubpageHtml), "text/html; charset=utf-8"));
+      const passthroughHtml = injectBaseIntoHtml(new TextDecoder().decode(asset.bytes), plainBaseOf(basePrefix, assetPath));
+      files.set(assetPath, makeCompiledAsset(assetPath, UTF8_ENC.encode(passthroughHtml), "text/html; charset=utf-8"));
     } else {
       files.set(assetPath, makeCompiledAsset(assetPath, asset.bytes, asset.mime));
     }
@@ -2381,12 +1854,6 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
         .filter(Boolean)
         .join(", ") || siteTitle;
 
-    const editionHrefs: Record<string, string> = {};
-    for (const { ed: other } of editionsRendered) {
-      const oLang = BCP47_LANG.test(other.lang) ? other.lang : siteLang;
-      editionHrefs[oLang] = other === defaultEd ? postHref : `${postHref}?article=${encodeURIComponent(oLang)}`;
-    }
-
     const card: CompiledWorkPostCard = {
       workRef: work.workRef,
       slug,
@@ -2417,7 +1884,15 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       authorLabel,
       authors: effectiveAuthors,
       lang: BCP47_LANG.test(defaultEd.lang) ? defaultEd.lang : siteLang,
-      ...(Object.keys(editionHrefs).length > 1 ? { editionHrefs } : {}),
+      typeLabel: work.workKind === "recap" ? "Recap" : "Article",
+      isArticle: work.workKind === "article",
+      isRecap: work.workKind === "recap",
+      hasSubtitle: Boolean(subtitle),
+      hasSummary: Boolean(explicitSummary),
+      hasCover: Boolean(effectiveCover?.src),
+      coverUrl: effectiveCover?.src ? rewriteSiteAssetUrl(effectiveCover.src, handle) : "",
+      hasEvent: Boolean(work.event),
+      eventHref: work.event?.path ?? "",
     };
 
     compiledPostCards.push(card);
@@ -2564,19 +2039,10 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
         (t) => t.slug !== work.workKind && t.name.toLowerCase() !== card.kindLabel.toLowerCase(),
       );
 
+      const edCoverUrl = edCover?.src ? rewriteSiteAssetUrl(edCover.src, handle) : "";
       const templateView = {
-        site: {
-          handle,
-          title: siteTitle,
-          homeHref: basePrefix,
-          lang: siteLang,
-        },
-        profile: {
-          name: siteTitle,
-          bio: explicitBio ?? "",
-          kicker: input.profile.kicker ?? "",
-          avatarSrc: input.profile.avatarSrc,
-        },
+        site: siteView,
+        profile: profileView,
         article: {
           title: edTitle,
           subtitle: edSubtitle,
@@ -2592,19 +2058,38 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           href: selfPath,
           lang: edLang,
           workKind: work.workKind,
+          isArticle: card.isArticle,
+          isRecap: card.isRecap,
           kindLabel: card.kindLabel,
+          typeLabel: card.typeLabel,
           title: edTitle,
-          subtitle: edSubtitle,
-          summary: explicitSummary,
+          subtitle: edSubtitle ?? "",
+          hasSubtitle: Boolean(edSubtitle),
+          summary: explicitSummary ?? "",
+          hasSummary: Boolean(explicitSummary),
           date: formatYmd(ed.publishedAt || work.publishedAt),
           publishedIso: isoDateOf(ed.publishedAt || work.publishedAt) ?? card.publishedIso,
           updatedIso: isoDateOf(Math.max(ed.publishedAt || work.publishedAt, ed.updatedAt || work.updatedAt)) ?? card.updatedIso,
           postClass: card.postClass,
           publicTags: postDisplayTags,
+          hasPublicTags: postDisplayTags.length > 0,
           bylineHtml,
+          bylineText: renderCreditsBylineText(ed.credits, ed.creditText),
+          credits: ed.credits.map((c) => {
+            const href = c.handle ? `/@${c.handle}` : (c.url ?? "");
+            return { roleLabel: c.roleLabel, name: c.name, href, hasHref: href !== "" };
+          }),
           showHeroCover,
-          cover: edCover ? { src: rewriteSiteAssetUrl(edCover.src, handle), alt: edCover.alt ?? edTitle } : undefined,
+          hasCover: edCoverUrl !== "",
+          coverUrl: edCoverUrl,
+          coverAlt: edCover?.alt ?? edTitle,
+          cover: edCover ? { src: edCoverUrl, alt: edCover.alt ?? edTitle } : undefined,
           bodyHtml: rendered.bodyHtml,
+          hasEvent: Boolean(work.event),
+          eventTitle: work.event?.title ?? "",
+          eventHref: work.event?.path ?? "",
+          eventDate: work.event ? formatYmd(work.event.start) : "",
+          eventStartIso: work.event ? (isoDateOf(work.event.start) ?? EPOCH_ISO) : "",
           event: work.event
             ? {
                 title: work.event.title,
@@ -2613,11 +2098,24 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
                 startIso: isoDateOf(work.event.start) ?? EPOCH_ISO,
               }
             : undefined,
-          series: seriesContext,
+          hasSeries: seriesContext !== undefined,
+          series: seriesContext
+            ? [
+                {
+                  ...seriesContext,
+                  prevTitle: seriesContext.prev?.title ?? "",
+                  prevHref: seriesContext.prev?.href ?? "",
+                  hasPrev: seriesContext.prev !== undefined,
+                  nextTitle: seriesContext.next?.title ?? "",
+                  nextHref: seriesContext.next?.href ?? "",
+                  hasNext: seriesContext.next !== undefined,
+                },
+              ]
+            : [],
         },
       };
 
-      const rawRenderedHtml = Mustache.render(postTemplate, templateView).replace(/\bhref="\.\.\/index\.html"/g, `href="${basePrefix}"`);
+      const rawRenderedHtml = Mustache.render(postTemplate, templateView);
 
       const articleJsonLd: Record<string, unknown> = {
         "@context": "https://schema.org",
@@ -2805,8 +2303,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
         plainExcerpt = first50WordsExcerpt(bodyMd);
       }
     } else if (bodyHtml) {
-      const parsedPage = stripLegacyPortfolioBridge(bodyHtml, handle, origin || undefined);
-      bodyHtml = parsedPage.cleanedHtml;
+      const parsedPage = readHtmlDocumentMeta(bodyHtml);
       plainExcerpt = first50WordsExcerpt(parsedPage.plainText);
       if (!bodyMd) bodyMd = parsedPage.plainText;
     }
@@ -2828,15 +2325,16 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     const rawPageHtml = isFullDoc
       ? bodyHtml
       : Mustache.render(pageTemplate, {
-          site: { handle, title: siteTitle, homeHref: basePrefix, lang: siteLang },
-          profile: { name: siteTitle, bio: explicitBio ?? "", kicker: input.profile.kicker ?? "", avatarSrc: input.profile.avatarSrc },
+          site: siteView,
+          profile: profileView,
           article: { title: pageTitle, summary: explicitSummary, bodyHtml, slug, href: pageHref, postClass: pagePostClass },
           page: {
             slug,
             href: pageHref,
             lang: siteLang,
             title: pageTitle,
-            summary: explicitSummary,
+            summary: explicitSummary ?? "",
+            hasSummary: Boolean(explicitSummary),
             postClass: pagePostClass,
             bodyHtml,
           },
@@ -2844,11 +2342,24 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
             slug,
             href: pageHref,
             lang: siteLang,
+            isPage: true,
             kindLabel: "Page",
+            typeLabel: "Page",
             title: pageTitle,
-            summary: explicitSummary,
+            summary: explicitSummary ?? "",
+            hasSummary: Boolean(explicitSummary),
+            subtitle: "",
+            hasSubtitle: false,
             postClass: pagePostClass,
             bodyHtml,
+            publicTags: [],
+            hasPublicTags: false,
+            credits: [],
+            hasCover: false,
+            coverUrl: "",
+            hasEvent: false,
+            series: [],
+            hasSeries: false,
           },
         });
 
@@ -2886,7 +2397,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       lang: siteLang,
       title: pageTitle,
       metaTags: pageMetaTags,
-      bodyClass: pagePostClass,
+      ...(isFullDoc ? { baseHref: plainBaseBySlug.get(page.key) ?? `${basePrefix}/` } : { bodyClass: pagePostClass }),
       ...(unclaimedSeat ? { unclaimedSeatHandle: handle } : {}),
     });
 
@@ -2952,17 +2463,22 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     if (modMs > latestSiteModMs) latestSiteModMs = modMs;
 
     const rawSetHtml = Mustache.render(tagTemplate, {
-      site: { handle, title: siteTitle, homeHref: basePrefix, lang: siteLang },
-      profile: { name: siteTitle, bio: explicitBio ?? "", kicker: input.profile.kicker ?? "", avatarSrc: input.profile.avatarSrc },
+      site: siteView,
+      profile: profileView,
       collection: {
         kind: "set",
+        isSet: true,
         kicker: "Series",
         slug: setSlug,
+        href: setHref,
         title: s.title,
-        description: explicitDesc,
+        description: explicitDesc ?? "",
+        hasDescription: Boolean(explicitDesc),
         countLabel,
         posts: memberPosts,
+        hasPosts: memberPosts.length > 0,
         externalItems: extItems,
+        hasExternalItems: extItems.length > 0,
       },
       pagination: { page: 1, totalPages: 1, hasNavigation: false },
     });
@@ -3066,16 +2582,22 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       const nextHref = pageNum < totalTagPages ? `${tagHref}/page/${pageNum + 1}` : undefined;
 
       const rawTagHtml = Mustache.render(tagTemplate, {
-        site: { handle, title: siteTitle, homeHref: basePrefix, lang: siteLang },
-        profile: { name: siteTitle, bio: explicitBio ?? "", kicker: input.profile.kicker ?? "", avatarSrc: input.profile.avatarSrc },
+        site: siteView,
+        profile: profileView,
         collection: {
           kind: "tag",
+          isTag: true,
           kicker: "Tag",
           slug: tag.slug,
+          href: tagHref,
           title: tag.name,
+          description: "",
+          hasDescription: false,
           countLabel,
           posts: slice,
+          hasPosts: slice.length > 0,
           externalItems: [],
+          hasExternalItems: false,
         },
         pagination: {
           page: pageNum,
@@ -3202,7 +2724,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   if (homePages.length > 0) {
     const hp = homePages[0]!;
     if (hp.html) {
-      homeIntroHtml = stripLegacyPortfolioBridge(hp.html, handle, origin || undefined).cleanedHtml;
+      homeIntroHtml = hp.html;
     } else if (hp.markdown?.trim()) {
       homeIntroMd = hp.markdown.trim();
       const ms = compileManuscript(`# ${hp.title || siteTitle}\n\n${homeIntroMd}`);
@@ -3226,11 +2748,58 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     })
     .sort((a, b) => b.start - a.start);
   const totalHomePages = Math.max(1, Math.ceil(compiledPostCards.length / postsPerPage));
+  const publicTagViews = publicTags.map((t) => ({ name: t.name, slug: t.slug, href: `${basePrefix}/tag/${t.slug}` }));
+  const eventViews = orderedEvents.map((ev) => {
+    const status =
+      input.now === undefined
+        ? ev.ended === false
+          ? "upcoming"
+          : "past"
+        : input.now < ev.start
+          ? "upcoming"
+          : input.now < ev.end
+            ? "live"
+            : "past";
+    const recapCard = ev.recapSlug ? compiledPostCards.find((p) => p.slug === ev.recapSlug) : undefined;
+    const recapHref = ev.recapSlug ? `${basePrefix}/${ev.recapSlug}` : "";
+    const summary = ev.about?.trim() ?? "";
+    return {
+      id: ev.ref,
+      slug: ev.slug,
+      title: ev.title,
+      summary,
+      hasSummary: summary !== "",
+      date: formatYmd(ev.start),
+      startIso: isoDateOf(ev.start) ?? EPOCH_ISO,
+      endIso: isoDateOf(ev.end) ?? EPOCH_ISO,
+      startMs: ev.start,
+      endMs: ev.end,
+      tz: ev.tz ?? "",
+      allDay: ev.allDay === true,
+      place: ev.place ?? "",
+      hasPlace: Boolean(ev.place?.trim()),
+      status,
+      isUpcoming: status === "upcoming",
+      isLive: status === "live",
+      isPast: status === "past",
+      href: ev.path,
+      hasRecap: recapHref !== "",
+      recapHref,
+      recapTitle: recapCard?.title ?? "",
+      recapSummary: recapCard?.summary ?? "",
+      actionHref: recapHref || ev.path,
+      actionLabel: recapHref ? "Read recap" : status === "upcoming" ? "Register" : "Event details",
+    };
+  });
 
   const homeRealImage: GardenImageMeta | undefined = input.profile.cover?.src
     ? input.profile.cover
-    : legacyExtracted?.ogImage
-      ? { src: legacyExtracted.ogImage }
+    : plainIndexMeta?.ogImage
+      ? {
+          src: /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(plainIndexMeta.ogImage)
+            ? rewriteSiteAssetUrl(plainIndexMeta.ogImage, handle)
+            : `${basePrefix}/${plainIndexMeta.ogImage.replace(/^\.\//, "")}`,
+        }
       : staticAssetEntries.has("/cover.webp")
         ? { src: `${basePrefix}/cover.webp` }
         : staticAssetEntries.has("/cover.jpg")
@@ -3254,7 +2823,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
 
   const homeFallbackDesc =
     explicitBio ||
-    first50WordsExcerpt(homeIntroMd || legacyExtracted?.plainText || compiledPostCards[0]?.excerpt50 || "") ||
+    first50WordsExcerpt(homeIntroMd || plainIndexMeta?.plainText || compiledPostCards[0]?.excerpt50 || "") ||
     `${siteTitle} (@${handle})`;
 
   for (let pageNum = 1; pageNum <= totalHomePages; pageNum++) {
@@ -3262,68 +2831,58 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     const prevHref = pageNum === 2 ? basePrefix : pageNum > 2 ? `${basePrefix}/page/${pageNum - 1}` : undefined;
     const nextHref = pageNum < totalHomePages ? `${basePrefix}/page/${pageNum + 1}` : undefined;
 
-    const useLegacyHome = pageNum === 1 && legacyExtracted !== undefined && !input.theme?.homeTemplate;
-    const rawHomeHtml = useLegacyHome
-      ? populateLegacyHomeCollections(
-          legacyExtracted.cleanedHtml,
-          handle,
-          compiledPostCards,
-          orderedEvents,
-          totalHomePages > 1 ? `${basePrefix}/page/2` : hasPublicArticleTag ? `${basePrefix}/tag/article` : undefined,
-        )
-      : Mustache.render(pageNum === 1 ? homeTemplate : tagTemplate, {
-          site: { handle, title: siteTitle, homeHref: basePrefix, lang: siteLang },
-          profile: {
-            name: siteTitle,
-            bio: explicitBio ?? "",
-            tagline: explicitBio ?? "",
-            kicker: input.profile.kicker ?? "",
-            avatarSrc: input.profile.avatarSrc ? rewriteSiteAssetUrl(input.profile.avatarSrc, handle) : undefined,
-          },
-          hasAvatar: Boolean(input.profile.avatarSrc),
-          avatarUrl: input.profile.avatarSrc ? rewriteSiteAssetUrl(input.profile.avatarSrc, handle) : "",
-          coverFocal: { x: 50, y: 50 },
-          hasLinks: openLinks.length > 0,
-          links: openLinks.map((l) => ({ label: l.label, href: l.href, url: l.href })),
-          homeIntroHtml: pageNum === 1 ? homeIntroHtml : "",
-          hasPages: compiledPages.length > 0,
-          pages: compiledPages,
-          hasSets: pageNum === 1 && compiledSets.length > 0,
-          sets: compiledSets,
-          hasFeatured: pageNum === 1 && featuredPosts.length > 0,
-          featured: featuredPosts,
-          hasPosts: pagePosts.length > 0,
-          posts: pagePosts,
-          hasArticles: articlePosts.length > 0,
-          articles: articlePosts,
-          hasRecaps: recapPosts.length > 0,
-          recaps: recapPosts,
-          hasPublicTags: publicTags.length > 0,
-          publicTags: publicTags.map((t) => ({ name: t.name, slug: t.slug, href: `${basePrefix}/tag/${t.slug}` })),
-          hasEvents: pageNum === 1 && orderedEvents.length > 0,
-          events: orderedEvents.map((ev) => ({
-            ...ev,
-            href: ev.recapSlug ? `${basePrefix}/${ev.recapSlug}` : ev.path,
-            date: formatYmd(ev.start),
-            startIso: isoDateOf(ev.start) ?? EPOCH_ISO,
-          })),
-          collection: {
-            kind: "page",
-            kicker: siteTitle,
-            slug: `page-${pageNum}`,
-            title: `${siteTitle} — Page ${pageNum}`,
-            countLabel: `${compiledPostCards.length} posts`,
+    const rawHomeHtml =
+      pageNum === 1 && plainIndexHtml !== undefined
+        ? plainIndexHtml
+        : Mustache.render(pageNum === 1 ? homeTemplate : tagTemplate, {
+            site: siteView,
+            profile: profileView,
+            hasAvatar: profileView.hasAvatar,
+            avatarUrl,
+            hasLinks: profileView.hasLinks,
+            links: profileLinks,
+            homeIntroHtml: pageNum === 1 ? homeIntroHtml : "",
+            hasPages: compiledPages.length > 0,
+            pages: compiledPages,
+            hasSets: pageNum === 1 && compiledSets.length > 0,
+            sets: compiledSets,
+            hasFeatured: pageNum === 1 && featuredPosts.length > 0,
+            featured: featuredPosts,
+            hasPosts: pagePosts.length > 0,
             posts: pagePosts,
-            externalItems: [],
-          },
-          pagination: {
-            page: pageNum,
-            totalPages: totalHomePages,
-            hasNavigation: totalHomePages > 1,
-            ...(prevHref ? { prevHref } : {}),
-            ...(nextHref ? { nextHref } : {}),
-          },
-        });
+            hasArticles: articlePosts.length > 0,
+            articles: articlePosts,
+            hasRecaps: recapPosts.length > 0,
+            recaps: recapPosts,
+            hasPublicTags: publicTagViews.length > 0,
+            publicTags: publicTagViews,
+            hasTags: publicTagViews.length > 0,
+            tags: publicTagViews,
+            hasEvents: pageNum === 1 && eventViews.length > 0,
+            events: eventViews,
+            collection: {
+              kind: "page",
+              isPage: true,
+              kicker: siteTitle,
+              slug: `page-${pageNum}`,
+              href: pageNum === 1 ? basePrefix : `${basePrefix}/page/${pageNum}`,
+              title: `${siteTitle} — Page ${pageNum}`,
+              description: "",
+              hasDescription: false,
+              countLabel: `${compiledPostCards.length} posts`,
+              posts: pagePosts,
+              hasPosts: pagePosts.length > 0,
+              externalItems: [],
+              hasExternalItems: false,
+            },
+            pagination: {
+              page: pageNum,
+              totalPages: totalHomePages,
+              hasNavigation: totalHomePages > 1,
+              ...(prevHref ? { prevHref } : {}),
+              ...(nextHref ? { nextHref } : {}),
+            },
+          });
 
     const selfPageUrl = pageNum === 1 ? homeUrl : `${homeUrl}/page/${pageNum}`;
     const homeTitleText = pageNum === 1 ? siteTitle : `${siteTitle} (Page ${pageNum})`;
@@ -3392,6 +2951,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       lang: siteLang,
       title: homeTitleText,
       metaTags: homeMeta,
+      ...(pageNum === 1 && plainIndexHtml !== undefined ? { baseHref: `${basePrefix}/` } : {}),
       ...(unclaimedSeat ? { unclaimedSeatHandle: handle } : {}),
     });
 
