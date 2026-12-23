@@ -1017,6 +1017,7 @@ export class VenueEngine {
   readonly store: VenueStore;
   private readonly storage: Storage;
   private readonly made: MadeBlobs;
+  private readonly retriedEditions = new Set<string>();
   private readonly opts: VenueEngineOptions;
   private readonly planner: VenuePlanner;
   private readonly composer: VenueComposer;
@@ -1213,6 +1214,7 @@ export class VenueEngine {
       composer: this.composer,
       readBlobBytes: (cidText) => this.readBlobBytes(cidText),
       putCityRecord: (type, key, body) => this.opts.putCityRecord(type, key, body),
+      retriedEditions: this.retriedEditions,
       now: this.now,
     });
   }

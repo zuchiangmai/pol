@@ -417,6 +417,7 @@ export interface ReconcileArchiveEditionsOptions {
   readonly composer: VenueComposer;
   readonly readBlobBytes: (cidText: string) => Promise<Uint8Array | undefined>;
   readonly putCityRecord: (type: string, key: string, body: ValueMap) => Promise<Stat>;
+  readonly retriedEditions?: Set<string>;
   readonly now: () => number;
 }
 
@@ -810,6 +811,9 @@ function editionStrays(manuscript: Manuscript, lang: string): boolean {
   return false;
 }
 
+const hasStrayLine = (manuscript: Manuscript, lang: string): boolean =>
+  manuscriptTranslationFields(manuscript).lines.some((line) => isStrayLine(line.text, lang));
+
 async function reconcilePublicRecaps(
   opts: ReconcileArchiveEditionsOptions,
   hidden: ReadonlySet<string>,
@@ -1137,7 +1141,11 @@ async function reconcilePublicRecaps(
       }
       if (targetLang === sourceLang || isWritten(targetLang)) continue;
       const current = store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash;
-      const stray = existing !== undefined && editionStrays(existing.manuscript, targetLang);
+      const retry = `${workKey}\n${targetLang}\n${sourceHash}`;
+      const stray =
+        existing !== undefined &&
+        (editionStrays(existing.manuscript, targetLang) ||
+          (!opts.retriedEditions?.has(retry) && hasStrayLine(existing.manuscript, targetLang)));
       if (existing && current && !stray) continue;
 
       let rank = stray ? RECAP_RANK.repair : RECAP_RANK.fill;
@@ -1146,6 +1154,7 @@ async function reconcilePublicRecaps(
       if (targetLang === "zh-Hans") hansRank = rank;
 
       const build = async () => {
+        if (stray) opts.retriedEditions?.add(retry);
         let built: Manuscript | undefined;
         if (targetLang === "zh-Hant") {
           if (!zhHansManuscript) zhHansManuscript = await translateManuscript("zh-Hans");

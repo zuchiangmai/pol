@@ -86,6 +86,7 @@ export async function setupHarness(opts: {
   readonly translateCalls: string[];
   readonly sttTokens?: readonly VenueSpeechToken[];
   readonly strayLang?: () => string | undefined;
+  readonly strayText?: (text: string, lang: string) => boolean;
   readonly onTranslate?: (segs: readonly { readonly t: number; readonly text: string }[], targetLang: string) => void;
 }) {
   const dataDir = mkdtempSync(join(tmpdir(), "pol-venue-editions-"));
@@ -203,7 +204,11 @@ export async function setupHarness(opts: {
       if (targetLang === "zh-Hans") {
         return segs.map((s) => ({ t: s.t, text: `简体译文（标签与数据）：${s.text}`, of: s.text }));
       }
-      return segs.map((s) => ({ t: s.t, text: `[${targetLang}] ${s.text}`, of: s.text }));
+      return segs.map((s) => ({
+        t: s.t,
+        text: opts.strayText?.(s.text, targetLang) ? "模型把原文照抄了回来" : `[${targetLang}] ${s.text}`,
+        of: s.text,
+      }));
     },
     async alignSlides(photos) {
       return photos.map((_, idx) => ({ t: idx * 30_000, page: idx + 1 }));
