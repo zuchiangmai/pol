@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { check as checkComments } from "./check-comments.ts";
@@ -13,6 +14,7 @@ import { checkAllMarket } from "./check-market.ts";
 import { check as checkUi, listAt as uiAt } from "./check-ui.ts";
 import { checkWords } from "./check-words.ts";
 import { listCssAt } from "./css-audit.ts";
+import { inTurn } from "./machine-turn.ts";
 import { lostProblem, lostSince } from "./words-live.ts";
 
 export interface GateResult {
@@ -38,6 +40,11 @@ function formatDocProblem(p: DocProblem): string {
 }
 
 function runSpawnedGate(root: string, name: string, bin: string, args: readonly string[]): Promise<GateResult> {
+  const run = (): Promise<GateResult> => spawnGate(root, name, bin, args);
+  return process.env.CI ? run() : inTurn(join(tmpdir(), "pol-static-turn.sqlite"), name, run);
+}
+
+function spawnGate(root: string, name: string, bin: string, args: readonly string[]): Promise<GateResult> {
   return new Promise((resolve) => {
     const child = spawn(bin, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [];
