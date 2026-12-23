@@ -107,15 +107,13 @@ function EventDrafts({
   const [filter, setFilter] = useState(rule?.prompt === "*" ? "" : (rule?.prompt ?? ""));
   const [delay, setDelay] = useState(current?.delay ?? 30);
   const [language, setLanguage] = useState(current?.language ?? "zh-Hans");
-  const [tracks, setTracks] = useState(!!current?.subtitleLanguages.length);
   const [limit, setLimit] = useState(current?.limit ?? 1);
   const [checked, setChecked] = useState<{ id: string; schedule: string; prompt: string; status: string }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const disabled = pending || busy;
   const languages = ["zh-Hans", "en", "th"];
-  const captions = languages.filter((lang) => lang !== language);
-  const schedule = ["draft-event", delay, language, tracks ? captions.join(",") : "-", limit].join(":");
+  const schedule = ["draft-event", delay, language, "-", limit].join(":");
   const prompt = filter.trim() || "*";
   const reviewed =
     checked &&
@@ -214,10 +212,6 @@ function EventDrafts({
             </option>
           ))}
         </select>
-        <label>
-          <input type="checkbox" disabled={disabled} checked={tracks} onChange={(e) => setTracks(e.currentTarget.checked)} />{" "}
-          {t("Subtitles")} · {captions.map(langName).join(" + ")}
-        </label>
         <select
           className="ui-select"
           aria-label={t("Draft Limit")}

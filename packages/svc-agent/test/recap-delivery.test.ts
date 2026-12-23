@@ -2,7 +2,7 @@ import { alignmentOffset, type RecapSource, recapArticles, recordingBreaks, tran
 import { describe, expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { bindRecapEdition, recapCaptions, recapSession, recordingFile } from "../src/recap-delivery.ts";
-import { translateCaptions } from "../src/recap-tracks.ts";
+import { articleRequest, personalArticle } from "../src/recap-tracks.ts";
 
 const source: RecapSource = {
   id: "b1".repeat(16),
@@ -152,41 +152,26 @@ test("recording gaps require unique matching speech on both sides before using a
   ).toBeUndefined();
 });
 
-test("time-aligned private tracks reuse verified cues, including after a single correction", async () => {
-  const attachments = new HostAttachmentStore();
-  let count = 0;
-  const ctx = {
-    attachments,
-    jobId: "example",
-    signal: new AbortController().signal,
-    callModel: async ({ messages }: import("../src/deck-audio.ts").HostModelCallInput) => {
-      const cues = [...String(messages[1]?.content).matchAll(/\[(\d+)\] /gu)];
-      count += cues.length;
-      return {
-        model: "fixture",
-        tokens: 1,
-        text: JSON.stringify({ segs: cues.map((c) => ({ t: Number(c[1]), text: "Translated " + c[1] })) }),
-      };
-    },
-  };
-  const tracks = await translateCaptions(ctx, segs, ["en", "th"]);
-  expect(tracks.map((t) => t.lines.length)).toEqual([4, 4]);
-  expect(count).toBe(8);
-  await translateCaptions(ctx, segs, ["en", "th"]);
-  expect(count).toBe(8);
-  await translateCaptions(
-    ctx,
-    segs.map((s) => (s.t === 39000 ? { ...s, text: "Changed." } : s)),
-    ["en", "th"],
-  );
-  expect(count).toBe(10);
-  await expect(
-    translateCaptions(
-      { ...ctx, callModel: async () => ({ model: "fixture", tokens: 1, text: '{"segs":[{"t":0,"text":"Wrong time"}]}' }) },
-      segs,
-      ["fr"],
-    ),
-  ).rejects.toThrow();
+test("personalArticle and articleRequest parse both historical subtitleLanguages rows and new subtitle-free requests", () => {
+  expect(articleRequest({ brief: "Write recap", language: "zh" })).toEqual({
+    brief: "Write recap",
+    allowTranscriptOnly: false,
+    language: "zh-Hans",
+    subtitleLanguages: [],
+  });
+  expect(articleRequest({ brief: "Write recap", language: "en", subtitleLanguages: ["zh", "th"] })).toEqual({
+    brief: "Write recap",
+    allowTranscriptOnly: false,
+    language: "en",
+    subtitleLanguages: ["zh-Hans", "th"],
+  });
+  expect(personalArticle(JSON.stringify({ manual: true, article: { language: "zh-Hans" } }))).toEqual({
+    language: "zh-Hans",
+  });
+  expect(personalArticle(JSON.stringify({ manual: true, article: { language: "en", subtitleLanguages: ["th"] } }))).toEqual({
+    language: "en",
+    subtitleLanguages: ["th"],
+  });
 });
 
 describe("scheduled event draft evidence", () => {

@@ -39,7 +39,6 @@ The draft tool accepts `kind = post_article`. These limits describe Pol inputs. 
 | `body.subtitle` | Optional single line, up to 160 characters. Omit when it repeats the title or lead. |
 | `body.lead` | Complete opening, up to 2,000 characters. Introduce the speaker and source naturally when verified. |
 | `body.blocks` | Up to 360 ordered blocks following the lead. Use headings, paragraphs, quotes, images and dividers. Include substantive prose. |
-| `body.captions`, `body.captionTracks` | Timed speech and aligned translations. Store these separately from prose and image captions. |
 
 Use `timeLabel` for a verified quote and `cite` for attribution. Bind each image to a source or attached file. Use `slide` for a slide number, `caption` for a visible explanation and `alt` for a description of the image. The draft limits are 400 characters for captions and 1,000 for alt text. A room photo may have no caption. At most one distinct image may have `cover = true`. Place the remaining figures where the prose discusses them.
 

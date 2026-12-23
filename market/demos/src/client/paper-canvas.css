@@ -182,20 +182,6 @@
   }
 }
 
-.dm-article-cues {
-  margin-block: 1em;
-  border-block: 1px solid var(--ui-line);
-  padding-block: 0.75em;
-}
-.dm-article-cues summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.dm-article-cues .dm-acts {
-  margin-block: 0.75em;
-  flex-wrap: wrap;
-}
-.dm-article-cues a,
 .dm-quote time a {
   color: inherit;
   text-decoration: underline;

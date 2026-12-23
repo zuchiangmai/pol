@@ -428,21 +428,11 @@ export function bindRecapEdition(
       (b) => ("text" in b && hasSource(b.text)) || ("cite" in b && hasSource(b.cite)) || ("caption" in b && hasSource(b.caption)),
     );
   if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
-  const captions =
-    (!(source.transcript || source.transcriptPatches?.length) || source.reviewOnly || source.audio) && spoken.length <= 12_000
-      ? spoken.map((seg) => ({
-          t: seg.t,
-          ...(seg.d !== undefined && seg.d >= 0 ? { d: seg.d } : {}),
-          ...(seg.sp ? { sp: seg.sp } : {}),
-          text: seg.text.trim(),
-        }))
-      : undefined;
   const result = {
     edition: "story" as const,
     workKind: "recap" as const,
     eventRef: source.event,
     lang,
-    ...(captions?.length ? { captions } : {}),
     ...(source.slideCount && source.slideCount > 0 ? { slideCount: source.slideCount } : {}),
     title: body.title,
     ...(speakers?.length ? { speakers } : {}),
@@ -477,13 +467,8 @@ export function checkRecapDelivery(store: AgentStore, targetJob: AgentJobRow): {
       return { ok: false, reason: "Deliver the illustrated Recap before finishing." };
     }
     const request = personalArticle(store.recapTrigger(targetJob.id));
-    if (
-      request &&
-      (articles.length !== 1 ||
-        articles[0]?.lang !== request.language ||
-        request.subtitleLanguages.some((lang) => !articles[0]?.captionTracks?.some((t) => t.lang === lang)))
-    )
-      return { ok: false, reason: "Deliver exactly the requested article and all of its subtitle tracks." };
+    if (request && (articles.length !== 1 || articles[0]?.lang !== request.language))
+      return { ok: false, reason: "Deliver exactly the requested article." };
     if (!tRecap.reviewOnly) {
       const hasEn = articles.some((a) => a.lang === "en");
       const hasZh = articles.some((a) => a.lang === "zh-Hans");

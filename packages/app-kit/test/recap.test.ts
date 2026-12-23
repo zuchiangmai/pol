@@ -111,6 +111,10 @@ test("a city draft requires an automatic, audio-backed review source and never p
   const recap = { ...source, reviewOnly: true, recordingParts: [{ cid: "audio", offset: 0 }] };
   const base = { cityEditorial: true, manual: false, recap, article: { language: "zh-Hans", subtitleLanguages: [] } };
   expect(cityArticle(JSON.stringify(base))).toEqual({ language: "zh-Hans", event: source.event });
+  expect(cityArticle(JSON.stringify({ ...base, article: { language: "zh-Hans" } }))).toEqual({
+    language: "zh-Hans",
+    event: source.event,
+  });
   for (const change of [
     { manual: true },
     { cityEditorial: false },
@@ -122,4 +126,21 @@ test("a city draft requires an automatic, audio-backed review source and never p
     expect(cityArticle(JSON.stringify({ ...base, ...change }))).toBeUndefined();
   }
   expect(cityArticle("invalid")).toBeUndefined();
+});
+
+test("readRecapEdition still parses historical deliverables containing captions and captionTracks", () => {
+  const figure = { kind: "image", cid: "photo" };
+  const legacy = {
+    edition: "story",
+    lang: "zh-Hans",
+    blocks: [figure, { kind: "paragraph", text: "发酵与盐度曲线。" }],
+    captions: [{ t: 1000, d: 2000, text: "发酵与盐度曲线。" }],
+    captionTracks: [{ lang: "en", lines: ["Fermentation and salinity curves."] }],
+  };
+  expect(readRecapEdition(JSON.stringify(legacy), source)).toMatchObject({
+    edition: "story",
+    lang: "zh-Hans",
+    captions: legacy.captions,
+    captionTracks: legacy.captionTracks,
+  });
 });

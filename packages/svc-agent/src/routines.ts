@@ -605,7 +605,7 @@ export class RoutineScheduler {
             name: row.name,
             schedule: row.schedule,
             recap: source,
-            article: { language: rule.language, subtitleLanguages: rule.subtitleLanguages, useOpening: true },
+            article: { language: rule.language, useOpening: true },
           },
           incrementUnreadOnDone: true,
           onComplete: (jobId, state) => {

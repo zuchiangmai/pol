@@ -54,6 +54,24 @@ function makeSnapshot(routines: readonly DemosRoutineItem[] = []): DemosSnapshot
   };
 }
 
+function Harness({
+  routines,
+  save,
+  preview,
+  toast,
+  onReady,
+}: {
+  readonly routines: readonly DemosRoutineItem[];
+  readonly save: DemosFace["saveRoutine"];
+  readonly preview: DemosFace["runRoutine"];
+  readonly toast: (msg: string, err?: boolean) => void;
+  readonly onReady: (toggle: ToggleDrafts) => void;
+}) {
+  const { toggle, dialog } = useEventDrafts(makeSnapshot(routines), false, save, preview, toast, translate);
+  onReady(toggle);
+  return <div>{dialog}</div>;
+}
+
 afterEach(() => {
   document.body.replaceChildren();
 });
@@ -86,15 +104,17 @@ test("draftSchedule parses legacy subtitle schedules while EventDrafts sheet omi
   const save: DemosFace["saveRoutine"] = vi.fn(async (input) => {
     savedInputs.push(input);
     return {
-      ok: true,
+      ok: true as const,
       data: {
         routine: {
           ...legacyRule,
           ...input,
           id: input.id ?? "rule-1",
-          role: "general",
+          bot: input.bot ?? "pol",
+          enabled: input.enabled ?? false,
+          role: "general" as const,
           owner: "did:zu:writer",
-          triggerKind: "schedule",
+          triggerKind: "schedule" as const,
           createdAt: 1,
           updatedAt: 2,
         },
@@ -102,22 +122,28 @@ test("draftSchedule parses legacy subtitle schedules while EventDrafts sheet omi
     };
   });
   const preview: DemosFace["runRoutine"] = vi.fn(async () => ({
-    ok: true,
+    ok: true as const,
     data: { state: "done", skipped: true, reason: "waiting" },
   }));
   const toast = vi.fn();
-
-  function Harness({ routines }: { readonly routines: readonly DemosRoutineItem[] }) {
-    const { toggle, dialog } = useEventDrafts(makeSnapshot(routines), false, save, preview, toast, translate);
-    toggleRef = toggle;
-    return <div>{dialog}</div>;
-  }
 
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   try {
-    flushSync(() => root.render(<Harness routines={[legacyRule]} />));
+    flushSync(() =>
+      root.render(
+        <Harness
+          routines={[legacyRule]}
+          save={save}
+          preview={preview}
+          toast={toast}
+          onReady={(toggle) => {
+            toggleRef = toggle;
+          }}
+        />,
+      ),
+    );
     await toggleRef?.(true);
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
 

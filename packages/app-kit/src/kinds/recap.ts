@@ -297,7 +297,7 @@ export function recapSource(data: string): RecapSource | undefined {
 const CityEditorial = s.object({
   cityEditorial: s.boolean(),
   manual: s.boolean(),
-  article: s.object({ language: s.text(35), subtitleLanguages: s.array(s.text(35), 8) }),
+  article: s.object({ language: s.text(35), subtitleLanguages: s.optional(s.array(s.text(35), 8)) }),
 });
 
 export function cityArticle(data: string) {
