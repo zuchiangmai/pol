@@ -10,6 +10,7 @@ declare module "@pol/ui" {
     "city.bar": { scope: "root"; props: CityBarProps; inject: CityMarkFace; locale: "pol-shell" };
     "city.switcher": { scope: "root"; props: CitySwitcherProps; inject: CityMarkFace; locale: "pol-shell" };
     "city.line": { scope: "root"; inject: CityMarkFace };
+    "city.status": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
     "city.button": { scope: "root"; inject: CityMarkFace; locale: "pol-shell" };
   }
 }
@@ -43,6 +44,9 @@ export interface CityMark {
   readonly line: CityLine | undefined;
   readonly visit: "visitor" | "waiting" | undefined;
   readonly link: LinkState;
+  readonly syncedWhen?: string;
+  readonly pending?: number;
+  readonly cut?: boolean;
 }
 
 export interface OtherCity {

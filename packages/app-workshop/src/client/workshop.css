@@ -249,7 +249,7 @@
   padding: calc(16px + env(safe-area-inset-top, 0px)) 26px 12px;
 }
 .ws-page > .city-line {
-  margin: -12px 26px -8px;
+  margin: 0 26px;
 }
 .ws-page > div.app {
   padding-top: 12px;
@@ -263,7 +263,6 @@
   }
   .ws-page > .city-line {
     margin-inline: 0;
-    padding-inline: 0;
   }
   .ws-page > div.app {
     padding-inline: 0;

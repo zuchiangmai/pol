@@ -4,7 +4,7 @@ import { BarActions, PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { type ReactNode, useState } from "react";
 import { buildSwitchItems, isSwitchItemCurrent } from "./command.tsx";
-import { BarImage, BarWord, ClosedNote, Line, useWordPress, Word } from "./parts.tsx";
+import { BarImage, BarStatus, ClosedNote, Line, useWordPress, Word } from "./parts.tsx";
 
 function CitySwitcher({
   title,
@@ -170,7 +170,7 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
         back={{ label: backLabel, go: onBack }}
         actions={actions}
         note={note}
-        city={<BarWord useMark={useMark} need={need} />}
+        city={<BarStatus useMark={useMark} need={need} t={t} />}
       />
     );
   }
@@ -199,14 +199,17 @@ export function CityBar(props: FactoryProps<"city.bar">): ReactNode {
       {showSubHeading ? <h1 className="v2bar-title">{heading}</h1> : null}
       {note}
       {actions ? <BarActions>{actions}</BarActions> : null}
-      <BarWord useMark={useMark} need={need} />
+      <BarStatus useMark={useMark} need={need} t={t} />
     </div>
   );
 }
 
-export function CityLine({ useMark }: FactoryProps<"city.line">): ReactNode {
-  const line = useMark((m) => m.line);
-  return <Line line={line} />;
+export function CityStatus({ useMark, need, t }: FactoryProps<"city.status">): ReactNode {
+  return <BarStatus useMark={useMark} need={need} t={t} />;
+}
+
+export function CityLine(): ReactNode {
+  return <Line />;
 }
 
 export function CityButton({ useMark, useSheet, useCity, open, need, words, t }: FactoryProps<"city.button">): ReactNode {

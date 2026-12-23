@@ -1,8 +1,9 @@
 .ps-home {container-type:inline-size;color:var(--ui-ink);background:var(--ui-bg);flex:1;font:15px/1.52 var(--ui-font);--ph-tint:color-mix(in srgb,var(--ui-soft-ink) 9%,var(--ui-raised));--ph-muted:color-mix(in srgb,var(--ui-muted) 87%,var(--ui-ink))}
 .ps-home :where(*), .ps-home-menu * {box-sizing:border-box; min-width:0}
-.ps-home :where(button:not(.ui-select,.city-switch),input),.ps-home-menu button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
-.ps-home :where(button:not(.ui-select,.city-switch)),.ps-home-menu button {display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 13px;min-height:38px;border-radius:8px;font-size:14px;font-weight:540;transition:color .16s,background .16s,box-shadow .2s}
-.ps-home button:hover,.ps-home-menu button:hover{background:var(--ui-hover)}
+.ps-home :where(button:not(.ui-select,.city-switch,.city-status-pill),input),.ps-home-menu button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+.ps-home :where(button:not(.ui-select,.city-switch,.city-status-pill)),.ps-home-menu button {display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 13px;min-height:38px;border-radius:8px;font-size:14px;font-weight:540;transition:color .16s,background .16s,box-shadow .2s}
+.ps-home button:not(.city-status-pill):hover,.ps-home-menu button:hover{background:var(--ui-hover)}
+.ps-home .city-bar-word{margin-inline-start:0}
 .ps-home :is(button,input):focus-visible,.ps-home-menu button:focus-visible,.ps-writing-head button:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
 .ps-home button:disabled{opacity:.6;cursor:default}
 .ps-home svg,.ps-home-menu svg{flex:none}
@@ -147,7 +148,7 @@
 }
 @media(max-width:760px){.ps-writing-head{padding:8px;gap:3px}.ps-writing-head button{min-height:42px;padding-inline:9px}}
 @media(max-height:500px){.ps-home-nav button{gap:1px}.ps-home-rail .ps-home-nav:has(button[aria-current=page]){min-height:51px}}
-@media(prefers-reduced-motion:reduce){.ps-home :where(button:not(.ui-select,.city-switch)),.ps-art img{transition:none}.ps-home-card:hover img{transform:none}}
+@media(prefers-reduced-motion:reduce){.ps-home :where(button:not(.ui-select,.city-switch,.city-status-pill)),.ps-art img{transition:none}.ps-home-card:hover img{transform:none}}
 .ps-writing .ps-center-well.is-article,.ps-writing .ps-substack-desk,.ps-writing .ps-substack-sheet{background:var(--ui-raised)}
 .ps-writing .ps-substack-sheet{position:relative;max-width:830px;padding:24px 40px 88px}
 .ps-writing .ps-substack-title{font-size:clamp(29px,3.3vw,42px);line-height:1.28;letter-spacing:-.018em}

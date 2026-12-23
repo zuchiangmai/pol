@@ -182,7 +182,6 @@ a.cu-tag { text-decoration: none; }
 
 .sl-frame { display: flex; flex-direction: column; overflow: hidden; }
 .sl-frame > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
-.sl-frame > .city-line { margin: -12px 16px 0; flex: none; }
 .sl-page { flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
 .sl-top { width: 100%; max-width: 720px; margin: 0 auto; padding: 14px 16px 8px; display: flex; align-items: baseline; gap: 10px; box-sizing: border-box; }
 .sl-top h1 { margin: 0; font-size: 24px; font-weight: 700; }

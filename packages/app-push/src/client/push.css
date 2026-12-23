@@ -4,8 +4,7 @@
   flex: none;
 }
 .push > .city-line {
-  margin: -12px 0 8px;
-  padding-inline: 0;
+  margin: 0 0 8px;
 }
 @media (max-width: 640px) {
   div.app.push {

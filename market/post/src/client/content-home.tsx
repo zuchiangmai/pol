@@ -52,6 +52,7 @@ export type Shelf = "content" | "calendar" | "history";
 type ContentLayout = "covers" | "list" | "matrix" | "media";
 interface HomeProps {
   appSwitcher: ReactNode;
+  cityStatus?: ReactNode;
   section: Shelf;
   visible: boolean;
   addingFile: boolean;
@@ -742,6 +743,7 @@ export function ContentHome(p: HomeProps) {
                   }}
                 />
               ) : null}
+              {p.cityStatus}
             </div>
           </header>
           {section === "calendar" ? (

@@ -1,6 +1,5 @@
 .em-frame { display: flex; flex-direction: column; overflow: hidden; }
 .em-frame > .v2bar { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px; flex: none; }
-.em-frame > .city-line { margin: -12px 16px 0; flex: none; }
 .em-frame > .em, .em-frame > .em-nocity { flex: 1 1 0; min-height: 0; }
 
 .em { --em: #4B5A2A; --em-soft: color-mix(in srgb, #4B5A2A 12%, transparent); --em-card: #FFFFFF; --em-on: #FFFFFF; --em-attn: #A84F2B; --em-attn-on: #FFFFFF;

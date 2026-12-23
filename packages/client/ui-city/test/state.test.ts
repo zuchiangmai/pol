@@ -106,8 +106,26 @@ test("with no way to the city the word is 离线 and the line says how old what 
     line: { text: "更新于 今天 21:24", flow: "off" },
     visit: "visitor",
     link: "down",
+    syncedWhen: "今天 21:24",
   });
   expect(m.sources.sheet.getSnapshot().note).toBe("离线 · 更新于 今天 21:24");
+});
+
+test("mark carries syncedWhen, pending count, and cut flag for the compact status pill and popover", () => {
+  const { m, d } = rig({
+    status: { ...data.DOWN, pending: 2, cut: [{ to: "did:zu:city", type: "ev/*" }] },
+    places: [],
+  });
+  expect(m.sources.mark.getSnapshot()).toMatchObject({
+    syncedWhen: "今天 21:24",
+    pending: 2,
+    cut: true,
+  });
+  d.status = { ...data.DOWN, syncedAt: undefined, pending: 0, cut: [] };
+  m.again();
+  expect(m.sources.mark.getSnapshot().syncedWhen).toBeUndefined();
+  expect(m.sources.mark.getSnapshot().pending).toBeUndefined();
+  expect(m.sources.mark.getSnapshot().cut).toBeUndefined();
 });
 
 test("records on their way get a word and move the line only once they have waited a moment", () => {

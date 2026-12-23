@@ -20,9 +20,6 @@
 .ui-root .hl-frame > .v2bar {
   padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 12px;
 }
-.ui-root .hl-frame > .city-line {
-  margin: -12px 16px -8px;
-}
 .frame.hl-frame > .hl {
   flex: 1 0 auto;
 }

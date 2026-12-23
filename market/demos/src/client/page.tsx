@@ -630,6 +630,7 @@ function Workspace(props: DemosProps): ReactNode {
       { fallback: plain },
     ) ?? plain;
   const line = renderFactorySlot("city.line", {});
+  const cityStatus = renderFactorySlot("city.status", {});
 
   const editedBot = ui.botEditor?.id ? snap.bots.find((bot) => bot.id === ui.botEditor?.id) : undefined;
   const initialMode = editedBot?.replyMode ?? (snap.activeBot.replyMode || snap.deletedBots[0]?.replyMode ? "chat" : undefined);
@@ -772,6 +773,7 @@ function Workspace(props: DemosProps): ReactNode {
               launcher
             )}
             {header}
+            {cityStatus}
           </header>
         ) : (
           bar

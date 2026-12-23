@@ -3,7 +3,7 @@ import type { LinkState, SyncStatus } from "@pol/device";
 import type { Place } from "@pol/places";
 import { originOf } from "./cities.ts";
 import type { CityLine, CityMark, CityModel, CitySheet, CityStanding, CityWord, FoundCity, OtherCity, Wrong } from "./model.ts";
-import { lineOf, noteOf, type Way, wordOf } from "./status.ts";
+import { clockOf, lineOf, noteOf, type Way, wordOf } from "./status.ts";
 import { steady } from "./steady.ts";
 
 const WAIT = 1500;
@@ -152,7 +152,18 @@ export function cityState(env: CityEnv): CityState {
       said ?? (now < doneUntil ? { text: "", flow: "done" } : now < sentUntil ? { text: "", flow: "sent" } : undefined);
     const view = env.view();
     const visit = visiting(view) ? (env.waits() ? "waiting" : "visitor") : undefined;
-    return { word, line, visit, link: linkOf(status.link) };
+    const syncedWhen = status.syncedAt === undefined ? undefined : clockOf(status.syncedAt, now);
+    const pending = status.pending > 0 ? status.pending : undefined;
+    const cut = (status.cut?.length ?? 0) > 0 ? true : undefined;
+    return {
+      word,
+      line,
+      visit,
+      link: linkOf(status.link),
+      ...(syncedWhen === undefined ? {} : { syncedWhen }),
+      ...(pending === undefined ? {} : { pending }),
+      ...(cut === undefined ? {} : { cut }),
+    };
   };
 
   const sheetNow = (status: Omit<SyncStatus, "link"> & { readonly link: Way }, now: number): CitySheet => {
@@ -190,7 +201,15 @@ export function cityState(env: CityEnv): CityState {
     const status = saidOf(env.status(), now);
     const m = markNow(status, now);
     const was = mark.getSnapshot();
-    const nextMark: CityMark = { word: kept(was.word, m.word), line: kept(was.line, m.line), visit: m.visit, link: m.link };
+    const nextMark: CityMark = {
+      word: kept(was.word, m.word),
+      line: kept(was.line, m.line),
+      visit: m.visit,
+      link: m.link,
+      ...(m.syncedWhen === undefined ? {} : { syncedWhen: m.syncedWhen }),
+      ...(m.pending === undefined ? {} : { pending: m.pending }),
+      ...(m.cut === undefined ? {} : { cut: m.cut }),
+    };
     if (!same(was, nextMark)) mark.set(nextMark);
     const s = sheetNow(status, now);
     const before = sheet.getSnapshot();

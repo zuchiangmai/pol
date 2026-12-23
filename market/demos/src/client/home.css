@@ -1,8 +1,11 @@
 .dm-home-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   padding: calc(12px + env(safe-area-inset-top, 0px)) clamp(10px, 2vw, 28px) 12px;
+}
+.dm-home-bar > .city-bar-word {
+  margin-inline-start: 0;
 }
 .dm-root[data-home-chat] .dm-mast {
   border-bottom: 0;
@@ -678,9 +681,6 @@
     padding-inline: 6px;
     gap: 4px;
   }
-}
-.dm-root[data-home-chat] > .city-line:not(.said, [data-flow], [data-parked]) {
-  display: none;
 }
 .dm-notice-datestamp {
   display: none;
