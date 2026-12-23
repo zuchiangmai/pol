@@ -3,13 +3,17 @@ import { isRecapDraft } from "../bridge-pairs.ts";
 import { draftLanguage } from "../edition-lock.ts";
 import {
   editionCredits,
+  hasSlidePages,
   isImportableArticleMaterial,
   type MaterialItem,
+  type MediaAttachment,
   materialEvent,
+  type PlatformStatus,
   type PostDraft,
   type PublishedNote,
   resolvedMaterialWorkKind,
 } from "../model.ts";
+import type { ZuPostExtensionLiveState } from "./zupost-bridge.ts";
 
 export type ArticlePreviews = ReadonlyMap<string, Pick<DeckArticleContent, "lang" | "title" | "lead">>;
 
@@ -181,4 +185,308 @@ export function contentAgenda(rows: readonly ContentEntry[], notes: readonly Pub
   }
   for (const note of notes) add(note.at, { note, label: note.text || note.segments[0] || "", kind: "sent" });
   return map;
+}
+
+const LONG_FORM_CHANNELS = new Set(["x-article", "substack", "medium", "linkedin-article"]);
+
+const CHANNEL_LABELS: Readonly<Record<string, string>> = {
+  "x-article": "X Article",
+  x: "X",
+  substack: "Substack",
+  medium: "Medium",
+  "linkedin-article": "LinkedIn Article",
+  linkedin: "LinkedIn",
+  bsky: "Bluesky",
+  instagram: "Instagram",
+  threads: "Threads",
+  farcaster: "Farcaster",
+  fb: "Facebook",
+};
+
+const DEFAULT_TRIAGE_CHANNELS = ["x-article", "x", "substack", "linkedin", "bsky"] as const;
+
+interface TriageChannel {
+  readonly key: string;
+  readonly channel: string;
+  readonly label: string;
+  readonly handle?: string;
+  readonly source: "pol" | "browser" | "default";
+}
+
+type ChannelPillState = "sent" | "queued" | "ready" | "pending" | "unsupported";
+
+interface EntryChannelPill {
+  readonly channel: string;
+  readonly label: string;
+  readonly handle?: string;
+  readonly state: ChannelPillState;
+  readonly url?: string;
+  readonly error?: string;
+}
+
+interface EntryEventGroup {
+  readonly eventId: string;
+  readonly title: string;
+  readonly at: number;
+  readonly entries: readonly ContentEntry[];
+}
+
+interface MediaEventGroup {
+  readonly eventId: string;
+  readonly title: string;
+  readonly at: number;
+  readonly items: readonly MaterialItem[];
+}
+
+function normalizeTriageChannel(raw: string): string {
+  const key = raw.trim().toLowerCase();
+  if (key === "ins") return "instagram";
+  return key;
+}
+
+function triageChannelLabel(channel: string, custom?: string): string {
+  if (custom?.trim()) return custom.trim();
+  const key = normalizeTriageChannel(channel);
+  return CHANNEL_LABELS[key] ?? channel;
+}
+
+export function mergeTriageChannels(
+  platforms: readonly PlatformStatus[] = [],
+  extensionState?: ZuPostExtensionLiveState,
+): readonly TriageChannel[] {
+  const byKey = new Map<string, TriageChannel>();
+  const upsert = (channel: string, handle: string | undefined, label: string | undefined, source: TriageChannel["source"]) => {
+    const key = normalizeTriageChannel(channel);
+    if (!key) return;
+    const existing = byKey.get(key);
+    const cleanHandle = handle?.replace(/^@/, "").trim();
+    if (!existing) {
+      byKey.set(key, {
+        key,
+        channel: key,
+        label: triageChannelLabel(key, label),
+        ...(cleanHandle ? { handle: cleanHandle } : {}),
+        source,
+      });
+      return;
+    }
+    if (!existing.handle && cleanHandle) {
+      byKey.set(key, { ...existing, handle: cleanHandle });
+    }
+  };
+  for (const status of platforms) {
+    const active = status.accounts.find((a) => !a.broken);
+    if (!active) continue;
+    const norm = normalizeTriageChannel(status.platform);
+    if (norm === "x") upsert("x-article", active.handle, undefined, "pol");
+    upsert(norm, active.handle, undefined, "pol");
+  }
+  for (const ch of extensionState?.channels ?? []) {
+    upsert(ch.channel, ch.handle, ch.label, ch.source === "city" ? "pol" : "browser");
+  }
+  if (byKey.size === 0) {
+    return DEFAULT_TRIAGE_CHANNELS.map((key) => ({
+      key,
+      channel: key,
+      label: triageChannelLabel(key),
+      source: "default",
+    }));
+  }
+  const order = (k: string): number => {
+    const idx = DEFAULT_TRIAGE_CHANNELS.indexOf(k as (typeof DEFAULT_TRIAGE_CHANNELS)[number]);
+    return idx >= 0 ? idx : DEFAULT_TRIAGE_CHANNELS.length;
+  };
+  return [...byKey.values()].sort((a, b) => order(a.key) - order(b.key) || a.label.localeCompare(b.label));
+}
+
+export function channelSupportsEntry(entry: ContentEntry, channel: string): boolean {
+  const key = normalizeTriageChannel(channel);
+  if (entry.kind === "recap") return LONG_FORM_CHANNELS.has(key);
+  return true;
+}
+
+function normMatchText(value: string | undefined): string {
+  return (value ?? "").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+}
+
+function entryEventId(entry: ContentEntry): string | undefined {
+  return entry.draft?.event || materialEvent(entry.source) || undefined;
+}
+
+function entryRefs(entry: ContentEntry): Set<string> {
+  const refs = new Set<string>(entry.draft?.from ?? []);
+  if (entry.source?.ref) refs.add(entry.source.ref);
+  return refs;
+}
+
+function noteMatchesEntry(entry: ContentEntry, note: PublishedNote): boolean {
+  const refs = entryRefs(entry);
+  if (note.from?.some((r) => refs.has(r))) return true;
+  const title = normMatchText(entry.title);
+  if (!title) return false;
+  const noteTitle = normMatchText(note.text || note.segments[0]);
+  if (!noteTitle) return false;
+  const ev = entryEventId(entry);
+  if (ev && note.event) return ev === note.event && noteTitle === title;
+  return Boolean(entry.draft) && !note.from?.length && noteTitle === title;
+}
+
+function classifyRunState(rawState: string, publishedUrl?: string): "sent" | "queued" | "ready" {
+  const s = rawState.trim().toLowerCase();
+  if (publishedUrl || s === "published" || s === "sent" || s === "done" || s === "succeeded") return "sent";
+  if (s === "queued" || s === "running" || s === "active" || s === "pending" || s === "sending" || s === "in-progress") {
+    return "queued";
+  }
+  return "ready";
+}
+
+export function entryChannelStates(
+  entry: ContentEntry,
+  channels: readonly TriageChannel[],
+  notes: readonly PublishedNote[],
+  extensionState?: ZuPostExtensionLiveState,
+): readonly EntryChannelPill[] {
+  const matchedNotes = notes.filter((n) => noteMatchesEntry(entry, n));
+  const noteKeys = new Set(matchedNotes.map((n) => n.key));
+  const sentByChannel = new Map<string, { url?: string }>();
+  for (const n of matchedNotes) {
+    for (const r of n.receipts) {
+      const ch = normalizeTriageChannel(r.platform);
+      if (!sentByChannel.has(ch)) sentByChannel.set(ch, { ...(r.url ? { url: r.url } : {}) });
+    }
+  }
+  const refs = entryRefs(entry);
+  const title = normMatchText(entry.title);
+  const runByChannel = new Map<string, { state: "sent" | "queued" | "ready"; url?: string; error?: string }>();
+  for (const run of extensionState?.runs ?? []) {
+    const matched =
+      (entry.draft?.id && run.draftId === entry.draft.id) ||
+      (run.draftId && (run.draftId === entry.id || refs.has(run.draftId))) ||
+      (run.noteKey && noteKeys.has(run.noteKey)) ||
+      (!run.draftId && title !== "" && normMatchText(run.title) === title);
+    if (!matched) continue;
+    for (const target of run.targets) {
+      const ch = normalizeTriageChannel(target.channel);
+      const state = classifyRunState(target.state, target.publishedUrl);
+      const prev = runByChannel.get(ch);
+      const rank = (st: "sent" | "queued" | "ready"): number => (st === "sent" ? 3 : st === "queued" ? 2 : 1);
+      if (prev && rank(prev.state) > rank(state)) continue;
+      const url = target.publishedUrl ?? target.draftUrl;
+      runByChannel.set(ch, {
+        state,
+        ...(url ? { url } : {}),
+        ...(target.error ? { error: target.error } : {}),
+      });
+    }
+  }
+  return channels.map((ch): EntryChannelPill => {
+    const base = {
+      channel: ch.channel,
+      label: ch.label,
+      ...(ch.handle ? { handle: ch.handle } : {}),
+    };
+    const sent = sentByChannel.get(ch.key);
+    if (sent) return { ...base, state: "sent", ...(sent.url ? { url: sent.url } : {}) };
+    const run = runByChannel.get(ch.key);
+    if (run) {
+      return {
+        ...base,
+        state: run.state,
+        ...(run.url ? { url: run.url } : {}),
+        ...(run.error ? { error: run.error } : {}),
+      };
+    }
+    if (!channelSupportsEntry(entry, ch.channel)) return { ...base, state: "unsupported" };
+    return { ...base, state: "pending" };
+  });
+}
+
+export function groupEntriesByEvent(entries: readonly ContentEntry[]): readonly EntryEventGroup[] {
+  const groups = new Map<string, { title: string; at: number; entries: ContentEntry[] }>();
+  for (const entry of entries) {
+    const eventId = entryEventId(entry) ?? "__other__";
+    const existing = groups.get(eventId);
+    const title = entry.source?.eventTitle?.trim() || "";
+    if (!existing) {
+      groups.set(eventId, { title, at: entry.at, entries: [entry] });
+      continue;
+    }
+    if (!existing.title && title) existing.title = title;
+    if (entry.at > existing.at) existing.at = entry.at;
+    existing.entries.push(entry);
+  }
+  return [...groups.entries()]
+    .map(([eventId, g]) => ({ eventId, title: g.title, at: g.at, entries: g.entries }))
+    .sort((a, b) => {
+      if (a.eventId === "__other__") return 1;
+      if (b.eventId === "__other__") return -1;
+      return b.at - a.at;
+    });
+}
+
+function isVisualMediaMaterial(item: MaterialItem): boolean {
+  if (item.cid && item.mime?.startsWith("image/")) return true;
+  if (item.posterCid) return true;
+  return hasSlidePages(item);
+}
+
+export function mediaContactGroups(items: readonly MaterialItem[]): readonly MediaEventGroup[] {
+  const groups = new Map<string, { title: string; at: number; items: MaterialItem[] }>();
+  for (const item of items) {
+    if (!isVisualMediaMaterial(item)) continue;
+    const eventId = materialEvent(item) ?? "__other__";
+    const title = item.eventTitle?.trim() || "";
+    const at = item.eventStart ?? item.at;
+    const existing = groups.get(eventId);
+    if (!existing) {
+      groups.set(eventId, { title, at, items: [item] });
+      continue;
+    }
+    if (!existing.title && title) existing.title = title;
+    if (at > existing.at) existing.at = at;
+    existing.items.push(item);
+  }
+  return [...groups.entries()]
+    .map(([eventId, g]) => ({ eventId, title: g.title, at: g.at, items: g.items }))
+    .sort((a, b) => {
+      if (a.eventId === "__other__") return 1;
+      if (b.eventId === "__other__") return -1;
+      return b.at - a.at;
+    });
+}
+
+export function resolveMediaTileAttachment(item: MaterialItem): MediaAttachment | undefined {
+  const origin = item.source === "private" ? "pod" : "archive";
+  if (item.cid && item.mime?.startsWith("image/")) {
+    return {
+      cid: item.cid,
+      mime: item.mime,
+      alt: item.title,
+      origin,
+      fromRef: item.ref,
+      ...(item.width !== undefined ? { width: item.width } : {}),
+      ...(item.height !== undefined ? { height: item.height } : {}),
+      ...(item.size !== undefined ? { size: item.size } : {}),
+    };
+  }
+  if (item.posterCid) {
+    return {
+      cid: item.posterCid,
+      mime: item.posterMime ?? "image/jpeg",
+      alt: item.title,
+      origin,
+      fromRef: item.ref,
+    };
+  }
+  const slide = item.deck?.files.find((f) => f.type?.startsWith("image/")) ?? item.deck?.files[0];
+  if (slide?.cid) {
+    return {
+      cid: slide.cid,
+      mime: slide.type || "image/png",
+      alt: item.title,
+      origin,
+      fromRef: item.ref,
+    };
+  }
+  return undefined;
 }

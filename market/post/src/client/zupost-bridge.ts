@@ -793,8 +793,254 @@ export function useZuPostExtension(): boolean {
   return present;
 }
 
+interface ZuPostExtensionChannel {
+  readonly id: string;
+  readonly channel: string;
+  readonly handle: string;
+  readonly label?: string;
+  readonly entityScope?: string;
+  readonly subtarget?: string;
+  readonly source?: "browser" | "city";
+}
+
+interface ZuPostExtensionTargetRunState {
+  readonly id: string;
+  readonly channel: string;
+  readonly handle?: string;
+  readonly state: string;
+  readonly draftUrl?: string;
+  readonly publishedUrl?: string;
+  readonly error?: string;
+}
+
+interface ZuPostExtensionRunSummary {
+  readonly runId: string;
+  readonly draftId?: string;
+  readonly title: string;
+  readonly noteKey?: string;
+  readonly targets: readonly ZuPostExtensionTargetRunState[];
+}
+
+export interface ZuPostExtensionLiveState {
+  readonly version?: string;
+  readonly workspaceMode?: boolean;
+  readonly channels: readonly ZuPostExtensionChannel[];
+  readonly runs: readonly ZuPostExtensionRunSummary[];
+}
+
+const EMPTY_EXTENSION_STATE: ZuPostExtensionLiveState = {
+  channels: [],
+  runs: [],
+};
+
+let latestExtensionState: ZuPostExtensionLiveState = EMPTY_EXTENSION_STATE;
+let cachedExtensionSnapshot: ZuPostExtensionLiveState = EMPTY_EXTENSION_STATE;
+let cachedWorkspaceMode = false;
+const extensionStateListeners = new Set<() => void>();
+
+function readWorkspaceMode(): boolean {
+  return typeof document !== "undefined" && document.documentElement?.dataset?.zupostWorkspace === "post";
+}
+
+function asRecord(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return Object.fromEntries(Object.entries(value));
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+export function parseZuPostExtensionState(raw: unknown): ZuPostExtensionLiveState | undefined {
+  const root = asRecord(raw);
+  if (!root) return undefined;
+  const body = asRecord(root.payload) ?? root;
+  const version = nonEmptyString(body.version);
+  const workspaceMode = typeof body.workspaceMode === "boolean" ? body.workspaceMode : undefined;
+  const channels: ZuPostExtensionChannel[] = [];
+  if (Array.isArray(body.channels)) {
+    for (const item of body.channels) {
+      const rec = asRecord(item);
+      if (!rec) continue;
+      const id = nonEmptyString(rec.id);
+      const channel = nonEmptyString(rec.channel);
+      const handle = nonEmptyString(rec.handle);
+      if (!id || !channel || !handle) continue;
+      const label = nonEmptyString(rec.label);
+      const entityScope = nonEmptyString(rec.entityScope);
+      const subtarget = nonEmptyString(rec.subtarget);
+      const source = rec.source === "browser" || rec.source === "city" ? rec.source : undefined;
+      channels.push({
+        id,
+        channel,
+        handle,
+        ...(label ? { label } : {}),
+        ...(entityScope ? { entityScope } : {}),
+        ...(subtarget ? { subtarget } : {}),
+        ...(source ? { source } : {}),
+      });
+    }
+  }
+  const runs: ZuPostExtensionRunSummary[] = [];
+  if (Array.isArray(body.runs)) {
+    for (const item of body.runs) {
+      const rec = asRecord(item);
+      if (!rec) continue;
+      const runId = nonEmptyString(rec.runId);
+      if (!runId) continue;
+      const draftId = nonEmptyString(rec.draftId);
+      const noteKey = nonEmptyString(rec.noteKey);
+      const title = typeof rec.title === "string" ? rec.title : "";
+      const targets: ZuPostExtensionTargetRunState[] = [];
+      if (Array.isArray(rec.targets)) {
+        for (const rawTarget of rec.targets) {
+          const tRec = asRecord(rawTarget);
+          if (!tRec) continue;
+          const id = nonEmptyString(tRec.id);
+          const channel = nonEmptyString(tRec.channel);
+          const state = nonEmptyString(tRec.state);
+          if (!id || !channel || !state) continue;
+          const handle = nonEmptyString(tRec.handle);
+          const draftUrl = nonEmptyString(tRec.draftUrl);
+          const publishedUrl = nonEmptyString(tRec.publishedUrl);
+          const error = nonEmptyString(tRec.error);
+          targets.push({
+            id,
+            channel,
+            state,
+            ...(handle ? { handle } : {}),
+            ...(draftUrl ? { draftUrl } : {}),
+            ...(publishedUrl ? { publishedUrl } : {}),
+            ...(error ? { error } : {}),
+          });
+        }
+      }
+      runs.push({
+        runId,
+        title,
+        targets,
+        ...(draftId ? { draftId } : {}),
+        ...(noteKey ? { noteKey } : {}),
+      });
+    }
+  }
+  return {
+    ...(version ? { version } : {}),
+    ...(workspaceMode !== undefined ? { workspaceMode } : {}),
+    channels,
+    runs,
+  };
+}
+
+function readExtensionStateSnapshot(): ZuPostExtensionLiveState {
+  const workspaceMode = Boolean(latestExtensionState.workspaceMode) || readWorkspaceMode();
+  if (workspaceMode !== cachedWorkspaceMode) {
+    cachedWorkspaceMode = workspaceMode;
+    cachedExtensionSnapshot = {
+      ...latestExtensionState,
+      ...(workspaceMode ? { workspaceMode: true } : latestExtensionState.workspaceMode === false ? { workspaceMode: false } : {}),
+    };
+  }
+  return cachedExtensionSnapshot;
+}
+
+function applyExtensionState(raw: unknown): void {
+  const parsed = parseZuPostExtensionState(raw);
+  if (!parsed) return;
+  latestExtensionState = parsed;
+  const workspaceMode = Boolean(parsed.workspaceMode) || readWorkspaceMode();
+  cachedWorkspaceMode = workspaceMode;
+  cachedExtensionSnapshot = {
+    ...parsed,
+    ...(workspaceMode ? { workspaceMode: true } : parsed.workspaceMode === false ? { workspaceMode: false } : {}),
+  };
+  for (const listener of extensionStateListeners) listener();
+}
+
+export function useZuPostExtensionState(): ZuPostExtensionLiveState {
+  const [state, setState] = useState<ZuPostExtensionLiveState>(() => readExtensionStateSnapshot());
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return undefined;
+    const sync = (): void => setState(readExtensionStateSnapshot());
+    sync();
+    extensionStateListeners.add(sync);
+    const onMessage = (event: MessageEvent): void => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== "object" || msg.channel !== BRIDGE_CHANNEL || msg.direction !== "from-extension") return;
+      if (msg.type === "ZUPOST_EXTENSION_STATE") applyExtensionState(msg);
+    };
+    const pullIfWorkspace = (): void => {
+      sync();
+      if (readWorkspaceMode() && typeof window.postMessage === "function") {
+        window.postMessage(
+          {
+            channel: BRIDGE_CHANNEL,
+            direction: "from-city",
+            type: "ZUPOST_REQUEST_EXTENSION_STATE",
+          },
+          window.location.origin,
+        );
+      }
+    };
+    window.addEventListener("message", onMessage);
+    window.addEventListener("zupost:ready", pullIfWorkspace);
+    const root = document.documentElement;
+    const observer = typeof MutationObserver !== "undefined" && root ? new MutationObserver(pullIfWorkspace) : undefined;
+    observer?.observe(root, { attributes: true, attributeFilter: ["data-zupost-workspace"] });
+    pullIfWorkspace();
+    return () => {
+      extensionStateListeners.delete(sync);
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("zupost:ready", pullIfWorkspace);
+      observer?.disconnect();
+    };
+  }, []);
+
+  return state;
+}
+
 export function hasZuPostEditions(): boolean {
   return typeof document !== "undefined" && document.documentElement?.dataset.zupostEditions === "1";
+}
+
+export function openZuPostSidePanel(opts?: { readonly draftId?: string; readonly eventId?: string }): boolean {
+  if (typeof window === "undefined" || typeof window.postMessage !== "function") return false;
+  window.postMessage(
+    {
+      channel: BRIDGE_CHANNEL,
+      direction: "from-city",
+      type: "ZUPOST_OPEN_SIDEPANEL",
+      ...(opts?.draftId ? { draftId: opts.draftId } : {}),
+      ...(opts?.eventId ? { eventId: opts.eventId } : {}),
+    },
+    window.location.origin,
+  );
+  return true;
+}
+
+export function queueDraftsInZuPost(
+  drafts: readonly PostDraft[],
+  allDrafts: readonly PostDraft[] = [],
+  extra?: { readonly autoQueue?: boolean; readonly eventId?: string },
+): boolean {
+  if (typeof window === "undefined" || typeof window.postMessage !== "function" || drafts.length === 0) return false;
+  const byId = availableDrafts([...allDrafts, ...drafts]);
+  const mapped = drafts.map((draft) => mapDraftForZuPost(draft, byId));
+  window.postMessage(
+    {
+      channel: BRIDGE_CHANNEL,
+      direction: "from-city",
+      type: "ZUPOST_QUEUE_BATCH",
+      draftIds: mapped.map((d) => d.id),
+      drafts: mapped,
+      autoQueue: extra?.autoQueue ?? true,
+      ...(extra?.eventId ? { eventId: extra.eventId } : {}),
+    },
+    window.location.origin,
+  );
+  return true;
 }
 
 function wireTargets(targets: readonly DraftTarget[]) {
@@ -1376,9 +1622,16 @@ export function buildZuPostCityPayload(
       };
     });
 
-  const defaultEntity =
+  const hasAccounts = (entity: Readonly<Record<string, unknown>>): boolean =>
+    typeof entity.id === "string" && schedulableAccounts.some((acc) => acc.entityIds.includes(entity.id as string));
+  const cityDefault =
     entitiesList.find((e) => e.kind === "city" && String(e.name).toLowerCase().includes("zuchiangmai")) ??
-    entitiesList.find((e) => e.kind === "city") ??
+    entitiesList.find((e) => e.kind === "city");
+  const defaultEntity =
+    (cityDefault && hasAccounts(cityDefault) ? cityDefault : undefined) ??
+    entitiesList.find((e) => e.kind === "city" && hasAccounts(e)) ??
+    entitiesList.find((e) => hasAccounts(e)) ??
+    cityDefault ??
     entitiesList[0];
 
   const eventMap = new Map<string, CityEventSummary>();
@@ -1536,6 +1789,10 @@ export function attachZuPostBridge(
     if (event.source !== window || event.origin !== window.location.origin) return;
     const msg = event.data;
     if (!msg || typeof msg !== "object" || msg.channel !== BRIDGE_CHANNEL || msg.direction !== "from-extension") {
+      return;
+    }
+    if (msg.type === "ZUPOST_EXTENSION_STATE") {
+      applyExtensionState(msg);
       return;
     }
     if (msg.type === "ZUPOST_REQUEST_CITY_STATE") {

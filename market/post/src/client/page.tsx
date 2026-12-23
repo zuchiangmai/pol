@@ -9,7 +9,7 @@ import {
   resolveCityDid,
   resolvedCreators,
 } from "@pol/app-kit";
-import { type InternalRoute, withFrom } from "@pol/contract/routes";
+import { type InternalRoute, isSafeInternalRoute, withFrom } from "@pol/contract/routes";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { CreatorEditor } from "@pol/ui-kit/creator-editor";
@@ -113,10 +113,17 @@ import {
 import { renderInlineRichReact, renderRichParagraphOrListReact } from "./article-doc.ts";
 import { type ArticleEditorHandle, SubstackArticleEditor } from "./article-editor.tsx";
 import { ArticleSideArchive } from "./article-reference.tsx";
-import type { ArticlePreviews, ContentEntry } from "./content.ts";
+import { type ArticlePreviews, type ContentEntry, resolveMediaTileAttachment } from "./content.ts";
 import { ContentHome, type Shelf } from "./content-home.tsx";
 import { EditionSheet, languageName } from "./edition-sheet.tsx";
-import { hasZuPostEditions, openDraftInZuPost, useZuPostExtension } from "./zupost-bridge.ts";
+import {
+  hasZuPostEditions,
+  openDraftInZuPost,
+  openZuPostSidePanel,
+  queueDraftsInZuPost,
+  useZuPostExtension,
+  useZuPostExtensionState,
+} from "./zupost-bridge.ts";
 import "./post.css";
 import { copyImageSourceToClipboard, copyRichClipboard, copyText, downloadTextFile } from "./cards.ts";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
@@ -596,6 +603,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const shelf = module === "content" || module === "calendar" || module === "history";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [originPage, setOriginPage] = useState<Shelf>("content");
+  const [returnExternal, setReturnExternal] = useState(false);
   const [openNote, setOpenNote] = useState<{ key: string; by: string }>();
   const [entityPopOpen, setEntityPopOpen] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
@@ -689,6 +697,8 @@ export function PostPage(props: PostPageProps): ReactNode {
   const isArticle = activeDraft?.format === "article" || isRecap;
   const autoCredit = Boolean(snap.materialPrefs?.autoCredit);
   const hasZuPost = useZuPostExtension();
+  const extensionState = useZuPostExtensionState();
+  const hasBrowserChannels = hasZuPost && extensionState.channels.length > 0;
   useEffect(() => {
     if (hasZuPost && installOpen) {
       setInstallOpen(false);
@@ -700,6 +710,14 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (!activeDraft || !hasZuPost || audioDraft) return;
     const multiple = activeDraft.targets.length > 1 || editionCandidates(activeDraft, snap.drafts).length > 1;
     if (module === "edit" && isArticle) {
+      if (!reviewAccounts.length && hasBrowserChannels) {
+        queueDraftsInZuPost([activeDraft], snap.drafts, {
+          autoQueue: true,
+          ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
+        });
+        toast(t("Queued {n} in ZuPost.", { n: 1 }));
+        return;
+      }
       if (
         !hasZuPostEditions() &&
         !multiple &&
@@ -719,6 +737,14 @@ export function PostPage(props: PostPageProps): ReactNode {
         return;
       }
       setEditionSheet(selectionKey);
+      return;
+    }
+    if (!reviewAccounts.length && !activeEntityAccounts.some((a) => !a.broken) && hasBrowserChannels) {
+      queueDraftsInZuPost([activeDraft], snap.drafts, {
+        autoQueue: true,
+        ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
+      });
+      toast(t("Queued {n} in ZuPost.", { n: 1 }));
       return;
     }
     if (multiple && !hasZuPostEditions()) {
@@ -791,6 +817,10 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   }, [activeDraft, isRecap, selectedProofTab, uiActions]);
 
+  const rawBackFrom = backTo("/");
+  const backFrom: InternalRoute = rawBackFrom !== "/" && isSafeInternalRoute(rawBackFrom) ? rawBackFrom : "/";
+  const goBack = (): void => (backFrom === "/" || !props.up ? go(backFrom) : props.up(backFrom));
+
   useEffect(() => {
     if (sentKey && sentBy) {
       const key = JSON.stringify([move, sentBy, sentKey]);
@@ -810,12 +840,10 @@ export function PostPage(props: PostPageProps): ReactNode {
       uiActions.setMobilePane("write");
       uiActions.setSelectedId(wanted);
       setOriginPage("content");
+      setReturnExternal(backFrom !== "/");
       uiActions.setModule(recapEdition(requested).edition ? "write" : "edit");
     }
-  }, [snap.drafts, snap.posted, uiActions, recapTarget, move, searchParams, sentBy, sentKey]);
-
-  const backFrom = backTo("/");
-  const goBack = (): void => (backFrom === "/" || !props.up ? go(backFrom) : props.up(backFrom));
+  }, [snap.drafts, snap.posted, uiActions, recapTarget, move, searchParams, sentBy, sentKey, backFrom]);
 
   useEffect(() => {
     if (!signInNotice) return;
@@ -867,6 +895,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           : await createDraftFromRefs(parsed.refs, parsed.event);
       uiActions.setSelectedId(id);
       setOriginPage("content");
+      setReturnExternal(backFrom !== "/");
       uiActions.setModule("edit");
       go(home, { replace: true });
     };
@@ -1881,6 +1910,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const pending = saveState?.key === selectionKey ? saveState : undefined;
   const chooseDraft = (id: string) => {
     if (shelf) setOriginPage(module);
+    setReturnExternal(false);
     setDetailsOpen(false);
     setArticleDistributeOpen(false);
     setArticleSidebarOpen(false);
@@ -1890,50 +1920,163 @@ export function PostPage(props: PostPageProps): ReactNode {
     uiActions.setMobilePane("write");
     uiActions.setModule("edit");
   };
-  const openShelfItem = async (entry: ContentEntry) => {
-    if (entry.draft) {
-      chooseDraft(entry.draft.id);
-      return;
-    }
-    if (closed || !entry.source) return;
+  const materializeEntryDraft = async (entry: ContentEntry): Promise<PostDraft | undefined> => {
+    if (entry.draft) return entry.draft;
+    if (closed || !entry.source) return undefined;
     const source = entry.source;
+    const targets = scopeTargets(scope, views, snap.platforms);
+    const event = materialEvent(source);
+    const now = snap.now || Date.now();
     if (entry.kind === "article" || entry.kind === "recap") {
       if (!createDraftFromDeck) throw new Error(t("Couldn’t open this item."));
-      const targets = scopeTargets(scope, views, snap.platforms);
       const id = await createDraftFromDeck({
         itemId: source.id,
         format: "article",
         ...(entry.lang !== "und" ? { preferredLang: entry.lang, exactLang: true } : {}),
         ...(targets ? { targets } : {}),
       });
-      chooseDraft(id);
-      return;
+      return {
+        id,
+        workKind: entry.kind,
+        format: "article",
+        ...(entry.lang !== "und" ? { lang: entry.lang, editionSource: source.ref } : {}),
+        title: entry.title,
+        lead: entry.excerpt,
+        blocks: entry.excerpt ? [{ id: newKey(now, "bp"), kind: "paragraph", text: entry.excerpt }] : [],
+        segments: [],
+        targets: targets ?? [],
+        channel: "",
+        insDark: false,
+        insTheme: "paper",
+        insCover: true,
+        insFrame: "matte",
+        xNumbered: false,
+        caption: "",
+        tag: "",
+        pinned: false,
+        updatedAt: now,
+        ...(event ? { event } : {}),
+        from: [source.ref],
+      };
     }
     if (entry.kind === "video" || entry.kind === "podcast") {
       if (!source.cid || !source.mime?.startsWith(entry.kind === "video" ? "video/" : "audio/"))
         throw new Error(t("Couldn’t open this item."));
-      const event = materialEvent(source);
-      chooseDraft(
-        await createDraft(
-          source.title,
-          undefined,
-          scopeTargets(scope, views, snap.platforms),
-          { from: [source.ref], ...(event ? { event } : {}) },
-          {
-            cid: source.cid,
-            mime: source.mime,
-            fromRef: source.ref,
-            origin: source.source === "private" ? "pod" : "archive",
-            ...(source.posterCid ? { posterCid: source.posterCid } : {}),
-            ...(source.posterMime ? { posterMime: source.posterMime } : {}),
-            ...(source.durationMs ? { durationMs: source.durationMs } : {}),
-          },
-          "short",
-        ),
-      );
+      const media: MediaAttachment = {
+        cid: source.cid,
+        mime: source.mime,
+        fromRef: source.ref,
+        origin: source.source === "private" ? "pod" : "archive",
+        ...(source.posterCid ? { posterCid: source.posterCid } : {}),
+        ...(source.posterMime ? { posterMime: source.posterMime } : {}),
+        ...(source.durationMs ? { durationMs: source.durationMs } : {}),
+      };
+      const id = await createDraft(source.title, undefined, targets, { from: [source.ref], ...(event ? { event } : {}) }, media, "short");
+      return {
+        id,
+        format: "short",
+        title: entry.title,
+        segments: [{ id: newKey(now, "seg"), text: source.title, media: [media] }],
+        targets: targets ?? [],
+        channel: "",
+        insDark: false,
+        insTheme: "paper",
+        insCover: true,
+        insFrame: "matte",
+        xNumbered: false,
+        caption: "",
+        tag: "",
+        pinned: false,
+        updatedAt: now,
+        ...(event ? { event } : {}),
+        from: [source.ref],
+      };
+    }
+    const id = await createDraftFromRefs([source.ref], event);
+    return {
+      id,
+      format: "short",
+      title: entry.title,
+      segments: [{ id: newKey(now, "seg"), text: entry.title, media: [] }],
+      targets: targets ?? [],
+      channel: "",
+      insDark: false,
+      insTheme: "paper",
+      insCover: true,
+      insFrame: "matte",
+      xNumbered: false,
+      caption: "",
+      tag: "",
+      pinned: false,
+      updatedAt: now,
+      ...(event ? { event } : {}),
+      from: [source.ref],
+    };
+  };
+  const openShelfItem = async (entry: ContentEntry) => {
+    const draft = await materializeEntryDraft(entry);
+    if (draft) chooseDraft(draft.id);
+  };
+  const handleQueueBatch = async (entries: readonly ContentEntry[], opts?: { readonly eventId?: string }): Promise<void> => {
+    if (entries.length === 0) return;
+    if (!hasZuPost) {
+      openAccounts();
       return;
     }
-    chooseDraft(await createDraftFromRefs([source.ref], materialEvent(source)));
+    const resolved: PostDraft[] = [];
+    for (const entry of entries) {
+      const draft = await materializeEntryDraft(entry);
+      if (draft) resolved.push(draft);
+    }
+    if (resolved.length === 0) return;
+    queueDraftsInZuPost(resolved, [...snap.drafts, ...resolved], {
+      autoQueue: true,
+      ...(opts?.eventId ? { eventId: opts.eventId } : {}),
+    });
+    toast(t("Queued {n} in ZuPost.", { n: resolved.length }));
+  };
+  const handleComposeFromMedia = async (items: readonly MaterialItem[], format: "short" | "article"): Promise<void> => {
+    if (closed || items.length === 0) return;
+    const refs = [...new Set(items.map((m) => m.ref).filter(Boolean))];
+    const event = items.map((m) => materialEvent(m)).find(Boolean);
+    const attachments = items.map(resolveMediaTileAttachment).filter((m): m is MediaAttachment => Boolean(m));
+    const targets = scopeTargets(scope, views, snap.platforms) ?? [];
+    const relations: PostRelations = { from: refs, ...(event ? { event } : {}) };
+    const id = await createDraft("", undefined, targets, relations, attachments[0], format);
+    if (attachments.length > 1 || format === "article") {
+      const now = snap.now || Date.now();
+      const blocks: ArticleBlock[] =
+        format === "article"
+          ? attachments.map((media, idx) => ({
+              id: newKey(now + idx, "bi"),
+              kind: "image",
+              media,
+              ...(media.alt ? { caption: media.alt } : {}),
+              ...(idx === 0 ? { cover: true } : {}),
+            }))
+          : [];
+      const segments: ThreadSegment[] = format === "short" ? [{ id: newKey(now, "seg"), text: "", media: attachments.slice(0, 10) }] : [];
+      await saveDraft({
+        id,
+        format,
+        ...(format === "article" ? { title: "", lead: "", blocks } : {}),
+        segments,
+        targets,
+        channel: "",
+        insDark: false,
+        insTheme: "paper",
+        insCover: true,
+        insFrame: "matte",
+        xNumbered: false,
+        caption: "",
+        tag: "",
+        pinned: false,
+        updatedAt: now,
+        ...(event ? { event } : {}),
+        from: refs,
+      });
+    }
+    chooseDraft(id);
   };
   const plainBar = <PageBar title={appTitle} picture={null} back={{ label: backFrom === "/" ? t("Home") : t("Back"), go: goBack }} />;
   const cityBar =
@@ -1993,11 +2136,22 @@ export function PostPage(props: PostPageProps): ReactNode {
             onClick={() => {
               setUndoEntry(null);
               setEditionSheet(undefined);
+              if (returnExternal && backFrom !== "/") {
+                setReturnExternal(false);
+                goBack();
+                return;
+              }
               uiActions.setModule(originPage);
             }}
           >
             <ChevronLeft size={17} />
-            {originPage === "calendar" ? t("Calendar") : originPage === "history" ? t("Publishing History") : t("Content")}
+            {returnExternal && backFrom !== "/"
+              ? t("Back")
+              : originPage === "calendar"
+                ? t("Calendar")
+                : originPage === "history"
+                  ? t("Publishing History")
+                  : t("Content")}
           </button>
           <span aria-live="polite" className={snap.me === null ? "ps-session-status" : undefined}>
             {pending?.state === "pending"
@@ -2046,8 +2200,17 @@ export function PostPage(props: PostPageProps): ReactNode {
                   (isArticle ? !draftHasArticleContent(activeDraft) : !activeDraft.segments.some((s) => s.text.trim() || s.media.length))
                 }
                 onClick={() => {
-                  if (!hasZuPost || (isArticle ? !reviewAccounts.length : !activeEntityAccounts.some((a) => !a.broken))) {
+                  const hasPolReview = isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken);
+                  if (!hasZuPost || (!hasPolReview && !hasBrowserChannels)) {
                     openAccounts();
+                    return;
+                  }
+                  if (!hasPolReview && hasBrowserChannels && activeDraft) {
+                    queueDraftsInZuPost([activeDraft], snap.drafts, {
+                      autoQueue: true,
+                      ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
+                    });
+                    toast(t("Queued {n} in ZuPost.", { n: 1 }));
                     return;
                   }
                   if (!isArticle && !activeDraft?.targets.length) {
@@ -2062,7 +2225,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   ? t("Draft Only")
                   : !hasZuPost
                     ? t("Connect ZuPost")
-                    : (isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken))
+                    : (isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken)) || hasBrowserChannels
                       ? t("Prepare Drafts")
                       : t("Link Account")}
               </button>
@@ -3891,6 +4054,13 @@ export function PostPage(props: PostPageProps): ReactNode {
         closed={closed}
         installed={hasZuPost}
         linked={activeEntityAccounts.some((a) => !a.broken)}
+        platforms={snap.platforms}
+        extensionState={extensionState}
+        onOpenZuPost={() => {
+          if (!openZuPostSidePanel()) openAccounts();
+        }}
+        onQueueBatch={handleQueueBatch}
+        onComposeFromMedia={handleComposeFromMedia}
         settings={openAccounts}
         studio={() => uiActions.setModule("write")}
         plans={() => uiActions.setModule("schedule")}
