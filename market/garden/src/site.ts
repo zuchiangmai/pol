@@ -398,6 +398,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   let studio: StudioDraft = defaultStudioDraft({ now: ctx.clock.now() });
   let studioKept = false;
   let studioMediaUrls: Readonly<Record<string, string>> = {};
+  let uploadedStaticSnapshot: { readonly rev: number; readonly listed: Readonly<Record<string, FileRef>> } | undefined;
   const studioPast: { readonly patches: Patch[]; readonly inversePatches: Patch[] }[] = [];
   let studioFuture: { readonly patches: Patch[]; readonly inversePatches: Patch[] }[] = [];
   let lastStudioKey = "";
@@ -1505,6 +1506,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
     try {
       const p = personOf(me());
+      const passthroughListed = uploadedStaticSnapshot?.rev === studio.rev ? uploadedStaticSnapshot.listed : undefined;
       const baked = bakeStudio();
       const allFiles: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
       const htmlPages: { readonly entryDir: string; readonly html: string }[] = [];
@@ -1513,6 +1515,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       for (const f of baked.files) {
         const path = normalizeSitePath(f.path);
         if (!path) continue;
+        if (passthroughListed && Object.hasOwn(passthroughListed, path)) continue;
         totalBytes += f.bytes.byteLength;
         allFiles.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
         if (/\.html?$/i.test(path)) {
@@ -1526,8 +1529,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       if (room && room.used + totalBytes > room.quota) {
         throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
       }
-      const publicMedia = await publicStudioMedia(studio, htmlPages, (cid) => files.read(cid));
-      const listed: Record<string, FileRef> = { ...publicMedia };
+      const publicMedia = passthroughListed ? {} : await publicStudioMedia(studio, htmlPages, (cid) => files.read(cid));
+      const listed: Record<string, FileRef> = { ...publicMedia, ...(passthroughListed ?? {}) };
       for (const f of allFiles) {
         const keptRef = remember(await files.keep(f.bytes, f.mime));
         listed[f.path] = keptRef;
@@ -1640,9 +1643,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const studioDraft = async (includeFiles: boolean, seat?: string) => {
-    const target = seat?.trim() ?? "";
+    const rawTarget = seat?.trim() ?? "";
+    if (rawTarget !== "") await waitForLocalRead();
+    const target = rawTarget !== "" && !(await isOwnSeat(rawTarget)) ? rawTarget : "";
     if (target !== "") {
-      await waitForLocalRead();
       const cid = resolveSeatCid(target);
       const owner = seatDid(cid);
       const seatHandle = slice.getSnapshot().seats?.seat(cid)?.name ?? "";
@@ -1948,6 +1952,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const uploadSite = async (list: readonly SiteFile[], plot = ""): Promise<void> => {
     if (plot !== "") throw kitNotYet(NO_PLOTS);
+    await waitForLocalRead();
     if (handle() === "") throw new Error(NO_NAME);
     if (publishing) return;
     const { clean, totalBytes } = siteOf(list);
@@ -1970,12 +1975,82 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       } catch (err) {
         throw passOn(err);
       }
+      let homeHtml: string | undefined;
+      try {
+        homeHtml = studioSource(list).home;
+      } catch {
+        const homeRef = listed["/index.html"] ?? listed["index.html"];
+        const homeBytes = homeRef ? await files.read(homeRef.hash) : undefined;
+        if (homeBytes) homeHtml = new TextDecoder().decode(homeBytes);
+      }
+      if (homeHtml !== undefined) {
+        const nextMediaFiles: Record<string, FileRef> = { ...studioDependencies(studio) };
+        for (const [path, ref] of Object.entries(listed)) {
+          if (path === "/index.html" || path === "index.html") continue;
+          nextMediaFiles[path] = ref;
+        }
+        studioMediaUrls = Object.fromEntries(
+          Object.entries(studioMediaUrls).filter(([path]) => nextMediaFiles[path]?.hash === studio.mediaFiles[path]?.hash),
+        );
+        const latestCard = cardBody();
+        const nextRev = studio.rev + 1;
+        studio = {
+          ...studio,
+          profile: {
+            ...studio.profile,
+            ...(latestCard.name.trim() !== "" ? { name: latestCard.name.trim() } : {}),
+            ...(latestCard.bio.trim() !== "" ? { tagline: latestCard.bio.trim() } : {}),
+          },
+          styleId: "imported",
+          styleLabel: "自定义上传网页",
+          externalHtml: homeHtml,
+          textOverrides: {},
+          mediaFiles: nextMediaFiles,
+          articles: studio.articles.filter(
+            (art) => !isLegacyBakedStudioArticle(art) || Object.hasOwn(listed, `/${articleBaseSlug(art)}/index.html`),
+          ),
+          rev: nextRev,
+          pubRev: nextRev,
+        };
+        studioKept = true;
+        uploadedStaticSnapshot = { rev: nextRev, listed };
+        await persistStudio();
+      }
       fresh = true;
       await load();
     } finally {
       publishing = false;
       say();
     }
+  };
+
+  const isOwnSeat = async (raw: string): Promise<boolean> => {
+    const selfDid = me();
+    if (!selfDid) return false;
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    const stripped = (
+      trimmed.startsWith("did:seat:")
+        ? trimmed.slice("did:seat:".length)
+        : trimmed.startsWith("visa:")
+          ? trimmed.slice("visa:".length)
+          : trimmed
+    )
+      .replace(/^@+/, "")
+      .trim();
+    if (!stripped) return false;
+    if (stripped === selfDid) return true;
+    const lower = stripped.toLowerCase();
+    const ownHandle = (handle() || handleOfOwner(selfDid)).trim().replace(/^@+/, "").toLowerCase();
+    if (ownHandle !== "" && lower === ownHandle) return true;
+    if ((await credits.owner(lower)) === selfDid) return true;
+    const byCid = slice.getSnapshot().seats?.seat(stripped);
+    if (byCid?.name) {
+      const seatName = byCid.name.toLowerCase();
+      if (ownHandle !== "" && seatName === ownHandle) return true;
+      if ((await credits.owner(seatName)) === selfDid) return true;
+    }
+    return false;
   };
 
   const resolveSeatCid = (raw: string): string => {
@@ -2096,8 +2171,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     },
     async setCard(input) {
       await waitForLocalRead();
-      if (input.seat !== undefined && input.seat.trim() !== "") {
-        return seatCard(input.seat, {
+      const targetSeat = input.seat?.trim() ?? "";
+      if (targetSeat !== "" && !(await isOwnSeat(targetSeat))) {
+        return seatCard(targetSeat, {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.bio !== undefined ? { bio: input.bio } : {}),
           ...(input.links !== undefined ? { links: input.links } : {}),
@@ -2117,6 +2193,16 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       }));
       await writing;
       const body = cardBody(input.name, input.bio);
+      studio = {
+        ...studio,
+        profile: {
+          ...studio.profile,
+          ...(input.name !== undefined ? { name: body.name } : body.name ? { name: body.name } : {}),
+          ...(input.bio !== undefined ? { tagline: body.bio } : {}),
+        },
+        ...(links !== undefined ? { links } : {}),
+      };
+      await persistStudio();
       if (body.name.trim() !== "") {
         await Cards.put(ctx.store, { key: "card", to: ctx.city.now().did, body });
         await load();
@@ -2128,6 +2214,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     unpublish: async (plot) => ({ unpublished: await unpublish(plot) }),
     reshow,
     showForm,
+    isOwnSeat,
     uploadSite,
     seatSite,
     async setStudioLinks(links) {

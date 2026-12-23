@@ -65,6 +65,7 @@ interface GardenCommandOps {
   unpublish(plot?: string): Promise<{ readonly unpublished: boolean }>;
   reshow(id: string): Promise<void>;
   showForm(kind: "garden" | "static"): Promise<void>;
+  isOwnSeat?(seat: string): boolean | Promise<boolean>;
   uploadSite(files: readonly SiteFile[], plot?: string): Promise<void>;
   seatSite(seat: string, files: readonly SiteFile[]): Promise<void>;
   setStudioLinks(links: readonly CardLink[]): Promise<number>;
@@ -851,10 +852,21 @@ export function gardenCommands(ops: GardenCommandOps) {
         forbidden: "Sign in first.",
       },
       run: (args) =>
-        withSignedIn("setCard", "Unlock an identity and provide a valid card name, then retry garden.setCard.", async () => ({
-          ok: true,
-          data: await ops.setCard(args),
-        })),
+        withSignedIn("setCard", "Unlock an identity and provide a valid card name, then retry garden.setCard.", async () => {
+          const rawSeat = args.seat?.trim() ?? "";
+          const ownSeat = rawSeat !== "" && ((await ops.isOwnSeat?.(rawSeat)) ?? false);
+          const nextArgs = ownSeat
+            ? {
+                ...(args.name !== undefined ? { name: args.name } : {}),
+                ...(args.bio !== undefined ? { bio: args.bio } : {}),
+                ...(args.links !== undefined ? { links: args.links } : {}),
+              }
+            : args;
+          return {
+            ok: true,
+            data: await ops.setCard(nextArgs),
+          };
+        }),
     }),
     takeName: cmd({
       doc: "Claim a lowercase @handle for your personal garden.",
@@ -1208,6 +1220,13 @@ export function gardenCommands(ops: GardenCommandOps) {
                 },
               };
             }
+            const rawSeat = args.seat?.trim() ?? "";
+            const ownSeat = rawSeat !== "" && ((await ops.isOwnSeat?.(rawSeat)) ?? false);
+            const delegatedSeat = rawSeat !== "" && !ownSeat ? rawSeat : undefined;
+            if (delegatedSeat !== undefined) {
+              await ops.seatSite(delegatedSeat, list);
+              return { ok: true, data: { format: fmt, pageCount: 0, fileCount: list.length, skipped: [] as readonly string[] } };
+            }
             if (fmt === "studio") {
               const rev = await ops.importStudioFiles(list, args.expectedRev, args.expectedOwner);
               return {
@@ -1215,8 +1234,7 @@ export function gardenCommands(ops: GardenCommandOps) {
                 data: { format: "studio", rev, pageCount: 1, fileCount: list.length, skipped: [] as readonly string[] },
               };
             }
-            if (args.seat !== undefined && args.seat.trim() !== "") await ops.seatSite(args.seat.trim(), list);
-            else await ops.uploadSite(list, args.plot ?? "");
+            await ops.uploadSite(list, args.plot ?? "");
             return { ok: true, data: { format: fmt, pageCount: 0, fileCount: list.length, skipped: [] as readonly string[] } };
           }
           if (!args.bytes || args.bytes.byteLength === 0) {
