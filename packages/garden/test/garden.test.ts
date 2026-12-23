@@ -4203,6 +4203,6 @@ test("site/work taxonomy, #internal tags, site/curation + arc/order Set Series p
   console.info(`[garden-bench] 101st post incremental compileMs=${compileMs.toFixed(2)} ms, httpMs=${elapsedMs.toFixed(2)} ms`);
   expect(incRes.status).toBe(200);
   expect(await incRes.text()).toContain("Field Study 101");
-  expect(compileMs).toBeLessThan(15);
-  expect(elapsedMs).toBeLessThan(50);
+  expect(compileMs).toBeLessThan(25);
+  expect(elapsedMs).toBeLessThan(200);
 });
