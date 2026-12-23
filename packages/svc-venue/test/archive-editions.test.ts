@@ -466,6 +466,54 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     expect(titleOf("older", "de")).toBe("[de] Older article");
   });
 
+  test("translates a single line again when it came back in the wrong language, once until the next start", async () => {
+    const asked: string[] = [];
+    const times = (text: string) => asked.filter((t) => t === text).length;
+    const h = await setupHarness({
+      translateCalls: [],
+      strayText: (text, lang) => lang === "de" && (text === "Bad title" || (text === "Good title" && times(text) === 1)),
+      onTranslate: (segs, lang) => {
+        if (lang === "de") asked.push(...segs.map((seg) => seg.text));
+      },
+    });
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const titleOf = (work: string) =>
+      h.listCityRecords(DeckArticles.type).find((r) => r.body.work === work && r.body.lang === "de")?.body.title;
+    for (const [work, title] of [
+      ["good", "Good title"],
+      ["bad", "Bad title"],
+    ] as const) {
+      const paragraphs = ["one", "two", "three"].map((n, t) => ({ t, text: `${work} paragraph ${n}` }));
+      const bytes = utf8(
+        JSON.stringify({ lang: "en", title, lead: `${work} lead`, sections: [{ slide: 1, t: 0, title: `${work} section`, paragraphs }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      await h.deliver(h.coordinator, DeckArticles.type, `${work}:en`, {
+        kind: "recap",
+        work,
+        title,
+        lang: "en",
+        file: blob.cid.toString(),
+        size: bytes.byteLength,
+        blob: blob.ref,
+      });
+      await blob.upload();
+    }
+    for (const key of ["first", "second", "third"]) {
+      await h.deliver(h.coordinator, Marks.type, `${h.cityDid}~${key}`, { to: "open" });
+      await settle();
+    }
+    expect(titleOf("good")).toBe("[de] Good title");
+    expect(titleOf("bad")).toBe("模型把原文照抄了回来");
+    expect(times("Good title")).toBe(2);
+    expect(times("Bad title")).toBe(2);
+    expect(times("good paragraph one")).toBe(1);
+  });
+
   test("translates waiting articles before waiting captions in the same pass", async () => {
     let modelDown = true;
     const texts: string[] = [];
