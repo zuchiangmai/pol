@@ -221,7 +221,9 @@ test("converts browser File objects including .srt/.vtt transcripts, .m4a audio,
   expect(m4aRes.ok).toBe(true);
   if (m4aRes.ok) {
     expect(m4aRes.attachment.mime).toBe("audio/mp4");
-    expect(typeof m4aRes.attachment.base64).toBe("string");
+    expect(m4aRes.attachment.base64).toBeUndefined();
+    expect(m4aRes.attachment.cid).toMatch(/^b[a-z2-7]+$/);
+    expect(m4aRes.attachment.size).toBe(8);
   }
 
   const pptxBytes = new Uint8Array(2 * 1024 * 1024);

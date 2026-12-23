@@ -90,7 +90,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
-import { personalChat, shortTextsEnabled, taskProject } from "./turn-context.ts";
+import { isRetiredGroupRoundClientId, personalChat, shortTextsEnabled, taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
@@ -866,6 +866,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           checkDelegation(ctx, jobId);
           if (
             liveJob.dispatch?.kind === "evidence" ||
+            isRetiredGroupRoundClientId(liveJob.clientId) ||
             !canAccessJob(opts.city, asker, liveJob.owner, isCoordinator) ||
             (liveJob.bot !== undefined && !isPersonalBotOwner(opts.city, asker, liveJob.owner, canUsePersonal)) ||
             (ctx.holder?.trim() ?? "") !== (liveJob.holder ?? "") ||
@@ -889,6 +890,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (
           legacy &&
           legacy.job.dispatch?.kind !== "evidence" &&
+          !isRetiredGroupRoundClientId(legacy.job.clientId) &&
           canAccessJob(opts.city, asker, legacy.job.owner, isCoordinator) &&
           (legacy.job.bot === undefined || isPersonalBotOwner(opts.city, asker, legacy.job.owner, canUsePersonal)) &&
           (ctx.holder?.trim() ?? "") === (legacy.job.holder ?? "") &&

@@ -1,6 +1,5 @@
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { GroupChat } from "../group-chat.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
 import {
   cyclePaletteIndex,
@@ -23,7 +22,6 @@ interface CommandPaletteProps {
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
   readonly activeBot: DemosBot;
-  readonly activeRoomId?: string;
   readonly activeWorkRoomId?: string;
   readonly pinnedBots: readonly string[];
   readonly hiddenBots: readonly string[];
@@ -33,15 +31,12 @@ interface CommandPaletteProps {
   readonly botGroups: Readonly<Record<string, string>>;
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
-  readonly groups?: readonly GroupChat[];
   readonly workRooms?: readonly PaletteWorkRoomInput[];
-  readonly groupChatEnabled: boolean;
   readonly ownerDisplay?: string;
   readonly searchMessages?: DemosFace["search"];
   readonly locked: boolean;
   readonly onClose: () => void;
   readonly onSelectBot: (botId: string) => void;
-  readonly onSelectGroup: (roomId: string) => void;
   readonly onSelectWorkRoom?: (roomId: string) => void;
   readonly onSelectChatHit: (botId: string, turnKey: string, conversationId?: string) => void;
   readonly onAction: (actionId: PaletteActionId) => void;
@@ -57,23 +52,6 @@ function ActionIcon({ icon }: { readonly icon: PaletteActionIcon }): ReactNode {
       return (
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
           <path d="M10 4v12M4 10h12" />
-        </svg>
-      );
-    case "users":
-      return (
-        <svg
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.55"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="7.4" cy="6.8" r="2.5" />
-          <path d="M2.8 16c0-2.4 2.1-4.1 4.6-4.1S12 13.6 12 16" />
-          <path d="M13.3 9.2a2.2 2.2 0 1 0 0-4.4" />
-          <path d="M14.3 12.2c1.7.4 2.9 1.7 2.9 3.8" />
         </svg>
       );
     case "unread":
@@ -189,7 +167,6 @@ export function CommandPalette({
   bots,
   deletedBots,
   activeBot,
-  activeRoomId,
   activeWorkRoomId,
   pinnedBots,
   hiddenBots,
@@ -199,15 +176,12 @@ export function CommandPalette({
   botGroups,
   botStatuses,
   tasks,
-  groups,
   workRooms,
-  groupChatEnabled,
   ownerDisplay,
   searchMessages,
   locked,
   onClose,
   onSelectBot,
-  onSelectGroup,
   onSelectWorkRoom,
   onSelectChatHit,
   onAction,
@@ -275,7 +249,6 @@ export function CommandPalette({
         bots,
         deletedBots,
         activeBotId: activeBot.id,
-        ...(activeRoomId !== undefined ? { activeRoomId } : {}),
         ...(activeWorkRoomId !== undefined ? { activeWorkRoomId } : {}),
         pinnedBots,
         hiddenBots,
@@ -285,9 +258,7 @@ export function CommandPalette({
         botGroups,
         botStatuses,
         tasks,
-        ...(groups !== undefined ? { groups } : {}),
         ...(workRooms !== undefined ? { workRooms } : {}),
-        groupChatEnabled,
         ...(ownerDisplay !== undefined ? { ownerDisplay } : {}),
         chatHits,
         locked,
@@ -299,7 +270,6 @@ export function CommandPalette({
           sectionSettings: t("Settings"),
           sectionDeleted: t("Deleted Bots"),
           newBot: t("New Bot", { $ctx: "palette.action" }),
-          createGroupChat: t("Create Group Chat"),
           markAsUnread: t("Mark as Unread"),
           markAsRead: t("Mark as Read"),
           currentBot: t("Current Bot"),
@@ -320,7 +290,6 @@ export function CommandPalette({
       bots,
       deletedBots,
       activeBot.id,
-      activeRoomId,
       activeWorkRoomId,
       pinnedBots,
       hiddenBots,
@@ -330,9 +299,7 @@ export function CommandPalette({
       botGroups,
       botStatuses,
       tasks,
-      groups,
       workRooms,
-      groupChatEnabled,
       ownerDisplay,
       chatHits,
       locked,
@@ -354,10 +321,6 @@ export function CommandPalette({
       case "bot":
         onClose();
         onSelectBot(item.bot.id);
-        return;
-      case "group":
-        onClose();
-        onSelectGroup(item.room.id);
         return;
       case "work-room":
         onClose();
@@ -466,35 +429,6 @@ export function CommandPalette({
       );
     }
 
-    if (item.kind === "group") {
-      return (
-        <button
-          key={item.key}
-          id={optionId}
-          type="button"
-          role="option"
-          tabIndex={-1}
-          aria-selected={selected}
-          aria-current={item.isCurrent ? "true" : "false"}
-          data-active={selected || undefined}
-          data-palette-idx={flatIndex}
-          data-palette-group-id={item.room.id}
-          className="dm-palette-item"
-          onPointerMove={onPointerMove}
-          onClick={() => executeItem(item)}
-        >
-          <GroupAvatar memberBots={item.memberBots} ownerInitials={item.ownerInitials} />
-          <span className="dm-palette-title" dir="auto">
-            {item.title}
-          </span>
-          <span className="dm-palette-meta">
-            {item.room.status === "working" ? <span className="dm-palette-pill">{t("Working…")}</span> : null}
-            {item.shortcutIndex ? <kbd className="dm-palette-kbd">{formatModShortcut(apple, String(item.shortcutIndex))}</kbd> : null}
-          </span>
-        </button>
-      );
-    }
-
     if (item.kind === "work-room") {
       return (
         <button
@@ -516,11 +450,14 @@ export function CommandPalette({
           <span className="dm-palette-title" dir="auto">
             {item.title}
           </span>
-          {item.needsAttention ? (
+          {item.needsAttention || item.shortcutIndex ? (
             <span className="dm-palette-meta">
-              <span className="dm-palette-pill" data-tone="warn">
-                {t("Needs you")}
-              </span>
+              {item.needsAttention ? (
+                <span className="dm-palette-pill" data-tone="warn">
+                  {t("Needs you")}
+                </span>
+              ) : null}
+              {item.shortcutIndex ? <kbd className="dm-palette-kbd">{formatModShortcut(apple, String(item.shortcutIndex))}</kbd> : null}
             </span>
           ) : null}
         </button>

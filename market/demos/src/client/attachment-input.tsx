@@ -10,7 +10,6 @@ import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 const MAX_TEXT_FILE_BYTES = 180_000;
 const MAX_BINARY_FILE_BYTES = 24 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
-const SMALL_INLINE_FALLBACK_BYTES = 1_000_000;
 const MAX_STAGED_BLOB_ITEMS = 64;
 const TEXT_EXT = /\.(?:txt|md|markdown|srt|vtt|json|csv|tsv|yaml|yml|html|xml|log)$/i;
 const PREVIEWABLE_IMAGE_MIME = /^image\/(png|jpe?g|webp|gif|bmp|avif|apng)$/i;
@@ -196,39 +195,11 @@ export async function stageBrowserFileAttachment(
 
 export async function readBrowserFileAttachment(
   file: File,
-  options?: { readonly stageOnly?: boolean },
 ): Promise<
   | { readonly ok: true; readonly attachment: StagedDemosAttachment }
   | { readonly ok: false; readonly fileName: string; readonly invalidPresentation?: true }
 > {
-  if (options?.stageOnly === true || file.size > SMALL_INLINE_FALLBACK_BYTES) {
-    return stageBrowserFileAttachment(file);
-  }
-  const name = file.name.trim().slice(0, 200) || "attachment";
-  const format = presentationFile(file);
-  const mime = (format ? presentationMime(format) : inferAttachmentMime(file.name, file.type)).slice(0, 120);
-  if (format === "gslides") {
-    const url = file.size <= 64 * 1024 ? googleSlidesShortcut(new Uint8Array(await file.arrayBuffer())) : undefined;
-    if (!url) return { ok: false, fileName: file.name, invalidPresentation: true };
-    return { ok: true, attachment: { name, mime, text: JSON.stringify({ url }) } };
-  }
-  if (!format && isTextFile(file)) {
-    if (file.size > MAX_TEXT_FILE_BYTES) return { ok: false, fileName: file.name };
-    const text = await file.text();
-    return {
-      ok: true,
-      attachment: { name, mime, text: text.slice(0, MAX_TEXT_FILE_BYTES) },
-    };
-  }
-  if (!file.size || file.size > MAX_BINARY_FILE_BYTES) return { ok: false, fileName: file.name };
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if ((format === "key" || format === "ppt") && presentationBinary(bytes) !== format) {
-    return { ok: false, fileName: file.name, invalidPresentation: true };
-  }
-  return {
-    ok: true,
-    attachment: { name, mime, base64: bytesToBase64(bytes) },
-  };
+  return stageBrowserFileAttachment(file);
 }
 
 export async function prepareWireAttachments(items: readonly DemosAttachment[]): Promise<DemosAttachment[]> {

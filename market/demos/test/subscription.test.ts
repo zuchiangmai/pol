@@ -463,40 +463,6 @@ test.each(["account change", "role revocation"])("%s discards in-flight snapshot
   expect(active()).toBeUndefined();
 });
 
-test("group chat shares the push transport and cancels a stopped speaker before any late delegation", async () => {
-  const { model, device, stream, streams } = await setup();
-  const change = model.groupChat;
-  if (!change) throw new Error("Missing group chat");
-  const members = ["writer", "reader"];
-  for (const name of members) await model.commands.saveBot.run({ id: name, name });
-  const id = await change({ type: "save", title: "Authors", members });
-  if (!id) throw new Error("No group");
-  await change({ id, type: "send", text: "Read this" });
-  const first = await stream(0);
-  await first.next({ ...frame, bot: "writer", events: [user] });
-  await first.next({ ...frame, bot: "writer", state: "done", text: "Stale\nNEXT: reader", events: [{ ...reply, seq: 3 }] });
-  const resumed = await stream(1);
-  expect(first.closed).toBe(true);
-  expect(resumed.after).toBe(1);
-  const delegation = {
-    seq: 2,
-    at: 1,
-    kind: "delegation",
-    data: JSON.stringify({
-      peerAnswer: { index: 0, bot: "writer", name: "writer", result: "Review", status: "completed", next: "reader" },
-    }),
-  };
-  await resumed.next({ ...frame, bot: "writer", events: [delegation] });
-  expect(resumed.closed).toBe(false);
-  expect(model.sources.state.getSnapshot().groups?.[0]?.speaker).toBe("reader");
-  await change({ id, type: "stop" });
-  expect(resumed.closed).toBe(true);
-  await resumed.next({ ...frame, bot: "writer", state: "done", events: [{ ...delegation, seq: 3 }] });
-  expect(model.sources.state.getSnapshot().groups?.[0]?.messages.map((m) => m.text)).toEqual(["Read this", "Review"]);
-  expect(streams).toHaveLength(2);
-  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
-});
-
 test("identical messages share one live stream and reconnect from the last confirmation", async () => {
   const { device, model, active, stream, streams } = await setup();
   const inMemoryEvents = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === "1")?.events;
@@ -562,46 +528,4 @@ test("a completed conversation receives a late delegated answer off screen and r
   expect(saved()?.events).toHaveLength(3);
   expect(active()?.job).toBe("2");
   expect(device.calls.filter((c) => c.call === "get").map((c) => c.input.job)).toEqual(["1", "1"]);
-});
-
-test.each(["done", "stopped"] as const)("a reloaded six-reply round waits for the host's %s outcome", async (state) => {
-  const { model, device, stream } = await setup();
-  const change = model.groupChat;
-  if (!change) throw Error("Missing group chat");
-  const members = ["writer", "reader"];
-  for (const name of members) await model.commands.saveBot.run({ id: name, name });
-  const id = await change({ type: "save", title: "Authors", members });
-  if (!id) throw Error("Missing group");
-  const room = () => model.sources.state.getSnapshot().groups?.[0];
-  await change({ id, type: "send", text: "Discuss" });
-  const first = await stream(0);
-  const events = Array.from({ length: 6 }, (_, index) => {
-    const bot = index % 2 ? "reader" : "writer";
-    const next = bot === "writer" ? "reader" : "writer";
-    return {
-      seq: index + 1,
-      at: index + 1,
-      kind: "delegation",
-      data: JSON.stringify({
-        peerAnswer: { index, bot, name: bot, status: "completed", result: "Reply " + index, ...(index === 5 ? { limit: true } : { next }) },
-      }),
-    };
-  });
-  await first.next({ ...frame, bot: "writer", events });
-  expect(room()).toMatchObject({ status: "working", job: "1", round: { after: 6, index: 6, limit: true } });
-  device.as("did:zu:other", ["coordinator"]);
-  await device.settle();
-  expect(first.closed).toBe(true);
-  expect(room()).toBeUndefined();
-  device.as(owner, ["coordinator"]);
-  await device.settle();
-  const resumed = await stream(1);
-  expect(resumed.job).toBe("1");
-  expect(resumed.after).toBe(6);
-  await resumed.next({ ...frame, bot: "writer", state, events: [{ kind: state, at: 7, seq: 7, data: "{}" }] });
-  expect(room()?.status).toBe(state === "done" ? "limit" : "stopped");
-  expect(room()?.messages).toHaveLength(7);
-  expect(room()?.job).toBeUndefined();
-  expect(room()?.round).toBeUndefined();
-  expect(resumed.closed).toBe(true);
 });

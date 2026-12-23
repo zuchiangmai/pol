@@ -75,7 +75,6 @@ export interface DemosFace
   readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: DemosWorkFace;
-  readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];
   readonly retrySubmission?: (
     requestId: string,
@@ -173,7 +172,7 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   return app.charAt(0).toUpperCase() + app.slice(1);
 }
 
-export function formatGroupBotCount(count: number, t: DemosTranslator): string {
+export function formatBotCount(count: number, t: DemosTranslator): string {
   return count === 1 ? t("{count} Bot", { count }) : t("{count} Bots", { count });
 }
 

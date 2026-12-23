@@ -38,7 +38,7 @@ import { RecapWait } from "./recap-wait.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
-import { privateTurn, taskProject } from "./turn-context.ts";
+import { isRetiredGroupRoundClientId, taskProject } from "./turn-context.ts";
 
 export interface PendingApproval {
   readonly callId: string;
@@ -1762,10 +1762,10 @@ export class AgentStore {
         .filter(
           (job) =>
             job.dispatch?.kind !== "evidence" &&
+            !isRetiredGroupRoundClientId(job.clientId) &&
             job.owner === ownerDid &&
             (!cleanBot || job.bot === cleanBot) &&
-            (includeBots || !job.bot) &&
-            !job.clientId?.startsWith("dmr_"),
+            (includeBots || !job.bot),
         )
         .sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id))
         .slice(0, limit < 0 ? undefined : limit),
@@ -1951,7 +1951,6 @@ export class AgentStore {
       parent.holder ||
       parent.cap ||
       parent.owner !== parent.asker ||
-      !privateTurn(parent.clientId) ||
       !parent.plugins?.includes("archive") ||
       !parent.plugins.includes("post")
     )
@@ -1970,7 +1969,6 @@ export class AgentStore {
           !job.holder &&
           !job.cap &&
           job.profile === "writing" &&
-          privateTurn(job.clientId) &&
           taskProject(job.clientId).projectId === project,
       )
       .sort((a, b) => b.updatedAt - a.updatedAt);

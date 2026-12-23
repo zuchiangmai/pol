@@ -31,7 +31,6 @@ export const WORKSPACE_ROOT = "/workspace";
 export interface TeamWorkspaceScope {
   readonly scope: ComputerMode;
   readonly botId: string;
-  readonly confined?: boolean;
 }
 
 export interface SandboxExecutionEnvOptions {
@@ -113,9 +112,8 @@ function normalizeWorkspacePath(
     }
   }
   const resolved = candidate.startsWith("/") ? posix.normalize(candidate) : posix.resolve(base, candidate);
-  const root = teamScope?.confined ? defaultTeamCwd(teamScope) : WORKSPACE_ROOT;
-  if (resolved !== root && !resolved.startsWith(`${root}/`)) {
-    return err(new FileError("permission_denied", `Path escapes ${root}: ${rawPath}`, rawPath));
+  if (resolved !== WORKSPACE_ROOT && !resolved.startsWith(`${WORKSPACE_ROOT}/`)) {
+    return err(new FileError("permission_denied", `Path escapes ${WORKSPACE_ROOT}: ${rawPath}`, rawPath));
   }
   return ok({ virtualPath: resolved, relPath: relFromVirtual(resolved) });
 }
@@ -250,7 +248,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
 
     openBinaryReader: (rawPath, readerOpts, context) =>
       withReal(rawPath, async (real, norm) => {
-        if (options.teamScope?.confined || !readerOpts?.noFollow) {
+        if (!readerOpts?.noFollow) {
           const checked = await checkCanonicalInside(real, norm.virtualPath, context);
           if (!checked.ok) return checked;
         }
@@ -653,7 +651,6 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
           POL_WS: WORKSPACE_ROOT,
           POL_OP: op,
           POL_REL: relPath,
-          POL_ROOT: options.teamScope?.confined ? relFromVirtual(defaultTeamCwd(options.teamScope)) : ".",
           ...extraEnv,
         },
       });

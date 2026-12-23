@@ -208,7 +208,6 @@ export function DemosSettingsDialog({
   ownerDisplay,
   ownerHandle,
   cityName,
-  groupChatEnabled,
   locked,
   onChangeTab,
   onClose,
@@ -225,7 +224,6 @@ export function DemosSettingsDialog({
   readonly ownerDisplay: string;
   readonly ownerHandle?: string;
   readonly cityName: string;
-  readonly groupChatEnabled: boolean;
   readonly locked: boolean;
   readonly onChangeTab: (tab: DemosSettingsTab) => void;
   readonly onClose: () => void;
@@ -542,12 +540,6 @@ export function DemosSettingsDialog({
                     <span className="dm-work-title">{t("Routines")}</span>
                     <strong className="dm-settings-stat">{enabledRoutinesCount}</strong>
                   </div>
-                  {groupChatEnabled ? (
-                    <div className="dm-drawer-routine-row">
-                      <span className="dm-work-title">{t("Group Chats")}</span>
-                      <strong className="dm-settings-stat">{(snap.groups ?? []).length}</strong>
-                    </div>
-                  ) : null}
                 </div>
               </section>
 

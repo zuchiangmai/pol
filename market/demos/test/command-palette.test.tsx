@@ -14,7 +14,7 @@ import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
-async function setupDemos() {
+async function setupDemos(includeWorkRoom = false) {
   await applyLanguages(["en"]);
   const device = start(demos, {
     me: "did:zu:writer",
@@ -49,9 +49,37 @@ async function setupDemos() {
           primary: "pol",
           consent: false,
           coordinators: ["did:zu:writer"],
-          tasks: [],
-          rooms: [],
-          agents: [],
+          tasks: includeWorkRoom
+            ? [
+                {
+                  id: "task-apple",
+                  owner: "did:zu:writer",
+                  title: "Apple Account Team",
+                  roomId: "room-apple",
+                  summary: "Review appeal",
+                  status: "waiting_review",
+                  stage: "Check",
+                  agentId: "slides",
+                  href: "",
+                  charges: [],
+                  revision: 1,
+                  updatedAt: 1,
+                },
+              ]
+            : [],
+          rooms: includeWorkRoom
+            ? [
+                {
+                  id: "room-apple",
+                  owner: "did:zu:writer",
+                  taskId: "task-apple",
+                  bot: "apple-care",
+                  state: "waiting_review",
+                  messages: [{ author: "slides", role: "agent", text: "Apple Appeal ready?", at: 1 }],
+                },
+              ]
+            : [],
+          agents: includeWorkRoom ? [{ id: "slides", name: "Slides", status: "active" }] : [],
           editorial: [],
         },
       }),
@@ -84,19 +112,12 @@ function setSearchValue(input: HTMLInputElement, value: string): void {
 }
 
 test("Cmd+K opens the frameless Command Palette, renders GroupAvatar and 1..9 shortcuts, guards IME composition, and switches via Cmd+1..9", async () => {
-  const { model, device, box } = await setupDemos();
+  const { model, device, box } = await setupDemos(true);
   await model.commands.saveBot.run({ id: "ops", name: "Global Ops", icon: "stylus:amber" });
   await model.commands.saveBot.run({ id: "apple-care", name: "Apple Appeal", icon: "lampas:crimson" });
   await model.commands.configure.run({ bot: "pol", pinnedBots: ["pol"], botOrder: ["pol", "ops", "apple-care"] });
   await device.settle();
-
-  const roomId = await model.groupChat?.({
-    type: "save",
-    title: "Apple Account Team",
-    members: ["ops", "apple-care"],
-  });
-  expect(roomId).toBeTruthy();
-  await device.settle();
+  await vi.waitFor(() => expect(box.querySelector('[data-work-room-id="room-apple"]')).not.toBeNull());
 
   const cmdK = new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true });
   window.dispatchEvent(cmdK);
@@ -115,10 +136,10 @@ test("Cmd+K opens the frameless Command Palette, renders GroupAvatar and 1..9 sh
   expect(searchInput?.placeholder).toBe("Search bots, chats, settings…");
   expect(document.activeElement).toBe(searchInput);
 
-  const groupRow = palette.querySelector<HTMLButtonElement>(`[data-palette-group-id="${roomId}"]`);
+  const groupRow = palette.querySelector<HTMLButtonElement>('[data-palette-work-room-id="room-apple"]');
   expect(groupRow).not.toBeNull();
   expect(groupRow?.querySelector(".dm-group-avatar .dm-group-owner")?.textContent).toBe("WR");
-  expect(groupRow?.querySelectorAll(".dm-group-avatar .dm-group-member")).toHaveLength(2);
+  expect(groupRow?.querySelectorAll(".dm-group-avatar .dm-group-member")).toHaveLength(1);
   expect(groupRow?.querySelector(".dm-palette-kbd")?.textContent).toMatch(/4$/);
 
   searchInput?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
@@ -135,12 +156,12 @@ test("Cmd+K opens the frameless Command Palette, renders GroupAvatar and 1..9 sh
   const cmd4 = new KeyboardEvent("keydown", { key: "4", metaKey: true, bubbles: true, cancelable: true });
   window.dispatchEvent(cmd4);
   expect(cmd4.defaultPrevented).toBe(true);
-  await vi.waitFor(() => expect(box.querySelector(".dm-room")?.textContent).toContain("Apple Appeal"));
+  await vi.waitFor(() => expect(box.querySelector(".dm-work-stage")?.textContent).toContain("Apple Appeal ready?"));
 
   const cmd1 = new KeyboardEvent("keydown", { key: "1", metaKey: true, bubbles: true, cancelable: true });
   window.dispatchEvent(cmd1);
   expect(cmd1.defaultPrevented).toBe(true);
-  await vi.waitFor(() => expect(box.querySelector(".dm-room")).toBeNull());
+  await vi.waitFor(() => expect(box.querySelector(".dm-work-stage")).toBeNull());
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol"));
 });
 
@@ -238,7 +259,6 @@ test("actions, settings tabs, searchable Connect Apps with skills, and zh-Hans l
   expect(zhPalette.querySelector<HTMLInputElement>(".dm-palette-input")?.placeholder).toBe("搜索 Bot、聊天、设置…");
   expect(zhPalette.textContent).toContain("操作");
   expect(zhPalette.textContent).toContain("新建 Bot");
-  expect(zhPalette.textContent).toContain("创建群聊");
   expect(zhPalette.textContent).toContain("标为未读");
   expect(zhPalette.textContent).toContain("在应用和技能中搜索");
   expect(zhPalette.textContent).toContain("检查更新");

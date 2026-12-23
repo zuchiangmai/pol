@@ -1406,7 +1406,7 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
     }
   });
 
-  test.each(["project", "previous project", "group", "holder", "cap", "different bot", "different asker"])(
+  test.each(["project", "previous project", "holder", "cap", "different bot", "different asker"])(
     "personal Telegram ignores an unrelated %s session even with a stale route and home",
     async (kind) => {
       const h = await makeHarness();
@@ -1427,7 +1427,6 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
           ...(kind === "cap" ? { cap: "private" } : {}),
           ...(kind === "project" ? { clientId: "dmp_" + "a".repeat(24) + "_" + "b".repeat(64) } : {}),
           ...(kind === "previous project" ? { clientId: "personal-" + "c".repeat(64) + "-1-" + "a".repeat(24) } : {}),
-          ...(kind === "group" ? { clientId: "dmr_" + "a".repeat(24) + "_" + "b".repeat(24) + "_0" } : {}),
         });
         h.store.upsertBotHead({ city: h.CITY, owner: h.ALICE, bot: "muse", homeJobId: job.id, updatedAt: 2 });
         h.store.im.setJobRoute({ jobId: job.id, channelId: channel.channelId, chatId: "55501", updatedAt: 2 });

@@ -12,7 +12,7 @@ import { isPersonalBotOwner } from "./roles.ts";
 import type { BackgroundBotTrigger } from "./runner.ts";
 import type { AgentJobRow } from "./store.ts";
 import { checkPublication } from "./tools.ts";
-import { privateTurn, taskProject } from "./turn-context.ts";
+import { taskProject } from "./turn-context.ts";
 
 export function createDelivery(
   { store, city, storage, is: isFn }: Pick<AgentProviderOptions, "store" | "city" | "storage" | "is">,
@@ -72,7 +72,7 @@ export function createDelivery(
       if (postCkptJob.bot && postCkptJob.payer === city && postCkptJob.owner !== city && recap) {
         store.upsertBotHead({ city, owner: postCkptJob.owner, bot: postCkptJob.bot, unreadDelta: 1, updatedAt: at });
       }
-      if (postCkptJob.bot && !job.holder && !job.cap && privateTurn(job.clientId) && !taskProject(job.clientId).projectId && !recap) {
+      if (postCkptJob.bot && !job.holder && !job.cap && !taskProject(job.clientId).projectId && !recap) {
         const unreadInc = (bgTriggers ?? []).some((b) => b.incrementUnreadOnDone) ? 1 : 0;
         store.upsertBotHead({
           city,

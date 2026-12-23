@@ -582,14 +582,6 @@
   white-space: nowrap;
 }
 
-.dm-room-count {
-  flex: none;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ui-muted);
-  white-space: nowrap;
-}
-
 .dm-dock-iconbtn,
 .dm-roster-toggle,
 .dm-share-pill {
@@ -728,12 +720,6 @@
   height: 64px;
   margin: 12px auto 24px;
   display: flex;
-}
-
-.dm-room-working {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .dm-shimmer-text {

@@ -3,7 +3,7 @@ import { asObject } from "@pol/svc-kit";
 import { safeJobReason } from "./draft-evidence.ts";
 import { assignment, delegationStopped, peerReport } from "./peer-work.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
-import { privateTurn, taskProject } from "./turn-context.ts";
+import { taskProject } from "./turn-context.ts";
 
 export type Delegation = { job: string; seq: number };
 const prompt = "A delegated task has an update. Follow the owner's latest instructions in this conversation.";
@@ -67,8 +67,6 @@ function pair(store: AgentStore, child: AgentJobRow, parent: AgentJobRow, articl
     !child.holder &&
     !parent.cap &&
     !parent.holder &&
-    privateTurn(parent.clientId) &&
-    privateTurn(child.clientId) &&
     child.createdAt >= parent.createdAt &&
     taskProject(child.clientId).projectId === taskProject(parent.clientId).projectId &&
     !store.hasBackgroundOrigin(parent.id) &&

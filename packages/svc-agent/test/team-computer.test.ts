@@ -345,14 +345,11 @@ describe("Team Computer shared VM runtime", () => {
     }
   });
 
-  it("keeps every private context on one computer while confining group reads and separating city jobs", async () => {
+  it("keeps every private context on one computer while separating city jobs", async () => {
     const h = await createTeamHarness(makeTempDir(), (req) => {
       if (req.messages.at(-1)?.role === "tool")
         return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
-      const group = req.messages.at(-1)?.content.includes("Read private");
-      const tool = group
-        ? { name: "read", arguments: JSON.stringify({ path: "/workspace/bots/editor/note.txt" }) }
-        : { name: "write", arguments: JSON.stringify({ path: "note.txt", content: "private-user-entry" }) };
+      const tool = { name: "write", arguments: JSON.stringify({ path: "note.txt", content: "private-user-entry" }) };
       return { text: "", model: "pol-main", tokens: 10, cut: false, calls: [{ id: "test", type: "function", function: tool }] };
     });
     try {
@@ -373,20 +370,10 @@ describe("Team Computer shared VM runtime", () => {
         id: `dmp_${projectId}_${"b".repeat(64)}`,
         projectContext: JSON.stringify({ id: projectId, title: "Project", tasks: [] }),
       });
-      const group = await start({
-        ask: "Read private",
-        bot: "editor",
-        continueBot: false,
-        id: `dmr_${"1".repeat(24)}_${"2".repeat(24)}_0`,
-      });
-      const text = (await h.runner.get(ALICE, group)).job.text;
-      expect(text).toMatch(/escapes|permission|denied/i);
-      expect(text).not.toContain("private-user-entry");
       expect(h.vm.createdVms).toHaveLength(1);
       const ws = h.vm.vmDirs.get(h.vm.createdVms[0]!)!.workspace;
       for (const name of ["editor", `.task-${task}`, `.task-${project}`])
         expect(readFileSync(join(ws, "bots", name, "note.txt"), "utf8")).toBe("private-user-entry");
-      expect(existsSync(join(ws, "bots", `.task-${group}`))).toBe(true);
       const publicTask = await start({ ask: "Public", owner: CITY });
       expect(h.vm.createdVms).toHaveLength(2);
       expect(h.store.getComputer(teamComputerKey(CITY, CITY))).toBeUndefined();

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
@@ -34,7 +35,6 @@ import { UserText } from "../src/client/message-actions.tsx";
 import type { DemosFace } from "../src/client/shared.ts";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
-import { namedRecipients } from "../src/mention-bindings.ts";
 import type { DemosBot, DemosModel, DemosSnapshot } from "../src/model.ts";
 
 afterEach(() => {
@@ -151,19 +151,6 @@ function makeSnapshot(overrides: Partial<DemosSnapshot> = {}): DemosSnapshot {
         updatedAt: 1,
       },
     ],
-    groups: [
-      {
-        id: "grp-ops",
-        title: "Ops Desk",
-        members: [
-          { bot: "pol", since: 1 },
-          { bot: "editor", since: 1 },
-          { bot: "curator", since: 1 },
-        ],
-        messages: [],
-        status: "ready",
-      },
-    ],
     imChannels: [],
     plugins: [
       { app: "events", title: "Events", summary: "Calendar", commands: {} },
@@ -187,7 +174,7 @@ test("@all and @skill appear in chatMentions, filter in English and Chinese, ren
   const tEn = appWords("demos");
   const snap = makeSnapshot();
 
-  const mentionsEn = chatMentions(snap, tEn, true, false, undefined, SAMPLE_SKILLS);
+  const mentionsEn = chatMentions(snap, tEn, false, undefined, SAMPLE_SKILLS);
   expect(mentionsEn.find((m) => m.kind === "all")).toEqual({
     kind: "all",
     id: "all",
@@ -210,22 +197,8 @@ test("@all and @skill appear in chatMentions, filter in English and Chinese, ren
     },
   ]);
 
-  expect(
-    namedRecipients("Please @all review this, not user@all.org or `@all` or https://zuzalu.city/@all", [
-      { id: "pol", name: "Pol" },
-      { id: "editor", name: "Editor" },
-    ]),
-  ).toEqual(["pol", "editor"]);
-  expect(
-    namedRecipients("请＠all看一下今天日程", [
-      { id: "pol", name: "Pol" },
-      { id: "curator", name: "Curator" },
-    ]),
-  ).toEqual(["pol", "curator"]);
-
   const entities = buildMentionEntityMap({
     bots: snap.bots,
-    groups: snap.groups,
     routines: snap.routines,
     plugins: snap.plugins,
     skills: SAMPLE_SKILLS,
@@ -264,15 +237,10 @@ test("@all and @skill appear in chatMentions, filter in English and Chinese, ren
       role: "general" as const,
     },
   }));
-  const groupChat = vi.fn(async () => "grp-ops");
-  const openGroup = vi.fn();
-
   const renderComposer = (langTranslator = tEn) => {
     const uiState = { ...store.getSnapshot(), ...draftFor(store.getSnapshot(), owner) };
     return (
       <HomeComposer
-        groupChat={groupChat}
-        openGroup={openGroup}
         attachmentInput={{ takeFiles: vi.fn(), onPaste: vi.fn() }}
         skills={SAMPLE_SKILLS}
         rows={[]}
@@ -348,20 +316,83 @@ test("@all and @skill appear in chatMentions, filter in English and Chinese, ren
   ]);
   expect(box.querySelector('[data-mention="skill:fact-check"] .dm-mention-meta')?.textContent).toBe("技能");
 
-  type("@Ops Desk");
-  flushSync(() => box.querySelector<HTMLButtonElement>('[data-mention="group:grp-ops"]')?.click());
-  type("@Ops Desk @全部");
+  type("@全部");
   expect(box.querySelector('[data-mention="all:all"] .dm-mention-sub')?.textContent).toBe("全部 Bot");
   flushSync(() => box.querySelector<HTMLButtonElement>('[data-mention="all:all"]')?.click());
-  type("@Ops Desk @all Sync notes");
+  type("@all 同步纪要");
   flushSync(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
-  await vi.waitFor(() => expect(groupChat).toHaveBeenCalledTimes(1));
-  expect(groupChat).toHaveBeenCalledWith({
-    type: "send",
-    id: "grp-ops",
-    text: "@all Sync notes",
-    target: ["pol", "editor", "curator"],
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(2));
+  expect(dispatch).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      ask: "@all 同步纪要",
+      bot: "pol",
+      collaborators: ["editor", "curator"],
+    }),
+  );
+});
+
+test("persisted demos/connectors rows with legacy groups keys hydrate cleanly without error", async () => {
+  const cityDid = "did:zu:city";
+  const me = "did:zu:coord";
+  const legacyRows: readonly { key: string; value: ValueMap }[] = [
+    {
+      key: `groups.${hashCommandInput({ city: cityDid, owner: me })}`,
+      value: {
+        revision: "rev-legacy",
+        groups: [
+          {
+            id: "grp-legacy",
+            title: "Legacy Room",
+            members: [
+              { bot: "pol", since: 1 },
+              { bot: "editor", since: 1 },
+            ],
+            messages: [],
+            status: "ready",
+          },
+        ],
+      },
+    },
+    {
+      key: `roster.prefs.${hashCommandInput({ cityDid, me })}`,
+      value: {
+        main: "pol",
+        groups: { pol: "Ops" },
+      },
+    },
+    {
+      key: `prefs.${hashCommandInput({ cityDid, me })}`,
+      value: {
+        webEnabled: false,
+        groups: ["legacy-ignored"],
+      },
+    },
+  ];
+  const app: typeof demos = {
+    ...demos,
+    apply(ctx) {
+      demos.apply({
+        ...ctx,
+        data: {
+          ...ctx.data,
+          read: async (type) => (type === "demos/connectors" ? [...legacyRows] : ctx.data.read(type)),
+        },
+      });
+    },
+  };
+  const device = start(app, {
+    me,
+    city: cityDid,
+    roles: ["coordinator"],
   });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.status.run({});
+  const snap = model.sources.state.getSnapshot();
+  expect(snap.ready).toBe(true);
+  expect(snap.webEnabled).toBe(false);
+  expect(snap.activeBot.id).toBe("pol");
 });
 
 test("Backspace cleanly unwraps and removes @all, @skill, and multi-word mention capsules without leaving broken half-tokens", async () => {

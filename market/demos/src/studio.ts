@@ -67,7 +67,6 @@ import { deviceCards } from "./device-cards.ts";
 import { eventSource } from "./event-calendar.ts";
 import { asksAboutReceipt, latestEventReceipt, readEventReceipt } from "./event-receipt.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
-import { createGroups } from "./group-chat.ts";
 import { type CardBridge, interactionQueue } from "./interaction-loop.ts";
 import { createLearning } from "./learning.ts";
 import type { StudyProject } from "./learning-types.ts";
@@ -702,16 +701,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return listPlugins();
   };
 
-  const groupChats = createGroups(
-    ctx,
-    agentClient,
-    outbox,
-    subscriptions,
-    (): DemosSnapshot => state.getSnapshot(),
-    () => updateLocal({}),
-    () => disposed,
-    (scope) => rosterSync.sync(scope),
-  );
   const allTasks = () => visibleTasks(localState.getSnapshot(), state.getSnapshot().me);
   const learning = createLearning(
     ctx,
@@ -866,7 +855,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const loadedApprovalGrants = parseApprovalGrants(connectorRows.find((r) => r.key === approvalsKey(cityDid, me))?.value);
 
     rosterSync.load({ cityDid, me }, deviceBotRows);
-    groupChats.load(connectorRows, cityDid, me);
     learning.load(deviceBotRows, cityDid, me);
     const nextDeviceRemovals = new Set<string>();
     const shortTextBots = new Set<string>();
@@ -1158,7 +1146,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         waitingForWorkflow: !workflowStatus.ready,
         scope: "self",
         activeBot,
-        groups: groupChats.view(cityDid, me),
         ...(bots.includes(activeBot) ? { learning: study } : {}),
         bots,
         deletedBots,
@@ -1733,7 +1720,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     check: number,
     wake = false,
   ): Promise<void> => {
-    groupChats.resume();
     await reconcilePendingOutbox(agent, owner, cityDid, check);
     if (disposed || check !== agentCheck) return;
     if (wake) await syncImChannelsRef();
@@ -5032,7 +5018,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (renderer === open) renderer = undefined;
       };
     },
-    groupChat: groupChats.change,
     learning: learning.change,
     retrySubmission,
     dismissSubmission,

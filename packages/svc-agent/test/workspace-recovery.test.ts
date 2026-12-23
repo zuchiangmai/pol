@@ -357,19 +357,17 @@ test("only a new private job for the same Bot inherits its files through a chat-
   await h.runner.drain();
   h.faults.chatOnly = true;
   const exports = h.faults.exports;
-  for (const id of [`dmr_${"1".repeat(24)}_${"2".repeat(24)}_0`, `dmp_${"a".repeat(24)}_${"b".repeat(64)}`]) {
-    const context = { id: "a".repeat(24), title: "Project", tasks: [] };
-    const other = h.runner.start(asker, {
-      bot,
-      id,
-      continueBot: false,
-      ask: "Other scope",
-      ...(id.startsWith("dmp_") ? { projectContext: JSON.stringify(context) } : {}),
-    });
-    await h.runner.drain();
-    expect(h.store.workspaceVersion(other.job, 1)).toBeNull();
-    expect(h.store.getBotHead(city, asker, bot)?.latestCkptJobId).toBe(source.job);
-  }
+  const context = { id: "a".repeat(24), title: "Project", tasks: [] };
+  const other = h.runner.start(asker, {
+    bot,
+    id: `dmp_${"a".repeat(24)}_${"b".repeat(64)}`,
+    continueBot: false,
+    ask: "Other scope",
+    projectContext: JSON.stringify(context),
+  });
+  await h.runner.drain();
+  expect(h.store.workspaceVersion(other.job, 1)).toBeNull();
+  expect(h.store.getBotHead(city, asker, bot)?.latestCkptJobId).toBe(source.job);
   const { job } = h.runner.start(asker, { bot, continueBot: false, ask: "Chat" });
   await h.runner.drain();
   h.runner.say(asker, job, "Continue");

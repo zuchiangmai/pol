@@ -1,7 +1,6 @@
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch, projectDockSidebarBots } from "../bots.ts";
-import type { GroupChat } from "../group-chat.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
 import { deriveOwnerInitials } from "../palette-model.ts";
 import type { VisibleWorkRoom } from "../work.ts";
@@ -18,7 +17,6 @@ interface AgentRosterProps {
   readonly onResize: (width: number | undefined) => void;
   readonly onConnectApps: () => void;
   readonly activeBot: DemosBot;
-  readonly activeGroupId?: string | undefined;
   readonly activeWorkRoomId?: string | undefined;
   readonly bots: readonly DemosBot[];
   readonly locked: boolean;
@@ -30,8 +28,6 @@ interface AgentRosterProps {
   readonly botOrder: readonly string[];
   readonly mainBot?: string;
   readonly botGroups?: Readonly<Record<string, string>>;
-  readonly groups?: readonly GroupChat[] | undefined;
-  readonly groupChatEnabled?: boolean | undefined;
   readonly workRooms?: readonly VisibleWorkRoom[] | undefined;
   readonly ownerDisplay?: string | undefined;
   readonly currentDraft: string;
@@ -40,7 +36,6 @@ interface AgentRosterProps {
   readonly tasks: readonly DemosTaskSummary[];
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
-  readonly onSelectGroup?: ((groupId: string) => void) | undefined;
   readonly onSelectWorkRoom?: ((roomId: string) => void) | undefined;
   readonly onDuplicateBot: (bot: DemosBot) => void;
   readonly onCreateBot: (replaceSourceBotId?: string) => void;
@@ -398,7 +393,6 @@ export function AgentRosterDock({
   toolsInHeader,
   onConnectApps,
   activeBot,
-  activeGroupId,
   activeWorkRoomId,
   bots,
   locked,
@@ -410,8 +404,6 @@ export function AgentRosterDock({
   botOrder,
   mainBot,
   botGroups = {},
-  groups: personalGroups,
-  groupChatEnabled = false,
   workRooms,
   ownerDisplay,
   currentDraft,
@@ -420,7 +412,6 @@ export function AgentRosterDock({
   tasks,
   configure,
   onSelectBot,
-  onSelectGroup,
   onSelectWorkRoom,
   onDuplicateBot,
   onCreateBot,
@@ -518,7 +509,7 @@ export function AgentRosterDock({
   const renderDockButton = (bot: DemosBot): ReactNode => {
     const title = botTitleOf(bot, t);
     const tone = agentToneOf(bot);
-    const isCurrent = !activeGroupId && !activeWorkRoomId && activeBot.id === bot.id;
+    const isCurrent = !activeWorkRoomId && activeBot.id === bot.id;
     const isPinned = pinnedSet.has(bot.id);
     const isManualUnread = unreadSet.has(bot.id);
     const draft = draftTextForBot(bot.id);
@@ -770,7 +761,7 @@ export function AgentRosterDock({
                 </div>
               );
             })}
-            {(workRooms?.length ?? 0) > 0 || (groupChatEnabled && (personalGroups?.length ?? 0) > 0) ? (
+            {(workRooms?.length ?? 0) > 0 ? (
               <div className="dm-dock-section" data-dock-section="groups">
                 <button
                   type="button"
@@ -818,46 +809,6 @@ export function AgentRosterDock({
                       </button>
                     );
                   })}
-                  {groupChatEnabled
-                    ? (personalGroups ?? []).map((room) => {
-                        const memberBots = room.members
-                          .map((m) => bots.find((b) => b.scope === "self" && b.id === m.bot))
-                          .filter((b): b is DemosBot => b !== undefined);
-                        const memberNames = memberBots.map((b) => botTitleOf(b, t)).join(", ");
-                        const roomTitle = room.title.trim() || memberNames;
-                        const initials = deriveOwnerInitials(ownerDisplay, roomTitle);
-                        const lastMsg = room.messages.at(-1)?.text.replace(/\s+/g, " ").trim().slice(0, 120);
-                        return (
-                          <button
-                            key={`group:${room.id}`}
-                            type="button"
-                            className="dm-dock-tile"
-                            data-group-id={room.id}
-                            data-pinned="false"
-                            aria-current={activeGroupId === room.id ? "true" : "false"}
-                            aria-label={roomTitle}
-                            onClick={() => {
-                              setHovered(null);
-                              setContextMenu(null);
-                              onSelectGroup?.(room.id);
-                            }}
-                          >
-                            <span className="dm-dock-avatar">
-                              <GroupAvatar memberBots={memberBots} ownerInitials={initials} className="dm-dock-bot-svg" />
-                              {room.status === "working" ? <span className="dm-dock-dot" data-presence="active" /> : null}
-                            </span>
-                            <span className="dm-dock-label">
-                              <span dir="auto">{roomTitle}</span>
-                              {lastMsg ? (
-                                <span className="dm-dock-snippet" dir="auto">
-                                  {lastMsg}
-                                </span>
-                              ) : null}
-                            </span>
-                          </button>
-                        );
-                      })
-                    : null}
                 </div>
               </div>
             ) : null}

@@ -3444,40 +3444,6 @@ test("a project summary is scoped to the current owner request, outside Home, me
   ).rejects.toThrow();
 });
 
-test("group replies share neither a workspace nor a timeline with direct messages", async () => {
-  const { provider, runner, store, userTurns, toolCounts, systems } = await mount(workspace(), () => ({ text: "A group reply" }));
-  const owner = { asker, to: city };
-  const input = { bot: "writer", continueBot: false, ask: "Room only", id: "dmr_" + "1".repeat(24) + "_" + "2".repeat(24) + "_0" };
-  const scope = { city, owner: asker, bot: "writer", project: "" };
-  const marker = "I prefer a written agenda.";
-  store.saveMemory({ city, owner: asker, bot: scope.bot, topic: "Habits", text: marker, now: 1 });
-  store.saveMemory({ city, owner: asker, bot: scope.bot, kind: "article", origin: "owner", text: "Open with a question.", now: 1 });
-  const beforeGroup = runner.list(asker);
-  const { job } = await provider.call("start", input, owner);
-  await runner.drain();
-  if (typeof job !== "string") throw Error();
-  expect(store.getBotHead(city, asker, "writer")).toBeUndefined();
-  expect(runner.list(asker)).toEqual(beforeGroup);
-  expect(userTurns.flat().join(" ")).not.toContain(marker);
-  expect(systems.join(" ")).not.toContain("Open with a question.");
-  expect(await provider.call("start", input, owner)).toMatchObject({ job });
-  expect(toolCounts).toEqual([1]);
-  await expect(provider.call("start", { ...input, continueBot: true }, owner)).rejects.toThrow();
-  await expect(provider.call("start", { ...input, id: input.id + "1" }, { ...owner, holder: "pass", cap: "read" })).rejects.toThrow();
-  await expect(provider.call("say", { job, text: "Private" }, owner)).rejects.toThrow();
-  await expect(provider.call("get", { job }, { asker: other, to: city })).rejects.toThrow();
-  await provider.call("start", { bot: "writer", continueBot: true, ask: "Private question" }, owner);
-  await runner.drain();
-  expect(userTurns.at(-1)?.join(" ")).not.toContain("Room only");
-  expect(userTurns.at(-1)?.join(" ")).toContain(marker);
-  const before = store.getBotHead(city, asker, "writer");
-  await provider.call("start", { ...input, id: input.id.replace(/0$/, "1"), ask: "Another room" }, owner);
-  await runner.drain();
-  expect(userTurns.at(-1)?.join(" ")).not.toMatch(/Private question|Room only/);
-  expect(userTurns.at(-1)?.join(" ")).not.toContain(marker);
-  expect(store.getBotHead(city, asker, "writer")).toEqual(before);
-});
-
 test("drainForShutdown stops queued jobs from starting, waits for an active turn, and resolves on timeout", async () => {
   let enteredFirst!: () => void;
   const firstEntered = new Promise<void>((resolve) => {

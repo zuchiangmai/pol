@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hashCommandInput } from "@pol/app-kit";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
@@ -94,16 +93,6 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           }
           if (last?.content === "Brief: Read A" && requests[0]?.messages.at(-1)?.content === "Delegate incomplete")
             return { ...base, text: "Half of the evidence", cut: true };
-          if (last?.role === "user" && last.content.includes("Relay forever"))
-            return {
-              ...base,
-              text: JSON.stringify({ peerAnswer: { result: "Result", next: requests.length % 2 === 1 ? "reviewer" : "reader" } }),
-            };
-          if (last?.role === "user" && last.content.includes("Quote syntax")) return { ...base, text: "An example\nNEXT: reviewer" };
-          if (last?.role === "user" && last.content.includes("Invite outsider"))
-            return { ...base, text: JSON.stringify({ peerAnswer: { result: "No access", next: "outsider" } }) };
-          if (last?.role === "user" && last.content.includes("Invite self"))
-            return { ...base, text: JSON.stringify({ peerAnswer: { result: "My answer", next: "reader" } }) };
           if (last?.role === "user" && last.content.startsWith("Brief: "))
             return { ...base, text: last.content === "Brief: Read A" ? "Alpha" : "Beta" };
           if (last?.role === "tool" && last.content.includes('"queued":true')) return { ...base, text: "Sent." };
@@ -257,16 +246,12 @@ test("personal grants and revocation still apply without a computer", async () =
     await runner.drain();
     expect(await provider.call("get", { job }, ctx)).toMatchObject({ state: "done", text: "No saved style." });
   }
-  await provider.call("start", { bot, continueBot: false, ask: "Room only", id: `dmr_${"1".repeat(24)}_${"2".repeat(24)}_0` }, owner);
-  await runner.drain();
-  expect(requests.at(-1)?.tools ?? []).toEqual([]);
-  expect(JSON.stringify(requests)).not.toContain(note);
   await provider.call("routine-save", { bot, name: "Agenda", prompt: reminder, schedule: `once:${clock + 1}` }, owner);
   revoke();
   await expect(provider.call("start", { bot, ask: "Hello" }, owner)).rejects.toMatchObject({ word: "deny" });
   await expect(provider.call("memory-list", { bot }, owner)).rejects.toMatchObject({ word: "deny" });
   expect(await routines.tick(clock + 1)).toEqual([]);
-  expect(requests).toHaveLength(5);
+  expect(requests).toHaveLength(4);
   const task = await provider.call("start", { ask: "Independent resident question" }, owner);
   await runner.drain();
   expect(await provider.call("get", { job: String(task.job) }, owner)).toMatchObject({ state: "done", text: "Hello!" });
@@ -363,13 +348,11 @@ test("named Pi children return to the original assistant without inheriting tool
   expect(requests.slice(count).some((req) => req.messages.at(-1)?.content.startsWith("Brief: "))).toBe(false);
 });
 
-test("self, duplicate and group delegation cannot start a named session", async () => {
+test("self and duplicate delegation cannot start a named session", async () => {
   const { first, requests } = await setup();
-  const start = (collaborators: string, id?: string) =>
-    first.provider.call("start", { bot, ask: "Delegate named", collaborators, ...(id ? { id, continueBot: false } : {}) }, owner);
+  const start = (collaborators: string) => first.provider.call("start", { bot, ask: "Delegate named", collaborators }, owner);
   await expect(start(selected.replace('"reader"', '"writer"'))).rejects.toThrow();
   await expect(start(selected.replace('"reader"', '"reviewer"'))).rejects.toThrow();
-  await expect(start(selected, "dmr_" + "a".repeat(24) + "_" + "b".repeat(24) + "_0")).rejects.toThrow();
   expect(requests).toHaveLength(0);
 });
 
@@ -468,16 +451,13 @@ test("an explicit app selection is ephemeral, reaches only the owner’s model a
   expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain(marker);
 });
 
-test("selected app IDs cannot add grants or enter delegated, group or another owner's turns", async () => {
+test("selected app IDs cannot add grants or enter delegated or another owner's turns", async () => {
   const { first, requests } = await setup();
   const input = { bot, ask: "List", plugins: ["events"], selectedApps: ["events"] };
   for (const selectedApps of [["spaces"], ["events", "events"], ["events\n"], ["im:telegram"]]) {
     await expect(first.provider.call("start", { ...input, selectedApps }, owner)).rejects.toThrow();
   }
   await expect(first.provider.call("start", { ...input, plugins: [] }, owner)).rejects.toThrow();
-  await expect(
-    first.provider.call("start", { ...input, id: `dmr_${"a".repeat(24)}_${"b".repeat(24)}_0`, continueBot: false }, owner),
-  ).rejects.toThrow();
   await expect(first.provider.call("start", input, { ...owner, holder: other, cap: "pass" })).rejects.toThrow();
   expect(requests).toHaveLength(0);
   const job = String((await first.provider.call("start", input, owner)).job);
@@ -730,236 +710,6 @@ test("a failed reviewer cannot be verified as a completed review or hide the sur
   expect(notified).not.toContain("Raw provider diagnostic");
 });
 
-function round(targets: string[], request = "Check this") {
-  return {
-    id: "dmr_" + "1".repeat(24) + "_" + "2".repeat(24) + "_0",
-    bot: "reader",
-    owner: asker,
-    continueBot: false,
-    uses: ["blobs", "vision"],
-    plugins: [],
-    ask: JSON.stringify({
-      kind: "group",
-      title: "Review",
-      members: rosterBots.map(({ id, name, prompt }, i) => ({
-        id,
-        name,
-        profile: hashCommandInput({ instructions: prompt }),
-        since: i + 1,
-      })),
-      targets,
-      request,
-      history: [{ seq: 1, by: "human", text: "Before joining" }],
-      file: { seq: 1, name: "note.md", mime: "text/plain" },
-    }),
-    attachments: [{ name: "note.md", text: "Confined attachment", mime: "text/plain" }],
-    maxSteps: 6,
-  };
-}
-
-test("one group submission dispatches named peers on the host without sharing prior membership history", async () => {
-  const { first, requests, restart } = await setup();
-  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
-  const input = round(["reader", "reviewer"]);
-  const job = String((await first.provider.call("start", input, owner)).job);
-  await first.runner.drain();
-  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done" });
-  expect(requests).toHaveLength(2);
-  expect(JSON.stringify(requests[0]?.messages)).toContain("Before joining");
-  expect(JSON.stringify(requests[0]?.messages)).toContain("Confined attachment");
-  expect(JSON.stringify(requests[0]?.messages)).not.toContain("guest limits");
-  expect(JSON.stringify(requests[1]?.messages)).not.toMatch(/Before joining|Confined attachment|venue access/);
-  expect(JSON.stringify(requests[1]?.messages)).toContain("guest limits");
-  expect(JSON.stringify(requests[1]?.messages)).toContain("Beta");
-  expect(requests.every((r) => !r.tools?.length)).toBe(true);
-  await expect(first.provider.call("get", { job }, { asker: other, to: city })).rejects.toThrow();
-  const next = await restart();
-  expect((await next.provider.call("start", input, owner)).job).toBe(job);
-  await next.runner.drain();
-  expect(requests).toHaveLength(2);
-  expect(
-    next.store
-      .eventsAfter(job, 0)
-      .filter((e) => e.kind === "delegation")
-      .map((e) => JSON.parse(e.data).peerAnswer.bot),
-  ).toEqual(["reader", "reviewer"]);
-});
-
-test.each([
-  ["Quote syntax", "An example\nNEXT: reviewer"],
-  ["Invite outsider", "No access"],
-  ["Invite self", "My answer"],
-])("a group does not dispatch invalid invitations: %s", async (request, result) => {
-  const { first, requests } = await setup();
-  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
-  first.store.saveMemory({ city, owner: asker, bot: "reader", text: note, now: clock });
-  const job = String((await first.provider.call("start", round([], request), owner)).job);
-  await first.runner.drain();
-  expect(requests).toHaveLength(1);
-  expect(JSON.stringify(requests)).not.toContain(note);
-  expect(first.store.getJob(job)).toMatchObject({ state: "done", text: result });
-  const answers = first.store
-    .eventsAfter(job, 0)
-    .filter((e) => e.kind === "delegation")
-    .map((e) => JSON.parse(e.data).peerAnswer);
-  expect(answers).toMatchObject([{ bot: "reader", result }]);
-  expect(answers[0]).not.toHaveProperty("next");
-});
-
-test.each(["reviewer", "outsider"])("restoring a saved group invitation revalidates %s without rerunning the speaker", async (next) => {
-  const { first, requests, restart } = await setup();
-  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
-  const input = round(["reader", "reviewer"]);
-  const body = JSON.parse(input.ask);
-  delete body.file;
-  const { job } = first.store.createJob({
-    city,
-    asker,
-    bot: input.bot,
-    role: "general",
-    clientId: input.id,
-    ask: JSON.stringify(body),
-    slot: "assistant",
-    think: false,
-    maxSteps: 6,
-    now: clock,
-  });
-  first.store.appendEvent(
-    job.id,
-    "delegation",
-    { peerAnswer: { bot: "reader", name: "Reader", index: 0, status: "completed", result: "Already delivered", next } },
-    clock,
-  );
-  await first.store.persist();
-  const restored = await restart();
-  await restored.runner.drain();
-  const valid = next === "reviewer";
-  expect(requests).toHaveLength(valid ? 1 : 0);
-  if (valid) {
-    expect(restored.store.getJob(job.id)).toMatchObject({ state: "done", text: "Beta" });
-    expect(JSON.stringify(requests[0]?.messages)).toContain("Already delivered");
-    expect(JSON.stringify(requests[0]?.messages)).not.toMatch(/Before joining|venue access/);
-  } else {
-    expect(restored.store.getJob(job.id)?.state).not.toBe("done");
-  }
-});
-
-test("the host bounds an automatic group relay to six replies", async () => {
-  const { first, requests } = await setup();
-  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
-  const job = String((await first.provider.call("start", round([], "Relay forever"), owner)).job);
-  await first.runner.drain();
-  const results = first.store
-    .eventsAfter(job, 0)
-    .filter((e) => e.kind === "delegation")
-    .map((e) => JSON.parse(e.data).peerAnswer);
-  expect(requests).toHaveLength(6);
-  expect(first.store.getJob(job)).toMatchObject({ state: "done", stepsUsed: 6 });
-  expect(results.map((r) => r.bot)).toEqual(["reader", "reviewer", "reader", "reviewer", "reader", "reviewer"]);
-  expect(results.at(-1)).toMatchObject({ limit: true, result: "Result" });
-});
-
-test.each(["stop", "revoke", "remove"] as const)(
-  "a group %s prevents both a late reply and another assignment",
-  async (kind) => {
-    const gate = latch();
-    const entered = latch();
-    const { first, requests, revoke } = await setup(true, "upgrade", async () => {
-      entered.release();
-      await gate.wait;
-    });
-    try {
-      const scope = { city, owner: asker };
-      const prior = first.store.rosters.save(scope, "", rosterState());
-      const job = String((await first.provider.call("start", round(["reader", "reviewer"]), owner)).job);
-      await entered.wait;
-      if (kind === "revoke") revoke();
-      else if (kind === "remove") first.store.rosters.save(scope, prior.revision, rosterState(true));
-      else await first.provider.call("stop", { job }, owner);
-      gate.release();
-      await first.runner.drain();
-      expect(requests).toHaveLength(1);
-      expect(first.store.eventsAfter(job, 0).filter((e) => e.kind === "delegation")).toHaveLength(0);
-      expect(first.store.getJob(job)?.state).not.toBe("done");
-    } finally {
-      gate.release();
-    }
-  },
-  15000,
-);
-
-test("a scoped private mention stays out of the group and a group ignores an unselected handoff", async () => {
-  const { first, requests } = await setup();
-  const project = "f".repeat(24);
-  const projectContext = JSON.stringify({ id: project, title: "Private project", tasks: [] });
-  const input = round(["reader"], "Relay forever");
-  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
-  await expect(first.provider.call("start", { ...input, projectContext }, owner)).rejects.toThrow();
-  await expect(first.provider.call("start", { ...input, collaborators: selected }, owner)).rejects.toThrow();
-  await expect(first.provider.call("start", input, { ...owner, holder: other, cap: "pass" })).rejects.toThrow();
-  await expect(first.provider.call("start", { ...input, owner: other }, owner)).rejects.toThrow();
-  await first.provider.call(
-    "start",
-    {
-      id: "dmp_" + project + "_" + "a".repeat(64),
-      bot,
-      ask: "Private project instructions",
-      continueBot: false,
-      projectContext,
-      collaborators: selected,
-    },
-    owner,
-  );
-  await first.runner.drain();
-  const job = String((await first.provider.call("start", input, owner)).job);
-  await first.runner.drain();
-  expect(first.store.getJob(job)).toMatchObject({ state: "done", text: "Result" });
-  expect(requests).toHaveLength(2);
-  expect(JSON.stringify(requests.at(-1)?.messages)).not.toMatch(/Private project|guest limits/);
-});
-
-test("the group uses its single job step budget and sends an image only to members with access", async () => {
-  const { first, requests } = await setup();
-  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
-  const input = round(["reader", "reviewer"]);
-  const attachments = [
-    {
-      name: "image.png",
-      mime: "image/png",
-      base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAgMBApWlMIcAAAAASUVORK5CYII=",
-    },
-  ];
-  const ask = JSON.stringify({ ...JSON.parse(input.ask), file: { seq: 1, name: "image.png", mime: "image/png" } });
-  const job = String((await first.provider.call("start", { ...input, ask, attachments }, owner)).job);
-  await first.runner.drain();
-  expect(first.store.getJob(job)?.state).toBe("done");
-  expect(requests[0]?.messages.some((m) => m.images?.length)).toBe(true);
-  expect(requests[1]?.messages.some((m) => m.images?.length)).toBe(false);
-  const limited = String((await first.provider.call("start", { ...input, id: input.id.replace("1", "f"), maxSteps: 1 }, owner)).job);
-  await first.runner.drain();
-  expect(first.store.getJob(limited)?.state).not.toBe("done");
-  expect(requests).toHaveLength(3);
-});
-
-test.each(["missing", "removed", "changed"])(
-  "a %s group profile fails with private recovery instructions before model calls",
-  async (mode) => {
-    const { first, requests } = await setup();
-    if (mode !== "missing")
-      first.store.rosters.save(
-        { city, owner: asker },
-        "",
-        rosterState(mode === "removed").replace("Check only venue access.", "Confidential guidance."),
-      );
-    const job = String((await first.provider.call("start", round(["reader"]), owner)).job);
-    await first.runner.drain();
-    expect(requests).toHaveLength(0);
-    const response = await first.provider.call("get", { job }, owner);
-    expect(response).toMatchObject({ state: "failed", error: "Open each assistant, save its profile, then try the group again." });
-    expect(JSON.stringify(response)).not.toContain("Confidential guidance.");
-  },
-);
-
 test("a bot can load one manual skill on demand after restart", async () => {
   const { first, restart, requests } = await setup();
   const scope = { city, owner: asker, bot: "pol" };
@@ -986,4 +736,123 @@ test("a bot can load one manual skill on demand after restart", async () => {
   await next.runner.drain();
   expect(requests.at(-1)?.messages.at(-1)?.content).toContain("unavailable");
   expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("Cross-check the footer.");
+});
+
+test("reopening a v0.3.203 store hides retired dmr_ group-round rows from list, bots-status, bot-home, receipt, get, say, restore, and start", async () => {
+  const { first, restart, requests } = await setup();
+  const groupAsk = JSON.stringify({
+    kind: "group",
+    title: "Editorial",
+    members: [
+      { id: bot, name: "Writer", profile: "p1", since: 1 },
+      { id: "reviewer", name: "Reviewer", profile: "p2", since: 1 },
+    ],
+    targets: [bot],
+    history: [],
+    request: "Compare the two drafts",
+  });
+  const writerClientId = `dmr_${"1".repeat(24)}_${"2".repeat(24)}_0`;
+  const reviewerClientId = `dmr_${"3".repeat(24)}_${"4".repeat(24)}_0`;
+  const inflightClientId = `dmr_${"5".repeat(24)}_${"6".repeat(24)}_0`;
+
+  const { job: legacyWriter } = first.store.createJob({
+    city,
+    asker,
+    owner: asker,
+    bot,
+    clientId: writerClientId,
+    requestId: writerClientId,
+    ask: groupAsk,
+    slot: "main",
+    think: false,
+    now: clock,
+  });
+  first.store.recordClientRequest(city, asker, writerClientId, legacyWriter.clientDigest ?? "d1", legacyWriter.id, clock);
+  first.store.appendEvent(legacyWriter.id, "assistant", { text: "Group round reply" }, clock + 1);
+  first.store.finishJob(legacyWriter.id, { state: "done", steps: 1, tokens: 12, verified: true }, clock + 1, {
+    text: "Group round reply",
+    submittedEventSeq: 1,
+  });
+  first.store.saveReceipt({
+    city,
+    asker,
+    requestId: writerClientId,
+    operation: "start",
+    payloadHash: "legacy-hash",
+    jobId: legacyWriter.id,
+    eventSeq: 1,
+    response: { job: legacyWriter.id, state: "queued", bot, owner: asker, role: "general" },
+    createdAt: clock,
+  });
+
+  const { job: legacyReviewer } = first.store.createJob({
+    city,
+    asker,
+    owner: asker,
+    bot: "reviewer",
+    clientId: reviewerClientId,
+    requestId: reviewerClientId,
+    ask: groupAsk,
+    slot: "main",
+    think: false,
+    now: clock + 2,
+  });
+  first.store.finishJob(legacyReviewer.id, { state: "done", steps: 1, tokens: 10, verified: true }, clock + 3, {
+    text: "Reviewer group reply",
+    submittedEventSeq: 1,
+  });
+  first.store.upsertBotHead({
+    city,
+    owner: asker,
+    bot: "reviewer",
+    homeJobId: legacyReviewer.id,
+    updatedAt: clock + 3,
+  });
+
+  const { job: inflightGroup } = first.store.createJob({
+    city,
+    asker,
+    owner: asker,
+    bot,
+    clientId: inflightClientId,
+    requestId: inflightClientId,
+    ask: groupAsk,
+    slot: "main",
+    think: false,
+    now: clock + 4,
+  });
+  first.store.updateJob(inflightGroup.id, { state: "running", updatedAt: clock + 4 });
+
+  const next = await restart();
+  await next.runner.drain();
+  expect(requests).toHaveLength(0);
+  expect(next.store.getJob(inflightGroup.id)?.state).toBe("stopped");
+
+  expect(await next.provider.call("list", {}, owner)).toEqual({ jobs: [] });
+  expect(await next.provider.call("list", { bot }, owner)).toEqual({ jobs: [] });
+
+  const statuses = (await next.provider.call("bots-status", {}, owner)) as {
+    bots: Array<{ bot: string; job?: string; lastSummary?: string }>;
+  };
+  for (const entry of statuses.bots) {
+    expect(entry.job).toBeUndefined();
+    expect(entry.lastSummary).toBeUndefined();
+  }
+  expect((await next.provider.call("bot-home", { bot }, owner)).job).toBeUndefined();
+  expect((await next.provider.call("bot-home", { bot: "reviewer" }, owner)).job).toBeUndefined();
+  expect(await next.provider.call("receipt", { requestId: writerClientId }, owner)).toEqual({ found: false });
+
+  await expect(next.provider.call("get", { job: legacyWriter.id }, owner)).rejects.toThrow(/no agent job/i);
+  await expect(next.provider.call("say", { job: legacyWriter.id, text: "Continue" }, owner)).rejects.toThrow(/no agent job/i);
+  await expect(next.provider.call("restore", { job: legacyWriter.id, seq: 1 }, owner)).rejects.toThrow(/no agent job/i);
+  await expect(next.provider.call("checkpoints", { job: legacyWriter.id }, owner)).rejects.toThrow(/no agent job/i);
+  await expect(next.provider.call("stop", { job: legacyWriter.id }, owner)).rejects.toThrow(/no agent job/i);
+  await expect(next.provider.call("start", { bot, ask: "Fork", fromJob: legacyWriter.id }, owner)).rejects.toThrow(/no agent job/i);
+  await expect(next.provider.call("start", { bot, id: writerClientId, ask: "Replay" }, owner)).rejects.toThrow(/no agent job/i);
+
+  const fresh = await next.provider.call("start", { bot: "reviewer", continueBot: true, ask: "Direct hello" }, owner);
+  await next.runner.drain();
+  expect(fresh.job).not.toBe(legacyReviewer.id);
+  expect(await next.provider.call("bot-home", { bot: "reviewer" }, owner)).toMatchObject({ job: fresh.job, state: "done" });
+  expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain('"kind":"group"');
 });

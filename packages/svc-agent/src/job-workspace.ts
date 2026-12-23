@@ -2,7 +2,6 @@ import { posix } from "node:path";
 import { SvcFailure } from "@pol/svc-kit";
 import { teamBotWorkspaceDirectory } from "rakazo-computer";
 import type { HostAttachmentStore } from "./deck-audio.ts";
-import { groupTurn } from "./group-round.ts";
 import { WORKSPACE_ROOT } from "./pi-env.ts";
 import { inputTransfer, prepareRecapDeck, recapTransferTimeout, recapWorkspace } from "./recap-deck.ts";
 import { personalArticle } from "./recap-tracks.ts";
@@ -28,7 +27,7 @@ export function workspaceFor(store: AgentStore, city: string, job: AgentJobRow) 
     } as const;
   }
   const bot = job.bot?.trim().toLowerCase();
-  const separate = editorial || !bot || groupTurn(job.clientId) || Boolean(taskProject(job.clientId).projectId);
+  const separate = editorial || !bot || Boolean(taskProject(job.clientId).projectId);
   const botId = separate ? `.task-${job.id}` : bot;
   if (!separate && (!/^[a-z0-9_-][a-z0-9._-]*$/.test(botId) || botId.includes("..")))
     throw new SvcFailure("bad", "Invalid assistant workspace.");
@@ -43,7 +42,7 @@ export function workspaceFor(store: AgentStore, city: string, job: AgentJobRow) 
     isolatedRoot: editorial ? workspaceSubdir : undefined,
     toolPaths: editorial ? { recapDirectory: workspaceSubdir } : {},
     defaultCwd: editorial ? WORKSPACE_ROOT : posix.join(WORKSPACE_ROOT, workspaceSubdir),
-    teamScope: editorial ? undefined : { scope: "team" as const, botId, confined: groupTurn(job.clientId) },
+    teamScope: editorial ? undefined : { scope: "team" as const, botId },
   } as const;
 }
 

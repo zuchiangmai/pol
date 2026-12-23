@@ -39,8 +39,6 @@ import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type
 import { type ChatUiState, type DemosUiActions, draftOwner, outgoingDraft } from "./store.ts";
 
 interface HomeComposerProps {
-  readonly openGroup?: ((id: string) => void) | undefined;
-  readonly groupChat?: DemosFace["groupChat"];
   readonly runRoutine?: DemosFace["runRoutine"];
   readonly saveBot?: DemosFace["saveBot"] | undefined;
   readonly onTelegram?: ((text: string, bound?: boolean) => Promise<boolean | "busy">) | undefined;
@@ -74,8 +72,6 @@ interface HomeComposerProps {
 }
 
 export function HomeComposer({
-  groupChat,
-  openGroup,
   runRoutine,
   saveBot,
   onTelegram,
@@ -203,7 +199,7 @@ export function HomeComposer({
   const effectiveWebEnabled = snap.webEnabled;
   const mentionQueryActive = ui.draft.includes("@") || ui.draft.includes("＠");
   const installedSkills = useInstalledMentionSkills(snap, mentionQueryActive, skills);
-  const items = () => chatMentions(snap, t, Boolean(groupChat && openGroup), Boolean(onTelegram), shellApps, installedSkills);
+  const items = () => chatMentions(snap, t, Boolean(onTelegram), shellApps, installedSkills);
   const bindings = ui.bindings ?? [];
   const connections = useMentionConnections({
     snap,
@@ -233,7 +229,6 @@ export function HomeComposer({
     t,
     bindings,
     items: () => (ui.plusOpen || visaOpen ? [] : items()),
-    create: () => openGroup?.(""),
     change: (draft, links) => uiActions.setDraft(owner, draft, links),
   });
   const hasMessage = Boolean(ui.draft.trim() || ui.attachments.length);
@@ -352,7 +347,7 @@ export function HomeComposer({
     try {
       if (bindings.length) {
         const available = items();
-        const routes = bindings.filter((b) => b.kind === "group" || b.kind === "routine");
+        const routes = bindings.filter((b) => b.kind === "routine");
         const route = routes[0];
         const invalid = () => toast(t("Check the recipient and try again."), true);
         if (
@@ -390,6 +385,8 @@ export function HomeComposer({
           return invalid();
         if (route) {
           if (
+            hasAllMention ||
+            explicitBots.length ||
             selectedSkills.length ||
             quote ||
             event ||
@@ -402,25 +399,7 @@ export function HomeComposer({
           )
             return invalid();
           const body = withoutMention(ui.draft, route);
-          if (route.kind === "group" && groupChat && openGroup) {
-            const room = snap.groups?.find((g) => g.id === route.id);
-            const roomTargets = hasAllMention && room ? room.members.map((m) => m.bot) : explicitBots;
-            const target = roomTargets.length > 1 ? roomTargets : roomTargets[0];
-            if (!room || explicitBots.some((id) => !room.members.some((m) => m.bot === id)) || (body && room.status === "working"))
-              return invalid();
-            if (body) {
-              const ok = await groupChat({ type: "send", id: room.id, text: body, ...(target ? { target } : {}) }).catch(() => undefined);
-              if (!ok) {
-                if (stillHere()) invalid();
-                return;
-              }
-            }
-            const follow = stillHere() && field?.value === sentDraft.draft;
-            uiActions.markSent(owner, sentDraft);
-            if (follow) openGroup(room.id);
-            return;
-          }
-          if (route.kind !== "routine" || !runRoutine || body) return invalid();
+          if (!runRoutine || body) return invalid();
           const result = await runRoutine({ id: route.id, bot: botId });
           if (!result.ok || result.data.skipped) {
             if (!stillHere()) return;
