@@ -1,9 +1,12 @@
 # rakazo-context
 
-Cold tool-result recovery and completion token-limit helpers vendored from [elie222/rakazo](https://github.com/elie222/rakazo).
+Cold tool-result recovery, completion token-limit helpers, attachment/image bounds, run-error taxonomy, and background-helper prompt primitives vendored from [elie222/rakazo](https://github.com/elie222/rakazo).
 
-- Upstream commit: `elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407`
-- License: Apache-2.0 (`LICENSE`)
+- Upstream commits:
+  - `elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407` (`src/tool-result-recovery*.ts`, `src/runtime-limits.ts`)
+  - `elie222/rakazo@d4db656ac589f1cd03ea3c2bb4ed189f4f92517d` (`src/reply.ts`)
+  - `elie222/rakazo@668a5a5cdd628498d27878b846a4c967d825f9de` (`src/attachments.ts`, `src/errors.ts`, `src/helper-prompt.ts`)
+- License: Apache-2.0 (`LICENSE`; upstream `NOTICE` is omitted because it applies solely to the excluded `packages/core/src/agent-import/grok-bot.ts` module)
 
 ## Upstream Source Mapping & Modifications
 
@@ -15,13 +18,13 @@ Adapted for Pol's workspace TS configuration (`erasableSyntaxOnly`, `exactOption
 - `src/runtime-limits.ts`:
   From `packages/adapters/src/runtime/pi/pi-runtime-limits.ts` and `packages/adapters/src/models/endpoints/request-window.ts`.
   Kept `REASONING_MODEL_MAX_TOKENS` and `resolveCompletionMaxTokens` (with private 4,096-token default and 25% context-window output reserve).
-
-## Short texts
-
-The separate `rakazo-context/reply` export in `src/reply.ts` adapts
-[elie222/rakazo at d4db656a](https://github.com/elie222/rakazo/tree/d4db656ac589f1cd03ea3c2bb4ed189f4f92517d) under Apache-2.0 (see LICENSE).
-The guidance and steering come from `packages/adapters/src/runs/assembly/run-replies.prompt.ts`.
-The caller supplies page availability. The mode selector enumerates the supported triggers from
-`packages/core/src/runs/run-state.ts` and falls back to chat for unknown input.
-Interim text helpers from `packages/adapters/src/runs/lifecycle/user-progress.ts` use the existing
-local UTF-16 boundary function. Pol supplies the tool names and restricts eligibility to personal turns.
+- `src/reply.ts` (`rakazo-context/reply`):
+  From `packages/adapters/src/runs/assembly/run-replies.prompt.ts`, `packages/core/src/runs/run-state.ts`, and `packages/adapters/src/runs/lifecycle/user-progress.ts`.
+- `src/attachments.ts` (`rakazo-context/attachments`):
+  From `packages/contracts/src/threads/attachments.ts`, `packages/contracts/src/threads/message-blocks.ts`, `packages/core/src/messages/attachments.ts`, `packages/core/src/messages/attachments.prompt.ts`, `packages/adapters/src/media/image-mime-type.ts`, `packages/adapters/src/media/tool-result-image.ts`, `packages/adapters/src/runs/turn/run-turn-images.ts`, `packages/adapters/src/runs/turn/run-turn-images.prompt.ts`, and `packages/adapters/src/storage/thread-artifacts.prompt.ts` at `elie222/rakazo@668a5a5cdd628498d27878b846a4c967d825f9de`.
+  Replaced native `sharp` inside `prepareImageForModel` with an injected WASM/Photon-compatible `ModelImageProcessor` interface plus header-level `MAX_INPUT_PIXELS` validation so `rakazo-context` keeps zero runtime dependencies.
+- `src/errors.ts` (`rakazo-context/errors`):
+  From `packages/adapter-kit/src/model-errors.ts`, `packages/contracts/src/runs/runs.ts`, `packages/core/src/runs/run-error.ts`, `packages/core/src/runs/stuck-work.ts`, `packages/adapters/src/runtime/context/context-pruning.ts`, and `packages/adapters/src/runs/lifecycle/run-fail.ts` at `elie222/rakazo@668a5a5cdd628498d27878b846a4c967d825f9de`.
+  Extended status extraction to recognize Pol's `ProviderError.message` (`"<Provider>: <status|unreachable> <said>"`) and `providerFailure` formats, and added `KNOWN_NORMALIZED_RUN_SUMMARIES` / `isKnownNormalizedRunSummary` for safe user-facing summary verification.
+- `src/helper-prompt.ts` (`rakazo-context/helper-prompt`):
+  From `packages/contracts/src/text/prompt-data.ts` and `packages/adapters/src/tasks/background-helpers.prompt.ts` at `elie222/rakazo@668a5a5cdd628498d27878b846a4c967d825f9de`.

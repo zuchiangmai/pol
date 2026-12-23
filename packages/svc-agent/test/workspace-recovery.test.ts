@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { Storage } from "@pol/host";
@@ -12,7 +13,7 @@ import { DEFAULT_CHECKPOINT_KEEP_COUNT, LocalDiskCheckpointStore } from "../src/
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
-import { createPiVm } from "../src/testing.ts";
+import { createPiVm, packTarDirectory } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
@@ -652,9 +653,9 @@ test("in-process PiVm stages multi-chunk and long UTF-8 paths without spawning s
     expect(fastVm.shellCommands).toEqual([]);
 
     symlinkSync(root, join(fastDir, "escape"));
-    const escapingArchive = await fastSandbox.exportWorkspace?.("job-fast", 10_000);
+    const escapingArchive = new Uint8Array(zstdCompressSync(packTarDirectory(fastDir)));
+    await expect(fastSandbox.exportWorkspace?.("job-fast", 10_000)).rejects.toThrow(/escapes workspace/);
     rmSync(join(fastDir, "escape"), { force: true });
-    if (!escapingArchive) throw new Error("Expected escaping archive");
     await expect(fastSandbox.importWorkspace?.("job-fast", escapingArchive, 10_000)).rejects.toThrow();
     expect(readFileSync(join(fastDir, "notes/summary.md"), "utf8")).toBe("kept intact");
 

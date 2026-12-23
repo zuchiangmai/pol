@@ -2957,7 +2957,7 @@ test("an unpriced request stops before sending, and an explicitly cut response c
   expect(
     (await again.runner.get(asker, first.job)).events.some((event) => event.kind === "assistant" && event.data.includes("First part")),
   ).toBe(true);
-  expect(ai.history(asker).items).toHaveLength(1);
+  expect(ai.history(asker).items).toHaveLength(4);
 });
 
 test("a daily interruption during a paid tool loop does not claim the account was exhausted", async () => {
@@ -2979,7 +2979,7 @@ test("a daily interruption during a paid tool loop does not claim the account wa
   expect(h.prompts).toHaveLength(1);
 });
 
-test("repeating the same lookup and result stops before a fourth debit and a new request resets progress", async () => {
+test("repeating the same lookup and result stops after the similar-outcome limit and a new request resets progress", async () => {
   const root = workspace();
   const { quota, set, ai } = accounts(root);
   set(asker, 1000000);
@@ -3002,15 +3002,16 @@ test("repeating the same lookup and result stops before a fourth debit and a new
     undefined,
     quota,
   );
-  const { job } = h.runner.start(asker, { ...home, id: "first", ask: "Look up the archive", maxSteps: 6 });
+  const { job } = h.runner.start(asker, { ...home, id: "first", ask: "Look up the archive" });
   await h.runner.drain();
-  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stepsUsed: 3, stopReason: expect.stringMatching(/same result/i) });
-  expect(ai.history(asker).items).toHaveLength(3);
-  expect(ai.totals(asker).spent).toBe(12);
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stepsUsed: 25, stopReason: expect.stringMatching(/same result/i) });
+  expect(ai.history(asker).items).toHaveLength(25);
+  expect(ai.totals(asker).spent).toBe(100);
   h.runner.start(asker, { ...home, id: "resume", ask: "Continue" });
   await h.runner.drain();
   expect((await h.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Understood." });
-  expect(ai.history(asker).items).toHaveLength(4);
+  expect(ai.history(asker, { limit: 50 }).items).toHaveLength(26);
+  expect(ai.totals(asker).spent).toBe(104);
 });
 
 test.each(["把剩下的写完", "继续刚刚被中断的两篇稿件。保留时间码。", "Please finish the remaining sections."])(
@@ -3161,6 +3162,9 @@ test("resume keeps the partial delivery from this request, never a previous draf
     { text: "Earlier ready." },
     article("First", "A live workshop"),
     { text: "" },
+    { text: "" },
+    { text: "" },
+    { text: "" },
     article("Second", "A walk around the grounds"),
     { text: "Both ready." },
   ];
@@ -3173,9 +3177,9 @@ test("resume keeps the partial delivery from this request, never a previous draf
   const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
   h.runner.say(asker, job, `/resume ${seq}`);
   await h.runner.drain();
-  expect(h.prompts[4]).toContain("First");
-  expect(h.prompts[4]).toContain("Write two articles for review.");
-  expect(h.prompts[4]).not.toContain("Earlier");
+  expect(h.prompts[7]).toContain("First");
+  expect(h.prompts[7]).toContain("Write two articles for review.");
+  expect(h.prompts[7]).not.toContain("Earlier");
   expect(h.store.getJob(job)).toMatchObject({
     state: "done",
     deliverables: [{ title: "Earlier" }, { title: "First" }, { title: "Second" }],

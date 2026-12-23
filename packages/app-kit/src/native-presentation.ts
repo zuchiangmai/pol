@@ -17,8 +17,8 @@ import { unzipSync } from "fflate";
 import type { PresentationPage } from "./kinds/presentation.ts";
 
 const MAX_PAGES = 2_000;
-const MAX_INDEX_BYTES = 32 * 1024 * 1024;
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_INDEX_BYTES = 64 * 1024 * 1024;
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
 const invalid = (): never => {
   throw new Error("Export this presentation as PPTX or PDF.");
 };

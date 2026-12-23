@@ -1883,7 +1883,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       ask: "Summarize community energy notes",
       steps: 4,
       tokens: 640,
-      draftText: "Drafting section two with live metrics [1]...",
+      draftText: "Drafting section two with live metrics [1]...\n\nNext",
       plan: [],
       checkpoints: [{ seq: 3, label: "Fetched sources", createdAt: NOW + 30, bytes: 4096 }],
       deliverables: [

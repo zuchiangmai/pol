@@ -171,3 +171,59 @@ test("transcribeSoniox cleans up uploaded file and job across failure, timeout, 
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(deleted.splice(0)).toEqual(["/v1/transcriptions/job_1", "/v1/files/file_1"]);
 });
+
+test("silent recordings return empty results without error and Soniox accepts zero-duration subword timings", async () => {
+  const whisperSilent = await transcribeWhisper({
+    provider: "Groq",
+    model: "whisper-large-v3-turbo",
+    key: "gsk-key",
+    audio: WAV_HEAD,
+    mime: "audio/wav",
+    requireTiming: true,
+    fetcher: async () => Response.json({ text: "   ", segments: [] }),
+  });
+  expect(whisperSilent).toEqual({ text: "", tokens: [], segments: [] });
+
+  let sonioxReply: unknown = { tokens: [] };
+  const sonioxFetcher: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if ((init?.method ?? "GET") === "DELETE") return new Response(null, { status: 204 });
+    if (path === "/v1/files") return Response.json({ id: "f1" });
+    if (path === "/v1/transcriptions") return Response.json({ id: "j1" });
+    if (path === "/v1/transcriptions/j1") return Response.json({ status: "completed" });
+    return Response.json(sonioxReply);
+  };
+
+  const sonioxSilent = await transcribeSoniox({
+    model: SONIOX_ASYNC_MODEL,
+    key: "sx-key",
+    audio: WAV_HEAD,
+    mime: "audio/wav",
+    requireTiming: true,
+    fetcher: sonioxFetcher,
+  });
+  expect(sonioxSilent).toEqual({ text: "", tokens: [], segments: [] });
+
+  sonioxReply = {
+    tokens: [
+      { text: "发", start_ms: 500, end_ms: 500, speaker: "1" },
+      { text: "酵", start_ms: 500, end_ms: 680, speaker: "1" },
+    ],
+  };
+  const sonioxSubwords = await transcribeSoniox({
+    model: SONIOX_ASYNC_MODEL,
+    key: "sx-key",
+    audio: WAV_HEAD,
+    mime: "audio/wav",
+    requireTiming: true,
+    fetcher: sonioxFetcher,
+  });
+  expect(sonioxSubwords).toEqual({
+    text: "发酵",
+    tokens: [
+      { text: "发", start: 500, end: 500, speaker: "1" },
+      { text: "酵", start: 500, end: 680, speaker: "1" },
+    ],
+    segments: [],
+  });
+});

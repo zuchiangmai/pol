@@ -171,7 +171,7 @@ const EMPTY: Archive = {
   cards: false,
 };
 
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
 export { sentenceBatches } from "./editions.ts";
 
@@ -2008,7 +2008,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
         let hDim: number | undefined = fig.h && fig.h > 0 ? Math.round(fig.h) : undefined;
 
         if (fig.bytes && fig.bytes.byteLength > 0) {
-          if (fig.bytes.byteLength > 25 * 1024 * 1024) throw new Error("This file is over the 50 MB limit.");
+          if (fig.bytes.byteLength > 25 * 1024 * 1024) throw new Error("This file is over the 200 MB limit.");
           const probed = probeImageMeta(fig.bytes);
           mime = probed?.type ?? (fig.type?.startsWith("image/") ? fig.type : undefined);
           wDim = wDim ?? probed?.w;
@@ -2315,9 +2315,9 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       if (it.kind === "audio") {
         if (!fileOk(chanId)) throw new Error("Only images can be added here.");
         if (!it.bytes || it.bytes.byteLength === 0) throw new Error("Can’t read this file.");
-        if (it.bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
+        if (it.bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 200 MB limit.");
         const audioMime = normalizeAudioMime(it.type, it.name);
-        if (!audioMime) throw new Error("Audio file is invalid or exceeds the 50 MB limit.");
+        if (!audioMime) throw new Error("Audio file is invalid or exceeds the 200 MB limit.");
         const keptAudio = await files.keep(it.bytes, audioMime);
         const title = (it.title ?? "").trim().slice(0, 80) || (it.name ?? "").replace(/\.[^.]+$/, "").slice(0, 80) || "Recording";
         const durMs = it.dur !== undefined && Number.isFinite(it.dur) && it.dur > 0 ? Math.max(1000, Math.round(it.dur)) : 60_000;
@@ -2388,7 +2388,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
           type = it.kind === "video" ? normalizeVideoMime(it.type) : (it.type ?? "application/pdf");
         }
         if (!bytes || bytes.byteLength === 0) throw new Error("Can’t read this file.");
-        if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
+        if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 200 MB limit.");
         if (!type) throw new Error("Only images, videos, PDF and PPTX are supported.");
         const kept = await files.keep(bytes, type);
         const cover = it.kind === "file" || it.kind === "video" ? await keepPicture(it.picture).catch(() => undefined) : undefined;
@@ -2511,7 +2511,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       if (!canAdd(world, c, me())) throw new Error(NO.add);
       if (!fileOk(chanId)) throw new Error("Only images can be added here.");
       if (!deck.bytes || deck.bytes.byteLength === 0) throw new Error("Can’t read this file.");
-      if (deck.bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 50 MB limit.");
+      if (deck.bytes.byteLength > MAX_FILE_BYTES) throw new Error("This file is over the 200 MB limit.");
       const now = ctx.clock.now();
       const event = c.kind === "event" ? c.ref : undefined;
       const title = (deck.title || deck.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Replay";
@@ -2528,7 +2528,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       if (!takeRef && rawAudioParts.length > 0) {
         for (const p of rawAudioParts) {
           if (p.bytes.byteLength === 0 || p.bytes.byteLength > MAX_FILE_BYTES) {
-            throw new Error("Audio file is invalid or exceeds the 50 MB limit.");
+            throw new Error("Audio file is invalid or exceeds the 200 MB limit.");
           }
         }
         const firstMime = ((rawAudioParts[0]?.mime ?? "audio/mpeg").split(";")[0] ?? "audio/mpeg").trim().toLowerCase() || "audio/mpeg";
@@ -2848,7 +2848,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
         }
         const raw = value as { bytes?: unknown; type?: unknown; w?: unknown; h?: unknown } | null | undefined;
         if (!raw || !(raw.bytes instanceof Uint8Array) || raw.bytes.byteLength === 0) throw new Error("Can’t read this file.");
-        if (raw.bytes.byteLength > 2 * 1024 * 1024) throw new Error("This file is over the 50 MB limit.");
+        if (raw.bytes.byteLength > 2 * 1024 * 1024) throw new Error("This file is over the 200 MB limit.");
         const probed = probeImageMeta(raw.bytes);
         const rawType = typeof raw.type === "string" && raw.type.startsWith("image/") ? raw.type : undefined;
         const picType = probed?.type ?? rawType;

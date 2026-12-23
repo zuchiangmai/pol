@@ -147,13 +147,9 @@ fi
 COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin -C "$temp" skills "${bundle_extra[@]}"
 digest="$(shasum -a 256 "$temp/bundle.tgz" | cut -d' ' -f1)"
 echo "Uploading CLI, tools, and skills (bundle $digest, content $content_digest)"
-split -b 93000 "$temp/bundle.tgz" "$temp/part-"
 
 exe "ssh $VM 'umask 077 && mkdir $STAGE'"
-for part in "$temp"/part-*; do
-  chunk="$(base64 < "$part" | tr -d '\r\n')"
-  exe "ssh $VM 'printf %s $chunk | base64 -d >> $STAGE/bundle.tgz'" >/dev/null
-done
+EXE_TOKEN="$exe_token" node "$HERE/upload-bundle.mjs" "$VM" "$temp/bundle.tgz" "$STAGE/bundle.tgz"
 verified="$(exe "ssh $VM 'cd $STAGE && echo \"$digest  bundle.tgz\" | sha256sum -c - --status && tar -xzf bundle.tgz && echo verified'" | tail -n 1 | tr -d '\r')"
 [ "$verified" = verified ] || { echo "VM bundle verification failed" >&2; exit 1; }
 

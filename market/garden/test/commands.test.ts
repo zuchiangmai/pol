@@ -210,6 +210,130 @@ test("garden command schemas and offline read checks pass with hung host", async
   device.dispose();
 });
 
+test("static import followed immediately by studio publish keeps the newly uploaded index.html instead of reverting to stale studio draft", async () => {
+  const device = start(garden, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"] });
+  const model = device.model<GardenModel>("garden");
+  await unwrapOutcome(model.commands.takeName.run({ name: "@logan" }));
+  await unwrapOutcome(
+    model.commands.import.run({
+      format: "studio",
+      files: [
+        {
+          path: "/index.html",
+          bytes: new TextEncoder().encode("<!doctype html><html><body><h1>Old Studio Draft</h1></body></html>"),
+          type: "text/html",
+        },
+      ],
+    }),
+  );
+  await unwrapOutcome(model.commands.publish.run({ mode: "studio" }));
+  const oldIndex = device.records("site/index").at(-1);
+  const newHtml =
+    '<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body><h1>New Static Site</h1></body></html>';
+  await unwrapOutcome(
+    model.commands.import.run({
+      format: "static",
+      files: [
+        { path: "/index.html", bytes: new TextEncoder().encode(newHtml), type: "text/html" },
+        { path: "/styles.css", bytes: new TextEncoder().encode("body { color: #111; }"), type: "text/css" },
+      ],
+    }),
+  );
+  const staticIndex = device.records("site/index").at(-1);
+  const published = await unwrapOutcome(model.commands.publish.run({ mode: "studio" }));
+  expect(published.status).toBe("done");
+  expect(published.kind).toBe("static");
+  const afterStudioPublish = device.records("site/index").at(-1);
+  const oldFiles = (oldIndex?.body as { files?: Record<string, unknown> } | undefined)?.files ?? {};
+  const staticFiles = (staticIndex?.body as { files?: Record<string, unknown> } | undefined)?.files ?? {};
+  const afterFiles = (afterStudioPublish?.body as { files?: Record<string, unknown> } | undefined)?.files ?? {};
+  expect(afterFiles["/index.html"]).toEqual(staticFiles["/index.html"]);
+  expect(afterFiles["/index.html"]).not.toEqual(oldFiles["/index.html"]);
+  expect(afterFiles["/styles.css"]).toEqual(staticFiles["/styles.css"]);
+  device.dispose();
+});
+
+test("setCard and import with caller own @handle in seat update caller card and site while delegated visa studio import writes to the visa seat", async () => {
+  const device = start(garden, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"] });
+  const model = device.model<GardenModel>("garden");
+  await unwrapOutcome(model.commands.takeName.run({ name: "@logan" }));
+  const cardRes = await unwrapOutcome(
+    model.commands.setCard.run({
+      seat: "@logan",
+      name: "Logan",
+      bio: "Updated own bio via self seat.",
+      links: [{ label: "Home", url: "https://example.org" }],
+    }),
+  );
+  expect(cardRes).toEqual({
+    owner: ME,
+    name: "Logan",
+    bio: "Updated own bio via self seat.",
+    linksCount: 1,
+  });
+  const staticSelf = await unwrapOutcome(
+    model.commands.import.run({
+      format: "static",
+      seat: "@Logan",
+      files: [
+        {
+          path: "/index.html",
+          bytes: new TextEncoder().encode("<!doctype html><html><body><h1>Logan Own Static</h1></body></html>"),
+          type: "text/html",
+        },
+      ],
+    }),
+  );
+  expect(staticSelf.fileCount).toBe(1);
+  const openedSelf = await unwrapOutcome(model.commands.open.run({ name: "@logan" }));
+  expect(openedSelf.owner).toBe(ME);
+  expect(openedSelf.upload?.name).toBe("Logan");
+  expect(openedSelf.upload?.paths).toContain("/index.html");
+  const studioSelf = await unwrapOutcome(
+    model.commands.import.run({
+      format: "studio",
+      seat: "visa:@logan",
+      files: [
+        {
+          path: "/index.html",
+          bytes: new TextEncoder().encode("<!doctype html><html><body><h1>Logan Own Studio</h1></body></html>"),
+          type: "text/html",
+        },
+      ],
+    }),
+  );
+  expect(studioSelf.format).toBe("studio");
+  expect(studioSelf.rev).toBeGreaterThan(0);
+  const secret = new Uint8Array(32).fill(9);
+  const now = device.ctx.clock.now();
+  device.seed(ME, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("guest"),
+    to: CITY,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: now + 86_400_000 },
+  });
+  const visaCid = device.records(INVITE_TYPE)[0]?.cid.toString() ?? "";
+  const guestDid = seatDid(visaCid);
+  const delegatedStudio = await unwrapOutcome(
+    model.commands.import.run({
+      format: "studio",
+      seat: "@guest",
+      files: [
+        {
+          path: "/index.html",
+          bytes: new TextEncoder().encode("<!doctype html><html><body><h1>Guest Visa Site</h1></body></html>"),
+          type: "text/html",
+        },
+      ],
+    }),
+  );
+  expect(delegatedStudio.fileCount).toBe(1);
+  const openedGuest = await unwrapOutcome(model.commands.open.run({ name: "@guest" }));
+  expect(openedGuest.owner).toBe(guestDid);
+  expect(openedGuest.upload?.paths).toContain("/index.html");
+  device.dispose();
+});
+
 test("cold-start headless reads and writes work immediately on a seeded offline device without UI subscribers", async () => {
   const device = start(garden, { me: ME, city: CITY, residents: [ME, OTHER], roles: ["coordinator"], offline: true, hangHost: true });
   device.seed(OTHER, { type: "garden/name", key: "bob", to: CITY, body: {} });

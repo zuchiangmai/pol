@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,9 +17,15 @@ function backup(...args: string[]) {
 }
 
 function checkWriter(path: string) {
+  const owner = new DatabaseSync(`${path}.owner.sqlite`, { timeout: 0 });
+  try {
+    expect(() => owner.exec("BEGIN IMMEDIATE")).toThrow(/database is locked/);
+  } finally {
+    owner.close();
+  }
   const db = new DatabaseSync(path, { timeout: 0 });
   try {
-    expect(() => db.exec("BEGIN IMMEDIATE")).toThrow(/database is locked/);
+    expect(db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()).toMatchObject({ busy: 0 });
   } finally {
     db.close();
   }
@@ -58,6 +64,7 @@ test("the stock backup CLI copies and restores a live city board without releasi
     checkWriter(path);
     backup("copy", data, copy);
     check(copy);
+    expect(existsSync(join(copy, "workflow.sqlite.owner.sqlite"))).toBe(false);
     expect(statSync(join(copy, "workflow.sqlite")).mode & 0o777).toBe(0o600);
     const cloned = openKernel(join(copy, "workflow.sqlite"), city);
     try {
@@ -71,6 +78,7 @@ test("the stock backup CLI copies and restores a live city board without releasi
     backup("restore", snapshot, restored);
     backup("verify", snapshot, restored);
     check(restored);
+    expect(existsSync(join(restored, "workflow.sqlite.owner.sqlite"))).toBe(false);
     checkWriter(path);
     expect(() => kernel.prepare(task.id, task.revision + 1)).toThrow(expect.objectContaining({ code: "WF_STALE_REVISION" }));
     checkWriter(path);

@@ -129,7 +129,7 @@ export async function readVideo(file: File): Promise<ReadVideo> {
   const type = videoType(file);
   if (!type) throw new Error("Only images, videos, PDF and PPTX are supported.");
   if (file.size === 0) throw new Error("Can’t read this file.");
-  if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
+  if (file.size > ATTACH_MAX) throw new Error("This file is over the 200 MB limit.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!hasValidContainerHeader(bytes, type)) throw new Error("Can’t read this file.");
   const meta = await probeVideoElement(file, type).catch(() => ({}));

@@ -2522,4 +2522,63 @@ describe("vision slot fallback for image-bearing non-vision turns", () => {
     expect(anthropicBodies[1]?.output_config).toBeUndefined();
     expect(anthropicBodies[1]?.thinking).toBeUndefined();
   });
+
+  test("hub.chat aborts a primary stream emitting only keep-alive comments with 0 model events and fails over cleanly", async () => {
+    const root = makeTempDir();
+    let primaryCancelled = false;
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:city",
+      env: {
+        DEEPSEEK_API_KEY: "sk-ds",
+        OPENROUTER_API_KEY: "sk-or",
+      },
+      fetcher: async (url) => {
+        const href = String(url);
+        if (href.includes("deepseek")) {
+          const encoder = new TextEncoder();
+          let timer: ReturnType<typeof setInterval> | undefined;
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(encoder.encode(": keep-alive\n\n"));
+                timer = setInterval(() => {
+                  try {
+                    controller.enqueue(encoder.encode(": keep-alive\n\n"));
+                  } catch {
+                    clearInterval(timer);
+                  }
+                }, 10);
+                timer.unref?.();
+              },
+              cancel() {
+                clearInterval(timer);
+                primaryCancelled = true;
+              },
+            }),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return sseResponse([
+          'data: {"model":"openai/gpt-5.4","choices":[{"delta":{"content":"Recovered on backup."},"finish_reason":"stop"}],"usage":{"prompt_tokens":6,"completion_tokens":4,"total_tokens":10}}\n\n',
+          "data: [DONE]\n\n",
+        ]);
+      },
+    });
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "deepseek", model: "deepseek-flash" },
+        fallbacks: [{ provider: "openrouter", model: "openai/gpt-5.4" }],
+      },
+    });
+
+    const answer = await hub.chat({
+      slot: "main",
+      idleTimeoutMs: 45,
+      messages: [{ role: "user", content: "Hello" }],
+    });
+    expect(primaryCancelled).toBe(true);
+    expect(answer.text).toBe("Recovered on backup.");
+  });
 });

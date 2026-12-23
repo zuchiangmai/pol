@@ -182,7 +182,7 @@ export function createSandboxReads(opts: BuiltinToolOptions): readonly AgentTool
         timeoutMs: readLive(opts.sandboxTimeoutMs),
         maxOutputBytes: 4 * 1024 * 1024,
       };
-      await ctx.prepareComputer?.();
+      await ctx.prepareComputer?.({ readOnly: true });
       ctx.signal.throwIfAborted();
       ctx.assertToolAllowed?.(read.name);
       let result = await sandbox.exec({ ...options, language: "sh", code: RUN_HELPER });

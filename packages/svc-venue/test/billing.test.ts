@@ -371,3 +371,75 @@ test("article translation keeps emphasis instructions out of transcript requests
   expect(requests[0]).toContain("**bold**");
   expect(requests[1]).not.toContain("**bold**");
 });
+
+test("a batch answered in Chinese is split and asked again and never delivered as another language", async () => {
+  const { work, requests, success, composer } = venueChatFixture();
+  const lines = Array.from({ length: 12 }, (_, t) => ({ t, d: 1000, sp: "1", text: `第${t}句说明剂量与深度的关系` }));
+  const answer = (from: number, to: number, text: (t: number) => string) => ({
+    segs: lines.slice(from, to).map(({ t }) => ({ t, text: text(t) })),
+  });
+  const german = (t: number) => `Satz ${t} erklärt die Dosis`;
+  const copied = (t: number) => lines[t]?.text ?? "";
+  success("copied", answer(0, 12, copied));
+  success("first-half", answer(0, 6, german));
+  success("second-half", answer(6, 12, german));
+  const reply = await composer.translate(lines, "de", { work, article: true });
+  expect(reply.map((row) => row.text)).toEqual(lines.map(({ t }) => german(t)));
+  expect(requests).toHaveLength(3);
+  expect(requests[0]).toContain("Target language: German (de)");
+
+  success("copied-again", answer(0, 12, copied));
+  for (const [i, [from, to]] of (
+    [
+      [0, 6],
+      [0, 3],
+      [0, 1],
+      [0, 1],
+      [1, 3],
+      [1, 2],
+      [1, 2],
+      [2, 3],
+      [2, 3],
+    ] as const
+  ).entries())
+    success(`copied-${i}`, answer(from, to, copied));
+  expect(await composer.translate(lines, "ru", { work, article: true })).toEqual([]);
+  expect(await composer.translate(lines, "ru", { work, article: true })).toEqual([]);
+  expect(requests).toHaveLength(13);
+});
+
+test("an article line copied back on its own is asked for once more in other words", async () => {
+  const { work, requests, success, composer, restart } = venueChatFixture();
+  const lines = [{ t: 0, d: 1000, sp: "1", text: "第一句说明剂量与深度的关系" }];
+  success("copied", { segs: [{ t: 0, text: lines[0]?.text }] });
+  success("translated", { segs: [{ t: 0, text: "Der erste Satz erklärt die Dosis" }] });
+  expect(await composer.translate(lines, "de", { work, article: true })).toMatchObject([{ text: "Der erste Satz erklärt die Dosis" }]);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).not.toContain("is not in German (de) yet");
+  expect(requests[1]).toContain("is not in German (de) yet");
+  expect(await composer.translate(lines, "de", { work: restart(), article: true })).toHaveLength(1);
+  expect(requests).toHaveLength(2);
+});
+
+test("an article whose request was cut off by a restart is asked for in smaller parts", async () => {
+  const { work, requests, success, composer, restart } = venueChatFixture();
+  const lines = [0, 1].map((t) => ({ t, d: 1000, sp: "1", text: `第${t}句说明剂量与深度的关系` }));
+  expect(await composer.translate(lines, "de", { work, article: true })).toEqual([]);
+  expect(requests).toHaveLength(1);
+  success("first", { segs: [{ t: 0, text: "Der erste Satz" }] });
+  expect(await composer.translate(lines, "de", { work: restart(), article: true })).toEqual([]);
+  expect(requests).toHaveLength(3);
+  success("second", { segs: [{ t: 1, text: "Der zweite Satz" }] });
+  expect(await composer.translate(lines, "de", { work: restart(), article: true })).toMatchObject([
+    { text: "Der erste Satz" },
+    { text: "Der zweite Satz" },
+  ]);
+  expect(requests).toHaveLength(4);
+});
+
+test("a Simplified Chinese answer written in Traditional characters is delivered in Simplified", async () => {
+  const { work, requests, success, composer } = venueChatFixture();
+  success("traditional", { segs: [{ t: 0, text: "將紅光劑量精準投遞" }] });
+  expect(await composer.translate(transcript, "zh-Hans", { work })).toMatchObject([{ t: 0, text: "将红光剂量精准投递" }]);
+  expect(requests).toHaveLength(1);
+});

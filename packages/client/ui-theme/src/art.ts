@@ -406,6 +406,12 @@ const PICTURES = {
       `<path d="M62 28h13v15H62zM62 47h13v14H62z" fill="${OLIVE_LIGHT}"/><path d="m65 53 3 3 5-6" fill="none" stroke="#1D4C42" stroke-width="2"/>`,
   ),
 
+  pheme: svg(
+    `<rect x="18" y="16" width="60" height="66" rx="5" fill="${BRONZE_DARK}"/><rect x="18" y="13" width="60" height="66" rx="5" fill="${PAPYRUS}"/>` +
+      `<rect x="25" y="21" width="46" height="7" rx="2" fill="${CLAY}"/><path d="M25 35h46M25 42h46M25 49h30M25 56h46M25 63h22" stroke="${BRONZE}" stroke-width="3" stroke-linecap="round"/>` +
+      `<path d="M64 44l-7 10h6l-1 8 8-11h-6z" fill="${CLAY}"/>`,
+  ),
+
   tholos: svg(
     `<path d="M48 14L80 38H16z" fill="${CLAY}"/>` +
       `<path d="M48 14L80 38H56z" fill="${CLAY_DARK}" opacity=".55"/>` +
@@ -455,6 +461,7 @@ export const TILE: Readonly<Record<ArtName, { readonly c: string; readonly l: st
   kline: { c: "#1C2541", l: "#F3D98B" },
   orchestra: { c: "#2E6FA6", l: "#EAF3FB" },
   pinax: { c: "#17545A", l: "#D5ECE6" },
+  pheme: { c: "#7A3B22", l: "#F6E3D6" },
   tholos: { c: "#2A3B33", l: "#CFE0D2" },
   pithos: { c: "#3A2840", l: "#F6DCC6" },
 };

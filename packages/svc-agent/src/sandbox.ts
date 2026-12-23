@@ -23,10 +23,14 @@ import type { SandboxLeases } from "./sandbox-leases.ts";
 import {
   buildVmExportWorkspaceCommand,
   buildVmTransferCommand,
+  extractArchiveCidManifest,
   MAX_WORKSPACE_TRANSFER_BYTES,
+  normalizeWorkspaceRelPath,
   type SandboxTransferEndpoint,
   sanitizeTransferSubdir,
   sha256HexOf,
+  verifyExportedArchiveCids,
+  type WorkspaceCidFileEntry,
   type WorkspaceTransfer,
 } from "./workspace-transfer.ts";
 
@@ -70,9 +74,17 @@ export interface SandboxOpenEnvOptions {
   readonly cwd?: string;
   readonly teamScope?: TeamWorkspaceScope;
   readonly timeoutMs?: number;
+  readonly defaultTimeoutMs?: number | (() => number);
   readonly signal?: AbortSignal;
   readonly allowNet?: boolean;
   readonly shellEnv?: Readonly<Record<string, string>>;
+  readonly onActivity?: () => void;
+}
+
+export interface SandboxDirectCidTransfer {
+  readonly verifyBlob?: (entry: WorkspaceCidFileEntry) => boolean;
+  readonly readBlob: (entry: WorkspaceCidFileEntry) => Uint8Array | undefined;
+  readonly materializeForDisk: (signal?: AbortSignal) => Promise<Uint8Array>;
 }
 
 export interface SandboxBackend {
@@ -84,6 +96,7 @@ export interface SandboxBackend {
   vmNameOf?(sessionId: string): string | undefined;
   hasSession?(sessionId: string, allowNet?: boolean): boolean;
   canReachHost?(sessionId: string, allowNet?: boolean): boolean;
+  supportsDirectCidTransfer?(): boolean;
   checkSession?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<boolean>;
   ensureSession?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<void>;
   releaseSession?(sessionId: string): void;
@@ -106,6 +119,7 @@ export interface SandboxBackend {
     transfer?: SandboxTransferEndpoint & {
       takeArchive?(): Uint8Array | undefined;
     },
+    knownCids?: readonly WorkspaceCidFileEntry[],
   ): Promise<Uint8Array>;
   importWorkspace?(
     sessionId: string,
@@ -117,6 +131,7 @@ export interface SandboxBackend {
     targetSubdir?: string,
     merge?: boolean,
     transferTimeoutMs?: number,
+    cidTransfer?: SandboxDirectCidTransfer,
   ): Promise<void>;
   warmStandby?(): Promise<void>;
   closeSession?(sessionId: string): Promise<void>;
@@ -1793,8 +1808,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       local: false,
       ...(envOpts.cwd ? { cwd: envOpts.cwd } : {}),
       ...(envOpts.teamScope ? { teamScope: envOpts.teamScope } : {}),
-      ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
+      ...(envOpts.defaultTimeoutMs !== undefined
+        ? { defaultTimeoutMs: envOpts.defaultTimeoutMs }
+        : envOpts.timeoutMs !== undefined
+          ? { defaultTimeoutMs: envOpts.timeoutMs }
+          : {}),
       ...(hasShellEnv ? { shellEnv: mergedShellEnv } : {}),
+      ...(envOpts.onActivity ? { onActivity: envOpts.onActivity } : {}),
       closeConnectionOnCleanup: Boolean(root),
     });
   }
@@ -2276,6 +2296,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       transfer?: SandboxTransferEndpoint & {
         takeArchive?(): Uint8Array | undefined;
       },
+      knownCids?: readonly WorkspaceCidFileEntry[],
     ): Promise<Uint8Array> {
       const key = sessionId.trim();
       if (!key) throw new Error("exportWorkspace requires a non-empty sessionId");
@@ -2299,35 +2320,52 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         if (!push && hasSshTransport()) {
           const remote = openRootRemoteEnv(entry.vmName, entry.sessionId);
           const exportPath = `/tmp/pol-export-${randomUUID()}.tar.zst`;
+          const knownPath = knownCids?.length ? `/tmp/pol-export-${randomUUID()}.known.json` : undefined;
           let connected = true;
           try {
-            const packed = await execRemoteSh(
-              remote,
-              `umask 077 && ${EXPORT_WORKSPACE_SH} > ${shellQuote(exportPath)}`,
-              guard.signal,
-              timeoutMs,
-            );
-            if (!packed.ok && packed.connectionLost) {
-              connected = false;
-              await fallBackFromSsh(entry.vmName, packed.error);
-            } else {
-              if (!packed.ok) throw packed.error;
-              if (packed.reply.exitCode !== 0) throw startFailure("exportWorkspace", packed.reply);
-              const readRes = await remote.readBinaryFile(exportPath, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
-              if (!readRes.ok) throw readRes.error;
-              if (!readRes.value.byteLength || readRes.value.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) {
-                throw new Error("Couldn’t read the workspace archive.");
+            let sshReady = true;
+            if (knownPath && knownCids?.length) {
+              const payload = JSON.stringify(knownCids.map(({ path, cid, sha256, size }) => ({ path, cid, sha256, size })));
+              const wroteKnown = await remote.writeFile(knownPath, payload, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
+              if (!wroteKnown.ok) {
+                if (isLostRemoteError(wroteKnown.error)) {
+                  connected = false;
+                  sshReady = false;
+                  await fallBackFromSsh(entry.vmName, wroteKnown.error);
+                } else {
+                  throw wroteKnown.error;
+                }
               }
-              return readRes.value;
+            }
+            if (sshReady) {
+              const knownEnv = knownPath ? `export POL_EXPORT_KNOWN_CIDS=${shellQuote(knownPath)} && ` : "";
+              const packed = await execRemoteSh(
+                remote,
+                `${knownEnv}umask 077 && ${EXPORT_WORKSPACE_SH} > ${shellQuote(exportPath)}`,
+                guard.signal,
+                timeoutMs,
+              );
+              if (!packed.ok && packed.connectionLost) {
+                connected = false;
+                await fallBackFromSsh(entry.vmName, packed.error);
+              } else {
+                if (!packed.ok) throw packed.error;
+                if (packed.reply.exitCode !== 0) throw startFailure("exportWorkspace", packed.reply);
+                const readRes = await remote.readBinaryFile(exportPath, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
+                if (!readRes.ok) throw readRes.error;
+                if (!readRes.value.byteLength || readRes.value.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) {
+                  throw new Error("Couldn’t read the workspace archive.");
+                }
+                verifyExportedArchiveCids(readRes.value, knownCids ?? []);
+                return readRes.value;
+              }
             }
           } finally {
             if (connected) {
-              await execRemoteSh(
-                remote,
-                `rm -f ${shellQuote(exportPath)}`,
-                AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
-                CLEANUP_TIMEOUT_MS,
-              ).catch(() => undefined);
+              const cleanPaths = knownPath ? `${shellQuote(exportPath)} ${shellQuote(knownPath)}` : shellQuote(exportPath);
+              await execRemoteSh(remote, `rm -f ${cleanPaths}`, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), CLEANUP_TIMEOUT_MS).catch(
+                () => undefined,
+              );
             }
           }
         }
@@ -2342,7 +2380,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           ).catch(() => undefined);
           if (packed) {
             const viaBridge = await bridgeGet(entry, cfg, exportPath, guard.signal);
-            if (viaBridge) return viaBridge;
+            if (viaBridge) {
+              verifyExportedArchiveCids(viaBridge, knownCids ?? []);
+              return viaBridge;
+            }
             await execute(`rm -f ${shellQuote(exportPath)}`, cfg.token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), entry.vmName).catch(
               () => undefined,
             );
@@ -2353,6 +2394,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const archive = push ? push.takeArchive?.() : result.stdoutBytes;
         if (!archive?.byteLength || archive.byteLength > MAX_WORKSPACE_TRANSFER_BYTES)
           throw new Error("Couldn’t read the workspace archive.");
+        if (!push) verifyExportedArchiveCids(archive, knownCids ?? []);
         return archive;
       } finally {
         guard.cleanup();
@@ -2371,6 +2413,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       targetSubdir?: string,
       merge = false,
       transferTimeoutMs = timeoutMs,
+      cidTransfer?: SandboxDirectCidTransfer,
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
@@ -2384,9 +2427,98 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const scope = { ...(cleanSubdir ? { targetSubdir: cleanSubdir } : {}), merge };
       const file = `pol-ckpt.tar.zst.${randomUUID()}`;
       const archivePath = `/tmp/${file}`;
-      const expectedSha256 = sha256HexOf(archive);
-      const endpoint: WorkspaceTransfer = { mode: "disk", file, expectedSha256, ...scope };
+      let diskArchive = archive;
+      let expectedSha256 = sha256HexOf(diskArchive);
+      let endpoint: WorkspaceTransfer = { mode: "disk", file, expectedSha256, ...scope };
+      const cidEntries = cidTransfer ? extractArchiveCidManifest(archive) : [];
       let local = false;
+
+      const materializeFallback = async (): Promise<void> => {
+        if (!cidTransfer || cidEntries.length === 0 || diskArchive !== archive) return;
+        diskArchive = await cidTransfer.materializeForDisk(guard.signal);
+        expectedSha256 = sha256HexOf(diskArchive);
+        endpoint = { mode: "disk", file, expectedSha256, ...scope };
+      };
+
+      const probeVmCidFiles = async (
+        remote: RemoteExecutionEnv,
+        prepared: readonly { readonly entry: WorkspaceCidFileEntry; readonly absPath: string }[],
+      ): Promise<
+        | { readonly ok: true; readonly matched: Set<number>; readonly conflicted: Set<number> }
+        | { readonly ok: false; readonly error: Error; readonly connectionLost: boolean }
+      > => {
+        const header = [
+          "if command -v sha256sum >/dev/null 2>&1; then __h=sha256sum; else __h='shasum -a 256'; fi",
+          `__c() { i=$1; p=$2; e=$3; d=\${p%/*}; cur=${WORKSPACE_ROOT}; rem=\${d#${WORKSPACE_ROOT}}; rem=\${rem#/}; if [ -L "$cur" ]; then echo "C $i"; return; fi; while [ -n "$rem" ]; do seg=\${rem%%/*}; cur="$cur/$seg"; if [ -L "$cur" ] || { [ -e "$cur" ] && [ ! -d "$cur" ]; }; then echo "C $i"; return; fi; [ "$seg" = "$rem" ] && break; rem=\${rem#*/}; done; if [ -L "$p" ]; then echo "C $i"; return; fi; if [ -f "$p" ]; then s=$($__h < "$p" 2>/dev/null); s=\${s%% *}; if [ "$s" = "$e" ]; then echo "M $i"; else echo "C $i"; fi; return; fi; if [ -e "$p" ]; then echo "C $i"; fi; }`,
+        ].join("\n");
+        const matched = new Set<number>();
+        const conflicted = new Set<number>();
+        const flush = async (lines: readonly string[]) => {
+          if (lines.length === 0) return { ok: true as const };
+          const res = await execRemoteSh(remote, `${header}\n${lines.join("\n")}`, guard.signal, transferTimeoutMs);
+          if (!res.ok) return res;
+          if (res.reply.exitCode !== 0)
+            return { ok: false as const, error: startFailure("importWorkspace", res.reply), connectionLost: false };
+          for (const line of res.reply.stdout.split("\n")) {
+            const m = /^([MC]) (\d+)$/.exec(line.trim());
+            if (!m?.[1] || !m[2]) continue;
+            const idx = Number.parseInt(m[2], 10);
+            if (m[1] === "M") matched.add(idx);
+            else conflicted.add(idx);
+          }
+          return { ok: true as const };
+        };
+        let batch: string[] = [];
+        let batchBytes = Buffer.byteLength(header, "utf8");
+        for (let i = 0; i < prepared.length; i++) {
+          const item = prepared[i];
+          if (!item) continue;
+          const line = `__c ${i} ${shellQuote(item.absPath)} ${shellQuote(item.entry.sha256)}`;
+          const lineBytes = Buffer.byteLength(line, "utf8") + 1;
+          if (batch.length > 0 && batchBytes + lineBytes > 60_000) {
+            const r = await flush(batch);
+            if (!r.ok) return r;
+            batch = [];
+            batchBytes = Buffer.byteLength(header, "utf8");
+          }
+          batch.push(line);
+          batchBytes += lineBytes;
+        }
+        const tail = await flush(batch);
+        if (!tail.ok) return tail;
+        return { ok: true, matched, conflicted };
+      };
+
+      const buildCommandBatches = <T>(
+        items: readonly T[],
+        buildCmd: (batch: readonly T[]) => string,
+        maxItems = 40,
+        maxBytes = 60_000,
+      ): string[] => {
+        const cmds: string[] = [];
+        let batch: T[] = [];
+        for (const item of items) {
+          const candidate = [...batch, item];
+          const candidateCmd = buildCmd(candidate);
+          if (batch.length > 0 && (candidate.length > maxItems || Buffer.byteLength(candidateCmd, "utf8") > maxBytes)) {
+            cmds.push(buildCmd(batch));
+            batch = [item];
+          } else {
+            batch = candidate;
+          }
+        }
+        if (batch.length > 0) cmds.push(buildCmd(batch));
+        return cmds;
+      };
+
+      class SshConnectionLostError extends Error {
+        override readonly cause: Error;
+        constructor(cause: Error) {
+          super(cause.message);
+          this.cause = cause;
+        }
+      }
+
       try {
         if (transfer?.mode === "pull" && entry.egress === "all" && effectiveAllowNet !== false) {
           await send(`${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand({ ...transfer, ...scope })}`);
@@ -2396,30 +2528,188 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         local = true;
         if (hasSshTransport()) {
           const remote = openRootRemoteEnv(entry.vmName, entry.sessionId);
-          const init = await execRemoteSh(remote, `umask 077 && set -C && : > ${shellQuote(archivePath)}`, guard.signal, transferTimeoutMs);
-          if (!init.ok && init.connectionLost) {
-            await fallBackFromSsh(entry.vmName, init.error);
-          } else {
-            if (!init.ok) throw init.error;
-            if (init.reply.exitCode !== 0) throw startFailure("importWorkspace", init.reply);
-            const wrote = await remote.writeFile(archivePath, archive, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
-            if (!wrote.ok) throw wrote.error;
-            const applied = await execRemoteSh(
+          const ctx = withAbortSignal(guard.signal, BACKGROUND_CONTEXT);
+          let useDirectCid = Boolean(cidTransfer && cidEntries.length > 0);
+          let preProbeMatched: Set<number> | undefined;
+          const targetRoot = cleanSubdir ? `${WORKSPACE_ROOT}/${cleanSubdir}` : WORKSPACE_ROOT;
+          const preparedCids = useDirectCid
+            ? cidEntries.map((cidEntry) => {
+                const relPath = normalizeWorkspaceRelPath(cidEntry.path, posix);
+                const absPath = posix.join(targetRoot, relPath);
+                if (!absPath.startsWith(`${targetRoot}/`)) throw new Error(`workspace path "${cidEntry.path}" escapes /workspace`);
+                return { entry: cidEntry, relPath, absPath, dirPath: posix.dirname(absPath) };
+              })
+            : [];
+
+          if (useDirectCid && cidTransfer?.verifyBlob) {
+            for (const item of preparedCids) {
+              if (!cidTransfer.verifyBlob(item.entry)) {
+                throw new Error(`workspace blob not found for ${item.relPath}`);
+              }
+            }
+          }
+
+          let archiveTouched = false;
+          let stagedPaths: string[] = [];
+          const runHttpCleanup = async (paths: readonly string[]) => {
+            for (const cmd of buildCommandBatches(paths, (batch) => `rm -f ${batch.map(shellQuote).join(" ")}`)) {
+              await execute(cmd, cfg.token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), entry.vmName).catch(() => undefined);
+            }
+          };
+          const runSshOrHttpCleanup = async (paths: readonly string[]) => {
+            let sshAlive = true;
+            for (const cmd of buildCommandBatches(paths, (batch) => `rm -f ${batch.map(shellQuote).join(" ")}`)) {
+              if (sshAlive) {
+                const res = await execRemoteSh(remote, cmd, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), CLEANUP_TIMEOUT_MS).catch(
+                  () => undefined,
+                );
+                if (res?.ok) continue;
+                sshAlive = false;
+              }
+              await execute(cmd, cfg.token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), entry.vmName).catch(() => undefined);
+            }
+          };
+
+          try {
+            if (useDirectCid && merge) {
+              const probed = await probeVmCidFiles(remote, preparedCids);
+              if (!probed.ok) {
+                if (probed.connectionLost) throw new SshConnectionLostError(probed.error);
+                throw probed.error;
+              }
+              if (probed.conflicted.size > 0) {
+                await materializeFallback();
+                useDirectCid = false;
+              } else {
+                preProbeMatched = probed.matched;
+              }
+            }
+
+            archiveTouched = true;
+            const init = await execRemoteSh(
               remote,
-              `${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(endpoint)}`,
+              `umask 077 && set -C && : > ${shellQuote(archivePath)}`,
               guard.signal,
               transferTimeoutMs,
             );
-            if (!applied.ok) throw applied.error;
+            if (!init.ok) {
+              if (init.connectionLost) throw new SshConnectionLostError(init.error);
+              throw init.error;
+            }
+            if (init.reply.exitCode !== 0) throw startFailure("importWorkspace", init.reply);
+
+            const wrote = await remote.writeFile(archivePath, diskArchive, ctx);
+            if (!wrote.ok) {
+              if (!guard.signal.aborted && isLostRemoteError(wrote.error)) throw new SshConnectionLostError(wrote.error);
+              throw wrote.error;
+            }
+
+            const applyEndpoint: WorkspaceTransfer = useDirectCid ? { ...endpoint, skipCidHydrate: true } : endpoint;
+            const applied = await execRemoteSh(
+              remote,
+              `${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(applyEndpoint)}`,
+              guard.signal,
+              transferTimeoutMs,
+            );
+            if (!applied.ok) {
+              if (applied.connectionLost) throw new SshConnectionLostError(applied.error);
+              throw applied.error;
+            }
             if (applied.reply.exitCode !== 0) throw startFailure("importWorkspace", applied.reply);
+            archiveTouched = false;
+
+            if (useDirectCid && cidTransfer) {
+              let matched = preProbeMatched;
+              if (!matched) {
+                const probed = await probeVmCidFiles(remote, preparedCids);
+                if (!probed.ok) {
+                  if (probed.connectionLost) throw new SshConnectionLostError(probed.error);
+                  throw probed.error;
+                }
+                matched = probed.matched;
+              }
+              const missing = preparedCids
+                .filter((_, index) => !matched.has(index))
+                .map((item) => {
+                  const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
+                  return { ...item, stage, qStage: shellQuote(stage), qDest: shellQuote(item.absPath) };
+                });
+              if (missing.length > 0) {
+                const dirs = [...new Set(missing.map((item) => item.dirPath))];
+                const prepCmds = buildCommandBatches(
+                  dirs,
+                  (batch) => `${stageGuards(batch)} && mkdir -p ${batch.map(shellQuote).join(" ")}`,
+                );
+                for (const cmd of prepCmds) {
+                  const prep = await execRemoteSh(remote, cmd, guard.signal, transferTimeoutMs);
+                  if (!prep.ok) {
+                    if (prep.connectionLost) throw new SshConnectionLostError(prep.error);
+                    throw prep.error;
+                  }
+                  if (prep.reply.exitCode !== 0) throw startFailure("importWorkspace", prep.reply);
+                }
+
+                stagedPaths = missing.map((item) => item.stage);
+                try {
+                  await transferBatch(missing, Math.min(6, missing.length), async (item) => {
+                    const bytes = cidTransfer.readBlob(item.entry);
+                    if (!bytes) throw new Error(`workspace blob not found for ${item.relPath}`);
+                    if (bytes.byteLength !== item.entry.size || sha256HexOf(bytes) !== item.entry.sha256) {
+                      throw new Error(`workspace blob integrity check failed for ${item.relPath}`);
+                    }
+                    const wroteBlob = await remote.writeFile(item.stage, bytes, ctx);
+                    if (!wroteBlob.ok) {
+                      if (!guard.signal.aborted && isLostRemoteError(wroteBlob.error)) {
+                        throw new SshConnectionLostError(wroteBlob.error);
+                      }
+                      throw wroteBlob.error;
+                    }
+                    const modeOctal = (item.entry.mode & 0o777 || 0o644).toString(8);
+                    const targetGuard = merge
+                      ? `test ! -e ${item.qDest} && test ! -L ${item.qDest}`
+                      : `test ! -d ${item.qDest} && (test ! -L ${item.qDest} || rm -f ${item.qDest})`;
+                    const commit = await execRemoteSh(
+                      remote,
+                      `${stageGuards([item.dirPath, item.stage])} && ${targetGuard} && ${verifyBytes(item.stage, item.entry.sha256)} && chmod ${modeOctal} ${item.qStage} && mv -f ${item.qStage} ${item.qDest}`,
+                      guard.signal,
+                      transferTimeoutMs,
+                    );
+                    if (!commit.ok) {
+                      if (commit.connectionLost) throw new SshConnectionLostError(commit.error);
+                      throw commit.error;
+                    }
+                    if (commit.reply.exitCode !== 0) throw startFailure("importWorkspace", commit.reply);
+                  });
+                } catch (err) {
+                  if (!(err instanceof SshConnectionLostError) && (guard.signal.aborted || !isLostRemoteError(err))) {
+                    await runSshOrHttpCleanup(stagedPaths);
+                  }
+                  throw err;
+                }
+              }
+            }
             entry.hostMetaDigests.clear();
             return;
+          } catch (err) {
+            const lostErr =
+              err instanceof SshConnectionLostError
+                ? err.cause
+                : !guard.signal.aborted && isLostRemoteError(err)
+                  ? err instanceof Error
+                    ? err
+                    : new Error(String(err))
+                  : undefined;
+            if (!lostErr) throw err;
+            await fallBackFromSsh(entry.vmName, lostErr);
+            const cleanupPaths = [...(archiveTouched ? [archivePath] : []), ...stagedPaths];
+            if (cleanupPaths.length > 0) await runHttpCleanup(cleanupPaths);
           }
         }
+        await materializeFallback();
         let uploadedByBridge = false;
-        if (archive.byteLength >= BRIDGE_MIN_BYTES) {
+        if (diskArchive.byteLength >= BRIDGE_MIN_BYTES) {
           await send(`umask 077 && set -C && : > ${archivePath}`);
-          uploadedByBridge = await bridgePut(entry, cfg, archivePath, archive, expectedSha256, guard.signal);
+          uploadedByBridge = await bridgePut(entry, cfg, archivePath, diskArchive, expectedSha256, guard.signal);
           if (!uploadedByBridge) await send(`rm -f ${archivePath}`).catch(() => undefined);
         }
         let finish = "";
@@ -2427,7 +2717,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const partDir = `/tmp/.pol-ckpt-${expectedSha256.slice(0, 32)}`;
           const pdir = shellQuote(partDir);
           const target = shellQuote(archivePath);
-          const assemble = await uploadParts(partDir, archive, send, send, transferLimit);
+          const assemble = await uploadParts(partDir, diskArchive, send, send, transferLimit);
           await send(
             `test ! -L ${pdir} && umask 077 && set -C && ${assemble} > ${target} && { ${verifyBytes(archivePath, expectedSha256)} || { rm -rf ${pdir} ${target}; exit 3; }; }`,
           );
@@ -2459,6 +2749,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (allowNet === false || (readLive(opts.egress) ?? "none") !== "all") return false;
       const entry = sessions.get(sessionId.trim());
       return !entry || entry.closed || entry.egress === "all";
+    },
+
+    supportsDirectCidTransfer(): boolean {
+      return hasSshTransport();
     },
 
     ...(hasSshTransport() ? { openExecutionEnv, openOfflineEnv: openExecutionEnv } : {}),

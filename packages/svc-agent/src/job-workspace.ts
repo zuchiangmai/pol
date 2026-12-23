@@ -55,7 +55,7 @@ export function workspaceInputs(store: AgentStore, jobId: string) {
     return comp.isolatedRoot ? recapWorkspace(sandbox, comp.sessionId, comp.isolatedRoot) : sandbox;
   }
   return {
-    needsSetup: !!(source?.audio || offline),
+    needsSetup: offline,
     network: (comp: Workspace) => (offline && !comp.isolatedRoot ? (false as const) : undefined),
     env(sandbox: SandboxBackend, comp: Workspace) {
       return { sandbox: backend(sandbox, comp), ...(offline ? { allowNet: () => false } : {}) };
@@ -68,9 +68,7 @@ export function workspaceInputs(store: AgentStore, jobId: string) {
       attachments: HostAttachmentStore,
       signal: AbortSignal,
       timeoutMs: number,
-      invoke: (name: string, key: string, args: Record<string, unknown>) => Promise<unknown>,
     ): Promise<PreparedInputs> {
-      if (source?.audio) await invoke("transcribe_audio", "prepare-recording", { cid: source.audio, mime: source.parts?.[0]?.mime });
       if (!source?.presentationFile) return {};
       const recapDeck = await prepareRecapDeck(
         backend(sandbox, comp),

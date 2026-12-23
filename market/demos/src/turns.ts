@@ -308,6 +308,19 @@ function collectCitationsFromResult(
   }
 }
 
+function settledBlocks(draft: string): string {
+  let end = 0;
+  let offset = 0;
+  let fence: string | undefined;
+  for (const line of draft.split("\n")) {
+    const mark = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (mark && (!fence || fence === mark)) fence = fence ? undefined : mark;
+    else if (!fence && !line.trim()) end = offset;
+    offset += line.length + 1;
+  }
+  return draft.slice(0, end).trimEnd();
+}
+
 export function isMessageTool(tool: unknown) {
   return tool === "pol_message_user" || tool === "message_user";
 }
@@ -954,7 +967,12 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
           : isPlainRecord(resVal)
             ? resVal
             : undefined;
-      if (tool === "archive_translate" || tool === "pol_archive_translate") {
+      if (
+        tool === "archive_translate" ||
+        tool === "pol_archive_translate" ||
+        tool === "archive_transcribe" ||
+        tool === "pol_archive_transcribe"
+      ) {
         const receipt = parsedRes?.receipt;
         if (
           detail.scope === "self" &&
@@ -1474,17 +1492,17 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
   const liveDraft = detail.draftText?.trim();
   if (!messages && !draftingRecap && liveDraft && detail.state === "running") {
     const lastAssistant = [...turns].reverse().find((t): t is DemosAssistantTurn => t.kind === "assistant");
+    const settled = settledBlocks(liveDraft);
     if (
-      !lastAssistant ||
-      lastAssistant.text !== liveDraft ||
-      lastAssistant.seq < (turns.findLast((turn) => turn.kind === "user")?.seq ?? 0)
+      settled &&
+      (!lastAssistant || lastAssistant.text !== liveDraft || lastAssistant.seq < (turns.findLast((turn) => turn.kind === "user")?.seq ?? 0))
     ) {
       turns.push({
         id: `assistant-stream-${detail.job}`,
         kind: "assistant",
         seq: (detail.events.at(-1)?.seq ?? 0) + 1,
         at: detail.updatedAt,
-        text: liveDraft,
+        text: settled,
         streaming: true,
         citations: currentCitations(),
       });
@@ -1610,6 +1628,8 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   event_materials: "Checking event materials",
   inspect_deck: "Reading slide deck",
   transcribe_audio: "Transcribing audio",
+  archive_transcribe: "Transcribing audio",
+  pol_archive_transcribe: "Transcribing audio",
   synthesize_deck_article: "Organizing article draft",
   deliver_draft: "Preparing draft",
   write: "Preparing draft",

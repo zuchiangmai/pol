@@ -408,6 +408,7 @@ it("reruns every test when the runner, what the runner imports, a vector or an o
     "scripts/plugin.ts",
     "scripts/dep.ts",
     "vectors/v.json",
+    "scripts/lockfile-digest.ts",
     "scripts/test-paths.ts",
   ]) {
     expect(runner({ [path]: "changed" }), path).not.toBe(runner({}));

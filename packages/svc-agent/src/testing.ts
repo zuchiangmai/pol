@@ -951,7 +951,12 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
             local: true,
             ...(envOpts.cwd ? { cwd: envOpts.cwd } : {}),
             ...(envOpts.teamScope ? { teamScope: envOpts.teamScope } : {}),
-            ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
+            ...(envOpts.defaultTimeoutMs !== undefined
+              ? { defaultTimeoutMs: envOpts.defaultTimeoutMs }
+              : envOpts.timeoutMs !== undefined
+                ? { defaultTimeoutMs: envOpts.timeoutMs }
+                : {}),
+            ...(envOpts.onActivity ? { onActivity: envOpts.onActivity } : {}),
             shellEnv: {
               PATH: pathEnv,
               HOME: dirs.tmp,

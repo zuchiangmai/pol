@@ -143,7 +143,7 @@ export async function readPresentationPages(bytes: Uint8Array, format: "ppt" | "
   return nativeSlides(bytes, format);
 }
 
-const MAX_INFER_UNZIP_BYTES = 24 * 1024 * 1024;
+const MAX_INFER_UNZIP_BYTES = 64 * 1024 * 1024;
 const MAX_INFER_PAGES = 2000;
 
 function decodeXmlEntities(raw: string): string {

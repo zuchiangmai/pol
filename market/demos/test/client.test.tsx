@@ -748,26 +748,19 @@ test("coordinator opens one illustrated article without a fabricated second edit
   newBotBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).not.toBeNull());
   const createModal = box.querySelector('[role="dialog"][aria-label="New Bot"]') as HTMLElement;
-  expect(createModal.querySelectorAll("[data-create-step]")).toHaveLength(4);
-  expect(createModal.querySelectorAll("[data-focus-choice]")).toHaveLength(4);
-  expect(createModal.querySelector("select")).toBeNull();
-  const briefStepBtn = createModal.querySelector('[data-create-step="brief"]') as HTMLButtonElement;
-  expect(briefStepBtn.disabled).toBe(true);
-  (createModal.querySelector('[data-create-step="apps"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(createModal.querySelectorAll('.dm-creator-apps [role="switch"]').length).toBeGreaterThan(0));
-  (createModal.querySelector('[data-create-step="emblem"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(createModal.querySelector('[aria-label="Bot name"]')).not.toBeNull());
+  expect(createModal.querySelectorAll("[data-create-step]")).toHaveLength(0);
+  expect(createModal.querySelectorAll("[data-focus-choice]")).toHaveLength(0);
+  expect(createModal.querySelector('select, textarea[aria-label="Instructions"], [role="switch"]')).toBeNull();
+  expect(createModal.querySelector('.dm-creator-preview-svg[data-shape="seal"][data-tone="aegean"]')).not.toBeNull();
   expect(createModal.querySelectorAll("input")).toHaveLength(1);
   expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12);
   expect(createModal.querySelectorAll("[data-tone-choice]")).toHaveLength(12);
-  expect(briefStepBtn.disabled).toBe(true);
+  const createBtn = createModal.querySelector("[data-creator-create]") as HTMLButtonElement;
+  expect(createBtn.disabled).toBe(true);
   const nameInput = createModal.querySelector('[aria-label="Bot name"]') as HTMLInputElement;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(nameInput, "City Herald");
   nameInput.dispatchEvent(new Event("input", { bubbles: true }));
-  await vi.waitFor(() => expect(briefStepBtn.disabled).toBe(false));
-  briefStepBtn.click();
-  await vi.waitFor(() => expect(createModal.querySelector('textarea[aria-label="Instructions"]')).not.toBeNull());
-  expect((createModal.querySelector("[data-creator-create]") as HTMLButtonElement).disabled).toBe(false);
+  await vi.waitFor(() => expect(createBtn.disabled).toBe(false));
   (createModal.querySelector('[aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).toBeNull());
 
@@ -1246,23 +1239,225 @@ test("publication review shows the destination and complete content and a partia
   expect(ambiguous?.textContent).toContain("Ask the Bot to prepare it again");
   expect(ambiguous?.querySelector("button")).toBeNull();
   const room = (id: string) => box.querySelector<HTMLInputElement>(`[data-action-id="${id}"] input[type="checkbox"]`);
-  expect(room("North room")?.checked).toBe(false);
-  expect(room("constructor")?.checked).toBe(false);
+  expect(room("North room")?.checked).toBe(true);
+  expect(room("constructor")?.checked).toBe(true);
   const sign = () => [...box.querySelectorAll("button")].find((el) => el.textContent === "Sign & Run");
-  expect(sign()?.disabled).toBe(true);
-  room("North room")?.click();
-  await vi.waitFor(() => expect(sign()?.disabled).toBe(false));
+  expect(sign()?.disabled).toBe(false);
+  room("constructor")?.click();
+  await vi.waitFor(() => expect(room("constructor")?.checked).toBe(false));
   expect(box.textContent).toContain("1 selected");
   click("Sign & Run");
   await vi.waitFor(() => expect(bookings).toEqual(["North room"]));
   expect(committed()).toBe("false");
   expect(room("North room")?.disabled).toBe(true);
+  expect(room("constructor")?.disabled).toBe(false);
   room("constructor")?.click();
   await vi.waitFor(() => expect(room("constructor")?.checked).toBe(true));
   click("Sign & Run");
   await vi.waitFor(() => expect(committed()).toBe("true"));
   expect(bookings).toEqual(["North room", "East room"]);
   expect(model.sources.state.getSnapshot().receipts.filter((item) => item.target === "plugin_command")).toHaveLength(2);
+  device.dispose();
+});
+
+test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio inline, and skips redundant publish", async () => {
+  await applyLanguages(["en"]);
+  const invoked: Array<{ readonly app: string; readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
+  const job = "garden-deploy";
+  const base = { job, bot: "pol", owner: "did:zu:ada", scope: "self" as const, role: "general" };
+  const html = "<!doctype html><html><body><h1>Logan Garden</h1></body></html>";
+  const htmlBase64 = Buffer.from(html, "utf8").toString("base64");
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: base.owner,
+    roles: ["coordinator"],
+    now: NOW,
+    commandBus: {
+      async listApps() {
+        return [
+          {
+            app: "garden",
+            title: "Garden",
+            summary: "Personal pages",
+            commands: {
+              setCard: {
+                doc: "Update card.",
+                effect: "write",
+                confirm: true,
+                args: {
+                  type: "map",
+                  req: [],
+                  fields: {
+                    handle: { type: "string" },
+                    name: { type: "string" },
+                    bio: { type: "string" },
+                    links: { type: "list" },
+                  },
+                },
+              },
+              import: {
+                doc: "Import page.",
+                effect: "write",
+                confirm: true,
+                args: {
+                  type: "map",
+                  req: ["format", "bytes"],
+                  fields: {
+                    handle: { type: "string" },
+                    format: { type: "string" },
+                    bytes: { type: "string" },
+                    filename: { type: "string" },
+                  },
+                },
+              },
+              publish: {
+                doc: "Publish page.",
+                effect: "write",
+                confirm: true,
+                args: {
+                  type: "map",
+                  req: [],
+                  fields: { handle: { type: "string" } },
+                },
+              },
+            },
+          },
+        ];
+      },
+      async describeApp(app: string) {
+        return (await this.listApps()).find((entry) => entry.app === app);
+      },
+      async invoke(app: string, name: string, args: Readonly<Record<string, unknown>> = {}) {
+        if (app === "garden" && name === "previewStudio") {
+          return { ok: true, data: { owner: "did:zu:ada", html, rev: 0 } };
+        }
+        invoked.push({ app, name, args });
+        return { ok: true, data: { ok: true } };
+      },
+    },
+    services: {
+      agent: async (call) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") return { ...base, state: "queued" };
+        if (call === "get") {
+          return {
+            ...base,
+            state: "done",
+            steps: 1,
+            tokens: 20,
+            text: "Prepared your page.",
+            events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Deploy my personal page."}' }],
+            deliverables: [
+              {
+                kind: "plugin_actions",
+                id: "garden-pair",
+                title: "Deploy personal page",
+                summary: "Garden",
+                body: JSON.stringify({
+                  actions: [
+                    {
+                      id: "card-1",
+                      app: "garden",
+                      command: "setCard",
+                      label: "Update Card",
+                      args: { handle: "logan", name: "L", bio: "爱好去中心化", links: [] },
+                    },
+                    {
+                      id: "import-1",
+                      app: "garden",
+                      command: "import",
+                      label: "Import Page",
+                      args: { handle: "logan", format: "html", bytes: htmlBase64, filename: "index.html" },
+                    },
+                  ],
+                }),
+                createdAt: NOW,
+              },
+              {
+                kind: "plugin_actions",
+                id: "garden-triple",
+                title: "Deploy personal page with publish",
+                summary: "Garden",
+                body: JSON.stringify({
+                  actions: [
+                    {
+                      id: "import-2",
+                      app: "garden",
+                      command: "import",
+                      label: "Import Page",
+                      args: { handle: "logan", format: "html", bytes: htmlBase64, filename: "index.html" },
+                    },
+                    {
+                      id: "publish-2",
+                      app: "garden",
+                      command: "publish",
+                      label: "Publish",
+                      args: { handle: "logan" },
+                    },
+                    {
+                      id: "card-2",
+                      app: "garden",
+                      command: "setCard",
+                      label: "Update Card",
+                      args: { handle: "logan", name: "L", bio: "爱好去中心化", links: [] },
+                    },
+                  ],
+                }),
+                createdAt: NOW + 1,
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  const { model, frame } = await openApprovalChat(device);
+  const { box } = frame;
+  await model.commands.dispatch.run({ ask: "Deploy my personal page." });
+  const pairCard = () => box.querySelector<HTMLElement>('[data-deliverable-id="garden-pair"]');
+  const tripleCard = () => box.querySelector<HTMLElement>('[data-deliverable-id="garden-triple"]');
+  await vi.waitFor(() => expect(pairCard()).not.toBeNull());
+  expect(tripleCard()).not.toBeNull();
+  for (const card of [pairCard(), tripleCard()]) {
+    expect(card?.textContent).toContain("@logan Personal Page");
+    expect(card?.textContent).toContain("Static page");
+    expect(card?.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    expect(card?.textContent).not.toMatch(/Format|Bytes|Filename|File Name/);
+    expect([...(card?.querySelectorAll("button") ?? [])].some((b) => b.textContent?.includes("Add Link"))).toBe(true);
+    expect([...(card?.querySelectorAll("button") ?? [])].some((b) => b.textContent === "Deploy")).toBe(true);
+  }
+  const previewBtn = [...(pairCard()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Preview");
+  expect(previewBtn).toBeDefined();
+  previewBtn?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-canvas-pane iframe.dm-garden-frame")).not.toBeNull());
+  expect(box.querySelector(".dm-canvas-pane .dm-canvas-foot")).toBeNull();
+  expect(box.querySelector<HTMLIFrameElement>(".dm-canvas-pane iframe.dm-garden-frame")?.srcdoc).toContain("Logan Garden");
+
+  const setInputValue = (el: HTMLInputElement | HTMLTextAreaElement, next: string) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, next);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const findFieldInput = (root: HTMLElement | null, currentVal: string) =>
+    [...(root?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])].find((el) => el.value === currentVal);
+  expect(findFieldInput(tripleCard(), "L")).toBeDefined();
+  const bioInput = findFieldInput(tripleCard(), "爱好去中心化");
+  expect(bioInput).toBeDefined();
+  if (!bioInput) throw new Error("Missing Bio input");
+  setInputValue(bioInput, "Decentralized web builder");
+  await vi.waitFor(() => expect(bioInput.value).toBe("Decentralized web builder"));
+  const deployBtn = [...(tripleCard()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Deploy");
+  deployBtn?.click();
+  await vi.waitFor(() => expect(tripleCard()?.getAttribute("data-committed")).toBe("true"));
+  expect(invoked.map((entry) => `${entry.app}.${entry.name}`)).toEqual(["garden.import", "garden.setCard"]);
+  expect(invoked.find((entry) => entry.name === "setCard")?.args).toMatchObject({
+    handle: "logan",
+    name: "L",
+    bio: "Decentralized web builder",
+  });
   device.dispose();
 });
 

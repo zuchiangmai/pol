@@ -23,7 +23,7 @@ import {
 import { describe, expect, test, vi } from "vitest";
 import { fold, visible } from "../../../market/archive/src/fold.ts";
 import { resolveBlockId } from "../../../market/archive/src/routes.ts";
-import { selectRecords } from "../src/archive-editions.ts";
+import { selectRecords, sha256Hex } from "../src/archive-editions.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "../src/index.ts";
 import { boardFixture, setupHarness } from "./board-fixture.ts";
 
@@ -257,6 +257,319 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
       alt: expect.stringContaining("簡體譯文"),
     });
     expect(hantJson?.title).toContain("簡體譯文（標籤與數據）");
+  });
+
+  test("converts a Traditional original to Simplified without a model and replaces an edition that never left Chinese", async () => {
+    const translateCalls: string[] = [];
+    let strayLang: string | undefined = "de";
+    const h = await setupHarness({ translateCalls, strayLang: () => strayLang });
+    const bytes = utf8(
+      JSON.stringify({
+        lang: "zh-Hant",
+        title: "將紅光劑量精準投遞到關節",
+        lead: "這場講座說明劑量與組織深度的關係。",
+        sections: [{ slide: 1, t: 0, title: "劑量", paragraphs: [{ t: 0, text: "穿透深度決定劑量。" }] }],
+      }),
+    );
+    const blob = h.makeBlob(bytes);
+    const original = {
+      kind: "recap",
+      work: "red-light",
+      title: "將紅光劑量精準投遞到關節",
+      event: `${h.coordinator.did}~ev-recap`,
+      lang: "zh-Hant",
+      file: blob.cid.toString(),
+      size: bytes.byteLength,
+      blob: blob.ref,
+    };
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const edition = async (lang: string) => {
+      const found = h.listCityRecords(DeckArticles.type).find((r) => r.body.lang === lang);
+      const file = found ? await h.readBlob(String(found.body.file)) : undefined;
+      return { body: found?.body, manuscript: file ? cleanManuscript(JSON.parse(fromUtf8(file) ?? "{}")) : undefined };
+    };
+    await h.deliver(h.coordinator, DeckArticles.type, "red-light:zh-Hant", original);
+    await blob.upload();
+    await settle();
+
+    const hans = await edition("zh-Hans");
+    expect(translateCalls).not.toContain("zh-Hans");
+    expect(hans.manuscript?.title).toBe("将红光剂量精准投递到关节");
+    expect(hans.manuscript?.sections[0]?.paragraphs[0]?.text).toBe("穿透深度决定剂量。");
+    expect(hans.body?.agent).toMatchObject([{ roleName: "Script conversion" }]);
+    expect((await edition("de")).manuscript?.title).toBe("模型把原文照抄了回来");
+    expect((await edition("fr")).manuscript?.title).toBe("[fr] 將紅光劑量精準投遞到關節");
+
+    strayLang = undefined;
+    translateCalls.length = 0;
+    await h.deliver(h.coordinator, DeckArticles.type, "red-light:zh-Hant", { ...original, about: "同一份正文" });
+    await settle();
+    expect(translateCalls).toContain("de");
+    expect((await edition("de")).manuscript?.title).toBe("[de] 將紅光劑量精準投遞到關節");
+  });
+
+  test("translates a city article from the edition it wrote, never from its own newer translation", async () => {
+    const h = await setupHarness({ translateCalls: [] });
+    const publish = async (key: string, title: string, agent: readonly { name: string; roleName: string }[]) => {
+      const bytes = utf8(
+        JSON.stringify({ lang: "en", title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      const stat = await h.root.cities.put(DeckArticles.type, key, {
+        kind: "recap",
+        work: "red-light",
+        title,
+        lang: "en",
+        file: blob.cid.toString(),
+        size: bytes.byteLength,
+        blob: blob.ref,
+        ...(agent.length > 0 ? { agent: agent.map((a) => ({ ...a, operator: { type: "Organization", did: h.cityDid } })) } : {}),
+      });
+      expect(stat).toBe("ok");
+      await blob.upload();
+    };
+    await publish("red-light:en", "The original", []);
+    await publish("copy:en", "A translation of a translation", [{ name: "Archive", roleName: "Translation" }]);
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+    const french = h.listCityRecords(DeckArticles.type).filter((r) => r.body.lang === "fr");
+    expect(french.at(-1)?.body.title).toBe("[fr] The original");
+  });
+
+  test("puts a city original back where its own machine translation covered it", async () => {
+    const translateCalls: string[] = [];
+    let modelDown = true;
+    const h = await setupHarness({
+      translateCalls,
+      onTranslate: () => {
+        if (modelDown) throw new Error("model down");
+      },
+    });
+    const work = "red-light";
+    const slot = sha256Hex(`work:${work}`).slice(0, 32);
+    const publish = async (key: string, lang: string, title: string, agent: readonly { name: string; roleName: string }[] = []) => {
+      const bytes = utf8(
+        JSON.stringify({ lang, title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      const stat = await h.root.cities.put(DeckArticles.type, key, {
+        kind: "recap",
+        work,
+        title,
+        lang,
+        file: blob.cid.toString(),
+        size: bytes.byteLength,
+        blob: blob.ref,
+        ...(agent.length > 0 ? { agent: agent.map((a) => ({ ...a, operator: { type: "Organization", did: h.cityDid } })) } : {}),
+      });
+      expect(stat).toBe("ok");
+      return blob;
+    };
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const at = (key: string) => h.listCityRecords(DeckArticles.type).find((r) => r.key === key)?.body;
+    const machine = [{ name: "Archive", roleName: "Translation" }];
+    const originals = [
+      await publish(`${work}:zh-Hans`, "zh-Hans", "红光的剂量边界"),
+      await publish(`${work}:en`, "en", "Dosing red light"),
+    ];
+    const covers = [
+      await publish(`${slot}:en`, "en", "Delivering red light", machine),
+      await publish(`${slot}:zh-Hans`, "zh-Hans", "將紅光劑量精準投遞到關節", machine),
+    ];
+    for (const blob of [...covers, ...originals]) await blob.upload();
+    await settle();
+    modelDown = false;
+    translateCalls.length = 0;
+    await h.deliver(h.coordinator, Marks.type, `${h.cityDid}~first`, { to: "open" });
+    await settle();
+
+    expect(at(`${slot}:zh-Hans`)).toEqual(at(`${work}:zh-Hans`));
+    expect(at(`${slot}:en`)).toEqual(at(`${work}:en`));
+    expect(at(`${work}:zh-Hans`)?.title).toBe("红光的剂量边界");
+    expect(translateCalls).not.toContain("zh-Hans");
+    expect(translateCalls).not.toContain("en");
+    expect(at(`${slot}:zh-Hant`)?.title).toBe("紅光的劑量邊界");
+    expect(at(`${slot}:zh-Hant`)?.agent).toMatchObject([{ roleName: "Script conversion" }]);
+    expect(at(`${slot}:fr`)?.title).toBe("[fr] Dosing red light");
+
+    translateCalls.length = 0;
+    const before = h.listCityRecords(DeckArticles.type);
+    await h.deliver(h.coordinator, Marks.type, `${h.cityDid}~second`, { to: "open" });
+    await settle();
+    expect(translateCalls).toEqual([]);
+    expect(h.listCityRecords(DeckArticles.type)).toEqual(before);
+  });
+
+  test("converts scripts first, then repairs wrong-language editions, then fills missing ones", async () => {
+    let waiting = true;
+    const calls: { readonly lang: string; readonly text: string }[] = [];
+    let convertedAtFirstCall: string | undefined;
+    const h = await setupHarness({
+      translateCalls: [],
+      strayLang: () => (waiting ? "de" : undefined),
+      onTranslate: (segs, lang) => {
+        const text = segs[0]?.text ?? "";
+        if (waiting) {
+          if (text === "Older article") throw new Error("model down");
+          return;
+        }
+        if (calls.length === 0) convertedAtFirstCall = titleOf("script", "zh-Hans");
+        calls.push({ lang, text });
+      },
+    });
+    const titleOf = (work: string, lang: string) => {
+      const found = h.listCityRecords(DeckArticles.type).find((r) => r.body.work === work && r.body.lang === lang);
+      return found ? String(found.body.title) : undefined;
+    };
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const publish = async (work: string, lang: string, title: string) => {
+      const bytes = utf8(
+        JSON.stringify({ lang, title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      const body = { kind: "recap", work, title, lang, file: blob.cid.toString(), size: bytes.byteLength, blob: blob.ref };
+      await h.deliver(h.coordinator, DeckArticles.type, `${work}:${lang}`, body);
+      await blob.upload();
+      return body;
+    };
+    await publish("older", "en", "Older article");
+    await publish("newer", "en", "Newer article");
+    await publish("script", "zh-Hant", "講座的劑量說明");
+    const revised = await publish("draft", "zh-Hant", "講座的組織深度說明");
+    await settle();
+    expect(titleOf("older", "de")).toBeUndefined();
+    expect(titleOf("newer", "de")).toBe("模型把原文照抄了回来");
+    expect(titleOf("script", "zh-Hans")).toBe("讲座的剂量说明");
+
+    waiting = false;
+    await h.deliver(h.coordinator, DeckArticles.type, "script:zh-Hant", { ...revised, work: "script" });
+    await settle();
+    expect(convertedAtFirstCall).toBe("讲座的组织深度说明");
+    const firstFill = calls.findIndex((call) => call.lang !== "de");
+    expect(calls.slice(0, firstFill).map((call) => call.text)).toContain("Newer article");
+    expect(calls.slice(firstFill).map((call) => call.text)).toContain("Older article");
+    expect(calls.findIndex((call) => call.text === "Older article")).toBeGreaterThanOrEqual(firstFill);
+    expect(titleOf("newer", "de")).toBe("[de] Newer article");
+    expect(titleOf("older", "de")).toBe("[de] Older article");
+  });
+
+  test("translates a single line again when it came back in the wrong language, once until the next start", async () => {
+    const asked: string[] = [];
+    const times = (text: string) => asked.filter((t) => t === text).length;
+    const h = await setupHarness({
+      translateCalls: [],
+      strayText: (text, lang) => lang === "de" && (text === "Bad title" || (text === "Good title" && times(text) === 1)),
+      onTranslate: (segs, lang) => {
+        if (lang === "de") asked.push(...segs.map((seg) => seg.text));
+      },
+    });
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const titleOf = (work: string) =>
+      h.listCityRecords(DeckArticles.type).find((r) => r.body.work === work && r.body.lang === "de")?.body.title;
+    for (const [work, title] of [
+      ["good", "Good title"],
+      ["bad", "Bad title"],
+    ] as const) {
+      const paragraphs = ["one", "two", "three"].map((n, t) => ({ t, text: `${work} paragraph ${n}` }));
+      const bytes = utf8(
+        JSON.stringify({ lang: "en", title, lead: `${work} lead`, sections: [{ slide: 1, t: 0, title: `${work} section`, paragraphs }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      await h.deliver(h.coordinator, DeckArticles.type, `${work}:en`, {
+        kind: "recap",
+        work,
+        title,
+        lang: "en",
+        file: blob.cid.toString(),
+        size: bytes.byteLength,
+        blob: blob.ref,
+      });
+      await blob.upload();
+    }
+    for (const key of ["first", "second", "third"]) {
+      await h.deliver(h.coordinator, Marks.type, `${h.cityDid}~${key}`, { to: "open" });
+      await settle();
+    }
+    expect(titleOf("good")).toBe("[de] Good title");
+    expect(titleOf("bad")).toBe("模型把原文照抄了回来");
+    expect(times("Good title")).toBe(2);
+    expect(times("Bad title")).toBe(2);
+    expect(times("good paragraph one")).toBe(1);
+  });
+
+  test("translates waiting articles before waiting captions in the same pass", async () => {
+    let modelDown = true;
+    const texts: string[] = [];
+    const h = await setupHarness({
+      translateCalls: [],
+      onTranslate: (segs) => {
+        if (modelDown) throw new Error("model down");
+        texts.push(...segs.map((seg) => seg.text));
+      },
+    });
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const captions = transcriptBytes({ segs: [{ t: 0, d: 4_000, sp: "1", text: "A spoken caption." }] });
+    const captionBlob = h.makeBlob(captions);
+    const audio = h.makeBlob(new Uint8Array([1, 2, 3]), "audio/ogg");
+    await h.deliver(h.speaker, Takes.type, "tk-queue", {
+      event: `${h.coordinator.did}~ev-1`,
+      title: "Recording",
+      start: 1_000_000,
+      end: 1_005_000,
+      mime: "audio/ogg",
+      parts: [{ n: 0, file: audio.cid.toString(), size: 3, t0: 0, dur: 5_000, mime: "audio/ogg", lv: "456", blob: audio.ref }],
+      text: { file: captionBlob.cid.toString(), size: captions.byteLength, blob: captionBlob.ref },
+    });
+    await captionBlob.upload();
+    await audio.upload();
+
+    const title = "A written article";
+    const article = utf8(
+      JSON.stringify({ lang: "en", title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+    );
+    const articleBlob = h.makeBlob(article);
+    const original = {
+      kind: "recap",
+      work: "queue",
+      title,
+      lang: "en",
+      file: articleBlob.cid.toString(),
+      size: article.byteLength,
+      blob: articleBlob.ref,
+    };
+    await h.deliver(h.coordinator, DeckArticles.type, "queue:en", original);
+    await articleBlob.upload();
+    await settle();
+    expect(h.listCityRecords(DeckArticles.type)).toEqual([]);
+    expect(h.listCityRecords(ArchiveTranslations.type)).toEqual([]);
+
+    modelDown = false;
+    await h.deliver(h.coordinator, DeckArticles.type, "queue:en", { ...original, about: "Same text" });
+    await settle();
+    expect(texts).toContain("A spoken caption.");
+    expect(texts.lastIndexOf(title)).toBeGreaterThanOrEqual(0);
+    expect(texts.lastIndexOf(title)).toBeLessThan(texts.indexOf("A spoken caption."));
   });
 
   test("auto-attaches a single landscape Slides deck while ignoring portrait A4 summary PDFs, and records a conflict when >= 2 Slides decks coexist", async () => {

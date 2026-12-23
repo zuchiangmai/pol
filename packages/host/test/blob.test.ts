@@ -27,6 +27,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   blobPath,
   createHandler,
+  DEFAULT_MAX_BLOB_BYTES,
   DEFAULT_MAX_BLOB_TOTAL_BYTES,
   deliver,
   type HandlerOptions,
@@ -198,7 +199,8 @@ describe("limits", () => {
     expect(held(photo)).toBe(false);
   });
 
-  test("default per-DID total blob quota is 50 GiB", () => {
+  test("default per-blob limit is 200 MiB and per-DID total blob quota is 50 GiB", () => {
+    expect(DEFAULT_MAX_BLOB_BYTES).toBe(200 * 1024 * 1024);
     expect(DEFAULT_MAX_BLOB_TOTAL_BYTES).toBe(50 * 1024 * 1024 * 1024);
   });
 

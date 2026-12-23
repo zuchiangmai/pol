@@ -1,7 +1,7 @@
-import { alignmentOffset, type RecapSource, recapArticles, recordingBreaks } from "@pol/app-kit";
+import { alignmentOffset, type RecapSource, recapArticles, recordingBreaks, transcriptBytes } from "@pol/app-kit";
 import { describe, expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { bindRecapEdition, prepareRecapRecording, recapCaptions, recapSession, recordingFile } from "../src/recap-delivery.ts";
+import { bindRecapEdition, recapCaptions, recapSession, recordingFile } from "../src/recap-delivery.ts";
 import { translateCaptions } from "../src/recap-tracks.ts";
 
 const source: RecapSource = {
@@ -323,17 +323,15 @@ describe("scheduled event draft evidence", () => {
     expect(() => attempt(correction)).toThrow(/version/);
   });
 
-  test("compact reading preserves full speech and separates speakers, long breaks and the last words", async () => {
+  test("compact reading preserves full speech and separates speakers, long breaks and the last words", () => {
     const captions = Array.from({ length: 3800 }, (_, index) => ({
-      startMs: index * 450 + (index > 3199 ? 48000 : 0),
-      endMs: index * 450 + (index > 3199 ? 48000 : 0) + 400,
-      index,
+      t: index * 450 + (index > 3199 ? 48000 : 0),
+      d: 400,
       text: `word${index}`,
-      speaker: index < 105 ? "a" : "b",
-      timeLabel: "0:00",
+      sp: index < 105 ? "a" : "b",
     }));
     const files = new HostAttachmentStore();
-    await prepareRecapRecording({ ...source, audio: "recording" }, files, "example", async () => ({ segments: captions }));
+    files.stageFiles("example", [{ path: "inputs/recap-captions.json", bytes: transcriptBytes({ segs: captions }) }]);
     const reading = recordingFile(files, "example");
     expect(reading?.receipt.segmentCount).toBe(3800);
     const contents = new TextDecoder().decode(reading?.file.bytes);
@@ -349,98 +347,13 @@ describe("scheduled event draft evidence", () => {
     expect(recapCaptions(files, "example")?.length).toBe(3800);
   });
 
-  test("empty recognition of a missing ending cannot re-label a partial transcript as complete", async () => {
-    const store = new HostAttachmentStore();
-    const original = [{ t: 0, d: 5000, text: "First section", sp: "" }];
-    const take = {
-      ...source,
-      transcript: "old",
-      audio: "tail",
-      durationMs: 180000,
-      parts: [
-        { cid: "opening", offset: 0, mime: "audio/wav" },
-        { cid: "tail", offset: 90000, mime: "audio/wav" },
-      ],
-    };
-    const read: string[] = [];
-    const fill = () =>
-      prepareRecapRecording(
-        take,
-        store,
-        "empty-end",
-        async (cid) => {
-          read.push(cid);
-          return {
-            segments:
-              cid === "tail" && read.length === 2
-                ? []
-                : [30_000, 80_000].map((startMs, index) => ({
-                    startMs,
-                    endMs: startMs + 5000,
-                    index,
-                    timeLabel: index ? "1:20" : "0:30",
-                    text: cid,
-                  })),
-          };
-        },
-        original,
-      );
-    await expect(fill()).rejects.toThrow(/ending|incomplete/);
-    expect(recapCaptions(store, "empty-end")).toBeUndefined();
-    await fill();
-    expect(read).toEqual(["opening", "tail", "tail"]);
-    expect(recapCaptions(store, "empty-end")?.at(-1)?.text).toBe("tail");
-  });
-  test("repairs holes in an existing transcript at recording time and resumes without paying for completed parts", async () => {
-    const store = new HostAttachmentStore();
-    const read: string[] = [];
-    const original = [
-      { t: 0, d: 10_000, text: "Welcome", sp: "p" },
-      { t: 93_000, d: 7000, text: "Summary", sp: "p" },
-    ];
-    const partial = {
-      ...source,
-      transcript: "old",
-      audio: "opening",
-      durationMs: 180_000,
-      parts: ["opening", "break", "close"].map((cid, i) => ({ cid, offset: i * 60_000, mime: "audio/wav", durationMs: 60_000 })),
-    };
-    const fill = () =>
-      prepareRecapRecording(
-        partial,
-        store,
-        "lecture",
-        async (cid) => {
-          read.push(cid);
-          if (cid === "close" && read.length === 3) throw new Error("Offline");
-          return {
-            segments: [0, 18_000].map((startMs, index) => ({ startMs, endMs: startMs + 1000, index, timeLabel: "0:00", text: cid })),
-          };
-        },
-        original,
-      );
-    await expect(fill()).rejects.toThrow("Offline");
-    expect(recapCaptions(store, "lecture")).toBeUndefined();
-    await fill();
-    await fill();
-    expect(read).toEqual(["opening", "break", "close", "close"]);
-    expect(recapCaptions(store, "lecture")?.map(({ t, text }) => [t, text])).toEqual([
-      [0, "Welcome"],
-      [18000, "opening"],
-      [60000, "break"],
-      [78000, "break"],
-      [93000, "Summary"],
-      [120000, "close"],
-      [138000, "close"],
-    ]);
-  });
-  test("the time shown for a new sentence is accepted as its verbatim quotation time", async () => {
+  test("the time shown for a new sentence is accepted as its verbatim quotation time", () => {
     const files = new HostAttachmentStore();
     const captions = [
-      { index: 1, startMs: 0, endMs: 1750, speaker: "a", text: "Welcome.", timeLabel: "0:00" },
-      { index: 2, startMs: 2300, endMs: 5100, speaker: "a", text: "Today is our last day.", timeLabel: "0:02" },
+      { t: 0, d: 1750, sp: "a", text: "Welcome." },
+      { t: 2300, d: 2800, sp: "a", text: "Today is our last day." },
     ];
-    await prepareRecapRecording({ ...source, audio: "recording" }, files, "talk", async () => ({ segments: captions }));
+    files.stageFiles("talk", [{ path: "inputs/recap-captions.json", bytes: transcriptBytes({ segs: captions }) }]);
     const lines = recordingFile(files, "talk")?.receipt.lines;
     expect(lines).toContain("[0:02] a · Today is our last day.");
     const quote = { kind: "quote", timeLabel: "0:02", text: "Today is our last day." };
@@ -603,24 +516,20 @@ describe("scheduled event draft evidence", () => {
   });
 });
 
-test("unverified ranges cannot become captions or join a quote across missing speech", () => {
+test("natural pauses in a stored transcript still prevent bridging quotes across a pause while preserving spoken captions", () => {
   const draft = { ...source, transcript: "original", reviewOnly: true };
-  const bind = (text: string) =>
+  const bind = (text: string, timeLabel: string) =>
     bindRecapEdition(
       draft,
       {
         ...story,
         lead: "A library for residents.",
         lang: "en",
-        blocks: [intro, { kind: "quote", text, timeLabel: "0:01" }, ...story.blocks],
+        blocks: [intro, { kind: "quote", text, timeLabel }, ...story.blocks],
       },
       [],
       segs,
-      undefined,
-      undefined,
-      [],
-      [{ startMs: 3200, endMs: 3400 }],
     );
-  expect(() => bind("Welcome to the neighborhood.")).toThrow(/exact quotation/);
-  expect(bind("Welcome to").captions).toBeUndefined();
+  expect(() => bind("the neighborhood. The doors open at ten.", "0:03")).toThrow(/exact quotation/);
+  expect(bind("Welcome to", "0:01").captions).toHaveLength(segs.length);
 });

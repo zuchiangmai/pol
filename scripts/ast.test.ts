@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { collectImportedBindings, lineColOf, parseModule, patternBoundNames } from "./ast.ts";
+import { type AstNode, collectImportedBindings, lineColOf, parseModule, patternBoundNames, walkAst } from "./ast.ts";
 import { fixForProblem, importsOf } from "./check-deps.ts";
 import { instantiatesContext } from "./check-entrypoints.ts";
 import {
@@ -14,6 +14,41 @@ import {
   writesGlobalThis,
 } from "./check-explicit.ts";
 import { check as checkUi } from "./check-ui.ts";
+
+test("walkAst visits each node in source order with its ancestors, on a first and a repeated walk, from the root or from inside", () => {
+  type Step = readonly [node: AstNode, ancestors: readonly AstNode[]];
+  const isNode = (value: unknown): value is AstNode =>
+    typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
+  const plain = (node: AstNode, above: readonly AstNode[], out: Step[]): Step[] => {
+    out.push([node, above]);
+    for (const value of Object.values(node)) {
+      for (const item of Array.isArray(value) ? value : [value]) if (isNode(item)) plain(item, [...above, node], out);
+    }
+    return out;
+  };
+  const walked = (root: AstNode): Step[] => {
+    const out: Step[] = [];
+    walkAst(root, (node, ancestors) => out.push([node, [...ancestors]]));
+    return out;
+  };
+  const same = (a: readonly Step[], b: readonly Step[]): boolean =>
+    a.length === b.length &&
+    a.every(([node, above], i) => {
+      const [other, otherAbove] = b[i] as Step;
+      return node === other && above.length === otherAbove.length && above.every((one, k) => one === otherAbove[k]);
+    });
+  for (const name of readdirSync(import.meta.dirname).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))) {
+    const ast = parseModule(readFileSync(join(import.meta.dirname, name), "utf8"), `scripts/${name}`);
+    const steps = plain(ast, [], []);
+    expect(same(walked(ast), steps), name).toBe(true);
+    expect(same(walked(ast), steps), name).toBe(true);
+    const seen: AstNode[] = [];
+    walkAst(ast, (node) => seen.push(node));
+    expect(seen.length === steps.length && seen.every((node, i) => node === steps[i]?.[0]), name).toBe(true);
+    const inner = (ast.body as readonly AstNode[]).at(-1);
+    if (inner) expect(same(walked(inner), plain(inner, [], [])), name).toBe(true);
+  }
+});
 
 describe("AST educator gates: evasion resistance and Fix instructions", () => {
   test("tracks aliased imports, line/col offsets, and nested destructuring patterns", () => {

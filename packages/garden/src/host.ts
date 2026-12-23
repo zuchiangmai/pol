@@ -71,6 +71,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { buildCityFeedDocument, buildCityLlmsFullTxt, buildCityLlmsTxt, buildPublicAgentPages } from "./aeo.ts";
+import { buildFeedPostsDocument } from "./feed-seo.ts";
 import { renderGardenOgPng } from "./og-card.ts";
 import {
   applyPublicIndexRecord,
@@ -1761,7 +1762,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     try {
       if (options?.handle !== undefined) return undefined;
       const idx = readPublicIndex();
-      return idx ? await buildCityFeedDocument(idx, seoCityContext(idx), readBlobBytes, manuscriptCache) : undefined;
+      if (!idx) return undefined;
+      const cityCtx = seoCityContext(idx);
+      if (options?.scope === "feed") return buildFeedPostsDocument(idx, cityCtx);
+      return await buildCityFeedDocument(idx, cityCtx, readBlobBytes, manuscriptCache);
     } catch {
       return undefined;
     }

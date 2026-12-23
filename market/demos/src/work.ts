@@ -25,7 +25,12 @@ export const requestFields = {
   id: s.doc(s.text(64), "City service receipt ID for this job"),
 };
 export const requestKey = s.object(requestFields);
-export const receiptState = s.object({ status: s.text(40), language: s.text(32), href: s.string(256) });
+export const receiptState = s.object({
+  service: s.optional(s.text(40)),
+  status: s.text(40),
+  language: s.text(32),
+  href: s.string(256),
+});
 export type ReceiptState = Infer<typeof receiptState>;
 
 const methodFields = {
@@ -715,14 +720,21 @@ export function createWork(
       const receipt = withdraw
         ? (await service.call("withdraw", { id })).receipt
         : (await service.call("progress", { job, id })).receipts[0];
-      if (!isCurrent() || !receipt || receipt.id !== id || receipt.job !== job || receipt.service !== "translation") return forbidden();
-      const { language, status, href } = receipt;
+      if (
+        !isCurrent() ||
+        !receipt ||
+        receipt.id !== id ||
+        receipt.job !== job ||
+        (receipt.service !== "translation" && receipt.service !== "transcription")
+      )
+        return forbidden();
+      const { service: serviceId, language, status, href } = receipt;
       if (
         !/^[a-zA-Z0-9-]{1,32}$/.test(language) ||
         (status === "completed" && !/^\/archive\/(?:c\/[A-Za-z0-9-]+\/)?b\/[A-Za-z0-9-]+$/.test(href))
       )
         return forbidden();
-      return { ok: true, data: { status, language, href: status === "completed" ? href : "" } };
+      return { ok: true, data: { service: serviceId, status, language, href: status === "completed" ? href : "" } };
     } catch {
       return offline();
     }

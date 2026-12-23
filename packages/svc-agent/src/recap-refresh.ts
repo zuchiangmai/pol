@@ -7,8 +7,7 @@ import { editorialInstructions } from "./editorial-skills.ts";
 import { primaryEditor } from "./event-editors.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { createAssignments } from "./job-assignments.ts";
-import { IncompleteRecording } from "./recap-delivery.ts";
-import { nextRecap, RecapWait, recapReferences, recapVersion } from "./recap-sources.ts";
+import { nextRecap, RecapWait, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition } from "./recap-tracks.ts";
 import { isPersonalBotOwner } from "./roles.ts";
 import type { StartAttachmentInput } from "./runner.ts";
@@ -45,7 +44,13 @@ class WaitingForMaterials extends Error {
 }
 
 function audioVersion(source: RecapSource) {
-  return hashCommandInput({ audio: source.audio, parts: source.parts, transcript: source.transcript, durationMs: source.durationMs });
+  return hashCommandInput({
+    audio: source.audio,
+    parts: source.parts,
+    transcript: source.transcript,
+    ...(source.transcriptPatches?.length ? { transcriptPatches: source.transcriptPatches } : {}),
+    durationMs: source.durationMs,
+  });
 }
 
 export function createJobInputs(host: InputHost) {
@@ -279,14 +284,6 @@ export function createJobInputs(host: InputHost) {
         const fresh = await refreshSource(current, source, false);
         if (fresh) source = fresh.source;
         return fresh?.changes;
-      },
-      setupError(err: unknown) {
-        if (err instanceof IncompleteRecording && source && personalArticle(host.store.recapTrigger(job.id)))
-          throw new WaitingForMaterials({
-            ...recapReferences(source),
-            status: "incomplete_audio",
-            failedAudio: audioVersion(source),
-          });
       },
     };
   }

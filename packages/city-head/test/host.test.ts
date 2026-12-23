@@ -1057,3 +1057,133 @@ test("creator feed routes parse ?scope=articles from X-Original-URI, emit distin
   expect(artHtml).toContain('<link rel="alternate" type="application/atom+xml" href="https://city.test/@lin/feed.xml?scope=articles">');
   expect(artHtml).toContain('<link rel="alternate" type="application/feed+json" href="https://city.test/@lin/feed.json?scope=articles">');
 });
+
+test("city-head holds /.well-known/pol-ready at 503 while warming icons and initial head preview, then serves warmed head at 200", async () => {
+  await start({ page: BUILT });
+  await card({ name: "ZuChiangMai", tagline: "Open hub", logo: square("#00796b") });
+
+  await host?.loader.update("head", { disabled: true });
+  await host?.loader.await();
+
+  let releasePreview!: () => void;
+  const previewGate = new Promise<void>((resolve) => {
+    releasePreview = resolve;
+  });
+  let previewStarted!: () => void;
+  const previewReached = new Promise<void>((resolve) => {
+    previewStarted = resolve;
+  });
+  let previewCalls = 0;
+  host?.ctx.on(
+    "head/preview",
+    async (reqPath) => {
+      if (reqPath !== "/") return undefined;
+      previewCalls += 1;
+      previewStarted();
+      await previewGate;
+      return undefined;
+    },
+    true,
+  );
+
+  try {
+    await host?.loader.update("head", { disabled: false });
+    await host?.loader.await();
+    await previewReached;
+
+    const warmingRes = await fetch(`${origin}/.well-known/pol-ready`);
+    expect(warmingRes.status).toBe(503);
+    expect(await warmingRes.json()).toEqual({ ready: false, pending: ["head"] });
+    expect((await fetch(`${origin}/.well-known/zu-svc`)).status).toBe(200);
+    expect(previewCalls).toBe(1);
+
+    releasePreview();
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const res = await fetch(`${origin}/.well-known/pol-ready`);
+      if (res.status === 200) {
+        expect(await res.json()).toEqual({ ready: true });
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    expect((await fetch(`${origin}/.well-known/pol-ready`)).status).toBe(200);
+
+    const html = await text(page("/"));
+    expect(html).toContain("<title>ZuChiangMai — Open hub</title>");
+    expect(html).toContain("/.well-known/pol-head/og.png?v=");
+    expect((await asset("og.png")).status).toBe(200);
+    expect((await asset("favicon.ico")).status).toBe(200);
+  } finally {
+    releasePreview();
+  }
+});
+
+test("renderIcons encodes PNG, ICO, and OG assets asynchronously without stalling timer ticks", async () => {
+  const { renderIcons } = await import("../src/icons.ts");
+  const logo = square("#123456");
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks += 1;
+  }, 1);
+  try {
+    const assets = await renderIcons(logo, "image/png");
+    expect(assets.has("favicon.ico")).toBe(true);
+    expect(assets.has("icon-180.png")).toBe(true);
+    expect(assets.has("icon-192.png")).toBe(true);
+    expect(assets.has("icon-512.png")).toBe(true);
+    expect(assets.has("og.png")).toBe(true);
+    expect(ticks).toBeGreaterThan(0);
+  } finally {
+    clearInterval(timer);
+  }
+});
+
+test("city-head warmup completes cleanly and marks /.well-known/pol-ready 200 when no head/preview listener is registered", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await host?.loader.update("head", { disabled: true });
+  await host?.loader.await();
+  await host?.loader.update("head", { disabled: false });
+  await host?.loader.await();
+
+  const deadline = Date.now() + 5_000;
+  let readyRes = await fetch(`${origin}/.well-known/pol-ready`);
+  while (readyRes.status !== 200 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 15));
+    readyRes = await fetch(`${origin}/.well-known/pol-ready`);
+  }
+  expect(readyRes.status).toBe(200);
+  expect(await readyRes.json()).toEqual({ ready: true });
+  expect((await page("/")).status).toBe(200);
+});
+
+test("pol-head/page injects #pol-config with the operated city DID and configured directory on browser routes only", async () => {
+  const pageWithBoot = PAGE.replace(
+    "<title>城</title>",
+    '<title>城</title>\n    <script type="application/json" id="boot-assets">{"build":"abc","release":"0123456789abcdef","files":{}}</script>',
+  );
+  await start({ page: BUILT }, pageWithBoot);
+  const expectedDid = host?.ctx.get("cities")?.city();
+  const expectedDirectory = host?.ctx.get("did")?.directory;
+  expect(expectedDid).toMatch(/^did:zu:/);
+  expect(expectedDirectory).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+
+  for (const route of ["/", "/settings", "/@unknown"]) {
+    const html = await text(page(route));
+    const match = /<script type="application\/json" id="pol-config">([^<]+)<\/script>/.exec(html);
+    expect(match?.[1], route).toBeDefined();
+    expect(JSON.parse(match?.[1] ?? "{}"), route).toEqual({
+      did: expectedDid,
+      directory: expectedDirectory,
+    });
+    expect(html, route).toContain(
+      '<script type="application/json" id="boot-assets">{"build":"abc","release":"0123456789abcdef","files":{}}</script>',
+    );
+    expect(html.indexOf('id="pol-config"'), route).toBeLessThan(html.indexOf("</head>"));
+  }
+
+  const crawlerHtml = await text(page("/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"));
+  expect(crawlerHtml).not.toContain('id="pol-config"');
+});

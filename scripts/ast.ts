@@ -76,27 +76,53 @@ function isAstNode(value: unknown): value is AstNode {
   return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
 }
 
-export function walkAst(root: AstNode, visit: (node: AstNode, ancestors: readonly AstNode[]) => void): void {
-  const stack: AstNode[] = [];
-  const traverse = (node: AstNode): void => {
-    visit(node, stack);
-    stack.push(node);
+interface FlatTree {
+  readonly nodes: readonly AstNode[];
+  readonly depths: readonly number[];
+}
+
+const flatTrees = new WeakMap<AstNode, FlatTree>();
+
+function flatten(root: AstNode): FlatTree {
+  const nodes: AstNode[] = [];
+  const depths: number[] = [];
+  const add = (node: AstNode, depth: number): void => {
+    nodes.push(node);
+    depths.push(depth);
     for (const key in node) {
-      if (key === "type" || key === "start" || key === "end") continue;
       const value = node[key];
-      if (value === null || value === undefined || typeof value !== "object") continue;
+      if (value === null || typeof value !== "object") continue;
       if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          const item: unknown = value[i];
-          if (isAstNode(item)) traverse(item);
-        }
-      } else if (isAstNode(value)) {
-        traverse(value);
-      }
+        for (const item of value) if (isAstNode(item)) add(item, depth + 1);
+      } else if (isAstNode(value)) add(value, depth + 1);
     }
-    stack.pop();
   };
-  traverse(root);
+  add(root, 0);
+  return { nodes, depths };
+}
+
+function flatTreeOf(root: AstNode): FlatTree {
+  if (root.type !== "Program") return flatten(root);
+  let tree = flatTrees.get(root);
+  if (!tree) {
+    tree = flatten(root);
+    flatTrees.set(root, tree);
+  }
+  return tree;
+}
+
+export function walkAst(root: AstNode, visit: (node: AstNode, ancestors: readonly AstNode[]) => void): void {
+  const { nodes, depths } = flatTreeOf(root);
+  const ancestors: AstNode[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i] as AstNode;
+    if (visit.length > 1) {
+      const depth = depths[i] ?? 0;
+      while (ancestors.length > depth) ancestors.pop();
+    }
+    visit(node, ancestors);
+    if (visit.length > 1) ancestors.push(node);
+  }
 }
 
 export function unwrapExpr(node: unknown): AstNode | undefined {

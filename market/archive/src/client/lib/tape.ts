@@ -233,7 +233,7 @@ export interface AudioUploadPart {
 
 const WAV_PART_MAX_BYTES = 20 * 1024 * 1024;
 const MAX_WAV_PARTS = 200;
-const AUDIO_LIMIT_ERR = "Audio file is invalid or exceeds the 50 MB limit.";
+const AUDIO_LIMIT_ERR = "Audio file is invalid or exceeds the 200 MB limit.";
 
 interface ParsedWavFmt {
   readonly rawChunk: Uint8Array;
@@ -317,7 +317,7 @@ function buildWavPartBytes(fmt: ParsedWavFmt, pcmSlice: Uint8Array): Uint8Array 
 export async function splitWavBlob(
   blob: Blob,
   maxPartBytes = WAV_PART_MAX_BYTES,
-  singleFileMax = 50 * 1024 * 1024,
+  singleFileMax = 200 * 1024 * 1024,
 ): Promise<AudioUploadPart[] | null> {
   if (blob.size < 44) return null;
   const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());

@@ -1,6 +1,5 @@
 import {
   detectArticleLang,
-  fillTranscriptGaps,
   manuscriptSubtitle,
   parseManuscriptInline,
   RECAP_SUBTITLE_MAX,
@@ -11,105 +10,16 @@ import {
   recapArticles,
   recapBoldHtml,
   recapProse,
-  type TranscriptGap,
   type TranscriptSeg,
-  transcriptBytes,
 } from "@pol/app-kit";
 import { asArray, asObject } from "@pol/svc-kit";
-import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
-import { checkRecapSpeech, draftOmissions, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
+import type { HostAttachmentStore } from "./deck-audio.ts";
+import { recapSpeechOnly } from "./recap-quality.ts";
 import { personalArticle } from "./recap-tracks.ts";
 import { formatClock } from "./recap-transcript.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
-export class IncompleteRecording extends Error {
-  constructor() {
-    super("The recording is incomplete. Retry recognition of the affected audio.");
-  }
-}
-
 const captionPath = "inputs/recap-captions.json";
-
-export async function prepareRecapRecording(
-  source: RecapSource,
-  store: HostAttachmentStore,
-  job: string,
-  read: (cid: string, mime?: string) => Promise<{ readonly segments: readonly HostTranscriptSegment[] }>,
-  original: readonly TranscriptSeg[] = [],
-  originalBytes?: Uint8Array,
-) {
-  if (!source.audio) throw new Error("This event has no raw audio.");
-  const plan = source.durationMs ? checkRecapSpeech(original, source.durationMs) : undefined;
-  let breaks: Set<number> | undefined;
-  if (plan?.damaged && originalBytes && source.reviewOnly && source.recording) {
-    const session = recapSession(undefined, store.readFile(job, "inputs/session.json"), source);
-    const omitted = draftOmissions(original, plan, originalBytes);
-    if (omitted && JSON.stringify(omitted) === JSON.stringify(session.unverifiedGaps)) {
-      const skipped = new Set(omitted);
-      breaks = new Set(omitted.map((gap) => gap.endMs));
-      plan.gaps = plan.gaps.filter((gap) => !skipped.has(gap));
-      plan.requiredSpeech = plan.requiredSpeech.filter((gap) => !skipped.has(gap));
-    }
-  }
-  const saved = stagedCaptions(store, job);
-  if (saved?.length) {
-    if (!missingRecapSpeech(saved, source.durationMs, plan?.requiredSpeech).length) return breaks;
-    store.removeFile(job, captionPath);
-  }
-  if (source.transcript && (!original.length || !source.durationMs))
-    throw new Error("The saved transcript is unavailable. Refresh the recording.");
-  const parts = source.parts ?? [{ cid: source.audio, offset: 0 }];
-  const timeline = source.recordingParts?.length ? source.recordingParts : parts;
-  const ends = new Map(timeline.map((part, i) => [part.offset, timeline[i + 1]?.offset ?? source.durationMs]));
-  const maxCoveredBefore = (plan?.usable ?? []).reduce((max, s) => Math.max(max, s.t + s.d), 0);
-  const recognized: TranscriptSeg[] = [];
-  const checkpoints: { key: string; start: number; end: number }[] = [];
-  for (const [index, part] of parts.entries()) {
-    const end = ends.get(part.offset);
-    if (plan && (!end || !plan.gaps.some((gap) => part.offset < gap.endMs && gap.startMs < end))) continue;
-    const key = `inputs/recap-audio-${index}-${part.offset}.json`;
-    const prior = store.readFile(job, key);
-    const spoken: readonly HostTranscriptSegment[] = prior
-      ? JSON.parse(new TextDecoder().decode(prior))
-      : (await read(part.cid, "mime" in part ? part.mime : undefined)).segments;
-    const checked = recognizedRecapSpeech(spoken, end === undefined ? undefined : end - part.offset);
-    const isFinalTail =
-      source.durationMs !== undefined &&
-      end === source.durationMs &&
-      !plan?.requiredSpeech.some((gap) => part.offset < gap.endMs && gap.startMs < end);
-    const allowSilentFinalChunk =
-      isFinalTail &&
-      !checked.damaged &&
-      !spoken.length &&
-      maxCoveredBefore > 0 &&
-      source.durationMs - Math.max(part.offset, maxCoveredBefore) <= Math.min(180_000, Math.floor(source.durationMs * 0.1));
-    if ((!checked.usable.length && !allowSilentFinalChunk) || checked.damaged) {
-      if (prior) store.removeFile(job, key);
-      throw new IncompleteRecording();
-    }
-    if (!prior && parts.length > 1) store.stageFiles(job, [{ path: key, bytes: new TextEncoder().encode(JSON.stringify(spoken)) }]);
-    checkpoints.push({ key, start: part.offset, end: end ?? Infinity });
-    for (const line of checked.usable) recognized.push({ ...line, t: line.t + part.offset });
-    if (isFinalTail && source.durationMs !== undefined) {
-      const partLastEnd = checked.usable.reduce(
-        (max, line) => Math.max(max, line.t + line.d + part.offset),
-        Math.max(part.offset, maxCoveredBefore),
-      );
-      if (partLastEnd < source.durationMs) {
-        recognized.push({ t: partLastEnd, d: source.durationMs - partLastEnd, sp: "", text: "[Silence]" });
-      }
-    }
-  }
-  const segs = fillTranscriptGaps(plan?.usable ?? [], recognized, plan?.gaps ?? [{ startMs: 0, endMs: Infinity }]);
-  const missing = missingRecapSpeech(segs, source.durationMs, plan?.requiredSpeech);
-  if (missing.length) {
-    for (const { key, start, end } of checkpoints)
-      if (missing.some((gap) => start < gap.endMs && gap.startMs < end)) store.removeFile(job, key);
-    throw new IncompleteRecording();
-  }
-  store.stageFiles(job, [{ path: captionPath, bytes: transcriptBytes({ segs }) }]);
-  return breaks;
-}
 
 function stagedCaptions(store: HostAttachmentStore, job: string) {
   const bytes = store.readFile(job, captionPath);
@@ -196,7 +106,7 @@ function seconds(label: unknown) {
 const normalize = (s: string) => s.replace(/\s+/gu, " ").trim();
 const covers = (cue: TranscriptSeg, time: number) => time >= Math.floor(cue.t / 1000) && time <= Math.floor((cue.t + cue.d) / 1000);
 
-function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: string, gaps: readonly TranscriptGap[]): boolean {
+function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: string): boolean {
   const wanted = normalize(text);
   if (!wanted) return false;
   return spoken.some((cue, index) => {
@@ -207,7 +117,6 @@ function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: stri
       const next = spoken[i],
         prev = spoken[i - 1];
       if (!next || !prev || next.t > prev.t + prev.d + 2000 || next.sp !== cue.sp) break;
-      if (gaps.some((gap) => gap.startMs >= prev.t && gap.startMs < next.t)) break;
       words.push(normalize(next.text));
     }
     return [" ", ""].some((separator) => {
@@ -262,23 +171,7 @@ export function recapSession(site: string | undefined, material: Uint8Array | un
     host?.protocol === "https:" && !host.username && !host.password && typeof path === "string" && /^\/archive\/e\/[a-z0-9-]+$/i.test(path)
       ? new URL(path, host.origin).href
       : undefined;
-  const unverifiedGaps = asArray(data?.unverifiedGaps)?.map((entry) => {
-    const gap = asObject(entry);
-    const startMs = gap?.startMs;
-    const endMs = gap?.endMs;
-    if (
-      typeof startMs !== "number" ||
-      typeof endMs !== "number" ||
-      !Number.isSafeInteger(startMs) ||
-      !Number.isSafeInteger(endMs) ||
-      startMs < 0 ||
-      endMs <= startMs ||
-      endMs - startMs > 5000
-    )
-      throw new Error("Invalid transcript gap in the staged session.");
-    return { startMs, endMs };
-  });
-  return { context, archiveUrl, unverifiedGaps };
+  return { context, archiveUrl };
 }
 
 export function recapSpeakers(body: Record<string, unknown> | undefined): string[] | undefined {
@@ -375,7 +268,6 @@ export function bindRecapEdition(
   read: ReadAttempts = () => [],
   archiveUrl?: string,
   promotedBlobs: readonly DeliverableBlobItem[] = [],
-  unverifiedGaps: readonly TranscriptGap[] = [],
 ) {
   const request = asObject(raw);
   const body = request && request.revise !== undefined ? correctedDraft(request, read) : request;
@@ -418,7 +310,7 @@ export function bindRecapEdition(
         const time = seconds(timeLabel);
         if (!Number.isSafeInteger(time) || !spoken.some((cue) => covers(cue, time)))
           throw new Error("Use a timestamp from an actual spoken segment of this recording.");
-        if (b.kind === "quote" && (typeof b.text !== "string" || !matchesQuote(spoken, time, b.text, unverifiedGaps)))
+        if (b.kind === "quote" && (typeof b.text !== "string" || !matchesQuote(spoken, time, b.text)))
           throw new Error("Use an exact quotation at its actual recording time or convert it to a paraphrased paragraph.");
       } catch (error) {
         issues.push(`block ${index + 1}: ${error instanceof Error ? error.message : "Check this time."}`);
@@ -537,7 +429,7 @@ export function bindRecapEdition(
     );
   if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
   const captions =
-    !unverifiedGaps.length && (!source.transcript || source.reviewOnly || source.audio) && spoken.length <= 12_000
+    (!(source.transcript || source.transcriptPatches?.length) || source.reviewOnly || source.audio) && spoken.length <= 12_000
       ? spoken.map((seg) => ({
           t: seg.t,
           ...(seg.d !== undefined && seg.d >= 0 ? { d: seg.d } : {}),

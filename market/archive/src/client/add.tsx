@@ -110,7 +110,7 @@ const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
     : v === "format"
       ? t("Choose an image, video, recording, or presentation.")
       : v === "size"
-        ? t("This file is over the 50 MB limit.")
+        ? t("This file is over the 200 MB limit.")
         : "";
 const groupName = (k: GroupKey, t: T): string =>
   ({

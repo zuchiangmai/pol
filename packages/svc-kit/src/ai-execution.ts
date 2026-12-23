@@ -14,9 +14,15 @@ export type AiQuote = Pick<AiAttempt, "provider" | "model" | "price" | "ceiling"
 export class AiPreflightError extends SvcFailure {}
 
 export class ChargedFailure extends ProviderError {
+  override readonly cause: Error;
   readonly usage: AiReceipt;
-  constructor(error: ProviderError, usage: AiReceipt) {
-    super(error.provider, error.status, error.said);
+  constructor(error: Error, usage: AiReceipt) {
+    super(
+      error instanceof ProviderError ? error.provider : "AI",
+      error instanceof ProviderError ? error.status : 502,
+      error instanceof ProviderError ? error.said : error.message,
+    );
+    this.cause = error;
     this.usage = { ...usage, failed: true };
   }
 }
@@ -66,6 +72,7 @@ export async function runBillable<T>(
     result = await ledger.runReserved(id, execute);
   } catch (e) {
     apply(refused(e));
+    if (e instanceof ChargedFailure && !(e.cause instanceof ProviderError)) throw e.cause;
     throw e;
   }
   let payment: AiReceipt | undefined;

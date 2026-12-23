@@ -14,6 +14,7 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   expect(model.sources.garden.getSnapshot().aiAvailable).toBe(false);
 
   const agentCalls: string[] = [];
+  const getInputs: unknown[] = [];
   let getCount = 0;
   const studioJson = JSON.stringify({
     styleLabel: "Cloud Editorial",
@@ -26,10 +27,11 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
     summaryReply: "Generated via async cloud agent.",
   });
 
-  device.serve("agent", async (call) => {
+  device.serve("agent", async (call, input) => {
     agentCalls.push(call);
     if (call === "start") return { job: "ag_garden_1", state: "queued" };
     if (call === "get") {
+      getInputs.push(input);
       getCount++;
       if (getCount === 1) {
         return { job: "ag_garden_1", state: "running", steps: 1, tokens: 50, events: [] };
@@ -40,7 +42,7 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
         steps: 2,
         tokens: 200,
         text: studioJson,
-        events: [{ seq: 1, kind: "done", at: 100, data: "{}" }],
+        events: [],
       };
     }
     return {};
@@ -55,6 +57,7 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
 
   expect(agentCalls[0]).toBe("start");
   expect(agentCalls.filter((c) => c === "get").length).toBeGreaterThanOrEqual(2);
+  expect(getInputs).toEqual([{ job: "ag_garden_1" }, { job: "ag_garden_1" }]);
   const studio = model.sources.studio.getSnapshot();
   expect(studio.styleLabel).toBe("Cloud Editorial");
   expect(studio.turns.at(-1)?.text).toBe("Generated via async cloud agent.");

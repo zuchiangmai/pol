@@ -472,8 +472,14 @@ export function eventReceiptCode(value: unknown): string | undefined {
   return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,119}$/.test(value) ? value : undefined;
 }
 
+export function pluginRefusalReason(data: unknown): string | undefined {
+  if (!isPlainRecord(data) || data.status !== "refused") return;
+  return typeof data.reason === "string" && data.reason ? data.reason : "Action refused.";
+}
+
 export function pluginOutcome(app: string, command: string, data: unknown): DemosReceipt["outcome"] {
   if (!isPlainRecord(data)) return;
+  if (data.status === "refused") return "declined";
   if (app === "events" && command === "create" && Array.isArray(data.unfinished) && data.unfinished.length) return "partial";
   if (app === "events" && command === "join" && data.status === "pending") return "waiting";
   if (app === "spaces" && command === "book") {

@@ -5,7 +5,7 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { buildArchiveHandoffPrompt, parseArchiveHandoffParams } from "../archive-handoff.ts";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { assignedRecaps, selectedDraft } from "../chat.ts";
-import { isGardenSite } from "../garden.ts";
+import { hasGardenPreview, isGardenSite } from "../garden.ts";
 import { deliverableToMarkdown, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { type PaletteActionId, projectRosterShortcutTargets } from "../palette-model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
@@ -266,10 +266,11 @@ function Workspace(props: DemosProps): ReactNode {
   const canArchive = recapBot && resolveBotConnectedPlugins(recapBot, snap.plugins, snap.disabledPlugins).includes("archive");
 
   const gardenRef =
-    canvasTask && canvasDeliverable && isGardenSite(canvasDeliverable)
+    canvasTask && canvasDeliverable && hasGardenPreview(canvasDeliverable)
       ? { job: canvasTask.job, deliverableId: canvasDeliverable.id }
       : undefined;
-  const canRevise = gardenRef && selectedDraft(activeForCurrentBot, canvasTask, gardenRef);
+  const canRevise =
+    gardenRef && canvasDeliverable && isGardenSite(canvasDeliverable) && selectedDraft(activeForCurrentBot, canvasTask, gardenRef);
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
   const verifyZuPostWithAgent = async (verifyInput: ZuPostVerifyInput): Promise<boolean> => {
     if (snap.busy || snap.cityClosed || snap.mode === "none") return false;
@@ -490,7 +491,7 @@ function Workspace(props: DemosProps): ReactNode {
   const handlePaletteAction = (actionId: PaletteActionId) => {
     switch (actionId) {
       case "new-bot":
-        uiActions.openCreateBot();
+        uiActions.openCreateBot(undefined, snap.bots);
         return;
       case "toggle-unread":
         handleToggleCurrentBotUnread();
@@ -643,7 +644,7 @@ function Workspace(props: DemosProps): ReactNode {
       name: editedBot && name === botTitleOf(editedBot, t) ? editedBot.name : name,
       icon: ed.icon,
       prompt: ed.prompt,
-      ...(ed.mode === "create" ? { plugins: ed.plugins } : {}),
+      ...(ed.mode === "create" ? { plugins: [] } : {}),
       ...(initialMode && ed.replyMode ? { replyMode: ed.replyMode } : {}),
     });
     if (!saved) return;
@@ -760,7 +761,11 @@ function Workspace(props: DemosProps): ReactNode {
         {home ? (
           <header className="dm-home-bar">
             {toolsInHeader ? (
-              <DockTools t={t} onSetAllAgentsOpen={uiActions.setAllAgentsOpen} onCreateBot={() => uiActions.openCreateBot()}>
+              <DockTools
+                t={t}
+                onSetAllAgentsOpen={uiActions.setAllAgentsOpen}
+                onCreateBot={() => uiActions.openCreateBot(undefined, snap.bots)}
+              >
                 {launcher}
               </DockTools>
             ) : (
@@ -845,7 +850,7 @@ function Workspace(props: DemosProps): ReactNode {
               onSelectBot={selectBot}
               onSelectWorkRoom={(id) => openWorkRoom(id)}
               onDuplicateBot={lifecycle.duplicate}
-              onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
+              onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId, snap.bots)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
               toast={toast}
               t={t}
@@ -974,6 +979,7 @@ function Workspace(props: DemosProps): ReactNode {
                   gardenSeats={props.gardenSeats}
                   deployGarden={props.deployGarden}
                   defaultSeat={visaHandle ? `@${visaHandle}` : undefined}
+                  readOnly={!isGardenSite(canvasDeliverable)}
                   go={go}
                   toast={toast}
                   t={t}
@@ -1024,6 +1030,11 @@ function Workspace(props: DemosProps): ReactNode {
                         cityClosed={snap.cityClosed}
                         busy={snap.busy}
                         runAction={runAction}
+                        onOpenCanvas={
+                          hasGardenPreview(canvasDeliverable)
+                            ? () => uiActions.openCanvas({ job: canvasTask.job, deliverableId: canvasDeliverable.id })
+                            : undefined
+                        }
                         t={t}
                       />
                     ) : null
@@ -1143,10 +1154,6 @@ function Workspace(props: DemosProps): ReactNode {
             <BotEditorSheet
               editor={ui.botEditor}
               replyMode={initialMode && (ui.botEditor.replyMode ?? initialMode)}
-              availablePlugins={snap.plugins}
-              disabledPlugins={snap.disabledPlugins}
-              shellAppTitles={shellAppTitles}
-              shellApps={allShellApps}
               busy={snap.busy || lifecycle.saving || snap.cityClosed}
               onPatch={(patch) => uiActions.patchBotEditor(patch)}
               onSave={(removeBot) => void onSaveBotEditor(removeBot)}

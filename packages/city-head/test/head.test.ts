@@ -27,6 +27,7 @@ import {
   prefersMarkdown,
   renderCityManifest,
   robotsTxt,
+  runtimeConfigTag,
   sitemapXml,
   siteOf,
 } from "../src/head.ts";
@@ -1136,4 +1137,37 @@ test("headOf emits 1200x630 og.png summary_large_image fallback on non-personal 
     { author: "Mira", title: "Mira", description: "Notes.", article: false },
   );
   expect(personalHead.tags.join("\n")).not.toContain("og.png");
+});
+
+test("runtimeConfigTag and fillPage inject #pol-config with XSS escaping, omit empty fields, and exclude scriptless crawlers", () => {
+  expect(runtimeConfigTag(undefined)).toBeUndefined();
+  expect(runtimeConfigTag({})).toBeUndefined();
+  expect(runtimeConfigTag({ did: "   ", directory: "" })).toBeUndefined();
+  expect(runtimeConfigTag({ did: "did:zu:abc" })).toBe('<script type="application/json" id="pol-config">{"did":"did:zu:abc"}</script>');
+
+  const malicious = 'https://plc.example/</script><script>alert("xss")</script>';
+  const tag = runtimeConfigTag({ did: "did:zu:city1", directory: malicious });
+  expect(tag).toBeDefined();
+  expect(tag?.startsWith('<script type="application/json" id="pol-config">')).toBe(true);
+  expect(tag?.endsWith("</script>")).toBe(true);
+  const inner = (tag ?? "").slice('<script type="application/json" id="pol-config">'.length, -"</script>".length);
+  expect(inner).not.toContain("<");
+  expect(inner).toContain("\\u003c/script>");
+  expect(JSON.parse(inner)).toEqual({ did: "did:zu:city1", directory: malicious });
+
+  const runtimeConfig = { did: "did:zu:city1", directory: "https://plc.zuzalu.ink" };
+  for (const preview of [
+    undefined,
+    { personal: false, canonicalPath: "/events", title: "Events", description: "Gatherings.", article: false },
+    { author: "Mira", canonicalPath: "/@mira", title: "Mira", description: "Notes.", article: false },
+  ]) {
+    const head = headOf({ name: "ZuChiangMai" }, { ...home, runtimeConfig }, preview);
+    const filled = fillPage(PAGE, head);
+    const match = /<script type="application\/json" id="pol-config">([^<]+)<\/script>/.exec(filled);
+    expect(match?.[1]).toBeDefined();
+    expect(JSON.parse(match?.[1] ?? "{}")).toEqual(runtimeConfig);
+    expect(filled.indexOf('id="pol-config"')).toBeLessThan(filled.indexOf("</head>"));
+    const crawler = crawlerPage({ name: "ZuChiangMai" }, head, preview);
+    expect(crawler).not.toContain('id="pol-config"');
+  }
 });

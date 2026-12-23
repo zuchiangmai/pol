@@ -625,10 +625,10 @@ function isTextOrSubtitleFormat(bytes: Uint8Array, pathHint?: string, explicitMi
   return undefined;
 }
 
-function normalizeSegments(raw: readonly HostTranscriptSegment[], requireTiming = false): HostTranscriptSegment[] {
+function normalizeSegments(raw: readonly HostTranscriptSegment[], requireTiming = false, hasUntimedText = false): HostTranscriptSegment[] {
   if (requireTiming) for (const segment of raw) requireSpeechTiming(segment.startMs, segment.endMs);
   const sorted = [...raw].filter((s) => s.text.replace(/\s+/g, " ").trim().length > 0).sort((a, b) => a.startMs - b.startMs);
-  if (requireTiming && !sorted.length) throw new Error("The recording needs timestamped speech.");
+  if (requireTiming && !sorted.length && hasUntimedText) throw new Error("The recording needs timestamped speech.");
   return sorted.map((s, idx) => {
     const startMs = Math.max(0, Math.round(s.startMs));
     const endMs = requireTiming ? Math.round(s.endMs) : Math.max(startMs + 200, Math.round(s.endMs));
@@ -743,9 +743,12 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
         });
       },
     });
-    if (opts.requireTiming && !out.segments.length) throw new Error("The recording needs timestamped speech.");
-    const rawSegs = out.segments.length > 0 ? out.segments : out.text ? parsePlainTextTranscriptSegments(out.text) : [];
-    const segments = normalizeSegments(rawSegs, opts.requireTiming);
+    const untimedText = out.text?.trim() ?? "";
+    if (opts.requireTiming && !out.segments.length && untimedText !== "") {
+      throw new Error("The recording needs timestamped speech.");
+    }
+    const rawSegs = out.segments.length > 0 ? out.segments : untimedText ? parsePlainTextTranscriptSegments(untimedText) : [];
+    const segments = normalizeSegments(rawSegs, opts.requireTiming, untimedText !== "");
     const durationMs = out.durationMs ?? segments.reduce((max, s) => Math.max(max, s.endMs), 0);
     return {
       source: "callback",

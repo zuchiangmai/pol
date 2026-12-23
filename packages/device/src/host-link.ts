@@ -449,7 +449,7 @@ export class HostLink extends Service {
             },
             lifetime: AbortSignal.any([this.s.lifetime.signal, this.session.watchSignal(), offered.signal]),
           };
-        }),
+        }, description),
       }),
     };
     return this.home.use({

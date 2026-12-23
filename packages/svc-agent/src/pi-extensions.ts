@@ -37,6 +37,7 @@ import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Storage } from "@pol/host";
 import { type AiBudget, asObject, type Meter } from "@pol/svc-kit";
 import { READ_TOOL_RESULT, readToolResult, TOOL_RESULT_UNAVAILABLE, type ToolResultRecovery } from "rakazo-context";
+import { MODEL_IMAGE_MAX_RAW_BYTES, TOOL_IMAGE_MAX_EDGE } from "rakazo-context/attachments";
 import { verifyLivePassCall } from "./city-pass.ts";
 import { cityPublications } from "./city-publication.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
@@ -740,7 +741,19 @@ export interface InstallPolDurableSuiteOptions {
 
 let sharedDefaultPhotonImages: ImageProcessor | undefined;
 
-function getDefaultPhotonImageProcessor(): ImageProcessor {
+function clampImageProcessor(processor: ImageProcessor): ImageProcessor {
+  return {
+    prepare(bytes, mimeType, limits) {
+      return processor.prepare(bytes, mimeType, {
+        maxWidth: Math.min(limits.maxWidth, TOOL_IMAGE_MAX_EDGE),
+        maxHeight: Math.min(limits.maxHeight, TOOL_IMAGE_MAX_EDGE),
+        maxBytes: Math.min(limits.maxBytes, MODEL_IMAGE_MAX_RAW_BYTES),
+      });
+    },
+  };
+}
+
+export function getDefaultPhotonImageProcessor(): ImageProcessor {
   if (!sharedDefaultPhotonImages) {
     let innerPromise: Promise<ImageProcessor | undefined> | undefined;
     sharedDefaultPhotonImages = {
@@ -766,7 +779,7 @@ export function createPolPhotonImageProcessor(worker = true): Promise<ImageProce
 export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): {
   readonly codemodeSandbox?: CodemodeSandboxBase;
 } {
-  const images = options.images ?? getDefaultPhotonImageProcessor();
+  const images = clampImageProcessor(options.images ?? getDefaultPhotonImageProcessor());
   options.registry.install(createCodingTools({ images }));
   options.registry.install(createFitImagesExtension(images));
   if (options.enableToolSearch !== false) {

@@ -136,7 +136,7 @@ test("archiveUnit folds arc/file video records order-invariantly", () => {
   expect(res.files[0]?.body).toMatchObject({ kind: "video", title: "开场花絮", dur: 42_000, w: 1080, h: 1920 });
 });
 
-test("an event accepts short videos offline (including signed-up guests), keeps poster + blob locally, and enforces 50 MB limit", async () => {
+test("an event accepts short videos offline (including signed-up guests), keeps poster + blob locally, and enforces 200 MB limit", async () => {
   vi.useRealTimers();
   const { device, api, read, world } = openDevice({ me: GUEST });
   await read();
@@ -176,30 +176,31 @@ test("an event accepts short videos offline (including signed-up guests), keeps 
   await device.settle();
   expect(world().blocks.get(id)?.pending).toBe(false);
 
-  const exact50Mb = new Uint8Array(ATTACH_MAX);
-  exact50Mb.set(MOV_HEAD, 0);
+  expect(ATTACH_MAX).toBe(200 * 1024 * 1024);
+  const sampleMov = new Uint8Array(2 * 1024 * 1024);
+  sampleMov.set(MOV_HEAD, 0);
   const maxId = await api.addItem(EVENT, {
     kind: "video",
-    bytes: exact50Mb,
+    bytes: sampleMov,
     type: "video/quicktime",
     name: "camera-roll.mov",
     dur: 15_000,
   });
-  expect(world().blocks.get(maxId)?.files?.[0]?.size).toBe(ATTACH_MAX);
+  expect(world().blocks.get(maxId)?.files?.[0]?.size).toBe(sampleMov.byteLength);
 
-  const over50Mb = new Uint8Array(ATTACH_MAX + 1);
-  over50Mb.set(WEBM_HEAD, 0);
-  const over50Res = await api.commands.addItem.run({
+  const over200Mb = new Uint8Array(ATTACH_MAX + 1);
+  over200Mb.set(WEBM_HEAD, 0);
+  const over200Res = await api.commands.addItem.run({
     channel: EVENT,
     kind: "video",
-    bytes: over50Mb,
+    bytes: over200Mb,
     type: "video/webm",
     name: "too-large.webm",
   });
-  expect(over50Res).toMatchObject({ ok: false, error: { code: "invalid", field: "bytes" } });
+  expect(over200Res).toMatchObject({ ok: false, error: { code: "invalid", field: "bytes" } });
 });
 
-test("intake classifies MP4/MOV/WebM as video, enforces 50 MB cap, and rejects unsupported video containers", () => {
+test("intake classifies MP4/MOV/WebM as video, enforces 200 MB cap, and rejects unsupported video containers", () => {
   let seq = 0;
   const newId = () => `i${seq++}`;
   const mp4 = new File([MP4_HEAD], "demo.mp4", { type: "video/mp4" });
@@ -227,7 +228,7 @@ test("intake classifies MP4/MOV/WebM as video, enforces 50 MB cap, and rejects u
   expect(groups(fitted).map((g) => [g.key, g.items.length])).toEqual([["video", 5]]);
 });
 
-test("readVideo validates MP4/MOV/WebM container headers, enforces 50 MB limit, and rejects corrupt files", async () => {
+test("readVideo validates MP4/MOV/WebM container headers, enforces 200 MB limit, and rejects corrupt files", async () => {
   const mp4 = new File([MP4_HEAD], "talk.mp4", { type: "video/mp4" });
   const mov = new File([MOV_HEAD], "clip.mov", { type: "video/quicktime" });
   const webm = new File([WEBM_HEAD], "rec.webm", { type: "video/webm" });
@@ -243,7 +244,7 @@ test("readVideo validates MP4/MOV/WebM container headers, enforces 50 MB limit, 
 
   const over = new File([MP4_HEAD], "over.mp4", { type: "video/mp4" });
   Object.defineProperty(over, "size", { value: ATTACH_MAX + 1 });
-  await expect(readVideo(over)).rejects.toThrow("This file is over the 50 MB limit.");
+  await expect(readVideo(over)).rejects.toThrow("This file is over the 200 MB limit.");
 });
 
 test("readVideo extracts poster, duration, and dimensions for QuickTime MOV even when canPlayType rejects video/quicktime", async () => {

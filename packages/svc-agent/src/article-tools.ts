@@ -97,6 +97,7 @@ function copyTracks(
     previousSource?.audio &&
     source.audio &&
     source.transcript === previousSource.transcript &&
+    JSON.stringify(source.transcriptPatches) === JSON.stringify(previousSource.transcriptPatches) &&
     source.durationMs === previousSource.durationMs &&
     source.audio === previousSource.audio &&
     JSON.stringify(source.parts) === JSON.stringify(previousSource.parts)

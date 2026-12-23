@@ -984,21 +984,17 @@ test("a waiting draft binds to one Archive snapshot and never falls through to a
   expect(await nextRecap(opts, resumed.source, { waitingFor: failed })).toEqual(failed);
 });
 
-test("a private draft repairs a missing ending without paying again for isolated omissions", async () => {
+test("a recording with a stored transcript and trailing gap enters writing immediately without pre-turn gap-repair STT", async () => {
   const { now, store, CITY, HOST, opts, runner, chat, attachments, transcribeAudio } = await setupPrivateWorkshop(true);
   const original = await nextRecap(opts);
   if (!original) throw new Error("Missing workshop");
-  const manual = await nextRecap({ ...opts, articleOnly: true }, original.source);
-  expect(original.source.parts).toHaveLength(3);
-  expect(JSON.parse(original.material).unverifiedGaps).toBeUndefined();
-  expect(manual?.source.audio).toBeTruthy();
-  expect(JSON.parse(manual?.material ?? "{}")).toMatchObject({
-    repair: true,
-    unverifiedGaps: [
-      { startMs: 80000, endMs: 81000 },
-      { startMs: 390000, endMs: 392500 },
-    ],
-  });
+  expect(original.source.audio).toBeUndefined();
+  expect(original.source.parts).toBeUndefined();
+  const parsed = JSON.parse(original.material);
+  expect(parsed.audio).toBeUndefined();
+  expect(parsed.transcript).toHaveLength(238);
+  expect(parsed.transcript[32]).toContain("[1:21][1] Workshop example 33");
+  expect(parsed.transcript.at(-1)).toContain("Workshop example 239");
   const { job } = store.createJob({
     city: CITY,
     asker: HOST,
@@ -1017,19 +1013,16 @@ test("a private draft repairs a missing ending without paying again for isolated
   chat.mockResolvedValue({ text: "Read the transcript.", model: "writing", tokens: 10, cut: false });
   runner.say(HOST, job.id, "/resume " + store.maxEventSeq(job.id));
   await runner.drain();
-  expect(transcribeAudio).toHaveBeenCalledTimes(1);
-  const speech = new TextDecoder().decode(attachments.readFile(job.id, "inputs/recording.txt"));
-  expect(speech).toContain("[1:21] 1 · Workshop example 33");
-  expect(speech).toContain("Workshop example 239");
-  expect(speech).toContain("Closing example 9");
-  expect(speech).not.toContain("…");
+  expect(transcribeAudio).not.toHaveBeenCalled();
+  expect(attachments.readFile(job.id, "inputs/recording.txt")).toBeUndefined();
 });
 
-test("a private article reuses a timed transcript around isolated omissions when resuming an old repair", async () => {
+test("a private article reuses a timed transcript around isolated omissions without pre-turn gap repair", async () => {
   const { now, store, CITY, HOST, hostSigner, put, event, opts, tr, runner, chat, attachments, transcribeAudio } =
     await setupPrivateWorkshop();
   const original = await nextRecap(opts);
-  expect(original?.source.parts).toHaveLength(3);
+  expect(original?.source.audio).toBeUndefined();
+  expect(original?.source.parts).toBeUndefined();
   const request = { ...opts, articleOnly: true };
   const resumed = await nextRecap(request, original?.source);
   expect(resumed?.source.audio).toBeUndefined();
@@ -1043,14 +1036,11 @@ test("a private article reuses a timed transcript around isolated omissions when
     reviewOnly: true,
   });
   const session = JSON.parse(resumed?.material ?? "{}");
-  expect(session.unverifiedGaps).toHaveLength(3);
   expect(session.transcript).toHaveLength(357);
   expect(session.transcript.at(-1)).toContain("Workshop example 359");
-  expect(session.repair).toBeUndefined();
   expect(session.audio).toBeUndefined();
   expect(await nextRecap(request, resumed?.source)).toEqual(resumed);
   expect((await nextRecap({ ...request, selection: original?.source.id }))?.source).toEqual(resumed?.source);
-  expect((await nextRecap({ ...request, articleOnly: false }, resumed?.source))?.source).toEqual(original?.source);
 
   if (!original) throw new Error("Missing source");
   const requests: AgentChatRequest[] = [];
@@ -1095,7 +1085,6 @@ test("a private article reuses a timed transcript around isolated omissions when
   expect(store.recap(job.id)).toEqual(resumed?.source);
   expect(transcribeAudio).not.toHaveBeenCalled();
   expect(JSON.stringify(requests[1]?.messages.at(-1))).toContain("Cannot cut a complete clip");
-  expect(store.eventsAfter(job.id, 0).filter((e) => e.kind === "routine")).toHaveLength(2);
   if (!resumed) throw new Error("Expected a resumable recording");
   expect(await recapStillPublic(opts, resumed.source)).toBe(true);
   await put(HOST, hostSigner, "ev/review", event, { ok: false });
@@ -1463,6 +1452,15 @@ test.each([false, true])("a Recap refreshes only its own files once and stops on
     return { exitCode: 0, stderr: "", stdout: JSON.stringify({ source, pages: [{ digest: source, text: "Slide" }] }) };
   });
   chat.mockImplementation(async () => {
+    if (rendered.length === 0) {
+      return {
+        text: "",
+        model: "writing",
+        tokens: 5,
+        cut: false,
+        calls: [{ id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } }],
+      };
+    }
     if (rendered.length === 1) {
       mkdirSync(join(workspace(), "bots/peer"), { recursive: true });
       writeFileSync(join(workspace(), "bots/peer/note"), "Peer notes");
@@ -1485,7 +1483,7 @@ test.each([false, true])("a Recap refreshes only its own files once and stops on
   await runner.drain();
   if (twice) expect(store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringContaining("event source changed") });
   expect(rendered).toEqual([Buffer.from(SAMPLE_SLIDES_PDF_4P), updated]);
-  expect(chat).toHaveBeenCalledTimes(2);
+  expect(chat).toHaveBeenCalledTimes(3);
   expect(vm.createdVms).toHaveLength(1);
   expect(vm.removedVms).toHaveLength(0);
   expect(readFileSync(join(workspace(), "bots/peer/note"), "utf8")).toBe("Peer notes");

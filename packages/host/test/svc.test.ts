@@ -4,10 +4,23 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { description as agent } from "@pol/contract/svc/agent";
-import { authorize, Cid, callService, type Description, encode, fromHex, fromJson, listServices, SvcError, secretKeySigner } from "@pol/zu";
+import {
+  authorize,
+  Cid,
+  callService,
+  type Description,
+  decode,
+  encode,
+  fromHex,
+  fromJson,
+  listServices,
+  SvcError,
+  secretKeySigner,
+  service,
+} from "@pol/zu";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { vector } from "../../zu/test/vectors.ts";
-import { createHandler, listen, type Provider, Services, Storage, SvcFailure, staticKeys } from "../src/index.ts";
+import { createHandler, listen, type Provider, provider, Services, Storage, SvcFailure, staticKeys } from "../src/index.ts";
 
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const bob = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
@@ -254,4 +267,260 @@ test("agent/get negotiates authorized Chord deltas and aborts an idle producer o
     controller.abort();
   }
   await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
+});
+
+test("any service call with a watch handler streams Chord deltas over SSE while non-watchable calls still answer in CBOR", async () => {
+  const ticker = service({
+    $type: "svc",
+    v: 1,
+    name: "ticker",
+    calls: {
+      ping: {
+        args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+        ret: { type: "map", req: ["ok"], fields: { ok: { type: "boolean" } } },
+      },
+      view: {
+        args: { type: "map", req: ["job"], fields: { job: { type: "string" } } },
+        ret: {
+          type: "map",
+          req: ["job", "state", "seq"],
+          fields: {
+            job: { type: "string" },
+            state: { type: "string" },
+            seq: { type: "integer" },
+            draftText: { type: "string" },
+          },
+        },
+      },
+    },
+  });
+  const released = vi.fn();
+  services.load(
+    CITY,
+    provider(
+      ticker,
+      {
+        async ping() {
+          return { ok: true };
+        },
+        async view(input) {
+          return { job: input.job, state: "done", seq: 2, draftText: "Hello world" };
+        },
+      },
+      (asker) => asker === ALICE,
+      undefined,
+      {
+        async *view(input, _ctx, signal) {
+          try {
+            yield { job: input.job, state: "running", seq: 1, draftText: "Hello" };
+            yield { job: input.job, state: "running", seq: 1, draftText: "Hello world" };
+            if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+          } finally {
+            released();
+          }
+        },
+      },
+    ),
+  );
+  await start();
+  const controller = new AbortController();
+  try {
+    const asAlice = await authorize(ALICE, host, alice);
+    const nonWatchRes = await fetch(new URL("/.well-known/zu-svc/ticker/ping", host), {
+      method: "POST",
+      headers: { accept: "text/event-stream", "content-type": "application/cbor", authorization: asAlice },
+      body: encode({ id: "p1" }).slice(),
+    });
+    expect(nonWatchRes.status).toBe(200);
+    expect(nonWatchRes.headers.get("content-type")).toBe("application/cbor");
+
+    const unauth = await fetch(new URL("/.well-known/zu-svc/ticker/view", host), {
+      method: "POST",
+      headers: { accept: "text/event-stream", "content-type": "application/cbor" },
+      body: encode({ job: "j1" }).slice(),
+    });
+    expect(unauth.status).toBe(401);
+
+    const streamRes = await fetch(new URL("/.well-known/zu-svc/ticker/view", host), {
+      method: "POST",
+      headers: {
+        accept: "text/event-stream",
+        "content-type": "application/cbor",
+        authorization: await authorize(ALICE, host, alice),
+      },
+      body: encode({ job: "j1" }).slice(),
+      signal: controller.signal,
+    });
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get("content-type")).toBe("text/event-stream");
+    if (!streamRes.body) throw new Error("no stream");
+    const reader = streamRes.body.pipeThrough(new TextDecoderStream()).getReader();
+    let data = "";
+    while (!data.includes("world")) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("stream ended before delta frame");
+      data += chunk.value;
+    }
+    expect(data).toContain('data: [["a",["draftText"]," world"]]');
+    expect(data.match(/Hello/g)).toHaveLength(1);
+  } finally {
+    controller.abort();
+  }
+  await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
+});
+
+test("legacy watch-only agent provider only negotiates SSE on agent/get and falls through to CBOR on agent/start", async () => {
+  const watchSpy = vi.fn();
+  const callSpy = vi.fn(async (call: string) => {
+    if (call === "start") return { job: "j-start", state: "queued" };
+    return { job: "j-start", state: "running", steps: 0, tokens: 0, events: [] };
+  });
+  services.load(CITY, {
+    description: agent,
+    allows: (asker) => asker === ALICE,
+    call: callSpy,
+    async *watch(call, args, ctx, signal) {
+      watchSpy(call, args, ctx);
+      if (signal.aborted) return;
+      yield { job: "j-start", state: "done", steps: 1, tokens: 0, events: [] };
+    },
+  });
+  await start();
+
+  const startRes = await fetch(new URL("/.well-known/zu-svc/agent/start", host), {
+    method: "POST",
+    headers: {
+      accept: "text/event-stream",
+      "content-type": "application/cbor",
+      authorization: await authorize(ALICE, host, alice),
+    },
+    body: encode({ ask: "hello" }).slice(),
+  });
+  expect(startRes.status).toBe(200);
+  expect(startRes.headers.get("content-type")).toBe("application/cbor");
+  expect(decode(new Uint8Array(await startRes.arrayBuffer()))).toEqual({ job: "j-start", state: "queued" });
+  expect(callSpy).toHaveBeenCalledOnce();
+  expect(callSpy.mock.calls[0]?.[0]).toBe("start");
+  expect(watchSpy).not.toHaveBeenCalled();
+
+  const getRes = await fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+    method: "POST",
+    headers: {
+      accept: "text/event-stream",
+      "content-type": "application/cbor",
+      authorization: await authorize(ALICE, host, alice),
+    },
+    body: encode({ job: "j-start" }).slice(),
+  });
+  expect(getRes.status).toBe(200);
+  expect(getRes.headers.get("content-type")).toBe("text/event-stream");
+  await getRes.text();
+  expect(watchSpy).toHaveBeenCalledOnce();
+  expect(watchSpy.mock.calls[0]?.[0]).toBe("get");
+});
+
+test("watch lookup rejects Object.prototype keys in provider().watch and SSE dispatch", async () => {
+  const viewSvc = service({
+    $type: "svc",
+    v: 1,
+    name: "proto",
+    calls: {
+      ping: {
+        args: { type: "map" },
+        ret: { type: "map", req: ["ok"], fields: { ok: { type: "boolean" } } },
+      },
+      view: {
+        args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+        ret: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+      },
+    },
+  });
+  const built = provider(
+    viewSvc,
+    {
+      ping: async () => ({ ok: true }),
+      view: async (input) => ({ id: input.id }),
+    },
+    (asker) => asker === ALICE,
+    undefined,
+    {
+      async *view(input) {
+        yield { id: input.id };
+      },
+    },
+  );
+  const { signal } = new AbortController();
+  const watchError = (call: string) => {
+    try {
+      built.watch?.(call, {}, { asker: ALICE, to: CITY }, signal);
+      return undefined;
+    } catch (err) {
+      return err;
+    }
+  };
+  const ctorErr = watchError("constructor");
+  expect(ctorErr instanceof SvcFailure && ctorErr.word).toBe("none");
+  const toStringErr = watchError("toString");
+  expect(toStringErr instanceof SvcFailure && toStringErr.word).toBe("none");
+  expect(Object.getPrototypeOf(built.watches)).toBeNull();
+  expect(built.watches?.["constructor"]).toBeUndefined();
+  expect(built.watches?.["toString"]).toBeUndefined();
+
+  const ctorSvc = service({
+    $type: "svc",
+    v: 1,
+    name: "plain",
+    calls: {
+      constructor: {
+        args: { type: "map" },
+        ret: { type: "map", req: ["ok"], fields: { ok: { type: "boolean" } } },
+      },
+      view: {
+        args: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+        ret: { type: "map", req: ["id"], fields: { id: { type: "string" } } },
+      },
+    },
+  });
+  const callSpy = vi.fn(async (call: string, input: Record<string, unknown>) =>
+    call === "constructor" ? { ok: true } : { id: String(input.id) },
+  );
+  services.load(CITY, built);
+  services.load(CITY, {
+    description: ctorSvc,
+    allows: (asker) => asker === ALICE,
+    call: callSpy,
+    watches: {
+      async *view(input) {
+        yield { id: String(input.id) };
+      },
+    },
+  });
+  await start();
+
+  const plainRes = await fetch(new URL("/.well-known/zu-svc/plain/constructor", host), {
+    method: "POST",
+    headers: {
+      accept: "text/event-stream",
+      "content-type": "application/cbor",
+      authorization: await authorize(ALICE, host, alice),
+    },
+    body: encode({}).slice(),
+  });
+  expect(plainRes.status).toBe(200);
+  expect(plainRes.headers.get("content-type")).toBe("application/cbor");
+  expect(decode(new Uint8Array(await plainRes.arrayBuffer()))).toEqual({ ok: true });
+  expect(callSpy).toHaveBeenCalledOnce();
+  expect(callSpy.mock.calls[0]?.[0]).toBe("constructor");
+
+  const missingRes = await fetch(new URL("/.well-known/zu-svc/proto/constructor", host), {
+    method: "POST",
+    headers: {
+      accept: "text/event-stream",
+      "content-type": "application/cbor",
+      authorization: await authorize(ALICE, host, alice),
+    },
+    body: encode({}).slice(),
+  });
+  expect(missingRes.status).toBe(404);
+  expect(missingRes.headers.get("x-zu-svc-missing")).toBe("1");
 });

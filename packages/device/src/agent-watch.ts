@@ -1,48 +1,71 @@
 import { apply, decoder, type JsonValue } from "@earendil-works/chord/delta";
 import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
-import type { AppServices } from "@pol/contract/app";
-import { description } from "@pol/contract/svc/agent";
+import { description as agentDescription } from "@pol/contract/svc/agent";
 import {
   type Args,
   argsOf,
   COMMON_ERRORS,
   concatAll,
+  type Description,
   decode,
   encode,
+  type FieldDescription,
   fromJson,
   isValueMap,
   type Ret,
   retOf,
   SvcError,
+  type ValueMap,
   valueProblem,
 } from "@pol/zu";
 import { ServiceError, wordOfStatus } from "./link-error.ts";
 
-type Snapshot = Ret<typeof description, "get">;
-type Watch = NonNullable<AppServices["svc.agent"]["watch"]>;
+type Snapshot = Ret<typeof agentDescription, "get">;
 const FRAME_LIMIT = 48 * 1024 * 1024;
 
-function snapshot(value: unknown, job: string): value is Snapshot {
-  return isValueMap(value) && value.job === job && !valueProblem(retOf(description, "get"), value, "output");
+export type ServiceWatch = <T extends ValueMap = ValueMap>(
+  call: string,
+  input: ValueMap,
+  next: (snapshot: T) => void | Promise<void>,
+  end: (error?: Error) => void,
+) => () => void;
+
+function hasJobField(output: FieldDescription): boolean {
+  return output.type === "map" && isValueMap(output.fields) && Object.hasOwn(output.fields, "job");
 }
 
-function failure(word: string, status = 0): SvcError {
-  return new SvcError(word, status, `agent/get: ${word}`);
+function validFrame<T extends ValueMap>(value: unknown, output: FieldDescription, job: string | undefined): value is T {
+  if (!isValueMap(value)) return false;
+  if (job !== undefined && value.job !== job) return false;
+  return !valueProblem(output, value, "output");
 }
 
-async function consume(res: Response, signal: AbortSignal, job: string, next: Parameters<Watch>[2], stopAtApproval?: boolean) {
+function failure(service: string, call: string, word: string, status = 0): SvcError {
+  return new SvcError(word, status, `${service}/${call}: ${word}`);
+}
+
+async function consume<T extends ValueMap>(
+  res: Response,
+  signal: AbortSignal,
+  service: string,
+  call: string,
+  output: FieldDescription,
+  job: string | undefined,
+  next: (snapshot: T) => void | Promise<void>,
+  stopAtApproval?: boolean,
+): Promise<T> {
   const media = res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   const single: Uint8Array[] | undefined = media === "application/cbor" ? [] : undefined;
   if (!res.ok || !res.body || (!single && media !== "text/event-stream")) {
     await res.body?.cancel();
-    throw failure(res.ok ? "none" : wordOfStatus(res.status), res.status);
+    throw failure(service, call, res.ok ? "none" : wordOfStatus(res.status), res.status);
   }
   const reader = res.body.getReader();
   const cancel = () => void reader.cancel().catch(() => undefined);
   signal.addEventListener("abort", cancel, { once: true });
   const sse = new SseDecoder();
   let revision: JsonValue | undefined;
-  let last: Snapshot | undefined;
+  let last: T | undefined;
   let pending = 0;
   let timedOut = false;
   try {
@@ -54,16 +77,16 @@ async function consume(res: Response, signal: AbortSignal, job: string, next: Pa
       }, 45_000);
       const { done, value } = await reader.read().finally(() => clearTimeout(timer));
       signal.throwIfAborted();
-      if (timedOut) throw failure("timeout");
+      if (timedOut) throw failure(service, call, "timeout");
       if (done) {
-        if (!single) throw failure("offline");
+        if (!single) throw failure(service, call, "offline");
         const current = decode(concatAll(single));
-        if (!snapshot(current, job)) throw failure("bad");
+        if (!validFrame<T>(current, output, job)) throw failure(service, call, "bad");
         await next(current);
         return current;
       }
       pending += value.length;
-      if (pending > FRAME_LIMIT) throw failure("big");
+      if (pending > FRAME_LIMIT) throw failure(service, call, "big");
       if (single) {
         single.push(value);
         continue;
@@ -72,20 +95,21 @@ async function consume(res: Response, signal: AbortSignal, job: string, next: Pa
         signal.throwIfAborted();
         pending = 0;
         if (event.event === "end") {
-          const open =
-            !last || last.state === "queued" || last.state === "running" || (!stopAtApproval && last.state === "waiting_approval");
-          if (open) throw failure("offline");
+          if (!last) throw failure(service, call, "offline");
+          const state = last.state;
+          const open = state === "queued" || state === "running" || (!stopAtApproval && state === "waiting_approval");
+          if (open) throw failure(service, call, "offline");
           return last;
         }
         const data: unknown = JSON.parse(event.data);
         if (event.event === "error" && typeof data === "string") {
           const status = Object.entries(COMMON_ERRORS).find(([word]) => word === data)?.[1];
-          throw failure(data, status);
+          throw failure(service, call, data, status);
         }
-        if (!Array.isArray(data) || data.length > 4096) throw failure("bad");
+        if (!Array.isArray(data) || data.length > 4096) throw failure(service, call, "bad");
         revision = apply<JsonValue>(revision, decoder().decode(data));
         const current = fromJson(revision);
-        if (!snapshot(current, job)) throw failure("bad");
+        if (!validFrame<T>(current, output, job)) throw failure(service, call, "bad");
         await next(current);
         if (stopAtApproval && current.state === "waiting_approval") return current;
         last = current;
@@ -97,7 +121,7 @@ async function consume(res: Response, signal: AbortSignal, job: string, next: Pa
   }
 }
 
-interface WatchOptions {
+export interface WatchOptions {
   readonly origin: string;
   readonly city?: string;
   readonly fetch: typeof fetch;
@@ -106,15 +130,27 @@ interface WatchOptions {
   readonly stopAtApproval?: boolean;
 }
 
-export async function streamAgentGet(opts: WatchOptions, args: Args<typeof description, "get">, next: Parameters<Watch>[2]) {
+export interface ServiceWatchOptions extends WatchOptions {
+  readonly service: string;
+  readonly description: Description;
+}
+
+export async function streamServiceWatch<T extends ValueMap = ValueMap>(
+  opts: ServiceWatchOptions,
+  call: string,
+  args: ValueMap,
+  next: (snapshot: T) => void | Promise<void>,
+): Promise<T> {
   const signal = opts.lifetime;
-  if (valueProblem(argsOf(description, "get"), args)) throw failure("bad");
-  const job = args.job;
+  if (!Object.hasOwn(opts.description.calls, call)) throw failure(opts.service, call, "bad");
+  if (valueProblem(argsOf(opts.description, call), args)) throw failure(opts.service, call, "bad");
+  const output = retOf(opts.description, call);
+  const expectedJob = hasJobField(output) && typeof args.job === "string" ? args.job : undefined;
   const body = encode(args).slice();
   const authorization = await opts.statement();
-  if (!authorization) throw failure("auth", 401);
+  if (!authorization) throw failure(opts.service, call, "auth", 401);
   signal.throwIfAborted();
-  const url = new URL("/.well-known/zu-svc/agent/get", opts.origin);
+  const url = new URL(`/.well-known/zu-svc/${opts.service}/${call}`, opts.origin);
   if (opts.city) url.searchParams.set("to", opts.city);
   const { fetch: fetcher } = opts;
   const res = await fetcher(url, {
@@ -123,26 +159,44 @@ export async function streamAgentGet(opts: WatchOptions, args: Args<typeof descr
     body,
     signal,
   });
-  return consume(res, signal, job, next, opts.stopAtApproval);
+  return consume<T>(res, signal, opts.service, call, output, expectedJob, next, opts.stopAtApproval);
 }
 
-export function agentWatch(options: () => WatchOptions): Watch {
+export async function streamAgentGet(
+  opts: WatchOptions,
+  args: Args<typeof agentDescription, "get">,
+  next: (snapshot: Snapshot) => void | Promise<void>,
+): Promise<Snapshot> {
+  return streamServiceWatch<Snapshot>({ ...opts, service: "agent", description: agentDescription }, "get", args, next);
+}
+
+export function serviceWatchClient(service: string, description: Description, options: () => WatchOptions): ServiceWatch {
   return (call, input, next, end) => {
     const opts = options();
     const stop = new AbortController();
     const signal = AbortSignal.any([opts.lifetime, stop.signal]);
-    const request = call === "get" ? streamAgentGet({ ...opts, lifetime: signal }, input, next) : Promise.reject(failure("bad"));
+    const request = Object.hasOwn(description.calls, call)
+      ? streamServiceWatch({ ...opts, service, description, lifetime: signal }, call, input, next)
+      : Promise.reject(failure(service, call, "bad"));
     void request.then(
       () => {
         if (!stop.signal.aborted) end();
       },
       (err: unknown) => {
         if (stop.signal.aborted) return;
-        const reason = opts.lifetime.aborted ? (opts.lifetime.reason === "stale" ? failure("stale") : failure("auth", 401)) : err;
-        const error = reason instanceof Error ? reason : failure("offline");
-        end(error instanceof SvcError ? new ServiceError("agent", "get", error.err, error.status, error.message) : error);
+        const reason = opts.lifetime.aborted
+          ? opts.lifetime.reason === "stale"
+            ? failure(service, call, "stale")
+            : failure(service, call, "auth", 401)
+          : err;
+        const error = reason instanceof Error ? reason : failure(service, call, "offline");
+        end(error instanceof SvcError ? new ServiceError(service, call, error.err, error.status, error.message) : error);
       },
     );
     return () => stop.abort();
   };
+}
+
+export function agentWatch(options: () => WatchOptions, description: Description = agentDescription): ServiceWatch {
+  return serviceWatchClient("agent", description, options);
 }

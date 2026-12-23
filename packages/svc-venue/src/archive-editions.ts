@@ -35,8 +35,10 @@ import {
   segsOfTokens,
   TAPE_FILE_TYPE,
   type TakeBody,
+  type TakePart,
   Takes,
   type TranscriptSeg,
+  type TranslatedSeg,
   transcriptGaps,
   translationBytes,
   translationLang,
@@ -58,7 +60,8 @@ import {
   validCaptionSourceSegs,
   writeCaptions,
 } from "./captions.ts";
-import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
+import { manuscriptToSimplifiedChinese, manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
+import { isStrayLine, wrongLanguage } from "./language.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
 import { alignReplayCaptions } from "./replay-quality.ts";
 import type { VenueStore } from "./store.ts";
@@ -104,6 +107,10 @@ function isObjectMap(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === "object" && !Array.isArray(x);
 }
 
+function isValueMap(x: unknown): x is ValueMap {
+  return isObjectMap(x);
+}
+
 const RECORDING_PREFIXES = new Set(
   "recording|录音|錄音|録音|녹음|aufnahme|grabación|enregistrement|gravação|аудиозапись|ghi âm|rekaman|रिकॉर्डिंग|เสียงที่อัด|အသံဖမ်းချက်|slides".split(
     "|",
@@ -140,7 +147,7 @@ export function orderedEditionLangs(rawLangs: readonly string[]): string[] {
   return normalized;
 }
 
-function normalizeSttHintLangs(langs: readonly string[]): string[] {
+export function normalizeSttHintLangs(langs: readonly string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of langs) {
@@ -150,6 +157,44 @@ function normalizeSttHintLangs(langs: readonly string[]): string[] {
     out.push(base);
   }
   return out.length > 0 ? out : ["en", "zh"];
+}
+
+export function orderedTakeParts(take: ActiveRecord<TakeBody>): TakePart[] {
+  return [...(take.body.parts ?? [])].sort((a, b) => a.n - b.n || a.t0 - b.t0);
+}
+
+export function takeDurationMs(take: ActiveRecord<TakeBody>, parts: readonly TakePart[]): number {
+  const partsDur = parts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
+  return partsDur > 0 ? partsDur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start);
+}
+
+export function takeGapCheckHash(take: ActiveRecord<TakeBody>, segs: readonly TranscriptSeg[], parts: readonly TakePart[]): string {
+  return sha256Hex(JSON.stringify([take.cid, segs.map((s) => s.t), parts.map((p) => p.file)]));
+}
+
+export async function writeGapPatch(
+  opts: Pick<ReconcileArchiveEditionsOptions, "made" | "putCityRecord" | "now">,
+  takeRef: string,
+  cityGapPatchSegs: Map<number, TranslatedSeg>,
+  added: readonly TranscriptSeg[],
+): Promise<string | undefined> {
+  const nowMs = opts.now();
+  for (const s of added) {
+    cityGapPatchSegs.set(s.t, { t: s.t, text: s.text });
+  }
+  const patchSegs = [...cityGapPatchSegs.values()].sort((a, b) => a.t - b.t);
+  const patchBytes = translationBytes({ lang: "", segs: patchSegs });
+  const patchCid = opts.made.put(patchBytes, nowMs);
+  const savedCid = patchCid.toString();
+  const takeHash32 = sha256Hex(takeRef).slice(0, 32);
+  const status = await opts.putCityRecord(ArchiveTranslations.type, `${takeHash32}-gap`, {
+    take: takeRef,
+    lang: "",
+    file: savedCid,
+    size: patchBytes.byteLength,
+    blob: makeBlobRef(patchCid, TAPE_FILE_TYPE, patchBytes.byteLength),
+  });
+  return status === "ok" ? savedCid : undefined;
 }
 
 export function selectRecords<T>(storage: Storage, cityDid: string, type: string, fits: (val: unknown) => val is T): ActiveRecord<T>[] {
@@ -354,7 +399,9 @@ function evenSlideFlips(pages: number, durationMs: number): { readonly t: number
 
 export interface ReconcileArchiveEditionsOptions {
   readonly captionsOnly?: boolean;
+  readonly transcriptsOnly?: boolean;
   readonly manageCaption?: (ref: string, lang: string, hansReady: boolean) => void;
+  readonly manageTranscript?: (ref: string) => void;
   readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly store: VenueStore;
@@ -370,6 +417,7 @@ export interface ReconcileArchiveEditionsOptions {
   readonly composer: VenueComposer;
   readonly readBlobBytes: (cidText: string) => Promise<Uint8Array | undefined>;
   readonly putCityRecord: (type: string, key: string, body: ValueMap) => Promise<Stat>;
+  readonly retriedEditions?: Set<string>;
   readonly now: () => number;
 }
 
@@ -393,9 +441,9 @@ export async function reconcileArchiveEditions(opts: ReconcileArchiveEditionsOpt
       ...(opts.microsPerMillionTokens > 0 ? { microsPerMillionTokens: opts.microsPerMillionTokens } : {}),
     });
 
+  if (!opts.captionsOnly && !opts.transcriptsOnly) await reconcilePublicRecaps(opts, hidden, marksByKey, targetLangs, makeWork);
   const publicTakes = await reconcilePublicTakes(opts, hidden, marksByKey, connectedEvents, targetLangs, makeWork);
-  if (opts.captionsOnly) return;
-  await reconcilePublicRecaps(opts, hidden, marksByKey, targetLangs, makeWork);
+  if (opts.captionsOnly || opts.transcriptsOnly) return;
   await reconcileEventSingleSlides(opts, publicTakes, hidden, marksByKey, connectedEvents, makeWork);
 }
 
@@ -439,7 +487,7 @@ async function reconcilePublicTakes(
   targetLangs: readonly string[],
   makeWork: (scopeKey: string) => VenueWork | undefined,
 ): Promise<ResolvedPublicTake[]> {
-  const { storage, store, made, cityDid, officeDids } = opts;
+  const { storage, store, cityDid, officeDids } = opts;
   const allTrs = selectRecords(storage, cityDid, ArchiveTranslations.type, (v): v is ArchiveTranslation => ArchiveTranslations.fits(v));
   const trsByTake = new Map<string, ActiveRecord<ArchiveTranslation>[]>();
   for (const tr of allTrs) {
@@ -495,82 +543,77 @@ async function reconcilePublicTakes(
     const source = await readCaptionSource(cityDid, take, trsByTake.get(take.ref) ?? [], opts.readBlobBytes);
     if (!source) continue;
     const { segMap, cityGapPatchSegs } = source;
-    const parts = [...(take.body.parts ?? [])].sort((a, b) => a.n - b.n || a.t0 - b.t0);
-    const partsDur = parts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
-    const durationMs = partsDur > 0 ? partsDur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start);
-    const takeHash32 = sha256Hex(take.ref).slice(0, 32);
+    const parts = orderedTakeParts(take);
+    const durationMs = takeDurationMs(take, parts);
 
     let currentSegs = normalizeCaptionSegs([...segMap.values()]);
     if (!opts.captionsOnly && parts.length > 0 && durationMs > 0) {
       const gaps = transcriptGaps(currentSegs, durationMs);
-      const gapCheckHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
+      const gapCheckHash = takeGapCheckHash(take, currentSegs, parts);
       if (gaps.length > 0 && store.getArchiveEdition(`take-gap:${take.ref}`, "")?.sourceHash !== gapCheckHash) {
-        const overlapping = parts.filter((p) => gaps.some((g) => p.t0 < g.endMs && p.t0 + p.dur > g.startMs));
-        const partBytesList: { readonly part: (typeof parts)[number]; readonly bytes: Uint8Array }[] = [];
-        let allPresent = overlapping.length > 0;
-        for (const p of overlapping) {
-          const buf = await opts.readBlobBytes(p.file);
-          if (!buf) {
-            allPresent = false;
-            break;
-          }
-          partBytesList.push({ part: p, bytes: buf });
-        }
-        const gapWork = allPresent ? makeWork(`take-gap:${take.ref}:${gapCheckHash}`) : undefined;
-        if (allPresent && gapWork) {
-          const candidates: TranscriptSeg[] = [];
-          let transcribedOk = true;
-          for (const { part, bytes } of partBytesList) {
-            try {
-              const tokens = await opts.transcriber.transcribe(bytes, part.mime || take.body.mime || "audio/ogg", sttHintLangs, {
-                billing: venueAttempt(gapWork, "transcribe", `gap-part-${part.n}`),
-              });
-              const partSegs = segsOfTokens(
-                tokens.map((tok) => ({
-                  text: tok.text,
-                  start: tok.startMs,
-                  end: tok.endMs,
-                  ...(tok.speaker ? { speaker: tok.speaker } : {}),
-                })),
-                part.t0,
-              );
-              candidates.push(...partSegs);
-            } catch {
-              transcribedOk = false;
+        if (store.transcriptsManaged(cityDid)) {
+          opts.manageTranscript?.(take.ref);
+        } else {
+          const overlapping = parts.filter((p) => gaps.some((g) => p.t0 < g.endMs && p.t0 + p.dur > g.startMs));
+          const partBytesList: { readonly part: (typeof parts)[number]; readonly bytes: Uint8Array }[] = [];
+          let allPresent = overlapping.length > 0;
+          for (const p of overlapping) {
+            const buf = await opts.readBlobBytes(p.file);
+            if (!buf) {
+              allPresent = false;
               break;
             }
+            partBytesList.push({ part: p, bytes: buf });
           }
-          if (!eventVisible()) continue;
-          if (transcribedOk) {
-            const filled = fillTranscriptGaps(currentSegs, candidates, gaps);
-            const added = filled.filter((s) => !segMap.has(s.t) && s.text.trim() !== "");
-            let savedCid = "";
-            if (added.length > 0) {
-              const nowMs = opts.now();
-              for (const s of added) {
-                segMap.set(s.t, s);
-                cityGapPatchSegs.set(s.t, { t: s.t, text: s.text });
+          const gapWork = allPresent ? makeWork(`take-gap:${take.ref}:${gapCheckHash}`) : undefined;
+          if (allPresent && gapWork) {
+            const candidates: TranscriptSeg[] = [];
+            let transcribedOk = true;
+            for (const { part, bytes } of partBytesList) {
+              if (store.transcriptsManaged(cityDid) || !eventVisible()) {
+                transcribedOk = false;
+                break;
               }
-              const patchSegs = [...cityGapPatchSegs.values()].sort((a, b) => a.t - b.t);
-              const patchBytes = translationBytes({ lang: "", segs: patchSegs });
-              const patchCid = made.put(patchBytes, nowMs);
-              savedCid = patchCid.toString();
-              await opts.putCityRecord(ArchiveTranslations.type, `${takeHash32}-gap`, {
-                take: take.ref,
-                lang: "",
-                file: savedCid,
-                size: patchBytes.byteLength,
-                blob: makeBlobRef(patchCid, TAPE_FILE_TYPE, patchBytes.byteLength),
-              });
-              currentSegs = normalizeCaptionSegs([...segMap.values()]);
+              try {
+                const tokens = await opts.transcriber.transcribe(bytes, part.mime || take.body.mime || "audio/ogg", sttHintLangs, {
+                  billing: venueAttempt(gapWork, "transcribe", `gap-part-${part.n}`),
+                });
+                const partSegs = segsOfTokens(
+                  tokens.map((tok) => ({
+                    text: tok.text,
+                    start: tok.startMs,
+                    end: tok.endMs,
+                    ...(tok.speaker ? { speaker: tok.speaker } : {}),
+                  })),
+                  part.t0,
+                );
+                candidates.push(...partSegs);
+              } catch {
+                transcribedOk = false;
+                break;
+              }
             }
-            const nextGapHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
-            store.saveArchiveEdition(`take-gap:${take.ref}`, "", nextGapHash, savedCid, opts.now());
+            if (!eventVisible() || store.transcriptsManaged(cityDid)) continue;
+            if (transcribedOk) {
+              const filled = fillTranscriptGaps(currentSegs, candidates, gaps);
+              const added = filled.filter((s) => !segMap.has(s.t) && s.text.trim() !== "");
+              let savedCid = "";
+              if (added.length > 0) {
+                for (const s of added) segMap.set(s.t, s);
+                const written = await writeGapPatch(opts, take.ref, cityGapPatchSegs, added);
+                if (!written) continue;
+                savedCid = written;
+                currentSegs = normalizeCaptionSegs([...segMap.values()]);
+              }
+              const nextGapHash = takeGapCheckHash(take, currentSegs, parts);
+              store.saveArchiveEdition(`take-gap:${take.ref}`, "", nextGapHash, savedCid, opts.now());
+            }
           }
         }
       }
     }
 
+    if (opts.transcriptsOnly) continue;
     if (currentSegs.length === 0) continue;
     resolvedPublic.push({ record: take, eventRef, title, durationMs, segs: currentSegs });
     if (!validCaptionSourceSegs(currentSegs)) continue;
@@ -699,6 +742,7 @@ async function reconcilePublicTakes(
   );
 }
 
+const RECAP_RANK = { convert: 0, repair: 1, fill: 2 };
 const RECAP_HEADING_MAX = 200;
 const RECAP_PARA_MAX = 4000;
 const RECAP_ALT_MAX = 1000;
@@ -752,6 +796,24 @@ function manuscriptSourceTextByRole(ms: Manuscript): Map<string, string> {
   return out;
 }
 
+const isGenerated = (article: DeckArticle, city: string): boolean =>
+  article.agent?.some(
+    (agent) => agent.operator?.did === city && (agent.roleName === "Translation" || agent.roleName === "Script conversion"),
+  ) ?? false;
+
+const LINES_PER_VOTE = 30;
+
+function editionStrays(manuscript: Manuscript, lang: string): boolean {
+  const lines = manuscriptTranslationFields(manuscript).lines.map((line) => line.text);
+  for (let i = 0; i < lines.length; i += LINES_PER_VOTE) {
+    if (wrongLanguage(lines.slice(i, i + LINES_PER_VOTE), lang)) return true;
+  }
+  return false;
+}
+
+const hasStrayLine = (manuscript: Manuscript, lang: string): boolean =>
+  manuscriptTranslationFields(manuscript).lines.some((line) => isStrayLine(line.text, lang));
+
 async function reconcilePublicRecaps(
   opts: ReconcileArchiveEditionsOptions,
   hidden: ReadonlySet<string>,
@@ -777,7 +839,7 @@ async function reconcilePublicRecaps(
   const backfillArticle = (sourceMs: Manuscript, langCode: string, existingMs: Manuscript, allowedRoles?: ReadonlySet<string>): void => {
     if (langCode === "zh-Hant") return;
     const rawPairs = structuralManuscriptPairs(sourceMs, existingMs);
-    const pairs = allowedRoles ? rawPairs.filter((pair) => allowedRoles.has(pair.role)) : rawPairs;
+    const pairs = rawPairs.filter((pair) => (!allowedRoles || allowedRoles.has(pair.role)) && !isStrayLine(pair.translated, langCode));
     if (pairs.length === 0) return;
     const candidates = pairs.map((pair) => ({
       sourceHash: articleLineHash(pair.sourceText),
@@ -803,6 +865,7 @@ async function reconcilePublicRecaps(
     readonly record: ActiveRecord<DeckArticle>;
     readonly manuscript: Manuscript;
     readonly byCity: boolean;
+    readonly generated: boolean;
   };
   const preparedRecaps: {
     readonly workKey: string;
@@ -852,13 +915,16 @@ async function reconcilePublicRecaps(
       const langCode = rec.body.lang.trim() === "" ? "" : translationLang(rec.body.lang.trim());
       const prev = editions.get(langCode);
       const byCity = rec.by === cityDid;
-      if (prev && !prev.byCity && byCity) continue;
-      editions.set(langCode, { record: rec, manuscript: parsed.manuscript, byCity });
+      if (prev && !prev.generated && byCity && prev.record.body.file === rec.body.file) continue;
+      const generated = byCity && isGenerated(rec.body, cityDid);
+      if (prev && ((!prev.byCity && byCity) || (!prev.generated && generated))) continue;
+      editions.set(langCode, { record: rec, manuscript: parsed.manuscript, byCity, generated });
     }
     if (missingBlob || editions.size === 0) continue;
 
     const humanEditions = [...editions.entries()].filter(([, ed]) => !ed.byCity);
-    const sourceCandidates = humanEditions.length > 0 ? humanEditions : [...editions.entries()];
+    const originals = [...editions.entries()].filter(([, ed]) => !ed.generated);
+    const sourceCandidates = [humanEditions, originals].find((found) => found.length > 0) ?? [...editions.entries()];
     sourceCandidates.sort((a, b) => b[1].record.at - a[1].record.at);
     const primary = sourceCandidates[0];
     if (!primary) continue;
@@ -942,6 +1008,7 @@ async function reconcilePublicRecaps(
     });
   }
 
+  const queue: { readonly rank: number; readonly build: () => Promise<void> }[] = [];
   for (const {
     workKey,
     group,
@@ -955,11 +1022,21 @@ async function reconcilePublicRecaps(
     fields,
     lineHashes,
   } of preparedRecaps) {
+    const workId32 = sha256Hex(workKey).slice(0, 32);
+    const deckId32 = deckRef ? sha256Hex(deckRef).slice(0, 32) : "";
+    const cityBaseKey = workKey.startsWith(`article:${cityDid}~`) ? workKey.slice(`article:${cityDid}~`.length) : "";
+    const editionKey = (lang: string): string =>
+      deckRef && !workName ? `${deckId32}-${lang}` : cityBaseKey ? `${cityBaseKey}:${lang}` : `${workId32}:${lang}`;
+    const isWritten = (lang: string): boolean => {
+      const edition = editions.get(lang);
+      if (!edition?.byCity) return edition !== undefined;
+      return sourceEntry.byCity && !edition.generated && edition.record.key !== editionKey(lang);
+    };
     const sourceManuscript = sourceEntry.manuscript;
     let zhHansManuscript: Manuscript | undefined =
       sourceLang === "zh-Hans"
         ? sourceManuscript
-        : !editions.get("zh-Hans")?.byCity
+        : isWritten("zh-Hans")
           ? editions.get("zh-Hans")?.manuscript
           : store.getArchiveEdition(`recap:${workKey}`, "zh-Hans")?.sourceHash === sourceHash
             ? editions.get("zh-Hans")?.manuscript
@@ -1047,102 +1124,128 @@ async function reconcilePublicRecaps(
     const sourceRecord = sourceEntry.record;
     const revision = corrections(sourceRecord.ref, (by) => by === sourceRecord.by, sourceRecord);
     const baseCredits = revision?.credits ?? archiveCreditsOf(sourceRecord.body);
-    const workId32 = sha256Hex(workKey).slice(0, 32);
-    const deckId32 = deckRef ? sha256Hex(deckRef).slice(0, 32) : "";
-    const cityBaseKey = workKey.startsWith(`article:${cityDid}~`) ? workKey.slice(`article:${cityDid}~`.length) : "";
 
+    let hansRank: number | undefined;
     for (const targetLang of targetLangs) {
-      if (targetLang === sourceLang) continue;
       const existing = editions.get(targetLang);
-      if (existing && !existing.byCity) continue;
-      if (existing && store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash) {
-        continue;
-      }
-
-      let built: Manuscript | undefined;
-      if (targetLang === "zh-Hant") {
-        if (!zhHansManuscript) zhHansManuscript = await translateManuscript("zh-Hans");
-        if (!zhHansManuscript) continue;
-        built = cleanManuscript(manuscriptToTraditionalChinese(zhHansManuscript));
-      } else {
-        built = await translateManuscript(targetLang);
-        if (targetLang === "zh-Hans" && built) zhHansManuscript = built;
-      }
-      if (!built) continue;
-
-      const nowMs = opts.now();
-      const bytes = utf8(JSON.stringify({ lang: targetLang, ...built }));
-      const cid = made.put(bytes, nowMs);
-      const cidStr = cid.toString();
-
-      const artKey =
-        deckRef && !workName ? `${deckId32}-${targetLang}` : cityBaseKey ? `${cityBaseKey}:${targetLang}` : `${workId32}:${targetLang}`;
-      const standalone = Boolean(workName) || !deckRef;
-
-      let slidesVal: ValueMap | undefined;
-      if (standalone && metaSlides) {
-        try {
-          const sCid = Cid.parse(metaSlides.cid);
-          slidesVal = {
-            cid: metaSlides.cid,
-            type: metaSlides.type,
-            size: metaSlides.size,
-            ...(metaSlides.name ? { name: metaSlides.name } : {}),
-            blob: makeBlobRef(sCid, metaSlides.type, metaSlides.size),
+      const artKey = editionKey(targetLang);
+      if (existing?.byCity && isWritten(targetLang)) {
+        const cover = group.find((rec) => rec.by === cityDid && rec.key === artKey);
+        const original: unknown = existing.record.body;
+        if (cover && cover.body.file !== existing.record.body.file && isValueMap(original)) {
+          const build = async () => {
+            await opts.putCityRecord(DeckArticles.type, artKey, original);
           };
-        } catch {}
+          queue.push({ rank: RECAP_RANK.convert, build });
+        }
       }
+      if (targetLang === sourceLang || isWritten(targetLang)) continue;
+      const current = store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash;
+      const retry = `${workKey}\n${targetLang}\n${sourceHash}`;
+      const stray =
+        existing !== undefined &&
+        (editionStrays(existing.manuscript, targetLang) ||
+          (!opts.retriedEditions?.has(retry) && hasStrayLine(existing.manuscript, targetLang)));
+      if (existing && current && !stray) continue;
 
-      let coverVal: ValueMap | undefined;
-      if (standalone && metaCover) {
-        try {
-          const cCid = Cid.parse(metaCover.cid);
-          coverVal = {
-            cid: metaCover.cid,
-            type: metaCover.type,
-            size: metaCover.size,
-            w: metaCover.w,
-            h: metaCover.h,
-            blob: makeBlobRef(cCid, metaCover.type, metaCover.size),
-          };
-        } catch {}
-      }
+      let rank = stray ? RECAP_RANK.repair : RECAP_RANK.fill;
+      if (targetLang === "zh-Hans" && sourceLang === "zh-Hant") rank = RECAP_RANK.convert;
+      if (targetLang === "zh-Hant" && (hansRank !== undefined || zhHansManuscript)) rank = hansRank ?? RECAP_RANK.convert;
+      if (targetLang === "zh-Hans") hansRank = rank;
 
-      const creatorVal = creatorListToValue(baseCredits.creator);
-      const contributorVal = creatorListToValue(baseCredits.contributor);
-      const roles: string[] = [];
-      if (targetLang !== "zh-Hant" || (sourceLang !== "zh-Hans" && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
-      if (targetLang === "zh-Hant") roles.push("Script conversion");
-      const artBody: ValueMap = {
-        ...(deckRef ? { deck: deckRef } : {}),
-        ...(standalone ? { kind: "recap" } : {}),
-        ...(workName ? { work: workName } : {}),
-        ...(standalone && (built.title || sourceEntry.record.body.title)
-          ? { title: (built.title ?? sourceEntry.record.body.title ?? "Recap").slice(0, 300) }
-          : {}),
-        ...(standalone && (built.lead || sourceEntry.record.body.about)
-          ? { about: (built.lead ?? sourceEntry.record.body.about ?? "").slice(0, 1000) }
-          : {}),
-        ...(standalone && eventRef ? { event: eventRef } : {}),
-        ...(standalone && metaFrom ? { from: [...metaFrom] } : {}),
-        ...(slidesVal ? { slides: slidesVal } : {}),
-        ...(standalone && metaPages !== undefined ? { pages: metaPages } : {}),
-        ...(coverVal ? { cover: coverVal } : {}),
-        ...(creatorVal ? { creator: creatorVal } : {}),
-        ...(contributorVal ? { contributor: contributorVal } : {}),
-        ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
-        agent: roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: cityDid } })),
-        lang: targetLang,
-        file: cidStr,
-        size: bytes.byteLength,
-        blob: makeBlobRef(cid, TAPE_FILE_TYPE, bytes.byteLength),
+      const build = async () => {
+        if (stray) opts.retriedEditions?.add(retry);
+        let built: Manuscript | undefined;
+        if (targetLang === "zh-Hant") {
+          if (!zhHansManuscript) zhHansManuscript = await translateManuscript("zh-Hans");
+          if (!zhHansManuscript) return;
+          built = cleanManuscript(manuscriptToTraditionalChinese(zhHansManuscript));
+        } else if (targetLang === "zh-Hans" && sourceLang === "zh-Hant") {
+          built = cleanManuscript(manuscriptToSimplifiedChinese(sourceManuscript));
+          zhHansManuscript = built;
+        } else {
+          built = await translateManuscript(targetLang);
+          if (targetLang === "zh-Hans" && built) zhHansManuscript = built;
+        }
+        if (!built) return;
+
+        const nowMs = opts.now();
+        const bytes = utf8(JSON.stringify({ lang: targetLang, ...built }));
+        const cid = made.put(bytes, nowMs);
+        const cidStr = cid.toString();
+        if (current && existing?.record.body.file === cidStr) return;
+
+        const standalone = Boolean(workName) || !deckRef;
+
+        let slidesVal: ValueMap | undefined;
+        if (standalone && metaSlides) {
+          try {
+            const sCid = Cid.parse(metaSlides.cid);
+            slidesVal = {
+              cid: metaSlides.cid,
+              type: metaSlides.type,
+              size: metaSlides.size,
+              ...(metaSlides.name ? { name: metaSlides.name } : {}),
+              blob: makeBlobRef(sCid, metaSlides.type, metaSlides.size),
+            };
+          } catch {}
+        }
+
+        let coverVal: ValueMap | undefined;
+        if (standalone && metaCover) {
+          try {
+            const cCid = Cid.parse(metaCover.cid);
+            coverVal = {
+              cid: metaCover.cid,
+              type: metaCover.type,
+              size: metaCover.size,
+              w: metaCover.w,
+              h: metaCover.h,
+              blob: makeBlobRef(cCid, metaCover.type, metaCover.size),
+            };
+          } catch {}
+        }
+
+        const creatorVal = creatorListToValue(baseCredits.creator);
+        const contributorVal = creatorListToValue(baseCredits.contributor);
+        const roles: string[] = [];
+        const converted = targetLang === "zh-Hant" || (targetLang === "zh-Hans" && sourceLang === "zh-Hant");
+        if (!converted || (!sourceLang.startsWith("zh") && !isWritten("zh-Hans"))) roles.push("Translation");
+        if (converted) roles.push("Script conversion");
+        const artBody: ValueMap = {
+          ...(deckRef ? { deck: deckRef } : {}),
+          ...(standalone ? { kind: "recap" } : {}),
+          ...(workName ? { work: workName } : {}),
+          ...(standalone && (built.title || sourceEntry.record.body.title)
+            ? { title: (built.title ?? sourceEntry.record.body.title ?? "Recap").slice(0, 300) }
+            : {}),
+          ...(standalone && (built.lead || sourceEntry.record.body.about)
+            ? { about: (built.lead ?? sourceEntry.record.body.about ?? "").slice(0, 1000) }
+            : {}),
+          ...(standalone && eventRef ? { event: eventRef } : {}),
+          ...(standalone && metaFrom ? { from: [...metaFrom] } : {}),
+          ...(slidesVal ? { slides: slidesVal } : {}),
+          ...(standalone && metaPages !== undefined ? { pages: metaPages } : {}),
+          ...(coverVal ? { cover: coverVal } : {}),
+          ...(creatorVal ? { creator: creatorVal } : {}),
+          ...(contributorVal ? { contributor: contributorVal } : {}),
+          ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
+          agent: roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: cityDid } })),
+          lang: targetLang,
+          file: cidStr,
+          size: bytes.byteLength,
+          blob: makeBlobRef(cid, TAPE_FILE_TYPE, bytes.byteLength),
+        };
+
+        if (!DeckArticles.fits(artBody)) return;
+        await opts.putCityRecord(DeckArticles.type, artKey, artBody);
+        store.saveArchiveEdition(`recap:${workKey}`, targetLang, sourceHash, cidStr, nowMs);
       };
-
-      if (!DeckArticles.fits(artBody)) continue;
-      await opts.putCityRecord(DeckArticles.type, artKey, artBody);
-      store.saveArchiveEdition(`recap:${workKey}`, targetLang, sourceHash, cidStr, nowMs);
+      queue.push({ rank, build });
     }
   }
+  queue.sort((a, b) => a.rank - b.rank);
+  for (const { build } of queue) await build();
 }
 
 export function publicSlides(

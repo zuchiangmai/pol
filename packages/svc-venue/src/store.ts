@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TakePart } from "@pol/app-kit/kinds";
+import { isStrayLine } from "./language.ts";
 
 export type VenueReelSttState = "pending" | "running" | "done" | "failed" | "duplicate_backup";
 export type VenueWindowStatus = "transcribing" | "holding_break" | "settled" | "quality_hold" | "unlinked_draft" | "duplicate_backup";
@@ -298,6 +299,8 @@ export class VenueStore {
       );
 
       CREATE TABLE IF NOT EXISTS venue_managed_captions (city TEXT PRIMARY KEY);
+
+      CREATE TABLE IF NOT EXISTS venue_managed_transcripts (city TEXT PRIMARY KEY);
 
       CREATE TABLE IF NOT EXISTS venue_slide_conflicts (
         event_ref TEXT PRIMARY KEY,
@@ -712,7 +715,12 @@ export class VenueStore {
       )
       .all(city, kind, lang, JSON.stringify(unique));
     for (const row of rows) {
-      if (typeof row.source_hash === "string" && typeof row.translated === "string" && row.translated.trim() !== "") {
+      if (
+        typeof row.source_hash === "string" &&
+        typeof row.translated === "string" &&
+        row.translated.trim() !== "" &&
+        !isStrayLine(row.translated, lang)
+      ) {
         out.set(row.source_hash, row.translated);
       }
     }
@@ -754,6 +762,14 @@ export class VenueStore {
 
   manageCaptions(city: string) {
     this.db.prepare("INSERT OR IGNORE INTO venue_managed_captions(city) VALUES(?)").run(city);
+  }
+
+  transcriptsManaged(city: string) {
+    return this.closed || !!this.db.prepare("SELECT 1 FROM venue_managed_transcripts WHERE city=?").get(city);
+  }
+
+  manageTranscripts(city: string) {
+    this.db.prepare("INSERT OR IGNORE INTO venue_managed_transcripts(city) VALUES(?)").run(city);
   }
 
   boardActive(city: string): boolean {
