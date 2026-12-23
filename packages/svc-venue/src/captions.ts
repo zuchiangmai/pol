@@ -86,6 +86,10 @@ export function captionSegmentHashes(segs: readonly TranscriptSeg[], terms: read
   return out;
 }
 
+export function articleLineHash(text: string, terms: readonly string[] = []): string {
+  return sha256Hex(JSON.stringify([normalizeTranslationTerms(terms), text.trim()]));
+}
+
 export function articleLineHashes(
   lines: readonly { readonly t: number; readonly text: string }[],
   terms: readonly string[] = [],

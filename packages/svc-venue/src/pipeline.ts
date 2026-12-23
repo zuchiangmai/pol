@@ -41,7 +41,7 @@ import {
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
 import { reconcileArchiveEditions, selectRecords, venueSourcesPublic } from "./archive-editions.ts";
-import { VenueTruncatedError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
+import { chatStep, VenueTruncatedError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import {
   articleLineHashes,
   captionSegmentHashes,
@@ -134,6 +134,7 @@ export interface VenueComposer {
       readonly article?: boolean;
       readonly allowed?: () => boolean;
       readonly hashes?: ReadonlyMap<number, string>;
+      readonly limits?: ReadonlyMap<number, number>;
       readonly now?: () => number;
     },
   ): Promise<readonly TranslatedSeg[]>;
@@ -546,16 +547,34 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
         const kind = opts.article ? "article" : "caption";
         const hashes = opts.hashes ?? (opts.article ? articleLineHashes(segs, opts.terms) : captionSegmentHashes(segs, opts.terms));
         const resolved = new Map<number, string>();
+        const persistedHashes = new Set<string>();
         if (work.city) {
           const cached = work.store.getTranslations(work.city, kind, targetLang, [...hashes.values()]);
           for (const seg of segs) {
             const hash = hashes.get(seg.t);
             const hit = hash ? cached.get(hash) : undefined;
-            if (hit) resolved.set(seg.t, hit);
+            const limit = opts.limits?.get(seg.t);
+            if (hash && hit && (limit === undefined || hit.length <= limit)) {
+              resolved.set(seg.t, hit);
+              persistedHashes.add(hash);
+            }
           }
         }
         const missing = segs.filter((s) => !resolved.has(s.t));
         const { unique, byHash } = dedupeByHash(missing, hashes);
+
+        const limitFor = (t: number): number | undefined => {
+          if (!opts.limits) return undefined;
+          const hash = hashes.get(t);
+          const group = hash ? byHash.get(hash) : undefined;
+          if (!group) return opts.limits.get(t);
+          let min: number | undefined;
+          for (const item of group) {
+            const lim = opts.limits.get(item.t);
+            if (lim !== undefined && (min === undefined || lim < min)) min = lim;
+          }
+          return min;
+        };
 
         const parseBatch = (batch: readonly TranscriptSeg[], rawText: string): TranslatedSeg[] | undefined => {
           const parsed = parseJsonObject(rawText);
@@ -574,24 +593,41 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             if (text) candidate.push({ t: b.t, text, of: b.text });
           }
           if (opts.article) {
-            if (candidate.length !== batch.length || candidate.some((row) => row.text.includes("\uFFFD"))) return undefined;
+            if (
+              candidate.length !== batch.length ||
+              candidate.some((row) => {
+                const limit = limitFor(row.t);
+                return row.text.includes("\uFFFD") || (limit !== undefined && row.text.length > limit);
+              })
+            ) {
+              return undefined;
+            }
             return candidate;
           }
           return alignReplayCaptions(batch, candidate);
         };
+
+        let persistedCount = 0;
+        let singleParseFailures = 0;
 
         const persistBatch = (rows: readonly TranslatedSeg[]): void => {
           const entries: { readonly sourceHash: string; readonly translated: string }[] = [];
           for (const row of rows) {
             const clean = row.text.trim();
             if (clean === "") continue;
+            const limit = limitFor(row.t);
+            if (limit !== undefined && clean.length > limit) continue;
             const hash = hashes.get(row.t);
             if (hash) {
-              entries.push({ sourceHash: hash, translated: clean });
+              if (!persistedHashes.has(hash)) {
+                persistedHashes.add(hash);
+                entries.push({ sourceHash: hash, translated: clean });
+              }
               for (const dup of byHash.get(hash) ?? []) resolved.set(dup.t, clean);
             } else {
               resolved.set(row.t, clean);
             }
+            persistedCount += 1;
           }
           if (work.city && entries.length > 0) {
             work.store.saveTranslations(work.city, kind, targetLang, entries, opts.now?.() ?? 0);
@@ -600,15 +636,37 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
 
         const translateBatch = async (batch: readonly TranscriptSeg[]): Promise<void> => {
           if (opts.allowed && !opts.allowed()) throw new Error("Translation cancelled.");
+          const request = translationRequest(batch, targetLang, opts.terms, opts.article);
+          const step = chatStep("translate", request);
+          const bisect = async (): Promise<void> => {
+            const mid = Math.floor(batch.length / 2);
+            await translateBatch(batch.slice(0, mid));
+            await translateBatch(batch.slice(mid));
+          };
+          if (batch.length > 1 && work.store.isStepSplit(work.task, step)) {
+            await bisect();
+            return;
+          }
           try {
-            const ans = await venueChat(hub, work, "translate", translationRequest(batch, targetLang, opts.terms, opts.article));
+            const ans = await venueChat(hub, work, "translate", request);
             const validated = parseBatch(batch, ans.text);
-            if (validated) persistBatch(validated);
+            if (validated) {
+              persistBatch(validated);
+              return;
+            }
+            if (batch.length > 1) {
+              work.store.markStepSplit(work.task, step);
+              await bisect();
+              return;
+            }
+            singleParseFailures += 1;
+            if (singleParseFailures >= 3 && persistedCount === 0) {
+              throw new Error("The venue response was incomplete.");
+            }
           } catch (err) {
             if (err instanceof VenueTruncatedError && batch.length > 1) {
-              const mid = Math.floor(batch.length / 2);
-              await translateBatch(batch.slice(0, mid));
-              await translateBatch(batch.slice(mid));
+              work.store.markStepSplit(work.task, step);
+              await bisect();
               return;
             }
             throw err;

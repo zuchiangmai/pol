@@ -230,6 +230,12 @@ export class VenueStore {
         PRIMARY KEY (task, step)
       );
 
+      CREATE TABLE IF NOT EXISTS venue_split_steps (
+        task TEXT NOT NULL,
+        step TEXT NOT NULL,
+        PRIMARY KEY (task, step)
+      );
+
       CREATE TABLE IF NOT EXISTS venue_utterances (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         reel_ref TEXT NOT NULL,
@@ -331,6 +337,14 @@ export class VenueStore {
 
   saveChatAnswer(task: string, step: string, answer: string): void {
     this.db.prepare("INSERT INTO venue_answers(task, step, answer) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(task, step, answer);
+  }
+
+  isStepSplit(task: string, step: string): boolean {
+    return this.db.prepare("SELECT 1 FROM venue_split_steps WHERE task = ? AND step = ?").get(task, step) !== undefined;
+  }
+
+  markStepSplit(task: string, step: string): void {
+    this.db.prepare("INSERT INTO venue_split_steps(task, step) VALUES (?, ?) ON CONFLICT DO NOTHING").run(task, step);
   }
 
   getReel(reelRef: string): StoredVenueReel | undefined {
@@ -684,14 +698,6 @@ export class VenueStore {
            updated_at_ms = excluded.updated_at_ms`,
       )
       .run(targetKey, lang, sourceHash, fileCid, updatedAtMs);
-  }
-
-  hasTranslation(city: string, kind: VenueTranslationKind, lang: string, sourceHash: string): boolean {
-    return (
-      this.db
-        .prepare("SELECT 1 FROM venue_translations WHERE city = ? AND kind = ? AND lang = ? AND source_hash = ?")
-        .get(city, kind, lang, sourceHash) !== undefined
-    );
   }
 
   getTranslations(city: string, kind: VenueTranslationKind, lang: string, sourceHashes: readonly string[]): Map<string, string> {

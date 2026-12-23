@@ -8,6 +8,7 @@ import {
   DeckArticles,
   fromUtf8,
   type Manuscript,
+  manuscriptTranslationFields,
   readTranslation,
   Takes,
   type TranscriptSeg,
@@ -16,14 +17,20 @@ import {
 } from "@pol/app-kit/kinds";
 import { CityServiceHub, defaultCityRoutes, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { cityArchiveWork } from "../src/billing.ts";
+import { reconcileArchiveEditions, selectRecords } from "../src/archive-editions.ts";
+import { chatStep, cityArchiveWork } from "../src/billing.ts";
 import {
+  articleLineHashes,
+  captionHash,
+  captionSegmentHashes,
   packTranslationBatches,
   TRANSLATION_BATCH_MAX_CHARS,
   TRANSLATION_BATCH_MAX_ITEMS,
   TRANSLATION_MAX_TOKENS,
+  translationRequest,
 } from "../src/captions.ts";
 import { createDefaultVenueComposer, VenueStore } from "../src/index.ts";
+import { CAPTION_OFFICE_BATCH_MAX_CHARS, CAPTION_OFFICE_BATCH_MAX_ITEMS } from "../src/translations.ts";
 import { boardFixture, setupHarness } from "./board-fixture.ts";
 
 const CITY_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -500,7 +507,687 @@ describe("venue archive translation idempotency, pre-flight validation, and char
     expect(step1.kind).toBe("next");
     if (step1.kind !== "next") throw new Error("Expected next step");
     expect(step1.prompt.length).toBeLessThanOrEqual(8_000);
-    expect(step1.prompt).toContain("Move 119.");
-    expect(step1.prompt).not.toContain("Move 120.");
+    expect(step1.prompt).toContain("Move 59.");
+    expect(step1.prompt).not.toContain("Move 60.");
+  });
+
+  test("cold-DB Pass 1 backfills newer city arc/tr before older V0.2 duplicate take translates, triggering 0 LLM calls", async () => {
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+
+    const trBytes = transcriptBytes({
+      segs: [
+        { t: 1_000, d: 3_000, sp: "1", text: "Cold database backfill opening." },
+        { t: 5_000, d: 3_000, sp: "1", text: "Shared transcript line two." },
+        { t: 9_000, d: 3_000, sp: "1", text: "Shared transcript line three." },
+      ],
+    });
+    const trBlob = h.makeBlob(trBytes);
+    const nowMs = Math.trunc(h.root.records.storage.now());
+    await h.deliver(
+      h.coordinator,
+      Takes.type,
+      "city-newer-take",
+      {
+        event: `${h.coordinator.did}~ev-cold-order`,
+        title: "Recording · Cold Backfill Order",
+        start: 1_000_000,
+        end: 1_030_000,
+        text: { file: trBlob.cid.toString(), size: trBytes.byteLength, blob: trBlob.ref },
+      },
+      nowMs - 5_000,
+    );
+    await trBlob.upload();
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    const newerRef = `${h.coordinator.did}~city-newer-take`;
+    expect(h.listCityRecords(ArchiveTranslations.type).filter((r) => r.body.take === newerRef)).toHaveLength(DEFAULT_EDITION_LANGS.length);
+
+    h.engine.dispose();
+    await h.deliver(
+      h.speaker,
+      Takes.type,
+      "v02-older-take",
+      {
+        event: `${h.coordinator.did}~ev-cold-order`,
+        title: "Recording · Cold Backfill Order",
+        start: 1_000_000,
+        end: 1_030_000,
+        text: { file: trBlob.cid.toString(), size: trBytes.byteLength, blob: trBlob.ref },
+      },
+      nowMs - 50_000,
+    );
+
+    const orderedTakes = selectRecords(h.root.records.storage, h.cityDid, Takes.type, Takes.fits);
+    expect(orderedTakes.map((t) => t.key)).toEqual(["v02-older-take", "city-newer-take"]);
+
+    const coldDir = mkdtempSync(join(tmpdir(), "pol-venue-cold-order-"));
+    const coldStore = new VenueStore(join(coldDir, "venue.sqlite"));
+    onTestFinished(() => {
+      coldStore.close();
+      rmSync(coldDir, { recursive: true, force: true });
+    });
+
+    const coldTranslateCalls: string[] = [];
+    await reconcileArchiveEditions({
+      storage: h.root.records.storage,
+      store: coldStore,
+      made: h.root.records.madeBlobs("venue-cold-order"),
+      cityDid: h.cityDid,
+      officeDids: new Set([h.cityDid, h.coordinator.did]),
+      langs: [...DEFAULT_EDITION_LANGS],
+      canTranslateEditions: true,
+      venueEventPublic: () => true,
+      ledger: h.root.quota.city.ai,
+      microsPerMillionTokens: 0,
+      transcriber: {
+        async transcribe() {
+          return [];
+        },
+      },
+      composer: {
+        async translate(segs, lang) {
+          coldTranslateCalls.push(lang);
+          return segs.map((s) => ({ t: s.t, text: `[${lang}] ${s.text}`, of: s.text }));
+        },
+        async alignSlides() {
+          return [];
+        },
+        async composeDeckArticle() {
+          return [];
+        },
+        async composeLongNote(input) {
+          return { lead: input.title, text: input.title };
+        },
+      },
+      readBlobBytes: h.readBlob,
+      putCityRecord: (type, key, body) => h.root.cities.put(type, key, body),
+      now: () => h.root.records.storage.now(),
+    });
+    await h.root.cities.settled();
+
+    expect(coldTranslateCalls).toEqual([]);
+    const olderRef = `${h.speaker.did}~v02-older-take`;
+    expect(h.listCityRecords(ArchiveTranslations.type).filter((r) => r.body.take === olderRef)).toHaveLength(DEFAULT_EDITION_LANGS.length);
+  });
+
+  test("firstHash collision on shared opening cue does not skip backfilling unique cues or Recap fields when subtitle is absent", async () => {
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+
+    const talkASegs: TranscriptSeg[] = [
+      { t: 1_000, d: 2_000, sp: "1", text: "Hello." },
+      { t: 4_000, d: 2_000, sp: "1", text: "Unique talk A second sentence." },
+    ];
+    const talkBSegs: TranscriptSeg[] = [
+      { t: 1_000, d: 2_000, sp: "1", text: "Hello." },
+      { t: 4_000, d: 2_000, sp: "1", text: "Unique talk B second sentence." },
+      { t: 8_000, d: 2_000, sp: "1", text: "Unique talk B third sentence." },
+    ];
+    const blobA = h.makeBlob(transcriptBytes({ segs: talkASegs }));
+    const blobB = h.makeBlob(transcriptBytes({ segs: talkBSegs }));
+
+    const nowMs = Math.trunc(h.root.records.storage.now());
+    await h.deliver(
+      h.coordinator,
+      Takes.type,
+      "talk-a",
+      {
+        event: `${h.coordinator.did}~ev-fh-a`,
+        title: "Recording · Talk A",
+        start: 1_000_000,
+        end: 1_020_000,
+        text: { file: blobA.cid.toString(), size: blobA.bytes.length, blob: blobA.ref },
+      },
+      nowMs - 10_000,
+    );
+    await h.deliver(
+      h.coordinator,
+      Takes.type,
+      "talk-b",
+      {
+        event: `${h.coordinator.did}~ev-fh-b`,
+        title: "Recording · Talk B",
+        start: 2_000_000,
+        end: 2_020_000,
+        text: { file: blobB.cid.toString(), size: blobB.bytes.length, blob: blobB.ref },
+      },
+      nowMs - 5_000,
+    );
+    await blobA.upload();
+    await blobB.upload();
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    h.engine.dispose();
+    await h.deliver(
+      h.speaker,
+      Takes.type,
+      "talk-b-dup",
+      {
+        event: `${h.coordinator.did}~ev-fh-b`,
+        title: "Recording · Talk B Copy",
+        start: 2_000_000,
+        end: 2_020_000,
+        text: { file: blobB.cid.toString(), size: blobB.bytes.length, blob: blobB.ref },
+      },
+      nowMs - 40_000,
+    );
+
+    const coldDir = mkdtempSync(join(tmpdir(), "pol-venue-firsthash-"));
+    const coldStore = new VenueStore(join(coldDir, "venue.sqlite"));
+    onTestFinished(() => {
+      coldStore.close();
+      rmSync(coldDir, { recursive: true, force: true });
+    });
+
+    const talkAHashes = captionSegmentHashes(talkASegs);
+    const firstHash = talkAHashes.get(1_000);
+    if (!firstHash) throw new Error("Missing firstHash");
+    for (const lang of DEFAULT_EDITION_LANGS) {
+      if (lang === "zh-Hant") continue;
+      coldStore.saveTranslations(h.cityDid, "caption", lang, [{ sourceHash: firstHash, translated: `[${lang}] Hello.` }], nowMs);
+    }
+
+    const coldCalls: string[] = [];
+    await reconcileArchiveEditions({
+      storage: h.root.records.storage,
+      store: coldStore,
+      made: h.root.records.madeBlobs("venue-fh"),
+      cityDid: h.cityDid,
+      officeDids: new Set([h.cityDid, h.coordinator.did]),
+      langs: [...DEFAULT_EDITION_LANGS],
+      canTranslateEditions: true,
+      venueEventPublic: () => true,
+      ledger: h.root.quota.city.ai,
+      microsPerMillionTokens: 0,
+      transcriber: {
+        async transcribe() {
+          return [];
+        },
+      },
+      composer: {
+        async translate(segs, lang) {
+          coldCalls.push(lang);
+          return segs.map((s) => ({ t: s.t, text: `[${lang}] ${s.text}`, of: s.text }));
+        },
+        async alignSlides() {
+          return [];
+        },
+        async composeDeckArticle() {
+          return [];
+        },
+        async composeLongNote(input) {
+          return { lead: input.title, text: input.title };
+        },
+      },
+      readBlobBytes: h.readBlob,
+      putCityRecord: (type, key, body) => h.root.cities.put(type, key, body),
+      now: () => h.root.records.storage.now(),
+    });
+    await h.root.cities.settled();
+
+    expect(coldCalls).toEqual([]);
+    const dupRef = `${h.speaker.did}~talk-b-dup`;
+    expect(h.listCityRecords(ArchiveTranslations.type).filter((r) => r.body.take === dupRef)).toHaveLength(DEFAULT_EDITION_LANGS.length);
+
+    const srcRecap: Manuscript = {
+      title: "Shared Recap Title",
+      subtitle: "Optional subtitle omitted in old edition",
+      lead: "Lead paragraph for structural match.",
+      sections: [
+        {
+          slide: 1,
+          t: 1_000,
+          title: "Section One",
+          paragraphs: [{ t: 1_000, text: "Structured paragraph body." }],
+        },
+      ],
+    };
+    const oldFrRecap: Manuscript = {
+      title: "[fr] Shared Recap Title",
+      lead: "[fr] Lead paragraph for structural match.",
+      sections: [
+        {
+          slide: 1,
+          t: 1_000,
+          title: "[fr] Section One",
+          paragraphs: [{ t: 1_000, text: "[fr] Structured paragraph body." }],
+        },
+      ],
+    };
+    const srcRecapBlob = h.makeBlob(utf8(JSON.stringify({ lang: "en", ...srcRecap })));
+    const frRecapBlob = h.makeBlob(utf8(JSON.stringify({ lang: "fr", ...oldFrRecap })));
+    await h.deliver(
+      h.coordinator,
+      DeckArticles.type,
+      "struct-recap:en",
+      {
+        kind: "recap",
+        work: "struct-recap",
+        title: srcRecap.title ?? "",
+        event: `${h.coordinator.did}~ev-struct`,
+        lang: "en",
+        file: srcRecapBlob.cid.toString(),
+        size: srcRecapBlob.bytes.length,
+        blob: srcRecapBlob.ref,
+      },
+      nowMs - 3_000,
+    );
+    await srcRecapBlob.upload();
+    await h.root.cities.put(DeckArticles.type, "struct-recap:fr", {
+      kind: "recap",
+      work: "struct-recap",
+      title: oldFrRecap.title ?? "",
+      event: `${h.coordinator.did}~ev-struct`,
+      lang: "fr",
+      file: frRecapBlob.cid.toString(),
+      size: frRecapBlob.bytes.length,
+      blob: frRecapBlob.ref,
+    });
+    await h.root.cities.settled();
+    await frRecapBlob.upload();
+
+    const recapFields = manuscriptTranslationFields(srcRecap);
+    const recapLineHashes = articleLineHashes(recapFields.lines);
+    const titleHash = recapLineHashes.get(0);
+    if (!titleHash) throw new Error("Missing titleHash");
+    coldStore.saveTranslations(h.cityDid, "article", "fr", [{ sourceHash: titleHash, translated: "[fr] Shared Recap Title" }], nowMs);
+
+    const seenRecapTexts: string[] = [];
+    await reconcileArchiveEditions({
+      storage: h.root.records.storage,
+      store: coldStore,
+      made: h.root.records.madeBlobs("venue-struct"),
+      cityDid: h.cityDid,
+      officeDids: new Set([h.cityDid, h.coordinator.did]),
+      langs: ["fr"],
+      canTranslateEditions: true,
+      venueEventPublic: () => true,
+      ledger: h.root.quota.city.ai,
+      microsPerMillionTokens: 0,
+      transcriber: {
+        async transcribe() {
+          return [];
+        },
+      },
+      composer: {
+        async translate(segs, lang) {
+          for (const s of segs) seenRecapTexts.push(s.text);
+          return segs.map((s) => ({ t: s.t, text: `[${lang}] ${s.text}`, of: s.text }));
+        },
+        async alignSlides() {
+          return [];
+        },
+        async composeDeckArticle() {
+          return [];
+        },
+        async composeLongNote(input) {
+          return { lead: input.title, text: input.title };
+        },
+      },
+      readBlobBytes: h.readBlob,
+      putCityRecord: (type, key, body) => h.root.cities.put(type, key, body),
+      now: () => h.root.records.storage.now(),
+    });
+    await h.root.cities.settled();
+
+    expect(seenRecapTexts).toEqual(["Optional subtitle omitted in old edition"]);
+  });
+
+  test("crash/restart after cut: true settles ai_calls on 4-cue batch bisects via venue_split_steps without venueAttempt deadlock", async () => {
+    let allowHalves = false;
+    const seenBatchSizes: number[] = [];
+    const fx = createHubFixture((body, idx) => {
+      const segs = extractPromptSegs(body);
+      seenBatchSizes.push(segs.length);
+      if (segs.length > 2) {
+        return Response.json({
+          id: `cut-${idx}`,
+          choices: [{ message: { content: JSON.stringify({ segs: segs.slice(0, 1) }) }, finish_reason: "length" }],
+          usage: { prompt_tokens: 40, completion_tokens: 40, cost_usd: 0.00002 },
+        });
+      }
+      if (!allowHalves) {
+        return Response.json({ error: { message: "rate limited before half finishes" } }, { status: 429 });
+      }
+      return chatOk(`half-${idx}`, segs, "JA");
+    });
+
+    const cues: TranscriptSeg[] = Array.from({ length: 4 }, (_, i) => ({
+      t: i * 1_000,
+      d: 900,
+      sp: "1",
+      text: `Crash-safe bisection statement ${i}.`,
+    }));
+
+    const run1 = await fx.composer.translate(cues, "ja", { work: fx.work("take-tr:cut-crash:ja") });
+    expect(run1).toEqual([]);
+    expect(seenBatchSizes).toEqual([4, 2]);
+
+    fx.restart();
+    allowHalves = true;
+    seenBatchSizes.length = 0;
+
+    const run2 = await fx.composer.translate(cues, "ja", { work: fx.work("take-tr:cut-crash:ja") });
+    expect(run2).toHaveLength(4);
+    expect(run2.map((s) => s.text)).toEqual(cues.map((s) => `JA: ${s.text}`));
+    expect(seenBatchSizes).toEqual([2, 2]);
+  });
+
+  test("cut: false malformed/partial LLM response on a 4-cue batch bisects and recovers even across a crash", async () => {
+    let allowNext = true;
+    const seenBatchSizes: number[] = [];
+    const fx = createHubFixture((body, idx) => {
+      const segs = extractPromptSegs(body);
+      seenBatchSizes.push(segs.length);
+      if (segs.length > 2) {
+        allowNext = false;
+        return Response.json({
+          id: `malformed-${idx}`,
+          choices: [{ message: { content: JSON.stringify({ segs: segs.slice(0, 1) }) } }],
+          usage: { prompt_tokens: 20, completion_tokens: 10, cost_usd: 0.00001 },
+        });
+      }
+      return chatOk(`ok-${idx}`, segs, "ES");
+    });
+
+    const cues: TranscriptSeg[] = Array.from({ length: 4 }, (_, i) => ({
+      t: i * 1_000,
+      d: 900,
+      sp: "1",
+      text: `Malformed recovery line ${i}.`,
+    }));
+
+    expect(
+      await fx.composer.translate(cues, "es", {
+        work: fx.work("take-tr:malformed:es"),
+        allowed: () => allowNext,
+      }),
+    ).toEqual([]);
+    expect(seenBatchSizes).toEqual([4]);
+
+    fx.restart();
+    allowNext = true;
+    seenBatchSizes.length = 0;
+
+    const recovered = await fx.composer.translate(cues, "es", {
+      work: fx.work("take-tr:malformed:es"),
+      allowed: () => allowNext,
+    });
+    expect(recovered).toHaveLength(4);
+    expect(recovered.map((s) => s.text)).toEqual(cues.map((s) => `ES: ${s.text}`));
+    expect(seenBatchSizes).toEqual([2, 2]);
+  });
+
+  test("Recap over-limit subtitle never poisons venue_translations and cold-DB Recap edit reuses unchanged paragraphs", async () => {
+    const overLimitText = "X".repeat(175);
+    let returnOverLimitOnSingle = true;
+    const fx = createHubFixture((body, idx) => {
+      const segs = extractPromptSegs(body);
+      return Response.json({
+        id: `recap-${idx}`,
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                segs: segs.map((s) => ({
+                  t: s.t,
+                  text: s.t === 1 && (segs.length > 1 || returnOverLimitOnSingle) ? overLimitText : `FR: ${s.text}`,
+                })),
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 20, completion_tokens: 20, cost_usd: 0.00001 },
+      });
+    });
+
+    const lines: TranscriptSeg[] = [
+      { t: 0, d: 1000, sp: "1", text: "Recap Title" },
+      { t: 1, d: 1000, sp: "1", text: "Recap Subtitle" },
+      { t: 2, d: 1000, sp: "1", text: "Recap Body Paragraph." },
+    ];
+    const hashes = articleLineHashes(lines);
+    const limits = new Map<number, number>([
+      [0, 200],
+      [1, 160],
+      [2, 4000],
+    ]);
+
+    const first = await fx.composer.translate(lines, "fr", { work: fx.work("recap-tr:v1:fr"), article: true, hashes, limits });
+    expect(first.map((r) => r.t)).toEqual([0, 2]);
+    const subHash = hashes.get(1);
+    if (!subHash) throw new Error("Missing subtitle hash");
+    expect(fx.getStore().getTranslations(CITY_DID, "article", "fr", [subHash]).size).toBe(0);
+
+    fx.getStore().saveTranslations(CITY_DID, "article", "fr", [{ sourceHash: subHash, translated: overLimitText }], 1);
+    returnOverLimitOnSingle = false;
+    const callsBeforeRetry = fx.bodies.length;
+    const recovered = await fx.composer.translate(lines, "fr", { work: fx.work("recap-tr:v2:fr"), article: true, hashes, limits });
+    expect(recovered).toHaveLength(3);
+    expect(recovered.find((r) => r.t === 1)?.text).toBe("FR: Recap Subtitle");
+    expect(fx.bodies.length - callsBeforeRetry).toBe(1);
+
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+    const makeRecap = (p1: string): Manuscript => ({
+      title: "Cold Edit Recap",
+      subtitle: "Concise subtitle",
+      lead: "Recap lead paragraph.",
+      sections: [
+        {
+          slide: 1,
+          t: 1_000,
+          title: "Section One",
+          paragraphs: [
+            { t: 1_000, text: "Unchanged paragraph zero." },
+            { t: 2_000, text: p1 },
+            { t: 3_000, text: "Unchanged paragraph two." },
+          ],
+        },
+      ],
+    });
+    const v1Blob = h.makeBlob(utf8(JSON.stringify({ lang: "en", ...makeRecap("Original paragraph one.") })));
+    await h.deliver(h.coordinator, DeckArticles.type, "cold-edit:en", {
+      kind: "recap",
+      work: "cold-edit",
+      title: "Cold Edit Recap",
+      event: `${h.coordinator.did}~ev-cold-edit`,
+      lang: "en",
+      file: v1Blob.cid.toString(),
+      size: v1Blob.bytes.length,
+      blob: v1Blob.ref,
+    });
+    await v1Blob.upload();
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    h.engine.dispose();
+    const revisedText = "Edited paragraph one on cold DB.";
+    const v2Blob = h.makeBlob(utf8(JSON.stringify({ lang: "en", ...makeRecap(revisedText) })));
+    await h.deliver(h.coordinator, DeckArticles.type, "cold-edit:en", {
+      kind: "recap",
+      work: "cold-edit",
+      title: "Cold Edit Recap",
+      event: `${h.coordinator.did}~ev-cold-edit`,
+      lang: "en",
+      file: v2Blob.cid.toString(),
+      size: v2Blob.bytes.length,
+      blob: v2Blob.ref,
+    });
+    await v2Blob.upload();
+
+    const coldDir = mkdtempSync(join(tmpdir(), "pol-venue-cold-recap-"));
+    const coldStore = new VenueStore(join(coldDir, "venue.sqlite"));
+    onTestFinished(() => {
+      coldStore.close();
+      rmSync(coldDir, { recursive: true, force: true });
+    });
+
+    const translatedTexts: string[] = [];
+    await reconcileArchiveEditions({
+      storage: h.root.records.storage,
+      store: coldStore,
+      made: h.root.records.madeBlobs("venue-cold-recap"),
+      cityDid: h.cityDid,
+      officeDids: new Set([h.cityDid, h.coordinator.did]),
+      langs: ["fr"],
+      canTranslateEditions: true,
+      venueEventPublic: () => true,
+      ledger: h.root.quota.city.ai,
+      microsPerMillionTokens: 0,
+      transcriber: {
+        async transcribe() {
+          return [];
+        },
+      },
+      composer: {
+        async translate(segs, lang) {
+          for (const s of segs) translatedTexts.push(s.text);
+          return segs.map((s) => ({ t: s.t, text: `[${lang}] ${s.text}`, of: s.text }));
+        },
+        async alignSlides() {
+          return [];
+        },
+        async composeDeckArticle() {
+          return [];
+        },
+        async composeLongNote(input) {
+          return { lead: input.title, text: input.title };
+        },
+      },
+      readBlobBytes: h.readBlob,
+      putCityRecord: (type, key, body) => h.root.cities.put(type, key, body),
+      now: () => h.root.records.storage.now(),
+    });
+    await h.root.cities.settled();
+
+    expect(translatedTexts).toEqual([revisedText]);
+  });
+
+  test("CaptionOffice enforces 1800-char / 60-item cap, stays stable under concurrent venue_translations writes, and recovers legacy 3000-tok steps", async () => {
+    expect(CAPTION_OFFICE_BATCH_MAX_CHARS).toBe(1_800);
+    expect(CAPTION_OFFICE_BATCH_MAX_ITEMS).toBe(60);
+
+    const { board, m, h, data } = await boardFixture(true);
+    const port = board.translations;
+    const pad = "Hydrology sensor monitoring notes recorded across every valley station during the afternoon.";
+    const longSegs: TranscriptSeg[] = Array.from({ length: 24 }, (_, i) => ({
+      t: i * 1_000,
+      d: 900,
+      sp: "1",
+      text: `Entry ${i}: ${pad}`,
+    }));
+    const longBlob = h.makeBlob(transcriptBytes({ segs: longSegs }));
+    await h.deliver(h.speaker, Takes.type, "concurrent-talk", {
+      ...data.take,
+      title: "Recording · Concurrent Cache Stability",
+      text: { file: longBlob.cid.toString(), size: longBlob.bytes.length, blob: longBlob.ref },
+    });
+    await longBlob.upload();
+    await h.engine.settled();
+
+    const row = (await board.scan(0)).find((r) => r.id === `${h.speaker.did}~concurrent-talk`);
+    if (!row) throw new Error("Missing concurrent talk");
+    const item = await port.request(row.href, "fr");
+    if (!item) throw new Error("Missing translation item");
+
+    const expectedBatches = packTranslationBatches(longSegs, {
+      maxChars: CAPTION_OFFICE_BATCH_MAX_CHARS,
+      maxItems: CAPTION_OFFICE_BATCH_MAX_ITEMS,
+    });
+    expect(expectedBatches.length).toBeGreaterThanOrEqual(2);
+    for (const batch of expectedBatches) {
+      expect(batch.length).toBeLessThanOrEqual(CAPTION_OFFICE_BATCH_MAX_ITEMS);
+      expect(JSON.stringify(batch.map(({ t, text }) => ({ t, text }))).length).toBeLessThanOrEqual(CAPTION_OFFICE_BATCH_MAX_CHARS);
+    }
+
+    const step0 = await port.step(item, [], () => true);
+    expect(step0.kind).toBe("next");
+
+    const segHashes = captionSegmentHashes(longSegs);
+    const concurrentEntries = longSegs.map((s) => ({
+      sourceHash: segHashes.get(s.t) ?? "",
+      translated: `CONCURRENT: ${s.text}`,
+    }));
+    h.engine.store.saveTranslations(h.cityDid, "caption", "fr", concurrentEntries, Date.now());
+
+    const answers: string[] = [];
+    for (let i = 0; i < expectedBatches.length; i++) {
+      const batch = expectedBatches[i] ?? [];
+      answers.push(JSON.stringify({ segs: batch.map((s) => ({ t: s.t, text: `BATCH${i}: ${s.text}` })) }));
+      const decision = await port.step(item, answers, () => true);
+      if (i < expectedBatches.length - 1) {
+        expect(decision.kind).toBe("next");
+      } else {
+        expect(decision).toEqual({ kind: "done" });
+      }
+    }
+
+    const legacySegs: TranscriptSeg[] = [
+      { t: 0, d: 2_000, sp: "1", text: "Legacy batch line one." },
+      { t: 2_000, d: 2_000, sp: "1", text: "Legacy batch line two." },
+    ];
+    const legacyBlob = h.makeBlob(transcriptBytes({ segs: legacySegs }));
+    await h.deliver(h.speaker, Takes.type, "legacy-step-talk", {
+      ...data.take,
+      title: "Recording · Legacy 3000-tok Step",
+      text: { file: legacyBlob.cid.toString(), size: legacyBlob.bytes.length, blob: legacyBlob.ref },
+    });
+    await legacyBlob.upload();
+    await h.engine.settled();
+    const legacyRow = (await board.scan(0)).find((r) => r.id === `${h.speaker.did}~legacy-step-talk`);
+    if (!legacyRow) throw new Error("Missing legacy talk");
+    const legacyItem = await port.request(legacyRow.href, "de");
+    if (!legacyItem) throw new Error("Missing legacy item");
+    const legacyWork = cityArchiveWork(
+      h.engine.store,
+      h.root.quota.city.ai,
+      h.cityDid,
+      `take-tr:${legacyRow.id}:${captionHash(legacySegs)}:de`,
+    );
+    if (!legacyWork) throw new Error("Missing legacy work");
+    const legacyStep = chatStep("translate", { ...translationRequest(legacySegs, "de"), maxTokens: 3_000 });
+    const splitStep = chatStep("translate", translationRequest(legacySegs, "de"));
+    legacyWork.ledger.reserve({
+      id: "split-parent",
+      task: legacyWork.task,
+      payer: legacyWork.payer,
+      step: splitStep,
+      service: "venue",
+      purpose: "translate",
+      provider: "test",
+      ceiling: 100,
+    });
+    legacyWork.ledger.settle("split-parent", { source: "provider", cost: 10, receipt: "cut", failed: true });
+    h.engine.store.markStepSplit(legacyWork.task, splitStep);
+    legacyWork.ledger.reserve({
+      id: "legacy-3000",
+      task: legacyWork.task,
+      payer: legacyWork.payer,
+      step: legacyStep,
+      service: "venue",
+      purpose: "translate",
+      provider: "test",
+      ceiling: 100,
+    });
+    legacyWork.ledger.settle("legacy-3000", { source: "provider", cost: 20, receipt: "paid" });
+    h.engine.store.saveChatAnswer(
+      legacyWork.task,
+      legacyStep,
+      JSON.stringify({
+        segs: [
+          { t: 0, text: "DE: Legacy batch line one." },
+          { t: 2_000, text: "DE: Legacy batch line two." },
+        ],
+      }),
+    );
+    expect(await port.step(legacyItem, [], () => true)).toEqual({ kind: "done" });
+    expect(m.href).toContain("/archive/b/");
   });
 });

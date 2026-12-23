@@ -140,7 +140,7 @@ describe("public replay caption work", () => {
     const port = board.translations;
     const old = await port.request(m.href, "th");
     const pad =
-      "Field measurements from the upstream hydrology station confirm steady afternoon flow across all four monitoring points along the valley floor and eastern tributary channels during the dry season survey window, with calibrated depth gauges logging hourly temperature, turbidity, conductivity, and dissolved oxygen observations for archival review and verification.";
+      "Field measurements from the upstream hydrology station confirm steady afternoon flow across all four monitoring points along the valley floor.";
     const segs = Array.from({ length: 14 }, (_, i) => ({ t: i * 1000, d: 1000, sp: "1", text: `Reading ${i}. ${pad}` }));
     const blob = h.makeBlob(transcriptBytes({ segs }));
     await h.deliver(h.speaker, Takes.type, "recording", {

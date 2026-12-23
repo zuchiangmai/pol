@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { CityServiceHub, defaultCityRoutes, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { venueWork } from "../src/billing.ts";
+import { packTranslationBatches } from "../src/captions.ts";
 import {
   createDefaultVenueComposer,
   createDefaultVenuePlanner,
@@ -198,7 +199,22 @@ const transcript = [{ t: 0, d: 180000, sp: "1", text: "Private sample" }];
 
 test("every planner, translation batch, slide and note request reserves through the router exactly once", async () => {
   const { ai, work, requests, holds, success, planner, composer } = venueChatFixture();
-  for (let i = 0; i < 7; i++) success(`request-${i}`);
+  const lines = Array.from({ length: 60 }, (_, i) => ({
+    t: i * 1000,
+    d: 900,
+    sp: "1",
+    text: `Private sample ${i} covering community planning notes for session room.`,
+  }));
+  const batches = packTranslationBatches(lines);
+  expect(batches).toHaveLength(2);
+  success("request-0");
+  success("request-1");
+  for (const [idx, batch] of batches.entries()) {
+    success(`request-${idx + 2}`, { segs: batch.map((s) => ({ t: s.t, text: `Exemple ${s.t}` })) });
+  }
+  success("request-4");
+  success("request-5");
+  success("request-6");
   const session = {
     work,
     spaceRef: "space",
@@ -233,12 +249,6 @@ test("every planner, translation batch, slide and note request reserves through 
   ];
   await planner.judgeBreak({ ...session, nowMs: 190000 });
   await planner.planAlignment(session);
-  const lines = Array.from({ length: 60 }, (_, i) => ({
-    t: i * 1000,
-    d: 900,
-    sp: "1",
-    text: `Private sample ${i} covering community planning notes for session room.`,
-  }));
   await composer.translate(lines, "fr", { work });
   const flips = await composer.alignSlides(photos, transcript, 180000, 0, work);
   await composer.composeDeckArticle(photos, flips, transcript, { work });
