@@ -34,6 +34,43 @@ test("zh-Hant and zh-Hant-HK load-time packs match deterministic opencc-js conve
   expect(await builtinPack("zh-Hant-HK")).toEqual(expected["zh-Hant-HK"]);
 });
 
+interface Former {
+  readonly prev?: readonly string[] | Readonly<Record<string, readonly string[]>>;
+}
+
+function formerIds(): Set<string> {
+  const l10n = join(root, "packages/locale/src/locale/l10n");
+  const read = (name: string): Record<string, Record<string, Former>> =>
+    JSON.parse(readFileSync(join(l10n, name), "utf8")) as Record<string, Record<string, Former>>;
+  const catalogued = Object.values(read("catalog.json")).flatMap((lines) => Object.values(lines).flatMap((x) => (x.prev ?? []) as string[]));
+  const noted = Object.values(read("meta.json")).flatMap((m) => Object.values((m.prev ?? {}) as Record<string, string[]>).flat());
+  return new Set([...catalogued, ...noted]);
+}
+
+test("every sentence en.json carries has a Traditional Chinese entry, unless only an older wording of a sentence uses its id", async () => {
+  const former = formerIds();
+  const hant = await builtinPack("zh-Hant");
+  const english = await builtinPack("en");
+  const lost = Object.entries(english ?? {}).flatMap(([name, lines]) =>
+    Object.entries(lines)
+      .filter(([id]) => hant?.[name]?.[id] === undefined && !former.has(id))
+      .map(([id, text]) => `${name} ${id} ${text}`),
+  );
+  expect(lost).toEqual([]);
+});
+
+test("Traditional Chinese readers see Traditional Chinese for sentences the code writes in Simplified Chinese", async () => {
+  await applyLanguages(["zh-Hant"]);
+  try {
+    expect(domain("embassy")("AI 与推理")).toBe("AI 與推理");
+    expect(domain("embassy")("云端行政助手")).toBe("雲端行政助手");
+    expect(domain("archive")("时间")).toBe("時間");
+    expect(domain("archive")("主办")).toBe("主辦");
+  } finally {
+    await applyLanguages(["en"]);
+  }
+});
+
 test("every shipped plugin about title and summary is mapped in workshop words", () => {
   const wordsSrc = readFileSync(join(root, "packages/app-workshop/src/client/words.tsx"), "utf8");
   const unmapped: string[] = [];
