@@ -1871,6 +1871,48 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(sitemapPagesUnlisted).not.toContain("<url>");
 });
 
+test("a public article page shows the city's newest edition as soon as the city signs it", async () => {
+  await start({}, "<!doctype html><html><head><title>Default</title></head><body></body></html>");
+  const cities = host.ctx.cities;
+  const opts: HostOptions = {
+    storage: host.ctx.records.storage,
+    keys: host.ctx.did.resolver,
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  const publish = async (title: string, text: string): Promise<void> => {
+    const bytes = utf8(
+      JSON.stringify({ lang: "zh-Hans", title, lead: text, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text }] }] }),
+    );
+    const ref = blobCid(bytes);
+    const body: ValueMap = {
+      kind: "recap",
+      work: "light-dose",
+      title,
+      lang: "zh-Hans",
+      file: ref.toString(),
+      size: bytes.length,
+      blob: { $type: "blob", ref, mime: "application/json", size: bytes.length },
+    };
+    expect(await cities.put("arc/article", "light-dose:zh-Hans", body)).toBe("ok");
+    expect(await putBlob(opts, ref, new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored");
+  };
+  const code = toHex(sha256(utf8("work:light-dose"))).slice(0, 10);
+  const page = async (): Promise<string> =>
+    (
+      await fetch(`${origin}/.well-known/pol-head/page`, {
+        headers: { "x-original-uri": `/archive/b/${code}?article=zh-Hans`, "user-agent": "Googlebot/2.1" },
+      })
+    ).text();
+
+  await publish("紅光劑量", "繁體正文");
+  expect(await page()).toContain("繁體正文");
+
+  await publish("红光剂量", "简体正文");
+  const renewed = await page();
+  expect(renewed).toContain("简体正文");
+  expect(renewed).not.toContain("繁體正文");
+});
+
 test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt, Atom/JSON feeds, AgentMap v2, and 404 privacy guards", async () => {
   await start(
     {},

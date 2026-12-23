@@ -46,7 +46,7 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { alignCityDocument, DirectoryBusy } from "../city-did.ts";
-import { deliver, type Stat } from "../deliver.ts";
+import { deliver, type KeyResolver, type Stat } from "../deliver.ts";
 import type { PersonStore } from "../person.ts";
 import { CORS } from "../respond.ts";
 import type { Storage } from "../storage.ts";
@@ -412,20 +412,22 @@ export default class CitiesService extends Service {
       operated.signer,
     );
     const cid = recordCid(signed);
-    const stat = await deliver(
-      {
-        storage: this.storage,
-        keys: did.resolver,
-        live: this.ctx.records.live,
-        check: (h, c) => this.check(h, c, this.storage.now()),
-      },
-      {
-        recs: [signed],
-        blocks: bodyRef !== null && body !== null ? { [bodyRef.toString()]: body } : {},
-      },
-    );
+    const stat = await this.keep(did.resolver, signed, bodyRef !== null && body !== null ? { [bodyRef.toString()]: body } : {});
     const word = stat[cid.toString()] ?? "bad";
     return word === "ok" ? { stat: word, cid } : { stat: word };
+  }
+
+  private keep(keys: KeyResolver, signed: Header, blocks: ValueMap): Promise<Record<string, Stat>> {
+    return deliver(
+      {
+        storage: this.storage,
+        keys,
+        live: this.ctx.records.live,
+        check: (h, c) => this.check(h, c, this.storage.now()),
+        kept: (h, c) => this.ctx.emit("records/kept", h, c),
+      },
+      { recs: [signed], blocks },
+    );
   }
 
   /** Done when everything the city had to sign so far is signed or has failed. */
@@ -493,15 +495,7 @@ export default class CitiesService extends Service {
         { by: operated.did, to: operated.did, type: ROLE_TYPE, key, at, prev, body: bodyCid(body) },
         operated.signer,
       );
-      const stat = await deliver(
-        {
-          storage: this.storage,
-          keys: did.resolver,
-          live: this.ctx.records.live,
-          check: (h, c) => this.check(h, c, this.storage.now()),
-        },
-        { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
-      );
+      const stat = await this.keep(did.resolver, signed, { [bodyCid(body).toString()]: body });
       const word = stat[recordCid(signed).toString()] ?? "bad";
       if (word !== "stale" || attempt >= 3) return word;
     }
