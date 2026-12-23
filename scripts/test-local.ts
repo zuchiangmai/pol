@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { computeAllTestDigests, loadPassSet, writePassCacheFile } from "./test-cache.ts";
+import { loadPassSet, writePassCacheFile } from "./test-cache.ts";
+import { computeAllTestDigests } from "./test-digests.ts";
 
 export interface LocalArgs {
   readonly all: boolean;

@@ -19,6 +19,7 @@ export interface PathScan {
   readonly uses: readonly PathUse[];
   readonly texts: readonly string[];
   readonly runs: boolean;
+  readonly loads: boolean;
 }
 
 interface Val {
@@ -28,7 +29,6 @@ interface Val {
 }
 
 interface Bound {
-  readonly name: string;
   readonly from: number;
   readonly to: number;
   readonly val: Val | undefined;
@@ -61,10 +61,10 @@ const WALKS = new Set(["map", "flatMap", "forEach", "filter", "some", "every"]);
 const LOOKS = new Set([...WALKS, "length", "includes", "indexOf", "join", "at", "slice", "entries", "find", "reduce"]);
 const MODIFIERS = new Set(["async", "default", "function", ...DECLARES]);
 const CONTROLS = new Set(["if", "while", "for", "with"]);
-const STATEMENTS = new Set([...CONTROLS, "switch", "catch"]);
+const STATEMENTS = new Set([...CONTROLS, "switch"]);
 const GLOB_PLUGIN = "viteImportGlobPlugin";
 const LISTERS = new Set(["readdirSync", "readdir", "opendirSync", "opendir"]);
-const CHANGES = new Set(["concat", "replace", "replaceAll", "slice", "substring", "split"]);
+const ASKS = new Set(["startsWith", "endsWith", "includes", "indexOf", "lastIndexOf", "localeCompare"]);
 const SHELL_PATH = /(?:^|[\s"'=(])((?:\.\/)?(?:apps|packages|market|vendor|scripts|deploy|docs|vectors|\.github|\.agents)\/[\w@.\-/]+)/g;
 const RUNNERS = new Set([
   "spawn",
@@ -175,13 +175,14 @@ class Reader {
   readonly texts: string[] = [];
   private readonly closeOf: Int32Array;
   private readonly openOf: Int32Array;
-  private readonly bounds: Bound[] = [];
+  private readonly bounds = new Map<string, Bound[]>();
   private readonly mains: (readonly [number, number])[] = [];
   private readonly inHoles = new Set<string>();
 
   private readonly tokens: readonly Token[];
   private readonly file: string;
   private readonly cwd: boolean;
+  loads = false;
 
   constructor(tokens: readonly Token[], file: string, cwd: boolean) {
     this.tokens = tokens;
@@ -236,10 +237,16 @@ class Reader {
 
   private lookup(name: string, at: number): Bound | undefined {
     let best: Bound | undefined;
-    for (const b of this.bounds) {
-      if (b.name === name && at >= b.from && at <= b.to && (!best || b.to - b.from <= best.to - best.from)) best = b;
+    for (const b of this.bounds.get(name) ?? []) {
+      if (at >= b.from && at <= b.to && (!best || b.to - b.from <= best.to - best.from)) best = b;
     }
     return best;
+  }
+
+  private bound(name: string, from: number, to: number, val: Val | undefined): void {
+    const known = this.bounds.get(name);
+    if (known) known.push({ from, to, val });
+    else this.bounds.set(name, [{ from, to, val }]);
   }
 
   private args(open: number): (readonly [number, number])[] {
@@ -260,7 +267,10 @@ class Reader {
 
   private within(hole: readonly Token[], at: number): Reader {
     const inner = new Reader(hole, this.file, this.cwd);
-    inner.bounds.push(...this.bounds.filter((b) => at >= b.from && at <= b.to).map((b) => ({ ...b, from: 0, to: hole.length })));
+    for (const name of this.bounds.keys()) {
+      const seen = this.lookup(name, at);
+      if (seen) inner.bound(name, 0, hole.length, seen.val);
+    }
     return inner;
   }
 
@@ -382,18 +392,54 @@ class Reader {
       }
     }
     for (let pass = 0; pass < 2; pass++) {
-      this.bounds.length = 0;
-      for (let i = 0; i < this.tokens.length; i++) {
-        if (!DECLARES.has(this.word(i)) || this.word(i + 1) === "") continue;
-        const eq = this.equals(i + 2);
-        if (eq < 0) continue;
-        const got = this.value(eq + 1);
-        const after = got ? this.mark(got.next) : "";
-        const ended =
-          got !== undefined && (after === ";" || after === "," || after === "}" || got.next >= this.tokens.length || after === "");
-        const kept = this.word(i) === "const" || !Reader.anchored(got?.val) || !this.changed(this.word(i + 1), i + 2, this.blockEnd(i));
-        const val = kept ? (ended ? got?.val : undefined) : { s: HOME, open: true };
-        this.bounds.push({ name: this.word(i + 1), from: i, to: this.blockEnd(i), val });
+      this.bounds.clear();
+      for (let i = 0; i < this.tokens.length; i++) if (DECLARES.has(this.word(i))) this.declareAt(i);
+      for (let i = 0; i < this.tokens.length; i++) if (this.takes(i)) this.shadow(i);
+    }
+  }
+
+  private declareAt(i: number): void {
+    const loop = this.word((this.openOf[i] ?? 0) - 1) === "for";
+    const to = loop ? this.bodyEnd(this.openOf[i] ?? -1) : this.blockEnd(i);
+    for (let at = i + 1; at < this.tokens.length; at++) {
+      const from = at - 1;
+      if (OPENERS.has(this.mark(at))) {
+        for (let k = at + 1; k < this.close(at); k++) if (this.word(k) !== "") this.bound(this.word(k), from, to, undefined);
+      } else if (this.word(at) === "") return;
+      else if (from === i || ["=", ":", ",", ";"].includes(this.mark(at + 1))) {
+        this.bound(this.word(at), from, to, this.initial(at, to, this.word(i) === "const"));
+      }
+      while (at < to && this.mark(at) !== "," && this.mark(at) !== ";" && !CLOSERS.has(this.mark(at))) {
+        at = OPENERS.has(this.mark(at)) ? this.close(at) + 1 : at + 1;
+      }
+      if (this.mark(at) !== ",") return;
+    }
+  }
+
+  private initial(name: number, to: number, constant: boolean): Val | undefined {
+    const eq = this.equals(name + 1);
+    const got = eq < 0 ? undefined : this.value(eq + 1);
+    if (!got) return undefined;
+    if (!constant && this.changed(this.word(name), name + 1, to)) return Reader.anchored(got.val) ? { s: HOME, open: true } : undefined;
+    const after = this.mark(got.next);
+    return after === "" || after === ";" || after === "," || after === "}" ? got.val : undefined;
+  }
+
+  private takes(open: number): boolean {
+    if (this.mark(open) !== "(" || STATEMENTS.has(this.word(open - 1))) return false;
+    const after = this.mark(this.close(open) + 1);
+    if (after === "=>" || after === "{") return true;
+    if (after !== ":") return false;
+    if (this.word(open - 1) === "" || this.word(open - 2) === "function") return true;
+    return this.args(open).some(([a]) => this.word(a) !== "" && this.mark(this.mark(a + 1) === "?" ? a + 2 : a + 1) === ":");
+  }
+
+  private shadow(open: number): void {
+    for (const [a, b] of this.args(open)) {
+      for (let k = a; k < b && this.mark(k) !== ":" && this.mark(k) !== "="; k++) {
+        const names = OPENERS.has(this.mark(k)) ? this.tokens.slice(k, this.close(k)) : [this.tokens[k]];
+        for (const t of names) if (t?.kind === "word" && this.bounds.has(t.value)) this.bound(t.value, open, this.bodyEnd(open), undefined);
+        if (OPENERS.has(this.mark(k))) k = this.close(k);
       }
     }
   }
@@ -420,11 +466,7 @@ class Reader {
       if (this.word(j) !== name || this.mark(j - 1) === ".") continue;
       if (DECLARES.has(this.word(j - 1)) || this.assigned(j)) return true;
       for (let open = this.openOf[j] ?? -1; open >= from; open = this.openOf[open] ?? -1) {
-        if (DECLARES.has(this.word(open - 1))) return true;
-        const after = this.mark(this.close(open) + 1);
-        if (this.mark(open) !== "(" || STATEMENTS.has(this.word(open - 1))) continue;
-        const signature = this.word(open - 1) === "" || this.word(open - 2) === "function";
-        if (after === "=>" || after === "{" || (after === ":" && signature)) return true;
+        if (DECLARES.has(this.word(open - 1)) || this.takes(open)) return true;
       }
     }
     return false;
@@ -543,6 +585,13 @@ class Reader {
     return undefined;
   }
 
+  private unknownModule(i: number): boolean {
+    const given = this.mark(i - 1) !== "." && !this.takes(i + 1) ? this.args(i + 1)[0] : undefined;
+    const first = given ? this.tokens[given[0]] : undefined;
+    if (!given || first?.kind === "text" || (first?.pieces?.[0] ?? "") !== "") return false;
+    return Reader.anchored(this.whole(given[0], given[1])) === undefined;
+  }
+
   private isMain(i: number): boolean {
     return this.mains.some(([from, to]) => i >= from && i <= to);
   }
@@ -572,6 +621,7 @@ class Reader {
             continue;
           }
           inner.scan();
+          this.loads ||= inner.loads;
           this.texts.push(...inner.texts);
           if (!place) this.uses.push(...inner.uses);
         }
@@ -583,6 +633,7 @@ class Reader {
         continue;
       }
       if (this.mark(i + 1) === ":" && this.mark(i - 1) !== "?" && !this.lookup(t.value, i)?.val) continue;
+      if (t.value === "import" && this.mark(i + 1) === "(") this.loads ||= this.unknownModule(i);
       const listed = LISTERS.has(t.value) && this.mark(i + 1) === "(" ? this.tokens[i + 2] : undefined;
       if (listed?.kind === "text") this.texts.push(`${listed.value}/`);
       const got = this.value(i);
@@ -591,7 +642,7 @@ class Reader {
         const isKey = this.mark(i + 1) === ":" && (this.mark(i - 1) === "{" || this.mark(i - 1) === ",");
         const field = this.mark(got.next) === "." && got.next === i + 1;
         const compared = COMPARES.has(this.callee(i));
-        const changes = this.mark(got.next) === "." && CHANGES.has(this.word(got.next + 1)) && this.mark(got.next + 2) === "(";
+        const changes = this.mark(got.next) === "." && this.mark(got.next + 2) === "(" && !ASKS.has(this.word(got.next + 1));
         if (changes) this.add(i, { s: HOME, open: true });
         else if (!isKey && !field && !compared && !this.declared(i)) this.add(i, place);
         if (place.open) {
@@ -652,5 +703,5 @@ export function scanPaths(source: string | readonly Token[], file: string, optio
     if (before?.value === "(" && tokens[i - 2]?.value === "promisify") return true;
     return next?.kind === "mark" && next.value === "(" && !(t.value === "exec" && before?.value === ".");
   });
-  return { uses: reader.uses, texts: reader.texts, runs };
+  return { uses: reader.uses, texts: reader.texts, runs, loads: reader.loads };
 }

@@ -1,10 +1,15 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { hashId } from "../packages/locale/src/locale/i18n.ts";
+import { type AstNode, parseModule, staticStringValue, walkAst } from "./ast.ts";
 import { importsOf } from "./check-deps.ts";
-import { packageNameOfSpecifier, type Repo, scanModule, TestInputs } from "./test-inputs.ts";
+import { packageNameOfSpecifier, type Repo, readRepo, scanModule, TestInputs } from "./test-inputs.ts";
+import { Sentences } from "./test-words.ts";
+import { saidIn } from "./words-calls.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
+const L10N = "packages/locale/src/locale/l10n/";
 const SKIP = new Set([".git", "node_modules", "dist", ".worktrees", ".delta", ".claude", ".cache"]);
 
 type Files = Readonly<Record<string, string>>;
@@ -37,6 +42,52 @@ it("extracts every import specifier found by Vite parseAst across the entire rep
   walk("");
   expect(missing).toEqual([]);
 }, 30_000);
+
+it("finds every sentence of the tables that the syntax trees of the repository hold", () => {
+  const repo = readRepo(REPO_ROOT);
+  const paths = repo.sorted.filter((path) => path.startsWith(L10N) && path.endsWith(".json"));
+  const table = Object.fromEntries(
+    paths.flatMap((path) => {
+      const words = JSON.parse(repo.text(path)) as Record<string, unknown>;
+      return path.includes("/hans/") ? Object.entries(words) : Object.values(words).flatMap((domain) => Object.entries(domain as object));
+    }),
+  );
+  const code = repo.sorted.filter((path) => /\.[cm]?[jt]sx?$/.test(path) && !path.endsWith(".d.ts") && !path.startsWith(L10N));
+  const words = new Sentences(
+    new Map([["all", { all: table }]]),
+    code.map((path) => repo.text(path)),
+  );
+  const missing: string[] = [];
+  let found = 0;
+  for (const path of code) {
+    const text = repo.text(path);
+    const said = words.saidIn(text);
+    const check = (source: string, context?: string): void => {
+      const id = hashId(source, context);
+      if (!Object.hasOwn(table, id)) return;
+      found++;
+      if (!said.has(id)) missing.push(`${path}: ${source}`);
+    };
+    const ast = parseModule(text, path);
+    walkAst(ast, (node) => {
+      const value = staticStringValue(node);
+      if (value !== undefined) check(value);
+      if (node.type !== "CallExpression") return;
+      const [first, second] = node.arguments as readonly AstNode[];
+      const source = staticStringValue(first);
+      const fields = second?.type === "ObjectExpression" ? (second.properties as readonly AstNode[]) : [];
+      for (const field of fields) {
+        const key = field.key as AstNode | undefined;
+        const name = key?.type === "Identifier" ? key.name : staticStringValue(key);
+        const context = name === "$ctx" ? staticStringValue(field.value) : undefined;
+        if (source !== undefined && context !== undefined) check(source, context);
+      }
+    });
+    for (const { src, ctx } of saidIn(ast, text, "app")) if (src !== undefined) check(src, ctx);
+  }
+  expect(missing).toEqual([]);
+  expect(found).toBeGreaterThan(9000);
+}, 60_000);
 
 it("reads specifiers, computed imports and globs from the text and resolves bare package names", () => {
   const mod = scanModule(
@@ -172,6 +223,40 @@ const CASES: readonly Case[] = [
     what: "a changed variable",
     test: `${ROOT}let p = join(ROOT, "docs/y.md"); p = other(p); readFileSync(p);`,
     change: "docs/x.md",
+  },
+  ...[
+    'let f = "docs/y.md"; f = pick(); readFileSync(join(ROOT, f));',
+    'const f = "docs/y.md"; { const a = 1, f = pick(); readFileSync(join(ROOT, f)); }',
+    'const f = "docs/y.md"; { const { f } = pick(); readFileSync(join(ROOT, f)); }',
+    'const f = "docs/y.md"; for (const f of pick()) readFileSync(join(ROOT, f));',
+    'const f = "docs/y.md"; names.map((f) => readFileSync(join(ROOT, f)));',
+    'const f = "docs/y.md"; class A { read(f: string): string { return readFileSync(join(ROOT, f)); } }',
+    'const f = "docs/y.md"; class A { read(f?: string): string { return readFileSync(join(ROOT, f)); } }',
+    'const f = "docs/y.md"; try { go(); } catch (f) { readFileSync(join(ROOT, f)); }',
+    'const f = "docs/y.md"; function read({ at: [f] }) { return readFileSync(join(ROOT, f)); }',
+    'const p = join(ROOT, "docs/y.md"); readFileSync(p.with(-4, "x"));',
+    `const f = \`docs/\${pick()}\`; readFileSync(join(ROOT, f));`,
+  ].map((code) => ({ what: `a name with more than one value: ${code}`, test: ROOT + code, change: "docs/x.md" })),
+  ...["trim()", "normalize()", "at(0)", "toWellFormed()"].map((call) => ({
+    what: `a path that goes through .${call}`,
+    test: `${ROOT}const p = join(ROOT, "docs/x.md"); readFileSync(p.${call});`,
+    change: "docs/x.md",
+  })),
+  ...[
+    "readFileSync(join(ROOT, 'LICENSE')); await import(name);",
+    "readFileSync(join(ROOT, 'LICENSE')); const M = '../packages/a/src/b.ts'; await import(M);",
+    `readdirSync(join(ROOT, 'docs')); const id = \`@pol/\${name}\`; await import(id);`,
+    `readFileSync(join(ROOT, 'LICENSE')); const s = \`\${await import(name)}\`;`,
+  ].map((code) => ({ what: `a module whose name is made before: ${code}`, test: ROOT + code, change: "packages/a/src/b.ts" })),
+  {
+    what: "a vendor package named in YAML",
+    test: `${ROOT}load(join(ROOT, "docs/more.yml"));`,
+    change: "vendor/core/src/index.ts",
+    more: {
+      "docs/more.yml": "- name: core",
+      "vendor/core/package.json": '{"name":"core","exports":"./src/index.ts"}',
+      "vendor/core/src/index.ts": "export const CORE = 1;",
+    },
   },
   { what: "a script it starts", test: 'spawnSync("node", ["scripts/run.ts"]);', change: "scripts/dep.ts" },
   {
@@ -318,6 +403,7 @@ it("reruns every test when the runner, what the runner imports, a vector or an o
   };
   const runner = (more: Files): string => new TestInputs(repoOf({ ...files, ...more })).runner();
   for (const path of [
+    "postcss.config.cjs",
     "vitest.config.ts",
     "scripts/plugin.ts",
     "scripts/dep.ts",
@@ -329,5 +415,5 @@ it("reruns every test when the runner, what the runner imports, a vector or an o
   }
   expect(runner({ "package-lock.json": lock("1", "2") })).not.toBe(runner({}));
   expect(runner({ "package-lock.json": lock("2", "1") })).toBe(runner({}));
-  expect(runner({ "docs/x.md": "changed" })).toBe(runner({}));
+  expect(runner({ "docs/x.md": "changed", "docs/new.md": "new", "README.md": "changed" })).toBe(runner({}));
 });

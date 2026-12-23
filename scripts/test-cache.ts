@@ -1,6 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { readRepo, TestInputs } from "./test-inputs.ts";
 
 export const CACHE_SCHEMA = "pol-test-cache-v3";
 export const DEFAULT_MAX_DIGESTS = 12_000;
@@ -25,11 +24,6 @@ export interface DigestManifest {
 export interface TestTimingsFile {
   readonly version: 1;
   readonly timings: Readonly<Record<string, number>>;
-}
-
-export function computeAllTestDigests(root: string): Map<string, string> {
-  const inputs = new TestInputs(readRepo(root));
-  return inputs.digests(`${CACHE_SCHEMA}\0${inputs.runner()}`);
 }
 
 export function loadPassSet(cacheFile: string): Set<string> {
@@ -114,11 +108,6 @@ export function buildDigestManifestFromDigests(digests: ReadonlyMap<string, stri
     ...(meta?.tree !== undefined ? { tree: meta.tree } : {}),
     files: Object.fromEntries([...digests.entries()].sort(([a], [b]) => a.localeCompare(b))),
   };
-}
-
-export function buildDigestManifest(root: string, meta?: ManifestMeta): DigestManifest {
-  validateManifestMeta(meta);
-  return buildDigestManifestFromDigests(computeAllTestDigests(root), meta);
 }
 
 export function loadTimingsFile(timingsFile: string): Record<string, number> {
@@ -251,7 +240,7 @@ function flagValue(args: readonly string[], flag: string): string | undefined {
   return value;
 }
 
-if (import.meta.main) {
+async function main(): Promise<void> {
   const root = join(import.meta.dirname, "..");
   const args = process.argv.slice(2);
   const idxWrite = args.indexOf("--write-manifest");
@@ -263,6 +252,7 @@ if (import.meta.main) {
     if (!outPath) throw new Error("Missing path after --write-manifest");
     const head = flagValue(args, "--head");
     const tree = flagValue(args, "--tree");
+    const { buildDigestManifest } = await import("./test-digests.ts");
     const manifest = buildDigestManifest(root, { head, tree });
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, `${JSON.stringify(manifest)}\n`);
@@ -275,6 +265,7 @@ if (import.meta.main) {
     if (!cachePath) throw new Error("Missing path after --record");
     const timingsFile = flagValue(args, "--timings-file");
     const timingsDir = flagValue(args, "--timings-dir");
+    const { computeAllTestDigests } = await import("./test-digests.ts");
     const digests = computeAllTestDigests(root);
     const added = writePassCacheFile(cachePath, [...digests.values()]);
     let timingsChanged = false;
@@ -309,10 +300,19 @@ if (import.meta.main) {
 
   const test = flagValue(args, "--inputs");
   if (test) {
+    const { readRepo, TestInputs } = await import("./test-inputs.ts");
     for (const input of new TestInputs(readRepo(root)).inputsOf(test)) console.log(input);
     process.exit(0);
   }
 
+  const { computeAllTestDigests } = await import("./test-digests.ts");
   const digests = computeAllTestDigests(root);
   console.log(`computed ${digests.size} test file digests`);
+}
+
+if (import.meta.main) {
+  main().catch((err: unknown) => {
+    console.error(err);
+    process.exit(1);
+  });
 }

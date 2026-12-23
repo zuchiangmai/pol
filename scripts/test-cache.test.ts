@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
-  buildDigestManifest,
   buildDigestManifestFromDigests,
   CACHE_SCHEMA,
-  computeAllTestDigests,
   loadPassSet,
   loadTimingsFile,
   mergeDigestManifestFile,
@@ -16,6 +16,7 @@ import {
   writePassCacheFile,
   writeTimingsFile,
 } from "./test-cache.ts";
+import { buildDigestManifest, computeAllTestDigests } from "./test-digests.ts";
 
 function writeFixtureRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "pol-test-cache-"));
@@ -311,3 +312,50 @@ describe("scripts/test-cache", () => {
     }
   });
 });
+
+interface Workflow {
+  readonly jobs: Readonly<Record<string, { readonly steps: readonly { readonly with?: { readonly "sparse-checkout"?: string } }[] }>>;
+}
+
+it("merges a manifest with only the files that the Verify job checks out", () => {
+  const repo = join(import.meta.dirname, "..");
+  const { jobs } = parse(readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8")) as Workflow;
+  const files = (jobs.verify?.steps ?? []).flatMap((step) => step.with?.["sparse-checkout"]?.trim().split("\n") ?? []);
+  expect(files).toContain("scripts/test-cache.ts");
+  const dir = mkdtempSync(join(tmpdir(), "pol-verify-checkout-"));
+  try {
+    for (const file of files) cpSync(join(repo, file), join(dir, file));
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, schema: CACHE_SCHEMA, files: { "a.test.ts": "a".repeat(64) } }));
+    const run = spawnSync(process.execPath, ["scripts/test-cache.ts", "--merge-manifest", "manifest.json", "out/digests.json"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(run.stderr).toContain("merged 1 digest(s) (1 new)");
+    expect(run.stdout).toBe("changed=true\n");
+    expect(loadPassSet(join(dir, "out/digests.json"))).toEqual(new Set(["a".repeat(64)]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("records and writes the digests of a checkout from the command line", () => {
+  const repo = join(import.meta.dirname, "..");
+  const dir = mkdtempSync(join(tmpdir(), "pol-test-record-"));
+  try {
+    for (const path of ["package.json", "package-lock.json", "scripts", "packages/locale"]) {
+      cpSync(join(repo, path), join(dir, path), { recursive: true, filter: (from) => !from.includes("node_modules") });
+    }
+    const run = (...args: readonly string[]) =>
+      spawnSync(process.execPath, ["scripts/test-cache.ts", ...args], { cwd: dir, encoding: "utf8" });
+    const recorded = run("--record", ".cache/digests.json");
+    expect(recorded.stderr).toContain("test-cache: recorded");
+    expect([recorded.status, recorded.stdout]).toEqual([0, "changed=true\n"]);
+    expect(run("--write-manifest", ".cache/manifest.json").status).toBe(0);
+    const { files } = JSON.parse(readFileSync(join(dir, ".cache/manifest.json"), "utf8")) as { readonly files: Record<string, string> };
+    expect(Object.keys(files)).toContain("scripts/test-cache.test.ts");
+    expect(loadPassSet(join(dir, ".cache/digests.json"))).toEqual(new Set(Object.values(files)));
+    expect(run("--inputs", "scripts/test-cache.test.ts").stdout).toContain("scripts/test-cache.ts");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);

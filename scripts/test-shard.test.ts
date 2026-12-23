@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { CACHE_SCHEMA, computeAllTestDigests, writePassCacheFile, writeTimingsFile } from "./test-cache.ts";
+import { CACHE_SCHEMA, writePassCacheFile, writeTimingsFile } from "./test-cache.ts";
+import { computeAllTestDigests } from "./test-digests.ts";
 import {
   buildFrozenShardPlan,
   buildShardPlan,
