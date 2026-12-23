@@ -41,8 +41,15 @@ import {
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
 import { reconcileArchiveEditions, selectRecords, venueSourcesPublic } from "./archive-editions.ts";
-import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
-import { CAPTION_BATCH_SIZE, translationRequest } from "./captions.ts";
+import { chatStep, VenueTruncatedError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
+import {
+  articleLineHashes,
+  captionSegmentHashes,
+  dedupeByHash,
+  packTranslationBatches,
+  translationRequest,
+  validCaptionSourceSegs,
+} from "./captions.ts";
 import { concatOggOpusParts, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
   CALENDAR_TYPES,
@@ -123,7 +130,13 @@ export interface VenueComposer {
   translate(
     segs: readonly TranscriptSeg[],
     targetLang: string,
-    opts?: CompositionOptions & { readonly article?: boolean; readonly allowed?: () => boolean },
+    opts?: CompositionOptions & {
+      readonly article?: boolean;
+      readonly allowed?: () => boolean;
+      readonly hashes?: ReadonlyMap<number, string>;
+      readonly limits?: ReadonlyMap<number, number>;
+      readonly now?: () => number;
+    },
   ): Promise<readonly TranslatedSeg[]>;
   alignSlides(
     photos: readonly CuratedVenuePhoto[],
@@ -528,27 +541,146 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
 
   return {
     async translate(segs, targetLang, opts) {
-      if (segs.length === 0) return [];
+      if (segs.length === 0 || !validCaptionSourceSegs(segs)) return [];
       if (opts?.work && hasFastAi() && hub) {
-        try {
-          const out: TranslatedSeg[] = [];
-          for (let i = 0; i < segs.length; i += CAPTION_BATCH_SIZE) {
-            if (opts.allowed && !opts.allowed()) return [];
-            const batch = segs.slice(i, i + CAPTION_BATCH_SIZE);
-            const ans = await venueChat(hub, opts.work, "translate", translationRequest(batch, targetLang, opts.terms, opts.article));
-            const parsed = parseJsonObject(ans.text);
-            const arr = asArray(parsed?.segs);
-            const byT = new Map<number, string>();
-            for (const item of arr ?? []) {
-              const o = asObject(item);
-              if (o && typeof o.t === "number" && typeof o.text === "string" && o.text.trim() !== "") {
-                byT.set(Math.round(o.t), o.text.trim());
+        const work = opts.work;
+        const kind = opts.article ? "article" : "caption";
+        const hashes = opts.hashes ?? (opts.article ? articleLineHashes(segs, opts.terms) : captionSegmentHashes(segs, opts.terms));
+        const resolved = new Map<number, string>();
+        const persistedHashes = new Set<string>();
+        if (work.city) {
+          const cached = work.store.getTranslations(work.city, kind, targetLang, [...hashes.values()]);
+          for (const seg of segs) {
+            const hash = hashes.get(seg.t);
+            const hit = hash ? cached.get(hash) : undefined;
+            const limit = opts.limits?.get(seg.t);
+            if (hash && hit && (limit === undefined || hit.length <= limit)) {
+              resolved.set(seg.t, hit);
+              persistedHashes.add(hash);
+            }
+          }
+        }
+        const missing = segs.filter((s) => !resolved.has(s.t));
+        const { unique, byHash } = dedupeByHash(missing, hashes);
+
+        const limitFor = (t: number): number | undefined => {
+          if (!opts.limits) return undefined;
+          const hash = hashes.get(t);
+          const group = hash ? byHash.get(hash) : undefined;
+          if (!group) return opts.limits.get(t);
+          let min: number | undefined;
+          for (const item of group) {
+            const lim = opts.limits.get(item.t);
+            if (lim !== undefined && (min === undefined || lim < min)) min = lim;
+          }
+          return min;
+        };
+
+        const parseBatch = (batch: readonly TranscriptSeg[], rawText: string): TranslatedSeg[] | undefined => {
+          const parsed = parseJsonObject(rawText);
+          const arr = asArray(parsed?.segs);
+          if (!arr) return undefined;
+          const byT = new Map<number, string>();
+          for (const item of arr) {
+            const o = asObject(item);
+            if (o && typeof o.t === "number" && typeof o.text === "string" && o.text.trim() !== "") {
+              byT.set(Math.round(o.t), o.text.trim());
+            }
+          }
+          const candidate: TranslatedSeg[] = [];
+          for (const b of batch) {
+            const text = byT.get(b.t);
+            if (text) candidate.push({ t: b.t, text, of: b.text });
+          }
+          if (opts.article) {
+            if (
+              candidate.length !== batch.length ||
+              candidate.some((row) => {
+                const limit = limitFor(row.t);
+                return row.text.includes("\uFFFD") || (limit !== undefined && row.text.length > limit);
+              })
+            ) {
+              return undefined;
+            }
+            return candidate;
+          }
+          return alignReplayCaptions(batch, candidate);
+        };
+
+        let persistedCount = 0;
+        let singleParseFailures = 0;
+
+        const persistBatch = (rows: readonly TranslatedSeg[]): void => {
+          const entries: { readonly sourceHash: string; readonly translated: string }[] = [];
+          for (const row of rows) {
+            const clean = row.text.trim();
+            if (clean === "") continue;
+            const limit = limitFor(row.t);
+            if (limit !== undefined && clean.length > limit) continue;
+            const hash = hashes.get(row.t);
+            if (hash) {
+              if (!persistedHashes.has(hash)) {
+                persistedHashes.add(hash);
+                entries.push({ sourceHash: hash, translated: clean });
               }
+              for (const dup of byHash.get(hash) ?? []) resolved.set(dup.t, clean);
+            } else {
+              resolved.set(row.t, clean);
             }
-            for (const b of batch) {
-              const text = byT.get(b.t);
-              if (text) out.push({ t: b.t, text, of: b.text });
+            persistedCount += 1;
+          }
+          if (work.city && entries.length > 0) {
+            work.store.saveTranslations(work.city, kind, targetLang, entries, opts.now?.() ?? 0);
+          }
+        };
+
+        const translateBatch = async (batch: readonly TranscriptSeg[]): Promise<void> => {
+          if (opts.allowed && !opts.allowed()) throw new Error("Translation cancelled.");
+          const request = translationRequest(batch, targetLang, opts.terms, opts.article);
+          const step = chatStep("translate", request);
+          const bisect = async (): Promise<void> => {
+            const mid = Math.floor(batch.length / 2);
+            await translateBatch(batch.slice(0, mid));
+            await translateBatch(batch.slice(mid));
+          };
+          if (batch.length > 1 && work.store.isStepSplit(work.task, step)) {
+            await bisect();
+            return;
+          }
+          try {
+            const ans = await venueChat(hub, work, "translate", request);
+            const validated = parseBatch(batch, ans.text);
+            if (validated) {
+              persistBatch(validated);
+              return;
             }
+            if (batch.length > 1) {
+              work.store.markStepSplit(work.task, step);
+              await bisect();
+              return;
+            }
+            singleParseFailures += 1;
+            if (singleParseFailures >= 3 && persistedCount === 0) {
+              throw new Error("The venue response was incomplete.");
+            }
+          } catch (err) {
+            if (err instanceof VenueTruncatedError && batch.length > 1) {
+              work.store.markStepSplit(work.task, step);
+              await bisect();
+              return;
+            }
+            throw err;
+          }
+        };
+
+        try {
+          for (const batch of packTranslationBatches(unique)) {
+            await translateBatch(batch);
+          }
+          const out: TranslatedSeg[] = [];
+          for (const seg of segs) {
+            const text = resolved.get(seg.t);
+            if (text) out.push({ t: seg.t, text, of: seg.text });
           }
           return out;
         } catch {}
@@ -1777,7 +1909,12 @@ export class VenueEngine {
       if (this.store.captionsManaged(cityDid)) break;
       const trSegs = alignReplayCaptions(
         segs,
-        await this.composer.translate(segs, targetLang, { terms, work, allowed: () => !this.store.captionsManaged(cityDid) }),
+        await this.composer.translate(segs, targetLang, {
+          terms,
+          work,
+          now: this.now,
+          allowed: () => !this.store.captionsManaged(cityDid),
+        }),
       );
       if (revision !== this.calendarRevision && !this.canPublish(cityDid, win)) return defer();
       if (!trSegs) continue;

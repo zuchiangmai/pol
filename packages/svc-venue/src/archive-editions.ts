@@ -28,7 +28,9 @@ import {
   Marks,
   type Material,
   Materials,
+  manuscriptInlineMarkdown,
   manuscriptTranslationFields,
+  RECAP_SUBTITLE_MAX,
   Reels,
   segsOfTokens,
   TAPE_FILE_TYPE,
@@ -44,7 +46,18 @@ import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type { AiBudget } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, isHeldBack, resolvePath, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
-import { captionHash, readCaptionSource, writeCaptions } from "./captions.ts";
+import {
+  articleLineHash,
+  articleLineHashes,
+  captionHash,
+  captionSegmentHashes,
+  dedupeByHash,
+  normalizeCaptionSegs,
+  packTranslationBatches,
+  readCaptionSource,
+  validCaptionSourceSegs,
+  writeCaptions,
+} from "./captions.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
 import { alignReplayCaptions } from "./replay-quality.ts";
@@ -437,6 +450,43 @@ async function reconcilePublicTakes(
 
   const sttHintLangs = normalizeSttHintLangs(targetLangs);
   const resolvedPublic: ResolvedPublicTake[] = [];
+  const preparedTakes: {
+    readonly take: ActiveRecord<TakeBody>;
+    readonly eventVisible: () => boolean;
+    readonly currentSegs: readonly TranscriptSeg[];
+    readonly segsHash: string;
+    readonly segHashes: ReadonlyMap<number, string>;
+    readonly byLang: ReadonlyMap<string, ReadonlyMap<number, string>>;
+  }[] = [];
+
+  const backfillCaptions = (
+    currentSegs: readonly TranscriptSeg[],
+    segHashes: ReadonlyMap<number, string>,
+    langCode: string,
+    existingMap: ReadonlyMap<number, string>,
+  ): void => {
+    if (langCode === "zh-Hant" || existingMap.size === 0) return;
+    const presentSegs = currentSegs.filter((seg) => existingMap.has(seg.t));
+    if (presentSegs.length === 0) return;
+    const candidateHashes = presentSegs.map((seg) => segHashes.get(seg.t)).filter((h): h is string => h !== undefined);
+    if (candidateHashes.length === 0) return;
+    const existingCached = store.getTranslations(cityDid, "caption", langCode, candidateHashes);
+    if (candidateHashes.every((h) => existingCached.has(h))) return;
+    const aligned = alignReplayCaptions(
+      presentSegs,
+      presentSegs.map((seg) => ({ t: seg.t, text: existingMap.get(seg.t) ?? "", of: seg.text })),
+    );
+    if (!aligned) return;
+    const entries: { readonly sourceHash: string; readonly translated: string }[] = [];
+    const seenHashes = new Set<string>();
+    for (const row of aligned) {
+      const hash = segHashes.get(row.t);
+      if (!hash || existingCached.has(hash) || seenHashes.has(hash)) continue;
+      seenHashes.add(hash);
+      entries.push({ sourceHash: hash, translated: row.text });
+    }
+    if (entries.length > 0) store.saveTranslations(cityDid, "caption", langCode, entries, opts.now());
+  };
 
   for (const { take, eventRef, title } of publicTakeSources(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents)) {
     const venueCut = take.by === cityDid && take.key.startsWith("venue-take-");
@@ -450,7 +500,7 @@ async function reconcilePublicTakes(
     const durationMs = partsDur > 0 ? partsDur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start);
     const takeHash32 = sha256Hex(take.ref).slice(0, 32);
 
-    let currentSegs = [...segMap.values()].sort((a, b) => a.t - b.t);
+    let currentSegs = normalizeCaptionSegs([...segMap.values()]);
     if (!opts.captionsOnly && parts.length > 0 && durationMs > 0) {
       const gaps = transcriptGaps(currentSegs, durationMs);
       const gapCheckHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
@@ -512,7 +562,7 @@ async function reconcilePublicTakes(
                 size: patchBytes.byteLength,
                 blob: makeBlobRef(patchCid, TAPE_FILE_TYPE, patchBytes.byteLength),
               });
-              currentSegs = [...segMap.values()].sort((a, b) => a.t - b.t);
+              currentSegs = normalizeCaptionSegs([...segMap.values()]);
             }
             const nextGapHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
             store.saveArchiveEdition(`take-gap:${take.ref}`, "", nextGapHash, savedCid, opts.now());
@@ -523,37 +573,83 @@ async function reconcilePublicTakes(
 
     if (currentSegs.length === 0) continue;
     resolvedPublic.push({ record: take, eventRef, title, durationMs, segs: currentSegs });
+    if (!validCaptionSourceSegs(currentSegs)) continue;
 
     const byLang = await source.translations();
     if (!byLang) continue;
-    const isComplete = (lang: string) => byLang.get(lang)?.size === currentSegs.length;
     const segsHash = captionHash(currentSegs);
+    const segHashes = captionSegmentHashes(currentSegs);
+    for (const [langCode, existingMap] of byLang) {
+      backfillCaptions(currentSegs, segHashes, langCode, existingMap);
+    }
+    preparedTakes.push({ take, eventVisible, currentSegs, segsHash, segHashes, byLang });
+  }
+
+  for (const { take, eventVisible, currentSegs, segsHash, segHashes, byLang } of preparedTakes) {
+    if (!eventVisible()) continue;
+    const isComplete = (lang: string) => byLang.get(lang)?.size === currentSegs.length;
     let zhHansMap: ReadonlyMap<number, string> | undefined = isComplete("zh-Hans") ? byLang.get("zh-Hans") : undefined;
 
     const translateIntoMap = async (langCode: string): Promise<ReadonlyMap<number, string> | undefined> => {
-      if (!opts.canTranslateEditions) return undefined;
       const state = byLang.get(langCode);
       const kept = new Map<number, string>();
-      const pending: TranscriptSeg[] = [];
+      const missingFromTrack: TranscriptSeg[] = [];
       for (const seg of currentSegs) {
         const had = state?.get(seg.t);
         if (had) kept.set(seg.t, had);
-        else pending.push(seg);
+        else missingFromTrack.push(seg);
       }
-      if (pending.length > 0) {
-        const work = makeWork(`take-tr:${take.ref}:${segsHash}:${langCode}`);
-        if (!work) return undefined;
-        try {
-          const translated = alignReplayCaptions(
-            pending,
-            await opts.composer.translate(pending, langCode, { work, allowed: () => !store.captionsManaged(cityDid) }),
-          );
-          if (!translated) return undefined;
-          for (const row of translated) {
-            if (row.text.trim() !== "") kept.set(row.t, row.text.trim());
+      if (missingFromTrack.length > 0) {
+        const missingHashes = missingFromTrack.map((s) => segHashes.get(s.t)).filter((h): h is string => h !== undefined);
+        const cached = store.getTranslations(cityDid, "caption", langCode, missingHashes);
+        const uncached: TranscriptSeg[] = [];
+        for (const seg of missingFromTrack) {
+          const hash = segHashes.get(seg.t);
+          const hit = hash ? cached.get(hash) : undefined;
+          if (hit) kept.set(seg.t, hit);
+          else uncached.push(seg);
+        }
+        if (uncached.length > 0) {
+          if (!opts.canTranslateEditions) return undefined;
+          const work = makeWork(`take-tr:${segsHash}:${langCode}`);
+          if (!work) return undefined;
+          const { unique, byHash } = dedupeByHash(uncached, segHashes);
+          for (const batch of packTranslationBatches(unique)) {
+            if (store.captionsManaged(cityDid) || !eventVisible()) return undefined;
+            try {
+              const translated = alignReplayCaptions(
+                batch,
+                await opts.composer.translate(batch, langCode, {
+                  work,
+                  hashes: segHashes,
+                  now: opts.now,
+                  allowed: () => !store.captionsManaged(cityDid) && eventVisible(),
+                }),
+              );
+              if (!translated) return undefined;
+              const batchHashes = translated.map((row) => segHashes.get(row.t)).filter((h): h is string => h !== undefined);
+              const existingCached = store.getTranslations(cityDid, "caption", langCode, batchHashes);
+              const entries: { readonly sourceHash: string; readonly translated: string }[] = [];
+              const seenHashes = new Set<string>();
+              for (const row of translated) {
+                const clean = row.text.trim();
+                if (clean === "") continue;
+                const hash = segHashes.get(row.t);
+                if (hash) {
+                  if (!existingCached.has(hash) && !seenHashes.has(hash)) {
+                    seenHashes.add(hash);
+                    entries.push({ sourceHash: hash, translated: clean });
+                  }
+                  for (const dup of byHash.get(hash) ?? []) kept.set(dup.t, clean);
+                } else {
+                  kept.set(row.t, clean);
+                }
+              }
+              if (entries.length > 0) store.saveTranslations(cityDid, "caption", langCode, entries, opts.now());
+            } catch {
+              return undefined;
+            }
           }
-        } catch {
-          return undefined;
         }
       }
       for (const seg of currentSegs) {
@@ -564,7 +660,10 @@ async function reconcilePublicTakes(
 
     for (const targetLang of targetLangs) {
       if (isComplete(targetLang)) {
-        store.saveArchiveEdition(`take:${take.ref}`, targetLang, segsHash, "", opts.now());
+        const editionKey = `take:${take.ref}`;
+        if (store.getArchiveEdition(editionKey, targetLang)?.sourceHash !== segsHash) {
+          store.saveArchiveEdition(editionKey, targetLang, segsHash, "", opts.now());
+        }
         continue;
       }
 
@@ -600,6 +699,59 @@ async function reconcilePublicTakes(
   );
 }
 
+const RECAP_HEADING_MAX = 200;
+const RECAP_PARA_MAX = 4000;
+const RECAP_ALT_MAX = 1000;
+
+interface StructuralManuscriptPair {
+  readonly role: string;
+  readonly sourceText: string;
+  readonly translated: string;
+  readonly limit: number;
+}
+
+function structuralManuscriptPairs(sourceMs: Manuscript, targetMs: Manuscript): StructuralManuscriptPair[] {
+  const pairs: StructuralManuscriptPair[] = [];
+  const push = (role: string, src: string | undefined, tr: string | undefined, limit: number): void => {
+    const cleanSrc = src?.trim() ?? "";
+    const cleanTr = tr?.trim() ?? "";
+    if (cleanSrc !== "" && cleanTr !== "" && !cleanTr.includes("\uFFFD") && cleanTr.length <= limit) {
+      pairs.push({ role, sourceText: cleanSrc, translated: cleanTr, limit });
+    }
+  };
+  push("title", sourceMs.title, targetMs.title, RECAP_HEADING_MAX);
+  push("subtitle", sourceMs.subtitle, targetMs.subtitle, RECAP_SUBTITLE_MAX);
+  push("lead", sourceMs.lead, targetMs.lead, RECAP_PARA_MAX);
+  if (sourceMs.sections.length === targetMs.sections.length) {
+    for (let s = 0; s < sourceMs.sections.length; s++) {
+      const srcSec = sourceMs.sections[s];
+      const trSec = targetMs.sections[s];
+      if (!srcSec || !trSec || srcSec.slide !== trSec.slide || srcSec.t !== trSec.t) continue;
+      push(`s:${s}:title`, srcSec.title, trSec.title, RECAP_HEADING_MAX);
+      if (srcSec.paragraphs.length !== trSec.paragraphs.length) continue;
+      for (let p = 0; p < srcSec.paragraphs.length; p++) {
+        const srcPara = srcSec.paragraphs[p];
+        const trPara = trSec.paragraphs[p];
+        if (!srcPara || !trPara || srcPara.t !== trPara.t || srcPara.kind !== trPara.kind) continue;
+        if (srcPara.text.trim() !== "" && trPara.text.trim() !== "") {
+          push(`s:${s}:p:${p}:text`, manuscriptInlineMarkdown(srcPara), manuscriptInlineMarkdown(trPara), RECAP_PARA_MAX);
+        }
+        push(`s:${s}:p:${p}:alt`, srcPara.alt, trPara.alt, RECAP_ALT_MAX);
+        push(`s:${s}:p:${p}:cite`, srcPara.cite, trPara.cite, RECAP_HEADING_MAX);
+      }
+    }
+  }
+  return pairs;
+}
+
+function manuscriptSourceTextByRole(ms: Manuscript): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const pair of structuralManuscriptPairs(ms, ms)) {
+    out.set(pair.role, pair.sourceText);
+  }
+  return out;
+}
+
 async function reconcilePublicRecaps(
   opts: ReconcileArchiveEditionsOptions,
   hidden: ReadonlySet<string>,
@@ -622,6 +774,52 @@ async function reconcilePublicRecaps(
     else groups.set(workKey, [art]);
   }
 
+  const backfillArticle = (sourceMs: Manuscript, langCode: string, existingMs: Manuscript, allowedRoles?: ReadonlySet<string>): void => {
+    if (langCode === "zh-Hant") return;
+    const rawPairs = structuralManuscriptPairs(sourceMs, existingMs);
+    const pairs = allowedRoles ? rawPairs.filter((pair) => allowedRoles.has(pair.role)) : rawPairs;
+    if (pairs.length === 0) return;
+    const candidates = pairs.map((pair) => ({
+      sourceHash: articleLineHash(pair.sourceText),
+      translated: pair.translated,
+    }));
+    const existingCached = store.getTranslations(
+      cityDid,
+      "article",
+      langCode,
+      candidates.map((c) => c.sourceHash),
+    );
+    const missing: { readonly sourceHash: string; readonly translated: string }[] = [];
+    const seenHashes = new Set<string>();
+    for (const c of candidates) {
+      if (existingCached.has(c.sourceHash) || seenHashes.has(c.sourceHash)) continue;
+      seenHashes.add(c.sourceHash);
+      missing.push(c);
+    }
+    if (missing.length > 0) store.saveTranslations(cityDid, "article", langCode, missing, opts.now());
+  };
+
+  type PreparedEdition = {
+    readonly record: ActiveRecord<DeckArticle>;
+    readonly manuscript: Manuscript;
+    readonly byCity: boolean;
+  };
+  const preparedRecaps: {
+    readonly workKey: string;
+    readonly group: readonly ActiveRecord<DeckArticle>[];
+    readonly workName: string | undefined;
+    readonly deckRef: string | undefined;
+    readonly eventRef: string | undefined;
+    readonly editions: ReadonlyMap<string, PreparedEdition>;
+    readonly sourceLang: string;
+    readonly sourceEntry: PreparedEdition;
+    readonly sourceHash: string;
+    readonly fields: ReturnType<typeof manuscriptTranslationFields>;
+    readonly lineHashes: ReadonlyMap<number, string>;
+  }[] = [];
+
+  const storageNow = Math.trunc(storage.now());
+
   for (const [workKey, group] of groups) {
     const explicitKind = group.map((a) => a.body.kind).find((k) => k !== undefined);
     const workName = group.map((a) => a.body.work?.trim()).find((w) => w && w !== "");
@@ -641,10 +839,7 @@ async function reconcilePublicRecaps(
     const explicitPrivate = group.map((a) => a.body.private).find((p) => p !== undefined) === true;
     if (!isPublicOpen(visKeys, owners, explicitPrivate, hidden, marksByKey, officeDids)) continue;
 
-    const editions = new Map<
-      string,
-      { readonly record: ActiveRecord<DeckArticle>; readonly manuscript: Manuscript; readonly byCity: boolean }
-    >();
+    const editions = new Map<string, PreparedEdition>();
     let missingBlob = false;
     for (const rec of group) {
       const bytes = await opts.readBlobBytes(rec.body.file);
@@ -671,7 +866,96 @@ async function reconcilePublicRecaps(
     const sourceManuscript = sourceEntry.manuscript;
     const sourceHash = sha256Hex(JSON.stringify(sourceManuscript));
     const fields = manuscriptTranslationFields(sourceManuscript);
+    const lineHashes = articleLineHashes(fields.lines);
 
+    let historyLoaded = false;
+    let sourceHistory: { readonly at: number; readonly hash: string; readonly manuscript: Manuscript }[] = [];
+    const loadSourceHistory = async () => {
+      if (historyLoaded) return sourceHistory;
+      historyLoaded = true;
+      const holder = storage.existing(sourceEntry.record.by);
+      if (!holder) return sourceHistory;
+      const records = holder
+        .atPath(DeckArticles.type, sourceEntry.record.key)
+        .filter((r) => !isHeldBack(r.header.at, storageNow) && r.header.to === cityDid && r.header.body !== null)
+        .sort((a, b) => Number(b.header.at) - Number(a.header.at));
+      const out: { readonly at: number; readonly hash: string; readonly manuscript: Manuscript }[] = [];
+      for (const rec of records) {
+        if (!rec.header.body) continue;
+        const bodyBytes = holder.getBody(rec.header.body);
+        const body = bodyBytes ? decode(bodyBytes) : undefined;
+        if (!DeckArticles.fits(body)) continue;
+        const blobBytes = await opts.readBlobBytes(body.file);
+        if (!blobBytes) continue;
+        const parsed = parseStoredManuscript(blobBytes);
+        if (!parsed || !isManuscript(parsed.manuscript)) continue;
+        out.push({
+          at: Number(rec.header.at),
+          hash: sha256Hex(JSON.stringify(parsed.manuscript)),
+          manuscript: parsed.manuscript,
+        });
+      }
+      sourceHistory = out;
+      return sourceHistory;
+    };
+
+    for (const [langCode, existing] of editions) {
+      if (langCode === sourceLang || langCode === "zh-Hant" || !existing.byCity) continue;
+      const saved = store.getArchiveEdition(`recap:${workKey}`, langCode);
+      if (saved?.sourceHash === sourceHash) {
+        backfillArticle(sourceManuscript, langCode, existing.manuscript);
+        continue;
+      }
+      const hist = await loadSourceHistory();
+      if (saved) {
+        const prior = hist.find((h) => h.hash === saved.sourceHash);
+        if (prior) backfillArticle(prior.manuscript, langCode, existing.manuscript);
+        continue;
+      }
+      if (hist.length <= 1) {
+        backfillArticle(sourceManuscript, langCode, existing.manuscript);
+        continue;
+      }
+      const currentRoles = manuscriptSourceTextByRole(sourceManuscript);
+      const historyRoles = hist.map((h) => manuscriptSourceTextByRole(h.manuscript));
+      const unchangedRoles = new Set<string>();
+      for (const [role, text] of currentRoles) {
+        if (historyRoles.every((rev) => rev.get(role) === text)) unchangedRoles.add(role);
+      }
+      if (unchangedRoles.size > 0) {
+        backfillArticle(sourceManuscript, langCode, existing.manuscript, unchangedRoles);
+      }
+    }
+
+    preparedRecaps.push({
+      workKey,
+      group,
+      workName,
+      deckRef,
+      eventRef,
+      editions,
+      sourceLang,
+      sourceEntry,
+      sourceHash,
+      fields,
+      lineHashes,
+    });
+  }
+
+  for (const {
+    workKey,
+    group,
+    workName,
+    deckRef,
+    eventRef,
+    editions,
+    sourceLang,
+    sourceEntry,
+    sourceHash,
+    fields,
+    lineHashes,
+  } of preparedRecaps) {
+    const sourceManuscript = sourceEntry.manuscript;
     let zhHansManuscript: Manuscript | undefined =
       sourceLang === "zh-Hans"
         ? sourceManuscript
@@ -682,19 +966,74 @@ async function reconcilePublicRecaps(
             : undefined;
 
     const translateManuscript = async (langCode: string): Promise<Manuscript | undefined> => {
-      if (!opts.canTranslateEditions) return undefined;
       if (fields.lines.length === 0) return undefined;
-      const work = makeWork(`recap-tr:${workKey}:${sourceHash}:${langCode}`);
-      if (!work) return undefined;
-      try {
-        const segInput: TranscriptSeg[] = fields.lines.map((l) => ({ t: l.t, d: 1000, sp: "1", text: l.text }));
-        const translated = await opts.composer.translate(segInput, langCode, { work, article: true });
-        const map = new Map<number, string>();
-        for (const row of translated) {
-          const line = fields.lines[row.t];
-          const clean = row.text.trim();
-          if (line && clean !== "" && clean.length <= line.limit) map.set(row.t, clean);
+      const cached = store.getTranslations(cityDid, "article", langCode, [...lineHashes.values()]);
+      const map = new Map<number, string>();
+      const uncached: { readonly t: number; readonly text: string; readonly limit: number }[] = [];
+      for (const line of fields.lines) {
+        const hash = lineHashes.get(line.t);
+        const hit = hash ? cached.get(hash) : undefined;
+        if (hit && hit.length <= line.limit) map.set(line.t, hit);
+        else uncached.push(line);
+      }
+      if (uncached.length > 0) {
+        if (!opts.canTranslateEditions) return undefined;
+        const work = makeWork(`recap-tr:${sourceHash}:${langCode}`);
+        if (!work) return undefined;
+        const { unique, byHash } = dedupeByHash(uncached, lineHashes);
+        const limits = new Map<number, number>();
+        for (const line of unique) {
+          const hash = lineHashes.get(line.t);
+          const groupLines = hash ? byHash.get(hash) : undefined;
+          limits.set(line.t, groupLines ? Math.min(...groupLines.map((g) => g.limit)) : line.limit);
         }
+        const segInput: TranscriptSeg[] = unique.map((l) => ({ t: l.t, d: 1000, sp: "1", text: l.text }));
+        for (const batch of packTranslationBatches(segInput)) {
+          try {
+            const translated = await opts.composer.translate(batch, langCode, {
+              work,
+              article: true,
+              hashes: lineHashes,
+              limits,
+              now: opts.now,
+            });
+            const byT = new Map<number, string>();
+            for (const row of translated) {
+              const line = fields.lines[row.t];
+              const clean = row.text.trim();
+              const effectiveLimit = limits.get(row.t) ?? line?.limit;
+              if (line && effectiveLimit !== undefined && clean !== "" && !clean.includes("\uFFFD") && clean.length <= effectiveLimit) {
+                byT.set(row.t, clean);
+              }
+            }
+            const batchHashes = [...byT.keys()].map((t) => lineHashes.get(t)).filter((h): h is string => h !== undefined);
+            const existingCached = store.getTranslations(cityDid, "article", langCode, batchHashes);
+            const entries: { readonly sourceHash: string; readonly translated: string }[] = [];
+            const seenHashes = new Set<string>();
+            for (const b of batch) {
+              const clean = byT.get(b.t);
+              if (!clean) continue;
+              const hash = lineHashes.get(b.t);
+              if (hash) {
+                if (!existingCached.has(hash) && !seenHashes.has(hash)) {
+                  seenHashes.add(hash);
+                  entries.push({ sourceHash: hash, translated: clean });
+                }
+                for (const dup of byHash.get(hash) ?? []) {
+                  if (clean.length <= dup.limit) map.set(dup.t, clean);
+                }
+              } else {
+                map.set(b.t, clean);
+              }
+            }
+            if (entries.length > 0) store.saveTranslations(cityDid, "article", langCode, entries, opts.now());
+            if (byT.size !== batch.length) return undefined;
+          } catch {
+            return undefined;
+          }
+        }
+      }
+      try {
         return cleanManuscript(fields.build(map));
       } catch {
         return undefined;
@@ -716,7 +1055,9 @@ async function reconcilePublicRecaps(
       if (targetLang === sourceLang) continue;
       const existing = editions.get(targetLang);
       if (existing && !existing.byCity) continue;
-      if (existing && store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash) continue;
+      if (existing && store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash) {
+        continue;
+      }
 
       let built: Manuscript | undefined;
       if (targetLang === "zh-Hant") {
