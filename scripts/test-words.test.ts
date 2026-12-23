@@ -65,6 +65,7 @@ const FILES: Readonly<Record<string, string>> = {
   "packages/locale/src/locale/i18n.ts": 'const load = () => import("./l10n/load.ts");',
   [`${L10N}/load.ts`]: 'import META from "./meta.json"; const PACKS = import.meta.glob(["./packs/*.json", "./packs/*.ts"]);',
   [`${L10N}/coverage.ts`]: 'import packs from "./packs.json"; import { load } from "./load.ts";',
+  [`${L10N}/pick.ts`]: 'import { domain } from "../i18n.ts"; domain("clock")("Stop");',
   [`${L10N}/meta.json`]: "{}",
   [`${L10N}/packs.json`]: "{}",
   [`${L10N}/catalog.json`]: "{}",
@@ -82,6 +83,7 @@ const FILES: Readonly<Record<string, string>> = {
   "market/clock/test/own.test.ts": 'import { domain } from "@pol/locale/words"; domain("clock")("Stop");',
   "market/clock/test/silent.test.ts": 'expect("Save").toBe("Save");',
   "market/clock/test/count.test.ts": 'import { coverage } from "@pol/locale/languages";',
+  "market/clock/test/picks.test.ts": 'import { auto } from "../../../packages/locale/src/locale/l10n/pick.ts";',
   "market/clock/test/table.test.ts": 'import { load } from "../../../packages/locale/src/locale/l10n/load.ts";',
 };
 
@@ -106,7 +108,7 @@ const hans = (words: Readonly<Record<string, string>>): Readonly<Record<string, 
 it("reruns only the tests whose code says a changed sentence, and those that read the whole table", () => {
   const whole = ["count", "table"];
   expect(rerun(hans({ [hashId("Save")]: "存" }))).toEqual(["count", "says", "table"]);
-  expect(rerun(hans({ [hashId("Stop")]: "停" }))).toEqual(["count", "own", "table"]);
+  expect(rerun(hans({ [hashId("Stop")]: "停" }))).toEqual(["count", "own", "picks", "table"]);
   expect(rerun({ [`${L10N}/hans/board.json`]: JSON.stringify({ [hashId("Save")]: "保存" }) })).toEqual(["count", "says", "table"]);
   expect(rerun({ [`${L10N}/packs/ja.json`]: JSON.stringify({ clock: { [hashId("Save")]: "セーブ" } }) })).toEqual([
     "count",
@@ -116,13 +118,14 @@ it("reruns only the tests whose code says a changed sentence, and those that rea
   expect(rerun({ [`${L10N}/catalog.json`]: JSON.stringify({ clock: { [hashId("Stop")]: { s: "Stop" } } }) })).toEqual([
     "count",
     "own",
+    "picks",
     "table",
   ]);
   expect(rerun({ [`${L10N}/hans/board.json`]: "{ }" })).toEqual(whole);
 });
 
 it("reruns every test that can look a word up when the code does not show who says it", () => {
-  const all = ["count", "own", "says", "table"];
+  const all = ["count", "own", "picks", "says", "table"];
   expect(rerun(hans({ [hashId("Unknown to the code")]: "不知道" }))).toEqual(all);
   expect(rerun(hans({ [hashId("New and said nowhere")]: "新" }))).toEqual(all);
   expect(rerun({ [`${L10N}/meta.json`]: '{"clock":{}}' })).toEqual(all);

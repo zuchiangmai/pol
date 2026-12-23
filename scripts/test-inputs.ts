@@ -296,7 +296,7 @@ export class TestInputs {
   }
 
   private says(path: string): boolean {
-    return (CODE_RE.test(path) || path.endsWith(".json")) && !path.startsWith(`${L10N}/`) && path !== LOCKFILE;
+    return (CODE_RE.test(path) || path.endsWith(".json")) && !WORD_TABLE.test(path) && path !== LOCKFILE;
   }
 
   private saidIn(path: string): ReadonlySet<string> {
