@@ -19,7 +19,6 @@ import {
   Moon,
   Play,
   Plus,
-  Podcast,
   Search,
   SlidersHorizontal,
   Sun,
@@ -58,18 +57,14 @@ interface HomeProps {
   addingFile: boolean;
   change: (section: Shelf) => void;
   closed: boolean;
-  linked: boolean;
   installed: boolean;
   platforms?: readonly PlatformStatus[];
   extensionState?: ZuPostExtensionLiveState;
+  accountCount?: number;
   scope: string;
   scopes: readonly { key: string; title: string }[];
   chooseScope: (key: string) => void;
   settings: () => void;
-  onOpenZuPost?: () => void;
-  studio: () => void;
-  inbox: () => void;
-  plans: () => void;
   items: readonly MaterialItem[];
   previews: ArticlePreviews;
   drafts: readonly PostDraft[];
@@ -86,8 +81,8 @@ interface HomeProps {
   toast: (text: string) => void;
 }
 
-const formats = ["short", "video", "article", "podcast"] as const;
-const glyphs = { recap: FileText, short: MessageCircle, video: Video, article: FileText, podcast: Podcast };
+const formats = ["short", "video", "article"] as const;
+const glyphs = { recap: FileText, short: MessageCircle, video: Video, article: FileText };
 
 function MediaTile({
   item,
@@ -183,9 +178,9 @@ function Artwork({ row, useFile }: { row: ContentEntry; useFile: HomeProps["useF
           <span>{row.excerpt || row.title}</span>
         </span>
       )}
-      {row.kind === "video" || row.kind === "podcast" ? (
+      {row.kind === "video" ? (
         <span className="ps-runtime">
-          {row.kind === "video" ? <Play size={12} fill="currentColor" /> : <Podcast size={13} />}
+          <Play size={12} fill="currentColor" />
           {seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : null}
         </span>
       ) : null}
@@ -310,7 +305,6 @@ export function ContentHome(p: HomeProps) {
     short: t("Photo & Text"),
     video: t("Video"),
     article: t("Article"),
-    podcast: t("Podcast"),
   };
   const pages = { content: t("Content"), calendar: t("Calendar"), history: t("Publishing History") };
   const navIcons = { content: LayoutGrid, calendar: CalendarDays, history: History };
@@ -323,7 +317,10 @@ export function ContentHome(p: HomeProps) {
       return !tg.publishedUrl && s !== "published" && s !== "sent" && s !== "done" && s !== "succeeded";
     }),
   ).length;
-  const bridgeBadge = activeRunCount > 0 ? activeRunCount : (p.extensionState?.channels.length ?? 0);
+  const connectedAccountCount =
+    p.accountCount ??
+    (p.platforms ?? []).reduce((sum, pl) => sum + pl.accounts.length, 0) +
+      (p.extensionState?.channels ?? []).filter((ch) => ch.source !== "city").length;
   const selectedEntries = filtered.filter((row) => selectedIds.has(row.id));
   const selectedMediaItems = p.items.filter((item) => selectedMediaRefs.has(item.ref));
   const toggleSelected = (id: string) => {
@@ -378,9 +375,6 @@ export function ContentHome(p: HomeProps) {
   };
   const settings = [
     { key: "accounts", label: t("Channel Accounts") },
-    { key: "studio", label: t("Studio") },
-    { key: "plans", label: t("Schedule") },
-    { key: "inbox", label: t("Inbox") },
     { key: "theme", label: t("Theme") },
   ];
   const changeTheme = () => {
@@ -395,10 +389,7 @@ export function ContentHome(p: HomeProps) {
       choices={settings}
       onChoice={(key) => {
         if (key === "accounts") p.settings();
-        else if (key === "plans") p.plans();
-        else if (key === "inbox") p.inbox();
         else if (key === "theme") changeTheme();
-        else p.studio();
       }}
     />
   );
@@ -528,7 +519,7 @@ export function ContentHome(p: HomeProps) {
             {busy === row.id ? <em>{t("Opening…")}</em> : row.draft?.scheduledAt ? <em>{t("Scheduled")}</em> : null}
           </span>
           <strong lang={row.lang}>{label}</strong>
-          <small>{row.subtitle || languageTitle(row.lang)}</small>
+          <small>{row.subtitle && row.subtitle !== label ? row.subtitle : languageTitle(row.lang)}</small>
           {withTriage ? (
             <span className="ps-channel-pills">
               {entryChannelStates(row, triageChannels, p.notes, p.extensionState)
@@ -665,14 +656,22 @@ export function ContentHome(p: HomeProps) {
             )}
           </div>
           <div className="ps-home-foot">
-            <button type="button" onClick={p.settings}>
+            <button type="button" className="ps-rail-accounts" onClick={p.settings}>
               <Link2 size={16} />
-              {t("Channel Accounts")}
+              <span>{t("Channel Accounts")}</span>
+              {connectedAccountCount > 0 ? <span className="ps-rail-count">{connectedAccountCount}</span> : null}
+              {p.installed ? (
+                <span
+                  className={activeRunCount > 0 ? "ps-rail-live is-active" : "ps-rail-live"}
+                  title={activeRunCount > 0 ? t("{n} active", { n: activeRunCount }) : t("Connected")}
+                >
+                  {activeRunCount > 0 ? activeRunCount : null}
+                </span>
+              ) : null}
             </button>
             <button type="button" aria-label={t("Theme")} onClick={changeTheme}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </button>
-            {menu}
           </div>
         </nav>
         <main className="ps-home-body" tabIndex={-1} onKeyDown={onShelfKeyDown}>
@@ -697,30 +696,6 @@ export function ContentHome(p: HomeProps) {
             </div>
             {section === "content" ? search : null}
             <div className="ps-home-actions">
-              {p.installed ? (
-                <>
-                  <button
-                    type="button"
-                    className="ps-bind"
-                    onClick={() => {
-                      if (p.onOpenZuPost) p.onOpenZuPost();
-                      else p.settings();
-                    }}
-                  >
-                    <Link2 size={16} />
-                    <span>ZuPost</span>
-                    {bridgeBadge > 0 ? <span className="ps-bind-count">{bridgeBadge}</span> : null}
-                  </button>
-                  <button type="button" className="ps-accounts-btn" onClick={p.settings}>
-                    {t("Accounts")}
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="ps-bind" onClick={p.settings}>
-                  <Link2 size={16} />
-                  {t("Link Account")}
-                </button>
-              )}
               {p.addingFile ? (
                 <span role="status">{t("Saving…")}</span>
               ) : !p.closed ? (
@@ -967,10 +942,7 @@ export function ContentHome(p: HomeProps) {
                                             <button
                                               type="button"
                                               className={"ps-pill is-" + pill.state}
-                                              onClick={() => {
-                                                if (p.onOpenZuPost) p.onOpenZuPost();
-                                                else void run(row.id, () => p.onOpen(row));
-                                              }}
+                                              onClick={() => void run(row.id, () => p.onOpen(row))}
                                             >
                                               {pillText(pill.state)}
                                             </button>

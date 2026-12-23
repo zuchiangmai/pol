@@ -17,7 +17,7 @@ import type { ZuPostExtensionLiveState } from "./zupost-bridge.ts";
 
 export type ArticlePreviews = ReadonlyMap<string, Pick<DeckArticleContent, "lang" | "title" | "lead">>;
 
-export type ContentKind = "recap" | "short" | "video" | "article" | "podcast";
+export type ContentKind = "recap" | "short" | "video" | "article";
 export interface ContentEntry {
   id: string;
   kind: ContentKind;
@@ -39,8 +39,15 @@ function image(item?: MaterialItem) {
   return;
 }
 
-function mediaKind(type?: string) {
-  return type?.startsWith("video/") ? "video" : type?.startsWith("audio/") ? "podcast" : "short";
+function mediaKind(type?: string): "video" | "short" {
+  return type?.startsWith("video/") ? "video" : "short";
+}
+
+function dedupeSubtitle(title: string, subtitle: string): string {
+  const cleanTitle = title.trim();
+  const cleanSubtitle = subtitle.trim();
+  if (!cleanSubtitle || cleanSubtitle === cleanTitle) return "";
+  return cleanSubtitle;
 }
 
 function editionId(source: MaterialItem, lang: string) {
@@ -87,8 +94,17 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
     const figure = draft.blocks?.find((b) => b.cover && b.media)?.media ?? draft.blocks?.find((b) => b.media)?.media ?? lead?.media[0];
     const kind = recap ? "recap" : draft.format === "article" ? "article" : mediaKind(figure?.mime);
     if (linked && draft.format === "article") used.add(editionId(linked, lang));
-    if (linked && (kind === "video" || kind === "podcast")) used.add(editionId(linked, "und"));
+    if (linked && kind === "video") used.add(editionId(linked, "und"));
     const title = draft.title?.trim() || lead?.text.trim() || draft.caption || figure?.alt || "";
+    const rawSubtitle = [
+      draft.creator
+        ?.map((c) => c.name)
+        .filter(Boolean)
+        .join(", "),
+      linked?.eventTitle || draft.tag,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     rows.push({
       id: "draft:" + draft.id,
       kind,
@@ -98,15 +114,7 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
       lang,
       at: linked?.eventStart ?? draft.updatedAt,
       excerpt: draft.lead || draft.blocks?.find((b) => b.text)?.text || lead?.text || "",
-      subtitle: [
-        draft.creator
-          ?.map((c) => c.name)
-          .filter(Boolean)
-          .join(", "),
-        linked?.eventTitle || draft.tag,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      subtitle: dedupeSubtitle(title, rawSubtitle),
       duration: figure?.durationMs,
       cover: figure?.posterCid
         ? { cid: figure.posterCid, type: figure.posterMime ?? "image/jpeg" }
@@ -118,8 +126,8 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
   rows.sort((a, b) => (b.draft?.updatedAt ?? 0) - (a.draft?.updatedAt ?? 0));
   for (const item of materials) {
     const work = resolvedMaterialWorkKind(item);
-    const kind = work === "video" ? "video" : work === "audio" ? "podcast" : work;
-    if (kind !== "video" && kind !== "podcast" && kind !== "article" && kind !== "recap") continue;
+    const kind = work === "video" ? "video" : work;
+    if (kind !== "video" && kind !== "article" && kind !== "recap") continue;
     if ((kind === "article" || kind === "recap") && !isImportableArticleMaterial(item)) continue;
     const editions = item.article?.articles ?? item.deck?.articles ?? [];
     const languages = editions.length ? editions.map((a) => a.lang || "und") : ["und"];
@@ -134,14 +142,16 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
         ?.map((p) => p.name)
         .filter(Boolean)
         .join(", ");
+      const title = preview?.title?.trim() || item.title;
+      const rawSubtitle = [speakers, item.eventTitle].filter(Boolean).join(" · ");
       rows.push({
         id: "source:" + id,
         kind,
         lang,
         source: item,
         at: item.eventStart ?? item.at,
-        title: preview?.title?.trim() || item.title,
-        subtitle: [speakers, item.eventTitle].filter(Boolean).join(" · "),
+        title,
+        subtitle: dedupeSubtitle(title, rawSubtitle),
         excerpt: preview ? preview.lead || "" : item.excerpt,
         cover: image(item),
         duration: item.durationMs,

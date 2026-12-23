@@ -1355,7 +1355,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                 <span>{pushingXDraft ? t("Sending…") : copiedKey === "x-api-draft" ? t("Sent to X Drafts") : t("Send to X Drafts")}</span>
               </button>
             ) : null}
-            {!focused ? (
+            {!focused || showTools ? (
               <button
                 type="button"
                 className={`ps-ed-distribute ps-hide-mob${distributeOpen ? " on" : ""}`}

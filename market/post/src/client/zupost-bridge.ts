@@ -793,7 +793,7 @@ export function useZuPostExtension(): boolean {
   return present;
 }
 
-interface ZuPostExtensionChannel {
+export interface ZuPostExtensionChannel {
   readonly id: string;
   readonly channel: string;
   readonly handle: string;
@@ -973,7 +973,7 @@ export function useZuPostExtensionState(): ZuPostExtensionLiveState {
     };
     const pullIfWorkspace = (): void => {
       sync();
-      if (readWorkspaceMode() && typeof window.postMessage === "function") {
+      if ((readWorkspaceMode() || hasZuPostExtension()) && typeof window.postMessage === "function") {
         window.postMessage(
           {
             channel: BRIDGE_CHANNEL,
@@ -1005,6 +1005,18 @@ export function hasZuPostEditions(): boolean {
   return typeof document !== "undefined" && document.documentElement?.dataset.zupostEditions === "1";
 }
 
+interface ZuPostOpenChannelsPayload {
+  readonly channel: string;
+}
+
+interface ZuPostOpenChannelsMessage {
+  readonly channel: typeof BRIDGE_CHANNEL;
+  readonly direction: "from-city";
+  readonly type: "ZUPOST_OPEN_SIDEPANEL";
+  readonly openChannels: true;
+  readonly payload?: ZuPostOpenChannelsPayload;
+}
+
 export function openZuPostSidePanel(opts?: { readonly draftId?: string; readonly eventId?: string }): boolean {
   if (typeof window === "undefined" || typeof window.postMessage !== "function") return false;
   window.postMessage(
@@ -1017,6 +1029,20 @@ export function openZuPostSidePanel(opts?: { readonly draftId?: string; readonly
     },
     window.location.origin,
   );
+  return true;
+}
+
+export function openZuPostChannels(channel?: string): boolean {
+  if (typeof window === "undefined" || typeof window.postMessage !== "function") return false;
+  const cleanChannel = channel?.trim();
+  const message: ZuPostOpenChannelsMessage = {
+    channel: BRIDGE_CHANNEL,
+    direction: "from-city",
+    type: "ZUPOST_OPEN_SIDEPANEL",
+    openChannels: true,
+    ...(cleanChannel ? { payload: { channel: cleanChannel } } : {}),
+  };
+  window.postMessage(message, window.location.origin);
   return true;
 }
 

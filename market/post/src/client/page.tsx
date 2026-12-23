@@ -17,7 +17,6 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Sheet } from "@pol/ui-kit/sheet";
 import {
-  CalendarClock,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -46,17 +45,7 @@ import {
 } from "../article.ts";
 import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
 import { draftEntity, type EditionPlan, type EditionRequest, editionCandidates } from "../edition-lock.ts";
-import {
-  cityAccounts,
-  cityWaiting,
-  entityViews,
-  liveScope,
-  type PostScope,
-  scopeDrafts,
-  scopeNotes,
-  scopeReplies,
-  scopeTargets,
-} from "../entities.ts";
+import { cityAccounts, entityViews, liveScope, type PostScope, scopeDrafts, scopeNotes, scopeTargets } from "../entities.ts";
 import {
   type AccountOwner,
   type ArticleBlock,
@@ -86,9 +75,7 @@ import {
   type PostRelations,
   type PostSnapshot,
   type PublishedNote,
-  type PublishOutcome,
   type RecordManualPublishInput,
-  type ReplyEntry,
   resolvedMaterialWorkKind,
   type SetAccountGrantInput,
   type SocialAccount,
@@ -119,21 +106,21 @@ import { EditionSheet, languageName } from "./edition-sheet.tsx";
 import {
   hasZuPostEditions,
   openDraftInZuPost,
+  openZuPostChannels,
   openZuPostSidePanel,
   queueDraftsInZuPost,
   useZuPostExtension,
   useZuPostExtensionState,
 } from "./zupost-bridge.ts";
 import "./post.css";
+import { AccountsPage } from "./accounts-page.tsx";
 import { copyImageSourceToClipboard, copyRichClipboard, copyText, downloadTextFile } from "./cards.ts";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
 import { extractDeckAssetsForDraft, hydrateMaterialArticleBlocks } from "./deck-slides.ts";
 import { LinkEvent } from "./link-event.tsx";
 import { SourceLoupe } from "./loupe.tsx";
-import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf, recapRouteOf } from "./route.ts";
 import type { SignInReturn } from "./sign-in.ts";
-import { EntityMatrixModal, InboxModule, ScheduleModule, SentModule } from "./views.tsx";
 
 export interface PostNames {
   readonly of: (did: string) => string;
@@ -180,11 +167,6 @@ export interface PostFace {
     readonly wave?: string;
     readonly fromRef?: string;
   }) => Promise<MediaAttachment>;
-  readonly publishNow: (
-    draft: PostDraft,
-    cityHost: string,
-    resolveUrl?: (cid: string, mime: string) => string | undefined,
-  ) => Promise<PublishOutcome>;
   readonly scheduleAt: (
     draft: PostDraft,
     runAt: number,
@@ -214,9 +196,6 @@ export interface PostFace {
   }) => Promise<void>;
   readonly openExternal: (url: string) => void;
   readonly tSocial: (key: string, values?: Readonly<Record<string, string | number>>) => string;
-  readonly refreshReplies: (opts?: { readonly force?: boolean }) => Promise<void>;
-  readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
-  readonly markRepliesSeen: (uids: readonly string[]) => Promise<void>;
   readonly polishSegment: (text: string, mode: "polish" | "continue" | "article") => Promise<string>;
   readonly polishArticle?: (draftId: string) => Promise<void>;
   readonly copyLink: (path: string) => Promise<boolean>;
@@ -238,7 +217,7 @@ export interface PostFace {
   readonly openNewTab?: (url: string) => void;
 }
 
-export type StudioModule = Shelf | "write" | "edit" | "schedule" | "reply" | "sent";
+export type StudioModule = Shelf | "edit" | "accounts";
 export type ShelfPane = "sources" | "drafts";
 export type MobilePane = "sources" | "write" | "preview";
 export type ProofTab = "x" | "x-article" | "substack" | "ins" | "bsky" | "threads" | "farcaster" | "fb";
@@ -324,7 +303,6 @@ export interface PostUiState {
   shelfPane: ShelfPane;
   mobilePane: MobilePane;
   selectedId: string;
-  activeReplyUid: string;
   proofTab: ProofTab;
   scope: string;
   query: string;
@@ -339,7 +317,6 @@ const DEFAULT_POST_UI: PostUiState = {
   shelfPane: "sources",
   mobilePane: "write",
   selectedId: "",
-  activeReplyUid: "",
   proofTab: "x",
   scope: "",
   query: "",
@@ -354,7 +331,6 @@ export interface PostUiActions {
   setShelfPane(shelfPane: ShelfPane): void;
   setMobilePane(mobilePane: MobilePane): void;
   setSelectedId(selectedId: string): void;
-  setActiveReplyUid(activeReplyUid: string): void;
   setProofTab(proofTab: ProofTab): void;
   setScope(scope: string): void;
   setQuery(query: string): void;
@@ -381,9 +357,6 @@ export const postUiStore = () =>
       },
       setSelectedId(state, selectedId: string) {
         state.selectedId = selectedId;
-      },
-      setActiveReplyUid(state, activeReplyUid: string) {
-        state.activeReplyUid = activeReplyUid;
       },
       setProofTab(state, proofTab: ProofTab) {
         state.proofTab = proofTab;
@@ -425,7 +398,6 @@ function usePostUi(
       setShelfPane: (shelfPane) => setLocal((s) => ({ ...s, shelfPane })),
       setMobilePane: (mobilePane) => setLocal((s) => ({ ...s, mobilePane })),
       setSelectedId: (selectedId) => setLocal((s) => ({ ...s, selectedId })),
-      setActiveReplyUid: (activeReplyUid) => setLocal((s) => ({ ...s, activeReplyUid })),
       setProofTab: (proofTab) => setLocal((s) => ({ ...s, proofTab })),
       setScope: (scope) => setLocal((s) => ({ ...s, scope })),
       setQuery: (query) => setLocal((s) => ({ ...s, query })),
@@ -526,9 +498,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     attachFile,
     saveCroppedMedia,
     makeWaveCard,
-    publishNow,
     scheduleAt,
-    unscheduleDraft,
     setCredits,
     takeDownNote,
     clearSignIn,
@@ -541,9 +511,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     revokeAccountGrant,
     openExternal,
     tSocial,
-    refreshReplies,
-    sendReply,
-    markRepliesSeen,
     polishSegment,
     polishArticle,
     copyLink,
@@ -590,7 +557,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     shelfPane,
     mobilePane,
     selectedId,
-    activeReplyUid,
     proofTab: selectedProofTab,
     scope: rawScope,
     query,
@@ -603,20 +569,22 @@ export function PostPage(props: PostPageProps): ReactNode {
   const shelf = module === "content" || module === "calendar" || module === "history";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [originPage, setOriginPage] = useState<Shelf>("content");
+  const [accountsBack, setAccountsBack] = useState<"shelf" | "edit">("shelf");
   const [returnExternal, setReturnExternal] = useState(false);
   const [openNote, setOpenNote] = useState<{ key: string; by: string }>();
-  const [entityPopOpen, setEntityPopOpen] = useState(false);
-  const [installOpen, setInstallOpen] = useState(false);
+  const [confirmDeleteNoteKey, setConfirmDeleteNoteKey] = useState("");
+  const [editingNoteCredits, setEditingNoteCredits] = useState<{ key: string; value: CreatorCredits }>();
+  const [savingNoteCredits, setSavingNoteCredits] = useState(false);
+  const [noteCreditError, setNoteCreditError] = useState("");
   const openAccounts = () => {
-    if (hasZuPost) setMatrixOpen(true);
-    else setInstallOpen(true);
+    if (shelf) setOriginPage(module);
+    setAccountsBack(module === "edit" ? "edit" : "shelf");
+    uiActions.setModule("accounts");
   };
-  const [matrixOpen, setMatrixOpen] = useState(false);
   const [loupeItem, setLoupeItem] = useState<MaterialItem | null>(null);
   const [focusedIdx, setFocusedIdx] = useState(0);
   const [igSlideIdx, setIgSlideIdx] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [sentResults, setSentResults] = useState<PublishOutcome["results"] | undefined>(undefined);
   const [schedSheetOpen, setSchedSheetOpen] = useState(false);
   const [editionSheet, setEditionSheet] = useState<string>();
   const [schedInput, setSchedInput] = useState("");
@@ -662,7 +630,6 @@ export function PostPage(props: PostPageProps): ReactNode {
   };
 
   const allCityAccounts = useMemo(() => cityAccounts(snap.platforms), [snap.platforms]);
-  const allCityWaiting = useMemo(() => cityWaiting(snap.platforms, snap.drafts, snap.replies), [snap.drafts, snap.platforms, snap.replies]);
   const hasDelegatedAccounts = useMemo(() => snap.platforms.some((p) => p.accounts.some((a) => a.owner === "delegated")), [snap.platforms]);
   const canManageCity = isCoordinator || allCityAccounts.length > 0;
   const hasMultipleScopes = canManageCity || hasDelegatedAccounts;
@@ -675,19 +642,9 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const scopedDrafts = useMemo(() => scopeDrafts(scope, views, snap.platforms, snap.drafts), [scope, snap.drafts, snap.platforms, views]);
   const unscheduledDrafts = useMemo(() => scopedDrafts.filter((d) => d.scheduledAt === undefined), [scopedDrafts]);
-  const scheduledDrafts = useMemo(() => scopedDrafts.filter((d) => d.scheduledAt !== undefined), [scopedDrafts]);
-  const scopedReplies = useMemo(
-    () => scopeReplies(scope, views, snap.platforms, snap.replies),
-    [scope, snap.platforms, snap.replies, views],
-  );
   const scopedNotes = useMemo(() => scopeNotes(scope, views, snap.platforms, snap.posted), [scope, snap.platforms, snap.posted, views]);
 
-  const activeDraft: PostDraft | undefined = useMemo(
-    () =>
-      scopedDrafts.find((d) => d.id === selectedId) ??
-      (module === "edit" ? undefined : (unscheduledDrafts[0] ?? scopedDrafts[0] ?? snap.drafts[0])),
-    [module, scopedDrafts, selectedId, snap.drafts, unscheduledDrafts],
-  );
+  const activeDraft: PostDraft | undefined = useMemo(() => scopedDrafts.find((d) => d.id === selectedId), [scopedDrafts, selectedId]);
   const allMaterials = useMemo(() => [...archiveMaterials, ...privateMaterials], [archiveMaterials, privateMaterials]);
   const isRecap = useMemo(() => (activeDraft ? isRecapDraft(activeDraft, allMaterials) : false), [activeDraft, allMaterials]);
 
@@ -699,12 +656,6 @@ export function PostPage(props: PostPageProps): ReactNode {
   const hasZuPost = useZuPostExtension();
   const extensionState = useZuPostExtensionState();
   const hasBrowserChannels = hasZuPost && extensionState.channels.length > 0;
-  useEffect(() => {
-    if (hasZuPost && installOpen) {
-      setInstallOpen(false);
-      setMatrixOpen(true);
-    }
-  }, [hasZuPost, installOpen]);
   const selectionKey = JSON.stringify([snap.me, snap.cityDid, activeDraft?.id, scope]);
   const reviewInZuPost = () => {
     if (!activeDraft || !hasZuPost || audioDraft) return;
@@ -827,7 +778,8 @@ export function PostPage(props: PostPageProps): ReactNode {
       if (handledDraftParamRef.current === key || !snap.posted.some((n) => n.by === sentBy && n.key === sentKey)) return;
       handledDraftParamRef.current = key;
       uiActions.setScope("all");
-      uiActions.setModule("sent");
+      setOpenNote({ key: sentKey, by: sentBy });
+      uiActions.setModule("history");
       return;
     }
     const wanted = searchParams.get("draft")?.trim() || recapTarget;
@@ -841,7 +793,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       uiActions.setSelectedId(wanted);
       setOriginPage("content");
       setReturnExternal(backFrom !== "/");
-      uiActions.setModule(recapEdition(requested).edition ? "write" : "edit");
+      uiActions.setModule("edit");
     }
   }, [snap.drafts, snap.posted, uiActions, recapTarget, move, searchParams, sentBy, sentKey, backFrom]);
 
@@ -854,7 +806,8 @@ export function PostPage(props: PostPageProps): ReactNode {
       uiActions.setModule("edit");
     }
     if (signInNotice.openConnect) {
-      setMatrixOpen(true);
+      setAccountsBack(signInNotice.draftId ? "edit" : "shelf");
+      uiActions.setModule("accounts");
       void refreshConnections().catch(() => {});
     }
     const name = signInNotice.platform ? PLATFORM_NAMES[signInNotice.platform] : "";
@@ -865,7 +818,10 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     if (signInNotice.reason) {
       toast(signInLine(t, name, signInNotice.reason));
-      if (signInNotice.platform) setMatrixOpen(true);
+      if (signInNotice.platform) {
+        setAccountsBack("shelf");
+        uiActions.setModule("accounts");
+      }
     }
   }, [clearSignIn, refreshConnections, signInNotice, t, tSocial, toast, uiActions]);
 
@@ -873,16 +829,13 @@ export function PostPage(props: PostPageProps): ReactNode {
     const sub = (props.sub ?? "").trim();
     if (!sub || handledSubRef.current === sub) return;
     handledSubRef.current = sub;
-    if (sub === "write") {
-      uiActions.setModule("write");
+    if (sub === "accounts") {
+      setAccountsBack("shelf");
+      uiActions.setModule("accounts");
       return;
     }
-    if (sub === "plan" || sub === "schedule") {
-      uiActions.setModule("schedule");
-      return;
-    }
-    if (sub === "reply") {
-      uiActions.setModule("reply");
+    if (sub === "write" || sub === "plan" || sub === "schedule" || sub === "reply") {
+      uiActions.setModule("content");
       return;
     }
     const parsed = postRouteOf(sub);
@@ -960,14 +913,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     });
   }, [activeDraft, activeEntityAccounts, snap.platforms]);
 
-  useEffect(() => {
-    if (module !== "reply") return;
-    const active = scopedReplies.find((r) => r.uid === activeReplyUid) ?? scopedReplies[0];
-    if (active && active.seenAt === undefined) {
-      void markRepliesSeen([active.uid]).catch(() => {});
-    }
-  }, [activeReplyUid, markRepliesSeen, module, scopedReplies]);
-
   const activeEntityName = useMemo(() => {
     if (scope === "all" || (scope === "" && module === "edit" && hasMultipleScopes)) return t("All Accounts");
     if (scope === "city") return cityName;
@@ -976,8 +921,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     return snap.me ? names.of(snap.me) : t("Personal");
   }, [cityName, names, scope, snap.me, t, views, module, hasMultipleScopes]);
-
-  const brokenAccounts = useMemo(() => snap.platforms.flatMap((p) => p.accounts.filter((a) => a.broken)), [snap.platforms]);
 
   const eventChannels = useMemo(() => channels.filter((c) => c.kind === "event"), [channels]);
   const topicChannels = useMemo(() => channels.filter((c) => c.kind === "topic"), [channels]);
@@ -1524,51 +1467,6 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const resolveKnownMediaUrl = (cid: string, mime: string): string | undefined => mediaUrlsRef.current.get(`${cid}|${mime}`);
 
-  const handlePublish = async (targetDraft = activeDraft): Promise<void> => {
-    if (!targetDraft || busy || closed) return;
-    if (targetDraft.segments.some((s) => s.media.some((m) => m.mime.startsWith("audio/")))) {
-      toast(t("Draft Only"));
-      return;
-    }
-    if (targetDraft.targets.length === 0) {
-      if (activeEntityAccounts.length === 0) {
-        setMatrixOpen(true);
-      }
-      toast(t("Choose at least one destination."));
-      return;
-    }
-    if (targetDraft.format !== "article" && targetDraft.targets.some((tg) => tg.platform === "x")) {
-      const targetXTexts = buildXSegmentTexts(targetDraft.segments, targetDraft.xNumbered);
-      if (targetXTexts.some((tx) => measureXPost(tx).over)) {
-        toast(t("A post is over X’s character limit. Shorten it or split into a thread."));
-        return;
-      }
-    }
-    const targetVideoIssues = validateDraftVideo(
-      targetDraft,
-      targetDraft.targets.map((tg) => tg.platform),
-      t,
-    );
-    if (targetVideoIssues.length > 0) {
-      toast(targetVideoIssues[0]!.message);
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await publishNow(targetDraft, cityName, resolveKnownMediaUrl);
-      setSentResults(res.results);
-      if (res.errors.length === 0 && res.sentCount > 0) {
-        toast(t("Published to {n} destination(s).", { n: res.sentCount }));
-      } else if (res.errors[0]) {
-        toast(res.errors[0]);
-      }
-    } catch (err) {
-      toast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleScheduleAt = async (runAt: number): Promise<void> => {
     if (audioDraft) {
       toast(t("Draft Only"));
@@ -1581,7 +1479,6 @@ export function PostPage(props: PostPageProps): ReactNode {
       setSchedSheetOpen(false);
       if (res.errors.length === 0) {
         toast(t("Scheduled."));
-        uiActions.setModule("schedule");
       } else if (res.errors[0]) {
         toast(res.errors[0]);
       }
@@ -1681,7 +1578,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     const chosenTarget = selected.length === 1 ? selected[0] : undefined;
     const account = chosenTarget && accountOf(snap.platforms, chosenTarget);
     if (!chosenTarget?.account || !account || account.broken) {
-      setMatrixOpen(true);
+      openAccounts();
       toast(t("Choose one X account."));
       return;
     }
@@ -1764,8 +1661,8 @@ export function PostPage(props: PostPageProps): ReactNode {
         ...(acc?.owner ? { owner: acc.owner } : {}),
       });
       setManualReceiptUrl("");
-      toast(t("Recorded in Sent."));
-      uiActions.setModule("sent");
+      toast(t("Recorded in History."));
+      uiActions.setModule("history");
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err));
     }
@@ -1959,9 +1856,8 @@ export function PostPage(props: PostPageProps): ReactNode {
         from: [source.ref],
       };
     }
-    if (entry.kind === "video" || entry.kind === "podcast") {
-      if (!source.cid || !source.mime?.startsWith(entry.kind === "video" ? "video/" : "audio/"))
-        throw new Error(t("Couldn’t open this item."));
+    if (entry.kind === "video") {
+      if (!source.cid || !source.mime?.startsWith("video/")) throw new Error(t("Couldn’t open this item."));
       const media: MediaAttachment = {
         cid: source.cid,
         mime: source.mime,
@@ -2126,52 +2022,105 @@ export function PostPage(props: PostPageProps): ReactNode {
     return found?.handle ? `@${found.handle.replace(/^@/, "")}` : `@${activeEntityName.toLowerCase().replace(/\s+/g, "_")}`;
   }, [activeEntityAccounts, activeEntityName, proofTab, snap.platforms]);
 
-  const workspace = shelf ? null : (
+  const hasApiTarget = Boolean(
+    activeDraft &&
+      activeDraft.targets.some((tg) =>
+        activeEntityAccounts.some((a) => !a.broken && sameTarget(snap.platforms, tg, { ...a, account: a.id })),
+      ),
+  );
+  const canSchedule = Boolean(!closed && activeDraft && !audioDraft && !isRecap && !isArticle && hasApiTarget);
+  const selectedNote = openNote ? scopedNotes.find((n) => n.key === openNote.key && n.by === openNote.by) : undefined;
+  const connectedAccountCount =
+    snap.platforms.reduce((sum, pl) => sum + pl.accounts.length, 0) + extensionState.channels.filter((ch) => ch.source !== "city").length;
+
+  const workspace = shelf ? null : module === "accounts" ? (
+    <AccountsPage
+      backLabel={
+        accountsBack === "edit" && activeDraft
+          ? t("Back")
+          : originPage === "calendar"
+            ? t("Calendar")
+            : originPage === "history"
+              ? t("Publishing History")
+              : t("Content")
+      }
+      installed={hasZuPost}
+      extensionState={extensionState}
+      platforms={snap.platforms}
+      entityViews={views}
+      grants={grants}
+      scope={scope}
+      cityName={cityName}
+      canManageCity={canManageCity}
+      me={snap.me}
+      {...(snap.residents ? { residents: snap.residents } : {})}
+      {...(snap.holders ? { holders: snap.holders } : {})}
+      nameOf={(did) => names.of(did)}
+      t={t}
+      onBack={() => uiActions.setModule(accountsBack === "edit" && activeDraft ? "edit" : originPage)}
+      onSelectScope={(s) => uiActions.setScope(s)}
+      onOpenZuPost={() => {
+        void openZuPostSidePanel();
+      }}
+      onOpenZuPostChannels={(channel) => {
+        void openZuPostChannels(channel);
+      }}
+      onStartOAuth={async (pl, owner) => {
+        const res = await startPlatformAuth(pl, owner);
+        if (res.url) openExternal(res.url);
+      }}
+      onConnectPassword={connectPlatform}
+      onDisconnect={disconnectPlatform}
+      onToggleTeamShare={setAccountGrant}
+      onRevokeGrant={({ platform, owner, account }) => revokeAccountGrant({ platform, owner, id: account })}
+      onGoEmbassy={(to) => go(to)}
+    />
+  ) : (
     <>
-      {module === "edit" ? (
-        <div className="ps-writing-head">
-          <button
-            type="button"
-            className="ps-ghost-btn"
-            disabled={!!pending && pending.state !== "done"}
-            onClick={() => {
-              setUndoEntry(null);
-              setEditionSheet(undefined);
-              if (returnExternal && backFrom !== "/") {
-                setReturnExternal(false);
-                goBack();
-                return;
-              }
-              uiActions.setModule(originPage);
-            }}
-          >
-            <ChevronLeft size={17} />
-            {returnExternal && backFrom !== "/"
-              ? t("Back")
-              : originPage === "calendar"
-                ? t("Calendar")
-                : originPage === "history"
-                  ? t("Publishing History")
-                  : t("Content")}
+      <div className="ps-writing-head">
+        <button
+          type="button"
+          className="ps-ghost-btn"
+          disabled={!!pending && pending.state !== "done"}
+          onClick={() => {
+            setUndoEntry(null);
+            setEditionSheet(undefined);
+            if (returnExternal && backFrom !== "/") {
+              setReturnExternal(false);
+              goBack();
+              return;
+            }
+            uiActions.setModule(originPage);
+          }}
+        >
+          <ChevronLeft size={17} />
+          {returnExternal && backFrom !== "/"
+            ? t("Back")
+            : originPage === "calendar"
+              ? t("Calendar")
+              : originPage === "history"
+                ? t("Publishing History")
+                : t("Content")}
+        </button>
+        <span aria-live="polite" className={snap.me === null ? "ps-session-status" : undefined}>
+          {pending?.state === "pending"
+            ? t("Saving…")
+            : pending?.state === "failed"
+              ? t("Couldn’t save")
+              : snap.me === null
+                ? t("Temporary draft. Refreshing clears it.")
+                : pending
+                  ? t("Saved")
+                  : activeEntityName}
+        </span>
+        {pending?.state === "failed" ? (
+          <button className="ps-ghost-btn" type="button" onClick={() => commitDraft(pending.draft)}>
+            {t("Retry")}
           </button>
-          <span aria-live="polite" className={snap.me === null ? "ps-session-status" : undefined}>
-            {pending?.state === "pending"
-              ? t("Saving…")
-              : pending?.state === "failed"
-                ? t("Couldn’t save")
-                : snap.me === null
-                  ? t("Temporary draft. Refreshing clears it.")
-                  : pending
-                    ? t("Saved")
-                    : activeEntityName}
-          </span>
-          {pending?.state === "failed" ? (
-            <button className="ps-ghost-btn" type="button" onClick={() => commitDraft(pending.draft)}>
-              {t("Retry")}
-            </button>
-          ) : null}
-          {!closed ? (
-            <>
+        ) : null}
+        {!closed ? (
+          <>
+            {canSchedule ? (
               <button
                 type="button"
                 className="ps-ghost-btn"
@@ -2179,1407 +2128,860 @@ export function PostPage(props: PostPageProps): ReactNode {
                   setSchedInput(toLocalDatetimeValue((snap.now || Date.now()) + 3600000));
                   setSchedSheetOpen(true);
                 }}
-                disabled={
-                  !activeDraft ||
-                  audioDraft ||
-                  !hasZuPost ||
-                  !activeDraft.targets.length ||
-                  !draftEntity(snap, activeDraft.targets, scope.startsWith("entity:") ? scope : undefined) ||
-                  (!!pending && pending.state !== "done")
-                }
+                disabled={!!pending && pending.state !== "done"}
               >
-                {t("Schedule")}
+                {t("Schedule…")}
               </button>
-              <button
-                type="button"
-                className="ps-primary-cta"
-                disabled={
-                  !activeDraft ||
-                  audioDraft ||
-                  busy ||
-                  (!!pending && pending.state !== "done") ||
-                  (isArticle ? !draftHasArticleContent(activeDraft) : !activeDraft.segments.some((s) => s.text.trim() || s.media.length))
-                }
-                onClick={() => {
-                  const hasPolReview = isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken);
-                  if (!hasZuPost || (!hasPolReview && !hasBrowserChannels)) {
-                    openAccounts();
-                    return;
-                  }
-                  if (!hasPolReview && hasBrowserChannels && activeDraft) {
-                    queueDraftsInZuPost([activeDraft], snap.drafts, {
-                      autoQueue: true,
-                      ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
-                    });
-                    toast(t("Queued {n} in ZuPost.", { n: 1 }));
-                    return;
-                  }
-                  if (!isArticle && !activeDraft?.targets.length) {
-                    setArticleDistributeOpen(true);
-                    uiActions.setMobilePane("preview");
-                    return;
-                  }
-                  reviewInZuPost();
-                }}
-              >
-                {audioDraft
-                  ? t("Draft Only")
-                  : !hasZuPost
-                    ? t("Connect ZuPost")
-                    : (isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken)) || hasBrowserChannels
-                      ? t("Prepare Drafts")
-                      : t("Link Account")}
-              </button>
-            </>
-          ) : null}
-        </div>
-      ) : (
-        <div className="ps-topbar">
-          <div className="ps-topbar-left">
+            ) : null}
             <button
               type="button"
-              className="ps-ghost-btn ps-content-back"
-              aria-label={t("Content")}
+              className="ps-primary-cta"
+              disabled={
+                !activeDraft ||
+                audioDraft ||
+                busy ||
+                (!!pending && pending.state !== "done") ||
+                (isArticle ? !draftHasArticleContent(activeDraft) : !activeDraft.segments.some((s) => s.text.trim() || s.media.length))
+              }
               onClick={() => {
-                setOpenNote(undefined);
-                uiActions.setModule(originPage);
+                const hasPolReview = isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken);
+                if (!hasZuPost || (!hasPolReview && !hasBrowserChannels)) {
+                  openAccounts();
+                  return;
+                }
+                if (!hasPolReview && hasBrowserChannels && activeDraft) {
+                  queueDraftsInZuPost([activeDraft], snap.drafts, {
+                    autoQueue: true,
+                    ...(activeDraft.event ? { eventId: activeDraft.event } : {}),
+                  });
+                  toast(t("Queued {n} in ZuPost.", { n: 1 }));
+                  return;
+                }
+                if (!isArticle && !activeDraft?.targets.length) {
+                  setArticleDistributeOpen(true);
+                  uiActions.setMobilePane("preview");
+                  return;
+                }
+                reviewInZuPost();
               }}
             >
-              <ChevronLeft size={18} />
+              {audioDraft
+                ? t("Draft Only")
+                : !hasZuPost
+                  ? t("Connect ZuPost")
+                  : (isArticle ? reviewAccounts.length > 0 : activeEntityAccounts.some((a) => !a.broken)) || hasBrowserChannels
+                    ? t("Prepare Drafts")
+                    : t("Link Account")}
             </button>
-            <div className="ps-entity-wrap">
-              <button
-                type="button"
-                className="ps-entity-pill"
-                aria-expanded={entityPopOpen}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setEntityPopOpen(false);
-                }}
-                onClick={() => setEntityPopOpen((v) => !v)}
-              >
-                <span className="ps-entity-badge">{activeEntityName.slice(0, 1).toUpperCase()}</span>
-                <span>{activeEntityName}</span>
-                {activeEntityAccounts.length > 0 ? (
-                  <span className="ps-entity-handles">
-                    {activeEntityAccounts
-                      .slice(0, 2)
-                      .map((a) => `@${a.handle.replace(/^@/, "")}`)
-                      .join(" · ")}
-                  </span>
-                ) : null}
-                {activeEntityAccounts.some((a) => a.broken) ? <span className="ps-dot-alert" /> : null}
-                <ChevronDown size={13} aria-hidden="true" />
-              </button>
+          </>
+        ) : null}
+      </div>
 
-              {entityPopOpen ? (
-                <div className="ps-pop-panel">
-                  {hasMultipleScopes || views.length > 0 ? (
-                    <button
-                      type="button"
-                      className={`ps-pop-item${scope === "all" ? " on" : ""}`}
-                      onClick={() => {
-                        uiActions.setScope("all");
-                        setEntityPopOpen(false);
-                      }}
-                    >
-                      <div>
-                        <div>{t("All Accounts")}</div>
-                        <span className="ps-pop-sub">
-                          {snap.platforms
-                            .flatMap((p) => p.accounts)
-                            .map((a) => `@${a.handle.replace(/^@/, "")}`)
-                            .slice(0, 4)
-                            .join(" · ") || t("Personal & city accounts")}
-                        </span>
-                      </div>
-                    </button>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    className={`ps-pop-item${scope === "" || scope === "me" ? " on" : ""}`}
-                    onClick={() => {
-                      uiActions.setScope("me");
-                      setEntityPopOpen(false);
-                    }}
-                  >
-                    <div>
-                      <div>{snap.me ? names.of(snap.me) : t("Personal")}</div>
-                      <span className="ps-pop-sub">
-                        {snap.platforms
-                          .flatMap((p) => p.accounts.filter((a) => a.owner !== "city"))
-                          .map((a) => `@${a.handle.replace(/^@/, "")}`)
-                          .join(" · ") || t("No personal accounts yet")}
-                      </span>
-                    </div>
-                  </button>
-
-                  {canManageCity && !views.some((v) => v.entity.name.toLowerCase() === cityName.toLowerCase()) ? (
-                    <button
-                      type="button"
-                      className={`ps-pop-item${scope === "city" ? " on" : ""}`}
-                      onClick={() => {
-                        uiActions.setScope("city");
-                        const first = scopeDrafts("city", views, snap.platforms, snap.drafts)[0];
-                        if (first) {
-                          uiActions.setSelectedId(first.id);
-                        } else {
-                          void createDraft("", undefined, scopeTargets("city", views, snap.platforms)).then((id) =>
-                            uiActions.setSelectedId(id),
-                          );
-                        }
-                        setEntityPopOpen(false);
-                      }}
-                    >
-                      <div>
-                        <div>
-                          {cityName} · {t("City")}
-                        </div>
-                        <span className="ps-pop-sub">
-                          {allCityAccounts.map((a) => `@${a.handle.replace(/^@/, "")}`).join(" · ") || t("Connect city accounts")}
-                        </span>
-                      </div>
-                      {allCityWaiting > 0 ? <span className="ps-mod-count">{allCityWaiting}</span> : null}
-                      {allCityAccounts.some((a) => a.broken) ? <span className="ps-dot-alert" /> : null}
-                    </button>
-                  ) : null}
-
-                  {views.map((v) => (
-                    <button
-                      key={v.scope}
-                      type="button"
-                      className={`ps-pop-item${scope === v.scope ? " on" : ""}`}
-                      onClick={() => {
-                        uiActions.setScope(v.scope);
-                        const first = scopeDrafts(v.scope, views, snap.platforms, snap.drafts)[0];
-                        if (first) {
-                          uiActions.setSelectedId(first.id);
-                        } else {
-                          void createDraft("", undefined, scopeTargets(v.scope, views, snap.platforms)).then((id) =>
-                            uiActions.setSelectedId(id),
-                          );
-                        }
-                        setEntityPopOpen(false);
-                      }}
-                    >
-                      <div>
-                        <div>{v.entity.name}</div>
-                        <span className="ps-pop-sub">{v.accounts.map((a) => `@${a.handle.replace(/^@/, "")}`).join(" · ")}</span>
-                      </div>
-                      {v.broken ? <span className="ps-dot-alert" /> : null}
-                    </button>
-                  ))}
-
-                  <div className="ps-pop-sep" />
-                  <button
-                    type="button"
-                    className="ps-pop-item"
-                    onClick={() => {
-                      setEntityPopOpen(false);
-                      setMatrixOpen(true);
-                    }}
-                  >
-                    <span>{t("Manage Accounts…")}</span>
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          <nav className="ps-topbar-center ps-mod-nav" aria-label={t("Workspace")}>
-            <button type="button" className={`ps-nav-btn${module === "write" ? " on" : ""}`} onClick={() => uiActions.setModule("write")}>
-              {t("Studio")}
-            </button>
-            <button
-              type="button"
-              className={`ps-nav-btn${module === "schedule" ? " on" : ""}`}
-              onClick={() => uiActions.setModule("schedule")}
-            >
-              {t("Schedule")}
-              {scheduledDrafts.length > 0 ? <span className="ps-mod-count">{scheduledDrafts.length}</span> : null}
-            </button>
-            <button
-              type="button"
-              className={`ps-nav-btn${module === "reply" ? " on" : ""}`}
-              onClick={() => {
-                uiActions.setModule("reply");
-                void refreshReplies({ force: false }).catch(() => {});
-              }}
-            >
-              {t("Inbox")}
-            </button>
-            <button type="button" className={`ps-nav-btn${module === "sent" ? " on" : ""}`} onClick={() => uiActions.setModule("sent")}>
-              {t("Sent")}
-            </button>
-          </nav>
-
-          <div className="ps-topbar-right">
-            {closed ? (
-              <span style={{ fontSize: 12.5, color: "var(--ps-ink-2)" }}>{t("This city has closed. You can no longer publish.")}</span>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="ps-outline-btn"
-                  disabled={!activeDraft || busy}
-                  onClick={() => {
-                    setSchedInput(toLocalDatetimeValue((snap.now || Date.now()) + 3_600_000));
-                    setSchedSheetOpen(true);
-                  }}
-                >
-                  <CalendarClock size={13.5} aria-hidden="true" />
-                  <span>{t("Schedule…")}</span>
-                </button>
-                <button
-                  type="button"
-                  className="ps-primary-cta"
-                  disabled={!activeDraft || busy || !draftHasArticleContent(activeDraft)}
-                  onClick={() => void handlePublish()}
-                >
-                  {busy ? t("Sending…") : t("Publish")}
-                </button>
-              </>
-            )}
-          </div>
+      {isArticle && mobilePane === "write" ? null : (
+        <div className="ps-mob-subnav">
+          <button
+            type="button"
+            className={`ps-mob-subbtn${mobilePane === "sources" ? " on" : ""}`}
+            onClick={() => uiActions.setMobilePane("sources")}
+          >
+            {t("Sources")}
+          </button>
+          <button
+            type="button"
+            className={`ps-mob-subbtn${mobilePane === "write" ? " on" : ""}`}
+            onClick={() => uiActions.setMobilePane("write")}
+          >
+            {t("Studio")}
+          </button>
+          <button
+            type="button"
+            className={`ps-mob-subbtn${mobilePane === "preview" ? " on" : ""}`}
+            onClick={() => uiActions.setMobilePane("preview")}
+          >
+            {t("Proof")}
+          </button>
         </div>
       )}
 
-      {module !== "edit" && brokenAccounts.length > 0 ? (
-        <div className="ps-alert-strip">
-          <span>
-            {t("{platform} authorization expired for @{handle}.", {
-              platform: PLATFORM_NAMES[brokenAccounts[0]!.platform],
-              handle: brokenAccounts[0]!.handle.replace(/^@/, ""),
-            })}
-          </span>
-          <button type="button" className="ps-ghost-btn clay" onClick={() => setMatrixOpen(true)}>
-            {t("Reconnect")} →
-          </button>
-        </div>
-      ) : null}
+      <div
+        className={`ps-studio-layout${isArticle ? " is-article" : ""}${isArticle && articleSidebarOpen ? " has-side" : ""}${isArticle && articleDistributeOpen ? " has-dist" : ""}`}
+        data-mpane={mobilePane}
+      >
+        {isArticle ? (
+          articleSidebarOpen || mobilePane === "sources" ? (
+            <ArticleSideArchive
+              shelfPane={shelfPane}
+              sourceCat={sourceCat}
+              sourcePool={sourcePool}
+              query={query}
+              eventFilter={eventFilter}
+              topicFilter={topicFilter}
+              eventChannels={eventChannels}
+              topicChannels={topicChannels}
+              totalMaterialsCount={allMaterials.length}
+              allMaterials={allMaterials}
+              filteredMaterials={filteredMaterials}
+              unscheduledDrafts={unscheduledDrafts}
+              activeDraftId={activeDraft?.id ?? ""}
+              usedRefs={usedRefs}
+              tapeQuotes={tapeQuotes}
+              focusedItem={focusedRefItem}
+              autoCredit={autoCredit}
+              t={t}
+              useFile={useFile}
+              onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+              onCloseSidebar={() => {
+                setArticleSidebarOpen(false);
+                uiActions.setMobilePane("write");
+                setFocusedRefItem(null);
+              }}
+              onSetShelfPane={(p) => uiActions.setShelfPane(p)}
+              onSetQuery={(q) => uiActions.setQuery(q)}
+              onSetSourceCat={(c) => uiActions.setSourceCat(c)}
+              onSetSourcePool={(p) => uiActions.setSourcePool(p)}
+              onSetEventFilter={(ev) => uiActions.setEventFilter(ev)}
+              onSetTopicFilter={(tp) => uiActions.setTopicFilter(tp)}
+              onToggleAutoCredit={(next) => void updateMaterialPrefs({ autoCredit: next })}
+              onSelectDraft={(id) => uiActions.setSelectedId(id)}
+              onNewDraft={() => {
+                void createDraft("", undefined, scopeTargets(scope, views, snap.platforms)).then((id) => {
+                  uiActions.setSelectedId(id);
+                  uiActions.setShelfPane("drafts");
+                });
+              }}
+              onDeleteDraft={(id) => void deleteDraft(id)}
+              onTogglePinDraft={(id) => void togglePinDraft(id)}
+              onDuplicateDraft={(id) => void handleDuplicateDraft(id)}
+              onCopyDraftLink={(id) => void handleCopyDraftLink(id)}
+              onTriggerUpload={() => fileInputRef.current?.click()}
+              onFocusItem={setFocusedRefItem}
+              onOpenLoupe={(mat) => setLoupeItem(mat)}
+              onQuickInsertItem={(mat) => void handleQuickAddMaterial(mat)}
+              onBatchMergeItems={(items) => void handleBatchMergeMaterials(items)}
+              onBatchSplitItems={(items) => void handleBatchSplitMaterials(items)}
+              onInsertText={insertTextIntoDraft}
+              onInsertQuote={insertQuoteIntoDraft}
+              onInsertMedia={insertMediaIntoDraft}
+              onOpenCropMaterial={(mat) => {
+                const cid = mat.cid ?? mat.fileCid;
+                if (!cid) return;
+                setCropTarget({
+                  kind: "material",
+                  item: mat,
+                  request: {
+                    id: `mat-${mat.id}`,
+                    sourceCid: cid,
+                    sourceMime: mat.mime ?? mat.fileMime ?? "image/jpeg",
+                    currentCid: cid,
+                    currentMime: mat.mime ?? mat.fileMime ?? "image/jpeg",
+                    alt: mat.title,
+                    origin: mat.source === "private" ? "pod" : "archive",
+                    fromRef: mat.ref,
+                    fallbackPlatform: "x",
+                    hasGlobalCrop: false,
+                    hasPlatformCrop: () => false,
+                  },
+                });
+              }}
+              onMakeQuoteCard={async (q, mat) => {
+                const card = await makeWaveCard({
+                  quote: q.text,
+                  speaker: q.speaker,
+                  timeLabel: q.timeLabel,
+                  title: mat.title,
+                  footer: cityName,
+                  theme: activeDraft?.insTheme ?? "paper",
+                  ...(mat.tapeWave ? { wave: mat.tapeWave } : {}),
+                  fromRef: mat.ref,
+                });
+                insertMediaIntoDraft(card, q.text.slice(0, 60));
+                toast(t("Inserted watermark-free quote card."));
+              }}
+              onLoadQuotes={loadTapeQuotes}
+              {...(loadDeckChapters ? { onLoadDeckChapters: loadDeckChapters } : {})}
+              {...(readMaterialFile ? { onReadMaterialFile: readMaterialFile } : {})}
+              onSaveMedia={saveCroppedMedia}
+              onConvertDeck={handleConvertDeckFromLoupe}
+            />
+          ) : null
+        ) : (
+          <aside className="ps-left-shelf">
+            <div className="ps-shelf-top">
+              <div className="ps-shelf-head">
+                <div className="ps-shelf-seg" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={shelfPane === "sources"}
+                    className={`ps-seg-btn${shelfPane === "sources" ? " on" : ""}`}
+                    onClick={() => uiActions.setShelfPane("sources")}
+                  >
+                    {t("Sources")} ({archiveMaterials.length + privateMaterials.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={shelfPane === "drafts"}
+                    className={`ps-seg-btn${shelfPane === "drafts" ? " on" : ""}`}
+                    onClick={() => uiActions.setShelfPane("drafts")}
+                  >
+                    {t("Drafts")} ({unscheduledDrafts.length})
+                  </button>
+                </div>
 
-      {sentResults ? <SendResults results={sentResults} t={t} onClose={() => setSentResults(undefined)} /> : null}
-
-      {module === "write" || module === "edit" ? (
-        <>
-          {module === "edit" && isArticle && mobilePane === "write" ? null : (
-            <div className="ps-mob-subnav">
-              <button
-                type="button"
-                className={`ps-mob-subbtn${mobilePane === "sources" ? " on" : ""}`}
-                onClick={() => uiActions.setMobilePane("sources")}
-              >
-                {t("Sources")}
-              </button>
-              <button
-                type="button"
-                className={`ps-mob-subbtn${mobilePane === "write" ? " on" : ""}`}
-                onClick={() => uiActions.setMobilePane("write")}
-              >
-                {t("Studio")}
-              </button>
-              <button
-                type="button"
-                className={`ps-mob-subbtn${mobilePane === "preview" ? " on" : ""}`}
-                onClick={() => uiActions.setMobilePane("preview")}
-              >
-                {t("Proof")}
-              </button>
-            </div>
-          )}
-
-          <div
-            className={`ps-studio-layout${isArticle ? " is-article" : ""}${isArticle && articleSidebarOpen ? " has-side" : ""}${isArticle && articleDistributeOpen ? " has-dist" : ""}`}
-            data-mpane={mobilePane}
-          >
-            {isArticle ? (
-              articleSidebarOpen || mobilePane === "sources" ? (
-                <ArticleSideArchive
-                  shelfPane={shelfPane}
-                  sourceCat={sourceCat}
-                  sourcePool={sourcePool}
-                  query={query}
-                  eventFilter={eventFilter}
-                  topicFilter={topicFilter}
-                  eventChannels={eventChannels}
-                  topicChannels={topicChannels}
-                  totalMaterialsCount={allMaterials.length}
-                  allMaterials={allMaterials}
-                  filteredMaterials={filteredMaterials}
-                  unscheduledDrafts={unscheduledDrafts}
-                  activeDraftId={activeDraft?.id ?? ""}
-                  usedRefs={usedRefs}
-                  tapeQuotes={tapeQuotes}
-                  focusedItem={focusedRefItem}
-                  autoCredit={autoCredit}
-                  t={t}
-                  useFile={useFile}
-                  onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                  onCloseSidebar={() => {
-                    setArticleSidebarOpen(false);
-                    uiActions.setMobilePane("write");
-                    setFocusedRefItem(null);
-                  }}
-                  onSetShelfPane={(p) => uiActions.setShelfPane(p)}
-                  onSetQuery={(q) => uiActions.setQuery(q)}
-                  onSetSourceCat={(c) => uiActions.setSourceCat(c)}
-                  onSetSourcePool={(p) => uiActions.setSourcePool(p)}
-                  onSetEventFilter={(ev) => uiActions.setEventFilter(ev)}
-                  onSetTopicFilter={(tp) => uiActions.setTopicFilter(tp)}
-                  onToggleAutoCredit={(next) => void updateMaterialPrefs({ autoCredit: next })}
-                  onSelectDraft={(id) => uiActions.setSelectedId(id)}
-                  onNewDraft={() => {
+                <button
+                  type="button"
+                  className="ps-icon-btn"
+                  title={t("Upload")}
+                  aria-label={t("Upload")}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="ps-icon-btn"
+                  title={t("New Draft")}
+                  aria-label={t("New Draft")}
+                  onClick={() => {
                     void createDraft("", undefined, scopeTargets(scope, views, snap.platforms)).then((id) => {
                       uiActions.setSelectedId(id);
                       uiActions.setShelfPane("drafts");
                     });
                   }}
-                  onDeleteDraft={(id) => void deleteDraft(id)}
-                  onTogglePinDraft={(id) => void togglePinDraft(id)}
-                  onDuplicateDraft={(id) => void handleDuplicateDraft(id)}
-                  onCopyDraftLink={(id) => void handleCopyDraftLink(id)}
-                  onTriggerUpload={() => fileInputRef.current?.click()}
-                  onFocusItem={setFocusedRefItem}
-                  onOpenLoupe={(mat) => setLoupeItem(mat)}
-                  onQuickInsertItem={(mat) => void handleQuickAddMaterial(mat)}
-                  onBatchMergeItems={(items) => void handleBatchMergeMaterials(items)}
-                  onBatchSplitItems={(items) => void handleBatchSplitMaterials(items)}
-                  onInsertText={insertTextIntoDraft}
-                  onInsertQuote={insertQuoteIntoDraft}
-                  onInsertMedia={insertMediaIntoDraft}
-                  onOpenCropMaterial={(mat) => {
-                    const cid = mat.cid ?? mat.fileCid;
-                    if (!cid) return;
-                    setCropTarget({
-                      kind: "material",
-                      item: mat,
-                      request: {
-                        id: `mat-${mat.id}`,
-                        sourceCid: cid,
-                        sourceMime: mat.mime ?? mat.fileMime ?? "image/jpeg",
-                        currentCid: cid,
-                        currentMime: mat.mime ?? mat.fileMime ?? "image/jpeg",
-                        alt: mat.title,
-                        origin: mat.source === "private" ? "pod" : "archive",
-                        fromRef: mat.ref,
-                        fallbackPlatform: "x",
-                        hasGlobalCrop: false,
-                        hasPlatformCrop: () => false,
-                      },
-                    });
-                  }}
-                  onMakeQuoteCard={async (q, mat) => {
-                    const card = await makeWaveCard({
-                      quote: q.text,
-                      speaker: q.speaker,
-                      timeLabel: q.timeLabel,
-                      title: mat.title,
-                      footer: cityName,
-                      theme: activeDraft?.insTheme ?? "paper",
-                      ...(mat.tapeWave ? { wave: mat.tapeWave } : {}),
-                      fromRef: mat.ref,
-                    });
-                    insertMediaIntoDraft(card, q.text.slice(0, 60));
-                    toast(t("Inserted watermark-free quote card."));
-                  }}
-                  onLoadQuotes={loadTapeQuotes}
-                  {...(loadDeckChapters ? { onLoadDeckChapters: loadDeckChapters } : {})}
-                  {...(readMaterialFile ? { onReadMaterialFile: readMaterialFile } : {})}
-                  onSaveMedia={saveCroppedMedia}
-                  onConvertDeck={handleConvertDeckFromLoupe}
-                />
-              ) : null
-            ) : (
-              <aside className="ps-left-shelf">
-                <div className="ps-shelf-top">
-                  <div className="ps-shelf-head">
-                    <div className="ps-shelf-seg" role="tablist">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={shelfPane === "sources"}
-                        className={`ps-seg-btn${shelfPane === "sources" ? " on" : ""}`}
-                        onClick={() => uiActions.setShelfPane("sources")}
-                      >
-                        {t("Sources")} ({archiveMaterials.length + privateMaterials.length})
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={shelfPane === "drafts"}
-                        className={`ps-seg-btn${shelfPane === "drafts" ? " on" : ""}`}
-                        onClick={() => uiActions.setShelfPane("drafts")}
-                      >
-                        {t("Drafts")} ({unscheduledDrafts.length})
-                      </button>
-                    </div>
+                >
+                  <Plus size={15} aria-hidden="true" />
+                </button>
+              </div>
 
-                    <button
-                      type="button"
-                      className="ps-icon-btn"
-                      title={t("Upload")}
-                      aria-label={t("Upload")}
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <Upload size={14} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="ps-icon-btn"
-                      title={t("New Draft")}
-                      aria-label={t("New Draft")}
-                      onClick={() => {
-                        void createDraft("", undefined, scopeTargets(scope, views, snap.platforms)).then((id) => {
-                          uiActions.setSelectedId(id);
-                          uiActions.setShelfPane("drafts");
-                        });
-                      }}
-                    >
-                      <Plus size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  {shelfPane === "sources" ? (
-                    <>
-                      <div className="ps-search-bar">
-                        <div className="ps-search-row">
-                          <Search size={13.5} className="ps-search-ic" aria-hidden="true" />
-                          <input
-                            type="search"
-                            className="ps-search-input"
-                            value={query}
-                            onChange={(e) => uiActions.setQuery(e.target.value)}
-                            placeholder={t("Search replays, recaps, quotes…")}
-                          />
-                          {query ? (
-                            <button
-                              type="button"
-                              className="ps-search-clear"
-                              aria-label={t("Close")}
-                              onClick={() => uiActions.setQuery("")}
-                            >
-                              <X size={12.5} aria-hidden="true" />
-                            </button>
-                          ) : null}
-                        </div>
-
-                        <Popover>
-                          <PopoverTrigger asChild>
-                            <button
-                              type="button"
-                              className={`ps-filter-btn${sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? " on" : ""}`}
-                              aria-label={t("Filter")}
-                              title={t("Filter")}
-                            >
-                              <SlidersHorizontal size={13.5} aria-hidden="true" />
-                              {(sourcePool === "private" ? 1 : 0) + (eventFilter ? 1 : 0) + (topicFilter ? 1 : 0) > 0 ? (
-                                <span className="ps-filter-badge">
-                                  {(sourcePool === "private" ? 1 : 0) + (eventFilter ? 1 : 0) + (topicFilter ? 1 : 0)}
-                                </span>
-                              ) : null}
-                            </button>
-                          </PopoverTrigger>
-                          <PopoverContent className="ps-filter-pop" align="end">
-                            <div className="ps-filter-sec">
-                              <div className="ps-filter-lbl">{t("Source space")}</div>
-                              <button
-                                type="button"
-                                className={`ps-filter-opt${sourcePool === "archive" ? " on" : ""}`}
-                                onClick={() => uiActions.setSourcePool("archive")}
-                              >
-                                <span>{t("City Archive")}</span>
-                                {sourcePool === "archive" ? <Check size={13} aria-hidden="true" /> : null}
-                              </button>
-                              <button
-                                type="button"
-                                className={`ps-filter-opt${sourcePool === "private" ? " on" : ""}`}
-                                onClick={() => uiActions.setSourcePool("private")}
-                              >
-                                <span>{t("My Private")}</span>
-                                {sourcePool === "private" ? <Check size={13} aria-hidden="true" /> : null}
-                              </button>
-                            </div>
-
-                            {eventChannels.length > 0 ? (
-                              <div className="ps-filter-sec">
-                                <div className="ps-filter-lbl">{t("Events")}</div>
-                                <button
-                                  type="button"
-                                  className={`ps-filter-opt${eventFilter === "" ? " on" : ""}`}
-                                  onClick={() => uiActions.setEventFilter("")}
-                                >
-                                  <span>{t("All Events")}</span>
-                                  {eventFilter === "" ? <Check size={13} aria-hidden="true" /> : null}
-                                </button>
-                                {eventChannels.slice(0, 12).map((ev) => (
-                                  <button
-                                    key={ev.id}
-                                    type="button"
-                                    className={`ps-filter-opt${eventFilter === ev.id ? " on" : ""}`}
-                                    onClick={() => uiActions.setEventFilter(ev.id)}
-                                  >
-                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ev.title}</span>
-                                    {eventFilter === ev.id ? <Check size={13} aria-hidden="true" /> : null}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : null}
-
-                            {topicChannels.length > 0 ? (
-                              <div className="ps-filter-sec">
-                                <div className="ps-filter-lbl">{t("Collections")}</div>
-                                <button
-                                  type="button"
-                                  className={`ps-filter-opt${topicFilter === "" ? " on" : ""}`}
-                                  onClick={() => uiActions.setTopicFilter("")}
-                                >
-                                  <span>{t("All Collections")}</span>
-                                  {topicFilter === "" ? <Check size={13} aria-hidden="true" /> : null}
-                                </button>
-                                {topicChannels.slice(0, 12).map((tp) => (
-                                  <button
-                                    key={tp.id}
-                                    type="button"
-                                    className={`ps-filter-opt${topicFilter === tp.id ? " on" : ""}`}
-                                    onClick={() => uiActions.setTopicFilter(tp.id)}
-                                  >
-                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tp.title}</span>
-                                    {topicFilter === tp.id ? <Check size={13} aria-hidden="true" /> : null}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : null}
-
-                            <div className="ps-filter-sec">
-                              <div className="ps-filter-lbl">{t("Attribution")}</div>
-                              <button
-                                type="button"
-                                className={`ps-filter-opt${autoCredit ? " on" : ""}`}
-                                onClick={() => void updateMaterialPrefs({ autoCredit: !autoCredit })}
-                              >
-                                <span>{t("Credit author on Archive quotes")}</span>
-                                {autoCredit ? <Check size={13} aria-hidden="true" /> : null}
-                              </button>
-                            </div>
-
-                            {sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? (
-                              <button
-                                type="button"
-                                className="ps-ghost-btn"
-                                onClick={() => {
-                                  uiActions.setSourcePool("archive");
-                                  uiActions.setEventFilter("");
-                                  uiActions.setTopicFilter("");
-                                }}
-                              >
-                                {t("Reset")}
-                              </button>
-                            ) : null}
-                          </PopoverContent>
-                        </Popover>
-                      </div>
-
-                      {sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? (
-                        <div className="ps-active-filters">
-                          {sourcePool === "private" ? (
-                            <button type="button" className="ps-active-chip" onClick={() => uiActions.setSourcePool("archive")}>
-                              <span>{t("My Private")}</span>
-                              <X size={11} aria-hidden="true" />
-                            </button>
-                          ) : null}
-                          {eventFilter ? (
-                            <button type="button" className="ps-active-chip" onClick={() => uiActions.setEventFilter("")}>
-                              <span>{eventChannels.find((e) => e.id === eventFilter)?.title ?? t("Events")}</span>
-                              <X size={11} aria-hidden="true" />
-                            </button>
-                          ) : null}
-                          {topicFilter ? (
-                            <button type="button" className="ps-active-chip" onClick={() => uiActions.setTopicFilter("")}>
-                              <span>{topicChannels.find((c) => c.id === topicFilter)?.title ?? t("Collections")}</span>
-                              <X size={11} aria-hidden="true" />
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-
-                      <div className="ps-cat-pills">
-                        {(
-                          [
-                            ["all", t("All")],
-                            ["replay", t("Replays")],
-                            ["recap", t("Recaps")],
-                            ["article", t("Articles")],
-                            ["audio", t("Audio")],
-                            ["image", t("Photos")],
-                            ["video", t("Videos")],
-                            ["text", t("Text")],
-                          ] as const
-                        ).map(([cat, label]) => (
-                          <button
-                            key={cat}
-                            type="button"
-                            className={`ps-cat-pill ui-mp-chip${sourceCat === cat ? " on" : ""}`}
-                            onClick={() => uiActions.setSourceCat(cat)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          className={`ps-cat-pill ui-mp-chip${threadBatchMode ? " on" : ""}`}
-                          style={{ marginLeft: "auto" }}
-                          onClick={() => {
-                            setThreadBatchMode((v) => !v);
-                            setThreadSelectedIds([]);
-                          }}
-                        >
-                          {threadBatchMode ? t("Cancel") : t("Select")}
-                        </button>
-                      </div>
-                    </>
-                  ) : unscheduledDrafts.some((d) => d.pinned) ? (
-                    <div className="ps-cat-pills" style={{ marginTop: 8 }}>
-                      <button
-                        type="button"
-                        className={`ps-cat-pill ui-mp-chip${!threadPinnedOnly ? " on" : ""}`}
-                        onClick={() => setThreadPinnedOnly(false)}
-                      >
-                        {t("All")} ({unscheduledDrafts.length})
-                      </button>
-                      <button
-                        type="button"
-                        className={`ps-cat-pill ui-mp-chip${threadPinnedOnly ? " on" : ""}`}
-                        onClick={() => setThreadPinnedOnly(true)}
-                      >
-                        ★ {t("Pinned")} ({unscheduledDrafts.filter((d) => d.pinned).length})
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-
-                {shelfPane === "sources" && threadBatchMode && threadSelectedIds.length > 0 ? (
-                  <div className="ps-batch-bar">
-                    <span>{t("{n} selected", { n: threadSelectedIds.length })}</span>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button
-                        type="button"
-                        className="ps-mat-btn accent"
-                        onClick={() => {
-                          const picked = filteredMaterials.filter((m) => threadSelectedIds.includes(m.id));
-                          void handleBatchMergeMaterials(picked);
-                          setThreadSelectedIds([]);
-                          setThreadBatchMode(false);
-                        }}
-                      >
-                        {t("Merge")}
-                      </button>
-                      {!filteredMaterials.some(
-                        (m) => threadSelectedIds.includes(m.id) && (m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap"),
-                      ) ? (
-                        <button
-                          type="button"
-                          className="ps-mat-btn"
-                          onClick={() => {
-                            const picked = filteredMaterials.filter((m) => threadSelectedIds.includes(m.id));
-                            void handleBatchSplitMaterials(picked);
-                            setThreadSelectedIds([]);
-                            setThreadBatchMode(false);
-                          }}
-                        >
-                          {t("To Thread")}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="ps-shelf-scroll">
-                  {shelfPane === "sources" ? (
-                    filteredMaterials.length === 0 ? (
-                      <div style={{ padding: "20px 10px", fontSize: 13, color: "var(--ps-ink-2)" }}>{t("No matching materials.")}</div>
-                    ) : (
-                      filteredMaterials.map((item) => (
-                        <MaterialShelfCard
-                          key={item.id}
-                          item={item}
-                          used={usedRefs.has(item.ref)}
-                          batchMode={threadBatchMode}
-                          selected={threadSelectedIds.includes(item.id)}
-                          t={t}
-                          useFile={useFile}
-                          onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                          onOpenLoupe={() =>
-                            threadBatchMode
-                              ? setThreadSelectedIds((prev) =>
-                                  prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
-                                )
-                              : setLoupeItem(item)
-                          }
-                          onQuickAdd={() =>
-                            threadBatchMode
-                              ? setThreadSelectedIds((prev) =>
-                                  prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
-                                )
-                              : void handleQuickAddMaterial(item)
-                          }
-                        />
-                      ))
-                    )
-                  ) : (
-                    (threadPinnedOnly ? unscheduledDrafts.filter((d) => d.pinned) : unscheduledDrafts).map((d) => {
-                      const summary =
-                        d.format === "article"
-                          ? d.title || d.lead || t("Untitled Article")
-                          : d.segments[0]?.text.trim() || t("Untitled Draft");
-                      return (
-                        <div key={d.id} className="ps-draft-wrap" style={{ position: "relative" }}>
-                          <button
-                            type="button"
-                            className={`ps-draft-item${activeDraft?.id === d.id ? " on" : ""}`}
-                            onClick={() => uiActions.setSelectedId(d.id)}
-                          >
-                            <div className="ps-row-meta">
-                              <span className="ps-kind-tag">{draftBadgeLabel(d, t)}</span>
-                              {d.pinned ? <span>★</span> : null}
-                              {d.tag ? <span className="ps-tag-used">#{d.tag}</span> : null}
-                            </div>
-                            <div className="ps-row-title">{summary.slice(0, 80)}</div>
-                          </button>
-                          <div className="ps-draft-actions">
-                            <button
-                              type="button"
-                              className={`ps-icon-mini${d.pinned ? " on" : ""}`}
-                              title={d.pinned ? t("Unpin") : t("Pin")}
-                              aria-label={d.pinned ? t("Unpin") : t("Pin")}
-                              onClick={() => void togglePinDraft(d.id)}
-                            >
-                              <Star size={12} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="ps-icon-mini"
-                              title={t("Duplicate")}
-                              aria-label={t("Duplicate")}
-                              onClick={() => void handleDuplicateDraft(d.id)}
-                            >
-                              <Copy size={12} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="ps-icon-mini"
-                              title={t("Copy Link")}
-                              aria-label={t("Copy Link")}
-                              onClick={() => void handleCopyDraftLink(d.id)}
-                            >
-                              <Link2 size={12} aria-hidden="true" />
-                            </button>
-                            {unscheduledDrafts.length > 1 ? (
-                              <button
-                                type="button"
-                                className="ps-icon-mini danger"
-                                title={t("Delete")}
-                                aria-label={t("Delete")}
-                                onClick={() => void deleteDraft(d.id)}
-                              >
-                                <X size={12.5} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </aside>
-            )}
-
-            <main className={`ps-center-well${isArticle ? " is-article" : ""}`}>
-              {activeDraft ? (
+              {shelfPane === "sources" ? (
                 <>
-                  {(activeDraft.outcomes?.length ?? 0) > 0 ? (
-                    <div className="ps-recovery-card" style={{ marginBottom: 12 }}>
-                      <div>
-                        <strong>
-                          {activeDraft.outcomes?.some((o) => o.state === "partial")
-                            ? t("Interrupted thread ({sent}/{total} sent)", {
-                                sent: activeDraft.outcomes.find((o) => o.state === "partial")?.sent ?? 0,
-                                total: activeDraft.outcomes.find((o) => o.state === "partial")?.total ?? activeDraft.segments.length,
-                              })
-                            : t("Delivery paused")}
-                        </strong>
-                        <div style={{ fontSize: 12.5, marginTop: 2 }}>
-                          {(activeDraft.outcomes ?? [])
-                            .map((o) => `${PLATFORM_NAMES[o.platform]}${o.error ? `: ${o.error}` : ` (${o.state})`}`)
-                            .join(" · ")}
-                        </div>
-                      </div>
-                      {!closed && module !== "edit" ? (
-                        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                          {activeDraft.scheduledAt !== undefined && activeDraft.scheduledAt > (snap.now || Date.now()) ? (
-                            <button
-                              type="button"
-                              className="ps-ghost-btn clay"
-                              disabled={busy}
-                              onClick={() => void handleScheduleAt(activeDraft.scheduledAt!)}
-                            >
-                              {t("Submit Again")}
-                            </button>
-                          ) : null}
-                          <button type="button" className="ps-primary-cta" disabled={busy} onClick={() => void handlePublish(activeDraft)}>
-                            {t("Send Remaining")} →
-                          </button>
-                        </div>
+                  <div className="ps-search-bar">
+                    <div className="ps-search-row">
+                      <Search size={13.5} className="ps-search-ic" aria-hidden="true" />
+                      <input
+                        type="search"
+                        className="ps-search-input"
+                        value={query}
+                        onChange={(e) => uiActions.setQuery(e.target.value)}
+                        placeholder={t("Search replays, recaps, quotes…")}
+                      />
+                      {query ? (
+                        <button type="button" className="ps-search-clear" aria-label={t("Close")} onClick={() => uiActions.setQuery("")}>
+                          <X size={12.5} aria-hidden="true" />
+                        </button>
                       ) : null}
                     </div>
-                  ) : null}
 
-                  {revision && props.reviewRecap ? (
-                    <details className="ps-recap-changes" open>
-                      <summary>{t("Review overlapping edits")}</summary>
-                      {[activeDraft, revision.proposed].map((version, i) => (
-                        <section key={i === 0 ? "current" : "proposed"}>
-                          <strong>{i === 0 ? t("Your draft") : t("Suggested revision")}</strong>
-                          <h3>{version.title}</h3>
-                          <p>{version.lead}</p>
-                          {version.blocks?.map((b, n) =>
-                            JSON.stringify(b) === JSON.stringify((i === 0 ? revision.proposed : activeDraft).blocks?.[n]) ? null : (
-                              <p key={b.id}>{b.text ?? b.caption ?? b.media?.alt ?? b.media?.cid}</p>
-                            ),
-                          )}
-                        </section>
-                      ))}
-                      <div>
-                        {(["keep", "apply"] as const).map((choice) => (
-                          <button
-                            type="button"
-                            className="ps-meta-chip"
-                            key={choice}
-                            disabled={busy || closed}
-                            onClick={() =>
-                              void props
-                                .reviewRecap?.(revision.job, revision.base, choice)
-                                .catch(() => toast(t("The draft changed. Review it again.")))
-                            }
-                          >
-                            {choice === "keep" ? t("Keep My Draft") : t("Apply Revision")}
-                          </button>
-                        ))}
-                      </div>
-                    </details>
-                  ) : null}
-                  {module !== "edit" || !isArticle || detailsOpen ? (
-                    <>
-                      <div className="ps-draft-meta-bar">
-                        {editions ? (
-                          <span className="ps-linked-pill">
-                            {editions.map((draft) =>
-                              draft.id === activeDraft.id ? (
-                                <span key={draft.id} aria-current="true">
-                                  {editionName(draft)}
-                                </span>
-                              ) : (
-                                <button
-                                  key={draft.id}
-                                  type="button"
-                                  className="ps-link-inline"
-                                  onClick={() => uiActions.setSelectedId(draft.id)}
-                                >
-                                  {editionName(draft)}
-                                </button>
-                              ),
-                            )}
-                          </span>
-                        ) : null}
-                        {deck && activeDraft.transcriptSlides ? (
-                          <a className="ps-meta-chip" href={recapSlidesHref(deck)}>
-                            {(activeDraft.blocks?.filter((b) => b.kind === "image").length ?? 0) < activeDraft.transcriptSlides
-                              ? t("View all {count} slides", { count: activeDraft.transcriptSlides })
-                              : t("Open Slides")}
-                          </a>
-                        ) : null}
-                        {activeDraft.event ? (
-                          <span className="ps-linked-pill">
-                            <span>{eventChannels.find((e) => e.id === activeDraft.event)?.title || t("Event")}</span>
-                            <button
-                              type="button"
-                              className="ps-link-inline"
-                              disabled={closed || busy}
-                              onClick={() => {
-                                const { event: _, ...withoutEvent } = activeDraft;
-                                commitDraft(withoutEvent, t("Unlinked event"));
-                              }}
-                            >
-                              {t("Unlink")}
-                            </button>
-                          </span>
-                        ) : (
-                          <LinkEvent
-                            key={activeDraft.id}
-                            events={eventChannels}
-                            disabled={closed || busy}
-                            onPick={(event) => commitDraft({ ...activeDraft, event })}
-                            t={t}
-                          />
-                        )}
-
-                        {editingTagOpen ? (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              commitDraft({ ...activeDraft, tag: tagDraftInput.trim().slice(0, 40) });
-                              setEditingTagOpen(false);
-                            }}
-                            style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                          >
-                            <input
-                              type="text"
-                              className="ps-filter-select"
-                              style={{ height: 24, padding: "0 8px", fontSize: 12, width: 132 }}
-                              value={tagDraftInput}
-                              onChange={(e) => setTagDraftInput(e.target.value)}
-                              placeholder={t("Tag…")}
-                            />
-                            <button type="submit" className="ps-mat-btn">
-                              {t("Save")}
-                            </button>
-                            <button type="button" className="ps-mat-btn" onClick={() => setEditingTagOpen(false)}>
-                              ×
-                            </button>
-                          </form>
-                        ) : (
-                          <button
-                            type="button"
-                            className="ps-meta-chip"
-                            onClick={() => {
-                              setTagDraftInput(activeDraft.tag);
-                              setEditingTagOpen(true);
-                            }}
-                          >
-                            <Tag size={11.5} aria-hidden="true" />
-                            <span>{activeDraft.tag ? `#${activeDraft.tag}` : t("Add Tag")}</span>
-                          </button>
-                        )}
-
-                        <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <button
-                            type="button"
-                            className={`ps-meta-chip${activeDraft.pinned ? " on" : ""}`}
-                            onClick={() => void togglePinDraft(activeDraft.id)}
-                          >
-                            <Star size={11.5} aria-hidden="true" />
-                            <span>{activeDraft.pinned ? t("Pinned") : t("Pin")}</span>
-                          </button>
-                          <button type="button" className="ps-meta-chip" onClick={() => void handleDuplicateDraft(activeDraft.id)}>
-                            <Copy size={11.5} aria-hidden="true" />
-                            <span>{t("Duplicate")}</span>
-                          </button>
-                          <button type="button" className="ps-meta-chip" onClick={() => void handleCopyDraftLink(activeDraft.id)}>
-                            <Link2 size={11.5} aria-hidden="true" />
-                            <span>{t("Copy Link")}</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="ps-draft-credit-bar">
-                        <CreatorEditor
-                          key={activeDraft.id}
-                          value={creditsOf(activeDraft)}
-                          people={people}
-                          disabled={closed || busy}
-                          onChange={(credits) => {
-                            const { creator: _creator, creditText: _note, ...rest } = activeDraft;
-                            commitDraft({ ...rest, ...credits });
-                          }}
-                        />
-                      </div>
-                    </>
-                  ) : null}
-                  {isArticle ? (
-                    <>
-                      <SubstackArticleEditor
-                        key={recordingRef}
-                        {...(recordingRef ? { recordingRef } : {})}
-                        focused={module === "edit"}
-                        draftControls={
-                          <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
-                            <span>{activeDraft.creator?.map((c) => c.name).join(", ") || t("Details")}</span>
-                            <ChevronDown size={14} />
-                          </button>
-                        }
-                        editorRef={articleEditorRef}
-                        draft={activeDraft}
-                        now={snap.now || Date.now()}
-                        aiAvailable={snap.aiAvailable}
-                        polishing={polishingArticle}
-                        pushingXDraft={pushingXDraft}
-                        hasArticleContent={draftHasArticleContent(activeDraft)}
-                        sidebarOpen={articleSidebarOpen}
-                        distributeOpen={articleDistributeOpen}
-                        activeTargetsCount={activeDraft.targets.length}
-                        archiveMaterials={archiveMaterials}
-                        privateMaterials={privateMaterials}
-                        tapeQuotes={tapeQuotes}
-                        copiedKey={copiedKey}
-                        t={t}
-                        useFile={useFile}
-                        onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                        {...(isRecap ? {} : { onSwitchToThread: () => switchFormat("short") })}
-                        onToggleSidebar={() => {
-                          uiActions.setMobilePane("write");
-                          setArticleSidebarOpen((v) => !v);
-                        }}
-                        onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
-                        {...(module !== "edit" && hasZuPost && !articleDistributeOpen ? { onOpenInZuPost: reviewInZuPost } : {})}
-                        {...(module !== "edit" && pushXArticleDraft ? { onPushToXDrafts: () => void handlePushToXDrafts() } : {})}
-                        onOpenSourceInSidebar={(item) => setLoupeItem(item)}
-                        onChangeDraft={commitDraft}
-                        onPolishArticle={() => void handlePolishArticle()}
-                        onTriggerFileUpload={() => fileInputRef.current?.click()}
-                        onAttachFile={attachFile}
-                        onSaveMedia={saveCroppedMedia}
-                        onLoadQuotes={loadTapeQuotes}
-                        onToast={toast}
-                        {...(loadDeckChapters ? { onLoadDeckChapters: loadDeckChapters } : {})}
-                        {...(readMaterialFile ? { onReadMaterialFile: readMaterialFile } : {})}
-                        onCopyImage={(m, blockId, url) => void copyDraftMediaImage(m, `blk-img-${blockId}`, url)}
-                        onCropFigure={(blockId, m, cap) => {
-                          const src = sourceMediaOf(m);
-                          setCropTarget({
-                            kind: "block",
-                            blockId,
-                            attachment: m,
-                            request: {
-                              id: `blk-${blockId}`,
-                              sourceCid: src.cid,
-                              sourceMime: src.mime,
-                              currentCid: m.cid,
-                              currentMime: m.mime,
-                              ...(cap ? { alt: cap } : {}),
-                              fallbackPlatform: "x",
-                              hasGlobalCrop: Boolean(m.originalCid && m.originalCid !== m.cid),
-                              hasPlatformCrop: (pl) => Boolean(m.variants?.[pl]),
-                            },
-                          });
-                        }}
-                      />
-                      {videoIssues.map((iss) => (
-                        <div key={`${iss.platform}-${iss.code}-${iss.message}`} className="ps-video-notice">
-                          {PLATFORM_NAMES[iss.platform]}: {t(iss.message)}
-                        </div>
-                      ))}
-                    </>
-                  ) : (
-                    <div className="ps-paper-card">
-                      <div className="ps-composer-head">
-                        <div className="ps-mode-group" role="tablist">
-                          <button
-                            type="button"
-                            role="tab"
-                            aria-selected={!isArticle}
-                            className={`ps-mode-pill${!isArticle ? " on" : ""}`}
-                            onClick={() => switchFormat("short")}
-                          >
-                            {shortDraftKindLabel(activeDraft, t)}
-                          </button>
-                          <button
-                            type="button"
-                            role="tab"
-                            aria-selected={isArticle}
-                            className={`ps-mode-pill${isArticle ? " on" : ""}`}
-                            onClick={() => switchFormat("article")}
-                          >
-                            {t("Article")}
-                          </button>
-                        </div>
-
-                        <div className="ps-composer-tools">
-                          {activeEntityAccounts.map((acc) => {
-                            const candidate: DraftTarget = {
-                              platform: acc.platform,
-                              owner: acc.owner,
-                              ...(acc.holder ? { holder: acc.holder } : {}),
-                              account: acc.id,
-                            };
-                            const active = activeDraft.targets.some((tg) => sameTarget(snap.platforms, tg, candidate));
-                            return (
-                              <button
-                                key={`${acc.platform}-${acc.owner}-${acc.id}`}
-                                type="button"
-                                className={`ps-dest-pill${active ? " on" : ""}`}
-                                onClick={() => {
-                                  const nextTargets = active
-                                    ? activeDraft.targets.filter((tg) => !sameTarget(snap.platforms, tg, candidate))
-                                    : [...activeDraft.targets, candidate];
-                                  commitDraft({ ...activeDraft, targets: nextTargets });
-                                }}
-                              >
-                                {active ? <Check size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}
-                                <span>{PLATFORM_NAMES[acc.platform]}</span>
-                                <span>@{acc.handle.replace(/^@/, "")}</span>
-                                {acc.owner === "city" && scope === "all" ? <span className="ps-acct-role">{t("City")}</span> : null}
-                                {acc.owner === "delegated" ? <span className="ps-acct-role">{t("Delegated")}</span> : null}
-                                {acc.shared && acc.owner === "me" ? <span className="ps-acct-role">{t("Shared")}</span> : null}
-                              </button>
-                            );
-                          })}
-                          <button type="button" className="ps-dest-pill" onClick={() => setMatrixOpen(true)}>
-                            {activeEntityAccounts.length === 0 ? (
-                              <>
-                                <Plus size={12.5} aria-hidden="true" />
-                                <span>{t("Connect Account")}</span>
-                              </>
-                            ) : (
-                              <span>{t("Accounts…")}</span>
-                            )}
-                          </button>
-                          {elsewhereAccounts.length > 0 ? (
-                            <span className="ps-dest-pill" data-dest-elsewhere="true">
-                              <span>
-                                {t("Also to", {
-                                  $ctx: "Publish page sync target: this draft also has other entities or my own accounts selected",
-                                })}
-                              </span>
-                              <span>{elsewhereAccounts.map((a) => `@${a.handle.replace(/^@/, "")}`).join(" · ")}</span>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          className={`ps-filter-btn${sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? " on" : ""}`}
+                          aria-label={t("Filter")}
+                          title={t("Filter")}
+                        >
+                          <SlidersHorizontal size={13.5} aria-hidden="true" />
+                          {(sourcePool === "private" ? 1 : 0) + (eventFilter ? 1 : 0) + (topicFilter ? 1 : 0) > 0 ? (
+                            <span className="ps-filter-badge">
+                              {(sourcePool === "private" ? 1 : 0) + (eventFilter ? 1 : 0) + (topicFilter ? 1 : 0)}
                             </span>
                           ) : null}
-
-                          <button type="button" className="ps-ghost-btn" onClick={() => fileInputRef.current?.click()}>
-                            <ImagePlus size={14} aria-hidden="true" />
-                            <span>{t("Media")}</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {activeDraft.targets.some((tg) => tg.platform === "farcaster") || proofTab === "farcaster" ? (
-                        <div className="ps-fc-channel-bar">
-                          <span className="ps-fc-lbl">Farcaster /channel</span>
-                          {(["zuzalu", "dev", "design", "crypto", "ai"] as const).map((ch) => (
-                            <button
-                              key={ch}
-                              type="button"
-                              className={`ps-cat-pill${activeDraft.channel === ch ? " on" : ""}`}
-                              onClick={() => commitDraft({ ...activeDraft, channel: ch })}
-                            >
-                              /{ch}
-                            </button>
-                          ))}
-                          {customChannelOpen ? (
-                            <input
-                              type="text"
-                              className="ps-filter-select"
-                              style={{ height: 24, width: 110, padding: "0 8px", fontSize: 12 }}
-                              value={activeDraft.channel}
-                              onChange={(e) => commitDraft({ ...activeDraft, channel: e.target.value.replace(/^\/+/, "").trim() })}
-                              onBlur={() => setCustomChannelOpen(false)}
-                              placeholder="channel"
-                            />
-                          ) : (
-                            <button type="button" className="ps-cat-pill" onClick={() => setCustomChannelOpen(true)}>
-                              {!["zuzalu", "dev", "design", "crypto", "ai"].includes(activeDraft.channel) && activeDraft.channel
-                                ? `/${activeDraft.channel}`
-                                : t("Custom…")}
-                            </button>
-                          )}
-                        </div>
-                      ) : null}
-
-                      <div>
-                        {activeDraft.segments.map((seg, sIdx) => {
-                          const metrics = measureXPost(xSegmentTexts[sIdx] ?? seg.text);
-                          const hasThreads = activeDraft.targets.some((tg) => tg.platform === "threads") || proofTab === "threads";
-                          const hasBsky = activeDraft.targets.some((tg) => tg.platform === "bsky") || proofTab === "bsky";
-                          const hasFc = activeDraft.targets.some((tg) => tg.platform === "farcaster") || proofTab === "farcaster";
-                          const threadsM = measureThreadsPost(seg.text);
-                          const bskyM = measureBlueskyPost(seg.text);
-                          const fcM = measureFarcasterCast(seg.text);
-                          const anyOver = metrics.over || (hasThreads && threadsM.over) || (hasBsky && bskyM.over) || (hasFc && fcM.over);
-                          const leadFirstUrl = sIdx === 0 ? metrics.urls[0] : undefined;
-                          const isLast = sIdx === activeDraft.segments.length - 1;
-                          return (
-                            <div key={seg.id} className={`ps-thread-node${focusedIdx === sIdx ? " focused" : ""}${isLast ? " last" : ""}`}>
-                              <div className="ps-node-rail">
-                                <span className="ps-node-num">{sIdx + 1}</span>
-                                <span className="ps-node-stem" />
-                              </div>
-                              <div>
-                                <AutoTextarea
-                                  className="ps-node-textarea"
-                                  value={seg.text}
-                                  onFocus={() => setFocusedIdx(sIdx)}
-                                  onChange={(text) => {
-                                    const next = activeDraft.segments.map((x, i) => (i === sIdx ? { ...x, text } : x));
-                                    commitDraft({ ...activeDraft, segments: next });
-                                  }}
-                                  placeholder={sIdx === 0 ? t("Start writing or pick a source from the shelf…") : t("Continue thread…")}
-                                />
-
-                                {leadFirstUrl ? (
-                                  <div className="ps-reach-tip">
-                                    <span>{t("External link in post #1 reduces feed reach.")}</span>
-                                    <button
-                                      type="button"
-                                      className="ps-mat-btn"
-                                      onClick={() => {
-                                        const stripped = seg.text
-                                          .replace(leadFirstUrl, "")
-                                          .replace(/[ \t]{2,}/g, " ")
-                                          .trim();
-                                        const segs = activeDraft.segments.map((x, i) => (i === 0 ? { ...x, text: stripped } : x));
-                                        if (segs.length === 1) {
-                                          segs.push({
-                                            id: newKey((snap.now || Date.now()) + 2, "link"),
-                                            text: leadFirstUrl,
-                                            media: [],
-                                          });
-                                        } else {
-                                          const last = segs[segs.length - 1]!;
-                                          segs[segs.length - 1] = {
-                                            ...last,
-                                            text: last.text.includes(leadFirstUrl)
-                                              ? last.text
-                                              : [last.text.trim(), leadFirstUrl].filter(Boolean).join("\n\n"),
-                                          };
-                                        }
-                                        commitDraft({ ...activeDraft, segments: segs }, t("Moved link to end"));
-                                      }}
-                                    >
-                                      {t("Move Link to End")}
-                                    </button>
-                                  </div>
-                                ) : null}
-
-                                {seg.media.length > 0 ? (
-                                  <div className="ps-node-media-grid">
-                                    {keyedMedia(seg.media).map((entry) => (
-                                      <DraftAttachmentThumb
-                                        key={entry.key}
-                                        attachment={entry.media}
-                                        t={t}
-                                        useFile={useFile}
-                                        onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                                        onCrop={() => openCropForDraftMedia(sIdx, entry.mediaIdx, entry.media, "all")}
-                                        onRemove={() => {
-                                          const next = activeDraft.segments.map((x, i) =>
-                                            i === sIdx ? { ...x, media: x.media.filter((_, k) => k !== entry.mediaIdx) } : x,
-                                          );
-                                          commitDraft({ ...activeDraft, segments: next }, t("Removed attachment"));
-                                        }}
-                                      />
-                                    ))}
-                                  </div>
-                                ) : null}
-
-                                <div className="ps-node-footer">
-                                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                                    <span className={`ps-char-meter${metrics.over ? " over" : ""}`}>
-                                      {t("{weight}/280", { weight: metrics.weighted })}
-                                    </span>
-                                    {hasBsky && bskyM.over ? <span className="ps-char-meter over">Bluesky {bskyM.count}/300</span> : null}
-                                    {hasThreads && threadsM.over ? (
-                                      <span className="ps-char-meter over">Threads {threadsM.count}/500</span>
-                                    ) : null}
-                                    {hasFc && fcM.over ? <span className="ps-char-meter over">FC {fcM.bytes}/1024B</span> : null}
-                                  </div>
-                                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                    {anyOver ? (
-                                      <button
-                                        type="button"
-                                        className="ps-mat-btn"
-                                        onClick={() => {
-                                          const splitBudget = metrics.over ? 268 : hasBsky && bskyM.over ? 280 : 460;
-                                          const parts = splitIntoXThread(seg.text, splitBudget);
-                                          if (parts.length < 2) return;
-                                          const now = snap.now || Date.now();
-                                          const expanded: ThreadSegment[] = parts.map((p, pi) => ({
-                                            id: pi === 0 ? seg.id : newKey(now + pi + 1, "split"),
-                                            text: p,
-                                            media: pi === 0 ? seg.media : [],
-                                          }));
-                                          const next = [
-                                            ...activeDraft.segments.slice(0, sIdx),
-                                            ...expanded,
-                                            ...activeDraft.segments.slice(sIdx + 1),
-                                          ];
-                                          commitDraft({ ...activeDraft, segments: next }, t("Split post"));
-                                        }}
-                                      >
-                                        {t("Split")}
-                                      </button>
-                                    ) : null}
-                                    {snap.aiAvailable && seg.text.trim() ? (
-                                      <button
-                                        type="button"
-                                        className="ps-mat-btn"
-                                        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                                        onClick={() => {
-                                          void polishSegment(seg.text, "polish")
-                                            .then((polished) => {
-                                              const next = activeDraft.segments.map((x, i) => (i === sIdx ? { ...x, text: polished } : x));
-                                              commitDraft({ ...activeDraft, segments: next }, t("Refined post"));
-                                            })
-                                            .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err)));
-                                        }}
-                                      >
-                                        <Sparkles size={11.5} aria-hidden="true" />
-                                        <span>{t("Refine")}</span>
-                                      </button>
-                                    ) : null}
-                                    {activeDraft.segments.length > 1 ? (
-                                      <button
-                                        type="button"
-                                        className="ps-mat-btn"
-                                        aria-label={t("Delete")}
-                                        onClick={() => {
-                                          const next = activeDraft.segments.filter((_, i) => i !== sIdx);
-                                          commitDraft({ ...activeDraft, segments: next }, t("Removed post"));
-                                        }}
-                                      >
-                                        <Trash2 size={12} aria-hidden="true" />
-                                      </button>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent className="ps-filter-pop" align="end">
+                        <div className="ps-filter-sec">
+                          <div className="ps-filter-lbl">{t("Source space")}</div>
                           <button
                             type="button"
-                            className="ps-ghost-btn accent"
-                            onClick={() => {
-                              const next: ThreadSegment[] = [
-                                ...activeDraft.segments,
-                                { id: newKey((snap.now || Date.now()) + activeDraft.segments.length + 1, "seg"), text: "", media: [] },
-                              ];
-                              commitDraft({ ...activeDraft, segments: next });
-                              setFocusedIdx(next.length - 1);
-                            }}
+                            className={`ps-filter-opt${sourcePool === "archive" ? " on" : ""}`}
+                            onClick={() => uiActions.setSourcePool("archive")}
                           >
-                            <Plus size={14} aria-hidden="true" />
-                            <span>{t("Add Post")}</span>
+                            <span>{t("City Archive")}</span>
+                            {sourcePool === "archive" ? <Check size={13} aria-hidden="true" /> : null}
+                          </button>
+                          <button
+                            type="button"
+                            className={`ps-filter-opt${sourcePool === "private" ? " on" : ""}`}
+                            onClick={() => uiActions.setSourcePool("private")}
+                          >
+                            <span>{t("My Private")}</span>
+                            {sourcePool === "private" ? <Check size={13} aria-hidden="true" /> : null}
                           </button>
                         </div>
-                      </div>
 
-                      {videoIssues.map((iss) => (
-                        <div key={`${iss.platform}-${iss.code}-${iss.message}`} className="ps-video-notice">
-                          {PLATFORM_NAMES[iss.platform]}: {t(iss.message)}
+                        {eventChannels.length > 0 ? (
+                          <div className="ps-filter-sec">
+                            <div className="ps-filter-lbl">{t("Events")}</div>
+                            <button
+                              type="button"
+                              className={`ps-filter-opt${eventFilter === "" ? " on" : ""}`}
+                              onClick={() => uiActions.setEventFilter("")}
+                            >
+                              <span>{t("All Events")}</span>
+                              {eventFilter === "" ? <Check size={13} aria-hidden="true" /> : null}
+                            </button>
+                            {eventChannels.slice(0, 12).map((ev) => (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                className={`ps-filter-opt${eventFilter === ev.id ? " on" : ""}`}
+                                onClick={() => uiActions.setEventFilter(ev.id)}
+                              >
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ev.title}</span>
+                                {eventFilter === ev.id ? <Check size={13} aria-hidden="true" /> : null}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {topicChannels.length > 0 ? (
+                          <div className="ps-filter-sec">
+                            <div className="ps-filter-lbl">{t("Collections")}</div>
+                            <button
+                              type="button"
+                              className={`ps-filter-opt${topicFilter === "" ? " on" : ""}`}
+                              onClick={() => uiActions.setTopicFilter("")}
+                            >
+                              <span>{t("All Collections")}</span>
+                              {topicFilter === "" ? <Check size={13} aria-hidden="true" /> : null}
+                            </button>
+                            {topicChannels.slice(0, 12).map((tp) => (
+                              <button
+                                key={tp.id}
+                                type="button"
+                                className={`ps-filter-opt${topicFilter === tp.id ? " on" : ""}`}
+                                onClick={() => uiActions.setTopicFilter(tp.id)}
+                              >
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tp.title}</span>
+                                {topicFilter === tp.id ? <Check size={13} aria-hidden="true" /> : null}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        <div className="ps-filter-sec">
+                          <div className="ps-filter-lbl">{t("Attribution")}</div>
+                          <button
+                            type="button"
+                            className={`ps-filter-opt${autoCredit ? " on" : ""}`}
+                            onClick={() => void updateMaterialPrefs({ autoCredit: !autoCredit })}
+                          >
+                            <span>{t("Credit author on Archive quotes")}</span>
+                            {autoCredit ? <Check size={13} aria-hidden="true" /> : null}
+                          </button>
                         </div>
-                      ))}
+
+                        {sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? (
+                          <button
+                            type="button"
+                            className="ps-ghost-btn"
+                            onClick={() => {
+                              uiActions.setSourcePool("archive");
+                              uiActions.setEventFilter("");
+                              uiActions.setTopicFilter("");
+                            }}
+                          >
+                            {t("Reset")}
+                          </button>
+                        ) : null}
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+
+                  {sourcePool === "private" || eventFilter !== "" || topicFilter !== "" ? (
+                    <div className="ps-active-filters">
+                      {sourcePool === "private" ? (
+                        <button type="button" className="ps-active-chip" onClick={() => uiActions.setSourcePool("archive")}>
+                          <span>{t("My Private")}</span>
+                          <X size={11} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                      {eventFilter ? (
+                        <button type="button" className="ps-active-chip" onClick={() => uiActions.setEventFilter("")}>
+                          <span>{eventChannels.find((e) => e.id === eventFilter)?.title ?? t("Events")}</span>
+                          <X size={11} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                      {topicFilter ? (
+                        <button type="button" className="ps-active-chip" onClick={() => uiActions.setTopicFilter("")}>
+                          <span>{topicChannels.find((c) => c.id === topicFilter)?.title ?? t("Collections")}</span>
+                          <X size={11} aria-hidden="true" />
+                        </button>
+                      ) : null}
                     </div>
-                  )}
+                  ) : null}
+
+                  <div className="ps-cat-pills">
+                    {(
+                      [
+                        ["all", t("All")],
+                        ["replay", t("Replays")],
+                        ["recap", t("Recaps")],
+                        ["article", t("Articles")],
+                        ["audio", t("Audio")],
+                        ["image", t("Photos")],
+                        ["video", t("Videos")],
+                        ["text", t("Text")],
+                      ] as const
+                    ).map(([cat, label]) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`ps-cat-pill ui-mp-chip${sourceCat === cat ? " on" : ""}`}
+                        onClick={() => uiActions.setSourceCat(cat)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={`ps-cat-pill ui-mp-chip${threadBatchMode ? " on" : ""}`}
+                      style={{ marginLeft: "auto" }}
+                      onClick={() => {
+                        setThreadBatchMode((v) => !v);
+                        setThreadSelectedIds([]);
+                      }}
+                    >
+                      {threadBatchMode ? t("Cancel") : t("Select")}
+                    </button>
+                  </div>
+                </>
+              ) : unscheduledDrafts.some((d) => d.pinned) ? (
+                <div className="ps-cat-pills" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className={`ps-cat-pill ui-mp-chip${!threadPinnedOnly ? " on" : ""}`}
+                    onClick={() => setThreadPinnedOnly(false)}
+                  >
+                    {t("All")} ({unscheduledDrafts.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`ps-cat-pill ui-mp-chip${threadPinnedOnly ? " on" : ""}`}
+                    onClick={() => setThreadPinnedOnly(true)}
+                  >
+                    ★ {t("Pinned")} ({unscheduledDrafts.filter((d) => d.pinned).length})
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            {shelfPane === "sources" && threadBatchMode && threadSelectedIds.length > 0 ? (
+              <div className="ps-batch-bar">
+                <span>{t("{n} selected", { n: threadSelectedIds.length })}</span>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="ps-mat-btn accent"
+                    onClick={() => {
+                      const picked = filteredMaterials.filter((m) => threadSelectedIds.includes(m.id));
+                      void handleBatchMergeMaterials(picked);
+                      setThreadSelectedIds([]);
+                      setThreadBatchMode(false);
+                    }}
+                  >
+                    {t("Merge")}
+                  </button>
+                  {!filteredMaterials.some(
+                    (m) => threadSelectedIds.includes(m.id) && (m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap"),
+                  ) ? (
+                    <button
+                      type="button"
+                      className="ps-mat-btn"
+                      onClick={() => {
+                        const picked = filteredMaterials.filter((m) => threadSelectedIds.includes(m.id));
+                        void handleBatchSplitMaterials(picked);
+                        setThreadSelectedIds([]);
+                        setThreadBatchMode(false);
+                      }}
+                    >
+                      {t("To Thread")}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="ps-shelf-scroll">
+              {shelfPane === "sources" ? (
+                filteredMaterials.length === 0 ? (
+                  <div style={{ padding: "20px 10px", fontSize: 13, color: "var(--ps-ink-2)" }}>{t("No matching materials.")}</div>
+                ) : (
+                  filteredMaterials.map((item) => (
+                    <MaterialShelfCard
+                      key={item.id}
+                      item={item}
+                      used={usedRefs.has(item.ref)}
+                      batchMode={threadBatchMode}
+                      selected={threadSelectedIds.includes(item.id)}
+                      t={t}
+                      useFile={useFile}
+                      onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                      onOpenLoupe={() =>
+                        threadBatchMode
+                          ? setThreadSelectedIds((prev) =>
+                              prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
+                            )
+                          : setLoupeItem(item)
+                      }
+                      onQuickAdd={() =>
+                        threadBatchMode
+                          ? setThreadSelectedIds((prev) =>
+                              prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
+                            )
+                          : void handleQuickAddMaterial(item)
+                      }
+                    />
+                  ))
+                )
+              ) : (
+                (threadPinnedOnly ? unscheduledDrafts.filter((d) => d.pinned) : unscheduledDrafts).map((d) => {
+                  const summary =
+                    d.format === "article" ? d.title || d.lead || t("Untitled Article") : d.segments[0]?.text.trim() || t("Untitled Draft");
+                  return (
+                    <div key={d.id} className="ps-draft-wrap" style={{ position: "relative" }}>
+                      <button
+                        type="button"
+                        className={`ps-draft-item${activeDraft?.id === d.id ? " on" : ""}`}
+                        onClick={() => uiActions.setSelectedId(d.id)}
+                      >
+                        <div className="ps-row-meta">
+                          <span className="ps-kind-tag">{draftBadgeLabel(d, t)}</span>
+                          {d.pinned ? <span>★</span> : null}
+                          {d.tag ? <span className="ps-tag-used">#{d.tag}</span> : null}
+                        </div>
+                        <div className="ps-row-title">{summary.slice(0, 80)}</div>
+                      </button>
+                      <div className="ps-draft-actions">
+                        <button
+                          type="button"
+                          className={`ps-icon-mini${d.pinned ? " on" : ""}`}
+                          title={d.pinned ? t("Unpin") : t("Pin")}
+                          aria-label={d.pinned ? t("Unpin") : t("Pin")}
+                          onClick={() => void togglePinDraft(d.id)}
+                        >
+                          <Star size={12} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-icon-mini"
+                          title={t("Duplicate")}
+                          aria-label={t("Duplicate")}
+                          onClick={() => void handleDuplicateDraft(d.id)}
+                        >
+                          <Copy size={12} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-icon-mini"
+                          title={t("Copy Link")}
+                          aria-label={t("Copy Link")}
+                          onClick={() => void handleCopyDraftLink(d.id)}
+                        >
+                          <Link2 size={12} aria-hidden="true" />
+                        </button>
+                        {unscheduledDrafts.length > 1 ? (
+                          <button
+                            type="button"
+                            className="ps-icon-mini danger"
+                            title={t("Delete")}
+                            aria-label={t("Delete")}
+                            onClick={() => void deleteDraft(d.id)}
+                          >
+                            <X size={12.5} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        )}
+
+        <main className={`ps-center-well${isArticle ? " is-article" : ""}`}>
+          {activeDraft ? (
+            <>
+              {(activeDraft.outcomes?.length ?? 0) > 0 ? (
+                <div className="ps-recovery-card" style={{ marginBottom: 12 }}>
+                  <div>
+                    <strong>
+                      {activeDraft.outcomes?.some((o) => o.state === "partial")
+                        ? t("Interrupted thread ({sent}/{total} sent)", {
+                            sent: activeDraft.outcomes.find((o) => o.state === "partial")?.sent ?? 0,
+                            total: activeDraft.outcomes.find((o) => o.state === "partial")?.total ?? activeDraft.segments.length,
+                          })
+                        : t("Delivery paused")}
+                    </strong>
+                    <div style={{ fontSize: 12.5, marginTop: 2 }}>
+                      {(activeDraft.outcomes ?? [])
+                        .map((o) => `${PLATFORM_NAMES[o.platform]}${o.error ? `: ${o.error}` : ` (${o.state})`}`)
+                        .join(" · ")}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {revision && props.reviewRecap ? (
+                <details className="ps-recap-changes" open>
+                  <summary>{t("Review overlapping edits")}</summary>
+                  {[activeDraft, revision.proposed].map((version, i) => (
+                    <section key={i === 0 ? "current" : "proposed"}>
+                      <strong>{i === 0 ? t("Your draft") : t("Suggested revision")}</strong>
+                      <h3>{version.title}</h3>
+                      <p>{version.lead}</p>
+                      {version.blocks?.map((b, n) =>
+                        JSON.stringify(b) === JSON.stringify((i === 0 ? revision.proposed : activeDraft).blocks?.[n]) ? null : (
+                          <p key={b.id}>{b.text ?? b.caption ?? b.media?.alt ?? b.media?.cid}</p>
+                        ),
+                      )}
+                    </section>
+                  ))}
+                  <div>
+                    {(["keep", "apply"] as const).map((choice) => (
+                      <button
+                        type="button"
+                        className="ps-meta-chip"
+                        key={choice}
+                        disabled={busy || closed}
+                        onClick={() =>
+                          void props
+                            .reviewRecap?.(revision.job, revision.base, choice)
+                            .catch(() => toast(t("The draft changed. Review it again.")))
+                        }
+                      >
+                        {choice === "keep" ? t("Keep My Draft") : t("Apply Revision")}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
+              {editions || (deck && activeDraft.transcriptSlides) ? (
+                <div className="ps-draft-meta-bar">
+                  {editions ? (
+                    <span className="ps-linked-pill">
+                      {editions.map((draft) =>
+                        draft.id === activeDraft.id ? (
+                          <span key={draft.id} aria-current="true">
+                            {editionName(draft)}
+                          </span>
+                        ) : (
+                          <button key={draft.id} type="button" className="ps-link-inline" onClick={() => uiActions.setSelectedId(draft.id)}>
+                            {editionName(draft)}
+                          </button>
+                        ),
+                      )}
+                    </span>
+                  ) : null}
+                  {deck && activeDraft.transcriptSlides ? (
+                    <a className="ps-meta-chip" href={recapSlidesHref(deck)}>
+                      {(activeDraft.blocks?.filter((b) => b.kind === "image").length ?? 0) < activeDraft.transcriptSlides
+                        ? t("View all {count} slides", { count: activeDraft.transcriptSlides })
+                        : t("Open Slides")}
+                    </a>
+                  ) : null}
+                </div>
+              ) : null}
+              {!isArticle || detailsOpen ? (
+                <>
+                  <div className="ps-draft-meta-bar">
+                    {activeDraft.event ? (
+                      <span className="ps-linked-pill">
+                        <span>{eventChannels.find((e) => e.id === activeDraft.event)?.title || t("Event")}</span>
+                        <button
+                          type="button"
+                          className="ps-link-inline"
+                          disabled={closed || busy}
+                          onClick={() => {
+                            const { event: _, ...withoutEvent } = activeDraft;
+                            commitDraft(withoutEvent, t("Unlinked event"));
+                          }}
+                        >
+                          {t("Unlink")}
+                        </button>
+                      </span>
+                    ) : (
+                      <LinkEvent
+                        key={activeDraft.id}
+                        events={eventChannels}
+                        disabled={closed || busy}
+                        onPick={(event) => commitDraft({ ...activeDraft, event })}
+                        t={t}
+                      />
+                    )}
+
+                    {editingTagOpen ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          commitDraft({ ...activeDraft, tag: tagDraftInput.trim().slice(0, 40) });
+                          setEditingTagOpen(false);
+                        }}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                      >
+                        <input
+                          type="text"
+                          className="ps-filter-select"
+                          style={{ height: 24, padding: "0 8px", fontSize: 12, width: 132 }}
+                          value={tagDraftInput}
+                          onChange={(e) => setTagDraftInput(e.target.value)}
+                          placeholder={t("Tag…")}
+                        />
+                        <button type="submit" className="ps-mat-btn">
+                          {t("Save")}
+                        </button>
+                        <button type="button" className="ps-mat-btn" onClick={() => setEditingTagOpen(false)}>
+                          ×
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ps-meta-chip"
+                        onClick={() => {
+                          setTagDraftInput(activeDraft.tag);
+                          setEditingTagOpen(true);
+                        }}
+                      >
+                        <Tag size={11.5} aria-hidden="true" />
+                        <span>{activeDraft.tag ? `#${activeDraft.tag}` : t("Add Tag")}</span>
+                      </button>
+                    )}
+
+                    <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <button
+                        type="button"
+                        className={`ps-meta-chip${activeDraft.pinned ? " on" : ""}`}
+                        onClick={() => void togglePinDraft(activeDraft.id)}
+                      >
+                        <Star size={11.5} aria-hidden="true" />
+                        <span>{activeDraft.pinned ? t("Pinned") : t("Pin")}</span>
+                      </button>
+                      <button type="button" className="ps-meta-chip" onClick={() => void handleDuplicateDraft(activeDraft.id)}>
+                        <Copy size={11.5} aria-hidden="true" />
+                        <span>{t("Duplicate")}</span>
+                      </button>
+                      <button type="button" className="ps-meta-chip" onClick={() => void handleCopyDraftLink(activeDraft.id)}>
+                        <Link2 size={11.5} aria-hidden="true" />
+                        <span>{t("Copy Link")}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="ps-draft-credit-bar">
+                    <CreatorEditor
+                      key={activeDraft.id}
+                      value={creditsOf(activeDraft)}
+                      people={people}
+                      disabled={closed || busy}
+                      onChange={(credits) => {
+                        const { creator: _creator, creditText: _note, ...rest } = activeDraft;
+                        commitDraft({ ...rest, ...credits });
+                      }}
+                    />
+                  </div>
                 </>
               ) : null}
-            </main>
+              {isArticle ? (
+                <>
+                  <SubstackArticleEditor
+                    key={recordingRef}
+                    {...(recordingRef ? { recordingRef } : {})}
+                    focused={module === "edit"}
+                    draftControls={
+                      <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
+                        <span>{activeDraft.creator?.map((c) => c.name).join(", ") || t("Details")}</span>
+                        <ChevronDown size={14} />
+                      </button>
+                    }
+                    editorRef={articleEditorRef}
+                    draft={activeDraft}
+                    now={snap.now || Date.now()}
+                    aiAvailable={snap.aiAvailable}
+                    polishing={polishingArticle}
+                    pushingXDraft={pushingXDraft}
+                    hasArticleContent={draftHasArticleContent(activeDraft)}
+                    sidebarOpen={articleSidebarOpen}
+                    distributeOpen={articleDistributeOpen}
+                    activeTargetsCount={activeDraft.targets.length}
+                    archiveMaterials={archiveMaterials}
+                    privateMaterials={privateMaterials}
+                    tapeQuotes={tapeQuotes}
+                    copiedKey={copiedKey}
+                    t={t}
+                    useFile={useFile}
+                    onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                    {...(isRecap ? {} : { onSwitchToThread: () => switchFormat("short") })}
+                    onToggleSidebar={() => {
+                      uiActions.setMobilePane("write");
+                      setArticleSidebarOpen((v) => !v);
+                    }}
+                    onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
+                    onOpenSourceInSidebar={(item) => setLoupeItem(item)}
+                    onChangeDraft={commitDraft}
+                    onPolishArticle={() => void handlePolishArticle()}
+                    onTriggerFileUpload={() => fileInputRef.current?.click()}
+                    onAttachFile={attachFile}
+                    onSaveMedia={saveCroppedMedia}
+                    onLoadQuotes={loadTapeQuotes}
+                    onToast={toast}
+                    {...(loadDeckChapters ? { onLoadDeckChapters: loadDeckChapters } : {})}
+                    {...(readMaterialFile ? { onReadMaterialFile: readMaterialFile } : {})}
+                    onCopyImage={(m, blockId, url) => void copyDraftMediaImage(m, `blk-img-${blockId}`, url)}
+                    onCropFigure={(blockId, m, cap) => {
+                      const src = sourceMediaOf(m);
+                      setCropTarget({
+                        kind: "block",
+                        blockId,
+                        attachment: m,
+                        request: {
+                          id: `blk-${blockId}`,
+                          sourceCid: src.cid,
+                          sourceMime: src.mime,
+                          currentCid: m.cid,
+                          currentMime: m.mime,
+                          ...(cap ? { alt: cap } : {}),
+                          fallbackPlatform: "x",
+                          hasGlobalCrop: Boolean(m.originalCid && m.originalCid !== m.cid),
+                          hasPlatformCrop: (pl) => Boolean(m.variants?.[pl]),
+                        },
+                      });
+                    }}
+                  />
+                  {videoIssues.map((iss) => (
+                    <div key={`${iss.platform}-${iss.code}-${iss.message}`} className="ps-video-notice">
+                      {PLATFORM_NAMES[iss.platform]}: {t(iss.message)}
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <div className="ps-paper-card">
+                  <div className="ps-composer-head">
+                    <div className="ps-mode-group" role="tablist">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={!isArticle}
+                        className={`ps-mode-pill${!isArticle ? " on" : ""}`}
+                        onClick={() => switchFormat("short")}
+                      >
+                        {shortDraftKindLabel(activeDraft, t)}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={isArticle}
+                        className={`ps-mode-pill${isArticle ? " on" : ""}`}
+                        onClick={() => switchFormat("article")}
+                      >
+                        {t("Article")}
+                      </button>
+                    </div>
 
-            {!isArticle || articleDistributeOpen || mobilePane === "preview" ? (
-              <aside className={`ps-right-stage${isArticle ? " is-article-drawer" : ""}`}>
-                {isArticle && activeDraft ? (
-                  <div className="ps-dist-head">
                     <div className="ps-composer-tools">
-                      {articleAccounts.map((acc) => {
+                      {activeEntityAccounts.map((acc) => {
                         const candidate: DraftTarget = {
                           platform: acc.platform,
                           owner: acc.owner,
@@ -3608,8 +3010,8 @@ export function PostPage(props: PostPageProps): ReactNode {
                           </button>
                         );
                       })}
-                      <button type="button" className="ps-dest-pill" onClick={() => setMatrixOpen(true)}>
-                        {articleAccounts.length === 0 ? (
+                      <button type="button" className="ps-dest-pill" onClick={openAccounts}>
+                        {activeEntityAccounts.length === 0 ? (
                           <>
                             <Plus size={12.5} aria-hidden="true" />
                             <span>{t("Connect Account")}</span>
@@ -3628,222 +3030,416 @@ export function PostPage(props: PostPageProps): ReactNode {
                           <span>{elsewhereAccounts.map((a) => `@${a.handle.replace(/^@/, "")}`).join(" · ")}</span>
                         </span>
                       ) : null}
-                    </div>
-                    <button type="button" className="ps-icon-btn" aria-label={t("Close")} onClick={() => setArticleDistributeOpen(false)}>
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                ) : null}
-                <div className="ps-stage-tabs" role="tablist">
-                  {(isArticle
-                    ? ([
-                        ["x-article", t("X Articles")],
-                        ["x", "X"],
-                        ["substack", "Substack"],
-                        ["ins", "Instagram"],
-                        ["bsky", "Bluesky"],
-                        ["fb", "Facebook"],
-                      ] as const)
-                    : ([
-                        ["x", "X"],
-                        ["ins", "Instagram"],
-                        ["bsky", "Bluesky"],
-                        ["threads", "Threads"],
-                        ["farcaster", "Farcaster"],
-                        ["fb", "Facebook"],
-                      ] as const)
-                  )
-                    .filter(([id]) => !isRecap || id === "x-article" || id === "substack")
-                    .map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        aria-selected={proofTab === id}
-                        className={`ps-comp-tab${proofTab === id ? " on" : ""}`}
-                        onClick={() => uiActions.setProofTab(id)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                </div>
 
-                {activeDraft ? (
-                  <div className="ps-device-card">
-                    {proofTab === "x-article" ? (
-                      <>
-                        <div className="ps-paste-banner">
-                          <div className="ps-paste-actions">
-                            {hasZuPost ? (
-                              <>
+                      <button type="button" className="ps-ghost-btn" onClick={() => fileInputRef.current?.click()}>
+                        <ImagePlus size={14} aria-hidden="true" />
+                        <span>{t("Media")}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {activeDraft.targets.some((tg) => tg.platform === "farcaster") || proofTab === "farcaster" ? (
+                    <div className="ps-fc-channel-bar">
+                      <span className="ps-fc-lbl">Farcaster /channel</span>
+                      {(["zuzalu", "dev", "design", "crypto", "ai"] as const).map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          className={`ps-cat-pill${activeDraft.channel === ch ? " on" : ""}`}
+                          onClick={() => commitDraft({ ...activeDraft, channel: ch })}
+                        >
+                          /{ch}
+                        </button>
+                      ))}
+                      {customChannelOpen ? (
+                        <input
+                          type="text"
+                          className="ps-filter-select"
+                          style={{ height: 24, width: 110, padding: "0 8px", fontSize: 12 }}
+                          value={activeDraft.channel}
+                          onChange={(e) => commitDraft({ ...activeDraft, channel: e.target.value.replace(/^\/+/, "").trim() })}
+                          onBlur={() => setCustomChannelOpen(false)}
+                          placeholder="channel"
+                        />
+                      ) : (
+                        <button type="button" className="ps-cat-pill" onClick={() => setCustomChannelOpen(true)}>
+                          {!["zuzalu", "dev", "design", "crypto", "ai"].includes(activeDraft.channel) && activeDraft.channel
+                            ? `/${activeDraft.channel}`
+                            : t("Custom…")}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+
+                  <div>
+                    {activeDraft.segments.map((seg, sIdx) => {
+                      const metrics = measureXPost(xSegmentTexts[sIdx] ?? seg.text);
+                      const hasThreads = activeDraft.targets.some((tg) => tg.platform === "threads") || proofTab === "threads";
+                      const hasBsky = activeDraft.targets.some((tg) => tg.platform === "bsky") || proofTab === "bsky";
+                      const hasFc = activeDraft.targets.some((tg) => tg.platform === "farcaster") || proofTab === "farcaster";
+                      const threadsM = measureThreadsPost(seg.text);
+                      const bskyM = measureBlueskyPost(seg.text);
+                      const fcM = measureFarcasterCast(seg.text);
+                      const anyOver = metrics.over || (hasThreads && threadsM.over) || (hasBsky && bskyM.over) || (hasFc && fcM.over);
+                      const leadFirstUrl = sIdx === 0 ? metrics.urls[0] : undefined;
+                      const isLast = sIdx === activeDraft.segments.length - 1;
+                      return (
+                        <div key={seg.id} className={`ps-thread-node${focusedIdx === sIdx ? " focused" : ""}${isLast ? " last" : ""}`}>
+                          <div className="ps-node-rail">
+                            <span className="ps-node-num">{sIdx + 1}</span>
+                            <span className="ps-node-stem" />
+                          </div>
+                          <div>
+                            <AutoTextarea
+                              className="ps-node-textarea"
+                              value={seg.text}
+                              onFocus={() => setFocusedIdx(sIdx)}
+                              onChange={(text) => {
+                                const next = activeDraft.segments.map((x, i) => (i === sIdx ? { ...x, text } : x));
+                                commitDraft({ ...activeDraft, segments: next });
+                              }}
+                              placeholder={sIdx === 0 ? t("Start writing or pick a source from the shelf…") : t("Continue thread…")}
+                            />
+
+                            {leadFirstUrl ? (
+                              <div className="ps-reach-tip">
+                                <span>{t("External link in post #1 reduces feed reach.")}</span>
                                 <button
                                   type="button"
-                                  className="ps-primary-cta"
-                                  disabled={!draftHasArticleContent(activeDraft)}
-                                  onClick={reviewInZuPost}
+                                  className="ps-mat-btn"
+                                  onClick={() => {
+                                    const stripped = seg.text
+                                      .replace(leadFirstUrl, "")
+                                      .replace(/[ \t]{2,}/g, " ")
+                                      .trim();
+                                    const segs = activeDraft.segments.map((x, i) => (i === 0 ? { ...x, text: stripped } : x));
+                                    if (segs.length === 1) {
+                                      segs.push({
+                                        id: newKey((snap.now || Date.now()) + 2, "link"),
+                                        text: leadFirstUrl,
+                                        media: [],
+                                      });
+                                    } else {
+                                      const last = segs[segs.length - 1]!;
+                                      segs[segs.length - 1] = {
+                                        ...last,
+                                        text: last.text.includes(leadFirstUrl)
+                                          ? last.text
+                                          : [last.text.trim(), leadFirstUrl].filter(Boolean).join("\n\n"),
+                                      };
+                                    }
+                                    commitDraft({ ...activeDraft, segments: segs }, t("Moved link to end"));
+                                  }}
                                 >
-                                  <Send size={13.5} aria-hidden="true" />
-                                  <span>{t("Open in ZuPost")}</span>
+                                  {t("Move Link to End")}
                                 </button>
-                                <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXArticlesBody()}>
-                                  {copiedKey === "x-body" ? (
-                                    <Check size={13.5} aria-hidden="true" />
-                                  ) : (
-                                    <Copy size={13.5} aria-hidden="true" />
-                                  )}
-                                  <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                {pushXArticleDraft ? (
+                              </div>
+                            ) : null}
+
+                            {seg.media.length > 0 ? (
+                              <div className="ps-node-media-grid">
+                                {keyedMedia(seg.media).map((entry) => (
+                                  <DraftAttachmentThumb
+                                    key={entry.key}
+                                    attachment={entry.media}
+                                    t={t}
+                                    useFile={useFile}
+                                    onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                                    onCrop={() => openCropForDraftMedia(sIdx, entry.mediaIdx, entry.media, "all")}
+                                    onRemove={() => {
+                                      const next = activeDraft.segments.map((x, i) =>
+                                        i === sIdx ? { ...x, media: x.media.filter((_, k) => k !== entry.mediaIdx) } : x,
+                                      );
+                                      commitDraft({ ...activeDraft, segments: next }, t("Removed attachment"));
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            ) : null}
+
+                            <div className="ps-node-footer">
+                              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                                <span className={`ps-char-meter${metrics.over ? " over" : ""}`}>
+                                  {t("{weight}/280", { weight: metrics.weighted })}
+                                </span>
+                                {hasBsky && bskyM.over ? <span className="ps-char-meter over">Bluesky {bskyM.count}/300</span> : null}
+                                {hasThreads && threadsM.over ? (
+                                  <span className="ps-char-meter over">Threads {threadsM.count}/500</span>
+                                ) : null}
+                                {hasFc && fcM.over ? <span className="ps-char-meter over">FC {fcM.bytes}/1024B</span> : null}
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                {anyOver ? (
                                   <button
                                     type="button"
-                                    className="ps-primary-cta"
-                                    disabled={pushingXDraft || !draftHasArticleContent(activeDraft)}
-                                    onClick={() => void handlePushToXDrafts()}
+                                    className="ps-mat-btn"
+                                    onClick={() => {
+                                      const splitBudget = metrics.over ? 268 : hasBsky && bskyM.over ? 280 : 460;
+                                      const parts = splitIntoXThread(seg.text, splitBudget);
+                                      if (parts.length < 2) return;
+                                      const now = snap.now || Date.now();
+                                      const expanded: ThreadSegment[] = parts.map((p, pi) => ({
+                                        id: pi === 0 ? seg.id : newKey(now + pi + 1, "split"),
+                                        text: p,
+                                        media: pi === 0 ? seg.media : [],
+                                      }));
+                                      const next = [
+                                        ...activeDraft.segments.slice(0, sIdx),
+                                        ...expanded,
+                                        ...activeDraft.segments.slice(sIdx + 1),
+                                      ];
+                                      commitDraft({ ...activeDraft, segments: next }, t("Split post"));
+                                    }}
                                   >
-                                    {copiedKey === "x-api-draft" ? (
-                                      <Check size={13.5} aria-hidden="true" />
-                                    ) : (
-                                      <Send size={13.5} aria-hidden="true" />
-                                    )}
-                                    <span>
-                                      {pushingXDraft
-                                        ? t("Sending…")
-                                        : copiedKey === "x-api-draft"
-                                          ? t("Sent to X Drafts")
-                                          : t("Send to X Drafts")}
-                                    </span>
+                                    {t("Split")}
                                   </button>
                                 ) : null}
-                                <button
-                                  type="button"
-                                  className={pushXArticleDraft ? "ps-ghost-btn" : "ps-primary-cta"}
-                                  onClick={() => void handleCopyXArticlesBody()}
-                                >
-                                  {copiedKey === "x-body" ? (
-                                    <Check size={13.5} aria-hidden="true" />
-                                  ) : (
-                                    <Copy size={13.5} aria-hidden="true" />
-                                  )}
-                                  <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
-                                </button>
-                                {(activeDraft.title ?? "").trim() ? (
-                                  <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXTitle()}>
-                                    {copiedKey === "x-title" ? (
-                                      <Check size={13} aria-hidden="true" />
-                                    ) : (
-                                      <Copy size={13} aria-hidden="true" />
-                                    )}
-                                    <span>{copiedKey === "x-title" ? t("Copied Title") : t("Copy Title")}</span>
+                                {snap.aiAvailable && seg.text.trim() ? (
+                                  <button
+                                    type="button"
+                                    className="ps-mat-btn"
+                                    style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                                    onClick={() => {
+                                      void polishSegment(seg.text, "polish")
+                                        .then((polished) => {
+                                          const next = activeDraft.segments.map((x, i) => (i === sIdx ? { ...x, text: polished } : x));
+                                          commitDraft({ ...activeDraft, segments: next }, t("Refined post"));
+                                        })
+                                        .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err)));
+                                    }}
+                                  >
+                                    <Sparkles size={11.5} aria-hidden="true" />
+                                    <span>{t("Refine")}</span>
                                   </button>
                                 ) : null}
-                                <a
-                                  href="https://x.com/compose/articles"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="ps-ghost-btn accent"
-                                >
-                                  <span>{t("Open X Articles")}</span>
-                                  <ExternalLink size={13} aria-hidden="true" />
-                                </a>
-                              </>
-                            )}
-                            {recordManualPublish && !hasZuPost ? (
+                                {activeDraft.segments.length > 1 ? (
+                                  <button
+                                    type="button"
+                                    className="ps-mat-btn"
+                                    aria-label={t("Delete")}
+                                    onClick={() => {
+                                      const next = activeDraft.segments.filter((_, i) => i !== sIdx);
+                                      commitDraft({ ...activeDraft, segments: next }, t("Removed post"));
+                                    }}
+                                  >
+                                    <Trash2 size={12} aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="ps-ghost-btn accent"
+                        onClick={() => {
+                          const next: ThreadSegment[] = [
+                            ...activeDraft.segments,
+                            { id: newKey((snap.now || Date.now()) + activeDraft.segments.length + 1, "seg"), text: "", media: [] },
+                          ];
+                          commitDraft({ ...activeDraft, segments: next });
+                          setFocusedIdx(next.length - 1);
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>{t("Add Post")}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {videoIssues.map((iss) => (
+                    <div key={`${iss.platform}-${iss.code}-${iss.message}`} className="ps-video-notice">
+                      {PLATFORM_NAMES[iss.platform]}: {t(iss.message)}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : null}
+        </main>
+
+        {!isArticle || articleDistributeOpen || mobilePane === "preview" ? (
+          <aside className={`ps-right-stage${isArticle ? " is-article-drawer" : ""}`}>
+            {isArticle && activeDraft ? (
+              <div className="ps-dist-head">
+                <div className="ps-composer-tools">
+                  {articleAccounts.map((acc) => {
+                    const candidate: DraftTarget = {
+                      platform: acc.platform,
+                      owner: acc.owner,
+                      ...(acc.holder ? { holder: acc.holder } : {}),
+                      account: acc.id,
+                    };
+                    const active = activeDraft.targets.some((tg) => sameTarget(snap.platforms, tg, candidate));
+                    return (
+                      <button
+                        key={`${acc.platform}-${acc.owner}-${acc.id}`}
+                        type="button"
+                        className={`ps-dest-pill${active ? " on" : ""}`}
+                        onClick={() => {
+                          const nextTargets = active
+                            ? activeDraft.targets.filter((tg) => !sameTarget(snap.platforms, tg, candidate))
+                            : [...activeDraft.targets, candidate];
+                          commitDraft({ ...activeDraft, targets: nextTargets });
+                        }}
+                      >
+                        {active ? <Check size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}
+                        <span>{PLATFORM_NAMES[acc.platform]}</span>
+                        <span>@{acc.handle.replace(/^@/, "")}</span>
+                        {acc.owner === "city" && scope === "all" ? <span className="ps-acct-role">{t("City")}</span> : null}
+                        {acc.owner === "delegated" ? <span className="ps-acct-role">{t("Delegated")}</span> : null}
+                        {acc.shared && acc.owner === "me" ? <span className="ps-acct-role">{t("Shared")}</span> : null}
+                      </button>
+                    );
+                  })}
+                  <button type="button" className="ps-dest-pill" onClick={openAccounts}>
+                    {articleAccounts.length === 0 ? (
+                      <>
+                        <Plus size={12.5} aria-hidden="true" />
+                        <span>{t("Connect Account")}</span>
+                      </>
+                    ) : (
+                      <span>{t("Accounts…")}</span>
+                    )}
+                  </button>
+                  {elsewhereAccounts.length > 0 ? (
+                    <span className="ps-dest-pill" data-dest-elsewhere="true">
+                      <span>
+                        {t("Also to", {
+                          $ctx: "Publish page sync target: this draft also has other entities or my own accounts selected",
+                        })}
+                      </span>
+                      <span>{elsewhereAccounts.map((a) => `@${a.handle.replace(/^@/, "")}`).join(" · ")}</span>
+                    </span>
+                  ) : null}
+                </div>
+                <button type="button" className="ps-icon-btn" aria-label={t("Close")} onClick={() => setArticleDistributeOpen(false)}>
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+            <div className="ps-stage-tabs" role="tablist">
+              {(isArticle
+                ? ([
+                    ["x-article", t("X Articles")],
+                    ["x", "X"],
+                    ["substack", "Substack"],
+                    ["ins", "Instagram"],
+                    ["bsky", "Bluesky"],
+                    ["fb", "Facebook"],
+                  ] as const)
+                : ([
+                    ["x", "X"],
+                    ["ins", "Instagram"],
+                    ["bsky", "Bluesky"],
+                    ["threads", "Threads"],
+                    ["farcaster", "Farcaster"],
+                    ["fb", "Facebook"],
+                  ] as const)
+              )
+                .filter(([id]) => !isRecap || id === "x-article" || id === "substack")
+                .map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={proofTab === id}
+                    className={`ps-comp-tab${proofTab === id ? " on" : ""}`}
+                    onClick={() => uiActions.setProofTab(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+            </div>
+
+            {activeDraft ? (
+              <div className="ps-device-card">
+                {proofTab === "x-article" ? (
+                  <>
+                    <div className="ps-paste-banner">
+                      <div className="ps-paste-actions">
+                        {hasZuPost ? (
+                          <>
+                            <button
+                              type="button"
+                              className="ps-primary-cta"
+                              disabled={!draftHasArticleContent(activeDraft)}
+                              onClick={reviewInZuPost}
+                            >
+                              <Send size={13.5} aria-hidden="true" />
+                              <span>{t("Open in ZuPost")}</span>
+                            </button>
+                            <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXArticlesBody()}>
+                              {copiedKey === "x-body" ? <Check size={13.5} aria-hidden="true" /> : <Copy size={13.5} aria-hidden="true" />}
+                              <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {pushXArticleDraft ? (
                               <button
                                 type="button"
-                                className="ps-ghost-btn"
-                                style={{ marginLeft: "auto" }}
-                                onClick={() => setReceiptFormOpen((v) => !v)}
+                                className="ps-primary-cta"
+                                disabled={pushingXDraft || !draftHasArticleContent(activeDraft)}
+                                onClick={() => void handlePushToXDrafts()}
                               >
-                                <Link2 size={13} aria-hidden="true" />
-                                <span>{t("Record Sent")}</span>
-                              </button>
-                            ) : null}
-                          </div>
-                          {!hasZuPost ? (
-                            <DraftFigureStrip
-                              draft={activeDraft}
-                              copiedKey={copiedKey}
-                              t={t}
-                              useFile={useFile}
-                              onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                              onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
-                            />
-                          ) : null}
-                          {recordManualPublish && receiptFormOpen ? (
-                            <form onSubmit={(e) => void handleRecordManualReceipt(e, "x")} style={{ display: "flex", gap: 6 }}>
-                              <input
-                                type="url"
-                                className="ps-filter-select"
-                                value={manualReceiptUrl}
-                                onChange={(e) => setManualReceiptUrl(e.target.value)}
-                                placeholder="https://x.com/…/status/…"
-                              />
-                              <button type="submit" className="ps-primary-cta">
-                                {t("Save")}
-                              </button>
-                            </form>
-                          ) : null}
-                        </div>
-                        <ArticleLiveProof
-                          draft={activeDraft}
-                          copiedKey={copiedKey}
-                          t={t}
-                          useFile={useFile}
-                          onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                          onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
-                        />
-                      </>
-                    ) : proofTab === "substack" ? (
-                      <>
-                        <div className="ps-paste-banner">
-                          <div className="ps-paste-actions">
-                            {hasZuPost ? (
-                              <button type="button" className="ps-primary-cta" onClick={reviewInZuPost}>
-                                <Send size={13.5} aria-hidden="true" />
-                                <span>{t("Open in ZuPost")}</span>
+                                {copiedKey === "x-api-draft" ? (
+                                  <Check size={13.5} aria-hidden="true" />
+                                ) : (
+                                  <Send size={13.5} aria-hidden="true" />
+                                )}
+                                <span>
+                                  {pushingXDraft
+                                    ? t("Sending…")
+                                    : copiedKey === "x-api-draft"
+                                      ? t("Sent to X Drafts")
+                                      : t("Send to X Drafts")}
+                                </span>
                               </button>
                             ) : null}
                             <button
                               type="button"
-                              className={hasZuPost ? "ps-ghost-btn" : "ps-primary-cta"}
-                              onClick={() => void handleCopySubstackRich()}
+                              className={pushXArticleDraft ? "ps-ghost-btn" : "ps-primary-cta"}
+                              onClick={() => void handleCopyXArticlesBody()}
                             >
-                              {copiedKey === "substack-html" ? (
-                                <Check size={13.5} aria-hidden="true" />
-                              ) : (
-                                <Copy size={13.5} aria-hidden="true" />
-                              )}
-                              <span>{copiedKey === "substack-html" ? t("Copied") : t("Copy Rich Text")}</span>
+                              {copiedKey === "x-body" ? <Check size={13.5} aria-hidden="true" /> : <Copy size={13.5} aria-hidden="true" />}
+                              <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
                             </button>
-                            <button
-                              type="button"
-                              className="ps-ghost-btn"
-                              onClick={() => {
-                                const rich = articleToRichHtml(activeDraft, (m) => resolveKnownMediaUrl(m.cid, m.mime));
-                                downloadTextFile(
-                                  `${(activeDraft.title || "article").slice(0, 32)}.md`,
-                                  rich.markdown,
-                                  "text/markdown;charset=utf-8",
-                                );
-                              }}
-                            >
-                              .md
-                            </button>
+                            {(activeDraft.title ?? "").trim() ? (
+                              <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXTitle()}>
+                                {copiedKey === "x-title" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                                <span>{copiedKey === "x-title" ? t("Copied Title") : t("Copy Title")}</span>
+                              </button>
+                            ) : null}
                             <a
-                              href="https://substack.com/publish/post"
+                              href="https://x.com/compose/articles"
                               target="_blank"
                               rel="noopener noreferrer"
                               className="ps-ghost-btn accent"
                             >
-                              <span>{t("Open Substack")}</span>
+                              <span>{t("Open X Articles")}</span>
                               <ExternalLink size={13} aria-hidden="true" />
                             </a>
-                          </div>
-                        </div>
-                        <ArticleLiveProof
+                          </>
+                        )}
+                        {recordManualPublish && !hasZuPost ? (
+                          <button
+                            type="button"
+                            className="ps-ghost-btn"
+                            style={{ marginLeft: "auto" }}
+                            onClick={() => setReceiptFormOpen((v) => !v)}
+                          >
+                            <Link2 size={13} aria-hidden="true" />
+                            <span>{t("Record Sent")}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                      {!hasZuPost ? (
+                        <DraftFigureStrip
                           draft={activeDraft}
                           copiedKey={copiedKey}
                           t={t}
@@ -3851,143 +3447,160 @@ export function PostPage(props: PostPageProps): ReactNode {
                           onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                           onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
                         />
-                      </>
-                    ) : proofTab === "ins" ? (
-                      <InstagramLiveProof
-                        draft={activeDraft}
-                        handle={proofHandle}
-                        slideIdx={igSlideIdx}
-                        t={t}
-                        useFile={useFile}
-                        onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                        onSlideChange={setIgSlideIdx}
-                        onThemeChange={(insTheme) => commitDraft({ ...activeDraft, insTheme })}
-                        onPatchDraft={(patch) => commitDraft({ ...activeDraft, ...patch })}
-                        onCrop={(segIdx, mediaIdx, m) => openCropForDraftMedia(segIdx, mediaIdx, m, "ins")}
-                      />
-                    ) : (
-                      <>
-                        {proofTab === "x" ? (
-                          <div className="ps-paste-banner">
-                            <div className="ps-paste-actions">
-                              <button type="button" className="ps-primary-cta" onClick={() => void handleCopyXPostText()}>
-                                {copiedKey === "x-post" ? (
-                                  <Check size={13.5} aria-hidden="true" />
-                                ) : (
-                                  <Copy size={13.5} aria-hidden="true" />
-                                )}
-                                <span>{copiedKey === "x-post" ? t("Copied") : t("Copy Text")}</span>
-                              </button>
-                              <a
-                                href="https://x.com/compose/post"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="ps-ghost-btn accent"
-                              >
-                                <span>{t("Open X")}</span>
-                                <ExternalLink size={13} aria-hidden="true" />
-                              </a>
-                            </div>
-                            <DraftFigureStrip
-                              draft={activeDraft}
-                              copiedKey={copiedKey}
-                              t={t}
-                              useFile={useFile}
-                              onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                              onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
-                            />
-                          </div>
+                      ) : null}
+                      {recordManualPublish && receiptFormOpen ? (
+                        <form onSubmit={(e) => void handleRecordManualReceipt(e, "x")} style={{ display: "flex", gap: 6 }}>
+                          <input
+                            type="url"
+                            className="ps-filter-select"
+                            value={manualReceiptUrl}
+                            onChange={(e) => setManualReceiptUrl(e.target.value)}
+                            placeholder="https://x.com/…/status/…"
+                          />
+                          <button type="submit" className="ps-primary-cta">
+                            {t("Save")}
+                          </button>
+                        </form>
+                      ) : null}
+                    </div>
+                    <ArticleLiveProof
+                      draft={activeDraft}
+                      copiedKey={copiedKey}
+                      t={t}
+                      useFile={useFile}
+                      onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                      onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
+                    />
+                  </>
+                ) : proofTab === "substack" ? (
+                  <>
+                    <div className="ps-paste-banner">
+                      <div className="ps-paste-actions">
+                        {hasZuPost ? (
+                          <button type="button" className="ps-primary-cta" onClick={reviewInZuPost}>
+                            <Send size={13.5} aria-hidden="true" />
+                            <span>{t("Open in ZuPost")}</span>
+                          </button>
                         ) : null}
-                        <FeedLiveProof
+                        <button
+                          type="button"
+                          className={hasZuPost ? "ps-ghost-btn" : "ps-primary-cta"}
+                          onClick={() => void handleCopySubstackRich()}
+                        >
+                          {copiedKey === "substack-html" ? (
+                            <Check size={13.5} aria-hidden="true" />
+                          ) : (
+                            <Copy size={13.5} aria-hidden="true" />
+                          )}
+                          <span>{copiedKey === "substack-html" ? t("Copied") : t("Copy Rich Text")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-ghost-btn"
+                          onClick={() => {
+                            const rich = articleToRichHtml(activeDraft, (m) => resolveKnownMediaUrl(m.cid, m.mime));
+                            downloadTextFile(
+                              `${(activeDraft.title || "article").slice(0, 32)}.md`,
+                              rich.markdown,
+                              "text/markdown;charset=utf-8",
+                            );
+                          }}
+                        >
+                          .md
+                        </button>
+                        <a
+                          href="https://substack.com/publish/post"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ps-ghost-btn accent"
+                        >
+                          <span>{t("Open Substack")}</span>
+                          <ExternalLink size={13} aria-hidden="true" />
+                        </a>
+                      </div>
+                    </div>
+                    <ArticleLiveProof
+                      draft={activeDraft}
+                      copiedKey={copiedKey}
+                      t={t}
+                      useFile={useFile}
+                      onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                      onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
+                    />
+                  </>
+                ) : proofTab === "ins" ? (
+                  <InstagramLiveProof
+                    draft={activeDraft}
+                    handle={proofHandle}
+                    slideIdx={igSlideIdx}
+                    t={t}
+                    useFile={useFile}
+                    onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                    onSlideChange={setIgSlideIdx}
+                    onThemeChange={(insTheme) => commitDraft({ ...activeDraft, insTheme })}
+                    onPatchDraft={(patch) => commitDraft({ ...activeDraft, ...patch })}
+                    onCrop={(segIdx, mediaIdx, m) => openCropForDraftMedia(segIdx, mediaIdx, m, "ins")}
+                  />
+                ) : (
+                  <>
+                    {proofTab === "x" ? (
+                      <div className="ps-paste-banner">
+                        <div className="ps-paste-actions">
+                          <button type="button" className="ps-primary-cta" onClick={() => void handleCopyXPostText()}>
+                            {copiedKey === "x-post" ? <Check size={13.5} aria-hidden="true" /> : <Copy size={13.5} aria-hidden="true" />}
+                            <span>{copiedKey === "x-post" ? t("Copied") : t("Copy Text")}</span>
+                          </button>
+                          <a href="https://x.com/compose/post" target="_blank" rel="noopener noreferrer" className="ps-ghost-btn accent">
+                            <span>{t("Open X")}</span>
+                            <ExternalLink size={13} aria-hidden="true" />
+                          </a>
+                        </div>
+                        <DraftFigureStrip
                           draft={activeDraft}
-                          platform={
-                            proofTab === "fb"
-                              ? "fb"
-                              : proofTab === "bsky"
-                                ? "bsky"
-                                : proofTab === "threads"
-                                  ? "threads"
-                                  : proofTab === "farcaster"
-                                    ? "farcaster"
-                                    : "x"
-                          }
-                          handle={proofHandle}
-                          name={activeEntityName}
                           copiedKey={copiedKey}
                           t={t}
                           useFile={useFile}
                           onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                          onCrop={(segIdx, mediaIdx, m, pl) => openCropForDraftMedia(segIdx, mediaIdx, m, pl)}
-                          onCopyText={(text, key) => {
-                            void copyText(text).then((ok) => {
-                              if (ok) {
-                                flashCopied(key);
-                                toast(t("Copied post text."));
-                              }
-                            });
-                          }}
+                          onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
                         />
-                      </>
-                    )}
-                  </div>
-                ) : null}
-              </aside>
+                      </div>
+                    ) : null}
+                    <FeedLiveProof
+                      draft={activeDraft}
+                      platform={
+                        proofTab === "fb"
+                          ? "fb"
+                          : proofTab === "bsky"
+                            ? "bsky"
+                            : proofTab === "threads"
+                              ? "threads"
+                              : proofTab === "farcaster"
+                                ? "farcaster"
+                                : "x"
+                      }
+                      handle={proofHandle}
+                      name={activeEntityName}
+                      copiedKey={copiedKey}
+                      t={t}
+                      useFile={useFile}
+                      onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                      onCrop={(segIdx, mediaIdx, m, pl) => openCropForDraftMedia(segIdx, mediaIdx, m, pl)}
+                      onCopyText={(text, key) => {
+                        void copyText(text).then((ok) => {
+                          if (ok) {
+                            flashCopied(key);
+                            toast(t("Copied post text."));
+                          }
+                        });
+                      }}
+                    />
+                  </>
+                )}
+              </div>
             ) : null}
-          </div>
-        </>
-      ) : module === "schedule" ? (
-        <ScheduleModule
-          now={snap.now || Date.now()}
-          slotTimes={snap.slotTimes}
-          drafts={scopedDrafts}
-          activeDraft={activeDraft}
-          closed={closed}
-          t={t}
-          onOpenDraft={(id) => {
-            uiActions.setSelectedId(id);
-            uiActions.setModule("write");
-          }}
-          onResumePartial={(d) => void handlePublish(d)}
-          onQueueActiveAt={(runAt) => void handleScheduleAt(runAt)}
-          onWithdraw={(id) => void unscheduleDraft(id)}
-          onSaveSlotTimes={setSlotTimes}
-        />
-      ) : module === "reply" ? (
-        <InboxModule
-          replies={scopedReplies}
-          posted={scopedNotes}
-          loading={snap.loadingReplies}
-          activeReplyUid={activeReplyUid}
-          {...(snap.replyErrors ? { replyErrors: snap.replyErrors } : {})}
-          aiAvailable={snap.aiAvailable}
-          t={t}
-          onSelectReply={(uid) => uiActions.setActiveReplyUid(uid)}
-          onRefresh={() => void refreshReplies({ force: true })}
-          onSendReply={sendReply}
-          onDraftReply={(commentText) => polishSegment(commentText, "continue")}
-          onOpenExternal={openExternal}
-        />
-      ) : (
-        <SentModule
-          target={openNote ? { ...openNote, move } : sentKey && sentBy ? { key: sentKey, by: sentBy, move } : undefined}
-          notes={scopedNotes}
-          people={people}
-          city={snap}
-          setCredits={setCredits}
-          closed={closed}
-          t={t}
-          onRepurposeToThread={(note: PublishedNote) => {
-            void createDraft(note.segments, undefined, scopeTargets(scope, views, snap.platforms), {
-              from: [ref(note.by, note.key)],
-            }).then((id) => {
-              uiActions.setSelectedId(id);
-              uiActions.setModule("write");
-            });
-          }}
-          onDeleteNote={(key) => void takeDownNote(key)}
-          onOpenExternal={openExternal}
-        />
-      )}
+          </aside>
+        ) : null}
+      </div>
     </>
   );
   return (
@@ -4055,18 +3668,12 @@ export function PostPage(props: PostPageProps): ReactNode {
         chooseScope={(v) => uiActions.setScope(v || "me")}
         closed={closed}
         installed={hasZuPost}
-        linked={activeEntityAccounts.some((a) => !a.broken)}
         platforms={snap.platforms}
         extensionState={extensionState}
-        onOpenZuPost={() => {
-          if (!openZuPostSidePanel()) openAccounts();
-        }}
+        accountCount={connectedAccountCount}
         onQueueBatch={handleQueueBatch}
         onComposeFromMedia={handleComposeFromMedia}
         settings={openAccounts}
-        studio={() => uiActions.setModule("write")}
-        plans={() => uiActions.setModule("schedule")}
-        inbox={() => uiActions.setModule("reply")}
         items={allMaterials}
         previews={previews}
         drafts={scopedDrafts}
@@ -4077,10 +3684,10 @@ export function PostPage(props: PostPageProps): ReactNode {
         onOpen={openShelfItem}
         onNew={async (format) => {
           if (closed) return;
-          if (format === "video" || format === "podcast") {
+          if (format === "video") {
             const input = mediaInputRef.current;
             if (input) {
-              input.accept = format === "video" ? "video/mp4,video/quicktime" : "audio/*";
+              input.accept = "video/mp4,video/quicktime";
               input.click();
             }
             return;
@@ -4089,9 +3696,10 @@ export function PostPage(props: PostPageProps): ReactNode {
           chooseDraft(id);
         }}
         onSent={(note) => {
+          setConfirmDeleteNoteKey("");
+          setEditingNoteCredits(undefined);
+          setNoteCreditError("");
           setOpenNote({ key: note.key, by: note.by });
-          if (shelf) setOriginPage(module);
-          uiActions.setModule("sent");
         }}
         t={t}
         toast={toast}
@@ -4170,50 +3778,121 @@ export function PostPage(props: PostPageProps): ReactNode {
         />
       ) : null}
 
-      <Sheet open={installOpen} onOpenChange={setInstallOpen} title={t("Connect ZuPost")} closeLabel={t("Close")}>
-        <div className="ps-install">
-          <p>{t("Install ZuPost in this browser, then return to link your accounts. You can keep editing here.")}</p>
-          <a
-            className="ps-primary-cta"
-            href="https://github.com/zuchiangmai/zupost/releases/latest"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t("Get ZuPost")}
-            <ExternalLink size={15} />
-          </a>
-        </div>
+      <Sheet
+        open={Boolean(selectedNote)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setOpenNote(undefined);
+            setConfirmDeleteNoteKey("");
+            setEditingNoteCredits(undefined);
+            setNoteCreditError("");
+          }
+        }}
+        title={t("Published")}
+        closeLabel={t("Close")}
+      >
+        {selectedNote ? (
+          <div style={{ display: "grid", gap: 12, padding: "8px 0" }}>
+            {editingNoteCredits?.key === selectedNote.key && !closed && snap.me === selectedNote.by ? (
+              <div style={{ display: "grid", gap: 8 }}>
+                <CreatorEditor
+                  value={editingNoteCredits.value}
+                  people={people}
+                  disabled={savingNoteCredits}
+                  onChange={(value) => setEditingNoteCredits({ key: selectedNote.key, value })}
+                />
+                {noteCreditError ? <p role="alert">{noteCreditError}</p> : null}
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                  <button type="button" className="ps-ghost-btn" onClick={() => setEditingNoteCredits(undefined)}>
+                    {t("Cancel")}
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-primary-cta"
+                    disabled={savingNoteCredits}
+                    onClick={() => {
+                      if (!setCredits || savingNoteCredits) return;
+                      setSavingNoteCredits(true);
+                      void setCredits(selectedNote.key, editingNoteCredits.value)
+                        .then(() => setEditingNoteCredits(undefined))
+                        .catch((err) => setNoteCreditError(err instanceof Error ? err.message : String(err)))
+                        .finally(() => setSavingNoteCredits(false));
+                    }}
+                  >
+                    {t("Save")}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            <div style={{ fontSize: 14.5, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+              {selectedNote.text || selectedNote.segments.join("\n\n").slice(0, 600)}
+            </div>
+            {selectedNote.receipts.length > 0 ? (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {selectedNote.receipts.map((r) => (
+                  <a key={`${r.platform}-${r.id}-${r.url}`} href={r.url} target="_blank" rel="noopener noreferrer" className="ps-mat-btn">
+                    {r.platform} {r.handle ? `@${r.handle.replace(/^@/, "")}` : ""} ↗
+                  </a>
+                ))}
+              </div>
+            ) : null}
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
+              {!closed && setCredits && snap.me === selectedNote.by && !editingNoteCredits ? (
+                <button
+                  type="button"
+                  className="ps-ghost-btn"
+                  onClick={() => {
+                    setEditingNoteCredits({ key: selectedNote.key, value: creditsOf(selectedNote) });
+                    setNoteCreditError("");
+                  }}
+                >
+                  {t("Edit Credits")}
+                </button>
+              ) : null}
+              {!closed ? (
+                <button
+                  type="button"
+                  className="ps-ghost-btn accent"
+                  onClick={() => {
+                    const note = selectedNote;
+                    setOpenNote(undefined);
+                    void createDraft(note.segments, undefined, scopeTargets(scope, views, snap.platforms), {
+                      from: [ref(note.by, note.key)],
+                    }).then((id) => chooseDraft(id));
+                  }}
+                >
+                  {t("To Thread")}
+                </button>
+              ) : null}
+              {!closed ? (
+                confirmDeleteNoteKey === selectedNote.key ? (
+                  <>
+                    <button type="button" className="ps-ghost-btn" onClick={() => setConfirmDeleteNoteKey("")}>
+                      {t("Cancel")}
+                    </button>
+                    <button
+                      type="button"
+                      className="ps-ghost-btn danger"
+                      onClick={() => {
+                        const key = selectedNote.key;
+                        setConfirmDeleteNoteKey("");
+                        setOpenNote(undefined);
+                        void takeDownNote(key);
+                      }}
+                    >
+                      {t("Confirm Delete")}
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="ps-ghost-btn danger" onClick={() => setConfirmDeleteNoteKey(selectedNote.key)}>
+                    {t("Delete")}
+                  </button>
+                )
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </Sheet>
-      {matrixOpen ? (
-        <EntityMatrixModal
-          platforms={snap.platforms}
-          entityViews={views}
-          grants={grants}
-          scope={scope}
-          isCoordinator={isCoordinator}
-          cityName={cityName}
-          canManageCity={canManageCity}
-          me={snap.me}
-          {...(snap.residents ? { residents: snap.residents } : {})}
-          {...(snap.holders ? { holders: snap.holders } : {})}
-          nameOf={(did) => names.of(did)}
-          t={t}
-          onClose={() => setMatrixOpen(false)}
-          onSelectScope={(s) => uiActions.setScope(s)}
-          onStartOAuth={async (pl, owner) => {
-            const res = await startPlatformAuth(pl, owner);
-            if (res.url) openExternal(res.url);
-          }}
-          onConnectPassword={connectPlatform}
-          onDisconnect={disconnectPlatform}
-          onToggleTeamShare={setAccountGrant}
-          onRevokeGrant={({ platform, owner, account }) => revokeAccountGrant({ platform, owner, id: account })}
-          onGoEmbassy={(to) => {
-            setMatrixOpen(false);
-            go(to);
-          }}
-        />
-      ) : null}
 
       <CropSheet
         request={cropTarget?.request}
@@ -4257,7 +3936,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         </form>
       </Sheet>
 
-      {undoEntry && editionSheet !== selectionKey && !schedSheetOpen && !matrixOpen && !installOpen ? (
+      {undoEntry && editionSheet !== selectionKey && !schedSheetOpen && module !== "accounts" ? (
         <div className="ps-undo-toast" role="status">
           <span>{undoEntry.label}</span>
           <button
@@ -4409,8 +4088,8 @@ function DraftAttachmentThumb(props: {
   return (
     <div className={audio ? "ps-node-att ps-node-audio" : "ps-node-att"}>
       {audio ? (
-        // biome-ignore lint/a11y/useMediaCaption: a local podcast file has no separate caption track during editing
-        <audio controls preload="metadata" src={mediaUrl} aria-label={attachment.alt || t("Podcast")} />
+        // biome-ignore lint/a11y/useMediaCaption: a local audio file has no separate caption track during editing
+        <audio controls preload="metadata" src={mediaUrl} aria-label={attachment.alt || t("Audio")} />
       ) : isVid ? (
         posterUrl ? (
           <img src={posterUrl} alt={attachment.alt ?? ""} />
@@ -4423,7 +4102,7 @@ function DraftAttachmentThumb(props: {
       {isVid && attachment.durationMs ? <span className="ps-time-pill">{formatVideoDuration(attachment.durationMs)}</span> : null}
       <div className="ps-att-bar">
         {audio ? (
-          <span>{t("Podcast")}</span>
+          <span>{t("Audio")}</span>
         ) : !isVid ? (
           <button type="button" className="ps-media-crop" onClick={onCrop}>
             {t("Crop")}
