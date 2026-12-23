@@ -287,7 +287,7 @@ export interface UpdateJobPatch {
   readonly submittedEventSeq?: number;
   readonly slot?: string;
   readonly think?: boolean;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number | null;
   readonly text?: string | TextRef | null;
   readonly stopReason?: string | null;
   readonly error?: string | null;

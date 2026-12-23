@@ -46,13 +46,19 @@ import {
   routedMessage,
 } from "@pol/svc-kit";
 import { READ_TOOL_RESULT } from "rakazo-context";
+import { isAutomatedContinuationMessage } from "./continuation.ts";
 
 export const SYNTHETIC_TOOL_IMAGE_CONTENT = "Attached images from tool results.";
 
 export const OMITTED_TOOL_IMAGE_CONTENT = "[Earlier tool image omitted from context to preserve window budget.]";
 
 export function isSyntheticToolImageMessage(msg: { readonly role: string; readonly content: string }): boolean {
-  return msg.role === "user" && (msg.content === SYNTHETIC_TOOL_IMAGE_CONTENT || msg.content === OMITTED_TOOL_IMAGE_CONTENT);
+  return (
+    msg.role === "user" &&
+    (msg.content === SYNTHETIC_TOOL_IMAGE_CONTENT ||
+      msg.content === OMITTED_TOOL_IMAGE_CONTENT ||
+      isAutomatedContinuationMessage(msg.content))
+  );
 }
 
 type KnownApi = "openai-completions" | "anthropic-messages" | "google-generative-ai";

@@ -756,7 +756,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     budget: {
       stepTokens: 32_768,
       maxChars: 400_000,
-      maxSteps: 24,
+      maxSteps: 0,
       timeoutMs: 180_000,
     },
   },
@@ -775,7 +775,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     budget: {
       stepTokens: 8_000,
       maxChars: 160_000,
-      maxSteps: 36,
+      maxSteps: 0,
       timeoutMs: 90_000,
     },
   },
@@ -794,7 +794,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     budget: {
       stepTokens: 8_000,
       maxChars: 200_000,
-      maxSteps: 24,
+      maxSteps: 0,
       timeoutMs: 90_000,
     },
   },
@@ -813,7 +813,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     budget: {
       stepTokens: 8_000,
       maxChars: 160_000,
-      maxSteps: 24,
+      maxSteps: 0,
       timeoutMs: 90_000,
     },
   },

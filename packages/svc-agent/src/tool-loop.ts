@@ -3,19 +3,19 @@ import { createHash } from "node:crypto";
 export const MAX_CONSECUTIVE_IDENTICAL_FAILURES = 6;
 export const MAX_CONSECUTIVE_SIMILAR_OUTCOMES = 25;
 
-export interface ToolLoopBatchCall {
+interface ToolLoopBatchCall {
   readonly name: string;
   readonly arguments?: unknown;
 }
 
-export interface ToolLoopOutcomeInput {
+interface ToolLoopOutcomeInput {
   readonly name: string;
   readonly args: unknown;
   readonly output: unknown;
   readonly isError: boolean;
 }
 
-export interface ToolLoopActiveBatch {
+interface ToolLoopActiveBatch {
   readonly mode: "single" | "distinct_parallel" | "identical_parallel";
   readonly settledCount: number;
   readonly expectedCount: number;
@@ -42,7 +42,7 @@ export function createToolLoopGuardState(): ToolLoopGuardState {
   };
 }
 
-export function canonicalizeToolValue(value: unknown, normalizeDigits = false): unknown {
+function canonicalizeToolValue(value: unknown, normalizeDigits = false): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return normalizeDigits ? value.replace(/\d+/g, "#") : value;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -62,14 +62,14 @@ export function canonicalizeToolValue(value: unknown, normalizeDigits = false): 
   return String(value);
 }
 
-export function hashCanonicalToolCall(name: string, args: unknown, normalizeDigits = false): string {
+function hashCanonicalToolCall(name: string, args: unknown, normalizeDigits = false): string {
   const normalizedArgs = canonicalizeToolValue(args === undefined ? {} : args, normalizeDigits);
   return createHash("sha256")
     .update(`${name}:${JSON.stringify(normalizedArgs)}`)
     .digest("hex");
 }
 
-export function hashToolOutcome(output: unknown, isError: boolean): string {
+function hashToolOutcome(output: unknown, isError: boolean): string {
   const serialized = typeof output === "string" ? output : JSON.stringify(canonicalizeToolValue(output, false));
   return createHash("sha256")
     .update(`${isError ? "err:" : "ok:"}${serialized}`)
