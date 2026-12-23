@@ -27,6 +27,7 @@ export function transferTimeout(bytes: number, timeoutMs: number): number {
 export function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
   const clean = rel.replace(/^(?:\.\/)+/, "");
   if (clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json")) return true;
+  if (clean === CID_MANIFEST_REL_PATH || clean.endsWith(`/${CID_MANIFEST_REL_PATH}`)) return true;
   if (clean.split("/").some((seg) => EXTRA_EXCLUDED_SEGMENT_SET.has(seg) || TRANSFER_STAGING_SEGMENT.test(seg))) return true;
   return shouldSkipPortableWorkspaceFile(clean, isDir);
 }
@@ -130,7 +131,7 @@ export function normalizeWorkspaceRelPath(rawPath: string, paths: path.PlatformP
 }
 
 function isExternalizableWorkspacePath(relPath: string): boolean {
-  return relPath !== ".pi" && !relPath.startsWith(".pi/") && relPath !== ".pol" && !relPath.startsWith(".pol/");
+  return !/^(?:bots\/[^/]+\/)?\.(?:pi|pol)(?:\/|$)/.test(relPath);
 }
 
 interface ValidatedTarInfo {
@@ -527,7 +528,7 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: pa
 
   let hasExternalizableRegularFile = false;
   for (const [relPath, fileSize] of regularSizes) {
-    if (fileSize >= 65_536 && relPath !== ".pi" && !relPath.startsWith(".pi/") && relPath !== ".pol" && !relPath.startsWith(".pol/")) {
+    if (fileSize >= 65_536 && !/^(?:bots\/[^/]+\/)?\.(?:pi|pol)(?:\/|$)/.test(relPath)) {
       hasExternalizableRegularFile = true;
       break;
     }
@@ -811,7 +812,7 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
       for (const ent of entries) {
         const full = p.join(dir, ent.name);
         const rel = pre ? `${pre}/${ent.name}` : ent.name;
-        if (rel === cidManifest) continue;
+        if (rel === cidManifest || rel.endsWith(`/${cidManifest}`)) continue;
         const st = fs.lstatSync(full);
         if (skipArc(rel, st.isDirectory())) continue;
         const dst = p.join(packDir, ...rel.split("/"));
@@ -928,6 +929,7 @@ function manifestEntries(
     throw new Error("invalid workspace CID manifest");
   }
   const out: WorkspaceCidFileEntry[] = [];
+  const seenPaths = new Set<string>();
   for (const rec of parsed.files) {
     if (!rec || typeof rec !== "object") continue;
     const rawPath = typeof rec.path === "string" ? rec.path : "";
@@ -936,10 +938,19 @@ function manifestEntries(
     const size = typeof rec.size === "number" && Number.isInteger(rec.size) && rec.size >= 0 ? rec.size : -1;
     const mode = typeof rec.mode === "number" && Number.isInteger(rec.mode) ? rec.mode : 0o644;
     if (!rawPath || !cid || !/^[0-9a-f]{64}$/.test(sha256) || size < 0 || size > deps.maxBytes) continue;
+    let normalizedPath: string;
     try {
-      const path = deps.normalizePath(rawPath, deps.path.posix);
-      if (deps.isExternalizable(path)) out.push({ path, cid, sha256, size, mode });
-    } catch {}
+      normalizedPath = deps.normalizePath(rawPath, deps.path.posix);
+    } catch {
+      continue;
+    }
+    if (seenPaths.has(normalizedPath)) {
+      throw new Error(`duplicate workspace CID manifest path: ${normalizedPath}`);
+    }
+    if (deps.isExternalizable(normalizedPath)) {
+      seenPaths.add(normalizedPath);
+      out.push({ path: normalizedPath, cid, sha256, size, mode });
+    }
   }
   if (out.length !== parsed.files.length) throw new Error("invalid workspace CID manifest entry");
   return out;
@@ -989,7 +1000,7 @@ export function verifyExportedArchiveCids(
   return entries;
 }
 
-export function externalizeArchiveCids(archive: Uint8Array, putBlob: (bytes: Uint8Array) => KeptBlobRef): Uint8Array {
+export function externalizeArchiveCids(archive: Uint8Array, putBlob: (bytes: Uint8Array) => KeptBlobRef | undefined): Uint8Array {
   const { cleanTar, manifestJson, hasExternalizableRegularFile } = decompressAndInspectTarZst(archive);
   const existing = manifestJson ? parseStrictCidManifest(manifestJson) : [];
   if (!hasExternalizableRegularFile) return archive;
@@ -1007,7 +1018,7 @@ export function externalizeArchiveCids(archive: Uint8Array, putBlob: (bytes: Uin
 
     const cidByPath = new Map<string, WorkspaceCidFileEntry>();
     for (const entry of existing) cidByPath.set(entry.path, entry);
-    const storedBySha = new Map<string, KeptBlobRef>();
+    const storedBySha = new Map<string, KeptBlobRef | null>();
     let added = false;
 
     const walk = (dir: string, pre: string): void => {
@@ -1028,13 +1039,17 @@ export function externalizeArchiveCids(archive: Uint8Array, putBlob: (bytes: Uin
             const bytes = new Uint8Array(fs.readFileSync(full));
             const sha256 = sha256HexOf(bytes);
             let kept = storedBySha.get(sha256);
-            if (!kept) {
-              kept = putBlob(bytes);
+            if (kept === undefined) {
+              kept = putBlob(bytes) ?? null;
               storedBySha.set(sha256, kept);
             }
-            cidByPath.set(rel, { path: rel, cid: kept.cid, sha256, size: bytes.byteLength, mode });
-            fs.rmSync(full, { force: true });
-            added = true;
+            if (kept) {
+              cidByPath.set(rel, { path: rel, cid: kept.cid, sha256, size: bytes.byteLength, mode });
+              fs.rmSync(full, { force: true });
+              added = true;
+            } else {
+              cidByPath.delete(rel);
+            }
           } else {
             cidByPath.delete(rel);
           }
@@ -1111,13 +1126,29 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
       if (fs.lstatSync(botDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root traverses a symlink");
     }
     fs.mkdirSync(botDir, { recursive: true });
+    const stripNestedCidManifests = (dir: string, pre: string): void => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, ent.name);
+        const rel = pre ? `${pre}/${ent.name}` : ent.name;
+        if (rel === CID_MANIFEST_REL_PATH || rel.endsWith(`/${CID_MANIFEST_REL_PATH}`)) {
+          fs.rmSync(full, { recursive: true, force: true });
+          continue;
+        }
+        const st = fs.lstatSync(full, { throwIfNoEntry: false });
+        if (st?.isDirectory()) stripNestedCidManifests(full, rel);
+      }
+    };
+    stripNestedCidManifests(botDir, "");
     const prefix = `${cleanBotSubdir}/`;
     const scopedCids = cidItems
       .filter((item) => item.path.startsWith(prefix))
       .map((item) => ({ ...item, path: item.path.slice(prefix.length) }))
-      .filter((item) => item.path.length > 0);
+      .filter((item) => item.path.length > 0 && isExternalizableWorkspacePath(item.path));
     if (scopedCids.length > 0) {
       const manifestDst = join(botDir, ...CID_MANIFEST_REL_PATH.split("/"));
+      if (fs.lstatSync(dirname(manifestDst), { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw new Error("workspace manifest traverses a symlink");
+      }
       fs.mkdirSync(dirname(manifestDst), { recursive: true });
       fs.writeFileSync(manifestDst, JSON.stringify({ v: 1, files: scopedCids }), { mode: 0o600 });
     }
@@ -1163,7 +1194,7 @@ export function executeWorkspacePush(
   });
 }
 
-const VM_SKIP_FILE_EXPR = `((extra, staging) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean.split("/").some((seg) => extra.has(seg) || staging.test(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}), new RegExp(${JSON.stringify(TRANSFER_STAGING_SEGMENT.source)}))`;
+const VM_SKIP_FILE_EXPR = `((extra, staging) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean === ".pol/cid-files.json" || clean.endsWith("/.pol/cid-files.json") || clean.split("/").some((seg) => extra.has(seg) || staging.test(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}), new RegExp(${JSON.stringify(TRANSFER_STAGING_SEGMENT.source)}))`;
 
 function buildVmExportStageScript(): string {
   return [
@@ -1220,7 +1251,7 @@ function buildVmExportStageScript(): string {
     "  for (const ent of entries) {",
     "    const full = path.join(dir, ent.name);",
     "    const rel = pre ? `${pre}/${ent.name}` : ent.name;",
-    '    if (rel === ".pol/cid-files.json") continue;',
+    '    if (rel === ".pol/cid-files.json" || rel.endsWith("/.pol/cid-files.json")) continue;',
     "    const st = fs.lstatSync(full);",
     "    if (skipFile(rel, st.isDirectory())) continue;",
     '    const dst = path.join(packDir, ...rel.split("/"));',
@@ -1234,8 +1265,13 @@ function buildVmExportStageScript(): string {
     "    } else if (st.isFile()) {",
     "      const bySha = st.size >= minCidBytes && isExternalizable(rel) ? knownBySize.get(st.size) : undefined;",
     "      if (bySha) {",
-    '        const digest = createHash("sha256").update(fs.readFileSync(full)).digest("hex");',
-    "        const cid = bySha.get(digest);",
+    "        let digest;",
+    "        try {",
+    '          digest = createHash("sha256").update(fs.readFileSync(full)).digest("hex");',
+    "        } catch (err) {",
+    '          if (err?.code !== "EACCES" && err?.code !== "EPERM") throw err;',
+    "        }",
+    "        const cid = digest ? bySha.get(digest) : undefined;",
     "        if (cid) {",
     "          cidEntries.push({ path: rel, cid, sha256: digest, size: st.size, mode: st.mode & 0o777 });",
     "          continue;",
@@ -1258,7 +1294,7 @@ function buildVmExportStageScript(): string {
 
 export function buildVmExportWorkspaceCommand(): string {
   const scriptB64 = zlib.gzipSync(buildVmExportStageScript()).toString("base64");
-  return `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'script=$(printf %s ${scriptB64} | base64 -d | gzip -dc) && d=$(POL_XFER_WS=/workspace POL_XFER_TMP=/tmp node --input-type=module -e "$script") && clean() { chmod -R u+w "$d" 2>/dev/null || true; rm -rf "$d"; } && trap clean EXIT && if command -v zstd >/dev/null 2>&1; then COPYFILE_DISABLE=1 tar -cf - -C "$d" . | zstd -q -c; else COPYFILE_DISABLE=1 tar --zstd -cf - -C "$d" .; fi'`;
+  return `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'script=$(printf %s ${scriptB64} | base64 -d | gzip -dc) && d=$(POL_XFER_WS=/workspace POL_XFER_TMP=/tmp node --input-type=module -e "$script") && clean() { find "$d" -type d -exec chmod u+w {} + 2>/dev/null || true; rm -rf "$d"; } && trap clean EXIT && if command -v zstd >/dev/null 2>&1; then COPYFILE_DISABLE=1 tar -cf - -C "$d" . | zstd -q -c; else COPYFILE_DISABLE=1 tar --zstd -cf - -C "$d" .; fi'`;
 }
 
 function buildVmTransferScript(): string {

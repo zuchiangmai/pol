@@ -1620,7 +1620,10 @@ export class AgentRunner {
         signal?.throwIfAborted();
         await this.requireWorkspace(job.id);
         const currentTurn = this.active.get(job.id);
-        if (currentTurn && !opts?.readOnly) currentTurn.workspaceDirty = true;
+        if (currentTurn && !opts?.readOnly) {
+          currentTurn.workspaceDirty = true;
+          if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
+        }
         this.touchJobActivity(job.id);
         signal?.throwIfAborted();
       },
@@ -2849,10 +2852,11 @@ export class AgentRunner {
     const storage = this.storage;
     const blobOpts = { city: this.city, isCoordinator: this.isCoordinator };
     const pendingKeeps: Promise<unknown>[] = [];
-    const putBlob = (bytes: Uint8Array): KeptBlobRef => {
+    const putBlob = (bytes: Uint8Array): KeptBlobRef | undefined => {
       const cid = Cid.of(RAW, bytes);
       const cidStr = cid.toString();
       const access = blobAccess(storage, cid, reader, blobOpts);
+      if (access === "denied") return undefined;
       if ((access === "public" || access === "personal") && blobSize(storage.root, cid) === bytes.byteLength) {
         return { cid: cidStr, size: bytes.byteLength };
       }
@@ -2977,18 +2981,24 @@ export class AgentRunner {
         const storage = this.storage;
         const allowedCids = new Set(directCidEntries.map((item) => item.cid));
         const blobOpts = { city: this.city, isCoordinator: this.isCoordinator };
+        const validateCidEntry = (entry: WorkspaceCidFileEntry): Cid | undefined => {
+          if (!allowedCids.has(entry.cid)) throw new Error("blob is not referenced by this checkpoint");
+          const cid = Cid.parse(entry.cid);
+          if (blobAccess(storage, cid, reader, blobOpts) === "denied") {
+            throw new Error("blob belongs to another user's private record");
+          }
+          const size = blobSize(storage.root, cid);
+          if (size === undefined) return undefined;
+          if (size > MAX_WORKSPACE_TRANSFER_BYTES || size !== entry.size) {
+            throw new Error("invalid workspace blob size");
+          }
+          return cid;
+        };
         const cidTransfer: SandboxDirectCidTransfer = {
+          verifyBlob: (entry) => validateCidEntry(entry) !== undefined,
           readBlob: (entry) => {
-            if (!allowedCids.has(entry.cid)) throw new Error("blob is not referenced by this checkpoint");
-            const cid = Cid.parse(entry.cid);
-            if (blobAccess(storage, cid, reader, blobOpts) === "denied") {
-              throw new Error("blob belongs to another user's private record");
-            }
-            const size = blobSize(storage.root, cid);
-            if (size === undefined) return undefined;
-            if (size > MAX_WORKSPACE_TRANSFER_BYTES || size !== entry.size) {
-              throw new Error("invalid workspace blob size");
-            }
+            const cid = validateCidEntry(entry);
+            if (!cid) return undefined;
             const bytes = readStoredBlob(storage, cid);
             if (!bytes) return undefined;
             if (sha256HexOf(bytes) !== entry.sha256) {
@@ -3065,7 +3075,7 @@ export class AgentRunner {
     const sharedDirty = comp.isTeam && this.dirtySharedComputers.has(comp.computerKey);
     const importsAtExport = this.pendingImports.get(comp.computerKey);
     const existingHomeSeq = comp.isTeam ? (this.store.getComputer(comp.computerKey)?.homeSeq ?? 0) : 0;
-    const skipCleanExport =
+    const canSkipCleanExport =
       canReference &&
       !deferredForPeer &&
       !sharedDirty &&
@@ -3074,6 +3084,16 @@ export class AgentRunner {
       !turn?.unsavedFiles &&
       inherited !== undefined &&
       (comp.isTeam ? existingHomeSeq > 0 : previous !== undefined && inherited !== null);
+    let reusedTeamArchive: Uint8Array | undefined;
+    if (canSkipCleanExport && comp.isTeam && inherited === null) {
+      try {
+        const loaded = this.checkpoints.load(this.city, job.owner, comp.computerKey, existingHomeSeq);
+        if (loaded && loaded.byteLength > 0) reusedTeamArchive = loaded;
+      } catch {
+        reusedTeamArchive = undefined;
+      }
+    }
+    const skipCleanExport = canSkipCleanExport && (!comp.isTeam || inherited !== null || reusedTeamArchive !== undefined);
     const prevCheckpoint = comp.isTeam
       ? existingHomeSeq > 0
         ? { key: comp.computerKey, seq: existingHomeSeq }
@@ -3081,7 +3101,8 @@ export class AgentRunner {
       : typeof inherited === "number" && inherited > 0
         ? { key: job.id, seq: inherited }
         : undefined;
-    let archive = !used && previous === undefined && !comp.isTeam ? this.resolveSavedWorkspace(job)?.archive : undefined;
+    let archive =
+      reusedTeamArchive ?? (!used && previous === undefined && !comp.isTeam ? this.resolveSavedWorkspace(job)?.archive : undefined);
     let workspaceArchive = Boolean(archive?.byteLength);
     if (deferredForPeer) {
       this.dirtySharedComputers.add(comp.computerKey);
@@ -3107,7 +3128,7 @@ export class AgentRunner {
     const payloadBytes = archive ?? new Uint8Array();
     const at = this.now();
     let sharedCompSeq: number | undefined;
-    if (comp.isTeam && workspaceArchive && archive && archive.byteLength > 0) {
+    if (comp.isTeam && workspaceArchive && !reusedTeamArchive && archive && archive.byteLength > 0) {
       const sharedCkpt = this.checkpoints.save(this.city, job.owner, comp.computerKey, label, archive, at);
       sharedCompSeq = sharedCkpt.seq;
       const vmName = sandbox?.vmNameOf?.(comp.sessionId) ?? null;
@@ -3752,6 +3773,7 @@ export class AgentRunner {
             }
             for (const file of extraFiles) {
               turn.workspaceDirty = true;
+              if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
               const b64 = Buffer.from(file.bytes).toString("base64");
               await sandbox.exec({
                 language: "sh",
@@ -3788,6 +3810,7 @@ export class AgentRunner {
     delete turn.preparedInputs;
     if (inputs.needsSetup) {
       turn.workspaceDirty = true;
+      if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
       turn.preparedInputs = await inputs.prepare(job, comp, sandbox, this.attachments, signal, timeoutMs, (name, key, args) => {
         const tool = this.tools.get(name);
         if (!tool || !this.allowedPolToolsForJob(job).has(tool.name)) throw new AgentInterruption("materials");
@@ -5201,6 +5224,7 @@ export class AgentRunner {
         await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet, this.inputPull(job, allowNet));
         const activeTurn = this.active.get(job.id);
         if (activeTurn) activeTurn.workspaceDirty = true;
+        if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
       } catch {
         signal.throwIfAborted();
         throw new AgentInterruption("materials", "The updated attachments could not be loaded. Retry to use the latest files.");
