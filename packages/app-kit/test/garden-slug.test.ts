@@ -171,9 +171,7 @@ describe("Garden flat 1-level slug generation, collision rules, and tag taxonomy
       ["essays", false, "tag-essays"],
     ]);
 
-    expect(buildGardenPostClass({ tags: recapTags, hasImage: false })).toBe(
-      "post tag-recap tag-sleep tag-hash-featured featured no-image",
-    );
+    expect(buildGardenPostClass({ tags: recapTags, hasImage: false })).toBe("post tag-recap tag-sleep tag-hash-featured featured no-image");
     expect(buildGardenPostClass({ isPage: true, hasImage: true })).toBe("post page");
   });
 });

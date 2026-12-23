@@ -1,3 +1,4 @@
+import { titleSlug } from "@pol/contract/routes";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import Mustache from "mustache";
@@ -9,6 +10,7 @@ import {
   type GardenPageSlugCandidate,
   type GardenSetSlugCandidate,
   type GardenWorkSlugCandidate,
+  PROTECTED_GARDEN_SLUGS,
   type ResolvedGardenTag,
   resolveGardenWorkTags,
   transliterateGardenSlug,
@@ -17,6 +19,7 @@ import { compileManuscript, type Manuscript, type ManuscriptPara, publicationBlo
 import { type CardLink, resolveCardContacts, SITE_NAME } from "./site.ts";
 
 const UTF8_ENC = new TextEncoder();
+const PROTECTED_SLUG_SET: ReadonlySet<string> = new Set(PROTECTED_GARDEN_SLUGS);
 const BCP47_LANG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const DIRECT_IMAGE_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
 const MAX_LLMS_TXT_BYTES = 50 * 1024;
@@ -150,6 +153,8 @@ export interface GardenEvergreenPageInput {
   readonly at?: number | undefined;
   readonly updatedAt?: number | undefined;
   readonly home?: boolean | undefined;
+  readonly cover?: GardenImageMeta | undefined;
+  readonly ogType?: "website" | "article" | undefined;
 }
 
 /** Ordered `Set` (`site/curation` + optional live `arc/channel` expansion) compiled at `/@<handle>/<set-slug>`. */
@@ -220,10 +225,20 @@ export interface CachedRenderedEdition {
   readonly manuscriptLead?: string | undefined;
 }
 
-/** Content-addressed cached compiled files (`/${slug}/index.html`, `.md`, `?article=<lang>`) for one unchanged work. */
+/** Cached compiled files and OG specs for one unchanged work. */
 export interface CachedCompiledWorkFiles {
   readonly files: ReadonlyArray<readonly [string, CompiledStaticAsset]>;
   readonly queryVariants: ReadonlyArray<readonly [string, CompiledStaticAsset]>;
+  readonly ogCards?: ReadonlyArray<readonly [string, GardenOgCardSpec]> | undefined;
+}
+
+/** Alias for `CachedCompiledWorkFiles` used by incremental host caches. */
+export type CachedCompiledWorkPages = CachedCompiledWorkFiles;
+
+/** Minimal `Map`-compatible cache contract accepted by `compilePersonalStaticSite`. */
+export interface GardenCacheMap<K, V> {
+  get(key: K): V | undefined;
+  set(key: K, value: V): unknown;
 }
 
 /** Complete pure input to `compilePersonalStaticSite`. */
@@ -244,6 +259,7 @@ export interface CompilePersonalSiteInput {
     readonly avatarSrc?: string | undefined;
     readonly avatarWidth?: number | undefined;
     readonly avatarHeight?: number | undefined;
+    readonly cover?: GardenImageMeta | undefined;
     readonly links?: readonly CardLink[] | undefined;
   };
   readonly theme?: GardenStaticThemeInput | undefined;
@@ -251,9 +267,9 @@ export interface CompilePersonalSiteInput {
   readonly sets?: readonly GardenSetInput[] | undefined;
   readonly works?: readonly GardenWorkInput[] | undefined;
   readonly events?: readonly GardenEventInput[] | undefined;
-  readonly editionCache?: Map<string, CachedRenderedEdition> | undefined;
-  readonly workPageCache?: Map<string, CachedCompiledWorkFiles> | undefined;
-  readonly ogCardCache?: Map<string, Uint8Array> | undefined;
+  readonly editionCache?: GardenCacheMap<string, CachedRenderedEdition> | undefined;
+  readonly workPageCache?: GardenCacheMap<string, CachedCompiledWorkFiles> | undefined;
+  readonly ogCardCache?: GardenCacheMap<string, Uint8Array> | undefined;
   readonly loadManuscript?: ((cid: string, maxPages?: number) => Promise<Manuscript | undefined> | Manuscript | undefined) | undefined;
   readonly renderOgPng?: ((spec: GardenOgCardSpec) => Promise<Uint8Array | undefined> | Uint8Array | undefined) | undefined;
 }
@@ -279,6 +295,7 @@ export interface CompiledPersonalStaticSite {
   readonly files: ReadonlyMap<string, CompiledStaticAsset>;
   readonly queryVariants: ReadonlyMap<string, CompiledStaticAsset>;
   readonly redirects: ReadonlyMap<string, string>;
+  readonly ogCards: ReadonlyMap<string, GardenOgCardSpec>;
   readonly publicTags: readonly ResolvedGardenTag[];
 }
 
@@ -369,12 +386,7 @@ function cleanColor(value: string | undefined, fallback: string): string {
 
 function isDarkHex(hex: string): boolean {
   const raw = hex.replace(/^#/, "");
-  const full =
-    raw.length === 3
-      ? `${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}`
-      : raw.length >= 6
-        ? raw.slice(0, 6)
-        : "faf8f4";
+  const full = raw.length === 3 ? `${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}` : raw.length >= 6 ? raw.slice(0, 6) : "faf8f4";
   const r = Number.parseInt(full.slice(0, 2), 16);
   const g = Number.parseInt(full.slice(2, 4), 16);
   const b = Number.parseInt(full.slice(4, 6), 16);
@@ -560,12 +572,7 @@ function collectSameAsUrls(
   return [...out];
 }
 
-function makeCompiledAsset(
-  path: string,
-  content: string | Uint8Array,
-  mime: string,
-  immutable = false,
-): CompiledStaticAsset {
+function makeCompiledAsset(path: string, content: string | Uint8Array, mime: string, immutable = false): CompiledStaticAsset {
   const bytes = typeof content === "string" ? UTF8_ENC.encode(content) : content;
   const etag = `"${toHex(sha256(bytes)).slice(0, 32)}"`;
   return {
@@ -603,7 +610,13 @@ function rewriteSiteAssetUrl(rawUrl: string, handle: string): string {
   if (trimmed.startsWith("../")) {
     return `/@${handle}/${trimmed.replace(/^(?:\.\.\/)+/, "")}`;
   }
-  if (trimmed.startsWith("/") && !trimmed.startsWith("/@") && !trimmed.startsWith("/events/") && !trimmed.startsWith("/archive/")) {
+  if (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("/@") &&
+    !trimmed.startsWith("/events/") &&
+    !trimmed.startsWith("/archive/") &&
+    !trimmed.startsWith("/cdn-cgi/")
+  ) {
     return `/@${handle}${trimmed}`;
   }
   return trimmed;
@@ -616,13 +629,17 @@ function rewriteCssAssetUrls(cssText: string, handle: string): string {
   });
 }
 
-interface ExtractedLegacyDesign {
+export interface ExtractedLegacyDesign {
   readonly cleanedHtml: string;
   readonly lang?: string | undefined;
   readonly headAssetsHtml: string;
   readonly bg: string;
   readonly ink: string;
   readonly accent: string;
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+  readonly ogImage?: string | undefined;
+  readonly ogType?: "website" | "article" | undefined;
   readonly homeMarkHtml?: string | undefined;
   readonly artHtml?: string | undefined;
   readonly plainText: string;
@@ -654,11 +671,16 @@ export function stripLegacyPortfolioBridge(html: string, handle: string, siteOri
   let accent = "#2f6f55";
   let homeMarkHtml: string | undefined;
   let artHtml: string | undefined;
+  let rawTitle = "";
+  let rawHeading = "";
+  let hasPortrait = false;
+  const metaMap = new Map<string, string>();
   const headAssets: string[] = [];
   const sameAs = new Set<string>();
 
   const parseTokensFromCss = (css: string) => {
-    const bgMatch = /--(?:lib-bg|bg)\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css) ?? /\bbackground(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css);
+    const bgMatch =
+      /--(?:lib-bg|bg)\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css) ?? /\bbackground(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css);
     const inkMatch = /--(?:lib-ink|ink)\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css) ?? /\bcolor\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css);
     const accMatch = /--(?:lib-accent|accent)\s*:\s*(#[0-9a-fA-F]{3,8})\b/.exec(css);
     if (bgMatch?.[1]) bg = cleanColor(bgMatch[1], bg);
@@ -666,8 +688,8 @@ export function stripLegacyPortfolioBridge(html: string, handle: string, siteOri
     if (accMatch?.[1]) accent = cleanColor(accMatch[1], accent);
   };
 
-  const pruneChildren = (parent: { children: Node[] }) => {
-    parent.children = parent.children.filter((child) => {
+  const pruneChildren = (parent: DocumentNode | ElementNode, stripButtons: boolean) => {
+    parent.children = parent.children.filter((child: Node) => {
       if (child.type !== ELEMENT_NODE) return true;
       const el = child as ElementNode;
       const tag = (el.name ?? "").toLowerCase();
@@ -675,10 +697,10 @@ export function stripLegacyPortfolioBridge(html: string, handle: string, siteOri
       if (Object.hasOwn(attrs, "data-portfolio-bridge") || Object.hasOwn(attrs, "data-portfolio-style")) {
         return false;
       }
-      if (attrs.id === "garden-portfolio-data") {
+      if (attrs.id === "garden-portfolio-data" || (tag === "dialog" && attrs.id === "reading")) {
         return false;
       }
-      if (tag === "button" && Object.hasOwn(attrs, "data-garden-portfolio")) {
+      if (stripButtons && tag === "button" && Object.hasOwn(attrs, "data-garden-portfolio")) {
         return false;
       }
       if (tag === "script") {
@@ -690,12 +712,12 @@ export function stripLegacyPortfolioBridge(html: string, handle: string, siteOri
           return false;
         }
       }
-      pruneChildren(el);
+      pruneChildren(el, stripButtons);
       return true;
     });
   };
 
-  pruneChildren(tree as unknown as { children: Node[] });
+  pruneChildren(tree, false);
 
   walkSync(tree, (node) => {
     if (node.type !== ELEMENT_NODE) return;
@@ -706,6 +728,41 @@ export function stripLegacyPortfolioBridge(html: string, handle: string, siteOri
     if (tag === "html" && !lang && attrs.lang) {
       const candidate = decodeHTMLAttribute(attrs.lang).trim();
       if (BCP47_LANG.test(candidate)) lang = candidate;
+    }
+
+    if (tag === "meta") {
+      const metaKey = (attrs.property || attrs.name || "").toLowerCase();
+      if (metaKey && attrs.content && !metaMap.has(metaKey)) {
+        metaMap.set(metaKey, decodeHTMLAttribute(attrs.content).replace(/\s+/g, " ").trim());
+      }
+      if ((metaKey === "og:image" || metaKey === "twitter:image") && attrs.content) {
+        attrs.content = rewriteSiteAssetUrl(attrs.content, handle);
+      }
+    }
+
+    if (tag === "title" && !rawTitle) {
+      const pieces: string[] = [];
+      collectPlainTextFromAst(el, pieces);
+      rawTitle = decodeHTML(pieces.join(" ")).replace(/\s+/g, " ").trim();
+    } else if (tag === "h1" && !rawHeading) {
+      const pieces: string[] = [];
+      collectPlainTextFromAst(el, pieces);
+      rawHeading =
+        decodeHTMLAttribute(attrs["aria-label"] ?? "")
+          .replace(/\s+/g, " ")
+          .trim() || decodeHTML(pieces.join(" ")).replace(/\s+/g, " ").trim();
+    }
+
+    if (tag === "img" && attrs.src) {
+      const parent = el.parent as ElementNode | undefined;
+      if (
+        Object.hasOwn(attrs, "data-share-image") ||
+        Object.hasOwn(attrs, "data-owner") ||
+        /(?:^|\s)portrait(?:$|\s)/.test(attrs.class ?? "") ||
+        (parent?.type === ELEMENT_NODE && /(?:^|\s)portrait(?:$|\s)/.test(parent.attributes?.class ?? ""))
+      ) {
+        hasPortrait = true;
+      }
     }
 
     if (attrs.href) {
@@ -748,6 +805,19 @@ export function stripLegacyPortfolioBridge(html: string, handle: string, siteOri
 
   const plainPieces: string[] = [];
   for (const child of tree.children) collectPlainTextFromAst(child, plainPieces);
+  const extractedTitle =
+    metaMap.get("og:title") ||
+    metaMap.get("twitter:title") ||
+    (hasPortrait && rawHeading && rawTitle.startsWith(`${rawHeading} · `) ? rawHeading : rawTitle) ||
+    rawHeading ||
+    undefined;
+  const extractedDescription =
+    metaMap.get("description") || metaMap.get("og:description") || metaMap.get("twitter:description") || undefined;
+  const rawOgImage = metaMap.get("og:image") || metaMap.get("twitter:image");
+  const extractedOgImage = rawOgImage && !rawOgImage.startsWith("data:") ? rewriteSiteAssetUrl(rawOgImage, handle) : undefined;
+  const rawOgType = (metaMap.get("og:type") ?? "").toLowerCase();
+  const extractedOgType: "website" | "article" | undefined =
+    rawOgType === "article" ? "article" : rawOgType === "website" ? "website" : undefined;
 
   return {
     cleanedHtml: renderSync(tree),
@@ -756,6 +826,10 @@ export function stripLegacyPortfolioBridge(html: string, handle: string, siteOri
     bg,
     ink,
     accent,
+    ...(extractedTitle ? { title: extractedTitle } : {}),
+    ...(extractedDescription ? { description: extractedDescription } : {}),
+    ...(extractedOgImage ? { ogImage: extractedOgImage } : {}),
+    ...(extractedOgType ? { ogType: extractedOgType } : {}),
     ...(homeMarkHtml ? { homeMarkHtml } : {}),
     ...(artHtml ? { artHtml } : {}),
     plainText: decodeHTML(plainPieces.join(" ")).replace(/\s+/g, " ").trim(),
@@ -1158,10 +1232,24 @@ function injectHeadTagsIntoHtml(
   ]);
 
   if (!headEl) {
-    const created: DocumentNode = parse("<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head>");
-    const found = created.children.find((c): c is ElementNode => c.type === ELEMENT_NODE && c.name === "head");
-    if (found && htmlEl) {
-      htmlEl.children.unshift(found);
+    const created: DocumentNode = parse("<head></head>");
+    const found = created.children.find((c: Node): c is ElementNode => c.type === ELEMENT_NODE && c.name === "head");
+    if (found) {
+      if (htmlEl) {
+        htmlEl.children.unshift(found);
+      } else {
+        const headTagNames = new Set(["title", "meta", "link", "style", "base"]);
+        const moved: Node[] = [];
+        tree.children = tree.children.filter((child: Node) => {
+          if (child.type === ELEMENT_NODE && headTagNames.has(((child as ElementNode).name ?? "").toLowerCase())) {
+            moved.push(child);
+            return false;
+          }
+          return true;
+        });
+        found.children.push(...moved);
+        tree.children.unshift(found);
+      }
       headEl = found;
     }
   }
@@ -1246,6 +1334,145 @@ interface CompiledWorkPostCard {
   readonly lang: string;
 }
 
+const LEGACY_STATIC_ENHANCER_CSS = `<style data-garden-static="1">:where([data-garden-tools]){display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:1.25em;padding:1.1em 4%}:where([data-garden-tools]) [data-garden-home]{margin-inline-end:auto;color:inherit;text-decoration:none}:where([data-garden-tools]) :is(button,a[data-view]){color:inherit;appearance:none;background:none;font:inherit;border:none;padding:0;min-height:44px;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer}.loc{display:inline-flex;align-items:center;position:relative;vertical-align:middle;line-height:1.3;color:var(--lib-ink,var(--ink,#1f1d1a));font:500 15px var(--lib-font,system-ui,-apple-system,sans-serif);text-align:left;z-index:12}.loc button.loc-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0;background:none;border:0;cursor:pointer;text-decoration:none;white-space:nowrap;letter-spacing:0;font:500 14px var(--lib-font,system-ui,-apple-system,sans-serif);color:inherit}.loc-trigger svg{flex:none;width:17px;height:17px}.loc button.loc-trigger:hover,.loc-trigger[aria-expanded=true]{color:var(--lib-accent,var(--tint,#2f6f55));text-decoration:none}.loc .loc-choices{position:absolute;right:-9px;top:calc(100% + 6px);z-index:15;display:grid;width:180px;border-radius:var(--event-radius,13px);box-shadow:0 10px 42px #0002,0 2px 4px #0001;padding:6px;background:var(--lib-bg,var(--paper,#faf8f4));color:var(--lib-ink,var(--ink,#1f1d1a));border:1px solid var(--lib-rule,color-mix(in srgb,var(--lib-ink,var(--ink,#1f1d1a)) 22%,transparent));overflow:hidden}.loc .loc-choices[hidden]{display:none!important}.loc .loc-choices button{padding:0 14px;display:flex;gap:12px;justify-content:space-between;align-items:center;min-height:46px;text-align:left;font-size:15px;line-height:1.5;text-decoration:none;letter-spacing:0;background:none;border:0;color:inherit;cursor:pointer;white-space:nowrap;border-radius:var(--event-radius,7px)}.loc .loc-choices button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--lib-accent,var(--tint,#2f6f55)) 8%,var(--lib-bg,var(--paper,#faf8f4)));text-decoration:none}.loc .loc-choices button[aria-checked=true]{color:var(--lib-accent,var(--tint,#2f6f55));font-weight:600}header:has(.loc){z-index:20}:where([data-garden-agenda],[data-garden-articles]){font-family:var(--lib-font,system-ui,-apple-system,sans-serif);margin:clamp(44px,7vw,88px) 6%;color:var(--lib-ink,var(--ink,#1f1d1a))}:where([data-garden-agenda],[data-garden-articles]) [data-collection-title]{font:var(--lib-weight,500) clamp(30px,4.5vw,64px)/1.2 var(--lib-head,inherit);letter-spacing:var(--lib-kern,-.03em);margin:0 0 .65em}:where([data-garden-articles-head]){display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}:where([data-garden-article-links]){display:flex;gap:14px;font-size:14px}:where([data-garden-article-links]) a{color:var(--lib-accent,var(--tint,#2f6f55));text-decoration:none}:where([data-garden-portfolio] [data-output])>a[data-open]{display:grid;grid-template-columns:minmax(96px,.22fr) minmax(0,1fr) auto;align-items:center;text-align:left;gap:clamp(14px,2.4vw,40px);min-height:68px;width:100%;padding:1.4em 0;color:inherit;text-decoration:none;font:500 14px/1.5 var(--lib-font,system-ui,-apple-system,sans-serif);border-top:1px solid var(--lib-rule,color-mix(in srgb,var(--lib-ink,var(--ink,#1f1d1a)) 22%,transparent))}:where([data-garden-portfolio] [data-output])>a[data-open] [data-title]{font:var(--lib-weight,500) clamp(20px,2vw,32px)/1.28 var(--lib-head,inherit)}:where([data-garden-portfolio] [data-output])>a[data-open] [data-summary]{grid-column:2/-1;margin:.35em 0 0;opacity:.78;font-weight:400}:where([data-garden-portfolio] [data-output])>a[data-open] :is([data-action],.open){color:var(--lib-accent,var(--tint,#2f6f55));display:inline-flex;align-items:center;gap:10px}@media(max-width:760px){:where([data-garden-portfolio] [data-output])>a[data-open]{grid-template-columns:1fr auto;gap:8px 12px}:where([data-garden-portfolio] [data-output])>a[data-open] [data-title]{grid-row:2;grid-column:1/-1}:where([data-garden-portfolio] [data-output])>a[data-open] [data-summary]{grid-row:3;grid-column:1/-1}}</style>`;
+
+function eventShortKeyOf(slug: string): string {
+  const dash = slug.lastIndexOf("-");
+  const tail = dash >= 0 ? slug.slice(dash + 1) : slug;
+  return tail || slug;
+}
+
+function buildLegacyStaticEnhancerScript(
+  handle: string,
+  posts: readonly CompiledWorkPostCard[],
+  events: readonly GardenEventInput[],
+): string {
+  const hrefMap: Record<string, string> = {};
+  const payloadArticles = posts
+    .filter((p) => p.workKind === "article")
+    .map((p) => {
+      const id = `article/${p.slug}`;
+      hrefMap[id] = p.href;
+      hrefMap[p.href] = p.href;
+      return {
+        id,
+        href: p.href,
+        kind: "article",
+        title: p.title,
+        at: p.publishedAt,
+        lang: p.lang,
+        ...(p.summary ? { lead: p.summary, summary: p.summary } : {}),
+        primaryPath: p.href,
+        primaryHandle: handle,
+      };
+    });
+
+  const payloadEvents = events.map((ev) => {
+    const code = eventShortKeyOf(ev.slug);
+    const id = `event/${code}`;
+    const href = ev.recapSlug ? `/@${handle}/${ev.recapSlug}` : ev.path;
+    hrefMap[id] = href;
+    hrefMap[code] = href;
+    hrefMap[ev.path] = href;
+    const recapCard = ev.recapSlug ? posts.find((p) => p.slug === ev.recapSlug) : undefined;
+    const evArticles = recapCard
+      ? [
+          {
+            id: `article/${recapCard.slug}`,
+            href: recapCard.href,
+            kind: "article",
+            editorial: true,
+            title: recapCard.title,
+            at: recapCard.publishedAt,
+            lang: recapCard.lang,
+            primaryPath: recapCard.href,
+            primaryHandle: handle,
+          },
+        ]
+      : [];
+    for (const a of evArticles) hrefMap[a.id] = a.href;
+    return {
+      id,
+      href,
+      title: ev.title,
+      at: ev.start,
+      end: ev.end,
+      zone: ev.tz ?? "UTC",
+      place: ev.place ?? "",
+      about: ev.about ?? "",
+      allDay: ev.allDay === true,
+      ended: ev.ended !== false,
+      canAttend: false,
+      articles: evArticles,
+    };
+  });
+
+  const jsonPayload = escapeJsonLd({ events: payloadEvents, articles: payloadArticles, hrefs: hrefMap, eventsAnchor: "#garden-events" });
+  return `<script data-garden-static="1">(()=>{const D=${jsonPayload};const L=["en","zh-Hans","th"];const q=/(?:^|[?&])garden-lang=(en|zh|th)(?:&|$)/i.exec(location.search)?.[1];const init=(q||document.documentElement.lang||navigator.language||"en").split(/[-_]/)[0].toLowerCase();let idx=init==="zh"?1:init==="th"?2:0;const tr=(a,b,c)=>[a,b,c][idx]||a;const open=(id)=>{const key=String(id||"");const to=D.hrefs[key]||D.hrefs[key.split("?")[0]]||(key.startsWith("/")?key:"");if(to)location.assign(to);};function renderLoc(){document.documentElement.lang=L[idx];for(const el of document.querySelectorAll("[data-locale]")){el.innerHTML='<span class="loc"><button type="button" aria-haspopup="menu" class="loc-trigger" aria-expanded="false" aria-label="'+tr("Language, English","语言，简体中文","ภาษา ไทย")+'"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.4" ry="8"/><path d="M2 10h16"/></svg><span>'+tr("EN","中文","ไทย")+'</span></button><span class="loc-choices" role="menu" hidden>'+["English","简体中文","ไทย"].map((t,i)=>'<button type="button" data-lang-index="'+i+'" lang="'+L[i]+'" role="menuitemradio" aria-checked="'+(i===idx)+'">'+t+'<span aria-hidden="true">'+(i===idx?"✓":"")+"</span></button>").join("")+"</span></span>";}for(const el of document.querySelectorAll("[data-i]")){try{const v=JSON.parse(el.dataset.i);if(Array.isArray(v))el.textContent=v[idx]||v[0]||"";}catch{}}window.dispatchEvent(new CustomEvent("garden:portfolio",{detail:{events:D.events,articles:D.articles,locale:L[idx],open}}));}function closeMenu(ex){for(const r of document.querySelectorAll(".loc")){if(r===ex)continue;const m=r.querySelector(".loc-choices"),b=r.querySelector(".loc-trigger");if(m)m.hidden=true;if(b)b.setAttribute("aria-expanded","false");}}document.addEventListener("click",(e)=>{const t=e.target&&e.target.closest?e.target:null;if(!t)return;const loc=t.closest(".loc");if(loc){const b=loc.querySelector(".loc-trigger"),m=loc.querySelector(".loc-choices");if(t.closest(".loc-trigger")&&m&&b){closeMenu(loc);m.hidden=!m.hidden;b.setAttribute("aria-expanded",String(!m.hidden));return;}const opt=t.closest("[data-lang-index]");if(opt){closeMenu();idx=Number(opt.dataset.langIndex)||0;renderLoc();return;}}else{closeMenu();}const op=t.closest("button[data-open]");if(op&&!e.defaultPrevented){const id=op.dataset.open||op.dataset.href;if(id){e.preventDefault();open(id);return;}}const cal=t.closest("button[data-calendar],button.full-calendar");if(cal&&!e.defaultPrevented){const sec=cal.closest("[data-garden-portfolio]");if(sec){for(const c of sec.querySelectorAll("[data-output] > [hidden]"))c.hidden=false;sec.style.setProperty("--show-all","1");const st=document.createElement("style");st.textContent="[data-garden-portfolio]>[data-output]>:nth-child(n+4){display:grid!important}";document.head.append(st);cal.remove();}}});document.addEventListener("keydown",(e)=>{if(e.key==="Escape")closeMenu();},true);renderLoc();})();</script>`;
+}
+
+function renderRowFromTemplateAst(
+  templateEl: ElementNode,
+  values: {
+    readonly itemId: string;
+    readonly href: string;
+    readonly title: string;
+    readonly summary?: string | undefined;
+    readonly dateText: string;
+    readonly isoText: string;
+    readonly actionText: string;
+    readonly statusText: string;
+    readonly postClass?: string | undefined;
+  },
+): Node[] {
+  const cloned = parse(templateEl.children.map((c) => renderSync(c)).join(""));
+  walkSync(cloned, (node) => {
+    if (node.type !== ELEMENT_NODE) return;
+    const el = node as ElementNode;
+    const tag = (el.name ?? "").toLowerCase();
+    const attrs = el.attributes ?? {};
+    if (Object.hasOwn(attrs, "data-title")) {
+      el.children = parse(escapeHtml(values.title)).children;
+    }
+    if (Object.hasOwn(attrs, "data-summary") || Object.hasOwn(attrs, "data-lead")) {
+      el.children = values.summary ? parse(escapeHtml(values.summary)).children : [];
+    }
+    if (tag === "time" && Object.hasOwn(attrs, "data-date")) {
+      attrs.datetime = values.isoText;
+      el.children = parse(escapeHtml(values.dateText)).children;
+    } else if (Object.hasOwn(attrs, "data-date")) {
+      el.children = parse(escapeHtml(values.dateText)).children;
+    }
+    if (Object.hasOwn(attrs, "data-action")) {
+      el.children = parse(escapeHtml(values.actionText)).children;
+    }
+    if (Object.hasOwn(attrs, "data-status")) {
+      el.children = parse(escapeHtml(values.statusText)).children;
+    }
+    if (Object.hasOwn(attrs, "data-open") && (tag === "button" || tag === "a")) {
+      el.name = "a";
+      delete attrs.type;
+      attrs["data-open"] = values.itemId;
+      attrs.href = values.href;
+      if (values.postClass) {
+        attrs.class = [attrs.class ?? "", values.postClass].filter(Boolean).join(" ").trim();
+      }
+    }
+  });
+  return cloned.children;
+}
+
+function hideSubpagePortfolioButtons(html: string): string {
+  if (!html.includes("data-garden-portfolio")) return html;
+  const tree = parse(html);
+  walkSync(tree, (node) => {
+    if (node.type === ELEMENT_NODE && Object.hasOwn(node.attributes, "data-garden-portfolio")) {
+      node.attributes.hidden = "";
+    }
+  });
+  return renderSync(tree);
+}
+
 function populateLegacyHomeCollections(
   cleanedHtml: string,
   handle: string,
@@ -1253,15 +1480,115 @@ function populateLegacyHomeCollections(
   events: readonly GardenEventInput[],
   hasMorePostsHref: string | undefined,
 ): string {
+  const needsStaticLocaleOrPortfolio =
+    cleanedHtml.includes("data-garden-portfolio") ||
+    cleanedHtml.includes("data-locale") ||
+    cleanedHtml.includes("data-i=") ||
+    cleanedHtml.includes("garden:portfolio");
+  if (!needsStaticLocaleOrPortfolio) {
+    return cleanedHtml;
+  }
+
   const tree = parse(cleanedHtml);
+  const byId = new Map<string, ElementNode>();
+  let articlesSectionEl: ElementNode | undefined;
+  let eventsSectionEl: ElementNode | undefined;
+  let hasPortfolioArticlesButton = false;
+  let mainEl: ElementNode | undefined;
+  let bodyEl: ElementNode | undefined;
+  let headEl: ElementNode | undefined;
 
   walkSync(tree, (node) => {
     if (node.type !== ELEMENT_NODE) return;
     const el = node as ElementNode;
     const tag = (el.name ?? "").toLowerCase();
-    if (tag === "button") return;
+    const attrs = el.attributes ?? {};
+    if (attrs.id && !byId.has(attrs.id)) byId.set(attrs.id, el);
+    if (tag === "head" && !headEl) headEl = el;
+    if (tag === "body" && !bodyEl) bodyEl = el;
+    if (tag === "main" && !mainEl) mainEl = el;
+    const kind = attrs["data-garden-portfolio"];
+    if (kind === "articles") {
+      if (tag === "button") hasPortfolioArticlesButton = true;
+      else if (!articlesSectionEl) articlesSectionEl = el;
+    } else if (kind === "events" && tag !== "button" && !eventsSectionEl) {
+      eventsSectionEl = el;
+    }
+  });
+
+  if (posts.length > 0 && !articlesSectionEl && (hasPortfolioArticlesButton || eventsSectionEl)) {
+    const autoSectionDoc = parse(
+      '<section id="garden-articles" data-garden-articles data-garden-portfolio="articles" data-limit="6"><div data-garden-articles-head><h2 data-collection-title><span data-i="[&quot;Writing&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Writing</span></h2><div data-garden-article-links></div></div><div data-output></div></section>',
+    );
+    const createdSec = autoSectionDoc.children.find((c: Node): c is ElementNode => c.type === ELEMENT_NODE);
+    if (createdSec) {
+      let inserted = false;
+      if (eventsSectionEl?.parent && "children" in eventsSectionEl.parent) {
+        const siblings = (eventsSectionEl.parent as DocumentNode | ElementNode).children;
+        const idx = siblings.indexOf(eventsSectionEl);
+        if (idx >= 0) {
+          siblings.splice(idx, 0, createdSec);
+          inserted = true;
+        }
+      }
+      if (!inserted) {
+        const targetParent = mainEl ?? bodyEl ?? tree;
+        const footerIdx = targetParent.children.findIndex(
+          (c: Node) => c.type === ELEMENT_NODE && ((c as ElementNode).name ?? "").toLowerCase() === "footer",
+        );
+        targetParent.children.splice(footerIdx >= 0 ? footerIdx : targetParent.children.length, 0, createdSec);
+      }
+      articlesSectionEl = createdSec;
+    }
+  }
+
+  if (articlesSectionEl && posts.length > 0 && !articlesSectionEl.attributes.id) {
+    articlesSectionEl.attributes.id = "garden-articles";
+  }
+  if (eventsSectionEl && events.length > 0 && !eventsSectionEl.attributes.id) {
+    eventsSectionEl.attributes.id = "garden-events";
+  }
+  const articlesAnchorId = articlesSectionEl?.attributes.id || "garden-articles";
+  const eventsAnchorId = eventsSectionEl?.attributes.id || "garden-events";
+
+  walkSync(tree, (node) => {
+    if (node.type !== ELEMENT_NODE) return;
+    const el = node as ElementNode;
+    const tag = (el.name ?? "").toLowerCase();
     const kind = el.attributes?.["data-garden-portfolio"];
     if (kind !== "articles" && kind !== "events") return;
+
+    if (tag === "button") {
+      const hasItems = kind === "articles" ? posts.length > 0 : events.length > 0;
+      if (!hasItems) {
+        el.attributes.hidden = "";
+        return;
+      }
+      el.name = "a";
+      delete el.attributes.type;
+      delete el.attributes.hidden;
+      el.attributes["data-view"] = kind;
+      el.attributes.href = `#${kind === "articles" ? articlesAnchorId : eventsAnchorId}`;
+      const existingPieces: string[] = [];
+      collectPlainTextFromAst(el, existingPieces);
+      if (!existingPieces.join("").trim()) {
+        if (el.attributes["data-i"]) {
+          try {
+            const parsed: unknown = JSON.parse(decodeHTMLAttribute(el.attributes["data-i"]));
+            if (Array.isArray(parsed) && typeof parsed[0] === "string" && parsed[0].trim()) {
+              el.children = parse(escapeHtml(parsed[0].trim())).children;
+            }
+          } catch {}
+        }
+        if (el.children.length === 0) {
+          el.children =
+            kind === "articles"
+              ? parse('<span data-i="[&quot;Articles&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Articles</span>').children
+              : parse('<span data-i="[&quot;Events&quot;,&quot;活动&quot;,&quot;กิจกรรม&quot;]">Events</span>').children;
+        }
+      }
+      return;
+    }
 
     if (kind === "articles") {
       if (posts.length === 0) {
@@ -1271,19 +1598,49 @@ function populateLegacyHomeCollections(
       delete el.attributes.hidden;
       const limitRaw = Number.parseInt(el.attributes["data-limit"] ?? "", 10);
       const shown = Number.isFinite(limitRaw) && limitRaw > 0 ? posts.slice(0, limitRaw) : posts;
-      const cardsHtml = shown
-        .map(
-          (p) =>
-            `<a class="card ${escapeHtml(p.postClass)}" data-open href="${escapeHtml(p.href)}"><div class="meta"><time data-date datetime="${escapeHtml(p.publishedIso)}">${escapeHtml(p.date)}</time></div><h3 data-title>${escapeHtml(p.title)}</h3>${p.summary ? `<p data-summary>${escapeHtml(p.summary)}</p>` : ""}</a>`,
-        )
-        .join("");
+      const templateEl = el.children.find(
+        (c: Node): c is ElementNode => c.type === ELEMENT_NODE && (c.name ?? "").toLowerCase() === "template",
+      );
+
+      let outputNodes: Node[];
+      if (templateEl) {
+        outputNodes = shown.flatMap((p) =>
+          renderRowFromTemplateAst(templateEl, {
+            itemId: `article/${p.slug}`,
+            href: p.href,
+            title: p.title,
+            summary: p.summary,
+            dateText: p.date,
+            isoText: p.publishedIso,
+            actionText: p.workKind === "recap" ? "Read recap" : "Read article",
+            statusText: p.kindLabel,
+            postClass: p.postClass,
+          }),
+        );
+      } else {
+        const cardsHtml = shown
+          .map(
+            (p) =>
+              `<a class="card ${escapeHtml(p.postClass)}" data-open="article/${escapeHtml(p.slug)}" href="${escapeHtml(p.href)}"><time data-date datetime="${escapeHtml(p.publishedIso)}">${escapeHtml(p.date)}</time><span data-title>${escapeHtml(p.title)}</span>${p.summary ? `<p data-summary>${escapeHtml(p.summary)}</p>` : ""}<span class="open"><span data-action>${p.workKind === "recap" ? "Read recap" : "Read article"}</span></span></a>`,
+          )
+          .join("");
+        outputNodes = parse(cardsHtml).children;
+      }
+
+      const labelledBy = el.attributes["aria-labelledby"]?.trim();
+      if (labelledBy) {
+        const headingEl = byId.get(labelledBy);
+        if (headingEl && headingEl.children.length === 0) {
+          headingEl.children = parse('<span data-i="[&quot;Writing&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Writing</span>').children;
+        }
+      }
 
       let replacedOutput = false;
       walkSync(el, (sub) => {
         if (sub.type !== ELEMENT_NODE) return;
         const subEl = sub as ElementNode;
         if (Object.hasOwn(subEl.attributes, "data-collection-title") && subEl.children.length === 0) {
-          subEl.children = parse("Writing").children;
+          subEl.children = parse('<span data-i="[&quot;Writing&quot;,&quot;文章&quot;,&quot;บทความ&quot;]">Writing</span>').children;
         }
         if (Object.hasOwn(subEl.attributes, "data-garden-article-links")) {
           const linksParts = [`<a href="/@${escapeHtml(handle)}/feed.xml">RSS</a>`];
@@ -1293,12 +1650,17 @@ function populateLegacyHomeCollections(
           subEl.children = parse(linksParts.join(" ")).children;
         }
         if (Object.hasOwn(subEl.attributes, "data-output")) {
-          subEl.children = parse(cardsHtml).children;
+          subEl.children = outputNodes;
           replacedOutput = true;
         }
       });
       if (!replacedOutput) {
-        el.children.push(...parse(`<div data-output>${cardsHtml}</div>`).children);
+        const wrap = parse("<div data-output></div>");
+        const outDiv = wrap.children.find((c: Node): c is ElementNode => c.type === ELEMENT_NODE);
+        if (outDiv) {
+          outDiv.children = outputNodes;
+          el.children.push(outDiv);
+        }
       }
       return;
     }
@@ -1308,30 +1670,82 @@ function populateLegacyHomeCollections(
       return;
     }
     delete el.attributes.hidden;
-    const rowsHtml = events
-      .map((ev) => {
+    const evLimitRaw = Number.parseInt(el.attributes["data-limit"] ?? "", 10);
+    const shownEvents = Number.isFinite(evLimitRaw) && evLimitRaw > 0 ? events.slice(0, evLimitRaw) : events;
+    const templateEl = el.children.find(
+      (c: Node): c is ElementNode => c.type === ELEMENT_NODE && (c.name ?? "").toLowerCase() === "template",
+    );
+
+    let evOutputNodes: Node[];
+    if (templateEl) {
+      evOutputNodes = shownEvents.flatMap((ev) => {
         const href = ev.recapSlug ? `/@${handle}/${ev.recapSlug}` : ev.path;
-        const date = formatYmd(ev.start);
-        const action = ev.recapSlug ? "Read recap" : ev.place || "";
-        return `<a class="ev-row" data-open href="${escapeHtml(href)}"><div><strong data-title>${escapeHtml(ev.title)}</strong>${action ? `<div class="ev-sub" data-action>${escapeHtml(action)}</div>` : ""}</div><time class="meta" data-date datetime="${escapeHtml(isoDateOf(ev.start) ?? EPOCH_ISO)}">${escapeHtml(date)}</time></a>`;
-      })
-      .join("");
+        const code = eventShortKeyOf(ev.slug);
+        return renderRowFromTemplateAst(templateEl, {
+          itemId: `event/${code}`,
+          href,
+          title: ev.title,
+          summary: ev.about,
+          dateText: formatYmd(ev.start),
+          isoText: isoDateOf(ev.start) ?? EPOCH_ISO,
+          actionText: ev.recapSlug ? "Read recap" : ev.place || "Details",
+          statusText: ev.ended === false ? "Upcoming" : "Past event",
+        });
+      });
+    } else {
+      const rowsHtml = shownEvents
+        .map((ev) => {
+          const href = ev.recapSlug ? `/@${handle}/${ev.recapSlug}` : ev.path;
+          const code = eventShortKeyOf(ev.slug);
+          const date = formatYmd(ev.start);
+          const action = ev.recapSlug ? "Read recap" : ev.place || "Details";
+          return `<a class="ev-row date" data-open="event/${escapeHtml(code)}" href="${escapeHtml(href)}"><time data-date datetime="${escapeHtml(isoDateOf(ev.start) ?? EPOCH_ISO)}">${escapeHtml(date)}</time><strong class="subject" data-title>${escapeHtml(ev.title)}</strong><span class="entry step open"><span data-action>${escapeHtml(action)}</span></span></a>`;
+        })
+        .join("");
+      evOutputNodes = parse(rowsHtml).children;
+    }
+
+    const evLabelledBy = el.attributes["aria-labelledby"]?.trim();
+    if (evLabelledBy) {
+      const headingEl = byId.get(evLabelledBy);
+      if (headingEl && headingEl.children.length === 0) {
+        headingEl.children = parse('<span data-i="[&quot;Events&quot;,&quot;活动&quot;,&quot;กิจกรรม&quot;]">Events</span>').children;
+      }
+    }
+
     let replacedEvOutput = false;
     walkSync(el, (sub) => {
       if (sub.type !== ELEMENT_NODE) return;
       const subEl = sub as ElementNode;
       if (Object.hasOwn(subEl.attributes, "data-collection-title") && subEl.children.length === 0) {
-        subEl.children = parse("Events").children;
+        subEl.children = parse('<span data-i="[&quot;Events&quot;,&quot;活动&quot;,&quot;กิจกรรม&quot;]">Events</span>').children;
       }
       if (Object.hasOwn(subEl.attributes, "data-output")) {
-        subEl.children = parse(rowsHtml).children;
+        subEl.children = evOutputNodes;
         replacedEvOutput = true;
       }
     });
     if (!replacedEvOutput) {
-      el.children.push(...parse(`<div data-output>${rowsHtml}</div>`).children);
+      const wrap = parse("<div data-output></div>");
+      const outDiv = wrap.children.find((c: Node): c is ElementNode => c.type === ELEMENT_NODE);
+      if (outDiv) {
+        outDiv.children = evOutputNodes;
+        el.children.push(outDiv);
+      }
     }
   });
+
+  if (headEl) {
+    headEl.children.push(...parse(LEGACY_STATIC_ENHANCER_CSS).children);
+  } else {
+    tree.children.unshift(...parse(LEGACY_STATIC_ENHANCER_CSS).children);
+  }
+  const enhancerNodes = parse(buildLegacyStaticEnhancerScript(handle, posts, events)).children;
+  if (bodyEl) {
+    bodyEl.children.push(...enhancerNodes);
+  } else {
+    tree.children.push(...enhancerNodes);
+  }
 
   return renderSync(tree);
 }
@@ -1355,11 +1769,7 @@ function renderCreditsBylineMarkdown(credits: readonly GardenCreditActor[], orig
   const parts: string[] = [];
   for (const c of credits) {
     const label = escapeMdLabel(c.name);
-    const linked = c.handle
-      ? `[${label}](${origin}/@${c.handle}.md)`
-      : c.url
-        ? `[${label}](${c.url})`
-        : label;
+    const linked = c.handle ? `[${label}](${origin}/@${c.handle}.md)` : c.url ? `[${label}](${c.url})` : label;
     parts.push(`${c.roleLabel}: ${linked}`);
   }
   if (creditText?.trim()) parts.push(creditText.trim().replace(/\s+/g, " "));
@@ -1581,11 +1991,9 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   ).slice(0, 24);
 
   const siteLang =
-    (input.profile.lang && BCP47_LANG.test(input.profile.lang) ? input.profile.lang : undefined) ??
-    legacyExtracted?.lang ??
-    "en";
-  const siteTitle = input.profile.name.trim() || `@${handle}`;
-  const explicitBio = input.profile.bio?.trim() || undefined;
+    (input.profile.lang && BCP47_LANG.test(input.profile.lang) ? input.profile.lang : undefined) ?? legacyExtracted?.lang ?? "en";
+  const siteTitle = input.profile.name.trim() || legacyExtracted?.title || `@${handle}`;
+  const explicitBio = input.profile.bio?.trim() || legacyExtracted?.description || undefined;
   const resolvedContacts = resolveCardContacts(input.profile.links);
   const openLinks = resolvedContacts
     .filter((c): c is Extract<typeof c, { readonly mode: "open" | "email" }> => c.mode === "open" || c.mode === "email")
@@ -1593,16 +2001,51 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   const sameAs = collectSameAsUrls(input.profile.links, legacyExtracted?.sameAs ?? [], origin || undefined);
 
   const homePages = (input.pages ?? []).filter((p) => p.home === true);
-  const evergreenPages = (input.pages ?? []).filter((p) => p.home !== true);
+  const evergreenPages: GardenEvergreenPageInput[] = (input.pages ?? []).filter((p) => p.home !== true);
   const enabledSets = (input.sets ?? []).filter((s) => s.enabled !== false);
   const visibleWorks = (input.works ?? []).filter((w) => w.hidden !== true && w.editions.length > 0);
 
+  const existingPageSlugs = new Set<string>();
+  for (const p of evergreenPages) {
+    const s = (p.explicitSlug?.trim().toLowerCase() || transliterateGardenSlug(p.title || p.key)).toLowerCase();
+    if (s) existingPageSlugs.add(s);
+  }
+  const promotedStaticAssetPaths = new Set<string>();
+  for (const [assetPath, asset] of staticAssetEntries) {
+    const clean = assetPath.replace(/^\/+|\/+$/g, "");
+    if (!clean || /^index\.html?$/i.test(clean) || /(?:^|\/)404\.html?$/i.test(clean)) continue;
+    const isHtmlAsset = /\.(?:html?)$/i.test(clean) || asset.mime.toLowerCase().startsWith("text/html");
+    if (!isHtmlAsset) continue;
+    const m = /^([a-z0-9]+(?:-[a-z0-9]+)*)(?:\.html?|\/index\.html?)$/i.exec(clean);
+    if (!m?.[1]) continue;
+    const subSlug = m[1].toLowerCase();
+    if (PROTECTED_SLUG_SET.has(subSlug) || existingPageSlugs.has(subSlug)) continue;
+    const rawHtml = new TextDecoder().decode(asset.bytes);
+    const parsedSub = stripLegacyPortfolioBridge(rawHtml, handle, origin || undefined);
+    evergreenPages.push({
+      key: `static:${subSlug}`,
+      title: parsedSub.title || subSlug,
+      ...(parsedSub.description ? { summary: parsedSub.description } : {}),
+      html: rawHtml,
+      explicitSlug: subSlug,
+      ...(parsedSub.ogImage ? { cover: { src: parsedSub.ogImage } } : {}),
+      ...(parsedSub.ogType ? { ogType: parsedSub.ogType } : {}),
+    });
+    existingPageSlugs.add(subSlug);
+    promotedStaticAssetPaths.add(assetPath);
+  }
+
   const staticReservedSlugs = new Set<string>();
   for (const assetPath of staticAssetEntries.keys()) {
+    if (promotedStaticAssetPaths.has(assetPath)) continue;
     const clean = assetPath.replace(/^\/+|\/+$/g, "");
     if (!clean || clean.toLowerCase() === "index.html" || clean.toLowerCase() === "404.html") continue;
     const parts = clean.split("/");
     if (parts.length === 1 && !parts[0]?.includes(".")) staticReservedSlugs.add(parts[0]!.toLowerCase());
+    if (parts.length === 1 && /\.(?:html?)$/i.test(parts[0] ?? "")) {
+      const stem = parts[0]!.replace(/\.(?:html?)$/i, "").toLowerCase();
+      if (stem) staticReservedSlugs.add(stem);
+    }
     if (parts.length === 2 && /^index\.html?$/i.test(parts[1] ?? "") && parts[0]) staticReservedSlugs.add(parts[0].toLowerCase());
   }
 
@@ -1625,114 +2068,10 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   }));
 
   const preTagsByWork = new Map<string, readonly ResolvedGardenTag[]>();
+  const preRenderedByWork = new Map<string, readonly { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[]>();
   let hasPublicArticleTag = false;
-  for (const w of visibleWorks) {
-    const tags = resolveGardenWorkTags(w.workKind, w.ownerTags);
-    preTagsByWork.set(w.workRef, tags);
-    if (tags.some((t) => !t.internal && t.slug === "article")) hasPublicArticleTag = true;
-  }
 
-  const workCandidates: GardenWorkSlugCandidate[] = visibleWorks.map((w) => {
-    const defEd = w.editions.find((e) => e.isDefault) ?? w.editions[0]!;
-    return {
-      workRef: w.workRef,
-      publishedAt: w.publishedAt,
-      tieBreaker: w.tieBreaker ?? w.workRef,
-      shortCode: w.shortCode,
-      legacyArticleSlug: w.legacyArticleSlug ?? w.archiveSlug,
-      explicitSlug: w.explicitSlug,
-      lockedSlug: w.lockedSlug,
-      prevSlugs: w.prevSlugs,
-      defaultTitle: defEd.title,
-      editions: w.editions.map((e) => ({ lang: e.lang, title: e.title })),
-    };
-  });
-
-  const allocated = allocateGardenSiteSlugs({
-    handle,
-    staticReservedSlugs,
-    pages: pageCandidates,
-    sets: setCandidates,
-    works: workCandidates,
-    hasPublicArticleTag,
-  });
-
-  const files = new Map<string, CompiledStaticAsset>();
-  const queryVariants = new Map<string, CompiledStaticAsset>();
-  const redirects = new Map<string, string>(allocated.redirects);
-
-  for (const [assetPath, asset] of staticAssetEntries) {
-    if (assetPath === "/index.html") continue;
-    files.set(assetPath, makeCompiledAsset(assetPath, asset.bytes, asset.mime));
-  }
-
-  const ensureOgImage = async (options: {
-    readonly slug: string;
-    readonly title: string;
-    readonly subtitle?: string | undefined;
-    readonly tagLabel?: string | undefined;
-    readonly realImage?: GardenImageMeta | undefined;
-  }): Promise<{ readonly url: string; readonly width?: number; readonly height?: number; readonly isReal: boolean }> => {
-    if (options.realImage?.src) {
-      const rawSrc = options.realImage.src;
-      const fullUrl =
-        rawSrc.startsWith("http://") || rawSrc.startsWith("https://") || rawSrc.startsWith("data:")
-          ? rawSrc
-          : `${origin}${rewriteSiteAssetUrl(rawSrc, handle)}`;
-      return {
-        url: fullUrl,
-        ...(options.realImage.width ? { width: options.realImage.width } : {}),
-        ...(options.realImage.height ? { height: options.realImage.height } : {}),
-        isReal: true,
-      };
-    }
-    const safeSlug = transliterateGardenSlug(options.slug, 48) || "home";
-    const hash16 = toHex(
-      sha256(
-        utf8(
-          JSON.stringify([
-            handle,
-            safeSlug,
-            options.title,
-            options.subtitle ?? "",
-            options.tagLabel ?? "",
-            bg,
-            ink,
-            accent,
-          ]),
-        ),
-      ),
-    ).slice(0, 16);
-    const relPath = `/_og/${safeSlug}-${hash16}.png`;
-    const publicUrl = `${origin}${basePrefix}${relPath}`;
-    if (!files.has(relPath)) {
-      let pngBytes = input.ogCardCache?.get(hash16);
-      if (!pngBytes && input.renderOgPng) {
-        pngBytes = await input.renderOgPng({
-          handle,
-          slug: safeSlug,
-          hash16,
-          path: `${basePrefix}${relPath}`,
-          siteName: siteTitle,
-          title: options.title,
-          subtitle: options.subtitle,
-          tagLabel: options.tagLabel,
-          bg,
-          ink,
-          accent,
-        });
-        if (pngBytes && input.ogCardCache) {
-          input.ogCardCache.set(hash16, pngBytes);
-        }
-      }
-      if (pngBytes) {
-        files.set(relPath, makeCompiledAsset(relPath, pngBytes, "image/png", true));
-      }
-    }
-    return { url: publicUrl, width: 1200, height: 630, isReal: false };
-  };
-
-  const renderCachedEdition = async (work: GardenWorkInput, ed: GardenWorkEditionInput): Promise<CachedRenderedEdition> => {
+  const renderCachedEdition = async (_work: GardenWorkInput, ed: GardenWorkEditionInput): Promise<CachedRenderedEdition> => {
     const cacheKey = `${ed.cid}\0${designHash}\0${origin}`;
     const hit = input.editionCache?.get(cacheKey);
     if (hit) return hit;
@@ -1769,6 +2108,127 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     }
     input.editionCache?.set(cacheKey, rendered);
     return rendered;
+  };
+
+  for (const w of visibleWorks) {
+    const tags = resolveGardenWorkTags(w.workKind, w.ownerTags);
+    preTagsByWork.set(w.workRef, tags);
+    if (tags.some((t) => !t.internal && t.slug === "article")) hasPublicArticleTag = true;
+    const editionsRendered: { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[] = [];
+    for (const ed of w.editions) {
+      const rendered = await renderCachedEdition(w, ed);
+      editionsRendered.push({ ed, rendered });
+    }
+    preRenderedByWork.set(w.workRef, editionsRendered);
+  }
+
+  const pickEditionTitle = (workKind: "article" | "recap", edTitle: string, msTitle?: string): string =>
+    workKind === "recap" ? msTitle || edTitle.trim() : edTitle.trim() || msTitle || "";
+
+  const workCandidates: GardenWorkSlugCandidate[] = visibleWorks.map((w) => {
+    const defEd = w.editions.find((e) => e.isDefault) ?? w.editions[0]!;
+    const renderedList = preRenderedByWork.get(w.workRef) ?? [];
+    const defRendered = renderedList.find((x) => x.ed === defEd)?.rendered;
+    return {
+      workRef: w.workRef,
+      publishedAt: w.publishedAt,
+      tieBreaker: w.tieBreaker ?? w.workRef,
+      shortCode: w.shortCode,
+      legacyArticleSlug: w.legacyArticleSlug ?? w.archiveSlug,
+      explicitSlug: w.explicitSlug,
+      lockedSlug: w.lockedSlug,
+      prevSlugs: w.prevSlugs,
+      defaultTitle: pickEditionTitle(w.workKind, defEd.title, defRendered?.manuscriptTitle),
+      editions: renderedList.map(({ ed, rendered }) => ({
+        lang: ed.lang,
+        title: pickEditionTitle(w.workKind, ed.title, rendered.manuscriptTitle),
+      })),
+    };
+  });
+
+  const allocated = allocateGardenSiteSlugs({
+    handle,
+    staticReservedSlugs,
+    pages: pageCandidates,
+    sets: setCandidates,
+    works: workCandidates,
+    hasPublicArticleTag,
+  });
+
+  const files = new Map<string, CompiledStaticAsset>();
+  const queryVariants = new Map<string, CompiledStaticAsset>();
+  const redirects = new Map<string, string>(allocated.redirects);
+  const ogCards = new Map<string, GardenOgCardSpec>();
+
+  for (const [assetPath, asset] of staticAssetEntries) {
+    if (assetPath === "/index.html" || promotedStaticAssetPaths.has(assetPath)) continue;
+    const isCustomHtml =
+      assetPath !== "/404.html" &&
+      !assetPath.endsWith("/404.html") &&
+      (assetPath.endsWith(".html") || assetPath.endsWith(".htm") || asset.mime.toLowerCase().startsWith("text/html"));
+    if (isCustomHtml) {
+      const rawHtml = new TextDecoder().decode(asset.bytes);
+      const cleaned = stripLegacyPortfolioBridge(rawHtml, handle, origin || undefined);
+      const safeSubpageHtml = hideSubpagePortfolioButtons(cleaned.cleanedHtml);
+      files.set(assetPath, makeCompiledAsset(assetPath, UTF8_ENC.encode(safeSubpageHtml), "text/html; charset=utf-8"));
+    } else {
+      files.set(assetPath, makeCompiledAsset(assetPath, asset.bytes, asset.mime));
+    }
+  }
+
+  const ensureOgImage = async (options: {
+    readonly slug: string;
+    readonly title: string;
+    readonly subtitle?: string | undefined;
+    readonly tagLabel?: string | undefined;
+    readonly realImage?: GardenImageMeta | undefined;
+  }): Promise<{ readonly url: string; readonly width?: number; readonly height?: number; readonly isReal: boolean }> => {
+    if (options.realImage?.src) {
+      const rawSrc = options.realImage.src;
+      const fullUrl =
+        rawSrc.startsWith("http://") || rawSrc.startsWith("https://") || rawSrc.startsWith("data:")
+          ? rawSrc
+          : `${origin}${rewriteSiteAssetUrl(rawSrc, handle)}`;
+      return {
+        url: fullUrl,
+        ...(options.realImage.width ? { width: options.realImage.width } : {}),
+        ...(options.realImage.height ? { height: options.realImage.height } : {}),
+        isReal: true,
+      };
+    }
+    const safeSlug = transliterateGardenSlug(options.slug, 48) || "home";
+    const hash16 = toHex(
+      sha256(utf8(JSON.stringify([handle, safeSlug, options.title, options.subtitle ?? "", options.tagLabel ?? "", bg, ink, accent]))),
+    ).slice(0, 16);
+    const relPath = `/_og/${safeSlug}-${hash16}.png`;
+    const publicUrl = `${origin}${basePrefix}${relPath}`;
+    const spec: GardenOgCardSpec = {
+      handle,
+      slug: safeSlug,
+      hash16,
+      path: `${basePrefix}${relPath}`,
+      siteName: siteTitle,
+      title: options.title,
+      subtitle: options.subtitle,
+      tagLabel: options.tagLabel,
+      bg,
+      ink,
+      accent,
+    };
+    ogCards.set(relPath, spec);
+    if (!files.has(relPath) && (input.renderOgPng || input.ogCardCache?.get(hash16) !== undefined)) {
+      let pngBytes = input.ogCardCache?.get(hash16);
+      if (!pngBytes && input.renderOgPng) {
+        pngBytes = await input.renderOgPng(spec);
+        if (pngBytes && input.ogCardCache) {
+          input.ogCardCache.set(hash16, pngBytes);
+        }
+      }
+      if (pngBytes) {
+        files.set(relPath, makeCompiledAsset(relPath, pngBytes, "image/png", true));
+      }
+    }
+    return { url: publicUrl, width: 1200, height: 630, isReal: false };
   };
 
   const seriesMemberships = new Map<
@@ -1833,10 +2293,15 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       .map((t) => ({ name: t.name, slug: t.slug, href: `${basePrefix}/tag/${t.slug}` }));
 
     const defaultEd = work.editions.find((e) => e.isDefault) ?? work.editions[0]!;
-    const editionsRendered: { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[] = [];
-    for (const ed of work.editions) {
-      const rendered = await renderCachedEdition(work, ed);
-      editionsRendered.push({ ed, rendered });
+    const preList = preRenderedByWork.get(work.workRef);
+    const editionsRendered: { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[] = preList
+      ? [...preList]
+      : [];
+    if (!preList) {
+      for (const ed of work.editions) {
+        const rendered = await renderCachedEdition(work, ed);
+        editionsRendered.push({ ed, rendered });
+      }
     }
     const defRendered = editionsRendered.find((x) => x.ed === defaultEd)?.rendered ?? editionsRendered[0]!.rendered;
 
@@ -1845,22 +2310,39 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     const postClass = buildGardenPostClass({ tags, hasImage });
     const featured = tags.some((t) => t.slug === "featured");
     const explicitSummary = defaultEd.about?.trim() || defRendered.manuscriptLead || undefined;
-    const title = defaultEd.title.trim() || defRendered.manuscriptTitle || "Untitled";
-    const subtitle = defaultEd.subtitle?.trim() || defRendered.manuscriptSubtitle || undefined;
+    const title = pickEditionTitle(work.workKind, defaultEd.title, defRendered.manuscriptTitle) || "Untitled";
+    const subtitle =
+      (work.workKind === "recap"
+        ? defRendered.manuscriptSubtitle || defaultEd.subtitle?.trim()
+        : defaultEd.subtitle?.trim() || defRendered.manuscriptSubtitle) || undefined;
     const publishedIso = isoDateOf(work.publishedAt) ?? EPOCH_ISO;
     const updatedIso = isoDateOf(Math.max(work.publishedAt, work.updatedAt)) ?? publishedIso;
     if (work.updatedAt > latestSiteModMs) latestSiteModMs = work.updatedAt;
     if (work.publishedAt > latestSiteModMs) latestSiteModMs = work.publishedAt;
 
+    const enEntry =
+      editionsRendered.find(({ ed }) => ed.lang === "en" || ed.lang.toLowerCase().startsWith("en-")) ??
+      editionsRendered.find((x) => x.ed === defaultEd);
+    const resolvedArchiveSlug = (() => {
+      if (!work.archiveSlug) return undefined;
+      if (work.shortCode && work.archiveSlug === work.shortCode && enEntry?.rendered.manuscriptTitle) {
+        const ascii = titleSlug(enEntry.rendered.manuscriptTitle);
+        if (ascii) return `${ascii}-${work.shortCode}`;
+      }
+      return work.archiveSlug;
+    })();
+
     const postHref = `${basePrefix}/${slug}`;
-    const canonicalPath =
-      work.soleOwnerAuthor || !work.archiveSlug ? postHref : `/archive/b/${work.archiveSlug}`;
+    const canonicalPath = work.soleOwnerAuthor || !resolvedArchiveSlug ? postHref : `/archive/b/${resolvedArchiveSlug}`;
     const canonicalUrl = `${origin}${canonicalPath}`;
 
     const authors = defaultEd.credits.filter((c) => c.roleKind !== "editor");
     const effectiveAuthors = authors.length > 0 ? authors : defaultEd.credits;
     const authorLabel =
-      effectiveAuthors.map((a) => a.name).filter(Boolean).join(", ") || siteTitle;
+      effectiveAuthors
+        .map((a) => a.name)
+        .filter(Boolean)
+        .join(", ") || siteTitle;
 
     const card: CompiledWorkPostCard = {
       workRef: work.workRef,
@@ -1953,44 +2435,61 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           work.event?.title ?? "",
           card.postClass,
           seriesContext ?? null,
-          editionsRendered.map(({ ed }) => [ed.lang, ed.cid, ed.title, ed.subtitle ?? "", ed.about ?? "", ed.updatedAt, ed.credits, ed.creditText ?? ""]),
+          editionsRendered.map(({ ed }) => [
+            ed.lang,
+            ed.cid,
+            ed.title,
+            ed.subtitle ?? "",
+            ed.about ?? "",
+            ed.updatedAt,
+            ed.credits,
+            ed.creditText ?? "",
+          ]),
         ])
       : undefined;
     const cachedWorkPages = workCacheKey ? input.workPageCache?.get(workCacheKey) : undefined;
     if (cachedWorkPages) {
       for (const [k, v] of cachedWorkPages.files) files.set(k, v);
       for (const [k, v] of cachedWorkPages.queryVariants) queryVariants.set(k, v);
+      for (const [k, v] of cachedWorkPages.ogCards ?? []) ogCards.set(k, v);
       continue;
     }
 
     const workFilesOut: Array<readonly [string, CompiledStaticAsset]> = [];
     const workQueryOut: Array<readonly [string, CompiledStaticAsset]> = [];
+    const workOgOut: Array<readonly [string, GardenOgCardSpec]> = [];
     const hasMultipleEditions = editionsRendered.length > 1;
     for (const { ed, rendered } of editionsRendered) {
       const isDefault = ed === defaultEd;
       const edLang = BCP47_LANG.test(ed.lang) ? ed.lang : siteLang;
-      const edTitle = ed.title.trim() || rendered.manuscriptTitle || card.title;
-      const edSubtitle = ed.subtitle?.trim() || rendered.manuscriptSubtitle || undefined;
+      const edTitle = pickEditionTitle(work.workKind, ed.title, rendered.manuscriptTitle) || card.title;
+      const edSubtitle =
+        (work.workKind === "recap"
+          ? rendered.manuscriptSubtitle || ed.subtitle?.trim()
+          : ed.subtitle?.trim() || rendered.manuscriptSubtitle) || undefined;
       const explicitSummary = ed.about?.trim() || rendered.manuscriptLead || undefined;
       const fallbackDesc = explicitSummary || rendered.plainExcerpt50 || edTitle;
       const edCover = work.cover ?? rendered.firstImage;
-      const showHeroCover = Boolean(
-        work.cover?.src && (!rendered.firstImage || rendered.firstImage.src !== work.cover.src),
-      );
+      const showHeroCover = Boolean(work.cover?.src && (!rendered.firstImage || rendered.firstImage.src !== work.cover.src));
+      const ogSlug = isDefault ? slug : `${slug}-${edLang}`;
       const ogImg = await ensureOgImage({
-        slug: isDefault ? slug : `${slug}-${edLang}`,
+        slug: ogSlug,
         title: edTitle,
         subtitle: card.authorLabel,
         tagLabel: publicTagLinks[0]?.name ?? card.kindLabel,
         realImage: edCover,
       });
+      if (!ogImg.isReal) {
+        for (const [ok, ov] of ogCards) {
+          if (ov.slug === (transliterateGardenSlug(ogSlug, 48) || "home") && !workOgOut.some(([ek]) => ek === ok)) {
+            workOgOut.push([ok, ov]);
+          }
+        }
+      }
 
       const selfPath = isDefault ? `${basePrefix}/${slug}` : `${basePrefix}/${slug}?article=${encodeURIComponent(edLang)}`;
-      const baseCanonicalPath =
-        work.soleOwnerAuthor || !work.archiveSlug ? `${basePrefix}/${slug}` : `/archive/b/${work.archiveSlug}`;
-      const edCanonicalPath = isDefault
-        ? baseCanonicalPath
-        : `${baseCanonicalPath}?article=${encodeURIComponent(edLang)}`;
+      const baseCanonicalPath = card.canonicalUrl.startsWith(origin) ? card.canonicalUrl.slice(origin.length) : card.canonicalUrl;
+      const edCanonicalPath = isDefault ? baseCanonicalPath : `${baseCanonicalPath}?article=${encodeURIComponent(edLang)}`;
       const edCanonicalUrl = `${origin}${edCanonicalPath}`;
       const edSelfUrl = `${origin}${selfPath}`;
 
@@ -2012,7 +2511,10 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       const edAuthors = ed.credits.filter((c) => c.roleKind !== "editor");
       const edEditors = ed.credits.filter((c) => c.roleKind === "editor");
       const writtenBy =
-        (edAuthors.length > 0 ? edAuthors : ed.credits).map((c) => c.name).filter(Boolean).join(", ") || siteTitle;
+        (edAuthors.length > 0 ? edAuthors : ed.credits)
+          .map((c) => c.name)
+          .filter(Boolean)
+          .join(", ") || siteTitle;
 
       const templateView = {
         site: {
@@ -2055,9 +2557,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           hasAlternates: hasMultipleEditions,
           alternates,
           showHeroCover,
-          cover: edCover
-            ? { src: rewriteSiteAssetUrl(edCover.src, handle), alt: edCover.alt ?? edTitle }
-            : undefined,
+          cover: edCover ? { src: rewriteSiteAssetUrl(edCover.src, handle), alt: edCover.alt ?? edTitle } : undefined,
           bodyHtml: rendered.bodyHtml,
           event: work.event
             ? {
@@ -2071,10 +2571,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
         },
       };
 
-      const rawRenderedHtml = Mustache.render(postTemplate, templateView).replace(
-        /\bhref="\.\.\/index\.html"/g,
-        `href="${basePrefix}"`,
-      );
+      const rawRenderedHtml = Mustache.render(postTemplate, templateView).replace(/\bhref="\.\.\/index\.html"/g, `href="${basePrefix}"`);
 
       const articleJsonLd: Record<string, unknown> = {
         "@context": "https://schema.org",
@@ -2228,7 +2725,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       workQueryOut.push([`/${slug}?article=${edLang}`, qHtml], [`/${slug}.md?article=${edLang}`, qMd]);
     }
     if (workCacheKey && input.workPageCache) {
-      input.workPageCache.set(workCacheKey, { files: workFilesOut, queryVariants: workQueryOut });
+      input.workPageCache.set(workCacheKey, { files: workFilesOut, queryVariants: workQueryOut, ogCards: workOgOut });
     }
   }
 
@@ -2269,11 +2766,12 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     }
 
     const fallbackDesc = explicitSummary || plainExcerpt || pageTitle;
-    const pagePostClass = buildGardenPostClass({ isPage: true, hasImage: false });
+    const pagePostClass = buildGardenPostClass({ isPage: true, hasImage: Boolean(page.cover?.src) });
     const ogImg = await ensureOgImage({
       slug,
       title: pageTitle,
       subtitle: siteTitle,
+      realImage: page.cover,
     });
     const pageHref = `${basePrefix}/${slug}`;
     const pageUrl = `${origin}${pageHref}`;
@@ -2324,7 +2822,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       ...(explicitSummary ? [`<meta name="description" content="${escapeHtml(explicitSummary)}">`] : []),
       `<link rel="canonical" href="${escapeHtml(pageUrl)}">`,
       `<meta property="og:site_name" content="${escapeHtml(siteTitle)}">`,
-      '<meta property="og:type" content="website">',
+      `<meta property="og:type" content="${page.ogType === "article" ? "article" : "website"}">`,
       `<meta property="og:title" content="${escapeHtml(pageTitle)}">`,
       `<meta property="og:description" content="${escapeHtml(fallbackDesc)}">`,
       `<meta property="og:url" content="${escapeHtml(pageUrl)}">`,
@@ -2639,9 +3137,18 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       posts: tagPosts,
     });
     files.set(`/tag/${tag.slug}/feed.xml`, makeCompiledAsset(`/tag/${tag.slug}/feed.xml`, tagRss, "application/rss+xml; charset=utf-8"));
-    files.set(`/tag/${tag.slug}/feed.json`, makeCompiledAsset(`/tag/${tag.slug}/feed.json`, tagJson, "application/feed+json; charset=utf-8"));
-    queryVariants.set(`/feed.xml?tag=${tag.slug}`, makeCompiledAsset(`/tag/${tag.slug}/feed.xml`, tagRss, "application/rss+xml; charset=utf-8"));
-    queryVariants.set(`/feed.json?tag=${tag.slug}`, makeCompiledAsset(`/tag/${tag.slug}/feed.json`, tagJson, "application/feed+json; charset=utf-8"));
+    files.set(
+      `/tag/${tag.slug}/feed.json`,
+      makeCompiledAsset(`/tag/${tag.slug}/feed.json`, tagJson, "application/feed+json; charset=utf-8"),
+    );
+    queryVariants.set(
+      `/feed.xml?tag=${tag.slug}`,
+      makeCompiledAsset(`/tag/${tag.slug}/feed.xml`, tagRss, "application/rss+xml; charset=utf-8"),
+    );
+    queryVariants.set(
+      `/feed.json?tag=${tag.slug}`,
+      makeCompiledAsset(`/tag/${tag.slug}/feed.json`, tagJson, "application/feed+json; charset=utf-8"),
+    );
   }
 
   let homeIntroHtml = "";
@@ -2657,23 +3164,40 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     }
   }
 
-  const orderedEvents = [...(input.events ?? [])].sort((a, b) => b.start - a.start);
   const featuredPosts = compiledPostCards.filter((p) => p.featured);
   const articlePosts = compiledPostCards.filter((p) => p.workKind === "article");
   const recapPosts = compiledPostCards.filter((p) => p.workKind === "recap");
+  const recapSlugByEventPath = new Map<string, string>();
+  for (const card of recapPosts) {
+    if (card.eventPath && !recapSlugByEventPath.has(card.eventPath)) {
+      recapSlugByEventPath.set(card.eventPath, card.slug);
+    }
+  }
+  const orderedEvents = [...(input.events ?? [])]
+    .map((ev) => {
+      const autoRecapSlug = ev.recapSlug ?? recapSlugByEventPath.get(ev.path);
+      return autoRecapSlug && autoRecapSlug !== ev.recapSlug ? { ...ev, recapSlug: autoRecapSlug } : ev;
+    })
+    .sort((a, b) => b.start - a.start);
   const totalHomePages = Math.max(1, Math.ceil(compiledPostCards.length / postsPerPage));
 
-  const homeRealImage: GardenImageMeta | undefined = staticAssetEntries.has("/cover.jpg")
-    ? { src: `${basePrefix}/cover.jpg` }
-    : staticAssetEntries.has("/cover.png")
-      ? { src: `${basePrefix}/cover.png` }
-      : input.profile.avatarSrc && !input.profile.avatarSrc.startsWith("data:image/svg")
-        ? {
-            src: input.profile.avatarSrc,
-            ...(input.profile.avatarWidth ? { width: input.profile.avatarWidth } : {}),
-            ...(input.profile.avatarHeight ? { height: input.profile.avatarHeight } : {}),
-          }
-        : undefined;
+  const homeRealImage: GardenImageMeta | undefined = input.profile.cover?.src
+    ? input.profile.cover
+    : legacyExtracted?.ogImage
+      ? { src: legacyExtracted.ogImage }
+      : staticAssetEntries.has("/cover.webp")
+        ? { src: `${basePrefix}/cover.webp` }
+        : staticAssetEntries.has("/cover.jpg")
+          ? { src: `${basePrefix}/cover.jpg` }
+          : staticAssetEntries.has("/cover.png")
+            ? { src: `${basePrefix}/cover.png` }
+            : input.profile.avatarSrc && !input.profile.avatarSrc.startsWith("data:image/svg")
+              ? {
+                  src: input.profile.avatarSrc,
+                  ...(input.profile.avatarWidth ? { width: input.profile.avatarWidth } : {}),
+                  ...(input.profile.avatarHeight ? { height: input.profile.avatarHeight } : {}),
+                }
+              : undefined;
 
   const homeOgImg = await ensureOgImage({
     slug: "home",
@@ -2873,7 +3397,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   const llmsHeaderLines: string[] = [
     `# ${siteTitle} (@${handle})`,
     "",
-    `> ${ (explicitBio || homeFallbackDesc).replace(/\s+/g, " ").trim() }`,
+    `> ${(explicitBio || homeFallbackDesc).replace(/\s+/g, " ").trim()}`,
   ];
   const llmsSections: string[] = [];
   if (compiledPages.length > 0 || compiledSets.length > 0) {
@@ -3043,6 +3567,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     files,
     queryVariants,
     redirects,
+    ogCards,
     publicTags,
   };
 }

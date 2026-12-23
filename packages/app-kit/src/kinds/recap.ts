@@ -26,6 +26,7 @@ function canonicalRecapCreator(person: Creator, city: CityCreditScope): Creator 
   const candidate: Creator = {
     ...(resolvedDid ? { did: resolvedDid } : {}),
     ...(cleanName ? { name: cleanName } : {}),
+    ...(person.type ? { type: person.type } : {}),
     ...(person.url ? { url: person.url } : {}),
     ...(person.roleName ? { roleName: person.roleName } : {}),
   };
@@ -115,11 +116,18 @@ export function resolveRecapCredits(
     return uniqueDid ? { ...person, did: uniqueDid } : person;
   });
 
+  const enrichedHasDid = enrichedOwn.some((person) => {
+    if (!person.did) return false;
+    const role = classifyCreatorRole(person.roleName);
+    return role === "speaker" || role === "author";
+  });
   const sourceSpeakers = deckSpeakers.length > 0 ? deckSpeakers : performers;
   const fallbackSpeakers = hadExplicitDidCredit
     ? []
     : hadAnySpeakerOrAuthor
-      ? sourceSpeakers.filter((person) => Boolean(person.did))
+      ? enrichedHasDid
+        ? sourceSpeakers.filter((person) => Boolean(person.did))
+        : []
       : sourceSpeakers;
 
   const merged: Creator[] = [];

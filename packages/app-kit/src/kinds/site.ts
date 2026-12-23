@@ -216,6 +216,7 @@ export function inspectGardenSiteRoutes(options: {
   readonly did: string;
   readonly handle?: string | undefined;
   readonly hasCard?: boolean | undefined;
+  readonly unclaimedSeat?: boolean | undefined;
   readonly index?: Readonly<Record<string, unknown>> | undefined;
   readonly pages?:
     | Iterable<{
@@ -241,9 +242,10 @@ export function inspectGardenSiteRoutes(options: {
   const idx = options.index;
   const active =
     validHandle &&
+    idx?.off !== true &&
     (idx !== undefined
-      ? idx.off !== true && (idx.kind === "static" || idx.kind === "garden" || typeof idx.root === "string")
-      : options.hasCard === true);
+      ? idx.kind === "static" || idx.kind === "garden" || typeof idx.root === "string" || options.unclaimedSeat === true
+      : options.hasCard === true || options.unclaimedSeat === true);
 
   const reservedSlugs = new Set<string>();
   const hiddenWorks = new Set<string>();
@@ -266,7 +268,7 @@ export function inspectGardenSiteRoutes(options: {
     }
   }
 
-  if (!idx && !options.hasCard) {
+  if (!idx && !options.hasCard && !options.unclaimedSeat) {
     return {
       did: options.did,
       handle,
@@ -279,11 +281,14 @@ export function inspectGardenSiteRoutes(options: {
 
   if (idx?.kind === "static") {
     const staticPaths = new Set<string>();
-    if (isValueMap(idx.files)) {
-      for (const [rawPath, entry] of Object.entries(idx.files)) {
+    const filesMap = isValueMap(idx.files) ? idx.files : undefined;
+    const isThemeBundle = Boolean(filesMap && isValueMap(filesMap["/home.html"]) && isValueMap(filesMap["/post.html"]));
+    if (filesMap) {
+      for (const [rawPath, entry] of Object.entries(filesMap)) {
         if (!isValueMap(entry)) continue;
         const normalized = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
         staticPaths.add(normalized);
+        if (isThemeBundle && /^\/(?:home|post|page|tag)\.html$/i.test(normalized)) continue;
         const topSlug = topLevelHtmlSlugOfPath(normalized);
         if (topSlug) reservedSlugs.add(topSlug);
       }
@@ -366,11 +371,6 @@ export function inspectGardenSiteRoutes(options: {
 /** Type guard returning true when `site` is active, has a valid handle, and has not hidden `workRef`. */
 export function canServeGardenWork(site: GardenSiteRouteInfo | undefined, workRef?: string): site is GardenSiteRouteInfo {
   return Boolean(site && site.active && SITE_NAME.test(site.handle) && (!workRef || !site.hiddenWorks?.has(workRef)));
-}
-
-/** Type guard returning true when `site` is active and has a valid handle (kept for legacy callers until static host cutover). */
-export function canServeGardenArticlePath(site: GardenSiteRouteInfo | undefined, _articleSlug?: string): site is GardenSiteRouteInfo {
-  return canServeGardenWork(site);
 }
 
 const HANDLE_TOKEN = /^[A-Za-z0-9_.-]{1,64}$/;

@@ -1,10 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import {
-  type CachedRenderedEdition,
-  cleanManuscript,
-  compilePersonalStaticSite,
-  type GardenWorkInput,
-} from "../src/index.ts";
+import { type CachedRenderedEdition, cleanManuscript, type GardenWorkInput } from "../src/index.ts";
+import { compilePersonalStaticSite } from "../src/kinds/garden-compiler.ts";
 
 const DEC = new TextDecoder();
 
@@ -77,7 +73,13 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
           t: 1000,
           title: "Slow-Wave Phase",
           paragraphs: [
-            { t: 1000, kind: "figure", cid: "bafkreicoverfigure0000000000000000000000000000000000000000", text: "Figure 1", alt: "Phase chart" },
+            {
+              t: 1000,
+              kind: "figure",
+              cid: "bafkreicoverfigure0000000000000000000000000000000000000000",
+              text: "Figure 1",
+              alt: "Phase chart",
+            },
             { t: 2000, text: "Deep slow-wave sleep consolidates declarative memory." },
           ],
         },
@@ -147,7 +149,16 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
               title: "Walking Home",
               publishedAt: Date.UTC(2026, 3, 1),
               updatedAt: Date.UTC(2026, 3, 2),
-              credits: [{ roleKind: "author", roleLabel: "Author", name: "Dr. Lin", did: "did:zu:lin000000000000000000000000000000", handle: "lin", entityType: "Person" }],
+              credits: [
+                {
+                  roleKind: "author",
+                  roleLabel: "Author",
+                  name: "Dr. Lin",
+                  did: "did:zu:lin000000000000000000000000000000",
+                  handle: "lin",
+                  entityType: "Person",
+                },
+              ],
               manuscript: walkEnMs,
             },
             {
@@ -158,7 +169,16 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
               about: "傍晚山风拂过石阶时的体温与步态观察。",
               publishedAt: Date.UTC(2026, 3, 1),
               updatedAt: Date.UTC(2026, 3, 2),
-              credits: [{ roleKind: "author", roleLabel: "Author", name: "Dr. Lin", did: "did:zu:lin000000000000000000000000000000", handle: "lin", entityType: "Person" }],
+              credits: [
+                {
+                  roleKind: "author",
+                  roleLabel: "Author",
+                  name: "Dr. Lin",
+                  did: "did:zu:lin000000000000000000000000000000",
+                  handle: "lin",
+                  entityType: "Person",
+                },
+              ],
               manuscript: walkZhMs,
             },
           ],
@@ -188,8 +208,22 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
               publishedAt: Date.UTC(2026, 3, 10),
               updatedAt: Date.UTC(2026, 3, 11),
               credits: [
-                { roleKind: "speaker", roleLabel: "Speaker", name: "Dr. Lin", did: "did:zu:lin000000000000000000000000000000", handle: "lin", entityType: "Person" },
-                { roleKind: "speaker", roleLabel: "Speaker", name: "Prof. Mei", did: "did:zu:mei000000000000000000000000000000", handle: "mei", entityType: "Person" },
+                {
+                  roleKind: "speaker",
+                  roleLabel: "Speaker",
+                  name: "Dr. Lin",
+                  did: "did:zu:lin000000000000000000000000000000",
+                  handle: "lin",
+                  entityType: "Person",
+                },
+                {
+                  roleKind: "speaker",
+                  roleLabel: "Speaker",
+                  name: "Prof. Mei",
+                  did: "did:zu:mei000000000000000000000000000000",
+                  handle: "mei",
+                  entityType: "Person",
+                },
               ],
               manuscript: panelRecapMs,
             },

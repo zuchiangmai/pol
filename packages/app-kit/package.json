@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./commands": "./src/commands.ts",
+    "./garden-compiler": "./src/kinds/garden-compiler.ts",
     "./kinds": "./src/kinds/index.ts",
     "./platform": "./src/platform.ts",
     "./projection": "./src/projection.ts",

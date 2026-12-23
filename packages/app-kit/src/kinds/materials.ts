@@ -1825,9 +1825,8 @@ export function archiveMaterialsUnit(
                   });
                   return { rawRef, art, baseCredits, cleared, updateAt, enriched };
                 });
-                const siblingDidCreator = initialEnriched.find(
-                  (e) => !e.cleared && e.enriched.creator?.some((c) => Boolean(c.did)),
-                )?.enriched.creator;
+                const siblingDidCreator = initialEnriched.find((e) => !e.cleared && e.enriched.creator?.some((c) => Boolean(c.did)))
+                  ?.enriched.creator;
                 const groupUpdate = primaryArt.archived
                   ? undefined
                   : corrections(
@@ -2139,9 +2138,8 @@ export function archiveMaterialsUnit(
               });
               return { art, lang, baseCredits, cleared, updateAt, enriched };
             });
-            const siblingDidCreator = initialEnriched.find(
-              (e) => !e.cleared && e.enriched.creator?.some((c) => Boolean(c.did)),
-            )?.enriched.creator;
+            const siblingDidCreator = initialEnriched.find((e) => !e.cleared && e.enriched.creator?.some((c) => Boolean(c.did)))?.enriched
+              .creator;
             const groupUpdate = primaryArt.archived
               ? undefined
               : corrections(

@@ -1,7 +1,21 @@
 import TinyPinyin from "tiny-pinyin";
 
-const pinyinApi: typeof TinyPinyin =
-  "parse" in TinyPinyin ? TinyPinyin : (TinyPinyin as unknown as { readonly default: typeof TinyPinyin }).default;
+interface PinyinModule {
+  isSupported(force?: boolean): boolean;
+  parse(str: string): { type: 1 | 2 | 3; source: string; target: string }[];
+}
+
+function isPinyinModule(value: unknown): value is PinyinModule {
+  return typeof value === "object" && value !== null && "parse" in value && typeof value.parse === "function";
+}
+
+function resolvePinyinModule(mod: unknown): PinyinModule {
+  if (isPinyinModule(mod)) return mod;
+  if (typeof mod === "object" && mod !== null && "default" in mod && isPinyinModule(mod.default)) return mod.default;
+  throw new Error("Failed to resolve tiny-pinyin module");
+}
+
+const pinyinApi = resolvePinyinModule(TinyPinyin);
 
 /** Maximum byte/character length for a single Garden flat URL slug. */
 export const GARDEN_SLUG_MAX = 80;
@@ -306,7 +320,10 @@ export function allocateGardenSiteSlugs(input: {
   const basePrefix = `/@${handle}`;
   const used = new Set<string>(PROTECTED_GARDEN_SLUGS);
   for (const s of input.staticReservedSlugs ?? []) {
-    const clean = s.trim().toLowerCase().replace(/^\/+|\/+$/g, "");
+    const clean = s
+      .trim()
+      .toLowerCase()
+      .replace(/^\/+|\/+$/g, "");
     if (clean) used.add(clean);
   }
 
@@ -327,6 +344,10 @@ export function allocateGardenSiteSlugs(input: {
       ((p.title ? transliterateGardenSlug(p.title) : "") || transliterateGardenSlug(p.key) || "page");
     const slug = claimUniqueGardenSlug(base, used);
     pageSlugs.set(p.key, slug);
+    const cleanKey = normalizeExplicitGardenSlug(p.key);
+    if (cleanKey && cleanKey !== "home" && cleanKey !== slug) {
+      pendingRedirects.push([`${basePrefix}/${cleanKey}`, `${basePrefix}/${slug}`]);
+    }
     for (const old of p.prevSlugs ?? []) {
       const cleanOld = normalizeExplicitGardenSlug(old);
       if (cleanOld && cleanOld !== slug) pendingRedirects.push([`${basePrefix}/${cleanOld}`, `${basePrefix}/${slug}`]);
@@ -359,22 +380,24 @@ export function allocateGardenSiteSlugs(input: {
   for (const w of orderedWorks) {
     const explicit = normalizeExplicitGardenSlug(w.explicitSlug);
     const locked = !explicit ? normalizeExplicitGardenSlug(w.lockedSlug) : undefined;
-    const base =
-      explicit ??
-      locked ??
-      resolveGardenWorkBaseSlug({
-        editions: w.editions,
-        defaultTitle: w.defaultTitle,
-        fallback: "post",
-      });
+    const currentGeneratedBase = resolveGardenWorkBaseSlug({
+      editions: w.editions,
+      defaultTitle: w.defaultTitle,
+      fallback: "post",
+    });
+    const base = explicit ?? locked ?? currentGeneratedBase;
     const slug = claimUniqueGardenSlug(base, used);
     workSlugs.set(w.workRef, slug);
 
     const target = `${basePrefix}/${slug}`;
+    if (currentGeneratedBase && currentGeneratedBase !== slug) {
+      pendingRedirects.push([`${basePrefix}/${currentGeneratedBase}`, target]);
+    }
     if (w.lockedSlug) {
       const priorLocked = normalizeExplicitGardenSlug(w.lockedSlug);
       if (priorLocked && priorLocked !== slug) {
         pendingRedirects.push([`${basePrefix}/${priorLocked}`, target]);
+        pendingRedirects.push([`${basePrefix}/articles/${priorLocked}`, target]);
       }
     }
     for (const old of w.prevSlugs ?? []) {
@@ -402,12 +425,15 @@ export function allocateGardenSiteSlugs(input: {
 
   const redirects = new Map<string, string>();
   redirects.set(`${basePrefix}/page/1`, basePrefix);
-  redirects.set(`${basePrefix}/articles`, input.hasPublicArticleTag ? `${basePrefix}/tag/article` : basePrefix);
 
   for (const [fromPath, toPath] of pendingRedirects) {
     const rel = fromPath.startsWith(`${basePrefix}/`) ? fromPath.slice(basePrefix.length + 1) : "";
     if (!rel || used.has(rel) || fromPath === toPath) continue;
     if (!redirects.has(fromPath)) redirects.set(fromPath, toPath);
+  }
+
+  if (!used.has("articles") && !redirects.has(`${basePrefix}/articles`)) {
+    redirects.set(`${basePrefix}/articles`, input.hasPublicArticleTag ? `${basePrefix}/tag/article` : basePrefix);
   }
 
   return { pageSlugs, setSlugs, workSlugs, redirects, usedSlugs: used };
@@ -441,9 +467,10 @@ export function normalizeGardenTag(raw: string): ResolvedGardenTag | undefined {
   if (!stripped) return undefined;
   const slug = transliterateGardenSlug(stripped, 64);
   if (!slug) return undefined;
-  const name = DEFAULT_TAG_DISPLAY[stripped.toLowerCase()] && stripped === stripped.toLowerCase()
-    ? (DEFAULT_TAG_DISPLAY[stripped.toLowerCase()] ?? stripped)
-    : stripped;
+  const name =
+    DEFAULT_TAG_DISPLAY[stripped.toLowerCase()] && stripped === stripped.toLowerCase()
+      ? (DEFAULT_TAG_DISPLAY[stripped.toLowerCase()] ?? stripped)
+      : stripped;
   return {
     raw: internal ? `#${stripped}` : stripped,
     name,

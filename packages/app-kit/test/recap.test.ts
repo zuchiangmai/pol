@@ -77,7 +77,9 @@ test("resolveRecapCredits attaches all 2+ panel agenda/deck speaker DIDs, resolv
   });
 
   const translated = { agent: [{ name: "Archive", roleName: "Translation" }] };
-  expect(resolveRecapCredits(translated, undefined, [alice, { did: seatDid, name: "Mei" }, { did: cityDid, name: "Zuzalu" }], cityScope)).toEqual({
+  expect(
+    resolveRecapCredits(translated, undefined, [alice, { did: seatDid, name: "Mei" }, { did: cityDid, name: "Zuzalu" }], cityScope),
+  ).toEqual({
     creator: [
       { ...alice, roleName: "Speaker" },
       { did: claimedDid, name: "Mei", roleName: "Speaker" },

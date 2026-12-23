@@ -81,10 +81,11 @@ export function archiveCreditUpdates(records: readonly ArchiveCreditUpdate[]) {
           ({ at, body: { credits }, by }) =>
             at > after && credits.creator?.length && !credits.agent && !credits.contributor && !credits.translator && hosts.includes(by),
         );
-        if (added) return { cid: added.cid, credits: { ...archiveCreditsOf(current), ...archiveCreditsOf(added.body.credits) } };
+        if (added)
+          return { cid: added.cid, at: added.at, credits: { ...archiveCreditsOf(current), ...archiveCreditsOf(added.body.credits) } };
       }
     }
-    return applied ? { cid: applied.cid, credits: archiveCreditsOf(applied.body.credits) } : undefined;
+    return applied ? { cid: applied.cid, at: applied.at, credits: archiveCreditsOf(applied.body.credits) } : undefined;
   };
 }
 
