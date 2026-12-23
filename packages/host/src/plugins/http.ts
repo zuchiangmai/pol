@@ -100,13 +100,7 @@ export default class HttpService extends Service {
         const id = entry.options.id || entry.options.name;
         const outerState = entry.outerFiber?.state;
         const innerState = entry.innerFiber?.state;
-        if (
-          entry.inertia !== undefined ||
-          outerState === FiberState.PENDING ||
-          outerState === FiberState.LOADING ||
-          innerState === FiberState.PENDING ||
-          innerState === FiberState.LOADING
-        ) {
+        if (entry.inertia !== undefined || outerState === FiberState.LOADING || innerState === FiberState.LOADING) {
           pending.add(id);
         } else if (CORE_READY_ROWS.has(id) && innerState !== FiberState.ACTIVE) {
           pending.add(id);

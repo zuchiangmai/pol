@@ -181,14 +181,15 @@ export async function pollPageSettled(
   for (;;) {
     const remaining = until - Date.now();
     const res = await get(url, undefined, Math.max(1_000, remaining));
+    let html = "";
     if (res.status === 200) {
-      const html = await res.text();
+      html = await res.text();
       if (!isStaticShellFallback(html) || Date.now() >= until) return { res, html };
     } else if (!TRANSIENT_PAGE_STATUSES.has(res.status) || Date.now() >= until) {
-      return { res, html: "" };
+      return { res, html };
     }
     const wait = Math.min(pollMs, Math.max(0, until - Date.now()));
-    if (wait <= 0) return { res, html: "" };
+    if (wait <= 0) return { res, html };
     await new Promise((r) => setTimeout(r, wait));
   }
 }

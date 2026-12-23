@@ -239,3 +239,65 @@ test("/.well-known/pol-ready reports a failed core row as pending while ignoring
   expect(onlyOptionalFailed.status).toBe(200);
   expect(await onlyOptionalFailed.json()).toEqual({ ready: true });
 });
+
+test("/.well-known/pol-ready does not deadlock at 503 when non-core rows stay PENDING on a disabled or failed optional provider", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-ready-optional-pending-"));
+  root = new Context();
+
+  await root.use(PolLoader, {
+    modules: {
+      "@pol/host/http": async () => HttpService,
+      "@pol/svc-provider": async () => ({
+        name: "svc-provider",
+        apply() {
+          throw new Error("optional provider disabled or failed");
+        },
+      }),
+      "@pol/svc-consumer-inner": async () => ({
+        name: "svc-consumer-inner",
+        inject: ["optionalProvider"],
+        apply() {},
+      }),
+      "@pol/svc-consumer-outer": async () => ({
+        name: "svc-consumer-outer",
+        apply() {},
+      }),
+      "@pol/city-head": async () => ({
+        name: "city-head",
+        inject: ["missingCoreDep"],
+        apply() {},
+      }),
+    },
+  });
+
+  const loader = root.get("loader") as PolLoader;
+  await loader.setRows([
+    { id: "http", name: "@pol/host/http", config: { port: 0, hostname: "127.0.0.1", origins: [] } },
+    { id: "optional-provider", name: "@pol/svc-provider" },
+    { id: "optional-consumer-inner", name: "@pol/svc-consumer-inner" },
+    { id: "optional-consumer-outer", name: "@pol/svc-consumer-outer", inject: ["optionalProvider"] },
+    { id: "head", name: "@pol/city-head" },
+  ]);
+  await loader.await();
+
+  const http = root.get("http") as HttpService;
+  const origin = `http://127.0.0.1:${http.port}`;
+
+  const corePending = await fetch(`${origin}/.well-known/pol-ready`);
+  expect(corePending.status).toBe(503);
+  expect(await corePending.json()).toEqual({ ready: false, pending: ["head"] });
+
+  await loader.update("head", { disabled: true });
+  await loader.await();
+
+  const nonCoreOnlyPending = await fetch(`${origin}/.well-known/pol-ready`);
+  expect(nonCoreOnlyPending.status).toBe(200);
+  expect(await nonCoreOnlyPending.json()).toEqual({ ready: true });
+
+  await loader.update("optional-provider", { disabled: true });
+  await loader.await();
+
+  const afterDisableProvider = await fetch(`${origin}/.well-known/pol-ready`);
+  expect(afterDisableProvider.status).toBe(200);
+  expect(await afterDisableProvider.json()).toEqual({ ready: true });
+});
