@@ -44,7 +44,13 @@ class WaitingForMaterials extends Error {
 }
 
 function audioVersion(source: RecapSource) {
-  return hashCommandInput({ audio: source.audio, parts: source.parts, transcript: source.transcript, durationMs: source.durationMs });
+  return hashCommandInput({
+    audio: source.audio,
+    parts: source.parts,
+    transcript: source.transcript,
+    ...(source.transcriptPatches?.length ? { transcriptPatches: source.transcriptPatches } : {}),
+    durationMs: source.durationMs,
+  });
 }
 
 export function createJobInputs(host: InputHost) {

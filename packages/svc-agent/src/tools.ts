@@ -45,7 +45,6 @@ import { personalMemoryTool } from "./chat-memory.ts";
 import type { CityRecordSigner } from "./city-pass.ts";
 import { cityPublications, publicationTools } from "./city-publication.ts";
 import {
-  decodeStoredTranscriptSegs,
   HostAttachmentStore,
   type HostModelCallInput,
   type HostModelCallOutput,
@@ -74,7 +73,14 @@ import {
 } from "./recap-delivery.ts";
 import { usableRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
-import { eventMaterials, type PrepareArticle, pendingMaterials, type RecapWait, recapStillPublic } from "./recap-sources.ts";
+import {
+  eventMaterials,
+  mergeTranscriptSegs,
+  type PrepareArticle,
+  pendingMaterials,
+  type RecapWait,
+  recapStillPublic,
+} from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { blobSize, canReadRecordScope, classifyStoredRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
@@ -1700,7 +1706,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
         const raw = source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-        const storedSegs = raw ? usableRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs) : undefined;
+        const patchBytes = source.transcriptPatches?.length
+          ? await Promise.all(source.transcriptPatches.map((cid) => readAuthorizedHostBlob(ctx, cid)))
+          : [];
+        const mergedSegs = raw || patchBytes.some(Boolean) ? mergeTranscriptSegs(raw, patchBytes) : [];
+        const storedSegs = mergedSegs.length > 0 ? usableRecapSpeech(mergedSegs, source.durationMs) : undefined;
         const segs = storedSegs?.length ? storedSegs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         const { archiveUrl, context } = recapSession(
           ctx.citySite,
@@ -1806,9 +1816,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
           if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
           let segs = recapCaptions(activeAttachments, ctx.jobId);
-          if (!segs?.length && stagedEntry.source.transcript) {
-            const raw = await readAuthorizedHostBlob(ctx, stagedEntry.source.transcript).catch(() => undefined);
-            if (raw) segs = usableRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], stagedEntry.source.durationMs);
+          if (!segs?.length && (stagedEntry.source.transcript || stagedEntry.source.transcriptPatches?.length)) {
+            const raw = stagedEntry.source.transcript
+              ? await readAuthorizedHostBlob(ctx, stagedEntry.source.transcript).catch(() => undefined)
+              : undefined;
+            const patchBytes = stagedEntry.source.transcriptPatches?.length
+              ? await Promise.all(
+                  stagedEntry.source.transcriptPatches.map((cid) => readAuthorizedHostBlob(ctx, cid).catch(() => undefined)),
+                )
+              : [];
+            const merged = raw || patchBytes.some(Boolean) ? mergeTranscriptSegs(raw, patchBytes) : [];
+            if (merged.length > 0) segs = usableRecapSpeech(merged, stagedEntry.source.durationMs);
           }
           if (!segs?.length) {
             const stagedTxt = activeAttachments.readFile(ctx.jobId, "inputs/transcript.txt");

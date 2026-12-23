@@ -429,7 +429,7 @@ export function bindRecapEdition(
     );
   if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
   const captions =
-    (!source.transcript || source.reviewOnly || source.audio) && spoken.length <= 12_000
+    (!(source.transcript || source.transcriptPatches?.length) || source.reviewOnly || source.audio) && spoken.length <= 12_000
       ? spoken.map((seg) => ({
           t: seg.t,
           ...(seg.d !== undefined && seg.d >= 0 ? { d: seg.d } : {}),
