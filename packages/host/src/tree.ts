@@ -1,3 +1,4 @@
+import type { WatchHandler } from "@pol/svc-kit";
 import { type Context, Service } from "cordis";
 import { type Provider, Services, SvcFailure } from "./svc.ts";
 
@@ -26,19 +27,18 @@ export class SvcRegistry extends Service {
         if (lifetime.signal.aborted || !provider.watch) throw new SvcFailure("none");
         return provider.watch(method, input, caller, AbortSignal.any([signal, lifetime.signal]));
       };
-      const watches = provider.watches
-        ? Object.freeze(
-            Object.fromEntries(
-              Object.entries(provider.watches).map(([method, handler]) => [
-                method,
-                (input: Parameters<typeof handler>[0], caller: Parameters<typeof handler>[1], signal: AbortSignal) => {
-                  if (lifetime.signal.aborted) throw new SvcFailure("none");
-                  return handler(input, caller, AbortSignal.any([signal, lifetime.signal]));
-                },
-              ]),
-            ),
-          )
-        : undefined;
+      let watches: Readonly<Record<string, WatchHandler>> | undefined;
+      if (provider.watches) {
+        const wrapped: Record<string, WatchHandler> = Object.create(null);
+        for (const [method, handler] of Object.entries(provider.watches)) {
+          if (typeof handler !== "function") continue;
+          wrapped[method] = (input, caller, signal) => {
+            if (lifetime.signal.aborted) throw new SvcFailure("none");
+            return handler(input, caller, AbortSignal.any([signal, lifetime.signal]));
+          };
+        }
+        watches = Object.freeze(wrapped);
+      }
       const entry: Provider = Object.create(Object.getPrototypeOf(provider), {
         ...Object.getOwnPropertyDescriptors(provider),
         description: { enumerable: true, get: () => provider.description },

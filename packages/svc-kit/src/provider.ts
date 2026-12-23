@@ -125,7 +125,7 @@ export function provider<S extends TypedDescription>(
   if (wards) {
     for (const [call, guard] of Object.entries(wards) as [string, CallWard | undefined][]) {
       if (!guard) continue;
-      if (!(call in description.calls)) throw new Error(`service ${description.name}: ward for unknown call ${call}`);
+      if (!Object.hasOwn(description.calls, call)) throw new Error(`service ${description.name}: ward for unknown call ${call}`);
       wardTable.set(call, guard);
     }
   }
@@ -134,22 +134,24 @@ export function provider<S extends TypedDescription>(
     if (!table.has(call)) throw new Error(`service ${description.name}: watch for unknown call ${call}`);
     if (isWatchHandler(watch)) streams.set(call, watch);
   }
-  const exposedWards = wardTable.size > 0 ? Object.freeze(Object.fromEntries(wardTable)) : undefined;
-  const exposedWatches =
-    streams.size > 0
-      ? Object.freeze(
-          Object.fromEntries(
-            [...streams.entries()].map(([call, stream]) => [
-              call,
-              (input: ValueMap, ctx: CallContext, signal: AbortSignal) => {
-                const guard = wardTable.get(call);
-                if (guard && !guard.allows(ctx.asker)) throw new SvcFailure("deny", guard.reason);
-                return stream(input, ctx, signal);
-              },
-            ]),
-          ),
-        )
-      : undefined;
+  let exposedWards: Readonly<Record<string, CallWard>> | undefined;
+  if (wardTable.size > 0) {
+    const map: Record<string, CallWard> = Object.create(null);
+    for (const [call, guard] of wardTable.entries()) map[call] = guard;
+    exposedWards = Object.freeze(map);
+  }
+  let exposedWatches: Readonly<Record<string, WatchHandler>> | undefined;
+  if (streams.size > 0) {
+    const map: Record<string, WatchHandler> = Object.create(null);
+    for (const [call, stream] of streams.entries()) {
+      map[call] = (input, ctx, signal) => {
+        const guard = wardTable.get(call);
+        if (guard && !guard.allows(ctx.asker)) throw new SvcFailure("deny", guard.reason);
+        return stream(input, ctx, signal);
+      };
+    }
+    exposedWatches = Object.freeze(map);
+  }
   return {
     description,
     ...(allows ? { allows } : {}),
@@ -157,7 +159,7 @@ export function provider<S extends TypedDescription>(
     ...(exposedWatches ? { watches: exposedWatches } : {}),
     ...(exposedWatches && {
       watch(call, input, ctx, signal) {
-        const stream = exposedWatches[call];
+        const stream = Object.hasOwn(exposedWatches, call) ? exposedWatches[call] : undefined;
         if (!stream) throw new SvcFailure("none");
         return stream(input, ctx, signal);
       },

@@ -70,9 +70,11 @@ function guardOf({ wards }: Provider, call: string) {
 
 function watchHandlerOf(provider: Provider, call: string): WatchHandler | undefined {
   if (provider.watches) {
-    return Object.hasOwn(provider.watches, call) ? provider.watches[call] : undefined;
+    if (!Object.hasOwn(provider.watches, call)) return undefined;
+    const handler = provider.watches[call];
+    return typeof handler === "function" ? handler : undefined;
   }
-  if (provider.watch) {
+  if (provider.watch && provider.description.name === "agent" && call === "get") {
     const watch = provider.watch.bind(provider);
     return (input, ctx, signal) => watch(call, input, ctx, signal);
   }
