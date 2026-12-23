@@ -15,6 +15,7 @@ const RUNNER_FILES = [
   "tsconfig.json",
   "scripts/lockfile-digest.ts",
   "scripts/test-cache.ts",
+  "scripts/test-digests.ts",
   "scripts/test-inputs.ts",
   "scripts/test-paths.ts",
   "scripts/test-shard.ts",

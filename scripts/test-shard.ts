@@ -3,13 +3,13 @@ import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, w
 import { dirname, join, relative, resolve } from "node:path";
 import {
   buildDigestManifestFromDigests,
-  computeAllTestDigests,
   type DigestManifest,
   loadPassSet,
   loadTimingsFile,
   validateManifestMeta,
   writeTimingsFile,
 } from "./test-cache.ts";
+import { computeAllTestDigests } from "./test-digests.ts";
 
 const ROOTS = ["apps", "packages", "market", "scripts"] as const;
 const SKIP = new Set(["node_modules", "dist", ".git", ".worktrees", ".delta", ".claude", ".cache"]);
