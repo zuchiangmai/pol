@@ -1,0 +1,745 @@
+// @vitest-environment happy-dom
+
+import { cell } from "@pol/app-kit";
+import { readSafeFrom } from "@pol/contract/routes";
+import { appWords, domain } from "@pol/locale/words";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  channelSupportsEntry,
+  entryChannelStates,
+  mediaContactGroups,
+  mergeTriageChannels,
+  resolveMediaTileAttachment,
+  shelfEntries,
+} from "../src/client/content.ts";
+import { ContentHome } from "../src/client/content-home.tsx";
+import { PostPage } from "../src/client/page.tsx";
+import {
+  buildZuPostCityPayload,
+  openZuPostSidePanel,
+  parseZuPostExtensionState,
+  queueDraftsInZuPost,
+  useZuPostExtensionState,
+  type ZuPostExtensionLiveState,
+} from "../src/client/zupost-bridge.ts";
+import type { MaterialItem, PostDraft, PostSnapshot, PublishedNote } from "../src/model.ts";
+
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const NOW = Date.UTC(2026, 11, 20, 10, 0, 0);
+
+const BASE_DRAFT: PostDraft = {
+  id: "draft-1",
+  format: "short",
+  title: "Morning Workshop",
+  segments: [{ id: "s1", text: "Morning Workshop notes from Hall A.", media: [] }],
+  targets: [],
+  channel: "",
+  insDark: false,
+  insTheme: "paper",
+  insCover: true,
+  insFrame: "matte",
+  xNumbered: false,
+  caption: "",
+  tag: "",
+  pinned: false,
+  event: "ev-1",
+  from: ["did:zu:ada~m1"],
+  updatedAt: NOW,
+};
+
+const RECAP_DRAFT: PostDraft = {
+  ...BASE_DRAFT,
+  id: "recap-abc123-en",
+  workKind: "recap",
+  format: "article",
+  lang: "en",
+  title: "Longevity Recap",
+  lead: "Key takeaways.",
+  blocks: [{ id: "b1", kind: "paragraph", text: "Body text." }],
+  segments: [],
+  from: ["did:zu:ada~recap1"],
+};
+
+const PHOTO_ITEM: MaterialItem = {
+  id: "mat-photo-1",
+  ref: "did:zu:ada~photo1",
+  source: "archive",
+  kind: "image",
+  workKind: "photo",
+  title: "Hall A Crowd",
+  excerpt: "",
+  cid: "bafy-photo-1",
+  mime: "image/jpeg",
+  eventRef: "ev-1",
+  eventTitle: "Autumn Summit",
+  eventStart: NOW,
+  tags: [],
+  at: NOW,
+};
+
+const DECK_ITEM: MaterialItem = {
+  id: "mat-deck-1",
+  ref: "did:zu:ada~deck1",
+  source: "archive",
+  kind: "file",
+  workKind: "replay",
+  title: "Keynote Slides",
+  excerpt: "",
+  posterCid: "bafy-poster-1",
+  posterMime: "image/jpeg",
+  eventRef: "ev-1",
+  eventTitle: "Autumn Summit",
+  eventStart: NOW - 1000,
+  tags: [],
+  at: NOW - 1000,
+  deck: {
+    key: "deck1",
+    pages: 4,
+    files: [{ cid: "bafy-slide-1", name: "slide-1.png", type: "image/png", size: 100 }],
+    articles: [],
+  },
+};
+
+const EMPTY_SNAP: PostSnapshot = {
+  now: NOW,
+  zoneMinutes: 0,
+  cityDid: "did:zu:city",
+  me: "did:zu:ada",
+  aiAvailable: true,
+  platforms: [
+    { platform: "x", available: true, known: true, connected: false, broken: false, authKind: "oauth", queued: 0, accounts: [] },
+    { platform: "ins", available: true, known: true, connected: false, broken: false, authKind: "oauth", queued: 0, accounts: [] },
+  ],
+  slotTimes: ["12:00", "17:00"],
+  drafts: [BASE_DRAFT],
+  posted: [],
+  replies: [],
+  loadingReplies: false,
+  archiveMaterials: [PHOTO_ITEM, DECK_ITEM],
+};
+
+function emitExtensionState(payload: ZuPostExtensionLiveState) {
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      source: window,
+      origin: window.location.origin,
+      data: {
+        channel: "zupost-city-bridge",
+        direction: "from-extension",
+        type: "ZUPOST_EXTENSION_STATE",
+        payload,
+      },
+    }),
+  );
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  delete document.documentElement.dataset.zupostExtension;
+  delete document.documentElement.dataset.zupostWorkspace;
+  emitExtensionState({ channels: [], runs: [] });
+});
+
+function ExtensionStateProbe({ onRead }: { readonly onRead: (state: ZuPostExtensionLiveState) => void }) {
+  const state = useZuPostExtensionState();
+  onRead(state);
+  return <div data-mode={String(Boolean(state.workspaceMode))} data-channels={state.channels.length} data-runs={state.runs.length} />;
+}
+
+test("parseZuPostExtensionState validates channels and runs and useZuPostExtensionState reacts to messages and dataset", async () => {
+  expect(parseZuPostExtensionState(null)).toBeUndefined();
+  const parsed = parseZuPostExtensionState({
+    version: "0.3.0",
+    workspaceMode: true,
+    channels: [
+      { id: "c1", channel: "substack", handle: "@zuchiangmai", source: "browser", label: "Substack" },
+      { id: "", channel: "x", handle: "@bad" },
+    ],
+    runs: [
+      {
+        runId: "r1",
+        draftId: "draft-1",
+        title: "Morning Workshop",
+        targets: [
+          { id: "t1", channel: "substack", state: "queued", draftUrl: "https://substack.com/draft/1" },
+          { id: "t2", channel: "x", state: "" },
+        ],
+      },
+    ],
+  });
+  expect(parsed).toEqual({
+    version: "0.3.0",
+    workspaceMode: true,
+    channels: [{ id: "c1", channel: "substack", handle: "@zuchiangmai", source: "browser", label: "Substack" }],
+    runs: [
+      {
+        runId: "r1",
+        draftId: "draft-1",
+        title: "Morning Workshop",
+        targets: [{ id: "t1", channel: "substack", state: "queued", draftUrl: "https://substack.com/draft/1" }],
+      },
+    ],
+  });
+
+  const seen: ZuPostExtensionLiveState[] = [];
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () => root.render(<ExtensionStateProbe onRead={(state) => seen.push(state)} />));
+    await act(async () => {
+      document.documentElement.dataset.zupostWorkspace = "post";
+      emitExtensionState({
+        version: "0.3.1",
+        channels: [{ id: "b1", channel: "substack", handle: "@ada", source: "browser" }],
+        runs: [{ runId: "run-9", draftId: "draft-1", title: "Morning Workshop", targets: [] }],
+      });
+    });
+    const node = box.firstElementChild!;
+    expect(node.getAttribute("data-mode")).toBe("true");
+    expect(node.getAttribute("data-channels")).toBe("1");
+    expect(node.getAttribute("data-runs")).toBe("1");
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test("buildZuPostCityPayload chooses an entity with accounts when city has none and preserves city fallback when empty", () => {
+  const emptyPayload = buildZuPostCityPayload(EMPTY_SNAP);
+  expect((emptyPayload.session as { activeEntityId: string }).activeEntityId).toBe("city:main");
+
+  const meOnlySnap: PostSnapshot = {
+    ...EMPTY_SNAP,
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        handle: "ada_zu",
+        queued: 0,
+        accounts: [{ platform: "x", id: "x-ada", handle: "ada_zu", name: "Ada", owner: "me", broken: false }],
+      },
+    ],
+  };
+  const mePayload = buildZuPostCityPayload(meOnlySnap);
+  expect((mePayload.session as { activeEntityId: string }).activeEntityId).toBe("me:did:zu:ada");
+
+  const delegatedOnlySnap: PostSnapshot = {
+    ...EMPTY_SNAP,
+    entities: [{ key: "longevity", name: "Longevity", accounts: [], since: NOW, by: "did:zu:ada", at: NOW, pending: false }],
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        handle: "team_zu",
+        queued: 0,
+        accounts: [
+          { platform: "x", id: "x-del", handle: "team_zu", name: "Team", owner: "delegated", holder: "did:zu:editor", broken: false },
+        ],
+      },
+    ],
+  };
+  const delPayload = buildZuPostCityPayload(delegatedOnlySnap);
+  expect((delPayload.session as { activeEntityId: string }).activeEntityId).toBe("delegated:did:zu:editor");
+});
+
+test("openZuPostSidePanel and queueDraftsInZuPost emit expected bridge messages", () => {
+  const spy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  try {
+    expect(openZuPostSidePanel({ draftId: "draft-1", eventId: "ev-1" })).toBe(true);
+    expect(spy).toHaveBeenLastCalledWith(
+      {
+        channel: "zupost-city-bridge",
+        direction: "from-city",
+        type: "ZUPOST_OPEN_SIDEPANEL",
+        draftId: "draft-1",
+        eventId: "ev-1",
+      },
+      window.location.origin,
+    );
+
+    expect(queueDraftsInZuPost([])).toBe(false);
+    expect(queueDraftsInZuPost([BASE_DRAFT], [BASE_DRAFT], { autoQueue: true, eventId: "ev-1" })).toBe(true);
+    const last = spy.mock.calls.at(-1)?.[0] as {
+      type: string;
+      draftIds: string[];
+      drafts: { id: string }[];
+      autoQueue: boolean;
+      eventId: string;
+    };
+    expect(last.type).toBe("ZUPOST_QUEUE_BATCH");
+    expect(last.draftIds).toEqual(["draft-1"]);
+    expect(last.drafts.map((d) => d.id)).toEqual(["draft-1"]);
+    expect(last.autoQueue).toBe(true);
+    expect(last.eventId).toBe("ev-1");
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("triage helpers merge channels, resolve 3-state pills, exclude short X for Recap, and collect visual media", () => {
+  expect(mergeTriageChannels([]).map((c) => c.channel)).toEqual(["x-article", "x", "substack", "linkedin", "bsky"]);
+
+  const merged = mergeTriageChannels(
+    [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        accounts: [{ platform: "x", id: "x1", handle: "@zcm", name: "ZCM", owner: "me", broken: false }],
+      },
+    ],
+    {
+      channels: [
+        { id: "sub1", channel: "substack", handle: "@zcm", source: "browser" },
+        { id: "li1", channel: "linkedin-article", handle: "@zcm", source: "browser" },
+      ],
+      runs: [],
+    },
+  );
+  expect(merged.map((c) => c.channel)).toEqual(["x-article", "x", "substack", "linkedin-article"]);
+
+  const entries = shelfEntries([BASE_DRAFT, RECAP_DRAFT], []);
+  const recapEntry = entries.find((e) => e.draft?.id === RECAP_DRAFT.id)!;
+  expect(channelSupportsEntry(recapEntry, "x")).toBe(false);
+  expect(channelSupportsEntry(recapEntry, "x-article")).toBe(true);
+  expect(channelSupportsEntry(recapEntry, "substack")).toBe(true);
+  expect(channelSupportsEntry(recapEntry, "medium")).toBe(true);
+  expect(channelSupportsEntry(recapEntry, "linkedin-article")).toBe(true);
+  expect(channelSupportsEntry(recapEntry, "linkedin")).toBe(false);
+
+  const note: PublishedNote = {
+    key: "note-1",
+    cid: "bafy-n1",
+    by: "did:zu:ada",
+    at: NOW,
+    pending: false,
+    segments: ["Longevity Recap"],
+    media: [],
+    from: ["did:zu:ada~recap1"],
+    receipts: [{ platform: "x-article", id: "xa1", url: "https://x.com/zcm/article/1" }],
+  };
+  const pills = entryChannelStates(recapEntry, merged, [note], {
+    channels: [],
+    runs: [
+      {
+        runId: "run-1",
+        draftId: RECAP_DRAFT.id,
+        title: "Longevity Recap",
+        targets: [{ id: "t1", channel: "substack", state: "queued", draftUrl: "https://substack.com/draft/2" }],
+      },
+    ],
+  });
+  expect(Object.fromEntries(pills.map((p) => [p.channel, p.state]))).toEqual({
+    "x-article": "sent",
+    x: "unsupported",
+    substack: "queued",
+    "linkedin-article": "pending",
+  });
+
+  const mediaGroups = mediaContactGroups([PHOTO_ITEM, DECK_ITEM]);
+  expect(mediaGroups).toHaveLength(1);
+  expect(mediaGroups[0]?.items.map((m) => m.id)).toEqual(["mat-photo-1", "mat-deck-1"]);
+  expect(resolveMediaTileAttachment(PHOTO_ITEM)?.cid).toBe("bafy-photo-1");
+  expect(resolveMediaTileAttachment(DECK_ITEM)?.cid).toBe("bafy-poster-1");
+});
+
+test("ContentHome separates ZuPost and Accounts, supports List/Matrix/Media triage, keyboard nav, and batch docks", async () => {
+  const onOpenZuPost = vi.fn();
+  const onSettings = vi.fn();
+  const onOpen = vi.fn(async () => {});
+  const onQueueBatch = vi.fn(async () => {});
+  const onComposeFromMedia = vi.fn(async () => {});
+  const t = appWords("post");
+  const note: PublishedNote = {
+    key: "n-recap",
+    cid: "bafy-n",
+    by: "did:zu:ada",
+    at: NOW,
+    pending: false,
+    segments: ["Longevity Recap"],
+    media: [],
+    from: ["did:zu:ada~recap1"],
+    receipts: [{ platform: "x-article", id: "1", url: "https://x.com/zcm/article/99" }],
+  };
+  const extState: ZuPostExtensionLiveState = {
+    channels: [
+      { id: "c1", channel: "x-article", handle: "@zcm", source: "browser" },
+      { id: "c2", channel: "x", handle: "@zcm", source: "browser" },
+      { id: "c3", channel: "substack", handle: "@zcm", source: "browser" },
+    ],
+    runs: [
+      {
+        runId: "r1",
+        draftId: RECAP_DRAFT.id,
+        title: "Longevity Recap",
+        targets: [{ id: "t1", channel: "substack", state: "ready", draftUrl: "https://substack.com/draft/99" }],
+      },
+    ],
+  };
+
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () =>
+      root.render(
+        <ContentHome
+          appSwitcher={null}
+          section="content"
+          visible
+          addingFile={false}
+          change={() => {}}
+          closed={false}
+          linked={false}
+          installed
+          platforms={EMPTY_SNAP.platforms}
+          extensionState={extState}
+          scope="me"
+          scopes={[{ key: "me", title: "Ada" }]}
+          chooseScope={() => {}}
+          settings={onSettings}
+          onOpenZuPost={onOpenZuPost}
+          studio={() => {}}
+          inbox={() => {}}
+          plans={() => {}}
+          items={[PHOTO_ITEM, DECK_ITEM]}
+          previews={new Map()}
+          drafts={[BASE_DRAFT, RECAP_DRAFT]}
+          notes={[note]}
+          now={NOW}
+          zone={0}
+          useFile={(cid) => (cid ? `blob:${cid}` : undefined)}
+          onOpen={onOpen}
+          onNew={async () => {}}
+          onQueueBatch={onQueueBatch}
+          onComposeFromMedia={onComposeFromMedia}
+          onSent={() => {}}
+          t={t}
+          toast={() => {}}
+        />,
+      ),
+    );
+
+    const zupostBtn = box.querySelector<HTMLButtonElement>(".ps-bind")!;
+    expect(zupostBtn.textContent).toContain("ZuPost");
+    expect(zupostBtn.querySelector(".ps-bind-count")?.textContent).toBe("1");
+    await act(async () => zupostBtn.click());
+    expect(onOpenZuPost).toHaveBeenCalledOnce();
+    expect(onSettings).not.toHaveBeenCalled();
+
+    const accountsBtn = box.querySelector<HTMLButtonElement>(".ps-accounts-btn")!;
+    await act(async () => accountsBtn.click());
+    expect(onSettings).toHaveBeenCalledOnce();
+
+    await act(async () => box.querySelector<HTMLButtonElement>(`[aria-label="${t("List")}"]`)!.click());
+    const recapCard = box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!;
+    expect(recapCard.querySelector('[data-channel="x"]')).toBeNull();
+    expect(recapCard.querySelector('[data-channel="x-article"]')?.getAttribute("data-state")).toBe("sent");
+    expect(recapCard.querySelector('[data-channel="substack"]')?.getAttribute("data-state")).toBe("ready");
+
+    const check = box.querySelector<HTMLInputElement>(".ps-row-check")!;
+    await act(async () => check.click());
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(box.querySelector(".ps-batch-dock")).not.toBeNull();
+    const queueBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-batch-dock button")].find(
+      (b) => b.textContent === t("Queue in ZuPost"),
+    )!;
+    await act(async () => queueBtn.click());
+    expect(onQueueBatch).toHaveBeenCalledOnce();
+
+    const searchInput = box.querySelector<HTMLInputElement>('input[type="search"]')!;
+    searchInput.focus();
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
+    });
+    expect(box.querySelector('[data-focused="true"]')).toBeNull();
+    const bodyEl = box.querySelector<HTMLElement>(".ps-home-body")!;
+    bodyEl.focus();
+    await act(async () => {
+      bodyEl.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
+    });
+    expect(box.querySelector('[data-focused="true"]')).not.toBeNull();
+    await act(async () => {
+      bodyEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onOpen).toHaveBeenCalledOnce();
+
+    await act(async () => box.querySelector<HTMLButtonElement>(`[aria-label="${t("Matrix")}"]`)!.click());
+    expect(box.querySelector(".ps-matrix-table")).not.toBeNull();
+    expect(box.querySelector('a.ps-pill.is-sent[href="https://x.com/zcm/article/99"]')).not.toBeNull();
+    expect(box.querySelector(".ps-matrix-na")?.textContent).toBe("—");
+    const queueEventBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-matrix-head button")].find(
+      (b) => b.textContent === t("Queue Event"),
+    )!;
+    await act(async () => queueEventBtn.click());
+    expect(onQueueBatch).toHaveBeenCalledTimes(2);
+
+    await act(async () => box.querySelector<HTMLButtonElement>(`[aria-label="${t("Media")}"]`)!.click());
+    const tiles = box.querySelectorAll<HTMLButtonElement>(".ps-media-tile");
+    expect(tiles).toHaveLength(2);
+    await act(async () => {
+      tiles[0]!.click();
+      tiles[1]!.click();
+    });
+    const toThreadBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-batch-dock button")].find(
+      (b) => b.textContent === t("To Thread"),
+    )!;
+    await act(async () => toThreadBtn.click());
+    expect(onComposeFromMedia).toHaveBeenCalledWith([PHOTO_ITEM, DECK_ITEM], "short");
+
+    await act(async () => {
+      tiles[0]!.click();
+    });
+    const newArticleBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-batch-dock button")].find(
+      (b) => b.textContent === t("New Article"),
+    )!;
+    await act(async () => newArticleBtn.click());
+    expect(onComposeFromMedia).toHaveBeenCalledWith([PHOTO_ITEM], "article");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+async function mountPostPage(snapshot: PostSnapshot, opts: { readonly search?: string; readonly sub?: string } = {}) {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const studioCell = cell(snapshot);
+  const went: string[] = [];
+  const toasts: string[] = [];
+  const t = appWords("post");
+  const tSocial = domain("pol-services");
+  await act(async () =>
+    root.render(
+      <PostPage
+        {...standardKit({
+          go: (to: string) => went.push(to),
+          toast: (msg: string) => toasts.push(msg),
+          useApps: hookOf([{ id: "p", name: "post", title: "Post", publisher: "pol", enabled: true }]),
+          useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
+          useFile: (cid) => (cid ? `blob:${cid}` : undefined),
+        })}
+        usePanelInfo={hookOf({
+          activePanelId: "post",
+          app: "post",
+          rest: opts.sub ?? "",
+          missing: null,
+          path: "/post",
+          search: opts.search ?? "",
+          hash: "",
+          from: undefined,
+          move: 0,
+          moved: false,
+          y: 0,
+        })}
+        sub={opts.sub ?? ""}
+        useStudio={hookOf(studioCell)}
+        useArticlePreviews={hookOf(new Map())}
+        useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
+        useSignIn={hookOf(cell(null))}
+        clearSignIn={() => {}}
+        createDraft={async () => "draft-created"}
+        saveDraft={async () => {}}
+        duplicateDraft={async () => "draft-copy"}
+        deleteDraft={async () => {}}
+        togglePinDraft={async () => {}}
+        setSlotTimes={async () => {}}
+        attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
+        saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
+        makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
+        publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
+        scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+        unscheduleDraft={async () => {}}
+        takeDownNote={async () => {}}
+        refreshConnections={async () => {}}
+        startPlatformAuth={async () => ({ kind: "oauth" })}
+        connectPlatform={async () => {}}
+        disconnectPlatform={async () => {}}
+        setAccountGrant={async () => {}}
+        revokeAccountGrant={async () => {}}
+        openExternal={() => {}}
+        tSocial={tSocial}
+        refreshReplies={async () => {}}
+        sendReply={async () => {}}
+        markRepliesSeen={async () => {}}
+        polishSegment={async (text) => text}
+        copyLink={async () => true}
+        loadTapeQuotes={async () => []}
+        updateMaterialPrefs={async () => {}}
+        createDraftFromRefs={async () => "draft-from-ref"}
+        createEventDraft={async () => "draft-from-event"}
+        backTo={(fallback) => readSafeFrom(opts.search ?? "", fallback)}
+        splitTextToSegments={async (_title, text) => [text]}
+        t={t}
+      />,
+    ),
+  );
+  return { box, root, went, toasts };
+}
+
+test("Studio Prepare Drafts dispatches directly to ZuPost when browser channels exist without Pol OAuth accounts", async () => {
+  const spy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  document.documentElement.dataset.zupostExtension = "installed";
+  try {
+    for (const draft of [BASE_DRAFT, RECAP_DRAFT]) {
+      const { box, root } = await mountPostPage({ ...EMPTY_SNAP, drafts: [draft] });
+      try {
+        await act(async () => {
+          emitExtensionState({
+            channels: [{ id: "sub-1", channel: "substack", handle: "@zcm", source: "browser" }],
+            runs: [],
+          });
+        });
+        await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
+        spy.mockClear();
+        const cta = box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!;
+        expect(cta.textContent).toBe(appWords("post")("Prepare Drafts"));
+        await act(async () => cta.click());
+        const batchCalls = spy.mock.calls.filter(([data]) => data?.type === "ZUPOST_QUEUE_BATCH");
+        expect(batchCalls).toHaveLength(1);
+        expect(batchCalls[0]?.[0]?.draftIds).toEqual([draft.id]);
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+      } finally {
+        act(() => root.unmount());
+      }
+    }
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("PostPage List Batch Dock materializes a source entry and dispatches ZUPOST_QUEUE_BATCH", async () => {
+  const spy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  document.documentElement.dataset.zupostExtension = "installed";
+  const articleMat: MaterialItem = {
+    id: "arc:art-1",
+    ref: "did:zu:ada~art1",
+    source: "archive",
+    kind: "text",
+    workKind: "article",
+    title: "Archive Essay",
+    excerpt: "Short summary.",
+    tags: [],
+    at: NOW,
+    article: { workKey: "art1", kind: "article", pages: 1, articles: [{ lang: "en", cid: "c1", size: 10 }] },
+  };
+  const createFromDeck = vi.fn(async () => "draft-from-deck");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () =>
+      root.render(
+        <PostPage
+          {...standardKit({
+            go: () => {},
+            toast: () => {},
+            useApps: hookOf([{ id: "p", name: "post", title: "Post", publisher: "pol", enabled: true }]),
+            useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
+            useFile: (cid) => (cid ? `blob:${cid}` : undefined),
+          })}
+          sub=""
+          useStudio={hookOf(cell({ ...EMPTY_SNAP, drafts: [], archiveMaterials: [articleMat] }))}
+          useArticlePreviews={hookOf(new Map())}
+          useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
+          useSignIn={hookOf(cell(null))}
+          clearSignIn={() => {}}
+          createDraft={async () => "draft-created"}
+          createDraftFromDeck={createFromDeck}
+          saveDraft={async () => {}}
+          duplicateDraft={async () => "draft-copy"}
+          deleteDraft={async () => {}}
+          togglePinDraft={async () => {}}
+          setSlotTimes={async () => {}}
+          attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
+          saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
+          makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
+          publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
+          scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+          unscheduleDraft={async () => {}}
+          takeDownNote={async () => {}}
+          refreshConnections={async () => {}}
+          startPlatformAuth={async () => ({ kind: "oauth" })}
+          connectPlatform={async () => {}}
+          disconnectPlatform={async () => {}}
+          setAccountGrant={async () => {}}
+          revokeAccountGrant={async () => {}}
+          openExternal={() => {}}
+          tSocial={domain("pol-services")}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
+          polishSegment={async (text) => text}
+          copyLink={async () => true}
+          loadTapeQuotes={async () => []}
+          updateMaterialPrefs={async () => {}}
+          createDraftFromRefs={async () => "draft-from-ref"}
+          createEventDraft={async () => "draft-from-event"}
+          backTo={(fallback) => fallback}
+          splitTextToSegments={async (_title, text) => [text]}
+          t={appWords("post")}
+        />,
+      ),
+    );
+    const t = appWords("post");
+    await act(async () => box.querySelector<HTMLButtonElement>(`[aria-label="${t("List")}"]`)?.click());
+    await act(async () => box.querySelector<HTMLInputElement>(".ps-row-check")?.click());
+    spy.mockClear();
+    const queueBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-batch-dock button")].find(
+      (b) => b.textContent === t("Queue in ZuPost"),
+    );
+    await act(async () => queueBtn?.click());
+    expect(createFromDeck).toHaveBeenCalledOnce();
+    const batchCalls = spy.mock.calls.filter(([data]) => data?.type === "ZUPOST_QUEUE_BATCH");
+    expect(batchCalls).toHaveLength(1);
+    expect(batchCalls[0]?.[0]?.draftIds).toEqual(["draft-from-deck"]);
+  } finally {
+    act(() => root.unmount());
+    spy.mockRestore();
+  }
+});
+
+test("Studio back button returns to safe ?from= route when entered directly and rejects unsafe // routes", async () => {
+  const safe = await mountPostPage(EMPTY_SNAP, { search: "?from=/archive&draft=draft-1" });
+  try {
+    await act(async () => {});
+    const backBtn = safe.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!;
+    expect(backBtn.textContent).toContain(appWords("post")("Back"));
+    await act(async () => backBtn.click());
+    expect(safe.went).toEqual(["/archive"]);
+  } finally {
+    act(() => safe.root.unmount());
+  }
+
+  const unsafe = await mountPostPage(EMPTY_SNAP, { search: "?from=//evil.example/steal&draft=draft-1" });
+  try {
+    await act(async () => {});
+    const backBtn = unsafe.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!;
+    await act(async () => backBtn.click());
+    expect(unsafe.went).toEqual([]);
+    expect(unsafe.box.querySelector(".ps-home")).not.toBeNull();
+  } finally {
+    act(() => unsafe.root.unmount());
+  }
+});

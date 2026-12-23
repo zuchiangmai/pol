@@ -11,6 +11,7 @@ import {
   Clock3,
   FileText,
   History,
+  Images,
   LayoutGrid,
   Link2,
   List,
@@ -22,26 +23,33 @@ import {
   Search,
   SlidersHorizontal,
   Sun,
+  Table2,
   Video,
   X,
 } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MaterialItem, PostDraft, PublishedNote } from "../model.ts";
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { hasSlidePages, type MaterialItem, materialEvent, type PlatformStatus, type PostDraft, type PublishedNote } from "../model.ts";
 import {
   type ArticlePreviews,
   type ContentEntry,
   type ContentKind,
   contentAgenda,
   dayKey,
+  entryChannelStates,
+  groupEntriesByEvent,
+  mediaContactGroups,
+  mergeTriageChannels,
   monthCells,
   moveMonth,
   shelfEntries,
 } from "./content.ts";
 import { languageName } from "./edition-sheet.tsx";
 import type { PostTranslate } from "./loupe.tsx";
+import type { ZuPostExtensionLiveState } from "./zupost-bridge.ts";
 import "./content-home.css";
 
 export type Shelf = "content" | "calendar" | "history";
+type ContentLayout = "covers" | "list" | "matrix" | "media";
 interface HomeProps {
   appSwitcher: ReactNode;
   section: Shelf;
@@ -51,10 +59,13 @@ interface HomeProps {
   closed: boolean;
   linked: boolean;
   installed: boolean;
+  platforms?: readonly PlatformStatus[];
+  extensionState?: ZuPostExtensionLiveState;
   scope: string;
   scopes: readonly { key: string; title: string }[];
   chooseScope: (key: string) => void;
   settings: () => void;
+  onOpenZuPost?: () => void;
   studio: () => void;
   inbox: () => void;
   plans: () => void;
@@ -67,6 +78,8 @@ interface HomeProps {
   useFile: (cid: string, type: string) => string | undefined;
   onOpen: (entry: ContentEntry) => Promise<void>;
   onNew: (kind: Exclude<ContentKind, "recap">) => Promise<void>;
+  onQueueBatch?: (entries: readonly ContentEntry[], opts?: { readonly eventId?: string }) => Promise<void>;
+  onComposeFromMedia?: (items: readonly MaterialItem[], format: "short" | "article") => Promise<void>;
   onSent: (note: PublishedNote) => void;
   t: PostTranslate;
   toast: (text: string) => void;
@@ -74,6 +87,42 @@ interface HomeProps {
 
 const formats = ["short", "video", "article", "podcast"] as const;
 const glyphs = { recap: FileText, short: MessageCircle, video: Video, article: FileText, podcast: Podcast };
+
+function MediaTile({
+  item,
+  selected,
+  disabled,
+  useFile,
+  deckLabel,
+  videoLabel,
+  onToggle,
+}: {
+  item: MaterialItem;
+  selected: boolean;
+  disabled: boolean;
+  useFile: HomeProps["useFile"];
+  deckLabel: string;
+  videoLabel: string;
+  onToggle: () => void;
+}) {
+  const slide = item.deck?.files.find((f) => f.type?.startsWith("image/")) ?? item.deck?.files[0];
+  const cid = (item.mime?.startsWith("image/") ? item.cid : undefined) ?? item.posterCid ?? slide?.cid ?? "";
+  const mime = (item.mime?.startsWith("image/") ? item.mime : undefined) ?? item.posterMime ?? slide?.type ?? "image/jpeg";
+  const url = useFile(cid, mime);
+  const badge = hasSlidePages(item) ? deckLabel : item.kind === "video" ? videoLabel : "";
+  return (
+    <button type="button" className="ps-media-tile" aria-pressed={selected} disabled={disabled} onClick={onToggle}>
+      <span className="ps-media-thumb">
+        {url ? <img loading="lazy" alt="" src={url} /> : <FileText size={22} />}
+        <span className="ps-media-check" aria-hidden="true">
+          <Check size={13} />
+        </span>
+        {badge ? <span className="ps-media-badge">{badge}</span> : null}
+      </span>
+      <strong>{item.title}</strong>
+    </button>
+  );
+}
 
 function Choice({
   title,
@@ -151,9 +200,13 @@ export function ContentHome(p: HomeProps) {
   const [recent, setRecent] = useState(false);
   const [onlyPosts, setOnlyPosts] = useState(false);
   const [kind, setKind] = useState<"all" | ContentKind>("all");
-  const [list, setList] = useState(false);
+  const [layout, setLayout] = useState<ContentLayout>("covers");
   const [query, setQuery] = useState("");
   const [language, setLanguage] = useState("");
+  const [eventScope, setEventScope] = useState("all");
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [selectedMediaRefs, setSelectedMediaRefs] = useState<ReadonlySet<string>>(() => new Set());
+  const [focusedIndex, setFocusedIndex] = useState(-1);
   const [limit, setLimit] = useState(12);
   const [busy, setBusy] = useState("");
   const [dark, setDark] = useState(
@@ -181,6 +234,68 @@ export function ContentHome(p: HomeProps) {
     : (languages.find((l) => l === locale) ?? languages.find((l) => l.split("-")[0] === locale.split("-")[0]) ?? languages[0] ?? "und");
   const versionRows = useMemo(() => rows.filter((row) => row.lang === picked || row.lang === "und"), [rows, picked]);
   const agenda = useMemo(() => contentAgenda(versionRows, p.notes, zone), [versionRows, p.notes, zone]);
+  const triageChannels = useMemo(() => mergeTriageChannels(p.platforms, p.extensionState), [p.platforms, p.extensionState]);
+  const listQuery = query.toLocaleLowerCase().trim();
+  const filtered = useMemo(
+    () =>
+      versionRows.filter(
+        (row) =>
+          (!recent || row.draft) &&
+          (kind === "all" || row.kind === kind) &&
+          (!day || dayKey(row.at, zone) === day) &&
+          (!listQuery ||
+            [
+              row.title,
+              row.excerpt,
+              row.subtitle,
+              row.source?.eventTitle,
+              row.source?.title,
+              ...(row.draft?.creator ?? []).map((c) => c.name),
+            ]
+              .join(" ")
+              .toLocaleLowerCase()
+              .includes(listQuery)),
+      ),
+    [day, kind, listQuery, recent, versionRows, zone],
+  );
+  const matrixGroups = useMemo(() => groupEntriesByEvent(filtered), [filtered]);
+  const visibleMatrixGroups = useMemo(
+    () => (eventScope === "all" ? matrixGroups : matrixGroups.filter((g) => g.eventId === eventScope)),
+    [eventScope, matrixGroups],
+  );
+  const keyboardRows = useMemo(
+    () => (layout === "matrix" ? visibleMatrixGroups.flatMap((g) => g.entries) : filtered.slice(0, limit)),
+    [filtered, layout, limit, visibleMatrixGroups],
+  );
+  const mediaGroups = useMemo(() => {
+    const matching = p.items.filter((item) => {
+      if (day && dayKey(item.eventStart ?? item.at, zone) !== day) return false;
+      if (!listQuery) return true;
+      return [item.title, item.eventTitle, item.excerpt].join(" ").toLocaleLowerCase().includes(listQuery);
+    });
+    return mediaContactGroups(matching);
+  }, [day, listQuery, p.items, zone]);
+  const onShelfKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (!p.visible || section !== "content" || (layout !== "list" && layout !== "matrix")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase() ?? "";
+    if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) return;
+    if (keyboardRows.length === 0) return;
+    const key = e.key.toLowerCase();
+    if (key === "j" || e.key === "ArrowDown") {
+      e.preventDefault();
+      setFocusedIndex((prev) => (prev < 0 ? 0 : Math.min(keyboardRows.length - 1, prev + 1)));
+    } else if (key === "k" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setFocusedIndex((prev) => (prev <= 0 ? 0 : prev - 1));
+    } else if (e.key === "Enter" && focusedIndex >= 0 && tag !== "button" && tag !== "a") {
+      const entry = keyboardRows[focusedIndex];
+      if (!entry || (p.closed && !entry.draft)) return;
+      e.preventDefault();
+      void p.onOpen(entry);
+    }
+  };
   if (!p.visible) return null;
   const selected = day || (month === today.slice(0, 7) ? today : month + "-01");
   const clock = (d: string, year = false) =>
@@ -198,21 +313,56 @@ export function ContentHome(p: HomeProps) {
   };
   const pages = { content: t("Content"), calendar: t("Calendar"), history: t("Publishing History") };
   const navIcons = { content: LayoutGrid, calendar: CalendarDays, history: History };
-  const listQuery = query.toLocaleLowerCase().trim();
-  const filtered = versionRows.filter(
-    (row) =>
-      (!recent || row.draft) &&
-      (kind === "all" || row.kind === kind) &&
-      (!day || dayKey(row.at, zone) === day) &&
-      (!listQuery ||
-        [row.title, row.excerpt, row.subtitle, row.source?.eventTitle, row.source?.title, ...(row.draft?.creator ?? []).map((c) => c.name)]
-          .join(" ")
-          .toLocaleLowerCase()
-          .includes(listQuery)),
-  );
   const history = p.notes.filter(
     (n) => !listQuery || [n.text, ...n.segments, ...n.receipts.map((r) => r.handle)].join(" ").toLocaleLowerCase().includes(listQuery),
   );
+  const activeRunCount = (p.extensionState?.runs ?? []).filter((r) =>
+    r.targets.some((tg) => {
+      const s = tg.state.toLowerCase();
+      return !tg.publishedUrl && s !== "published" && s !== "sent" && s !== "done" && s !== "succeeded";
+    }),
+  ).length;
+  const bridgeBadge = activeRunCount > 0 ? activeRunCount : (p.extensionState?.channels.length ?? 0);
+  const selectedEntries = filtered.filter((row) => selectedIds.has(row.id));
+  const selectedMediaItems = p.items.filter((item) => selectedMediaRefs.has(item.ref));
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleMediaSelected = (refKey: string) => {
+    setSelectedMediaRefs((prev) => {
+      const next = new Set(prev);
+      if (next.has(refKey)) next.delete(refKey);
+      else next.add(refKey);
+      return next;
+    });
+  };
+  const queueBatch = async (entries: readonly ContentEntry[], eventId?: string) => {
+    if (!entries.length) return;
+    if (!p.onQueueBatch) {
+      await p.onOpen(entries[0]!);
+      return;
+    }
+    await run("batch", async () => {
+      await p.onQueueBatch!(entries, eventId ? { eventId } : undefined);
+      setSelectedIds(new Set());
+    });
+  };
+  const composeMedia = async (format: "short" | "article") => {
+    if (!selectedMediaItems.length || !p.onComposeFromMedia) return;
+    await run("media-" + format, async () => {
+      await p.onComposeFromMedia!(selectedMediaItems, format);
+      setSelectedMediaRefs(new Set());
+    });
+  };
+  const pillText = (state: "sent" | "queued" | "ready" | "pending" | "unsupported") =>
+    state === "sent" ? t("Sent") : state === "queued" ? t("Queued") : state === "ready" ? t("Ready") : t("Pending");
+  const pillMark = (state: "sent" | "queued" | "ready" | "pending" | "unsupported") =>
+    state === "sent" ? "✓" : state === "queued" || state === "ready" ? "◐" : "○";
   const run = async (id: string, action: () => Promise<void>) => {
     if (busy || p.addingFile) return;
     lastPosition.current = { top: window.scrollY, id };
@@ -356,29 +506,63 @@ export function ContentHome(p: HomeProps) {
       })}
     </div>
   );
-  const tile = (row: ContentEntry) => (
-    <button
-      type="button"
-      className="ps-home-card"
-      key={row.id}
-      data-entry={row.id}
-      data-kind={row.kind}
-      aria-busy={busy === row.id}
-      disabled={!!busy || p.addingFile || (p.closed && !row.draft)}
-      onClick={() => void run(row.id, () => p.onOpen(row))}
-    >
-      <Artwork row={row} useFile={p.useFile} />
-      <span className="ps-caption">
-        <span className="ps-card-meta">
-          <b>{kinds[row.kind]}</b>
-          <time>{clock(dayKey(row.at, zone))}</time>
-          {busy === row.id ? <em>{t("Opening…")}</em> : row.draft?.scheduledAt ? <em>{t("Scheduled")}</em> : null}
+  const tile = (row: ContentEntry, idx?: number, withTriage = false) => {
+    const label = row.title || t("No name");
+    const card = (
+      <button
+        type="button"
+        className="ps-home-card"
+        key={row.id}
+        data-entry={row.id}
+        data-kind={row.kind}
+        aria-busy={busy === row.id}
+        disabled={!!busy || p.addingFile || (p.closed && !row.draft)}
+        onClick={() => void run(row.id, () => p.onOpen(row))}
+      >
+        <Artwork row={row} useFile={p.useFile} />
+        <span className="ps-caption">
+          <span className="ps-card-meta">
+            <b>{kinds[row.kind]}</b>
+            <time>{clock(dayKey(row.at, zone))}</time>
+            {busy === row.id ? <em>{t("Opening…")}</em> : row.draft?.scheduledAt ? <em>{t("Scheduled")}</em> : null}
+          </span>
+          <strong lang={row.lang}>{label}</strong>
+          <small>{row.subtitle || languageTitle(row.lang)}</small>
+          {withTriage ? (
+            <span className="ps-channel-pills">
+              {entryChannelStates(row, triageChannels, p.notes, p.extensionState)
+                .filter((pill) => pill.state !== "unsupported")
+                .map((pill) => (
+                  <span
+                    key={pill.channel}
+                    className={"ps-pill is-" + pill.state}
+                    data-channel={pill.channel}
+                    data-state={pill.state}
+                    title={pill.error || pillText(pill.state)}
+                  >
+                    {pillMark(pill.state)} {pill.label}
+                  </span>
+                ))}
+            </span>
+          ) : null}
         </span>
-        <strong lang={row.lang}>{row.title || t("No name")}</strong>
-        <small>{row.subtitle || languageTitle(row.lang)}</small>
-      </span>
-    </button>
-  );
+      </button>
+    );
+    if (!withTriage) return card;
+    return (
+      <div className="ps-list-row" key={row.id} data-focused={idx === focusedIndex ? "true" : undefined}>
+        <input
+          type="checkbox"
+          className="ps-row-check"
+          aria-label={t("Select {title}", { title: label })}
+          checked={selectedIds.has(row.id)}
+          onClick={(e) => e.stopPropagation()}
+          onChange={() => toggleSelected(row.id)}
+        />
+        {card}
+      </div>
+    );
+  };
   const note = (n: PublishedNote) => (
     <button type="button" className="ps-home-note" key={JSON.stringify([n.by, n.key])} onClick={() => p.onSent(n)}>
       <time>{clock(dayKey(n.at, zone))}</time>
@@ -490,7 +674,7 @@ export function ContentHome(p: HomeProps) {
             {menu}
           </div>
         </nav>
-        <main className="ps-home-body">
+        <main className="ps-home-body" tabIndex={-1} onKeyDown={onShelfKeyDown}>
           <header>
             <div>
               <h1>{pages[section]}</h1>
@@ -512,10 +696,30 @@ export function ContentHome(p: HomeProps) {
             </div>
             {section === "content" ? search : null}
             <div className="ps-home-actions">
-              <button type="button" className="ps-bind" onClick={p.settings}>
-                <Link2 size={16} />
-                {p.installed && p.linked ? "ZuPost" : t("Link Account")}
-              </button>
+              {p.installed ? (
+                <>
+                  <button
+                    type="button"
+                    className="ps-bind"
+                    onClick={() => {
+                      if (p.onOpenZuPost) p.onOpenZuPost();
+                      else p.settings();
+                    }}
+                  >
+                    <Link2 size={16} />
+                    <span>ZuPost</span>
+                    {bridgeBadge > 0 ? <span className="ps-bind-count">{bridgeBadge}</span> : null}
+                  </button>
+                  <button type="button" className="ps-accounts-btn" onClick={p.settings}>
+                    {t("Accounts")}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="ps-bind" onClick={p.settings}>
+                  <Link2 size={16} />
+                  {t("Link Account")}
+                </button>
+              )}
               {p.addingFile ? (
                 <span role="status">{t("Saving…")}</span>
               ) : !p.closed ? (
@@ -593,15 +797,26 @@ export function ContentHome(p: HomeProps) {
                 </div>
                 {versions}
                 <div className="ps-switch-layout">
-                  {[false, true].map((mode) => (
+                  {(
+                    [
+                      { key: "covers", label: t("Covers"), Icon: LayoutGrid },
+                      { key: "list", label: t("List"), Icon: List },
+                      { key: "matrix", label: t("Matrix"), Icon: Table2 },
+                      { key: "media", label: t("Media"), Icon: Images },
+                    ] as const
+                  ).map(({ key, label, Icon }) => (
                     <button
-                      key={String(mode)}
                       type="button"
-                      aria-pressed={list === mode}
-                      aria-label={mode ? t("List") : t("Covers")}
-                      onClick={() => setList(mode)}
+                      key={key}
+                      aria-pressed={layout === key}
+                      aria-label={label}
+                      title={label}
+                      onClick={() => {
+                        setLayout(key);
+                        setFocusedIndex(-1);
+                      }}
                     >
-                      {mode ? <List size={17} /> : <LayoutGrid size={17} />}
+                      <Icon size={17} />
                     </button>
                   ))}
                 </div>
@@ -612,8 +827,197 @@ export function ContentHome(p: HomeProps) {
                   <X size={15} />
                 </button>
               ) : null}
-              {filtered.length ? (
-                <div className={list ? "ps-row-list" : "ps-covers"}>{filtered.slice(0, limit).map(tile)}</div>
+              {layout === "media" ? (
+                mediaGroups.length ? (
+                  <div className="ps-media-groups">
+                    {mediaGroups.map((group) => (
+                      <section className="ps-matrix-group" key={group.eventId}>
+                        <div className="ps-matrix-head">
+                          <h2>
+                            {group.title || t("Other Works")}
+                            <small>{group.items.length}</small>
+                          </h2>
+                        </div>
+                        <div className="ps-media-grid">
+                          {group.items.map((item) => (
+                            <MediaTile
+                              key={item.ref}
+                              item={item}
+                              selected={selectedMediaRefs.has(item.ref)}
+                              disabled={Boolean(busy) || p.addingFile || p.closed}
+                              useFile={p.useFile}
+                              deckLabel={t("Deck")}
+                              videoLabel={t("Video")}
+                              onToggle={() => toggleMediaSelected(item.ref)}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="ps-home-empty">
+                    <p>{query || day ? t("No matches.") : t("No media yet.")}</p>
+                  </div>
+                )
+              ) : layout === "matrix" ? (
+                filtered.length ? (
+                  <div className="ps-matrix-wrap">
+                    {matrixGroups.length > 1 ? (
+                      <div className="ps-matrix-filters">
+                        <button type="button" aria-pressed={eventScope === "all"} onClick={() => setEventScope("all")}>
+                          {t("All Events")}
+                        </button>
+                        {matrixGroups.map((g) => (
+                          <button
+                            type="button"
+                            key={g.eventId}
+                            aria-pressed={eventScope === g.eventId}
+                            onClick={() => setEventScope(g.eventId)}
+                          >
+                            {g.title || t("Other Works")}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {(() => {
+                      let rowCursor = 0;
+                      return visibleMatrixGroups.map((group) => (
+                        <section className="ps-matrix-group" key={group.eventId}>
+                          <div className="ps-matrix-head">
+                            <h2>
+                              {group.title || t("Other Works")}
+                              <small>{group.entries.length}</small>
+                            </h2>
+                            {!p.closed ? (
+                              <button
+                                type="button"
+                                className="ps-white"
+                                disabled={Boolean(busy) || p.addingFile}
+                                onClick={() => void queueBatch(group.entries, group.eventId === "__other__" ? undefined : group.eventId)}
+                              >
+                                {t("Queue Event")}
+                              </button>
+                            ) : null}
+                          </div>
+                          <div className="ps-matrix-scroll">
+                            <table className="ps-matrix-table">
+                              <thead>
+                                <tr>
+                                  <th className="ps-matrix-check" />
+                                  <th>{t("Work")}</th>
+                                  {triageChannels.map((ch) => (
+                                    <th className="ps-matrix-cell" key={ch.key}>
+                                      {ch.label}
+                                      {ch.handle ? <small>@{ch.handle}</small> : null}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {group.entries.map((row) => {
+                                  const rowIndex = rowCursor++;
+                                  const label = row.title || t("No name");
+                                  const pills = entryChannelStates(row, triageChannels, p.notes, p.extensionState);
+                                  return (
+                                    <tr key={row.id} data-focused={rowIndex === focusedIndex ? "true" : undefined}>
+                                      <td className="ps-matrix-check">
+                                        <input
+                                          type="checkbox"
+                                          className="ps-row-check"
+                                          aria-label={t("Select {title}", { title: label })}
+                                          checked={selectedIds.has(row.id)}
+                                          onChange={() => toggleSelected(row.id)}
+                                        />
+                                      </td>
+                                      <td>
+                                        <button
+                                          type="button"
+                                          className="ps-matrix-work"
+                                          data-entry={row.id}
+                                          disabled={Boolean(busy) || p.addingFile || (p.closed && !row.draft)}
+                                          onClick={() => void run(row.id, () => p.onOpen(row))}
+                                        >
+                                          <strong lang={row.lang}>{label}</strong>
+                                          <small>
+                                            {kinds[row.kind]} · {clock(dayKey(row.at, zone))}
+                                          </small>
+                                        </button>
+                                      </td>
+                                      {pills.map((pill) => (
+                                        <td
+                                          className="ps-matrix-cell"
+                                          key={pill.channel}
+                                          data-channel={pill.channel}
+                                          data-state={pill.state}
+                                        >
+                                          {pill.state === "unsupported" ? (
+                                            <span className="ps-matrix-na">—</span>
+                                          ) : pill.state === "sent" ? (
+                                            pill.url ? (
+                                              <a className="ps-pill is-sent" href={pill.url} target="_blank" rel="noopener noreferrer">
+                                                {t("Sent")} ↗
+                                              </a>
+                                            ) : (
+                                              <span className="ps-pill is-sent">✓ {t("Sent")}</span>
+                                            )
+                                          ) : pill.state === "queued" || pill.state === "ready" ? (
+                                            <button
+                                              type="button"
+                                              className={"ps-pill is-" + pill.state}
+                                              onClick={() => {
+                                                if (p.onOpenZuPost) p.onOpenZuPost();
+                                                else void run(row.id, () => p.onOpen(row));
+                                              }}
+                                            >
+                                              {pillText(pill.state)}
+                                            </button>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              className="ps-pill is-pending"
+                                              aria-label={t("Queue {title} on {channel}", { title: label, channel: pill.label })}
+                                              disabled={Boolean(busy) || p.addingFile || (p.closed && !row.draft)}
+                                              onClick={() => void queueBatch([row], materialEvent(row.source) ?? row.draft?.event)}
+                                            >
+                                              +
+                                            </button>
+                                          )}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </section>
+                      ));
+                    })()}
+                  </div>
+                ) : (
+                  <div className="ps-home-empty">
+                    <p>{!rows.length ? t("No content yet.") : t("No matches.")}</p>
+                    {rows.length ? (
+                      <button
+                        type="button"
+                        className="ps-white"
+                        onClick={() => {
+                          setKind("all");
+                          setDay("");
+                          setRecent(false);
+                          setQuery("");
+                        }}
+                      >
+                        {t("Clear Filters")}
+                      </button>
+                    ) : null}
+                  </div>
+                )
+              ) : filtered.length ? (
+                <div className={layout === "list" ? "ps-row-list" : "ps-covers"}>
+                  {filtered.slice(0, limit).map((row, idx) => tile(row, idx, layout === "list"))}
+                </div>
               ) : (
                 <div className="ps-home-empty">
                   <p>{!rows.length ? t("No content yet.") : t("No matches.")}</p>
@@ -633,13 +1037,55 @@ export function ContentHome(p: HomeProps) {
                   ) : null}
                 </div>
               )}
+              {(layout === "list" || layout === "matrix") && selectedEntries.length > 0 ? (
+                <section className="ps-batch-dock" aria-label={t("{n} selected", { n: selectedEntries.length })}>
+                  <strong>{t("{n} selected", { n: selectedEntries.length })}</strong>
+                  <button type="button" className="ps-white" onClick={() => setSelectedIds(new Set())}>
+                    {t("Clear")}
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-home-new"
+                    disabled={Boolean(busy) || p.addingFile}
+                    onClick={() => void queueBatch(selectedEntries)}
+                  >
+                    {t("Queue in ZuPost")}
+                  </button>
+                </section>
+              ) : null}
+              {layout === "media" && selectedMediaItems.length > 0 ? (
+                <section className="ps-batch-dock" aria-label={t("{n} selected", { n: selectedMediaItems.length })}>
+                  <strong>{t("{n} selected", { n: selectedMediaItems.length })}</strong>
+                  <button type="button" className="ps-white" onClick={() => setSelectedMediaRefs(new Set())}>
+                    {t("Clear")}
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-white"
+                    disabled={Boolean(busy) || p.addingFile || p.closed}
+                    onClick={() => void composeMedia("short")}
+                  >
+                    {t("To Thread")}
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-home-new"
+                    disabled={Boolean(busy) || p.addingFile || p.closed}
+                    onClick={() => void composeMedia("article")}
+                  >
+                    {t("New Article")}
+                  </button>
+                </section>
+              ) : null}
             </>
           )}
-          {section !== "calendar" && limit < (section === "content" ? filtered : history).length ? (
-            <button className="ps-more ps-white" type="button" onClick={() => setLimit(limit + 12)}>
-              {t("Show More")}
-            </button>
-          ) : null}
+          {section === "history" || (section === "content" && (layout === "covers" || layout === "list"))
+            ? limit < (section === "content" ? filtered : history).length && (
+                <button className="ps-more ps-white" type="button" onClick={() => setLimit(limit + 12)}>
+                  {t("Show More")}
+                </button>
+              )
+            : null}
         </main>
       </div>
     </div>
