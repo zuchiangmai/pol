@@ -190,10 +190,11 @@ export function openWorkflowStore(path, workspaceId?: string) {
         'WORKSPACE_MISMATCH', 'Workflow storage belongs to a different workspace')
     }
     db.exec('COMMIT')
-    if (owner) db.exec('PRAGMA journal_mode=WAL; BEGIN IMMEDIATE')
+    if (owner) db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;')
   } catch (error) {
     try { db?.exec('ROLLBACK') } catch { /* BEGIN may have failed. */ }
     try { db?.close() } catch { /* Preserve the original failure. */ }
+    try { owner?.exec('ROLLBACK') } catch {}
     try { owner?.close() } catch {}
     if (/database is locked|SQLITE_BUSY/.test(error.message)) fail('DB_BUSY', 'Workflow database already has an exclusive owner')
     throw error
@@ -201,17 +202,18 @@ export function openWorkflowStore(path, workspaceId?: string) {
   let closed = false
   function transaction(operation) {
     check(!closed, 'STORE_CLOSED', 'Workflow store is closed')
-    if (!owner) db.exec('BEGIN IMMEDIATE')
+    db.exec('BEGIN IMMEDIATE')
     try {
       const result = operation()
       check(!result || typeof result.then !== 'function', 'ASYNC_TRANSACTION', 'Transactions must never await')
-      db.exec(owner ? 'COMMIT; BEGIN IMMEDIATE' : 'COMMIT')
+      db.exec('COMMIT')
       return result
     } catch (error) {
-      try { db.exec(owner ? 'ROLLBACK; BEGIN IMMEDIATE' : 'ROLLBACK') }
+      try { db.exec('ROLLBACK') }
       catch {
         // An uncertain commit/rollback must never leave a usable writer behind.
         try { db.close() } catch { /* Preserve the uncertain outcome. */ }
+        try { owner?.exec('ROLLBACK') } catch {}
         try { owner?.close() } catch {}
         closed = true
         fail('STORE_UNCERTAIN', 'Transaction outcome is unknown; close and reconcile after reopening')
@@ -1000,6 +1002,13 @@ export function openWorkflowStore(path, workspaceId?: string) {
         return recovered
       })
     },
-    close() { if (!closed) { db.close(); owner?.close(); closed = true } },
+    close() {
+      if (closed) return
+      closed = true
+      try { db.close() } finally {
+        try { owner?.exec('ROLLBACK') } catch {}
+        owner?.close()
+      }
+    },
   }
 }
