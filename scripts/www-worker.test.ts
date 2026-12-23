@@ -28,7 +28,8 @@ test("production nginx serves zuchiangmai.com and loopback directly while redire
   expect(primary).toContain("server_name zuchiangmai.com 127.0.0.1 localhost;");
   expect(primary).not.toContain("return 301");
   expect(fallback).toContain("server_name _;");
-  expect(fallback).toContain("location ^~ /@ {");
+  expect(fallback).toContain("if ($uri ~ ^/@) {");
+  expect(fallback).not.toContain("location ^~ /@");
   expect(fallback).toContain("return 301 https://zuchiangmai.com$request_uri;");
   expect(fallback).toContain("include /srv/pol/deploy/zuchiangmai.com/locations.inc;");
 });
