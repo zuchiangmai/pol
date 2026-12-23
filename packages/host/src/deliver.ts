@@ -23,7 +23,7 @@ export interface HostOptions {
   maxHeaderBytes?: number;
   /** Default 1 MiB. */
   maxBodyBytes?: number;
-  /** The largest single blob, in bytes (specs/blob.md, "Limits"). Default 100 MiB. */
+  /** The largest single blob, in bytes (specs/blob.md, "Limits"). Default 200 MiB. */
   maxBlobBytes?: number;
   /** The most the blobs of one individual may add up to, in bytes. Default 50 GiB. */
   maxBlobTotalBytes?: number;

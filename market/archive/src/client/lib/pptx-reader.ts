@@ -2,8 +2,8 @@ import type { PptxPart, PptxReply, PptxRequest } from "./pptx.worker.ts";
 
 const PAGES_PER_BATCH = 3;
 const MAX_BATCHES = 16;
-const OPEN_TIMEOUT_MS = 5000;
-const BATCH_TIMEOUT_MS = 10000;
+const OPEN_TIMEOUT_MS = 15_000;
+const BATCH_TIMEOUT_MS = 25_000;
 const unavailable = () => new Error("Can’t preview this file.");
 type Batch = { start: number; resolve: (part: PptxPart) => void; reject: (error: Error) => void };
 

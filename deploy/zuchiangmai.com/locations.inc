@@ -48,9 +48,9 @@ location /.well-known/ {
     proxy_cache off;
     proxy_read_timeout 1h;
     proxy_send_timeout 1h;
-    # zu-blob takes files up to 100 MiB (packages/host/src/blobs.ts
+    # zu-blob takes files up to 200 MiB (packages/host/src/blobs.ts
     # DEFAULT_MAX_BLOB_BYTES); zu-recs up to 8 MiB.
-    client_max_body_size 110m;
+    client_max_body_size 210m;
     # Writes and the login relay, per address (limits.conf): a burst well
     # past what a person's devices send, then 50 a second.
     limit_req zone=pol_write burst=400 nodelay;

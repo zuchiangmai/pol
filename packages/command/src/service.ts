@@ -1187,7 +1187,7 @@ export class CommandService extends Service {
       const pending = this.activeStore.pending().length;
       return { pending, flushed: pending === 0, offline: false };
     }
-    return sync
+    const recOutcome = await sync
       .flushOutbox({
         timeoutMs: flushOptions?.timeoutMs ?? this.config.syncTimeoutMs,
         ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
@@ -1196,6 +1196,18 @@ export class CommandService extends Service {
         const pending = this.activeStore.pending().length;
         return { pending, flushed: pending === 0, offline: true };
       });
+    const files = this.ctx.get("files", false);
+    if (!recOutcome.offline && files && typeof files.flush === "function" && files.pending().length > 0) {
+      const leftFiles = await files
+        .flush({
+          ...(flushOptions?.timeoutMs !== undefined ? { timeoutMs: flushOptions.timeoutMs } : {}),
+          ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
+        })
+        .catch(() => files.pending().length);
+      const totalPending = recOutcome.pending + leftFiles;
+      return { pending: totalPending, flushed: totalPending === 0, offline: recOutcome.offline };
+    }
+    return recOutcome;
   }
 
   async schemas(): Promise<readonly AppSchemaEntry[]> {

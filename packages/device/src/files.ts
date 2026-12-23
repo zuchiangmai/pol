@@ -158,13 +158,13 @@ export class FileService extends Service implements AppFacing, AppFiles {
   static readonly inject = ["link"];
 
   static readonly Config = fields<FilesConfig>({
-    maxBytes: v(i(1, 1024 * 1024 * 1024, 50 * 1024 * 1024)),
-    maxReadBytes: v(i(1, 4 * 1024 * 1024 * 1024, 100 * 1024 * 1024)),
+    maxBytes: v(i(1, 1024 * 1024 * 1024, 200 * 1024 * 1024)),
+    maxReadBytes: v(i(1, 4 * 1024 * 1024 * 1024, 200 * 1024 * 1024)),
     keep: s("auto"),
     name: s("pol-files"),
     tickMs: v(i(10, 600_000, 5_000)),
     recheckMs: v(i(10, 86_400_000, 60_000)),
-    uploadMs: v(i(1, 3_600_000, 120_000)),
+    uploadMs: v(i(1, 3_600_000, 300_000)),
     cacheBytes: v(i(0, 64 * 1024 * 1024 * 1024, CACHE_BYTES)),
     publicCacheDays: v(i(0, 3_650, PUBLIC_CACHE_DAYS)),
   });
@@ -194,6 +194,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     watchers: new Set<(cid: string) => void>(),
     links: new Map<string, Context["link"]>(),
     draining: false,
+    drainWork: undefined as Promise<void> | undefined,
     again: false,
     movedSeq: 0,
     openedReady: false,
@@ -429,6 +430,48 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (!file || (!file.delivery?.startsWith("refused:") && !file.unreferenced?.length)) return;
     await this.settle({ ...file, unreferenced: [] }, "pending");
     this.drain();
+  }
+
+  /** Kernel only: waits for pending file uploads to drain up to `timeoutMs` (defaults to `uploadMs`). */
+  async flush(options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<number> {
+    assertKernelFileCaller(this.ctx, "flush");
+    await this.ensureOpen();
+    const budget = options?.timeoutMs ?? this.config.uploadMs;
+    const deadline = wallClockNow() + Math.max(1, budget);
+    for (let pass = 0; pass < 3; pass++) {
+      if (this.m.stopped || options?.signal?.aborted) break;
+      const list = this.pending();
+      if (list.length === 0 && !this.m.draining) break;
+      if (this.candidateReadLinks().every((link) => link.state === "down")) break;
+      if (!this.m.draining) {
+        const now = wallClockNow();
+        if (!list.some((f) => (this.m.later.get(f.cid) ?? 0) <= now)) break;
+        this.drain();
+      }
+      const work = this.m.drainWork;
+      if (!work) break;
+      const remaining = deadline - wallClockNow();
+      if (remaining <= 0) break;
+      const waited = await new Promise<"done" | "timeout">((resolve) => {
+        let settled = false;
+        const finish = (v: "done" | "timeout") => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          options?.signal?.removeEventListener("abort", onAbort);
+          resolve(v);
+        };
+        const onAbort = () => finish("timeout");
+        const timer = setTimeout(() => finish("timeout"), remaining);
+        options?.signal?.addEventListener("abort", onAbort, { once: true });
+        void work.then(
+          () => finish("done"),
+          () => finish("done"),
+        );
+      });
+      if (waited !== "done") break;
+    }
+    return this.pending().length;
   }
 
   /** Kernel only: every blob currently stored on this device, with its size, media type, and delivery state. */
@@ -762,10 +805,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
     clearTimeout(this.m.laterTimer);
     this.m.laterTimer = undefined;
     this.m.draining = true;
-    void this.uploadAll()
+    const work = this.uploadAll()
       .catch((err: unknown) => this.home.logger("files").warn(err))
       .finally(() => {
         this.m.draining = false;
+        if (this.m.drainWork === work) this.m.drainWork = undefined;
         if (this.m.again) {
           this.m.again = false;
           this.drain();
@@ -773,6 +817,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
         }
         this.armLater();
       });
+    this.m.drainWork = work;
   }
 
   private async uploadAll(): Promise<void> {

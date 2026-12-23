@@ -216,9 +216,9 @@ test("headless archive.addItem extracts image/jpeg and portrait (w, h) from .CR3
   device.dispose();
 });
 
-test("intake classifies empty-MIME .CR3 and .HIF files as images without 50 MB raw pre-shrink rejection", () => {
+test("intake classifies empty-MIME .CR3 and .HIF files as images without 200 MB raw pre-shrink rejection", () => {
   const cr3 = new File([makeCr3Fixture(160, 100, 6)], "IMG_0042.CR3", { type: "" });
-  Object.defineProperty(cr3, "size", { value: 62 * 1024 * 1024 });
+  Object.defineProperty(cr3, "size", { value: 212 * 1024 * 1024 });
   const hif = new File([makeHifFixture()], "IMG_0043.HIF", { type: "" });
   const png = new File([new Uint8Array([1, 2, 3])], "poster.png", { type: "image/png" });
 

@@ -3,6 +3,7 @@ import {
   cell,
   derive,
   googleSlidesShortcut,
+  inferPresentationSlides,
   isImageFileLike,
   presentationBinary,
   presentationFile,
@@ -143,7 +144,7 @@ export function apply(ctx: Context): void {
 
   const readDeckFile = async (file: File) => {
     if (!presentationFile(file)) throw new Error("Can’t read this file.");
-    if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
+    if (file.size > ATTACH_MAX) throw new Error("This file is over the 200 MB limit.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const format = presentationBinary(bytes);
     if (!format) throw new Error("Can’t read this file.");
@@ -244,7 +245,7 @@ export function apply(ctx: Context): void {
   const addAudio = async (chanId: string, file: File, priv: boolean, title: string, credits: CreatorCredits | null): Promise<string> => {
     const mime = audioType(file);
     if (!mime) throw new Error("Choose an image, video, recording, or presentation.");
-    if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
+    if (file.size > ATTACH_MAX) throw new Error("This file is over the 200 MB limit.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength === 0) throw new Error("Can’t read this file.");
     const dur = await probeAudioDuration(file);
@@ -420,8 +421,13 @@ export function apply(ctx: Context): void {
         const blob = await d.cover(640);
         if (blob) cover = await picture(blob, { max: 640, bytes: 90000, type: "image/webp" });
         if (input.take) {
-          for (let i = 0; i < Math.min(pages, 120); i++) {
-            texts.push((await d.text(i).catch(() => "")) || "");
+          const inferred = inferPresentationSlides(bytes, { name: input.doc.name, type })?.texts;
+          if (inferred?.some((s) => s.trim() !== "")) {
+            texts.push(...inferred.slice(0, 120));
+          } else {
+            for (let i = 0; i < Math.min(pages, 120); i++) {
+              texts.push((await d.text(i).catch(() => "")) || "");
+            }
           }
         }
       } catch {

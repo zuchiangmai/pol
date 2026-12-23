@@ -183,7 +183,7 @@ interface ArchiveCommandOps {
   design(payload: unknown): Promise<unknown>;
 }
 
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
 const anyDefinedSchema: Schema<unknown> = {
   is: (value: unknown): value is unknown => value !== undefined,
@@ -320,9 +320,9 @@ const INVALID_MESSAGES = new Set<string>([
   "Enter a name.",
   "Enter a valid link, like https://example.com.",
   "Can’t read this file.",
-  "This file is over the 50 MB limit.",
+  "This file is over the 200 MB limit.",
   "Only images, videos, PDF and PPTX are supported.",
-  "Audio file is invalid or exceeds the 50 MB limit.",
+  "Audio file is invalid or exceeds the 200 MB limit.",
   "Invalid page turns.",
   "This file has no timed captions. Choose an SRT or WebVTT file.",
   "This recording has no audio to transcribe.",

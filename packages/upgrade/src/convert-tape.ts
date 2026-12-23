@@ -60,7 +60,7 @@ const LANG_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
 const IMAGE_TYPE = /^image\/(png|jpeg|webp|gif)$/;
 const DATA = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
 const ATTACH_TYPES = ["application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation"];
-const ATTACH_MAX = 50 * 1024 * 1024;
+const ATTACH_MAX = 200 * 1024 * 1024;
 
 export function clipText(value: unknown, max: number, field: string, cut: Set<string>): string {
   const s = typeof value === "string" ? value.trim() : "";

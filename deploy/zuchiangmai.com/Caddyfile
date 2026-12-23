@@ -3,9 +3,9 @@
 # the certificate, sends plain HTTP to HTTPS, and passes everything to nginx
 # on 127.0.0.1:8000 (nginx.conf). Install as /etc/caddy/Caddyfile.
 zuchiangmai.com {
-	# zu-blob takes files up to 100 MiB; nginx allows 110 MiB.
+	# zu-blob takes files up to 200 MiB; nginx allows 210 MiB.
 	request_body {
-		max_size 110MB
+		max_size 210MiB
 	}
 	reverse_proxy 127.0.0.1:8000 {
 		# zu-live streams (server-sent events): send each event at once.

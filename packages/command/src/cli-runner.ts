@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { CommandProgressEvent } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
@@ -122,11 +122,33 @@ export type PreparedCliResume =
       readonly effectiveLocal: boolean;
     };
 
+const STDIN_WAIT = new Int32Array(new SharedArrayBuffer(4));
+
+export function readStdinSync(): string {
+  const chunks: Buffer[] = [];
+  const scratch = Buffer.allocUnsafe(65_536);
+  for (;;) {
+    try {
+      const n = readSync(0, scratch, 0, scratch.byteLength, null);
+      if (n === 0) break;
+      chunks.push(Buffer.from(scratch.subarray(0, n)));
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EAGAIN" || code === "EINTR") {
+        Atomics.wait(STDIN_WAIT, 0, 0, 2);
+        continue;
+      }
+      throw err;
+    }
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /** Default stdio-backed CLI IO implementation. */
 export const DEFAULT_CLI_IO: CliIo = {
   stdout: (line) => process.stdout.write(`${line}\n`),
   stderr: (line) => process.stderr.write(`${line}\n`),
-  readStdin: () => readFileSync(0, "utf8"),
+  readStdin: readStdinSync,
   isTTY: Boolean(process.stdin.isTTY && process.stderr.isTTY),
   stdoutIsTTY: Boolean(process.stdout.isTTY),
 };
@@ -203,7 +225,7 @@ function createProgressEmitter(json: boolean, io: CliIo): (event: CommandProgres
 }
 
 function defaultReadInput(raw: string, io: CliIo): Record<string, unknown> {
-  const text = raw === "-" ? (io.readStdin ? io.readStdin() : readFileSync(0, "utf8")) : raw;
+  const text = raw === "-" ? (io.readStdin ? io.readStdin() : readStdinSync()) : raw;
   const parsed: unknown = JSON.parse(text);
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new CliUsageError("--input must be a JSON object");
