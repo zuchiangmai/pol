@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { type Card, fillPage, headOf, isKnownSpaShellRoute, type Logo, robotsTxt, sitemapXml } from "../packages/city-head/src/head.ts";
-import { verifyWorkerCacheHeader } from "./release-smoke.ts";
+import { getSettled, verifyUpgradeReport, verifyWorkerCacheHeader } from "./release-smoke.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const FILES = ["scripts/release-smoke.ts", "scripts/version.ts", "packages/contract/src/logo.ts"];
@@ -83,17 +83,27 @@ async function host(card: Card & { readonly tagline?: string }, logo: boolean): 
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function smoke(origin: string, command: "head" | "check" = "head"): Promise<{ readonly code: number; readonly out: string }> {
+async function smoke(
+  origin: string,
+  command: "head" | "check" = "head",
+  extraArgs: readonly string[] = [],
+  env: Readonly<Record<string, string>> = {},
+): Promise<{ readonly code: number; readonly out: string }> {
   dir = mkdtempSync(join(tmpdir(), "pol-smoke-"));
   for (const file of FILES) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
     copyFileSync(join(ROOT, file), join(dir, file));
   }
   return new Promise((done) => {
-    const args = command === "head" ? ["head", origin] : ["check", origin, "--directory", origin, "--head"];
-    execFile(process.execPath, [join(dir, "scripts/release-smoke.ts"), ...args], { cwd: dir }, (error, stdout, stderr) => {
-      done({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` });
-    });
+    const args = command === "head" ? ["head", origin, ...extraArgs] : ["check", origin, "--directory", origin, "--head", ...extraArgs];
+    execFile(
+      process.execPath,
+      [join(dir, "scripts/release-smoke.ts"), ...args],
+      { cwd: dir, env: { ...process.env, ...env } },
+      (error, stdout, stderr) => {
+        done({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` });
+      },
+    );
   });
 }
 
@@ -207,10 +217,10 @@ test("head fails when a missing handle route returns a soft-404 200 instead of 4
   expect(code).not.toBe(0);
 }, 30_000);
 
-test("head retries transient 502 responses up to 3 attempts and fails when 502 persists", async () => {
+test("head retries transient 502 responses across the wait window and fails when 502 persists", async () => {
   const origin = await host({ name: "测试城" }, false);
   const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
-  let transient = 2;
+  let transient = 5;
   server?.removeAllListeners("request");
   server?.on("request", (req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;
@@ -222,7 +232,7 @@ test("head retries transient 502 responses up to 3 attempts and fails when 502 p
     }
     ready?.(req, res);
   });
-  const passed = await smoke(origin);
+  const passed = await smoke(origin, "head", [], { POL_SMOKE_WAIT_MS: "5000", POL_SMOKE_TRANSIENT_MS: "5000", POL_SMOKE_POLL_MS: "30" });
   rmSync(dir, { recursive: true, force: true });
   dir = "";
   expect(transient).toBe(0);
@@ -240,8 +250,8 @@ test("head retries transient 502 responses up to 3 attempts and fails when 502 p
     }
     ready?.(req, res);
   });
-  const failed = await smoke(origin);
-  expect(persistent).toBe(3);
+  const failed = await smoke(origin, "head", [], { POL_SMOKE_WAIT_MS: "400", POL_SMOKE_TRANSIENT_MS: "400", POL_SMOKE_POLL_MS: "30" });
+  expect(persistent).toBeGreaterThanOrEqual(4);
   expect(failed.code).not.toBe(0);
   expect(failed.out).toContain("502, expected 200");
 }, 30_000);
@@ -311,3 +321,227 @@ test("verifyWorkerCacheHeader accepts no-cache/no-store and rejects Cloudflare m
   expect(() => verifyWorkerCacheHeader("/sw.js", "no-cache, max-age=14400")).toThrow("without max-age");
   expect(() => verifyWorkerCacheHeader("/sw.js", "")).toThrow("expected no-cache or no-store");
 });
+
+test("getSettled retries across 502/503/504 until recovery or wait window expiry", async () => {
+  const origin = await host({ name: "ZuChiangMai" }, false);
+  const statuses = [502, 503, 504, 502, 503] as const;
+  let calls = 0;
+  server?.removeAllListeners("request");
+  server?.on("request", (_req, res) => {
+    const status = statuses[calls++];
+    if (status !== undefined) {
+      res.writeHead(status, { "content-type": "text/plain" });
+      res.end("transient\n");
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end("ok\n");
+  });
+  const recovered = await getSettled(`${origin}/probe`, true, 2_000, 15);
+  expect(recovered.status).toBe(200);
+  expect(calls).toBe(statuses.length + 1);
+
+  let stuckCalls = 0;
+  server?.removeAllListeners("request");
+  server?.on("request", (_req, res) => {
+    stuckCalls += 1;
+    res.writeHead(503, { "content-type": "text/plain" });
+    res.end("unavailable\n");
+  });
+  const stuck = await getSettled(`${origin}/probe`, true, 120, 15);
+  expect(stuck.status).toBe(503);
+  expect(stuckCalls).toBeGreaterThanOrEqual(3);
+});
+
+test("verifyUpgradeReport requires zero failed counts across archived, files, and as", () => {
+  const okReport = {
+    records: 10,
+    refused: [],
+    archived: { signed: 8, same: 2, failed: 0 },
+    files: { stored: 4, held: 0, failed: 0, missing: 0 },
+    as: { signed: 6, same: 1, failed: 0 },
+  };
+  expect(() => verifyUpgradeReport("http://x/report", okReport)).not.toThrow();
+  expect(() => verifyUpgradeReport("http://x/report", { ...okReport, files: { ...okReport.files, failed: 1 } })).toThrow(
+    "the import failed",
+  );
+  expect(() => verifyUpgradeReport("http://x/report", { ...okReport, as: { ...okReport.as, failed: 2 } })).toThrow("the import failed");
+  expect(() => verifyUpgradeReport("http://x/report", { ...okReport, archived: { ...okReport.archived, failed: 1 } })).toThrow(
+    "the import failed",
+  );
+  expect(() => verifyUpgradeReport("http://x/report", { records: 10, refused: [], archived: { signed: 10, same: 0, failed: 0 } })).toThrow(
+    "the import failed",
+  );
+});
+
+test("head waits for /.well-known/pol-ready 503->200 and survives 503->404->502->Polis->ZuChiangMai cold boot plus transient logo 502", async () => {
+  const origin = await host({ name: "ZuChiangMai" }, true);
+  const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
+  let readyPending = 2;
+  const homeSequence = [503, 404, 502, "polis"] as const;
+  let homeStep = 0;
+  let logoTransient = 2;
+  let sawHeadBeforeReady = false;
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/.well-known/pol-ready") {
+      if (readyPending > 0) {
+        readyPending -= 1;
+        res.writeHead(503, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ready: false, pending: ["head", "garden"] }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ready: true }));
+      return;
+    }
+    if (readyPending > 0) sawHeadBeforeReady = true;
+    if (path === "/" && homeStep < homeSequence.length) {
+      const next = homeSequence[homeStep++];
+      if (next === "polis") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(PAGE.replace("<title>城</title>", "<title>Polis</title>"));
+        return;
+      }
+      if (typeof next === "number") {
+        res.writeHead(next, { "content-type": "text/plain" });
+        res.end(`transient ${next}\n`);
+        return;
+      }
+    }
+    if (path === "/.well-known/pol-head/logo" && logoTransient > 0) {
+      logoTransient -= 1;
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad Gateway\n");
+      return;
+    }
+    ready?.(req, res);
+  });
+  const { code, out } = await smoke(origin, "head", [], {
+    POL_SMOKE_WAIT_MS: "5000",
+    POL_SMOKE_TRANSIENT_MS: "5000",
+    POL_SMOKE_POLL_MS: "25",
+  });
+  expect(sawHeadBeforeReady).toBe(false);
+  expect(readyPending).toBe(0);
+  expect(homeStep).toBe(homeSequence.length);
+  expect(logoTransient).toBe(0);
+  expect(out).toContain("ok   pol-ready 200");
+  expect(out).toContain(`ok   the page's head is the city's card: "ZuChiangMai"`);
+  expect(code).toBe(0);
+}, 30_000);
+
+test("head falls back to /.well-known/zu-svc when /.well-known/pol-ready returns 404 on older releases", async () => {
+  const origin = await host({ name: "ZuChiangMai" }, false);
+  const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
+  let polReadyHits = 0;
+  let zuSvcTransient = 1;
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/.well-known/pol-ready") {
+      polReadyHits += 1;
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found\n");
+      return;
+    }
+    if (path === "/.well-known/zu-svc" && zuSvcTransient > 0) {
+      zuSvcTransient -= 1;
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad Gateway\n");
+      return;
+    }
+    ready?.(req, res);
+  });
+  const { code, out } = await smoke(origin, "head", [], {
+    POL_SMOKE_WAIT_MS: "5000",
+    POL_SMOKE_TRANSIENT_MS: "5000",
+    POL_SMOKE_POLL_MS: "25",
+  });
+  expect(polReadyHits).toBe(1);
+  expect(zuSvcTransient).toBe(0);
+  expect(code).toBe(0);
+  expect(out).toContain(`ok   the page's head is the city's card: "ZuChiangMai"`);
+}, 30_000);
+
+test.each([
+  {
+    label: "archived.failed > 0",
+    report: {
+      records: 5,
+      refused: [],
+      archived: { signed: 4, same: 0, failed: 1 },
+      files: { stored: 2, held: 0, failed: 0, missing: 0 },
+      as: { signed: 3, same: 0, failed: 0 },
+    },
+    ok: false,
+  },
+  {
+    label: "files.failed > 0",
+    report: {
+      records: 5,
+      refused: [],
+      archived: { signed: 5, same: 0, failed: 0 },
+      files: { stored: 1, held: 0, failed: 1, missing: 0 },
+      as: { signed: 3, same: 0, failed: 0 },
+    },
+    ok: false,
+  },
+  {
+    label: "as.failed > 0",
+    report: {
+      records: 5,
+      refused: [],
+      archived: { signed: 5, same: 0, failed: 0 },
+      files: { stored: 2, held: 0, failed: 0, missing: 0 },
+      as: { signed: 2, same: 0, failed: 1 },
+    },
+    ok: false,
+  },
+  {
+    label: "all failed counts zero",
+    report: {
+      records: 5,
+      refused: [],
+      archived: { signed: 5, same: 0, failed: 0 },
+      files: { stored: 2, held: 0, failed: 0, missing: 0 },
+      as: { signed: 3, same: 0, failed: 0 },
+    },
+    ok: true,
+  },
+])(
+  "check --upgrade enforces archived.failed, files.failed, and as.failed ($label)",
+  async ({ report, ok: shouldPass }) => {
+    const origin = await host({ name: "ZuChiangMai" }, false);
+    const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
+    server?.removeAllListeners("request");
+    server?.on("request", (req, res) => {
+      const path = new URL(req.url ?? "/", "http://x").pathname;
+      if (path === "/.well-known/pol-ready") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ready: true }));
+        return;
+      }
+      if (path === "/.well-known/pol-upgrade/report") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(report));
+        return;
+      }
+      ready?.(req, res);
+    });
+    const { code, out } = await smoke(origin, "check", ["--upgrade"], {
+      POL_SMOKE_WAIT_MS: "5000",
+      POL_SMOKE_TRANSIENT_MS: "5000",
+      POL_SMOKE_POLL_MS: "25",
+    });
+    if (shouldPass) {
+      expect(code).toBe(0);
+      expect(out).toContain("the import of V0.2's data ran");
+    } else {
+      expect(code).not.toBe(0);
+      expect(out).toContain("the import failed:");
+    }
+  },
+  30_000,
+);

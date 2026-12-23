@@ -1,13 +1,19 @@
+import { REQUIRED } from "@pol/boot";
 import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
-import { type Context, Service } from "cordis";
+import { type Context, FiberState, Service } from "cordis";
 import { answerError, findEndpoint, listen, type Peer, preflight, WELL_KNOWN } from "../http.ts";
-import { type Endpoint, problem } from "../respond.ts";
+import { CORS, type Endpoint, problem } from "../respond.ts";
 
 declare module "cordis" {
   interface Context {
     http: HttpService;
   }
 }
+
+export type ReadinessState = { readonly ready: true } | { readonly ready: false; readonly pending: readonly string[] };
+
+const READY_PATH = "pol-ready";
+const CORE_READY_ROWS: ReadonlySet<string> = new Set([...REQUIRED.host, "garden", "head"]);
 
 /** One endpoint as a plugin mounts it: what it needs, it closes over. */
 export interface Route {
@@ -44,6 +50,7 @@ export default class HttpService extends Service {
   port: number;
   private readonly config: LiveFields<HttpConfig>;
   private readonly routes = new Map<string, Route>();
+  private readonly readyHolds = new Map<string, Set<symbol>>();
 
   constructor(ctx: Context, config: LiveFields<HttpConfig>) {
     super(ctx, "http");
@@ -66,8 +73,50 @@ export default class HttpService extends Service {
     this.ctx.logger("http").info("listening on http://%s:%d", this.config.hostname, this.port);
   }
 
+  holdReady(name: string): () => void {
+    const token = Symbol(name);
+    return this.ctx.effect(() => {
+      let set = this.readyHolds.get(name);
+      if (!set) {
+        set = new Set();
+        this.readyHolds.set(name, set);
+      }
+      set.add(token);
+      return () => {
+        const current = this.readyHolds.get(name);
+        if (!current) return;
+        current.delete(token);
+        if (current.size === 0) this.readyHolds.delete(name);
+      };
+    }, `http.holdReady(${name})`);
+  }
+
+  readiness(): ReadinessState {
+    const pending = new Set<string>();
+    const loader = this.ctx.get("loader");
+    if (loader) {
+      for (const entry of loader.entries()) {
+        if (entry.options.group || entry.options.disabled) continue;
+        const id = entry.options.id || entry.options.name;
+        const outerState = entry.outerFiber?.state;
+        const innerState = entry.innerFiber?.state;
+        if (entry.inertia !== undefined || outerState === FiberState.LOADING || innerState === FiberState.LOADING) {
+          pending.add(id);
+        } else if (CORE_READY_ROWS.has(id) && innerState !== FiberState.ACTIVE) {
+          pending.add(id);
+        }
+      }
+    } else if (this.ctx.fiber.state !== FiberState.ACTIVE) {
+      pending.add("http");
+    }
+    for (const name of this.readyHolds.keys()) pending.add(name);
+    if (pending.size === 0) return { ready: true };
+    return { ready: false, pending: [...pending].sort() };
+  }
+
   mount(route: Route): () => void {
     return this.ctx.effect(() => {
+      if (route.path === READY_PATH) throw new HttpError(`${route.path} is reserved`);
       if (this.routes.has(route.path)) throw new HttpError(`${route.path} is already mounted`);
       this.routes.set(route.path, route);
       return () => this.routes.delete(route.path);
@@ -80,6 +129,20 @@ export default class HttpService extends Service {
 
   async answer(req: Request, peer: Peer = { address: "127.0.0.1" }): Promise<Response> {
     const { pathname } = new URL(req.url);
+    if (pathname === `${WELL_KNOWN}${READY_PATH}`) {
+      const early = preflight(req, ["GET", "HEAD"]);
+      if (early) return early;
+      const state = this.readiness();
+      const body = `${JSON.stringify(state)}\n`;
+      return new Response(req.method === "HEAD" ? null : body, {
+        status: state.ready ? 200 : 503,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          ...CORS,
+        },
+      });
+    }
     const hit = pathname.startsWith(WELL_KNOWN) ? findEndpoint(this.routes.values(), pathname.slice(WELL_KNOWN.length)) : undefined;
     if (!hit) return problem(404, "not found");
     const early = preflight(req, hit.endpoint.methods);
