@@ -8,7 +8,6 @@ export * from "./deck-audio.ts";
 export * from "./im-connector.ts";
 export * from "./im-store.ts";
 export * from "./im-telegram.ts";
-export * from "./memory-revisions.ts";
 export * from "./muse-memory.ts";
 export * from "./pi-env.ts";
 export * from "./pi-extensions.ts";

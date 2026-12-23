@@ -233,8 +233,8 @@ export function createJobInputs(host: InputHost) {
             }))
           : undefined,
       );
-      host.store.turnEnvelopes.deleteJob(job.id);
     });
+    await host.store.clearTurnEnvelopes(job.id);
     return { source: next, changes: changes.join(", ") || "event or source details" };
   }
 

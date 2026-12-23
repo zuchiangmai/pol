@@ -130,10 +130,10 @@ export class JobControls {
       db.exec("begin immediate");
       try {
         let migrated = false;
-        for (const { events, ...legacy } of readLegacyJobs(db)) {
+        for (const { events, envelopes, ...legacy } of readLegacyJobs(db)) {
           const key = legacy.job.id;
           const state = { ...legacy, seq: events.length };
-          await pi.importLegacy(key, state, events);
+          await pi.importLegacy(key, state, events, envelopes);
           migrated = true;
         }
         const records = migrated ? await pi.load() : loaded;
@@ -297,9 +297,12 @@ export class JobControls {
           }
         }
         if (migrated) {
-          for (const { events, ...legacy } of readLegacyJobs(db)) {
+          for (const { events, envelopes, ...legacy } of readLegacyJobs(db)) {
+            const home = pi.home(legacy.job.id);
+            const meta = home !== undefined ? await harness.snapshot(PolSessionMetaDoc, home, ctx) : undefined;
             if (
               !isDeepStrictEqual(records.get(legacy.job.id)?.state, { ...legacy, seq: events.length }) ||
+              !isDeepStrictEqual(meta?.envelopes, envelopes) ||
               !isDeepStrictEqual(
                 owner.records.get(legacy.job.id)?.rows,
                 events.map((e) => ({ ...e, data: JSON.stringify(JSON.parse(e.data)) })),
@@ -452,7 +455,7 @@ export class JobControls {
     if (current?.state) return current.state;
     const saved = this.records.get(key)?.state;
     const state: Control = saved
-      ? { ...saved, clients: [...saved.clients], ...(saved.envelopes && { envelopes: { ...saved.envelopes } }) }
+      ? { ...saved, clients: [...saved.clients], ...(saved.envelopes ? { envelopes: { ...saved.envelopes } } : {}) }
       : { seq: 0, approvalSeq: 0, restoreSeq: 0, clients: [], checkpoints: [] };
     this.changes.set(key, { key, state, events: [] });
     return state;

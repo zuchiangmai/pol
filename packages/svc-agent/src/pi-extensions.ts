@@ -109,6 +109,7 @@ export type PolSessionMetaState = {
   admission?: { id: number; first?: number; digest: string; seq?: number; turn?: string; boundary?: EntryId };
   approval?: { taskId: number; key: string; digest: string };
   styledArticle?: string;
+  envelopes?: Record<string, string>;
   delegate?: { id: string; name: string };
   reviews?: ConversationId[];
   dispatched?: boolean;
@@ -801,6 +802,7 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
 }
 
 export function bindJobMeta(meta: PolSessionMetaState, job: AgentJobRow, foreground: boolean, resetTurnMeta: boolean) {
+  if (meta.jobId !== job.id) delete meta.envelopes;
   if (meta.jobId !== job.id || resetTurnMeta) {
     delete meta.admission;
     delete meta.approval;

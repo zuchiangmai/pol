@@ -1,13 +1,10 @@
 import { hashCommandInput, type Infer, parseAssistantRoster, s } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
-import { asObject, type RoutedChatMessage, SvcFailure } from "@pol/svc-kit";
+import { asObject } from "@pol/svc-kit";
 import type { BotSkill } from "./bot-skills.ts";
 import { isValidSkillSlug, MAX_BOT_MEMORIES, parseBotSkillMarkdown, renderBotSkillMarkdown } from "./muse-memory.ts";
 import { builtins, skillReference } from "./skill-catalog.ts";
-import type { ReviewSource } from "./skill-review.ts";
-import type { AgentJobRow, AgentStore } from "./store.ts";
-import type { AgentTool } from "./tools.ts";
-import { personalChat } from "./turn-context.ts";
+import type { AgentStore } from "./store.ts";
 
 const Suggestion = s.object({
   name: s.text(40),
@@ -58,8 +55,6 @@ function quoted(lines: readonly string[], sources: readonly string[]) {
 
 export function beginPractice(store: AgentStore, scope: Scope, prompt?: string) {
   const { city, owner, bot } = scope;
-  const review = store.studies.reviewRevision(scope);
-  if (review === undefined) return;
   const roster = store.rosters.read({ city, owner });
   if (owner !== city && roster.state) {
     const record = parseAssistantRoster(roster.state);
@@ -82,7 +77,7 @@ export function beginPractice(store: AgentStore, scope: Scope, prompt?: string) 
     .slice(0, LIMIT);
   const headings = store.skillHeadings(city, owner, bot);
   return {
-    version: hashCommandInput({ city, owner, bot, review, roster: owner === city ? "" : roster.revision, methods, headings }),
+    version: hashCommandInput({ city, owner, bot, roster: owner === city ? "" : roster.revision, methods, headings }),
     reference: prompt ? skillReference(store, scope, prompt) : "",
     methods,
   };
@@ -123,49 +118,6 @@ export function acceptPractice(store: AgentStore, scope: Scope, version: string,
   });
 }
 
-export function personalPractice(store: AgentStore, job: AgentJobRow, prompt: string) {
-  if (!job.bot || !personalChat(job, job.city, job.owner, job.bot) || store.hasBackgroundOrigin(job.id)) return;
-  const scope = { city: job.city, owner: job.owner, bot: job.bot };
-  const snapshot = beginPractice(store, scope, prompt);
-  if (!snapshot) return;
-  let proposal: unknown;
-  let protectedText: readonly string[] = [];
-  return {
-    reference: snapshot.reference,
-    observe(messages: readonly RoutedChatMessage[]) {
-      if (!proposal) protectedText = messages.filter((m) => m.role !== "assistant").map((m) => m.content);
-    },
-    propose(input: unknown) {
-      if (proposal) throw new SvcFailure("deny", "Review this turn once.");
-      proposal = input;
-    },
-    finish(now: number, answer: string, review?: (source: ReviewSource) => void) {
-      if (store.hasBackgroundOrigin(job.id)) return;
-      if (review) {
-        const done = store.getJob(job.id);
-        if (done?.state !== "done" || done.payer !== scope.owner || !answer.trim()) return;
-        const followUp = done.turnStartSteps > 0 && answer.length >= 320;
-        if (!followUp && !done.deliverables.length && done.stepsUsed - done.turnStartSteps < 3) return;
-        review({
-          scope,
-          version: snapshot.version,
-          key: `review:${hashCommandInput({ job: job.id, turn: done.submittedEventSeq })}`,
-          sourceTask: done.taskId ?? done.id,
-          evidence: [prompt.slice(0, 1500), answer.slice(0, 3500)],
-          protect: [job.ask, job.soul ?? "", ...protectedText],
-          authorized() {
-            const live = store.getJob(job.id);
-            return live?.state === "done" && live.submittedEventSeq === done.submittedEventSeq && !store.hasBackgroundOrigin(job.id);
-          },
-        });
-        return;
-      }
-      if (!proposal) return;
-      acceptPractice(store, scope, snapshot.version, proposal, now, [job.ask, prompt, job.soul ?? "", answer, ...protectedText]);
-    },
-  };
-}
-
 export function splitPractice(text: string, format: "record" | "report") {
   try {
     const result = asObject(JSON.parse(text));
@@ -178,26 +130,3 @@ export function splitPractice(text: string, format: "record" | "report") {
   } catch {}
   return { text };
 }
-
-export const reflectTool: AgentTool = {
-  name: "reflect",
-  requiresBot: true,
-  description: `${REVIEW} Call once with a complete method, saved for this bot only on successful completion.`,
-  parameters: {
-    type: "object",
-    additionalProperties: false,
-    required: ["name", "lesson", "steps"],
-    properties: {
-      name: { type: "string", maxLength: 40 },
-      lesson: { type: "string", maxLength: 180 },
-      steps: { type: "array", items: { type: "string", maxLength: 160 }, minItems: 1, maxItems: 4 },
-    },
-  },
-  async execute(input, ctx) {
-    if (!ctx.onPractice || ctx.publication?.kind !== "foreground" || !ctx.allowedTools?.has("reflect")) throw new SvcFailure("deny");
-    const proposal = suggestion(input);
-    if (!proposal) throw new SvcFailure("bad", "Use short, general steps without personal information.");
-    ctx.onPractice(proposal);
-    return { ok: true };
-  },
-};

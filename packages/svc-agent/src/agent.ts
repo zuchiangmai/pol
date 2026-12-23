@@ -79,7 +79,6 @@ import {
 } from "./sandbox.ts";
 import { changeSkill, skillCatalog, skillScope } from "./skill-catalog.ts";
 import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath, cleanRequestId, isEditorialJob } from "./store.ts";
-import { studyScope } from "./study.ts";
 import {
   createBuiltinTools,
   type IllustrationPicture,
@@ -106,6 +105,13 @@ export const inject = ["svc", "cities", "records", "quota"];
 
 const EGRESS_VALUES: readonly ExeEgressPolicy[] = ["integrations", "none", "all"];
 const AGENT_BLOB_SWEEP_MS = 3_600_000;
+
+function personalBotScope(city: string, ctx: CallContext, bot: string, isAllowed: (did: string) => boolean) {
+  if (!ctx.asker || ctx.to !== city || ctx.cap !== undefined || ctx.holder !== undefined) throw new SvcFailure("deny");
+  const owner = requirePersonalBotOwner(city, ctx.asker, undefined, isAllowed);
+  if (typeof bot !== "string" || !/^[a-z0-9_-]{1,64}$/i.test(bot)) throw new SvcFailure("bad", "Check the assistant identifier.");
+  return { city, owner, bot };
+}
 const AGENT_BLOB_KEEP_MS = 7 * 86_400_000;
 
 function isExeEgressPolicy(value: unknown): value is ExeEgressPolicy {
@@ -341,7 +347,6 @@ export interface AgentProviderOptions {
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly onJobClosed?: (jobId: string) => void;
-  readonly onStudyError?: () => void;
   readonly resolveContextWindow?: (slot: AiSlot) => number | undefined;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly storeKey?: KeyStore;
@@ -510,8 +515,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     editorialEnabled: () => readLive(opts.config.enabled) && readLive(opts.config.cityEditorial),
     now: readNow,
   });
-  const reviews = opts.store.studies.start({ ...opts, now: readNow });
-  runner.onDispose(reviews.dispose);
   runner.onDispose(() => routines.dispose());
   runner.onDispose(() => imService.dispose());
 
@@ -939,7 +942,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, canUsePersonal);
         if (ctx.holder !== undefined || ctx.cap !== undefined || ctx.to !== opts.city) return { bots: [] };
-        const studies = opts.store.studies.bots(opts.city, owner);
+        const studies = opts.store.studyBots(opts.city, owner);
         const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...studies])];
         const bots = botIds.map((bot) => {
           const head = opts.store.getBotHead(opts.city, owner, bot);
@@ -992,19 +995,15 @@ export function agentProvider(opts: AgentProviderOptions): {
         return opts.store.rosters.save(rosterScope(opts.city, ctx, canUsePersonal), input.base, input.state);
       },
       async "study-read"(input, ctx) {
-        const scope = studyScope(opts.city, ctx, input.bot, canUsePersonal);
-        reviews.checkVersion();
-        return opts.store.studies.read(scope);
+        return opts.store.readStudy(personalBotScope(opts.city, ctx, input.bot, canUsePersonal));
       },
       async "study-save"(input, ctx) {
-        const scope = studyScope(opts.city, ctx, input.bot, canUsePersonal);
-        reviews.checkVersion();
-        return opts.store.studies.save(scope, input.base, input.state, readNow());
+        return opts.store.saveStudy(personalBotScope(opts.city, ctx, input.bot, canUsePersonal), input.base, input.state, readNow());
       },
       async "skill-list"(input, ctx) {
         const scope = skillScope(
           opts.store,
-          studyScope(opts.city, ctx, input.bot, input.cityBot ? isCoordinator : canUsePersonal),
+          personalBotScope(opts.city, ctx, input.bot, input.cityBot ? isCoordinator : canUsePersonal),
           input.cityBot,
         );
         return skillCatalog(opts.store, scope);
@@ -1012,7 +1011,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "skill-change"(input, ctx) {
         const scope = skillScope(
           opts.store,
-          studyScope(opts.city, ctx, input.bot, input.cityBot ? isCoordinator : canUsePersonal),
+          personalBotScope(opts.city, ctx, input.bot, input.cityBot ? isCoordinator : canUsePersonal),
           input.cityBot,
         );
         const changed = changeSkill(opts.store, scope, input, readNow());
@@ -1659,7 +1658,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     storeKey: keyStore,
     probe: () => probe.now(),
     noted: (by, on) => void ctx.cities.put("pol/keys", name, { by, on }),
-    onStudyError: () => log.warn("Could not finish a writing review. Retrying later."),
     now: storage.now,
   });
   hostSvc = new AgentHostService(ctx, runner, store.rosters.forCity(city));

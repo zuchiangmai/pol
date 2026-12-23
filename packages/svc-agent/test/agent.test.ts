@@ -1,12 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { start } from "@pol/app-kit/testing";
 import { PolLoader } from "@pol/boot";
 import { type CallContext, Storage, SvcRegistry } from "@pol/host";
 import { asArray, asObject, CityServiceHub, cityKeys, defaultCityRoutes, KeyState, memoryQuota } from "@pol/svc-kit";
-import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, signRecord, type ValueMap, valueProblem } from "@pol/zu";
 import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
+import * as demos from "../../../market/demos/src/index.ts";
+import type { DemosModel } from "../../../market/demos/src/model.ts";
 import * as svcAgent from "../src/agent.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { MemoryCheckpointStore } from "../src/checkpoints.ts";
@@ -1620,6 +1623,170 @@ test("a writing follow-up supplies actual child state and supports a live read w
     expect(output).not.toContain("private error");
     expect(h.store.maxEventSeq(child)).toBe(seq);
     expect(h.store.getJob(child)?.state).toBe("failed");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("study-save and study-read persist passive project state across restart and keep DemosModel.learning(create) projects intact", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-study-persist-"));
+  const h = await makeHarness(dir, async () => ({
+    text: "ok",
+    model: "mock",
+    tokens: 5,
+    cut: false,
+  }));
+  const ctx = { asker: ALICE, to: CITY };
+  const empty = { revision: "", state: "", learned: "[]", pending: false, conflict: false };
+  const projectId = "a".repeat(24);
+  const studyPayload = JSON.stringify({
+    book: {
+      revision: "b".repeat(32),
+      enabled: true,
+      current: projectId,
+      areas: [
+        { id: "", title: "", brief: "", jobs: [], excluded: [], examples: [], ignored: [], rules: [] },
+        {
+          id: projectId,
+          title: "Course",
+          brief: "Write for beginners",
+          jobs: [],
+          excluded: [],
+          examples: [],
+          ignored: [],
+          rules: [],
+        },
+      ],
+    },
+    evidence: [],
+  });
+  try {
+    const initialRead = await h.provider.call("study-read", { bot: "self-reader" }, ctx);
+    expect(initialRead).toEqual(empty);
+    expect(valueProblem(retOf(svcAgent.description, "study-read"), initialRead)).toBeUndefined();
+
+    await expect(h.provider.call("study-read", { bot: "self-reader" }, { ...ctx, holder: "guest" })).rejects.toMatchObject({
+      word: "deny",
+    });
+    await expect(
+      h.provider.call("study-save", { bot: "self-reader", base: "", state: studyPayload }, { ...ctx, cap: "pass" }),
+    ).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("study-save", { bot: "self-reader", base: "", state: "{}" }, ctx)).rejects.toMatchObject({
+      word: "bad",
+    });
+
+    const savedRes = await h.provider.call("study-save", { bot: "self-reader", base: "", state: studyPayload }, ctx);
+    expect(valueProblem(retOf(svcAgent.description, "study-save"), savedRes)).toBeUndefined();
+    const savedRevision = String(savedRes.revision);
+    expect(savedRevision).toMatch(/^[0-9a-f]{32}$/);
+    expect(savedRes).toEqual({
+      revision: savedRevision,
+      state: studyPayload,
+      learned: "[]",
+      pending: false,
+      conflict: false,
+    });
+
+    const afterSaveRead = await h.provider.call("study-read", { bot: "self-reader" }, ctx);
+    expect(afterSaveRead).toEqual(savedRes);
+
+    const conflictRes = await h.provider.call(
+      "study-save",
+      {
+        bot: "self-reader",
+        base: "",
+        state: JSON.stringify({
+          book: {
+            revision: "",
+            enabled: true,
+            current: "",
+            areas: [{ id: "", title: "", brief: "", jobs: [], excluded: [], examples: [], ignored: [], rules: [] }],
+          },
+          evidence: [],
+        }),
+      },
+      ctx,
+    );
+    expect(valueProblem(retOf(svcAgent.description, "study-save"), conflictRes)).toBeUndefined();
+    expect(conflictRes).toEqual({
+      revision: savedRevision,
+      state: studyPayload,
+      learned: "[]",
+      pending: false,
+      conflict: true,
+    });
+
+    const statusRes = await h.provider.call("bots-status", {}, ctx);
+    expect(asArray(statusRes.bots)).toContainEqual(expect.objectContaining({ bot: "self-reader", owner: ALICE, hasStudy: true }));
+
+    h.runner.dispose();
+    await h.store.close();
+
+    const store2 = await AgentStore.open(agentDbPath(dir));
+    const resumedSandbox = h.vm.sandbox();
+    const resumed = agentProvider({
+      config: h.cfg,
+      city: CITY,
+      store: store2,
+      tools: h.tools,
+      keys: new KeyState("sk-test"),
+      completer: {
+        provider: "Mock",
+        model: "mock-model",
+        chat: async () => ({ text: "ok", model: "mock-model", tokens: 5, cut: false }),
+      },
+      meter: memoryQuota(() => 20_000).register(agentMeter(h.cfg)).meter,
+      getSandbox: () => resumedSandbox,
+      getPublicGateUrl: h.vm.getPublicGateUrl,
+      is: (asker) => asker === ALICE,
+      now: () => 20_000,
+    });
+    h.vm.attach(resumed.gate);
+    try {
+      const restartedRead = await resumed.provider.call("study-read", { bot: "self-reader" }, ctx);
+      expect(restartedRead).toEqual({
+        revision: savedRevision,
+        state: studyPayload,
+        learned: "[]",
+        pending: false,
+        conflict: false,
+      });
+
+      const device = start(demos, {
+        city: CITY,
+        me: ALICE,
+        roles: ["coordinator"],
+        services: {
+          agent: (call, input) => resumed.provider.call(call, input, ctx) as Promise<ValueMap>,
+        },
+      });
+      try {
+        await device.settle();
+        const model = device.model<DemosModel>("demos");
+        await vi.waitFor(() => {
+          expect(model.sources.state.getSnapshot().bots.some((b) => b.id === "self-reader" && b.restored)).toBe(true);
+        });
+        const rev0 = model.sources.state.getSnapshot().learning?.revision;
+        if (!rev0 || !model.learning) throw new Error("Learning unavailable");
+        expect(
+          await model.learning({ type: "create", title: "Course", brief: "Write for beginners", bot: "pol", revision: rev0 }),
+        ).toMatchObject({ ok: true });
+        await device.settle();
+        expect(model.sources.state.getSnapshot().learning?.projects).toEqual([
+          {
+            id: expect.stringMatching(/^[0-9a-f]{24}$/),
+            title: "Course",
+            brief: "Write for beginners",
+            jobs: [],
+          },
+        ]);
+      } finally {
+        device.dispose();
+      }
+    } finally {
+      resumed.runner.dispose();
+      await store2.close();
+    }
   } finally {
     await h.cleanup();
   }

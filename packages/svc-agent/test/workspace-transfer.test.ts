@@ -1,13 +1,16 @@
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { Storage } from "@pol/host";
 import { Cid, RAW } from "@pol/zu";
+import { CACHE_DIRECTORY_SIGNATURE, MAX_CACHE_DIRECTORY_TAG_BYTES } from "rakazo-computer";
 import { afterEach, expect, test } from "vitest";
+import { EXPORT_WORKSPACE_SH } from "../src/sandbox.ts";
+import { packTarDirectory } from "../src/testing.ts";
 import {
   buildVmTransferCommand,
   executeWorkspacePull,
@@ -238,6 +241,9 @@ test("host push, bot archive scoping, and pull roundtrip files, symlinks, and ex
   mkdirSync(join(src, "bots", "beta"), { recursive: true });
   mkdirSync(join(src, "shared"), { recursive: true });
   mkdirSync(join(src, "node_modules", "pkg"), { recursive: true });
+  mkdirSync(join(src, ".browser-profiles", "p1", "Cache"), { recursive: true });
+  mkdirSync(join(src, "go", "pkg", "mod", "example.com"), { recursive: true });
+  mkdirSync(join(src, "bots", "alpha", ".pol"), { recursive: true });
   mkdirSync(join(src, "tagged-cache"), { recursive: true });
   mkdirSync(join(src, ".pol"), { recursive: true });
 
@@ -248,6 +254,11 @@ test("host push, bot archive scoping, and pull roundtrip files, symlinks, and ex
   writeFileSync(join(src, "bots", "beta", "secret.txt"), "beta only");
   writeFileSync(join(src, "shared", "common.txt"), "team shared");
   writeFileSync(join(src, "node_modules", "pkg", "index.js"), "ignored");
+  writeFileSync(join(src, ".browser-profiles", "p1", "Cache", "data_0"), "ignored");
+  writeFileSync(join(src, ".browser-profiles", "p1", "SingletonLock"), "ignored");
+  writeFileSync(join(src, ".browser-profiles", "p1", "Preferences"), "kept");
+  writeFileSync(join(src, "go", "pkg", "mod", "example.com", "a.go"), "ignored");
+  writeFileSync(join(src, "bots", "alpha", ".pol", "plugins.json"), "{}");
   writeFileSync(join(src, "tagged-cache", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
   symlinkSync("alpha", join(src, "bots", "alias"));
   writeFileSync(join(src, "tagged-cache", "artifact.bin"), "ignored");
@@ -275,6 +286,11 @@ test("host push, bot archive scoping, and pull roundtrip files, symlinks, and ex
   expect(readlinkSync(join(dst, "bots", "alpha", "note-link.txt"))).toBe("sub/note.txt");
   expect(Buffer.compare(readFileSync(join(dst, "bots", "alpha", "asset.bin")), Buffer.from(largeBytes))).toBe(0);
   expect(lstatSync(join(dst, "node_modules"), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(join(dst, ".browser-profiles", "p1", "Cache"), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(join(dst, ".browser-profiles", "p1", "SingletonLock"), { throwIfNoEntry: false })).toBeUndefined();
+  expect(readFileSync(join(dst, ".browser-profiles", "p1", "Preferences"), "utf8")).toBe("kept");
+  expect(lstatSync(join(dst, "go", "pkg", "mod"), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(join(dst, "bots", "alpha", ".pol", "plugins.json"), { throwIfNoEntry: false })).toBeUndefined();
   expect(lstatSync(join(dst, "tagged-cache"), { throwIfNoEntry: false })).toBeUndefined();
   expect(lstatSync(join(dst, ".pol", "plugins.json"), { throwIfNoEntry: false })).toBeUndefined();
   expect(lstatSync(join(dst, "noisy.log"), { throwIfNoEntry: false })).toBeUndefined();
@@ -641,6 +657,9 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
   writeFileSync(join(pushSrc, "cached-dir", "junk.bin"), "junk");
   mkdirSync(join(pushSrc, "node_modules", "pkg"), { recursive: true });
   writeFileSync(join(pushSrc, "node_modules", "pkg", "index.js"), "x");
+  mkdirSync(join(pushSrc, ".browser-profiles", "p1", "Cache"), { recursive: true });
+  writeFileSync(join(pushSrc, ".browser-profiles", "p1", "Cache", "data_0"), "x");
+  writeFileSync(join(pushSrc, ".browser-profiles", "p1", "Preferences"), "kept");
   mkdirSync(join(pushSrc, ".pol"), { recursive: true });
   writeFileSync(join(pushSrc, ".pol", "plugins.json"), "{}");
   writeFileSync(join(pushSrc, "debug.log"), "noisy");
@@ -681,6 +700,8 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
   expect(readlinkSync(join(vmDst, "keep-link.txt"))).toBe("keep.txt");
   expect(lstatSync(join(vmDst, "cached-dir"), { throwIfNoEntry: false })).toBeUndefined();
   expect(lstatSync(join(vmDst, "node_modules"), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(join(vmDst, ".browser-profiles", "p1", "Cache"), { throwIfNoEntry: false })).toBeUndefined();
+  expect(readFileSync(join(vmDst, ".browser-profiles", "p1", "Preferences"), "utf8")).toBe("kept");
   expect(lstatSync(join(vmDst, ".pol", "plugins.json"), { throwIfNoEntry: false })).toBeUndefined();
   expect(lstatSync(join(vmDst, "debug.log"), { throwIfNoEntry: false })).toBeUndefined();
 
@@ -789,4 +810,113 @@ test("accepts clean POSIX ustar prefix, clean OLDGNU_MAGIC with GNU LongLink, an
   expect(readFileSync(join(dst, "ustar-prefix", "deep", "note.txt"), "utf8")).toBe("from-ustar-prefix");
   expect(readFileSync(join(dst, "gnu-long", "long-entry.txt"), "utf8")).toBe("from-gnu-longlink");
   expect(readFileSync(join(dst, "pax", "unicode-文件.txt"), "utf8")).toBe("from-pax-xattr");
+});
+
+test("vmExport, executeWorkspacePush, and packTarDirectory enforce identical skip policy for CACHEDIR.TAG and Python tool caches", async () => {
+  const root = tempDir("pol-xfer-parity-");
+  const src = join(root, "src");
+  mkdirSync(join(src, "bots", "alpha", ".pol"), { recursive: true });
+  mkdirSync(join(src, "bots", "alpha", ".pytest_cache"), { recursive: true });
+  mkdirSync(join(src, "bots", "alpha", ".mypy_cache"), { recursive: true });
+  mkdirSync(join(src, "bots", "alpha", ".ruff_cache"), { recursive: true });
+  mkdirSync(join(src, "bots", "alpha", "nested-tagged"), { recursive: true });
+  mkdirSync(join(src, ".pytest_cache", "v", "cache"), { recursive: true });
+  mkdirSync(join(src, ".mypy_cache", "3.12"), { recursive: true });
+  mkdirSync(join(src, ".ruff_cache", "0.9.0"), { recursive: true });
+  mkdirSync(join(src, "__pycache__"), { recursive: true });
+  mkdirSync(join(src, "node_modules", "pkg"), { recursive: true });
+  mkdirSync(join(src, ".browser-profiles", "p1", "Cache"), { recursive: true });
+  mkdirSync(join(src, "tagged-cache"), { recursive: true });
+  mkdirSync(join(src, "not-cache"), { recursive: true });
+  mkdirSync(join(src, "oversized-tag"), { recursive: true });
+  mkdirSync(join(src, ".pol"), { recursive: true });
+
+  writeFileSync(join(src, "bots", "alpha", "app.py"), "print('ok')\n");
+  symlinkSync("app.py", join(src, "bots", "alpha", "current.py"));
+  writeFileSync(join(src, "bots", "alpha", ".pol", "plugins.json"), "{}");
+  writeFileSync(join(src, "bots", "alpha", ".pytest_cache", "README.md"), "ignored");
+  writeFileSync(join(src, "bots", "alpha", ".mypy_cache", "state.json"), "ignored");
+  writeFileSync(join(src, "bots", "alpha", ".ruff_cache", "index"), "ignored");
+  writeFileSync(join(src, "bots", "alpha", "nested-tagged", "CACHEDIR.TAG"), `${CACHE_DIRECTORY_SIGNATURE}\n# nested\n`);
+  writeFileSync(join(src, "bots", "alpha", "nested-tagged", "out.bin"), "ignored");
+
+  writeFileSync(join(src, ".pytest_cache", "v", "cache", "nodeids"), "ignored");
+  writeFileSync(join(src, ".mypy_cache", "3.12", "app.meta.json"), "ignored");
+  writeFileSync(join(src, ".ruff_cache", "0.9.0", "data.bin"), "ignored");
+  writeFileSync(join(src, "__pycache__", "app.cpython-312.pyc"), "ignored");
+  writeFileSync(join(src, "node_modules", "pkg", "index.js"), "ignored");
+  writeFileSync(join(src, ".browser-profiles", "p1", "Cache", "data_0"), "ignored");
+  writeFileSync(join(src, ".browser-profiles", "p1", "SingletonLock"), "ignored");
+  writeFileSync(join(src, ".browser-profiles", "p1", "Preferences"), "kept-prefs");
+  writeFileSync(join(src, "tagged-cache", "CACHEDIR.TAG"), `${CACHE_DIRECTORY_SIGNATURE}\n`);
+  writeFileSync(join(src, "tagged-cache", "artifact.bin"), "ignored");
+  writeFileSync(join(src, "not-cache", "CACHEDIR.TAG"), "Signature: wrong\n");
+  writeFileSync(join(src, "not-cache", "keep.txt"), "kept-invalid-sig");
+  writeFileSync(join(src, "oversized-tag", "CACHEDIR.TAG"), `${CACHE_DIRECTORY_SIGNATURE}\n${"x".repeat(MAX_CACHE_DIRECTORY_TAG_BYTES)}`);
+  writeFileSync(join(src, "oversized-tag", "keep.txt"), "kept-oversized-tag");
+  writeFileSync(join(src, ".pol", "plugins.json"), "{}");
+  writeFileSync(join(src, "run.log"), "ignored");
+
+  const server = new WorkspaceTransferServer();
+  const gateUrl = "https://gate.test/.well-known/pol-agent-gate";
+  const gateFetch: typeof fetch = (input, init) => server.handle(new Request(String(input), init));
+
+  const pushTicket = server.issueWorkspacePush({ jobId: "push-parity", asker: "did:zu:a", owner: "did:zu:a", gateUrl });
+  await executeWorkspacePush(src, pushTicket, gateFetch);
+  const pushArchive = pushTicket.takeArchive();
+  if (!pushArchive) throw new Error("missing pushed archive");
+
+  const packTarArchive = new Uint8Array(zstdCompressSync(packTarDirectory(src)));
+
+  const vmExportFile = join(root, "vm-export.tar.zst");
+  const vmTmp = join(root, "vm-tmp");
+  mkdirSync(vmTmp, { recursive: true });
+  const vmExportCmd = `${EXPORT_WORKSPACE_SH.replaceAll("/workspace", src).replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${vmTmp}`)} > '${vmExportFile}'`;
+  const vmExportRes = await runShell(vmExportCmd);
+  expect(vmExportRes.status, vmExportRes.stderr).toBe(0);
+  const vmExportArchive = new Uint8Array(readFileSync(vmExportFile));
+
+  const snapshotTree = (dir: string, prefix = ""): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const full = join(dir, entry.name);
+      const st = lstatSync(full);
+      if (st.isDirectory()) {
+        out[`${rel}/`] = "dir";
+        Object.assign(out, snapshotTree(full, rel));
+      } else if (st.isSymbolicLink()) {
+        out[rel] = `link:${readlinkSync(full)}`;
+      } else if (st.isFile()) {
+        out[rel] = `file:${readFileSync(full, "utf8")}`;
+      }
+    }
+    return out;
+  };
+
+  const restoreArchive = async (label: string, archive: Uint8Array) => {
+    const dst = join(root, `dst-${label}`);
+    const pull = server.issueWorkspacePull({ jobId: `pull-${label}`, asker: "did:zu:a", owner: "did:zu:a", archive, gateUrl });
+    await executeWorkspacePull(dst, join(root, "pull-tmp"), pull, gateFetch);
+    return snapshotTree(dst);
+  };
+
+  const fromPush = await restoreArchive("push", pushArchive);
+  const fromVmExport = await restoreArchive("vm-export", vmExportArchive);
+  const fromPackTar = await restoreArchive("pack-tar", packTarArchive);
+
+  expect(fromVmExport).toEqual(fromPush);
+  expect(fromPackTar).toEqual(fromPush);
+
+  const keys = Object.keys(fromPush);
+  expect(keys.some((k) => k.includes(".pytest_cache"))).toBe(false);
+  expect(keys.some((k) => k.includes(".mypy_cache"))).toBe(false);
+  expect(keys.some((k) => k.includes(".ruff_cache"))).toBe(false);
+  expect(keys.some((k) => k.includes("tagged-cache"))).toBe(false);
+  expect(keys.some((k) => k.includes("nested-tagged"))).toBe(false);
+  expect(fromPush["bots/alpha/app.py"]).toBe("file:print('ok')\n");
+  expect(fromPush["bots/alpha/current.py"]).toBe("link:app.py");
+  expect(fromPush[".browser-profiles/p1/Preferences"]).toBe("file:kept-prefs");
+  expect(fromPush["not-cache/keep.txt"]).toBe("file:kept-invalid-sig");
+  expect(fromPush["oversized-tag/keep.txt"]).toBe("file:kept-oversized-tag");
 });

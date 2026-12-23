@@ -34,9 +34,16 @@ test("a late review cannot undo a newer skill, an owner's edit or a pause", asyn
   save(change);
   expect(files()).toMatchObject([{ content: expect.stringContaining("Manually revised.") }]);
   const last = begin();
-  store.studies.setReview(scope, false, 20);
+  const rosterScope = { city: scope.city, owner: scope.owner };
+  const rosterState = (removed: boolean) =>
+    JSON.stringify({
+      main: "pol",
+      groups: {},
+      bots: [{ id: scope.bot, name: "Reader", icon: "bird", prompt: "", removed, updatedAt: 1 }],
+    });
+  const removed = store.rosters.save(rosterScope, "", rosterState(true));
   save({ ...change, name: "another" }, last);
-  store.studies.setReview(scope, true, 21);
+  store.rosters.save(rosterScope, removed.revision, rosterState(false));
   save({ ...change, name: "after" }, last);
   expect(files()).toHaveLength(1);
 });

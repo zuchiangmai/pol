@@ -359,8 +359,9 @@ test.each(["other conversation", "private memory"])("a pending write for %s cann
     return commit(...args);
   };
   const controller = new AbortController();
+  let pendingWrite: Promise<unknown> | undefined;
   try {
-    if (scope === "private memory") h.store.turnEnvelopes.sealOrReplay(job, 0, () => "Hidden");
+    if (scope === "private memory") pendingWrite = h.store.sealTurnEnvelope(job, 0, () => "Hidden");
     else h.store.appendEvent(held, "user", { text: "Pending" }, 2);
     const stream = h.provider.watch?.("get", { job }, { asker, to: city }, controller.signal)[Symbol.asyncIterator]();
     if (!stream) throw new Error("Missing stream");
@@ -372,6 +373,7 @@ test.each(["other conversation", "private memory"])("a pending write for %s cann
   } finally {
     controller.abort();
     release();
+    await pendingWrite;
     await h.store.persist();
     db.commit = commit;
   }
@@ -2408,10 +2410,11 @@ test("a new host chat commits its model, owner and request together and delivers
           const job = asObject(asObject(c.value.state)?.job);
           const state = asObject(c.value.state);
           if (!bindings.length && job?.state === "running") duplicateWrites.push("running before Pi admission");
-          if (job?.submittedEventSeq === 1 && job.stepsUsed === 0 && !state?.envelopes) duplicateWrites.push(job.state);
+          if (job?.submittedEventSeq === 1 && job.stepsUsed === 0) duplicateWrites.push(job.state);
           if (Array.isArray(state?.checkpoints) && state.checkpoints.length && job?.state === "running") checkpoints++;
         }
-        if (c.type !== "document" || c.kind !== "change" || c.record.kind !== PolSessionMetaDoc.definition.kind) continue;
+        if (c.type !== "document" || c.kind !== "change" || c.record.kind !== PolSessionMetaDoc.definition.kind || c.value.envelopes)
+          continue;
         const admission = asObject(c.value.admission);
         const configured = changes.some((d) => d.type === "document" && d.record.kind === AgentDoc.definition.kind);
         bindings.push(

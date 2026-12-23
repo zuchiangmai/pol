@@ -62,7 +62,13 @@ export type Control = {
   pendingRestore?: { seq: number; sourceBot?: string };
   seq: number;
 };
-export type Change = { key: string; state: Control; events: AgentEventRow[]; bind?: number };
+export type Change = {
+  key: string;
+  state: Control;
+  events: AgentEventRow[];
+  bind?: number;
+  legacyEnvelopes?: Record<string, string> | null;
+};
 
 function assertControl(value: unknown): asserts value is Control {
   if (
@@ -307,13 +313,14 @@ export function createControl(storage: Storage, session: Session) {
   async function commit(changes: Change[]) {
     const saved = await session.commit(async (tx) => {
       const result = [];
-      for (const { key, state, events, bind } of changes) {
+      for (const { key, state, events, bind, legacyEnvelopes } of changes) {
         const home = timelines.get(key);
         const seed = !home && state.restoreSeq ? state.checkpoints.find((row) => row.seq === state.restoreSeq)?.state : undefined;
+        const forked = bind === undefined && home === undefined && Boolean(seed?.conversationId && seed.entryId);
         const timeline =
           (bind as ConversationId | undefined) ??
           home ??
-          (seed?.conversationId && seed.entryId
+          (forked && seed
             ? await tx.forkConversation(seed.conversationId as ConversationId, seed.entryId as EntryId, {
                 ownership: { kind: "ownerless" },
               })
@@ -343,6 +350,23 @@ export function createControl(storage: Storage, session: Session) {
 
         const { value, used } = compact(state, catalog);
         doc.state = value;
+        if (legacyEnvelopes !== undefined) {
+          const hasEnvelopes = legacyEnvelopes !== null && Object.keys(legacyEnvelopes).length > 0;
+          if (hasEnvelopes || forked || bind !== undefined) {
+            const meta = await tx.doc(PolSessionMetaDoc, timeline);
+            if (state.job && (!meta.jobId || bind === undefined)) {
+              meta.jobId = state.job.id;
+              meta.city = state.job.city;
+              meta.asker = state.job.asker;
+              meta.owner = state.job.owner;
+            }
+            if (hasEnvelopes) {
+              meta.envelopes = { ...legacyEnvelopes };
+            } else {
+              delete meta.envelopes;
+            }
+          }
+        }
         result.push({ key, timeline, catalog: used, prior });
       }
       return result;
@@ -366,13 +390,37 @@ export function createControl(storage: Storage, session: Session) {
   return {
     load,
     commit,
-    async importLegacy(key: string, state: Control, events: AgentEventRow[]) {
+    async importLegacy(key: string, state: Control, events: AgentEventRow[], envelopes?: Record<string, string>) {
       const bind = await verifyLegacy(state, events);
       if (timelines.has(key)) {
-        if (bind !== undefined && timelines.get(key) !== bind) throw new Error("Conflicting Pi conversation binding.");
+        const timeline = timelines.get(key);
+        if (bind !== undefined && timeline !== bind) throw new Error("Conflicting Pi conversation binding.");
+        if (timeline !== undefined && envelopes && Object.keys(envelopes).length > 0) {
+          const current = await session.snapshot(PolSessionMetaDoc, timeline, ctx);
+          if (current?.envelopes === undefined) {
+            await session.commit(async (tx) => {
+              const meta = await tx.doc(PolSessionMetaDoc, timeline);
+              if (!meta.jobId && state.job) {
+                meta.jobId = state.job.id;
+                meta.city = state.job.city;
+                meta.asker = state.job.asker;
+                meta.owner = state.job.owner;
+              }
+              meta.envelopes ??= { ...envelopes };
+            }, ctx);
+          }
+        }
         return;
       }
-      await commit([{ key, state, events, ...(bind !== undefined ? { bind } : {}) }]);
+      await commit([
+        {
+          key,
+          state,
+          events,
+          ...(bind !== undefined ? { bind } : {}),
+          legacyEnvelopes: envelopes ?? null,
+        },
+      ]);
     },
     references,
     home: (key: string) => timelines.get(key),

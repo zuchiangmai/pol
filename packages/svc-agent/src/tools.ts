@@ -59,7 +59,6 @@ import { mailTool } from "./mail.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
 import type { PolApprovalDecision } from "./pi-extensions.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
-import { reflectTool } from "./practice.ts";
 import { clipTranscript, cutRecapAudio, recapWindow } from "./recap-audio.ts";
 import { checkSlide, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
 import {
@@ -248,7 +247,6 @@ export interface ToolRunContext {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly canUsePersonal?: (did: string) => boolean;
   readonly onMail?: (input: Record<string, unknown>) => unknown;
-  readonly onPractice?: (input: unknown) => void;
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
@@ -2620,7 +2618,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     messageUser,
     personalMemoryTool,
     mailTool,
-    reflectTool,
     routineSaveTool,
   ];
 
