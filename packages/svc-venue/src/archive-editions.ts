@@ -394,9 +394,9 @@ export async function reconcileArchiveEditions(opts: ReconcileArchiveEditionsOpt
       ...(opts.microsPerMillionTokens > 0 ? { microsPerMillionTokens: opts.microsPerMillionTokens } : {}),
     });
 
+  if (!opts.captionsOnly) await reconcilePublicRecaps(opts, hidden, marksByKey, targetLangs, makeWork);
   const publicTakes = await reconcilePublicTakes(opts, hidden, marksByKey, connectedEvents, targetLangs, makeWork);
   if (opts.captionsOnly) return;
-  await reconcilePublicRecaps(opts, hidden, marksByKey, targetLangs, makeWork);
   await reconcileEventSingleSlides(opts, publicTakes, hidden, marksByKey, connectedEvents, makeWork);
 }
 
