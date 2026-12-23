@@ -1061,6 +1061,7 @@ test("Recap credits come from speakers, never from signing or editing alone", ()
       key: "panel",
       at: now,
       standing: "on" as const,
+      why: undefined,
       joined: [],
       seen: [],
       body: {

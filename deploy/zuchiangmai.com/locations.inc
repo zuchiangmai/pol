@@ -249,17 +249,6 @@ location = /.well-known/api-catalog {
     return 410 '{"err":"gone","about":"V0.2 self-description; V0.3 answers /.well-known/zu-svc."}\n';
 }
 
-# Podcast feeds of V0.2 gardens. "Unavailable for now", not "gone":
-# podcast apps drop a subscription on 404 or 410, and the feed is meant to
-# come back once V0.3's podcast app publishes it (README.md, open
-# question for the owner).
-# Quoted: nginx reads an unquoted "{" in a regex as the start of a block.
-location ~ "^/@[A-Za-z0-9-]{1,32}/.+/feed\.xml$" {
-    add_header Retry-After 86400 always;
-    add_header Cache-Control "no-cache" always;
-    return 503;
-}
-
 # V0.2's pages at their old addresses (/events/<ref>, /join/<city>#<key>,
 # /visit/<city>, /kiln/..., /identity, /hall, /link) are the page's to
 # answer: it leads each to where the same thing is in V0.3, keeping what
@@ -302,7 +291,26 @@ location = /health/whoop/app {
     alias $pol_release/deploy/zuchiangmai.com/health-whoop-app.html;
 }
 
-# Every other path is a page of the app (/@name, /settings, /app/...): a file
+# Personal static sites at /@<handle>/* are compiled and served directly by
+# the host (packages/garden/src/host.ts) under sandbox CSP, never falling
+# through to the built SPA shell.
+location ^~ /@ {
+    rewrite ^/@(.*)$ /.well-known/pol-garden/site/$1 break;
+    proxy_pass http://127.0.0.1:$pol_host_port;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_buffering on;
+    proxy_connect_timeout 1s;
+    proxy_send_timeout 10s;
+    proxy_read_timeout 10s;
+    proxy_intercept_errors on;
+    error_page 404 500 502 503 504 = @missing;
+}
+
+# Every other path is a page of the app (/settings, /app/...): a file
 # on disk is sent as it is, and anything else is the page (/index.html, below).
 location / {
     try_files $uri $uri/ /index.html;
@@ -341,7 +349,7 @@ location @page_as_built {
 # Machine-readable city files, feeds, agent discovery, and Markdown twins come
 # from the host (pol-head). When the host has no answer or says 404, nginx
 # returns 404 (@missing), never the built SPA page.
-location ~ ^/(robots\.txt|sitemap\.xml|llms\.txt|llms-full\.txt|feed\.xml|feed\.json)$ {
+location ~ ^/(robots\.txt|sitemap\.xml|sitemap-pages\.xml|llms\.txt|llms-full\.txt|feed\.xml|feed\.json)$ {
     rewrite ^/(.*)$ /.well-known/pol-head/$1? break;
     proxy_pass http://127.0.0.1:$pol_host_port;
     proxy_http_version 1.1;
@@ -366,7 +374,7 @@ location = /.well-known/agent.json {
     error_page 404 500 502 503 504 = @missing;
 }
 # Quoted: nginx reads an unquoted "{" in a regex as the start of a block.
-location ~ "^/(?:@[A-Za-z0-9-]{1,32}/(?:llms\.txt|feed\.xml|feed\.json)|(?:@[A-Za-z0-9-]{1,32}(?:/[A-Za-z0-9._~%-]+)*|events(?:/[A-Za-z0-9._~%-]+)*|archive(?:/[A-Za-z0-9._~%-]+)*|plaza/work/[A-Za-z0-9._~%-]+|index)\.md)$" {
+location ~ "^/(?:events(?:/[A-Za-z0-9._~%-]+)*|archive(?:/[A-Za-z0-9._~%-]+)*|plaza/work/[A-Za-z0-9._~%-]+|index)\.md$" {
     rewrite ^ /.well-known/pol-head/page? break;
     proxy_pass http://127.0.0.1:$pol_host_port;
     proxy_http_version 1.1;

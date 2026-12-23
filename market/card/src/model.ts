@@ -52,10 +52,6 @@ export interface CardModel extends Model {
   readonly commands: CardCommands;
 }
 
-interface GardenCardOwner {
-  readonly did: string;
-}
-
 declare module "cordis" {
   interface Context {
     "model.card": CardModel;
@@ -66,6 +62,5 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
     "card.sections": { kind: "list"; scope: "root"; owner: CardSectionOwner };
     "events.person": { kind: "list"; scope: "root"; owner: EventPersonOwner };
-    "garden.card": { kind: "list"; scope: "root"; owner: GardenCardOwner };
   }
 }

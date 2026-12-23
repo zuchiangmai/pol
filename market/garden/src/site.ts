@@ -2392,7 +2392,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         const isPubliclyReadable = readable.status === "ok" && !arcData.pending;
         const slug =
           readable.status === "ok" ? readable.articleSlug : recordSlug(arcData.id, converted.manuscript.title ?? rawTitle.trim());
-        const url = isPubliclyReadable ? `/@${activeHandle}/articles/${slug}` : "";
+        const url = isPubliclyReadable ? `/@${activeHandle}/${slug}` : "";
 
         if (matchedDraft) {
           const targetId = matchedDraft.id;
@@ -2543,7 +2543,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           workId: rawWork,
           hidden: false,
           status: isReadable ? "published" : "verifying",
-          ...(readable.status === "ok" ? { slug: readable.articleSlug, url: `/@${activeHandle}/articles/${readable.articleSlug}` } : {}),
+          ...(readable.status === "ok" ? { slug: readable.articleSlug, url: `/@${activeHandle}/${readable.articleSlug}` } : {}),
         },
       };
     },

@@ -15,7 +15,7 @@ const DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$/;
 const V02_CITY = /^[0-9a-f]{16}$/;
 const JOIN_CITY = /^\/(?:passport\/)?join\/([^/?#]+)\/?$/;
 const JOIN_HERE = /^\/(?:passport\/)?join\/?$/;
-const AT_HANDLE = /^(?:\/([^/?#]+))?\/@([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]))\/?$/i;
+const AT_HANDLE = /^(?:\/passport\/claim|\/(?!passport\/)([^/?#]+))?\/@([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]))\/?$/i;
 const PLAIN_SLUG = /^[a-z]+(?:[-_][a-z0-9]+)*$/;
 const PLACEHOLDER_ORIGIN = "https://invitation.invalid";
 

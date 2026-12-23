@@ -3,7 +3,7 @@ import {
   articleCreditsAuthorDid,
   type CityView,
   type Creator,
-  canServeGardenArticlePath,
+  canServeGardenWork,
   cell,
   derive,
   fromUtf8,
@@ -20,8 +20,8 @@ import {
   recordCodeMap,
   resolveCityDid,
   resolvePersonSlug,
-  resolvePublicOriginalArticle,
   resolvePublicOriginalArticleSlug,
+  resolvePublicOriginalArticles,
   type Source,
 } from "@pol/app-kit";
 import { sha256, toHex, utf8 } from "@pol/zu";
@@ -257,11 +257,15 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
     owner: string,
   ): Array<{ readonly item: ArchiveMaterialItem; readonly article: ResolvedPublicArticle }> => {
     const canonicalOwner = snap.resolveSubject(owner);
+    const candidates = snap.materials.filter((item) => isPublicOriginalArticleCandidate(item));
+    const resolvedByWork = new Map<string, ResolvedPublicArticle>();
+    for (const art of resolvePublicOriginalArticles(candidates, snap.resolveOpts)) {
+      resolvedByWork.set(art.workRef, art);
+    }
     const entries: Array<{ readonly item: ArchiveMaterialItem; readonly article: ResolvedPublicArticle }> = [];
-    for (const item of snap.materials) {
-      if (!isPublicOriginalArticleCandidate(item)) continue;
+    for (const item of candidates) {
       if (!articleCreditsAuthorDid(item, canonicalOwner, snap.resolveOpts)) continue;
-      const article = resolvePublicOriginalArticle(item, snap.resolveOpts);
+      const article = resolvedByWork.get(item.origin?.blockRef ?? item.article?.workKey ?? item.ref);
       if (article) entries.push({ item, article });
     }
     entries.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
@@ -337,7 +341,7 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
       const canonicalOwner = snap.resolveSubject(owner);
       const cleanHandle = handle.trim().toLowerCase();
       const siteRoute = snap.siteOfDid(canonicalOwner);
-      if (!canServeGardenArticlePath(siteRoute, slug) || siteRoute.handle !== cleanHandle) {
+      if (!canServeGardenWork(siteRoute) || siteRoute.handle !== cleanHandle) {
         return { status: "not_found" };
       }
       const entries = collectOwnerArticles(snap, canonicalOwner);
@@ -392,7 +396,7 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
         return { status: "not_found" };
       }
 
-      const basePath = `/@${cleanHandle}/articles/${article.articleSlug}`;
+      const basePath = `/@${cleanHandle}/${article.articleSlug}`;
       const canonicalPath = selectedEd.isDefault ? basePath : `${basePath}?article=${encodeURIComponent(selectedEd.lang)}`;
       const { photos, slides } = buildItemMediaMaps(item, snap.materials);
       const displayTitle = (manuscript.title?.trim() || selectedEd.title || article.defaultTitle).trim();

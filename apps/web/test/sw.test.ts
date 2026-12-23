@@ -966,11 +966,23 @@ test("personal /@handle and route preview pages keep their own head, never poiso
     return res.text();
   };
 
-  expect(await navigate("/@ivanmorgunov")).toBe(ivanHtml);
-  expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
+  const isIntercepted = (path: string, mode = "navigate"): boolean => {
+    let intercepted = false;
+    listeners.get("fetch")?.({
+      request: new SwRequest(`${origin}${path}`, { mode }),
+      respondWith: (value: Promise<Response>) => {
+        intercepted = true;
+        value.catch(() => undefined);
+      },
+      waitUntil: () => {},
+    });
+    return intercepted;
+  };
 
-  expect(await navigate("/@kitmah")).toBe(kitHtml);
-  expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
+  expect(isIntercepted("/@ivanmorgunov", "navigate")).toBe(false);
+  expect(isIntercepted("/@kitmah", "navigate")).toBe(false);
+  expect(isIntercepted("/@kitmah/walking-home", "navigate")).toBe(false);
+  expect(isIntercepted("/@kitmah/styles.css", "cors")).toBe(false);
 
   expect(await navigate("/")).toBe(cityShell);
   const ssrPoisonedHome =
@@ -982,7 +994,8 @@ test("personal /@handle and route preview pages keep their own head, never poiso
   expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
 
   offline = true;
-  expect(await navigate("/@ivanmorgunov")).toBe(cityShell);
+  expect(await navigate("/events/longevity-talk")).toBe(cityShell);
+  expect(isIntercepted("/@ivanmorgunov", "navigate")).toBe(false);
 }, 15_000);
 
 test("top-level navigate passes .xml, .md, .txt, and feed.json straight through and preserves 404/410 HTML responses while offline and 5xx fall back to keptShell", async () => {
@@ -1032,36 +1045,30 @@ test("top-level navigate passes .xml, .md, .txt, and feed.json straight through 
         return res;
       };
       if (url.pathname === "/precache.json") return withUrl(new Response("[]", { headers: { "content-type": "application/json" } }));
-      if (url.pathname === "/@lin/feed.xml") {
-        const title = url.searchParams.get("scope") === "articles" ? "Lin Articles" : "Lin";
+      if (url.pathname === "/feed.xml") {
         return withUrl(
-          makeRes(`<feed xmlns="http://www.w3.org/2005/Atom"><title>${title}</title></feed>`, "application/atom+xml; charset=utf-8"),
+          makeRes('<feed xmlns="http://www.w3.org/2005/Atom"><title>City</title></feed>', "application/atom+xml; charset=utf-8"),
         );
       }
-      if (url.pathname === "/@lin/feed.json") {
-        return withUrl(
-          makeRes(
-            `{"version":"https://jsonfeed.org/version/1.1","scope":"${url.searchParams.get("scope") ?? "all"}"}`,
-            "application/feed+json; charset=utf-8",
-          ),
-        );
+      if (url.pathname === "/feed.json") {
+        return withUrl(makeRes('{"version":"https://jsonfeed.org/version/1.1"}', "application/feed+json; charset=utf-8"));
       }
       if (url.pathname === "/sitemap.xml") {
-        return withUrl(makeRes("<urlset></urlset>", "application/xml; charset=utf-8"));
+        return withUrl(makeRes("<sitemapindex></sitemapindex>", "application/xml; charset=utf-8"));
       }
-      if (url.pathname === "/@lin/articles/walking-home-7a3c812fd0.md") {
+      if (url.pathname === "/archive/b/walking-home-7a3c812fd0.md") {
         return withUrl(makeRes("# Walking Home\n", "text/markdown; charset=utf-8"));
       }
-      if (url.pathname === "/@lin/llms.txt") {
-        return withUrl(makeRes("# Lin (@lin)\n", "text/plain; charset=utf-8"));
+      if (url.pathname === "/llms.txt") {
+        return withUrl(makeRes("# ZuChiangMai\n", "text/plain; charset=utf-8"));
       }
-      if (url.pathname === "/@lin/articles/missing-slug" || url.pathname === "/events/missing-talk") {
+      if (url.pathname === "/events/missing-talk") {
         return withUrl(makeRes(missingHtml, "text/html; charset=utf-8", 404));
       }
-      if (url.pathname === "/@lin/articles/gone-slug") {
+      if (url.pathname === "/archive/b/gone-slug") {
         return withUrl(makeRes(goneHtml, "text/html; charset=utf-8", 410));
       }
-      if (url.pathname === "/@lin/articles/upstream-down") {
+      if (url.pathname === "/archive/b/upstream-down") {
         return withUrl(makeRes("<html>503</html>", "text/html; charset=utf-8", 503));
       }
       return withUrl(makeRes(cityShell, "text/html; charset=utf-8"));
@@ -1094,62 +1101,53 @@ test("top-level navigate passes .xml, .md, .txt, and feed.json straight through 
     };
   };
 
-  expect(await navigateRes("/@lin/feed.xml")).toEqual({
+  expect(await navigateRes("/feed.xml")).toEqual({
     status: 200,
     contentType: "application/atom+xml; charset=utf-8",
-    body: '<feed xmlns="http://www.w3.org/2005/Atom"><title>Lin</title></feed>',
+    body: '<feed xmlns="http://www.w3.org/2005/Atom"><title>City</title></feed>',
   });
-  expect(await navigateRes("/@lin/feed.xml?scope=articles")).toEqual({
-    status: 200,
-    contentType: "application/atom+xml; charset=utf-8",
-    body: '<feed xmlns="http://www.w3.org/2005/Atom"><title>Lin Articles</title></feed>',
-  });
-  expect(await navigateRes("/@lin/feed.json?scope=articles")).toEqual({
+  expect(await navigateRes("/feed.json")).toEqual({
     status: 200,
     contentType: "application/feed+json; charset=utf-8",
-    body: '{"version":"https://jsonfeed.org/version/1.1","scope":"articles"}',
+    body: '{"version":"https://jsonfeed.org/version/1.1"}',
   });
   expect(await navigateRes("/sitemap.xml")).toEqual({
     status: 200,
     contentType: "application/xml; charset=utf-8",
-    body: "<urlset></urlset>",
+    body: "<sitemapindex></sitemapindex>",
   });
-  expect(await navigateRes("/@lin/articles/walking-home-7a3c812fd0.md")).toEqual({
+  expect(await navigateRes("/archive/b/walking-home-7a3c812fd0.md")).toEqual({
     status: 200,
     contentType: "text/markdown; charset=utf-8",
     body: "# Walking Home\n",
   });
-  expect(await navigateRes("/@lin/llms.txt")).toEqual({
+  expect(await navigateRes("/llms.txt")).toEqual({
     status: 200,
     contentType: "text/plain; charset=utf-8",
-    body: "# Lin (@lin)\n",
+    body: "# ZuChiangMai\n",
   });
-
-  const missingPersonal = await navigateRes("/@lin/articles/missing-slug");
-  expect(missingPersonal.status).toBe(404);
-  expect(missingPersonal.body).toBe(missingHtml);
 
   const missingEventReload = await navigateRes("/events/missing-talk", "reload");
   expect(missingEventReload.status).toBe(404);
   expect(missingEventReload.body).toBe(missingHtml);
 
-  const gonePersonal = await navigateRes("/@lin/articles/gone-slug");
-  expect(gonePersonal.status).toBe(410);
-  expect(gonePersonal.body).toBe(goneHtml);
+  const goneArchive = await navigateRes("/archive/b/gone-slug", "reload");
+  expect(goneArchive.status).toBe(410);
+  expect(goneArchive.body).toBe(goneHtml);
 
-  const upstreamError = await navigateRes("/@lin/articles/upstream-down");
+  const upstreamError = await navigateRes("/archive/b/upstream-down", "reload");
   expect(upstreamError.status).toBe(200);
   expect(upstreamError.body).toBe(cityShell);
 
   offline = true;
-  const offlineArticle = await navigateRes("/@lin/articles/walking-home-7a3c812fd0");
-  expect(offlineArticle.status).toBe(200);
-  expect(offlineArticle.body).toBe(cityShell);
+  const offlineArchive = await navigateRes("/archive/b/walking-home-7a3c812fd0", "reload");
+  expect(offlineArchive.status).toBe(200);
+  expect(offlineArchive.body).toBe(cityShell);
 
-  const isInterceptedSubresource = (path: string): boolean => {
+  const isInterceptedRequest = (path: string, mode = "cors"): boolean => {
     let intercepted = false;
     listeners.get("fetch")?.({
-      request: new SwRequest(`${origin}${path}`, { mode: "cors" }),
+      request: new SwRequest(`${origin}${path}`, { mode }),
       respondWith: (value: Promise<Response>) => {
         intercepted = true;
         value.catch(() => undefined);
@@ -1159,12 +1157,15 @@ test("top-level navigate passes .xml, .md, .txt, and feed.json straight through 
     return intercepted;
   };
 
-  expect(isInterceptedSubresource("/@lin/feed.xml")).toBe(false);
-  expect(isInterceptedSubresource("/@lin/feed.xml?scope=articles")).toBe(false);
-  expect(isInterceptedSubresource("/@lin/feed.json")).toBe(false);
-  expect(isInterceptedSubresource("/@lin/feed.json?scope=articles")).toBe(false);
-  expect(isInterceptedSubresource("/@lin/articles/walking-home-7a3c812fd0.md?article=zh-Hans")).toBe(false);
-  expect(isInterceptedSubresource("/.well-known/agent.json")).toBe(false);
+  expect(isInterceptedRequest("/@lin", "navigate")).toBe(false);
+  expect(isInterceptedRequest("/@lin/walking-home", "navigate")).toBe(false);
+  expect(isInterceptedRequest("/@lin/feed.xml", "navigate")).toBe(false);
+  expect(isInterceptedRequest("/@lin/feed.xml", "cors")).toBe(false);
+  expect(isInterceptedRequest("/@lin/feed.json?scope=articles", "cors")).toBe(false);
+  expect(isInterceptedRequest("/@lin/walking-home.md?article=zh-Hans", "cors")).toBe(false);
+  expect(isInterceptedRequest("/feed.xml", "cors")).toBe(false);
+  expect(isInterceptedRequest("/archive/b/walking-home-7a3c812fd0.md", "cors")).toBe(false);
+  expect(isInterceptedRequest("/.well-known/agent.json", "cors")).toBe(false);
 });
 
 const bootScript = "/assets/city-shell-B7fNR51Y.js";

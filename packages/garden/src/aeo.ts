@@ -1,12 +1,5 @@
-import {
-  canServeGardenArticlePath,
-  compileManuscript,
-  eventSlug,
-  type Happening,
-  type Manuscript,
-  publicationBody,
-} from "@pol/app-kit/kinds";
-import type { AgentMapPage, FeedAuthor, FeedDocument, FeedItem, FeedScope } from "@pol/city-head/head";
+import { compileManuscript, eventSlug, type Happening, type Manuscript, publicationBody } from "@pol/app-kit/kinds";
+import type { AgentMapPage, FeedAuthor, FeedDocument, FeedItem } from "@pol/city-head/head";
 import { recordSlug } from "@pol/contract/routes";
 import {
   type BlockEntry,
@@ -21,7 +14,6 @@ import {
   workSlideCids,
 } from "./public-preview.ts";
 import {
-  type CreditedWorkSummary,
   escapeHtml,
   escapeMdLabel,
   isoDateOf,
@@ -101,15 +93,6 @@ async function loadDefaultManuscript(
     return compileManuscript(item.fullText);
   }
   return undefined;
-}
-
-function externalHostLabel(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname.replace(/^www\./i, "");
-  } catch {
-    return url;
-  }
 }
 
 export async function buildCityLlmsTxt(
@@ -246,47 +229,6 @@ export async function buildCityLlmsFullTxt(
   }
 
   return out.endsWith("\n") ? out : `${out}\n`;
-}
-
-export function buildCreatorLlmsTxt(options: {
-  readonly handle: string;
-  readonly authorName: string;
-  readonly bio: string;
-  readonly subpaths: readonly string[];
-  readonly sameAs: readonly string[];
-  readonly creditedWorks: readonly CreditedWorkSummary[];
-  readonly city: SeoCityContext;
-}): string {
-  const { handle, authorName, bio, subpaths, sameAs, creditedWorks, city } = options;
-  const base = city.site ?? "";
-  const cleanAuthor = cleanLine(authorName, 120);
-  const displayName = !cleanAuthor || cleanAuthor === `@${handle}` ? handle : cleanAuthor;
-  const summary = cleanLine(bio, 400) || `Resident creator in ${cleanLine(city.cityName, 100) || "Polis"}.`;
-  const lines: string[] = [
-    `# ${displayName} (@${handle})`,
-    "",
-    `> ${summary}`,
-    "",
-    "## Profile",
-    `- [${escapeMdLabel(displayName)}](${base}/@${handle}.md): Personal page`,
-    `- [Atom Feed](${base}/@${handle}/feed.xml): Published works and talks`,
-  ];
-  for (const sub of subpaths) {
-    lines.push(`- [${escapeMdLabel(sub)}](${base}/@${handle}${sub}.md)`);
-  }
-  for (const url of sameAs) {
-    lines.push(`- [${escapeMdLabel(externalHostLabel(url))}](${url})`);
-  }
-  if (creditedWorks.length > 0) {
-    const sorted = [...creditedWorks].sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0) || a.slug.localeCompare(b.slug));
-    lines.push("", "## Works & Talks");
-    for (const w of sorted) {
-      const lead = cleanLine(w.lead, 200);
-      const workPath = w.primaryPath ?? `/archive/b/${w.slug}`;
-      lines.push(`- [${escapeMdLabel(w.title)}](${base}${workPath}.md)${lead ? `: ${lead}` : ""}`);
-    }
-  }
-  return `${lines.join("\n")}\n`;
 }
 
 interface RankedFeedItem {
@@ -431,63 +373,6 @@ export async function buildCityFeedDocument(
     ...(city.logoPath ? { iconUrl: `${site}${city.logoPath}` } : {}),
     updated,
     authors: [{ name: title, url: `${site}/` }],
-    items,
-  };
-}
-
-export async function buildCreatorFeedDocument(options: {
-  readonly handle: string;
-  readonly dids: ReadonlySet<string>;
-  readonly authorName: string;
-  readonly bio: string;
-  readonly iconPath?: string;
-  readonly scope?: FeedScope;
-  readonly index: PublicIndex;
-  readonly city: SeoCityContext;
-  readonly readBlob: ReadBlobBytes;
-  readonly cache?: ManuscriptCache;
-}): Promise<FeedDocument | undefined> {
-  const { handle, dids, authorName, bio, iconPath, scope, index, city, readBlob, cache } = options;
-  const site = city.site;
-  if (!site) return undefined;
-  const articlesOnly = scope === "articles";
-  const works = (await collectIndexedWorks(index, readBlob, cache, dids, { city, articlesOnly })).slice(0, MAX_FEED_ITEMS);
-  const ranked: RankedFeedItem[] = [];
-  for (const w of works) {
-    ranked.push(await workToFeedItem(w, index, site, city, readBlob, cache));
-  }
-  if (!articlesOnly) {
-    for (const ev of index.visibleEvents) {
-      const involved =
-        dids.has(ev.host) ||
-        Boolean(ev.hosts?.some((h) => dids.has(h))) ||
-        Boolean(ev.body.agenda?.some((part) => part.by !== undefined && dids.has(part.by)));
-      if (!involved) continue;
-      const item = eventToFeedItem(ev, index, site, city);
-      if (item) ranked.push(item);
-    }
-  }
-  ranked.sort((a, b) => b.atMs - a.atMs || a.item.id.localeCompare(b.item.id));
-  const items = ranked.slice(0, MAX_FEED_ITEMS).map((r) => r.item);
-  const baseTitle = cleanLine(authorName, 120) || `@${handle}`;
-  const title = articlesOnly ? `${baseTitle} · Articles` : baseTitle;
-  const subtitle = cleanLine(bio, 400);
-  const profileUrl = `${site}/@${handle}`;
-  const siteOfDid = city.resolveGardenSite ?? index.resolveGardenSite;
-  const canServeArticlesDir = articlesOnly && Boolean(siteOfDid && [...dids].some((d) => canServeGardenArticlePath(siteOfDid(d))));
-  const homePageUrl = canServeArticlesDir ? `${profileUrl}/articles` : profileUrl;
-  const scopeQuery = articlesOnly ? "?scope=articles" : "";
-  const updated = items[0]?.updated ?? isoDateOf(city.now) ?? EPOCH_ISO;
-  return {
-    id: `${profileUrl}${scopeQuery}`,
-    title,
-    ...(subtitle ? { subtitle } : {}),
-    homePageUrl,
-    feedXmlUrl: `${profileUrl}/feed.xml${scopeQuery}`,
-    feedJsonUrl: `${profileUrl}/feed.json${scopeQuery}`,
-    ...(iconPath ? { iconUrl: `${site}${iconPath}` } : {}),
-    updated,
-    authors: [{ name: baseTitle, url: profileUrl }],
     items,
   };
 }

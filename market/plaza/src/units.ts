@@ -59,6 +59,7 @@ import {
   type Source,
   s,
   seasonRefsFromHeld,
+  seatDid,
   seatKey,
   seatOfDid,
   seatOffice,
@@ -998,7 +999,16 @@ function buildPlazaSiteRouting(all: readonly HeldRecord[], city: string, view: C
   >();
   const worksByDid = new Map<
     string,
-    Map<string, { readonly workRef: string; readonly slug?: string; readonly tags?: readonly string[]; readonly hidden?: boolean; readonly at: number }>
+    Map<
+      string,
+      {
+        readonly workRef: string;
+        readonly slug?: string;
+        readonly tags?: readonly string[];
+        readonly hidden?: boolean;
+        readonly at: number;
+      }
+    >
   >();
 
   for (const r of all) {

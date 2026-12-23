@@ -40,13 +40,14 @@ test("a path is drawn by its exact page, else by the longest prefix, else by the
 
 test("a plain click on a link to a page of this origin stays in the shell", () => {
   expect(keepsInShell(at("/workshop/app/abc"), here, plain)).toBe(true);
-  expect(keepsInShell(at("/@alice"), here, plain)).toBe(true);
   expect(keepsInShell(at("/?x=1"), here, plain)).toBe(true);
 });
 
-test("the host's and the directory's paths, other origins, new windows and modified clicks go to the browser", () => {
+test("the host's, the directory's, and personal /@ paths, other origins, new windows and modified clicks go to the browser", () => {
   expect(keepsInShell(at("/.well-known/zu-svc"), here, plain)).toBe(false);
   expect(keepsInShell(at("/directory/did:zu:x"), here, plain)).toBe(false);
+  expect(keepsInShell(at("/@alice"), here, plain)).toBe(false);
+  expect(keepsInShell(at("/@alice/walking-home"), here, plain)).toBe(false);
   expect(keepsInShell(new URL("https://example.com/push"), here, plain)).toBe(false);
   expect(keepsInShell(at("/push"), here, { ...plain, target: "_blank" })).toBe(false);
   expect(keepsInShell(at("/push"), here, { ...plain, target: "_self" })).toBe(true);

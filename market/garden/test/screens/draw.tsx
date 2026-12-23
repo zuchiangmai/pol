@@ -4,7 +4,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GardenPage } from "../../src/client/page.tsx";
-import { ReadPage } from "../../src/client/read.tsx";
+import { PassportGardenPreview } from "../../src/client/read.tsx";
 import type { GardenFace } from "../../src/client/store.ts";
 import type {
   Draft,
@@ -12,7 +12,6 @@ import type {
   Garden,
   GardenView,
   HostedEventItem,
-  Opened,
   Published,
   Shown,
   SpaceInfo,
@@ -267,18 +266,12 @@ export async function page(
   return box;
 }
 
-export async function reader(sub: string, opened: Opened | Error | "never"): Promise<HTMLElement> {
+export async function passportPreview(sub: string): Promise<HTMLElement> {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
   roots.push(root);
-  const open = (name: string): Promise<Opened> => {
-    if (opened === "never") return new Promise(() => {});
-    if (opened instanceof Error) return Promise.reject(opened);
-    return Promise.resolve(name === "ada" ? opened : { owner: undefined, site: null });
-  };
-  const props = { sub, open, useFile: (cid: string) => data.fileUrl(cid), t: appWords("garden") };
-  await act(async () => root.render(createElement(ReadPage, props)));
+  await act(async () => root.render(createElement(PassportGardenPreview, { sub })));
   await settle();
   return box;
 }

@@ -120,7 +120,8 @@ test("the page's head is the city's card, and follows the card at the next reque
     "Disallow: /.well-known/zu-relay/",
     "Disallow: /.well-known/zu-blob/",
   ].join("\n");
-  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).toContain("<loc>https://city.test/</loc>");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).toContain("<loc>https://city.test/sitemap-pages.xml</loc>");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`))).toContain("<loc>https://city.test/</loc>");
   expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(
     `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\n${robotsRules}\n\nSitemap: https://city.test/sitemap.xml\n`,
   );
@@ -131,7 +132,8 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(await hidden.text()).toContain('<meta name="robots" content="noindex">');
   const sitemap = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
   expect(sitemap.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-  expect(await sitemap.text()).not.toContain("<url>");
+  expect(await sitemap.text()).not.toContain("<sitemap>");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`))).not.toContain("<url>");
   expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(`User-agent: *\n${robotsRules}\n`);
 
   const other = await text(page("/@logan?x=1"));
@@ -561,6 +563,7 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
     { path: "/archive/b/work-1" },
     { path: "/archive/b/work-1?article=zh-Hans" },
   ]);
+  host?.ctx.on("head/sitemaps", async () => [{ path: "/@lin/sitemap.xml", lastmod: "2026-06-03T00:00:00.000Z" }]);
 
   const homeRes = await page("/");
   expect(homeRes.status).toBe(200);
@@ -634,15 +637,22 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
   expect(rawPhotoRes.headers.get("x-robots-tag")).toBe("noindex");
   expect(await rawPhotoRes.text()).toContain('<meta name="robots" content="noindex">');
 
-  const sitemapRes = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
-  const sitemapText = await sitemapRes.text();
+  const sitemapIndexRes = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
+  const sitemapIndexText = await sitemapIndexRes.text();
+  expect(sitemapIndexText).toContain("<sitemapindex");
+  expect(sitemapIndexText).toContain("<loc>https://city.test/sitemap-pages.xml</loc>");
+  expect(sitemapIndexText).toContain("<loc>https://city.test/@lin/sitemap.xml</loc><lastmod>2026-06-03T00:00:00.000Z</lastmod>");
+
+  const sitemapPagesRes = await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`);
+  const sitemapText = await sitemapPagesRes.text();
   expect(sitemapText).toContain("<loc>https://city.test/</loc><lastmod>2026-06-01T00:00:00.000Z</lastmod>");
   expect(sitemapText).toContain("<loc>https://city.test/events</loc><lastmod>2026-06-02T00:00:00.000Z</lastmod>");
   expect(sitemapText).toContain("<loc>https://city.test/archive/b/work-1</loc>");
   expect(sitemapText).toContain("<loc>https://city.test/archive/b/work-1?article=zh-Hans</loc>");
 
   await card({ name: "Harbor", listed: false });
-  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).not.toContain("<url>");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).not.toContain("<sitemap>");
+  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`))).not.toContain("<url>");
 });
 
 test("Markdown twins, Accept content negotiation, llms.txt, Atom/JSON feeds, agent.json, and 404 unlisted/noindex guards", async () => {

@@ -334,7 +334,7 @@ export function TiptapArticleWriter({
   const activeQuoteCite = editor?.isActive("blockquote") ? String(editor.getAttributes("blockquote").cite ?? "") : null;
 
   const friendlyAddr = isStandalone
-    ? publicUrl || (handle ? `/@${handle}/articles/${article.lastPublishedSlug || resolvedSlug}` : `/articles/${resolvedSlug}`)
+    ? publicUrl || (handle ? `/@${handle}/${article.lastPublishedSlug || resolvedSlug}` : `/${resolvedSlug}`)
     : handle
       ? `/@${handle}/${resolvedSlug}`
       : `/${resolvedSlug}`;

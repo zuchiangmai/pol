@@ -939,11 +939,3 @@ span.ev-sheet-meta { margin: 0; }
 .ev-season-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 .ev-season-sel { max-width: 55%; }
 .ev-seasons { margin-bottom: 14px; }
-
-.ev-attend { color: var(--ui-ink); overflow-wrap: anywhere; }
-.ev-attend .ev-title { font-size: 22px; line-height: 1.25; margin-bottom: var(--ui-space-5); }
-.ev-attend fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
-.ev-attend .ev-act { border-radius: var(--ui-radius-md); margin-block: var(--ui-space-3); }
-.ev-attend .btn.primary { width: 100%; min-height: 44px; border: 0; padding: var(--ui-space-2) var(--ui-space-4); border-radius: var(--ui-radius-md); color: var(--ui-on-accent); background: var(--ui-accent); font-size: 16px; font-weight: 600; cursor: pointer; }
-.ev-attend .link { min-height: 44px; color: var(--ui-accent); }
-.ev-attend [role="alert"] { color: var(--ui-danger); }

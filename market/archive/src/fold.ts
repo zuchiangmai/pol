@@ -1569,18 +1569,18 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
     const canEditGroup = (who: string): boolean => who === city.did || canEditArticle(w, artBlock, who);
     const isStandaloneOriginal = artBlock.kind === "article" && !artBlock.deckRef && !artBlock.event;
-      const accepted = new Map<
-        string,
-        {
-          readonly art: Item<ArtRecord>;
-          readonly lang: string;
-          readonly at: number;
-          readonly pending: boolean;
-          readonly baseCredits: CreatorCredits;
-          readonly cleared: boolean;
-          readonly updateAt?: number | undefined;
-        }
-      >();
+    const accepted = new Map<
+      string,
+      {
+        readonly art: Item<ArtRecord>;
+        readonly lang: string;
+        readonly at: number;
+        readonly pending: boolean;
+        readonly baseCredits: CreatorCredits;
+        readonly cleared: boolean;
+        readonly updateAt?: number | undefined;
+      }
+    >();
     const candidates = new Map<string, string[]>();
     const loadedArticles = new Map<string, ArticleFile>();
     for (const a of meta.group) {
@@ -1845,9 +1845,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       });
       return { entry, enriched };
     });
-    const siblingDidCreator = initialEnriched.find(
-      (x) => !x.entry.cleared && x.enriched.creator?.some((c) => Boolean(c.did)),
-    )?.enriched.creator;
+    const siblingDidCreator = initialEnriched.find((x) => !x.entry.cleared && x.enriched.creator?.some((c) => Boolean(c.did)))?.enriched
+      .creator;
     const groupUpdate =
       r.credits?.length && !artBlock.archived
         ? corrections(artBlock.ref, (by) => canShare(w, artBlock, by), undefined, {

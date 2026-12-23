@@ -98,7 +98,6 @@ export type EventsPlace = keyof EventsPlaces;
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
-    "garden.attend": { kind: "list"; scope: "root"; owner: { readonly event: string; readonly here: string } };
     "events.strip": { kind: "list"; scope: "root"; owner: EventsPlaces["events.strip"] };
     "events.next": { kind: "list"; scope: "root"; owner: EventsPlaces["events.next"] };
     "events.promote": { kind: "list"; scope: "root"; owner: EventsPlaces["events.promote"] };

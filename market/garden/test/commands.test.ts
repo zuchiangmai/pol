@@ -892,7 +892,7 @@ test("Garden single-article publish enforces site readiness and loss gate, avoid
         lang: "en",
         status: "published",
         slug: expect.stringMatching(/^civic-gardens-[0-9a-f]{10}$/),
-        url: expect.stringMatching(/^\/@ada\/articles\/civic-gardens-[0-9a-f]{10}$/),
+        url: expect.stringMatching(/^\/@ada\/civic-gardens-[0-9a-f]{10}$/),
       },
     });
     expect(gardenDevice.records("site/index")).toHaveLength(siteIndexWrites);
@@ -920,7 +920,7 @@ test("Garden single-article publish enforces site readiness and loss gate, avoid
         lang: "zh-Hans",
         status: "published",
         slug: liveSlug,
-        url: `/@ada/articles/${liveSlug}`,
+        url: `/@ada/${liveSlug}`,
       },
     });
     expect(gardenDevice.records("site/index")).toHaveLength(siteIndexWrites);
@@ -998,7 +998,7 @@ test("Garden single-article publish enforces site readiness and loss gate, avoid
       const repub = await cmdsB.republishArticle?.run({ work: workId });
       expect(repub).toMatchObject({
         ok: true,
-        data: { workId, hidden: false, status: "published", url: `/@ada/articles/${liveSlug}` },
+        data: { workId, hidden: false, status: "published", url: `/@ada/${liveSlug}` },
       });
       const readingOnB = await modelB.readPublicationArticle?.(authorDid, "ada", liveSlug);
       expect(readingOnB).toMatchObject({ status: "ok", title: "Civic Gardens" });

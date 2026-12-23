@@ -10,7 +10,6 @@ declare module "cordis" {
 
 declare module "@deepseek-ai/dsh-client-ui-slots" {
   interface SlotMap {
-    "garden.card": { kind: "list"; scope: "root"; owner: { readonly did: string } };
     "who.page": { kind: "list"; scope: "root"; owner: WhoGardenOwner };
     "who.hosted": { kind: "list"; scope: "root"; owner: WhoGardenOwner };
   }
@@ -390,7 +389,7 @@ export interface PublishResult {
   readonly reason?: string;
 }
 
-export interface OpenedUpload {
+interface OpenedUpload {
   readonly src: string;
   readonly name: string;
   readonly bio?: string;
@@ -468,13 +467,8 @@ export type PublicationArticleResult =
       readonly otherArticles: readonly PublicationDirectoryItem[];
     };
 
-export type ReadPublicationDirectory = (owner: string) => Promise<PublicationDirectory | undefined>;
-export type ReadPublicationArticle = (
-  owner: string,
-  handle: string,
-  slug: string,
-  requestedLang?: string,
-) => Promise<PublicationArticleResult>;
+type ReadPublicationDirectory = (owner: string) => Promise<PublicationDirectory | undefined>;
+type ReadPublicationArticle = (owner: string, handle: string, slug: string, requestedLang?: string) => Promise<PublicationArticleResult>;
 
 export interface PublicCredits {
   readonly owner: string;

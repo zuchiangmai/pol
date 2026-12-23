@@ -395,7 +395,5 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
 
   click('button[lang="en"]');
   expect(go).toHaveBeenLastCalledWith(`/plaza/work/${soloArticle.blockId}`, { replace: true });
-  expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe(
-    "/@lin/solo-river-essay",
-  );
+  expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe("/@lin/solo-river-essay");
 });

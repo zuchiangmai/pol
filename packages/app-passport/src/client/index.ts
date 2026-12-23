@@ -22,7 +22,7 @@ const KEY = "app-passport";
 const HANDING = "app-passport.handing";
 
 const JOIN_HERE_PATH = /^\/(?:passport\/)?join\/?$/;
-const AT_INVITE_PATH = /^(?:\/[^/?#]+)?\/@[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])\/?$/i;
+const AT_INVITE_PATH = /^(?:\/passport\/claim|\/[^/?#]+)?\/@[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])\/?$/i;
 const SHORT_OR_LEGACY_SECRET = /^(?:[^.]+\.[A-Za-z0-9_-]{22,64}|[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43}|[0-9a-f]{32}|[0-9a-f]{64})$/i;
 const PLAIN_ANCHOR_SLUG = /^[a-z]+(?:[-_][a-z0-9]+)*$/;
 
@@ -92,7 +92,7 @@ export async function apply(ctx: Context): Promise<void> {
     prefixes: ["/passport/"],
     title: () => domain("passport")("Passport"),
     wide: true,
-    draws: (at) => [{ key: isJoinInvite(at) ? HANDING : KEY, sub: "" }],
+    draws: (at) => [{ key: isJoinInvite(at) || isHandleInvite(at) ? HANDING : KEY, sub: "" }],
   });
 
   let loaded: LoadedPassport | undefined;

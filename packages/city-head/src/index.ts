@@ -36,6 +36,7 @@ import {
   prefersMarkdown,
   renderCityManifest,
   robotsTxt,
+  sitemapIndexXml,
   sitemapXml,
   siteOf,
 } from "./head.ts";
@@ -247,6 +248,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         case "robots.txt":
           return text(robotsTxt(site, indexed), "text/plain; charset=utf-8");
         case "sitemap.xml": {
+          const sitemaps = indexed && site ? await ctx.bail("head/sitemaps") : undefined;
+          return text(sitemapIndexXml(site, indexed, sitemaps), "application/xml; charset=utf-8");
+        }
+        case "sitemap-pages.xml": {
           const entries = indexed && site ? await ctx.bail("head/sitemap") : undefined;
           return text(sitemapXml(site, indexed, entries), "application/xml; charset=utf-8");
         }

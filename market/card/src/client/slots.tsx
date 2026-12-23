@@ -5,7 +5,6 @@ import {
   type CardOverlayProps,
   channelShortLabel,
   type EventPersonProps,
-  type GardenCardProps,
   type HallCardProps,
   PersonCardEditSheet,
   PersonCardSheet,
@@ -154,25 +153,5 @@ export function EventPersonItem({ did, variant, subtitle, useCards, useName, use
         {t("Card")} ›
       </span>
     </button>
-  );
-}
-
-export function GardenCardBar({ did, useCards, openCard, t }: GardenCardProps): ReactNode {
-  const snap = useCards((s) => s);
-  const profile = snap.people[did];
-  const isMe = snap.me !== "" && snap.me === did;
-  if (!profile || (profile.contacts.length === 0 && !isMe)) return null;
-
-  return (
-    <div className="cd-garden-bar">
-      <button type="button" className="cd-garden-btn" onClick={() => openCard(did)}>
-        <span>{t("Card & Contacts")}</span>
-        {profile.contacts.slice(0, 3).map((c) => (
-          <span key={contactKey(c)} className="cd-mini-chip">
-            {channelShortLabel(c.kind, t)}
-          </span>
-        ))}
-      </button>
-    </div>
   );
 }

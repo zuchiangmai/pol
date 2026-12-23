@@ -20,7 +20,6 @@ export const SOURCES = [
   "packages/client/ui-notes/src",
   "packages/client/ui-tree/src",
   "packages/device/src",
-  "packages/garden/src/client",
   "packages/app-log/src",
   "packages/app-vault/src",
 ];

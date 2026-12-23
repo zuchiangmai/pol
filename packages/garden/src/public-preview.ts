@@ -4,10 +4,8 @@ import { join } from "node:path";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
-  articleCreditsAuthorDid,
   articleWorkGroupKey,
   calendarFromHeld,
-  canServeGardenArticlePath,
   compileManuscript,
   type DeckArticleRef,
   DeckArticles,
@@ -18,6 +16,7 @@ import {
   formatEventTime,
   GARDEN_REVOKE_TYPE,
   type GardenSiteRouteInfo,
+  type GardenWorkTaxonomy,
   type Happening,
   heldInCidOrder,
   inspectGardenSiteRoutes,
@@ -32,27 +31,29 @@ import {
   publicationBody,
   type ResolvedPublicArticle,
   ref,
-  resolveCanonicalArticleDid,
   resolveEventSlug,
+  resolveGardenWorkBaseSlug,
   resolvePublicOriginalArticle,
-  resolvePublicOriginalArticleSlug,
+  resolvePublicOriginalArticles,
   revokedAtOf,
   SEAT_STEP_TYPES,
   SITE_NAME,
+  SITE_WORK_TYPE,
+  SiteWorks,
   seatDid,
   seatKey,
   seatOfDid,
   seatsOf,
   v02FromHeld,
 } from "@pol/app-kit/kinds";
-import type { PageAlternate, SitemapEntry } from "@pol/city-head/head";
+import type { PageAlternate, PagePreview, SitemapEntry } from "@pol/city-head/head";
 import { CITY_CARD_KEY, CITY_CARD_TYPE, type CityView, cardOf, citySeatMaps, resolveCityDid } from "@pol/contract/city";
+import { type IconType, pictureSize } from "@pol/contract/logo";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug, resolveRecordSlug, titleSlug } from "@pol/contract/routes";
 import type { PersonStore, Storage } from "@pol/host";
 import { Cid, type CityState, decode, type Header, heldAt, INVITE_TYPE, type OfficeTerm, ROLE_TYPE, toHex, type ValueMap } from "@pol/zu";
-import { type Picture, type Preview, pictureOf } from "./preview.ts";
 import {
   BCP47_LANG,
   type BreadcrumbItem,
@@ -78,6 +79,58 @@ import {
 
 const MAX_PICTURE_BYTES = 3_145_728;
 const RESERVED_EVENT_SEGMENTS = new Set(["new", "host-apply", "peek"]);
+
+type PictureType = IconType | "image/webp";
+
+export interface Picture {
+  readonly bytes: Uint8Array;
+  readonly type: PictureType;
+  readonly w: number;
+  readonly h: number;
+  readonly wide: boolean;
+  readonly version: string;
+}
+
+export interface Preview {
+  readonly page: PagePreview;
+  readonly image?: Picture;
+  readonly icon?: Picture;
+}
+
+function webpSize(bytes: Uint8Array): { readonly w: number; readonly h: number } | undefined {
+  if (bytes.length < 30) return undefined;
+  const tag = (i: number) => String.fromCharCode(bytes[i] ?? 0, bytes[i + 1] ?? 0, bytes[i + 2] ?? 0, bytes[i + 3] ?? 0);
+  if (tag(0) !== "RIFF" || tag(8) !== "WEBP") return undefined;
+  const u16 = (i: number) => (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8);
+  const u24 = (i: number) => u16(i) | ((bytes[i + 2] ?? 0) << 16);
+  const chunk = tag(12);
+  if (chunk === "VP8X") return { w: u24(24) + 1, h: u24(27) + 1 };
+  if (chunk === "VP8L" && bytes[20] === 0x2f) {
+    const bits = (u16(21) | (u16(23) << 16)) >>> 0;
+    return { w: (bits & 0x3fff) + 1, h: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === "VP8 " && ((bytes[20] ?? 1) & 1) === 0 && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+    return { w: u16(26) & 0x3fff, h: u16(28) & 0x3fff };
+  }
+  return undefined;
+}
+
+function pictureOf(bytes: Uint8Array | undefined): Picture | undefined {
+  if (!bytes || bytes.length > MAX_PICTURE_BYTES) return undefined;
+  for (const type of ["image/jpeg", "image/png", "image/webp"] as const) {
+    const size = type === "image/webp" ? webpSize(bytes) : pictureSize(type, bytes);
+    if (!size || size.w <= 0 || size.h <= 0 || size.w > 8192 || size.h > 8192) continue;
+    return {
+      bytes,
+      type,
+      w: size.w,
+      h: size.h,
+      wide: size.w / size.h >= 1.5,
+      version: createHash("sha256").update(bytes).digest("hex").slice(0, 16),
+    };
+  }
+  return undefined;
+}
 
 const isMap = (value: unknown): value is ValueMap => value !== null && typeof value === "object" && !Array.isArray(value);
 const cleanText = (value: string | undefined, limit: number): string => (value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
@@ -160,6 +213,7 @@ export interface PublicIndex {
     string,
     {
       readonly initialTitle?: string;
+      readonly initialGardenSlug?: string;
       readonly initialFileCid?: string;
       readonly initialPages?: number;
       readonly initialAt?: number;
@@ -266,7 +320,17 @@ function buildStorageGardenSites(
   const ownIndexByDid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
   const seatIndexByCid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
   const v02IndexByDid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
-  const pagesByDid = new Map<string, Map<string, { readonly key: string; readonly slug?: string; readonly at: number }>>();
+  const ownCardByDid = new Set<string>();
+  const seatCardByCid = new Set<string>();
+  const pagesByDid = new Map<
+    string,
+    Map<string, { readonly key: string; readonly slug?: string; readonly title?: string; readonly at: number }>
+  >();
+  const curationsByDid = new Map<
+    string,
+    Map<string, { readonly key: string; readonly title?: string; readonly slug?: string; readonly enabled?: boolean; readonly at: number }>
+  >();
+  const worksByDid = new Map<string, Map<string, { readonly taxonomy: GardenWorkTaxonomy; readonly at: number }>>();
 
   for (const r of siteHeld) {
     if (r.header.to !== city || r.header.body === null || !isMap(r.body)) continue;
@@ -297,6 +361,17 @@ function buildStorageGardenSites(
         const prev = seatIndexByCid.get(s.cid);
         if (!prev || at > prev.at) seatIndexByCid.set(s.cid, { body: r.body, at });
       }
+    } else if (r.header.type === "site/card") {
+      if (r.header.key === "card") {
+        const rev = revoked.get(r.header.by);
+        if (rev === undefined || at > rev) ownCardByDid.add(r.header.by);
+        continue;
+      }
+      for (const s of seats.list) {
+        if (r.header.key !== seatKey(s.cid, "card")) continue;
+        if ((r.header.by !== s.by && !office(r.header.by, at)) || (s.claim && at > s.claim.at)) continue;
+        seatCardByCid.add(s.cid);
+      }
     } else if (r.header.type === "site/page") {
       if (r.header.by === city && isMap(r.body.v02)) continue;
       const rev = revoked.get(r.header.by);
@@ -305,8 +380,41 @@ function buildStorageGardenSites(
       const prev = pMap.get(r.header.key);
       if (!prev || at > prev.at) {
         const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
-        pMap.set(r.header.key, { key: r.header.key, ...(slug ? { slug } : {}), at });
+        const title = typeof r.body.title === "string" ? r.body.title : undefined;
+        pMap.set(r.header.key, { key: r.header.key, ...(slug ? { slug } : {}), ...(title ? { title } : {}), at });
         pagesByDid.set(r.header.by, pMap);
+      }
+    } else if (r.header.type === "site/curation") {
+      const rev = revoked.get(r.header.by);
+      if (rev !== undefined && at <= rev) continue;
+      const cMap = curationsByDid.get(r.header.by) ?? new Map();
+      const prev = cMap.get(r.header.key);
+      if (!prev || at > prev.at) {
+        const title = typeof r.body.title === "string" ? r.body.title : undefined;
+        const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
+        const enabled = typeof r.body.enabled === "boolean" ? r.body.enabled : true;
+        cMap.set(r.header.key, { key: r.header.key, ...(title ? { title } : {}), ...(slug ? { slug } : {}), enabled, at });
+        curationsByDid.set(r.header.by, cMap);
+      }
+    } else if (r.header.type === SITE_WORK_TYPE) {
+      const rev = revoked.get(r.header.by);
+      if (rev !== undefined && at <= rev) continue;
+      const parsed = parseHeld([r], SiteWorks, city)[0]?.body;
+      if (!parsed) continue;
+      const wMap = worksByDid.get(r.header.by) ?? new Map();
+      const prev = wMap.get(r.header.key);
+      if (!prev || at > prev.at) {
+        wMap.set(r.header.key, {
+          taxonomy: {
+            workRef: parsed.workRef,
+            ...(parsed.slug ? { slug: parsed.slug } : {}),
+            ...(parsed.prevSlugs ? { prevSlugs: parsed.prevSlugs } : {}),
+            ...(parsed.tags ? { tags: parsed.tags } : {}),
+            ...(parsed.hidden ? { hidden: true } : {}),
+          },
+          at,
+        });
+        worksByDid.set(r.header.by, wMap);
       }
     }
   }
@@ -315,35 +423,99 @@ function buildStorageGardenSites(
   for (const [did, handle] of handleByDid) {
     const seatCid = seatOfDid(did);
     let idxBody: ValueMap | undefined;
+    let hasCard = false;
     if (seatCid !== undefined) {
       idxBody = seatIndexByCid.get(seatCid)?.body;
+      hasCard = seatCardByCid.has(seatCid);
     } else {
       idxBody = ownIndexByDid.get(did)?.body;
-      if (!idxBody) {
+      hasCard = ownCardByDid.has(did);
+      if (!idxBody || !hasCard) {
         for (const s of seats.list) {
           if (s.claim?.by === did) {
-            const got = seatIndexByCid.get(s.cid)?.body;
-            if (got) {
-              idxBody = got;
-              break;
-            }
+            if (!idxBody) idxBody = seatIndexByCid.get(s.cid)?.body;
+            if (!hasCard && seatCardByCid.has(s.cid)) hasCard = true;
           }
         }
       }
       if (!idxBody) idxBody = v02IndexByDid.get(did)?.body;
     }
     const pages = pagesByDid.get(did)?.values();
+    const curations = curationsByDid.get(did)?.values();
+    const works = worksByDid.get(did) ? [...(worksByDid.get(did)?.values() ?? [])].map((x) => x.taxonomy) : undefined;
     out.set(
       did,
       inspectGardenSiteRoutes({
         did,
         handle,
+        hasCard,
+        unclaimedSeat: seatCid !== undefined,
         index: idxBody,
         pages,
+        curations,
+        works,
       }),
     );
   }
   return out;
+}
+
+export interface PublicIndexIncrementalCache {
+  city: string;
+  seeded: boolean;
+  unit: ReturnType<typeof archiveMaterialsUnit>;
+  state: ReturnType<ReturnType<typeof archiveMaterialsUnit>["init"]>;
+  sitePaths: Paths<HeldRecord>;
+  rawWorkRevisions: HeldRecord[];
+  seenCids: Set<string>;
+  cityLabel: string;
+  presentBlobs: Set<string>;
+}
+
+export function createPublicIndexCache(city: string): PublicIndexIncrementalCache {
+  const unit = archiveMaterialsUnit(city, city, true);
+  return {
+    city,
+    seeded: false,
+    unit,
+    state: unit.init(),
+    sitePaths: EMPTY_PATHS,
+    rawWorkRevisions: [],
+    seenCids: new Set(),
+    cityLabel: "",
+    presentBlobs: new Set(),
+  };
+}
+
+export function applyPublicIndexRecord(cache: PublicIndexIncrementalCache, storage: Storage, header: Header, cid: Cid): void {
+  if (!cache.seeded) return;
+  if (header.to !== cache.city && header.by !== cache.city) return;
+  if (!isPublicPreviewRecordType(header.type)) return;
+  if (header.body === null) {
+    cache.seeded = false;
+    return;
+  }
+  const cidKey = cid.toString();
+  if (cache.seenCids.has(cidKey)) return;
+  const store = storage.existing(header.by);
+  if (!store) {
+    cache.seeded = false;
+    return;
+  }
+  const body = bodyOf(store, header);
+  cache.seenCids.add(cidKey);
+  if (header.by === cache.city && header.type === CITY_CARD_TYPE && header.key === CITY_CARD_KEY) {
+    cache.cityLabel = cardOf(body)?.name.trim() ?? "";
+    return;
+  }
+  const rec: HeldRecord = { cid, header, body };
+  cache.state = cache.unit.apply(cache.state, rec);
+  if (isSiteRoutingRecordType(header.type)) {
+    cache.sitePaths = latest(cache.sitePaths, rec, (r) => r);
+  }
+  if ((header.type === "arc/article" || header.type === "arc/item") && body !== undefined) {
+    cache.rawWorkRevisions.push(rec);
+  }
 }
 
 export function buildPublicIndex(
@@ -351,30 +523,58 @@ export function buildPublicIndex(
   city: string,
   cityState: CityState,
   terms: readonly OfficeTerm[],
-  options?: { readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined },
+  options?: {
+    readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
+    readonly cache?: PublicIndexIncrementalCache | undefined;
+  },
 ): PublicIndex {
-  const unit = archiveMaterialsUnit(city, city, true);
-  let state = unit.init();
-  let sitePaths: Paths<HeldRecord> = EMPTY_PATHS;
-  const rawWorkRevisions: HeldRecord[] = [];
-  let cityLabel = "";
-  for (const store of storage.holders({ to: city })) {
-    for (const { cid, header } of store.select({ to: city })) {
-      if (!isPublicPreviewRecordType(header.type)) continue;
-      const body = bodyOf(store, header);
-      if (header.by === city && header.type === CITY_CARD_TYPE && header.key === CITY_CARD_KEY) {
-        const cardName = cardOf(body)?.name.trim();
-        if (cardName) cityLabel = cardName;
-        continue;
+  const inc = options?.cache && options.cache.city === city ? options.cache : undefined;
+  let unit: ReturnType<typeof archiveMaterialsUnit>;
+  let state: ReturnType<ReturnType<typeof archiveMaterialsUnit>["init"]>;
+  let sitePaths: Paths<HeldRecord>;
+  let rawWorkRevisions: HeldRecord[];
+  let cityLabel: string;
+
+  if (inc?.seeded) {
+    unit = inc.unit;
+    state = inc.state;
+    sitePaths = inc.sitePaths;
+    rawWorkRevisions = inc.rawWorkRevisions;
+    cityLabel = inc.cityLabel;
+  } else {
+    unit = inc?.unit ?? archiveMaterialsUnit(city, city, true);
+    state = unit.init();
+    sitePaths = EMPTY_PATHS;
+    rawWorkRevisions = [];
+    cityLabel = "";
+    const seenCids = new Set<string>();
+    for (const store of storage.holders({ to: city })) {
+      for (const { cid, header } of store.select({ to: city })) {
+        if (!isPublicPreviewRecordType(header.type)) continue;
+        seenCids.add(cid.toString());
+        const body = bodyOf(store, header);
+        if (header.by === city && header.type === CITY_CARD_TYPE && header.key === CITY_CARD_KEY) {
+          const cardName = cardOf(body)?.name.trim();
+          if (cardName) cityLabel = cardName;
+          continue;
+        }
+        const rec: HeldRecord = { cid, header, body };
+        state = unit.apply(state, rec);
+        if (isSiteRoutingRecordType(header.type)) {
+          sitePaths = latest(sitePaths, rec, (r) => r);
+        }
+        if ((header.type === "arc/article" || header.type === "arc/item") && header.body !== null && body !== undefined) {
+          rawWorkRevisions.push(rec);
+        }
       }
-      const rec: HeldRecord = { cid, header, body };
-      state = unit.apply(state, rec);
-      if (isSiteRoutingRecordType(header.type)) {
-        sitePaths = latest(sitePaths, rec, (r) => r);
-      }
-      if ((header.type === "arc/article" || header.type === "arc/item") && header.body !== null && body !== undefined) {
-        rawWorkRevisions.push(rec);
-      }
+    }
+    if (inc) {
+      inc.state = state;
+      inc.sitePaths = sitePaths;
+      inc.rawWorkRevisions = rawWorkRevisions;
+      inc.seenCids = seenCids;
+      inc.cityLabel = cityLabel;
+      inc.seeded = true;
     }
   }
   const holding = (role: "coordinator" | "curator" | "inviter"): string[] =>
@@ -473,6 +673,7 @@ export function buildPublicIndex(
     string,
     {
       readonly initialTitle?: string;
+      readonly initialGardenSlug?: string;
       readonly initialFileCid?: string;
       readonly initialPages?: number;
       readonly initialAt?: number;
@@ -502,8 +703,26 @@ export function buildPublicIndex(
       const initialTitle = first.body.title?.trim() || undefined;
       const initialFileCid = first.body.file.trim() || undefined;
       const initialAt = first.body.publishedAt && first.body.publishedAt > 0 ? Math.min(first.at, first.body.publishedAt) : first.at;
+      const firstByKey = new Map<string, { readonly lang: string; readonly title?: string }>();
+      for (const rev of revs) {
+        if (firstByKey.has(rev.key)) continue;
+        const revTitle = rev.body.title?.trim();
+        if (!revTitle) continue;
+        firstByKey.set(rev.key, {
+          lang: normalizeArticleLang(rev.body.lang) ?? rev.body.lang ?? "en",
+          title: revTitle,
+        });
+      }
+      const initialGardenSlug =
+        revs.length > firstByKey.size && firstByKey.size > 0
+          ? resolveGardenWorkBaseSlug({
+              editions: [...firstByKey.values()],
+              defaultTitle: initialTitle,
+            })
+          : undefined;
       workOrigins.set(blockId, {
         ...(initialTitle ? { initialTitle } : {}),
+        ...(initialGardenSlug ? { initialGardenSlug } : {}),
         ...(initialFileCid ? { initialFileCid } : {}),
         ...(first.body.pages !== undefined ? { initialPages: first.body.pages } : {}),
         ...(initialAt > 0 ? { initialAt } : {}),
@@ -547,7 +766,7 @@ export function buildPublicIndex(
     gardenSiteMemo.set(did, resolvedSite);
     return resolvedSite;
   };
-  const presentBlobs = new Set<string>();
+  const presentBlobs = inc?.presentBlobs ?? new Set<string>();
   const hasBlob = (cid: Cid): boolean => {
     const key = cid.toString();
     if (presentBlobs.has(key)) return true;
@@ -755,11 +974,22 @@ function buildPublicOriginalArticleCache(input: {
   readonly workOrigins: PublicIndex["workOrigins"];
 }): PublicOriginalArticleCache {
   const pendingBlobMap = new Map<string, Cid>();
+  const lockedWorkSlugs = new Map<string, string>();
+  if (input.workOrigins) {
+    for (const block of input.blocks) {
+      const origin = input.workOrigins.get(block.id);
+      if (origin?.initialGardenSlug) {
+        const workRef = block.item.origin?.blockRef ?? block.item.article?.workKey ?? block.item.ref;
+        lockedWorkSlugs.set(workRef, origin.initialGardenSlug);
+      }
+    }
+  }
   const resolveOpts: PublicArticleResolveOptions = {
     city: input.cityScope,
     resolveDid: input.resolveDid,
     siteOfDid: input.siteOfDid,
     blockCodes: input.blockCodes,
+    ...(lockedWorkSlugs.size > 0 ? { lockedWorkSlugs } : {}),
     maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
     isReadableBlob: (cidText, size) => {
       if (!cidText || !(size > 0 && size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
@@ -779,10 +1009,20 @@ function buildPublicOriginalArticleCache(input: {
   const byBlockId = new Map<string, ResolvedPublicArticleEntry>();
   const byWorkRef = new Map<string, ResolvedPublicArticleEntry>();
 
+  const candidateItems: ArchiveMaterialItem[] = [];
+  for (const block of input.blocks) {
+    if (isPublicOriginalArticleCandidate(block.item)) candidateItems.push(block.item);
+  }
+  const resolvedByWorkRef = new Map<string, ResolvedPublicArticle>();
+  for (const resolved of resolvePublicOriginalArticles(candidateItems, resolveOpts)) {
+    resolvedByWorkRef.set(resolved.workRef, resolved);
+  }
+
   for (const block of input.blocks) {
     const { item } = block;
     if (!isPublicOriginalArticleCandidate(item)) continue;
-    const resolved = resolvePublicOriginalArticle(item, resolveOpts);
+    const workRef = item.origin?.blockRef ?? item.article?.workKey ?? item.ref;
+    const resolved = resolvedByWorkRef.get(workRef);
     if (!resolved) continue;
     const origin = input.workOrigins?.get(block.id);
     const publishedAt = origin?.initialAt && origin.initialAt > 0 ? Math.min(resolved.publishedAt, origin.initialAt) : resolved.publishedAt;
@@ -917,6 +1157,13 @@ export async function resolveBlockWorkMeta(
             resolveDid: index.resolveDid,
             siteOfDid,
             blockCodes: index.blockCodes,
+            ...(index.workOrigins?.get(block.id)?.initialGardenSlug
+              ? {
+                  lockedWorkSlugs: new Map([
+                    [item.origin?.blockRef ?? item.article?.workKey ?? item.ref, index.workOrigins.get(block.id)?.initialGardenSlug ?? ""],
+                  ]),
+                }
+              : {}),
             maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
             isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
           });
@@ -983,6 +1230,8 @@ export async function resolveBlockWorkMeta(
     const slug = recordSlug(block.id, slugTitle, index.blockCodes);
     const archivePath = `/archive/b/${slug}`;
     let primaryHandle: string | undefined;
+    let primaryPath = archivePath;
+    let articleSlug = slug;
     if (item.workKind === "article" && defMs !== undefined) {
       const resolved = resolvePublicOriginalArticle(item, {
         city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
@@ -992,12 +1241,14 @@ export async function resolveBlockWorkMeta(
         maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
         isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
       });
-      if (resolved?.soleAuthorDid && resolved.selfPublished) {
-        const site = siteOfDid?.(resolved.soleAuthorDid);
-        if (canServeGardenArticlePath(site, slug)) primaryHandle = site.handle;
+      if (resolved) {
+        articleSlug = resolved.articleSlug;
+        if (resolved.primaryHandle) {
+          primaryHandle = resolved.primaryHandle;
+          primaryPath = resolved.primaryPath;
+        }
       }
     }
-    const primaryPath = primaryHandle ? `/@${primaryHandle}/articles/${slug}` : archivePath;
     const editions = rawLangEditions.map((e) => ({
       ref: e.ref,
       lang: e.lang,
@@ -1015,7 +1266,7 @@ export async function resolveBlockWorkMeta(
     const publishedAt = Number.isFinite(earliestAt) ? earliestAt : item.at;
     return {
       slug,
-      articleSlug: slug,
+      articleSlug,
       archivePath,
       primaryPath,
       ...(primaryHandle ? { primaryHandle } : {}),
@@ -1115,27 +1366,7 @@ export async function buildPublicSitemapEntries(
   }
   if (latestEventAt > latestCityAt) latestCityAt = latestEventAt;
 
-  const gardens = city.activeGardens();
-  const cityCreditScope = city.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
   const articleCache = getPublicOriginalArticleCache(index, city);
-  const gardenHandlesByAuthorDid = new Map<string, string[]>();
-  const addGardenAuthorHandle = (did: string, handle: string) => {
-    const list = gardenHandlesByAuthorDid.get(did);
-    if (list) {
-      if (!list.includes(handle)) list.push(handle);
-    } else {
-      gardenHandlesByAuthorDid.set(did, [handle]);
-    }
-  };
-  for (const g of gardens) {
-    addGardenAuthorHandle(g.did, g.handle);
-    addGardenAuthorHandle(resolveCanonicalArticleDid(g.did, { city: cityCreditScope, resolveDid: index.resolveDid }), g.handle);
-  }
-  const gardenLatestArticleAt = new Map<string, number>();
-  const noteGardenArticle = (handle: string, atMs: number) => {
-    const prev = gardenLatestArticleAt.get(handle) ?? 0;
-    if (atMs > prev) gardenLatestArticleAt.set(handle, atMs);
-  };
 
   const workEntries: SitemapEntry[] = [];
   let latestArchiveAt = 0;
@@ -1146,25 +1377,7 @@ export async function buildPublicSitemapEntries(
     if (!meta.indexed) continue;
     const workModAt = meta.updatedAt ?? block.item.at;
     if (workModAt > latestArchiveAt) latestArchiveAt = workModAt;
-    if (block.item.workKind === "article") {
-      if (meta.primaryHandle) noteGardenArticle(meta.primaryHandle, workModAt);
-      if (cachedArticle) {
-        for (const authorDid of cachedArticle.article.authorDids) {
-          for (const h of gardenHandlesByAuthorDid.get(authorDid) ?? []) {
-            noteGardenArticle(h, workModAt);
-          }
-        }
-      } else {
-        for (const g of gardens) {
-          if (
-            g.handle !== meta.primaryHandle &&
-            articleCreditsAuthorDid(block.item, g.did, { city: cityCreditScope, resolveDid: index.resolveDid })
-          ) {
-            noteGardenArticle(g.handle, workModAt);
-          }
-        }
-      }
-    }
+    if (meta.primaryHandle) continue;
     const lastmod = isoDateOf(workModAt);
     workEntries.push({ path: meta.primaryPath, ...(lastmod ? { lastmod } : {}) });
     const seenLangs = new Set<string>(meta.defaultLang ? [meta.defaultLang.toLowerCase()] : []);
@@ -1215,24 +1428,6 @@ export async function buildPublicSitemapEntries(
   }
 
   entries.push(...workEntries);
-
-  const siteOfDid = city.resolveGardenSite ?? index.resolveGardenSite;
-  for (const g of gardens) {
-    entries.push({ path: `/@${g.handle}`, ...(g.lastmod ? { lastmod: g.lastmod } : {}) });
-    for (const sub of g.subpaths) {
-      entries.push({ path: `/@${g.handle}${sub}`, ...(g.lastmod ? { lastmod: g.lastmod } : {}) });
-    }
-    const latestArtAt = gardenLatestArticleAt.get(g.handle);
-    if (latestArtAt !== undefined && !g.subpaths.includes("/articles")) {
-      const canServeDir = siteOfDid
-        ? canServeGardenArticlePath(siteOfDid(g.did))
-        : !g.subpaths.some((s) => s === "/articles" || s.startsWith("/articles/"));
-      if (canServeDir) {
-        const artMod = isoDateOf(latestArtAt) ?? g.lastmod;
-        entries.push({ path: `/@${g.handle}/articles`, ...(artMod ? { lastmod: artMod } : {}) });
-      }
-    }
-  }
 
   return entries;
 }
@@ -2155,342 +2350,4 @@ export async function publicRoutePreview(
   }
 
   return undefined;
-}
-
-export interface GardenPublicationPreviewOptions {
-  readonly handle: string;
-  readonly ownerDids: ReadonlySet<string>;
-  readonly authorName: string;
-  readonly siteDescription?: string;
-  readonly siteImage?: Picture;
-  readonly siteIcon?: Picture;
-  readonly slug?: string;
-  readonly lang?: string;
-  readonly city?: SeoCityContext;
-  readonly cache?: ManuscriptCache;
-}
-
-function isoDayLabel(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
-
-export async function gardenPublicationRoutePreview(
-  index: PublicIndex,
-  readBlob: ReadBlobBytes,
-  options: GardenPublicationPreviewOptions,
-): Promise<Preview | undefined> {
-  const handle = options.handle.trim().toLowerCase();
-  const city = options.city;
-  const site = city?.site;
-  const base = site ?? "";
-  const authorName = options.authorName.trim() || `@${handle}`;
-  const siteDescription = (options.siteDescription ?? "").trim();
-
-  const cityScope = city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
-  const articleCache = getPublicOriginalArticleCache(index, city);
-  const canonicalOwnerDids = new Set<string>();
-  for (const d of options.ownerDids) {
-    const clean = d.trim();
-    if (clean) {
-      canonicalOwnerDids.add(resolveCanonicalArticleDid(clean, { city: cityScope, resolveDid: index.resolveDid }));
-    }
-  }
-
-  const feedPath = `/@${handle}/feed.xml?scope=articles`;
-  const iconMeta = options.siteIcon
-    ? {
-        href: `/.well-known/pol-garden/icon/${handle}${options.slug ? `/articles/${encodeURIComponent(options.slug)}` : "/articles"}?v=${options.siteIcon.version}`,
-        type: options.siteIcon.type as Exclude<Picture["type"], "image/webp">,
-      }
-    : undefined;
-
-  if (options.slug === undefined) {
-    let entries: readonly ResolvedPublicArticleEntry[];
-    if (canonicalOwnerDids.size === 0) {
-      entries = [];
-    } else if (canonicalOwnerDids.size === 1) {
-      const [onlyDid] = canonicalOwnerDids;
-      entries = (onlyDid ? articleCache.byAuthorDid.get(onlyDid) : undefined) ?? [];
-    } else {
-      const seen = new Set<string>();
-      const merged: ResolvedPublicArticleEntry[] = [];
-      for (const did of canonicalOwnerDids) {
-        for (const entry of articleCache.byAuthorDid.get(did) ?? []) {
-          if (seen.has(entry.block.id)) continue;
-          seen.add(entry.block.id);
-          merged.push(entry);
-        }
-      }
-      merged.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
-      entries = merged;
-    }
-    const canonicalPath = `/@${handle}/articles`;
-    const markdownPath = `/@${handle}/articles.md`;
-    const title = `Articles · ${authorName}`;
-    const description = siteDescription || `Original articles by ${authorName}.`;
-    const breadcrumbs: readonly BreadcrumbItem[] = [
-      { name: authorName, path: `/@${handle}` },
-      { name: "Articles", path: canonicalPath },
-    ];
-
-    const byYear = new Map<number, Array<{ readonly item: ArchiveMaterialItem; readonly article: ResolvedPublicArticle }>>();
-    for (const entry of entries) {
-      const year = new Date(entry.article.publishedAt).getUTCFullYear();
-      const bucket = byYear.get(year);
-      if (bucket) bucket.push(entry);
-      else byYear.set(year, [entry]);
-    }
-
-    const htmlParts: string[] = [
-      renderBreadcrumbsHtml(breadcrumbs),
-      `<header><p><a href="/@${escapeHtml(handle)}">${escapeHtml(authorName)}</a></p><h1>Articles</h1>${siteDescription ? `<p>${escapeHtml(siteDescription)}</p>` : ""}<p><a href="${escapeHtml(feedPath)}">Subscribe</a></p></header>`,
-    ];
-    const mdSections: string[] = [description];
-
-    if (entries.length === 0) {
-      htmlParts.push("<p>No articles published yet.</p>");
-    } else {
-      for (const [year, group] of byYear) {
-        const itemsHtml = group
-          .map(({ article }) => {
-            const pubIso = isoDateOf(article.publishedAt) ?? new Date(article.publishedAt).toISOString();
-            const day = isoDayLabel(article.publishedAt);
-            const about = article.defaultAbout?.trim();
-            return `<li><time datetime="${escapeHtml(pubIso)}">${escapeHtml(day)}</time> <a href="${escapeHtml(article.primaryPath)}">${escapeHtml(article.defaultTitle)}</a>${about ? `<p>${escapeHtml(about)}</p>` : ""}</li>`;
-          })
-          .join("");
-        htmlParts.push(`<section><h2>${year}</h2><ul>${itemsHtml}</ul></section>`);
-        mdSections.push(
-          [
-            `## ${year}`,
-            "",
-            ...group.map(({ article }) => {
-              const day = isoDayLabel(article.publishedAt);
-              const mdTarget = `${base}${article.primaryPath}.md`;
-              const about = article.defaultAbout?.trim();
-              return `- ${day} · [${escapeMdLabel(article.defaultTitle)}](${mdTarget})${about ? ` — ${about.replace(/\s+/g, " ")}` : ""}`;
-            }),
-          ].join("\n"),
-        );
-      }
-    }
-
-    const image = options.siteImage;
-    const imagePath = image ? `/.well-known/pol-garden/preview/${handle}/articles?v=${image.version}` : undefined;
-    const jsonLd = site
-      ? [
-          {
-            "@type": "CollectionPage",
-            "@id": `${site}${canonicalPath}#collection`,
-            name: title,
-            description,
-            url: `${site}${canonicalPath}`,
-            isPartOf: {
-              "@type": "WebSite",
-              "@id": `${site}/@${handle}#website`,
-              name: authorName,
-              url: `${site}/@${handle}`,
-            },
-          },
-          buildBreadcrumbJsonLd(site, breadcrumbs),
-        ]
-      : [];
-
-    const markdown = formatMarkdownTwin({
-      title,
-      url: `${base}${canonicalPath}`,
-      language: "en",
-      author: authorName,
-      bodySections: mdSections,
-    });
-
-    return {
-      page: {
-        author: authorName,
-        canonicalPath,
-        markdownPath,
-        feedPath,
-        title,
-        description,
-        article: false,
-        noscript: true,
-        bodyHtml: htmlParts.join(""),
-        markdown,
-        ...(jsonLd.length > 0 ? { jsonLd } : {}),
-        ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
-        ...(iconMeta ? { icon: iconMeta } : {}),
-      },
-      ...(image ? { image } : {}),
-      ...(options.siteIcon ? { icon: options.siteIcon } : {}),
-    };
-  }
-
-  if (canonicalOwnerDids.size === 0) return undefined;
-  const fastHit = articleCache.byPrimarySlug.get(`${handle}\0${options.slug}`);
-  let target: ResolvedPublicArticleEntry | undefined = fastHit?.article.authorDids.some((d) => canonicalOwnerDids.has(d))
-    ? fastHit
-    : undefined;
-  if (!target) {
-    const ownHosted = (articleCache.byPrimaryHandle.get(handle) ?? []).filter((e) =>
-      e.article.authorDids.some((d) => canonicalOwnerDids.has(d)),
-    );
-    const resolvedSlugMatch = resolvePublicOriginalArticleSlug(
-      options.slug,
-      ownHosted.map((e) => e.article),
-      index.blockCodes,
-    );
-    target = resolvedSlugMatch ? ownHosted.find((e) => e.article === resolvedSlugMatch) : undefined;
-  }
-  if (!target) return undefined;
-
-  const { item, article } = target;
-  let selectedEd = article.defaultEdition;
-  if (options.lang) {
-    const wantNorm = (normalizeArticleLang(options.lang) ?? options.lang).toLowerCase();
-    const hit = article.editions.find(
-      (e) => e.lang.toLowerCase() === wantNorm || (normalizeArticleLang(e.ref.lang) ?? e.ref.lang).toLowerCase() === wantNorm,
-    );
-    if (hit) selectedEd = hit;
-  }
-
-  const pages = item.article?.pages ?? item.deck?.pages;
-  const manuscript = await loadCachedManuscript(selectedEd.ref.cid, pages, readBlob, options.cache);
-  if (!manuscript) return undefined;
-
-  const baseArticlePath = `/@${handle}/articles/${article.articleSlug}`;
-  const canonicalPath = selectedEd.isDefault ? baseArticlePath : `${baseArticlePath}?article=${encodeURIComponent(selectedEd.lang)}`;
-  const markdownPath = selectedEd.isDefault
-    ? `${baseArticlePath}.md`
-    : `${baseArticlePath}.md?article=${encodeURIComponent(selectedEd.lang)}`;
-
-  const alternates: PageAlternate[] = [];
-  const seenHreflang = new Set<string>();
-  for (const ed of article.editions) {
-    const key = ed.lang.toLowerCase();
-    if (seenHreflang.has(key)) continue;
-    seenHreflang.add(key);
-    alternates.push({
-      hreflang: ed.lang,
-      path: ed.isDefault ? baseArticlePath : `${baseArticlePath}?article=${encodeURIComponent(ed.lang)}`,
-    });
-  }
-  alternates.push({ hreflang: "x-default", path: baseArticlePath });
-
-  const displayTitle = cleanText(manuscript.title || selectedEd.title || article.defaultTitle, 200);
-  if (!displayTitle) return undefined;
-  const leadText = (manuscript.lead || selectedEd.about || article.defaultAbout || "").trim();
-  const description = cleanText(leadText || siteDescription, 400);
-
-  const fromImageCids = (item.from ?? item.article?.from ?? []).map((rawRef) => {
-    const linked = index.materials.find(
-      (m) => m.kind === "image" && (m.ref === rawRef || (m.origin !== undefined && `${m.origin.by}~${m.origin.key}` === rawRef)),
-    );
-    return linked ? itemImageCid(linked) : undefined;
-  });
-  let image: Picture | undefined;
-  for (const cid of [itemImageCid(item), ...fromImageCids]) {
-    image = await loadPictureByCid(cid, readBlob);
-    if (image) break;
-  }
-  if (!image) image = options.siteImage;
-  const imagePath = image
-    ? `/.well-known/pol-garden/preview/${handle}/articles/${encodeURIComponent(article.articleSlug)}?v=${image.version}`
-    : undefined;
-
-  const breadcrumbs: readonly BreadcrumbItem[] = [
-    { name: authorName, path: `/@${handle}` },
-    { name: "Articles", path: `/@${handle}/articles` },
-    { name: displayTitle, path: canonicalPath },
-  ];
-
-  const activeCredits = workEditionCredits(item, selectedEd.ref);
-  const resolvedCredits = resolveWorkCredits({ ...activeCredits, ...(city ? { city } : {}) });
-  const publishedIso = isoDateOf(article.publishedAt);
-  const modifiedIso = isoDateOf(Math.max(article.updatedAt, selectedEd.publishedAt));
-  const publishedDay = isoDayLabel(article.publishedAt);
-
-  const workPhotos = workPhotoCids(item, index);
-  const workSlides = workSlideCids(item);
-
-  const htmlParts: string[] = [renderBreadcrumbsHtml(breadcrumbs), `<h1>${escapeHtml(displayTitle)}</h1>`];
-  if (manuscript.subtitle && manuscript.subtitle !== displayTitle) {
-    htmlParts.push(`<p>${escapeHtml(manuscript.subtitle)}</p>`);
-  }
-  if (leadText && leadText !== displayTitle && leadText !== manuscript.subtitle) {
-    htmlParts.push(`<p>${escapeHtml(leadText)}</p>`);
-  }
-  const bylineHtml = renderBylineHtml(resolvedCredits, activeCredits.creditText);
-  if (bylineHtml) htmlParts.push(bylineHtml);
-  if (publishedIso) {
-    htmlParts.push(`<p><time datetime="${escapeHtml(publishedIso)}">${escapeHtml(publishedDay)}</time></p>`);
-  }
-  htmlParts.push(renderManuscriptBlocksHtml(manuscript, { photoCids: workPhotos, slideCids: workSlides }));
-  htmlParts.push(
-    `<footer><nav aria-label="Publication"><a href="/@${escapeHtml(handle)}/articles">All articles</a> · <a href="${escapeHtml(feedPath)}">Subscribe</a> · <a href="/@${escapeHtml(handle)}">${escapeHtml(authorName)}</a></nav></footer>`,
-  );
-
-  const jsonLd: Record<string, unknown>[] = [];
-  if (site) {
-    const actors = creditsToJsonLdActors(site, resolvedCredits);
-    jsonLd.push(
-      {
-        "@type": "Article",
-        "@id": `${site}${canonicalPath}#article`,
-        headline: displayTitle,
-        ...(description ? { description } : {}),
-        url: `${site}${canonicalPath}`,
-        inLanguage: selectedEd.lang,
-        ...(publishedIso ? { datePublished: publishedIso } : {}),
-        ...(modifiedIso ? { dateModified: modifiedIso } : {}),
-        ...(imagePath ? { image: `${site}${imagePath}` } : {}),
-        ...actors,
-        isPartOf: {
-          "@type": "WebSite",
-          "@id": `${site}/@${handle}#website`,
-          name: authorName,
-          url: `${site}/@${handle}`,
-        },
-      },
-      buildBreadcrumbJsonLd(site, breadcrumbs),
-    );
-  }
-
-  const authorNames = resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName);
-  const bylineMd = renderBylineMarkdown(resolvedCredits, base, activeCredits.creditText);
-  const articleBodyMd = publicationBody(manuscript, {
-    baseUrl: base,
-    resolveImageSrc: (p) => resolveWorkImageSrc(p, workPhotos, workSlides, base),
-  });
-  const markdown = formatMarkdownTwin({
-    title: displayTitle,
-    url: `${base}${canonicalPath}`,
-    language: selectedEd.lang,
-    author: authorNames.length > 0 ? authorNames.join(", ") : authorName,
-    ...(publishedIso ? { published: publishedIso } : {}),
-    bodySections: [leadText && leadText !== displayTitle ? leadText : "", bylineMd, articleBodyMd],
-  });
-
-  return {
-    page: {
-      author: authorName,
-      canonicalPath,
-      markdownPath,
-      feedPath,
-      lang: selectedEd.lang,
-      alternates,
-      title: displayTitle,
-      description,
-      article: true,
-      ...(publishedIso ? { publishedTime: publishedIso } : {}),
-      ...(modifiedIso ? { modifiedTime: modifiedIso } : {}),
-      noscript: true,
-      bodyHtml: htmlParts.join(""),
-      markdown,
-      ...(jsonLd.length > 0 ? { jsonLd } : {}),
-      ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
-      ...(iconMeta ? { icon: iconMeta } : {}),
-    },
-    ...(image ? { image } : {}),
-    ...(options.siteIcon ? { icon: options.siteIcon } : {}),
-  };
 }

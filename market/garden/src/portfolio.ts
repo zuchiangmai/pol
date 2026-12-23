@@ -303,20 +303,20 @@ function collectPortfolio(index: CreatorCatalogue, owner: string, nameOf?: (did:
   for (const entry of entries) {
     if (seenArticleIds.has(entry.id)) continue;
     if (entry.kind !== "article" || entry.workKind !== "recap") continue;
+    const matchedEv = entry.event ? events.get(entry.event) : undefined;
+    if (!matchedEv) continue;
     const source = index.source(entry.id);
     if (source?.kind !== "article" || source.workKind !== "recap") continue;
-    const matchedEv = entry.event ? events.get(entry.event) : undefined;
-    const evReading = matchedEv?.reading ?? (entry.event ? index.read(entry.event) : undefined);
     const parent = entry.isBasedOn?.[0];
     const possibleDeck = parent ? index.read(parent) : undefined;
     const deckReading = possibleDeck?.id.includes("/arc/deck/") ? possibleDeck : undefined;
-    const attribution = buildAttribution(entry, evReading, deckReading, ownerId, true, index, nameOf);
+    const attribution = buildAttribution(entry, matchedEv.reading, deckReading, ownerId, true, index, nameOf);
     if (!attribution.credits.some((credit) => credit.owner)) continue;
     seenArticleIds.add(entry.id);
     articles.push({
       entry,
       source,
-      eventId: matchedEv ? entry.event : undefined,
+      eventId: entry.event,
       editorial: true,
       attribution,
     });
@@ -329,7 +329,8 @@ const MAX_PORTFOLIO_ARTICLE_BYTES = 4 * 1024 * 1024;
 
 function canListArticleFromRecord(item: CollectedArticle): boolean {
   return (
-    (item.source.workKind === "article" || item.source.workKind === "recap") &&
+    !item.editorial &&
+    item.source.workKind === "article" &&
     item.entry.hasRecordTitle === true &&
     item.entry.name.trim() !== "" &&
     item.source.article.cid.trim() !== "" &&
@@ -391,7 +392,7 @@ function portfolioFromCollected(
     };
     const group = item.eventId ? eventMap.get(item.eventId) : undefined;
     if (group) group.articles.push(summary);
-    else standalone.push(summary);
+    else if (!item.editorial) standalone.push(summary);
   }
   return { events: [...eventMap.values()], articles: standalone };
 }

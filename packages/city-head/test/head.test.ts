@@ -845,31 +845,29 @@ test("headOf emits both Atom and JSON Feed auto-discovery links and scopes /@han
   expect(profileHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/@lin/feed.xml">`);
   expect(profileHead.tags).toContain(`<link rel="alternate" type="application/feed+json" href="${SITE}/@lin/feed.json">`);
 
-  const articlesDirHead = headOf(
+  const tagHead = headOf(
     card,
-    { ...home, path: "/@lin/articles" },
+    { ...home, path: "/@lin/tag/article" },
     {
       author: "Lin",
-      canonicalPath: "/@lin/articles",
-      markdownPath: "/@lin/articles.md",
+      canonicalPath: "/@lin/tag/article",
+      markdownPath: "/@lin/tag/article.md",
       feedPath: "/@lin/feed.xml?scope=articles",
-      title: "Articles · Lin",
+      title: "Article - Lin",
       description: "Original articles by Lin.",
       article: false,
     },
   );
-  expect(articlesDirHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/@lin/feed.xml?scope=articles">`);
-  expect(articlesDirHead.tags).toContain(
-    `<link rel="alternate" type="application/feed+json" href="${SITE}/@lin/feed.json?scope=articles">`,
-  );
+  expect(tagHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/@lin/feed.xml?scope=articles">`);
+  expect(tagHead.tags).toContain(`<link rel="alternate" type="application/feed+json" href="${SITE}/@lin/feed.json?scope=articles">`);
 
   const articleHead = headOf(
     card,
-    { ...home, path: "/@lin/articles/walking-home-7a3c812fd0" },
+    { ...home, path: "/@lin/walking-home" },
     {
       author: "Lin",
-      canonicalPath: "/@lin/articles/walking-home-7a3c812fd0",
-      markdownPath: "/@lin/articles/walking-home-7a3c812fd0.md",
+      canonicalPath: "/@lin/walking-home",
+      markdownPath: "/@lin/walking-home.md",
       feedPath: "/@lin/feed.xml?scope=articles",
       title: "Walking Home",
       description: "Evening walk.",

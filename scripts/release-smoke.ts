@@ -161,8 +161,10 @@ async function checkHead(origin: string): Promise<void> {
   const robots = await (await expectStatusWithin(`${origin}/robots.txt`, 200, HEAD_FILES_WAIT_MS)).text();
   if (!robots.startsWith("User-agent: *")) fail(`${origin}/robots.txt: not the host's: ${JSON.stringify(robots.slice(0, 40))}`);
   const sitemap = await (await expectStatusWithin(`${origin}/sitemap.xml`, 200, HEAD_FILES_WAIT_MS)).text();
-  if (!sitemap.includes("<urlset")) fail(`${origin}/sitemap.xml: not the host's: ${JSON.stringify(sitemap.slice(0, 40))}`);
-  if (noindex && sitemap.includes("<url>")) fail(`${origin}/sitemap.xml: lists an address of a site kept out of search engines`);
+  if (!sitemap.includes("<sitemapindex") && !sitemap.includes("<urlset"))
+    fail(`${origin}/sitemap.xml: not the host's: ${JSON.stringify(sitemap.slice(0, 40))}`);
+  if (noindex && (sitemap.includes("<url>") || sitemap.includes("<sitemap>")))
+    fail(`${origin}/sitemap.xml: lists an address of a site kept out of search engines`);
   const iconSaid = icon
     ? `the icon is the city's logo (${icon})`
     : picture

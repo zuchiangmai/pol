@@ -4,7 +4,7 @@ import type { Context } from "cordis";
 import type { SaveCardInput } from "../model.ts";
 import { CardPage } from "./page.tsx";
 import type { CardFace, CardOverlayState } from "./sheets.tsx";
-import { CardOverlay, EventPersonItem, GardenCardBar, HallCardPanel } from "./slots.tsx";
+import { CardOverlay, EventPersonItem, HallCardPanel } from "./slots.tsx";
 import { cardUiStore } from "./store.ts";
 
 export const inject = ["slots", "model.card"];
@@ -68,8 +68,5 @@ export function apply(ctx: Context): void {
   );
   ctx.slots.inject("events.person", () =>
     ctx.slots.register({ name: "events.person", id: "card", order: 0, locale: "card", inject: () => face }, EventPersonItem),
-  );
-  ctx.slots.inject("garden.card", () =>
-    ctx.slots.register({ name: "garden.card", id: "card", order: 0, locale: "card", inject: () => face }, GardenCardBar),
   );
 }
