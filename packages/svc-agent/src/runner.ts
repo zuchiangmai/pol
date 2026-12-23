@@ -83,6 +83,7 @@ import type { EvidenceTurn, WorkHost } from "./city-work.ts";
 import {
   cutReplyAtLimitPrompt,
   joinCutReply,
+  joinStreamingCutReply,
   MAX_SELF_RECOVERIES_PER_RUN,
   MAX_SILENT_TOOL_CONTINUATIONS,
   SILENT_TOOL_CONTINUATION_PROMPT,
@@ -138,6 +139,7 @@ import {
   type PlanStepItem,
   type ReceiptPassScope,
   teamComputerKey,
+  type UpdateJobPatch,
 } from "./store.ts";
 import { availableTools, sharedSkills, toolContext } from "./tool-access.ts";
 import { beginToolLoopBatch, createToolLoopGuardState, recordToolLoopOutcome, type ToolLoopGuardState } from "./tool-loop.ts";
@@ -192,6 +194,16 @@ export function resolveTurnStepCap(requestedMaxSteps: number | undefined, hostMa
   const hostCap = Number.isFinite(hostMaxSteps) && hostMaxSteps > 0 ? Math.trunc(hostMaxSteps) : undefined;
   if (reqCap !== undefined && hostCap !== undefined) return Math.min(reqCap, hostCap);
   return reqCap ?? hostCap;
+}
+
+export function effectiveJobMaxSteps(job: Pick<AgentJobRow, "maxSteps" | "explicitMaxSteps">): number | undefined {
+  return job.explicitMaxSteps ? job.maxSteps : undefined;
+}
+
+function staleMaxStepsScrub(
+  job: Pick<AgentJobRow, "maxSteps" | "explicitMaxSteps">,
+): Pick<UpdateJobPatch, "maxSteps" | "explicitMaxSteps"> {
+  return !job.explicitMaxSteps && job.maxSteps !== undefined ? { maxSteps: null, explicitMaxSteps: false } : {};
 }
 
 function extractRawAssistantText(msg: AssistantMessage): string {
@@ -1841,7 +1853,7 @@ export class AgentRunner {
             if (!jobId) return;
             this.touchJobActivity(jobId);
             const activeScope = this.active.get(jobId);
-            if (activeScope) {
+            if (activeScope && activeScope.cutReplyPrefix === undefined) {
               delete activeScope.streamDraft;
             }
             const usedTokens = Math.max(0, Math.trunc(message.usage.totalTokens || 0));
@@ -1872,6 +1884,7 @@ export class AgentRunner {
               }
               if (toolCalls.length > 0) {
                 delete activeScope.cutReplyPrefix;
+                delete activeScope.streamDraft;
                 delete activeScope.joinedFinalText;
                 delete activeScope.outputCutFailed;
                 activeScope.toolLoop = beginToolLoopBatch(activeScope.toolLoop ?? createToolLoopGuardState(), toolCalls);
@@ -2460,7 +2473,7 @@ export class AgentRunner {
         }
       }
       if (job) {
-        const maxStepsForTurn = resolveTurnStepCap(job.maxSteps, readLive(this.limits.maxSteps));
+        const maxStepsForTurn = resolveTurnStepCap(effectiveJobMaxSteps(job), readLive(this.limits.maxSteps));
         const turnStepsUsed = Math.max(0, job.stepsUsed - job.turnStartSteps);
         if (maxStepsForTurn !== undefined && maxStepsForTurn > 0 && turnStepsUsed >= maxStepsForTurn) {
           throw new AgentInterruption("turn_steps", "step limit reached");
@@ -2646,13 +2659,15 @@ export class AgentRunner {
                 timing?.mark("draft");
               }
               if (visible && activeTurn) {
-                activeTurn.streamDraft = draft;
+                activeTurn.streamDraft =
+                  activeTurn.cutReplyPrefix !== undefined ? joinStreamingCutReply(activeTurn.cutReplyPrefix, draft) : draft;
                 this.store.notifyChange(jobId);
               }
             }
             req.onDelta?.(delta);
           },
         };
+        let failed = false;
         try {
           if (this.assignments.requiresVerification(job)) await this.assignments.verify(job);
           req.signal?.throwIfAborted();
@@ -2667,11 +2682,18 @@ export class AgentRunner {
           activeTurn?.touchActivity();
           return brief && evidence ? brief.receive(evidence, rawAnswer) : rawAnswer;
         } catch (error) {
+          failed = true;
           if (liveDraft && visible && !req.signal?.aborted && !serviceInterruption(error))
             throw new AgentInterruption("incomplete", "The reply was interrupted. Retry to start a new draft.");
           throw error;
         } finally {
-          if (activeTurn) delete activeTurn.streamDraft;
+          if (activeTurn) {
+            if (activeTurn.cutReplyPrefix !== undefined) {
+              if (failed || !visible) activeTurn.streamDraft = activeTurn.cutReplyPrefix;
+            } else {
+              delete activeTurn.streamDraft;
+            }
+          }
         }
       };
       const answer = await invoke(req.think, firstBilling);
@@ -3975,6 +3997,7 @@ export class AgentRunner {
         };
         if (calls.length > 0) {
           delete activeTurn.cutReplyPrefix;
+          delete activeTurn.streamDraft;
           delete activeTurn.joinedFinalText;
           delete activeTurn.outputCutFailed;
           if (rawText.length > 0 && current.replyMode !== "messages") {
@@ -4045,7 +4068,7 @@ export class AgentRunner {
       instructions,
       model: this.resolveConversationModel(parseSlot(job.slot)),
       tools,
-      maxTurns: resolveTurnStepCap(job.maxSteps, readLive(this.limits.maxSteps)) ?? null,
+      maxTurns: resolveTurnStepCap(effectiveJobMaxSteps(job), readLive(this.limits.maxSteps)) ?? null,
       thinkingLevel: job.think ? "high" : "minimal",
     };
   }
@@ -4525,9 +4548,10 @@ export class AgentRunner {
     const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
     const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
     const maxStepsLimit = readLive(this.limits.maxSteps);
+    const hasExplicitMaxSteps = input.maxSteps !== undefined && input.maxSteps > 0;
     const requestedSteps =
       input.maxSteps !== undefined ? (input.maxSteps > 0 ? Math.trunc(input.maxSteps) : 0) : resolvedProfile?.budget.maxSteps;
-    const maxSteps = resolveTurnStepCap(requestedSteps, maxStepsLimit);
+    const maxSteps = hasExplicitMaxSteps ? resolveTurnStepCap(requestedSteps, maxStepsLimit) : undefined;
 
     const explicitSoul = input.soul !== undefined ? input.soul.trim() || undefined : undefined;
     const effectiveSoul = input.soul !== undefined ? explicitSoul : botHead?.soul;
@@ -4616,6 +4640,8 @@ export class AgentRunner {
           : {};
       const nextUses = isBusy ? homeJob.uses : (effectiveUses ?? homeJob.uses);
       const nextSoul = input.soul !== undefined ? explicitSoul : (homeJob.soul ?? botHead.soul);
+      const homeMaxStepsPatch: Pick<UpdateJobPatch, "maxSteps" | "explicitMaxSteps"> =
+        input.maxSteps !== undefined ? { maxSteps: maxSteps ?? null, explicitMaxSteps: hasExplicitMaxSteps } : staleMaxStepsScrub(homeJob);
 
       if (isBusy) {
         if (!directOwnerTurn || bgTrigger) this.suppressPersonalChoices(homeJob.id);
@@ -4631,6 +4657,7 @@ export class AgentRunner {
         }
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
+          ...homeMaxStepsPatch,
           ...(deviceChat && plugins && effectiveUses
             ? {
                 role,
@@ -4653,7 +4680,10 @@ export class AgentRunner {
           { ...message, uiLang: cleanUiLang },
           preparedAtts,
           now,
-          input.soul !== undefined || input.plugins !== undefined || input.pluginSchemas !== undefined,
+          input.soul !== undefined ||
+            input.plugins !== undefined ||
+            input.pluginSchemas !== undefined ||
+            homeMaxStepsPatch.maxSteps !== undefined,
           bot,
           !directOwnerTurn || Boolean(bgTrigger),
           reqId,
@@ -4691,7 +4721,7 @@ export class AgentRunner {
         ...(cleanUiLang !== undefined ? { uiLang: cleanUiLang } : {}),
         ...(input.slot !== undefined || resolvedProfile ? { slot } : {}),
         ...(input.think !== undefined || resolvedProfile ? { think } : {}),
-        ...(input.maxSteps !== undefined || resolvedProfile ? { maxSteps: maxSteps ?? null } : {}),
+        ...homeMaxStepsPatch,
         role: nextRole,
         ...(profileId ? { profile: profileId } : {}),
         ...(nextUses !== undefined ? { uses: nextUses } : {}),
@@ -4781,7 +4811,7 @@ export class AgentRunner {
       ask,
       slot,
       think,
-      ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(hasExplicitMaxSteps && maxSteps !== undefined ? { maxSteps, explicitMaxSteps: true } : {}),
       ...(branchedPlan ? { plan: branchedPlan } : {}),
       ...(branchedDeliverables ? { deliverables: branchedDeliverables } : {}),
       now: createdAt,
@@ -5041,12 +5071,17 @@ export class AgentRunner {
 
     const explicitSoul = opts?.soul !== undefined ? opts.soul.trim() || undefined : undefined;
     const cleanSchemas = opts?.pluginSchemas !== undefined ? opts.pluginSchemas.trim() || undefined : undefined;
-    const sayMaxStepsPatch =
+    const resolvedSayMaxSteps =
+      opts?.maxSteps !== undefined
+        ? resolveTurnStepCap(opts.maxSteps > 0 ? Math.trunc(opts.maxSteps) : 0, readLive(this.limits.maxSteps))
+        : undefined;
+    const sayMaxStepsPatch: Pick<UpdateJobPatch, "maxSteps" | "explicitMaxSteps"> =
       opts?.maxSteps !== undefined
         ? {
-            maxSteps: resolveTurnStepCap(opts.maxSteps > 0 ? Math.trunc(opts.maxSteps) : 0, readLive(this.limits.maxSteps)) ?? null,
+            maxSteps: resolvedSayMaxSteps ?? null,
+            explicitMaxSteps: opts.maxSteps > 0 && resolvedSayMaxSteps !== undefined,
           }
-        : {};
+        : staleMaxStepsScrub(job);
     if (job.bot && !job.holder && !job.cap && !bound && !taskProject(job.clientId).projectId) {
       const botHead = this.store.getBotHead(this.city, job.owner, job.bot);
       this.store.upsertBotHead({
@@ -5088,7 +5123,7 @@ export class AgentRunner {
         { ...parsedInput, uiLang: cleanUiLang },
         preparedAtts,
         now,
-        access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined || opts?.maxSteps !== undefined,
+        access !== undefined || opts?.soul !== undefined || opts?.pluginSchemas !== undefined || sayMaxStepsPatch.maxSteps !== undefined,
         undefined,
         Boolean(opts?.delegated),
         reqId,
@@ -5414,6 +5449,7 @@ export class AgentRunner {
     source.hadSteer = true;
     delete turn.toolLoop;
     delete turn.cutReplyPrefix;
+    delete turn.streamDraft;
     delete turn.joinedFinalText;
     delete turn.outputCutFailed;
     const ctx = withAbortSignal(controller.signal, BACKGROUND_CONTEXT);
@@ -5786,6 +5822,7 @@ export class AgentRunner {
     );
     this.store.updateJob(job.id, {
       ...access,
+      ...staleMaxStepsScrub(job),
       state: "queued",
       stopReason: null,
       pending: null,
@@ -6153,6 +6190,7 @@ export class AgentRunner {
       this.store.selectWorkspace(job.id, seq);
       if (restoreComp.isTeam) this.store.setPendingBotRestore(job.id, seq, restoreComp.botId ?? null, now);
       this.store.updateJob(job.id, {
+        ...staleMaxStepsScrub(job),
         ...(followUpAsk
           ? { ...startTurn(asker), ...access, ask: followUpAsk }
           : {
@@ -6832,7 +6870,7 @@ export class AgentRunner {
         ) {
           break;
         }
-        const maxStepsForTurn = resolveTurnStepCap(liveJob.maxSteps, readLive(this.limits.maxSteps));
+        const maxStepsForTurn = resolveTurnStepCap(effectiveJobMaxSteps(liveJob), readLive(this.limits.maxSteps));
         const turnStepsUsed = Math.max(0, liveJob.stepsUsed - liveJob.turnStartSteps);
         const stepsExhausted = maxStepsForTurn !== undefined && maxStepsForTurn > 0 && turnStepsUsed >= maxStepsForTurn;
         const jobTokenCap = readLive(this.limits.maxTokensPerJob);
@@ -6851,8 +6889,12 @@ export class AgentRunner {
             activeTurn.cutReplyPrefix !== undefined ? joinCutReply(activeTurn.cutReplyPrefix, chunkRaw, true) : chunkRaw;
           if (stepsExhausted || tokensExhausted || lengthRecoveries >= MAX_SELF_RECOVERIES_PER_RUN) {
             activeTurn.outputCutFailed = true;
+            delete activeTurn.cutReplyPrefix;
+            delete activeTurn.streamDraft;
             break;
           }
+          activeTurn.streamDraft = activeTurn.cutReplyPrefix;
+          this.store.notifyChange(job.id);
           lengthRecoveries += 1;
           await admitInternalContinuation(cutReplyAtLimitPrompt(activeTurn.cutReplyPrefix), `${scopeTag}:cut-${lengthRecoveries}`);
           current = await receipt();
@@ -6867,6 +6909,7 @@ export class AgentRunner {
             joined.slice(prevPrefix.trimEnd().length).trim().length > 0 || (!prevPrefix.trim() && joined.trim().length > 0);
           if (!addedNewText) {
             if (!stepsExhausted && !tokensExhausted && lengthRecoveries < MAX_SELF_RECOVERIES_PER_RUN) {
+              activeTurn.streamDraft = prevPrefix;
               lengthRecoveries += 1;
               await admitInternalContinuation(cutReplyAtLimitPrompt(prevPrefix), `${scopeTag}:cut-${lengthRecoveries}`);
               current = await receipt();
@@ -6874,10 +6917,12 @@ export class AgentRunner {
             }
             activeTurn.outputCutFailed = true;
             delete activeTurn.cutReplyPrefix;
+            delete activeTurn.streamDraft;
             break;
           }
           activeTurn.joinedFinalText = joined.trim();
           delete activeTurn.cutReplyPrefix;
+          delete activeTurn.streamDraft;
         }
 
         const effectiveText = activeTurn.joinedFinalText ?? extractAssistantText(lastMsg);

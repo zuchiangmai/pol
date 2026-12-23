@@ -6,8 +6,8 @@ import { AI_CAPABILITY_PROFILES, asObject, KeyState, memoryQuota } from "@pol/sv
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import { joinCutReply } from "../src/continuation.ts";
-import { type AgentChatAnswer, type AgentChatRequest, resolveTurnStepCap } from "../src/runner.ts";
+import { joinCutReply, joinStreamingCutReply } from "../src/continuation.ts";
+import { type AgentChatAnswer, type AgentChatRequest, effectiveJobMaxSteps, resolveTurnStepCap } from "../src/runner.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { type AgentTool, createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -25,14 +25,15 @@ afterEach(async () => {
 async function makeTestHarness(
   chatFn: (req: AgentChatRequest, callIndex: number) => Partial<AgentChatAnswer> | Promise<Partial<AgentChatAnswer>>,
   opts: {
+    readonly root?: string;
     readonly config?: ReturnType<typeof Config>;
     readonly extraTools?: readonly AgentTool[];
     readonly now?: () => number;
     readonly useSandbox?: boolean;
   } = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), "pol-run-to-completion-"));
-  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const root = opts.root ?? mkdtempSync(join(tmpdir(), "pol-run-to-completion-"));
+  if (!opts.root) cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const storage = new Storage(root);
   const store = await AgentStore.open(agentDbPath(root));
   const vm = opts.useSandbox ? createPiVm(join(root, "vm")) : undefined;
@@ -81,13 +82,18 @@ async function makeTestHarness(
   });
   if (vm) vm.attach(gate);
   await store.persist();
-  cleanups.push(async () => {
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
     runner.dispose();
     await sandbox?.dispose?.();
+    await store.persist();
     await store.close();
     storage.close();
-  });
-  return { provider, runner, store, requests, sandbox };
+  };
+  cleanups.push(close);
+  return { root, provider, runner, store, requests, sandbox, close };
 }
 
 describe("agent run-to-completion runtime", () => {
@@ -111,6 +117,44 @@ describe("agent run-to-completion runtime", () => {
     expect(joinCutReply("Hello world, Zuzalu beg", "Zuzalu began in 2023.", true)).toBe("Hello world, Zuzalu began in 2023.");
     expect(joinCutReply("Hello world, Zuzalu beg", "...Zuzalu began in 2023.", true)).toBe("Hello world, Zuzalu began in 2023.");
     expect(joinCutReply("Hello world, ", "Zuzalu began in 2023.", true)).toBe("Hello world, Zuzalu began in 2023.");
+
+    expect(effectiveJobMaxSteps({ maxSteps: 36 })).toBeUndefined();
+    expect(effectiveJobMaxSteps({ maxSteps: 36, explicitMaxSteps: false })).toBeUndefined();
+    expect(effectiveJobMaxSteps({ maxSteps: 1, explicitMaxSteps: true })).toBe(1);
+  });
+
+  test("joinStreamingCutReply grows monotonically across overlap and continuation markers without dropping Part 1 or duplicating overlap", () => {
+    const cut = "Zuzalu began in 2023 as an experimental pop-up city focused on ";
+    const drafts = [
+      "",
+      "pop",
+      "pop-up city ",
+      "pop-up city focused on",
+      "pop-up city focused on ",
+      "pop-up city focused on longevity",
+      "pop-up city focused on longevity, cryptography, and public goods.",
+    ];
+    const frames = drafts.map((d) => joinStreamingCutReply(cut, d));
+    expect(frames[0]).toBe(cut);
+    expect(frames[1]).toBe(cut);
+    expect(frames[2]).toBe(cut);
+    expect(frames[3]).toBe(cut);
+    expect(frames[4]).toBe(cut);
+    expect(frames[5]).toBe("Zuzalu began in 2023 as an experimental pop-up city focused on longevity");
+    expect(frames[6]).toBe("Zuzalu began in 2023 as an experimental pop-up city focused on longevity, cryptography, and public goods.");
+    for (let i = 1; i < frames.length; i += 1) {
+      expect(frames[i]?.startsWith(frames[i - 1] ?? "")).toBe(true);
+    }
+
+    const cut2 = "Zuzalu began in 2023 as an experimental pop-up city focused on longevity, cryptography, and public goods ";
+    const markerDrafts = [".", "..", "...", "... ", "...and public", "...and public goods governance."];
+    const markerFrames = markerDrafts.map((d) => joinStreamingCutReply(cut2, d));
+    for (let i = 0; i < 5; i += 1) {
+      expect(markerFrames[i]).toBe(cut2);
+    }
+    expect(markerFrames[5]).toBe(
+      "Zuzalu began in 2023 as an experimental pop-up city focused on longevity, cryptography, and public goods governance.",
+    );
   });
 
   test("executes 45 tool steps to state done in one single turn by default without turn_steps interruption", async () => {
@@ -440,5 +484,279 @@ describe("agent run-to-completion runtime", () => {
     expect(job?.state).toBe("done");
     const progressCheckpoints = (job?.checkpoints ?? []).filter((c) => c.label === "Progress saved");
     expect(progressCheckpoints.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("preserves Part 1 prefix monotonically across every live draft frame during Part 2 of stopReason length continuation", async () => {
+    const part1 = "Zuzalu began in 2023 as an experimental pop-up city focused on ";
+    const part2Tokens = ["pop", "-up city ", "focused on", " longevity", ", cryptography, and public goods."];
+    const part2DraftFrames: string[] = [];
+    const watchedPart2DraftFrames: string[] = [];
+    let activeJobId = "";
+    let inPart2 = false;
+
+    const h = await makeTestHarness(async (req, callIndex) => {
+      if (callIndex === 1) {
+        req.onDelta?.("Zuzalu began in 2023 as an experimental ");
+        req.onDelta?.("pop-up city focused on ");
+        return { text: part1, cut: true };
+      }
+      inPart2 = true;
+      const beforeDelta = h.runner.getLiveDraft(activeJobId);
+      if (beforeDelta !== undefined) part2DraftFrames.push(beforeDelta);
+      for (const token of part2Tokens) {
+        req.onDelta?.(token);
+        const currentDraft = h.runner.getLiveDraft(activeJobId);
+        expect(currentDraft).toBeDefined();
+        if (currentDraft !== undefined) part2DraftFrames.push(currentDraft);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return { text: part2Tokens.join(""), cut: false };
+    });
+
+    const started = await h.provider.call("start", { ask: "Stream Zuzalu history across output cut" }, { asker: OWNER, to: CITY });
+    activeJobId = String(started.job);
+
+    const watchAbort = new AbortController();
+    const watcher = (async () => {
+      if (!h.provider.watch) throw new Error("provider.watch unavailable");
+      const stream = h.provider.watch("get", { job: activeJobId }, { asker: OWNER, to: CITY }, watchAbort.signal);
+      for await (const frame of stream) {
+        if (inPart2 && frame.state === "running" && typeof frame.draftText === "string") {
+          watchedPart2DraftFrames.push(frame.draftText);
+        }
+      }
+    })();
+
+    await h.runner.drain();
+    watchAbort.abort();
+    await watcher.catch(() => undefined);
+
+    expect(part2DraftFrames.length).toBeGreaterThanOrEqual(part2Tokens.length);
+    for (let i = 0; i < part2DraftFrames.length; i += 1) {
+      expect(part2DraftFrames[i]?.startsWith(part1)).toBe(true);
+      expect(part2DraftFrames[i]).not.toContain("pop-up city focused on pop");
+      if (i > 0) {
+        expect(part2DraftFrames[i]?.startsWith(part2DraftFrames[i - 1] ?? "")).toBe(true);
+      }
+    }
+    expect(watchedPart2DraftFrames.length).toBeGreaterThan(0);
+    for (const frameText of watchedPart2DraftFrames) {
+      expect(frameText.startsWith(part1)).toBe(true);
+      expect(frameText).not.toContain("pop-up city focused on pop");
+    }
+
+    const snap = await h.provider.call("get", { job: activeJobId }, { asker: OWNER, to: CITY });
+    expect(snap.state).toBe("done");
+    expect(snap.text).toBe("Zuzalu began in 2023 as an experimental pop-up city focused on longevity, cryptography, and public goods.");
+    expect(h.runner.getLiveDraft(activeJobId)).toBeUndefined();
+  });
+
+  test("scrubs legacy pre-upgrade SQLite maxSteps (36/24) across say, /resume, and homeJob reuse to run 45 steps to done", async () => {
+    const makeStepTool = (counter: { count: number }): AgentTool => ({
+      name: "legacy_probe",
+      description: "Execute one incremental step",
+      parameters: { type: "object", properties: { step: { type: "number" } } },
+      async execute(args) {
+        counter.count += 1;
+        return { step: args.step, count: counter.count };
+      },
+    });
+
+    const sayCounter = { count: 0 };
+    const h1 = await makeTestHarness(() => ({ text: "Initial reply." }), { extraTools: [makeStepTool(sayCounter)] });
+    const startedSay = await h1.provider.call(
+      "start",
+      { bot: "helper", continueBot: true, profile: "assistant", ask: "Start conversation" },
+      { asker: OWNER, to: CITY },
+    );
+    const sayJobId = String(startedSay.job);
+    await h1.runner.drain();
+    h1.store.updateJob(sayJobId, { maxSteps: 36, explicitMaxSteps: false, updatedAt: Date.now() });
+    await h1.close();
+
+    const h2 = await makeTestHarness(
+      (_req, callIndex) => {
+        if (callIndex <= 45) {
+          return {
+            text: "",
+            calls: [
+              {
+                id: `say_step_${callIndex}`,
+                type: "function",
+                function: { name: "pol_legacy_probe", arguments: JSON.stringify({ step: callIndex }) },
+              },
+            ],
+          };
+        }
+        return { text: "Completed 45 steps after say." };
+      },
+      { root: h1.root, extraTools: [makeStepTool(sayCounter)] },
+    );
+    expect(h2.store.getJob(sayJobId)?.maxSteps).toBe(36);
+    expect(h2.store.getJob(sayJobId)?.explicitMaxSteps).toBeUndefined();
+    await h2.provider.call("say", { job: sayJobId, text: "继续" }, { asker: OWNER, to: CITY });
+    await h2.runner.drain();
+    const saySnap = await h2.provider.call("get", { job: sayJobId }, { asker: OWNER, to: CITY });
+    expect(saySnap.state).toBe("done");
+    expect(sayCounter.count).toBe(45);
+    expect(h2.store.getJob(sayJobId)?.stepsUsed).toBeGreaterThanOrEqual(45);
+    expect(h2.store.getJob(sayJobId)?.maxSteps).toBeUndefined();
+    await h2.close();
+
+    const resumeCounter = { count: 0 };
+    const r1 = await makeTestHarness(
+      (_req, callIndex) => ({
+        text: "",
+        calls: [
+          {
+            id: `pre_resume_${callIndex}`,
+            type: "function",
+            function: { name: "pol_legacy_probe", arguments: JSON.stringify({ step: callIndex }) },
+          },
+        ],
+      }),
+      { extraTools: [makeStepTool(resumeCounter)] },
+    );
+    const startedResume = await r1.provider.call("start", { ask: "Stop early then resume", maxSteps: 1 }, { asker: OWNER, to: CITY });
+    const resumeJobId = String(startedResume.job);
+    await r1.runner.drain();
+    const stoppedEvent = r1.store.eventsAfter(resumeJobId, 0).findLast((ev) => ev.kind === "stopped");
+    expect(stoppedEvent).toBeDefined();
+    r1.store.updateJob(resumeJobId, { maxSteps: 36, explicitMaxSteps: false, updatedAt: Date.now() });
+    await r1.close();
+
+    resumeCounter.count = 0;
+    const r2 = await makeTestHarness(
+      (_req, callIndex) => {
+        if (callIndex <= 45) {
+          return {
+            text: "",
+            calls: [
+              {
+                id: `resume_step_${callIndex}`,
+                type: "function",
+                function: { name: "pol_legacy_probe", arguments: JSON.stringify({ step: callIndex }) },
+              },
+            ],
+          };
+        }
+        return { text: "Completed 45 steps after /resume." };
+      },
+      { root: r1.root, extraTools: [makeStepTool(resumeCounter)] },
+    );
+    expect(r2.store.getJob(resumeJobId)?.maxSteps).toBe(36);
+    expect(r2.store.getJob(resumeJobId)?.explicitMaxSteps).toBeUndefined();
+    await r2.provider.call("say", { job: resumeJobId, text: `/resume ${stoppedEvent?.seq ?? 1}` }, { asker: OWNER, to: CITY });
+    await r2.runner.drain();
+    const resumeSnap = await r2.provider.call("get", { job: resumeJobId }, { asker: OWNER, to: CITY });
+    expect(resumeSnap.state).toBe("done");
+    expect(resumeCounter.count).toBe(45);
+    expect(r2.store.getJob(resumeJobId)?.stepsUsed).toBeGreaterThanOrEqual(45);
+    expect(r2.store.getJob(resumeJobId)?.maxSteps).toBeUndefined();
+    await r2.close();
+
+    const homeCounter = { count: 0 };
+    const b1 = await makeTestHarness(() => ({ text: "Home ready." }), { extraTools: [makeStepTool(homeCounter)] });
+    const startedHome = await b1.provider.call(
+      "start",
+      { bot: "writer", continueBot: true, profile: "writing", ask: "Create home job" },
+      { asker: OWNER, to: CITY },
+    );
+    const homeJobId = String(startedHome.job);
+    await b1.runner.drain();
+    b1.store.updateJob(homeJobId, { maxSteps: 24, explicitMaxSteps: false, updatedAt: Date.now() });
+    await b1.close();
+
+    const b2 = await makeTestHarness(
+      (_req, callIndex) => {
+        if (callIndex <= 45) {
+          return {
+            text: "",
+            calls: [
+              {
+                id: `home_step_${callIndex}`,
+                type: "function",
+                function: { name: "pol_legacy_probe", arguments: JSON.stringify({ step: callIndex }) },
+              },
+            ],
+          };
+        }
+        return { text: "Completed 45 steps on reused homeJob without profile." };
+      },
+      { root: b1.root, extraTools: [makeStepTool(homeCounter)] },
+    );
+    expect(b2.store.getJob(homeJobId)?.maxSteps).toBe(24);
+    const reusedHome = await b2.provider.call(
+      "start",
+      { bot: "writer", continueBot: true, ask: "Reuse homeJob without profile" },
+      { asker: OWNER, to: CITY },
+    );
+    expect(String(reusedHome.job)).toBe(homeJobId);
+    await b2.runner.drain();
+    const homeSnap = await b2.provider.call("get", { job: homeJobId }, { asker: OWNER, to: CITY });
+    expect(homeSnap.state).toBe("done");
+    expect(homeCounter.count).toBe(45);
+    expect(b2.store.getJob(homeJobId)?.stepsUsed).toBeGreaterThanOrEqual(45);
+    expect(b2.store.getJob(homeJobId)?.maxSteps).toBeUndefined();
+    await b2.close();
+  });
+
+  test("persists explicit caller maxSteps across AgentStore close/reopen and enforces it on say", async () => {
+    const stepTool: AgentTool = {
+      name: "explicit_cap_probe",
+      description: "Run one tool call",
+      parameters: { type: "object", properties: { n: { type: "number" } } },
+      async execute(args) {
+        return { n: args.n };
+      },
+    };
+
+    const h1 = await makeTestHarness(
+      (_req, callIndex) => ({
+        text: "",
+        calls: [
+          {
+            id: `exp_1_${callIndex}`,
+            type: "function",
+            function: { name: "pol_explicit_cap_probe", arguments: JSON.stringify({ n: callIndex }) },
+          },
+        ],
+      }),
+      { extraTools: [stepTool] },
+    );
+    const started = await h1.provider.call("start", { ask: "Begin", maxSteps: 1 }, { asker: OWNER, to: CITY });
+    const jobId = String(started.job);
+    await h1.runner.drain();
+    expect(h1.store.getJob(jobId)?.state).toBe("stopped");
+    expect(h1.store.getJob(jobId)?.maxSteps).toBe(1);
+    expect(h1.store.getJob(jobId)?.explicitMaxSteps).toBe(true);
+    await h1.close();
+
+    const h2 = await makeTestHarness(
+      (_req, callIndex) => ({
+        text: "",
+        calls: [
+          {
+            id: `exp_2_${callIndex}`,
+            type: "function",
+            function: { name: "pol_explicit_cap_probe", arguments: JSON.stringify({ n: callIndex }) },
+          },
+        ],
+      }),
+      { root: h1.root, extraTools: [stepTool] },
+    );
+    expect(h2.store.getJob(jobId)?.maxSteps).toBe(1);
+    expect(h2.store.getJob(jobId)?.explicitMaxSteps).toBe(true);
+
+    await h2.provider.call("say", { job: jobId, text: "Follow up while still capped at 1" }, { asker: OWNER, to: CITY });
+    await h2.runner.drain();
+
+    const snap = await h2.provider.call("get", { job: jobId }, { asker: OWNER, to: CITY });
+    expect(snap.state).toBe("stopped");
+    expect(snap.steps).toBe(2);
+    expect(snap.stopReason).toMatch(/step limit/i);
+    expect(h2.store.getJob(jobId)?.maxSteps).toBe(1);
+    expect(h2.store.getJob(jobId)?.explicitMaxSteps).toBe(true);
+    await h2.close();
   });
 });

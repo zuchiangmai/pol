@@ -142,6 +142,7 @@ export interface AgentJobRow {
   readonly slot: string;
   readonly think: boolean;
   readonly maxSteps?: number;
+  readonly explicitMaxSteps?: boolean;
   readonly model?: string;
   readonly stepsUsed: number;
   readonly tokensUsed: number;
@@ -251,6 +252,7 @@ export interface CreateJobInput {
   readonly slot: string;
   readonly think: boolean;
   readonly maxSteps?: number;
+  readonly explicitMaxSteps?: boolean;
   readonly plan?: readonly PlanStepItem[];
   readonly deliverables?: readonly DeliverableItem[];
   readonly conversationId?: number;
@@ -288,6 +290,7 @@ export interface UpdateJobPatch {
   readonly slot?: string;
   readonly think?: boolean;
   readonly maxSteps?: number | null;
+  readonly explicitMaxSteps?: boolean;
   readonly text?: string | TextRef | null;
   readonly stopReason?: string | null;
   readonly error?: string | null;
@@ -1523,10 +1526,14 @@ export class AgentStore {
       const ownerDid = input.owner?.trim() || input.asker;
       const payerDid = input.payer?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
-      const { digest: _, requestId, now, ...fields } = input;
+      const { digest: _, requestId, now, maxSteps: rawMaxSteps, explicitMaxSteps: rawExplicitMaxSteps, ...fields } = input;
+      const validMaxSteps = typeof rawMaxSteps === "number" && rawMaxSteps > 0 ? Math.trunc(rawMaxSteps) : undefined;
+      const isExplicitMaxSteps = validMaxSteps !== undefined ? (rawExplicitMaxSteps ?? true) : false;
       const job: AgentJobRow = structuredClone({
         ...fields,
         ...jobFields(fields),
+        ...(validMaxSteps !== undefined ? { maxSteps: validMaxSteps } : {}),
+        ...(isExplicitMaxSteps ? { explicitMaxSteps: true } : {}),
         id,
         taskId,
         owner: ownerDid,
@@ -2174,6 +2181,15 @@ export class AgentStore {
       const state = this.controls.edit(id);
       const { approvalInput, beginTurn, ...fields } = patch;
       const values = jobFields(fields);
+      if (patch.maxSteps === null || (typeof patch.maxSteps === "number" && patch.maxSteps <= 0)) {
+        values.maxSteps = null;
+        values.explicitMaxSteps = null;
+      } else if (typeof patch.maxSteps === "number" && patch.maxSteps > 0) {
+        values.maxSteps = Math.trunc(patch.maxSteps);
+        values.explicitMaxSteps = (patch.explicitMaxSteps ?? true) ? true : null;
+      } else if (patch.explicitMaxSteps === false) {
+        values.explicitMaxSteps = null;
+      }
       if (beginTurn) {
         values.turnStartSteps = previous.stepsUsed;
         values.turnStartTokens = previous.tokensUsed;

@@ -61,3 +61,19 @@ export function joinCutReply(cut: string, continuation: string, requested = true
   const base = repeat > 0 ? cut.trimEnd() : cut;
   return base + continuation.slice(repeat);
 }
+
+export function joinStreamingCutReply(cut: string, draft: string): string {
+  if (!cut) return draft;
+  if (!draft) return cut;
+  if (draft === "." || draft === "..") return cut;
+  const clean = draft.replace(CONTINUATION_MARKER, "");
+  if (!clean) return cut;
+  const target = cut.trimEnd();
+  if (clean.length <= MAX_CONTINUATION_OVERLAP) {
+    const maxLen = Math.min(target.length, MAX_CONTINUATION_OVERLAP);
+    for (let len = maxLen; len >= clean.length; len -= 1) {
+      if (target.slice(-len).startsWith(clean)) return cut;
+    }
+  }
+  return joinCutReply(cut, draft, true);
+}
