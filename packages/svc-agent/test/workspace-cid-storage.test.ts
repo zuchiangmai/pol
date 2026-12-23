@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -45,7 +46,7 @@ afterEach(async () => {
 });
 
 function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -65,7 +66,7 @@ function createTier1Sandbox(
     readonly missingDaemon?: boolean;
     readonly onWriteFile?: (path: string, bytes: number) => void;
     readonly onExec?: (argv: readonly string[]) => void;
-    readonly overrideReadBinary?: (path: string, raw: Uint8Array) => Uint8Array | undefined;
+    readonly forgeExport?: () => Uint8Array | undefined;
     readonly partsOut?: string[];
   },
 ) {
@@ -123,24 +124,40 @@ function createTier1Sandbox(
               .replaceAll("/tmp/.pol-run-", `${vm.tmp}/.pol-run-`)
               .replaceAll("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${vm.tmp}`);
           };
-          if (op === "writeFile" && typeof json.path === "string") {
+          const unmapValue = (val: unknown): unknown => {
+            if (!vm) return val;
+            if (typeof val === "string") return val.replaceAll(vm.workspace, "/workspace");
+            if (Array.isArray(val)) return val.map(unmapValue);
+            if (val && typeof val === "object") {
+              const out: Record<string, unknown> = {};
+              for (const [k, v] of Object.entries(val)) out[k] = unmapValue(v);
+              return out;
+            }
+            return val;
+          };
+          if (op === "write" && typeof json.path === "string") {
             const payload = reqOpts?.payload;
             opts?.onWriteFile?.(json.path, payload instanceof Uint8Array ? payload.byteLength : 0);
           }
           const mappedJson: Record<string, unknown> = { ...json };
-          if ("path" in mappedJson) mappedJson.path = remap(mappedJson.path);
-          if ("command" in mappedJson) mappedJson.command = remap(mappedJson.command);
+          for (const field of ["path", "from", "to", "oldPath", "newPath", "command"]) {
+            if (field in mappedJson) mappedJson[field] = remap(mappedJson[field]);
+          }
           if (Array.isArray(mappedJson.argv)) {
             opts?.onExec?.(mappedJson.argv.map(String));
             mappedJson.argv = mappedJson.argv.map(remap);
           }
           if ("cwd" in mappedJson && mappedJson.cwd !== "/") mappedJson.cwd = remap(mappedJson.cwd);
           const reply = await inner.request(op, mappedJson, reqOpts);
-          if (op === "readFile" && typeof json.path === "string" && opts?.overrideReadBinary && reply.payload) {
-            const replaced = opts.overrideReadBinary(json.path, reply.payload);
-            if (replaced) return { ...reply, payload: replaced };
+          if (op === "exec" && vm && opts?.forgeExport && Array.isArray(json.argv)) {
+            const cmd = json.argv.map(String).join(" ");
+            const match = /> '(\/tmp\/pol-export-[^']+\.tar\.zst)'/.exec(cmd);
+            const forged = match?.[1] ? opts.forgeExport() : undefined;
+            if (match?.[1] && forged) {
+              writeFileSync(join(vm.tmp, match[1].slice("/tmp/".length)), forged);
+            }
           }
-          return reply;
+          return { ...reply, json: unmapValue(reply.json) as Record<string, unknown> };
         },
         kill: inner.kill.bind(inner),
         close: inner.close.bind(inner),
@@ -278,6 +295,17 @@ test("Tier 1 SSH importWorkspace hydrates CID blobs incrementally, skips matchin
   expect(Buffer.compare(readFileSync(join(vm1.workspace, "work", "b.bin")), blobB)).toBe(0);
   expect(existsSync(join(vm1.workspace, "work", "stale.txt"))).toBe(false);
 
+  mkdirSync(join(vm1.workspace, "bots", "editor", "work"), { recursive: true });
+  writeFileSync(join(vm1.workspace, "bots", "editor", "work", "a.bin"), blobA, { mode: 0o600 });
+  readBlob.mockClear();
+  writtenPaths.length = 0;
+  await sandbox.importWorkspace?.("t1-cid-1", light, 15_000, undefined, false, undefined, "bots/editor", true, 15_000, cidTransfer);
+  expect(materializeForDisk).not.toHaveBeenCalled();
+  expect(readBlob).toHaveBeenCalledTimes(1);
+  expect(readBlob.mock.calls[0]?.[0]?.path).toBe("work/b.bin");
+  expect(Buffer.compare(readFileSync(join(vm1.workspace, "bots", "editor", "work", "a.bin")), blobA)).toBe(0);
+  expect(Buffer.compare(readFileSync(join(vm1.workspace, "bots", "editor", "work", "b.bin")), blobB)).toBe(0);
+
   const fallbackParts: string[] = [];
   const brokenVmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
   const brokenSandbox = createTier1Sandbox(join(root, "vms-broken"), brokenVmDirs, {
@@ -288,18 +316,10 @@ test("Tier 1 SSH importWorkspace hydrates CID blobs incrementally, skips matchin
 
   const diskArchive = tarZstOfDir(src);
   const fallbackMaterialize = vi.fn(async () => diskArchive);
-  await brokenSandbox.importWorkspace?.(
-    "t1-cid-fallback",
-    light,
-    15_000,
-    undefined,
-    false,
-    undefined,
-    undefined,
-    false,
-    15_000,
-    { readBlob, materializeForDisk: fallbackMaterialize },
-  );
+  await brokenSandbox.importWorkspace?.("t1-cid-fallback", light, 15_000, undefined, false, undefined, undefined, false, 15_000, {
+    readBlob,
+    materializeForDisk: fallbackMaterialize,
+  });
   expect(fallbackMaterialize).toHaveBeenCalledTimes(1);
   expect(fallbackParts.length).toBeGreaterThan(0);
 }, 30_000);
@@ -311,7 +331,7 @@ test("Tier 1 SSH exportWorkspace skips unchanged knownCids, includes newly chang
 
   let forgedArchive: Uint8Array | undefined;
   const sandbox = createTier1Sandbox(vmRoot, vmDirs, {
-    overrideReadBinary: (path) => (path.startsWith("/tmp/pol-export-") && path.endsWith(".tar.zst") ? forgedArchive : undefined),
+    forgeExport: () => forgedArchive,
   });
   cleanups.push(() => sandbox.dispose?.());
 
