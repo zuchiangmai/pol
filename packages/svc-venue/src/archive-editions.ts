@@ -58,7 +58,8 @@ import {
   validCaptionSourceSegs,
   writeCaptions,
 } from "./captions.ts";
-import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
+import { manuscriptToSimplifiedChinese, manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
+import { isStrayLine, wrongLanguage } from "./language.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
 import { alignReplayCaptions } from "./replay-quality.ts";
 import type { VenueStore } from "./store.ts";
@@ -752,6 +753,21 @@ function manuscriptSourceTextByRole(ms: Manuscript): Map<string, string> {
   return out;
 }
 
+const isGenerated = (article: DeckArticle, city: string): boolean =>
+  article.agent?.some(
+    (agent) => agent.operator?.did === city && (agent.roleName === "Translation" || agent.roleName === "Script conversion"),
+  ) ?? false;
+
+const LINES_PER_VOTE = 30;
+
+function editionStrays(manuscript: Manuscript, lang: string): boolean {
+  const lines = manuscriptTranslationFields(manuscript).lines.map((line) => line.text);
+  for (let i = 0; i < lines.length; i += LINES_PER_VOTE) {
+    if (wrongLanguage(lines.slice(i, i + LINES_PER_VOTE), lang)) return true;
+  }
+  return false;
+}
+
 async function reconcilePublicRecaps(
   opts: ReconcileArchiveEditionsOptions,
   hidden: ReadonlySet<string>,
@@ -777,7 +793,7 @@ async function reconcilePublicRecaps(
   const backfillArticle = (sourceMs: Manuscript, langCode: string, existingMs: Manuscript, allowedRoles?: ReadonlySet<string>): void => {
     if (langCode === "zh-Hant") return;
     const rawPairs = structuralManuscriptPairs(sourceMs, existingMs);
-    const pairs = allowedRoles ? rawPairs.filter((pair) => allowedRoles.has(pair.role)) : rawPairs;
+    const pairs = rawPairs.filter((pair) => (!allowedRoles || allowedRoles.has(pair.role)) && !isStrayLine(pair.translated, langCode));
     if (pairs.length === 0) return;
     const candidates = pairs.map((pair) => ({
       sourceHash: articleLineHash(pair.sourceText),
@@ -803,6 +819,7 @@ async function reconcilePublicRecaps(
     readonly record: ActiveRecord<DeckArticle>;
     readonly manuscript: Manuscript;
     readonly byCity: boolean;
+    readonly generated: boolean;
   };
   const preparedRecaps: {
     readonly workKey: string;
@@ -852,13 +869,15 @@ async function reconcilePublicRecaps(
       const langCode = rec.body.lang.trim() === "" ? "" : translationLang(rec.body.lang.trim());
       const prev = editions.get(langCode);
       const byCity = rec.by === cityDid;
-      if (prev && !prev.byCity && byCity) continue;
-      editions.set(langCode, { record: rec, manuscript: parsed.manuscript, byCity });
+      const generated = byCity && isGenerated(rec.body, cityDid);
+      if (prev && ((!prev.byCity && byCity) || (!prev.generated && generated))) continue;
+      editions.set(langCode, { record: rec, manuscript: parsed.manuscript, byCity, generated });
     }
     if (missingBlob || editions.size === 0) continue;
 
     const humanEditions = [...editions.entries()].filter(([, ed]) => !ed.byCity);
-    const sourceCandidates = humanEditions.length > 0 ? humanEditions : [...editions.entries()];
+    const originals = [...editions.entries()].filter(([, ed]) => !ed.generated);
+    const sourceCandidates = [humanEditions, originals].find((found) => found.length > 0) ?? [...editions.entries()];
     sourceCandidates.sort((a, b) => b[1].record.at - a[1].record.at);
     const primary = sourceCandidates[0];
     if (!primary) continue;
@@ -1055,15 +1074,17 @@ async function reconcilePublicRecaps(
       if (targetLang === sourceLang) continue;
       const existing = editions.get(targetLang);
       if (existing && !existing.byCity) continue;
-      if (existing && store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash) {
-        continue;
-      }
+      const current = store.getArchiveEdition(`recap:${workKey}`, targetLang)?.sourceHash === sourceHash;
+      if (existing && current && !editionStrays(existing.manuscript, targetLang)) continue;
 
       let built: Manuscript | undefined;
       if (targetLang === "zh-Hant") {
         if (!zhHansManuscript) zhHansManuscript = await translateManuscript("zh-Hans");
         if (!zhHansManuscript) continue;
         built = cleanManuscript(manuscriptToTraditionalChinese(zhHansManuscript));
+      } else if (targetLang === "zh-Hans" && sourceLang === "zh-Hant") {
+        built = cleanManuscript(manuscriptToSimplifiedChinese(sourceManuscript));
+        zhHansManuscript = built;
       } else {
         built = await translateManuscript(targetLang);
         if (targetLang === "zh-Hans" && built) zhHansManuscript = built;
@@ -1074,6 +1095,7 @@ async function reconcilePublicRecaps(
       const bytes = utf8(JSON.stringify({ lang: targetLang, ...built }));
       const cid = made.put(bytes, nowMs);
       const cidStr = cid.toString();
+      if (current && existing?.record.body.file === cidStr) continue;
 
       const artKey =
         deckRef && !workName ? `${deckId32}-${targetLang}` : cityBaseKey ? `${cityBaseKey}:${targetLang}` : `${workId32}:${targetLang}`;
@@ -1111,8 +1133,9 @@ async function reconcilePublicRecaps(
       const creatorVal = creatorListToValue(baseCredits.creator);
       const contributorVal = creatorListToValue(baseCredits.contributor);
       const roles: string[] = [];
-      if (targetLang !== "zh-Hant" || (sourceLang !== "zh-Hans" && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
-      if (targetLang === "zh-Hant") roles.push("Script conversion");
+      const converted = targetLang === "zh-Hant" || (targetLang === "zh-Hans" && sourceLang === "zh-Hant");
+      if (!converted || (!sourceLang.startsWith("zh") && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
+      if (converted) roles.push("Script conversion");
       const artBody: ValueMap = {
         ...(deckRef ? { deck: deckRef } : {}),
         ...(standalone ? { kind: "recap" } : {}),

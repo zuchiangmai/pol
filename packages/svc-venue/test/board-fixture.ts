@@ -85,6 +85,7 @@ async function makeActor(routes: Map<string, () => Response>): Promise<{
 export async function setupHarness(opts: {
   readonly translateCalls: string[];
   readonly sttTokens?: readonly VenueSpeechToken[];
+  readonly strayLang?: () => string | undefined;
   readonly onTranslate?: (segs: readonly { readonly t: number; readonly text: string }[], targetLang: string) => void;
 }) {
   const dataDir = mkdtempSync(join(tmpdir(), "pol-venue-editions-"));
@@ -198,6 +199,7 @@ export async function setupHarness(opts: {
     async translate(segs, targetLang) {
       opts.translateCalls.push(targetLang);
       opts.onTranslate?.(segs, targetLang);
+      if (targetLang === opts.strayLang?.()) return segs.map((s) => ({ t: s.t, text: "模型把原文照抄了回来", of: s.text }));
       if (targetLang === "zh-Hans") {
         return segs.map((s) => ({ t: s.t, text: `简体译文（标签与数据）：${s.text}`, of: s.text }));
       }

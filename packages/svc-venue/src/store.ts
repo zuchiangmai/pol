@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TakePart } from "@pol/app-kit/kinds";
+import { isStrayLine } from "./language.ts";
 
 export type VenueReelSttState = "pending" | "running" | "done" | "failed" | "duplicate_backup";
 export type VenueWindowStatus = "transcribing" | "holding_break" | "settled" | "quality_hold" | "unlinked_draft" | "duplicate_backup";
@@ -712,7 +713,12 @@ export class VenueStore {
       )
       .all(city, kind, lang, JSON.stringify(unique));
     for (const row of rows) {
-      if (typeof row.source_hash === "string" && typeof row.translated === "string" && row.translated.trim() !== "") {
+      if (
+        typeof row.source_hash === "string" &&
+        typeof row.translated === "string" &&
+        row.translated.trim() !== "" &&
+        !isStrayLine(row.translated, lang)
+      ) {
         out.set(row.source_hash, row.translated);
       }
     }

@@ -259,6 +259,88 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     expect(hantJson?.title).toContain("簡體譯文（標籤與數據）");
   });
 
+  test("converts a Traditional original to Simplified without a model and replaces an edition that never left Chinese", async () => {
+    const translateCalls: string[] = [];
+    let strayLang: string | undefined = "de";
+    const h = await setupHarness({ translateCalls, strayLang: () => strayLang });
+    const bytes = utf8(
+      JSON.stringify({
+        lang: "zh-Hant",
+        title: "將紅光劑量精準投遞到關節",
+        lead: "這場講座說明劑量與組織深度的關係。",
+        sections: [{ slide: 1, t: 0, title: "劑量", paragraphs: [{ t: 0, text: "穿透深度決定劑量。" }] }],
+      }),
+    );
+    const blob = h.makeBlob(bytes);
+    const original = {
+      kind: "recap",
+      work: "red-light",
+      title: "將紅光劑量精準投遞到關節",
+      event: `${h.coordinator.did}~ev-recap`,
+      lang: "zh-Hant",
+      file: blob.cid.toString(),
+      size: bytes.byteLength,
+      blob: blob.ref,
+    };
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const edition = async (lang: string) => {
+      const found = h.listCityRecords(DeckArticles.type).find((r) => r.body.lang === lang);
+      const file = found ? await h.readBlob(String(found.body.file)) : undefined;
+      return { body: found?.body, manuscript: file ? cleanManuscript(JSON.parse(fromUtf8(file) ?? "{}")) : undefined };
+    };
+    await h.deliver(h.coordinator, DeckArticles.type, "red-light:zh-Hant", original);
+    await blob.upload();
+    await settle();
+
+    const hans = await edition("zh-Hans");
+    expect(translateCalls).not.toContain("zh-Hans");
+    expect(hans.manuscript?.title).toBe("将红光剂量精准投递到关节");
+    expect(hans.manuscript?.sections[0]?.paragraphs[0]?.text).toBe("穿透深度决定剂量。");
+    expect(hans.body?.agent).toMatchObject([{ roleName: "Script conversion" }]);
+    expect((await edition("de")).manuscript?.title).toBe("模型把原文照抄了回来");
+    expect((await edition("fr")).manuscript?.title).toBe("[fr] 將紅光劑量精準投遞到關節");
+
+    strayLang = undefined;
+    translateCalls.length = 0;
+    await h.deliver(h.coordinator, DeckArticles.type, "red-light:zh-Hant", { ...original, about: "同一份正文" });
+    await settle();
+    expect(translateCalls).toContain("de");
+    expect((await edition("de")).manuscript?.title).toBe("[de] 將紅光劑量精準投遞到關節");
+  });
+
+  test("translates a city article from the edition it wrote, never from its own newer translation", async () => {
+    const h = await setupHarness({ translateCalls: [] });
+    const publish = async (key: string, title: string, agent: readonly { name: string; roleName: string }[]) => {
+      const bytes = utf8(
+        JSON.stringify({ lang: "en", title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs: [{ t: 0, text: title }] }] }),
+      );
+      const blob = h.makeBlob(bytes);
+      const stat = await h.root.cities.put(DeckArticles.type, key, {
+        kind: "recap",
+        work: "red-light",
+        title,
+        lang: "en",
+        file: blob.cid.toString(),
+        size: bytes.byteLength,
+        blob: blob.ref,
+        ...(agent.length > 0 ? { agent: agent.map((a) => ({ ...a, operator: { type: "Organization", did: h.cityDid } })) } : {}),
+      });
+      expect(stat).toBe("ok");
+      await blob.upload();
+    };
+    await publish("red-light:en", "The original", []);
+    await publish("copy:en", "A translation of a translation", [{ name: "Archive", roleName: "Translation" }]);
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+    const french = h.listCityRecords(DeckArticles.type).filter((r) => r.body.lang === "fr");
+    expect(french.at(-1)?.body.title).toBe("[fr] The original");
+  });
+
   test("auto-attaches a single landscape Slides deck while ignoring portrait A4 summary PDFs, and records a conflict when >= 2 Slides decks coexist", async () => {
     const translateCalls: string[] = [];
     const h = await setupHarness({ translateCalls });

@@ -50,6 +50,8 @@ import {
   translationRequest,
   validCaptionSourceSegs,
 } from "./captions.ts";
+import { toSimplifiedChinese } from "./hant.ts";
+import { wrongLanguage } from "./language.ts";
 import { concatOggOpusParts, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
   CALENDAR_TYPES,
@@ -584,7 +586,8 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
           for (const item of arr) {
             const o = asObject(item);
             if (o && typeof o.t === "number" && typeof o.text === "string" && o.text.trim() !== "") {
-              byT.set(Math.round(o.t), o.text.trim());
+              const text = o.text.trim();
+              byT.set(Math.round(o.t), targetLang === "zh-Hans" ? toSimplifiedChinese(text) : text);
             }
           }
           const candidate: TranslatedSeg[] = [];
@@ -592,6 +595,8 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             const text = byT.get(b.t);
             if (text) candidate.push({ t: b.t, text, of: b.text });
           }
+          const texts = candidate.map((row) => row.text);
+          if (wrongLanguage(texts, targetLang)) return undefined;
           if (opts.article) {
             if (
               candidate.length !== batch.length ||
