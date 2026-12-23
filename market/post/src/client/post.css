@@ -1168,17 +1168,6 @@
   padding-left: 52px;
 }
 
-.ps-right-stage.is-article-drawer {
-  position: fixed;
-  top: 48px;
-  right: 0;
-  bottom: 0;
-  width: min(412px, 100vw);
-  z-index: 42;
-  background: var(--ps-sheet);
-  box-shadow: var(--ui-shadow-2), inset 1px 0 0 var(--ps-edge);
-}
-
 .ps-only-mob {
   display: none;
 }
@@ -1594,40 +1583,6 @@
   white-space: nowrap;
 }
 
-.ps-ed-distribute {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--ps-sheet);
-  box-shadow: 0 0 0 1px var(--ps-edge);
-  color: var(--ps-ink);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ps-ed-distribute:hover,
-.ps-ed-distribute.on {
-  background: var(--ps-accent-soft);
-  color: var(--ps-accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ps-accent) 32%, transparent);
-}
-
-.ps-ed-badge {
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--ps-accent);
-  color: var(--ps-on-accent);
-  font-family: var(--ps-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-}
-
 .ps-link-bar {
   width: min(652px, calc(100% - 32px));
   margin: 10px auto 0;
@@ -1855,16 +1810,6 @@
 
 .ps-studio-layout.has-side .ps-sub-figure.wide {
   width: min(760px, calc(100vw - 424px));
-}
-
-.ps-studio-layout.has-dist .ps-sub-figure.wide {
-  width: min(740px, calc(100vw - 452px));
-}
-
-.ps-studio-layout.has-side.has-dist .ps-sub-figure.wide {
-  width: 100%;
-  margin-left: 0;
-  transform: none;
 }
 
 .ps-sub-frame {
@@ -2184,20 +2129,6 @@
   line-height: 1.45;
 }
 
-.ps-right-stage.is-article-drawer .ps-stage-tabs {
-  flex-wrap: wrap;
-}
-
-.ps-dist-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-  box-shadow: 0 1px 0 var(--ps-edge);
-}
-
 .ps-right-stage {
   background: var(--ps-pane);
   box-shadow: inset 1px 0 0 var(--ps-edge);
@@ -2403,61 +2334,6 @@
   line-height: 1.62;
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.ps-article-proof {
-  padding: 18px 20px 24px;
-}
-
-.ps-article-proof h2 {
-  font-family: var(--ps-serif);
-  font-size: 21px;
-  line-height: 1.32;
-  margin: 0 0 8px;
-}
-
-.ps-article-proof h3 {
-  font-family: var(--ps-serif);
-  font-size: 16.5px;
-  margin: 16px 0 6px;
-}
-
-.ps-article-proof p {
-  font-size: 14px;
-  line-height: 1.68;
-  margin: 0 0 10px;
-  white-space: pre-wrap;
-}
-
-.ps-article-proof blockquote {
-  margin: 10px 0;
-  padding-left: 12px;
-  border-left: 2.5px solid var(--ps-accent);
-  font-family: var(--ps-serif);
-  color: var(--ps-ink-2);
-}
-
-.ps-proof-fig {
-  margin: 12px 0;
-  border-radius: 4px;
-  overflow: hidden;
-  background: var(--ps-canvas);
-  box-shadow: 0 0 0 1px var(--ps-edge);
-}
-
-.ps-proof-fig img {
-  width: 100%;
-  display: block;
-}
-
-.ps-proof-fig-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 11.5px;
-  color: var(--ps-ink-2);
 }
 
 .ps-video-notice {
@@ -2809,12 +2685,6 @@
   .ps-studio-layout.is-article.has-side {
     grid-template-columns: 300px minmax(0, 1fr);
   }
-  .ps-studio-layout.is-article.has-dist {
-    grid-template-columns: minmax(0, 1fr) 340px;
-  }
-  .ps-studio-layout.is-article.has-side.has-dist {
-    grid-template-columns: 272px minmax(0, 1fr) 320px;
-  }
 }
 
 @media (max-width: 900px) {
@@ -2824,8 +2694,6 @@
   .ps-studio-layout,
   .ps-studio-layout.is-article,
   .ps-studio-layout.is-article.has-side,
-  .ps-studio-layout.is-article.has-dist,
-  .ps-studio-layout.is-article.has-side.has-dist,
   .ps-inbox-grid {
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
@@ -2834,14 +2702,8 @@
     position: static;
     max-height: none;
   }
-  .ps-right-stage.is-article-drawer {
-    position: static;
-    width: auto;
-    box-shadow: none;
-  }
   .ps-hide-mob,
-  .ps-ed-tool.ps-hide-mob,
-  .ps-ed-distribute.ps-hide-mob {
+  .ps-ed-tool.ps-hide-mob {
     display: none;
   }
   .ps-only-mob,
@@ -2978,7 +2840,6 @@
   .ps-entity-pill,
   .ps-mob-subbtn,
   .ps-ed-tool,
-  .ps-ed-distribute,
   .ps-sub-fig-btn,
   .ps-margin-plus,
   .ps-ref-back,

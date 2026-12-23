@@ -543,59 +543,14 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   expect(deckConversions[0]?.format).toBe("article");
   expect(toasts).toContain("已导入回顾稿。");
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
-
-  expect(box.textContent).toContain("推送至 X 草稿箱");
-  expect(box.textContent).toContain("复制正文");
-  expect(box.textContent).toContain("复制标题");
-  expect(box.textContent).toContain("复制图 1");
-  const openXArticlesLink = box.querySelector<HTMLAnchorElement>('a[href="https://x.com/compose/articles"]')!;
-  expect(openXArticlesLink.getAttribute("target")).toBe("_blank");
-  expect(openXArticlesLink.getAttribute("rel")).toBe("noopener noreferrer");
-
-  const pushXDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions .ps-primary-cta")].find((b) =>
-    b.textContent?.includes("推送至 X 草稿箱"),
-  )!;
-  await act(async () => pushXDraftBtn.click());
-  expect(pushedXDrafts).toEqual(["draft-deck"]);
-  expect(openedTabs).toEqual([]);
-  expect(toasts).toContain("已发往 @ada_zu 的 X 草稿箱。");
-  expect(pushXDraftBtn.textContent).toContain("已推至 X 草稿箱");
-
-  const copyBodyBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions button")].find((b) =>
-    b.textContent?.includes("复制正文"),
-  )!;
-  await act(async () => copyBodyBtn.click());
-  expect(openedTabs).toEqual([]);
-  expect(toasts).toContain("已复制文章正文。");
-  expect(copyBodyBtn.textContent).toContain("已复制正文");
+  expect(box.querySelector(".ps-right-stage.is-article-drawer")).toBeNull();
+  expect(box.querySelector(".ps-mob-subnav")).toBeNull();
 
   const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("润色成文"),
   )!;
   await act(async () => polishBtn.click());
   expect(toasts).toContain("已完成文章润色。");
-
-  const recordToggleBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-paste-actions .ps-ghost-btn")].find((b) =>
-    b.textContent?.includes("登记已发"),
-  )!;
-  await act(async () => recordToggleBtn.click());
-
-  const receiptInput = box.querySelector<HTMLInputElement>('input[placeholder="https://x.com/…/status/…"]')!;
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  await act(async () => {
-    setter?.call(receiptInput, "https://x.com/ada_zu/status/1900123456");
-    receiptInput.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () => {
-    receiptInput.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  });
-  expect(manualReceipts).toEqual([
-    expect.objectContaining({
-      draftId: "draft-deck",
-      platform: "x",
-      url: "https://x.com/ada_zu/status/1900123456",
-    }),
-  ]);
   act(() => root.unmount());
 });
 
@@ -963,8 +918,10 @@ test("Substack Article Editor inline + Recaps tab imports full Recap manuscript 
   await act(async () => marginPlus.click());
   expect(box.querySelector(".ps-inline-tray")).not.toBeNull();
 
-  const recapsTabBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
-    (b) => b.textContent === "回顾稿",
+  const moreBtn = box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!;
+  await act(async () => moreBtn.click());
+  const recapsTabBtn = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+    b.textContent?.includes("回顾稿"),
   )!;
   await act(async () => recapsTabBtn.click());
 

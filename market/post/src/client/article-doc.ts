@@ -1,6 +1,5 @@
 import { newKey } from "@pol/app-kit";
 import type { JSONContent } from "@tiptap/react";
-import { createElement, Fragment, type ReactNode } from "react";
 import { ARTICLE_BLOCK_LIMIT, type ArticleBlock, type ArticleFigureWidth, articleParts, type MediaAttachment } from "../model.ts";
 
 function escHtml(raw: string): string {
@@ -539,64 +538,6 @@ export function tiptapDocToBlocks(doc: JSONContent, now: number, prevBlocks?: re
   }
 
   return out;
-}
-
-export function renderInlineRichReact(html: string, keyPrefix: string): ReactNode {
-  const nodes = inlineHtmlToNodes(html);
-  const seen = new Map<string, number>();
-  return nodes.map((n) => {
-    const sig = n.type === "hardBreak" ? "br" : `${n.text ?? ""}:${(n.marks ?? []).map((m) => m.type).join(",")}`;
-    const count = (seen.get(sig) ?? 0) + 1;
-    seen.set(sig, count);
-    const k = `${keyPrefix}-${sig.slice(0, 12)}-${count}`;
-    if (n.type === "hardBreak") return createElement("br", { key: k });
-    let el: ReactNode = n.text ?? "";
-    for (const mk of n.marks ?? []) {
-      if (mk.type === "bold") el = createElement("strong", { key: `${k}-b` }, el);
-      else if (mk.type === "italic") el = createElement("em", { key: `${k}-i` }, el);
-      else if (mk.type === "code") el = createElement("code", { key: `${k}-c` }, el);
-      else if (mk.type === "link" && typeof mk.attrs?.href === "string") {
-        el = createElement("a", { key: `${k}-a`, href: mk.attrs.href, target: "_blank", rel: "noopener noreferrer" }, el);
-      }
-    }
-    return createElement(Fragment, { key: k }, el);
-  });
-}
-
-export function renderRichParagraphOrListReact(block: ArticleBlock): ReactNode {
-  if (block.html) {
-    const listNode = parseListBlockHtml(block.html);
-    if (listNode) {
-      const tag = listNode.type === "orderedList" ? "ol" : "ul";
-      const seenItems = new Map<string, number>();
-      return createElement(
-        tag,
-        { key: block.id },
-        (listNode.content ?? []).map((li) => {
-          const innerPara = li.content?.[0];
-          const ser = serializeInlineNodes(innerPara?.content);
-          const itemSig = ser.text.slice(0, 18) || "item";
-          const count = (seenItems.get(itemSig) ?? 0) + 1;
-          seenItems.set(itemSig, count);
-          const itemKey = `${block.id}-li-${itemSig}-${count}`;
-          return createElement("li", { key: itemKey }, ser.hasRich ? renderInlineRichReact(ser.html, itemKey) : ser.text);
-        }),
-      );
-    }
-    return createElement("p", { key: block.id }, renderInlineRichReact(block.html, block.id));
-  }
-  if (!block.text) return null;
-  const paras = block.text
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const seenParas = new Map<string, number>();
-  return paras.map((p) => {
-    const sig = p.slice(0, 20);
-    const count = (seenParas.get(sig) ?? 0) + 1;
-    seenParas.set(sig, count);
-    return createElement("p", { key: `${block.id}-${sig}-${count}` }, p);
-  });
 }
 
 export function measureArticleReading(

@@ -209,15 +209,8 @@ test("post interface plugin registers into main when model arrives and unregiste
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Recap"));
   await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("manuscript paragraph 131"));
   expect(sheet()?.querySelector("figure")?.textContent).toContain("manuscript cover");
-  await vi.waitFor(() => expect(frame.box.querySelector(".ps-ed-distribute")).not.toBeNull());
-  const distribute = frame.box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
-  distribute?.click();
-  await vi.waitFor(() =>
-    expect([...frame.box.querySelectorAll(".ps-comp-tab")].map((tab) => tab.textContent)).toEqual(["X Articles", "Substack"]),
-  );
-  expect(frame.box.querySelector(".ps-article-proof")?.textContent).toContain("manuscript paragraph 131");
-  expect(frame.box.querySelector(".ps-article-proof")?.textContent?.match(/manuscript cover/g)).toHaveLength(1);
-  expect(frame.box.querySelector(".ps-article-proof")?.textContent).toContain("Opening scene");
+  expect(frame.box.querySelector(".ps-ed-distribute")).toBeNull();
+  expect(frame.box.querySelector(".ps-right-stage.is-article-drawer")).toBeNull();
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   const cards = pair.map((d) =>

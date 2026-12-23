@@ -807,19 +807,18 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
     });
 
     expect(box.querySelector(".ps-substack-bar .ps-mode-group")).toBeNull();
-    const distributeBtn = box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
-    expect(distributeBtn).not.toBeNull();
+    expect(box.querySelector(".ps-ed-distribute")).toBeNull();
+    const publishBtn = box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta");
+    expect(publishBtn).not.toBeNull();
     await act(async () => {
-      distributeBtn?.click();
+      publishBtn?.click();
     });
-
-    const tabButtons = [...box.querySelectorAll<HTMLButtonElement>(".ps-stage-tabs .ps-comp-tab")];
-    expect(tabButtons.map((btn) => btn.textContent)).toEqual(["X Articles", "Substack"]);
-    expect(tabButtons[0]?.getAttribute("aria-selected")).toBe("true");
-
-    const destPills = [...box.querySelectorAll<HTMLButtonElement>(".ps-dist-head .ps-dest-pill")];
-    expect(destPills.some((btn) => btn.textContent?.includes("Bluesky"))).toBe(false);
-    expect(destPills.some((btn) => btn.textContent?.includes("@ada_zu"))).toBe(true);
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).not.toContain("Bluesky");
+    expect(dialog?.textContent).toContain("@ada_zu");
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')?.click();
+    });
 
     const sourcesToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((btn) =>
       btn.textContent?.includes("Sources"),

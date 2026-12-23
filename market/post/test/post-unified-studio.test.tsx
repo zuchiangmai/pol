@@ -578,6 +578,7 @@ async function mountPostPage(
     readonly onMarkSeen?: (uids: readonly string[]) => void;
     readonly onSaveSlots?: (times: readonly string[]) => void;
     readonly onUnschedule?: (id: string) => void;
+    readonly persistDrafts?: boolean;
   } = {},
 ) {
   const box = document.createElement("div");
@@ -618,7 +619,11 @@ async function mountPostPage(
         useSignIn={hookOf(cell(null))}
         clearSignIn={() => {}}
         createDraft={async () => "draft-created"}
-        saveDraft={async () => {}}
+        saveDraft={async (d) => {
+          if (!opts.persistDrafts) return;
+          const cur = studioCell.getSnapshot();
+          studioCell.set({ ...cur, drafts: cur.drafts.map((x) => (x.id === d.id ? d : x)) });
+        }}
         duplicateDraft={async () => "draft-copy"}
         deleteDraft={async () => {}}
         togglePinDraft={async () => {}}
@@ -1615,7 +1620,15 @@ test("URL preserves opened work & language across refresh (including guest) and 
 
 test("Article editor keeps formatting toolbar visible and moves Details & Materials to bottom-right dock", async () => {
   const t = appWords("post");
-  const mounted = await mountPostPage({ ...EMPTY_SNAP, drafts: [RECAP_DRAFT] });
+  const coverDraft: PostDraft = {
+    ...RECAP_DRAFT,
+    id: "recap-cover-en",
+    blocks: [
+      { id: "cov-1", kind: "image", cover: true, media: { cid: "bafy-cov", mime: "image/jpeg", origin: "archive" } },
+      { id: "b1", kind: "paragraph", text: "Body text." },
+    ],
+  };
+  const mounted = await mountPostPage({ ...EMPTY_SNAP, drafts: [RECAP_DRAFT, coverDraft] }, { persistDrafts: true });
   try {
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
     expect(mounted.box.querySelector(".ps-substack-bar")).not.toBeNull();
@@ -1649,8 +1662,51 @@ test("Article editor keeps formatting toolbar visible and moves Details & Materi
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector(".ps-ed-settings-sheet")).not.toBeNull();
     expect(dialog.querySelector(".ps-draft-credit-bar")).not.toBeNull();
+    expect(dialog.textContent).not.toContain(t("Pin"));
+    expect(dialog.textContent).not.toContain(t("Duplicate"));
+    expect(dialog.textContent).not.toContain(t("Copy Link"));
+    expect(dialog.querySelector(".ps-ed-cover-frame")).not.toBeNull();
+    expect(dialog.textContent).toContain(t("Select Image"));
+    expect(dialog.textContent).toContain(`${RECAP_DRAFT.title!.length} / 60`);
+    expect(dialog.textContent).toContain(`${RECAP_DRAFT.lead!.length} / 160`);
+
+    const titleInput = dialog.querySelector<HTMLInputElement>("#ps-settings-title")!;
+    const descInput = dialog.querySelector<HTMLTextAreaElement>("#ps-settings-desc")!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(titleInput, "Updated Card Title");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      const areaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      areaSetter.call(descInput, "Short social preview.");
+      descInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(dialog.textContent).toContain("18 / 60");
+      expect(dialog.textContent).toContain("21 / 160");
+    });
   } finally {
     act(() => mounted.root.unmount());
+  }
+
+  const withCover = await mountPostPage({ ...EMPTY_SNAP, drafts: [coverDraft] }, { persistDrafts: true });
+  try {
+    await act(async () => withCover.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${coverDraft.id}"]`)!.click());
+    await act(async () => withCover.box.querySelector<HTMLButtonElement>(`.ps-ed-corner-dock [aria-label="${t("Settings")}"]`)!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector(".ps-ed-cover-frame.has-cover img")?.getAttribute("src")).toBe("blob:bafy-cov");
+    expect(dialog.textContent).toContain(t("Replace"));
+    expect(dialog.textContent).toContain(t("Crop"));
+    expect(dialog.textContent).toContain(t("Remove"));
+    const removeBtn = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-ed-cover-actions button")].find((b) =>
+      b.textContent?.includes(t("Remove")),
+    )!;
+    await act(async () => removeBtn.click());
+    await vi.waitFor(() => {
+      expect(dialog.querySelector(".ps-ed-cover-frame.has-cover")).toBeNull();
+      expect(dialog.textContent).toContain(t("Select Image"));
+    });
+  } finally {
+    act(() => withCover.root.unmount());
   }
 });
 
@@ -1759,6 +1815,165 @@ test("standalone sibling short editions group into one shelf row and failed add-
     await act(async () => jaBtn.click());
     expect(deleted).toEqual(["orphan-ja"]);
     expect(toasts).toContain("Save rejected");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test("Materials separates Replays from standalone Recaps and importing a Chinese Recap stays in the Article Editor", async () => {
+  const t = appWords("post");
+  const legacyReplay: MaterialItem = {
+    ...DECK_ITEM,
+    id: "arc:deck:replay-1",
+    ref: "did:zu:ada~replay1",
+    title: "Governance Replay Deck",
+    workKind: "recap",
+    deck: {
+      key: "replay-1",
+      pages: 3,
+      files: [{ cid: "bafy-rep-pdf", name: "slides.pdf", type: "application/pdf", size: 100 }],
+      articles: [{ lang: "en", cid: "cid-legacy-art", size: 50 }],
+    },
+  };
+  const standaloneRecap: MaterialItem = {
+    id: "arc:recap:zh-1",
+    ref: "did:zu:ada~recap-zh",
+    source: "archive",
+    kind: "text",
+    workKind: "recap",
+    title: "中文回顾稿",
+    excerpt: "回顾摘要",
+    tags: [],
+    at: NOW,
+    article: {
+      workKey: "recap-zh",
+      kind: "recap",
+      pages: 1,
+      articles: [{ lang: "zh-Hans", cid: "cid-zh-recap", size: 80 }],
+    },
+  };
+  const importedDraft: PostDraft = {
+    ...RECAP_DRAFT,
+    id: "draft-imported-zh",
+    lang: "zh-Hans",
+    editionSource: standaloneRecap.ref,
+    from: [standaloneRecap.ref],
+    title: "中文回顾稿正文标题",
+    lead: "中文导语内容",
+    blocks: [{ id: "b-zh", kind: "paragraph", text: "这里是中文正文。" }],
+  };
+  const studioCell = cell<PostSnapshot>({
+    ...EMPTY_SNAP,
+    drafts: [RECAP_DRAFT],
+    archiveMaterials: [legacyReplay, standaloneRecap],
+  });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () =>
+      root.render(
+        <PostPage
+          {...standardKit({
+            go: () => {},
+            toast: () => {},
+            useApps: hookOf([{ id: "p", name: "post", title: "Post", publisher: "pol", enabled: true }]),
+            useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
+            useFile: () => undefined,
+          })}
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: "",
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
+          useStudio={hookOf(studioCell)}
+          useArticlePreviews={hookOf(new Map())}
+          useNames={hookOf(cell({ of: (d: string) => d }))}
+          useSignIn={hookOf(cell(null))}
+          clearSignIn={() => {}}
+          createDraft={async () => "d"}
+          createDraftFromDeck={async () => {
+            const cur = studioCell.getSnapshot();
+            studioCell.set({ ...cur, drafts: [...cur.drafts, importedDraft] });
+            return importedDraft.id;
+          }}
+          saveDraft={async () => {}}
+          duplicateDraft={async () => "c"}
+          deleteDraft={async () => {}}
+          togglePinDraft={async () => {}}
+          setSlotTimes={async () => {}}
+          attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
+          saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
+          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
+          publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
+          scheduleAt={async () => ({ sentCount: 0, errors: [] })}
+          unscheduleDraft={async () => {}}
+          takeDownNote={async () => {}}
+          refreshConnections={async () => {}}
+          startPlatformAuth={async () => ({ kind: "oauth" })}
+          connectPlatform={async () => {}}
+          disconnectPlatform={async () => {}}
+          setAccountGrant={async () => {}}
+          revokeAccountGrant={async () => {}}
+          openExternal={() => {}}
+          tSocial={domain("pol-services")}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
+          polishSegment={async (text) => text}
+          copyLink={async () => true}
+          loadTapeQuotes={async () => []}
+          updateMaterialPrefs={async () => {}}
+          createDraftFromRefs={async () => "r"}
+          createEventDraft={async () => "e"}
+          backTo={(fb) => fb}
+          splitTextToSegments={async (_, text) => [text]}
+          t={t}
+        />,
+      ),
+    );
+    await act(async () => box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(`.ps-ed-corner-dock [aria-label="${t("Materials")}"]`)!.click());
+
+    const mainTabLabels = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].map((b) => b.textContent);
+    expect(mainTabLabels).toEqual([t("Photos"), t("Replays"), t("Audio")]);
+
+    await act(async () => box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")[1]!.click());
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Governance Replay Deck");
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain(t("Import Recap"));
+
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+    const recapsOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+      b.textContent?.includes(t("Recaps")),
+    )!;
+    await act(async () => recapsOpt.click());
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("Governance Replay Deck");
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("中文回顾稿");
+
+    const sourcesBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
+      b.textContent?.includes(t("Sources")),
+    )!;
+    await act(async () => sourcesBtn.click());
+    const recapCard = [...box.querySelectorAll<HTMLElement>(".ps-ed-side .ps-source-row")].find((el) =>
+      el.textContent?.includes("中文回顾稿"),
+    )!;
+    await act(async () => recapCard.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
+
+    await vi.waitFor(() => {
+      expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("中文回顾稿正文标题");
+    });
+    expect(box.querySelector(".ps-studio-layout")?.getAttribute("data-mpane")).toBe("write");
+    expect(box.querySelector(".ps-mob-subnav")).toBeNull();
+    expect(box.querySelector(".ps-right-stage.is-article-drawer")).toBeNull();
   } finally {
     act(() => root.unmount());
   }

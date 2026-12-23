@@ -519,26 +519,6 @@ export async function copyText(text: string): Promise<boolean> {
   return false;
 }
 
-export async function copyRichClipboard(opts: {
-  readonly html: string | Promise<string>;
-  readonly plainText: string | Promise<string>;
-}): Promise<boolean> {
-  try {
-    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-      const htmlBlob = Promise.resolve(opts.html).then((h) => new Blob([h], { type: "text/html" }));
-      const plainBlob = Promise.resolve(opts.plainText).then((p) => new Blob([p], { type: "text/plain" }));
-      const item = new ClipboardItem({
-        "text/html": htmlBlob,
-        "text/plain": plainBlob,
-      });
-      await navigator.clipboard.write([item]);
-      return true;
-    }
-  } catch {}
-  const resolvedPlain = await Promise.resolve(opts.plainText).catch(() => "");
-  return copyText(resolvedPlain);
-}
-
 async function blobToPngBlob(sourceBlob: Blob): Promise<Blob | null> {
   if (sourceBlob.type === "image/png") return sourceBlob;
   if (typeof document === "undefined") return null;
@@ -632,17 +612,4 @@ export async function copyImageSourceToClipboard(input: {
   } catch {
     return false;
   }
-}
-
-export function downloadTextFile(filename: string, content: string, mime = "text/html;charset=utf-8"): void {
-  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return;
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

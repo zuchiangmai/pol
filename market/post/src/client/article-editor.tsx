@@ -38,7 +38,6 @@ import {
   Quote,
   Redo2,
   Search,
-  Send,
   Settings,
   Sparkles,
   Undo2,
@@ -97,6 +96,7 @@ export interface ArticleEditorHandle {
   readonly insertQuoteAtCursor: (text: string, cite?: string, fromRef?: string) => void;
   readonly insertTextAtCursor: (text: string, fromRef?: string) => void;
   readonly focusBody: () => void;
+  readonly openMaterials?: (tab?: "photos") => void;
 }
 
 interface FigureHostContextValue {
@@ -444,11 +444,7 @@ interface SubstackArticleEditorProps {
   readonly now: number;
   readonly aiAvailable: boolean;
   readonly polishing: boolean;
-  readonly pushingXDraft?: boolean;
-  readonly hasArticleContent?: boolean;
   readonly sidebarOpen: boolean;
-  readonly distributeOpen: boolean;
-  readonly activeTargetsCount: number;
   readonly archiveMaterials: readonly MaterialItem[];
   readonly privateMaterials: readonly MaterialItem[];
   readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
@@ -459,9 +455,6 @@ interface SubstackArticleEditorProps {
   readonly focused?: boolean;
   readonly onOpenSettings?: () => void;
   readonly onToggleSidebar: () => void;
-  readonly onToggleDistribute: () => void;
-  readonly onOpenInZuPost?: () => void;
-  readonly onPushToXDrafts?: () => void;
   readonly onOpenSourceInSidebar: (item: MaterialItem) => void;
   readonly onChangeDraft: (next: PostDraft, undoLabel?: string) => void;
   readonly onPolishArticle: () => void;
@@ -490,11 +483,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     now,
     aiAvailable,
     polishing,
-    pushingXDraft = false,
-    hasArticleContent = true,
     sidebarOpen,
-    distributeOpen,
-    activeTargetsCount,
     archiveMaterials,
     privateMaterials,
     tapeQuotes,
@@ -505,9 +494,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     focused,
     onOpenSettings,
     onToggleSidebar,
-    onToggleDistribute,
-    onPushToXDrafts,
-    onOpenInZuPost,
     onOpenSourceInSidebar,
     onChangeDraft,
     onPolishArticle,
@@ -547,14 +533,14 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const inlineTrigger = useRef<HTMLButtonElement | null>(null);
   const mainTabs = [
     ["photos", t("Photos")],
-    ["slides", t("Slides")],
-    ["recaps", t("Recaps")],
+    ["replays", t("Replays")],
+    ["audio", t("Audio")],
   ] as const;
   const otherTabs = [
+    ["recaps", t("Recaps")],
     ["articles", t("Articles")],
-    ["replays", t("Replays")],
+    ["slides", t("Slides")],
     ["videos", t("Videos")],
-    ["audio", t("Audio")],
     ["text", t("Text")],
   ] as const;
   const moreTab = otherTabs.find(([id]) => id === inlineTab);
@@ -858,6 +844,11 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       focusBody: () => {
         editor?.commands.focus("start");
       },
+      openMaterials: (tab) => {
+        setPairTargetPos(null);
+        if (tab) setInlineTab(tab);
+        setInlineTrayOpen(true);
+      },
     }),
     [editor, insertMediaNode, insertQuoteNode, insertTextNode],
   );
@@ -1059,10 +1050,10 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
         return false;
       }
       if (inlineTab === "slides" && !hasSlidePages(m)) return false;
-      if (inlineTab === "replays" && wk !== "replay") return false;
+      if (inlineTab === "replays" && m.deck === undefined && wk !== "replay") return false;
       if (inlineTab === "videos" && m.kind !== "video") return false;
-      if (inlineTab === "recaps" && wk !== "recap") return false;
-      if (inlineTab === "articles" && wk !== "article") return false;
+      if (inlineTab === "recaps" && (m.article === undefined || wk !== "recap")) return false;
+      if (inlineTab === "articles" && ((m.article === undefined && m.publication === undefined) || wk !== "article")) return false;
       if (inlineTab === "audio" && m.kind !== "audio") return false;
       if (inlineTab === "text" && wk !== "text" && wk !== "transcript" && wk !== "link" && wk !== "file") return false;
       if (!q) return true;
@@ -1326,32 +1317,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
           <div className="ps-substack-bar-right">
             {reading.units > 0 ? <span className="ps-ed-meter ps-hide-mob">{t("{n} min read", { n: reading.minutes })}</span> : null}
-            {onOpenInZuPost ? (
-              <button type="button" className="ps-ed-tool accent ps-hide-mob" disabled={!hasArticleContent} onClick={onOpenInZuPost}>
-                <Send size={13} aria-hidden="true" />
-                <span>{t("Open in ZuPost")}</span>
-              </button>
-            ) : onPushToXDrafts ? (
-              <button
-                type="button"
-                className={`ps-ed-tool ps-hide-mob${copiedKey === "x-api-draft" ? " on" : ""}`}
-                disabled={pushingXDraft || !hasArticleContent}
-                onClick={onPushToXDrafts}
-              >
-                <Send size={13} aria-hidden="true" />
-                <span>{pushingXDraft ? t("Sending…") : copiedKey === "x-api-draft" ? t("Sent to X Drafts") : t("Send to X Drafts")}</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={`ps-ed-distribute ps-hide-mob${distributeOpen ? " on" : ""}`}
-              aria-expanded={distributeOpen}
-              onClick={onToggleDistribute}
-            >
-              <Send size={13} aria-hidden="true" />
-              <span>{t("Distribute")}</span>
-              {activeTargetsCount > 0 ? <span className="ps-ed-badge">{activeTargetsCount}</span> : null}
-            </button>
           </div>
         </div>
 
