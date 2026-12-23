@@ -145,10 +145,17 @@ export function extractVitestTimings(reportPath: string, root: string): Record<s
   return out;
 }
 
-function runVitest(root: string, assigned: readonly string[], vitestArgs: readonly string[], timingsOut?: string): number {
+function runVitest(
+  root: string,
+  assigned: readonly string[],
+  vitestArgs: readonly string[],
+  timingsOut?: string,
+  planFile?: string,
+): number {
   const bin = join(root, "node_modules", ".bin", "vitest");
+  const env = planFile ? { ...process.env, POL_TEST_PLAN: resolve(planFile) } : process.env;
   if (!timingsOut) {
-    const res = spawnSync(bin, ["run", ...assigned, ...vitestArgs], { cwd: root, stdio: "inherit" });
+    const res = spawnSync(bin, ["run", ...assigned, ...vitestArgs], { cwd: root, stdio: "inherit", env });
     return res.status ?? 1;
   }
   mkdirSync(dirname(timingsOut), { recursive: true });
@@ -156,6 +163,7 @@ function runVitest(root: string, assigned: readonly string[], vitestArgs: readon
   const res = spawnSync(bin, ["run", ...assigned, ...vitestArgs, "--reporter=default", "--reporter=json", `--outputFile=${rawReport}`], {
     cwd: root,
     stdio: "inherit",
+    env,
   });
   try {
     if (res.status === 0 && statSync(rawReport, { throwIfNoEntry: false })?.isFile()) {
@@ -204,7 +212,7 @@ if (import.meta.main) {
   if (runPlan) {
     const plan = JSON.parse(readFileSync(runPlan, "utf8")) as ShardPlan;
     if (plan.assigned.length === 0) process.exit(0);
-    process.exit(runVitest(root, plan.assigned, plan.vitestArgs, timingsOut));
+    process.exit(runVitest(root, plan.assigned, plan.vitestArgs, timingsOut, runPlan));
   }
 
   const spec = positional[0] ?? "";
