@@ -148,7 +148,8 @@ test("mismatched conversations, invalid destination records and unsafe command d
 test("the local success marker is required before looking up a previous event", async () => {
   const { device, follow, actions, turns } = await setup();
   for (const row of await device.ctx.data.read("demos/local-receipts")) {
-    if (row.key.startsWith("operation.")) await device.ctx.data.remove("demos/local-receipts", row.key);
+    if (row.key.startsWith("operation.") || String(row.value.requestId ?? "").startsWith("operation."))
+      await device.ctx.data.remove("demos/local-receipts", row.key);
   }
   await follow();
   expect(actions).toEqual(["events.create"]);
@@ -187,18 +188,15 @@ test("an acknowledged event stays out of unrelated turns, then remains available
   expect(String(turns.at(-1)?.interactionContext)).toContain(code);
 });
 
-test("both explicit and natural assistant invites skip unrelated event receipts", async () => {
-  const { device, model, actions, turns, follow } = await setup();
+test("explicit assistant invites skip unrelated event receipts", async () => {
+  const { device, model, actions, turns } = await setup();
   const { commands } = model;
   expect((await commands.saveBot.run({ id: "reader", name: "阅读助手", prompt: "Summarize the agenda.", plugins: [] })).ok).toBe(true);
   await commands.configure.run({ bot });
   await device.settle();
   await commands.open.run({ job });
   expect((await commands.steer.run({ job, text: "核对刚才发布的活动标题", collaborators: ["reader"] })).ok).toBe(true);
-  expect((await follow("请让阅读助手核对刚才发布的活动标题")).ok).toBe(true);
-  for (const turn of turns.slice(-2)) {
-    expect(JSON.parse(String(turn.collaborators))).toMatchObject([{ id: "reader" }]);
-    expect(turn.interactionContext).toBeUndefined();
-  }
+  expect(JSON.parse(String(turns.at(-1)?.collaborators))).toMatchObject([{ id: "reader" }]);
+  expect(turns.at(-1)?.interactionContext).toBeUndefined();
   expect(actions).toEqual(["events.create"]);
 });

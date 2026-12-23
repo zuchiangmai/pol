@@ -21,7 +21,7 @@ import {
   type VenueList,
 } from "./interaction-loop.ts";
 import { eventReceiptCode, isPlainRecord, previewDeliverable, resolveBotConnectedPlugins } from "./model.ts";
-import { writeConflict } from "./operations.ts";
+import { writeConflict } from "./outbox-sync.ts";
 
 const suggestions = s.object({ items: s.array(s.object({ label: s.text(512), place: s.text(256) }), 5) });
 const scopeSchema = s.oneOf("public", "polis", "link");
@@ -72,13 +72,14 @@ export function deviceCards(
     const res = await execute(input, file);
     const live = currentCardScope(snapshot());
     if (!input.dryRun && surface && action && scope && scope.job === job && scope.owner === live?.owner && scope.city === live.city) {
-      const args = decode(input.argsJson);
+      const isSecret = requiresSecretInput(app, command) || app === "box-env";
+      const args = isSecret ? undefined : decode(input.argsJson);
       if (res.ok && res.data.executed) {
         const { resultJson, receiptKey } = res.data;
-        const result = decode(resultJson);
+        const result = isSecret ? { saved: true } : decode(resultJson);
         const replay = receiptKey && isPlainRecord(result) && result.receiptKey === receiptKey && Object.keys(result).length === 1;
-        if (!replay) queue.push(scope, { app, command, surface, action, phase: "succeeded", args, result });
-      } else if (!res.ok)
+        if (!replay && !isSecret) queue.push(scope, { app, command, surface, action, phase: "succeeded", args, result });
+      } else if (!res.ok && !isSecret)
         queue.push(scope, {
           app,
           command,
@@ -141,7 +142,7 @@ export function deviceCards(
         queue.push(scope, { app: "report", command: "select", surface: input.surface, choice: input.choice, phase: input.phase });
       } else if (view.kind === "plugin_actions") {
         const act = view.actions.find((a) => a.id === input.action);
-        if (!act) return;
+        if (!act || requiresSecretInput(act.app, act.command) || act.app === "box-env") return;
         queue.push(scope, {
           app: act.app,
           command: act.command,

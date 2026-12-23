@@ -12,8 +12,7 @@ import {
 import { CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
 import { coordinatorForbiddenOutcome, type DemosCtx, isDefiniteHostRefusal, isPreWireOfflineError } from "./bus.ts";
 import type { DemosSnapshot } from "./model.ts";
-import { writeConflict } from "./operations.ts";
-import { assertServicePreflight, type DemosOutboxMeta, probeAgentReceipt } from "./outbox-sync.ts";
+import { assertServicePreflight, type DemosOutboxMeta, probeAgentReceipt, writeConflict } from "./outbox-sync.ts";
 
 export const workPageFields = {
   cursor: s.optional(s.doc(s.string(24), "Next cursor returned by the previous page")),

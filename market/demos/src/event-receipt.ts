@@ -1,9 +1,9 @@
-import { hashCommandInput, s, sanitizeFeedback } from "@pol/app-kit";
+import { formatOutboxScope, hashCommandInput, s, sanitizeFeedback } from "@pol/app-kit";
+import { isValueMap } from "@pol/zu";
 import type { DemosCtx } from "./bus.ts";
-import { currentHistory } from "./history.ts";
 import { type CardSnapshot, currentCardScope } from "./interaction-loop.ts";
 import { type DemosReceipt, type DemosSnapshot, eventReceiptCode } from "./model.ts";
-import { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
+import { currentHistory, LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
 
 const eventReadback = s.object({
   id: s.text(256),
@@ -58,7 +58,9 @@ export async function readEventReceipt(
   const rows = await ctx.data.read(LOCAL_RECEIPTS_STORE_TYPE);
   const saved = rows.find((row) => row.key === receipt.key)?.value;
   const key = `operation.${hashCommandInput({ city, me, job, deliverable, action })}`;
-  const op = rows.find((row) => row.key === key)?.value;
+  const writeScope = formatOutboxScope(city, me, "write");
+  const op = rows.find((row) => row.value.requestId === key && row.value.scope === writeScope)?.value;
+  const opKeys = op && isValueMap(op.receipt) && Array.isArray(op.receipt.keys) ? op.receipt.keys : undefined;
   if (
     !saved ||
     !currentHistory(saved, city) ||
@@ -71,9 +73,8 @@ export async function readEventReceipt(
     saved.targetKeys[0] !== "events.create" ||
     saved.targetKeys[1] !== action ||
     saved.targetKeys[2] !== code ||
-    op?.confirmed !== true ||
-    !Array.isArray(op.keys) ||
-    !op.keys.includes(receipt.key) ||
+    op?.delivery !== "accepted" ||
+    !opKeys?.includes(receipt.key) ||
     !current()
   )
     return;

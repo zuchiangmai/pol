@@ -14,6 +14,7 @@ import {
   type RecapSource,
   recapBoldHtml,
   recapSource,
+  requiresSecretInput,
   type ServiceReadinessState,
   type Source,
 } from "@pol/app-kit";
@@ -519,6 +520,7 @@ export interface DemosTaskSummary {
 export interface DemosTaskDetail {
   readonly accessError?: boolean;
   readonly profile?: string;
+  readonly roomId?: string;
   readonly timing?: { readonly turn: string; readonly seq: number; readonly acceptedMs: number; readonly snapshotMs: number };
   readonly postDraftId?: string;
   readonly job: string;
@@ -905,6 +907,75 @@ export function hasPrivateValue(value: unknown): boolean {
   );
 }
 
+export function normalizePersistentRoomId(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const id = raw.trim();
+  if (!id || id.startsWith("event:") || id.startsWith("handoff:")) return undefined;
+  return id;
+}
+
+const UNSCOPED_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
+  "publish_city_notice",
+  "publish_city_archive",
+  "propose_draft",
+  "personal_memory",
+  "ask_owner",
+  "echo_setproviderkey",
+  "embassy_setkey",
+  "embassy_setappkeys",
+  "embassy_setprovidercredentials",
+  "embassy_savecustomprovider",
+]);
+
+function isSecretApprovalKey(key: string): boolean {
+  const norm = key.replace(/[\s_-]/g, "");
+  return (
+    isPrivateField(key) ||
+    /(?:password|passphrase|token|secret|privatekey|apikey|accesskey|secretkey|providerkey|credential|authorization|cookie|seedphrase|mnemonic)s?$/i.test(
+      norm,
+    ) ||
+    /^(?:secret|password|passphrase|credential|apikey|privatekey|seedphrase|mnemonic)/i.test(norm)
+  );
+}
+
+function hasSecretApprovalField(value: unknown): boolean {
+  if (hasPrivateValue(value)) return true;
+  if (Array.isArray(value)) return value.some(hasSecretApprovalField);
+  if (!isPlainRecord(value)) return false;
+  if (
+    typeof value.app === "string" &&
+    typeof value.command === "string" &&
+    (requiresSecretInput(value.app, value.command) || value.app === "box-env")
+  ) {
+    return true;
+  }
+  return Object.entries(value).some(([key, nested]) => isSecretApprovalKey(key) || hasSecretApprovalField(nested));
+}
+
+export function canScopeToolApproval(tool: string, rawInput: unknown): boolean {
+  const cleanTool = tool.trim();
+  if (!cleanTool || UNSCOPED_APPROVAL_TOOLS.has(cleanTool)) return false;
+  if (cleanTool.startsWith("box_env_") || cleanTool.startsWith("box-env")) return false;
+  if (cleanTool.includes(".")) {
+    const [app, cmd] = cleanTool.split(".", 2);
+    if (app && cmd && (requiresSecretInput(app, cmd) || app === "box-env")) return false;
+  }
+  if (isSecretApprovalKey(cleanTool)) return false;
+  let parsed: unknown = rawInput;
+  if (typeof rawInput === "string") {
+    const trimmed = rawInput.trim();
+    if (!trimmed) parsed = {};
+    else {
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        return false;
+      }
+    }
+  }
+  return !hasSecretApprovalField(parsed);
+}
+
 export function isActionField(key: string): boolean {
   return (
     /^[a-z][a-z0-9_-]{0,63}$/i.test(key) &&
@@ -959,6 +1030,74 @@ function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
 
 function blobUrlOf(cid: string): string {
   return `/.well-known/rasl/${encodeURIComponent(cid)}`;
+}
+
+export function deliverableEditableText(d: DemosDeliverable): string {
+  const preview = previewDeliverable(d);
+  if (preview.kind === "bulletin_notice") return preview.text;
+  if (preview.kind === "report") return preview.text;
+  if (preview.kind === "archive_batch") {
+    if (preview.manuscript) return preview.manuscript;
+    return preview.items
+      .map((item) => item.text ?? item.desc ?? item.about ?? "")
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  if (preview.kind === "post_article") {
+    return preview.blocks
+      .filter((block) => block.kind !== "image" && block.kind !== "divider")
+      .map((block) => {
+        const text = (block.text ?? (block.richBlocks ? richBlocksToPlainText(block.richBlocks) : "")).trim();
+        if (!text) return "";
+        if (block.kind === "heading") return `${block.level === 3 ? "###" : "##"} ${text}`;
+        if (block.kind === "quote") return `> ${text}`;
+        return text;
+      })
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  return d.summary;
+}
+
+export function applyEditedDeliverableText(d: DemosDeliverable, editedText: string): DemosDeliverable {
+  const trimmed = editedText.trim();
+  const parsed = parseBodyJson(d.body);
+  if (d.kind === "bulletin_notice") {
+    const body = parsed
+      ? JSON.stringify({ ...parsed, text: trimmed })
+      : JSON.stringify({ ...(d.title.trim() ? { title: d.title.trim() } : {}), text: trimmed });
+    return { ...d, summary: trimmed.slice(0, 280), body };
+  }
+  if (d.kind === "report") {
+    const body = parsed ? JSON.stringify({ ...parsed, text: trimmed }) : JSON.stringify({ title: d.title, text: trimmed });
+    return { ...d, summary: trimmed.slice(0, 280), body };
+  }
+  if (d.kind === "archive_batch") {
+    if (parsed && "markdown" in parsed) {
+      return { ...d, body: JSON.stringify({ ...parsed, markdown: trimmed }) };
+    }
+    if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0 && isPlainRecord(parsed.items[0])) {
+      const first = { ...parsed.items[0], text: trimmed };
+      return { ...d, body: JSON.stringify({ ...parsed, items: [first, ...parsed.items.slice(1)] }) };
+    }
+    return { ...d, body: JSON.stringify({ title: d.title, markdown: trimmed }) };
+  }
+  if (d.kind === "post_article") {
+    const imageBlocks = Array.isArray(parsed?.blocks) ? parsed.blocks.filter((item) => isPlainRecord(item) && item.kind === "image") : [];
+    const textBlocks = paragraphsToBlocks(trimmed).map((block) => ({
+      kind: block.kind,
+      ...(block.level ? { level: block.level } : {}),
+      ...(block.text ? { text: block.text } : {}),
+    }));
+    const { text: _text, html: _html, markdown: _markdown, ...baseParsed } = parsed ?? { title: d.title };
+    const body = JSON.stringify({
+      ...baseParsed,
+      lead: "",
+      blocks: [...imageBlocks, ...textBlocks],
+    });
+    return { ...d, summary: trimmed.slice(0, 280), body };
+  }
+  return d;
 }
 
 export function deliverableToCleanArticleText(d: DemosDeliverable): string {

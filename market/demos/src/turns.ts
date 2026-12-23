@@ -135,6 +135,22 @@ interface DemosRoutineCardTurn {
   readonly eventType?: string;
 }
 
+export interface DemosTurnSkillDiff {
+  readonly slug: string;
+  readonly revision?: string;
+  readonly canRestore?: boolean;
+  readonly before?: {
+    readonly name?: string;
+    readonly summary?: string;
+    readonly steps?: readonly string[];
+  };
+  readonly after: {
+    readonly name: string;
+    readonly summary?: string;
+    readonly steps?: readonly string[];
+  };
+}
+
 interface DemosPermissionCardTurn {
   readonly id: string;
   readonly kind: "permission_card";
@@ -147,6 +163,7 @@ interface DemosPermissionCardTurn {
   readonly summary: string;
   readonly status: "blocked" | "approved" | "denied" | "published" | "unconfirmed" | "saved" | "removed";
   readonly record?: { readonly type: string; readonly key: string };
+  readonly skillDiff?: DemosTurnSkillDiff;
 }
 
 export type DemosHomeTurn =
@@ -1201,7 +1218,56 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
       if (resRec && (memory || resRec.approved === true || resRec.denied === true)) {
         if (tool === "routine_save" && resRec.denied === true && revisedSchedules.delete(callId)) continue;
         const draftRec = tool !== "personal_memory" && isPlainRecord(resRec.draft) ? resRec.draft : undefined;
+        const skillRec = (tool === "pol_skill_save" || tool === "skill_save") && isPlainRecord(resRec.skill) ? resRec.skill : undefined;
+        const prevSkillRec =
+          (tool === "pol_skill_save" || tool === "skill_save") && isPlainRecord(resRec.previousSkill ?? resRec.previous)
+            ? ((resRec.previousSkill ?? resRec.previous) as Record<string, unknown>)
+            : undefined;
+        const skillSlug =
+          typeof skillRec?.slug === "string" && skillRec.slug.trim()
+            ? skillRec.slug.trim()
+            : typeof recordedInput?.slug === "string" && recordedInput.slug.trim()
+              ? recordedInput.slug.trim()
+              : "";
+        const afterName =
+          (typeof skillRec?.name === "string" && skillRec.name.trim()) ||
+          (typeof recordedInput?.name === "string" && recordedInput.name.trim()) ||
+          "";
+        const afterSummary =
+          (typeof skillRec?.summary === "string" && skillRec.summary.trim()) ||
+          (typeof recordedInput?.summary === "string" && recordedInput.summary.trim()) ||
+          "";
+        const afterSteps = Array.isArray(skillRec?.steps)
+          ? skillRec.steps.filter((s): s is string => typeof s === "string")
+          : Array.isArray(recordedInput?.steps)
+            ? recordedInput.steps.filter((s): s is string => typeof s === "string")
+            : undefined;
+        const skillDiff: DemosTurnSkillDiff | undefined =
+          (tool === "pol_skill_save" || tool === "skill_save") && resRec.approved === true && afterName
+            ? {
+                slug: skillSlug,
+                ...(typeof skillRec?.revision === "string" && skillRec.revision ? { revision: skillRec.revision } : {}),
+                canRestore: skillRec?.canRestore !== false,
+                ...(prevSkillRec
+                  ? {
+                      before: {
+                        ...(typeof prevSkillRec.name === "string" ? { name: prevSkillRec.name } : {}),
+                        ...(typeof prevSkillRec.summary === "string" ? { summary: prevSkillRec.summary } : {}),
+                        ...(Array.isArray(prevSkillRec.steps)
+                          ? { steps: prevSkillRec.steps.filter((s): s is string => typeof s === "string") }
+                          : {}),
+                      },
+                    }
+                  : {}),
+                after: {
+                  name: afterName,
+                  ...(afterSummary ? { summary: afterSummary } : {}),
+                  ...(afterSteps ? { steps: afterSteps } : {}),
+                },
+              }
+            : undefined;
         const title =
+          afterName ||
           (typeof draftRec?.summary === "string" && draftRec.summary.trim()) ||
           (typeof recordedInput?.summary === "string" && recordedInput.summary.trim()) ||
           (typeof recordedInput?.title === "string" && recordedInput.title.trim()) ||
@@ -1218,6 +1284,7 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
           title,
           summary,
           status: resRec.denied === true ? "denied" : memory ? (resRec.action === "save" ? "saved" : "removed") : "approved",
+          ...(skillDiff ? { skillDiff } : {}),
         });
         sawAnyPromptOrTurn = true;
       }

@@ -220,10 +220,10 @@ test.each(["stop", "correct", "remove"])("%s invalidates late replies and furthe
   expect(view()?.messages.at(-1)?.text).toBe(mode === "correct" ? "Updated" : "Discuss");
 });
 
-test("a natural group request addresses only named peers in order and keeps the first answer available to the next", async () => {
+test("a mentioned group request addresses only named peers in order and keeps the first answer available to the next", async () => {
   const { starts, change, create, view, done } = await setup(async () => ["Check the seats.", "Updated invitation."]);
   const id = await create(six);
-  await change({ type: "send", id, text: "请让 reviewer 和 writer 分别检查座位并修改邀请函" });
+  await change({ type: "send", id, text: "请让 @reviewer 和 @writer 分别检查座位并修改邀请函" });
   await done();
   expect(starts).toHaveLength(1);
   expect(JSON.parse(String(starts[0]?.ask)).targets).toEqual(["reviewer", "writer"]);

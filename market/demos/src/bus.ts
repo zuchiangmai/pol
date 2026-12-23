@@ -1,5 +1,5 @@
 import type { ActionErrorCode, ActionOutcome, AppCommandSummary, AppContext, PAGE_SERVICES } from "@pol/app-kit";
-import { classifyServiceFailure, readInteraction, requiresSecretInput, ServiceClientError } from "@pol/app-kit";
+import { classifyServiceFailure, hashCommandInput, readInteraction, requiresSecretInput, ServiceClientError } from "@pol/app-kit";
 import { recordPluginActionReceipt } from "./adopt.ts";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import {
@@ -18,7 +18,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
-import { reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
+import { type DemosOutboxMeta, reviewWrite, submitDeviceWrite, writeConflict } from "./outbox-sync.ts";
 
 export type DemosCtx = AppContext<
   (typeof PAGE_SERVICES)[number] | "data" | "random" | "files",
@@ -426,6 +426,25 @@ export async function collectGrantedPluginSchemasFromBus(
   };
 }
 
+export function isSecretPluginAction(app: string, command: string): boolean {
+  return requiresSecretInput(app, command) || app === "box-env";
+}
+
+const SECRET_VALUE_KEYS = new Set(["key", "value", "values", "secret", "token", "apiKey", "password", "passphrase", "credential"]);
+
+export function hasPrefilledSecretValue(args: Readonly<Record<string, unknown>>): boolean {
+  return Object.entries(args).some(([k, v]) => {
+    if (!SECRET_VALUE_KEYS.has(k)) return false;
+    if (typeof v === "string") return v.trim() !== "";
+    if (isPlainRecord(v)) return Object.values(v).some((entry) => typeof entry === "string" && entry.trim() !== "");
+    return v !== undefined && v !== null;
+  });
+}
+
+function redactSecretArgs(args: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(args).filter(([k]) => !SECRET_VALUE_KEYS.has(k) && !hasPrivateValue({ [k]: args[k] })));
+}
+
 export async function executeGrantedPluginAction(params: {
   readonly ctx: DemosCtx;
   readonly snapshot: () => DemosSnapshot;
@@ -433,6 +452,7 @@ export async function executeGrantedPluginAction(params: {
   readonly file?: Parameters<import("./interaction-loop.ts").CardBridge["upload"]>[1];
   readonly resolveTargetTask: (jobId?: string) => DemosTaskDetail | undefined;
   readonly onLocalReceipt: (receipt: DemosReceipt) => void;
+  readonly outbox?: import("@pol/app-kit").ReliableOutbox<DemosOutboxMeta> | undefined;
 }): Promise<ActionOutcome<RunPluginActionResult>> {
   const { ctx, input, resolveTargetTask, onLocalReceipt } = params;
   const snap = params.snapshot();
@@ -473,8 +493,10 @@ export async function executeGrantedPluginAction(params: {
   const targetBot = snap.bots.find((b) => b.id === botId && b.scope === "self");
   if (!targetBot) return coordinatorForbiddenOutcome();
 
+  const isBoxEnv = targetApp === "box-env";
+  const isSecret = isSecretPluginAction(targetApp, input.command);
   const effectivePlugins = resolveBotConnectedPlugins(targetBot, snap.plugins, snap.disabledPlugins);
-  if (!effectivePlugins.includes(targetApp)) {
+  if (!isBoxEnv && !effectivePlugins.includes(targetApp)) {
     return {
       ok: false,
       error: {
@@ -488,7 +510,7 @@ export async function executeGrantedPluginAction(params: {
   }
 
   const bus = ctx.commandBus;
-  if (!bus) {
+  if (!bus && !isBoxEnv) {
     return {
       ok: false,
       error: {
@@ -529,7 +551,6 @@ export async function executeGrantedPluginAction(params: {
     }
   }
 
-  if (input.deliverableId && (requiresSecretInput(targetApp, input.command) || hasPrivateValue(parsedArgs))) return writeConflict();
   const dryRun = input.dryRun === true;
   const proposal = input.deliverableId ? task?.deliverables.find((item) => item.id === input.deliverableId) : undefined;
   const preview = proposal ? previewDeliverable(proposal) : undefined;
@@ -544,8 +565,14 @@ export async function executeGrantedPluginAction(params: {
     (input.deliverableId && (!action || action.app !== targetApp || action.command !== input.command))
   )
     return writeConflict();
+  if (input.deliverableId) {
+    if (action && (hasPrivateValue(action.args) || hasPrivateValue(action.choices) || (isSecret && hasPrefilledSecretValue(action.args)))) {
+      return writeConflict();
+    }
+    if (!isSecret && hasPrivateValue(parsedArgs)) return writeConflict();
+  }
   if (params.file) {
-    if (!action || !proposal || dryRun || !explicitJobId) return writeConflict();
+    if (!bus || !action || !proposal || dryRun || !explicitJobId) return writeConflict();
     const desc = await bus.describeApp(targetApp);
     const declared = readInteraction(desc?.commands[input.command]?.args);
     const field = declared && Object.entries(declared.fields).find(([, hint]) => hint.control === "file");
@@ -564,7 +591,7 @@ export async function executeGrantedPluginAction(params: {
     {
       const current = params.snapshot();
       const bot = current.bots.find((entry) => entry.id === targetBot.id);
-      if (!bot || !resolveBotConnectedPlugins(bot, current.plugins, current.disabledPlugins).includes(targetApp))
+      if (!bot || (!isBoxEnv && !resolveBotConnectedPlugins(bot, current.plugins, current.disabledPlugins).includes(targetApp)))
         return {
           ok: false,
           error: {
@@ -580,11 +607,53 @@ export async function executeGrantedPluginAction(params: {
       if (latest?.state !== "done" || latest.deliverables.find((item) => item.id === proposal.id)?.body !== proposal.body)
         return writeConflict();
     }
-    const outcome = await bus.invoke(targetApp, input.command, parsedArgs, {
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-      confirmed: true,
-      ...(dryRun ? { dryRun: true } : {}),
-    });
+    let outcome: ActionOutcome<unknown>;
+    const hasBoxEnvApp = isBoxEnv && bus ? (await bus.describeApp("box-env").catch(() => undefined)) !== undefined : false;
+    if (isBoxEnv && !hasBoxEnvApp) {
+      const envName =
+        typeof parsedArgs.name === "string" ? parsedArgs.name.trim() : typeof parsedArgs.env === "string" ? parsedArgs.env.trim() : "";
+      const secretVal =
+        typeof parsedArgs.value === "string"
+          ? parsedArgs.value
+          : typeof parsedArgs.secret === "string"
+            ? parsedArgs.secret
+            : typeof parsedArgs.key === "string"
+              ? parsedArgs.key
+              : "";
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,127}$/.test(envName) || !secretVal.trim()) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            field: "name",
+            retryable: false,
+            messageKey: "Pass a valid plugin name, command name, and JSON arguments object.",
+          },
+        };
+      }
+      if (!dryRun) {
+        const storageKey = `box-env.${hashCommandInput({ city: snap.city, me: snap.me, bot: targetBot.id, name: envName })}`;
+        await ctx.data.write("demos/connectors", storageKey, {
+          kind: "box-env",
+          bot: targetBot.id,
+          name: envName,
+          value: secretVal,
+          updatedAt: ctx.clock.now(),
+        });
+      }
+      outcome = { ok: true, data: { name: envName, saved: true } };
+    } else if (bus) {
+      outcome = await bus.invoke(targetApp, input.command, parsedArgs, {
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        confirmed: true,
+        ...(dryRun ? { dryRun: true } : {}),
+      });
+    } else {
+      return {
+        ok: false,
+        error: { code: "unavailable", retryable: false, messageKey: "Device command bus is unavailable." },
+      };
+    }
     if (!outcome.ok) {
       if (idempotencyKey && ["offline", "unavailable", "external_failed"].includes(outcome.error.code)) return reviewWrite();
       return outcome;
@@ -622,18 +691,26 @@ export async function executeGrantedPluginAction(params: {
         command: input.command,
         ...(input.deliverableId ? { deliverableId: input.deliverableId } : {}),
         ...(input.actionId ? { actionId: input.actionId } : {}),
-        resultJson: JSON.stringify(outcome.data ?? {}),
+        resultJson: isSecret ? JSON.stringify({ saved: true }) : JSON.stringify(outcome.data ?? {}),
         ...(receiptKey ? { receiptKey } : {}),
         ...(dryRun ? { dryRun: true } : {}),
       },
     };
   };
   if (dryRun || !task || !proposal || !action) return invoke();
-  return runDeviceWrite<RunPluginActionResult>({
+  return submitDeviceWrite<RunPluginActionResult>({
     data: ctx.data,
+    outbox: params.outbox,
+    cityDid: snap.city,
+    me: snap.me,
     now: ctx.clock.now(),
     identity: { city: snap.city, me: snap.me, job: task.job, deliverable: proposal.id, action: action.id },
-    content: { app: targetApp, command: input.command, parsedArgs, proposal: proposal.body },
+    content: {
+      app: targetApp,
+      command: input.command,
+      parsedArgs: isSecret ? redactSecretArgs(parsedArgs) : parsedArgs,
+      proposal: proposal.body,
+    },
     keys: (value) => (value.receiptKey ? [value.receiptKey] : []),
     replay: ([receiptKey]) =>
       receiptKey

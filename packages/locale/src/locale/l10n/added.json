@@ -23067,22 +23067,7 @@
       "s": "Preview"
     },
     {
-      "s": "Open one Post draft or use its exact title."
-    },
-    {
       "s": "Send the writing request on its own."
-    },
-    {
-      "s": "Couldn’t update this draft. Reopen it and try again."
-    },
-    {
-      "s": "Saved as a writing example."
-    },
-    {
-      "s": "Excluded from future writing."
-    },
-    {
-      "s": "Using this draft again."
     },
     {
       "s": "Review the attachment."
@@ -23752,6 +23737,45 @@
     },
     {
       "s": "{names} are working…"
+    },
+    {
+      "s": "Always for Assistant"
+    },
+    {
+      "s": "Always in Room"
+    },
+    {
+      "s": "Revert"
+    },
+    {
+      "s": "Draft text"
+    },
+    {
+      "s": "Discard"
+    },
+    {
+      "s": "Revised Draft"
+    },
+    {
+      "s": "Secret"
+    },
+    {
+      "s": "API Key"
+    },
+    {
+      "s": "Environment Secret"
+    },
+    {
+      "s": "Enter a valid secret."
+    },
+    {
+      "s": "Couldn’t save secret. Try again."
+    },
+    {
+      "s": "Saving…"
+    },
+    {
+      "s": "Save Secret"
     }
   ]
 }

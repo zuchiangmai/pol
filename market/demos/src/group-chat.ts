@@ -13,7 +13,6 @@ import { hexId } from "./bots.ts";
 import { type DemosCtx, isDefiniteHostRefusal } from "./bus.ts";
 import { namedRecipients } from "./mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosSnapshot } from "./model.ts";
-import { naturalDelegation } from "./natural-delegation.ts";
 import { assertServicePreflight, type DemosOutboxMeta, executionForJobState, probeAgentReceipt } from "./outbox-sync.ts";
 import { eventCursor } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
@@ -326,7 +325,7 @@ export function createGroups(
       const target = action.type === "send" ? action.target : undefined;
       if (turn && text.length > 8000) return;
       const mentions = target === undefined ? namedRecipients(text, bots) : typeof target === "string" ? [target] : [...new Set(target)];
-      const selected = turn && target === undefined && mentions?.length === 0 ? naturalDelegation(text, bots) : mentions;
+      const selected = mentions;
       if (!selected || (target !== undefined && !selected.length) || selected.some((id) => !bots.some((b) => b.id === id))) return;
       const { bot, direct } = groupSpeaker(text, bots, selected[0] || reply?.author || undefined);
       if (turn && (!bot || !old || old.members.length !== bots.length || !text || (action.type === "send" && action.reply && !reply)))

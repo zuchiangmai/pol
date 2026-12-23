@@ -55,13 +55,13 @@ import {
   postArticleMetaOf,
   previewDeliverable,
 } from "./model.ts";
-import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
+import { type DemosOutboxMeta, reviewWrite, submitDeviceWrite, writeConflict } from "./outbox-sync.ts";
 import { articleBlocks, imageDimensions, type Publication, prepareFigures, publicationFor, type SlideSource } from "./publication.ts";
 import { savedTimeoutDraft } from "./recovery.ts";
-import { HISTORY_VERSION } from "./storage.ts";
+import { HISTORY_VERSION, LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
 import { actionReceiptKey, Receipts, receiptKeyOf } from "./units.ts";
 
-export { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
+export { LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
 
 function serializeLocalReceipt(receipt: DemosReceipt, cityDid: string): ValueMap {
   return {
@@ -85,7 +85,7 @@ function serializeLocalReceipt(receipt: DemosReceipt, cityDid: string): ValueMap
 }
 
 export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosReceipt | undefined {
-  if (key.startsWith("operation.")) return undefined;
+  if (key.startsWith("operation.") || typeof value.requestId === "string") return undefined;
   const recKey = typeof value.key === "string" && value.key.trim() ? value.key.trim() : key;
   const job = typeof value.job === "string" ? value.job.trim() : "";
   const deliverableId = typeof value.deliverableId === "string" ? value.deliverableId.trim() : "";
@@ -925,8 +925,8 @@ async function buildStandalonePostArticleTargets(opts: {
   return [prepareTarget(DeckArticles, body, prefix), ...imageTargets];
 }
 
-function savedArchiveText(task: DemosTaskDetail, draft: DemosDeliverable) {
-  if (draft.kind !== "archive_batch" || savedTimeoutDraft(task)?.id !== draft.id) return false;
+function savedArchiveText(task: DemosTaskDetail, draft: DemosDeliverable, expectedSource: DemosDeliverable = draft) {
+  if (draft.kind !== "archive_batch" || savedTimeoutDraft(task)?.id !== expectedSource.id) return false;
   const body = parseBodyJson(draft.body);
   if (!body || !Object.keys(body).every((key) => ["title", "lead", "lang", "markdown", "items"].includes(key))) return false;
   const items = archiveEntries(body);
@@ -1005,11 +1005,13 @@ function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
 export async function adoptDeliverable(input: {
   readonly store: AppServices["store"];
   readonly data: AppServices["data"];
+  readonly outbox?: import("@pol/app-kit").ReliableOutbox<DemosOutboxMeta> | undefined;
   readonly files?: AppServices["files"];
   readonly city: CityView;
   readonly now: number;
   readonly task: DemosTaskDetail;
   readonly deliverable: DemosDeliverable;
+  readonly expectedSource?: DemosDeliverable;
   readonly slides?: SlideSource;
   readonly canUseAssistant?: boolean;
   readonly stillAllowed?: () => boolean;
@@ -1122,7 +1124,8 @@ export async function adoptDeliverable(input: {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
   const originalTargets = standalonePostArticle ? [] : publicTargets(deliverable, target);
-  const recovered = task.state === "stopped" && input.target === "archive_item" && savedArchiveText(task, deliverable);
+  const expectedSource = input.expectedSource ?? deliverable;
+  const recovered = task.state === "stopped" && input.target === "archive_item" && savedArchiveText(task, deliverable, expectedSource);
   if (
     target !== "post_draft" &&
     ((task.state !== "done" && !recovered) ||
@@ -1131,8 +1134,8 @@ export async function adoptDeliverable(input: {
   ) {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
-  const source = task.deliverables.find((d) => d.id === deliverable.id);
-  if (!source || hashCommandInput({ source }) !== hashCommandInput({ source: deliverable })) return writeConflict();
+  const source = task.deliverables.find((d) => d.id === expectedSource.id);
+  if (!source || hashCommandInput({ source }) !== hashCommandInput({ source: expectedSource })) return writeConflict();
   const publication = target === "post_draft" || target === "archive_item" ? publicationFor(deliverable) : undefined;
   const invalidPublication: ActionOutcome<never> = {
     ok: false,
@@ -1150,8 +1153,11 @@ export async function adoptDeliverable(input: {
     ok: true,
     data: { adopted: true, job: task.job, deliverableId: deliverable.id, target, keys, receiptKey },
   });
-  return runDeviceWrite<AdoptResult>({
+  return submitDeviceWrite<AdoptResult>({
     data,
+    outbox: input.outbox,
+    cityDid,
+    me,
     now: input.now,
     identity: {
       cityDid,

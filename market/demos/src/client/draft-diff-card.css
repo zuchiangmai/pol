@@ -1,0 +1,102 @@
+.dm-diff-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+
+.dm-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.dm-diff-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.dm-diff-body {
+  margin: 0;
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dm-diff-add {
+  background: color-mix(in srgb, var(--ui-ok) 18%, transparent);
+  color: var(--ui-ink);
+  text-decoration: none;
+  border-radius: var(--ui-radius-sm);
+  padding-inline: 2px;
+}
+
+.dm-diff-del {
+  background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+  color: var(--ui-ink);
+  text-decoration: line-through;
+  text-decoration-color: var(--ui-danger);
+  border-radius: var(--ui-radius-sm);
+  padding-inline: 2px;
+}
+
+.dm-diff-editor {
+  width: 100%;
+  min-height: 104px;
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-sm);
+  line-height: 1.55;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.dm-diff-editor:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
+.dm-skill-diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-raised);
+}
+
+.dm-skill-diff-title {
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+
+.dm-skill-diff-label {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+  font-weight: 500;
+}
+
+.dm-work-item-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.dm-work-item-row > .dm-work-item {
+  flex: 1;
+  min-width: 0;
+}

@@ -1,17 +1,167 @@
 import {
+  type ActionOutcome,
+  type AppServices,
   classifyServiceFailure,
+  createReliableOutbox,
   type ExecutionPhase,
+  formatOutboxScope,
+  hashCommandInput,
   type OutboxEntry,
   type OutboxReceiptLookupResult,
+  type ReliableOutbox,
   ServiceClientError,
   type SharedServiceClient,
 } from "@pol/app-kit";
 import { isValueMap, type ValueMap } from "@pol/zu";
 import type { DemosCtx } from "./bus.ts";
 import type { RemoteAgentGetPayload } from "./remote.ts";
+import { LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
 
 export type DemosOutboxMeta = ValueMap;
+
+export function reviewWrite(): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "outcome_unknown",
+      retryable: false,
+      messageKey: "Check the destination before trying again.",
+    },
+  };
+}
+
+export function writeConflict(): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: { code: "conflict", retryable: false, messageKey: "The content has changed. Review the updated request." },
+  };
+}
+
+interface WriteContext {
+  readonly key: string;
+  readonly at: number;
+  readonly recovering: boolean;
+}
+
+interface DeviceOutboxWrite<T> {
+  readonly data: AppServices["data"];
+  readonly outbox?: ReliableOutbox<DemosOutboxMeta> | undefined;
+  readonly cityDid: string;
+  readonly me: string;
+  readonly now: number;
+  readonly identity: Record<string, unknown>;
+  readonly content: Record<string, unknown>;
+  readonly run: (context: WriteContext) => Promise<ActionOutcome<T>>;
+  readonly replay: (keys: readonly string[]) => ActionOutcome<T>;
+  readonly keys: (value: T) => readonly string[];
+}
+
+const fallbackOutboxes = new WeakMap<AppServices["data"], { setNow: (next: number) => void; box: ReliableOutbox<DemosOutboxMeta> }>();
+
+function resolveDeviceOutbox(
+  data: AppServices["data"],
+  now: number,
+  provided?: ReliableOutbox<DemosOutboxMeta>,
+): ReliableOutbox<DemosOutboxMeta> {
+  if (provided) return provided;
+  const cached = fallbackOutboxes.get(data);
+  if (cached) {
+    cached.setNow(now);
+    return cached.box;
+  }
+  let currentNow = now;
+  const box = createReliableOutbox<DemosOutboxMeta>(
+    {
+      data,
+      clock: { now: () => currentNow },
+    },
+    { storeType: LOCAL_RECEIPTS_STORE_TYPE },
+  );
+  const holder = {
+    setNow: (next: number) => {
+      currentNow = next;
+    },
+    box,
+  };
+  fallbackOutboxes.set(data, holder);
+  return box;
+}
+
+export async function submitDeviceWrite<T>(input: DeviceOutboxWrite<T>): Promise<ActionOutcome<T>> {
+  const outbox = resolveDeviceOutbox(input.data, input.now, input.outbox);
+  const scope = formatOutboxScope(input.cityDid || "local", input.me || "anonymous", "write");
+  const key = `operation.${hashCommandInput(input.identity)}`;
+  await outbox.loadScope(scope);
+  const prior = outbox.getEntry(scope, key);
+  let directOutcome: ActionOutcome<T> | undefined;
+  try {
+    const submitted = await outbox.submit<ValueMap>({
+      scope,
+      requestId: key,
+      operation: "device.write",
+      idempotent: false,
+      payload: input.content,
+      meta: { kind: "device-write" },
+      ...(prior?.delivery === "unknown"
+        ? {
+            async lookupReceipt(entry: OutboxEntry<DemosOutboxMeta>): Promise<OutboxReceiptLookupResult<ValueMap>> {
+              const result = await input.run({ key, at: entry.createdAt, recovering: true });
+              directOutcome = result;
+              if (result.ok) {
+                const receipt: ValueMap = { keys: [...input.keys(result.data)] };
+                return { found: true, receipt, value: receipt };
+              }
+              return { found: false };
+            },
+          }
+        : {}),
+      async send(_reqId, entry) {
+        const recovering = prior?.delivery === "unknown";
+        const result = await input.run({ key, at: entry.createdAt, recovering });
+        directOutcome = result;
+        if (result.ok) {
+          return { keys: [...input.keys(result.data)] };
+        }
+        if (!recovering && result.error.code !== "outcome_unknown") {
+          throw new ServiceClientError({
+            kind: "invalid",
+            word: "bad",
+            status: 400,
+            service: "device",
+            call: "write",
+            message: result.error.messageKey,
+            dispatched: true,
+          });
+        }
+        throw new ServiceClientError({
+          kind: "transport_uncertain",
+          word: "timeout",
+          status: 504,
+          service: "device",
+          call: "write",
+          message: result.error.messageKey,
+          dispatched: true,
+        });
+      },
+    });
+    if (directOutcome) return directOutcome;
+    const rawKeys = submitted.receipt?.keys;
+    const savedKeys = Array.isArray(rawKeys) ? rawKeys.filter((v): v is string => typeof v === "string" && !!v) : [];
+    return savedKeys.length ? input.replay(savedKeys) : reviewWrite();
+  } catch (err) {
+    if (err instanceof ServiceClientError && err.kind === "conflict") {
+      return writeConflict();
+    }
+    if (directOutcome && !directOutcome.ok) {
+      if (prior?.delivery !== "unknown" && directOutcome.error.code !== "outcome_unknown") {
+        await outbox.dismiss(scope, key);
+      }
+      return directOutcome;
+    }
+    return reviewWrite();
+  }
+}
 
 export function executionForJobState(state: string | undefined): ExecutionPhase {
   if (state === "queued" || state === "running" || state === "waiting_approval") return "running";

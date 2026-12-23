@@ -1,9 +1,11 @@
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { injectPreviewSandbox } from "../preview-sandbox.ts";
 import type { DemosProps } from "./shared.ts";
 import { outcomeErrorMessage } from "./shared.ts";
 
 type GardenCanvasProps = Pick<DemosProps, "previewGarden" | "saveGarden" | "go" | "toast" | "t" | "renderSlot"> & {
+  readonly onPreviewEscape?: DemosProps["onPreviewEscape"] | undefined;
   readonly gardenSeats?: DemosProps["gardenSeats"] | undefined;
   readonly deployGarden?: DemosProps["deployGarden"] | undefined;
   readonly defaultSeat?: string | undefined;
@@ -44,6 +46,7 @@ export function GardenCanvas({
   toast,
   t,
   renderSlot,
+  onPreviewEscape,
   close,
   revise,
 }: GardenCanvasProps): ReactNode {
@@ -52,6 +55,13 @@ export function GardenCanvas({
   const [seatInput, setSeatInput] = useState(defaultSeat ?? "");
   const [seats, setSeats] = useState<readonly { readonly cid: string; readonly name: string }[]>([]);
   const seatListId = useId();
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const rawHtml = state.kind !== "loading" && state.kind !== "error" ? state.html : "";
+  const sandboxedHtml = useMemo(() => (rawHtml ? injectPreviewSandbox(rawHtml) : ""), [rawHtml]);
+  useEffect(() => {
+    if (!sandboxedHtml || !onPreviewEscape) return;
+    return onPreviewEscape(() => frameRef.current?.contentWindow ?? null, close);
+  }, [sandboxedHtml, onPreviewEscape, close]);
   useEffect(() => {
     let current = true;
     setState({ kind: "loading" });
@@ -141,16 +151,17 @@ export function GardenCanvas({
         <>
           {renderSlot(
             "demos.garden",
-            { html: state.html, title },
+            { html: sandboxedHtml, title },
             {
               entryKey: "garden",
               fallback: (
                 <iframe
+                  ref={frameRef}
                   className="dm-garden-frame"
                   sandbox="allow-scripts"
                   referrerPolicy="no-referrer"
                   title={title}
-                  srcDoc={state.html}
+                  srcDoc={sandboxedHtml}
                 />
               ),
             },

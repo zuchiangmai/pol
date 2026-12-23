@@ -15,17 +15,10 @@ import type { DemosModel, DemosSnapshot } from "../src/model.ts";
 import { useTestNames } from "./names.ts";
 
 const project = { id: "series", title: "Reading Club", brief: "Share notes", jobs: [] };
-const source = { job: "sample", title: "Reading Notes", linked: false, included: true, example: false, available: true };
 const base: LearningView = {
   bot: "pol",
   revision: "first",
-  enabled: true,
   projects: [project],
-  sources: [source],
-  learned: [],
-  disabled: [],
-  rules: [],
-  undo: false,
 };
 
 async function setup() {
@@ -203,22 +196,15 @@ test("project edits require a name, preserve a conflicting change and confirm re
   expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "second", type: "remove", id: project.id });
 });
 
-test("automatic review keeps private sources and styles out of chat, More and Activity", async () => {
+test("project views keep private sources and styles out of chat, More and Activity", async () => {
   const { render, more, open, click, learning, host } = await setup();
-  render({
-    ...base,
-    rules: ["question"],
-    learned: [{ id: "learned", rule: "question", example: false, titles: ["First essay", "Second essay"] }],
-    disabled: ["idea"],
-    undo: true,
-  });
+  render(base);
   const quiet = () => {
     expect(host.textContent).not.toMatch(
       /Learning|Memory|Personal Style|Project Style|Pause Review|Post Drafts|First essay|Second essay|Open with a question|Reading Notes/,
     );
     expect(host.querySelector(".dm-learning, [data-memory-id]")).toBeNull();
   };
-  await vi.waitFor(() => expect(learning).toHaveBeenCalledExactlyOnceWith({ bot: "pol", revision: "first", type: "refresh" }));
   quiet();
   more();
   quiet();
@@ -230,56 +216,7 @@ test("automatic review keeps private sources and styles out of chat, More and Ac
   more();
   open();
   quiet();
-  expect(learning).toHaveBeenCalledTimes(1);
-});
-
-test("returning to the window checks other devices even with review paused or no local evidence", async () => {
-  const { render, learning } = await setup();
-  const excluded = { ...base, sources: [{ ...source, included: false }] };
-  const paused = { ...base, enabled: false };
-  const fresh = { ...base, projects: [], sources: [] };
-  for (const view of [excluded, paused, fresh]) {
-    learning.mockClear();
-    render(view);
-    expect(learning).not.toHaveBeenCalled();
-    window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => expect(learning).toHaveBeenCalledExactlyOnceWith({ type: "refresh", bot: "pol", revision: "first" }));
-    render({ ...view, revision: "second" });
-    document.dispatchEvent(new Event("visibilitychange"));
-    await vi.waitFor(() => expect(learning).toHaveBeenCalledTimes(2));
-    expect(learning).toHaveBeenLastCalledWith({ type: "refresh", bot: "pol", revision: "second" });
-  }
-  learning.mockClear();
-  render(base);
-  await vi.waitFor(() => expect(learning).toHaveBeenCalledTimes(1));
-  render({ ...base, revision: "second" });
-  expect(learning).toHaveBeenCalledTimes(1);
-  window.dispatchEvent(new Event("focus"));
-  await vi.waitFor(() => expect(learning).toHaveBeenCalledTimes(2));
-  expect(learning).toHaveBeenLastCalledWith({ type: "refresh", bot: "pol", revision: "second" });
-  render({ ...base, bot: "other" });
-  window.dispatchEvent(new Event("focus"));
-  expect(learning).toHaveBeenCalledTimes(2);
-});
-
-test("a conflicting background review stays silent and does not block creating projects", async () => {
-  const { render, more, click, learning, host } = await setup();
-  let release: (() => void) | undefined;
-  learning.mockImplementationOnce(async () => {
-    await new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    return { ok: false, error: { code: "conflict", retryable: true, messageKey: "private-error" } };
-  });
-  render();
-  await vi.waitFor(() => expect(release).toBeDefined());
-  more();
-  await click("New Project");
-  release?.();
-  await vi.waitFor(() => expect(learning.mock.settledResults[0]?.type).toBe("fulfilled"));
-  expect(host.querySelector('[role="alert"]')).toBeNull();
-  expect(host.textContent).not.toMatch(/private-error|Settings changed/);
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Project Name");
+  expect(learning).not.toHaveBeenCalled();
 });
 
 test("the Settings page switches personal projects directly and focuses the correct composer", async () => {
@@ -350,19 +287,15 @@ test("Escape backs out of project editing one step at a time and leaves composin
   expect(document.activeElement).toBe(title());
   pressEscape();
   expect(document.activeElement).toBe(button("Edit Project"));
-  expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
+  expect(learning).not.toHaveBeenCalled();
 });
 
-test("pending project changes appear only in Settings and saves do not double-submit", async () => {
+test("project saves do not double-submit while in flight", async () => {
   const { render, host, more, click, change, learning, button } = await setup();
-  const view = { ...base, current: project.id, unsent: true, sources: [] };
+  const view = { ...base, current: project.id };
   render(view);
   expect(host.querySelector(".dm-agent-capsule .unsent")).toBeNull();
   more();
-  const status = () => host.querySelector(".dm-manage-view .unsent");
-  expect(status()).not.toBeNull();
-  render({ ...view, unsent: false });
-  expect(status()).toBeNull();
   await click("Edit Project");
   change("Project Name", "Renamed");
   let release: (() => void) | undefined;
@@ -426,7 +359,7 @@ test("an open editor leaves a remote project edit intact and keeps unsaved text 
   expect(button("Delete Project")?.disabled).toBe(true);
   await click("Cancel");
   expect(host.querySelector('.dm-project-list [aria-pressed="true"]')?.textContent).toBe("Edited elsewhere");
-  expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
+  expect(learning).not.toHaveBeenCalled();
 });
 
 test("Activity never exposes private facts or controls for learning, knowledge or memory", async () => {
@@ -454,12 +387,11 @@ test("Activity never exposes private facts or controls for learning, knowledge o
   expect(send).not.toHaveBeenCalled();
 });
 
-test("The details gear opens Settings and only an explicit Knowledge visit reveals the private Bot’s writing preferences", async () => {
-  const { host, render, more, click, button, learning } = await setup();
+test("The details gear opens Settings and Knowledge displays the active personal project", async () => {
+  const { host, render, more, click, button } = await setup();
   const privateView: LearningView = {
     ...base,
-    rules: ["question"],
-    sources: [source, { ...source, title: "Private exclusion", job: "excluded", included: false }],
+    current: project.id,
   };
   render(privateView);
   more();
@@ -468,17 +400,11 @@ test("The details gear opens Settings and only an explicit Knowledge visit revea
   expect(button("Settings")?.getAttribute("aria-pressed")).toBe("true");
   expect(button("Edit Bot avatar")).toBeDefined();
   expect(button("Connect Apps")).toBeDefined();
-  expect(host.textContent).not.toContain("Reading Notes");
   await click("Knowledge");
-  expect(host.textContent).toContain("Reading Notes");
-  expect(host.textContent).not.toContain("Private exclusion");
-  const choice = host.querySelector<HTMLInputElement>('.dm-bot-knowledge input[type="checkbox"]');
-  expect(choice?.checked).toBe(true);
-  flushSync(() => choice?.click());
-  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "disable", rule: "question" });
+  expect(host.textContent).toContain(project.title);
+  expect(host.textContent).toContain(project.brief);
   render({ ...privateView, bot: "other" });
   expect(button("Knowledge")).toBeUndefined();
-  expect(host.textContent).not.toContain("Reading Notes");
 });
 
 test("Settings keeps one directory link, no app controls, and preserves the project and scroll position", async () => {

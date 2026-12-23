@@ -24,7 +24,6 @@ import { useEventCalendar, useReminders } from "./event-home.tsx";
 import { GardenCanvas } from "./garden-canvas.tsx";
 import { GroupStage } from "./group-chat.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
-import { useDraftReview } from "./learning-panel.tsx";
 import { BotAvatarStack } from "./mention-capsule.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import {
@@ -154,7 +153,6 @@ function Workspace(props: DemosProps): ReactNode {
   const signedIn = Boolean(snap.me) && (snap.canManageCity || snap.canUseAssistant === true);
   const ready = snap.ready && !identityLoading && (!snap.me || cityLoaded);
   const work = useWorkPanel(props, snap, ready && signedIn, search);
-  useDraftReview(ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
   const activated = useRef(false);
   useEffect(() => {
     if (!ready || !signedIn || activated.current) return;
@@ -956,6 +954,8 @@ function Workspace(props: DemosProps): ReactNode {
             ) : snap.bots.length ? (
               <HomeChatStage
                 requests={props.requests}
+                work={props.work}
+                roomContextId={workRoomId}
                 groupChat={props.groupChat}
                 openGroup={openGroup}
                 names={names}
@@ -1044,6 +1044,7 @@ function Workspace(props: DemosProps): ReactNode {
                   toast={toast}
                   t={t}
                   renderSlot={props.renderSlot}
+                  onPreviewEscape={props.onPreviewEscape}
                   close={() => uiActions.setDrawerOpen(false)}
                   revise={
                     canRevise

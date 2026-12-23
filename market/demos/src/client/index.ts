@@ -5,6 +5,7 @@ import { bindCommands, createObjectUrlPool, namesCell, withSaid } from "@pol/ui/
 import { openDeckSlides } from "@pol/ui-kit/deck-slides";
 import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
+import { isPreviewEscapeMessage } from "../preview-sandbox.ts";
 import { bindAttachmentUrlPool, clearStagedAttachments } from "./attachment-input.tsx";
 import { onChatFind } from "./find-shortcut.ts";
 import { clearInstalledMentionSkills } from "./mention-capsule.tsx";
@@ -161,10 +162,33 @@ export function apply(ctx: Context): void {
     },
   };
   const appleShortcuts = isApplePlatform();
+  const previewEscapeHandlers = new Set<{ readonly frame: () => Window | null; readonly close: () => void }>();
+  ctx.effect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return () => {};
+    const onMessage = (event: MessageEvent) => {
+      if (!isPreviewEscapeMessage(event.data)) return;
+      for (const entry of [...previewEscapeHandlers]) {
+        const target = entry.frame();
+        if (target !== null && event.source === target) {
+          entry.close();
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, "demos.preview-escape");
+  const onPreviewEscape: NonNullable<DemosFace["onPreviewEscape"]> = (frame, close) => {
+    const entry = { frame, close };
+    previewEscapeHandlers.add(entry);
+    return () => {
+      previewEscapeHandlers.delete(entry);
+    };
+  };
   const face = (): DemosFace => ({
     sidebar,
     hooks: { names, demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     onChatFind,
+    onPreviewEscape,
     onDemosShortcuts: bindDemosShortcuts,
     checkForUpdates: checkForAppUpdates,
     appleShortcuts,

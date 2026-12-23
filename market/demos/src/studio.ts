@@ -51,6 +51,7 @@ import {
 } from "./bus.ts";
 import { appAccess, delegatedJobs, directChat, editorialEvent, inChat, pendingInputs, selectedDraft } from "./chat.ts";
 import {
+  type ApprovalScope,
   type ConfigureInput,
   type DispatchOptions,
   type DispatchResult,
@@ -60,21 +61,23 @@ import {
   type RunPluginActionInput,
   type RunPluginActionResult,
   type SaveBotInput,
+  type ScopedApprovalGrant,
 } from "./commands.ts";
 import { deviceCards } from "./device-cards.ts";
 import { eventSource } from "./event-calendar.ts";
 import { asksAboutReceipt, latestEventReceipt, readEventReceipt } from "./event-receipt.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
 import { createGroups } from "./group-chat.ts";
-import { clearPreviousHistory, currentHistory } from "./history.ts";
 import { type CardBridge, interactionQueue } from "./interaction-loop.ts";
 import { createLearning } from "./learning.ts";
 import type { StudyProject } from "./learning-types.ts";
-import { libraryItems, libraryKey, MAX_LIBRARY_STARS } from "./library.ts";
+import { LIBRARY_KEY_PREFIX, libraryItems, libraryKey, MAX_LIBRARY_STARS, readStars } from "./library.ts";
 import {
   type AdoptTarget,
+  applyEditedDeliverableText,
   archiveDeckCid,
   botPreviewText,
+  canScopeToolApproval,
   cloudSetupIssue,
   DEFAULT_PERSONAL_BOTS,
   type DemosAttachment,
@@ -97,12 +100,12 @@ import {
   deliverableToMarkdown,
   isAgentRole,
   isPlainRecord,
+  normalizePersistentRoomId,
   RETIRED_PRESET_BOT_IDS,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
-import { naturalDelegation } from "./natural-delegation.ts";
 import {
   assertServicePreflight,
   type DemosOutboxMeta,
@@ -118,6 +121,7 @@ import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayl
 import { createRosterSync, personalBotKey, preferredApps } from "./roster-sync.ts";
 import { searchMessages } from "./search.ts";
 import {
+  currentHistory,
   eventBatch,
   eventCursor,
   MAX_CACHED_TASKS_ITEMS,
@@ -189,6 +193,65 @@ function reminderKey(city: string, me: string): string {
   return REMINDERS_PREFIX + hashCommandInput({ city, me });
 }
 
+const MAX_APPROVAL_GRANTS = 64;
+function approvalsKey(cityDid: string, me: string): string {
+  return `approvals.${hashCommandInput({ cityDid, me })}`;
+}
+
+function toolApprovalFingerprint(tool: string, rawInput: string): string {
+  return hashCommandInput({ tool, input: parseEventJson(rawInput) ?? rawInput });
+}
+
+function appApprovalFingerprint(app: string): string {
+  return hashCommandInput({ kind: "app", app });
+}
+
+export function resolveTaskRoomId(task?: DemosTaskDetail, explicitRoomId?: string): string | undefined {
+  const explicit = normalizePersistentRoomId(explicitRoomId);
+  if (explicit) return explicit;
+  if (!task) return undefined;
+  const direct = normalizePersistentRoomId(task.roomId);
+  if (direct) return direct;
+  for (let i = task.events.length - 1; i >= 0; i--) {
+    const ev = task.events[i];
+    if (!ev) continue;
+    const data = parseEventJson(ev.data);
+    const eventRoom = normalizePersistentRoomId(data?.roomId) ?? normalizePersistentRoomId(data?.workRoomId);
+    if (eventRoom) return eventRoom;
+  }
+  return undefined;
+}
+
+function parseApprovalGrants(raw: unknown): readonly ScopedApprovalGrant[] {
+  if (!isPlainRecord(raw) || !Array.isArray(raw.items)) return [];
+  const byId = new Map<string, ScopedApprovalGrant>();
+  for (const item of raw.items) {
+    if (!isPlainRecord(item)) continue;
+    const kind = item.kind === "tool" || item.kind === "app" ? item.kind : undefined;
+    const scope = item.scope === "assistant" || item.scope === "room" ? item.scope : undefined;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const target = typeof item.target === "string" ? item.target.trim() : "";
+    const fingerprint = typeof item.fingerprint === "string" ? item.fingerprint.trim() : "";
+    const botId = typeof item.botId === "string" ? item.botId.trim() : "";
+    const roomId = normalizePersistentRoomId(item.roomId);
+    const createdAt = Number(item.createdAt ?? 0);
+    if (!kind || !scope || !id || !target || !fingerprint || !botId) continue;
+    if (kind === "tool" && !canScopeToolApproval(target, "{}")) continue;
+    if (scope === "room" && !roomId) continue;
+    byId.set(id, {
+      id,
+      kind,
+      target,
+      fingerprint,
+      scope,
+      botId,
+      ...(roomId ? { roomId } : {}),
+      createdAt: Number.isFinite(createdAt) ? createdAt : 0,
+    });
+  }
+  return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt).slice(-MAX_APPROVAL_GRANTS);
+}
+
 const PRELOADED_CHATS_ITEMS = 4;
 const PRELOAD_CONCURRENCY_ITEMS = 2;
 const WAKE_SYNC_THROTTLE_MS = 5_000;
@@ -225,6 +288,7 @@ interface LocalDemosState {
   readonly managedTelegramBotUsername?: string;
   readonly plugins: readonly AppCommandSummary[];
   readonly pendingSends: readonly DemosPendingSend[];
+  readonly approvalGrants: readonly ScopedApprovalGrant[];
   readonly personalAccess?: { readonly scope: string; readonly allowed: boolean };
   readonly error?: string;
 }
@@ -309,6 +373,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     imChannels: new Map(),
     plugins: [],
     pendingSends: [],
+    approvalGrants: [],
   });
 
   const localState = cell(initialLocal());
@@ -651,7 +716,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const learning = createLearning(
     ctx,
     (): DemosSnapshot => state.getSnapshot(),
-    allTasks,
     (switched) => {
       if (disposed) return;
       if (!switched) {
@@ -739,19 +803,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ctx.data.read(DEVICE_BOTS).catch(() => []),
     ]);
     if (disposed || revision !== revisionId) return;
-    const stars = await clearPreviousHistory({
-      data: ctx.data,
-      cityDid,
-      me,
-      taskRows: [],
-      deletedRows: [],
-      localReceiptRows,
-      routineRows: [],
-      memRows: [],
-      connectorRows,
-      active: () => !disposed && revision === revisionId,
-    });
-    if (disposed || revision !== revisionId) return;
+    const stars = new Map<string, readonly string[]>();
+    for (const { key, value } of connectorRows) {
+      if (key.startsWith(LIBRARY_KEY_PREFIX)) stars.set(key, readStars(value.items));
+    }
     const cur = localState.getSnapshot();
 
     const storedDeleted = readDeletedJobs(cityDid, me);
@@ -808,6 +863,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       savedConnectors && Array.isArray(savedConnectors.unreadBots) ? cleanBotIdList(savedConnectors.unreadBots) : cur.unreadBots;
     const loadedBotOrder =
       savedConnectors && Array.isArray(savedConnectors.botOrder) ? cleanBotIdList(savedConnectors.botOrder) : cur.botOrder;
+    const loadedApprovalGrants = parseApprovalGrants(connectorRows.find((r) => r.key === approvalsKey(cityDid, me))?.value);
 
     rosterSync.load({ cityDid, me }, deviceBotRows);
     groupChats.load(connectorRows, cityDid, me);
@@ -855,6 +911,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hiddenBots: loadedHiddenBots,
       unreadBots: loadedUnreadBots,
       botOrder: loadedBotOrder,
+      approvalGrants: loadedApprovalGrants,
       roster: { main: typeof roster?.main === "string" ? roster.main : "", groups },
     });
     for (const item of nextTasks.values()) {
@@ -878,6 +935,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       pendingTurns.clear();
       childReports.clear();
       jobGrants.clear();
+      attemptedAutoClears.clear();
       cardQueue.clear();
       lastCompletedSyncAt = 0;
       pendingWorkFailed = false;
@@ -948,17 +1006,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const main = bots.find((bot) => bot.id === local.roster.main) ?? defaultVisibleBot ?? bots[0];
       const activeBot = bots.find((bot) => bot.id === local.activeBotId) ?? main ?? FALLBACK_BOT;
 
-      const grants = resolveBotConnectedPlugins(activeBot, local.plugins, local.disabledPlugins);
-      const study = learning.view(
-        cityDid,
-        me,
-        activeBot.id,
-        allDetails.filter((task) => !jobGrants.get(task.job)?.projectId || matches(task, cityDid, me)),
-        grants.includes("archive") && grants.includes("post"),
-        [...(local.memories.get(memoryScope(activeOwner, activeBot.id))?.values() ?? [])].some(
-          ({ item }) => item.kind === "article" && item.origin === "owner",
-        ),
-      );
+      const study = learning.view(cityDid, me, activeBot.id);
       const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
       const tasks = chatDetails.map(toSummary);
       const selected = local.activeJobId !== undefined ? visibleDetails.find((t) => t.job === local.activeJobId) : undefined;
@@ -1243,7 +1291,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const retryPendingWork = () => {
     for (const task of localState.getSnapshot().byJob.values()) {
-      if (task.state === "waiting_approval") void resumeConnectedTask(task);
+      if (task.state === "waiting_approval") {
+        void resumeConnectedTask(task);
+        void autoClearGrantedPrompt(task);
+      }
       if (!task.postDraftId && task.state === "done" && task.events.some((e) => e.kind === "routine")) void receiveInPost(task);
     }
   };
@@ -1339,7 +1390,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (revision !== revisionId || disposed) return detail;
     followParent(detail, remote);
     if (remote.profile === "writing") void receiveInPost(detail);
-    if (detail.state === "waiting_approval") void resumeConnectedTask(detail);
+    if (detail.state === "waiting_approval") {
+      void resumeConnectedTask(detail);
+      void autoClearGrantedPrompt(detail);
+    }
     for (const job of children) {
       const known = localState.getSnapshot().byJob.get(job);
       if (subscriptions.has(job)) continue;
@@ -1688,7 +1742,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       await rosterSync.sync({ cityDid, me: owner });
       if (disposed || check !== agentCheck) return;
       const curActiveBotId = state.getSnapshot().activeBot.id;
-      await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), syncImChannelsRef(), learning.sync()]);
+      await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), syncImChannelsRef()]);
       if (disposed || check !== agentCheck) return;
     }
 
@@ -2168,6 +2222,41 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
 
+  const attemptedAutoClears = new Set<string>();
+  const persistApprovalGrants = async (cityDid: string, me: string, additions: readonly ScopedApprovalGrant[]): Promise<void> => {
+    if (!additions.length || disposed) return;
+    const byId = new Map<string, ScopedApprovalGrant>();
+    for (const item of localState.getSnapshot().approvalGrants) byId.set(item.id, item);
+    for (const item of additions) byId.set(item.id, item);
+    const items = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt).slice(-MAX_APPROVAL_GRANTS);
+    updateLocal({ approvalGrants: items });
+    const serialized = items.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      target: item.target,
+      fingerprint: item.fingerprint,
+      scope: item.scope,
+      botId: item.botId,
+      ...(item.roomId ? { roomId: item.roomId } : {}),
+      createdAt: item.createdAt,
+    }));
+    await ctx.data.write(CONNECTORS_STORE_TYPE, approvalsKey(cityDid, me), { items: serialized }).catch(() => {});
+    retryPendingWork();
+  };
+
+  const matchesScopedGrant = (
+    grant: ScopedApprovalGrant,
+    kind: "tool" | "app",
+    target: string,
+    fingerprint: string,
+    botId: string,
+    roomId: string | undefined,
+  ): boolean => {
+    if (grant.kind !== kind || grant.target !== target || grant.fingerprint !== fingerprint) return false;
+    if (grant.scope === "assistant") return grant.botId === botId;
+    return roomId !== undefined && grant.roomId === roomId;
+  };
+
   const wakingConnections = new Set<string>();
   const resumeConnectedTask = async (task: DemosTaskDetail) => {
     const agent = ctx["svc.agent"];
@@ -2217,6 +2306,51 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
+  const autoClearGrantedPrompt = async (task: DemosTaskDetail): Promise<void> => {
+    const auth = requireMember();
+    if (!auth.ok || disposed || task.state !== "waiting_approval" || task.owner !== auth.me || task.scope !== "self") return;
+    const grants = localState.getSnapshot().approvalGrants;
+    if (!grants.length || !canContinueTask(task)) return;
+    const roomId = resolveTaskRoomId(task);
+    const inputs = pendingInputs(task);
+    if (inputs && inputs.apps.length > 0 && inputs.files.every((file) => inputs.uploads.includes(file))) {
+      const key = JSON.stringify([revisionId, task.job, inputs.callId, "app"]);
+      if (attemptedAutoClears.has(key)) return;
+      const snap = state.getSnapshot();
+      const bot = snap.bots.find((b) => b.id === task.bot);
+      if (!bot) return;
+      const connectedNow = resolveBotConnectedPlugins(bot, snap.plugins, snap.disabledPlugins);
+      const missingApps = inputs.apps.filter((app) => !connectedNow.includes(app));
+      if (!missingApps.length) return;
+      const allGranted = missingApps.every((app) =>
+        grants.some((g) => matchesScopedGrant(g, "app", app, appApprovalFingerprint(app), task.bot, roomId)),
+      );
+      if (!allGranted) return;
+      attemptedAutoClears.add(key);
+      const addBotPlugins = missingApps.filter((app) => bot.restored || (bot.plugins.length > 0 && !bot.plugins.includes(app)));
+      const enableDevicePlugins = missingApps.filter((app) => snap.disabledPlugins.includes(app));
+      if (addBotPlugins.length > 0 && bot.plugins.length + addBotPlugins.length <= 32) {
+        await saveBot({ id: bot.id, name: bot.name, plugins: [...bot.plugins, ...addBotPlugins] });
+      }
+      if (enableDevicePlugins.length > 0) {
+        const latest = state.getSnapshot();
+        await configure({ disabledPlugins: latest.disabledPlugins.filter((id) => !enableDevicePlugins.includes(id)) });
+      }
+      const refreshed = localState.getSnapshot().byJob.get(task.job);
+      if (refreshed && refreshed.state === "waiting_approval") void resumeConnectedTask(refreshed);
+      return;
+    }
+    if (task.pending && !task.question && canScopeToolApproval(task.pending.tool, task.pending.input)) {
+      const key = JSON.stringify([revisionId, task.job, task.pending.callId, "tool"]);
+      if (attemptedAutoClears.has(key)) return;
+      const fp = toolApprovalFingerprint(task.pending.tool, task.pending.input);
+      const granted = grants.some((g) => matchesScopedGrant(g, "tool", task.pending!.tool, fp, task.bot, roomId));
+      if (!granted) return;
+      attemptedAutoClears.add(key);
+      await answer({ job: task.job, callId: task.pending.callId, allow: true, choice: "" });
+    }
+  };
+
   const calendar = eventSource(ctx);
   const turnSettings = async (
     bot: string,
@@ -2241,7 +2375,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         : !selected;
     };
     if (project) await projectLoad?.pending;
-    const verified = await learning.beforeTurn(bot);
     const readJobs = new Set<string>();
     const progressOnly = new Set<string>();
     const readable = (job: string) => {
@@ -2283,8 +2416,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               sameArticle(task, live) &&
               task.events.findLast((item) => item.kind === "routine")?.data ===
                 live.events.findLast((item) => item.kind === "routine")?.data
-            )
-              return learning.draftTitle(job);
+            ) {
+              const source = recapSource(task.events.findLast((e) => e.kind === "routine")?.data ?? "");
+              if (!source) return;
+              const result = await ctx.commandBus
+                ?.invoke("post", "show", { id: task.postDraftId, recapJob: task.job, recapVersion: source.id })
+                .catch(() => undefined);
+              if (result?.ok && isPlainRecord(result.data) && result.data.recapJob === job && result.data.recapVersion === source.id) {
+                const title = typeof result.data.title === "string" ? result.data.title.trim() : "";
+                return title || task.deliverables[0]?.title;
+              }
+            }
           },
           event: (ref) => {
             const view = state.getSnapshot();
@@ -2294,12 +2436,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           },
         })
       : undefined;
-    const articleStyles = current() && verified ? await learning.styles(bot) : [];
     return {
       current: () => current() && [...readJobs].every(readable),
       fields: {
         ...(context ? { projectContext: context } : {}),
-        ...(articleStyles.length ? { articleStyles: [...articleStyles] } : {}),
       },
     };
   };
@@ -2313,16 +2453,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ok: false,
     error: { code: "invalid", retryable: false, messageKey: "Use Connect Apps to enter your Telegram token." },
   });
-  const delegation = (bot: string, text: string, explicit: readonly string[] = [], apps: readonly string[] = []) => {
+  const delegation = (bot: string, _text: string, explicit: readonly string[] = [], apps: readonly string[] = []) => {
     const snapshot = state.getSnapshot();
-    const names =
-      explicit.length || snapshot.scope !== "self" || !(snapshot.canManageCity || snapshot.canUseAssistant) || snapshot.cityClosed
-        ? explicit
-        : naturalDelegation(
-            text,
-            snapshot.bots.filter((b) => b.scope === "self"),
-          );
-    const ids = !explicit.length && names.includes(bot) ? [] : names;
+    const ids =
+      !explicit.length || snapshot.scope !== "self" || !(snapshot.canManageCity || snapshot.canUseAssistant) || snapshot.cityClosed
+        ? []
+        : explicit;
     if (!ids.length && !apps.length) return { fields: {}, current: () => true };
     const selected = state.getSnapshot();
     const read = () => {
@@ -2787,6 +2923,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly callId?: string;
     readonly allow?: boolean;
     readonly skip?: boolean;
+    readonly approvalScope?: ApprovalScope;
+    readonly roomId?: string;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>> => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
@@ -2944,6 +3082,40 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed) {
         access?.remember();
         if (resolveTargetTask(target.job) === target) await upsertTask(accepted(target, res.state));
+        if (
+          allow &&
+          !isQuestion &&
+          target.pending &&
+          canScopeToolApproval(target.pending.tool, target.pending.input) &&
+          (overrideInput === undefined || canScopeToolApproval(target.pending.tool, overrideInput)) &&
+          (input.approvalScope === "assistant" || input.approvalScope === "room")
+        ) {
+          attemptedAutoClears.add(JSON.stringify([revisionId, target.job, callId, "tool"]));
+          const resolvedRoom = input.approvalScope === "room" ? resolveTaskRoomId(target, input.roomId) : undefined;
+          if (input.approvalScope === "assistant" || resolvedRoom) {
+            const fp = toolApprovalFingerprint(target.pending.tool, overrideInput ?? target.pending.input);
+            const grantId = hashCommandInput({
+              kind: "tool",
+              target: target.pending.tool,
+              fingerprint: fp,
+              scope: input.approvalScope,
+              botId: target.bot,
+              roomId: resolvedRoom ?? "",
+            });
+            await persistApprovalGrants(auth.cityDid, auth.me, [
+              {
+                id: grantId,
+                kind: "tool",
+                target: target.pending.tool,
+                fingerprint: fp,
+                scope: input.approvalScope,
+                botId: target.bot,
+                ...(resolvedRoom ? { roomId: resolvedRoom } : {}),
+                createdAt: ctx.clock.now(),
+              },
+            ]);
+          }
+        }
         if (!input.skip || pendingInputs(target)) wakeActiveJob(target.job);
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
@@ -3738,6 +3910,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return executeGrantedPluginAction({
       ...(file ? { file } : {}),
       ctx,
+      outbox,
       snapshot: () => state.getSnapshot(),
       input,
       resolveTargetTask,
@@ -3762,6 +3935,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly deliverableId: string;
     readonly target?: AdoptTarget;
     readonly job?: string;
+    readonly editedText?: string;
   }): Promise<ActionOutcome<AdoptResult>> => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
@@ -3782,6 +3956,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No deliverable matches that identifier." },
       };
     }
+    const effectiveDeliverable = input.editedText !== undefined ? applyEditedDeliverableText(deliverable, input.editedText) : deliverable;
     const open = renderer;
     const bus = ctx.commandBus;
     const outcome = await adoptDeliverable({
@@ -3800,11 +3975,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         : {}),
       store: ctx.store,
       data: ctx.data,
+      outbox,
       files: ctx.files,
       city: ctx.city.source.getSnapshot(),
       now: ctx.clock.now(),
       task,
-      deliverable,
+      deliverable: effectiveDeliverable,
+      expectedSource: deliverable,
       stillAllowed: () => {
         const current = requireMember();
         const latest = resolveTargetTask(task.job);
@@ -3824,6 +4001,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       onLocalReceipt: recordLocalReceiptInState,
       ...(input.target !== undefined ? { target: input.target } : {}),
     });
+    if (outcome.ok && effectiveDeliverable !== deliverable) {
+      const latest = resolveTargetTask(task.job);
+      if (latest) {
+        await upsertTask({
+          ...latest,
+          deliverables: latest.deliverables.map((d) => (d.id === deliverable.id ? effectiveDeliverable : d)),
+        });
+      }
+    }
     if (outcome.ok && outcome.data.target === "post_draft" && bus) {
       if (ctx["domain.post"] !== undefined || (await bus.describeApp("post").catch(() => undefined)) !== undefined) {
         await bus.invoke("post", "syncRecaps", {}).catch(() => undefined);
@@ -3994,13 +4180,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const expectedOwner = auth.me;
     const snap = state.getSnapshot();
     if (input.connectApp) {
-      const { job, callId, app, device } = input.connectApp;
+      const { job, callId, app, device, apps, approvalScope, roomId } = input.connectApp;
+      const targets = apps?.length ? apps : [{ app, device }];
       const request = pendingInputs(snap.active);
       if (
         !request ||
         request.job !== job ||
         request.callId !== callId ||
-        !request.apps.includes(app) ||
+        !targets.every((entry) => request.apps.includes(entry.app)) ||
         snap.active?.bot !== snap.activeBot.id ||
         snap.active.owner !== auth.me ||
         snap.busy ||
@@ -4008,16 +4195,51 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         !canContinueTask(snap.active)
       )
         return changedTask();
-      const access = appAccess(snap, app);
-      if (!access.available || access.device !== device || access.connected) return changedGrants();
+      const checks = targets.map((entry) => ({ ...entry, access: appAccess(snap, entry.app) }));
+      if (checks.some(({ device: dev, access }) => !access.available || access.device !== dev || access.connected)) {
+        return changedGrants();
+      }
       const revision = revisionId;
       const bot = snap.activeBot;
-      if (access.grantBot) {
-        if (bot.plugins.length >= 32) return changedGrants();
-        const saved = await saveBot({ id: bot.id, name: bot.name, plugins: [...bot.plugins, app] });
+      const grantBotApps = [...new Set(checks.filter((c) => c.access.grantBot).map((c) => c.app))];
+      if (grantBotApps.length > 0) {
+        if (bot.plugins.length + grantBotApps.length > 32) return changedGrants();
+        const saved = await saveBot({ id: bot.id, name: bot.name, plugins: [...bot.plugins, ...grantBotApps] });
         if (!saved.ok) return saved;
       }
-      if (device) {
+      if (approvalScope === "assistant" || approvalScope === "room") {
+        attemptedAutoClears.add(JSON.stringify([revisionId, job, callId, "app"]));
+        const resolvedRoom = approvalScope === "room" ? resolveTaskRoomId(snap.active, roomId) : undefined;
+        if (approvalScope === "assistant" || resolvedRoom) {
+          const now = ctx.clock.now();
+          await persistApprovalGrants(
+            auth.cityDid,
+            auth.me,
+            targets.map(({ app: targetApp }) => {
+              const fp = appApprovalFingerprint(targetApp);
+              return {
+                id: hashCommandInput({
+                  kind: "app",
+                  target: targetApp,
+                  fingerprint: fp,
+                  scope: approvalScope,
+                  botId: bot.id,
+                  roomId: resolvedRoom ?? "",
+                }),
+                kind: "app" as const,
+                target: targetApp,
+                fingerprint: fp,
+                scope: approvalScope,
+                botId: bot.id,
+                ...(resolvedRoom ? { roomId: resolvedRoom } : {}),
+                createdAt: now,
+              };
+            }),
+          );
+        }
+      }
+      const deviceApps = new Set(checks.filter((c) => c.device).map((c) => c.app));
+      if (deviceApps.size > 0) {
         const latest = state.getSnapshot();
         if (
           disposed ||
@@ -4028,7 +4250,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           latest.cityClosed
         )
           return changedTask();
-        return configure({ disabledPlugins: latest.disabledPlugins.filter((id) => id !== app) });
+        return configure({ disabledPlugins: latest.disabledPlugins.filter((id) => !deviceApps.has(id)) });
       }
       return { ok: true, data: { activeBot: bot.id, scope: targetScope, webEnabled: snap.webEnabled } };
     }
@@ -4426,7 +4648,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       disposed = true;
       cardQueue.clear();
       rosterSync.reset();
-      learning.dispose();
       subscriptions.cancelAll();
       pluginsLoadedRevision = -1;
       pluginsInFlight = undefined;
@@ -4441,60 +4662,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   }, "demos.lifecycle");
 
   ctx.effect(() => {
-    let generation = 0;
-    let previous = "";
-    let studyScope = "";
-    const schedule = () => {
-      const pending = ++generation;
-      const view = state.getSnapshot().learning;
-      if (!view?.enabled || !view.sources.some((source) => source.included)) return;
-      void (ctx.clock.pause?.(800) ?? Promise.resolve())
-        .then(() => {
-          if (disposed || pending !== generation) return;
-          const current = state.getSnapshot().learning;
-          if (current?.enabled && current.bot === view.bot && current.current === view.current)
-            return learning.change({ bot: current.bot, revision: current.revision, type: "refresh" });
-        })
-        .catch(() => {});
-    };
-    let stopEdits: (() => void) | undefined;
     const watch = () => {
-      const post = ctx["domain.post"];
-      if (!stopEdits && post && "edits" in post) stopEdits = post.edits?.subscribe(schedule);
-      const snap = state.getSnapshot(),
-        study = snap.learning;
+      const snap = state.getSnapshot();
       if (!snap.syncingHistory && !snap.busy) restoreProject(snap);
-      const selected = study ? JSON.stringify([snap.city, snap.me, study.bot]) : "";
-      if (selected !== studyScope) {
-        const switched = !!studyScope;
-        studyScope = selected;
-        if (switched && selected) void learning.sync();
-      }
-      const key = study
-        ? JSON.stringify([
-            snap.city,
-            snap.me,
-            study.bot,
-            study.current,
-            study.enabled,
-            study.sources
-              .filter((s) => s.included)
-              .map((s) => s.job)
-              .sort(),
-          ])
-        : "";
-      if (key === previous) return;
-      previous = key;
-      schedule();
     };
-
     const stop = state.subscribe(watch);
     watch();
-    return () => {
-      generation++;
-      stopEdits?.();
-      stop();
-    };
+    return stop;
   }, "demos.review");
   const commands = demosCommands(
     {

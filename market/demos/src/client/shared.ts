@@ -64,6 +64,7 @@ export interface DemosFace
     readonly materials: Source<EventMaterials>;
   };
   onChatFind(root: Element, open: () => void): () => void;
+  readonly onPreviewEscape?: ((frame: () => Window | null, close: () => void) => () => void) | undefined;
   readonly onDemosShortcuts?: typeof bindDemosShortcuts;
   readonly checkForUpdates?: typeof checkForAppUpdates;
   readonly appleShortcuts?: boolean;

@@ -2,7 +2,9 @@ import { Button } from "@pol/ui-kit/button";
 import { ConnectionControl, GeneratedCard } from "@pol/ui-kit/generative";
 import { type ReactNode, useRef, useState } from "react";
 import { appAccess, type pendingInputs } from "../chat.ts";
+import type { ApprovalScope } from "../commands.ts";
 import type { DemosSnapshot } from "../model.ts";
+import { ScopedApprovalActions } from "./action-review.tsx";
 import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import { botTitleOf, type DemosFace, type DemosTranslator, outcomeErrorMessage, pluginTitleOf } from "./shared.ts";
 
@@ -16,6 +18,7 @@ type Props = {
   | {
       readonly ready: false;
       readonly items: Request;
+      readonly roomId?: string | undefined;
       readonly configure: DemosFace["configure"];
       readonly answer: DemosFace["answer"];
       readonly attach: () => void;
@@ -34,15 +37,16 @@ export function AccessCard(props: Props): ReactNode {
     ...appAccess(snap, app),
   }));
   const missing = ready ? [] : items.files.filter((file) => !items.uploads.includes(file));
+  const pendingApps = ready ? [] : apps.filter((item) => !item.connected && item.available);
   const remaining = ready ? 0 : apps.filter((item) => !item.connected).length + missing.length;
   const retry = !remaining && !ready && snap.active?.accessError;
   const disabled = snap.busy || snap.cityClosed || snap.mode !== "agent" || !!working;
   const title = ready ? t("Task Resumed") : apps.length ? t("Connect Apps") : t("Attach Files");
 
-  const run = async (action: "skip" | "retry" | { app: string; device: boolean }) => {
+  const run = async (action: "skip" | "retry" | { app: string; device: boolean } | { scope: ApprovalScope }) => {
     if (ready || locked.current || disabled) return;
     locked.current = true;
-    setWorking(typeof action === "string" ? action : action.app);
+    setWorking(typeof action === "string" ? action : "scope" in action ? `approve:${action.scope}` : action.app);
     setError("");
     const { job, callId } = items;
     const fallback =
@@ -54,6 +58,23 @@ export function AccessCard(props: Props): ReactNode {
     try {
       if (action === "retry") {
         await props.reload();
+        return;
+      }
+      if (typeof action !== "string" && "scope" in action) {
+        const first = pendingApps[0];
+        if (!first) return;
+        const result = await props.configure({
+          connectApp: {
+            job,
+            callId,
+            app: first.app,
+            device: first.device,
+            apps: pendingApps.map(({ app, device }) => ({ app, device })),
+            ...(action.scope !== "once" ? { approvalScope: action.scope } : {}),
+            ...(action.scope === "room" && props.roomId ? { roomId: props.roomId } : {}),
+          },
+        });
+        if (!result.ok) setError(t(outcomeErrorMessage(result, fallback)));
         return;
       }
       const result =
@@ -139,21 +160,31 @@ export function AccessCard(props: Props): ReactNode {
       ))}
       {error || retry ? <div role="alert">{error || t("Couldn’t resume. Try again.")}</div> : null}
       {!ready && (remaining > 0 || retry) ? (
-        <div className="dm-acts">
-          {retry ? (
-            <Button variant="primary" disabled={disabled} onClick={() => void run("retry")}>
-              {t("Retry")}
+        !retry && pendingApps.length > 0 && missing.length === 0 ? (
+          <ScopedApprovalActions
+            disabled={disabled}
+            roomId={props.roomId}
+            onApprove={(scope) => void run({ scope })}
+            onDeny={() => void run("skip")}
+            t={t}
+          />
+        ) : (
+          <div className="dm-acts">
+            {retry ? (
+              <Button variant="primary" disabled={disabled} onClick={() => void run("retry")}>
+                {t("Retry")}
+              </Button>
+            ) : null}
+            {missing.length > 0 ? (
+              <Button variant="primary" disabled={disabled} onClick={props.attach}>
+                {t("Attach Files")}
+              </Button>
+            ) : null}
+            <Button variant="ghost" disabled={disabled} onClick={() => void run("skip")}>
+              {t("Skip")}
             </Button>
-          ) : null}
-          {missing.length > 0 ? (
-            <Button variant="primary" disabled={disabled} onClick={props.attach}>
-              {t("Attach Files")}
-            </Button>
-          ) : null}
-          <Button variant="ghost" disabled={disabled} onClick={() => void run("skip")}>
-            {t("Skip")}
-          </Button>
-        </div>
+          </div>
+        )
       ) : null}
     </GeneratedCard>
   );

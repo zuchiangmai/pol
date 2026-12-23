@@ -27,16 +27,18 @@ import {
   isPlainRecord,
   isRoutineTriggerKind,
   MEMORY_KINDS,
+  normalizePersistentRoomId,
   parseBodyJson,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
 import { messageTurnStart, parseEventJson, visibleMessage } from "./turns.ts";
 
 export const HISTORY_VERSION = 1;
-export const TASKS_STORE_TYPE = "demos/tasks";
-export const DELETED_TASKS_STORE_TYPE = "demos/deleted-tasks";
-export const MEMORIES_STORE_TYPE = "demos/memories";
-export const ROUTINES_STORE_TYPE = "demos/routines";
+export const LOCAL_RECEIPTS_STORE_TYPE = "demos/local-receipts";
+
+export function currentHistory(value: ValueMap, cityDid: string): boolean {
+  return value.historyVersion === HISTORY_VERSION && value.cityDid === cityDid;
+}
 
 export const MAX_CACHED_TASKS_ITEMS = 50;
 export const MAX_DELETED_TASKS_ITEMS = 200;
@@ -228,6 +230,8 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
     input.scope === "self" || (input.scope === undefined && owner && cityDid && owner !== cityDid) ? "self" : (existing?.scope ?? "city");
   const role: AgentRoleId = isAgentRole(input.role) ? input.role : (existing?.role ?? "general");
   const profile = typeof input.profile === "string" && input.profile.trim() ? input.profile.trim() : existing?.profile;
+  const roomId =
+    normalizePersistentRoomId(input.roomId) ?? normalizePersistentRoomId(input.workRoomId) ?? normalizePersistentRoomId(existing?.roomId);
   const bot = inferBotIdForTask(role, typeof input.bot === "string" ? input.bot : existing?.bot);
   const state = typeof input.state === "string" ? input.state : "done";
   const pending = state === "waiting_approval" ? parsePending(input.pending) : undefined;
@@ -237,6 +241,7 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
     scope,
     role,
     ...(profile ? { profile } : {}),
+    ...(roomId ? { roomId } : {}),
     bot,
     state,
     steps: Number(input.steps ?? existing?.steps ?? 0),

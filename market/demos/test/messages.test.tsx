@@ -1108,12 +1108,6 @@ test.each(["success", "unknown", "other city"])(
             revision: "1",
             projects: [],
             current,
-            enabled: true,
-            sources: [],
-            learned: [],
-            rules: [],
-            disabled: [],
-            undo: false,
           },
         });
       let finish!: (value: unknown) => void;

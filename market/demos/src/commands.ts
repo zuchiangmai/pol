@@ -91,6 +91,18 @@ type RetOf<D> = {
 };
 
 export type RequestedScope = "self";
+export type ApprovalScope = "once" | "assistant" | "room";
+
+export interface ScopedApprovalGrant {
+  readonly id: string;
+  readonly kind: "tool" | "app";
+  readonly target: string;
+  readonly fingerprint: string;
+  readonly scope: "assistant" | "room";
+  readonly botId: string;
+  readonly roomId?: string;
+  readonly createdAt: number;
+}
 
 export interface DispatchOptions {
   readonly ask: string;
@@ -141,7 +153,15 @@ export const eventReminderSettings = s.object(eventReminderFields);
 export type EventReminderSettings = Infer<typeof eventReminderSettings>;
 
 export interface ConfigureInput {
-  readonly connectApp?: { readonly job: string; readonly callId: string; readonly app: string; readonly device: boolean };
+  readonly connectApp?: {
+    readonly job: string;
+    readonly callId: string;
+    readonly app: string;
+    readonly device: boolean;
+    readonly apps?: readonly { readonly app: string; readonly device: boolean }[];
+    readonly approvalScope?: ApprovalScope;
+    readonly roomId?: string;
+  };
   readonly eventReminders?: EventReminderSettings & { readonly city: string; readonly me: string };
   readonly bot?: string;
   readonly scope?: RequestedScope;
@@ -245,6 +265,8 @@ export interface DemosCommandOps extends GardenActions {
     readonly callId?: string;
     readonly allow?: boolean;
     readonly skip?: boolean;
+    readonly approvalScope?: ApprovalScope;
+    readonly roomId?: string;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>>;
   resume(input: { readonly job: string; readonly seq: number }): Promise<ActionOutcome<{ job: string; state: string }>>;
   steer(input: {
@@ -300,6 +322,7 @@ export interface DemosCommandOps extends GardenActions {
     readonly deliverableId: string;
     readonly target?: AdoptTarget;
     readonly job?: string;
+    readonly editedText?: string;
   }): Promise<ActionOutcome<AdoptResult>>;
   stop(jobId?: string): Promise<ActionOutcome<{ readonly stopped: boolean; readonly job: string; readonly state: string }>>;
   remove(
@@ -1502,7 +1525,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "write",
       args: s.object({
         choice: s.optional(
-          s.doc(s.string(2000), "Answer, revised instruction when declining an event routine, or optional JSON tool argument override"),
+          s.doc(s.string(65536), "Answer, revised instruction when declining an event routine, or optional JSON tool argument override"),
         ),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
         callId: s.optional(s.doc(s.string(120), "Pending question or tool call identifier")),
@@ -1510,6 +1533,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         skip: s.optional(
           s.doc(s.boolean(), "Skip this specific owner question without resuming it. Requires job, callId and allow=false."),
         ),
+        approvalScope: s.optional(s.doc(s.oneOf("once", "assistant", "room"), "Scope for remembering this approval")),
+        roomId: s.optional(s.doc(s.string(120), "Room or handoff identifier when approvalScope is room")),
       }),
       ret: s.object({
         job: s.string(),
@@ -1534,6 +1559,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.skip ? { skip: true } : {}),
           ...(args.job !== undefined ? { job: args.job } : {}),
           ...(args.callId !== undefined ? { callId: args.callId } : {}),
+          ...(args.approvalScope !== undefined ? { approvalScope: args.approvalScope } : {}),
+          ...(args.roomId !== undefined ? { roomId: args.roomId } : {}),
           allow,
         });
       },
@@ -1871,6 +1898,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           s.doc(s.oneOf("post_draft", "post_note", "archive_item", "bulletin_notice"), "Destination store or public record type"),
         ),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+        editedText: s.optional(s.doc(s.string(200_000), "Optional inline-edited draft text")),
       }),
       ret: s.object({
         adopted: s.boolean(),
@@ -1918,6 +1946,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           deliverableId: args.deliverableId.trim(),
           ...(args.target !== undefined ? { target: args.target } : {}),
           ...(args.job !== undefined ? { job: args.job } : {}),
+          ...(args.editedText !== undefined ? { editedText: args.editedText } : {}),
         });
       },
     }),
@@ -1979,7 +2008,15 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Apps disabled for your Bots on this device")),
         connectApp: s.optional(
           s.doc(
-            s.object({ job: s.string(120), callId: s.string(256), app: s.string(64), device: s.boolean() }),
+            s.object({
+              job: s.string(120),
+              callId: s.string(256),
+              app: s.string(64),
+              device: s.boolean(),
+              apps: s.optional(s.array(s.object({ app: s.string(64), device: s.boolean() }), 32)),
+              approvalScope: s.optional(s.oneOf("once", "assistant", "room")),
+              roomId: s.optional(s.string(120)),
+            }),
             "Connect a requested app in the active chat. Set device only to enable a disabled app for Bots on this device.",
           ),
         ),

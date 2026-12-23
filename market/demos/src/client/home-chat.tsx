@@ -17,10 +17,12 @@ import {
 } from "react";
 import { resumeAgentInput } from "../agent-events.ts";
 import { appAccess, delegatedJobs, editorialEvent, pendingInputs, projectChat } from "../chat.ts";
+import type { ApprovalScope } from "../commands.ts";
 import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
   agentToneOf,
+  canScopeToolApproval,
   cloudSetupIssue,
   type DemosAttachment,
   type DemosDeliverable,
@@ -28,6 +30,7 @@ import {
   type DemosSnapshot,
   type DemosTaskDetail,
   defaultTargetFor,
+  deliverableEditableText,
   deliverableToMarkdown,
   extractErrorEventText,
   isAiQuotaText,
@@ -37,17 +40,19 @@ import {
   previewDeliverable,
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
-import { parseEventJson, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
+import { resolveTaskRoomId } from "../studio.ts";
+import { type DemosTurnSkillDiff, parseEventJson, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
 import { projectWorkLogs, type WorkLog } from "../work-log.ts";
 import { AccessCard } from "./access-card.tsx";
 import { useActionDraft } from "./action-drafts.tsx";
-import { ActionCard, ActionReceipt, ReviewValue } from "./action-review.tsx";
+import { ActionCard, ActionReceipt, ReviewValue, ScopedApprovalActions } from "./action-review.tsx";
 import { AppBadge, type PluginAppLike, type ShellAppLike } from "./app-badge.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { useChatAttachments } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { ChatFind } from "./chat-find.tsx";
 import { HomeComposer } from "./composer.tsx";
+import { applyEditedProposal, DraftDiffCard, extractProposalDraft, SkillDiffPreview } from "./draft-diff-card.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
 import { type HomeContext, ReminderOptions } from "./event-home.tsx";
@@ -344,6 +349,8 @@ interface Outgoing {
 
 interface HomeChatStageProps {
   readonly requests?: DemosFace["requests"];
+  readonly work?: DemosProps["work"];
+  readonly roomContextId?: string | undefined;
   readonly cards?: DemosFace["cards"];
   readonly names: import("@pol/ui/helpers").NamesSnapshot;
   readonly telegram?: ReactNode;
@@ -390,6 +397,8 @@ interface HomeChatStageProps {
 
 export function HomeChatStage({
   requests,
+  work: workApi,
+  roomContextId,
   cards,
   names,
   telegram,
@@ -567,20 +576,93 @@ export function HomeChatStage({
   const session = useActionDraft(questionKey, !!steps, false);
   const [savedAnswer, saveAnswer] = session.field("question");
   const isMemory = pendingTool === "personal_memory";
+  const isProposeDraft = pendingTool === "propose_draft" && isPlainRecord(rawPendingReview);
+  const isSkillPending = (pendingTool === "pol_skill_save" || pendingTool === "skill_save") && isPlainRecord(rawPendingReview);
+  const effectiveRoomId = useMemo(() => resolveTaskRoomId(activeForCurrentBot, roomContextId), [activeForCurrentBot, roomContextId]);
+  const [revertingSkillSlug, setRevertingSkillSlug] = useState("");
+  const revertTurnSkill = async (botId: string, diff: DemosTurnSkillDiff): Promise<void> => {
+    if (!workApi || !snap.me || !snap.city || revertingSkillSlug) return;
+    setRevertingSkillSlug(diff.slug || diff.after.name);
+    try {
+      let slug = diff.slug;
+      let revision = diff.revision ?? "";
+      if (!slug || !revision) {
+        const cached = workApi.peekBotSkills?.({ owner: snap.me, cityId: snap.city, cityBot: false, bot: botId });
+        const matchedCached = cached?.find((item) => (slug ? item.slug === slug : item.name === diff.after.name));
+        if (matchedCached) {
+          slug = matchedCached.slug;
+          revision = matchedCached.revision;
+        } else {
+          const loaded = await workApi.botSkills({ owner: snap.me, cityId: snap.city, cityBot: false, bot: botId });
+          if (!loaded.ok) {
+            toast(t(loaded.error.messageKey), true);
+            return;
+          }
+          const matched = loaded.data.skills.find((item) => (slug ? item.slug === slug : item.name === diff.after.name));
+          if (!matched || !matched.canRestore) return;
+          slug = matched.slug;
+          revision = matched.revision;
+        }
+      }
+      const res = await workApi.editBotSkill({
+        owner: snap.me,
+        cityId: snap.city,
+        bot: botId,
+        cityBot: false,
+        slug,
+        revision,
+        action: "restore",
+        confirmed: true,
+      });
+      if (!res.ok) toast(t(res.error.messageKey), true);
+    } finally {
+      setRevertingSkillSlug("");
+    }
+  };
   const memory = isMemory ? memoryReview(pendingReview, t) : undefined;
-  const review = isMemory ? memory?.content : pendingReview && <ReviewValue value={pendingReview} t={t} />;
+  const pendingSkillPreview = useMemo(() => {
+    if (!isSkillPending || !isPlainRecord(rawPendingReview)) return undefined;
+    const name = typeof rawPendingReview.name === "string" ? rawPendingReview.name.trim() : "";
+    if (!name) return undefined;
+    const summary = typeof rawPendingReview.summary === "string" ? rawPendingReview.summary.trim() : "";
+    const stepsList = Array.isArray(rawPendingReview.steps) ? rawPendingReview.steps.filter((s): s is string => typeof s === "string") : [];
+    const slug = typeof rawPendingReview.slug === "string" ? rawPendingReview.slug.trim() : "";
+    const existing =
+      snap.me && snap.city
+        ? workApi
+            ?.peekBotSkills?.({ owner: snap.me, cityId: snap.city, cityBot: false, bot: snap.activeBot.id })
+            ?.find((item) => (slug ? item.slug === slug : item.name === name))
+        : undefined;
+    const prevRaw = isPlainRecord(rawPendingReview.previous) ? rawPendingReview.previous : undefined;
+    const before = prevRaw
+      ? {
+          ...(typeof prevRaw.name === "string" ? { name: prevRaw.name } : {}),
+          ...(typeof prevRaw.summary === "string" ? { summary: prevRaw.summary } : {}),
+          ...(Array.isArray(prevRaw.steps) ? { steps: prevRaw.steps.filter((s): s is string => typeof s === "string") } : {}),
+        }
+      : existing;
+    return <SkillDiffPreview before={before} after={{ name, summary, steps: stepsList }} t={t} />;
+  }, [isSkillPending, rawPendingReview, snap.me, snap.city, snap.activeBot.id, workApi, t]);
+  const review = isMemory ? memory?.content : (pendingSkillPreview ?? (pendingReview && <ReviewValue value={pendingReview} t={t} />));
   const deciding = useRef(false);
-  const decide = async (allow: boolean) => {
-    if (deciding.current || !activeForCurrentBot?.pending || snap.busy || snap.mode !== "agent" || (allow && !review)) return;
+  const decide = async (allow: boolean, scope: ApprovalScope = "once", choiceOverride?: string): Promise<boolean> => {
+    if (deciding.current || !activeForCurrentBot?.pending || snap.busy || snap.mode !== "agent" || (allow && !review && !isProposeDraft))
+      return false;
     deciding.current = true;
     try {
-      const input = resumeAgentInput(activeForCurrentBot, {
+      const base = resumeAgentInput(activeForCurrentBot, {
         threadId: activeForCurrentBot.job,
         resume: [{ interruptId: activeForCurrentBot.pending.callId, status: "resolved", payload: { allow } }],
       });
-      if (!input) return;
-      const res = await answer(input);
+      if (!base) return false;
+      const res = await answer({
+        ...base,
+        ...(choiceOverride ? { choice: choiceOverride } : {}),
+        ...(allow && scope !== "once" ? { approvalScope: scope } : {}),
+        ...(allow && scope === "room" && effectiveRoomId ? { roomId: effectiveRoomId } : {}),
+      });
       if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
+      return res.ok;
     } finally {
       deciding.current = false;
     }
@@ -1266,7 +1348,19 @@ export function HomeChatStage({
                       </section>
                     );
                   }
-                  return <ActionReceipt key={messageKey} turn={turn} city={snap.city} cityName={cityName} t={t} />;
+                  return (
+                    <ActionReceipt
+                      key={messageKey}
+                      turn={turn}
+                      city={snap.city}
+                      cityName={cityName}
+                      revertingSkill={Boolean(turn.skillDiff && revertingSkillSlug === (turn.skillDiff.slug || turn.skillDiff.after.name))}
+                      onRevertSkill={
+                        turn.skillDiff && workApi && snap.me && snap.city ? () => revertTurnSkill(task.bot, turn.skillDiff!) : undefined
+                      }
+                      t={t}
+                    />
+                  );
                 }
 
                 if (turn.kind === "routine_card") {
@@ -1436,33 +1530,106 @@ export function HomeChatStage({
                       );
                     }
                   }
+                  let priorSameKind: DemosDeliverable | undefined;
+                  if (!isGardenSite(turn.deliverable) && turn.deliverable.kind !== "plugin_actions") {
+                    for (let p = idx - 1; p >= 0; p--) {
+                      const prev = timeline[p];
+                      if (
+                        prev &&
+                        "turn" in prev &&
+                        prev.turn.kind === "deliverable" &&
+                        prev.turn.deliverable.kind === turn.deliverable.kind &&
+                        prev.turn.deliverable.id !== turn.deliverable.id &&
+                        !isGardenSite(prev.turn.deliverable)
+                      ) {
+                        priorSameKind = prev.turn.deliverable;
+                        break;
+                      }
+                    }
+                  }
+                  const matchingRevisionReceipt = priorSameKind
+                    ? snap.receipts.find((r) => r.job === task.job && r.deliverableId === turn.deliverable.id)
+                    : undefined;
+                  const revisionDiffNode = priorSameKind ? (
+                    <DraftDiffCard
+                      draftKey={`rev:${task.job}:${turn.deliverable.id}`}
+                      title={turn.deliverable.title || t("Revised Draft")}
+                      badge={deliverableKindLabel(turn.deliverable.kind, t)}
+                      beforeText={deliverableEditableText(priorSameKind)}
+                      initialText={deliverableEditableText(turn.deliverable)}
+                      disabled={snap.busy || snap.cityClosed}
+                      committedLabel={
+                        matchingRevisionReceipt
+                          ? matchingRevisionReceipt.target === "post_draft"
+                            ? t("Saved")
+                            : t("Signed Off")
+                          : undefined
+                      }
+                      onApply={
+                        !snap.cityClosed && (turn.deliverable.kind !== "bulletin_notice" || snap.canManageCity)
+                          ? async (editedText) => {
+                              const target =
+                                turn.deliverable.kind === "post_article" ? "post_note" : defaultTargetFor(turn.deliverable.kind);
+                              const res = await adopt({
+                                job: task.job,
+                                deliverableId: turn.deliverable.id,
+                                target,
+                                editedText,
+                              });
+                              if (!res.ok) {
+                                toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+                                return false;
+                              }
+                              return true;
+                            }
+                          : undefined
+                      }
+                      onSaveDraft={async (editedText) => {
+                        const res = await adopt({
+                          job: task.job,
+                          deliverableId: turn.deliverable.id,
+                          target: "post_draft",
+                          editedText,
+                        });
+                        if (!res.ok) {
+                          toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+                          return false;
+                        }
+                        return true;
+                      }}
+                      onDiscard={async () => true}
+                      t={t}
+                    />
+                  ) : null;
                   return (
-                    <Message
-                      kind="file"
-                      key={messageKey}
-                      fileName={turn.deliverable.title}
-                      text={() => deliverableToMarkdown(turn.deliverable)}
-                      {...actions}
-                    >
-                      <DeliverableAttachmentCard
-                        cards={cards}
-                        useFile={useFile}
-                        job={task.job}
-                        task={task}
-                        deliverable={turn.deliverable}
-                        plugins={snap.plugins}
-                        shellApps={shellApps}
-                        receipts={snap.receipts}
-                        canManageCity={snap.canManageCity}
-                        cityClosed={snap.cityClosed}
-                        busy={snap.busy}
-                        adopt={adopt}
-                        onOpenCanvas={() => uiActions.openCanvas({ job: task.job, deliverableId: turn.deliverable.id })}
-                        go={go}
-                        toast={toast}
-                        t={t}
-                      />
-                    </Message>
+                    <Fragment key={messageKey}>
+                      <Message
+                        kind="file"
+                        fileName={turn.deliverable.title}
+                        text={() => deliverableToMarkdown(turn.deliverable)}
+                        {...actions}
+                      >
+                        <DeliverableAttachmentCard
+                          cards={cards}
+                          useFile={useFile}
+                          job={task.job}
+                          task={task}
+                          deliverable={turn.deliverable}
+                          plugins={snap.plugins}
+                          shellApps={shellApps}
+                          receipts={snap.receipts}
+                          canManageCity={snap.canManageCity}
+                          cityClosed={snap.cityClosed}
+                          busy={snap.busy}
+                          adopt={adopt}
+                          onOpenCanvas={() => uiActions.openCanvas({ job: task.job, deliverableId: turn.deliverable.id })}
+                          go={go}
+                          toast={toast}
+                          t={t}
+                        />
+                      </Message>
+                      {revisionDiffNode}
+                    </Fragment>
                   );
                 }
 
@@ -1500,6 +1667,7 @@ export function HomeChatStage({
                   key={inputs.callId}
                   ready={false}
                   items={inputs}
+                  roomId={effectiveRoomId}
                   snap={snap}
                   shellApps={shellApps}
                   configure={configure}
@@ -1569,29 +1737,94 @@ export function HomeChatStage({
               !question &&
               activeForCurrentBot.pending &&
               pendingTool !== "ask_owner" ? (
-                <ActionCard
-                  tool={activeForCurrentBot.pending.tool}
-                  title={memory?.title}
-                  badge={memory?.badge ?? t("Needs Your Input")}
-                  city={snap.city}
-                  cityName={cityName}
-                  t={t}
-                >
-                  {review ?? <p role="alert">{t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}</p>}
-                  <div className="dm-acts">
-                    <Button
-                      type="button"
-                      variant={memory?.remove ? "danger" : "primary"}
-                      disabled={snap.busy || snap.mode !== "agent" || !review}
-                      onClick={() => void decide(true)}
-                    >
-                      {isMemory ? (memory?.remove ? t("Remove") : t("Save")) : t("Approve")}
-                    </Button>
-                    <Button type="button" variant="ghost" disabled={snap.busy || snap.mode !== "agent"} onClick={() => void decide(false)}>
-                      {isMemory ? t("Cancel") : t("Deny")}
-                    </Button>
-                  </div>
-                </ActionCard>
+                isProposeDraft && isPlainRecord(rawPendingReview) ? (
+                  (() => {
+                    const extracted = extractProposalDraft(rawPendingReview);
+                    const approveDraft = async (editedText: string) => {
+                      const override =
+                        editedText !== extracted.initialText
+                          ? JSON.stringify(applyEditedProposal(rawPendingReview, editedText))
+                          : undefined;
+                      return decide(true, "once", override);
+                    };
+                    return (
+                      <DraftDiffCard
+                        key={activeForCurrentBot.pending.callId}
+                        draftKey={`propose:${activeForCurrentBot.job}:${activeForCurrentBot.pending.callId}`}
+                        title={extracted.title || t("Save a draft")}
+                        badge={t("Needs Your Input")}
+                        beforeText={extracted.beforeText}
+                        initialText={extracted.initialText}
+                        disabled={snap.busy || snap.mode !== "agent"}
+                        onApply={approveDraft}
+                        onSaveDraft={approveDraft}
+                        onDiscard={() => decide(false)}
+                        t={t}
+                      />
+                    );
+                  })()
+                ) : (
+                  <ActionCard
+                    tool={activeForCurrentBot.pending.tool}
+                    title={memory?.title}
+                    badge={memory?.badge ?? t("Needs Your Input")}
+                    city={snap.city}
+                    cityName={cityName}
+                    t={t}
+                  >
+                    {review ?? <p role="alert">{t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}</p>}
+                    {isMemory ? (
+                      <div className="dm-acts">
+                        {review ? (
+                          <Button
+                            type="button"
+                            variant={memory?.remove ? "danger" : "primary"}
+                            disabled={snap.busy || snap.mode !== "agent"}
+                            onClick={() => void decide(true)}
+                          >
+                            {memory?.remove ? t("Remove") : t("Save")}
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={snap.busy || snap.mode !== "agent"}
+                          onClick={() => void decide(false)}
+                        >
+                          {t("Cancel")}
+                        </Button>
+                      </div>
+                    ) : canScopeToolApproval(activeForCurrentBot.pending.tool, rawPendingReview ?? activeForCurrentBot.pending.input) ? (
+                      <ScopedApprovalActions
+                        disabled={snap.busy || snap.mode !== "agent"}
+                        canApprove={Boolean(review)}
+                        roomId={effectiveRoomId}
+                        onApprove={(scope) => void decide(true, scope)}
+                        onDeny={() => void decide(false)}
+                        t={t}
+                      />
+                    ) : (
+                      <div className="dm-acts">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          disabled={snap.busy || snap.mode !== "agent" || !review}
+                          onClick={() => void decide(true, "once")}
+                        >
+                          {t("Approve")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={snap.busy || snap.mode !== "agent"}
+                          onClick={() => void decide(false)}
+                        >
+                          {t("Deny")}
+                        </Button>
+                      </div>
+                    )}
+                  </ActionCard>
+                )
               ) : null}
             </>
           )}
