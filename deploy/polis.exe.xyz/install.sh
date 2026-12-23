@@ -426,7 +426,7 @@ a_release() {
 
 # Validate a candidate site config without root privileges before touching /srv/pol.
 validate_nginx_conf() {
-  local conf=$1 nginx_bin tmp modules="" module_inc="" extra_temps="" err_flag=() status=0 out
+  local conf=$1 nginx_bin tmp modules="" extra_temps="" err_flag=() status=0 out
   nginx_bin=$(PATH=$SECURE_PATH command -v nginx || true)
   [ -n "$nginx_bin" ] || die "nginx is not installed"
   tmp=$(mktemp -d)
@@ -435,11 +435,8 @@ validate_nginx_conf() {
   [[ "$modules" == *"--without-http_fastcgi_module"* ]] || extra_temps="${extra_temps}    fastcgi_temp_path $tmp/fastcgi;\n"
   [[ "$modules" == *"--without-http_uwsgi_module"* ]] || extra_temps="${extra_temps}    uwsgi_temp_path $tmp/uwsgi;\n"
   [[ "$modules" == *"--without-http_scgi_module"* ]] || extra_temps="${extra_temps}    scgi_temp_path $tmp/scgi;\n"
-  if compgen -G "/etc/nginx/modules-enabled/*.conf" >/dev/null 2>&1; then
-    module_inc='include /etc/nginx/modules-enabled/*.conf;\n'
-  fi
-  printf '%bpid %s/nginx.pid;\nerror_log %s/error.log;\nevents {}\nhttp {\n    client_body_temp_path %s/body;\n    proxy_temp_path %s/proxy;\n%b    access_log off;\n    include "%s";\n}\n' \
-    "$module_inc" "$tmp" "$tmp" "$tmp" "$tmp" "$extra_temps" "$conf" >"$tmp/nginx.conf"
+  printf 'pid %s/nginx.pid;\nerror_log %s/error.log;\nevents {}\nhttp {\n    client_body_temp_path %s/body;\n    proxy_temp_path %s/proxy;\n%b    access_log off;\n    include "%s";\n}\n' \
+    "$tmp" "$tmp" "$tmp" "$tmp" "$extra_temps" "$conf" >"$tmp/nginx.conf"
   if "$nginx_bin" -h 2>&1 | grep -q -- ' -e '; then
     err_flag=(-e "$tmp/error.log")
   fi
@@ -452,11 +449,13 @@ validate_nginx_conf() {
 }
 
 relay_stamp() {
-  local pid bin_stat
+  local target=$1 pid bin_stat toml_sha unit_sha
   pid=$(systemctl show -p MainPID --value pol-iroh-relay 2>/dev/null || echo 0)
   bin_stat=$(stat -c '%i:%s:%Y' /usr/local/bin/iroh-relay 2>/dev/null || true)
-  [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" -gt 0 ] && [ -n "$bin_stat" ] || return 1
-  printf 'pid=%s\nbin=%s\n' "$pid" "$bin_stat"
+  toml_sha=$(sha256sum "$target/$HERE/iroh-relay.toml" 2>/dev/null | cut -d' ' -f1 || true)
+  unit_sha=$(sha256sum "$target/$HERE/pol-iroh-relay.service" 2>/dev/null | cut -d' ' -f1 || true)
+  [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" -gt 0 ] && [ -n "$bin_stat" ] && [ -n "$toml_sha" ] && [ -n "$unit_sha" ] || return 1
+  printf 'pid=%s\nbin=%s\ntoml=%s\nunit=%s\n' "$pid" "$bin_stat" "$toml_sha" "$unit_sha"
 }
 
 # Wait for the host to become ready: prefer /.well-known/pol-ready (200 = ready,
@@ -520,7 +519,7 @@ cmd_activate() {
   elif ! systemctl is-active --quiet pol-iroh-relay; then
     relay_restart=1
   else
-    current_relay_stamp=$(relay_stamp || true)
+    current_relay_stamp=$(relay_stamp "$release" || true)
     if [ -z "$current_relay_stamp" ] || [ "$current_relay_stamp" != "$(cat "$releases/.relay-running" 2>/dev/null || true)" ]; then
       relay_restart=1
     fi
@@ -568,7 +567,7 @@ cmd_activate() {
   as_root relay-enable
   if [ "$relay_restart" = 1 ]; then
     as_root relay-restart
-    if current_relay_stamp=$(relay_stamp); then
+    if current_relay_stamp=$(relay_stamp "$release"); then
       printf '%s\n' "$current_relay_stamp" >"$releases/.relay-running"
     else
       rm -f "$releases/.relay-running"
