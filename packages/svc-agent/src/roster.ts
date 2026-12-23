@@ -131,6 +131,19 @@ export class RosterStore {
       },
       add: (agent: Pick<CityAgent, "id" | "name" | "duty">) =>
         change((entries) => entries.unshift({ ...agent, status: "active", revision: 1 })),
+      update: (id: string, revision: number, patch: Pick<CityAgent, "name" | "duty">): CityAgent => {
+        let updated: CityAgent | undefined;
+        change((entries) => {
+          const index = entries.findIndex((entry) => entry.id === id);
+          const agent = entries[index];
+          if (!agent || agent.revision !== revision || agent.status === "revoked")
+            throw new SvcFailure("bad", "This assistant changed. Review the current version.");
+          updated = { ...agent, name: patch.name, duty: patch.duty, revision: revision + 1 };
+          entries[index] = updated;
+        });
+        if (!updated) throw new SvcFailure("bad", "This assistant changed. Review the current version.");
+        return Object.freeze(updated);
+      },
       setStatus: (id: string, revision: number, status: CityAgent["status"], changed?: () => void) =>
         change((entries) => {
           const index = entries.findIndex((entry) => entry.id === id);

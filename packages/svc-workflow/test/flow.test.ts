@@ -653,3 +653,29 @@ test.each([false, true])("billing waits for durable acceptance and cannot overwr
   h.restart();
   expect(h.task().status).toBe("terminated");
 });
+
+test("updateAgent updates a public agent name and duty with revision checks and protects assigning-editor", () => {
+  const h = scenario();
+  const updated = h.act({
+    action: "updateAgent",
+    id: "materials",
+    revision: 1,
+    name: "Materials Curator",
+    duty: "Check public recordings, transcripts, and slides.",
+  });
+  const agent = updated.agents.find((a) => a.id === "materials");
+  expect(agent).toEqual({
+    id: "materials",
+    name: "Materials Curator",
+    duty: "Check public recordings, transcripts, and slides.",
+    status: "active",
+    revision: 2,
+  });
+  expect(() => h.act({ action: "updateAgent", id: "materials", revision: 1, name: "Stale", duty: "Stale duty." })).toThrow();
+  expect(() =>
+    h.act({ action: "updateAgent", id: "assigning-editor", revision: 1, name: "Renamed Editor", duty: "Changed duty." }),
+  ).toThrow();
+  expect(() => h.act({ action: "updateAgent", id: "materials", revision: 2, name: "   ", duty: "Valid duty." })).toThrow();
+  h.act({ action: "revokeAgent", id: "materials", revision: 2, confirmed: true });
+  expect(() => h.act({ action: "updateAgent", id: "materials", revision: 3, name: "Revoked", duty: "Cannot update." })).toThrow();
+});
