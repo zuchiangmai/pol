@@ -531,7 +531,7 @@ test("a rejected checkpoint follow-up leaves the conversation, memory and select
   await h.runner.drain();
   h.runner.say(asker, job, "Keep this revision");
   await h.runner.drain();
-  h.store.turnEnvelopes.sealOrReplay(job, 9, () => "Existing memory");
+  await h.store.sealTurnEnvelope(job, 9, () => "Existing memory");
   const before = await h.store.homeConversation(job);
   const seq = h.store.selectedWorkspace(job);
   vi.spyOn(h.meter, "check").mockImplementationOnce(() => {
@@ -541,7 +541,7 @@ test("a rejected checkpoint follow-up leaves the conversation, memory and select
   expect(await h.store.homeConversation(job)).toBe(before);
   expect(h.store.getJob(job)?.conversationId).toBe(before);
   expect(h.store.selectedWorkspace(job)).toBe(seq);
-  expect(h.store.turnEnvelopes.get(job, 9)).toBe("Existing memory");
+  expect(await h.store.getTurnEnvelope(job, 9)).toBe("Existing memory");
   h.runner.say(asker, job, "Next");
   await h.runner.drain();
   expect(h.history.at(-1)).toEqual(["First", "Keep this revision", "Next"]);

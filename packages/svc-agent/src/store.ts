@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Storage as PiStorage } from "@earendil-works/pi-durable";
-import { hashCommandInput, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ConversationId, Storage as PiStorage } from "@earendil-works/pi-durable";
+import { hashCommandInput, RECAP_BOT, recapDelay, recapSource, studyStateSchema } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import { type AiCapabilityProfileId, type AiSubCapability, asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { EXECUTION_LEASE_MS } from "rakazo-computer";
@@ -19,7 +20,6 @@ import { draftEvidence, draftProgress } from "./draft-evidence.ts";
 import { ImStore } from "./im-store.ts";
 import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
 import { MailStore } from "./mail-store.ts";
-import { TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
   deterministicMemoryId,
@@ -33,11 +33,11 @@ import {
 } from "./muse-memory.ts";
 import { ThreadDoc } from "./pi-control.ts";
 import { PolSessionMetaDoc, REPLAY_SAFE_BUILTIN_TOOLS } from "./pi-extensions.ts";
+import { isSyntheticToolImageMessage } from "./pi-models.ts";
 import { RecapWait } from "./recap-wait.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
-import { StudyStore } from "./study.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
 export interface PendingApproval {
@@ -524,6 +524,18 @@ const SCHEMA = `
   create table if not exists agent_editorial_managed (city text primary key) strict;
   create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
+
+  create table if not exists agent_studies (
+    city       text not null,
+    owner_did  text not null,
+    bot_id     text not null,
+    revision   text not null,
+    state      text not null,
+    learned    text not null default '[]',
+    pending    integer not null default 0,
+    updated_at integer not null default 0,
+    primary key (city, owner_did, bot_id)
+  ) strict;
 
   create table if not exists agent_bot_heads (
     city               text not null,
@@ -1082,12 +1094,41 @@ export function agentDbPath(root: string): string {
   return join(root, "host.sqlite");
 }
 
+function isValidStudyState(raw: string): boolean {
+  if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > 524_288) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (!studyStateSchema.is(parsed)) return false;
+  const { book } = parsed;
+  return (
+    (!book.revision || /^[0-9a-f]{32}$/.test(book.revision)) &&
+    book.areas[0]?.id === "" &&
+    new Set(book.areas.map((a) => a.id)).size === book.areas.length &&
+    book.areas.some((a) => a.id === book.current)
+  );
+}
+
+function readEnvelopesMap(raw: unknown): Record<string, string> | undefined {
+  const obj = asObject(raw);
+  if (!obj) return undefined;
+  let out: Record<string, string> | undefined;
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === "string") {
+      out ??= {};
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 export class AgentStore {
   readonly root: string | undefined;
   readonly mail: MailStore;
   readonly rosters: RosterStore;
-  readonly studies: StudyStore;
-  readonly turnEnvelopes: TurnEnvelopeStore;
   readonly im: ImStore;
   private readonly db: DatabaseSync;
   private readonly controls: JobControls;
@@ -1129,6 +1170,155 @@ export class AgentStore {
     return this.controls.home(id);
   }
 
+  private async jobConversationId(jobId: string): Promise<ConversationId | undefined> {
+    const job = this.getJob(jobId);
+    if (!job) return undefined;
+    const id = job.conversationId ?? (await this.homeConversation(jobId));
+    return id !== undefined ? (id as ConversationId) : undefined;
+  }
+
+  private async readTurnEnvelopes(jobId: string, convId: ConversationId | undefined): Promise<Record<string, string> | undefined> {
+    const controlEnvelopes = readEnvelopesMap(this.controls.get(jobId)?.envelopes);
+    if (convId === undefined) return controlEnvelopes;
+    const [meta, thread] = await Promise.all([
+      this.runtime.harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT),
+      this.runtime.harness.snapshot(ThreadDoc, convId, BACKGROUND_CONTEXT),
+    ]);
+    const docThreadEnvelopes = readEnvelopesMap(asObject(thread?.state)?.envelopes);
+    const metaEnvelopes = readEnvelopesMap(meta?.envelopes);
+    if (!docThreadEnvelopes && !controlEnvelopes && !metaEnvelopes) return undefined;
+    return { ...docThreadEnvelopes, ...controlEnvelopes, ...metaEnvelopes };
+  }
+
+  async getTurnEnvelope(jobId: string, userIndex: number): Promise<string | undefined> {
+    const convId = await this.jobConversationId(jobId);
+    const saved = await this.readTurnEnvelopes(jobId, convId);
+    return saved?.[String(userIndex)];
+  }
+
+  async sealTurnEnvelope(jobId: string, userIndex: number, computeSuffix: () => string): Promise<string> {
+    if (!Number.isSafeInteger(userIndex) || userIndex < 0) throw new RangeError("userIndex must be a non-negative safe integer.");
+    const job = this.getJob(jobId);
+    if (!job) return computeSuffix();
+    const convId = await this.jobConversationId(jobId);
+    const key = String(userIndex);
+    const existing = (await this.readTurnEnvelopes(jobId, convId))?.[key];
+    if (existing !== undefined) return existing;
+    const suffix = computeSuffix();
+    if (convId === undefined) return suffix;
+    let sealed = suffix;
+    await this.runtime.harness.commit(async (tx) => {
+      const meta = await tx.doc(PolSessionMetaDoc, convId);
+      if (!meta.jobId) {
+        meta.jobId = job.id;
+        meta.city = job.city;
+        meta.asker = job.asker;
+        meta.owner = job.owner;
+      }
+      meta.envelopes ??= {};
+      meta.envelopes[key] ??= suffix;
+      sealed = meta.envelopes[key];
+    }, BACKGROUND_CONTEXT);
+    return sealed;
+  }
+
+  async applyTurnEnvelopes<T extends { readonly role: string; readonly content: string }>(
+    jobId: string,
+    messages: readonly T[],
+    computeCurrentSuffix: () => string,
+  ): Promise<T[]> {
+    const isUser = (message: T) => message.role === "user" && !isSyntheticToolImageMessage(message);
+    const last = messages.findLastIndex(isUser);
+    if (last < 0) return [...messages];
+    const latest = await this.sealTurnEnvelope(jobId, last, computeCurrentSuffix);
+    const convId = await this.jobConversationId(jobId);
+    const saved = await this.readTurnEnvelopes(jobId, convId);
+    return messages.map((message, index) => {
+      if (!isUser(message)) return message;
+      const suffix = index === last ? latest : saved?.[String(index)];
+      return suffix ? { ...message, content: message.content + suffix } : message;
+    });
+  }
+
+  async clearTurnEnvelopes(jobId: string): Promise<number> {
+    const convId = await this.jobConversationId(jobId);
+    const cleared = new Set<string>(Object.keys(readEnvelopesMap(this.controls.get(jobId)?.envelopes) ?? {}));
+    if (cleared.size > 0) {
+      this.transaction(() => {
+        delete this.controls.edit(jobId).envelopes;
+      });
+      await this.persist();
+    }
+    if (convId === undefined) return cleared.size;
+    const threadSnap = await this.runtime.harness.snapshot(ThreadDoc, convId, BACKGROUND_CONTEXT);
+    const hasThreadEnvelopes = readEnvelopesMap(asObject(threadSnap?.state)?.envelopes) !== undefined;
+    await this.runtime.harness.commit(async (tx) => {
+      const meta = await tx.doc(PolSessionMetaDoc, convId);
+      if (meta.envelopes) {
+        for (const k of Object.keys(meta.envelopes)) cleared.add(k);
+        delete meta.envelopes;
+      }
+      if (hasThreadEnvelopes) {
+        const thread = await tx.doc(ThreadDoc, convId);
+        const rawState = thread.state;
+        if (rawState && typeof rawState === "object" && !Array.isArray(rawState)) {
+          const threadEnvs = readEnvelopesMap(rawState.envelopes);
+          if (threadEnvs) {
+            for (const k of Object.keys(threadEnvs)) cleared.add(k);
+            delete rawState.envelopes;
+          }
+        }
+      }
+    }, BACKGROUND_CONTEXT);
+    return cleared.size;
+  }
+
+  studyBots(city: string, owner: string): ReadonlySet<string> {
+    if (!this.db.isOpen) return new Set();
+    const rows = this.db
+      .prepare("select bot_id from agent_studies where city = ? and owner_did = ? order by updated_at desc, bot_id asc")
+      .all(city, owner);
+    return new Set(rows.map((row) => String(row.bot_id)));
+  }
+
+  readStudy({ city, owner, bot }: { readonly city: string; readonly owner: string; readonly bot: string }) {
+    const row = this.db.isOpen
+      ? this.db.prepare("select revision, state from agent_studies where city = ? and owner_did = ? and bot_id = ?").get(city, owner, bot)
+      : undefined;
+    return {
+      revision: String(row?.revision ?? ""),
+      state: String(row?.state ?? ""),
+      learned: "[]",
+      pending: false,
+      conflict: false,
+    };
+  }
+
+  saveStudy(scope: { readonly city: string; readonly owner: string; readonly bot: string }, base: string, state: string, now = Date.now()) {
+    if (typeof base !== "string" || (base && !/^[0-9a-f]{32}$/.test(base)) || !isValidStudyState(state)) {
+      throw new SvcFailure("bad", "Check the project settings and writing preferences.");
+    }
+    return this.transaction(() => {
+      const prior = this.readStudy(scope);
+      if (prior.state === state) return prior;
+      if (prior.revision !== base) return { ...prior, conflict: true };
+      const revision = randomBytes(16).toString("hex");
+      this.db
+        .prepare(
+          `insert into agent_studies (city, owner_did, bot_id, revision, state, learned, pending, updated_at)
+           values (?, ?, ?, ?, ?, '[]', 0, ?)
+           on conflict(city, owner_did, bot_id) do update set
+             revision = excluded.revision,
+             state = excluded.state,
+             learned = '[]',
+             pending = 0,
+             updated_at = excluded.updated_at`,
+        )
+        .run(scope.city, scope.owner, scope.bot, revision, state, Math.trunc(now));
+      return { revision, state, learned: "[]", pending: false, conflict: false };
+    });
+  }
+
   async transcript(job: AgentJobRow, after = 0) {
     const frame = await this.controls.snapshot(job.id, after);
     if (!frame || frame.job.city !== job.city || frame.job.owner !== job.owner) throw new SvcFailure("none", "Conversation unavailable.");
@@ -1156,7 +1346,10 @@ export class AgentStore {
               change.type === "document" &&
               change.kind === "change" &&
               ((change.record.kind === ThreadDoc.definition.kind && change.value.key === jobId) ||
-                (change.record.kind === PolSessionMetaDoc.definition.kind && change.value.jobId === jobId && change.value.admission)),
+                (change.record.kind === PolSessionMetaDoc.definition.kind &&
+                  change.value.jobId === jobId &&
+                  change.value.admission &&
+                  changes.some((c) => c.type === "submission" && c.value.id === asObject(change.value.admission)?.id))),
           )
         )
           fn();
@@ -1306,13 +1499,12 @@ export class AgentStore {
         drop table if exists agent_shared_memory_docs;
         drop table if exists agent_shared_memories;
         drop table if exists agent_memory_archives;
+        drop index if exists agent_studies_pending;
       `);
     }
 
     this.mail = new MailStore(this.db);
     this.rosters = new RosterStore(this.db, this);
-    this.studies = new StudyStore(this.db, this);
-    this.turnEnvelopes = new TurnEnvelopeStore(this.controls, this);
     this.im = new ImStore(this.db, this);
   }
 
@@ -2014,12 +2206,6 @@ export class AgentStore {
       }
       const job = structuredClone({ ...previous, ...values });
       for (const [key, value] of Object.entries(values)) if (value === null) Reflect.deleteProperty(job, key);
-      if (previous.holder !== job.holder || previous.cap !== job.cap) this.studies.invalidate(previous);
-      else if (
-        previous.state === "done" &&
-        (job.state !== "done" || (patch.deliverables && JSON.stringify(job.deliverables) !== JSON.stringify(previous.deliverables)))
-      )
-        this.studies.invalidate(previous, true);
       state.job = job;
       if (patch.state) this.changedJobs.add(id);
     });

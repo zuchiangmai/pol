@@ -16,14 +16,39 @@ const WORKSPACE_CID_MIN_BYTES = 65_536;
 export const MAX_WORKSPACE_TRANSFER_BYTES = 104_857_600;
 export const MAX_WORKSPACE_ARCHIVE_ENTRIES = 16_384;
 const CID_MANIFEST_REL_PATH = ".pol/cid-files.json";
-const ARCHIVE_EXCLUDED_DIRS = new Set([".pytest_cache", ".mypy_cache", ".ruff_cache"]);
+const EXTRA_EXCLUDED_SEGMENTS = [".pytest_cache", ".mypy_cache", ".ruff_cache"] as const;
+const EXTRA_EXCLUDED_SEGMENT_SET: ReadonlySet<string> = new Set(EXTRA_EXCLUDED_SEGMENTS);
+
+export function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
+  const clean = rel.replace(/^(?:\.\/)+/, "");
+  if (clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json")) return true;
+  if (clean.split("/").some((seg) => EXTRA_EXCLUDED_SEGMENT_SET.has(seg))) return true;
+  return shouldSkipPortableWorkspaceFile(clean, isDir);
+}
+
+export function isTaggedCacheDirectory(dir: string): boolean {
+  const tag = join(dir, "CACHEDIR.TAG");
+  const st = fs.lstatSync(tag, { throwIfNoEntry: false });
+  if (!st?.isFile() || st.size >= MAX_CACHE_DIRECTORY_TAG_BYTES) return false;
+  try {
+    return fs.readFileSync(tag).subarray(0, CACHE_DIRECTORY_SIGNATURE.length).toString("utf8") === CACHE_DIRECTORY_SIGNATURE;
+  } catch {
+    return false;
+  }
+}
+
 const TAR_ENV = { ...process.env, COPYFILE_DISABLE: "1" };
 
-function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
-  if (rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json")) return true;
-  if (isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel))) return true;
-  return shouldSkipPortableWorkspaceFile(rel, isDir);
+function loadPortableSkipPolicyJs(): string {
+  const src = fs.readFileSync(new URL("./workspace-save-policy.ts", import.meta.resolve("rakazo-computer")), "utf8");
+  return src
+    .replace(/^export /gm, "")
+    .replace(": readonly string[]", "")
+    .replace(" as const;", ";")
+    .replace("(relative: string, isDirectory = false): boolean", "(relative, isDirectory = false)");
 }
+
+const PORTABLE_SKIP_POLICY_JS = loadPortableSkipPolicyJs();
 
 interface WorkspaceCidFileEntry {
   readonly path: string;
@@ -511,6 +536,7 @@ const transferRules = {
   manifestEntries,
   isExternalizable: isExternalizableWorkspacePath,
   writableDirs: ensureOwnerWritableDirs,
+  skipFile: isExcludedWorkspaceArchivePath,
 };
 const transferTools = { fs, path, zlib, execFileSync, createHash, ...transferRules };
 
@@ -522,7 +548,6 @@ type PortableTransferDeps = typeof transferLimits &
     readonly workspaceDir: string;
     readonly tmpRoot: string;
     readonly endpoint: WorkspaceTransfer;
-    readonly skipFile?: (rel: string, isDir: boolean) => boolean;
   };
 
 const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise<void> => {
@@ -680,30 +705,7 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
   if (!fs.existsSync(deps.workspaceDir) || fs.readdirSync(deps.workspaceDir).length === 0) {
     throw new Error("workspace is empty");
   }
-  const exclBase = new Set([
-    "__pycache__",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-    ".cache",
-    "node_modules",
-    ".venv",
-    ".next",
-    ".turbo",
-    ".npm",
-    ".pnpm-store",
-  ]);
-  const defaultSkip = (rel: string, isDir: boolean): boolean => {
-    if (rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json")) return true;
-    if (isDir) {
-      return (
-        exclBase.has(p.posix.basename(rel)) || rel === "go/pkg/mod" || /(?:^|\/)(?:\.yarn\/cache|\.local\/share\/pnpm\/store)$/.test(rel)
-      );
-    }
-    const base = p.posix.basename(rel);
-    return base.endsWith(".log") || base === "core" || /^core\.\d+$/.test(base);
-  };
-  const skipArc = deps.skipFile ?? defaultSkip;
+  const skipArc = deps.skipFile;
   const isTagged = (dir: string): boolean => {
     const tag = p.join(dir, "CACHEDIR.TAG");
     const st = fs.lstatSync(tag, { throwIfNoEntry: false });
@@ -983,8 +985,69 @@ export function executeWorkspacePush(
     workspaceDir,
     tmpRoot: tmpdir(),
     endpoint,
-    skipFile: isExcludedWorkspaceArchivePath,
   });
+}
+
+const VM_SKIP_FILE_EXPR = `((extra) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean.split("/").some((seg) => extra.has(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}))`;
+
+function buildVmExportStageScript(): string {
+  return [
+    'import * as fs from "node:fs";',
+    'import * as path from "node:path";',
+    PORTABLE_SKIP_POLICY_JS,
+    `const skipFile = ${VM_SKIP_FILE_EXPR};`,
+    'const wsDir = process.env.POL_XFER_WS || "/workspace";',
+    'const tmpRoot = process.env.POL_XFER_TMP || "/tmp";',
+    "fs.mkdirSync(tmpRoot, { recursive: true });",
+    'const packDir = fs.mkdtempSync(path.join(tmpRoot, "pol-export-"));',
+    "const isTagged = (dir) => {",
+    '  const tag = path.join(dir, "CACHEDIR.TAG");',
+    "  const st = fs.lstatSync(tag, { throwIfNoEntry: false });",
+    "  if (!st?.isFile() || st.size >= MAX_CACHE_DIRECTORY_TAG_BYTES) return false;",
+    "  try {",
+    '    return fs.readFileSync(tag).subarray(0, CACHE_DIRECTORY_SIGNATURE.length).toString("utf8") === CACHE_DIRECTORY_SIGNATURE;',
+    "  } catch {",
+    "    return false;",
+    "  }",
+    "};",
+    "const linkOrCopy = (src, dst, mode) => {",
+    "  fs.mkdirSync(path.dirname(dst), { recursive: true });",
+    "  try {",
+    "    fs.linkSync(src, dst);",
+    "  } catch {",
+    "    fs.copyFileSync(src, dst);",
+    "    fs.chmodSync(dst, mode & 0o777 || 0o644);",
+    "  }",
+    "};",
+    "const walk = (dir, pre) => {",
+    "  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));",
+    "  for (const ent of entries) {",
+    "    const full = path.join(dir, ent.name);",
+    "    const rel = pre ? `${pre}/${ent.name}` : ent.name;",
+    '    if (rel === ".pol/cid-files.json") continue;',
+    "    const st = fs.lstatSync(full);",
+    "    if (skipFile(rel, st.isDirectory())) continue;",
+    '    const dst = path.join(packDir, ...rel.split("/"));',
+    "    if (st.isDirectory()) {",
+    "      if (isTagged(full)) continue;",
+    "      fs.mkdirSync(dst, { recursive: true, mode: (st.mode & 0o777 || 0o755) | 0o700 });",
+    "      walk(full, rel);",
+    "    } else if (st.isSymbolicLink()) {",
+    "      fs.mkdirSync(path.dirname(dst), { recursive: true });",
+    "      fs.symlinkSync(fs.readlinkSync(full), dst);",
+    "    } else if (st.isFile()) {",
+    "      linkOrCopy(full, dst, st.mode);",
+    "    }",
+    "  }",
+    "};",
+    'walk(wsDir, "");',
+    "process.stdout.write(packDir);",
+  ].join("\n");
+}
+
+export function buildVmExportWorkspaceCommand(): string {
+  const scriptB64 = zlib.gzipSync(buildVmExportStageScript()).toString("base64");
+  return `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'script=$(printf %s ${scriptB64} | base64 -d | gzip -dc) && d=$(POL_XFER_WS=/workspace POL_XFER_TMP=/tmp node --input-type=module -e "$script") && clean() { chmod -R u+w "$d" 2>/dev/null || true; rm -rf "$d"; } && trap clean EXIT && if command -v zstd >/dev/null 2>&1; then COPYFILE_DISABLE=1 tar -cf - -C "$d" . | zstd -q -c; else COPYFILE_DISABLE=1 tar --zstd -cf - -C "$d" .; fi'`;
 }
 
 function buildVmTransferScript(): string {
@@ -994,11 +1057,12 @@ function buildVmTransferScript(): string {
     'import * as fs from "node:fs";',
     'import * as path from "node:path";',
     'import * as zlib from "node:zlib";',
+    PORTABLE_SKIP_POLICY_JS,
     `const runTransfer = ${runPortableWorkspaceTransfer.toString()};`,
     "await runTransfer({",
     "  execFileSync, createHash, fs, path, zlib,",
     `  ...${JSON.stringify(transferLimits)},`,
-    ...Object.entries(transferRules).map(([key, fn]) => `  ${key}: ${fn.toString()},`),
+    ...Object.entries(transferRules).map(([key, fn]) => `  ${key}: ${key === "skipFile" ? VM_SKIP_FILE_EXPR : fn.toString()},`),
     "  fetchFn: fetch,",
     '  workspaceDir: process.env.POL_XFER_WS || "/workspace",',
     '  tmpRoot: process.env.POL_XFER_TMP || "/tmp",',

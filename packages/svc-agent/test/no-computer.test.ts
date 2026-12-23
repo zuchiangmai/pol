@@ -109,18 +109,6 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           if (last?.role === "tool" && last.content.includes('"queued":true')) return { ...base, text: "Sent." };
           if (last?.role === "tool" && last.content.includes("Alpha") && last.content.includes("Beta"))
             return { ...base, text: "Combined." };
-          if (last?.role === "user" && last.content.startsWith("Review set ")) {
-            const args = {
-              name: "batch-check",
-              lesson: last.content.startsWith("Review set C") ? "Review each completed task silently." : "Labels must match.",
-              steps: [last.content.startsWith("Review set B") ? "Check twice." : "Check units."],
-            };
-            return {
-              ...base,
-              text: "",
-              calls: [{ id: "review", type: "function", function: { name: "reflect", arguments: JSON.stringify(args) } }],
-            };
-          }
           if (last?.role === "user" && last.content === "Run a command") {
             return {
               ...base,
@@ -972,66 +960,9 @@ test.each(["missing", "removed", "changed"])(
   },
 );
 
-test.each(["stop", "revoke", "remove"] as const)("a personal %s blocks a late automatic review", async (mode) => {
-  const gate = latch();
-  const entered = latch();
-  const { first, requests, revoke } = await setup(true, "upgrade", async () => {
-    entered.release();
-    await gate.wait;
-  });
-  try {
-    const scope = { city, owner: asker };
-    const prior = first.store.rosters.save(scope, "", rosterState());
-    const job = String((await first.provider.call("start", { bot: "reader", ask: "Review set A" }, owner)).job);
-    await entered.wait;
-    expect(requests[0]?.tools?.map((tool) => tool.function.name)).toContain("pol_reflect");
-    if (mode === "revoke") revoke();
-    else if (mode === "remove") first.store.rosters.save(scope, prior.revision, rosterState(true));
-    else expect(first.runner.stop(asker, job).state).toBe("stopped");
-    gate.release();
-    await first.runner.drain();
-    expect(first.store.listMemories(city, asker, "reader")).toEqual([]);
-  } finally {
-    gate.release();
-  }
-});
-
-test("review proposals copied from system instructions or a private request are not saved", async () => {
-  const { first, requests } = await setup();
-  for (const ask of ["Review set C", "Review set A. Check units."]) {
-    await first.provider.call("start", { bot, ask }, owner);
-    await first.runner.drain();
-    expect(requests.at(-2)?.messages[0]?.content).toContain("review each completed task silently");
-    expect(first.store.listMemories(city, asker, bot)).toEqual([]);
-  }
-});
-
-test("a personal assistant can review a completed turn and update its own skill without a computer", async () => {
-  const { first, restart, requests } = await setup();
-  await first.provider.call("start", { bot, ask: "Review set A" }, owner);
-  await first.runner.drain();
-  expect(requests[0]?.messages[0]?.content).toContain("pol_reflect");
-  expect(first.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check units.") }]);
-  const next = await restart();
-  await next.provider.call("start", { bot, ask: "Review set B: check labels" }, owner);
-  await next.runner.drain();
-  expect(JSON.stringify(requests.at(-2)?.messages)).toContain("Check units.");
-  expect(next.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check twice.") }]);
-  await next.provider.call("start", { bot, ask: "Hello" }, { asker: other, to: city });
-  await next.runner.drain();
-  expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("Check twice.");
-  await next.provider.call("start", { bot, ask: "Pause automatic review" }, owner);
-  await next.runner.drain();
-  await next.provider.call("start", { bot, ask: "Review set A" }, owner);
-  await next.runner.drain();
-  expect(requests.at(-2)?.tools?.map((t) => t.function.name)).not.toContain("pol_reflect");
-  expect(next.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check twice.") }]);
-});
-
-test("a bot can load one manual skill on demand after restart even with automatic review paused", async () => {
+test("a bot can load one manual skill on demand after restart", async () => {
   const { first, restart, requests } = await setup();
   const scope = { city, owner: asker, bot: "pol" };
-  first.store.studies.setReview(scope, false, clock);
   for (const [name, step] of [
     ["Checklist", "Cross-check the footer."],
     ["Formatting", "Replace capitals."],

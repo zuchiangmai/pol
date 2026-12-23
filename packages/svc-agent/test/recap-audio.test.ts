@@ -6,11 +6,11 @@ import { Storage } from "@pol/host";
 import { Cid, RAW, toHex } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { recapBrief } from "../src/job-instructions.ts";
 import * as sources from "../src/recap-sources.ts";
 import { AgentStore } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools } from "../src/tools.ts";
-import { writingBrief } from "../src/writing-skill.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -93,8 +93,8 @@ async function fixture() {
 }
 test("a completed transcript allows optional spot checks only when recording parts exist", async () => {
   const f = await fixture();
-  expect(writingBrief(f.source, "zh-Hans")).toContain("pol_transcribe_audio");
-  expect(writingBrief(transcript, "zh-Hans")).not.toContain("pol_transcribe_audio");
+  expect(recapBrief(f.source, "zh-Hans")).toContain("pol_transcribe_audio");
+  expect(recapBrief(transcript, "zh-Hans")).not.toContain("pol_transcribe_audio");
 });
 test("rejects unbound audio, source overrides and invalid windows without staging or charging", async () => {
   const f = await fixture();

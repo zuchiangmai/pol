@@ -62,7 +62,7 @@ async function checkHistory(path: string) {
     expect(store.findJobByClientId("second", "caller", "retry", "two")?.id).toBe("b");
     expect(() => store.findJobByClientId("first", "caller", "retry", "two")).toThrow();
     expect(store.getCheckpointState("a", 1)).toMatchObject({ plan, workspaceArchive: true });
-    expect(store.turnEnvelopes.get("a", 1)).toBe("Saved context");
+    expect(await store.getTurnEnvelope("a", 1)).toBe("Saved context");
     expect(store.selectedWorkspace("a")).toBe(1);
     expect(store.getPendingBotRestore("a")).toEqual({ seq: 1, sourceBot: "writer" });
     const events = store.eventsAfter("a", 0);
@@ -199,4 +199,74 @@ test("a truncated backup blocks a retry before the original tables are removed",
   truncateSync(join(path, "..", "agent", "migrations", "pi-native-v1", "host.sqlite"));
   await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow();
   expect(tables()).toBe(6);
+});
+
+test("checkpoint-branched legacy jobs clear or overwrite inherited PolSessionMetaDoc envelopes on fork", async () => {
+  const { path, db, tables } = source();
+  const pi = createSession(await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite")));
+  const { home, marker } = await pi.commit(async (tx) => {
+    const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+    Object.assign(await tx.doc(PolSessionMetaDoc, id), { jobId: "a", city: "first", asker: "caller", owner: "owner" });
+    const entry = await tx.appendEntry(id, { kind: "pol.checkpoint", data: { seq: 1 } });
+    return { home: id, marker: entry.id };
+  }, ctx);
+  await pi.close(ctx);
+
+  db.exec("alter table agent_jobs add column conversation_id integer");
+  db.prepare("update agent_jobs set conversation_id=? where id='a'").run(home);
+  db.exec("insert into agent_turn_envelopes values ('a',3,'Parent turn 2',2)");
+
+  db.exec(`
+    update agent_jobs set city='first', owner_did='owner', restore_seq=1,
+      checkpoints_json='[{"seq":1,"label":"Branched","createdAt":2,"bytes":4}]' where id='b';
+    update agent_client_requests set city='first', client_id='branch-b' where job_id='b';
+  `);
+  db.prepare("insert into agent_checkpoint_states values ('b',1,?)").run(
+    JSON.stringify({ plan: [], deliverables: [], workspaceArchive: true, conversationId: home, entryId: marker }),
+  );
+
+  db.exec(`
+    insert into agent_jobs (
+      id, city, asker, owner_did, ask, state, slot,
+      pending_task_id, approval_seq, approval_input, outcome_seq, restore_seq,
+      plan_json, checkpoints_json, created_at, updated_at, conversation_id
+    ) values (
+      'c', 'first', 'caller', 'owner', '', 'stopped', 'main',
+      null, 0, null, 2, 1,
+      null, '[{"seq":1,"label":"Branched C","createdAt":2,"bytes":4}]', 1, 2, null
+    );
+    insert into agent_events values
+      ('c',1,'user','{"text":"Branch C"}',1),
+      ('c',2,'stopped','{"reason":"Cancelled"}',2);
+    insert into agent_turn_envelopes values ('c',1,'Child C envelope',3);
+  `);
+  db.prepare("insert into agent_checkpoint_states values ('c',1,?)").run(
+    JSON.stringify({ plan: [], deliverables: [], workspaceArchive: true, conversationId: home, entryId: marker }),
+  );
+
+  const store = await AgentStore.open(path);
+  try {
+    expect(tables()).toBe(0);
+    expect(await store.getTurnEnvelope("a", 1)).toBe("Saved context");
+    expect(await store.getTurnEnvelope("a", 3)).toBe("Parent turn 2");
+    expect(await store.getTurnEnvelope("b", 1)).toBeUndefined();
+    expect(await store.getTurnEnvelope("b", 3)).toBeUndefined();
+    expect(await store.getTurnEnvelope("c", 1)).toBe("Child C envelope");
+    expect(await store.getTurnEnvelope("c", 3)).toBeUndefined();
+
+    const homeB = await store.homeConversation("b");
+    const homeC = await store.homeConversation("c");
+    expect(homeB).toBeDefined();
+    expect(homeB).not.toBe(home);
+    expect(homeC).toBeDefined();
+    expect(homeC).not.toBe(home);
+    const metaB = await store.runtime.harness.snapshot(PolSessionMetaDoc, homeB!, ctx);
+    const metaC = await store.runtime.harness.snapshot(PolSessionMetaDoc, homeC!, ctx);
+    expect(metaB?.jobId).toBe("b");
+    expect(metaB?.envelopes).toBeUndefined();
+    expect(metaC?.jobId).toBe("c");
+    expect(metaC?.envelopes).toEqual({ "1": "Child C envelope" });
+  } finally {
+    await store.close();
+  }
 });

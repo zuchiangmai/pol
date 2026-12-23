@@ -450,51 +450,6 @@ test("a city report keeps matching evidence separate from the Bot's review", asy
   expect(f.service.get(work.requestId)?.text).toBe("MATCH: River sensors");
 });
 
-test("private delivery precedes isolated review and pausing prevents a late write", async () => {
-  const gate = delayedReply();
-  const f = await fixture(async (req) => (req.slot === "fast" ? gate.promise : "Verified. ".repeat(45)));
-  f.roster("primary");
-  const job = await f.provider.call("start", { bot: "primary", ask: "Compare labels" }, { asker: owner, to: city });
-  try {
-    await f.runner.drain();
-    expect(f.chat).toHaveBeenCalledTimes(1);
-    await f.provider.call("say", { job: String(job.job), text: "Recheck labels" }, { asker: owner, to: city });
-    await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(3));
-    expect(f.store.getJob(String(job.job))?.state).toBe("done");
-    const req = f.chat.mock.calls.at(-1)?.[0];
-    expect(req?.tools).toBeUndefined();
-    expect(JSON.stringify(req)).not.toContain("Private strategy");
-    f.store.studies.setReview({ city, owner, bot: "primary" }, false, Date.now());
-  } finally {
-    gate.resolve(JSON.stringify(proposal));
-    await f.runner.drain();
-  }
-  expect(f.store.listBotSkillFiles(city, owner, "primary")).toHaveLength(0);
-});
-
-test("a private review may create, revise, or leave a skill alone without running the original task again", async () => {
-  let count = 0;
-  const f = await fixture(async (req) => {
-    if (req.slot !== "fast") return req.messages.at(-1)?.content === "Hello" ? "Hi!" : "Compared.".repeat(50);
-    const outcome = [proposal, { ...proposal, steps: ["Compare the column titles."] }, {}][count++];
-    return JSON.stringify(outcome);
-  });
-  f.roster("primary");
-  const { job } = await f.provider.call("start", { bot: "primary", ask: "Hello" }, { asker: owner, to: city });
-  await f.runner.drain();
-  expect(count).toBe(0);
-  for (const text of ["Analyze dates", "Analyze headings", "Analyze order", "Do not share. Password: example"]) {
-    await f.provider.call("say", { job: String(job), text }, { asker: owner, to: city });
-    await f.runner.drain();
-  }
-  expect(count).toBe(3);
-  expect(f.store.listBotSkillFiles(city, owner, "primary")).toMatchObject([
-    { content: expect.stringContaining("Compare the column titles.") },
-  ]);
-  expect(f.ledger.history(owner).items.filter((r) => r.purpose === "review")).toHaveLength(3);
-  expect(f.store.listMemories(city, owner, "secondary")).toEqual([]);
-});
-
 test("a city note informs only its assigned task and cannot become a learned skill or a room message", async () => {
   const text = "Use the hand-checked terminology chart.";
   const f = await fixture(async (req) => JSON.stringify(req.slot === "fast" ? { ...proposal, lesson: text } : result));

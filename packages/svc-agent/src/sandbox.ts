@@ -21,6 +21,7 @@ import { createPiDaemonExecutionEnv, type TeamWorkspaceScope, WORKSPACE_ROOT } f
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type { SandboxLeases } from "./sandbox-leases.ts";
 import {
+  buildVmExportWorkspaceCommand,
   buildVmTransferCommand,
   MAX_WORKSPACE_TRANSFER_BYTES,
   type SandboxTransferEndpoint,
@@ -207,22 +208,7 @@ export function parseExeCredential(raw: string | undefined): ExeCredential | und
   if (privateKey) return { kind: "ssh_private_key", privateKey, raw: privateKey };
   return { kind: "api_token", token: trimmed, raw: trimmed };
 }
-const EXPORT_WORKSPACE_EXCLUDES = [
-  "--exclude='./.pol/plugins.json'",
-  "--exclude='./bots/*/.pol/plugins.json'",
-  "--exclude='__pycache__'",
-  "--exclude='.pytest_cache'",
-  "--exclude='.mypy_cache'",
-  "--exclude='.ruff_cache'",
-  "--exclude='.cache'",
-  "--exclude='node_modules'",
-  "--exclude='.venv'",
-  "--exclude='.next'",
-  "--exclude='.turbo'",
-  "--exclude='.npm'",
-  "--exclude='.pnpm-store'",
-].join(" ");
-export const EXPORT_WORKSPACE_SH = `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar ${EXPORT_WORKSPACE_EXCLUDES} -cf - -C /workspace . | zstd -q -c; else tar ${EXPORT_WORKSPACE_EXCLUDES} --zstd -cf - -C /workspace .; fi'`;
+export const EXPORT_WORKSPACE_SH = buildVmExportWorkspaceCommand();
 
 function isHostMetaPath(relPath: string): boolean {
   const leaf = relPath.startsWith("bots/") ? relPath.slice(relPath.indexOf("/", 5) + 1) : relPath;

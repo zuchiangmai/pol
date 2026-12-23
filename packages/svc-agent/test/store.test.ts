@@ -410,6 +410,7 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
         city text not null, owner_did text not null, scope text not null, bot_id text not null, content text not null default '', revision integer not null default 0, updated_at integer not null,
         primary key (city, owner_did, scope, bot_id)
       ) strict;
+      create index agent_studies_pending on agent_studies(city,updated_at) where pending=1;
       create trigger agent_reflections_drop after delete on agent_jobs begin delete from agent_reflections where job=old.id; end;
       create trigger agent_reflections_paused_on_insert after insert on agent_studies begin delete from agent_reflections where city=new.city; end;
       create trigger agent_reflections_pause after update of state on agent_studies begin delete from agent_reflections where city=new.city; end;
@@ -479,8 +480,6 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
       store.recoverRunning(CITY, 20);
       expect(store.getJob(created.job.id)?.state).toBe("queued");
     }
-
-    store.studies.setReview({ city: CITY, owner: ALICE, bot: "pol" }, false, 25);
   } finally {
     await store.close();
   }
@@ -505,6 +504,9 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
       )
       .all() as Array<{ name: string }>;
     expect(keptCoreTables.map((r) => r.name)).toEqual(["agent_bot_skills", "agent_memories", "agent_rosters", "agent_studies"]);
+
+    const pendingIdx = inspect.prepare("select name from sqlite_master where type = 'index' and name = 'agent_studies_pending'").all();
+    expect(pendingIdx).toEqual([]);
 
     const secretRow = inspect.prepare("select secret_hex from agent_city_passes where city = ? and bot_id = 'pol'").get(CITY) as {
       secret_hex?: string;

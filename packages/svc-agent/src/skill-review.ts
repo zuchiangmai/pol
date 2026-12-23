@@ -7,7 +7,7 @@ import type { AgentJobRow, AgentStore } from "./store.ts";
 
 type Scope = { city: string; owner: string; bot: string };
 
-export interface ReviewSource {
+interface ReviewSource {
   scope: Scope;
   version: string;
   key: string;

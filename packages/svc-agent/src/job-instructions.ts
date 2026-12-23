@@ -1,12 +1,13 @@
-import { automaticArticle, recapSource } from "@pol/app-kit";
+import { automaticArticle, type RecapSource, recapSource } from "@pol/app-kit";
 import type { AiCapabilityProfileId, RoutedChatMessage } from "@pol/svc-kit";
 import { messagesModeReplyGuidance } from "rakazo-context/reply";
+import { articleDirections } from "./editorial-preferences.ts";
+import { editorialInstructions } from "./editorial-skills.ts";
 import type { AgentChatRequest } from "./pi-models.ts";
+import { canClip } from "./recap-audio.ts";
 import { personalArticle } from "./recap-tracks.ts";
 import { buildSystemPrompt, isPersonalBotOwner, parseAgentRole } from "./roles.ts";
 import type { AgentJobRow, AgentStore } from "./store.ts";
-import { taskProject } from "./turn-context.ts";
-import { writingBrief, writingDirections } from "./writing-skill.ts";
 
 export function resolveJobRole(
   requested: string | undefined,
@@ -41,11 +42,24 @@ export function resolveJobRole(
   return { role, profileId };
 }
 
+export function recapBrief(editorialRun: RecapSource, language?: string, changedMaterials?: string) {
+  return (
+    editorialInstructions(Boolean(editorialRun.audio), language) +
+    (canClip(editorialRun)
+      ? `\nFor uncertain speech, choose short windows in the original recording (0 to ${editorialRun.durationMs} ms). Use pol_transcribe_audio({startMs,endMs,clipOnly:true}) to cut a WAV in work/clips for local ffmpeg or ffprobe analysis without paying for recognition. Omit clipOnly for timestamped speech recognition of just the selected interval (up to 60 seconds). Returned times are absolute. Never retranscribe the full session. If a check fails, continue from verified evidence and put any material uncertainty in the private summary. A clip never replaces the source transcript or permits quoting across an unverified gap.`
+      : "") +
+    "\nThese drafts are for human review. Adding the article to Archive requires separate user approval. Never report an Archive save or publication from a draft receipt." +
+    (changedMaterials
+      ? `\nThe event materials changed (${changedMaterials}). Read the updated session from scratch. Rebuild the article using only its current pictures, quotations and transcript.`
+      : "")
+  );
+}
+
 export function taskBrief(store: AgentStore, job: AgentJobRow, changedMaterials?: string) {
   const editorialRun = store.recap(job.id);
   if (editorialRun) {
     const request = personalArticle(store.recapTrigger(job.id));
-    return writingBrief(editorialRun, request?.language, changedMaterials);
+    return recapBrief(editorialRun, request?.language, changedMaterials);
   }
 }
 
@@ -99,11 +113,9 @@ export function applyDirections(
     const trigger = store.recapTrigger(job.id);
     const request = personalArticle(trigger);
     if (trigger && request?.useOpening && recapSource(trigger)?.reviewOnly) {
-      const opening = writingDirections(
-        store,
-        { city: city, owner: job.owner, bot: job.bot, project: taskProject(job.clientId).projectId ?? "" },
-        !!automaticArticle(trigger),
-        request.articleStyles,
+      const opening = articleDirections(
+        store.listMemories(city, job.owner, job.bot),
+        automaticArticle(trigger) ? [] : request.articleStyles,
       );
       if (opening) out = [{ ...system, content: system.content + opening }, ...messages.slice(1)];
     }
@@ -112,10 +124,7 @@ export function applyDirections(
   return out;
 }
 
-export function replyInstructions(instructions: string, tools: readonly { name: string }[], inlineReview: boolean) {
-  if (inlineReview && tools.some((tool) => tool.name === "personal_memory"))
-    instructions +=
-      "\nWhen pol_reflect is available, review each completed task silently. Call it before answering if a new technique proved useful. Leave personal notes to pol_personal_memory.";
+export function replyInstructions(instructions: string, tools: readonly { name: string }[]) {
   if (tools.some((tool) => tool.name === "message_user")) {
     const short = messagesModeReplyGuidance(tools.some((tool) => tool.name === "deliver_draft"))
       .replaceAll("message_user", "pol_message_user")

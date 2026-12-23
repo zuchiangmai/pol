@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { buildBotMemoryFiles } from "../src/bot-skills.ts";
+import { articleDirections } from "../src/editorial-preferences.ts";
 import { editorialSkills } from "../src/editorial-skills.ts";
+import { recapBrief } from "../src/job-instructions.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import { AgentStore } from "../src/store.ts";
-import { writingBrief, writingDirections } from "../src/writing-skill.ts";
 
 const scope = { city: "test", owner: "owner", bot: "bot", project: "" };
 
@@ -153,11 +154,11 @@ describe("writing skill", () => {
         text: "Private goal.",
         now: 2,
       });
-      const prefs = writingDirections(store, scope, false, ["headings"]);
+      const prefs = articleDirections(store.listMemories(scope.city, scope.owner, scope.bot), ["headings"]);
       expect(prefs).toContain("a question");
       expect(prefs).toContain("headings");
       expect(prefs).not.toContain("Private goal");
-      expect(writingDirections(store, { ...scope, bot: "someone" }, false)).toBe("");
+      expect(articleDirections(store.listMemories(scope.city, scope.owner, "someone"))).toBe("");
     } finally {
       await store.close();
     }
@@ -194,7 +195,7 @@ test.each([
   { source: { ...event, audio: "speech", reviewOnly: true }, language: "en" },
   { source: { ...event, reviewOnly: true }, language: "zh-Hans" },
 ])("staged drafts apply the unified practitioner style to $language", ({ source, language }) => {
-  const brief = writingBrief(source, language, "new transcript");
+  const brief = recapBrief(source, language, "new transcript");
   expect(brief.split("/opt/pol-agent/skills/press/SKILL.md")).toHaveLength(2);
   expect(brief).not.toMatch(/\.\.\/|Make the phenomenon|editorial-review\/SKILL|SLOPSHAPE/);
   expect(brief).toContain("article brief");

@@ -18,7 +18,6 @@ import { dirname, join, posix } from "node:path";
 import { gunzipSync, zstdCompressSync } from "node:zlib";
 import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { asArray, asObject } from "@pol/svc-kit";
-import { shouldSkipPortableWorkspaceFile } from "rakazo-computer";
 import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import { createPiDaemonExecutionEnv } from "./pi-env.ts";
 import {
@@ -29,7 +28,13 @@ import {
   type SandboxOpenEnvOptions,
 } from "./sandbox.ts";
 import { boundCliToolOutput } from "./tool-results.ts";
-import { executeWorkspacePull, executeWorkspacePush, parseVmTransferCommand } from "./workspace-transfer.ts";
+import {
+  executeWorkspacePull,
+  executeWorkspacePush,
+  isExcludedWorkspaceArchivePath,
+  isTaggedCacheDirectory,
+  parseVmTransferCommand,
+} from "./workspace-transfer.ts";
 
 export const GATE_URL = "https://polis.exe.xyz/.well-known/pol-agent-gate";
 
@@ -52,14 +57,6 @@ export async function createPiToolResultHook(_dir: string) {
 
 const ENSURE_WORKSPACE_SH =
   "if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi";
-
-const ARCHIVE_EXCLUDED_DIRS = new Set([".pytest_cache", ".mypy_cache", ".ruff_cache"]);
-
-function isExcludedArchivePath(rel: string, isDir: boolean): boolean {
-  if (rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json")) return true;
-  if (isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel))) return true;
-  return shouldSkipPortableWorkspaceFile(rel, isDir);
-}
 
 const STAGE_ENSURE_PREFIX = `${ENSURE_WORKSPACE_SH} && `;
 const STAGE_SETUP_MID = " && umask 077 && set -C && ";
@@ -217,10 +214,12 @@ export function packTarDirectory(rootDir: string): Buffer {
     for (const entry of entries) {
       const full = join(absDir, entry.name);
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (rel === ".pol/cid-files.json") continue;
       const stat = lstatSync(full);
-      if (isExcludedArchivePath(rel, stat.isDirectory())) continue;
+      if (isExcludedWorkspaceArchivePath(rel, stat.isDirectory())) continue;
       const mtimeSec = Math.floor(stat.mtimeMs / 1000);
       if (stat.isDirectory()) {
+        if (isTaggedCacheDirectory(full)) continue;
         appendTarEntry(chunks, `./${rel}/`, stat.mode || 0o755, mtimeSec, "5");
         walk(full, rel);
       } else if (stat.isSymbolicLink()) {

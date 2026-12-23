@@ -86,7 +86,6 @@ import { AgentInterruption, modelInterruption, serviceInterruption } from "./int
 import { applyDirections, instructions, replyInstructions, resolveJobRole, taskBrief } from "./job-instructions.ts";
 import { type PreparedInputs, workspaceFor, workspaceInputs } from "./job-workspace.ts";
 import { extractAssistantText, isPrivateMemoryTool, parseToolResult, toolResultReference } from "./ledger.ts";
-import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
 import { EMPTY_MEMORY_MARKDOWN, isValidSkillSlug, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
 import { assignment, collaborationPrompt, declinedBackground, queuePeers, runPeers, wantsBackground } from "./peer-work.ts";
 import { ThreadDoc } from "./pi-control.ts";
@@ -111,10 +110,10 @@ import {
   agentBilling,
   agentChatPurpose,
   createPolPiModels,
+  isSyntheticToolImageMessage,
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
-import { personalPractice } from "./practice.ts";
 import { readHostBlob } from "./record-scope.ts";
 import { canAccessJob, isPersonalBotOwner, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import { parseToolArgs, routineReview } from "./routine-schedule.ts";
@@ -122,7 +121,6 @@ import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import { builtins, selectSkills } from "./skill-catalog.ts";
-import { type ReviewSource, reviewSkill } from "./skill-review.ts";
 import {
   type AgentEventRow,
   type AgentJobRow,
@@ -134,7 +132,6 @@ import {
   type ReceiptPassScope,
   teamComputerKey,
 } from "./store.ts";
-import { applyReview, reviewCommand } from "./study.ts";
 import { availableTools, sharedSkills, toolContext } from "./tool-access.ts";
 import { type AgentTool, approvalContext, detectMediaMime, privateReader, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 import {
@@ -346,7 +343,6 @@ interface TurnInput {
   readonly delegation?: Delegation;
   readonly admitted?: { input: SubmissionRecord; prior: SubmissionRecord[]; seq: number | undefined };
   receivedAt?: number;
-  readonly review?: ReturnType<typeof reviewCommand>;
   context?: TurnContext;
   steerRequest?: { text: string; seq: number };
   directOwnerTurn?: boolean;
@@ -382,7 +378,6 @@ interface TurnComputerLease {
 }
 
 interface ResourceLease {
-  practice?: ReturnType<typeof personalPractice>;
   delegation?: ReturnType<typeof selectedAssistants>;
   backgroundSeq?: number;
   readonly ready: ReturnType<typeof latch>;
@@ -970,17 +965,6 @@ export class AgentRunner {
     });
   }
 
-  private review(source: ReviewSource) {
-    if (!this.ledger || this.disposed || this.shuttingDown) return;
-    this.assertEnabled();
-    this.assertCapacity(source.scope.owner);
-    this.checkBudget(source.scope.owner);
-    reviewSkill(this.store, this.ledger, this.now, (job, evidence) => this.submitEvidence(job, evidence), {
-      ...source,
-      authorized: () => this.isCoordinator(source.scope.owner) && source.authorized(),
-    });
-  }
-
   private recoverApproval(job: AgentJobRow): TurnInput | undefined {
     const approval = this.store.activeApproval(job.id);
     if (!approval?.decision) return;
@@ -1495,7 +1479,6 @@ export class AgentRunner {
       direct: Boolean(this.directBotJob(job.asker, job)),
       recall: this.canUseChatMemory(job),
       mail: this.canUseMail(job),
-      practice: !this.ledger && !!this.active.get(job.id)?.practice && this.canUseChatMemory(job),
       pending: source?.approvalWake?.toolName,
       returning: !!source?.delegation,
       coordinator: this.isCoordinator(job.asker),
@@ -1548,7 +1531,6 @@ export class AgentRunner {
               signal?.throwIfAborted();
               const live = this.store.getJob(job.id);
               if (!live || live.taskId !== job.taskId || !this.canUseMail(live)) throw new SvcFailure("deny");
-              delete ownerTurn.practice;
               const res = this.mail.tool(live, callId, input);
               if (!Array.isArray(res) && "bot" in res && res.bot && res.state === "running") {
                 const item = this.mail.get(live.owner, res.id);
@@ -1578,7 +1560,6 @@ export class AgentRunner {
               }
               return res;
             },
-            ...(ownerTurn.practice ? { onPractice: ownerTurn.practice.propose } : {}),
             ...(ownerTurn.delegation?.length ? { collaborators: ownerTurn.delegation } : {}),
             onBackground: async (batch) => {
               signal?.throwIfAborted();
@@ -2459,7 +2440,6 @@ export class AgentRunner {
           ? activeTurn?.source.context?.projectContext
           : undefined;
       const isolated = !privateCall && (await this.delivery.isolated(this.harness, job));
-      if (isolated && activeTurn) delete activeTurn.practice;
       const allowPersonalMemory =
         !privateCall &&
         job !== undefined &&
@@ -2468,7 +2448,6 @@ export class AgentRunner {
         !isolated &&
         !this.store.hasBackgroundOrigin(job.id);
       if (allowPersonalMemory && job?.bot) {
-        activeTurn?.practice?.observe(req.messages);
         await this.pruneEndedMemoriesForJob(job, activeTurn);
       }
       const computeTurnSuffix = (): string => {
@@ -2476,7 +2455,7 @@ export class AgentRunner {
         return this.buildDurableMemoryPromptText(job);
       };
       const envelopedMessages =
-        allowPersonalMemory && job ? this.store.turnEnvelopes.applySealedEnvelopes(job.id, req.messages, computeTurnSuffix) : req.messages;
+        allowPersonalMemory && job ? await this.store.applyTurnEnvelopes(job.id, req.messages, computeTurnSuffix) : req.messages;
       const report =
         job && !privateCall && activeTurn?.source.delegation
           ? await delegatedUpdate(this.store, job, activeTurn.source.delegation, this.delivery.canRead)
@@ -2506,7 +2485,6 @@ export class AgentRunner {
           ". Resolve these app mentions by ID using the available plugin tools. Keep all tool calls in this conversation. A selection does not grant access or approve a write. If a capability is unavailable, ask the owner before using a different app."
         : "";
       const ephemeralSuffix =
-        (allowPersonalMemory ? (activeTurn?.practice?.reference ?? "") : "") +
         applicationSuffix +
         collaboration +
         interactionSuffix +
@@ -3791,7 +3769,7 @@ export class AgentRunner {
         maxTurns: 1,
       };
     const tools = this.toolsForConversation(job);
-    const instructions = replyInstructions(this.buildJobSystemPrompt(job, changedMaterials), tools, !this.ledger);
+    const instructions = replyInstructions(this.buildJobSystemPrompt(job, changedMaterials), tools);
     return {
       instructions,
       model: this.resolveConversationModel(parseSlot(job.slot)),
@@ -3816,7 +3794,10 @@ export class AgentRunner {
       {
         ownership: { kind: "ownerless" },
         agent: this.conversationSettings(job),
-        init: (tx, id) => this.bindSession(tx, id, job, foreground, true),
+        init: async (tx, id) => {
+          await this.bindSession(tx, id, job, foreground, true);
+          delete (await tx.doc(PolSessionMetaDoc, id)).envelopes;
+        },
       },
       BACKGROUND_CONTEXT,
     );
@@ -4142,12 +4123,10 @@ export class AgentRunner {
                 state: "queued",
                 updatedAt: this.now(),
               });
-              const retryReview = !input.fromJob && !input.attachments?.length ? reviewCommand(ask) : undefined;
               this.submit({
                 jobId: existingJob.id,
                 payer: existingJob.payer,
                 prompt: ask,
-                review: retryReview,
                 directOwnerTurn: resolvedHolder === undefined && resolvedCap === undefined,
                 receivedAt,
                 promptSeq: existingReceipt.eventSeq,
@@ -4340,7 +4319,6 @@ export class AgentRunner {
     );
     this.assignments.checkInputs(assignment, preparedAtts.allPublic);
 
-    const review = !input.fromJob && !input.attachments?.length ? reviewCommand(ask) : undefined;
     const cleanUiLang = normalizeUiLang(input.uiLang);
 
     if (bot && botHead && home) {
@@ -4506,7 +4484,6 @@ export class AgentRunner {
         jobId: homeJob.id,
         payer: asker,
         prompt: ask,
-        review,
         directOwnerTurn,
         context,
         receivedAt,
@@ -4604,7 +4581,6 @@ export class AgentRunner {
         jobId: job.id,
         payer,
         prompt: ask,
-        review,
         directOwnerTurn,
         context,
         receivedAt,
@@ -4711,7 +4687,6 @@ export class AgentRunner {
               prompt: retryParsed.text,
               promptSeq: existingReceipt.eventSeq,
               isResume: false,
-              review: opts?.attachments?.length ? undefined : reviewCommand(retryMsg),
               directOwnerTurn: !opts?.delegated,
             });
             return { job: currentJob.id, state: "queued" };
@@ -4930,7 +4905,6 @@ export class AgentRunner {
       ...(resumeSeq !== undefined
         ? queuedInput(job, this.store.eventsAfter(job.id, job.submittedEventSeq))
         : { prompt: parsedInput.text, promptSeq: userEv.seq, isResume: false }),
-      review: opts?.attachments?.length ? undefined : reviewCommand(message),
       directOwnerTurn: !opts?.delegated && resumeSeq === undefined,
       directOwnerResume:
         !delegation && !opts?.delegated && resumeSeq !== undefined && asker === job.owner && !this.store.hasBackgroundOrigin(job.id),
@@ -5907,7 +5881,6 @@ export class AgentRunner {
       if (fork) this.store.bindConversation(job.id, Number(fork.id), now);
       this.store.selectWorkspace(job.id, seq);
       if (restoreComp.isTeam) this.store.setPendingBotRestore(job.id, seq, restoreComp.botId ?? null, now);
-      this.store.turnEnvelopes.deleteJob(job.id);
       this.store.updateJob(job.id, {
         ...(followUpAsk
           ? { ...startTurn(asker), ...access, ask: followUpAsk }
@@ -5944,6 +5917,7 @@ export class AgentRunner {
       return userEv;
     });
     if (fork) this.convToJob.set(Number(fork.id), job.id);
+    else await this.store.clearTurnEnvelopes(job.id);
     this.pendingBootstraps.delete(job.id);
     if (followUp && followUpAsk)
       this.submit({
@@ -6170,12 +6144,6 @@ export class AgentRunner {
     this.store.finishJob(job.id, { state: "done", steps: postCkptJob.stepsUsed, tokens: postCkptJob.tokensUsed, verified: true }, at, {
       text: answer,
     });
-
-    if (activeTurn.practice && this.canUseChatMemory(postCkptJob, activeTurn) && !this.jobInputs.bound(job.id)) {
-      try {
-        activeTurn.practice.finish(at, finalText, this.ledger ? (source) => this.review(source) : undefined);
-      } catch {}
-    }
     delivery.updateInbox(postCkptJob, at, item.bgTriggers);
 
     const lastCkptSeq = postCkptJob.checkpoints.at(-1)?.seq;
@@ -6335,31 +6303,6 @@ export class AgentRunner {
     }
 
     const taskInputs = this.jobInputs.forTurn(job);
-    const { review, promptSeq } = item;
-    if (
-      review &&
-      promptSeq &&
-      job.bot &&
-      this.canUseChatMemory(job, activeTurn) &&
-      !taskInputs?.bound &&
-      !item.hadSteer &&
-      !this.store.hasBackgroundOrigin(job.id)
-    ) {
-      applyReview(this.store, job, job.bot, review, promptSeq, item.prompt, this.now());
-      this.pendingBootstraps.delete(job.id);
-      await this.notifyComplete(job, { state: "done", text: review.reply, deliverables: job.deliverables });
-      return;
-    }
-    if (
-      this.canUseChatMemory(job, activeTurn) &&
-      !taskInputs?.bound &&
-      !item.delegation &&
-      !item.approvalWake &&
-      !item.context?.collaborators &&
-      !item.context?.projectContext &&
-      !item.context?.interactionContext
-    )
-      activeTurn.practice = personalPractice(this.store, job, item.prompt);
     let changedMaterials: string | undefined;
     if (taskInputs && !item.approvalWake) {
       if (job.queuedRoutine && !job.submittedEventSeq && !item.hadSteer) item.directOwnerTurn ??= taskInputs.directOwnerTurn;
