@@ -8,12 +8,6 @@
   text-overflow: ellipsis;
 }
 
-.dm-share-menu:has(.dm-project-form) {
-  width: min(312px, 100vw - 42px);
-  max-height: calc(100dvh - 100px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
 .dm-project-commands {
   padding-bottom: 4px;
   margin-bottom: 2px;

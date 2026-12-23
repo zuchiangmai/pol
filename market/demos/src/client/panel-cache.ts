@@ -9,11 +9,6 @@ type Commands = BoundCommands<DemosModel["commands"]>;
 const MAX_PANEL_CACHE_ITEMS = 64;
 const CHANNELS_SWR_THROTTLE_MS = 5_000;
 
-interface CacheEntry<T> {
-  readonly value: T;
-  readonly fetchedAt: number;
-}
-
 export interface DemosWorkFace
   extends Pick<
     Commands,
@@ -33,10 +28,7 @@ export interface DemosWorkFace
   > {
   readonly onWake?: (refresh: () => void) => () => void;
   readonly peekWorkInbox?: (cityId: string) => WorkInbox | undefined;
-  readonly peekTeamInbox?: (input: {
-    readonly cityId: string;
-    readonly owner: string;
-  }) => { readonly items: readonly MailItem[]; readonly requestId: string } | undefined;
+  readonly peekTeamInbox?: (input: { readonly cityId: string; readonly owner: string }) => readonly MailItem[] | undefined;
   readonly peekSkills?: (snap: DemosSnapshot) => SkillBook | undefined;
   readonly peekBotSkills?: (input: {
     readonly cityId: string;
@@ -52,7 +44,7 @@ export interface DemosWorkFace
 }
 
 export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot, onWake?: (refresh: () => void) => () => void) {
-  const entries = new Map<string, CacheEntry<unknown>>();
+  const entries = new Map<string, unknown>();
   let lastScope = "";
   let lastChannelsAt = 0;
 
@@ -75,8 +67,7 @@ export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot
     const scope = syncScope();
     if (!scope) return undefined;
     const key = `${kind}:${hashCommandInput({ scope, ...keyPayload })}`;
-    const hit = entries.get(key);
-    return hit ? (hit.value as T) : undefined;
+    return entries.get(key) as T | undefined;
   };
 
   const setCached = <T>(kind: string, keyPayload: Record<string, unknown>, value: T): void => {
@@ -84,7 +75,7 @@ export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot
     if (!scope) return;
     const key = `${kind}:${hashCommandInput({ scope, ...keyPayload })}`;
     entries.delete(key);
-    entries.set(key, { value, fetchedAt: Date.now() });
+    entries.set(key, value);
     if (entries.size > MAX_PANEL_CACHE_ITEMS) {
       const oldest = entries.keys().next().value;
       if (oldest !== undefined) entries.delete(oldest);
@@ -108,8 +99,7 @@ export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot
   const work: DemosWorkFace = {
     ...(onWake ? { onWake } : {}),
     peekWorkInbox: (cityId) => getCached<WorkInbox>("workInbox", { cityId }),
-    peekTeamInbox: ({ cityId, owner }) =>
-      getCached<{ readonly items: readonly MailItem[]; readonly requestId: string }>("teamInbox", { cityId, owner }),
+    peekTeamInbox: ({ cityId, owner }) => getCached<readonly MailItem[]>("teamInbox", { cityId, owner }),
     peekSkills: (snap) => getCached<SkillBook>("skills", skillsPayload(snap)),
     peekBotSkills: ({ cityId, owner, bot, cityBot }) => getCached<readonly BotMethod[]>("botSkills", { cityId, owner, bot, cityBot }),
     peekCityBotNotes: ({ cityId, owner, bot }) => getCached<readonly CityNote[]>("cityBotNotes", { cityId, owner, bot }),
@@ -136,7 +126,7 @@ export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot
     async teamInbox(input) {
       const res = await cmds.teamInbox(input);
       if (res.ok && !input.cursor && !input.limit) {
-        setCached("teamInbox", { cityId: input.cityId, owner: input.owner }, { items: res.data.items, requestId: res.data.requestId });
+        setCached("teamInbox", { cityId: input.cityId, owner: input.owner }, res.data.items);
       } else if (!res.ok) {
         deleteCachedPrefix("teamInbox");
       }
@@ -145,19 +135,12 @@ export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot
     async teamAction(input) {
       const res = await cmds.teamAction(input);
       if (res.ok) {
-        const prev = getCached<{ readonly items: readonly MailItem[]; readonly requestId: string }>("teamInbox", {
+        const prev = getCached<readonly MailItem[]>("teamInbox", {
           cityId: input.cityId,
           owner: input.owner,
         });
         if (prev) {
-          setCached(
-            "teamInbox",
-            { cityId: input.cityId, owner: input.owner },
-            {
-              requestId: input.action === "send" ? "" : prev.requestId,
-              items: [res.data, ...prev.items.filter((i) => i.id !== res.data.id)],
-            },
-          );
+          setCached("teamInbox", { cityId: input.cityId, owner: input.owner }, [res.data, ...prev.filter((i) => i.id !== res.data.id)]);
         }
       } else {
         deleteCachedPrefix("teamInbox");

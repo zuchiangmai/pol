@@ -588,11 +588,6 @@ export function CommandPalette({
               </span>
             ) : null}
           </span>
-          {item.badge ? (
-            <span className="dm-palette-meta">
-              <span className="dm-unread-pill">{item.badge}</span>
-            </span>
-          ) : null}
         </button>
       );
     }

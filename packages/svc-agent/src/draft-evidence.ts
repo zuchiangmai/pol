@@ -1,10 +1,9 @@
 import { asArray, asObject } from "@pol/svc-kit";
-import { AgentInterruption, describeStop } from "./interruption.ts";
+import { AgentInterruption, describeStop, INTERRUPTION_MESSAGES } from "./interruption.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
 const stalled = new AgentInterruption("no_progress").message;
 const reasons = new Set([
-  stalled,
   "No cloud computer became available. Please try again later.",
   "The cloud computer stopped after work began. Review the task before continuing.",
   "All cloud computers are busy. Retry the file operation later.",
@@ -14,33 +13,7 @@ const reasons = new Set([
   "step limit reached",
   "token limit reached",
   "wall time limit reached",
-  ...(
-    [
-      "daily",
-      "budget",
-      "price",
-      "reservation",
-      "settlement",
-      "turn_web",
-      "context",
-      "output",
-      "images",
-      "provider_payment",
-      "empty_answer",
-      "tool",
-      "aborted",
-      "incomplete",
-      "runtime",
-      "materials",
-      "provider",
-      "provider_busy",
-      "provider_setup",
-      "turn_steps",
-      "turn_time",
-      "turn_tokens",
-      "truncated",
-    ] as const
-  ).map((kind) => new AgentInterruption(kind).message),
+  ...INTERRUPTION_MESSAGES,
 ]);
 
 export function safeJobReason(job: AgentJobRow): string | undefined {

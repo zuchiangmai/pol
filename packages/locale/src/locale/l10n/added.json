@@ -22286,9 +22286,6 @@
       "s": "The reply reached its output limit. Ask for a shorter section or the next part."
     },
     {
-      "s": "The response was truncated before delivery. Ask for a shorter section."
-    },
-    {
       "s": "The assistant cannot read images right now. Send the text or contact a coordinator."
     },
     {
@@ -22314,9 +22311,6 @@
     },
     {
       "s": "The assistant returned no final answer. Review the latest work before trying again."
-    },
-    {
-      "s": "The assistant exited before finishing. Review the latest work before trying again."
     },
     {
       "s": "The requested drafts have not all been delivered."

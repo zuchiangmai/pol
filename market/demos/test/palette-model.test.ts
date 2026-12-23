@@ -4,15 +4,9 @@ import { expect, test } from "vitest";
 import { bindDemosShortcuts, checkForAppUpdates, formatModShortcut, matchesDemosShortcut } from "../src/client/shortcuts.ts";
 import type { GroupChat } from "../src/group-chat.ts";
 import type { DemosBot } from "../src/model.ts";
-import {
-  cyclePaletteIndex,
-  deriveOwnerInitials,
-  type PaletteLabels,
-  projectCommandPalette,
-  stripPaletteSnippet,
-} from "../src/palette-model.ts";
+import { cyclePaletteIndex, deriveOwnerInitials, projectCommandPalette } from "../src/palette-model.ts";
 
-const LABELS: PaletteLabels = {
+const LABELS: Parameters<typeof projectCommandPalette>[0]["labels"] = {
   sectionBot: "Bot",
   sectionChats: "Chats",
   sectionActions: "Actions",
@@ -158,7 +152,7 @@ test("projectCommandPalette filters all sections by query and projects chat hits
         botName: "Editorial Writer",
         sender: "assistant",
         at: 200,
-        text: "Check **monthly usage** in [Embassy](https://example.org).",
+        text: "Check **monthly usage** and `code` in [Embassy](https://example.org).",
       },
     ],
     locked: false,
@@ -171,9 +165,8 @@ test("projectCommandPalette filters all sections by query and projects chat hits
     kind: "chat-hit",
     botId: "writer",
     botTitle: "Editorial Writer",
-    snippet: "Check monthly usage in Embassy.",
+    snippet: "Check monthly usage and code in Embassy.",
     conversationId: "job1",
-    turnId: "assistant-2-0",
   });
   expect(projected.items[1]).toMatchObject({
     kind: "setting",
@@ -184,14 +177,12 @@ test("projectCommandPalette filters all sections by query and projects chat hits
   });
 });
 
-test("deriveOwnerInitials, stripPaletteSnippet, and cyclePaletteIndex handle CJK, Latin handles, and bounds", () => {
+test("deriveOwnerInitials and cyclePaletteIndex handle CJK, Latin handles, and bounds", () => {
   expect(deriveOwnerInitials("Zhi Peng")).toBe("ZP");
   expect(deriveOwnerInitials("@logan")).toBe("LO");
   expect(deriveOwnerInitials("did:zu:ada")).toBe("AD");
   expect(deriveOwnerInitials("清迈居民")).toBe("清");
   expect(deriveOwnerInitials("", "Apple Group")).toBe("AG");
-
-  expect(stripPaletteSnippet("Hello `code` and **bold** [link](https://zuzalu.city)")).toBe("Hello code and bold link");
 
   expect(cyclePaletteIndex(0, 4, -1)).toBe(3);
   expect(cyclePaletteIndex(3, 4, 1)).toBe(0);

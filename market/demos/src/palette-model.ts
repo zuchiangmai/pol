@@ -59,7 +59,6 @@ export type PaletteItem =
       readonly snippet: string;
       readonly turnKey: string;
       readonly conversationId?: string;
-      readonly turnId?: string;
     }
   | {
       readonly key: string;
@@ -70,7 +69,6 @@ export type PaletteItem =
       readonly title: string;
       readonly subtitle?: string;
       readonly keywords: readonly string[];
-      readonly badge?: string;
       readonly disabled?: boolean;
     }
   | {
@@ -105,7 +103,7 @@ interface PaletteSection {
 
 type RosterShortcutTarget = { readonly kind: "bot"; readonly botId: string } | { readonly kind: "group"; readonly roomId: string };
 
-export interface PaletteLabels {
+interface PaletteLabels {
   readonly sectionBot: string;
   readonly sectionChats: string;
   readonly sectionActions: string;
@@ -163,7 +161,6 @@ interface ProjectPaletteInput {
 interface PaletteProjection {
   readonly items: readonly PaletteItem[];
   readonly sections: readonly PaletteSection[];
-  readonly rosterTargets: readonly RosterShortcutTarget[];
 }
 
 const HAN_OR_KANA = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -191,7 +188,7 @@ export function deriveOwnerInitials(ownerDisplay: string | undefined, fallbackTi
   return firstCode.toUpperCase();
 }
 
-export function stripPaletteSnippet(raw: string): string {
+function stripPaletteSnippet(raw: string): string {
   return raw
     .replace(/\[([^[\]\n]+)\]\([^)\s]+\)/g, "$1")
     .replace(/[*_`~>#]+/g, " ")
@@ -373,7 +370,6 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
       const botTitle = bot ? input.botTitle(bot) : hit.botName;
       const colon = hit.key.indexOf(":");
       const conversationId = colon > 0 ? hit.key.slice(0, colon) : undefined;
-      const turnId = colon > 0 ? hit.key.slice(colon + 1) : hit.key;
       chatItems.push({
         key: `chat:${hit.key}`,
         kind: "chat-hit",
@@ -384,7 +380,6 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
         snippet: stripPaletteSnippet(hit.text),
         turnKey: hit.key,
         ...(conversationId ? { conversationId } : {}),
-        ...(turnId ? { turnId } : {}),
       });
     }
   }
@@ -549,5 +544,5 @@ export function projectCommandPalette(input: ProjectPaletteInput): PaletteProjec
     sections.push({ id: group.id, title: group.title, items: indexed });
   }
 
-  return { items, sections, rosterTargets };
+  return { items, sections };
 }
