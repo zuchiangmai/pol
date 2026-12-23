@@ -7,10 +7,12 @@ import { type App, BootError, boot } from "@pol/boot";
 import { MemoryDirectory } from "@pol/devdir";
 import { profiles } from "@pol/profiles";
 import { checkLog, confirmHandle, DidResolver, type PlcOperation } from "@pol/zu";
+import { Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { documentChanges } from "../src/city-did.ts";
-import { listen } from "../src/index.ts";
-import type CitiesService from "../src/plugins/cities.ts";
+import { listen, Storage } from "../src/index.ts";
+import CitiesService from "../src/plugins/cities.ts";
+import HttpService from "../src/plugins/http.ts";
 
 let dir: string;
 let host: App | undefined;
@@ -111,8 +113,9 @@ test("a new city's genesis claims its handle and gives its host, and the handle 
   expect(ops).toHaveLength(1);
   expect(ops[0]?.alsoKnownAs).toEqual(["zu://polis.test"]);
   expect(ops[0]?.services).toEqual({ pol: { type: "city", endpoint: origin } });
-  const card = (await (await fetch(`${origin}/.well-known/pol-city`)).json()) as { site?: string };
+  const card = (await (await fetch(`${origin}/.well-known/pol-city`)).json()) as { site?: string; directory?: string };
   expect(card.site).toBe(origin);
+  expect(card.directory).toBe(directoryUrl);
 
   expect(await zuDid("polis.test")).toBe(city);
   expect(await zuDid("POLIS.test")).toBe(city);
@@ -240,4 +243,44 @@ test("a handle that is not a handle is refused when the config is loaded", async
   }
   expect(existsSync(join(dir, "city.json"))).toBe(false);
   expect(memory.exportAfter(0, 10)).toEqual([]);
+});
+
+test("pol-city includes directory while the did service is active and omits it when did is absent", async () => {
+  const city = await start({ name: "polis" });
+  expect(city).toMatch(/^did:zu:/);
+  const withDid = (await (await fetch(`${origin}/.well-known/pol-city`)).json()) as Record<string, unknown>;
+  expect(withDid.directory).toBe(directoryUrl);
+
+  await host?.dispose();
+  host = undefined;
+
+  class Records extends Service {
+    readonly storage: Storage;
+    constructor(ctx: Context, config: { readonly dir: string }) {
+      super(ctx, "records");
+      this.storage = new Storage(config.dir);
+      ctx.effect(() => () => this.storage.close());
+    }
+  }
+
+  const standalone = new Context();
+  try {
+    await standalone.use(HttpService, { port: ports[0], hostname: "127.0.0.1", origins: [] });
+    await standalone.use(Records, { dir });
+    await standalone.use(CitiesService, {
+      keyFile: join(dir, "city.json"),
+      create: false,
+      endpoint: origin,
+      handle: undefined,
+      admit: "open",
+      name: "",
+      appoint: [],
+    });
+    const withoutDid = (await (await fetch(`${origin}/.well-known/pol-city`)).json()) as Record<string, unknown>;
+    expect(withoutDid.did).toBe(city);
+    expect(withoutDid.site).toBe(origin);
+    expect("directory" in withoutDid).toBe(false);
+  } finally {
+    await standalone.fiber.dispose();
+  }
 });

@@ -1158,3 +1158,32 @@ test("city-head warmup completes cleanly and marks /.well-known/pol-ready 200 wh
   expect(await readyRes.json()).toEqual({ ready: true });
   expect((await page("/")).status).toBe(200);
 });
+
+test("pol-head/page injects #pol-config with the operated city DID and configured directory on browser routes only", async () => {
+  const pageWithBoot = PAGE.replace(
+    "<title>城</title>",
+    '<title>城</title>\n    <script type="application/json" id="boot-assets">{"build":"abc","release":"0123456789abcdef","files":{}}</script>',
+  );
+  await start({ page: BUILT }, pageWithBoot);
+  const expectedDid = host?.ctx.get("cities")?.city();
+  const expectedDirectory = host?.ctx.get("did")?.directory;
+  expect(expectedDid).toMatch(/^did:zu:/);
+  expect(expectedDirectory).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+
+  for (const route of ["/", "/settings", "/@unknown"]) {
+    const html = await text(page(route));
+    const match = /<script type="application\/json" id="pol-config">([^<]+)<\/script>/.exec(html);
+    expect(match?.[1], route).toBeDefined();
+    expect(JSON.parse(match?.[1] ?? "{}"), route).toEqual({
+      did: expectedDid,
+      directory: expectedDirectory,
+    });
+    expect(html, route).toContain(
+      '<script type="application/json" id="boot-assets">{"build":"abc","release":"0123456789abcdef","files":{}}</script>',
+    );
+    expect(html.indexOf('id="pol-config"'), route).toBeLessThan(html.indexOf("</head>"));
+  }
+
+  const crawlerHtml = await text(page("/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"));
+  expect(crawlerHtml).not.toContain('id="pol-config"');
+});

@@ -89,6 +89,7 @@ export interface CityCard {
   readonly tagline?: string;
   readonly about?: string;
   readonly site?: string;
+  readonly directory?: string;
   readonly listed: boolean;
   readonly closed?: number;
 }
@@ -184,12 +185,14 @@ export default class CitiesService extends Service {
         handle: async () => {
           const card = this.card();
           const site = originOf(this.config.endpoint);
+          const directory = this.ctx.get("did")?.directory?.trim();
           const answer: CityCard = {
             did: keys.did,
             name: card?.name ?? "",
             ...(card?.tagline !== undefined ? { tagline: card.tagline } : {}),
             ...(card?.about !== undefined ? { about: card.about } : {}),
             ...(site !== undefined ? { site } : {}),
+            ...(directory !== undefined && directory !== "" ? { directory } : {}),
             listed: card?.listed !== false,
             ...(card?.closed !== undefined ? { closed: card.closed } : {}),
           };

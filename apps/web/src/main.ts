@@ -16,7 +16,21 @@ import {
 } from "@pol/ui/fresh";
 import type { Named, Running } from "@pol/ui-city/start";
 import type { Context } from "cordis";
-import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
+import {
+  CITY,
+  cityIndexFor,
+  DEV,
+  DIRECTORY,
+  DIRECTORY_KEPT,
+  EXPLICIT_CITY_INDEX,
+  HAS_EXPLICIT_ENV_DIRECTORY,
+  HOST,
+  LOCAL_HOST,
+  rememberDirectory,
+  resolveDirectory,
+  USED_LOCAL_DEFAULT,
+  validDirectoryUrl,
+} from "./config.ts";
 
 const standaloneHealth = isHealthStandalonePath(location.pathname);
 const readOnlyCrawler = isReadOnlyCrawlerUa(typeof navigator === "undefined" ? undefined : navigator.userAgent);
@@ -219,23 +233,32 @@ const bootHealthPage = async (): Promise<App> => {
   );
 };
 
+type PolCity = Running & { readonly directory?: unknown };
+
 const bootCityPage = async (): Promise<App> => {
-  const fetchCity = (): Promise<Running | undefined> =>
+  let latestAsked: PolCity | undefined;
+  const fetchCity = (): Promise<PolCity | undefined> =>
     Promise.race([
       fetch("/.well-known/pol-city")
-        .then((r) => (r.ok ? (r.json() as Promise<Running>) : undefined))
+        .then((r) => (r.ok ? (r.json() as Promise<PolCity>) : undefined))
         .catch(() => undefined),
       new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500)),
-    ]);
+    ]).then((res) => {
+      if (res) latestAsked = res;
+      return res;
+    });
 
-  let prefetchedCity: Promise<Running | undefined> | undefined = CITY === "" ? fetchCity() : undefined;
-  const askCity = (): Promise<Running | undefined> => {
+  let prefetchedCity: Promise<PolCity | undefined> | undefined = !CITY || !DIRECTORY ? fetchCity() : undefined;
+  let inFlightCity: Promise<PolCity | undefined> | undefined = prefetchedCity;
+  const askCity = (): Promise<PolCity | undefined> => {
     if (prefetchedCity) {
       const first = prefetchedCity;
       prefetchedCity = undefined;
       return first;
     }
-    return fetchCity();
+    const next = fetchCity();
+    inFlightCity = next;
+    return next;
   };
 
   const [
@@ -294,7 +317,9 @@ const bootCityPage = async (): Promise<App> => {
     } catch {}
   };
 
+  let activeDirectory: string | undefined = DIRECTORY;
   const keepAsked = (asked: Named, started: Named): void => {
+    const askedDir = validDirectoryUrl((asked as PolCity).directory);
     try {
       storage?.setItem(
         CITY_KEPT,
@@ -303,11 +328,15 @@ const bootCityPage = async (): Promise<App> => {
           name: asked.name,
           about: asked.about,
           ...(typeof asked.site === "string" ? { site: asked.site } : {}),
+          ...(askedDir ? { directory: askedDir } : {}),
         }),
       );
+      if (askedDir) storage?.setItem(DIRECTORY_KEPT, askedDir);
     } catch {}
     rememberSite(asked.site);
-    if (asked.did !== started.did) {
+    const directoryChanged =
+      askedDir !== undefined && activeDirectory !== undefined && askedDir !== activeDirectory && !HAS_EXPLICIT_ENV_DIRECTORY;
+    if (asked.did !== started.did || directoryChanged) {
       markQuietBoot();
       location.reload();
     }
@@ -324,7 +353,8 @@ const bootCityPage = async (): Promise<App> => {
   );
   acceptsRelease = release.accepts;
   try {
-    const cityPromise = bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    const cityPromise = bootCity(askCity, lastSeen(), CITY, sleep, keepAsked);
     const accountPromise = bootAccount.resolved
       ? Promise.resolve(bootAccount.did)
       : import("@pol/device/keys").then(({ keyServiceWithKeyring, openKeyringKv }) => {
@@ -332,11 +362,24 @@ const bootCityPage = async (): Promise<App> => {
           bootKeyring = openKeyringKv("auto");
           return activeAccount({ storage, kv: bootKeyring });
         });
-    const [{ running }, account] = await Promise.all([cityPromise, accountPromise]);
+    const [{ asked, running }, account] = await Promise.all([cityPromise, accountPromise]);
+    const resolvedDir = await resolveDirectory({
+      initial: DIRECTORY,
+      asked: (asked as PolCity | undefined) ?? latestAsked,
+      inFlight: inFlightCity,
+      fetchCity,
+      allowLocalFallback: DEV || LOCAL_HOST,
+      sleep,
+    });
+    const directory = resolvedDir.directory;
+    const usedLocalDefault = USED_LOCAL_DEFAULT || resolvedDir.usedLocalDefault;
+    activeDirectory = directory;
+    if (!usedLocalDefault) rememberDirectory(storage, directory);
+    const cityIndex = cityIndexFor(directory, EXPLICIT_CITY_INDEX, usedLocalDefault);
     rememberSite(running.site);
     const ownCity = running.did;
     const shown = await shownCity(location.pathname, ownCity, {
-      directory: DIRECTORY,
+      directory,
       dev: DEV,
       storage,
       placesKey: account ? `pol.places:${account}` : "",
@@ -378,7 +421,7 @@ const bootCityPage = async (): Promise<App> => {
             ...(readOnlyCrawler ? [{ op: "insert" as const, row: { id: "crawler-guard", name: "@pol/web/crawler-guard" } }] : []),
             { op: "config", id: "host", config: { origin: cityHost, city } },
             { op: "config", id: "link", config: { origin: cityHost } },
-            { op: "config", id: "store", config: { directory: DIRECTORY, dev: DEV, ...scope.store } },
+            { op: "config", id: "store", config: { directory, dev: DEV, ...scope.store } },
             { op: "config", id: "files", config: scope.files },
             { op: "config", id: "data", config: { space: "personal", ...scope.data } },
             { op: "config", id: "data-health", config: { space: "health", keep: "auto", name: DEVICE_DATA, attachToPod: false } },
@@ -389,7 +432,7 @@ const bootCityPage = async (): Promise<App> => {
             {
               op: "config",
               id: "places",
-              config: { home: ownCity, current: city, anchor: podAnchor, key: scope.placesKey, directory: DIRECTORY, dev: DEV },
+              config: { home: ownCity, current: city, anchor: podAnchor, key: scope.placesKey, directory, dev: DEV },
             },
             { op: "config", id: "pod", config: { anchor: podAnchor } },
             {
@@ -411,10 +454,10 @@ const bootCityPage = async (): Promise<App> => {
                 label: cityLabel,
                 about: cityAbout.trim(),
                 other: shown !== undefined,
-                index: CITY_INDEX,
+                index: cityIndex,
               },
             },
-            { op: "config", id: "ui-identity", config: { directory: DIRECTORY, dev: DEV, host: HOST } },
+            { op: "config", id: "ui-identity", config: { directory, dev: DEV, host: HOST } },
           ],
         },
       ],

@@ -3,7 +3,7 @@
 # operator, from their own machine, with SSH access to the production machine
 # (README.md and .agents/skills/pol-release/SKILL.md describe flags and procedures).
 #
-#   deploy.sh [--dry-run] [--first] [--create-city] [--commit <40-hex>] [--skip-verify] [--auto-rollback]
+#   deploy.sh [--dry-run] [--first] [--create-city] [--commit <40-hex>] [--skip-verify] [--auto-rollback] [--site-dir <dir>]
 #   deploy.sh [--dry-run] --fresh --create-city
 #   deploy.sh [--dry-run] --layer-only
 #   deploy.sh [--dry-run] --import-dry-run
@@ -16,6 +16,8 @@
 #                  commit (intended for GitHub Actions after scripts/prod-gate.ts)
 #   --auto-rollback when a post-switch live or public check fails (non-first),
 #                  run rollback.sh automatically and still exit non-zero
+#   --site-dir <dir> promote a prebuilt environment-agnostic site/ directory
+#                  (validated against HEAD's commit SHA) instead of rebuilding locally
 #   --first        the release that replaces V0.2: before the switch V0.2's
 #                  services are stopped and disabled and its data directory is
 #                  backed up (backup.sh); V0.2's data is only read
@@ -73,7 +75,7 @@
 #      --auto-rollback, switches back to /srv/pol-previous if live checks fail)
 set -euo pipefail
 
-dry=0 first=0 fresh=0 create=0 layer_only=0 import_dry=0 skip_verify=0 auto_rollback=0 target_commit=
+dry=0 first=0 fresh=0 create=0 layer_only=0 import_dry=0 skip_verify=0 auto_rollback=0 target_commit='' site_dir=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
   --dry-run) dry=1 ;;
@@ -89,8 +91,13 @@ while [ "$#" -gt 0 ]; do
     target_commit=$2
     shift
     ;;
+  --site-dir)
+    [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "deploy: --site-dir needs a directory path" >&2; exit 2; }
+    site_dir=$2
+    shift
+    ;;
   *)
-    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] [--commit <40-hex>] [--skip-verify] [--auto-rollback] | [--dry-run] --fresh --create-city | [--dry-run] --layer-only | [--dry-run] --import-dry-run" >&2
+    echo "usage: deploy.sh [--dry-run] [--first] [--create-city] [--commit <40-hex>] [--skip-verify] [--auto-rollback] [--site-dir <dir>] | [--dry-run] --fresh --create-city | [--dry-run] --layer-only | [--dry-run] --import-dry-run" >&2
     exit 2
     ;;
   esac
@@ -99,6 +106,10 @@ done
 
 if [ -n "$target_commit" ] && ! [[ "$target_commit" =~ ^[0-9a-f]{40}$ ]]; then
   echo "deploy: --commit must be a 40-char lowercase hex commit SHA" >&2
+  exit 2
+fi
+if [ -n "$site_dir" ] && [ "$layer_only$import_dry" != 00 ]; then
+  echo "deploy: --site-dir cannot be used with --layer-only or --import-dry-run" >&2
   exit 2
 fi
 if [ "$first$fresh" = 11 ]; then
@@ -139,6 +150,38 @@ values=${POL_VALUES:-$HOME/.config/pol/zuchiangmai.com.env}
 die() {
   echo "deploy: $*" >&2
   exit 1
+}
+
+validate_site_dir() {
+  local dir=$1 expected_commit=$2
+  [ -d "$dir" ] || die "--site-dir $dir does not exist or is not a directory"
+  [ -f "$dir/index.html" ] || die "--site-dir $dir is missing index.html"
+  [ -f "$dir/sw.js" ] || die "--site-dir $dir is missing sw.js"
+  [ -f "$dir/precache.json" ] || die "--site-dir $dir is missing precache.json"
+  [ -f "$dir/version.json" ] || die "--site-dir $dir is missing version.json"
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const [dir, expected] = process.argv.slice(1);
+    let version;
+    try { version = JSON.parse(fs.readFileSync(path.join(dir, "version.json"), "utf8")); }
+    catch { console.error("deploy: --site-dir " + dir + "/version.json is not valid JSON"); process.exit(1); }
+    if (!version || typeof version !== "object" || version.commit !== expected) {
+      console.error("deploy: --site-dir " + dir + "/version.json commit (" + (version?.commit ?? "missing") + ") does not match " + expected);
+      process.exit(1);
+    }
+    if (version.dirty === true) {
+      console.error("deploy: --site-dir " + dir + "/version.json is marked dirty");
+      process.exit(1);
+    }
+    let precache;
+    try { precache = JSON.parse(fs.readFileSync(path.join(dir, "precache.json"), "utf8")); }
+    catch { console.error("deploy: --site-dir " + dir + "/precache.json is not valid JSON"); process.exit(1); }
+    if (!Array.isArray(precache) || precache.length === 0) {
+      console.error("deploy: --site-dir " + dir + "/precache.json is empty");
+      process.exit(1);
+    }
+  ' "$dir" "$expected_commit" || exit 1
 }
 
 # Only one deploy.sh runs on this machine at once: two runs together fight over
@@ -249,6 +292,9 @@ else
 fi
 full_sha=$(git rev-parse HEAD)
 sha=$(git rev-parse --short=12 HEAD)
+if [ -n "$site_dir" ]; then
+  validate_site_dir "$site_dir" "$full_sha"
+fi
 release=/srv/pol-releases/$sha
 staging=/srv/pol-releases/.incoming/$sha.$$
 remote_lock_action="deploy:$sha"
@@ -666,9 +712,15 @@ fi
 
 # ---- 3. build once (after the verification) -------------------------------------
 
-echo "== the page, built for $SITE (directory $DID_DIRECTORY)"
-VITE_DIRECTORY="$DID_DIRECTORY" VITE_CITY="$CITY_DID" npx vite build apps/web --outDir "$stage/site" --emptyOutDir
-[ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] || die "the build has no page or no service worker"
+if [ -n "$site_dir" ]; then
+  echo "== reusing verified site bundle from $site_dir for $sha"
+  mkdir -p "$stage/site"
+  cp -R "$site_dir/." "$stage/site/"
+else
+  echo "== the page (environment-agnostic)"
+  npx vite build apps/web --outDir "$stage/site" --emptyOutDir
+fi
+[ -f "$stage/site/index.html" ] && [ -f "$stage/site/sw.js" ] && [ -f "$stage/site/precache.json" ] || die "the build has no page, service worker, or precache manifest"
 
 # ---- 4. upload ------------------------------------------------------------------------
 

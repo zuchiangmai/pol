@@ -112,12 +112,18 @@ declare module "cordis" {
   }
 }
 
+export interface RuntimeConfig {
+  readonly did?: string;
+  readonly directory?: string;
+}
+
 export interface Place {
   readonly site: string | undefined;
   readonly path: string | undefined;
   readonly logo: Logo | undefined;
   readonly ogImage?: { readonly path: string; readonly width: number; readonly height: number };
   readonly noindex: boolean;
+  readonly runtimeConfig?: RuntimeConfig;
 }
 
 export interface Head {
@@ -130,6 +136,7 @@ export interface Head {
   readonly lang?: string;
   readonly bodyHtml?: string;
   readonly noscriptHtml?: string;
+  readonly runtimeConfig?: RuntimeConfig;
 }
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -140,6 +147,17 @@ export function escapeHtml(text: string): string {
 
 export function jsonLd(value: object): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+export function runtimeConfigTag(config: RuntimeConfig | undefined): string | undefined {
+  if (!config) return undefined;
+  const did = config.did?.trim();
+  const directory = config.directory?.trim();
+  const payload: Record<string, string> = {};
+  if (did) payload.did = did;
+  if (directory) payload.directory = directory;
+  if (Object.keys(payload).length === 0) return undefined;
+  return `<script type="application/json" id="pol-config">${jsonLd(payload)}</script>`;
 }
 
 export function isIndexed(card: Card | undefined, noindex: boolean): boolean {
@@ -417,6 +435,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       ...(lang ? { lang } : {}),
       ...(bodyHtml ? { bodyHtml } : {}),
       ...(noscriptHtml ? { noscriptHtml } : {}),
+      ...(place.runtimeConfig ? { runtimeConfig: place.runtimeConfig } : {}),
     };
   }
   if (preview) {
@@ -477,6 +496,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       ...(lang ? { lang } : {}),
       ...(bodyHtml ? { bodyHtml } : {}),
       ...(noscriptHtml ? { noscriptHtml } : {}),
+      ...(place.runtimeConfig ? { runtimeConfig: place.runtimeConfig } : {}),
     };
   }
   if (about !== "") meta("name", "description", about);
@@ -512,7 +532,14 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     }
   }
   const icon = place.logo?.icon === undefined ? undefined : { href: place.logo.path, type: place.logo.icon };
-  return { title: name === "" ? undefined : title, ...(name !== "" ? { appTitle: name } : {}), tags, icon, indexed };
+  return {
+    title: name === "" ? undefined : title,
+    ...(name !== "" ? { appTitle: name } : {}),
+    tags,
+    icon,
+    indexed,
+    ...(place.runtimeConfig ? { runtimeConfig: place.runtimeConfig } : {}),
+  };
 }
 
 const TITLE = /<title>[\s\S]*?<\/title>/i;
@@ -680,16 +707,18 @@ export function fillPage(built: string, head: Head): string {
   if (!head.personal && head.appTitle) page = withAppTitle(page, head.appTitle);
   if (head.lang && BCP47_LANG.test(head.lang)) page = withHtmlLang(page, head.lang);
   if (head.noscriptHtml) page = withNoscriptBody(page, head.noscriptHtml);
+  const configTag = runtimeConfigTag(head.runtimeConfig);
+  const tags = configTag === undefined ? head.tags : [...head.tags, configTag];
   const end = HEAD_END.exec(page);
   if (end === null) return page;
   const found = TITLE.exec(page);
   const title = found !== null && found.index < end.index ? found : null;
   if (title === null) {
-    const added = [...(head.title === undefined ? [] : [`<title>${escapeHtml(head.title)}</title>`]), ...head.tags];
+    const added = [...(head.title === undefined ? [] : [`<title>${escapeHtml(head.title)}</title>`]), ...tags];
     return page.slice(0, end.index) + added.join("") + page.slice(end.index);
   }
   const element = head.title === undefined ? title[0] : `<title>${escapeHtml(head.title)}</title>`;
-  const lines = head.tags.map((tag) => `\n    ${tag}`).join("");
+  const lines = tags.map((tag) => `\n    ${tag}`).join("");
   return page.slice(0, title.index) + element + lines + page.slice(title.index + title[0].length);
 }
 

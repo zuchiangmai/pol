@@ -399,6 +399,6 @@ jobs:
           name: pol-release-${{ github.sha }}
           path: ${{ runner.temp }}/release/pol-${{ github.sha }}.tar.gz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           overwrite: true

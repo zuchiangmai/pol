@@ -8,6 +8,7 @@ import { CORS, problem } from "@pol/boot/http";
 import { CITY_CARD_TYPE } from "@pol/contract/city";
 import { iconTypeOf } from "@pol/contract/logo";
 import type { CardBody } from "@pol/host/cities";
+import type {} from "@pol/host/did";
 import type {} from "@pol/host/records";
 import type { Context } from "cordis";
 import {
@@ -265,6 +266,15 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               ogImage = { path: `/.well-known/${PREFIX}og.png?v=${current.version}`, width: 1200, height: 630 };
             }
           }
+          const cityDid = ctx.cities.city()?.trim();
+          const directory = ctx.get("did")?.directory?.trim();
+          const runtimeConfig =
+            cityDid || directory
+              ? {
+                  ...(cityDid ? { did: cityDid } : {}),
+                  ...(directory ? { directory } : {}),
+                }
+              : undefined;
           const head = headOf(
             card,
             {
@@ -273,6 +283,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               logo,
               ...(ogImage ? { ogImage } : {}),
               noindex: noindex || routeNoindex,
+              ...(runtimeConfig ? { runtimeConfig } : {}),
             },
             preview,
           );

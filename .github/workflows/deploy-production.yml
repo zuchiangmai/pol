@@ -37,6 +37,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
     outputs:
       action: ${{ steps.gate.outputs.action }}
       mode: ${{ steps.gate.outputs.mode }}
@@ -44,6 +45,7 @@ jobs:
       short_sha: ${{ steps.gate.outputs.short_sha }}
       live_commit: ${{ steps.gate.outputs.live_commit }}
       preview_commit: ${{ steps.gate.outputs.preview_commit }}
+      ci_run_id: ${{ steps.gate.outputs.ci_run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,6 +76,7 @@ jobs:
       url: https://zuchiangmai.com
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Check production environment secrets
         env:
@@ -191,12 +194,51 @@ jobs:
         if: (needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')) && steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
+      - name: Download CI release artifact for promotion
+        id: download_release
+        if: needs.plan.outputs.mode == 'deploy' && needs.plan.outputs.ci_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ needs.plan.outputs.ci_run_id }}
+          github-token: ${{ github.token }}
+          name: pol-release-${{ needs.plan.outputs.commit }}
+          path: ${{ runner.temp }}/promoted-artifact
+        continue-on-error: true
+
+      - name: Extract promoted site bundle
+        id: promoted_site
+        if: needs.plan.outputs.mode == 'deploy' && steps.download_release.outcome == 'success'
+        env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          tarball="$RUNNER_TEMP/promoted-artifact/pol-$COMMIT.tar.gz"
+          extract="$RUNNER_TEMP/promoted-extract"
+          dest="$RUNNER_TEMP/promoted-site"
+          rm -rf "$extract" "$dest"
+          if [ -f "$tarball" ]; then
+            mkdir -p "$extract"
+            if tar -xzf "$tarball" -C "$extract" ./site 2>/dev/null || tar -xzf "$tarball" -C "$extract" site 2>/dev/null; then
+              if [ -d "$extract/site" ]; then
+                mv "$extract/site" "$dest"
+                echo "dir=$dest" >> "$GITHUB_OUTPUT"
+                echo "Promoted site/ extracted from CI artifact pol-release-$COMMIT"
+              fi
+            fi
+          fi
+          rm -rf "$extract"
+
       - name: Deploy verified commit with side-port smoke check and auto-rollback
         if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
         env:
           COMMIT: ${{ needs.plan.outputs.commit }}
           POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
-        run: deploy/zuchiangmai.com/deploy.sh --commit "$COMMIT" --skip-verify --auto-rollback
+          PROMOTED_SITE_DIR: ${{ steps.promoted_site.outputs.dir }}
+        run: |
+          args=(--commit "$COMMIT" --skip-verify --auto-rollback)
+          if [ -n "$PROMOTED_SITE_DIR" ]; then
+            args+=(--site-dir "$PROMOTED_SITE_DIR")
+          fi
+          deploy/zuchiangmai.com/deploy.sh "${args[@]}"
 
       - name: Record live production version and clean up secrets
         if: always()

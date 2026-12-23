@@ -515,3 +515,80 @@ test("locations.inc gives /index.html a 10s read timeout while keeping true 404 
   expect(block).toContain("proxy_read_timeout 10s;");
   expect(block).toContain("error_page 400 403 405 429 500 502 503 504 = @page_as_built;");
 });
+
+test("deploy.sh validates --site-dir flags, rejects missing or mismatched version.json/precache.json, and builds without VITE_DIRECTORY/VITE_CITY", () => {
+  const deployText = readFileSync(DEPLOY, "utf8");
+  expect(deployText).not.toContain("VITE_DIRECTORY=");
+  expect(deployText).not.toContain("VITE_CITY=");
+
+  const buildText = readFileSync(join(ROOT, "deploy/polis.exe.xyz/build.sh"), "utf8");
+  expect(buildText).not.toContain("VITE_DIRECTORY");
+  expect(buildText).not.toContain("VITE_CITY");
+
+  withTempDir((dir) => {
+    const missingArg = runDeploy(["--site-dir"], { HOME: dir, POL_DEPLOY_LOCK: join(dir, "lock1") });
+    expect(missingArg.status).toBe(2);
+    expect(missingArg.stderr).toContain("--site-dir needs a directory path");
+
+    const emptyArg = runDeploy(["--site-dir", ""], { HOME: dir, POL_DEPLOY_LOCK: join(dir, "lock2") });
+    expect(emptyArg.status).toBe(2);
+    expect(emptyArg.stderr).toContain("--site-dir needs a directory path");
+
+    const badCombo = runDeploy(["--site-dir", dir, "--layer-only"], { HOME: dir, POL_DEPLOY_LOCK: join(dir, "lock3") });
+    expect(badCombo.status).toBe(2);
+    expect(badCombo.stderr).toContain("--site-dir cannot be used with --layer-only");
+  });
+
+  const validateFn = extractBashFn(deployText, "validate_site_dir");
+  const expectedCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const runValidate = (targetDir: string) =>
+    spawnSync(
+      "bash",
+      [
+        "-c",
+        [
+          "set -euo pipefail",
+          'die() { echo "deploy: $*" >&2; exit 1; }',
+          validateFn,
+          `validate_site_dir ${JSON.stringify(targetDir)} ${JSON.stringify(expectedCommit)}`,
+        ].join("\n"),
+      ],
+      { env: { PATH: process.env.PATH ?? "" }, encoding: "utf8" },
+    );
+
+  withTempDir((dir) => {
+    const missing = runValidate(join(dir, "nope"));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("does not exist");
+
+    const site = join(dir, "site");
+    mkdirSync(site);
+    expect(runValidate(site).stderr).toContain("missing index.html");
+
+    writeFileSync(join(site, "index.html"), "<!doctype html><head></head>");
+    expect(runValidate(site).stderr).toContain("missing sw.js");
+
+    writeFileSync(join(site, "sw.js"), "// sw");
+    expect(runValidate(site).stderr).toContain("missing precache.json");
+
+    writeFileSync(join(site, "precache.json"), '["/assets/index-12345678.js"]');
+    expect(runValidate(site).stderr).toContain("missing version.json");
+
+    writeFileSync(join(site, "version.json"), "{bad json");
+    expect(runValidate(site).stderr).toContain("not valid JSON");
+
+    writeFileSync(join(site, "version.json"), JSON.stringify({ commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", dirty: false }));
+    expect(runValidate(site).stderr).toContain("does not match");
+
+    writeFileSync(join(site, "version.json"), JSON.stringify({ commit: expectedCommit, dirty: true }));
+    expect(runValidate(site).stderr).toContain("marked dirty");
+
+    writeFileSync(join(site, "version.json"), JSON.stringify({ commit: expectedCommit, dirty: false }));
+    writeFileSync(join(site, "precache.json"), "[]");
+    expect(runValidate(site).stderr).toContain("precache.json is empty");
+
+    writeFileSync(join(site, "precache.json"), '["/assets/index-12345678.js"]');
+    const valid = runValidate(site);
+    expect(valid.status, valid.stderr).toBe(0);
+  });
+});
