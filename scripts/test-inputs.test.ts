@@ -317,7 +317,14 @@ it("reruns every test when the runner, what the runner imports, a vector or an o
     "package-lock.json": lock("1", "1"),
   };
   const runner = (more: Files): string => new TestInputs(repoOf({ ...files, ...more })).runner();
-  for (const path of ["vitest.config.ts", "scripts/plugin.ts", "scripts/dep.ts", "vectors/v.json", "scripts/test-paths.ts"]) {
+  for (const path of [
+    "vitest.config.ts",
+    "scripts/plugin.ts",
+    "scripts/dep.ts",
+    "vectors/v.json",
+    "scripts/lockfile-digest.ts",
+    "scripts/test-paths.ts",
+  ]) {
     expect(runner({ [path]: "changed" }), path).not.toBe(runner({}));
   }
   expect(runner({ "package-lock.json": lock("1", "2") })).not.toBe(runner({}));

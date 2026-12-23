@@ -2,10 +2,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import type {} from "@pol/boot";
 import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
+import { CITY_CARD_TYPE } from "@pol/contract/city";
 import { iconTypeOf } from "@pol/contract/logo";
 import type { CardBody } from "@pol/host/cities";
+import type {} from "@pol/host/did";
+import type {} from "@pol/host/records";
 import type { Context } from "cordis";
 import {
   agentMapOf,
@@ -36,6 +40,7 @@ import {
   prefersMarkdown,
   renderCityManifest,
   robotsTxt,
+  rssFeedXml,
   sitemapIndexXml,
   sitemapXml,
   siteOf,
@@ -80,7 +85,7 @@ function cardOf(body: CardBody | undefined): Card | undefined {
   };
 }
 
-const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
+const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|feed(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
 const CREATOR_LLMS_ROUTE = /^\/@([^/]+)\/llms\.txt$/;
 const CREATOR_FEED_ROUTE = /^\/@([^/]+)\/feed\.(xml|json)$/;
 
@@ -90,7 +95,14 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const page = readFileSync(file, "utf8");
   if (!hasHead(page)) throw new HeadError(`${file} has no </head>`);
 
-  let seen: { readonly logo: string; readonly version: string; readonly at: Logo; icons?: ReturnType<typeof renderIcons> } | undefined;
+  let seen:
+    | {
+        readonly logo: string;
+        readonly version: string;
+        readonly at: Logo;
+        icons?: ReturnType<typeof renderIcons> | undefined;
+      }
+    | undefined;
   const look = (logo: string) => {
     if (seen?.logo !== logo) {
       const version = createHash("sha256").update(logo).digest("hex").slice(0, 16);
@@ -98,6 +110,36 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     }
     return seen;
   };
+  const iconsOf = (current: { readonly logo: string; readonly at: Logo; icons?: ReturnType<typeof renderIcons> | undefined }) => {
+    if (!current.at.icon) return undefined;
+    if (!current.icons) {
+      const task = renderIcons(current.logo, current.at.icon);
+      task.catch(() => {
+        if (current.icons === task) current.icons = undefined;
+      });
+      current.icons = task;
+    }
+    return current.icons;
+  };
+  const warmIcons = async (): Promise<void> => {
+    const logo = ctx.cities.card()?.logo;
+    if (logo === undefined) return;
+    const task = iconsOf(look(logo));
+    if (task) await task;
+  };
+
+  let disposed = false;
+  ctx.effect(
+    () => () => {
+      disposed = true;
+    },
+    "city-head.warm",
+  );
+  ctx.on("records/kept", (header) => {
+    if (header.type === CITY_CARD_TYPE && header.by === ctx.cities.city() && !disposed) {
+      void warmIcons().catch(() => undefined);
+    }
+  });
 
   const text = (body: string, type: string, extra: Record<string, string> = {}, status = 200) =>
     new Response(body, { status, headers: { "content-type": type, "cache-control": "no-cache", ...CORS, ...extra } });
@@ -119,9 +161,15 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         return text(content, "text/plain; charset=utf-8", { "x-content-type-options": "nosniff" });
       };
 
-      const serveCityFeed = async (format: "xml" | "json"): Promise<Response> => {
+      const serveCityFeed = async (format: "xml" | "json" | "rss", scope?: "feed"): Promise<Response> => {
         if (!indexed || !site) return problem(404, "not found");
-        const doc = (await ctx.bail("head/feed")) ?? emptyCityFeed(card, site, logo?.path);
+        const doc = scope
+          ? await ctx.bail("head/feed", { scope })
+          : ((await ctx.bail("head/feed")) ?? emptyCityFeed(card, site, logo?.path));
+        if (!doc) return problem(404, "not found");
+        if (format === "rss") {
+          return text(rssFeedXml(doc), "application/rss+xml; charset=utf-8", { "x-content-type-options": "nosniff" });
+        }
         return format === "xml"
           ? text(atomFeedXml(doc), "application/atom+xml; charset=utf-8", { "x-content-type-options": "nosniff" })
           : text(jsonFeedText(doc), "application/feed+json; charset=utf-8", { "x-content-type-options": "nosniff" });
@@ -144,6 +192,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           if (reqPath === "/llms-full.txt") return serveCityLlms(true);
           if (reqPath === "/feed.xml") return serveCityFeed("xml");
           if (reqPath === "/feed.json") return serveCityFeed("json");
+          if (reqPath === "/feed/rss.xml") return serveCityFeed("rss", "feed");
+          if (reqPath === "/feed/feed.xml") return serveCityFeed("xml", "feed");
+          if (reqPath === "/feed/feed.json") return serveCityFeed("json", "feed");
           if (reqPath === "/.well-known/agent.json") return serveAgentMap();
           if (reqPath) {
             const creatorLlms = CREATOR_LLMS_ROUTE.exec(reqPath);
@@ -210,13 +261,20 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           let ogImage: Place["ogImage"];
           if (body?.logo !== undefined) {
             const current = look(body.logo);
-            if (current.at.icon) {
-              current.icons ??= renderIcons(body.logo, current.at.icon);
-              if ((await current.icons).has("og.png")) {
-                ogImage = { path: `/.well-known/${PREFIX}og.png?v=${current.version}`, width: 1200, height: 630 };
-              }
+            const icons = iconsOf(current);
+            if (icons && (await icons).has("og.png")) {
+              ogImage = { path: `/.well-known/${PREFIX}og.png?v=${current.version}`, width: 1200, height: 630 };
             }
           }
+          const cityDid = ctx.cities.city()?.trim();
+          const directory = ctx.get("did")?.directory?.trim();
+          const runtimeConfig =
+            cityDid || directory
+              ? {
+                  ...(cityDid ? { did: cityDid } : {}),
+                  ...(directory ? { directory } : {}),
+                }
+              : undefined;
           const head = headOf(
             card,
             {
@@ -225,6 +283,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               logo,
               ...(ogImage ? { ogImage } : {}),
               noindex: noindex || routeNoindex,
+              ...(runtimeConfig ? { runtimeConfig } : {}),
             },
             preview,
           );
@@ -263,16 +322,20 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           return serveCityFeed("xml");
         case "feed.json":
           return serveCityFeed("json");
+        case "feed/rss.xml":
+          return serveCityFeed("rss", "feed");
+        case "feed/feed.xml":
+          return serveCityFeed("xml", "feed");
+        case "feed/feed.json":
+          return serveCityFeed("json", "feed");
         case "agent.json":
           return serveAgentMap();
         case "manifest.webmanifest": {
           let iconVersion: string | undefined;
           if (body?.logo !== undefined) {
             const current = look(body.logo);
-            if (current.at.icon) {
-              current.icons ??= renderIcons(body.logo, current.at.icon);
-              if ((await current.icons).has("icon-192.png")) iconVersion = current.version;
-            }
+            const icons = iconsOf(current);
+            if (icons && (await icons).has("icon-192.png")) iconVersion = current.version;
           }
           if (iconVersion === undefined && (card?.name.trim() ?? "") === "") {
             return problem(404, "the city's card has no name or logo");
@@ -297,12 +360,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         case "favicon.ico": {
           if (body?.logo === undefined) return problem(404, "the city's card has no logo");
           const current = look(body.logo);
-          const { version, at } = current;
+          const { version } = current;
           let picture: ReturnType<typeof logoOf>;
           if (rest === "logo") picture = logoOf(body.logo);
-          else if (at.icon) {
-            current.icons ??= renderIcons(body.logo, at.icon);
-            picture = (await current.icons).get(rest);
+          else {
+            const icons = iconsOf(current);
+            if (icons) picture = (await icons).get(rest);
           }
           if (!picture) return problem(404, "no image for this city icon");
           const etag = `"${version}"`;
@@ -320,4 +383,25 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       }
     },
   });
+
+  const releaseReady = ctx.http.holdReady("head");
+  void (async () => {
+    try {
+      await warmIcons().catch(() => undefined);
+      const garden = ctx.get("loader")?.store.garden;
+      if (!disposed && garden && !garden.options.disabled) {
+        await garden.settle().catch(() => undefined);
+      }
+      if (!disposed) {
+        await new Promise<void>((r) => setImmediate(r));
+      }
+      if (!disposed) {
+        await Promise.resolve(ctx.bail("head/preview", "/")).catch(() => undefined);
+      }
+    } catch {
+      return;
+    } finally {
+      releaseReady();
+    }
+  })();
 }

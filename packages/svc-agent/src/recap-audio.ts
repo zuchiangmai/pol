@@ -87,6 +87,7 @@ export async function cutRecapAudio(
     ...(allowNet === false ? { allowNet } : {}),
     maxOutputBytes: Math.ceil(((window.endMs - window.startMs) * 32 * 4) / 3) + 4096,
     code: `import base64, hashlib, io, pathlib, subprocess, wave
+CODEC_TOLERANCE_BYTES = 250 * 32
 out = io.BytesIO()
 with wave.open(out,"wb") as wav:
     wav.setparams((1,2,16000,0,"NONE",""))
@@ -99,8 +100,13 @@ with wave.open(out,"wb") as wav:
                "-ss",str(cut["skip"]/1000),"-i",str(path),"-t",str(cut["length"]/1000),
                "-map","0:a:0","-ac","1","-ar","16000","-f","s16le","pipe:1"]
         pcm = subprocess.run(cmd, check=True, stdout=subprocess.PIPE).stdout
-        if len(pcm) != cut["length"]*32:
+        expected = cut["length"] * 32
+        if len(pcm) == 0 or abs(len(pcm) - expected) > CODEC_TOLERANCE_BYTES:
             raise ValueError("Incomplete audio")
+        if len(pcm) < expected:
+            pcm += b"\\x00" * (expected - len(pcm))
+        elif len(pcm) > expected:
+            pcm = pcm[:expected]
         wav.writeframes(pcm)
 print(base64.b64encode(out.getvalue()).decode())`,
   });
@@ -119,11 +125,15 @@ print(base64.b64encode(out.getvalue()).decode())`,
   return { path, bytes };
 }
 
+const CLIP_EDGE_TOLERANCE_MS = 500;
+
 export function clipTranscript(window: Window, res: TranscribeHostAudioResult) {
   const segments = res.segments.map((line) => {
     const startMs = window.startMs + line.startMs;
-    const endMs = window.startMs + line.endMs;
-    if (startMs < window.startMs || endMs > window.endMs || endMs <= startMs) throw new Error("Speech timings outside the selected clip.");
+    const rawEndMs = window.startMs + line.endMs;
+    if (startMs < window.startMs || startMs >= window.endMs || rawEndMs <= startMs || rawEndMs > window.endMs + CLIP_EDGE_TOLERANCE_MS)
+      throw new Error("Speech timings outside the selected clip.");
+    const endMs = Math.min(rawEndMs, window.endMs);
     return { ...line, startMs, endMs, timeLabel: formatClock(startMs) };
   });
   return { source: res.source, segments, text: segments.map((s) => s.text).join(" "), segmentCount: segments.length };

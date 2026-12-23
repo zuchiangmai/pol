@@ -47,8 +47,8 @@ function unchanged(now: Seen, before: Seen | undefined): boolean {
 
 function kindOf(path: string, migrated = false): "database" | "file" | "skipped" {
   if (migrated && (path === "catalog.sqlite" || path.startsWith("actors/"))) return "skipped";
+  if (path.endsWith(".owner.sqlite") || /\.sqlite-(wal|shm|journal)$/.test(path) || path.startsWith("blobs/tmp/")) return "skipped";
   if (path.endsWith(".sqlite")) return "database";
-  if (/\.sqlite-(wal|shm|journal)$/.test(path) || path.startsWith("blobs/tmp/")) return "skipped";
   if (path.startsWith("social/") && !/^social\/[^/]+\/queue\.json(?:\.bak)?$/.test(path)) return "skipped";
   return "file";
 }
@@ -222,18 +222,61 @@ function openCopy(file: string): DatabaseSync {
 }
 
 const EVERY_PAGE_IN_ONE_STEP = 0x7fffffff;
+const SQLITE_OK = 0;
+const SQLITE_BUSY = 5;
+const SQLITE_LOCKED = 6;
+const BACKUP_BUSY_TIMEOUT_MS = 3_000;
+const BACKUP_MAX_ATTEMPTS = 4;
+const BACKUP_RETRY_DELAY_MS = 100;
 
-async function takeDatabase(from: string, to: string): Promise<void> {
-  try {
-    const source = new DatabaseSync(from, { readOnly: true, timeout: 10_000 });
+export interface TakeDatabaseOptions {
+  readonly timeoutMs?: number;
+  readonly maxAttempts?: number;
+  readonly retryDelayMs?: number;
+}
+
+function isBusyBackupError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = "errcode" in err && typeof err.errcode === "number" ? err.errcode & 0xff : undefined;
+  if (code === SQLITE_BUSY || code === SQLITE_LOCKED) return true;
+  if (code === SQLITE_OK && err.message === "not an error") return true;
+  return /database (?:table )?is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(err.message);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
+}
+
+export async function takeDatabase(from: string, to: string, options: TakeDatabaseOptions = {}): Promise<void> {
+  const timeout = options.timeoutMs ?? BACKUP_BUSY_TIMEOUT_MS;
+  const maxAttempts = Math.max(1, options.maxAttempts ?? BACKUP_MAX_ATTEMPTS);
+  const retryDelayMs = options.retryDelayMs ?? BACKUP_RETRY_DELAY_MS;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      await sqliteBackup(source, to, { rate: EVERY_PAGE_IN_ONE_STEP });
-    } finally {
-      source.close();
+      const source = new DatabaseSync(from, { readOnly: true, timeout });
+      try {
+        await sqliteBackup(source, to, { rate: EVERY_PAGE_IN_ONE_STEP });
+        return;
+      } finally {
+        source.close();
+      }
+    } catch (err) {
+      lastError = err;
+      if (attempt + 1 < maxAttempts && isBusyBackupError(err)) {
+        await sleep(retryDelayMs * 2 ** attempt);
+        continue;
+      }
+      break;
     }
-  } catch (err) {
-    throw new Error(`${from} could not be taken with SQLite's backup: ${err instanceof Error ? err.message : String(err)}`);
   }
+  const detail =
+    lastError instanceof Error && lastError.message === "not an error"
+      ? "database is busy or exclusively locked (SQLITE_BUSY)"
+      : lastError instanceof Error
+        ? lastError.message
+        : String(lastError);
+  throw new Error(`${from} could not be taken with SQLite's backup: ${detail}`);
 }
 
 async function copyDatabase(from: string, to: string): Promise<string> {

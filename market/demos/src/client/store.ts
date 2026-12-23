@@ -1,6 +1,7 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { defineStore } from "@pol/ui/helpers";
+import { pickNewBotIcon } from "../bots.ts";
 import type { Binding } from "../mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosDraftRef, DemosSnapshot } from "../model.ts";
 import type { DemosSettingsTab } from "../palette-model.ts";
@@ -10,23 +11,18 @@ type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "media" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
-export type BotCreateStep = "focus" | "apps" | "emblem" | "brief";
-export type BotFocusPresetId = "events" | "press" | "archive" | "custom";
 export type BotEditorPatch = Partial<BotEditorDraft> | ((current: BotEditorDraft) => Partial<BotEditorDraft>);
 
 export interface BotEditorDraft {
   readonly replyMode?: NonNullable<DemosBot["replyMode"]>;
   readonly restored?: boolean;
   readonly mode: "create" | "edit";
-  readonly step?: BotCreateStep;
-  readonly focus?: BotFocusPresetId;
   readonly id?: string;
   readonly name: string;
   readonly icon: string;
   readonly prompt: string;
   readonly replaceSourceBotId?: string;
   readonly choosingAvatar?: boolean;
-  readonly plugins: readonly string[];
 }
 
 interface RoutineEditorDraft {
@@ -119,15 +115,12 @@ function createInitialDemosUiState(): DemosUiState {
   };
 }
 
-function makeBotEditorCreate(replaceSourceBotId?: string): BotEditorDraft {
+function makeBotEditorCreate(replaceSourceBotId?: string, existingBots: readonly Pick<DemosBot, "id" | "icon">[] = []): BotEditorDraft {
   return {
     mode: "create",
-    step: "focus",
-    focus: "custom",
     name: "",
-    icon: "seal:aegean",
+    icon: pickNewBotIcon(existingBots),
     prompt: "",
-    plugins: [],
     ...(replaceSourceBotId ? { replaceSourceBotId } : {}),
   };
 }
@@ -139,7 +132,6 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
     name: localizedName,
     icon: bot.icon,
     prompt: bot.prompt,
-    plugins: bot.plugins,
     ...(bot.restored ? { restored: true } : {}),
   };
 }
@@ -442,8 +434,8 @@ export const demosUiStore = () =>
           state.drawerTab = "activity";
         }
       },
-      openCreateBot(state, replaceSourceBotId?: string) {
-        state.botEditor = makeBotEditorCreate(replaceSourceBotId);
+      openCreateBot(state, replaceSourceBotId?: string, existingBots: readonly Pick<DemosBot, "id" | "icon">[] = []) {
+        state.botEditor = makeBotEditorCreate(replaceSourceBotId, existingBots);
         state.allAgentsOpen = false;
         state.connectorsOpen = false;
         state.shortcutsOpen = false;

@@ -41,12 +41,13 @@ import {
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
 import { reconcileArchiveEditions, selectRecords, venueSourcesPublic } from "./archive-editions.ts";
-import { chatStep, VenueTruncatedError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
+import { chatStep, VenueTruncatedError, VenueUnansweredError, type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import {
   articleLineHashes,
   captionSegmentHashes,
   dedupeByHash,
   packTranslationBatches,
+  secondLineRequest,
   translationRequest,
   validCaptionSourceSegs,
 } from "./captions.ts";
@@ -652,6 +653,14 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             await bisect();
             return;
           }
+          const askAgain = async (): Promise<boolean> => {
+            const [line] = batch;
+            if (!opts.article || batch.length !== 1 || !line) return false;
+            const ans = await venueChat(hub, work, "translate", secondLineRequest(line, targetLang, opts.terms));
+            const validated = parseBatch(batch, ans.text);
+            if (validated) persistBatch(validated);
+            return validated !== undefined;
+          };
           try {
             const ans = await venueChat(hub, work, "translate", request);
             const validated = parseBatch(batch, ans.text);
@@ -664,16 +673,19 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
               await bisect();
               return;
             }
+            if (await askAgain()) return;
             singleParseFailures += 1;
             if (singleParseFailures >= 3 && persistedCount === 0) {
               throw new Error("The venue response was incomplete.");
             }
           } catch (err) {
-            if (err instanceof VenueTruncatedError && batch.length > 1) {
+            const unanswered = opts.article === true && err instanceof VenueUnansweredError;
+            if ((err instanceof VenueTruncatedError || unanswered) && batch.length > 1) {
               work.store.markStepSplit(work.task, step);
               await bisect();
               return;
             }
+            if (unanswered && (await askAgain())) return;
             throw err;
           }
         };
@@ -985,6 +997,7 @@ export type VenueTrigger = { readonly kind: "automatic" } | { readonly kind: "ma
 
 export interface VenueEngineOptions {
   readonly manageCaption?: (ref: string, lang: string, hansReady: boolean) => void;
+  readonly manageTranscript?: (ref: string) => void;
   readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly made: MadeBlobs;
@@ -1016,6 +1029,7 @@ export class VenueEngine {
   readonly store: VenueStore;
   private readonly storage: Storage;
   private readonly made: MadeBlobs;
+  private readonly retriedEditions = new Set<string>();
   private readonly opts: VenueEngineOptions;
   private readonly planner: VenuePlanner;
   private readonly composer: VenueComposer;
@@ -1163,18 +1177,31 @@ export class VenueEngine {
     this.refreshing = true;
     this.enqueue(() => {
       this.refreshing = false;
-      return this.reconcileArchive(city, true);
+      return this.reconcileArchive(city, "captions");
     });
   }
 
-  private async reconcileArchive(cityDid: string, captionsOnly = false): Promise<void> {
+  private refreshingTranscripts = false;
+  refreshTranscripts() {
+    const city = this.opts.getCityDid();
+    if (!city || this.disposed || this.refreshingTranscripts) return;
+    this.refreshingTranscripts = true;
+    this.enqueue(() => {
+      this.refreshingTranscripts = false;
+      return this.reconcileArchive(city, "transcripts");
+    });
+  }
+
+  private async reconcileArchive(cityDid: string, mode: "all" | "captions" | "transcripts" = "all"): Promise<void> {
     if (this.disposed || !readLive(this.opts.enabled)) return;
-    if (!captionsOnly) this.pendingEditions = undefined;
+    if (mode === "all") this.pendingEditions = undefined;
     let calendar: ReturnType<typeof collectCandidateEvents> | undefined;
     let revision = this.calendarRevision;
     await reconcileArchiveEditions({
-      captionsOnly,
+      captionsOnly: mode === "captions",
+      transcriptsOnly: mode === "transcripts",
       manageCaption: (...args) => this.opts.manageCaption?.(...args),
+      manageTranscript: (ref) => this.opts.manageTranscript?.(ref),
       managedReplay: (take) => this.disposed || (this.opts.managedReplay?.(take) ?? false),
       storage: this.storage,
       store: this.store,
@@ -1199,6 +1226,7 @@ export class VenueEngine {
       composer: this.composer,
       readBlobBytes: (cidText) => this.readBlobBytes(cidText),
       putCityRecord: (type, key, body) => this.opts.putCityRecord(type, key, body),
+      retriedEditions: this.retriedEditions,
       now: this.now,
     });
   }

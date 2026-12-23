@@ -95,6 +95,7 @@ test("buildDeckChapters strips repeated slide running headers and pre-talk mic-c
 
 test("post.polishArticle dispatches svc.agent with writing profile and synthesizes publication-ready rich blocks and hook tweet", async () => {
   let capturedStartArgs: Record<string, unknown> | undefined;
+  const capturedGetArgs: unknown[] = [];
   let clarification: unknown;
 
   const agentSvc: FakeService = async (call, args) => {
@@ -113,6 +114,7 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
       return {};
     }
     if (call === "get") {
+      capturedGetArgs.push(args);
       if (!clarification)
         return { job: "ag_write_1", state: "waiting_approval", events: [], pending: { tool: "ask_owner", callId: "form" } };
       return {
@@ -231,6 +233,7 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
     uses: ["records", "blobs", "vision"],
     plugins: ["events", "archive", "who", "post"],
   });
+  expect(capturedGetArgs).toEqual([{ job: "ag_write_1" }, { job: "ag_write_1" }]);
 
   const polished = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
   expect(polished.title).toBe("Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind");

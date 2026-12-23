@@ -32,7 +32,12 @@ const ZU_SRC = resolve(import.meta.dirname, "..", "packages", "zu", "src");
 const ZU_BLIND = resolve(ZU_SRC, "blind.ts");
 const APP_KIT_SRC = resolve(import.meta.dirname, "..", "packages", "app-kit", "src");
 const PLATFORM_SET: ReadonlySet<string> = new Set(PLATFORM_SPECIFIERS);
-const BUILD_CACHE_DIR = join(tmpdir(), "pol-market-build-cache-v1");
+const DEFAULT_BUILD_CACHE_DIR = join(tmpdir(), "pol-market-build-cache-v1");
+
+function marketBuildCacheDir(): string {
+  const override = process.env.POL_MARKET_BUILD_CACHE_DIR?.trim();
+  return override ? resolve(override) : DEFAULT_BUILD_CACHE_DIR;
+}
 const BUILD_TOOL_DIGEST = createHash("sha256")
   .update(readFileSync(new URL(import.meta.url)))
   .update("\0")
@@ -76,8 +81,9 @@ function resolvePlatformExternal(id: string, importer: string | undefined): stri
 }
 
 export async function buildApp(dir: string): Promise<Built> {
+  const cacheDir = marketBuildCacheDir();
   const digest = await appInputDigest(dir).catch(() => null);
-  const cacheFile = digest ? join(BUILD_CACHE_DIR, `${digest}.json`) : null;
+  const cacheFile = digest ? join(cacheDir, `${digest}.json`) : null;
   if (cacheFile) {
     try {
       return JSON.parse(await readFile(cacheFile, "utf8")) as Built;
@@ -139,7 +145,7 @@ export async function buildApp(dir: string): Promise<Built> {
   };
   if (cacheFile) {
     const tmp = `${cacheFile}.${process.pid}.${threadId}.tmp`;
-    await mkdir(BUILD_CACHE_DIR, { recursive: true })
+    await mkdir(cacheDir, { recursive: true })
       .then(() => writeFile(tmp, JSON.stringify(built)))
       .then(() => rename(tmp, cacheFile))
       .catch(() => rm(tmp, { force: true }).catch(() => {}));

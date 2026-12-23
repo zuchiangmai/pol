@@ -1,11 +1,22 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { computeAllTestDigests, loadPassSet, loadTimingsFile, writeTimingsFile } from "./test-cache.ts";
+import {
+  buildDigestManifestFromDigests,
+  computeAllTestDigests,
+  type DigestManifest,
+  loadPassSet,
+  loadTimingsFile,
+  validateManifestMeta,
+  writeTimingsFile,
+} from "./test-cache.ts";
 
 const ROOTS = ["apps", "packages", "market", "scripts"] as const;
 const SKIP = new Set(["node_modules", "dist", ".git", ".worktrees", ".delta", ".claude", ".cache"]);
+const CHILD_SPAWN_RE = /\b(?:spawn|spawnSync|execFileSync|execSync)\s*\(/;
 export const MIN_TIMING_WEIGHT_MS = 200;
+export const DEFAULT_MAX_SHARDS = 8;
+export const TARGET_SHARD_MS = 45_000;
 
 export interface WeightedTestFile {
   readonly path: string;
@@ -22,15 +33,43 @@ export interface ShardPlan {
   readonly vitestArgs: readonly string[];
 }
 
+export interface FrozenShardPlan {
+  readonly version: 2;
+  readonly shardCount: number;
+  readonly total: number;
+  readonly skipped: number;
+  readonly uncached: number;
+  readonly shards: readonly (readonly string[])[];
+  readonly vitestArgs: readonly string[];
+}
+
+export type AnyShardPlan = ShardPlan | FrozenShardPlan;
+
+export interface FrozenPlanOptions {
+  readonly cacheFile?: string | undefined;
+  readonly timingsFile?: string | undefined;
+  readonly maxShards?: number | undefined;
+  readonly targetShardMs?: number | undefined;
+  readonly vitestArgs?: readonly string[] | undefined;
+  readonly head?: string | undefined;
+  readonly tree?: string | undefined;
+}
+
+export interface FrozenPlanResult {
+  readonly plan: FrozenShardPlan;
+  readonly manifest: DigestManifest;
+}
+
 function walkTests(root: string, relDir: string, out: string[]): void {
   const abs = join(root, relDir);
   if (!statSync(abs, { throwIfNoEntry: false })?.isDirectory()) return;
   for (const name of readdirSync(abs)) {
     if (SKIP.has(name)) continue;
     const rel = `${relDir}/${name}`;
-    const st = statSync(join(root, rel));
+    const st = statSync(join(root, rel), { throwIfNoEntry: false });
+    if (!st) continue;
     if (st.isDirectory()) walkTests(root, rel, out);
-    else if (/\.test\.[cm]?[jt]sx?$/.test(name)) out.push(rel);
+    else if (st.isFile() && /\.test\.[cm]?[jt]sx?$/.test(name)) out.push(rel);
   }
 }
 
@@ -52,19 +91,34 @@ export function estimateTestWeight(root: string, relPath: string, timings?: Read
   if (text.includes("events-matrix-harness")) weight += 28_000;
   else if (text.includes("build-market.ts") || text.includes("vite.config.ts")) weight += 10_000;
   if (text.includes("sync-session-fuzz-harness")) weight += 14_000;
-  if (text.includes("child_process") && text.includes("spawn(")) weight += 16_000;
+  if (text.includes("child_process") && CHILD_SPAWN_RE.test(text)) weight += 16_000;
   if (relPath.includes("e2ee-simulation")) weight += 18_000;
   return Math.round(weight);
 }
 
+export function chooseShardCount(
+  weighted: readonly WeightedTestFile[],
+  maxShards: number = DEFAULT_MAX_SHARDS,
+  targetShardMs: number = TARGET_SHARD_MS,
+): number {
+  if (weighted.length === 0 || maxShards <= 0) return 0;
+  const totalWeightMs = weighted.reduce((sum, item) => sum + item.weight, 0);
+  const desired = Math.ceil(totalWeightMs / Math.max(1, targetShardMs));
+  return Math.min(maxShards, weighted.length, Math.max(1, desired));
+}
+
 export function partitionShards(files: readonly WeightedTestFile[], totalShards: number): string[][] {
+  if (totalShards <= 0) return [];
   const sorted = [...files].sort((a, b) => (b.weight !== a.weight ? b.weight - a.weight : a.path.localeCompare(b.path)));
   const buckets: string[][] = Array.from({ length: totalShards }, () => []);
   const loads = new Array<number>(totalShards).fill(0);
   for (const file of sorted) {
     let minIdx = 0;
     for (let i = 1; i < totalShards; i++) {
-      if ((loads[i] ?? 0) < (loads[minIdx] ?? 0)) minIdx = i;
+      const loadDiff = (loads[i] ?? 0) - (loads[minIdx] ?? 0);
+      if (loadDiff < 0 || (loadDiff === 0 && (buckets[i]?.length ?? 0) < (buckets[minIdx]?.length ?? 0))) {
+        minIdx = i;
+      }
     }
     buckets[minIdx]?.push(file.path);
     loads[minIdx] = (loads[minIdx] ?? 0) + file.weight;
@@ -117,6 +171,75 @@ export function buildShardPlan(
   };
 }
 
+export function buildFrozenShardPlan(root: string, options: FrozenPlanOptions = {}): FrozenPlanResult {
+  const meta = { head: options.head, tree: options.tree };
+  validateManifestMeta(meta);
+  const maxShards = options.maxShards ?? DEFAULT_MAX_SHARDS;
+  const targetShardMs = options.targetShardMs ?? TARGET_SHARD_MS;
+  if (!Number.isInteger(maxShards) || maxShards < 1) {
+    throw new Error(`Invalid maxShards "${String(maxShards)}"; expected positive integer`);
+  }
+  if (!Number.isFinite(targetShardMs) || targetShardMs <= 0) {
+    throw new Error(`Invalid targetShardMs "${String(targetShardMs)}"; expected positive number`);
+  }
+  const digests = computeAllTestDigests(root);
+  const manifest = buildDigestManifestFromDigests(digests, meta);
+  const all = Object.keys(manifest.files);
+  const passSet = options.cacheFile ? loadPassSet(options.cacheFile) : new Set<string>();
+  const uncachedPaths =
+    passSet.size > 0
+      ? all.filter((p) => {
+          const d = digests.get(p);
+          return d === undefined || !passSet.has(d);
+        })
+      : all;
+  const timings = options.timingsFile ? loadTimingsFile(options.timingsFile) : undefined;
+  const weighted = uncachedPaths.map((path) => ({ path, weight: estimateTestWeight(root, path, timings) }));
+  const shardCount = chooseShardCount(weighted, maxShards, targetShardMs);
+  const shards = shardCount > 0 ? partitionShards(weighted, shardCount) : [];
+  return {
+    plan: {
+      version: 2,
+      shardCount,
+      total: all.length,
+      skipped: all.length - uncachedPaths.length,
+      uncached: uncachedPaths.length,
+      shards,
+      vitestArgs: options.vitestArgs ?? [],
+    },
+    manifest,
+  };
+}
+
+export function formatPlanOutputs(plan: FrozenShardPlan): string {
+  const parts = Array.from({ length: plan.shardCount }, (_, i) => i + 1);
+  return [
+    `has_tests=${plan.shardCount > 0 ? "true" : "false"}`,
+    `shard_count=${plan.shardCount}`,
+    `matrix=${JSON.stringify({ part: parts })}`,
+  ].join("\n");
+}
+
+export function resolvePlanFiles(
+  plan: AnyShardPlan,
+  shard?: number,
+): { readonly assigned: readonly string[]; readonly vitestArgs: readonly string[]; readonly label: string } {
+  if (plan.version === 1) {
+    return { assigned: plan.assigned, vitestArgs: plan.vitestArgs, label: plan.shard };
+  }
+  if (plan.version === 2) {
+    if (shard === undefined || !Number.isInteger(shard) || shard < 1 || shard > plan.shards.length) {
+      throw new Error(`Invalid --shard "${String(shard)}"; expected integer 1..${plan.shards.length}`);
+    }
+    return {
+      assigned: plan.shards[shard - 1] ?? [],
+      vitestArgs: plan.vitestArgs,
+      label: `${shard}/${plan.shardCount}`,
+    };
+  }
+  throw new Error(`Unsupported shard plan version: ${String((plan as { version?: unknown }).version)}`);
+}
+
 function safeRealpath(target: string): string {
   try {
     return realpathSync(target);
@@ -145,22 +268,29 @@ export function extractVitestTimings(reportPath: string, root: string): Record<s
   return out;
 }
 
-function runVitest(
+export function vitestCommand(
   root: string,
   assigned: readonly string[],
-  vitestArgs: readonly string[],
-  timingsOut?: string,
-  planFile?: string,
-): number {
+): { readonly args: readonly string[]; readonly env: { readonly POL_TEST_ORDER: string } } {
+  const own = new Set(assigned);
+  const alsoMatched = discoverTestFiles(root).filter((path) => !own.has(path) && assigned.some((filter) => path.includes(filter)));
+  return {
+    args: ["run", ...assigned, ...alsoMatched.flatMap((path) => ["--exclude", path])],
+    env: { POL_TEST_ORDER: JSON.stringify(assigned) },
+  };
+}
+
+function runVitest(root: string, assigned: readonly string[], vitestArgs: readonly string[], timingsOut?: string): number {
   const bin = join(root, "node_modules", ".bin", "vitest");
-  const env = planFile ? { ...process.env, POL_TEST_PLAN: resolve(planFile) } : process.env;
+  const { args, env: order } = vitestCommand(root, assigned);
+  const env = { ...process.env, ...order };
   if (!timingsOut) {
-    const res = spawnSync(bin, ["run", ...assigned, ...vitestArgs], { cwd: root, stdio: "inherit", env });
+    const res = spawnSync(bin, [...args, ...vitestArgs], { cwd: root, stdio: "inherit", env });
     return res.status ?? 1;
   }
   mkdirSync(dirname(timingsOut), { recursive: true });
   const rawReport = `${timingsOut}.vitest.json`;
-  const res = spawnSync(bin, ["run", ...assigned, ...vitestArgs, "--reporter=default", "--reporter=json", `--outputFile=${rawReport}`], {
+  const res = spawnSync(bin, [...args, ...vitestArgs, "--reporter=default", "--reporter=json", `--outputFile=${rawReport}`], {
     cwd: root,
     stdio: "inherit",
     env,
@@ -179,6 +309,12 @@ function runVitest(
   return res.status ?? 1;
 }
 
+function parsePositiveIntFlag(raw: string, flag: string): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`Invalid ${flag} value "${raw}"; expected positive integer`);
+  return n;
+}
+
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
   const argv = process.argv.slice(2);
@@ -187,7 +323,14 @@ if (import.meta.main) {
   let timingsFile: string | undefined;
   let timingsOut: string | undefined;
   let planOut: string | undefined;
+  let planAll: string | undefined;
+  let manifestOut: string | undefined;
+  let head: string | undefined;
+  let tree: string | undefined;
+  let maxShards: number | undefined;
+  let targetShardMs: number | undefined;
   let runPlan: string | undefined;
+  let shardIndex: number | undefined;
   const positional: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
@@ -202,17 +345,57 @@ if (import.meta.main) {
       timingsOut = argv[++i];
     } else if (arg === "--plan-out" && i + 1 < argv.length) {
       planOut = argv[++i];
+    } else if (arg === "--plan-all" && i + 1 < argv.length) {
+      planAll = argv[++i];
+    } else if (arg === "--manifest-out" && i + 1 < argv.length) {
+      manifestOut = argv[++i];
+    } else if (arg === "--head" && i + 1 < argv.length) {
+      head = argv[++i];
+    } else if (arg === "--tree" && i + 1 < argv.length) {
+      tree = argv[++i];
+    } else if (arg === "--max-shards" && i + 1 < argv.length) {
+      maxShards = parsePositiveIntFlag(argv[++i] ?? "", "--max-shards");
+    } else if (arg === "--target-shard-ms" && i + 1 < argv.length) {
+      targetShardMs = parsePositiveIntFlag(argv[++i] ?? "", "--target-shard-ms");
     } else if (arg === "--run-plan" && i + 1 < argv.length) {
       runPlan = argv[++i];
+    } else if (arg === "--shard" && i + 1 < argv.length) {
+      shardIndex = parsePositiveIntFlag(argv[++i] ?? "", "--shard");
     } else {
       positional.push(arg);
     }
   }
 
   if (runPlan) {
-    const plan = JSON.parse(readFileSync(runPlan, "utf8")) as ShardPlan;
-    if (plan.assigned.length === 0) process.exit(0);
-    process.exit(runVitest(root, plan.assigned, plan.vitestArgs, timingsOut, runPlan));
+    const parsed = JSON.parse(readFileSync(runPlan, "utf8")) as AnyShardPlan;
+    const { assigned, vitestArgs, label } = resolvePlanFiles(parsed, shardIndex);
+    console.error(`test-shard ${label}: running ${assigned.length} file(s)`);
+    if (assigned.length === 0) process.exit(0);
+    process.exit(runVitest(root, assigned, vitestArgs, timingsOut));
+  }
+
+  if (planAll) {
+    const { plan, manifest } = buildFrozenShardPlan(root, {
+      cacheFile,
+      timingsFile,
+      maxShards,
+      targetShardMs,
+      vitestArgs: positional,
+      head,
+      tree,
+    });
+    mkdirSync(dirname(planAll), { recursive: true });
+    writeFileSync(planAll, `${JSON.stringify(plan)}\n`);
+    if (manifestOut) {
+      mkdirSync(dirname(manifestOut), { recursive: true });
+      writeFileSync(manifestOut, `${JSON.stringify(manifest)}\n`);
+    }
+    const pct = plan.total > 0 ? ((plan.skipped / plan.total) * 100).toFixed(1) : "0.0";
+    console.error(
+      `test-shard plan: ${plan.skipped}/${plan.total} cached (${pct}%), ${plan.uncached} uncached -> ${plan.shardCount} shard(s)`,
+    );
+    console.log(formatPlanOutputs(plan));
+    process.exit(0);
   }
 
   const spec = positional[0] ?? "";

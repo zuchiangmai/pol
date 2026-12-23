@@ -11,13 +11,13 @@ const OG_RADIUS = 24;
 const OG_LOGO_BOX = 260;
 type Asset = { readonly type: string; readonly bytes: Uint8Array<ArrayBuffer> };
 
-function favicon(png: (side: number) => Buffer): Uint8Array<ArrayBuffer> {
-  const directory = Buffer.alloc(6 + 16 * ICO_SIDES.length);
+function packFavicon(images: readonly { readonly side: number; readonly bytes: Buffer }[]): Uint8Array<ArrayBuffer> {
+  const directory = Buffer.alloc(6 + 16 * images.length);
   directory.writeUInt16LE(1, 2);
-  directory.writeUInt16LE(ICO_SIDES.length, 4);
+  directory.writeUInt16LE(images.length, 4);
   let offset = directory.length;
-  const images = ICO_SIDES.map((side, index) => {
-    const bytes = png(side);
+  for (let index = 0; index < images.length; index++) {
+    const { side, bytes } = images[index] as { readonly side: number; readonly bytes: Buffer };
     const entry = 6 + index * 16;
     directory[entry] = side;
     directory[entry + 1] = side;
@@ -26,9 +26,8 @@ function favicon(png: (side: number) => Buffer): Uint8Array<ArrayBuffer> {
     directory.writeUInt32LE(bytes.length, entry + 8);
     directory.writeUInt32LE(offset, entry + 12);
     offset += bytes.length;
-    return bytes;
-  });
-  return Buffer.concat([directory, ...images]);
+  }
+  return Buffer.concat([directory, ...images.map((item) => item.bytes)]);
 }
 
 export async function renderIcons(logo: string, type: IconType): Promise<ReadonlyMap<string, Asset>> {
@@ -39,15 +38,19 @@ export async function renderIcons(logo: string, type: IconType): Promise<Readonl
   const { createCanvas, loadImage } = await import("@napi-rs/canvas");
   const source = await loadImage(Buffer.from(picture.bytes)).catch(() => undefined);
   if (!source || source.width !== size.w || source.height !== size.h) return files;
-  const png = (side: number) => {
+  const png = async (side: number): Promise<Buffer> => {
     const canvas = createCanvas(side, side);
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(source, 0, 0, side, side);
-    return canvas.toBuffer("image/png");
+    return canvas.encode("png");
   };
-  files.set("favicon.ico", { type: "image/x-icon", bytes: favicon(png) });
-  for (const side of PNG_SIDES) files.set(`icon-${side}.png`, { type: "image/png", bytes: Uint8Array.from(png(side)) });
+  const icoImages = await Promise.all(ICO_SIDES.map(async (side) => ({ side, bytes: await png(side) })));
+  files.set("favicon.ico", { type: "image/x-icon", bytes: packFavicon(icoImages) });
+  const pngAssets = await Promise.all(PNG_SIDES.map(async (side) => [side, await png(side)] as const));
+  for (const [side, bytes] of pngAssets) files.set(`icon-${side}.png`, { type: "image/png", bytes: Uint8Array.from(bytes) });
+
+  await new Promise<void>((r) => setImmediate(r));
 
   const ogCanvas = createCanvas(OG_WIDTH, OG_HEIGHT);
   const ogCtx = ogCanvas.getContext("2d");
@@ -72,6 +75,6 @@ export async function renderIcons(logo: string, type: IconType): Promise<Readonl
   const drawY = Math.round((OG_HEIGHT - drawH) / 2);
   ogCtx.imageSmoothingQuality = "high";
   ogCtx.drawImage(source, drawX, drawY, drawW, drawH);
-  files.set("og.png", { type: "image/png", bytes: Uint8Array.from(ogCanvas.toBuffer("image/png")) });
+  files.set("og.png", { type: "image/png", bytes: Uint8Array.from(await ogCanvas.encode("png")) });
   return files;
 }

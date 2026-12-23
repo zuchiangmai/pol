@@ -12,7 +12,11 @@ interface Material {
   complete: boolean;
 }
 
-type Step = { kind: "done" } | { kind: "blocked" } | { kind: "next"; prompt: string };
+type Step =
+  | { kind: "done"; spentMicros?: number }
+  | { kind: "progress"; summary?: string; spentMicros?: number }
+  | { kind: "blocked"; spentMicros?: number }
+  | { kind: "next"; prompt: string };
 
 export interface ServiceDriver {
   id: string;
@@ -22,7 +26,7 @@ export interface ServiceDriver {
   refresh?(): void;
   current?(item: Material): boolean;
   manage(offer: (item: Material) => boolean): () => void;
-  step(item: Material, answers: readonly string[], allowed: () => boolean): Promise<Step>;
+  step(item: Material, answers: readonly string[], allowed: () => boolean, budgetMicros?: number): Promise<Step>;
 }
 interface Ports {
   city: string;
@@ -400,27 +404,44 @@ export class CityServices {
       }
       answers.push(receipt.text);
     }
-    const step = await driver.step(item, answers, allowed);
-    if (!allowed()) return;
-    if (step.kind === "blocked") {
-      this.save(work, "needs_attention", "Check the material, result and billing history.");
-      return;
-    }
     const service = policy.service;
     const period = month(this.ports.now());
     const { spent, held } = this.db.serviceCost(service.id, period);
     const budgetMicros = Math.min(Number(service.budgetMicros) - Number(t.spent), Number(service.monthlyMicros) - spent - held);
+    const step = await driver.step(item, answers, allowed, budgetMicros);
+    if (!allowed()) return;
+    const directSpent = "spentMicros" in step ? Math.max(0, Math.trunc(Number(step.spentMicros ?? 0))) : 0;
+    const record = (status: string, message: string) => {
+      if (directSpent > 0) {
+        t.spent = Number(t.spent) + directSpent;
+        this.db.atomic(() => {
+          this.db.addCost(t.ruleId, period, directSpent);
+          this.save(work, status, message);
+        });
+      } else {
+        this.save(work, status, message);
+      }
+    };
+    if (step.kind === "blocked") {
+      record("needs_attention", "Check the material, result and billing history.");
+      return;
+    }
+    if (step.kind === "progress") {
+      record("running", step.summary || "Working");
+      return;
+    }
     if (step.kind === "done") {
-      this.save(work, "completed", "Verified delivery");
+      record("completed", "Verified delivery");
       const sourceIds = answers.map((_, i) => hash(t.id, i));
       for (const id of sourceIds) this.ports.agents.acceptPractice?.(id);
-      if (budgetMicros <= 0 || !sourceIds.length || !this.ports.agents.reviewPractice) return;
+      const remainingBudget = budgetMicros - directSpent;
+      if (remainingBudget <= 0 || !sourceIds.length || !this.ports.agents.reviewPractice) return;
       const requestId = hash(t.id, "review");
       const review = this.ports.agents.reviewPractice({
         requestId,
         agentId: t.agentId,
         sourceIds,
-        budgetMicros,
+        budgetMicros: remainingBudget,
         authorized: () => {
           if (this.closed) return false;
           const current = this.policy(driver);

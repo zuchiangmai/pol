@@ -2,11 +2,6 @@
   "source": "polis.exe.xyz",
   "patches": [
     {
-      "op": "disabled",
-      "id": "devdir",
-      "disabled": true
-    },
-    {
       "op": "config",
       "id": "http",
       "config": {

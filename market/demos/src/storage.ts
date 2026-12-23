@@ -344,6 +344,7 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
     if (
       event.kind !== "tool_result" ||
       event.data.includes('archive_translate"') ||
+      event.data.includes('archive_transcribe"') ||
       (event.data.includes('"visibleMessage"') && visibleMessage(parseEventJson(event.data)))
     )
       retained.add(event);

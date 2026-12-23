@@ -1,4 +1,4 @@
-import { type CallContext, type Provider, SvcFailure, verifyStoredPass } from "@pol/svc-kit";
+import { type CallContext, type Provider, SvcFailure, verifyStoredPass, type WatchHandler } from "@pol/svc-kit";
 import {
   argsOf,
   COMMON_ERRORS,
@@ -66,6 +66,19 @@ export class Services {
 
 function guardOf({ wards }: Provider, call: string) {
   return wards && Object.hasOwn(wards, call) ? wards[call] : undefined;
+}
+
+function watchHandlerOf(provider: Provider, call: string): WatchHandler | undefined {
+  if (provider.watches) {
+    if (!Object.hasOwn(provider.watches, call)) return undefined;
+    const handler = provider.watches[call];
+    return typeof handler === "function" ? handler : undefined;
+  }
+  if (provider.watch && provider.description.name === "agent" && call === "get") {
+    const watch = provider.watch.bind(provider);
+    return (input, ctx, signal) => watch(call, input, ctx, signal);
+  }
+  return undefined;
 }
 
 function authOf(opts: Pick<HandlerOptions, "keys" | "nonces" | "origins" | "dev">): AuthOptions {
@@ -220,9 +233,8 @@ export const svcCall: Endpoint<
           : passCtx
             ? { asker: effectiveAsker, holder: passCtx.holder, cap: passCtx.cap, to: city }
             : { asker: effectiveAsker, to: city };
-      if (service === "agent" && call === "get" && req.headers.get("accept") === "text/event-stream") {
-        const watch = provider.watch?.bind(provider);
-        if (!watch) return missingEndpointFailure();
+      const watch = req.headers.get("accept") === "text/event-stream" ? watchHandlerOf(provider, call) : undefined;
+      if (watch) {
         if (!caller)
           return new Response("this call needs an authentication statement\n", {
             status: 401,
@@ -232,7 +244,7 @@ export const svcCall: Endpoint<
         return serviceWatch(
           req,
           retOf(d, call),
-          (signal) => watch(call, args, callCtx, signal),
+          (signal) => watch(args, callCtx, signal),
           async () => {
             if (services.get(city, service) !== provider) return false;
             if (provider.allows && !provider.allows(effectiveAsker)) return false;

@@ -1,0 +1,31 @@
+{
+  "name": "@pol-market/feed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chronological feed of short factual posts from ended public events and their published Recaps.",
+  "pol": {
+    "name": "feed",
+    "title": "Feed",
+    "summary": "Short posts from ended public events.",
+    "default": true,
+    "category": "记录",
+    "icon": "p-pheme",
+    "color": "clay"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts",
+    "./commands": "./src/commands.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/locale": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

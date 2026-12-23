@@ -118,3 +118,31 @@ test("unloading a service releases idle watchers and rejects stale watches", asy
   expect((await idle).done).toBe(true);
   expect(start).toThrow();
 });
+
+test("registry watches map uses a null prototype and rejects after unload", async () => {
+  const { install, current } = await registry();
+  const registration = install({
+    description,
+    call: async () => ({ count: 0 }),
+    watches: {
+      async *read(_input, _ctx, signal) {
+        yield { count: 1 };
+        if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+      },
+    },
+  });
+  await registration;
+  const { watches } = current();
+  if (!watches?.read) throw new Error("watches.read not available");
+  expect(Object.getPrototypeOf(watches)).toBeNull();
+  expect(watches["constructor"]).toBeUndefined();
+  expect(watches["toString"]).toBeUndefined();
+  const start = () => watches.read?.({}, { to: city }, new AbortController().signal)[Symbol.asyncIterator]();
+  const stream = start();
+  if (!stream) throw new Error("missing stream");
+  expect((await stream.next()).value).toEqual({ count: 1 });
+  const idle = stream.next();
+  await registration.dispose();
+  expect((await idle).done).toBe(true);
+  expect(start).toThrow();
+});

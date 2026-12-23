@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
-import { formatOutputs, formatPlanSummary, type GateDeps, type GateInput, planProduction } from "./prod-gate.ts";
+import { findReleaseRunId, formatOutputs, formatPlanSummary, type GateDeps, type GateInput, planProduction } from "./prod-gate.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -35,6 +35,7 @@ function deps(overrides: Partial<GateDeps> = {}): GateDeps {
       if (origin === "https://zuchiangmai.com") return LIVE;
       return null;
     },
+    releaseRunId: async () => 42001,
     ...overrides,
   };
 }
@@ -61,6 +62,7 @@ test("deploy with empty ref defaults to the verified commit currently live on pr
     previewCommit: PREVIEW,
     liveCommit: LIVE,
     previewChecked: true,
+    ciRunId: 42001,
   });
 });
 
@@ -126,35 +128,161 @@ test("formatPlanSummary and formatOutputs render approval table and workflow out
   expect(summary).toContain("## Production deploy plan");
   expect(summary).toContain(`https://github.com/zuchiangmai/pol/compare/${LIVE}...${PREVIEW}`);
   expect(summary).toContain("verified on preview");
+  expect(summary).toContain("promote CI run `#42001`");
 
   const outputs = formatOutputs(plan);
   expect(outputs).toContain("action=deploy");
   expect(outputs).toContain("mode=deploy");
   expect(outputs).toContain(`commit=${PREVIEW}`);
   expect(outputs).toContain(`short_sha=${PREVIEW.slice(0, 12)}`);
+  expect(outputs).toContain("ci_run_id=42001");
+
+  const noArtifact = await planProduction(input(), deps({ releaseRunId: async () => null }));
+  expect(noArtifact.ciRunId).toBeNull();
+  expect(formatOutputs(noArtifact)).toContain("ci_run_id=");
+  expect(formatPlanSummary(noArtifact)).toContain("build from source (artifact unavailable)");
+
+  const lookupError = await planProduction(
+    input(),
+    deps({
+      releaseRunId: async () => {
+        throw new Error("GitHub 502");
+      },
+    }),
+  );
+  expect(lookupError.ciRunId).toBeNull();
+
+  const rollback = await planProduction(input({ action: "rollback", ref: "" }), deps());
+  expect(rollback.ciRunId).toBeNull();
+  expect(formatOutputs(rollback)).toContain("ci_run_id=");
+});
+
+test("findReleaseRunId selects the successful main push CI run carrying a non-expired pol-release-<commit> artifact", async () => {
+  const found = await findReleaseRunId(PREVIEW, async <T>(path: string): Promise<T> => {
+    if (path.startsWith("/actions/workflows/ci.yml/runs")) {
+      return {
+        workflow_runs: [
+          {
+            id: 100,
+            head_sha: PREVIEW,
+            head_branch: "main",
+            event: "pull_request",
+            status: "completed",
+            conclusion: "success",
+            path: ".github/workflows/ci.yml",
+          },
+          {
+            id: 101,
+            head_sha: PREVIEW,
+            head_branch: "main",
+            event: "push",
+            status: "completed",
+            conclusion: "failure",
+            path: ".github/workflows/ci.yml",
+          },
+          {
+            id: 102,
+            head_sha: PREVIEW,
+            head_branch: "main",
+            event: "push",
+            status: "completed",
+            conclusion: "success",
+            path: ".github/workflows/ci.yml",
+          },
+          {
+            id: 103,
+            head_sha: PREVIEW,
+            head_branch: "main",
+            event: "push",
+            status: "completed",
+            conclusion: "success",
+            path: ".github/workflows/ci.yml",
+          },
+        ],
+      } as T;
+    }
+    if (path.startsWith("/actions/runs/102/artifacts")) {
+      return { artifacts: [{ name: `pol-release-${PREVIEW}`, expired: true }] } as T;
+    }
+    if (path.startsWith("/actions/runs/103/artifacts")) {
+      return { artifacts: [{ name: `pol-release-${PREVIEW}`, expired: false }] } as T;
+    }
+    throw new Error(`unexpected path ${path}`);
+  });
+  expect(found).toBe(103);
+
+  const missing = await findReleaseRunId(PREVIEW, async () => {
+    throw new Error("network down");
+  });
+  expect(missing).toBeNull();
+  expect(await findReleaseRunId("not-a-sha", async () => ({}) as never)).toBeNull();
 });
 
 test("workflows, CODEOWNERS, and production nginx enforce environment isolation and /version.json", () => {
   const prodWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-production.yml"), "utf8");
+  const prodParsed = parse(prodWorkflow) as {
+    jobs?: Record<string, { environment?: { name?: string; url?: string } }>;
+  };
+  expect(prodParsed.jobs?.["refresh-agent-vm"]).toBeUndefined();
+  expect(prodWorkflow).not.toContain("refresh-agent-vm:");
+  expect(prodWorkflow).not.toContain("deploy/agent-vm/apply.sh");
   const planSection = prodWorkflow.slice(prodWorkflow.indexOf("  plan:"), prodWorkflow.indexOf("  deploy:"));
-  const deploySection = prodWorkflow.slice(prodWorkflow.indexOf("  deploy:"), prodWorkflow.indexOf("  refresh-agent-vm:"));
-  const refreshVmSection = prodWorkflow.slice(prodWorkflow.indexOf("  refresh-agent-vm:"));
+  const deploySection = prodWorkflow.slice(prodWorkflow.indexOf("  deploy:"));
   expect(planSection).not.toContain("secrets.");
   expect(planSection).not.toContain("name: production");
+  expect(planSection).toContain("actions: read");
+  expect(planSection).toMatch(/ci_run_id:\s*\$\{\{\s*steps\.gate\.outputs\.ci_run_id\s*\}\}/);
   expect(deploySection).toContain("name: production");
   expect(deploySection).toContain("url: https://zuchiangmai.com");
+  expect(deploySection).toContain("actions: read");
+  expect(deploySection).toContain("actions/download-artifact@v4");
+  expect(deploySection).toMatch(/run-id:\s*\$\{\{\s*needs\.plan\.outputs\.ci_run_id\s*\}\}/);
+  expect(deploySection).toMatch(/name:\s*pol-release-\$\{\{\s*needs\.plan\.outputs\.commit\s*\}\}/);
+  expect(deploySection).toContain("continue-on-error: true");
+  expect(deploySection).toContain("--site-dir");
   expect(deploySection).toContain("--auto-rollback");
+
+  const ciWorkflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+  const ciParsed = parse(ciWorkflow) as {
+    jobs?: { verify?: { steps?: { name?: string; with?: { name?: string; "retention-days"?: number } }[] } };
+  };
+  const uploadReleaseStep = ciParsed.jobs?.verify?.steps?.find((s) => s.name === "Upload the release");
+  expect(uploadReleaseStep?.with?.["retention-days"]).toBe(7);
+
+  const buildSh = readFileSync(join(ROOT, "deploy/polis.exe.xyz/build.sh"), "utf8");
+  expect(buildSh).not.toContain("VITE_DIRECTORY");
+  expect(buildSh).not.toContain("VITE_CITY");
+  expect(buildSh).not.toContain("devplc.zuzalu.ink");
+  expect(deploySection).toContain("path: ~/.npm");
+  expect(deploySection).toContain("pol-npm-v1-");
+  expect(deploySection).toContain(
+    "test -f /srv/pol-releases/$SHORT_SHA/.complete || (test -f /srv/pol-releases/$SHORT_SHA/deploy/zuchiangmai.com/layer.rendered.json && test -f /srv/pol-releases/$SHORT_SHA/site/index.html && test -d /srv/pol-releases/$SHORT_SHA/node_modules)",
+  );
   expect(deploySection).not.toContain("deploy/agent-vm/apply.sh");
-  expect(refreshVmSection).toContain("needs: plan");
-  expect(refreshVmSection).toContain("continue-on-error: true");
-  expect(refreshVmSection).toContain("name: production");
-  expect(refreshVmSection).toContain("deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base");
 
   const previewWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-preview.yml"), "utf8");
   expect(previewWorkflow).toContain("name: preview");
   expect(previewWorkflow).toContain("url: https://polis.exe.xyz");
 
   const agentVmWorkflow = readFileSync(join(ROOT, ".github/workflows/refresh-agent-vm.yml"), "utf8");
+  const agentVmParsed = parse(agentVmWorkflow) as {
+    on?: {
+      workflow_dispatch?: {
+        inputs?: {
+          target?: { options?: string[] };
+        };
+      };
+    };
+    jobs?: Record<
+      string,
+      {
+        needs?: string | string[];
+        if?: string;
+        concurrency?: { group?: string; "cancel-in-progress"?: boolean };
+        environment?: { name?: string; url?: string };
+      }
+    >;
+  };
   const agentOn = agentVmWorkflow.slice(0, agentVmWorkflow.indexOf("jobs:"));
   const agentPlan = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  plan:"), agentVmWorkflow.indexOf("  refresh_preview:"));
   const agentPreview = agentVmWorkflow.slice(
@@ -165,14 +293,24 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(agentOn).not.toContain("release:");
   expect(agentOn).toContain("workflow_run:");
   expect(agentOn).toContain("workflow_dispatch:");
+  expect(agentVmParsed.on?.workflow_dispatch?.inputs?.target?.options).toEqual(["preview", "production", "both"]);
   expect(agentPlan).not.toContain("secrets.");
   expect(agentPlan).not.toContain("github.event_name == 'release'");
   expect(agentPlan).toContain("github.event_name == 'workflow_run'");
   expect(agentPlan).toContain("github.event_name == 'workflow_dispatch'");
+  expect(agentPlan).toContain('echo "target=both"');
+  expect(agentVmParsed.jobs?.refresh_preview?.environment?.name).toBe("preview");
+  expect(agentVmParsed.jobs?.refresh_preview?.concurrency?.["cancel-in-progress"]).toBe(false);
   expect(agentPreview).toContain("name: preview");
   expect(agentPreview).toContain("pol-agent-base-preview");
   expect(agentPreview).toContain("auto) args+=(--auto) ;;");
-  expect(agentProd).toContain("name: production");
+  expect(agentVmParsed.jobs?.refresh_production?.environment?.name).toBe("agent-vm-production");
+  expect(agentVmParsed.jobs?.refresh_production?.concurrency?.["cancel-in-progress"]).toBe(false);
+  expect(agentVmParsed.jobs?.refresh_production?.needs).toEqual(["plan", "refresh_preview"]);
+  expect(agentVmParsed.jobs?.refresh_production?.if).toContain("needs.refresh_preview.result == 'success'");
+  expect(agentVmParsed.jobs?.refresh_production?.if).toContain("needs.refresh_preview.result == 'skipped'");
+  expect(agentProd).toContain("name: agent-vm-production");
+  expect(agentProd).not.toContain("name: production");
   expect(agentProd).toContain("pol-agent-base");
   expect(agentProd).toContain("auto) args+=(--auto) ;;");
 

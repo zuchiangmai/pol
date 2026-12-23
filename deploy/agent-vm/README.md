@@ -8,8 +8,8 @@ The backend clones computers from the environment's configured base image (`exeB
 
 | Environment | Site | Base VM (`exeBaseVm`) | Refresh trigger |
 |---|---|---|---|
-| Preview | `https://polis.exe.xyz` | `pol-agent-base-preview` (`deploy/polis.exe.xyz/layer.json`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`) |
-| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Approval-gated inside `.github/workflows/deploy-production.yml` (`--auto --if-changed`), on `v0.3.x` GitHub Release publish via `.github/workflows/refresh-agent-vm.yml` (gated by the `production` GitHub Environment), or manual `refresh-agent-vm.yml` (`target=production`) |
+| Preview | `https://polis.exe.xyz` | `pol-agent-base-preview` (`deploy/polis.exe.xyz/layer.json`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`, `preview` environment) or manual dispatch (`target=preview\|both`) |
+| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`) after `pol-agent-base-preview` succeeds as a canary (`agent-vm-production` environment, `main`-only, no approval gate), or manual dispatch (`target=production\|both`) |
 
 ## What the base VM holds
 
@@ -53,19 +53,25 @@ Run `node /opt/pol-agent/skills/garden-creator-site/capture.mjs site/dist screen
 
 ## Changing it
 
-### Automatic CI / Release refresh
+### Automatic CI refresh
 
-Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
+Add scoped `EXE_TOKEN` secrets to GitHub Environments `preview` and `agent-vm-production` (both restricted to `main` with no required reviewers; site deploys stay isolated in the approval-gated `production` environment):
 
-- **Preview (`pol-agent-base-preview`)**: `.github/workflows/refresh-agent-vm.yml` runs after `CI` succeeds on `main`. When a commit touches `deploy/agent-vm/`, `.agents/skills/press/`, the scripts or assets under `.agents/skills/garden-creator-site/`, `apps/cli/`, `market/`, `packages/{zu,contract,app-kit,device}/`, `scripts/pack-cli.ts`, or `package-lock.json`, it runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base-preview`.
-- **Production (`pol-agent-base`)**: `.github/workflows/deploy-production.yml` runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base` right after deploying `zuchiangmai.com` (under the same `production` approval gate). Publishing a `v0.3.x` GitHub Release also automatically triggers `.github/workflows/refresh-agent-vm.yml` (`pol-agent-base` `--auto --if-changed`, gated by the `production` GitHub Environment) alongside `.github/workflows/release-cli.yml` (which attaches `pol-cli.tgz` and `pol-cli.tgz.sha256` to the release).
+- **Preview-then-production canary (`pol-agent-base-preview` -> `pol-agent-base`)**: `.github/workflows/refresh-agent-vm.yml` runs after `CI` succeeds on `main`. When a commit touches `deploy/agent-vm/`, `.agents/skills/press/`, the scripts or assets under `.agents/skills/garden-creator-site/`, `apps/cli/`, `market/`, `packages/{zu,contract,app-kit,device}/`, `scripts/pack-cli.ts`, or `package-lock.json`, it targets `both`:
+  1. `refresh_preview` runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base-preview` in the `preview` environment.
+  2. Once `refresh_preview` succeeds, `refresh_production` runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base` in the dedicated `agent-vm-production` environment. If `EXE_TOKEN` is not yet configured in `agent-vm-production`, automatic runs skip cleanly with a setup summary; manual `workflow_dispatch` supports `preview`, `production`, or `both` and fails if the target token is missing.
+- **Scoped production base VM token**: mint a dedicated key and store it as `EXE_TOKEN` in `agent-vm-production`. `pol-agent-base` carries the `pol-sbx` tag, so `--tag` must be `pol-sbx`. `ssh pol-agent-base` limits shell access to that VM. Mint it with an exe.dev key that lists the VM in `ls`; a key scoped to another tag cannot see it:
+  ```sh
+  ssh exe.dev 'ssh-key generate-api-key --label=pol-agent-base-ci --tag=pol-sbx --cmds="ls,resume,pause,egress,ssh pol-agent-base" --exp=365d'
+  ```
+- **Decoupled from production site deploys**: `.github/workflows/deploy-production.yml` deploys `zuchiangmai.com` under the approval-gated `production` environment without touching `pol-agent-base`, and publishing a `v0.3.x` GitHub Release triggers `.github/workflows/release-cli.yml` only.
 - **Automatic `full` vs `cli` detection (`--auto --if-changed`)**: `provision.sh` writes `/opt/pol-agent/provision.sha256` (SHA-256 of `provision.sh`) on successful `full` builds and `/opt/pol-agent/content.sha256` (SHA-256 across `provision.sh`, `bin/`, `skills/`, and staged CLI files) on all builds. With `--auto`, `apply.sh` automatically runs a `full` rebuild whenever `provision.sha256` is missing or differs from `provision.sh`, falls back to a fast `cli`-only refresh when only CLI/tools/skills changed, and checks the installed bundle, versions and offline MCP output before skipping an unchanged VM.
 
 ### Manual refresh
 
 1. Check out the Pol revision you want `pi` to use. Install the repository dependencies with `npm ci`.
 2. Back up the VM: `cp <vm-name> <vm-name>-bak-YYYYMMDD` (exe.dev), then `pause` the copy.
-3. With `EXE_TOKEN` set for the agent account, run `deploy/agent-vm/apply.sh --auto --if-changed [vm-name]` (or `--cli-only` / no flags to force `cli` or `full`) on `pol-agent-base-preview` or `pol-agent-base`. `apply.sh` retries exe.dev `422 host is busy` responses automatically, verifies SHA-256 on the VM before installation, opens egress to `all` only during a `full` provision, and restores egress policy and pause state on exit.
+3. With `EXE_TOKEN` set for the agent account, run `deploy/agent-vm/apply.sh --auto --if-changed [vm-name]` (or `--cli-only` / no flags to force `cli` or `full`) on `pol-agent-base-preview` or `pol-agent-base`. `apply.sh` uploads the bundle through `@exedev/sdk` `upload()` (`deploy/agent-vm/upload-bundle.mjs`, staying within exe.dev's 64 KB `/exec` request limit), retries `422 host is busy` responses automatically, verifies SHA-256 on the VM before installation, opens egress to `all` only during a `full` provision, and restores egress policy and pause state on exit.
 
 `provision.sh` installs the local CLI tarball with npm, installs `/usr/local/bin/pol-media-prep`, `/usr/local/bin/pol-mcp-read` and `/usr/local/bin/pi-env` (`chmod 755`), atomically swaps `/opt/pol-agent/skills`, checks binaries, Python modules, `pol-media-prep --help`, `pi-env --version`, fonts, and all eight `SKILL.md` files. It builds a disposable Garden homepage, verifies desktop and mobile captures, then runs `pol --list --json`, `pol poap --schema`, and `pol poap list --local --json` with a disposable home directory. It verifies the installed entry point and chunks against the tarball and checks `pol-mcp-read --check` against the packaged version. That probe reads the permitted apps, the Events list schema and an offline event list without a user identity or city data.
 

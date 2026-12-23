@@ -10,7 +10,7 @@ Inspect https://polis.exe.xyz/version.json (`no-cache`) or run from outside the 
 node scripts/release-smoke.ts check https://polis.exe.xyz --directory https://devplc.zuzalu.ink --headers --commit <full-sha>
 ```
 
-Merging to `main` passes `CI / Verify`, uploads `pol-release-<SHA>`, and triggers `Deploy preview` on the self-hosted runner (`pol-deploy` account, label `polis-preview`). Failed health checks roll back automatically. To switch to another `main` SHA manually, run **Actions -> Deploy preview -> Run workflow** with the full SHA, or on the VM:
+Merging to `main` passes `CI / Verify`, uploads `pol-release-<SHA>`, and triggers `Deploy preview` on the self-hosted runner (`pol-deploy` account, label `polis-preview`). The host runs with `--profile host` and production systemd hardening. Failed health checks roll back automatically and record the commit in `/srv/pol-releases/.failed-releases.json` so later automatic runs never re-activate it. To switch to or retry another `main` SHA manually (clearing its failed marker), run **Actions -> Deploy preview -> Run workflow** with the full SHA, or on the VM:
 
 ```sh
 owner=$(stat -c %U /srv/pol-releases)

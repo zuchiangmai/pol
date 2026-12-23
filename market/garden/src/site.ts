@@ -1367,13 +1367,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const combined = messages.map((m) => `[${m.role}]\n${m.content}`).join("\n\n");
     const started = await agent.call("start", { ask: combined, slot: "main", maxSteps: 3 });
     const job = started.job;
-    let cursor = 0;
     for (let attempt = 0; attempt < 240; attempt++) {
-      const snap = await agent.call("get", { job, after: cursor });
-      for (const ev of snap.events) {
-        const seq = Number(ev.seq);
-        if (seq > cursor) cursor = seq;
-      }
+      const snap = await agent.call("get", { job });
       if (snap.state === "done") return snap.text ?? "";
       if (snap.state === "failed") throw new Error(snap.error ?? "agent job failed");
       if (snap.state === "stopped") throw new Error("agent job stopped");

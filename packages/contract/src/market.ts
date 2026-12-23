@@ -240,6 +240,7 @@ export const APP_ART = [
   "p-acropolis",
   "p-pinakotheke",
   "p-pinax",
+  "p-pheme",
   "p-layers",
   "p-symbolon",
   "p-shelves",

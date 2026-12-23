@@ -73,16 +73,21 @@ For your own PR cleared by section 2, or someone else's PR the owner asked you t
    - `MERGEABLE` (whether up-to-date with `main` or behind it): merge directly. Do not rebase a non-conflicting branch and do not re-run CI (owner policy, 2026-12-02: rebase only on conflict; PR CI already verified the merge result, and `main` CI re-verifies behind merges in full).
    - `CONFLICTING`: `git fetch origin main`, rebase onto `origin/main`, resolve conflicts, `git push --force-with-lease`, and return to section 0 for the new head (on someone else's branch, let the author resolve). Stop and report after three conflict rounds.
    - `UNKNOWN`: wait briefly and query again.
-2. **Merge with a merge commit**, never squash (owner policy, 2026-11-27). Branch commits land intact on `main`, and `git log --first-parent main` reads one line per PR:
+2. **Merge with a merge commit**, never squash (owner policy, 2026-11-27). Branch commits land intact on `main`, and `git log --first-parent main` reads one line per PR. Omit `--delete-branch` when running inside `.worktrees/*` (it tries to check out `main` locally after GitHub merges and fails with `fatal: 'main' is already used by worktree`):
    ```sh
-   gh pr merge <num> --merge --delete-branch --match-head-commit <headRefOid> --subject "<PR title> (#<num>)"
+   gh pr merge <num> --merge --match-head-commit <headRefOid> --subject "<PR title> (#<num>)"
+   ```
+   Delete the remote branch separately (if not auto-deleted by repo setting) and remove the worktree:
+   ```sh
+   git push origin --delete <branch>
+   git -C <pol> worktree remove --force <worktree>
    ```
 3. **Verify the merge and preview deploy**:
    - Confirm the merged commit SHA on `main`.
-   - Once `CI` passes on `main`, `Deploy preview` (`.github/workflows/deploy-preview.yml`) deploys the commit. Follow it with `gh run list --workflow deploy-preview.yml --limit 3` and `gh run watch <run id>`, and check `curl -fsS https://polis.exe.xyz/version.json`.
+   - Once `CI` passes on `main`, `Deploy preview` (`.github/workflows/deploy-preview.yml`) deploys the commit. Follow it with `gh run list --repo zuchiangmai/pol --workflow deploy-preview.yml --limit 3` and `gh run watch <run id> --repo zuchiangmai/pol`, and check `curl -fsS https://polis.exe.xyz/version.json`.
    - A skipped deploy is normal if a newer release already includes the commit (preview never moves backward).
    - If the deploy run is red, report its summary to the owner and wait for instructions before re-deploying or rolling back.
    - If `CI` on `main` turns red, the commit is not deployed. Inspect `gh run view <run> --log-failed` and never re-run `main` CI:
      - Caused by your merge: fix forward by opening a new fix PR off `origin/main` through [pol-pr](../pol-pr/SKILL.md) instead of reverting, while other PRs continue merging (owner policy, 2026-11-27).
      - Unrelated or unclear root cause: stop and report to the owner.
-   - Report the merged commit SHA, branch cleanup status, and preview deploy run link/outcome, then remove your worktree.
+   - Report the merged commit SHA, branch cleanup status, and preview deploy run link/outcome.

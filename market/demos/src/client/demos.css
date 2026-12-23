@@ -703,6 +703,23 @@
   gap: 10px;
 }
 
+.dm-thinking-row {
+  animation: dm-block-in 0.24s ease-out both;
+}
+
+@keyframes dm-block-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-thinking-row {
+    animation: none;
+  }
+}
+
 .dm-thinking-bot {
   width: 34px;
   height: 34px;

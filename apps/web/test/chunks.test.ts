@@ -311,3 +311,21 @@ test("Chinese language packs emit one static l10n chunk each with zero opencc-js
     .filter((id) => /[\\/]locale[\\/]l10n[\\/](?:hans|packs)[\\/]/.test(id));
   expect(hansInBoot).toEqual([]);
 });
+
+test("default production site build is environment-agnostic with zero hardcoded devplc or entry-baked plc directory URLs", () => {
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  expect(html).not.toContain("devplc.zuzalu.ink");
+  expect(html).not.toContain("plc.zuzalu.ink");
+  expect(html).not.toContain('id="pol-config"');
+
+  const entryChunks = chunks.filter((chunk) => chunk.isEntry);
+  expect(entryChunks.length).toBeGreaterThan(0);
+  for (const chunk of entryChunks) {
+    expect(chunk.code, chunk.fileName).not.toContain("devplc.zuzalu.ink");
+    expect(chunk.code, chunk.fileName).not.toContain("plc.zuzalu.ink");
+  }
+
+  const allFiles = readdirSync(out, { recursive: true, encoding: "utf8" }).filter((name) => /\.(?:html|js|css|json)$/.test(name));
+  const withDevPlc = allFiles.filter((name) => readFileSync(join(out, name), "utf8").includes("devplc.zuzalu.ink"));
+  expect(withDevPlc).toEqual([]);
+});

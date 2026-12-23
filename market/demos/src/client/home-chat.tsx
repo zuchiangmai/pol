@@ -43,7 +43,6 @@ import {
 import { recoveryFor } from "../recovery.ts";
 import { resolveTaskRoomId } from "../studio.ts";
 import { type DemosTurnSkillDiff, parseEventJson, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
-import { projectWorkLogs, type WorkLog } from "../work-log.ts";
 import { AccessCard } from "./access-card.tsx";
 import { useActionDraft } from "./action-drafts.tsx";
 import { ActionCard, ActionReceipt, ReviewValue, ScopedApprovalActions } from "./action-review.tsx";
@@ -86,9 +85,19 @@ import {
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 import { TasksPeek } from "./tasks-peek.tsx";
 import { useTurnTiming } from "./turn-timing.ts";
-import { useRecentStep, WorkLogView, WorkSteps } from "./work-log.tsx";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
+const RECENT_ACTIVITY_MS = 1000;
+
+function useHeld<T>(value: T | undefined, ms: number): T | undefined {
+  const [held, setHeld] = useState(value);
+  useEffect(() => {
+    if (value !== undefined) return setHeld(value);
+    const timer = setTimeout(() => setHeld(undefined), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return value ?? held;
+}
 
 function isValidDraftBinding(text: string, item: Binding): boolean {
   return (
@@ -927,14 +936,6 @@ export function HomeChatStage({
     () => new Set([...snap.plugins.map((p) => p.app), ...(shellApps?.map((a) => a.name) ?? [])]),
     [snap.plugins, shellApps],
   );
-  const workLogs = useMemo(() => {
-    const logs = new Map<string, WorkLog>();
-    for (const task of new Set(rows.map((row) => row.task))) {
-      const own = task.job === activeForCurrentBot?.job ? turns : projectHomeTurns(task);
-      for (const [id, log] of projectWorkLogs(task, own, snap.me, knownAppIds)) logs.set(`${task.job}:${id}`, log);
-    }
-    return logs;
-  }, [rows, turns, activeForCurrentBot?.job, snap.me, knownAppIds]);
   const appLabelOf = useCallback(
     (app: string) =>
       pluginTitleOf(app, snap.plugins.find((item) => item.app === app)?.title, shellApps?.find((item) => item.name === app)?.title, t),
@@ -961,20 +962,15 @@ export function HomeChatStage({
           : undefined,
     [isRunning, activeForCurrentBot, turns, runningChild, knownAppIds],
   );
-  const liveLog = isRunning
-    ? [...workLogs].findLast(([key, log]) => log.endedAt === undefined && key.startsWith(`${activeForCurrentBot.job}:`))?.[1]
-    : undefined;
-  const recentStep = useRecentStep(liveLog);
-  const [stepsOpen, setStepsOpen] = useState(false);
   const idleLabel = liveActivity?.labelKey === "Thinking carefully";
-  const shownStep = idleLabel && !hasStreamingAssistant ? recentStep : undefined;
-  const liveApp = shownStep ? shownStep.app : liveActivity?.app;
-  const liveVisual = shownStep ? "bot" : liveActivity?.visual;
-  const liveLabel =
-    idleLabel && hasStreamingAssistant
-      ? t("Replying")
-      : (liveActivity?.labelText ??
-        liveActivityLabel(shownStep ? shownStep.labelKey : liveActivity?.labelKey, t, liveApp && appLabelOf(liveApp)));
+  const replying = idleLabel && hasStreamingAssistant;
+  const recentActivity = useHeld(liveActivity?.visual === "bot" ? liveActivity : undefined, RECENT_ACTIVITY_MS);
+  const shownActivity = (idleLabel && !replying && recentActivity) || liveActivity;
+  const liveApp = shownActivity?.app;
+  const liveVisual = shownActivity?.visual;
+  const liveLabel = replying
+    ? t("Replying")
+    : (shownActivity?.labelText ?? liveActivityLabel(shownActivity?.labelKey, t, liveApp && appLabelOf(liveApp)));
 
   const working =
     liveActivity?.participants?.flatMap((id) =>
@@ -1011,36 +1007,20 @@ export function HomeChatStage({
         )}
       </div>
     ) : liveActivity ? (
-      <>
-        <div
-          className="dm-thinking-row"
-          data-tone={activeTone}
-          data-visual={liveVisual}
-          data-state={activityTask?.state}
-          data-activity-app={liveApp}
-          aria-live="polite"
-        >
-          <BotAvatar bot={snap.activeBot} state={liveVisual === "bot" ? "working" : "thinking"} className="dm-thinking-bot" />
-          {liveApp ? <AppBadge app={liveApp} plugins={snap.plugins} shellApps={shellApps} size="sm" /> : null}
-          {liveLog ? (
-            <button type="button" className="dm-thinking-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen(!stepsOpen)}>
-              <span className="dm-shimmer-text" dir="auto">
-                {liveLabel}
-              </span>
-              <DrawerIcon icon="chevron" />
-            </button>
-          ) : (
-            <span className="dm-shimmer-text" dir="auto">
-              {liveLabel}
-            </span>
-          )}
-        </div>
-        {liveLog && stepsOpen ? (
-          <div className="dm-worklog dm-worklog-live">
-            <WorkSteps log={liveLog} appLabel={appLabelOf} t={t} />
-          </div>
-        ) : null}
-      </>
+      <div
+        className="dm-thinking-row"
+        data-tone={activeTone}
+        data-visual={liveVisual}
+        data-state={activityTask?.state}
+        data-activity-app={liveApp}
+        aria-live="polite"
+      >
+        <BotAvatar bot={snap.activeBot} state={liveVisual === "bot" ? "working" : "thinking"} className="dm-thinking-bot" />
+        {liveApp ? <AppBadge app={liveApp} plugins={snap.plugins} shellApps={shellApps} size="sm" /> : null}
+        <span className="dm-shimmer-text" dir="auto">
+          {liveLabel}
+        </span>
+      </div>
     ) : null;
 
   const calendarEvents = context?.calendar.events;
@@ -1207,21 +1187,6 @@ export function HomeChatStage({
                 const previousAt = previous && ("turn" in previous ? previous.turn.at : previous.notice.at);
                 const showTimestamp = turn.at > 0 && (!previousAt || previousAt <= 0 || Math.abs(turn.at - previousAt) >= 600_000);
                 const clockLabel = showTimestamp ? (context ? chatTime(turn.at) : formatTurnClock(turn.at)) : "";
-                const log = workLogs.get(messageKey);
-                const note =
-                  log && log.endedAt === undefined && !hasStreamingAssistant
-                    ? log.steps.findLast((step) => step.kind === "thought")
-                    : undefined;
-                const work =
-                  !log || telegram ? null : note ? (
-                    <div className="dm-turn-group">
-                      <div className="dm-bot-bubble">
-                        <Markdown text={note.text} citations={[]} entities={mentionEntities} streaming={false} onNavigate={go} t={t} />
-                      </div>
-                    </div>
-                  ) : (
-                    <WorkLogView log={log} appLabel={appLabelOf} t={t} />
-                  );
 
                 if (turn.kind === "service")
                   return requests &&
@@ -1283,7 +1248,7 @@ export function HomeChatStage({
                     />
                   );
                 if (turn.kind === "routine") {
-                  if (turn.manual && !turn.routineId) return work;
+                  if (turn.manual && !turn.routineId) return null;
                   return (
                     <Fragment key={messageKey}>
                       <div className="dm-provenance-block">
@@ -1297,7 +1262,6 @@ export function HomeChatStage({
                           {clockLabel ? <span>· {clockLabel}</span> : null}
                         </div>
                       </div>
-                      {work}
                     </Fragment>
                   );
                 }
@@ -1312,7 +1276,6 @@ export function HomeChatStage({
                           {userBubble(userText, turn, messageKey)}
                         </Message>
                       </div>
-                      {work}
                     </Fragment>
                   );
                 }
@@ -1531,14 +1494,7 @@ export function HomeChatStage({
                           className="dm-bot-bubble"
                           data-chat-message={messageKey}
                         >
-                          <Markdown
-                            text={text}
-                            citations={turn.citations}
-                            entities={mentionEntities}
-                            streaming={turn.streaming}
-                            onNavigate={go}
-                            t={t}
-                          />
+                          <Markdown text={text} citations={turn.citations} entities={mentionEntities} onNavigate={go} t={t} />
                         </div>
                       </Message>
 

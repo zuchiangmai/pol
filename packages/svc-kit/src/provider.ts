@@ -78,6 +78,7 @@ export interface Provider {
   readonly wards?: Readonly<Record<string, CallWard>>;
   call(call: string, input: ValueMap, ctx: CallContext): Promise<ValueMap>;
   watch?(call: string, input: ValueMap, ctx: CallContext, signal: AbortSignal): AsyncIterable<ValueMap>;
+  readonly watches?: Readonly<Record<string, WatchHandler>>;
 }
 
 /**
@@ -89,11 +90,11 @@ export type Handlers<S extends TypedDescription> = {
   readonly [C in CallName<S>]: (input: Args<S, C>, ctx: CallContext) => Promise<Ret<S, C>>;
 };
 
-type Watches<S extends TypedDescription> = {
+export type Watches<S extends TypedDescription> = {
   readonly [C in CallName<S>]?: (input: Args<S, C>, ctx: CallContext, signal: AbortSignal) => AsyncIterable<Ret<S, C>>;
 };
 
-type WatchHandler = (input: ValueMap, ctx: CallContext, signal: AbortSignal) => AsyncIterable<ValueMap>;
+export type WatchHandler = (input: ValueMap, ctx: CallContext, signal: AbortSignal) => AsyncIterable<ValueMap>;
 
 function isWatchHandler(value: unknown): value is WatchHandler {
   return typeof value === "function";
@@ -124,7 +125,7 @@ export function provider<S extends TypedDescription>(
   if (wards) {
     for (const [call, guard] of Object.entries(wards) as [string, CallWard | undefined][]) {
       if (!guard) continue;
-      if (!(call in description.calls)) throw new Error(`service ${description.name}: ward for unknown call ${call}`);
+      if (!Object.hasOwn(description.calls, call)) throw new Error(`service ${description.name}: ward for unknown call ${call}`);
       wardTable.set(call, guard);
     }
   }
@@ -133,17 +134,33 @@ export function provider<S extends TypedDescription>(
     if (!table.has(call)) throw new Error(`service ${description.name}: watch for unknown call ${call}`);
     if (isWatchHandler(watch)) streams.set(call, watch);
   }
-  const exposedWards = wardTable.size > 0 ? Object.freeze(Object.fromEntries(wardTable)) : undefined;
+  let exposedWards: Readonly<Record<string, CallWard>> | undefined;
+  if (wardTable.size > 0) {
+    const map: Record<string, CallWard> = Object.create(null);
+    for (const [call, guard] of wardTable.entries()) map[call] = guard;
+    exposedWards = Object.freeze(map);
+  }
+  let exposedWatches: Readonly<Record<string, WatchHandler>> | undefined;
+  if (streams.size > 0) {
+    const map: Record<string, WatchHandler> = Object.create(null);
+    for (const [call, stream] of streams.entries()) {
+      map[call] = (input, ctx, signal) => {
+        const guard = wardTable.get(call);
+        if (guard && !guard.allows(ctx.asker)) throw new SvcFailure("deny", guard.reason);
+        return stream(input, ctx, signal);
+      };
+    }
+    exposedWatches = Object.freeze(map);
+  }
   return {
     description,
     ...(allows ? { allows } : {}),
     ...(exposedWards ? { wards: exposedWards } : {}),
-    ...(watches && {
+    ...(exposedWatches ? { watches: exposedWatches } : {}),
+    ...(exposedWatches && {
       watch(call, input, ctx, signal) {
-        const stream = streams.get(call);
+        const stream = Object.hasOwn(exposedWatches, call) ? exposedWatches[call] : undefined;
         if (!stream) throw new SvcFailure("none");
-        const guard = wardTable.get(call);
-        if (guard && !guard.allows(ctx.asker)) throw new SvcFailure("deny", guard.reason);
         return stream(input, ctx, signal);
       },
     }),

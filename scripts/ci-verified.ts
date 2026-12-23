@@ -16,16 +16,40 @@ export interface Pull {
   readonly head: string;
 }
 
-export interface VerifiedRunManifest {
+export interface ParsedManifest {
   readonly head: string;
   readonly tree: string;
 }
 
+export interface VerifiedRunManifest extends ParsedManifest {
+  readonly runId?: number | undefined;
+}
+
+export interface VerifiedMatch {
+  readonly pull: number;
+  readonly runId?: number | undefined;
+}
+
 export interface Asked {
   pulls(commit: string): Promise<readonly Pull[]>;
-  passed(head: string): Promise<boolean>;
-  tree(commit: string): string | undefined;
-  verifiedManifests?(head: string): Promise<readonly VerifiedRunManifest[]>;
+  tree(commit: string): Promise<string | undefined> | string | undefined;
+  verifiedManifests(head: string): Promise<readonly VerifiedRunManifest[]>;
+}
+
+export interface WorkflowRunItem {
+  readonly id: number;
+  readonly head_sha: string;
+  readonly event: string;
+  readonly status: string | null;
+  readonly conclusion: string | null;
+  readonly path?: string;
+  readonly check_suite_id?: number;
+}
+
+export interface GithubClient {
+  getJson<T>(path: string): Promise<T>;
+  downloadArtifactZip(artifactId: number): Promise<Buffer | undefined>;
+  gitTree?(commit: string): string | undefined;
 }
 
 export function extractZipEntry(zip: Buffer, entryName: string): Buffer | undefined {
@@ -77,7 +101,7 @@ export function extractZipEntry(zip: Buffer, entryName: string): Buffer | undefi
   return undefined;
 }
 
-export function parseVerifiedManifest(raw: string): VerifiedRunManifest | undefined {
+export function parseVerifiedManifest(raw: string): ParsedManifest | undefined {
   try {
     const parsed = JSON.parse(raw) as { version?: unknown; head?: unknown; tree?: unknown };
     if (parsed.version !== 1) return undefined;
@@ -89,18 +113,13 @@ export function parseVerifiedManifest(raw: string): VerifiedRunManifest | undefi
   }
 }
 
-export async function verifiedOnPull(commit: string, asked: Asked): Promise<number | undefined> {
-  const tree = asked.tree(commit);
+export async function verifiedOnPull(commit: string, asked: Asked): Promise<VerifiedMatch | undefined> {
+  const tree = await asked.tree(commit);
   if (tree === undefined) return undefined;
   for (const pull of await asked.pulls(commit)) {
-    if (asked.tree(pull.head) === tree) {
-      if (await asked.passed(pull.head)) return pull.number;
-      continue;
-    }
-    if (asked.verifiedManifests) {
-      const manifests = await asked.verifiedManifests(pull.head);
-      if (manifests.some((m) => m.head === pull.head && m.tree === tree)) return pull.number;
-    }
+    const manifests = await asked.verifiedManifests(pull.head);
+    const hit = manifests.find((m) => m.head === pull.head && m.tree === tree);
+    if (hit) return { pull: pull.number, ...(hit.runId !== undefined ? { runId: hit.runId } : {}) };
   }
   return undefined;
 }
@@ -146,90 +165,93 @@ function git(...args: string[]): string | undefined {
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
 
-interface WorkflowRunItem {
-  readonly id: number;
-  readonly head_sha: string;
-  readonly event: string;
-  readonly status: string | null;
-  readonly conclusion: string | null;
-  readonly path?: string;
-  readonly check_suite_id?: number;
-}
-
-const github: Asked = {
-  async pulls(commit) {
-    const found = await api<{ number: number; merged_at: string | null; merge_commit_sha: string | null; head: { sha: string } }[]>(
-      `/commits/${commit}/pulls`,
-    );
-    return found
-      .filter((pull) => pull.merged_at !== null && pull.merge_commit_sha === commit && FULL_SHA.test(pull.head.sha))
-      .map((pull) => ({ number: pull.number, head: pull.head.sha }));
-  },
-  async passed(head) {
-    const { check_runs } = await api<{ check_runs: { name: string; conclusion: string | null }[] }>(
-      `/commits/${head}/check-runs?check_name=${CHECK}&per_page=100`,
-    );
-    return check_runs.some((run) => run.name === CHECK && run.conclusion === "success");
-  },
-  tree(commit) {
-    if (!FULL_SHA.test(commit)) return undefined;
-    if (git("cat-file", "-e", `${commit}^{commit}`) === undefined) git("fetch", "--quiet", "--no-tags", "origin", commit);
-    return git("rev-parse", "--verify", "--quiet", `${commit}^{tree}`);
-  },
-  async verifiedManifests(head) {
-    if (!FULL_SHA.test(head)) return [];
-    const { workflow_runs } = await api<{ workflow_runs: WorkflowRunItem[] }>(
-      `/actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&status=completed&per_page=10`,
-    );
-    const passingRuns = workflow_runs
-      .filter(
-        (run) =>
-          run.head_sha === head &&
-          run.event === "pull_request" &&
-          run.status === "completed" &&
-          run.conclusion === "success" &&
-          (run.path === undefined || run.path === WORKFLOW_FILE),
-      )
-      .slice(0, MAX_RUNS_TO_CHECK);
-
-    const manifests: VerifiedRunManifest[] = [];
-    for (const run of passingRuns) {
+export function createGithubAsked(client: GithubClient): Asked {
+  return {
+    async pulls(commit) {
+      const found = await client.getJson<
+        { number: number; merged_at: string | null; merge_commit_sha: string | null; head: { sha: string } }[]
+      >(`/commits/${commit}/pulls`);
+      return found
+        .filter((pull) => pull.merged_at !== null && pull.merge_commit_sha === commit && FULL_SHA.test(pull.head.sha))
+        .map((pull) => ({ number: pull.number, head: pull.head.sha }));
+    },
+    async tree(commit) {
+      if (!FULL_SHA.test(commit)) return undefined;
       try {
-        if (typeof run.check_suite_id === "number") {
-          const { check_runs } = await api<{ check_runs: { name: string; conclusion: string | null }[] }>(
+        const data = await client.getJson<{ commit?: { tree?: { sha?: unknown } } }>(`/commits/${commit}`);
+        const sha = data.commit?.tree?.sha;
+        if (typeof sha === "string" && FULL_SHA.test(sha)) return sha;
+      } catch {}
+      const local = client.gitTree?.(commit);
+      return local && FULL_SHA.test(local) ? local : undefined;
+    },
+    async verifiedManifests(head) {
+      if (!FULL_SHA.test(head)) return [];
+      const { workflow_runs } = await client.getJson<{ workflow_runs: WorkflowRunItem[] }>(
+        `/actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&status=completed&per_page=10`,
+      );
+      const passingRuns = workflow_runs
+        .filter(
+          (run) =>
+            run.head_sha === head &&
+            run.event === "pull_request" &&
+            run.status === "completed" &&
+            run.conclusion === "success" &&
+            run.path === WORKFLOW_FILE &&
+            typeof run.check_suite_id === "number",
+        )
+        .slice(0, MAX_RUNS_TO_CHECK);
+
+      const manifests: VerifiedRunManifest[] = [];
+      for (const run of passingRuns) {
+        try {
+          const { check_runs } = await client.getJson<{ check_runs: { name: string; conclusion: string | null }[] }>(
             `/check-suites/${run.check_suite_id}/check-runs?check_name=${CHECK}&per_page=100`,
           );
           if (!check_runs.some((c) => c.name === CHECK && c.conclusion === "success")) continue;
+          const { artifacts } = await client.getJson<{ artifacts: { id: number; name: string; expired: boolean }[] }>(
+            `/actions/runs/${run.id}/artifacts?per_page=100`,
+          );
+          const planName = `pol-test-plan-${run.id}`;
+          const legacyName = `pol-test-digests-${run.id}`;
+          const artifact =
+            artifacts.find((a) => a.name === planName && !a.expired) ?? artifacts.find((a) => a.name === legacyName && !a.expired);
+          if (!artifact) continue;
+          const zip = await client.downloadArtifactZip(artifact.id);
+          if (!zip) continue;
+          const raw = extractZipEntry(zip, "test-digests.json") ?? extractZipEntry(zip, "plan/test-digests.json");
+          if (!raw) continue;
+          const manifest = parseVerifiedManifest(raw.toString("utf8"));
+          if (manifest && manifest.head === head) manifests.push({ ...manifest, runId: run.id });
+        } catch (err) {
+          console.error(`Skipping run ${run.id} manifest check: ${err instanceof Error ? err.message : String(err)}`);
         }
-        const artifactName = `pol-test-digests-${run.id}`;
-        const { artifacts } = await api<{ artifacts: { id: number; name: string; expired: boolean }[] }>(
-          `/actions/runs/${run.id}/artifacts?name=${artifactName}&per_page=10`,
-        );
-        const artifact = artifacts.find((a) => a.name === artifactName && !a.expired);
-        if (!artifact) continue;
-        const zip = await downloadArtifactZip(artifact.id);
-        if (!zip) continue;
-        const raw = extractZipEntry(zip, "test-digests.json");
-        if (!raw) continue;
-        const manifest = parseVerifiedManifest(raw.toString("utf8"));
-        if (manifest && manifest.head === head) manifests.push(manifest);
-      } catch (err) {
-        console.error(`Skipping run ${run.id} manifest check: ${err instanceof Error ? err.message : String(err)}`);
       }
-    }
-    return manifests;
-  },
-};
+      return manifests;
+    },
+  };
+}
+
+const github = createGithubAsked({
+  getJson: api,
+  downloadArtifactZip,
+  gitTree: (commit) => git("rev-parse", "--verify", "--quiet", `${commit}^{tree}`),
+});
 
 if (import.meta.main) {
   const [, , commit] = process.argv;
-  let pull: number | undefined;
+  let match: VerifiedMatch | undefined;
   try {
     if (!commit) throw new Error("Usage: node scripts/ci-verified.ts <commit>");
-    pull = await verifiedOnPull(commit, github);
+    match = await verifiedOnPull(commit, github);
   } catch (err) {
     console.error(`Could not tell, so CI verifies: ${err instanceof Error ? err.message : String(err)}`);
   }
-  console.error(pull === undefined ? "No verified pull request has this tree." : `This tree passed ${CHECK} on #${pull}.`);
-  console.log(`verified=${pull !== undefined}`);
+  console.error(
+    match === undefined
+      ? "No verified pull request has this tree."
+      : `This tree passed ${CHECK} on #${match.pull}${match.runId !== undefined ? ` (run ${match.runId})` : ""}.`,
+  );
+  console.log(`verified=${match !== undefined}`);
+  console.log(`verified_run_id=${match?.runId ?? ""}`);
 }

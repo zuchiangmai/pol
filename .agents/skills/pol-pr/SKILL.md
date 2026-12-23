@@ -30,7 +30,7 @@ Run these checks before drafting the PR:
 Follow [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md):
 
 - **Title**: English Conventional Commit (`feat(scope): ...`, `fix(scope): ...`, `docs(...): ...`). Because `pol` merges with a **merge commit** (never squash), the PR title becomes the merge commit subject and every commit on the branch lands intact on `main`, so each commit message must stand on its own in English.
-- **Body**: concise `Problem`, `Change`, `Non-goals`, concrete `Verification` (exact commands + observed results, never bare "tests pass"), completed `Checklist`, and a closing attribution line naming the model and harness used.
+- **Body**: concise `Problem`, `Change`, `Non-goals`, concrete `Verification` (exact commands + observed results, never bare "tests pass"), and completed `Checklist`.
 - **Issue**: when the work comes from an Issue, open `Problem` with `Closes #<n>` so merging closes the Issue and moves its board card to `完成` ([pol-issue](../pol-issue/SKILL.md)). Use `Refs #<n>` when the Issue stays open after this PR, or omit when there is no Issue.
 
 ## 3. Submit, then merge

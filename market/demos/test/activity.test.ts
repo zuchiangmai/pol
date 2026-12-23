@@ -47,14 +47,19 @@ test("verified replies, a legacy answer, web citations and a live draft stay in 
       event(13, "assistant", { calls: 0, text: "The venue was confirmed." }),
     ],
     "running",
-    "The address is",
+    "The address is on the square.\n\nDoors open",
   );
   const turns = projectHomeTurns(task);
   expect(turns.map((turn) => turn.kind)).toEqual(["user", "assistant", "user", "assistant", "assistant", "assistant"]);
   expect(turns[1]).toMatchObject({ text: "Assembly starts at noon." });
   expect(turns[3]).toMatchObject({ text: "The main hall." });
   expect(turns[4]).toMatchObject({ text: "The venue was confirmed.", citations: [{ url: "https://example.org/hall" }] });
-  expect(turns[5]).toMatchObject({ text: "The address is", streaming: true });
+  expect(turns[5]).toMatchObject({ text: "The address is on the square.", streaming: true });
+  expect(projectHomeTurns({ ...task, draftText: "The address is" }).map((turn) => turn.kind)).toHaveLength(5);
+  const fence = "`".repeat(3);
+  const fenced = `Run this:\n\n${fence}sh\nnpm test\n\nnpm run build`;
+  expect(projectHomeTurns({ ...task, draftText: fenced })[5]).toMatchObject({ text: "Run this:" });
+  expect(projectHomeTurns({ ...task, draftText: `${fenced}\n${fence}\n\nThen` })[5]).toMatchObject({ text: `${fenced}\n${fence}` });
 });
 
 test("a new request owns its activity, even when an old result arrives late", () => {
