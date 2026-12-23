@@ -308,6 +308,19 @@ function collectCitationsFromResult(
   }
 }
 
+function settledBlocks(draft: string): string {
+  let end = 0;
+  let offset = 0;
+  let fence: string | undefined;
+  for (const line of draft.split("\n")) {
+    const mark = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (mark && (!fence || fence === mark)) fence = fence ? undefined : mark;
+    else if (!fence && !line.trim()) end = offset;
+    offset += line.length + 1;
+  }
+  return draft.slice(0, end).trimEnd();
+}
+
 export function isMessageTool(tool: unknown) {
   return tool === "pol_message_user" || tool === "message_user";
 }
@@ -1474,17 +1487,17 @@ function computeHomeTurns(detail: DemosTaskDetail): readonly DemosHomeTurn[] {
   const liveDraft = detail.draftText?.trim();
   if (!messages && !draftingRecap && liveDraft && detail.state === "running") {
     const lastAssistant = [...turns].reverse().find((t): t is DemosAssistantTurn => t.kind === "assistant");
+    const settled = settledBlocks(liveDraft);
     if (
-      !lastAssistant ||
-      lastAssistant.text !== liveDraft ||
-      lastAssistant.seq < (turns.findLast((turn) => turn.kind === "user")?.seq ?? 0)
+      settled &&
+      (!lastAssistant || lastAssistant.text !== liveDraft || lastAssistant.seq < (turns.findLast((turn) => turn.kind === "user")?.seq ?? 0))
     ) {
       turns.push({
         id: `assistant-stream-${detail.job}`,
         kind: "assistant",
         seq: (detail.events.at(-1)?.seq ?? 0) + 1,
         at: detail.updatedAt,
-        text: liveDraft,
+        text: settled,
         streaming: true,
         citations: currentCitations(),
       });

@@ -1,7 +1,7 @@
 import { type DemosTaskDetail, isPlainRecord } from "./model.ts";
 import { type DemosHomeTurn, isMailTool, isMessageTool, parseEventJson, QUIET_TOOLS, toolActivity } from "./turns.ts";
 
-export type WorkKind = "command" | "search" | "read" | "app" | "draft" | "other";
+type WorkKind = "command" | "search" | "read" | "app" | "draft" | "other";
 
 export type WorkStep =
   | { readonly seq: number; readonly at: number; readonly kind: "thought"; readonly text: string }
