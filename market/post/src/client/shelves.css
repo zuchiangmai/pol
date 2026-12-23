@@ -154,19 +154,13 @@
   color: var(--ui-danger);
 }
 
-.ps-shelf-replies {
+.ps-replies-wrap,
+.ps-replies-empty-wrap {
   display: grid;
-  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
+  gap: 14px;
 }
 
-.ps-shelf-reply-list {
-  display: grid;
-  gap: 8px;
-}
-
-.ps-shelf-reply-bar {
+.ps-replies-filter-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -198,21 +192,199 @@
   font-weight: 630;
 }
 
-.ps-home .ps-shelf-reply-item {
+.ps-replies-grid {
   display: grid;
-  gap: 6px;
-  text-align: left;
-  justify-content: stretch;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  width: 100%;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  border-top: 1px solid var(--ui-line);
+  min-height: 320px;
 }
 
-.ps-home .ps-shelf-reply-item[aria-pressed="true"] {
-  border-color: var(--ui-accent);
+.ps-replies-posts {
+  display: grid;
+  align-content: start;
+  border-right: 1px solid var(--ui-line);
+  min-width: 0;
+}
+
+.ps-home .ps-replies-post-row {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 16px 14px 4px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--ui-line);
+  text-align: left;
+  justify-content: stretch;
+  background: transparent;
+}
+
+.ps-home .ps-replies-post-row:hover {
+  background: var(--ui-hover);
+}
+
+.ps-home .ps-replies-post-row[aria-pressed="true"] {
   background: color-mix(in srgb, var(--ui-accent) 8%, var(--ui-raised));
+  box-shadow: inset 2px 0 0 var(--ui-accent);
+  padding-left: 12px;
+}
+
+.ps-replies-post-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 580;
+  line-height: 1.45;
+  color: var(--ui-ink);
+}
+
+.ps-replies-post-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.ps-replies-plat-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  font-weight: 560;
+}
+
+.ps-replies-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.ps-replies-count.has-unread {
+  color: var(--ui-accent);
+  font-weight: 650;
+}
+
+.ps-replies-detail {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  padding-left: 24px;
+}
+
+.ps-replies-origin {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.ps-replies-origin-text {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--ui-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ps-replies-origin-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ps-replies-origin-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ps-replies-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ui-soft-ink);
+  text-decoration: none;
+}
+
+.ps-replies-ext-link:hover {
+  text-decoration: underline;
+}
+
+.ps-replies-comments {
+  display: grid;
+}
+
+.ps-replies-comments-head {
+  padding: 14px 0 6px;
+}
+
+.ps-replies-comments-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--ui-muted);
+}
+
+.ps-replies-comment {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.ps-replies-comment.is-unread {
+  box-shadow: inset 2px 0 0 var(--ui-accent);
+  padding-left: 12px;
+}
+
+.ps-home .ps-replies-comment-body {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  min-height: 0;
+  border-radius: 0;
+  text-align: left;
+  justify-content: stretch;
+  background: transparent;
+}
+
+.ps-home .ps-replies-comment-body:hover {
+  background: transparent;
+}
+
+.ps-replies-comment-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ps-replies-inline-form {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.ps-replies-pad {
+  padding: 18px 0;
 }
 
 .ps-shelf-reply-meta {
@@ -236,47 +408,17 @@
   font-size: 14px;
   line-height: 1.5;
   color: var(--ui-ink);
+  overflow-wrap: anywhere;
 }
 
 .ps-shelf-reply-done {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ui-ok);
-}
-
-.ps-shelf-reply-detail {
-  display: grid;
-  gap: 14px;
-  padding: 18px 20px;
-  border-radius: 12px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-}
-
-.ps-shelf-reply-origin {
-  display: grid;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-line);
-  font-size: 13px;
-  color: var(--ui-muted);
-}
-
-.ps-shelf-reply-origin strong {
-  font-size: 11.5px;
-  color: var(--ui-ink);
-}
-
-.ps-shelf-reply-origin a {
-  color: var(--ui-soft-ink);
-  text-decoration: none;
-  font-weight: 560;
 }
 
 .ps-shelf-reply-textarea {
   width: 100%;
-  min-height: 92px;
+  min-height: 84px;
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--ui-line);
@@ -302,6 +444,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -321,9 +464,32 @@
   border-top: 1px solid var(--ui-line);
 }
 
-@media (max-width: 900px) {
-  .ps-shelf-replies {
-    grid-template-columns: 1fr;
+.ps-home .is-spinning {
+  animation: ps-spin 0.9s linear infinite;
+}
+
+@keyframes ps-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-home .is-spinning {
+    animation: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .ps-replies-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-replies-posts {
+    border-right: 0;
+  }
+  .ps-replies-detail {
+    padding-left: 0;
+    border-top: 1px solid var(--ui-line);
   }
   .ps-shelf-queue-row {
     grid-template-columns: 1fr;

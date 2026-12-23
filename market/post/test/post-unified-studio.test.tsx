@@ -576,6 +576,7 @@ async function mountPostPage(
     readonly onPublish?: (draft: PostDraft) => void;
     readonly onSchedule?: (draft: PostDraft, runAt: number) => void;
     readonly onMarkSeen?: (uids: readonly string[]) => void;
+    readonly onSendReply?: (uid: string, text: string) => void;
     readonly onSaveSlots?: (times: readonly string[]) => void;
     readonly onUnschedule?: (id: string) => void;
     readonly persistDrafts?: boolean;
@@ -654,7 +655,9 @@ async function mountPostPage(
         openExternal={() => {}}
         tSocial={tSocial}
         refreshReplies={async () => {}}
-        sendReply={async () => {}}
+        sendReply={async (entry, text) => {
+          opts.onSendReply?.(entry.uid, text);
+        }}
         markRepliesSeen={async (uids) => {
           opts.onMarkSeen?.(uids);
         }}
@@ -977,6 +980,9 @@ test("AccountsPage detects ZuPost first, offers Check Again when missing, and au
     });
     expect(card.textContent).toContain(t("Not installed"));
     expect(card.textContent).toContain(t("Install"));
+    expect(card.querySelector<HTMLAnchorElement>(".ps-accounts-cta")?.getAttribute("href")).toBe(
+      "https://chromewebstore.google.com/detail/zupost/mjbnpdpglidodmhpfkealfefkohbkobc",
+    );
     const checkAgainBtn = [...card.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("Check Again"))!;
     expect(checkAgainBtn).toBeTruthy();
 
@@ -1013,6 +1019,7 @@ test("AccountsPage detects ZuPost first, offers Check Again when missing, and au
 
 test("Replies shelf shows unread badge and marks seen; Calendar shelf manages schedule queue; + New includes Audio without Podcast tab", async () => {
   const seen: string[] = [];
+  const sentReplies: Array<[string, string]> = [];
   const published: string[] = [];
   const unscheduled: string[] = [];
   const t = appWords("post");
@@ -1038,6 +1045,38 @@ test("Replies shelf shows unread badge and marks seen; Calendar shelf manages sc
         outcomes: [{ platform: "x", owner: "me", account: "x-1", state: "partial", sent: 1, total: 2, error: "rate limit" }],
       },
     ],
+    posted: [
+      {
+        key: "note-with-id-match",
+        cid: "bafy-note-1",
+        by: "did:zu:ada",
+        at: NOW - 3_600_000,
+        pending: false,
+        segments: ["Published workshop thread"],
+        media: [],
+        receipts: [{ platform: "x", id: "p1", url: "https://x.com/zcm_api/status/p1", handle: "zcm_api" }],
+      },
+      {
+        key: "note-with-url-match",
+        cid: "bafy-note-2",
+        by: "did:zu:ada",
+        at: NOW - 7_200_000,
+        pending: false,
+        segments: ["URL matched article"],
+        media: [],
+        receipts: [{ platform: "x", id: "other-id", url: "https://x.com/zcm_api/status/url-post" }],
+      },
+      {
+        key: "note-no-comments",
+        cid: "bafy-note-3",
+        by: "did:zu:ada",
+        at: NOW - 10_800_000,
+        pending: false,
+        segments: ["Quiet announcement"],
+        media: [],
+        receipts: [{ platform: "x", id: "p-quiet", url: "https://x.com/zcm_api/status/p-quiet" }],
+      },
+    ],
     replies: [
       {
         uid: "x:r1",
@@ -1051,12 +1090,26 @@ test("Replies shelf shows unread badge and marks seen; Calendar shelf manages sc
         text: "Nice workshop",
         at: NOW,
       },
+      {
+        uid: "x:r2",
+        platform: "x",
+        owner: "me",
+        account: "x-1",
+        id: "r2",
+        postId: "unlinked-id",
+        url: "https://x.com/zcm_api/status/url-post/",
+        authorName: "Cara",
+        authorHandle: "@cara",
+        text: "Great read",
+        at: NOW - 1000,
+      },
     ],
   };
 
   const mounted = await mountPostPage(snap, {
     onPublish: (d) => published.push(d.id),
     onMarkSeen: (uids) => seen.push(...uids),
+    onSendReply: (uid, text) => sentReplies.push([uid, text]),
     onUnschedule: (id) => unscheduled.push(id),
   });
   try {
@@ -1066,10 +1119,42 @@ test("Replies shelf shows unread badge and marks seen; Calendar shelf manages sc
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-home-new")!.click());
 
     const repliesNav = mounted.box.querySelector<HTMLButtonElement>('[data-section="replies"]')!;
-    expect(repliesNav.querySelector("small")?.textContent).toBe("1");
+    expect(repliesNav.querySelector("small")?.textContent).toBe("2");
     await act(async () => repliesNav.click());
-    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-shelf-reply-item")!.click());
+    expect(mounted.box.querySelector(".ps-home-actions .ps-home-new")).toBeNull();
+    expect(mounted.box.querySelector(".ps-home-actions")?.textContent).toContain(t("Refresh"));
+
+    const postRows = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-replies-post-row")];
+    expect(postRows).toHaveLength(3);
+    expect(postRows[0]?.textContent).toContain("Published workshop thread");
+    expect(postRows[0]?.querySelector(".ps-replies-count")?.textContent).toContain("1");
+    expect(postRows[1]?.textContent).toContain("URL matched article");
+    expect(postRows[1]?.querySelector(".ps-replies-count")?.textContent).toContain("1");
+    expect(mounted.box.querySelector(".ps-replies-origin-text")?.textContent).toBe("Published workshop thread");
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-replies-comment-body")!.click());
     expect(seen).toEqual(["x:r1"]);
+    const replyArea = mounted.box.querySelector<HTMLTextAreaElement>(".ps-shelf-reply-textarea")!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      setter.call(replyArea, "Thanks Bob!");
+      replyArea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      mounted.box
+        .querySelector<HTMLFormElement>(".ps-replies-inline-form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(sentReplies).toEqual([["x:r1", "Thanks Bob!"]]);
+
+    const withCommentsBtn = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-replies-filter-bar .ps-shelf-reply-pill")].find(
+      (b) => b.textContent === t("With comments"),
+    )!;
+    await act(async () => withCommentsBtn.click());
+    expect(mounted.box.querySelectorAll(".ps-replies-post-row")).toHaveLength(2);
+    await act(async () => withCommentsBtn.click());
+    await act(async () => mounted.box.querySelectorAll<HTMLButtonElement>(".ps-replies-post-row")[2]!.click());
+    expect(mounted.box.querySelector(".ps-replies-comments")?.textContent).toContain(t("No comments yet."));
 
     const unscheduledEventEntry = shelfEntries(
       [{ ...RECAP_DRAFT, updatedAt: NOW - 86_400_000 }],

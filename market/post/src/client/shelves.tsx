@@ -1,5 +1,6 @@
+import { ExternalLink, MessageCircle } from "lucide-react";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
-import type { PostDraft, PublishedNote, ReplyEntry, SocialPlatform } from "../model.ts";
+import { type ExternalReceipt, type PostDraft, type PublishedNote, type ReplyEntry, replyWaiting, type SocialPlatform } from "../model.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import "./shelves.css";
 
@@ -11,6 +12,52 @@ const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
   bsky: "Bluesky",
   farcaster: "Farcaster",
 };
+
+const CHANNEL_NAMES: Readonly<Record<string, string>> = {
+  ...PLATFORM_NAMES,
+  substack: "Substack",
+  medium: "Medium",
+  linkedin: "LinkedIn",
+  reddit: "Reddit",
+};
+
+function channelDisplayName(platform: string): string {
+  return CHANNEL_NAMES[platform] ?? (platform ? platform.charAt(0).toUpperCase() + platform.slice(1) : platform);
+}
+
+function normalizePostUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    const path = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin.toLowerCase()}${path}`;
+  } catch {
+    return trimmed
+      .replace(/[#?].*$/, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+  }
+}
+
+interface ReplyPostThread {
+  readonly id: string;
+  readonly title: string;
+  readonly at: number;
+  readonly receipts: readonly ExternalReceipt[];
+  readonly comments: readonly ReplyEntry[];
+  readonly unreadCount: number;
+  readonly latestCommentAt: number;
+}
+
+function receiptMatchesReply(receipt: ExternalReceipt, reply: ReplyEntry): boolean {
+  if (receipt.platform !== reply.platform) return false;
+  if (receipt.id && reply.postId && receipt.id === reply.postId) return true;
+  const recUrl = normalizePostUrl(receipt.url);
+  if (recUrl && reply.url && normalizePostUrl(reply.url) === recUrl) return true;
+  if (reply.postId && receipt.url && receipt.url.includes(reply.postId)) return true;
+  return false;
+}
 
 function formatStamp(ms: number): string {
   const dt = new Date(ms);
@@ -191,100 +238,127 @@ export function ScheduleQueue(props: ScheduleQueueProps): ReactNode {
 interface RepliesShelfProps {
   readonly replies: readonly ReplyEntry[];
   readonly posted: readonly PublishedNote[];
-  readonly loading: boolean;
   readonly activeReplyUid: string;
   readonly replyErrors?: Readonly<Record<string, string>>;
   readonly aiAvailable?: boolean;
   readonly t: PostTranslate;
   readonly onSelectReply: (uid: string) => void;
-  readonly onRefresh: () => void;
   readonly onSendReply: (entry: ReplyEntry, text: string) => Promise<void>;
   readonly onDraftReply?: (commentText: string) => Promise<string>;
 }
 
 export function RepliesShelf(props: RepliesShelfProps): ReactNode {
-  const {
-    replies,
-    posted,
-    loading,
-    activeReplyUid,
-    replyErrors,
-    aiAvailable = false,
-    t,
-    onSelectReply,
-    onRefresh,
-    onSendReply,
-    onDraftReply,
-  } = props;
-  const [platformFilter, setPlatformFilter] = useState<"all" | SocialPlatform>("all");
+  const { replies, posted, activeReplyUid, replyErrors, aiAvailable = false, t, onSelectReply, onSendReply, onDraftReply } = props;
+  const [platformFilter, setPlatformFilter] = useState<string>("all");
+  const [withCommentsOnly, setWithCommentsOnly] = useState(false);
+  const [selectedThreadId, setSelectedThreadId] = useState("");
+  const [replyingUid, setReplyingUid] = useState("");
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
   const [draftingReply, setDraftingReply] = useState(false);
   const errorEntries = useMemo(() => Object.entries(replyErrors ?? {}), [replyErrors]);
 
-  const visibleReplies = useMemo(
-    () => (platformFilter === "all" ? replies : replies.filter((r) => r.platform === platformFilter)),
-    [platformFilter, replies],
-  );
+  const allThreads = useMemo((): readonly ReplyPostThread[] => {
+    const matchedReplyUids = new Set<string>();
+    const threads: ReplyPostThread[] = posted.map((note) => {
+      const comments = replies.filter((r) => note.receipts.some((rec) => receiptMatchesReply(rec, r))).sort((a, b) => b.at - a.at);
+      for (const c of comments) matchedReplyUids.add(c.uid);
+      const text = (note.text || note.segments.join(" ")).trim() || t("Untitled Post");
+      return {
+        id: `note:${note.by}:${note.key}`,
+        title: text,
+        at: note.at,
+        receipts: note.receipts,
+        comments,
+        unreadCount: comments.filter(replyWaiting).length,
+        latestCommentAt: comments[0]?.at ?? 0,
+      };
+    });
+    const unmatchedByPost = new Map<string, ReplyEntry[]>();
+    for (const r of replies) {
+      if (matchedReplyUids.has(r.uid)) continue;
+      const key = `${r.platform}:${r.postId}`;
+      const list = unmatchedByPost.get(key);
+      if (list) list.push(r);
+      else unmatchedByPost.set(key, [r]);
+    }
+    for (const [key, list] of unmatchedByPost) {
+      const sorted = [...list].sort((a, b) => b.at - a.at);
+      const head = sorted[0]!;
+      threads.push({
+        id: `post:${key}`,
+        title: `${channelDisplayName(head.platform)} · #${head.postId.slice(0, 24)}`,
+        at: head.at,
+        receipts: [{ platform: head.platform, id: head.postId, url: head.url ?? "" }],
+        comments: sorted,
+        unreadCount: sorted.filter(replyWaiting).length,
+        latestCommentAt: head.at,
+      });
+    }
+    return threads.sort((a, b) => {
+      const unreadDiff = (b.unreadCount > 0 ? 1 : 0) - (a.unreadCount > 0 ? 1 : 0);
+      if (unreadDiff !== 0) return unreadDiff;
+      if (b.latestCommentAt !== a.latestCommentAt) return b.latestCommentAt - a.latestCommentAt;
+      return b.at - a.at;
+    });
+  }, [posted, replies, t]);
 
-  const selected = useMemo(
-    () => visibleReplies.find((r) => r.uid === activeReplyUid) ?? visibleReplies[0],
-    [activeReplyUid, visibleReplies],
-  );
+  const availablePlatforms = useMemo(() => {
+    const seen = new Set<string>();
+    for (const th of allThreads) {
+      for (const rec of th.receipts) seen.add(rec.platform);
+      for (const c of th.comments) seen.add(c.platform);
+    }
+    return [...seen];
+  }, [allThreads]);
 
-  const matchedOriginalNote = useMemo(() => {
-    if (!selected) return undefined;
-    return posted.find((n) =>
-      n.receipts.some((rec) => rec.platform === selected.platform && (rec.id === selected.postId || rec.url.includes(selected.postId))),
-    );
-  }, [posted, selected]);
+  const visibleThreads = useMemo(() => {
+    const out: ReplyPostThread[] = [];
+    for (const th of allThreads) {
+      const hasPlatform =
+        platformFilter === "all" ||
+        th.receipts.some((rec) => rec.platform === platformFilter) ||
+        th.comments.some((c) => c.platform === platformFilter);
+      if (!hasPlatform) continue;
+      const comments = platformFilter === "all" ? th.comments : th.comments.filter((c) => c.platform === platformFilter);
+      if (withCommentsOnly && comments.length === 0) continue;
+      out.push({
+        ...th,
+        comments,
+        unreadCount: comments.filter(replyWaiting).length,
+      });
+    }
+    return out;
+  }, [allThreads, platformFilter, withCommentsOnly]);
 
-  const handleSubmit = async (e: FormEvent): Promise<void> => {
+  const selectedThread = useMemo(() => {
+    if (selectedThreadId) {
+      const chosen = visibleThreads.find((th) => th.id === selectedThreadId);
+      if (chosen) return chosen;
+    }
+    if (activeReplyUid) {
+      const byReply = visibleThreads.find((th) => th.comments.some((c) => c.uid === activeReplyUid));
+      if (byReply) return byReply;
+    }
+    return visibleThreads[0];
+  }, [activeReplyUid, selectedThreadId, visibleThreads]);
+
+  const handleSubmit = async (e: FormEvent, target: ReplyEntry): Promise<void> => {
     e.preventDefault();
-    if (!selected || !replyText.trim() || sending) return;
+    if (!replyText.trim() || sending) return;
     setSending(true);
     try {
-      await onSendReply(selected, replyText.trim());
+      await onSendReply(target, replyText.trim());
       setReplyText("");
+      setReplyingUid("");
     } finally {
       setSending(false);
     }
   };
 
-  return (
-    <section className="ps-shelf-replies" aria-label={t("Replies")}>
-      <div className="ps-shelf-reply-list">
-        <div className="ps-shelf-reply-bar">
-          <div className="ps-shelf-reply-pills">
-            <button
-              type="button"
-              className="ps-shelf-reply-pill"
-              aria-pressed={platformFilter === "all"}
-              onClick={() => setPlatformFilter("all")}
-            >
-              {t("All")} ({replies.length})
-            </button>
-            {(["x", "bsky", "threads", "farcaster", "ins", "fb"] as const).map((pl) => {
-              const cnt = replies.filter((r) => r.platform === pl).length;
-              if (cnt === 0) return null;
-              return (
-                <button
-                  key={pl}
-                  type="button"
-                  className="ps-shelf-reply-pill"
-                  aria-pressed={platformFilter === pl}
-                  onClick={() => setPlatformFilter(pl)}
-                >
-                  {PLATFORM_NAMES[pl]}
-                </button>
-              );
-            })}
-          </div>
-          <button type="button" className="ps-shelf-btn" disabled={loading} onClick={onRefresh}>
-            {loading ? t("Syncing…") : t("Refresh")}
-          </button>
-        </div>
-
+  if (allThreads.length === 0) {
+    return (
+      <section className="ps-replies-empty-wrap" aria-label={t("Replies")}>
         {errorEntries.length > 0 ? (
           <div className="ps-shelf-reply-errors">
             {errorEntries.map(([label, msg]) => (
@@ -294,98 +368,243 @@ export function RepliesShelf(props: RepliesShelfProps): ReactNode {
             ))}
           </div>
         ) : null}
+        <p className="ps-shelf-empty">{t("No published posts yet.")}</p>
+      </section>
+    );
+  }
 
-        {visibleReplies.length === 0 ? (
-          <p className="ps-shelf-empty">{t("No comments yet.")}</p>
-        ) : (
-          visibleReplies.map((r) => (
+  return (
+    <section className="ps-replies-wrap" aria-label={t("Replies")}>
+      <div className="ps-replies-filter-bar">
+        <div className="ps-shelf-reply-pills">
+          <button
+            type="button"
+            className="ps-shelf-reply-pill"
+            aria-pressed={platformFilter === "all"}
+            onClick={() => setPlatformFilter("all")}
+          >
+            {t("All")} ({allThreads.length})
+          </button>
+          {availablePlatforms.map((pl) => (
             <button
-              key={r.uid}
+              key={pl}
               type="button"
-              className="ps-shelf-reply-item"
-              aria-pressed={selected?.uid === r.uid}
-              onClick={() => onSelectReply(r.uid)}
+              className="ps-shelf-reply-pill"
+              aria-pressed={platformFilter === pl}
+              onClick={() => setPlatformFilter(pl)}
             >
-              <div className="ps-shelf-reply-meta">
-                <span className="ps-shelf-state">{PLATFORM_NAMES[r.platform]}</span>
-                <strong>{r.authorName}</strong>
-                <span>{r.authorHandle}</span>
-                <time>{formatStamp(r.at)}</time>
-              </div>
-              <div className="ps-shelf-reply-text">{r.text}</div>
-              {r.repliedText ? <div className="ps-shelf-reply-done">✓ {r.repliedText.slice(0, 72)}</div> : null}
+              {channelDisplayName(pl)}
             </button>
-          ))
-        )}
+          ))}
+        </div>
+        <button
+          type="button"
+          className="ps-shelf-reply-pill"
+          aria-pressed={withCommentsOnly}
+          onClick={() => setWithCommentsOnly((v) => !v)}
+        >
+          {t("With comments")}
+        </button>
       </div>
 
-      <div className="ps-shelf-reply-detail">
-        {selected ? (
-          <>
-            <div className="ps-shelf-reply-origin">
-              <strong>{t("Original Post")}</strong>
-              <span>
-                {matchedOriginalNote
-                  ? matchedOriginalNote.segments.join(" ").slice(0, 220)
-                  : `${PLATFORM_NAMES[selected.platform]} · #${selected.postId.slice(0, 24)}`}
-              </span>
-              {selected.url ? (
-                <a href={selected.url} target="_blank" rel="noopener noreferrer">
-                  {t("Open on {platform}", { platform: PLATFORM_NAMES[selected.platform] })} ↗
-                </a>
-              ) : null}
-            </div>
+      {errorEntries.length > 0 ? (
+        <div className="ps-shelf-reply-errors">
+          {errorEntries.map(([label, msg]) => (
+            <span key={label}>
+              <strong>{label}:</strong> {msg}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
-            <div className="ps-shelf-reply-meta">
-              <strong>{selected.authorName}</strong>
-              <span>{selected.authorHandle}</span>
-              <time>{formatStamp(selected.at)}</time>
-            </div>
-            <div className="ps-shelf-reply-text">{selected.text}</div>
-
-            {selected.repliedText ? (
-              <div className="ps-shelf-reply-origin">
-                <strong>{t("Sent Reply")}</strong>
-                <span>{selected.repliedText}</span>
-              </div>
-            ) : null}
-
-            <form onSubmit={(e) => void handleSubmit(e)}>
-              <textarea
-                className="ps-shelf-reply-textarea"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                placeholder={t("Write a reply…")}
-              />
-              <div className="ps-shelf-reply-foot">
-                {aiAvailable && onDraftReply ? (
-                  <button
-                    type="button"
-                    className="ps-shelf-btn"
-                    disabled={draftingReply || sending}
-                    onClick={() => {
-                      setDraftingReply(true);
-                      void onDraftReply(selected.text)
-                        .then((drafted) => {
-                          if (drafted.trim()) setReplyText(drafted.trim());
-                        })
-                        .finally(() => setDraftingReply(false));
-                    }}
-                  >
-                    {draftingReply ? t("Polishing…") : t("Draft Reply")}
-                  </button>
-                ) : (
-                  <span />
-                )}
-                <button type="submit" className="ps-shelf-btn is-primary" disabled={sending || !replyText.trim()}>
-                  {sending ? t("Sending…") : t("Reply")}
+      <div className="ps-replies-grid">
+        <div className="ps-replies-posts">
+          {visibleThreads.length === 0 ? (
+            <p className="ps-shelf-empty ps-replies-pad">{t("No comments yet.")}</p>
+          ) : (
+            visibleThreads.map((thread) => {
+              const platforms = [...new Set(thread.receipts.map((rec) => rec.platform))];
+              return (
+                <button
+                  key={thread.id}
+                  type="button"
+                  className="ps-replies-post-row"
+                  aria-pressed={selectedThread?.id === thread.id}
+                  onClick={() => {
+                    setSelectedThreadId(thread.id);
+                    setReplyingUid("");
+                    setReplyText("");
+                  }}
+                >
+                  <span className="ps-replies-post-title">{thread.title}</span>
+                  <span className="ps-replies-post-meta">
+                    <time>{formatStamp(thread.at)}</time>
+                    {platforms.map((pl) => (
+                      <span key={pl} className="ps-replies-plat-tag">
+                        {channelDisplayName(pl)}
+                      </span>
+                    ))}
+                    <span className={thread.unreadCount > 0 ? "ps-replies-count has-unread" : "ps-replies-count"}>
+                      <MessageCircle size={12} aria-hidden="true" />
+                      <span>{thread.comments.length}</span>
+                    </span>
+                  </span>
                 </button>
+              );
+            })
+          )}
+        </div>
+
+        <div className="ps-replies-detail">
+          {selectedThread ? (
+            <>
+              <div className="ps-replies-origin">
+                <p className="ps-replies-origin-text">{selectedThread.title}</p>
+                <div className="ps-replies-origin-meta">
+                  <time>{formatStamp(selectedThread.at)}</time>
+                  <div className="ps-replies-origin-links">
+                    {selectedThread.receipts.map((rec) => {
+                      const label = rec.handle
+                        ? `${channelDisplayName(rec.platform)} @${rec.handle.replace(/^@/, "")}`
+                        : channelDisplayName(rec.platform);
+                      return rec.url ? (
+                        <a
+                          key={`${rec.platform}:${rec.id}:${rec.url}`}
+                          href={rec.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ps-replies-ext-link"
+                        >
+                          <span>{label}</span>
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <span key={`${rec.platform}:${rec.id}`} className="ps-replies-plat-tag">
+                          {label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
-            </form>
-          </>
-        ) : (
-          <p className="ps-shelf-empty">{t("Select a comment to reply.")}</p>
-        )}
+
+              <div className="ps-replies-comments">
+                <div className="ps-replies-comments-head">
+                  <h2>
+                    {t("Comments")}
+                    {selectedThread.comments.length > 0 ? ` (${selectedThread.comments.length})` : ""}
+                  </h2>
+                </div>
+                {selectedThread.comments.length === 0 ? (
+                  <p className="ps-shelf-empty ps-replies-pad">{t("No comments yet.")}</p>
+                ) : (
+                  selectedThread.comments.map((comment) => {
+                    const isReplying = replyingUid === comment.uid;
+                    const isUnread = replyWaiting(comment);
+                    return (
+                      <article
+                        key={comment.uid}
+                        className={isUnread ? "ps-replies-comment is-unread" : "ps-replies-comment"}
+                        data-reply-uid={comment.uid}
+                      >
+                        <button
+                          type="button"
+                          className="ps-replies-comment-body"
+                          aria-expanded={isReplying}
+                          onClick={() => {
+                            onSelectReply(comment.uid);
+                            setReplyingUid(isReplying ? "" : comment.uid);
+                            setReplyText("");
+                          }}
+                        >
+                          <span className="ps-shelf-reply-meta">
+                            <strong>{comment.authorName}</strong>
+                            <span>{comment.authorHandle}</span>
+                            <span className="ps-replies-plat-tag">{channelDisplayName(comment.platform)}</span>
+                            <time>{formatStamp(comment.at)}</time>
+                          </span>
+                          <span className="ps-shelf-reply-text">{comment.text}</span>
+                          {comment.repliedText ? (
+                            <span className="ps-shelf-reply-done">
+                              {t("Sent Reply")}: {comment.repliedText}
+                            </span>
+                          ) : null}
+                        </button>
+                        <div className="ps-replies-comment-actions">
+                          <button
+                            type="button"
+                            className="ps-shelf-btn"
+                            onClick={() => {
+                              onSelectReply(comment.uid);
+                              setReplyingUid(isReplying ? "" : comment.uid);
+                              setReplyText("");
+                            }}
+                          >
+                            {t("Reply")}
+                          </button>
+                          {comment.url ? (
+                            <a href={comment.url} target="_blank" rel="noopener noreferrer" className="ps-replies-ext-link">
+                              <span>{t("Open on {platform}", { platform: channelDisplayName(comment.platform) })}</span>
+                              <ExternalLink size={12} aria-hidden="true" />
+                            </a>
+                          ) : null}
+                        </div>
+                        {isReplying ? (
+                          <form className="ps-replies-inline-form" onSubmit={(e) => void handleSubmit(e, comment)}>
+                            <textarea
+                              className="ps-shelf-reply-textarea"
+                              value={replyText}
+                              onChange={(e) => setReplyText(e.target.value)}
+                              placeholder={t("Write a reply…")}
+                            />
+                            <div className="ps-shelf-reply-foot">
+                              {aiAvailable && onDraftReply ? (
+                                <button
+                                  type="button"
+                                  className="ps-shelf-btn"
+                                  disabled={draftingReply || sending}
+                                  onClick={() => {
+                                    setDraftingReply(true);
+                                    void onDraftReply(comment.text)
+                                      .then((drafted) => {
+                                        if (drafted.trim()) setReplyText(drafted.trim());
+                                      })
+                                      .finally(() => setDraftingReply(false));
+                                  }}
+                                >
+                                  {draftingReply ? t("Polishing…") : t("Draft Reply")}
+                                </button>
+                              ) : (
+                                <span />
+                              )}
+                              <div className="ps-shelf-actions">
+                                <button
+                                  type="button"
+                                  className="ps-shelf-btn"
+                                  onClick={() => {
+                                    setReplyingUid("");
+                                    setReplyText("");
+                                  }}
+                                >
+                                  {t("Cancel")}
+                                </button>
+                                <button type="submit" className="ps-shelf-btn is-primary" disabled={sending || !replyText.trim()}>
+                                  {sending ? t("Sending…") : t("Send")}
+                                </button>
+                              </div>
+                            </div>
+                          </form>
+                        ) : null}
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="ps-shelf-empty ps-replies-pad">{t("No comments yet.")}</p>
+          )}
+        </div>
       </div>
     </section>
   );

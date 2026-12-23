@@ -145,8 +145,9 @@ test("post interface plugin registers into main when model arrives and unregiste
   repliesNav.click();
   await vi.waitFor(() => expect(replyCalls.length).toBe(2));
   expect(replyCalls[1]).toEqual({ force: false });
-  const refreshBtn = [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-shelf-reply-bar button")].find(
-    (b) => b.textContent === "Refresh",
+  expect(frame.box.querySelector(".ps-home-actions .ps-home-new")).toBeNull();
+  const refreshBtn = [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-home-actions button")].find((b) =>
+    b.textContent?.includes("Refresh"),
   )!;
   refreshBtn.click();
   await vi.waitFor(() => expect(replyCalls.length).toBe(3));

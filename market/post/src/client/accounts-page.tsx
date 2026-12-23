@@ -17,7 +17,7 @@ import type { PostTranslate } from "./loupe.tsx";
 import { useZuPostConnection, type ZuPostExtensionChannel, type ZuPostExtensionLiveState } from "./zupost-bridge.ts";
 import "./accounts-page.css";
 
-const ZUPOST_RELEASE_URL = "https://github.com/zuchiangmai/zupost/releases/latest";
+const ZUPOST_STORE_URL = "https://chromewebstore.google.com/detail/zupost/mjbnpdpglidodmhpfkealfefkohbkobc";
 
 type PlatformCardKey = "x" | "substack" | "linkedin" | "medium" | "bsky" | "threads" | "ins" | "fb" | "reddit" | "farcaster";
 
@@ -347,7 +347,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
                 <button type="button" className="ps-accounts-secondary" onClick={recheckZuPost}>
                   {t("Check Again")}
                 </button>
-                <a className="ps-accounts-cta" href={ZUPOST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+                <a className="ps-accounts-cta" href={ZUPOST_STORE_URL} target="_blank" rel="noopener noreferrer">
                   <span>{t("Install")}</span>
                   <ExternalLink size={14} aria-hidden="true" />
                 </a>

@@ -31,7 +31,7 @@ export interface PublishSelection {
 
 const MULTI_FORMAT_CHANNELS = new Set(["x", "x-article", "linkedin", "linkedin-article"]);
 
-const ZUPOST_RELEASE_URL = "https://github.com/zuchiangmai/zupost/releases/latest";
+const ZUPOST_STORE_URL = "https://chromewebstore.google.com/detail/zupost/mjbnpdpglidodmhpfkealfefkohbkobc";
 const LONG_FORM_BROWSER_CHANNELS = new Set(["x-article", "x", "substack", "medium", "linkedin-article"]);
 
 const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
@@ -317,7 +317,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
           <div className="ps-pub-banner">
             <span>{t("Install ZuPost to connect browser accounts.")}</span>
             <div style={{ display: "flex", gap: 6 }}>
-              <a className="ps-pub-link" href={ZUPOST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+              <a className="ps-pub-link" href={ZUPOST_STORE_URL} target="_blank" rel="noopener noreferrer">
                 <span>{t("Install ZuPost")}</span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>

@@ -24,6 +24,7 @@ import {
   Moon,
   Play,
   Plus,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Sun,
@@ -810,6 +811,11 @@ export function ContentHome(p: HomeProps) {
             <div className="ps-home-actions">
               {p.addingFile ? (
                 <span role="status">{t("Saving…")}</span>
+              ) : section === "replies" ? (
+                <button type="button" className="ps-white" disabled={Boolean(p.loadingReplies)} onClick={() => p.onRefreshReplies?.()}>
+                  <RefreshCw size={15} className={p.loadingReplies ? "is-spinning" : undefined} aria-hidden="true" />
+                  <span>{p.loadingReplies ? t("Refreshing…") : t("Refresh")}</span>
+                </button>
               ) : !p.closed && section === "calendar" ? (
                 <Choice
                   title={t("Schedule")}
@@ -966,13 +972,11 @@ export function ContentHome(p: HomeProps) {
             <RepliesShelf
               replies={p.replies ?? []}
               posted={p.notes}
-              loading={Boolean(p.loadingReplies)}
               activeReplyUid={p.activeReplyUid ?? ""}
               {...(p.replyErrors ? { replyErrors: p.replyErrors } : {})}
               {...(p.aiAvailable !== undefined ? { aiAvailable: p.aiAvailable } : {})}
               t={t}
               onSelectReply={(uid) => p.onSelectReply?.(uid)}
-              onRefresh={() => p.onRefreshReplies?.()}
               onSendReply={async (entry, text) => {
                 if (p.onSendReply) await p.onSendReply(entry, text);
               }}
