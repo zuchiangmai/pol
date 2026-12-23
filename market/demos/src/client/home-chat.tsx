@@ -1304,19 +1304,13 @@ export function HomeChatStage({
 
                 if (turn.kind === "user") {
                   const userText = turn.resumed ? t("Resume") : turn.text;
-                  const steerPill = turn.isSteer ? (current && task.state === "queued" ? "queued" : "steered") : undefined;
                   return (
                     <Fragment key={messageKey}>
-                      <div className="dm-user-wrap" data-user-seq={turn.seq} data-steer={turn.isSteer ? "true" : undefined}>
+                      <div className="dm-user-wrap" data-user-seq={turn.seq}>
                         {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                         <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
                           {userBubble(userText, turn, messageKey)}
                         </Message>
-                        {steerPill ? (
-                          <span className="dm-badge dm-steer-pill" data-steer-status={steerPill}>
-                            {steerPill === "queued" ? t("Queued") : t("Steered")}
-                          </span>
-                        ) : null}
                       </div>
                       {work}
                     </Fragment>
@@ -1987,21 +1981,11 @@ export function HomeChatStage({
           {pendingForBot.map((item) => (
             <div key={item.clientNonce} className="dm-user-wrap" aria-busy="true">
               {userBubble(item.text, item)}
-              {isRunning ? (
-                <span className="dm-badge dm-steer-pill" data-steer-status="queued">
-                  {t("Queued")}
-                </span>
-              ) : null}
             </div>
           ))}
           {shownPreview && (
             <div className="dm-user-wrap" aria-busy="true">
               {userBubble(shownPreview.text, shownPreview)}
-              {isRunning ? (
-                <span className="dm-badge dm-steer-pill" data-steer-status="queued">
-                  {t("Queued")}
-                </span>
-              ) : null}
             </div>
           )}
           {shownPreview || pendingForBot.length > 0 ? progress : null}

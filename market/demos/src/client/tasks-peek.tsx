@@ -267,7 +267,6 @@ export function TasksPeek({
   const [open, setOpen] = useState(false);
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const [sendingId, setSendingId] = useState<string>();
-  const [steeredIds, setSteeredIds] = useState<Readonly<Record<string, boolean>>>({});
 
   const items = useMemo(
     () => projectPeekTasks({ snap, activeForCurrentBot, turns, rows, knownAppIds, appLabelOf, t }),
@@ -299,7 +298,6 @@ export function TasksPeek({
         return;
       }
       setDrafts((prev) => ({ ...prev, [item.id]: "" }));
-      setSteeredIds((prev) => ({ ...prev, [item.id]: true }));
     } finally {
       setSendingId(undefined);
     }
@@ -348,11 +346,6 @@ export function TasksPeek({
                       </strong>
                     </div>
                     <div className="dm-acts">
-                      {steeredIds[item.id] ? (
-                        <span className="dm-badge" data-steer-status="steered">
-                          {t("Steered")}
-                        </span>
-                      ) : null}
                       <span className="dm-badge" data-tone={item.active ? "ok" : item.state === "failed" ? "warn" : undefined}>
                         {item.statusLabel}
                       </span>

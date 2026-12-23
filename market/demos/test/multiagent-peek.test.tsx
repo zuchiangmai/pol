@@ -354,7 +354,17 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
   expect(Array.from(box.querySelectorAll(".dm-mention-mirror mark")).map((m) => m.textContent)).toEqual(["@Reviewer", "@Writer"]);
 });
 
-test("multi-round subagents exchanges fold into readTurns and optimistic mid-turn steer shows Queued before committing as Steered", async () => {
+function userWrapOf(box: HTMLElement, text: string): HTMLElement | undefined {
+  return Array.from(box.querySelectorAll<HTMLElement>(".dm-user-wrap")).find((el) => el.textContent?.includes(text));
+}
+
+function expectQuietBubble(wrap: HTMLElement | undefined): void {
+  expect(wrap).toBeDefined();
+  expect(wrap?.querySelector(".dm-badge")).toBeNull();
+  expect(wrap?.textContent).not.toMatch(/Queued|Steered/);
+}
+
+test.each(["running", "queued"] as const)("subagent rounds fold into readTurns and steers stay plain while %s", async (taskState) => {
   await applyLanguages(["en"]);
   let releaseSay: (() => void) | undefined;
   const job = "job-subagent-queued";
@@ -380,6 +390,7 @@ test("multi-round subagents exchanges fold into readTurns and optimistic mid-tur
       tool: "subagents",
       result: { results: [{ bot: "reader", name: "Reader", status: "completed", result: "All three footnotes match." }] },
     }),
+    ev(6, "steer", { text: "Keep the footnote numbering." }),
   ];
 
   const device = start(demos, {
@@ -391,7 +402,7 @@ test("multi-round subagents exchanges fold into readTurns and optimistic mid-tur
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === job) {
-          return { job, bot: "pol", owner: ME, role: "general", state: "running", steps: 2, tokens: 20, events };
+          return { job, bot: "pol", owner: ME, role: "general", state: taskState, steps: 2, tokens: 20, events };
         }
         if (call === "say") {
           await new Promise<void>((resolve) => {
@@ -443,15 +454,18 @@ test("multi-round subagents exchanges fold into readTurns and optimistic mid-tur
   setInputValue(composer, "Also check appendix table B.");
   box.querySelector<HTMLFormElement>("form.dm-composer-wrap")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
-  await vi.waitFor(() => {
-    const pill = box.querySelector("[data-steer-status='queued']");
-    if (!pill) throw new Error("Waiting for Queued ack pill");
-    expect(pill.textContent).toBe("Queued");
+  expectQuietBubble(userWrapOf(box, "Keep the footnote numbering."));
+  const pending = await vi.waitFor(() => {
+    const wrap = userWrapOf(box, "Also check appendix table B.");
+    if (!wrap) throw new Error("Waiting for optimistic bubble");
+    return wrap;
   });
+  expect(pending.getAttribute("aria-busy")).toBe("true");
+  expectQuietBubble(pending);
   releaseSay?.();
 });
 
-test("TasksPeek renders above HomeComposer for active child tasks, opens Task Thread with live steps, steers background child jobs, and tags mid-turn steer pills + pluralized working assistants", async () => {
+test("TasksPeek renders above HomeComposer for active child tasks, opens Task Thread with live steps, steers background child jobs without badges, and keeps mid-turn steers as plain bubbles + pluralized working assistants", async () => {
   await applyLanguages(["en"]);
   const sayCalls: ValueMap[] = [];
   const watches: {
@@ -602,9 +616,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   expect(peekTrigger.textContent).toContain("Pol · 2 active tasks");
   expect(box.querySelector(".dm-dock-foot")).not.toBeNull();
 
-  const steerBadges = box.querySelectorAll("[data-steer-status='steered']");
-  expect(steerBadges).toHaveLength(1);
-  expect(steerBadges[0]?.textContent).toBe("Steered");
+  expectQuietBubble(userWrapOf(box, "Prioritize wheelchair-accessible halls."));
 
   const workingStatus = box.querySelector('.dm-participants[role="status"]');
   expect(workingStatus?.textContent).toContain("Reader and Reviewer are working…");
@@ -634,8 +646,9 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   sendBtn?.click();
 
   await vi.waitFor(() => expect(sayCalls.length).toBeGreaterThanOrEqual(1));
-  expect(steerInput.value).toBe("");
-  expect(cardA?.querySelector("[data-steer-status='steered']")?.textContent).toBe("Steered");
+  expect(sayCalls[0]).toMatchObject({ ask: "Include step-free entrance photos." });
+  await vi.waitFor(() => expect(steerInput.value).toBe(""));
+  expect(cardA?.textContent).not.toContain("Steered");
 });
 
 test("unassigned open city tasks (owner === '') never render Waiting on banners and preserve full approval controls in 1-coordinator and 3-coordinator cities through real createWork", async () => {
