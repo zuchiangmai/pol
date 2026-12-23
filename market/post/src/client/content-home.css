@@ -23,16 +23,18 @@
 .ps-home-menu{z-index:100;display:grid;min-width:188px;max-width:min(330px,92vw);max-height:min(360px,75vh);overflow:auto;padding:5px;color:var(--ui-ink);background:var(--ui-raised);border-radius:12px;box-shadow:var(--ui-shadow-2);border:1px solid var(--ui-line)}
 .ps-home-menu button{width:100%;justify-content:start;gap:10px;padding:8px 11px}
 .ps-home-nav{display:grid;gap:5px}
-.ps-home-nav button{justify-content:start;padding-inline:11px;gap:11px;min-height:43px;font-size:15px}
+.ps-home-nav button{justify-content:flex-start;text-align:left;padding-inline:11px;gap:11px;min-height:43px;font-size:15px;white-space:nowrap}
+.ps-home-nav button>span{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.ps-home-nav button svg{flex-shrink:0}
 .ps-home-nav small,.ps-language,.ps-home-search,.ps-home-actions,.ps-home-month button:first-child{margin-left:auto}
-.ps-home-nav small{color:inherit}
+.ps-home-nav small{color:inherit;flex-shrink:0}
 .ps-home-nav button[aria-current=page],.ps-home .ps-recent[aria-pressed=true],.ps-home-menu button[aria-pressed=true]{color:var(--ui-soft-ink);background:var(--ph-tint);font-weight:630}
 .ps-home-foot{margin-top:auto;justify-content:space-between;gap:4px;border-top:1px solid var(--ui-line);padding-top:12px}
 .ps-home-foot button{padding:6px;font-size:13px}
-.ps-rail-accounts{flex:1;justify-content:start;gap:6px;min-width:0;white-space:nowrap}
-.ps-rail-accounts>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-rail-accounts{flex:1;justify-content:flex-start;text-align:left;gap:6px;min-width:0;white-space:nowrap}
+.ps-rail-accounts>span:first-of-type{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ps-rail-theme{flex:none}
-.ps-rail-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding-inline:5px;border-radius:999px;background:var(--ui-hover);color:var(--ui-ink);font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
+.ps-rail-count{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-width:19px;height:19px;padding-inline:5px;border-radius:999px;background:var(--ui-hover);color:var(--ui-ink);font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
 .ps-rail-live{display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;border-radius:999px;background:var(--ui-ok);flex:none}
 .ps-rail-live.is-active{width:auto;min-width:19px;height:19px;padding-inline:5px;background:var(--ui-accent);color:var(--ui-on-accent);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .ps-small-settings{display:none}
@@ -141,7 +143,8 @@
 .ps-workspace-name{display:block;line-height:44px}
 .ps-home-mini,.ps-home-foot{display:none}.ps-small-settings{display:block}
 .ps-home-nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);gap:0;align-items:stretch;height:calc(64px + env(safe-area-inset-bottom,0px));padding:3px 6px calc(3px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--ui-line);background:color-mix(in srgb,var(--ui-raised) 94%,transparent);backdrop-filter:blur(22px) saturate(145%)}
-.ps-home-nav button,.ps-home-nav button[aria-current=page]{flex-direction:column;gap:4px;min-height:44px;font-size:12px;background:none;line-height:1.25;justify-content:center;padding:3px 6px}
+.ps-home-nav button,.ps-home-nav button[aria-current=page]{flex-direction:column;gap:4px;min-height:44px;font-size:12px;background:none;line-height:1.25;justify-content:center;text-align:center;padding:3px 6px}
+.ps-home-nav button>span{flex:0 1 auto;text-align:center}
 .ps-home-nav button svg{width:22px;height:22px;stroke-width:1.75}.ps-home-nav button[aria-current=page] svg{stroke-width:2.15}.ps-home-nav small{display:none}
 .ps-home-body{padding:20px 16px calc(88px + env(safe-area-inset-bottom,0px))}.ps-home-body header{margin-bottom:14px}
 .ps-home .ps-home-icon{min-height:44px;width:44px}.ps-home .ps-recent,.ps-home .ps-home-new{min-height:40px;padding-inline:9px;font-size:13px;gap:5px}

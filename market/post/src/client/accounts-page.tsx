@@ -14,7 +14,7 @@ import type {
   SocialPlatform,
 } from "../model.ts";
 import type { PostTranslate } from "./loupe.tsx";
-import type { ZuPostExtensionChannel, ZuPostExtensionLiveState } from "./zupost-bridge.ts";
+import { useZuPostConnection, type ZuPostExtensionChannel, type ZuPostExtensionLiveState } from "./zupost-bridge.ts";
 import "./accounts-page.css";
 
 const ZUPOST_RELEASE_URL = "https://github.com/zuchiangmai/zupost/releases/latest";
@@ -210,6 +210,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
   } = props;
 
   const zupostCardRef = useRef<HTMLDivElement>(null);
+  const { connected: zuPostConnected, status: zuPostStatus, recheck: recheckZuPost } = useZuPostConnection(installed, extensionState);
   const [credFormPlatform, setCredFormPlatform] = useState<SocialPlatform | null>(null);
   const [handleInput, setHandleInput] = useState("");
   const [secretInput, setSecretInput] = useState("");
@@ -224,10 +225,6 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
   const [manualDidInput, setManualDidInput] = useState("");
 
   const ownerMode: "me" | "city" = scope === "city" || scope.startsWith("entity:") ? "city" : "me";
-  const zuPostConnected =
-    installed &&
-    (extensionState.workspaceMode === true ||
-      (extensionState.workspaceMode !== false && (Boolean(extensionState.version) || extensionState.channels.length > 0)));
   const activeRuns = activeRunCountOf(extensionState);
   const totalRuns = extensionState.runs.length;
   const cityAccountCount = platforms.reduce((sum, p) => sum + p.accounts.filter((a) => a.owner === "city").length, 0);
@@ -309,11 +306,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
           <div ref={zupostCardRef} tabIndex={-1} className="ps-setup-card" data-zupost-card="true">
             <div className="ps-setup-card-main">
               <strong>ZuPost</strong>
-              {!installed ? (
-                <span className="ps-setup-status">{t("Not installed")}</span>
-              ) : !zuPostConnected ? (
-                <span className="ps-setup-status">{t("Not connected")}</span>
-              ) : (
+              {zuPostConnected ? (
                 <>
                   {extensionState.version ? <span className="ps-setup-status is-ok">v{extensionState.version}</span> : null}
                   {activeRuns > 0 ? (
@@ -324,22 +317,42 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
                     <span className="ps-setup-status is-ok">{t("Connected")}</span>
                   )}
                 </>
+              ) : zuPostStatus === "connecting" ? (
+                <span className="ps-setup-status is-active">{t("Connecting…")}</span>
+              ) : zuPostStatus === "not_connected" ? (
+                <span className="ps-setup-status is-active">{t("Not connected")}</span>
+              ) : zuPostStatus === "checking" ? (
+                <span className="ps-setup-status">{t("Checking…")}</span>
+              ) : (
+                <span className="ps-setup-status">{t("Not installed")}</span>
               )}
             </div>
-            {!installed ? (
-              <a className="ps-accounts-cta" href={ZUPOST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
-                <span>{t("Install")}</span>
-                <ExternalLink size={14} aria-hidden="true" />
-              </a>
-            ) : !zuPostConnected ? (
-              <button type="button" className="ps-accounts-cta" onClick={onOpenZuPost}>
-                {t("Connect")}
-              </button>
-            ) : (
+            {zuPostConnected ? (
               <button type="button" className="ps-accounts-secondary" onClick={onOpenZuPost}>
                 {t("Open Panel")}
               </button>
-            )}
+            ) : zuPostStatus === "not_connected" ? (
+              <button
+                type="button"
+                className="ps-accounts-cta"
+                onClick={() => {
+                  onOpenZuPost();
+                  recheckZuPost();
+                }}
+              >
+                {t("Connect")}
+              </button>
+            ) : zuPostStatus === "not_installed" ? (
+              <div className="ps-acct-actions">
+                <button type="button" className="ps-accounts-secondary" onClick={recheckZuPost}>
+                  {t("Check Again")}
+                </button>
+                <a className="ps-accounts-cta" href={ZUPOST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+                  <span>{t("Install")}</span>
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
+              </div>
+            ) : null}
           </div>
         </section>
 

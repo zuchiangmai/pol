@@ -845,6 +845,9 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const page = mounted.box.querySelector<HTMLElement>(".ps-accounts-page")!;
     expect(page).not.toBeNull();
+    expect(page.querySelector(".ps-setup-card")?.textContent).toContain(t("Checking…"));
+    await vi.waitFor(() => expect(page.querySelector(".ps-setup-card")?.textContent).toContain(t("Not installed")));
+    expect(page.querySelector(".ps-setup-card")?.textContent).toContain(t("Check Again"));
     expect(page.querySelector(".ps-setup-card a")?.textContent).toContain(t("Install"));
     expect(page.querySelectorAll(".ps-platform-card")).toHaveLength(10);
     expect(page.textContent).not.toContain("Not available yet");
@@ -908,13 +911,14 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Schedule…"));
     expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Publish"));
   } finally {
-    act(() => mounted.root.unmount());
+    delete document.documentElement.dataset.zupostExtension;
+    delete document.documentElement.dataset.zupostWorkspace;
+    act(() => {
+      emitExtensionState({ channels: [], runs: [] });
+      mounted.root.unmount();
+    });
     spy.mockRestore();
   }
-
-  delete document.documentElement.dataset.zupostExtension;
-  delete document.documentElement.dataset.zupostWorkspace;
-  emitExtensionState({ channels: [], runs: [] });
 
   const noAccount = await mountPostPage({ ...EMPTY_SNAP, drafts: [BASE_DRAFT] });
   try {
@@ -924,6 +928,57 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   } finally {
     act(() => noAccount.root.unmount());
+  }
+});
+
+test("AccountsPage detects ZuPost first, offers Check Again when missing, and auto-connects when installed", async () => {
+  vi.useFakeTimers();
+  const spy = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  const t = appWords("post");
+  const mounted = await mountPostPage(EMPTY_SNAP, { sub: "accounts" });
+  try {
+    const page = mounted.box.querySelector<HTMLElement>(".ps-accounts-page")!;
+    const card = page.querySelector<HTMLElement>('[data-zupost-card="true"]')!;
+    expect(card.textContent).toContain(t("Checking…"));
+    expect(card.textContent).not.toContain(t("Not installed"));
+    expect(spy.mock.calls.some(([data]) => data?.type === "ZUPOST_REQUEST_EXTENSION_STATE")).toBe(true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(550);
+    });
+    expect(card.textContent).toContain(t("Not installed"));
+    expect(card.textContent).toContain(t("Install"));
+    const checkAgainBtn = [...card.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("Check Again"))!;
+    expect(checkAgainBtn).toBeTruthy();
+
+    await act(async () => {
+      checkAgainBtn.click();
+    });
+    expect(card.textContent).toContain(t("Checking…"));
+
+    spy.mockClear();
+    document.documentElement.dataset.zupostExtension = "installed";
+    await act(async () => {
+      window.dispatchEvent(new Event("zupost:ready"));
+    });
+    expect(card.textContent).toContain(t("Connecting…"));
+    expect(spy.mock.calls.some(([data]) => data?.type === "ZUPOST_REQUEST_EXTENSION_STATE")).toBe(true);
+
+    await act(async () => {
+      emitExtensionState({ version: "0.4.5", workspaceMode: true, channels: [], runs: [] });
+    });
+    expect(card.textContent).toContain("v0.4.5");
+    expect(card.textContent).toContain(t("Connected"));
+    expect(card.textContent).toContain(t("Open Panel"));
+  } finally {
+    delete document.documentElement.dataset.zupostExtension;
+    delete document.documentElement.dataset.zupostWorkspace;
+    act(() => {
+      emitExtensionState({ channels: [], runs: [] });
+      mounted.root.unmount();
+    });
+    spy.mockRestore();
+    vi.useRealTimers();
   }
 });
 

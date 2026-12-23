@@ -332,7 +332,7 @@ export function ContentHome(p: HomeProps) {
     audio: t("Audio"),
     article: t("Article"),
   };
-  const pages = { content: t("Content"), calendar: t("Calendar"), replies: t("Replies"), history: t("Publishing History") };
+  const pages = { content: t("Content"), calendar: t("Calendar"), replies: t("Replies"), history: t("History") };
   const navIcons = { content: LayoutGrid, calendar: CalendarDays, replies: MessageCircle, history: History };
   const unreadRepliesCount = (p.replies ?? []).filter(replyWaiting).length;
   const history = p.notes.filter(
@@ -653,7 +653,7 @@ export function ContentHome(p: HomeProps) {
                   aria-current={key === section ? "page" : undefined}
                 >
                   <Icon size={18} />
-                  {pages[key]}
+                  <span>{pages[key]}</span>
                   {key === "replies" && unreadRepliesCount > 0 ? <small>{unreadRepliesCount}</small> : null}
                   {key === "history" && p.notes.length > 0 ? <small>{p.notes.length}</small> : null}
                 </button>
