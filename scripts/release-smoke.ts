@@ -19,8 +19,19 @@ interface Identity {
 
 class SmokeError extends Error {}
 
-const HEAD_FILES_WAIT_MS = 60_000;
+function readMsEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : fallback;
+}
+
+const HEAD_FILES_WAIT_MS = readMsEnv("POL_SMOKE_WAIT_MS", 60_000);
+const TRANSIENT_RETRY_WAIT_MS = readMsEnv("POL_SMOKE_TRANSIENT_MS", 18_000);
+const POLL_INTERVAL_MS = readMsEnv("POL_SMOKE_POLL_MS", 250);
+const MAX_TRANSIENT_BACKOFF_MS = 2_000;
 const TRANSIENT_GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+const TRANSIENT_PAGE_STATUSES: ReadonlySet<number> = new Set([404, 502, 503, 504]);
 
 function fail(what: string): never {
   throw new SmokeError(what);
@@ -30,26 +41,108 @@ function ok(what: string): void {
   console.log(`ok   ${what}`);
 }
 
-async function get(url: string, init?: RequestInit): Promise<Response> {
-  const until = Date.now() + 120_000;
+async function get(url: string, init?: RequestInit, waitMs = 120_000): Promise<Response> {
+  const until = Date.now() + waitMs;
   for (;;) {
     try {
-      return await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
+      const remaining = until - Date.now();
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(Math.min(10_000, Math.max(1_000, remaining))) });
     } catch (err) {
       if (Date.now() >= until) return fail(`${url}: ${err instanceof Error ? err.message : String(err)}`);
-      await new Promise((r) => setTimeout(r, 1000));
+      const wait = Math.min(1_000, Math.max(0, until - Date.now()));
+      if (wait <= 0) return fail(`${url}: ${err instanceof Error ? err.message : String(err)}`);
+      await new Promise((r) => setTimeout(r, wait));
     }
   }
 }
 
-async function getSettled(url: string, avoidTransient = true): Promise<Response> {
+export async function getSettled(
+  url: string,
+  avoidTransient = true,
+  waitMs = TRANSIENT_RETRY_WAIT_MS,
+  baseDelayMs = POLL_INTERVAL_MS,
+): Promise<Response> {
+  const until = Date.now() + waitMs;
   for (let attempt = 1; ; attempt++) {
-    const res = await get(url);
-    if (avoidTransient && TRANSIENT_GATEWAY_STATUSES.has(res.status) && attempt < 3) {
-      await new Promise((r) => setTimeout(r, 300 * attempt));
-      continue;
+    const remaining = until - Date.now();
+    const res = await get(url, undefined, Math.max(1_000, remaining));
+    if (!avoidTransient || !TRANSIENT_GATEWAY_STATUSES.has(res.status) || Date.now() >= until) return res;
+    const delay = Math.min(MAX_TRANSIENT_BACKOFF_MS, baseDelayMs * 2 ** (attempt - 1));
+    const wait = Math.min(delay, Math.max(0, until - Date.now()));
+    if (wait <= 0) return res;
+    await new Promise((r) => setTimeout(r, wait));
+  }
+}
+
+async function parseReadyPending(res: Response): Promise<string[] | undefined> {
+  const type = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (!type.includes("application/json")) return undefined;
+  try {
+    const parsed = (await res.json()) as { ready?: unknown; pending?: unknown };
+    if (Array.isArray(parsed.pending)) return parsed.pending.filter((x): x is string => typeof x === "string");
+  } catch {}
+  return undefined;
+}
+
+export async function waitReady(origin: string, waitMs = HEAD_FILES_WAIT_MS, baseDelayMs = POLL_INTERVAL_MS): Promise<void> {
+  const readyUrl = `${origin}/.well-known/pol-ready`;
+  const fallbackUrl = `${origin}/.well-known/zu-svc`;
+  const until = Date.now() + waitMs;
+  let fallback = false;
+  let lastReason = "no response";
+  for (let attempt = 1; ; attempt++) {
+    const url = fallback ? fallbackUrl : readyUrl;
+    let res: Response | undefined;
+    try {
+      const remaining = until - Date.now();
+      res = await fetch(url, { signal: AbortSignal.timeout(Math.min(10_000, Math.max(1_000, remaining))) });
+    } catch (err) {
+      lastReason = err instanceof Error ? err.message : String(err);
     }
-    return res;
+    if (res !== undefined) {
+      if (!fallback && res.status === 404) {
+        fallback = true;
+        lastReason = "pol-ready 404";
+        continue;
+      }
+      if (res.status === 200) {
+        if (!fallback) {
+          const type = (res.headers.get("content-type") ?? "").toLowerCase();
+          let readyFlag: unknown = true;
+          if (type.includes("application/json")) {
+            try {
+              const body = (await res.json()) as { ready?: unknown; pending?: unknown };
+              readyFlag = body.ready;
+              if (readyFlag === false) {
+                const pending = Array.isArray(body.pending) ? body.pending.filter((x): x is string => typeof x === "string") : [];
+                lastReason = pending.length > 0 ? `ready=false (pending: ${pending.join(", ")})` : "ready=false";
+              }
+            } catch {
+              readyFlag = true;
+            }
+          }
+          if (readyFlag !== false) {
+            ok("pol-ready 200");
+            return;
+          }
+        } else {
+          ok("zu-svc 200 (pol-ready 404 fallback)");
+          return;
+        }
+      } else if (TRANSIENT_GATEWAY_STATUSES.has(res.status) || (fallback && res.status === 404)) {
+        const pending = res.status === 503 ? await parseReadyPending(res) : undefined;
+        lastReason = pending && pending.length > 0 ? `${res.status} (pending: ${pending.join(", ")})` : String(res.status);
+      } else {
+        fail(`${url}: ${res.status}, expected 200`);
+      }
+    }
+    if (Date.now() >= until) {
+      fail(`${url}: not ready within ${waitMs / 1000}s (last: ${lastReason})`);
+    }
+    const delay = Math.min(1_000, baseDelayMs * 2 ** (attempt - 1));
+    const wait = Math.min(delay, Math.max(0, until - Date.now()));
+    if (wait <= 0) fail(`${url}: not ready within ${waitMs / 1000}s (last: ${lastReason})`);
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 
@@ -63,12 +156,15 @@ async function expectStatus(url: string, status: number): Promise<Response> {
   return assertStatus(url, res, status);
 }
 
-async function pollStatusWithin(url: string, status: number, waitMs: number): Promise<Response> {
+async function pollStatusWithin(url: string, status: number, waitMs: number, pollMs = POLL_INTERVAL_MS): Promise<Response> {
   const until = Date.now() + waitMs;
   for (;;) {
-    const res = await get(url);
+    const remaining = until - Date.now();
+    const res = await get(url, undefined, Math.max(1_000, remaining));
     if (res.status === status || Date.now() >= until) return res;
-    await new Promise((r) => setTimeout(r, 250));
+    const wait = Math.min(pollMs, Math.max(0, until - Date.now()));
+    if (wait <= 0) return res;
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 
@@ -76,34 +172,42 @@ function isStaticShellFallback(html: string): boolean {
   return html.includes("<title>Polis</title>") && !html.includes('property="og:type"');
 }
 
-async function pollPageSettled(url: string, waitMs: number): Promise<{ readonly res: Response; readonly html: string }> {
+export async function pollPageSettled(
+  url: string,
+  waitMs = HEAD_FILES_WAIT_MS,
+  pollMs = POLL_INTERVAL_MS,
+): Promise<{ readonly res: Response; readonly html: string }> {
   const until = Date.now() + waitMs;
   for (;;) {
-    const res = await getSettled(url);
-    if (res.status !== 200) return { res, html: "" };
-    const html = await res.text();
-    if (!isStaticShellFallback(html) || Date.now() >= until) return { res, html };
-    await new Promise((r) => setTimeout(r, 250));
+    const remaining = until - Date.now();
+    const res = await get(url, undefined, Math.max(1_000, remaining));
+    if (res.status === 200) {
+      const html = await res.text();
+      if (!isStaticShellFallback(html) || Date.now() >= until) return { res, html };
+    } else if (!TRANSIENT_PAGE_STATUSES.has(res.status) || Date.now() >= until) {
+      return { res, html: "" };
+    }
+    const wait = Math.min(pollMs, Math.max(0, until - Date.now()));
+    if (wait <= 0) return { res, html: "" };
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 
-async function pollMissingPage(url: string, waitMs: number): Promise<Response> {
+async function pollMissingPage(url: string, waitMs: number, pollMs = POLL_INTERVAL_MS): Promise<Response> {
   const until = Date.now() + waitMs;
-  let gatewayErrors = 0;
   for (;;) {
-    const res = await get(url);
+    const remaining = until - Date.now();
+    const res = await get(url, undefined, Math.max(1_000, remaining));
     if (res.status === 404) return res;
     if (res.status === 200) {
       const body = await res.text();
       if (!isStaticShellFallback(body) || Date.now() >= until) return res;
-      await new Promise((r) => setTimeout(r, 250));
-      continue;
+    } else if (!TRANSIENT_GATEWAY_STATUSES.has(res.status) || Date.now() >= until) {
+      return res;
     }
-    if (TRANSIENT_GATEWAY_STATUSES.has(res.status) && ++gatewayErrors < 3 && Date.now() < until) {
-      await new Promise((r) => setTimeout(r, 250));
-      continue;
-    }
-    return res;
+    const wait = Math.min(pollMs, Math.max(0, until - Date.now()));
+    if (wait <= 0) return res;
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 
@@ -167,7 +271,8 @@ async function checkPage(origin: string, headers: boolean): Promise<void> {
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
-async function checkHead(origin: string): Promise<void> {
+async function checkHead(origin: string, waitReadiness = true): Promise<void> {
+  if (waitReadiness) await waitReady(origin);
   const robotsPromise = pollStatusWithin(`${origin}/robots.txt`, 200, HEAD_FILES_WAIT_MS);
   const sitemapPromise = pollStatusWithin(`${origin}/sitemap.xml`, 200, HEAD_FILES_WAIT_MS);
   const [cardRes, homePage, otherPage, missingRes, logo, publicSw] = await Promise.all([
@@ -175,7 +280,7 @@ async function checkHead(origin: string): Promise<void> {
     pollPageSettled(`${origin}/`, HEAD_FILES_WAIT_MS),
     pollPageSettled(`${origin}/settings`, HEAD_FILES_WAIT_MS),
     pollMissingPage(`${origin}/@smoke-check`, HEAD_FILES_WAIT_MS),
-    get(`${origin}/.well-known/pol-head/logo`),
+    getSettled(`${origin}/.well-known/pol-head/logo`),
     origin.startsWith("https://") ? getSettled(`${origin}/sw.js`) : Promise.resolve(undefined),
   ]);
   const { res: homeRes, html: home } = homePage;
@@ -183,6 +288,9 @@ async function checkHead(origin: string): Promise<void> {
   assertStatus(`${origin}/.well-known/pol-city`, cardRes, 200);
   assertStatus(`${origin}/`, homeRes, 200);
   assertStatus(`${origin}/settings`, otherRes, 200);
+  if (logo.status !== 200 && logo.status !== 404) {
+    fail(`${origin}/.well-known/pol-head/logo: ${logo.status}, expected 200 or 404`);
+  }
   const [card, picture] = await Promise.all([
     cardRes.json() as Promise<{ name?: unknown; tagline?: unknown; listed?: unknown }>,
     logo.status === 200 ? logo.arrayBuffer().then((buf) => new Uint8Array(buf)) : Promise.resolve(undefined),
@@ -241,7 +349,7 @@ async function checkHead(origin: string): Promise<void> {
 
 async function checkVersion(origin: string, expected: string, headers: boolean): Promise<void> {
   const url = `${origin}/version.json`;
-  const res = await get(url);
+  const res = await getSettled(url);
   const read = readback(res.status, await res.text(), expected);
   if ("problem" in read) fail(`${url}: ${read.problem}`);
   if (headers && !cacheControl(res).includes("no-cache")) fail(`/version.json: Cache-Control is "${cacheControl(res)}", expected no-cache`);
@@ -335,22 +443,36 @@ async function appointments(origin: string, city: string, who: string): Promise<
   }).length;
 }
 
+export interface UpgradeReport {
+  readonly records?: unknown;
+  readonly refused?: unknown;
+  readonly archived?: { readonly signed?: unknown; readonly same?: unknown; readonly failed?: unknown };
+  readonly files?: { readonly stored?: unknown; readonly held?: unknown; readonly failed?: unknown; readonly missing?: unknown };
+  readonly as?: { readonly signed?: unknown; readonly same?: unknown; readonly failed?: unknown };
+}
+
+export function verifyUpgradeReport(url: string, report: UpgradeReport): void {
+  if (!Array.isArray(report.refused) || report.archived?.failed !== 0 || report.files?.failed !== 0 || report.as?.failed !== 0) {
+    fail(`${url}: the import failed: ${JSON.stringify(report)}`);
+  }
+}
+
 async function checkUpgrade(origin: string): Promise<void> {
   const url = `${origin}/.well-known/pol-upgrade/report`;
-  let report: { records?: unknown; refused?: unknown; archived?: { signed?: unknown; same?: unknown; failed?: unknown } } = {};
+  let report: UpgradeReport = {};
   await waitFor(
     "the import of V0.2's data (the upgrade row) reports",
     async () => {
       const res = await get(url);
       if (res.status !== 200) return false;
-      report = (await res.json()) as typeof report;
+      report = (await res.json()) as UpgradeReport;
       return true;
     },
     600_000,
   );
-  if (!Array.isArray(report.refused) || report.archived?.failed !== 0) fail(`${url}: the import failed: ${JSON.stringify(report)}`);
+  verifyUpgradeReport(url, report);
   ok(
-    `the import of V0.2's data ran: ${String(report.records)} records, ${String(report.archived.signed)} signed now, ${String(report.archived.same)} already`,
+    `the import of V0.2's data ran: ${String(report.records)} records, ${String(report.archived?.signed)} signed now, ${String(report.archived?.same)} already, ${String(report.files?.stored ?? 0)} files stored, ${String(report.as?.signed ?? 0)} readings signed`,
   );
 }
 
@@ -364,6 +486,7 @@ async function check(
   commit?: string,
   head = false,
 ): Promise<void> {
+  await waitReady(origin);
   const verifyCity = async (): Promise<string> => {
     const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as { did?: unknown; name?: unknown };
     if (typeof card.did !== "string") fail("pol-city names no city");
@@ -387,12 +510,12 @@ async function check(
     ok("the listed coordinator is appointed once");
   };
   if (write !== undefined) {
-    if (head) await checkHead(origin);
+    if (head) await checkHead(origin, false);
     await checkWrite(origin, directory, cityDid, write);
     await verifyAppointed();
     return;
   }
-  await Promise.all([head ? checkHead(origin) : Promise.resolve(), verifyAppointed()]);
+  await Promise.all([head ? checkHead(origin, false) : Promise.resolve(), verifyAppointed()]);
 }
 
 async function main(): Promise<void> {

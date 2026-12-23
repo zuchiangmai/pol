@@ -1057,3 +1057,84 @@ test("creator feed routes parse ?scope=articles from X-Original-URI, emit distin
   expect(artHtml).toContain('<link rel="alternate" type="application/atom+xml" href="https://city.test/@lin/feed.xml?scope=articles">');
   expect(artHtml).toContain('<link rel="alternate" type="application/feed+json" href="https://city.test/@lin/feed.json?scope=articles">');
 });
+
+test("city-head holds /.well-known/pol-ready at 503 while warming icons and initial head preview, then serves warmed head at 200", async () => {
+  await start({ page: BUILT });
+  await card({ name: "ZuChiangMai", tagline: "Open hub", logo: square("#00796b") });
+
+  await host?.loader.update("head", { disabled: true });
+  await host?.loader.await();
+
+  let releasePreview!: () => void;
+  const previewGate = new Promise<void>((resolve) => {
+    releasePreview = resolve;
+  });
+  let previewStarted!: () => void;
+  const previewReached = new Promise<void>((resolve) => {
+    previewStarted = resolve;
+  });
+  let previewCalls = 0;
+  host?.ctx.on(
+    "head/preview",
+    async (reqPath) => {
+      if (reqPath !== "/") return undefined;
+      previewCalls += 1;
+      previewStarted();
+      await previewGate;
+      return undefined;
+    },
+    true,
+  );
+
+  try {
+    await host?.loader.update("head", { disabled: false });
+    await host?.loader.await();
+    await previewReached;
+
+    const warmingRes = await fetch(`${origin}/.well-known/pol-ready`);
+    expect(warmingRes.status).toBe(503);
+    expect(await warmingRes.json()).toEqual({ ready: false, pending: ["head"] });
+    expect((await fetch(`${origin}/.well-known/zu-svc`)).status).toBe(200);
+    expect(previewCalls).toBe(1);
+
+    releasePreview();
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const res = await fetch(`${origin}/.well-known/pol-ready`);
+      if (res.status === 200) {
+        expect(await res.json()).toEqual({ ready: true });
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    expect((await fetch(`${origin}/.well-known/pol-ready`)).status).toBe(200);
+
+    const html = await text(page("/"));
+    expect(html).toContain("<title>ZuChiangMai — Open hub</title>");
+    expect(html).toContain("/.well-known/pol-head/og.png?v=");
+    expect((await asset("og.png")).status).toBe(200);
+    expect((await asset("favicon.ico")).status).toBe(200);
+  } finally {
+    releasePreview();
+  }
+});
+
+test("renderIcons encodes PNG, ICO, and OG assets asynchronously without stalling timer ticks", async () => {
+  const { renderIcons } = await import("../src/icons.ts");
+  const logo = square("#123456");
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks += 1;
+  }, 1);
+  try {
+    const assets = await renderIcons(logo, "image/png");
+    expect(assets.has("favicon.ico")).toBe(true);
+    expect(assets.has("icon-180.png")).toBe(true);
+    expect(assets.has("icon-192.png")).toBe(true);
+    expect(assets.has("icon-512.png")).toBe(true);
+    expect(assets.has("og.png")).toBe(true);
+    expect(ticks).toBeGreaterThan(0);
+  } finally {
+    clearInterval(timer);
+  }
+});
