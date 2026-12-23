@@ -80,6 +80,40 @@ export function manual(commit: string, kept: readonly string[], history: History
   return kept.find((name) => name === commit) ?? kept.find((name) => commit.startsWith(name) && history.resolve(name) === commit) ?? null;
 }
 
+export type ArtifactDisposition =
+  | { readonly outcome: "failed-before"; readonly trigger: VerifiedRun }
+  | {
+      readonly outcome: "skipped";
+      readonly trigger: VerifiedRun;
+      readonly picked: VerifiedRun;
+      readonly liveCommit: string | null;
+    }
+  | {
+      readonly outcome: "deployed";
+      readonly trigger: VerifiedRun;
+      readonly picked: VerifiedRun;
+      readonly switchedState: Result["state"] | null;
+      readonly installedOnDisk: boolean;
+    };
+
+export function runsToDiscard(disposition: ArtifactDisposition): VerifiedRun[] {
+  if (disposition.outcome === "failed-before") {
+    return [disposition.trigger];
+  }
+  const discarded: VerifiedRun[] = [];
+  if (disposition.outcome === "skipped") {
+    if (disposition.liveCommit !== disposition.picked.commit) {
+      discarded.push(disposition.picked);
+    }
+  } else if (disposition.switchedState !== "live" && (disposition.switchedState !== null || disposition.installedOnDisk)) {
+    discarded.push(disposition.picked);
+  }
+  if (disposition.picked.id !== disposition.trigger.id) {
+    discarded.push(disposition.trigger);
+  }
+  return discarded;
+}
+
 const RELEASES = "/srv/pol-releases";
 const LIVE = "/srv/pol";
 const RESULT = join(RELEASES, ".last-deploy.json");
@@ -269,7 +303,9 @@ async function main(): Promise<number> {
     if (selected === null) {
       selectedCommit = null;
       note = `Skipped: ${trigger.commit} previously failed and rolled back (dispatch manually to retry)`;
-      await discard(() => artifactFor(trigger));
+      for (const runToDrop of runsToDiscard({ outcome: "failed-before", trigger })) {
+        await discard(() => artifactFor(runToDrop));
+      }
       status = 0;
     } else {
       picked = selected;
@@ -279,26 +315,37 @@ async function main(): Promise<number> {
       if (decision === "skip") {
         note = `Skipped: ${before} already contains ${picked.commit}`;
         if (before && !checked(before, result)) warnings.push("The live release has no successful check on record");
-        await discard(() => artifactFor(picked));
+        const liveCommit = before === null ? null : history.resolve(before);
+        for (const runToDrop of runsToDiscard({ outcome: "skipped", trigger, picked, liveCommit })) {
+          await discard(() => artifactFor(runToDrop));
+        }
         status = 0;
       } else {
         const release = manual(picked.commit, kept(), history);
         if (run("bash", [INSTALL, "allowed"]) !== 0) throw new Error("The install sudo policy needs updating");
         rmSync(RESULT, { force: true });
+        let fetchedArtifact: Artifact | undefined;
         if (release !== null) {
           status = run("bash", [INSTALL, "switch", release]);
-          await discard(() => artifactFor(picked));
         } else {
           const artifact = await artifactFor(picked);
           if (!artifact) throw new Error("No build artifact. If a laptop deploy removed a retained release, dispatch again to build it.");
+          fetchedArtifact = artifact;
           status = await install(picked.commit, artifact);
-          if (existsSync(join(RELEASES, picked.commit))) await discard(async () => artifact);
         }
         switched = read<Result>(RESULT);
         if (!switched && status === 0) status = 1;
         note = switched ? said(switched) : "Stopped before recording a switch";
+        for (const runToDrop of runsToDiscard({
+          outcome: "deployed",
+          trigger,
+          picked,
+          switchedState: switched?.state ?? null,
+          installedOnDisk: release !== null || existsSync(join(RELEASES, picked.commit)),
+        })) {
+          await discard(runToDrop.id === picked.id && fetchedArtifact ? async () => fetchedArtifact : () => artifactFor(runToDrop));
+        }
       }
-      if (picked.id !== trigger.id) await discard(() => artifactFor(trigger));
     }
   } catch (error) {
     note = error instanceof Error ? error.message : String(error);

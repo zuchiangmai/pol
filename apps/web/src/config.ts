@@ -2,6 +2,7 @@ export const DEV_DIRECTORY = "http://127.0.0.1:4101";
 export const DEV_CITY_INDEX = "http://127.0.0.1:4103/cities";
 export const DEV_CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 export const DIRECTORY_KEPT = "pol.directory";
+export const DIRECTORY_RELOAD_KEY = "pol.dir-reload";
 
 export interface RuntimePolConfig {
   readonly did?: string;
@@ -20,6 +21,7 @@ export interface ConfigSource {
   readonly runtime?: RuntimePolConfig | undefined;
   readonly env?: ConfigEnv | undefined;
   readonly storage?: Pick<Storage, "getItem"> | undefined;
+  readonly session?: Pick<Storage, "getItem"> | undefined;
   readonly hostname?: string | undefined;
 }
 
@@ -95,12 +97,48 @@ export function readCachedDirectory(storage: Pick<Storage, "getItem"> | undefine
   return undefined;
 }
 
-export function rememberDirectory(storage: Pick<Storage, "setItem"> | undefined, directory: string | undefined): void {
+export function readSessionDirectory(session: Pick<Storage, "getItem"> | undefined): string | undefined {
+  if (!session) return undefined;
+  try {
+    return validDirectoryUrl(session.getItem(DIRECTORY_RELOAD_KEY));
+  } catch {
+    return undefined;
+  }
+}
+
+export function rememberDirectory(storage: Pick<Storage, "setItem"> | undefined, directory: string | undefined): boolean {
   const valid = validDirectoryUrl(directory);
-  if (!storage || !valid) return;
+  if (!storage || !valid) return false;
   try {
     storage.setItem(DIRECTORY_KEPT, valid);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface DirectoryReloadOptions {
+  readonly askedDirectory: unknown;
+  readonly activeDirectory: string | undefined;
+  readonly hasExplicitEnvDirectory: boolean;
+  readonly storage?: Pick<Storage, "setItem"> | undefined;
+  readonly session?: Pick<Storage, "getItem" | "setItem"> | undefined;
+}
+
+export function shouldReloadForDirectory(options: DirectoryReloadOptions): boolean {
+  const askedDir = validDirectoryUrl(options.askedDirectory);
+  if (!askedDir) return false;
+  rememberDirectory(options.storage, askedDir);
+  const activeDir = validDirectoryUrl(options.activeDirectory);
+  if (!activeDir || askedDir === activeDir || options.hasExplicitEnvDirectory) return false;
+  if (!options.session) return false;
+  try {
+    if (options.session.getItem(DIRECTORY_RELOAD_KEY) === askedDir) return false;
+    options.session.setItem(DIRECTORY_RELOAD_KEY, askedDir);
+    return options.session.getItem(DIRECTORY_RELOAD_KEY) === askedDir;
+  } catch {
+    return false;
+  }
 }
 
 export function cityIndexFor(directory: string, explicitCityIndex?: string, useDevDefault = false): string {
@@ -118,11 +156,12 @@ export function resolveConfig(source: ConfigSource): ResolvedConfig {
   const envDid = nonEmpty(source.env?.VITE_CITY);
   const envDir = validDirectoryUrl(source.env?.VITE_DIRECTORY);
   const envIndex = validDirectoryUrl(source.env?.VITE_CITY_INDEX);
+  const sessionDir = readSessionDirectory(source.session);
   const cachedDir = dev ? undefined : readCachedDirectory(source.storage);
 
   const city = runtimeDid ?? envDid ?? (dev ? DEV_CITY : undefined);
   const explicitCityIndex = runtimeIndex ?? envIndex;
-  const knownDirectory = runtimeDir ?? envDir ?? cachedDir;
+  const knownDirectory = runtimeDir ?? envDir ?? sessionDir ?? cachedDir;
   const usedLocalDefault = knownDirectory === undefined && dev;
   const directory = knownDirectory ?? (usedLocalDefault ? DEV_DIRECTORY : undefined);
   const cityIndex = directory !== undefined ? cityIndexFor(directory, explicitCityIndex, usedLocalDefault) : explicitCityIndex;
@@ -180,6 +219,14 @@ const initialStorage = ((): Pick<Storage, "getItem"> | undefined => {
   }
 })();
 
+const initialSession = ((): Pick<Storage, "getItem"> | undefined => {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+})();
+
 const resolved = resolveConfig({
   runtime: readRuntimeConfig(),
   env: {
@@ -189,6 +236,7 @@ const resolved = resolveConfig({
     DEV: import.meta.env.DEV,
   },
   storage: initialStorage,
+  session: initialSession,
   hostname: typeof location === "undefined" ? undefined : location.hostname,
 });
 

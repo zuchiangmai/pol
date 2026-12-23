@@ -10,12 +10,15 @@ import {
   DEV_CITY_INDEX,
   DEV_DIRECTORY,
   DIRECTORY_KEPT,
+  DIRECTORY_RELOAD_KEY,
   isLocalHostname,
   readCachedDirectory,
   readRuntimeConfig,
+  readSessionDirectory,
   rememberDirectory,
   resolveConfig,
   resolveDirectory,
+  shouldReloadForDirectory,
   validDirectoryUrl,
 } from "../src/config.ts";
 
@@ -24,6 +27,7 @@ const SW_SOURCE = readFileSync(join(import.meta.dirname, "../public/sw.js"), "ut
 afterEach(() => {
   document.head.innerHTML = "";
   localStorage.clear();
+  sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -226,4 +230,233 @@ test("sw.js isSharedShell accepts index.html with injected #pol-config without a
   expect(context.releaseOf(html)).toBe("0123456789abcdef");
   expect(await context.isSharedShell(res, "0123456789abcdef")).toBe(true);
   expect(await context.isSharedShell(res, "fedcba9876543210")).toBe(false);
+});
+
+test("dev mode dynamic pol dev port reloads at most once via sessionStorage and never loops", () => {
+  localStorage.setItem(DIRECTORY_KEPT, "https://stale-from-yesterday.example");
+
+  const first = resolveConfig({
+    runtime: {},
+    env: { DEV: true },
+    storage: localStorage,
+    session: sessionStorage,
+    hostname: "127.0.0.1",
+  });
+  expect(first).toMatchObject({
+    directory: DEV_DIRECTORY,
+    cityIndex: DEV_CITY_INDEX,
+    usedLocalDefault: true,
+    hasExplicitEnvDirectory: false,
+  });
+
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "http://127.0.0.1:15101/",
+      activeDirectory: first.directory,
+      hasExplicitEnvDirectory: first.hasExplicitEnvDirectory,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(true);
+  expect(sessionStorage.getItem(DIRECTORY_RELOAD_KEY)).toBe("http://127.0.0.1:15101");
+  expect(readSessionDirectory(sessionStorage)).toBe("http://127.0.0.1:15101");
+
+  const second = resolveConfig({
+    runtime: {},
+    env: { DEV: true },
+    storage: localStorage,
+    session: sessionStorage,
+    hostname: "127.0.0.1",
+  });
+  expect(second).toMatchObject({
+    directory: "http://127.0.0.1:15101",
+    cityIndex: "http://127.0.0.1:15101/cities",
+    usedLocalDefault: false,
+    hasExplicitEnvDirectory: false,
+  });
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "http://127.0.0.1:15101",
+      activeDirectory: second.directory,
+      hasExplicitEnvDirectory: second.hasExplicitEnvDirectory,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(false);
+
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "http://127.0.0.1:15201",
+      activeDirectory: second.directory,
+      hasExplicitEnvDirectory: second.hasExplicitEnvDirectory,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(true);
+  const third = resolveConfig({
+    runtime: {},
+    env: { DEV: true },
+    storage: localStorage,
+    session: sessionStorage,
+    hostname: "127.0.0.1",
+  });
+  expect(third.directory).toBe("http://127.0.0.1:15201");
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "http://127.0.0.1:15201",
+      activeDirectory: third.directory,
+      hasExplicitEnvDirectory: third.hasExplicitEnvDirectory,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(false);
+
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://devplc.zuzalu.ink",
+      activeDirectory: DEV_DIRECTORY,
+      hasExplicitEnvDirectory: false,
+      storage: localStorage,
+      session: undefined,
+    }),
+  ).toBe(false);
+});
+
+test("production stale #pol-config and read-only storage guard reload-once per target directory", () => {
+  const staleRuntime = { did: "did:zu:city1", directory: "https://old-plc.example" };
+  const load1 = resolveConfig({
+    runtime: staleRuntime,
+    env: { DEV: false },
+    storage: localStorage,
+    session: sessionStorage,
+    hostname: "zuchiangmai.com",
+  });
+  expect(load1.directory).toBe("https://old-plc.example");
+
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://new-plc.example",
+      activeDirectory: load1.directory,
+      hasExplicitEnvDirectory: load1.hasExplicitEnvDirectory,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(true);
+  expect(localStorage.getItem(DIRECTORY_KEPT)).toBe("https://new-plc.example");
+
+  const load2 = resolveConfig({
+    runtime: staleRuntime,
+    env: { DEV: false },
+    storage: localStorage,
+    session: sessionStorage,
+    hostname: "zuchiangmai.com",
+  });
+  expect(load2.directory).toBe("https://old-plc.example");
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://new-plc.example",
+      activeDirectory: load2.directory,
+      hasExplicitEnvDirectory: load2.hasExplicitEnvDirectory,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(false);
+
+  sessionStorage.clear();
+  const readOnlyLocal: Pick<Storage, "getItem" | "setItem"> = {
+    getItem: (key) => (key === DIRECTORY_KEPT ? "https://old-plc.example" : null),
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+  };
+  expect(rememberDirectory(readOnlyLocal, "https://new-plc.example")).toBe(false);
+
+  const staticLoad1 = resolveConfig({
+    runtime: {},
+    env: { DEV: false },
+    storage: readOnlyLocal,
+    session: sessionStorage,
+    hostname: "zuchiangmai.com",
+  });
+  expect(staticLoad1.directory).toBe("https://old-plc.example");
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://new-plc.example",
+      activeDirectory: staticLoad1.directory,
+      hasExplicitEnvDirectory: false,
+      storage: readOnlyLocal,
+      session: sessionStorage,
+    }),
+  ).toBe(true);
+
+  const staticLoad2 = resolveConfig({
+    runtime: {},
+    env: { DEV: false },
+    storage: readOnlyLocal,
+    session: sessionStorage,
+    hostname: "zuchiangmai.com",
+  });
+  expect(staticLoad2.directory).toBe("https://new-plc.example");
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://new-plc.example",
+      activeDirectory: staticLoad2.directory,
+      hasExplicitEnvDirectory: false,
+      storage: readOnlyLocal,
+      session: sessionStorage,
+    }),
+  ).toBe(false);
+
+  const brokenSession: Pick<Storage, "getItem" | "setItem"> = {
+    getItem: () => null,
+    setItem: () => {
+      throw new Error("SecurityError");
+    },
+  };
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://new-plc.example",
+      activeDirectory: "https://old-plc.example",
+      hasExplicitEnvDirectory: false,
+      storage: readOnlyLocal,
+      session: brokenSession,
+    }),
+  ).toBe(false);
+
+  const droppingSession: Pick<Storage, "getItem" | "setItem"> = {
+    getItem: () => null,
+    setItem: () => {},
+  };
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://new-plc.example",
+      activeDirectory: "https://old-plc.example",
+      hasExplicitEnvDirectory: false,
+      storage: readOnlyLocal,
+      session: droppingSession,
+    }),
+  ).toBe(false);
+
+  sessionStorage.clear();
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://new-plc.example",
+      activeDirectory: "https://old-plc.example",
+      hasExplicitEnvDirectory: true,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(false);
+  expect(sessionStorage.getItem(DIRECTORY_RELOAD_KEY)).toBeNull();
+
+  expect(
+    shouldReloadForDirectory({
+      askedDirectory: "https://cold-plc.example",
+      activeDirectory: undefined,
+      hasExplicitEnvDirectory: false,
+      storage: localStorage,
+      session: sessionStorage,
+    }),
+  ).toBe(false);
+  expect(localStorage.getItem(DIRECTORY_KEPT)).toBe("https://cold-plc.example");
 });

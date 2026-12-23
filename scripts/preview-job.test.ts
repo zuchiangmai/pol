@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { excludedFailedCommits, forward, type History, latestVerified, manual } from "./preview-job.ts";
+import { excludedFailedCommits, forward, type History, latestVerified, manual, runsToDiscard } from "./preview-job.ts";
 
 const base = "a".repeat(40);
 const older = "b".repeat(40);
@@ -71,4 +71,99 @@ test("manual dispatch reuses an old retained release or requests a build, and re
   expect(manual(base, [newer], history)).toBeNull();
   expect(() => manual(branch, [branch], history)).toThrow(/main/);
   expect(() => manual("HEAD", [], history)).toThrow(/full SHA/);
+});
+
+test("artifact cleanup preserves live preview releases for production promotion and discards skipped, failed, and superseded runs", () => {
+  const triggerOld = { id: 10, commit: older };
+  const pickedNew = { id: 11, commit: newer };
+
+  expect(
+    runsToDiscard({
+      outcome: "deployed",
+      trigger: pickedNew,
+      picked: pickedNew,
+      switchedState: "live",
+      installedOnDisk: true,
+    }),
+  ).toEqual([]);
+
+  expect(
+    runsToDiscard({
+      outcome: "deployed",
+      trigger: triggerOld,
+      picked: pickedNew,
+      switchedState: "live",
+      installedOnDisk: true,
+    }),
+  ).toEqual([triggerOld]);
+
+  for (const state of ["rolled-back", "rolled-back-unhealthy", "no-way-back", "unchanged"] as const) {
+    expect(
+      runsToDiscard({
+        outcome: "deployed",
+        trigger: pickedNew,
+        picked: pickedNew,
+        switchedState: state,
+        installedOnDisk: true,
+      }),
+    ).toEqual([pickedNew]);
+    expect(
+      runsToDiscard({
+        outcome: "deployed",
+        trigger: triggerOld,
+        picked: pickedNew,
+        switchedState: state,
+        installedOnDisk: true,
+      }),
+    ).toEqual([pickedNew, triggerOld]);
+  }
+
+  expect(
+    runsToDiscard({
+      outcome: "deployed",
+      trigger: pickedNew,
+      picked: pickedNew,
+      switchedState: null,
+      installedOnDisk: true,
+    }),
+  ).toEqual([pickedNew]);
+
+  expect(
+    runsToDiscard({
+      outcome: "deployed",
+      trigger: triggerOld,
+      picked: pickedNew,
+      switchedState: null,
+      installedOnDisk: false,
+    }),
+  ).toEqual([triggerOld]);
+
+  expect(runsToDiscard({ outcome: "failed-before", trigger: pickedNew })).toEqual([pickedNew]);
+
+  expect(
+    runsToDiscard({
+      outcome: "skipped",
+      trigger: triggerOld,
+      picked: triggerOld,
+      liveCommit: newer,
+    }),
+  ).toEqual([triggerOld]);
+
+  expect(
+    runsToDiscard({
+      outcome: "skipped",
+      trigger: triggerOld,
+      picked: pickedNew,
+      liveCommit: newer,
+    }),
+  ).toEqual([triggerOld]);
+
+  expect(
+    runsToDiscard({
+      outcome: "skipped",
+      trigger: pickedNew,
+      picked: pickedNew,
+      liveCommit: newer,
+    }),
+  ).toEqual([]);
 });
