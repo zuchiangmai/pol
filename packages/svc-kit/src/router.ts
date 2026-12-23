@@ -50,7 +50,9 @@ import { type ModelUsage, meterChat, projectedInput, useHighDetail } from "./mod
 import {
   adaptJsonProxyResponseToSse,
   fetchWithSplitTimeouts,
+  MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
   modelStreamIdleTimeoutMs,
+  modelStreamIdleWatchdog,
   modelStreamTimeoutMs,
   type PiStreamTrace,
   piStreamFault,
@@ -1271,6 +1273,9 @@ function checkStream(target: Target, report: StreamUsage, msg: AssistantMessage,
   const failed = msg.stopReason === "error" || msg.stopReason === "aborted";
   const needsDone = target.api === "openai-completions" && !msg.rawStopReason && (target.req.turnRoutes || target.req.liveDraft);
   if (!failed && !needsDone) return;
+  if (msg.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE) {
+    throw new ProviderError(target.label, 0, MODEL_STREAM_IDLE_TIMEOUT_MESSAGE);
+  }
   const { transportError } = trace;
   if (transportError instanceof ProviderError) throw transportError;
   if (transportError) throw new ProviderError(target.label, 0, transportError instanceof Error ? transportError.message : "");
@@ -1408,19 +1413,20 @@ async function attemptPi(
   const trace: PiStreamTrace = { api };
   if (attemptState) attemptState.trace = trace;
   const stop = new AbortController();
-  const signal = req.signal ? AbortSignal.any([req.signal, stop.signal]) : stop.signal;
   const idleTimeoutMs = req.idleTimeoutMs ?? target.idleTimeoutMs;
+  const watchdog = modelStreamIdleWatchdog(stop.signal, idleTimeoutMs ?? modelStreamIdleTimeoutMs());
+  const signal = req.signal ? AbortSignal.any([req.signal, watchdog.signal]) : watchdog.signal;
   const opts = {
     apiKey: target.key || "unused",
     maxRetries: 0,
-    signal: stop.signal,
+    signal: watchdog.signal,
     timeoutMs: PI_STREAM_WALL_TIMEOUT_MS,
     onPayload(payload: unknown) {
-      body = payloadFor(target, payload, compatibility);
+      body = { ...payloadFor(target, payload, compatibility), stream: true };
       if (attemptState) {
         attemptState.reasoning = "thinking" in body || "reasoning" in body || "reasoning_effort" in body || "output_config" in body;
       }
-      return { ...body, stream: true };
+      return body;
     },
     onProviderStreamEvent(raw: unknown) {
       const frame = asObject(raw);
@@ -1468,14 +1474,16 @@ async function attemptPi(
             report = usage;
             const input = data ? adaptJsonProxyResponseToSse(res, data, api) : res;
             if (!input) throw new ProviderError(label, 502, "the answer has no message");
+            watchdog.ping();
             accept(input);
-            const answer = await consumePiStream(target, stream, usage, trace);
+            const answer = await consumePiStream(target, watchdog.wrap(stream), usage, trace);
             if (!sawFrame) throw new ProviderError(label, 502, "the stream had no frames");
             return answer;
           },
         });
         void attempt.catch((error) => {
           stop.abort();
+          watchdog.dispose();
           reject(error);
         });
       }),
@@ -1516,6 +1524,8 @@ async function attemptPi(
     req.signal?.throwIfAborted();
     if (req.liveDraft && trace.visible && !(error instanceof SvcFailure)) throw new SvcFailure("busy", "The reply was interrupted.");
     throw error;
+  } finally {
+    watchdog.dispose();
   }
 }
 

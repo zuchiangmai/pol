@@ -44,7 +44,7 @@ test("image generation has its own time limit independent of chat and sandbox ca
   expect(readLive(defaults.imageTimeoutMs)).toBe(120_000);
   const custom = Config({ imageTimeoutMs: 180_000 });
   expect(readLive(custom.imageTimeoutMs)).toBe(180_000);
-  expect(readLive(custom.timeoutMs)).toBe(60_000);
+  expect(readLive(custom.timeoutMs)).toBe(120_000);
 });
 
 async function putRecord(

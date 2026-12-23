@@ -49,7 +49,7 @@ import type { Who } from "@pol/svc-kit";
 import { SEAT_STEP_TYPES } from "@pol/zu";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { decodeStoredTranscriptSegs, parseTextTranscriptToFile } from "./deck-audio.ts";
-import { checkRecapSpeech, draftOmissions } from "./recap-quality.ts";
+import { usableRecapSpeech } from "./recap-quality.ts";
 import { buildTranscriptPromptLines, slideSample } from "./recap-transcript.ts";
 import { RecapWait, WaitReason } from "./recap-wait.ts";
 import { hasStoredBlob, readStoredBlob } from "./record-scope.ts";
@@ -99,7 +99,7 @@ interface RecapInput {
   readonly published: boolean;
   readonly title: string;
   readonly material: string;
-  readonly attachments: readonly { name: string; mime: string; text?: string; cid?: string }[];
+  readonly attachments: readonly { name: string; mime: string; text?: string; cid?: string; skipModel?: boolean }[];
   readonly version: string;
   readonly attempt: number;
 }
@@ -208,7 +208,7 @@ async function preparePictures(
   | {
       readonly pictures: RecapPicture[];
       readonly visuals: object[];
-      readonly attachments: { name: string; cid: string; mime: string }[];
+      readonly attachments: { name: string; cid: string; mime: string; skipModel: true }[];
       readonly slideCount: number;
       readonly presentationFile?: RecapPresentationFile;
       readonly deckPath?: string;
@@ -219,7 +219,7 @@ async function preparePictures(
   const pictures: RecapPicture[] = [];
   const slideCount = Math.max(deck.body.pages ?? 0, deck.body.files.length);
   const visuals: object[] = [];
-  const attachments: { name: string; cid: string; mime: string }[] = [];
+  const attachments: { name: string; cid: string; mime: string; skipModel: true }[] = [];
   let remaining = 200 * 1024 * 1024;
   const add = (pic: RecapPicture, info: object) => {
     if (pictures.length >= 240 || pictures.some((p) => p.cid === pic.cid && p.slide === pic.slide)) return;
@@ -227,7 +227,7 @@ async function preparePictures(
     const extension = rasterExtensions.get(pic.mime);
     if (extension && pic.size <= remaining && attachments.length < 64) {
       const name = `visual-${pictures.length}.${extension}`;
-      attachments.push({ name, cid: pic.cid, mime: pic.mime });
+      attachments.push({ name, cid: pic.cid, mime: pic.mime, skipModel: true });
       remaining -= pic.size;
       visuals.push({ asset: pictures.length, path: `/workspace/inputs/${name}`, ...info });
     } else visuals.push({ asset: pictures.length, ...info });
@@ -251,7 +251,7 @@ async function preparePictures(
     }
     const ext = format === "pdf" ? "pdf" : "pptx";
     const name = `deck.${ext}`;
-    attachments.push({ name, cid: first.cid, mime: first.type });
+    attachments.push({ name, cid: first.cid, mime: first.type, skipModel: true });
     const inferredPages = !deck.body.pages ? inferPresentationSlides(bytes, first)?.pages : undefined;
     return {
       pictures,
@@ -546,9 +546,8 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
       const durationMs = allParts.reduce((max, p) => Math.max(max, p.t0 + p.dur), 0);
       const tx = readStoredBlob(storage, take.body.text?.file);
       const speech = tx && readTranscript(tx)?.segs;
-      const transcript = speech?.some((line) => line.text.trim()) ? take.body.text?.file : undefined;
-      const gaps = durationMs ? checkRecapSpeech(speech ?? [], durationMs).gaps : [];
-      const parts = allParts.filter((p) => gaps.some((g) => p.t0 < g.endMs && p.t0 + p.dur > g.startMs));
+      const transcript = speech && usableRecapSpeech(speech, durationMs || undefined).length > 0 ? take.body.text?.file : undefined;
+      const parts = transcript ? [] : allParts;
       const first = parts[0];
       if (!transcript && !first) continue;
       const breaks = recordingBreaks(allParts);
@@ -774,11 +773,9 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
                 ? "check_article"
                 : url
                   ? "check_access"
-                  : recording.parts && transcript
-                    ? "repair"
-                    : recording.audio
-                      ? "transcribe"
-                      : "ready";
+                  : recording.audio
+                    ? "transcribe"
+                    : "ready";
       items.push({
         ...basics,
         ...(!needsConfirmation ? { session: id } : {}),
@@ -1013,8 +1010,8 @@ async function draftFrom(snapshot: SessionSnapshot, opts: RecapOptions, previous
       deckFailure = error;
     });
     if (!session) continue;
-    const { source, details, speech, transcriptLines, unverifiedGaps, media } = session;
-    const material = JSON.stringify({ ...details, unverifiedGaps, transcript: transcriptLines, ...speech }, null, 2);
+    const { source, details, speech, transcriptLines, media } = session;
+    const material = JSON.stringify({ ...details, transcript: transcriptLines, ...speech }, null, 2);
     return {
       source,
       published: candidate.article === "published",
@@ -1043,28 +1040,15 @@ async function prepareSession(
   const transcript = recording.transcript;
   const bytes = readStoredBlob(storage, transcript);
   const decodedSegs = decodeStoredTranscriptSegs(bytes);
-  const checked = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs);
-  const lines = checked?.usable;
-  const unverifiedGaps =
-    draft?.manual &&
-    draft.review &&
-    draft.articleOnly &&
-    !draft.cityEditorial &&
-    !draft.personalRule &&
-    take &&
-    recording.audio &&
-    bytes &&
-    decodedSegs &&
-    checked
-      ? draftOmissions(decodedSegs, checked, bytes)
-      : undefined;
-  const audio = unverifiedGaps && checked?.gaps.length === unverifiedGaps.length ? undefined : recording.audio;
-  if (!lines?.length && !recording.audio) return;
+  const lines = decodedSegs && usableRecapSpeech(decodedSegs, recording.durationMs);
+  const audio = lines?.length ? undefined : recording.audio;
+  if (!lines?.length && !audio) return;
   if (
     draft &&
+    audio &&
     (recording.parts
       ? recording.parts.some((part) => part.offset < 0 || !readStoredBlob(storage, part.cid))
-      : recording.audio && !readStoredBlob(storage, recording.audio.cid))
+      : !readStoredBlob(storage, audio.cid))
   )
     return;
   const media = await preparePictures({ storage }, candidate).catch((err: unknown) => {
@@ -1126,7 +1110,6 @@ async function prepareSession(
     pictures: media.visuals,
   };
   const speech = {
-    ...(audio && transcript ? { repair: true } : {}),
     audio: audio ? { cid: audio.cid, mime: audio.type } : undefined,
   };
   return {
@@ -1134,8 +1117,7 @@ async function prepareSession(
     media,
     details,
     speech,
-    unverifiedGaps,
-    transcriptLines: lines && !audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined,
+    transcriptLines: lines?.length ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined,
   };
 }
 

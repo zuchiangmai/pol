@@ -1,5 +1,5 @@
 import { asArray, asObject } from "@pol/svc-kit";
-import { AgentInterruption, describeStop, INTERRUPTION_MESSAGES } from "./interruption.ts";
+import { AgentInterruption, describeStop, INTERRUPTION_MESSAGES, isSafeInterruptionReason } from "./interruption.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
 const stalled = new AgentInterruption("no_progress").message;
@@ -18,7 +18,7 @@ const reasons = new Set([
 
 export function safeJobReason(job: AgentJobRow): string | undefined {
   const reason = job.state === "failed" ? job.error : job.state === "stopped" ? job.stopReason : undefined;
-  return reason && reasons.has(reason) ? describeStop(reason) : undefined;
+  return reason && (reasons.has(reason) || isSafeInterruptionReason(reason)) ? describeStop(reason) : undefined;
 }
 
 export function draftProgress(job: AgentJobRow, events: readonly AgentEventRow[]) {

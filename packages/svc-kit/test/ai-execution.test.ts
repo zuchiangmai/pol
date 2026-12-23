@@ -657,3 +657,40 @@ test("a denied preflight preserves the responsible budget or missing quote throu
   expect(execute).not.toHaveBeenCalled();
   expect(ai.history(payer).items).toEqual([]);
 });
+
+test("post-report transcription failures settle reported usage while rethrowing the original Error or 4xx status untouched", async () => {
+  const { ai, billing } = fixture();
+  const sttBilling = { ...billing, service: "stt", purpose: "transcribe" };
+  const timingError = new Error("The recording needs timestamped speech.");
+  const caughtNonProvider = await runTranscription({
+    billing: sttBilling,
+    target: { provider: "groq", model: "whisper-large-v3-turbo" },
+    microsPerSecond: 10,
+    maxSeconds: 10,
+    async execute(report) {
+      report({ duration: 3.2 });
+      throw timingError;
+    },
+    durationMs: () => undefined,
+  }).catch((err) => err);
+  expect(caughtNonProvider).toBe(timingError);
+  expect(caughtNonProvider).not.toBeInstanceOf(ProviderError);
+
+  const caught400 = await runTranscription({
+    billing: sttBilling,
+    target: { provider: "openai", model: "whisper-1" },
+    microsPerSecond: 10,
+    maxSeconds: 10,
+    async execute(report) {
+      report({ usage: { cost_usd: 0.00004 } });
+      throw new ProviderError("OpenAI", 400, "invalid audio container");
+    },
+    durationMs: () => undefined,
+  }).catch((err) => err);
+  expect(caught400).toBeInstanceOf(ProviderError);
+  expect(caught400).toMatchObject({ provider: "OpenAI", status: 400, said: "invalid audio container" });
+  expect(ai.history(payer).items).toMatchObject([
+    { state: "settled", failed: true, cost: 40 },
+    { state: "settled", failed: true, units: 10, cost: 100 },
+  ]);
+});

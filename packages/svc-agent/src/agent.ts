@@ -21,6 +21,7 @@ import {
   keyWards,
   type Meter,
   type MeterSpec,
+  MODEL_STREAM_TIMEOUT_MS,
   openAiCompleter,
   operatedCity,
   type Provider,
@@ -214,7 +215,7 @@ export const Config = fields<Config>({
   defaultStepTokens: field.volatile(field.integer(256, 64_000, 8_000)),
   maxChars: field.volatile(field.integer(2_000, 10_000_000, 160_000)),
   wallTimeMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
-  timeoutMs: field.volatile(field.integer(1_000, 600_000, 60_000)),
+  timeoutMs: field.volatile(field.integer(1_000, 600_000, MODEL_STREAM_TIMEOUT_MS)),
   imageTimeoutMs: field.volatile(field.integer(1_000, 1_800_000, 120_000)),
   probeMs: field.volatile(probeMsField()),
   sandboxEgress: field.volatile(field.optional(egressField())),
@@ -315,6 +316,7 @@ function parseInputAttachments(raw: unknown): readonly StartAttachmentInput[] | 
       ...(typeof obj.text === "string" ? { text: obj.text } : {}),
       ...(typeof obj.base64 === "string" ? { base64: obj.base64 } : {}),
       ...(typeof obj.cid === "string" ? { cid: obj.cid } : {}),
+      ...(typeof obj.skipModel === "boolean" ? { skipModel: obj.skipModel } : {}),
     });
   }
   return out.length > 0 ? out : undefined;

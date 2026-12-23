@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { asObject } from "@pol/svc-kit";
+import { resultPrompt } from "rakazo-context/helper-prompt";
 import { safeJobReason } from "./draft-evidence.ts";
 import { assignment, delegationStopped, peerReport } from "./peer-work.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
@@ -226,4 +227,18 @@ export async function delegatedUpdate(
     result: job.text?.slice(0, 32000),
     outputs: job.deliverables.slice(0, 12).map(({ id, kind, title, summary }) => ({ id, kind, title, summary })),
   };
+}
+
+export function formatDelegatedUpdate(report: NonNullable<Awaited<ReturnType<typeof delegatedUpdate>>>): string {
+  const rawState = "state" in report && typeof report.state === "string" ? report.state : undefined;
+  const failed = rawState === "failed" || rawState === "stopped";
+  const status = failed ? "failed" : "completed";
+  const rawReason = "reason" in report && typeof report.reason === "string" ? report.reason.trim() : "";
+  const fallbackReason =
+    rawState === "stopped"
+      ? "The delegated task stopped before finishing."
+      : "The AI service could not complete this request. Try again later.";
+  const summary = failed ? rawReason || fallbackReason : undefined;
+  const payload = summary ? `${summary}\n${JSON.stringify({ ...report, reason: summary })}` : JSON.stringify(report);
+  return `\n\n${resultPrompt(report.job, status, payload)}`;
 }

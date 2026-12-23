@@ -18,7 +18,7 @@ function protectedValues(secrets: Iterable<string>): string[] {
   return [...values];
 }
 
-function redactSecrets(value: string, secrets: readonly string[]): string {
+export function redactSecrets(value: string, secrets: readonly string[]): string {
   const needles = protectedValues(secrets);
   if (needles.length === 0 || !value) return value;
   const spans: Array<[number, number]> = [];
@@ -67,7 +67,7 @@ function redactJwtText(message: string): string {
   });
 }
 
-function sanitizeSensitiveText(message: string): string {
+export function sanitizeSensitiveText(message: string): string {
   return redactJwtText(
     message
       .replace(/sk-or-v1-[a-zA-Z0-9]+/g, "[redacted]")

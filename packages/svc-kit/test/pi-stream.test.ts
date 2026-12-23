@@ -407,3 +407,79 @@ test("failure of a draft consumer releases an idle upstream stream", async () =>
   ).rejects.toMatchObject({ word: "busy" });
   expect(ended).toBe(true);
 });
+
+test("event-level idle watchdog aborts comment-only keep-alive SSE streams emitting zero model events", async () => {
+  let openAiCancelled = false;
+  const makeKeepAliveOnlyResponse = (onCancel: () => void) => {
+    const encoder = new TextEncoder();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(": keep-alive\n\n"));
+        timer = setInterval(() => {
+          try {
+            controller.enqueue(encoder.encode(": keep-alive\n\n"));
+          } catch {
+            clearInterval(timer);
+          }
+        }, 10);
+        timer.unref?.();
+      },
+      cancel() {
+        clearInterval(timer);
+        onCancel();
+      },
+    });
+    return new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    });
+  };
+
+  await expect(
+    callOpenAiCompatible({
+      providerLabel: "DeepSeek",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com",
+      model: "deepseek-flash",
+      key: "sk-test",
+      timeoutMs: 500,
+      req: {
+        messages: [{ role: "user", content: "Stream only SSE comments" }],
+        idleTimeoutMs: 45,
+      },
+      fetcher: async () =>
+        makeKeepAliveOnlyResponse(() => {
+          openAiCancelled = true;
+        }),
+    }),
+  ).rejects.toMatchObject({
+    name: "ProviderError",
+    status: 0,
+    said: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
+  } satisfies Partial<ProviderError>);
+  expect(openAiCancelled).toBe(true);
+
+  let anthropicCancelled = false;
+  await expect(
+    callAnthropic({
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-sonnet-4-6",
+      key: "sk-ant",
+      timeoutMs: 500,
+      req: {
+        messages: [{ role: "user", content: "Stream only SSE comments" }],
+        idleTimeoutMs: 45,
+      },
+      fetcher: async () =>
+        makeKeepAliveOnlyResponse(() => {
+          anthropicCancelled = true;
+        }),
+    }),
+  ).rejects.toMatchObject({
+    name: "ProviderError",
+    status: 0,
+    said: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
+  } satisfies Partial<ProviderError>);
+  expect(anthropicCancelled).toBe(true);
+});

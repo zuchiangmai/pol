@@ -34,8 +34,8 @@ export function editorialInstructions(audio: boolean, language?: string) {
     pressEntry,
     emphasis,
     audio
-      ? "Read the prepared /workspace/inputs/recording.txt through the final line. Reuse it without retranscribing the session. Skip unverifiedGaps in session.json. Never infer or quote missing words."
-      : "Read the supplied transcript through the closing discussion. Skip unverifiedGaps in session.json. Never infer or quote missing words or repeat the entire transcription.",
+      ? "For untranscribed audio in session.json, call pol_transcribe_audio once with audio.cid and read /workspace/inputs/recording.txt through the final line. Never infer or quote missing words."
+      : "Read the supplied transcript through the closing discussion. Never infer or quote missing words or repeat the entire transcription.",
     "Use only this event. Keep confirmed speaker credits in body.speakers and editorial contributions in contributor metadata. Set body.lead once and body.subtitle only if useful (up to 160 characters). Keep timeLabel for exact quotes. Keep production notes and gaps in the private summary.",
     eventPictures,
     "Localize blocks[].alt. Use mediaPath, slide and caption for rendered slides, or asset without a caption for room photos. Include only referenced slide files.",

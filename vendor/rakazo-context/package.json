@@ -6,6 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./reply": "./src/reply.ts"
+    "./reply": "./src/reply.ts",
+    "./attachments": "./src/attachments.ts",
+    "./errors": "./src/errors.ts",
+    "./helper-prompt": "./src/helper-prompt.ts"
   }
 }
