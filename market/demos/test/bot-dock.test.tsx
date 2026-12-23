@@ -664,3 +664,163 @@ test("private @ preserves the selected name inline, sends to this Bot only and d
   await vi.waitFor(() => expect(field()?.value).toBe(""));
   expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
 });
+
+test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugins and Skills view with 6-item cap and Private Skills", async () => {
+  await applyLanguages(["en"]);
+  const catalogApps = [
+    { app: "events", title: "Events", summary: "Events", commands: {} },
+    { app: "spaces", title: "Spaces", summary: "Rooms", commands: {} },
+    { app: "post", title: "Post", summary: "Posts", commands: {} },
+    { app: "archive", title: "Archive", summary: "Archive", commands: {} },
+    { app: "bulletin", title: "Bulletin", summary: "Notices", commands: {} },
+    { app: "garden", title: "Garden", summary: "Garden", commands: {} },
+    { app: "who", title: "Directory", summary: "Directory", commands: {} },
+    { app: "services", title: "Services", summary: "Services", commands: {} },
+  ];
+  const device = start(demos, {
+    me: "did:zu:writer",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    commandBus: {
+      async listApps() {
+        return catalogApps;
+      },
+      async describeApp(appName: string) {
+        return catalogApps.find((item) => item.app === appName);
+      },
+      async invoke() {
+        return { ok: true, data: {} };
+      },
+    },
+    services: {
+      agent: async (call) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "im-list") return { channels: [] };
+        if (call === "skill-list") {
+          return {
+            skills: [
+              {
+                slug: "onboarding-bot",
+                name: "onboarding-bot",
+                summary: "Use on the first conversation after signup.",
+                steps: ["Greet resident"],
+                revision: "v1",
+                learned: true,
+                canRestore: false,
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.configure.run({ disabledPlugins: ["garden"] });
+  const savedSkill = await model.commands.saveSkill.run({
+    bot: "pol",
+    name: "getting-started",
+    steps: "Configure repositories and workflow preferences\nVerify setup",
+    checks: "Confirm access",
+    exception: "Ask owner",
+    example: "",
+  });
+  expect(savedSkill.ok).toBe(true);
+  await device.settle();
+
+  const root = new Context();
+  onTestFinished(async () => {
+    await applyLanguages(["en"]);
+    await root.fiber.dispose();
+    device.dispose();
+  });
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
+  const frame = await framed(root);
+  await root.use(client);
+  await root.use(guarded({ apply: (ctx: Context) => void ctx.provide("model.demos", model) }, "demos"));
+  await vi.waitFor(() => expect(hasMainEntry(root, "demos")).toBe(true));
+  frame.open("demos");
+  const { box } = frame;
+
+  const dockTrigger = await vi.waitFor(() => {
+    const btn = box.querySelector<HTMLButtonElement>('.dm-dock-foot [aria-label="Connect Apps"]');
+    if (!btn) throw new Error("Missing dock Connect Apps trigger");
+    return btn;
+  });
+  expect(dockTrigger.textContent?.trim()).toBe("");
+  expect(dockTrigger.querySelector("span")).toBeNull();
+  expect(dockTrigger.querySelector("svg")).not.toBeNull();
+
+  dockTrigger.click();
+  const sheet = await vi.waitFor(() => {
+    const el = box.querySelector<HTMLElement>('.dm-connectors-sheet[role="dialog"][aria-label="Connect Apps"]');
+    if (!el) throw new Error("Missing ConnectorsSheet");
+    return el;
+  });
+
+  expect(sheet.querySelector(".dm-switch")).toBeNull();
+  expect(sheet.querySelector('input:not([type="search"]), textarea, select')).toBeNull();
+
+  const manageBtn = sheet.querySelector<HTMLButtonElement>("[data-connectors-manage]");
+  expect(manageBtn).not.toBeNull();
+  expect(manageBtn?.textContent).toContain("7 connected");
+  expect(manageBtn?.querySelectorAll(".dm-connected-stack-item")).toHaveLength(4);
+
+  const catIds = [...sheet.querySelectorAll<HTMLButtonElement>("[data-connector-cat]")].map((b) => b.getAttribute("data-connector-cat"));
+  expect(catIds).toEqual(["all", "communication", "events", "publishing", "community", "skills"]);
+
+  const spacesPill = sheet.querySelector<HTMLButtonElement>('[data-plugin-app="spaces"] .dm-connect-pill[role="switch"]');
+  const gardenPill = sheet.querySelector<HTMLButtonElement>('[data-plugin-app="garden"] .dm-connect-pill[role="switch"]');
+  expect(spacesPill?.textContent).toBe("Connected");
+  expect(spacesPill?.getAttribute("aria-checked")).toBe("true");
+  expect(gardenPill?.textContent).toBe("Connect");
+  expect(gardenPill?.getAttribute("aria-checked")).toBe("false");
+
+  sheet.querySelector<HTMLButtonElement>('[data-connector-cat="events"]')?.click();
+  await vi.waitFor(() => {
+    expect(sheet.querySelector('[data-plugin-app="events"]')).not.toBeNull();
+    expect(sheet.querySelector('[data-plugin-app="garden"]')).toBeNull();
+  });
+  sheet.querySelector<HTMLButtonElement>('[data-connector-cat="all"]')?.click();
+  await vi.waitFor(() => expect(sheet.querySelector('[data-plugin-app="garden"]')).not.toBeNull());
+
+  manageBtn?.click();
+  await vi.waitFor(() => expect(sheet.querySelector(".dm-manage-plugins-title")?.textContent).toBe("Manage Plugins and Skills"));
+
+  const installedSection = () => sheet.querySelector<HTMLElement>("[data-connectors-installed]")!;
+  expect(installedSection().querySelectorAll(".dm-connector-card")).toHaveLength(6);
+
+  const showAllBtn = sheet.querySelector<HTMLButtonElement>("[data-connectors-show-all]");
+  expect(showAllBtn?.textContent).toBe("Show all 9 plugins");
+  showAllBtn?.click();
+  await vi.waitFor(() => expect(installedSection().querySelectorAll(".dm-connector-card")).toHaveLength(9));
+  expect(sheet.querySelector("[data-connectors-show-all]")).toBeNull();
+
+  const privateSkills = sheet.querySelector<HTMLElement>("[data-connectors-private-skills]");
+  expect(privateSkills?.textContent).toContain("Private Skills");
+  expect(privateSkills?.textContent).toContain("getting-started");
+  expect(privateSkills?.textContent).toContain("Created locally · Configure repositories and workflow preferences");
+  expect(privateSkills?.textContent).toContain("onboarding-bot");
+  expect(privateSkills?.textContent).toContain("Use on the first conversation after signup.");
+
+  await applyLanguages(["zh-Hans"]);
+  await vi.waitFor(() => expect(sheet.querySelector(".dm-manage-plugins-title")?.textContent).toBe("管理插件和技能"));
+  expect(installedSection().querySelector("h3")?.textContent).toBe("已安装");
+  expect(privateSkills?.querySelector("h3")?.textContent).toBe("私有技能");
+  expect(privateSkills?.textContent).toContain("本地创建 · Configure repositories and workflow preferences");
+
+  await applyLanguages(["en"]);
+  const backBtn = await vi.waitFor(() => {
+    const el = sheet.querySelector<HTMLButtonElement>("[data-connectors-back]");
+    if (!el) throw new Error("Missing back button");
+    return el;
+  });
+  expect(backBtn.textContent).toContain("Connect Apps");
+  backBtn.click();
+  await vi.waitFor(() => expect(sheet.querySelector("input.dm-connectors-search")).not.toBeNull());
+});

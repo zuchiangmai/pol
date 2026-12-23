@@ -172,6 +172,43 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   return app.charAt(0).toUpperCase() + app.slice(1);
 }
 
+const BANNED_CONNECTOR_JARGON = /\b(?:Auto-Ready|MCP|Capabilities\s*&\s*Services|Cloud\s*Computer)\b/gi;
+
+export function pluginDescriptionOf(
+  app: string,
+  summary: string | undefined,
+  shellSummary: string | undefined,
+  t: DemosTranslator,
+): string {
+  if (app === "archive") return t("Collect and organize shared materials");
+  if (app === "board") return t("Track tasks and city coordination");
+  if (app === "bulletin") return t("Read and post city notices");
+  if (app === "card") return t("Manage your resident profile card");
+  if (app === "clock") return t("Track shared schedules and timers");
+  if (app === "curate") return t("Curate collections and highlights");
+  if (app === "echo") return t("Transcribe recordings and talks");
+  if (app === "embassy") return t("Manage residents, invitations, and roles");
+  if (app === "events") return t("Create events, manage RSVPs, and check in");
+  if (app === "garden") return t("Edit and publish personal pages");
+  if (app === "health") return t("View health programs and records");
+  if (app === "health-desk") return t("Coordinate health desk appointments");
+  if (app === "live") return t("Run live Q&A and polls during sessions");
+  if (app === "local") return t("Discover nearby places and recommendations");
+  if (app === "notes") return t("Write and organize notes");
+  if (app === "plaza") return t("Browse community discussions and feeds");
+  if (app === "poap") return t("Issue and collect attendance badges");
+  if (app === "podcast") return t("Publish podcast shows and episodes");
+  if (app === "podcast-r2") return t("Host podcast audio and RSS feeds");
+  if (app === "post") return t("Draft, schedule, and publish posts");
+  if (app === "role") return t("Manage role groups and permissions");
+  if (app === "sola") return t("Sync Social Layer events and badges");
+  if (app === "spaces") return t("Check schedules and book rooms");
+  if (app === "who") return t("Look up residents and reserved visas");
+  if (app === "zutalk") return t("Live captions and multilingual transcripts");
+  const raw = (summary || shellSummary || "").replace(BANNED_CONNECTOR_JARGON, "").replace(/\s+/g, " ").trim();
+  return raw ? t(raw) : t("1 connector");
+}
+
 export function formatBotCount(count: number, t: DemosTranslator): string {
   return count === 1 ? t("{count} Bot", { count }) : t("{count} Bots", { count });
 }

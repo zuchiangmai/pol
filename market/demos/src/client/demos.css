@@ -2904,9 +2904,12 @@
   display: block;
 }
 
-.dm-connectors-sheet {
-  max-width: 480px;
-  border-radius: 22px;
+.dm-sheet.dm-connectors-sheet {
+  width: min(880px, calc(100vw - 32px));
+  max-width: 880px;
+  height: min(82dvh, 680px);
+  max-height: min(86dvh, 720px);
+  border-radius: 20px;
 }
 
 .dm-action-box .dm-badge,

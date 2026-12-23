@@ -163,16 +163,530 @@
 .dm-manage-view kbd { font: inherit; color: var(--ui-muted); font-size: 12px; }
 .dm-manage-view button:disabled { opacity: .55; cursor: not-allowed; }
 .dm-manage-view button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
-.dm-connectors-sheet .dm-drawer-glyph {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+.dm-connectors-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.dm-connectors-top {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dm-connectors-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 24px 12px;
+}
+.dm-connectors-head .dm-action-title {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
+  margin: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.dm-connectors-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.dm-connectors-manage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 10px 4px 8px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dm-connectors-manage-btn:hover {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-connectors-manage-btn > svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.dm-connected-stack {
+  display: inline-flex;
+  align-items: center;
+}
+.dm-connected-stack-item {
+  width: 22px;
+  height: 22px;
+  border-radius: 6.5px;
+  box-shadow: 0 0 0 2px var(--ui-raised);
+  background: color-mix(in srgb, var(--ui-ink) 6%, var(--ui-raised));
+  color: var(--ui-muted);
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.dm-connected-stack-item + .dm-connected-stack-item {
+  margin-inline-start: -5px;
+}
+.dm-connected-stack-item > .dm-app-mark {
+  --dm-mark-size: 22px;
+  border-radius: 6.5px;
+  box-shadow: none;
+}
+.dm-connected-stack-item > svg {
+  width: 12px;
+  height: 12px;
+}
+.dm-connectors-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: transparent;
+  color: var(--ui-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.dm-connectors-close:hover {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-connectors-close svg {
+  width: 18px;
+  height: 18px;
+}
+.dm-connectors-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  margin: 0 24px 12px;
+  padding: 0 14px;
+  border-radius: var(--ui-radius-full);
   border: 1px solid var(--ui-line);
+  background: color-mix(in srgb, var(--ui-ink) 2%, var(--ui-raised));
+}
+.dm-connectors-search-wrap:focus-within {
+  border-color: color-mix(in srgb, var(--ui-ink) 28%, var(--ui-line));
+  background: var(--ui-raised);
+}
+.dm-connectors-search-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-muted);
+  flex-shrink: 0;
+}
+.dm-connectors-search-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.dm-connectors-sheet .dm-connectors-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 14px;
+  padding: 0;
+}
+.dm-connectors-sheet .dm-connectors-search::placeholder {
+  color: var(--ui-muted);
+}
+.dm-connectors-cats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 24px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dm-connectors-cats::-webkit-scrollbar {
+  display: none;
+}
+.dm-connector-cat {
+  flex: none;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-ink) 6%, var(--ui-raised));
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dm-connector-cat:hover {
+  background: var(--ui-hover);
+}
+.dm-connector-cat[aria-pressed="true"] {
+  background: var(--ui-ink);
+  color: var(--ui-bg);
+  font-weight: 600;
+}
+.dm-connectors-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.dm-connectors-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.dm-connectors-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.dm-connectors-section-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ui-ink);
+  line-height: 1.35;
+}
+.dm-connectors-muted-head h3 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-muted);
+}
+.dm-connectors-skill-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.dm-connectors-skill-links button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dm-connectors-skill-links button:hover {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-connectors-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  min-width: 0;
+}
+.dm-connectors-span {
+  grid-column: 1 / -1;
+}
+.dm-connector-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 7px 6px;
+  border-radius: 12px;
+  min-width: 0;
+}
+.dm-connectors-sheet .dm-drawer-glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-line) 80%, transparent);
+  background: color-mix(in srgb, var(--ui-ink) 4%, var(--ui-raised));
+  color: var(--ui-ink);
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 .dm-connectors-sheet .dm-drawer-glyph:has(> .dm-app-mark) {
   border: 0;
+  background: transparent;
 }
-.dm-connectors-sheet :is(.dm-plugin-toggle,.dm-directory-web) .dm-drawer-glyph > svg { width: 15px; height: 15px; }
+.dm-connectors-sheet .dm-drawer-glyph > .dm-app-mark {
+  --dm-mark-size: 40px;
+  border-radius: 10px;
+}
+.dm-connectors-sheet .dm-drawer-glyph > svg {
+  width: 18px;
+  height: 18px;
+}
+.dm-connector-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dm-connectors-sheet .dm-connector-copy .dm-work-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ui-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm-connector-desc {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--ui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm-connector-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.dm-connect-pill,
+.dm-connect-subbtn {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: color-mix(in srgb, var(--ui-ink) 6.5%, var(--ui-raised));
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.dm-connect-subbtn {
+  background: transparent;
+  color: var(--ui-muted);
+  font-weight: 500;
+  padding-inline: 10px;
+}
+.dm-connect-pill:hover:not(:disabled),
+.dm-connect-subbtn:hover:not(:disabled) {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-connect-pill[data-connected] {
+  background: color-mix(in srgb, var(--ui-ink) 4.5%, var(--ui-raised));
+  color: var(--ui-muted);
+  font-weight: 500;
+}
+.dm-connect-pill[data-connected]:hover:not(:disabled) {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-installed-status {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dm-installed-status:hover:not(:disabled) {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-connectors-sheet button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.dm-connectors-manage-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-line) 72%, transparent);
+}
+.dm-connectors-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0 10px 0 4px;
+  margin-inline-start: -6px;
+  border: 0;
+  border-radius: var(--ui-radius-full);
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dm-connectors-back:hover {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-connectors-back svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(180deg);
+}
+.dm-manage-plugins-title {
+  margin: 14px 0 2px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--ui-ink);
+}
+.dm-show-all-plugins {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 4px 8px;
+  margin-inline-start: -8px;
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dm-show-all-plugins:hover {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+.dm-private-skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dm-private-skill-row {
+  width: 100%;
+  min-width: 0;
+  min-height: 54px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: start;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+.dm-private-skill-row:hover:not(:disabled) {
+  background: var(--ui-hover);
+}
+.dm-private-skill-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-ink) 5%, var(--ui-raised));
+  color: var(--ui-muted);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.dm-private-skill-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.dm-private-skills-empty {
+  margin: 0;
+  padding: 8px 4px;
+  font-size: 13.5px;
+  color: var(--ui-muted);
+}
+@media (max-width: 640px) {
+  .dm-sheet.dm-connectors-sheet {
+    width: calc(100vw - 16px);
+    height: min(88dvh, 720px);
+    max-height: 88dvh;
+    border-radius: 18px;
+  }
+  .dm-connectors-head {
+    gap: 8px;
+    padding: 16px 16px 10px;
+  }
+  .dm-connectors-manage-btn {
+    gap: 6px;
+    padding: 4px 8px 4px 6px;
+    font-size: 13px;
+  }
+  .dm-connectors-search-wrap {
+    margin: 0 16px 10px;
+  }
+  .dm-connectors-cats {
+    padding: 0 16px 12px;
+  }
+  .dm-connectors-scroll {
+    padding: 4px 16px 20px;
+  }
+  .dm-connectors-manage-bar {
+    padding: 12px 16px 10px;
+  }
+  .dm-connectors-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .dm-connect-pill,
+  .dm-connect-subbtn,
+  .dm-installed-status,
+  .dm-connector-cat {
+    min-height: 36px;
+  }
+  .dm-connectors-close {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (max-width: 420px) {
+  .dm-connected-stack-item:nth-child(n + 3) {
+    display: none;
+  }
+}
 .dm-manage-view .dm-manage-empty {
   color: var(--ui-muted);
   font-size: 14px;
@@ -219,37 +733,6 @@
   text-overflow: ellipsis;
 }
 .dm-manage-head button { flex: none; }
-.dm-connectors-sheet .dm-manage-head button {
-  border: 0;
-  background: transparent;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--ui-muted);
-  min-height: 34px;
-  padding-inline: 8px;
-  border-radius: var(--ui-radius-full);
-  cursor: pointer;
-}
-.dm-connectors-sheet .dm-manage-head button:hover { background: var(--ui-hover); }
-.dm-connectors-sheet .dm-manage-head button svg { width: 14px; height: 14px; }
-.dm-connectors-sheet .dm-drawer-routine-row {
-  min-height: 54px;
-  padding: 10px 16px;
-}
-.dm-connectors-sheet .dm-drawer-routine-row + .dm-drawer-routine-row {
-  border-top: 1px solid var(--ui-line);
-}
-.dm-connectors-sheet :is(.dm-directory-web,.dm-plugin-toggle) .dm-work-title {
-  font-size: 14px;
-  font-weight: 500;
-  flex: 1;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 
 .dm-creator-sheet .dm-creator-name,
 .dm-creator-sheet .dm-creator-avatar {
