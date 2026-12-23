@@ -5,6 +5,7 @@ import type { TakePart } from "@pol/app-kit/kinds";
 
 export type VenueReelSttState = "pending" | "running" | "done" | "failed" | "duplicate_backup";
 export type VenueWindowStatus = "transcribing" | "holding_break" | "settled" | "quality_hold" | "unlinked_draft" | "duplicate_backup";
+export type VenueTranslationKind = "caption" | "article";
 
 export interface StoredVenueReel {
   readonly reelRef: string;
@@ -229,6 +230,12 @@ export class VenueStore {
         PRIMARY KEY (task, step)
       );
 
+      CREATE TABLE IF NOT EXISTS venue_split_steps (
+        task TEXT NOT NULL,
+        step TEXT NOT NULL,
+        PRIMARY KEY (task, step)
+      );
+
       CREATE TABLE IF NOT EXISTS venue_utterances (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         reel_ref TEXT NOT NULL,
@@ -276,6 +283,16 @@ export class VenueStore {
         PRIMARY KEY (target_key, lang)
       );
 
+      CREATE TABLE IF NOT EXISTS venue_translations (
+        city TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        lang TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        translated TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (city, kind, lang, source_hash)
+      );
+
       CREATE TABLE IF NOT EXISTS venue_board (
         city TEXT PRIMARY KEY
       );
@@ -320,6 +337,14 @@ export class VenueStore {
 
   saveChatAnswer(task: string, step: string, answer: string): void {
     this.db.prepare("INSERT INTO venue_answers(task, step, answer) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(task, step, answer);
+  }
+
+  isStepSplit(task: string, step: string): boolean {
+    return this.db.prepare("SELECT 1 FROM venue_split_steps WHERE task = ? AND step = ?").get(task, step) !== undefined;
+  }
+
+  markStepSplit(task: string, step: string): void {
+    this.db.prepare("INSERT INTO venue_split_steps(task, step) VALUES (?, ?) ON CONFLICT DO NOTHING").run(task, step);
   }
 
   getReel(reelRef: string): StoredVenueReel | undefined {
@@ -673,6 +698,54 @@ export class VenueStore {
            updated_at_ms = excluded.updated_at_ms`,
       )
       .run(targetKey, lang, sourceHash, fileCid, updatedAtMs);
+  }
+
+  getTranslations(city: string, kind: VenueTranslationKind, lang: string, sourceHashes: readonly string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    if (sourceHashes.length === 0) return out;
+    const unique = [...new Set(sourceHashes)];
+    const rows = this.db
+      .prepare(
+        `SELECT source_hash, translated FROM venue_translations
+         WHERE city = ? AND kind = ? AND lang = ?
+           AND source_hash IN (SELECT value FROM json_each(?))`,
+      )
+      .all(city, kind, lang, JSON.stringify(unique));
+    for (const row of rows) {
+      if (typeof row.source_hash === "string" && typeof row.translated === "string" && row.translated.trim() !== "") {
+        out.set(row.source_hash, row.translated);
+      }
+    }
+    return out;
+  }
+
+  saveTranslations(
+    city: string,
+    kind: VenueTranslationKind,
+    lang: string,
+    entries: readonly { readonly sourceHash: string; readonly translated: string }[],
+    updatedAtMs: number,
+  ): void {
+    if (entries.length === 0) return;
+    this.db.exec("BEGIN");
+    try {
+      const stmt = this.db.prepare(
+        `INSERT INTO venue_translations (city, kind, lang, source_hash, translated, updated_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(city, kind, lang, source_hash) DO UPDATE SET
+           translated = excluded.translated,
+           updated_at_ms = excluded.updated_at_ms`,
+      );
+      for (const entry of entries) {
+        const clean = entry.translated.trim();
+        if (!entry.sourceHash || clean === "") continue;
+        stmt.run(city, kind, lang, entry.sourceHash, clean, updatedAtMs);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
   }
 
   captionsManaged(city: string) {
