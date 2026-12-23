@@ -246,7 +246,7 @@ function buildStorageGardenSites(
   v02: ReturnType<typeof v02FromHeld>,
   now: number,
 ): ReadonlyMap<string, GardenSiteRouteInfo> {
-  const office = (did: string, at: number) => heldAt(terms, did, "coordinator", at) || did === city;
+  const office = (did: string, at: number) => heldAt(terms, did, "coordinator", at) || (city !== "" && did === city);
   const seats = seatsOf(siteHeld, city, office);
   const revoked = revokedAtOf(siteHeld, city, office);
   const leftBefore = (did: string, at: number): boolean => {

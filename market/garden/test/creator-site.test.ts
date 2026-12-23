@@ -11,7 +11,7 @@ test("Garden commissions start with no other creator’s content, styling or ass
   const run = (op: string) => execFileSync(process.execPath, [tool, op, site], { cwd: root, stdio: "pipe" });
   try {
     run("init");
-    expect(readdirSync(site).sort()).toEqual(["home.html", "profile.json", "public"]);
+    expect(readdirSync(site).sort()).toEqual(["home.html", "page.html", "post.html", "profile.json", "public", "tag.html"]);
     expect(readdirSync(join(site, "public"))).toEqual([]);
     expect(readFileSync(join(site, "home.html"), "utf8")).toBe("");
     const profile = join(site, "profile.json");

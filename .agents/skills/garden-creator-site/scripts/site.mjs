@@ -55,14 +55,139 @@ if (!target || extra.length || !["init", "build"].includes(op)) {
 }
 const folder = resolve(target);
 
+const STARTER_POST_TEMPLATE = `<!doctype html>
+<html lang="{{post.lang}}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{post.title}} · {{profile.name}}</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.75 Georgia, serif; color: #1f1d1a; background: #faf8f4; }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 24px 80px; }
+    .back { display: inline-block; margin-bottom: 24px; color: inherit; text-decoration: none; font: 14px/1.4 system-ui, sans-serif; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px 12px; font: 13px/1.4 system-ui, sans-serif; opacity: 0.72; }
+    h1 { margin: 10px 0 12px; font-size: clamp(28px, 4.5vw, 40px); line-height: 1.2; }
+    .sub { margin: 0 0 18px; opacity: 0.8; }
+    .prose img { max-width: 100%; height: auto; }
+  </style>
+</head>
+<body class="{{post.postClass}}">
+  <main>
+    <a class="back" href="{{&site.homeHref}}">← {{profile.name}}</a>
+    <article>
+      <header>
+        <div class="meta">
+          <span>{{post.typeLabel}}</span>
+          {{#post.date}}<time datetime="{{post.publishedIso}}">{{post.date}}</time>{{/post.date}}
+          {{#post.publicTags}}<a href="{{&href}}">{{name}}</a>{{/post.publicTags}}
+        </div>
+        <h1>{{post.title}}</h1>
+        {{#post.hasSubtitle}}<p class="sub">{{post.subtitle}}</p>{{/post.hasSubtitle}}
+        {{#post.bylineText}}<p class="meta">{{post.bylineText}}</p>{{/post.bylineText}}
+      </header>
+      <div class="prose">{{{post.bodyHtml}}}</div>
+      {{#post.hasEvent}}<p class="meta"><a href="{{&post.eventHref}}">{{post.eventTitle}}</a></p>{{/post.hasEvent}}
+      {{#post.series}}
+      <nav aria-label="Series navigation">
+        <a href="{{&setHref}}">{{setTitle}}</a>
+        {{#hasPrev}} · <a href="{{&prevHref}}">← {{prevTitle}}</a>{{/hasPrev}}
+        {{#hasNext}} · <a href="{{&nextHref}}">{{nextTitle}} →</a>{{/hasNext}}
+      </nav>
+      {{/post.series}}
+    </article>
+  </main>
+</body>
+</html>
+`;
+
+const STARTER_PAGE_TEMPLATE = `<!doctype html>
+<html lang="{{page.lang}}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{page.title}} · {{profile.name}}</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.75 Georgia, serif; color: #1f1d1a; background: #faf8f4; }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 24px 80px; }
+    .back { display: inline-block; margin-bottom: 24px; color: inherit; text-decoration: none; font: 14px/1.4 system-ui, sans-serif; }
+    h1 { margin: 0 0 12px; font-size: clamp(28px, 4.5vw, 40px); line-height: 1.2; }
+    .sub { margin: 0 0 20px; opacity: 0.8; }
+    .prose img { max-width: 100%; height: auto; }
+  </style>
+</head>
+<body class="{{page.postClass}}">
+  <main>
+    <a class="back" href="{{&site.homeHref}}">← {{profile.name}}</a>
+    <article>
+      <header>
+        <h1>{{page.title}}</h1>
+        {{#page.hasSummary}}<p class="sub">{{page.summary}}</p>{{/page.hasSummary}}
+      </header>
+      <div class="prose">{{{page.bodyHtml}}}</div>
+    </article>
+  </main>
+</body>
+</html>
+`;
+
+const STARTER_TAG_TEMPLATE = `<!doctype html>
+<html lang="{{site.lang}}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{collection.title}} · {{profile.name}}</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.7 Georgia, serif; color: #1f1d1a; background: #faf8f4; }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 24px 80px; }
+    .back { display: inline-block; margin-bottom: 24px; color: inherit; text-decoration: none; font: 14px/1.4 system-ui, sans-serif; }
+    .meta { font: 13px/1.4 system-ui, sans-serif; opacity: 0.72; }
+    .list { display: grid; gap: 16px; margin-top: 24px; }
+    .item { display: block; color: inherit; text-decoration: none; padding: 16px; border: 1px solid rgba(31,29,26,0.14); border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="{{&site.homeHref}}">← {{profile.name}}</a>
+    <header>
+      <p class="meta">{{collection.kicker}} · {{collection.countLabel}}</p>
+      <h1>{{collection.title}}</h1>
+      {{#collection.hasDescription}}<p>{{collection.description}}</p>{{/collection.hasDescription}}
+    </header>
+    <div class="list">
+      {{#collection.posts}}
+      <a class="item {{postClass}}" href="{{&href}}">
+        <div class="meta">{{typeLabel}}{{#date}} · <time datetime="{{publishedIso}}">{{date}}</time>{{/date}}</div>
+        <h2>{{title}}</h2>
+        {{#summary}}<p>{{summary}}</p>{{/summary}}
+      </a>
+      {{/collection.posts}}
+    </div>
+    {{#pagination.hasNavigation}}
+    <nav aria-label="Pagination">
+      {{#pagination.prevHref}}<a href="{{&pagination.prevHref}}">← Newer</a>{{/pagination.prevHref}}
+      <span>Page {{pagination.page}} of {{pagination.totalPages}}</span>
+      {{#pagination.nextHref}}<a href="{{&pagination.nextHref}}">Older →</a>{{/pagination.nextHref}}
+    </nav>
+    {{/pagination.hasNavigation}}
+  </main>
+</body>
+</html>
+`;
+
 async function start() {
   await mkdir(folder, { recursive: true });
   if ((await readdir(folder)).length) throw Error("Use a new or empty directory. No existing site files were changed.");
   await mkdir(join(folder, "public"));
   await writeFile(join(folder, "home.html"), "", { flag: "wx" });
+  await writeFile(join(folder, "post.html"), STARTER_POST_TEMPLATE, { flag: "wx" });
+  await writeFile(join(folder, "page.html"), STARTER_PAGE_TEMPLATE, { flag: "wx" });
+  await writeFile(join(folder, "tag.html"), STARTER_TAG_TEMPLATE, { flag: "wx" });
   const profile = { name: "", tagline: "", zh: "", th: "" };
   await writeFile(join(folder, "profile.json"), `${JSON.stringify(profile, null, 2)}\n`, { flag: "wx" });
-  console.log("Edit profile.json, home.html and public/ in", folder);
+  console.log("Edit profile.json, home.html, post.html, page.html, tag.html and public/ in", folder);
 }
 
 async function publicAssets(src, dest, assets, path = "") {
@@ -117,12 +242,26 @@ async function build() {
     }
     draft.links = links;
   }
+  const optionalTemplates = new Map();
+  for (const name of ["post.html", "page.html", "tag.html"]) {
+    const templatePath = join(folder, name);
+    if (!existsSync(templatePath)) continue;
+    const content = await readFile(templatePath, "utf8");
+    if (!content.trim()) continue;
+    const tplCheck = validateStaticHtml(content);
+    if (tplCheck.issues.length) throw Error(`Resolve unsupported references in ${name}\n${tplCheck.issues.join("\n")}`);
+    optionalTemplates.set(name, tplCheck.cleanHtml);
+  }
   const { homeHtml } = bakeStaticSite(
-    { ...draft, profile: { ...draft.profile, kicker: profile.kicker || "" }, homeTemplate, articles: [] },
+    {
+      ...draft,
+      profile: { ...draft.profile, kicker: profile.kicker || "" },
+      homeTemplate,
+      ...(optionalTemplates.has("post.html") ? { postTemplate: optionalTemplates.get("post.html") } : {}),
+      articles: [],
+    },
     [],
   );
-  if (!/data-garden-portfolio\s*=\s*["'](?:events|articles)["']/i.test(homeHtml))
-    throw Error("Add a data-garden-portfolio collection to this home");
   const check = validateStaticHtml(homeTemplate);
   if (check.issues.length) throw Error(`Resolve unsupported references before building\n${check.issues.join("\n")}`);
   const out = join(folder, "dist");
@@ -149,6 +288,8 @@ async function build() {
   const cover = hasCover ? coverTag : "";
   const rendered = cover && !homeHtml.includes('property="og:image"') ? homeHtml.replace("</head>", `${cover}</head>`) : homeHtml;
   await writeFile(indexFile, rendered);
+  await writeFile(join(temp, "home.html"), check.cleanHtml);
+  for (const [name, content] of optionalTemplates) await writeFile(join(temp, name), content);
   const types = {
     jpg: "image/jpeg",
     jpeg: "image/jpeg",
@@ -177,8 +318,7 @@ async function build() {
     await rename(out, join(dir, "dist"));
   }
   await rename(temp, out);
-  const observer =
-    '<base href="./dist/"><script>window.addEventListener("garden:portfolio",({detail})=>parent.postMessage({type:"preview-language",locale:detail.locale},"*"))</script>';
+  const observer = '<base href="./dist/">';
   const frame = sample.replace(/<head\b[^>]*>/i, (tag) => tag + observer);
   const fixture = (await readFile(join(kit, "preview.html"), "utf8")).replace("__PREVIEW_DOCUMENT__", () =>
     JSON.stringify(frame).replaceAll("<", "\\u003c"),

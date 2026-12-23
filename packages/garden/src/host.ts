@@ -110,7 +110,9 @@ const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
 const V02_SHORT = /^[0-9a-f]{16}$/;
-const SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+const SANDBOX =
+  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-top-navigation-by-user-activation";
+const THEME_TEMPLATE = /^\/(?:templates\/)?(home|post|page|tag)\.html$/i;
 const MAX_INLINE_STATIC_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_PUBLIC_ARTICLE_BYTES = 524_288;
 const MAX_EDITION_CACHE_ITEMS = 2048;
@@ -285,7 +287,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const officeAt =
     (c: string) =>
     (did: string, at: number): boolean =>
-      heldAt(ctx.cities.terms(c), did, "coordinator", at);
+      heldAt(ctx.cities.terms(c), did, "coordinator", at) || (c !== "" && did === c);
   const coordinatorNow = (c: string, did: string): boolean => hasRole(ctx.cities.state(c), did, "coordinator");
   const mayEdit = (c: string, s: Seat, did: string): boolean =>
     did === s.by || (readLive(config.seatEditors) === "coordinators" && coordinatorNow(c, did));
@@ -1221,12 +1223,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     let postTemplate: string | undefined;
     let pageTemplate: string | undefined;
     let tagTemplate: string | undefined;
-    let legacyStaticHtml: string | undefined;
+    let plainStaticSite = false;
     const evergreenPages: GardenEvergreenPageInput[] = [];
 
     if (index?.kind === "static" && isMap(index.files)) {
       const filesObj = index.files;
-      const isFourFileTheme = isMap(filesObj["/home.html"]) && isMap(filesObj["/post.html"]);
+      const isFourFileTheme = isMap(filesObj["/home.html"]) || isMap(filesObj["/templates/home.html"]);
       for (const [rawPath, meta] of Object.entries(filesObj)) {
         if (!isMap(meta)) continue;
         const normPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
@@ -1237,15 +1239,16 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         const mime = typeof meta.mime === "string" && meta.mime.trim() !== "" ? meta.mime.trim() : "application/octet-stream";
         const declaredSize = typeof meta.size === "number" && Number.isFinite(meta.size) ? meta.size : 0;
 
-        if (isFourFileTheme && /^\/(?:home|post|page|tag)\.html$/i.test(normPath)) {
+        const templateRole = THEME_TEMPLATE.exec(normPath)?.[1]?.toLowerCase();
+        if (templateRole && isFourFileTheme) {
+          const preferred = normPath.toLowerCase().startsWith("/templates/");
           const bytes = await readBlobBytes(cid, MAX_INLINE_STATIC_FILE_BYTES);
           if (!bytes) continue;
           const text = new TextDecoder().decode(bytes);
-          const lower = normPath.toLowerCase();
-          if (lower === "/home.html") homeTemplate = text;
-          else if (lower === "/post.html") postTemplate = text;
-          else if (lower === "/page.html") pageTemplate = text;
-          else if (lower === "/tag.html") tagTemplate = text;
+          if (templateRole === "home" && (preferred || homeTemplate === undefined)) homeTemplate = text;
+          else if (templateRole === "post" && (preferred || postTemplate === undefined)) postTemplate = text;
+          else if (templateRole === "page" && (preferred || pageTemplate === undefined)) pageTemplate = text;
+          else if (templateRole === "tag" && (preferred || tagTemplate === undefined)) tagTemplate = text;
           continue;
         }
 
@@ -1274,11 +1277,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           continue;
         }
 
-        if (!isFourFileTheme && normPath === "/index.html") {
-          const bytes = await readBlobBytes(cid, MAX_INLINE_STATIC_FILE_BYTES);
-          if (bytes) legacyStaticHtml = new TextDecoder().decode(bytes);
-          continue;
-        }
+        if (normPath === "/index.html") plainStaticSite = true;
 
         if (declaredSize > MAX_INLINE_STATIC_FILE_BYTES) {
           largeStaticBlobs.set(normPath, { cid, mime });
@@ -1310,6 +1309,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const cardName = typeof card?.name === "string" ? card.name.trim() : "";
     const snapHead = typeof snap?.headline === "string" ? snap.headline.trim() : "";
     const cardBio = typeof card?.bio === "string" ? card.bio.trim() : "";
+    const cardDirection = typeof card?.direction === "string" ? card.direction.trim() : "";
     const snapSub = typeof snap?.subline === "string" ? snap.subline.trim() : "";
     const links = parseCardLinks(card?.links);
 
@@ -1601,7 +1601,6 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       ...(postTemplate ? { postTemplate } : {}),
       ...(pageTemplate ? { pageTemplate } : {}),
       ...(tagTemplate ? { tagTemplate } : {}),
-      ...(legacyStaticHtml ? { legacyStaticHtml } : {}),
       ...(staticFiles.size > 0 ? { staticFiles } : {}),
     };
 
@@ -1613,8 +1612,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       unclaimedSeat,
       noindex: unlistedCity,
       profile: {
-        name: cardName || snapHead || (legacyStaticHtml ? "" : `@${who}`),
+        name: cardName || snapHead || (plainStaticSite ? "" : `@${who}`),
         ...(cardBio || snapSub ? { bio: cardBio || snapSub } : {}),
+        ...(cardDirection ? { direction: cardDirection } : {}),
         ...(typeof snap?.kicker === "string" && snap.kicker.trim() ? { kicker: snap.kicker.trim() } : {}),
         ...(avatarUrl ? { avatarSrc: avatarUrl } : {}),
         ...(coverImage ? { cover: coverImage } : {}),
@@ -1827,11 +1827,14 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       };
     };
 
-    const baseHeaders = (extra: Record<string, string> = {}): Record<string, string> =>
-      commonMetaHeaders({
+    const baseHeaders = (extra: Record<string, string> = {}): Record<string, string> => {
+      const mime = extra["content-type"] ?? "";
+      return commonMetaHeaders({
         "content-security-policy": entry.unclaimedSeat ? `${SANDBOX} allow-top-navigation` : SANDBOX,
+        ...(mime !== "" && !mime.toLowerCase().startsWith("text/html") ? { "access-control-allow-origin": "*" } : {}),
         ...extra,
       });
+    };
 
     const isMdPath = want.endsWith(".md") && want !== "/index.md";
     const redirectLookupPath = want === "/" || want === "/index.html" ? `/@${who}` : `/@${who}${isMdPath ? want.slice(0, -3) : want}`;
