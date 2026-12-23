@@ -156,11 +156,11 @@ function hashFile(path: string): string {
   return hash.digest("hex");
 }
 
-function copyInto(fromRoot: string, toRoot: string, path: string): string {
+function copyFileInto(fromRoot: string, toRoot: string, path: string): string {
   const to = join(toRoot, path);
   mkdirSync(dirname(to), { recursive: true });
   copyFileSync(join(fromRoot, path), to);
-  return hashFile(to);
+  return to;
 }
 
 function writeManifest(file: string, hashes: ReadonlyMap<string, string>): void {
@@ -196,19 +196,21 @@ function seenOf(file: string): Seen | undefined {
   return stat?.isFile() ? { size: stat.size, mtimeMs: stat.mtimeMs } : undefined;
 }
 
-function copyStill(fromRoot: string, toRoot: string, path: string): { hash: string; seen: Seen } | undefined {
+function copyStill(fromRoot: string, toRoot: string, path: string): { hash: string; seen: Seen } | undefined;
+function copyStill(fromRoot: string, toRoot: string, path: string, withHash: false): { seen: Seen } | undefined;
+function copyStill(fromRoot: string, toRoot: string, path: string, withHash = true): { hash?: string; seen: Seen } | undefined {
   for (let attempt = 0; attempt < 5; attempt++) {
     const seen = seenOf(join(fromRoot, path));
     if (seen === undefined) return undefined;
     rmSync(join(toRoot, path), { force: true });
-    let hash: string;
+    let to: string;
     try {
-      hash = copyInto(fromRoot, toRoot, path);
+      to = copyFileInto(fromRoot, toRoot, path);
     } catch (err) {
       if (err instanceof Error && "code" in err && err.code === "ENOENT" && seenOf(join(fromRoot, path)) === undefined) return undefined;
       throw err;
     }
-    if (unchanged(seen, seenOf(join(fromRoot, path)))) return { hash, seen };
+    if (unchanged(seen, seenOf(join(fromRoot, path)))) return withHash ? { hash: hashFile(to), seen } : { seen };
   }
   throw new Error(`${path} kept changing while it was copied`);
 }
@@ -444,7 +446,7 @@ export function restore(snapshotDir: string, target: string): void {
   mkdirSync(target, { recursive: true });
   if (readdirSync(target).length > 0) throw new Error(`${target} is not empty; a restore goes into an empty directory only`);
   for (const path of manifest.keys()) {
-    copyInto(from, target, path);
+    copyFileInto(from, target, path);
     chmodSync(join(target, path), (statSync(join(from, path)).mode & 0o777) | 0o200);
   }
   checkAgainst(manifest, target);
@@ -482,7 +484,7 @@ export async function copyData(data: string, target: string): Promise<{ database
         if (err instanceof Error && "code" in err && err.code === "ENOENT") continue;
       }
     }
-    if (copyStill(data, target, path) !== undefined) done.copied++;
+    if (copyStill(data, target, path, false) !== undefined) done.copied++;
   }
   return done;
 }

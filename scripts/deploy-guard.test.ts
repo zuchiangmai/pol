@@ -101,7 +101,7 @@ test("deploy.sh and rollback.sh isolate every SSH, SCP, and rsync call from Cont
 
   const deployLines = activeLines(DEPLOY);
   const scpLines = deployLines.filter((line) => /\bscp\s/.test(line));
-  expect(scpLines.length).toBe(3);
+  expect(scpLines.length).toBe(2);
   for (const line of scpLines) {
     expect(line).toContain("-o ControlMaster=no -o ControlPath=none");
   }
@@ -114,11 +114,12 @@ test("deploy.sh and rollback.sh isolate every SSH, SCP, and rsync call from Cont
   }
   expect(rsyncLines[0]).toContain("--link-dest=/srv/pol");
   expect(rsyncLines[1]).toContain("--link-dest=/srv/pol/site");
-  expect(rsyncLines[1]).toContain("--exclude='*.gz'");
+  expect(rsyncLines[1]).toContain("--skip-compress=gz/png/webp/woff2/zip/tgz");
+  expect(rsyncLines[1]).not.toContain("--exclude='*.gz'");
 
   expect(deployLines).toContain('echo "== upload: $what"');
   const sendCalls = deployLines.filter((line) => /^\s*send\s+"/.test(line));
-  expect(sendCalls.length).toBe(5);
+  expect(sendCalls.length).toBe(4);
   for (const line of sendCalls) {
     expect(line).toMatch(/^\s*send\s+"[^"]+"\s+"[^"]+"/);
   }

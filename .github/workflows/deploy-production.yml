@@ -189,18 +189,6 @@ jobs:
           POL_VALUES: ${{ runner.temp }}/zuchiangmai.com.env
         run: deploy/zuchiangmai.com/deploy.sh --commit "$COMMIT" --skip-verify --auto-rollback
 
-      - name: Refresh production agent base VM
-        if: needs.plan.outputs.mode == 'deploy' || (needs.plan.outputs.mode == 'commit' && steps.kept.outputs.exists == 'false')
-        env:
-          HAS_EXE_TOKEN: ${{ secrets.EXE_TOKEN != '' }}
-          EXE_TOKEN: ${{ secrets.EXE_TOKEN }}
-        run: |
-          if [ "$HAS_EXE_TOKEN" = "true" ]; then
-            deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base
-          else
-            echo "Skipping pol-agent-base refresh: EXE_TOKEN secret is not configured in GitHub Environment 'production'."
-          fi
-
       - name: Record live production version and clean up secrets
         if: always()
         env:
@@ -221,3 +209,83 @@ jobs:
               echo "- Live \`https://zuchiangmai.com/version.json\`: _unavailable_"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  refresh-agent-vm:
+    needs: plan
+    if: needs.plan.outputs.mode == 'deploy'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    continue-on-error: true
+    concurrency:
+      group: agent-vm-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://zuchiangmai.com
+    permissions:
+      contents: read
+    steps:
+      - name: Check EXE_TOKEN secret in production environment
+        id: secret
+        env:
+          HAS_EXE_TOKEN: ${{ secrets.EXE_TOKEN != '' }}
+        run: |
+          echo "has_token=$HAS_EXE_TOKEN" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_EXE_TOKEN" != "true" ]; then
+            echo "Skipping pol-agent-base refresh: EXE_TOKEN secret is not configured in GitHub Environment 'production'."
+          fi
+
+      - name: Checkout verified target commit
+        if: steps.secret.outputs.has_token == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: steps.secret.outputs.has_token == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Cache node_modules
+        id: deps
+        if: steps.secret.outputs.has_token == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
+
+      - name: Install build dependencies
+        if: steps.secret.outputs.has_token == 'true' && steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Wait for target commit to go live on zuchiangmai.com
+        id: live
+        if: steps.secret.outputs.has_token == 'true'
+        env:
+          TARGET_COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          for _ in $(seq 1 300); do
+            live_commit=$(curl -fsS --max-time 5 -H 'Cache-Control: no-cache' https://zuchiangmai.com/version.json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).commit||"")}catch{}})' || true)
+            if [ "$live_commit" = "$TARGET_COMMIT" ]; then
+              echo "live=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Target commit $TARGET_COMMIT did not go live within 10m; skipping pol-agent-base refresh."
+          echo "live=false" >> "$GITHUB_OUTPUT"
+
+      - name: Refresh production agent base VM
+        if: steps.secret.outputs.has_token == 'true' && steps.live.outputs.live == 'true'
+        env:
+          EXE_TOKEN: ${{ secrets.EXE_TOKEN }}
+        run: deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base
