@@ -4,6 +4,24 @@ import { expect, test } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..");
 const CONFIGS = ["deploy/zuchiangmai.com/locations.inc", "deploy/polis.exe.xyz/nginx.conf", "deploy/polis2.exe.xyz/nginx.conf"] as const;
+const SERVER_CONFIGS = [
+  "deploy/zuchiangmai.com/nginx.conf",
+  "deploy/zuchiangmai.com/nginx-smoke.conf",
+  "deploy/zuchiangmai.com/handles.conf",
+  "deploy/polis.exe.xyz/nginx.conf",
+  "deploy/polis2.exe.xyz/nginx.conf",
+  "deploy/devplc.zuzalu.ink/nginx.conf",
+] as const;
+const BUILTIN_NGINX_VARS = new Set([
+  "args",
+  "host",
+  "is_args",
+  "proxy_add_x_forwarded_for",
+  "remote_addr",
+  "request_method",
+  "request_uri",
+  "uri",
+]);
 
 type LocationKind = "exact" | "preferential" | "regex" | "named" | "prefix";
 
@@ -12,6 +30,29 @@ interface LocationBlock {
   readonly pattern: string;
   readonly body: string;
 }
+
+interface NginxStatement {
+  readonly header: string;
+  readonly blockBody: string | undefined;
+}
+
+interface ServerRewrite {
+  readonly condition: string;
+  readonly status: number;
+  readonly target: string;
+}
+
+interface ServerBlock {
+  readonly serverNames: readonly string[];
+  readonly body: string;
+  readonly locations: readonly LocationBlock[];
+  readonly rewrites: readonly ServerRewrite[];
+  readonly declaredVars: ReadonlySet<string>;
+}
+
+type ServerEvaluation =
+  | { readonly type: "return"; readonly status: number; readonly locationHeader: string }
+  | { readonly type: "location"; readonly matchedLocation: LocationBlock | undefined };
 
 function stripLineComment(line: string): string {
   let quote: '"' | "'" | null = null;
@@ -71,42 +112,239 @@ function extractBracedBody(text: string, openBraceIndex: number): { readonly bod
   throw new Error(`Unclosed brace starting at ${openBraceIndex}`);
 }
 
-function parseLocations(rawText: string): LocationBlock[] {
-  const cleaned = rawText
+function unquoteNginxToken(raw: string): string {
+  return (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")) ? raw.slice(1, -1) : raw;
+}
+
+function stripComments(rawText: string): string {
+  return rawText
     .split("\n")
     .map((line) => stripLineComment(line))
     .join("\n");
-  const scope = cleaned.includes("server {") ? extractBracedBody(cleaned, cleaned.indexOf("{", cleaned.indexOf("server {"))).body : cleaned;
+}
 
+function scanStatements(scope: string): NginxStatement[] {
+  const statements: NginxStatement[] = [];
+  let tokenStart = 0;
+  let quote: '"' | "'" | null = null;
+  let i = 0;
+  while (i < scope.length) {
+    const ch = scope[i];
+    if (quote) {
+      if (ch === "\\" && i + 1 < scope.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === ";") {
+      const header = scope.slice(tokenStart, i).trim();
+      if (header.length > 0) {
+        statements.push({ header, blockBody: undefined });
+      }
+      i++;
+      tokenStart = i;
+      continue;
+    }
+    if (ch === "{") {
+      const header = scope.slice(tokenStart, i).trim();
+      const { body, endIndex } = extractBracedBody(scope, i);
+      statements.push({ header, blockBody: body });
+      i = endIndex;
+      tokenStart = i;
+      continue;
+    }
+    i++;
+  }
+  return statements;
+}
+
+function resolveIncludePath(target: string): string {
+  const match = /^\/srv\/pol(?:-next|-previous)?\/(.+)$/.exec(target);
+  if (!match?.[1]) {
+    throw new Error(`Unsupported nginx include target: ${target}`);
+  }
+  return match[1];
+}
+
+function expandIncludes(rawText: string, seen: ReadonlySet<string> = new Set()): string {
+  const cleaned = stripComments(rawText);
+  return cleaned.replace(/\binclude\s+("[^"]+"|'[^']+'|[^;\s]+)\s*;/g, (_full, rawTarget: string) => {
+    const relPath = resolveIncludePath(unquoteNginxToken(rawTarget));
+    if (seen.has(relPath)) {
+      throw new Error(`Cyclic nginx include: ${relPath}`);
+    }
+    const nextSeen = new Set(seen);
+    nextSeen.add(relPath);
+    return expandIncludes(readFileSync(join(ROOT, relPath), "utf8"), nextSeen);
+  });
+}
+
+function parseLocationsFromScope(scope: string): LocationBlock[] {
   const blocks: LocationBlock[] = [];
-  const headerRe = /\blocation\s+(?:(=|\^~|~)\s+)?("[^"]+"|'[^']+'|\S+)\s*\{/g;
-  let cursor = 0;
-  while (cursor < scope.length) {
-    headerRe.lastIndex = cursor;
-    const match = headerRe.exec(scope);
-    if (!match) break;
+  for (const stmt of scanStatements(scope)) {
+    if (stmt.blockBody === undefined) continue;
+    if (!/^location(?:\s|$)/.test(stmt.header)) continue;
+    const match = /^location\s+(?:(=|\^~|~\*?)\s+)?("[^"]+"|'[^']+'|\S+)$/.exec(stmt.header);
+    if (!match) {
+      throw new Error(`Malformed location header: ${stmt.header}`);
+    }
     const modifier = match[1] ?? "";
-    const rawPattern = match[2] ?? "";
-    const pattern =
-      (rawPattern.startsWith('"') && rawPattern.endsWith('"')) || (rawPattern.startsWith("'") && rawPattern.endsWith("'"))
-        ? rawPattern.slice(1, -1)
-        : rawPattern;
-    const braceIdx = match.index + match[0].length - 1;
-    const { body, endIndex } = extractBracedBody(scope, braceIdx);
+    const pattern = unquoteNginxToken(match[2] ?? "");
     const kind: LocationKind =
       modifier === "="
         ? "exact"
         : modifier === "^~"
           ? "preferential"
-          : modifier === "~"
+          : modifier.startsWith("~")
             ? "regex"
             : pattern.startsWith("@")
               ? "named"
               : "prefix";
-    blocks.push({ kind, pattern, body });
-    cursor = endIndex;
+    blocks.push({ kind, pattern, body: stmt.blockBody });
   }
   return blocks;
+}
+
+function parseLocations(rawText: string): LocationBlock[] {
+  const cleaned = stripComments(rawText);
+  const scope = cleaned.includes("server {") ? extractBracedBody(cleaned, cleaned.indexOf("{", cleaned.indexOf("server {"))).body : cleaned;
+  return parseLocationsFromScope(scope);
+}
+
+function parseServerBlocks(rawText: string): ServerBlock[] {
+  const expanded = expandIncludes(rawText);
+  const servers: ServerBlock[] = [];
+  for (const stmt of scanStatements(expanded)) {
+    if (stmt.header !== "server" || stmt.blockBody === undefined) continue;
+    const serverNames: string[] = [];
+    const rewrites: ServerRewrite[] = [];
+    const declaredVars = new Set<string>();
+    for (const capture of stmt.blockBody.matchAll(/\(\?<([a-zA-Z_][a-zA-Z0-9_]*)>/g)) {
+      if (capture[1]) declaredVars.add(capture[1]);
+    }
+    for (const setMatch of stmt.blockBody.matchAll(/\bset\s+\$([a-zA-Z_][a-zA-Z0-9_]*)\s+/g)) {
+      if (setMatch[1]) declaredVars.add(setMatch[1]);
+    }
+    for (const inner of scanStatements(stmt.blockBody)) {
+      if (inner.blockBody === undefined && /^server_name\s+/.test(inner.header)) {
+        const names = inner.header.slice("server_name".length).trim().split(/\s+/).filter(Boolean);
+        serverNames.push(...names);
+        continue;
+      }
+      if (inner.blockBody !== undefined && /^if\s*\(/.test(inner.header)) {
+        const condMatch = /^if\s*\(\s*(.+?)\s*\)$/.exec(inner.header);
+        if (!condMatch?.[1]) {
+          throw new Error(`Malformed server if header: ${inner.header}`);
+        }
+        for (const ifStmt of scanStatements(inner.blockBody)) {
+          const retMatch = /^return\s+(\d{3})(?:\s+(.+))?$/.exec(ifStmt.header);
+          if (retMatch?.[1]) {
+            rewrites.push({
+              condition: condMatch[1],
+              status: Number(retMatch[1]),
+              target: (retMatch[2] ?? "").trim(),
+            });
+          }
+        }
+      }
+    }
+    servers.push({
+      serverNames,
+      body: stmt.blockBody,
+      locations: parseLocationsFromScope(stmt.blockBody),
+      rewrites,
+      declaredVars,
+    });
+  }
+  return servers;
+}
+
+function findDuplicateNonRegexLocations(locations: readonly LocationBlock[]): string[] {
+  const seen = new Map<string, LocationBlock>();
+  const duplicates: string[] = [];
+  for (const block of locations) {
+    if (block.kind === "regex") continue;
+    const treeNamespace = block.kind === "preferential" ? "prefix" : block.kind;
+    const key = `${treeNamespace}:${block.pattern}`;
+    if (seen.has(key)) {
+      duplicates.push(`${block.kind} ${block.pattern}`);
+    } else {
+      seen.set(key, block);
+    }
+  }
+  return duplicates;
+}
+
+function findUndeclaredVariables(server: ServerBlock): string[] {
+  const undeclared = new Set<string>();
+  for (const match of server.body.matchAll(/\$([a-zA-Z_][a-zA-Z0-9_]*)/g)) {
+    const name = match[1];
+    if (!name) continue;
+    if (BUILTIN_NGINX_VARS.has(name) || name.startsWith("http_") || server.declaredVars.has(name)) continue;
+    undeclared.add(name);
+  }
+  return [...undeclared].sort();
+}
+
+function evaluateServerRequest(
+  server: ServerBlock,
+  request: { readonly host: string; readonly requestUri: string; readonly forwardedProto?: "http" | "https" },
+): ServerEvaluation {
+  const qIndex = request.requestUri.indexOf("?");
+  const uri = qIndex === -1 ? request.requestUri : request.requestUri.slice(0, qIndex);
+  const args = qIndex === -1 ? "" : request.requestUri.slice(qIndex + 1);
+  const isArgs = qIndex === -1 ? "" : "?";
+  const proto = request.forwardedProto ?? "https";
+  const interpolate = (template: string): string =>
+    template
+      .replaceAll("$host", request.host)
+      .replaceAll("$request_uri", request.requestUri)
+      .replaceAll("$uri", uri)
+      .replaceAll("$is_args", isArgs)
+      .replaceAll("$args", args);
+
+  for (const rw of server.rewrites) {
+    const protoMatch = /^\$http_x_forwarded_proto\s*=\s*"([^"]*)"$/.exec(rw.condition);
+    if (protoMatch) {
+      if (proto === protoMatch[1]) {
+        return { type: "return", status: rw.status, locationHeader: interpolate(rw.target) };
+      }
+      continue;
+    }
+    const uriRegexMatch = /^\$uri\s*~\s*(.+)$/.exec(rw.condition);
+    if (uriRegexMatch?.[1]) {
+      const pattern = unquoteNginxToken(uriRegexMatch[1].trim());
+      if (new RegExp(pattern).test(uri)) {
+        return { type: "return", status: rw.status, locationHeader: interpolate(rw.target) };
+      }
+      continue;
+    }
+    throw new Error(`Unsupported server-level if condition: ${rw.condition}`);
+  }
+
+  const matchedLocation = resolveLocation(server.locations, uri);
+  if (matchedLocation) {
+    for (const stmt of scanStatements(matchedLocation.body)) {
+      if (stmt.blockBody !== undefined) continue;
+      const retMatch = /^return\s+(\d{3})(?:\s+(.+))?$/.exec(stmt.header);
+      if (retMatch?.[1] && Number(retMatch[1]) >= 300 && Number(retMatch[1]) < 400) {
+        return {
+          type: "return",
+          status: Number(retMatch[1]),
+          locationHeader: interpolate((retMatch[2] ?? "").trim()),
+        };
+      }
+    }
+  }
+  return { type: "location", matchedLocation };
 }
 
 function resolveLocation(blocks: readonly LocationBlock[], uri: string): LocationBlock | undefined {
@@ -316,5 +554,84 @@ test("personal /@* static sites proxy directly to pol-garden/site with @missing 
     expect(indexHtml?.kind, path).toBe("exact");
     expect(indexHtml?.body, path).toContain("error_page 400 403 405 429 500 502 503 504 = @page_as_built;");
     expect(indexHtml?.body, path).not.toMatch(/\berror_page\b[^;]*\b404\b/);
+  }
+});
+
+test("every expanded server block across all deploy nginx configs has zero duplicate non-regex locations and zero undeclared variables", () => {
+  for (const path of SERVER_CONFIGS) {
+    const servers = parseServerBlocks(readFileSync(join(ROOT, path), "utf8"));
+    expect(servers.length, path).toBeGreaterThan(0);
+    servers.forEach((server, index) => {
+      const label = `${path} server[${index}] (${server.serverNames.join(" ") || "default"})`;
+      expect(findDuplicateNonRegexLocations(server.locations), label).toEqual([]);
+      expect(findUndeclaredVariables(server), label).toEqual([]);
+    });
+  }
+});
+
+test("zuchiangmai.com primary and smoke servers proxy /@* to pol-garden while alias server (_) redirects /@* with 301", () => {
+  const prodServers = parseServerBlocks(readFileSync(join(ROOT, "deploy/zuchiangmai.com/nginx.conf"), "utf8"));
+  expect(prodServers).toHaveLength(2);
+  const [primaryServer, aliasServer] = prodServers;
+  expect(primaryServer?.serverNames).toEqual(["zuchiangmai.com", "127.0.0.1", "localhost"]);
+  expect(aliasServer?.serverNames).toEqual(["_"]);
+
+  const smokeServers = parseServerBlocks(readFileSync(join(ROOT, "deploy/zuchiangmai.com/nginx-smoke.conf"), "utf8"));
+  expect(smokeServers).toHaveLength(1);
+  const [smokeServer] = smokeServers;
+
+  const gardenRequests = [
+    "/@",
+    "/@logan",
+    "/@logan/walking-home",
+    "/@logan/walking-home?lang=zh&ref=rss",
+    "/@logan.md",
+    "/@logan/llms.txt",
+  ];
+
+  for (const requestUri of gardenRequests) {
+    for (const [label, server] of [
+      ["primary", primaryServer],
+      ["smoke", smokeServer],
+    ] as const) {
+      expect(server, label).toBeDefined();
+      if (!server) continue;
+      const res = evaluateServerRequest(server, { host: "zuchiangmai.com", requestUri });
+      expect(res.type, `${label} ${requestUri}`).toBe("location");
+      if (res.type === "location") {
+        expect(res.matchedLocation?.kind, `${label} ${requestUri}`).toBe("preferential");
+        expect(res.matchedLocation?.pattern, `${label} ${requestUri}`).toBe("/@");
+        expect(res.matchedLocation?.body, `${label} ${requestUri}`).toContain("rewrite ^/@(.*)$ /.well-known/pol-garden/site/$1 break;");
+        expect(res.matchedLocation?.body, `${label} ${requestUri}`).toContain("proxy_pass http://127.0.0.1:$pol_host_port;");
+      }
+    }
+
+    expect(aliasServer).toBeDefined();
+    if (aliasServer) {
+      const aliasHttps = evaluateServerRequest(aliasServer, { host: "pol.4seas.xyz", requestUri });
+      expect(aliasHttps, `alias https ${requestUri}`).toEqual({
+        type: "return",
+        status: 301,
+        locationHeader: `https://zuchiangmai.com${requestUri}`,
+      });
+      const aliasHttp = evaluateServerRequest(aliasServer, { host: "sibian-os.exe.xyz", requestUri, forwardedProto: "http" });
+      expect(aliasHttp, `alias http ${requestUri}`).toEqual({
+        type: "return",
+        status: 301,
+        locationHeader: `https://zuchiangmai.com${requestUri}`,
+      });
+    }
+  }
+
+  for (const nonGardenUri of ["/", "/settings", "/passport/claim/@logan", "/.well-known/zu-svc"]) {
+    expect(aliasServer).toBeDefined();
+    if (!aliasServer) continue;
+    const res = evaluateServerRequest(aliasServer, { host: "sibian-os.exe.xyz", requestUri: nonGardenUri });
+    expect(res.type, `alias non-garden ${nonGardenUri}`).toBe("location");
+    if (res.type === "location") {
+      expect(res.matchedLocation?.pattern, `alias non-garden ${nonGardenUri}`).toBe(
+        nonGardenUri.startsWith("/.well-known/") ? "/.well-known/" : "/",
+      );
+    }
   }
 });
