@@ -16,7 +16,29 @@ const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const transcript = { id: "a".repeat(32), event: "talk", from: ["talk"], pictures: [], transcript: "captions", durationMs: 3000 };
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
-async function fixture() {
+function makeWav(n: number, samples = 16000) {
+  const dataBytes = samples * 2;
+  const wav = Buffer.alloc(44 + dataBytes);
+  wav.write("RIFF");
+  wav.writeUInt32LE(36 + dataBytes, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(dataBytes, 40);
+  for (let i = 0; i < samples; i++) wav.writeInt16LE(n * 10000 + (i % 10000), 44 + 2 * i);
+  return wav;
+}
+
+async function fixture(options?: {
+  readonly parts?: readonly { readonly bytes: Buffer; readonly offset: number }[];
+  readonly durationMs?: number;
+}) {
   const dir = mkdtempSync(join(tmpdir(), "recap-clip-"));
   const storage = new Storage(dir);
   const store = await AgentStore.open(":memory:");
@@ -38,28 +60,15 @@ async function fixture() {
     think: false,
     now: 1,
   });
-  const recordingParts = [0, 1, 2].map((n) => {
-    const wav = Buffer.alloc(32044);
-    wav.write("RIFF");
-    wav.writeUInt32LE(32036, 4);
-    wav.write("WAVEfmt ", 8);
-    wav.writeUInt32LE(16, 16);
-    wav.writeUInt16LE(1, 20);
-    wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(16000, 24);
-    wav.writeUInt32LE(32000, 28);
-    wav.writeUInt16LE(2, 32);
-    wav.writeUInt16LE(16, 34);
-    wav.write("data", 36);
-    wav.writeUInt32LE(32000, 40);
-    for (let i = 0; i < 16000; i++) wav.writeInt16LE(n * 10000 + (i % 10000), 44 + 2 * i);
-    const cid = Cid.of(RAW, wav);
+  const rawParts = options?.parts ?? [0, 1, 2].map((n) => ({ bytes: makeWav(n), offset: n * 1000 }));
+  const recordingParts = rawParts.map(({ bytes, offset }) => {
+    const cid = Cid.of(RAW, bytes);
     const path = join(dir, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, wav);
-    return { cid: cid.toString(), offset: n * 1000 };
+    writeFileSync(path, bytes);
+    return { cid: cid.toString(), offset };
   });
-  const source = { ...transcript, recordingParts };
+  const source = { ...transcript, durationMs: options?.durationMs ?? transcript.durationMs, recordingParts };
   store.appendEvent(job.id, "routine", { manual: true, recap: source }, 2);
   const vm = createPiVm(join(dir, "vm"));
   const sandbox = vm.sandbox();
@@ -144,7 +153,7 @@ test.runIf(hasFfmpeg)("a failed check or an out-of-range timestamp leaves captio
   const range = { startMs: 750, endMs: 1250 };
   f.transcribeAudio
     .mockRejectedValueOnce(new Error("unavailable"))
-    .mockResolvedValueOnce({ segments: [{ index: 1, timeLabel: "0:00", startMs: 10, endMs: 501, text: "outside" }] });
+    .mockResolvedValueOnce({ segments: [{ index: 1, timeLabel: "0:00", startMs: 10, endMs: 1500, text: "outside" }] });
   await expect(f.run(range)).rejects.toThrow();
   await expect(f.run(range)).rejects.toThrow(/outside/);
   expect(f.attachments.readFile(f.job.id, "inputs/recap-captions.json")).toBeUndefined();
@@ -167,4 +176,61 @@ test.runIf(hasFfmpeg)("real FFmpeg joins only selected samples across parts and 
   await expect(f.run(range)).resolves.toMatchObject(expected);
   expect(f.transcribeAudio).toHaveBeenCalledTimes(1);
   expect(f.attachments.readFile(f.job.id, "inputs/recap-captions.json")).toBeUndefined();
+});
+
+test.runIf(hasFfmpeg)("pads RFC 7845 Opus pre-skip shortfall across part boundaries and at recording end", async () => {
+  const opusDir = mkdtempSync(join(tmpdir(), "recap-opus-"));
+  onTestFinished(() => rmSync(opusDir, { recursive: true, force: true }));
+  const encoded = spawnSync("ffmpeg", [
+    "-nostdin",
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=440:sample_rate=48000:duration=2",
+    "-c:a",
+    "libopus",
+    "-f",
+    "segment",
+    "-segment_time",
+    "1",
+    join(opusDir, "part%d.ogg"),
+  ]);
+  expect(encoded.status).toBe(0);
+  const f = await fixture({
+    durationMs: 2000,
+    parts: [
+      { bytes: readFileSync(join(opusDir, "part0.ogg")), offset: 0 },
+      { bytes: readFileSync(join(opusDir, "part1.ogg")), offset: 1000 },
+    ],
+  });
+  allowRecording();
+  const across = (await f.run({ startMs: 750, endMs: 1250, clipOnly: true })) as { path: string };
+  expect(readFileSync(join(f.dir, across.path)).length).toBe(16044);
+  const tail = (await f.run({ startMs: 1500, endMs: 2000, clipOnly: true })) as { path: string };
+  expect(readFileSync(join(f.dir, tail.path)).length).toBe(16044);
+});
+
+test.runIf(hasFfmpeg)("clamps speech timings that slightly overshoot clip end within STT grid tolerance", async () => {
+  const f = await fixture();
+  allowRecording();
+  const range = { startMs: 750, endMs: 1250 };
+  f.transcribeAudio.mockResolvedValueOnce({
+    segments: [{ index: 1, timeLabel: "0:00", startMs: 100, endMs: 530, text: "Trailing word" }],
+  });
+  await expect(f.run(range)).resolves.toMatchObject({
+    startMs: 750,
+    endMs: 1250,
+    segments: [{ startMs: 850, endMs: 1250, text: "Trailing word" }],
+  });
+});
+
+test.runIf(hasFfmpeg)("truly truncated or corrupt recording parts still fail to cut", async () => {
+  const fShort = await fixture({ parts: [{ bytes: makeWav(0, 8000), offset: 0 }], durationMs: 1000 });
+  allowRecording();
+  await expect(fShort.run({ startMs: 0, endMs: 1000, clipOnly: true })).rejects.toThrow(/Cannot cut a complete clip/);
+  await expect(fShort.run({ startMs: 600, endMs: 1000, clipOnly: true })).rejects.toThrow(/Cannot cut a complete clip/);
+  const fCorrupt = await fixture({ parts: [{ bytes: Buffer.from("not-valid-audio-data"), offset: 0 }], durationMs: 1000 });
+  await expect(fCorrupt.run({ startMs: 0, endMs: 500, clipOnly: true })).rejects.toThrow(/Cannot cut a complete clip/);
 });

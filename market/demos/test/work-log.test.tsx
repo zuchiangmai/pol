@@ -79,6 +79,16 @@ test("replies without steps have no log, and private or other people’s details
   expect(other).not.toMatch(/calendar first|Chiang Mai|pol events list/);
 });
 
+test("transcribe_audio clip windows format their time range as detail", () => {
+  const [log] = logs([
+    event(1, "user", 1_000, { text: "Verify this quote" }),
+    event(2, "tool_call", 2_000, { callId: "t1", tool: "transcribe_audio", input: { startMs: 4495000, endMs: 4555000 } }),
+    event(3, "tool_result", 3_000, { callId: "t1", tool: "transcribe_audio", result: { segments: [] } }),
+    event(4, "done", 4_000, { verified: true, text: "Checked." }),
+  ]);
+  expect(log?.steps).toMatchObject([{ kind: "read", labelKey: "Transcribing audio", detail: "74:55–75:55", state: "done" }]);
+});
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
