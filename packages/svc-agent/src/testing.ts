@@ -138,7 +138,7 @@ function resolveVmTarget(dirs: VmDirs, remotePath: string): string | undefined {
     if (!name || name.includes("/") || name === "..") return undefined;
     return join(dirs.tmp, name);
   }
-  if (/^\/tmp\/\.pol-parts-[0-9a-f]{32}(?:-gz)?(?:\/\d{6})?$/.test(remotePath)) {
+  if (/^\/tmp\/\.pol-(?:parts|ckpt)-[0-9a-f]{32}(?:-gz)?(?:\/\d{6})?$/.test(remotePath)) {
     return join(dirs.tmp, remotePath.slice("/tmp/".length));
   }
   return undefined;
@@ -574,6 +574,38 @@ function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSs
     }
   }
 
+  const assembled =
+    /^umask 077 && set -C && test "\$\(ls -1 '([^']+)' \| wc -l \| tr -d ' '\)" = "(\d+)" && for f in '([^']+)'\/\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]; do \[ -f "\$f" \] && \[ ! -L "\$f" \] \|\| exit 1; done && cat '([^']+)'\/\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\] > '([^']+)' && \{ ([\s\S]+) \|\| \{ rm -rf '[^']+' '[^']+'; exit 3; \}; \}$/.exec(
+      raw,
+    );
+  if (assembled) {
+    const [, listDir = "", count = "", loopDir, catDir, archive = "", clause = ""] = assembled;
+    const verify = parseVerifyClause(clause);
+    const partsLocal = resolveVmTarget(dirs, listDir);
+    const archiveLocal = resolveVmTarget(dirs, archive);
+    if (
+      verify &&
+      partsLocal &&
+      archiveLocal &&
+      loopDir === listDir &&
+      catDir === listDir &&
+      verify.path === archive &&
+      verify.end === clause.length
+    ) {
+      const names = existsSync(partsLocal) ? readdirSync(partsLocal).sort() : [];
+      if (names.length !== Number(count) || names.some((name) => !/^\d{6}$/.test(name))) {
+        return { stdout: "", stderr: "incomplete parts", exitCode: 1 };
+      }
+      const joined = Buffer.concat(names.map((name) => readFileSync(join(partsLocal, name))));
+      if (createHash("sha256").update(joined).digest("hex") !== verify.expectedHex) {
+        rmSync(partsLocal, { recursive: true, force: true });
+        return { stdout: "", stderr: "digest mismatch", exitCode: 3 };
+      }
+      writeFileSync(archiveLocal, joined, { mode: 0o600, flag: "wx" });
+      return { stdout: "", stderr: "", exitCode: 0 };
+    }
+  }
+
   const importInit = /^umask 077 && set -C && : > (\/tmp\/pol-ckpt\.tar\.zst\.[0-9a-f-]+)$/.exec(raw);
   if (importInit?.[1]) {
     const archiveLocal = resolveVmTarget(dirs, importInit[1]);
@@ -837,6 +869,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
         .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
         .replace(/\/tmp\/\.pol-parts-/g, `${dirs.tmp}/.pol-parts-`)
+        .replace(/\/tmp\/\.pol-ckpt-/g, `${dirs.tmp}/.pol-ckpt-`)
         .replace(/\/tmp\/\.pol-d-/g, `${dirs.tmp}/.pol-d-`)
         .replace(/\/tmp\/pol-export-/g, `${dirs.tmp}/pol-export-`)
         .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_s, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);

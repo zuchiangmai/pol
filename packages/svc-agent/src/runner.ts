@@ -113,6 +113,7 @@ import {
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
+import { transferTimeout } from "./recap-deck.ts";
 import { readHostBlob } from "./record-scope.ts";
 import { canAccessJob, isPersonalBotOwner, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import { parseToolArgs, routineReview } from "./routine-schedule.ts";
@@ -2778,7 +2779,8 @@ export class AgentRunner {
     sessionId = job.id,
   ): Promise<Uint8Array | undefined> {
     if (!sandbox.exportWorkspace) return undefined;
-    const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
+    const reachable = sandbox.canReachHost?.(sessionId, allowNet) ?? allowNet !== false;
+    const gateUrl = reachable ? isPublicHttpsUrl(this.getPublicGateUrl?.()) : undefined;
     const ticket =
       gateUrl && this.transfers
         ? this.transfers.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, publicOnly: !privateReader(job), gateUrl })
@@ -2816,7 +2818,8 @@ export class AgentRunner {
     merge = false,
   ): Promise<void> {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
-    const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
+    const reachable = sandbox.canReachHost?.(sessionId, allowNet) ?? allowNet !== false;
+    const gateUrl = reachable ? isPublicHttpsUrl(this.getPublicGateUrl?.()) : undefined;
     const ticket = this.transfers?.issueWorkspacePull({
       jobId: job.id,
       asker: job.asker,
@@ -2825,22 +2828,30 @@ export class AgentRunner {
       archive,
       ...(gateUrl ? { gateUrl } : {}),
     });
+    const started = performance.now();
+    let pulled = false;
+    let pullError: unknown;
     let disk = archive;
     try {
       if (gateUrl && ticket) {
         const pull = targetSubdir ? { ...ticket, targetSubdir } : ticket;
+        pulled = true;
         try {
-          await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, pull, targetSubdir, merge);
+          const budget = transferTimeout(archive.byteLength, timeoutMs);
+          await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, pull, targetSubdir, merge, budget);
           return;
-        } catch {
+        } catch (err) {
           signal?.throwIfAborted();
+          pullError = err;
         }
       }
       if (ticket) disk = await ticket.forDisk(signal);
     } finally {
       if (ticket) this.transfers?.revokeToken(ticket.token);
     }
-    const transferMs = allowNet === false ? workspaceInputs(this.store, job.id).timeout(disk.byteLength, timeoutMs) : timeoutMs;
+    const budget = transferTimeout(disk.byteLength, timeoutMs);
+    const transferMs = pulled ? Math.trunc(budget - (performance.now() - started)) : budget;
+    if (transferMs <= 0) throw pullError;
     await sandbox.importWorkspace(sessionId, disk, timeoutMs, signal, allowNet, undefined, targetSubdir, merge, transferMs);
   }
 

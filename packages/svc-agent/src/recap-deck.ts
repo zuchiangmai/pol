@@ -38,7 +38,7 @@ export function recapWorkspace(backend: SandboxBackend, sessionId: string, direc
   };
 }
 
-export function recapTransferTimeout(bytes: number, timeoutMs: number): number {
+export function transferTimeout(bytes: number, timeoutMs: number): number {
   return Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000);
 }
 
@@ -49,7 +49,7 @@ export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: nu
     files: files.map((file) =>
       /^(?:bots\/\.task-ag_[a-f0-9]{16}\/)?inputs\//.test(file.path) ? { ...file, reuseIfUnchanged: true } : file,
     ),
-    timeoutMs: recapTransferTimeout(bytes, timeoutMs),
+    timeoutMs: transferTimeout(bytes, timeoutMs),
   };
 }
 

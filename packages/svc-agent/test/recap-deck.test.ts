@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { checkSlide, inputTransfer, prepareRecapDeck, recapTransferTimeout } from "../src/recap-deck.ts";
+import { checkSlide, inputTransfer, prepareRecapDeck, transferTimeout } from "../src/recap-deck.ts";
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const original = new Uint8Array([1, 2, 3]);
@@ -27,14 +27,15 @@ const run = (source: string) =>
     1000,
   );
 
-test("Recap transfers count actual checkpoint bytes up to the shared ten-minute limit", () => {
-  expect(recapTransferTimeout(0, 120_000)).toBe(120_000);
-  expect(recapTransferTimeout(131_072, 120_000)).toBe(121_000);
-  expect(recapTransferTimeout(131_073, 120_000)).toBe(122_000);
-  expect(recapTransferTimeout(42_063_316, 120_000)).toBe(441_000);
-  expect(recapTransferTimeout(45_661_576, 120_000)).toBe(469_000);
-  expect(recapTransferTimeout(45_661_576, 580_000)).toBe(600_000);
-  expect(recapTransferTimeout(45_661_576, 720_000)).toBe(600_000);
+test("workspace transfers count actual checkpoint bytes up to the shared ten-minute limit", () => {
+  expect(transferTimeout(0, 120_000)).toBe(120_000);
+  expect(transferTimeout(131_072, 120_000)).toBe(121_000);
+  expect(transferTimeout(131_073, 120_000)).toBe(122_000);
+  expect(transferTimeout(42_063_316, 120_000)).toBe(441_000);
+  expect(transferTimeout(45_661_576, 120_000)).toBe(469_000);
+  expect(transferTimeout(80 * 1024 * 1024, 120_000)).toBe(600_000);
+  expect(transferTimeout(45_661_576, 580_000)).toBe(600_000);
+  expect(transferTimeout(45_661_576, 720_000)).toBe(600_000);
 });
 
 test("the rendered deck must match this job’s original attachment", async () => {

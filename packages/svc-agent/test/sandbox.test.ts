@@ -209,7 +209,7 @@ test.each(["transfer", "normal", "connect", "cancel"])(
       fetcher: async (_, init) => {
         const body = String(init?.body);
         if (body.startsWith("new ") && mode === "connect") vi.advanceTimersByTime(1100);
-        if (body.includes("dd of=")) {
+        if (partUpload.test(body)) {
           vi.advanceTimersByTime(1100);
           if (mode === "cancel") controller.abort(new Error("Cancelled"));
         }
