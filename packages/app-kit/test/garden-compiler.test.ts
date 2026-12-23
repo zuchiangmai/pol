@@ -303,7 +303,7 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(compiled.redirects.get("/@lin/articles/walking-home-7a3c812fd0")).toBe("/@lin/walking-home");
   });
 
-  test("editionCache + workPageCache skip loadManuscript and page re-renders for unchanged 100 posts on incremental post #101 rebuild in < 5 ms", async () => {
+  test("editionCache + workPageCache skip loadManuscript and page re-renders for unchanged 100 posts when post #101 is added", async () => {
     const editionCache = new Map<string, CachedRenderedEdition>();
     const workPageCache = new Map();
     const ogCardCache = new Map<string, Uint8Array>();
@@ -336,7 +336,7 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     });
 
     const first100 = Array.from({ length: 100 }, (_, i) => makeWork(i + 1));
-    await compilePersonalStaticSite({
+    const initial = await compilePersonalStaticSite({
       handle: "lin",
       did: "did:zu:lin",
       siteOrigin: "https://zuchiangmai.com",
@@ -349,10 +349,12 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
       loadManuscript: loadSpy,
     });
     expect(loadSpy).toHaveBeenCalledTimes(100);
+    expect(workPageCache.size).toBe(100);
 
     loadSpy.mockClear();
+    const editionWrites = vi.spyOn(editionCache, "set");
+    const pageWrites = vi.spyOn(workPageCache, "set");
     const with101 = [...first100, makeWork(101)];
-    const t0 = performance.now();
     const incremental = await compilePersonalStaticSite({
       handle: "lin",
       did: "did:zu:lin",
@@ -365,11 +367,16 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
       ogCardCache,
       loadManuscript: loadSpy,
     });
-    const elapsedMs = performance.now() - t0;
     expect(loadSpy).toHaveBeenCalledTimes(1);
     expect(loadSpy).toHaveBeenCalledWith("bafy-cid-101", undefined);
+    expect(editionWrites).toHaveBeenCalledTimes(1);
+    expect(pageWrites).toHaveBeenCalledTimes(1);
     expect(incremental.files.has("/field-note-number-101/index.html")).toBe(true);
-    expect(elapsedMs).toBeLessThan(15);
+    for (let n = 1; n <= 100; n++) {
+      const page = `/field-note-number-${n}/index.html`;
+      expect(initial.files.get(page)).toBeDefined();
+      expect(incremental.files.get(page)).toBe(initial.files.get(page));
+    }
   });
 
   test("follows the personal website's overall default language automatically without rendering a per-article language switcher", async () => {
