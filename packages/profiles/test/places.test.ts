@@ -128,6 +128,12 @@ async function device(own: City, shown: City, me: Person, more: object = {}, ext
   return app;
 }
 
+const soonDown = (at: City): Layer["patches"][number] => ({
+  op: "config",
+  id: "link",
+  config: { origin: at.origin, deadlineMs: 2_000, downAfterMs: 1_000 },
+});
+
 const places = (app: App): PlacesService => app.ctx.get("places") as PlacesService;
 
 async function write(
@@ -508,7 +514,7 @@ test("offline, a closed city is still shown closed from this device's records, a
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
   try {
     const bossApp = await device(a, a, boss, {}, passportOf(a));
-    const resApp = await device(a, a, res, { key }, passportOf(a));
+    const resApp = await device(a, a, res, { key }, [...passportOf(a), soonDown(a)]);
     await joined(bossApp);
     await joined(resApp);
     const cities = a.app.ctx.get("cities");
@@ -536,7 +542,7 @@ test("offline, a closed city is still shown closed from this device's records, a
     await vi.waitFor(() => expect(resApp.ctx.get("link")?.state).toBe("down"), { timeout: 20_000, interval: 300 });
     expect(pages(resApp)).toMatchObject([{ city: a.did, kind: "past", closed }]);
     expect(places(resApp).get(a.did)?.closed).toBe(closed);
-    const again = await device(b, b, res, { key });
+    const again = await device(b, b, res, { key }, [soonDown(b)]);
     expect(places(again).list().at(-1)).toMatchObject({ did: a.did, closed });
     expect(places(again).syncOf(a.did)).toBeUndefined();
     again.ctx.emit("store/batch", [{ by: boss.did, to: a.did, type: "pol/note", key: "late", at: Date.now() + 1000 }] as never);
@@ -545,7 +551,7 @@ test("offline, a closed city is still shown closed from this device's records, a
       word: "closed",
     });
 
-    const visApp = await device(b, b, vis, {}, passportOf(b));
+    const visApp = await device(b, b, vis, {}, [...passportOf(b), soonDown(b)]);
     await visApp.ctx
       .get("sync")
       ?.now()
