@@ -17,7 +17,7 @@ Run these checks before drafting the PR:
    - Confirm you are on a feature branch (not `main`) and the working tree is clean (or ready to commit).
    - Confirm the branch solves **one focused problem**. Flag unrelated refactors or undiscussed kernel/architecture changes (`packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules).
 2. **Release hygiene & ratchet**:
-   - `npm run check:commits` mechanically enforces English-only commit messages and rejects edits to existing package `version` fields or `CHANGELOG.md` files (the repo owner handles versions and changelogs at release time).
+   - `npm run check:commits` mechanically enforces English-only commit messages, keeps root `package.json` unversioned, and freezes existing `CHANGELOG.md` files and internal `packages/*` library versions in PRs, while permitting strict forward `X.Y.Z` semver bumps on app packages (`market/*`, `apps/*`, `packages/app-*`) when an app explicitly versions its release.
    - Confirm none of `scripts/check-*-exempt.json` grew.
 3. **Local fast gate (sharded PR CI runs full `npm run verify`)**:
    - Run `npm run verify:static` and `npm run test:affected -- --direct` (or targeted `npx vitest run <pkg>`) and confirm exit code `0`. Do not run full-repo `npm run verify` locally; let sharded PR CI run the full suite. Fix any failure before proceeding; never bypass or weaken checks.

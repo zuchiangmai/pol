@@ -167,6 +167,31 @@ describe("scripts/test-affected", () => {
 
       writeFileSync(join(root, "package-lock.json"), makeLockfile({ betaVersion: "0.1.1", betaDeps: { "@pol/base": "*" } }));
       expect(resolveAffected(root, graph, ["package-lock.json"]).all).toBe(true);
+
+      execFileSync("git", ["-C", root, "checkout", "-q", "-B", "main"]);
+      execFileSync("git", ["-C", root, "checkout", "--", "."]);
+      execFileSync("git", ["-C", root, "checkout", "-q", "-b", "feat/bump"]);
+      writeFileSync(
+        join(root, "market", "beta", "package.json"),
+        JSON.stringify({ name: "@pol-market/beta", version: "0.1.2", dependencies: {} }, null, 2),
+      );
+      writeFileSync(join(root, "package-lock.json"), makeLockfile({ betaVersion: "0.1.2" }));
+      execFileSync("git", ["-C", root, "add", "."]);
+      execFileSync("git", ["-C", root, "commit", "-q", "-m", "feat(beta): bump to 0.1.2"]);
+
+      execFileSync("git", ["-C", root, "checkout", "-q", "main"]);
+      writeFileSync(join(root, "package-lock.json"), makeLockfile({ extVersion: "4.1.99" }));
+      execFileSync("git", ["-C", root, "add", "package-lock.json"]);
+      execFileSync("git", ["-C", root, "commit", "-q", "-m", "chore: advance main lockfile"]);
+
+      execFileSync("git", ["-C", root, "checkout", "-q", "feat/bump"]);
+      const divergedChanged = detectChangedFiles(root, "main");
+      expect(divergedChanged).toEqual(["market/beta/package.json", "package-lock.json"]);
+      expect(resolveAffected(root, graph, divergedChanged, { base: "main" })).toEqual({
+        all: false,
+        targets: ["market/beta/test"],
+        packages: ["@pol-market/beta"],
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
