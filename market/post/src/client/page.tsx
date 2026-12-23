@@ -37,13 +37,7 @@ import {
   X,
 } from "lucide-react";
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import {
-  articleToLongPostText,
-  articleToRichHtml,
-  articleToThreadSegments,
-  draftHasArticleContent,
-  threadSegmentsToArticle,
-} from "../article.ts";
+import { articleToLongPostText, articleToRichHtml, articleToThreadSegments, draftHasArticleContent } from "../article.ts";
 import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
 import {
   draftEntity,
@@ -274,7 +268,7 @@ export function importedArticleMaterialToast(
   return resolvedMaterialWorkKind(item) === "article" ? t("Imported Article.") : t("Imported Recap.");
 }
 
-export function shortDraftKindLabel(
+function shortDraftKindLabel(
   draft: Pick<PostDraft, "segments">,
   t: (k: string, v?: Readonly<Record<string, string | number>>) => string,
 ): string {
@@ -1312,36 +1306,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     const timer = window.setTimeout(() => setUndoEntry(null), 3200);
     return () => window.clearTimeout(timer);
   }, [undoEntry]);
-
-  const switchFormat = (nextFormat: DraftFormat): void => {
-    if (!activeDraft || (isRecap && nextFormat !== "article") || (activeDraft.format ?? "short") === nextFormat) return;
-    const now = snap.now || Date.now();
-    if (nextFormat === "article") {
-      const converted = threadSegmentsToArticle(activeDraft, now);
-      commitDraft(
-        {
-          ...activeDraft,
-          format: "article",
-          title: converted.title,
-          lead: converted.lead,
-          blocks: converted.blocks,
-        },
-        t("Switched to Article"),
-      );
-      if (proofTab === "x") uiActions.setProofTab("x-article");
-      return;
-    }
-    const segs = articleToThreadSegments(activeDraft, now);
-    commitDraft(
-      {
-        ...activeDraft,
-        format: "short",
-        segments: segs,
-      },
-      t("Distilled into Thread"),
-    );
-    if (proofTab === "x-article" || proofTab === "substack") uiActions.setProofTab("x");
-  };
 
   const creditAuthorForRef = (fromRef?: string): string | undefined => {
     if (!autoCredit || !fromRef) return undefined;
@@ -3304,7 +3268,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                     t={t}
                     useFile={useFile}
                     onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                    {...(isRecap ? {} : { onSwitchToThread: () => switchFormat("short") })}
                     onToggleSidebar={() => {
                       uiActions.setMobilePane("write");
                       setArticleSidebarOpen((v) => !v);
@@ -3350,27 +3313,6 @@ export function PostPage(props: PostPageProps): ReactNode {
               ) : (
                 <div className="ps-paper-card">
                   <div className="ps-composer-head">
-                    <div className="ps-mode-group" role="tablist">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={!isArticle}
-                        className={`ps-mode-pill${!isArticle ? " on" : ""}`}
-                        onClick={() => switchFormat("short")}
-                      >
-                        {shortDraftKindLabel(activeDraft, t)}
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={isArticle}
-                        className={`ps-mode-pill${isArticle ? " on" : ""}`}
-                        onClick={() => switchFormat("article")}
-                      >
-                        {t("Article")}
-                      </button>
-                    </div>
-
                     <div className="ps-composer-tools">
                       {activeEntityAccounts.map((acc) => {
                         const candidate: DraftTarget = {

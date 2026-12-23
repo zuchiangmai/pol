@@ -1619,6 +1619,7 @@ test("Article editor keeps formatting toolbar visible and moves Details & Materi
   try {
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
     expect(mounted.box.querySelector(".ps-substack-bar")).not.toBeNull();
+    expect(mounted.box.querySelector(".ps-substack-bar .ps-mode-group")).toBeNull();
     expect(mounted.box.querySelector(".ps-writing-tools")).toBeNull();
     expect(mounted.box.querySelector(".ps-draft-credit-bar")).toBeNull();
 
@@ -1630,8 +1631,19 @@ test("Article editor keeps formatting toolbar visible and moves Details & Materi
     expect(settingsBtn).not.toBeNull();
 
     await act(async () => materialsBtn.click());
+    expect(materialsBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(mounted.box.querySelector(".ps-substack-desk.has-tray > .ps-inline-tray")).not.toBeNull();
+    expect(mounted.box.querySelector(".ps-substack-fmt")?.lastElementChild?.classList.contains("ps-ed-sep")).toBe(false);
+    const prose = mounted.box.querySelector<HTMLElement>(".ps-substack-prose .tiptap")!;
+    await act(async () => {
+      prose.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      prose.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      prose.focus();
+    });
     expect(mounted.box.querySelector(".ps-inline-tray")).not.toBeNull();
     await act(async () => materialsBtn.click());
+    expect(mounted.box.querySelector(".ps-inline-tray")).toBeNull();
+    expect(materialsBtn.getAttribute("aria-pressed")).toBe("false");
 
     await act(async () => settingsBtn.click());
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -1738,6 +1750,7 @@ test("standalone sibling short editions group into one shelf row and failed add-
       ),
     );
     await act(async () => box.querySelector<HTMLButtonElement>(`[data-entry="draft:${shortEn.id}"]`)!.click());
+    expect(box.querySelector(".ps-composer-head .ps-mode-group")).toBeNull();
     const addLangBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar button")].find((b) =>
       b.textContent?.includes(t("Add Language")),
     )!;

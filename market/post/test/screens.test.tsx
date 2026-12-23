@@ -796,6 +796,7 @@ test("OAuth sign-in return and safe ?from= routing hold", async () => {
 test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide figure, inserts Archive materials inline via + tray, and opens side-by-side Source Reader without blocking modal", async () => {
   const articleSnap: PostSnapshot = {
     ...SAMPLE,
+    drafts: [{ ...SAMPLE.drafts[0]!, format: "article" }],
     archiveMaterials: [
       {
         id: "arc:photo:1",
@@ -827,10 +828,8 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
 
   const { box, root, savedDrafts } = await draw([], articleSnap);
 
-  const articleTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-mode-pill")].find((b) => b.textContent === "文章")!;
-  await act(async () => articleTab.click());
-
   expect(box.querySelector(".ps-paper-card")).toBeNull();
+  expect(box.querySelector(".ps-substack-bar .ps-mode-group")).toBeNull();
   expect(box.querySelector(".ps-substack-sheet")).not.toBeNull();
   expect(box.querySelector(".ps-substack-prose .tiptap")).not.toBeNull();
   expect(box.querySelector(".ps-right-stage")).toBeNull();

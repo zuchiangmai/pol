@@ -90,7 +90,7 @@ import type { ArticlePreviews } from "./content.ts";
 import { hydrateMaterialArticleBlocks, resolveSlideAttachment } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { useManuscript } from "./manuscript.tsx";
-import { formatCreatorSummary, importArticleMaterialLabel, importedArticleMaterialToast, shortDraftKindLabel } from "./page.tsx";
+import { formatCreatorSummary, importArticleMaterialLabel, importedArticleMaterialToast } from "./page.tsx";
 
 export interface ArticleEditorHandle {
   readonly insertMediaAtCursor: (media: MediaAttachment, caption?: string, fromRef?: string) => void;
@@ -456,7 +456,6 @@ interface SubstackArticleEditorProps {
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
-  readonly onSwitchToThread?: () => void;
   readonly focused?: boolean;
   readonly onOpenSettings?: () => void;
   readonly onToggleSidebar: () => void;
@@ -503,7 +502,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     t,
     useFile,
     onRememberUrl,
-    onSwitchToThread,
     focused,
     onOpenSettings,
     onToggleSidebar,
@@ -725,7 +723,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       lastEmittedSigRef.current = incomingSig;
       emittedSigsRef.current.add(incomingSig);
       editor.commands.setContent(blocksToTiptapDoc(draft.blocks), { emitUpdate: false });
-      setInlineTrayOpen(false);
       setPairTargetPos(null);
       setBubble(null);
     }
@@ -1114,7 +1111,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   );
 
   useEffect(() => {
-    if (!inlineTrayOpen || trayTop < 0) return;
+    if (!inlineTrayOpen || focused || trayTop < 0) return;
     const tray = inlineTrayRef.current;
     if (!tray) return;
     tray.querySelector<HTMLButtonElement>(".ps-cat-pill.on, .ps-tray-more.on")?.focus({ preventScroll: true });
@@ -1122,7 +1119,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       block: "nearest",
       behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
-  }, [inlineTrayOpen, trayTop]);
+  }, [focused, inlineTrayOpen, trayTop]);
 
   const handleTitleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === "Enter" || (e.key === "ArrowDown" && e.currentTarget.selectionStart === e.currentTarget.value.length)) {
@@ -1153,9 +1150,16 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     <div
       role="application"
       aria-label={t("Article")}
-      className={`ps-substack-desk${dropActive ? " drop-active" : ""}`}
+      className={`ps-substack-desk${dropActive ? " drop-active" : ""}${inlineTrayOpen ? " has-tray" : ""}`}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && inlineTrayOpen && !moreOpen && !e.defaultPrevented) {
+        if (
+          e.key === "Escape" &&
+          inlineTrayOpen &&
+          !moreOpen &&
+          !e.defaultPrevented &&
+          e.target instanceof globalThis.Node &&
+          inlineTrayRef.current?.contains(e.target)
+        ) {
           e.stopPropagation();
           closeTray();
         }
@@ -1186,594 +1190,583 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           });
         }}
       />
-      <div className="ps-substack-bar" role="toolbar" aria-label={t("Formatting")}>
-        <div className="ps-substack-bar-left">
-          {onSwitchToThread ? (
-            <div className="ps-mode-group" role="tablist">
-              <button type="button" role="tab" aria-selected={false} className="ps-mode-pill" onClick={onSwitchToThread}>
-                {shortDraftKindLabel(draft, t)}
-              </button>
-              <button type="button" role="tab" aria-selected={true} className="ps-mode-pill on">
-                {t("Article")}
-              </button>
-            </div>
-          ) : null}
-
-          <button
-            type="button"
-            className={`ps-ed-tool ps-hide-mob${sidebarOpen ? " on" : ""}`}
-            aria-expanded={sidebarOpen}
-            onClick={onToggleSidebar}
-          >
-            <PanelLeft size={14} aria-hidden="true" />
-            <span>{t("Sources")}</span>
-          </button>
-        </div>
-
-        <div className="ps-substack-fmt" data-hscroll="true">
-          <button
-            type="button"
-            className="ps-ed-tool"
-            title={t("Undo")}
-            aria-label={t("Undo")}
-            disabled={!editor?.can().undo()}
-            onClick={() => editor?.chain().focus().undo().run()}
-          >
-            <Undo2 size={14.5} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="ps-ed-tool"
-            title={t("Redo")}
-            aria-label={t("Redo")}
-            disabled={!editor?.can().redo()}
-            onClick={() => editor?.chain().focus().redo().run()}
-          >
-            <Redo2 size={14.5} aria-hidden="true" />
-          </button>
-          <span className="ps-ed-sep" />
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("heading", { level: 2 }) ? " on" : ""}`}
-            title={t("Heading")}
-            aria-label={t("Heading")}
-            onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-          >
-            <Heading2 size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("heading", { level: 3 }) ? " on" : ""}`}
-            title={t("Subheading")}
-            aria-label={t("Subheading")}
-            onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
-          >
-            <Heading3 size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("bold") ? " on" : ""}`}
-            title={t("Bold")}
-            aria-label={t("Bold")}
-            onClick={() => editor?.chain().focus().toggleBold().run()}
-          >
-            <Bold size={14.5} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("italic") ? " on" : ""}`}
-            title={t("Italic")}
-            aria-label={t("Italic")}
-            onClick={() => editor?.chain().focus().toggleItalic().run()}
-          >
-            <Italic size={14.5} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("blockquote") ? " on" : ""}`}
-            title={t("Quote")}
-            aria-label={t("Quote")}
-            onClick={() => editor?.chain().focus().toggleWrap("blockquote").run()}
-          >
-            <Quote size={14.5} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("bulletList") ? " on" : ""}`}
-            title={t("Bullet list")}
-            aria-label={t("Bullet list")}
-            onClick={() => editor?.chain().focus().toggleBulletList().run()}
-          >
-            <List size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("orderedList") ? " on" : ""}`}
-            title={t("Numbered list")}
-            aria-label={t("Numbered list")}
-            onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-          >
-            <ListOrdered size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className={`ps-ed-tool${editor?.isActive("link") || linkInputOpen ? " on" : ""}`}
-            title={t("Link")}
-            aria-label={t("Link")}
-            onClick={handleOpenLinkInput}
-          >
-            <Link2 size={14.5} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="ps-ed-tool"
-            title={t("Divider")}
-            aria-label={t("Divider")}
-            onClick={() => editor?.chain().focus().setHorizontalRule().run()}
-          >
-            <Minus size={14.5} aria-hidden="true" />
-          </button>
-
-          <span className="ps-ed-sep" />
-
-          <button type="button" className="ps-ed-tool ps-hide-mob" onClick={onTriggerFileUpload}>
-            <ImagePlus size={14.5} aria-hidden="true" />
-            <span>{t("Photo")}</span>
-          </button>
-          {aiAvailable ? (
-            <button type="button" className="ps-ed-tool accent" disabled={polishing} onClick={onPolishArticle}>
-              <Sparkles size={14} aria-hidden="true" />
-              <span>{polishing ? t("Polishing…") : t("Polish")}</span>
-            </button>
-          ) : null}
-        </div>
-
-        <div className="ps-substack-bar-right">
-          <button type="button" className="ps-ed-tool ps-only-mob" aria-label={t("Photo")} title={t("Photo")} onClick={onTriggerFileUpload}>
-            <ImagePlus size={15} aria-hidden="true" />
-          </button>
-          {reading.units > 0 ? <span className="ps-ed-meter ps-hide-mob">{t("{n} min read", { n: reading.minutes })}</span> : null}
-          {onOpenInZuPost ? (
-            <button type="button" className="ps-ed-tool accent ps-hide-mob" disabled={!hasArticleContent} onClick={onOpenInZuPost}>
-              <Send size={13} aria-hidden="true" />
-              <span>{t("Open in ZuPost")}</span>
-            </button>
-          ) : onPushToXDrafts ? (
+      <div className="ps-substack-main">
+        <div className="ps-substack-bar" role="toolbar" aria-label={t("Formatting")}>
+          <div className="ps-substack-bar-left">
             <button
               type="button"
-              className={`ps-ed-tool ps-hide-mob${copiedKey === "x-api-draft" ? " on" : ""}`}
-              disabled={pushingXDraft || !hasArticleContent}
-              onClick={onPushToXDrafts}
+              className={`ps-ed-tool ps-hide-mob${sidebarOpen ? " on" : ""}`}
+              aria-expanded={sidebarOpen}
+              onClick={onToggleSidebar}
+            >
+              <PanelLeft size={14} aria-hidden="true" />
+              <span>{t("Sources")}</span>
+            </button>
+          </div>
+
+          <div className="ps-substack-fmt" data-hscroll="true">
+            <button
+              type="button"
+              className="ps-ed-tool"
+              title={t("Undo")}
+              aria-label={t("Undo")}
+              disabled={!editor?.can().undo()}
+              onClick={() => editor?.chain().focus().undo().run()}
+            >
+              <Undo2 size={14.5} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="ps-ed-tool"
+              title={t("Redo")}
+              aria-label={t("Redo")}
+              disabled={!editor?.can().redo()}
+              onClick={() => editor?.chain().focus().redo().run()}
+            >
+              <Redo2 size={14.5} aria-hidden="true" />
+            </button>
+            <span className="ps-ed-sep" />
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("heading", { level: 2 }) ? " on" : ""}`}
+              title={t("Heading")}
+              aria-label={t("Heading")}
+              onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+            >
+              <Heading2 size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("heading", { level: 3 }) ? " on" : ""}`}
+              title={t("Subheading")}
+              aria-label={t("Subheading")}
+              onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+            >
+              <Heading3 size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("bold") ? " on" : ""}`}
+              title={t("Bold")}
+              aria-label={t("Bold")}
+              onClick={() => editor?.chain().focus().toggleBold().run()}
+            >
+              <Bold size={14.5} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("italic") ? " on" : ""}`}
+              title={t("Italic")}
+              aria-label={t("Italic")}
+              onClick={() => editor?.chain().focus().toggleItalic().run()}
+            >
+              <Italic size={14.5} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("blockquote") ? " on" : ""}`}
+              title={t("Quote")}
+              aria-label={t("Quote")}
+              onClick={() => editor?.chain().focus().toggleWrap("blockquote").run()}
+            >
+              <Quote size={14.5} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("bulletList") ? " on" : ""}`}
+              title={t("Bullet list")}
+              aria-label={t("Bullet list")}
+              onClick={() => editor?.chain().focus().toggleBulletList().run()}
+            >
+              <List size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("orderedList") ? " on" : ""}`}
+              title={t("Numbered list")}
+              aria-label={t("Numbered list")}
+              onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+            >
+              <ListOrdered size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ps-ed-tool${editor?.isActive("link") || linkInputOpen ? " on" : ""}`}
+              title={t("Link")}
+              aria-label={t("Link")}
+              onClick={handleOpenLinkInput}
+            >
+              <Link2 size={14.5} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="ps-ed-tool"
+              title={t("Divider")}
+              aria-label={t("Divider")}
+              onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+            >
+              <Minus size={14.5} aria-hidden="true" />
+            </button>
+
+            <span className="ps-ed-sep" />
+
+            <button type="button" className="ps-ed-tool" title={t("Photo")} aria-label={t("Photo")} onClick={onTriggerFileUpload}>
+              <ImagePlus size={14.5} aria-hidden="true" />
+            </button>
+            {aiAvailable ? (
+              <>
+                <span className="ps-ed-sep" />
+                <button type="button" className="ps-ed-tool accent" disabled={polishing} onClick={onPolishArticle}>
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>{polishing ? t("Polishing…") : t("Polish")}</span>
+                </button>
+              </>
+            ) : null}
+          </div>
+
+          <div className="ps-substack-bar-right">
+            {reading.units > 0 ? <span className="ps-ed-meter ps-hide-mob">{t("{n} min read", { n: reading.minutes })}</span> : null}
+            {onOpenInZuPost ? (
+              <button type="button" className="ps-ed-tool accent ps-hide-mob" disabled={!hasArticleContent} onClick={onOpenInZuPost}>
+                <Send size={13} aria-hidden="true" />
+                <span>{t("Open in ZuPost")}</span>
+              </button>
+            ) : onPushToXDrafts ? (
+              <button
+                type="button"
+                className={`ps-ed-tool ps-hide-mob${copiedKey === "x-api-draft" ? " on" : ""}`}
+                disabled={pushingXDraft || !hasArticleContent}
+                onClick={onPushToXDrafts}
+              >
+                <Send size={13} aria-hidden="true" />
+                <span>{pushingXDraft ? t("Sending…") : copiedKey === "x-api-draft" ? t("Sent to X Drafts") : t("Send to X Drafts")}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={`ps-ed-distribute ps-hide-mob${distributeOpen ? " on" : ""}`}
+              aria-expanded={distributeOpen}
+              onClick={onToggleDistribute}
             >
               <Send size={13} aria-hidden="true" />
-              <span>{pushingXDraft ? t("Sending…") : copiedKey === "x-api-draft" ? t("Sent to X Drafts") : t("Send to X Drafts")}</span>
+              <span>{t("Distribute")}</span>
+              {activeTargetsCount > 0 ? <span className="ps-ed-badge">{activeTargetsCount}</span> : null}
             </button>
-          ) : null}
-          <button
-            type="button"
-            className={`ps-ed-distribute ps-hide-mob${distributeOpen ? " on" : ""}`}
-            aria-expanded={distributeOpen}
-            onClick={onToggleDistribute}
-          >
-            <Send size={13} aria-hidden="true" />
-            <span>{t("Distribute")}</span>
-            {activeTargetsCount > 0 ? <span className="ps-ed-badge">{activeTargetsCount}</span> : null}
-          </button>
+          </div>
         </div>
+
+        {linkInputOpen ? (
+          <div className="ps-link-bar">
+            <input
+              type="url"
+              className="ps-search-input"
+              value={linkDraft}
+              onChange={(e) => setLinkDraft(e.target.value)}
+              placeholder="https://…"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleApplyLink();
+                } else if (e.key === "Escape") {
+                  setLinkInputOpen(false);
+                }
+              }}
+            />
+            <button type="button" className="ps-mat-btn accent" onClick={handleApplyLink}>
+              {t("Apply")}
+            </button>
+            {editor?.isActive("link") ? (
+              <button
+                type="button"
+                className="ps-mat-btn"
+                onClick={() => {
+                  editor.chain().focus().extendMarkRange("link").unsetLink().run();
+                  setLinkInputOpen(false);
+                }}
+              >
+                {t("Remove")}
+              </button>
+            ) : null}
+            <button type="button" className="ps-mat-btn" onClick={() => setLinkInputOpen(false)}>
+              {t("Cancel")}
+            </button>
+          </div>
+        ) : null}
+
+        <article className="ps-substack-sheet">
+          <textarea
+            ref={titleRef}
+            rows={1}
+            className="ps-substack-title"
+            value={draft.title ?? ""}
+            onChange={(e) =>
+              onChangeDraft({
+                ...draft,
+                title: e.target.value.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/\r?\n/g, " "),
+              })
+            }
+            onKeyDown={handleTitleKeyDown}
+            placeholder={t("Article headline…")}
+          />
+
+          {focused && draft.subtitle !== undefined ? (
+            <textarea
+              className="ps-substack-subtitle ps-subheading"
+              value={draft.subtitle}
+              rows={1}
+              aria-label={t("Subtitle")}
+              placeholder={t("Subtitle (optional)…")}
+              onChange={(e) => onChangeDraft({ ...draft, subtitle: e.target.value.replace(/[\r\n]+/g, " ") })}
+            />
+          ) : null}
+          <textarea
+            ref={leadRef}
+            rows={1}
+            className="ps-substack-subtitle"
+            value={draft.lead ?? ""}
+            onChange={(e) =>
+              onChangeDraft({
+                ...draft,
+                lead: e.target.value.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/\r?\n/g, " "),
+              })
+            }
+            onKeyDown={handleLeadKeyDown}
+            placeholder={focused ? t("Introduction") : t("Subtitle (optional)…")}
+          />
+          {cover?.media ? (
+            <figure className="ps-sub-figure">
+              <div className="ps-sub-frame">
+                <FigureMediaSlot
+                  media={cover.media}
+                  alt={cover.caption || cover.media.alt || ""}
+                  useFile={useFile}
+                  onRememberUrl={onRememberUrl}
+                />
+              </div>
+              {cover.caption ? <figcaption className="ps-sub-caption">{cover.caption}</figcaption> : null}
+            </figure>
+          ) : null}
+
+          <div ref={bodyWrapRef} className={`ps-substack-body-wrap${inlineTrayOpen ? " tray-open" : ""}`}>
+            {bubble && !inlineTrayOpen ? (
+              <div className="ps-bubble-bar" style={{ left: `${bubble.left}px`, top: `${bubble.top}px` }}>
+                <button
+                  type="button"
+                  className={`ps-sub-fig-btn${editor?.isActive("bold") ? " on" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    editor?.chain().focus().toggleBold().run();
+                  }}
+                >
+                  <Bold size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`ps-sub-fig-btn${editor?.isActive("italic") ? " on" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    editor?.chain().focus().toggleItalic().run();
+                  }}
+                >
+                  <Italic size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`ps-sub-fig-btn${editor?.isActive("heading", { level: 2 }) ? " on" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    editor?.chain().focus().toggleHeading({ level: 2 }).run();
+                  }}
+                >
+                  H2
+                </button>
+                <button
+                  type="button"
+                  className={`ps-sub-fig-btn${editor?.isActive("blockquote") ? " on" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    editor?.chain().focus().toggleWrap("blockquote").run();
+                  }}
+                >
+                  <Quote size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`ps-sub-fig-btn${editor?.isActive("link") ? " on" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleOpenLinkInput();
+                  }}
+                >
+                  <Link2 size={13} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+
+            {onEmptyLine ? (
+              <button
+                type="button"
+                className={`ps-margin-plus${inlineTrayOpen ? " open" : ""}`}
+                style={{ top: `${plusTop}px` }}
+                aria-label={t("Insert")}
+                title={t("Insert")}
+                aria-expanded={inlineTrayOpen}
+                onClick={(e) => {
+                  inlineTrigger.current = e.currentTarget;
+                  setPairTargetPos(null);
+                  setTrayTop(plusTop + 34);
+                  setInlineTrayOpen((v) => !v);
+                }}
+              >
+                <Plus size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+
+            {activeQuotePos !== null ? (
+              <div className="ps-quote-cite-bar">
+                <span>—</span>
+                <input
+                  type="text"
+                  value={activeQuoteCite}
+                  onChange={(e) => handleUpdateQuoteCite(e.target.value)}
+                  placeholder={t("Speaker or source (optional)…")}
+                />
+              </div>
+            ) : null}
+
+            <FigureHostContext.Provider value={figureHost}>
+              <EditorContent editor={editor} className="ps-substack-prose" data-transcript={draft.transcriptSlides ? "" : undefined} />
+            </FigureHostContext.Provider>
+          </div>
+        </article>
       </div>
 
-      {linkInputOpen ? (
-        <div className="ps-link-bar">
-          <input
-            type="url"
-            className="ps-search-input"
-            value={linkDraft}
-            onChange={(e) => setLinkDraft(e.target.value)}
-            placeholder="https://…"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleApplyLink();
-              } else if (e.key === "Escape") {
-                setLinkInputOpen(false);
-              }
-            }}
-          />
-          <button type="button" className="ps-mat-btn accent" onClick={handleApplyLink}>
-            {t("Apply")}
-          </button>
-          {editor?.isActive("link") ? (
-            <button
-              type="button"
-              className="ps-mat-btn"
-              onClick={() => {
-                editor.chain().focus().extendMarkRange("link").unsetLink().run();
-                setLinkInputOpen(false);
-              }}
-            >
-              {t("Remove")}
-            </button>
-          ) : null}
-          <button type="button" className="ps-mat-btn" onClick={() => setLinkInputOpen(false)}>
-            {t("Cancel")}
-          </button>
-        </div>
-      ) : null}
-
-      <article className="ps-substack-sheet">
-        <textarea
-          ref={titleRef}
-          rows={1}
-          className="ps-substack-title"
-          value={draft.title ?? ""}
-          onChange={(e) =>
-            onChangeDraft({
-              ...draft,
-              title: e.target.value.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/\r?\n/g, " "),
-            })
-          }
-          onKeyDown={handleTitleKeyDown}
-          placeholder={t("Article headline…")}
-        />
-
-        {focused && draft.subtitle !== undefined ? (
-          <textarea
-            className="ps-substack-subtitle ps-subheading"
-            value={draft.subtitle}
-            rows={1}
-            aria-label={t("Subtitle")}
-            placeholder={t("Subtitle (optional)…")}
-            onChange={(e) => onChangeDraft({ ...draft, subtitle: e.target.value.replace(/[\r\n]+/g, " ") })}
-          />
-        ) : null}
-        <textarea
-          ref={leadRef}
-          rows={1}
-          className="ps-substack-subtitle"
-          value={draft.lead ?? ""}
-          onChange={(e) =>
-            onChangeDraft({
-              ...draft,
-              lead: e.target.value.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/\r?\n/g, " "),
-            })
-          }
-          onKeyDown={handleLeadKeyDown}
-          placeholder={focused ? t("Introduction") : t("Subtitle (optional)…")}
-        />
-        {cover?.media ? (
-          <figure className="ps-sub-figure">
-            <div className="ps-sub-frame">
-              <FigureMediaSlot
-                media={cover.media}
-                alt={cover.caption || cover.media.alt || ""}
-                useFile={useFile}
-                onRememberUrl={onRememberUrl}
-              />
-            </div>
-            {cover.caption ? <figcaption className="ps-sub-caption">{cover.caption}</figcaption> : null}
-          </figure>
-        ) : null}
-
-        <div ref={bodyWrapRef} className={`ps-substack-body-wrap${inlineTrayOpen ? " tray-open" : ""}`}>
-          {bubble && !inlineTrayOpen ? (
-            <div className="ps-bubble-bar" style={{ left: `${bubble.left}px`, top: `${bubble.top}px` }}>
-              <button
-                type="button"
-                className={`ps-sub-fig-btn${editor?.isActive("bold") ? " on" : ""}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  editor?.chain().focus().toggleBold().run();
-                }}
-              >
-                <Bold size={13} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={`ps-sub-fig-btn${editor?.isActive("italic") ? " on" : ""}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  editor?.chain().focus().toggleItalic().run();
-                }}
-              >
-                <Italic size={13} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={`ps-sub-fig-btn${editor?.isActive("heading", { level: 2 }) ? " on" : ""}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  editor?.chain().focus().toggleHeading({ level: 2 }).run();
-                }}
-              >
-                H2
-              </button>
-              <button
-                type="button"
-                className={`ps-sub-fig-btn${editor?.isActive("blockquote") ? " on" : ""}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  editor?.chain().focus().toggleWrap("blockquote").run();
-                }}
-              >
-                <Quote size={13} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={`ps-sub-fig-btn${editor?.isActive("link") ? " on" : ""}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  handleOpenLinkInput();
-                }}
-              >
-                <Link2 size={13} aria-hidden="true" />
-              </button>
-            </div>
-          ) : null}
-
-          {onEmptyLine ? (
-            <button
-              type="button"
-              className={`ps-margin-plus${inlineTrayOpen ? " open" : ""}`}
-              style={{ top: `${plusTop}px` }}
-              aria-label={t("Insert")}
-              title={t("Insert")}
-              aria-expanded={inlineTrayOpen}
-              onClick={(e) => {
-                inlineTrigger.current = e.currentTarget;
-                setPairTargetPos(null);
-                setTrayTop(plusTop + 34);
-                setInlineTrayOpen((v) => !v);
-              }}
-            >
-              <Plus size={16} aria-hidden="true" />
-            </button>
-          ) : null}
-
-          {activeQuotePos !== null ? (
-            <div className="ps-quote-cite-bar">
-              <span>—</span>
-              <input
-                type="text"
-                value={activeQuoteCite}
-                onChange={(e) => handleUpdateQuoteCite(e.target.value)}
-                placeholder={t("Speaker or source (optional)…")}
-              />
-            </div>
-          ) : null}
-
-          <FigureHostContext.Provider value={figureHost}>
-            <EditorContent editor={editor} className="ps-substack-prose" data-transcript={draft.transcriptSlides ? "" : undefined} />
-          </FigureHostContext.Provider>
-
-          {inlineTrayOpen ? (
-            <section
-              aria-label={t("Insert")}
-              ref={inlineTrayRef}
-              className="ps-inline-tray"
-              style={focused ? undefined : { top: `${trayTop}px` }}
-            >
-              <div className="ps-inline-tray-nav">
-                {pairTargetPos === null ? (
-                  <div className="ps-cat-pills">
-                    {mainTabs.map(([tabId, label]) => (
-                      <button
-                        key={tabId}
-                        type="button"
-                        aria-pressed={inlineTab === tabId}
-                        className={`ps-cat-pill${inlineTab === tabId ? " on" : ""}`}
-                        onClick={() => selectTab(tabId)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    <Popover open={moreOpen} onOpenChange={setMoreOpen}>
-                      <PopoverTrigger asChild>
-                        <button type="button" className={`ps-tray-more${moreTab ? " on" : ""}`}>
-                          {moreTab?.[1] ?? t("More")}
-                          <ChevronDown size={13} aria-hidden="true" />
-                        </button>
-                      </PopoverTrigger>
-                      <PopoverContent className="ps-insert-options" align="end">
-                        {otherTabs.map(([id, label]) => (
-                          <button type="button" key={id} aria-pressed={inlineTab === id} onClick={() => selectTab(id)}>
-                            {label}
-                            {inlineTab === id ? <Check size={15} aria-hidden="true" /> : null}
-                          </button>
-                        ))}
-                      </PopoverContent>
-                    </Popover>
-                  </div>
-                ) : (
-                  <span className="ps-inline-pair-lbl">{t("Choose a second photo to pair side by side")}</span>
-                )}
-                <div className="ps-inline-actions">
-                  <div className="ps-inline-search">
-                    <Search size={15} aria-hidden="true" />
-                    <input
-                      type="search"
-                      value={inlineSearch}
-                      onChange={(e) => {
-                        setInlineSearch(e.target.value);
-                        setInlineLimit(12);
-                      }}
-                      aria-label={t("Search archive…")}
-                      placeholder={t("Search archive…")}
-                    />
-                  </div>
+      {inlineTrayOpen ? (
+        <section
+          aria-label={t("Insert")}
+          ref={inlineTrayRef}
+          className="ps-inline-tray"
+          style={focused ? undefined : { top: `${trayTop}px` }}
+        >
+          <div className="ps-inline-tray-nav">
+            {pairTargetPos === null ? (
+              <div className="ps-cat-pills">
+                {mainTabs.map(([tabId, label]) => (
                   <button
+                    key={tabId}
                     type="button"
-                    className="ps-icon-btn"
-                    aria-label={t("Upload")}
-                    title={t("Upload")}
-                    onClick={() => {
-                      if (pairTargetPos !== null) pairFileInputRef.current?.click();
-                      else {
-                        setInlineTrayOpen(false);
-                        onTriggerFileUpload();
-                      }
-                    }}
+                    aria-pressed={inlineTab === tabId}
+                    className={`ps-cat-pill${inlineTab === tabId ? " on" : ""}`}
+                    onClick={() => selectTab(tabId)}
                   >
-                    <Upload size={17} aria-hidden="true" />
+                    {label}
                   </button>
-                  <button type="button" className="ps-icon-btn" aria-label={t("Close")} onClick={closeTray}>
-                    <X size={17} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="ps-inline-tray-body" key={inlineTab}>
-                {inlineFiltered.length === 0 ? (
-                  <div className="ps-empty-note" role="status">
-                    {t("No matching materials.")}{" "}
-                    {inlineSearch ? (
-                      <button type="button" className="ps-mat-btn" onClick={() => setInlineSearch("")}>
-                        {t("Clear")}
+                ))}
+                <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+                  <PopoverTrigger asChild>
+                    <button type="button" className={`ps-tray-more${moreTab ? " on" : ""}`}>
+                      {moreTab?.[1] ?? t("More")}
+                      <ChevronDown size={13} aria-hidden="true" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="ps-insert-options" align="end">
+                    {otherTabs.map(([id, label]) => (
+                      <button type="button" key={id} aria-pressed={inlineTab === id} onClick={() => selectTab(id)}>
+                        {label}
+                        {inlineTab === id ? <Check size={15} aria-hidden="true" /> : null}
                       </button>
-                    ) : null}
-                  </div>
-                ) : inlineTab === "photos" || inlineTab === "videos" ? (
-                  <div className="ps-inline-photo-grid">
-                    {inlineFiltered.slice(0, inlineLimit).map((item) => (
-                      <InlinePhotoCard
-                        key={item.id}
-                        used={
-                          draft.blocks?.some((b) => b.media?.fromRef === item.ref || b.gallery?.some((m) => m.fromRef === item.ref)) ??
-                          false
-                        }
-                        item={item}
-                        t={t}
-                        useFile={useFile}
-                        onRememberUrl={onRememberUrl}
-                        onPick={() => {
-                          const media = mediaAttachmentFromItem(item);
-                          if (media) insertMediaNode(media, undefined, item.ref);
-                        }}
-                      />
                     ))}
-                  </div>
-                ) : inlineTab === "slides" || inlineTab === "replays" ? (
-                  <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, inlineLimit).map((item) => (
-                      <InlineDeckPickerRow
-                        key={item.id}
-                        item={item}
-                        expanded={expandedDeckId === item.id}
-                        t={t}
-                        useFile={useFile}
-                        {...(onReadMaterialFile ? { onReadMaterialFile } : {})}
-                        onSaveMedia={onSaveMedia}
-                        onToggle={() => setExpandedDeckId((cur) => (cur === item.id ? "" : item.id))}
-                        onOpenSideBySide={() => {
-                          setInlineTrayOpen(false);
-                          onOpenSourceInSidebar(item);
-                        }}
-                        onInsertSlide={(media, cap) => insertMediaNode(media, cap, item.ref)}
-                      />
-                    ))}
-                  </div>
-                ) : inlineTab === "audio" ? (
-                  <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, inlineLimit).map((item) => {
-                      const qs = tapeQuotes[item.id] ?? inlineQuotesCache[item.id] ?? item.inlineQuotes ?? [];
-                      const displayTitle = cleanMaterialDisplayTitle(item);
-                      return (
-                        <div key={item.id} className="ps-inline-group">
-                          <div className="ps-inline-group-head">
-                            <strong>{displayTitle}</strong>
-                            <button
-                              type="button"
-                              className="ps-mat-btn"
-                              onClick={() => {
-                                setInlineTrayOpen(false);
-                                onOpenSourceInSidebar(item);
-                              }}
-                            >
-                              {t("Open")}
-                            </button>
-                          </div>
-                          {qs.slice(0, 3).map((q) => {
-                            const clock = q.timeLabel || formatMaterialClock(q.timeMs);
-                            const cite = [q.speaker, clock].filter(Boolean).join(" · ");
-                            return (
-                              <div key={`${item.id}-${q.timeMs}-${q.text.slice(0, 12)}`} className="ps-inline-quote-row">
-                                <span>“{q.text}”</span>
-                                <button
-                                  type="button"
-                                  className="ps-mat-btn accent"
-                                  onClick={() => insertQuoteNode(q.text, cite || displayTitle, item.ref)}
-                                >
-                                  {t("Quote")}
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : inlineTab === "recaps" || inlineTab === "articles" ? (
-                  <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, inlineLimit).map((item) => (
-                      <InlineManuscript
-                        key={item.id}
-                        item={item}
-                        {...(activeLang ? { activeLang } : {})}
-                        {...(articlePreviews ? { articlePreviews } : {})}
-                        t={t}
-                        importingId={importingItemId}
-                        onOpen={() => {
-                          setInlineTrayOpen(false);
-                          onOpenSourceInSidebar(item);
-                        }}
-                        onInsert={(lang) => void handleInlineImportArticleMaterial(item, lang)}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, inlineLimit).map((item) => {
-                      const displayTitle = cleanMaterialDisplayTitle(item);
-                      const body = (item.excerpt || item.fullText || item.title).trim();
-                      return (
-                        <div key={item.id} className="ps-inline-quote-row">
-                          <div style={{ minWidth: 0 }}>
-                            <strong style={{ display: "block", fontSize: 13 }}>{displayTitle}</strong>
-                            <span style={{ fontSize: 12.5, color: "var(--ps-ink-2)" }}>{body.slice(0, 120)}</span>
-                          </div>
-                          <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              className="ps-mat-btn"
-                              onClick={() => {
-                                setInlineTrayOpen(false);
-                                onOpenSourceInSidebar(item);
-                              }}
-                            >
-                              {t("Open")}
-                            </button>
-                            <button
-                              type="button"
-                              className="ps-mat-btn accent"
-                              onClick={() => insertTextNode(item.url ? `${displayTitle}\n${item.url}` : body, item.ref)}
-                            >
-                              {t("Insert")}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {inlineFiltered.length > inlineLimit ? (
-                  <button type="button" className="ps-mat-btn ps-load-more" onClick={() => setInlineLimit((n) => n + 12)}>
-                    {t("Show More")}
+                  </PopoverContent>
+                </Popover>
+              </div>
+            ) : (
+              <span className="ps-inline-pair-lbl">{t("Choose a second photo to pair side by side")}</span>
+            )}
+            <div className="ps-inline-actions">
+              <div className="ps-inline-search">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={inlineSearch}
+                  onChange={(e) => {
+                    setInlineSearch(e.target.value);
+                    setInlineLimit(12);
+                  }}
+                  aria-label={t("Search archive…")}
+                  placeholder={t("Search archive…")}
+                />
+              </div>
+              <button
+                type="button"
+                className="ps-icon-btn"
+                aria-label={t("Upload")}
+                title={t("Upload")}
+                onClick={() => {
+                  if (pairTargetPos !== null) pairFileInputRef.current?.click();
+                  else {
+                    setInlineTrayOpen(false);
+                    onTriggerFileUpload();
+                  }
+                }}
+              >
+                <Upload size={17} aria-hidden="true" />
+              </button>
+              <button type="button" className="ps-icon-btn" aria-label={t("Close")} onClick={closeTray}>
+                <X size={17} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="ps-inline-tray-body" key={inlineTab}>
+            {inlineFiltered.length === 0 ? (
+              <div className="ps-empty-note" role="status">
+                {t("No matching materials.")}{" "}
+                {inlineSearch ? (
+                  <button type="button" className="ps-mat-btn" onClick={() => setInlineSearch("")}>
+                    {t("Clear")}
                   </button>
                 ) : null}
               </div>
-            </section>
-          ) : null}
-        </div>
-      </article>
+            ) : inlineTab === "photos" || inlineTab === "videos" ? (
+              <div className="ps-inline-photo-grid">
+                {inlineFiltered.slice(0, inlineLimit).map((item) => (
+                  <InlinePhotoCard
+                    key={item.id}
+                    used={
+                      draft.blocks?.some((b) => b.media?.fromRef === item.ref || b.gallery?.some((m) => m.fromRef === item.ref)) ?? false
+                    }
+                    item={item}
+                    t={t}
+                    useFile={useFile}
+                    onRememberUrl={onRememberUrl}
+                    onPick={() => {
+                      const media = mediaAttachmentFromItem(item);
+                      if (media) insertMediaNode(media, undefined, item.ref);
+                    }}
+                  />
+                ))}
+              </div>
+            ) : inlineTab === "slides" || inlineTab === "replays" ? (
+              <div className="ps-inline-list">
+                {inlineFiltered.slice(0, inlineLimit).map((item) => (
+                  <InlineDeckPickerRow
+                    key={item.id}
+                    item={item}
+                    expanded={expandedDeckId === item.id}
+                    t={t}
+                    useFile={useFile}
+                    {...(onReadMaterialFile ? { onReadMaterialFile } : {})}
+                    onSaveMedia={onSaveMedia}
+                    onToggle={() => setExpandedDeckId((cur) => (cur === item.id ? "" : item.id))}
+                    onOpenSideBySide={() => {
+                      setInlineTrayOpen(false);
+                      onOpenSourceInSidebar(item);
+                    }}
+                    onInsertSlide={(media, cap) => insertMediaNode(media, cap, item.ref)}
+                  />
+                ))}
+              </div>
+            ) : inlineTab === "audio" ? (
+              <div className="ps-inline-list">
+                {inlineFiltered.slice(0, inlineLimit).map((item) => {
+                  const qs = tapeQuotes[item.id] ?? inlineQuotesCache[item.id] ?? item.inlineQuotes ?? [];
+                  const displayTitle = cleanMaterialDisplayTitle(item);
+                  return (
+                    <div key={item.id} className="ps-inline-group">
+                      <div className="ps-inline-group-head">
+                        <strong>{displayTitle}</strong>
+                        <button
+                          type="button"
+                          className="ps-mat-btn"
+                          onClick={() => {
+                            setInlineTrayOpen(false);
+                            onOpenSourceInSidebar(item);
+                          }}
+                        >
+                          {t("Open")}
+                        </button>
+                      </div>
+                      {qs.slice(0, 3).map((q) => {
+                        const clock = q.timeLabel || formatMaterialClock(q.timeMs);
+                        const cite = [q.speaker, clock].filter(Boolean).join(" · ");
+                        return (
+                          <div key={`${item.id}-${q.timeMs}-${q.text.slice(0, 12)}`} className="ps-inline-quote-row">
+                            <span>“{q.text}”</span>
+                            <button
+                              type="button"
+                              className="ps-mat-btn accent"
+                              onClick={() => insertQuoteNode(q.text, cite || displayTitle, item.ref)}
+                            >
+                              {t("Quote")}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : inlineTab === "recaps" || inlineTab === "articles" ? (
+              <div className="ps-inline-list">
+                {inlineFiltered.slice(0, inlineLimit).map((item) => (
+                  <InlineManuscript
+                    key={item.id}
+                    item={item}
+                    {...(activeLang ? { activeLang } : {})}
+                    {...(articlePreviews ? { articlePreviews } : {})}
+                    t={t}
+                    importingId={importingItemId}
+                    onOpen={() => {
+                      setInlineTrayOpen(false);
+                      onOpenSourceInSidebar(item);
+                    }}
+                    onInsert={(lang) => void handleInlineImportArticleMaterial(item, lang)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="ps-inline-list">
+                {inlineFiltered.slice(0, inlineLimit).map((item) => {
+                  const displayTitle = cleanMaterialDisplayTitle(item);
+                  const body = (item.excerpt || item.fullText || item.title).trim();
+                  return (
+                    <div key={item.id} className="ps-inline-quote-row">
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: 13 }}>{displayTitle}</strong>
+                        <span style={{ fontSize: 12.5, color: "var(--ps-ink-2)" }}>{body.slice(0, 120)}</span>
+                      </div>
+                      <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="ps-mat-btn"
+                          onClick={() => {
+                            setInlineTrayOpen(false);
+                            onOpenSourceInSidebar(item);
+                          }}
+                        >
+                          {t("Open")}
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-mat-btn accent"
+                          onClick={() => insertTextNode(item.url ? `${displayTitle}\n${item.url}` : body, item.ref)}
+                        >
+                          {t("Insert")}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {inlineFiltered.length > inlineLimit ? (
+              <button type="button" className="ps-mat-btn ps-load-more" onClick={() => setInlineLimit((n) => n + 12)}>
+                {t("Show More")}
+              </button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       <div className="ps-ed-corner-dock">
         <button
@@ -1782,6 +1775,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           aria-label={t("Materials")}
           title={t("Materials")}
           aria-expanded={inlineTrayOpen}
+          aria-pressed={inlineTrayOpen}
           onClick={(e) => {
             inlineTrigger.current = e.currentTarget;
             setPairTargetPos(null);
