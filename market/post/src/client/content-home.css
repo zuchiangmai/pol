@@ -201,12 +201,12 @@
 .ps-writing .ps-sub-figure{margin:16px 0 24px}
 .ps-writing .ps-sub-frame{border-radius:8px}
 .ps-writing .ps-writing-head{position:sticky;top:0;z-index:20;min-height:56px}
-.ps-writing-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 24px;width:100%}
-.ps-writing-tools>button:first-child{margin-inline-end:auto;min-width:0;max-width:45%;flex:0 1 auto}
-.ps-writing-tools>button:first-child span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.ps-writing-tools>button svg{flex:none}
-.ps-writing-tools button{cursor:pointer;display:inline-flex;align-items:center;gap:5px;border:0;background:none;border-radius:8px;color:var(--ui-soft-ink);padding:6px 10px;min-height:36px;font-size:14px;font-weight:560}
-.ps-writing-tools button:hover,.ps-writing-tools button[aria-expanded=true]{background:var(--ps-accent-soft)}
+.ps-writing .ps-substack-bar{position:sticky;top:56px;z-index:19;background:var(--ui-raised);border-bottom:1px solid var(--ui-line)}
+.ps-ed-corner-dock{position:fixed;right:24px;bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:30;display:inline-flex;align-items:center;gap:6px;padding:5px;border-radius:12px;border:1px solid var(--ui-line);background:var(--ui-raised);box-shadow:var(--ui-shadow-2)}
+.ps-ed-dock-btn{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border:0;border-radius:9px;background:transparent;color:var(--ui-ink);cursor:pointer;transition:background .15s,color .15s}
+.ps-ed-dock-btn:hover,.ps-ed-dock-btn.on{background:var(--ui-hover);color:var(--ui-soft-ink)}
+.ps-ed-settings-sheet{display:grid;gap:14px;padding:6px 0}
+.ps-ed-settings-actions{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px;border-top:1px solid var(--ui-line)}
 .ps-writing .ps-inline-tray{position:fixed;inset:0 0 0 auto;width:clamp(408px,35vw,490px);border-radius:0;max-height:100dvh;z-index:65;padding-top:env(safe-area-inset-top,0px)}
 .ps-writing .ps-inline-tray-body{max-height:none;flex:1;min-height:0}
 .ps-writing .ps-inline-tray-nav{flex-wrap:wrap;gap:10px;padding:15px}
@@ -216,10 +216,8 @@
 .ps-writing .ps-draft-meta-bar,.ps-writing .ps-draft-credit-bar{width:min(100%,830px)}
 .ps-home-foot button:first-child{min-width:0;line-height:1.2;text-align:left}
 @media(max-width:760px){
-.ps-writing .ps-substack-sheet{padding:18px 21px 80px}
-.ps-writing-tools{margin-bottom:20px;gap:0}
-.ps-writing-tools>button:first-child{max-width:calc(100% - 178px)}
-.ps-writing-tools button{min-height:44px;font-size:13px;padding-inline:7px}
+.ps-writing .ps-substack-sheet{padding:18px 21px 92px}
+.ps-ed-corner-dock{right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 .ps-writing .ps-inline-tray{inset:auto 0 0;width:auto;height:83dvh;max-height:83dvh;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px)}
 .ps-writing .ps-substack-bar-left,.ps-writing .ps-substack-bar-right{display:none}
 .ps-writing .ps-writing-head button{font-size:13px;white-space:nowrap}

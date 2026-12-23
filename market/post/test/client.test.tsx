@@ -203,20 +203,12 @@ test("post interface plugin registers into main when model arrives and unregiste
   expect(cue?.getAttribute("contenteditable")).toBe("false");
   expect(sheet()?.querySelector("figure")?.textContent).toContain("story cover");
   expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).not.toContain("story cover");
-  const fmtBtn = [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((b) =>
-    b.textContent?.includes("Formatting"),
-  );
-  fmtBtn?.click();
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-substack-bar")).not.toBeNull());
   expect(frame.box.querySelector(".ps-substack-bar")?.textContent).not.toContain("Thread");
   partner()?.click();
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Recap"));
   await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("manuscript paragraph 131"));
   expect(sheet()?.querySelector("figure")?.textContent).toContain("manuscript cover");
-  const fmtBtn2 = [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((b) =>
-    b.textContent?.includes("Formatting"),
-  );
-  if (!frame.box.querySelector(".ps-ed-distribute")) fmtBtn2?.click();
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-ed-distribute")).not.toBeNull());
   const distribute = frame.box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
   distribute?.click();

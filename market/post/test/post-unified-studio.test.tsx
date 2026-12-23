@@ -1612,3 +1612,32 @@ test("URL preserves opened work & language across refresh (including guest) and 
     act(() => sideRoot.unmount());
   }
 });
+
+test("Article editor keeps formatting toolbar visible and moves Details & Materials to bottom-right dock", async () => {
+  const t = appWords("post");
+  const mounted = await mountPostPage({ ...EMPTY_SNAP, drafts: [RECAP_DRAFT] });
+  try {
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
+    expect(mounted.box.querySelector(".ps-substack-bar")).not.toBeNull();
+    expect(mounted.box.querySelector(".ps-writing-tools")).toBeNull();
+    expect(mounted.box.querySelector(".ps-draft-credit-bar")).toBeNull();
+
+    const dock = mounted.box.querySelector<HTMLElement>(".ps-ed-corner-dock")!;
+    expect(dock).not.toBeNull();
+    const materialsBtn = dock.querySelector<HTMLButtonElement>(`[aria-label="${t("Materials")}"]`)!;
+    const settingsBtn = dock.querySelector<HTMLButtonElement>(`[aria-label="${t("Settings")}"]`)!;
+    expect(materialsBtn).not.toBeNull();
+    expect(settingsBtn).not.toBeNull();
+
+    await act(async () => materialsBtn.click());
+    expect(mounted.box.querySelector(".ps-inline-tray")).not.toBeNull();
+    await act(async () => materialsBtn.click());
+
+    await act(async () => settingsBtn.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector(".ps-ed-settings-sheet")).not.toBeNull();
+    expect(dialog.querySelector(".ps-draft-credit-bar")).not.toBeNull();
+  } finally {
+    act(() => mounted.root.unmount());
+  }
+});

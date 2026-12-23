@@ -807,11 +807,6 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
     });
 
     expect(box.querySelector(".ps-substack-bar .ps-mode-group")).toBeNull();
-
-    const fmtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((btn) =>
-      btn.textContent?.includes("Formatting"),
-    );
-    await act(async () => fmtBtn?.click());
     const distributeBtn = box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
     expect(distributeBtn).not.toBeNull();
     await act(async () => {

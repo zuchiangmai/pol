@@ -3162,7 +3162,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   ) : null}
                 </div>
               ) : null}
-              {!isArticle || detailsOpen ? (
+              {!isArticle ? (
                 <>
                   <div className="ps-draft-meta-bar">
                     {activeDraft.event ? (
@@ -3268,12 +3268,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     key={recordingRef}
                     {...(recordingRef ? { recordingRef } : {})}
                     focused={module === "edit"}
-                    draftControls={
-                      <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
-                        <span>{activeDraft.creator?.map((c) => c.name).join(", ") || t("Details")}</span>
-                        <ChevronDown size={14} />
-                      </button>
-                    }
+                    onOpenSettings={() => setDetailsOpen(true)}
                     editorRef={articleEditorRef}
                     draft={activeDraft}
                     activeLang={draftLanguage(activeDraft)}
@@ -4318,6 +4313,108 @@ export function PostPage(props: PostPageProps): ReactNode {
           close={() => setEditionSheet(undefined)}
           t={t}
         />
+      ) : null}
+      {activeDraft ? (
+        <Sheet open={isArticle && detailsOpen} onOpenChange={setDetailsOpen} title={t("Settings")} closeLabel={t("Close")}>
+          <div className="ps-ed-settings-sheet">
+            <div className="ps-draft-meta-bar">
+              {activeDraft.event ? (
+                <span className="ps-linked-pill">
+                  <span>{eventChannels.find((e) => e.id === activeDraft.event)?.title || t("Event")}</span>
+                  <button
+                    type="button"
+                    className="ps-link-inline"
+                    disabled={closed || busy}
+                    onClick={() => {
+                      const { event: _, ...withoutEvent } = activeDraft;
+                      commitDraft(withoutEvent, t("Unlinked event"));
+                    }}
+                  >
+                    {t("Unlink")}
+                  </button>
+                </span>
+              ) : (
+                <LinkEvent
+                  key={activeDraft.id}
+                  events={eventChannels}
+                  disabled={closed || busy}
+                  onPick={(event) => commitDraft({ ...activeDraft, event })}
+                  t={t}
+                />
+              )}
+
+              {editingTagOpen ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitDraft({ ...activeDraft, tag: tagDraftInput.trim().slice(0, 40) });
+                    setEditingTagOpen(false);
+                  }}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                >
+                  <input
+                    type="text"
+                    className="ps-filter-select"
+                    style={{ height: 24, padding: "0 8px", fontSize: 12, width: 132 }}
+                    value={tagDraftInput}
+                    onChange={(e) => setTagDraftInput(e.target.value)}
+                    placeholder={t("Tag…")}
+                  />
+                  <button type="submit" className="ps-mat-btn">
+                    {t("Save")}
+                  </button>
+                  <button type="button" className="ps-mat-btn" onClick={() => setEditingTagOpen(false)}>
+                    ×
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="ps-meta-chip"
+                  onClick={() => {
+                    setTagDraftInput(activeDraft.tag);
+                    setEditingTagOpen(true);
+                  }}
+                >
+                  <Tag size={11.5} aria-hidden="true" />
+                  <span>{activeDraft.tag ? `#${activeDraft.tag}` : t("Add Tag")}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="ps-draft-credit-bar">
+              <CreatorEditor
+                key={activeDraft.id}
+                value={creditsOf(activeDraft)}
+                people={people}
+                disabled={closed || busy}
+                onChange={(credits) => {
+                  const { creator: _creator, creditText: _note, ...rest } = activeDraft;
+                  commitDraft({ ...rest, ...credits });
+                }}
+              />
+            </div>
+
+            <div className="ps-ed-settings-actions">
+              <button
+                type="button"
+                className={`ps-meta-chip${activeDraft.pinned ? " on" : ""}`}
+                onClick={() => void togglePinDraft(activeDraft.id)}
+              >
+                <Star size={11.5} aria-hidden="true" />
+                <span>{activeDraft.pinned ? t("Pinned") : t("Pin")}</span>
+              </button>
+              <button type="button" className="ps-meta-chip" onClick={() => void handleDuplicateDraft(activeDraft.id)}>
+                <Copy size={11.5} aria-hidden="true" />
+                <span>{t("Duplicate")}</span>
+              </button>
+              <button type="button" className="ps-meta-chip" onClick={() => void handleCopyDraftLink(activeDraft.id)}>
+                <Link2 size={11.5} aria-hidden="true" />
+                <span>{t("Copy Link")}</span>
+              </button>
+            </div>
+          </div>
+        </Sheet>
       ) : null}
       {activeDraft ? (
         <PublishSheet

@@ -569,8 +569,6 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   expect(toasts).toContain("已复制文章正文。");
   expect(copyBodyBtn.textContent).toContain("已复制正文");
 
-  const fmtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((b) => b.textContent?.includes("排版格式"))!;
-  await act(async () => fmtBtn.click());
   const polishBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar button")].find((b) =>
     b.textContent?.includes("润色成文"),
   )!;
@@ -856,8 +854,6 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
     expect(box.querySelector(".ps-sub-figure.wide")).not.toBeNull();
   }
 
-  const fmtBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-writing-tools button")].find((b) => b.textContent?.includes("排版格式"))!;
-  await act(async () => fmtBtn.click());
   const sourcesToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
     b.textContent?.includes("素材"),
   )!;
@@ -1318,7 +1314,6 @@ test.each(["preview", "sidebar"])("the PDF stays busy in the %s until the file r
     await act(async () => btn?.click());
   };
   try {
-    await click(".ps-writing-tools button", "排版格式");
     await click(".ps-substack-bar .ps-ed-tool", "素材");
     if (mode === "sidebar") await click(".ps-ed-side .ps-cat-pill", domain("post")("Slides"));
     await click(".ps-ed-side .ps-source-hit", "Workshop slides");
@@ -1473,8 +1468,10 @@ test("Post starts on content and can open a saved edition from its day without c
     );
     expect(box.querySelector(".ps-home")).toBeNull();
     expect(box.querySelector(".ps-studio-layout.is-article")).not.toBeNull();
-    expect(box.querySelector(".ps-mob-subnav, .ps-ed-distribute, .ps-topbar, .ps-entity-wrap")).toBeNull();
-    expect(box.querySelector(".ps-writing-tools")).not.toBeNull();
+    expect(box.querySelector(".ps-mob-subnav, .ps-topbar, .ps-entity-wrap")).toBeNull();
+    expect(box.querySelector(".ps-substack-bar")).not.toBeNull();
+    expect(box.querySelector(".ps-writing-tools")).toBeNull();
+    expect(box.querySelector(".ps-ed-corner-dock")).not.toBeNull();
     await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click());
     expect(box.querySelector('.ps-home-nav [aria-current="page"]')?.getAttribute("data-section")).toBe("calendar");
     expect(box.querySelector('.ps-month-grid [data-selected="true"]')?.getAttribute("data-day")).toBe("2026-11-25");

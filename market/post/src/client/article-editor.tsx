@@ -22,6 +22,7 @@ import {
   Columns2,
   Copy,
   Crop,
+  FolderOpen,
   Heading2,
   Heading3,
   ImagePlus,
@@ -35,9 +36,12 @@ import {
   PanelLeft,
   Plus,
   Quote,
+  Redo2,
   Search,
   Send,
+  Settings,
   Sparkles,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
@@ -454,7 +458,7 @@ interface SubstackArticleEditorProps {
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onSwitchToThread?: () => void;
   readonly focused?: boolean;
-  readonly draftControls?: ReactNode;
+  readonly onOpenSettings?: () => void;
   readonly onToggleSidebar: () => void;
   readonly onToggleDistribute: () => void;
   readonly onOpenInZuPost?: () => void;
@@ -501,6 +505,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     onRememberUrl,
     onSwitchToThread,
     focused,
+    onOpenSettings,
     onToggleSidebar,
     onToggleDistribute,
     onPushToXDrafts,
@@ -536,7 +541,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const [plusTop, setPlusTop] = useState(4);
   const [trayTop, setTrayTop] = useState(36);
   const [onEmptyLine, setOnEmptyLine] = useState(true);
-  const [showTools, setShowTools] = useState(false);
   const [inlineTrayOpen, setInlineTrayOpen] = useState(false);
   const [inlineTab, setInlineTab] = useState<InlineArchiveTab>("photos");
   const [inlineSearch, setInlineSearch] = useState("");
@@ -1182,199 +1186,181 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           });
         }}
       />
-      {!focused || showTools ? (
-        <div className="ps-substack-bar" role="toolbar" aria-label={t("Formatting")}>
-          <div className="ps-substack-bar-left">
-            {onSwitchToThread ? (
-              <div className="ps-mode-group" role="tablist">
-                <button type="button" role="tab" aria-selected={false} className="ps-mode-pill" onClick={onSwitchToThread}>
-                  {shortDraftKindLabel(draft, t)}
-                </button>
-                <button type="button" role="tab" aria-selected={true} className="ps-mode-pill on">
-                  {t("Article")}
-                </button>
-              </div>
-            ) : null}
-
-            <button
-              type="button"
-              className={`ps-ed-tool ps-hide-mob${sidebarOpen ? " on" : ""}`}
-              aria-expanded={sidebarOpen}
-              onClick={onToggleSidebar}
-            >
-              <PanelLeft size={14} aria-hidden="true" />
-              <span>{t("Sources")}</span>
-            </button>
-          </div>
-
-          <div className="ps-substack-fmt" data-hscroll="true">
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("heading", { level: 2 }) ? " on" : ""}`}
-              title={t("Heading")}
-              aria-label={t("Heading")}
-              onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-            >
-              <Heading2 size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("heading", { level: 3 }) ? " on" : ""}`}
-              title={t("Subheading")}
-              aria-label={t("Subheading")}
-              onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
-            >
-              <Heading3 size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("bold") ? " on" : ""}`}
-              title={t("Bold")}
-              aria-label={t("Bold")}
-              onClick={() => editor?.chain().focus().toggleBold().run()}
-            >
-              <Bold size={14.5} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("italic") ? " on" : ""}`}
-              title={t("Italic")}
-              aria-label={t("Italic")}
-              onClick={() => editor?.chain().focus().toggleItalic().run()}
-            >
-              <Italic size={14.5} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("blockquote") ? " on" : ""}`}
-              title={t("Quote")}
-              aria-label={t("Quote")}
-              onClick={() => editor?.chain().focus().toggleWrap("blockquote").run()}
-            >
-              <Quote size={14.5} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("bulletList") ? " on" : ""}`}
-              title={t("Bullet list")}
-              aria-label={t("Bullet list")}
-              onClick={() => editor?.chain().focus().toggleBulletList().run()}
-            >
-              <List size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("orderedList") ? " on" : ""}`}
-              title={t("Numbered list")}
-              aria-label={t("Numbered list")}
-              onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-            >
-              <ListOrdered size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool${editor?.isActive("link") || linkInputOpen ? " on" : ""}`}
-              title={t("Link")}
-              aria-label={t("Link")}
-              onClick={handleOpenLinkInput}
-            >
-              <Link2 size={14.5} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="ps-ed-tool"
-              title={t("Divider")}
-              aria-label={t("Divider")}
-              onClick={() => editor?.chain().focus().setHorizontalRule().run()}
-            >
-              <Minus size={14.5} aria-hidden="true" />
-            </button>
-
-            <span className="ps-ed-sep" />
-
-            <button type="button" className="ps-ed-tool ps-hide-mob" onClick={onTriggerFileUpload}>
-              <ImagePlus size={14.5} aria-hidden="true" />
-              <span>{t("Photo")}</span>
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool ps-hide-mob${inlineTrayOpen ? " on" : ""}`}
-              aria-expanded={inlineTrayOpen}
-              onClick={(e) => {
-                inlineTrigger.current = e.currentTarget;
-                setPairTargetPos(null);
-                setTrayTop(plusTop + 34);
-                setInlineTrayOpen((v) => !v);
-              }}
-            >
-              <Plus size={14.5} aria-hidden="true" />
-              <span>{t("Insert")}</span>
-            </button>
-            {aiAvailable ? (
-              <button type="button" className="ps-ed-tool accent" disabled={polishing} onClick={onPolishArticle}>
-                <Sparkles size={14} aria-hidden="true" />
-                <span>{polishing ? t("Polishing…") : t("Polish")}</span>
+      <div className="ps-substack-bar" role="toolbar" aria-label={t("Formatting")}>
+        <div className="ps-substack-bar-left">
+          {onSwitchToThread ? (
+            <div className="ps-mode-group" role="tablist">
+              <button type="button" role="tab" aria-selected={false} className="ps-mode-pill" onClick={onSwitchToThread}>
+                {shortDraftKindLabel(draft, t)}
               </button>
-            ) : null}
-          </div>
+              <button type="button" role="tab" aria-selected={true} className="ps-mode-pill on">
+                {t("Article")}
+              </button>
+            </div>
+          ) : null}
 
-          <div className="ps-substack-bar-right">
-            <button
-              type="button"
-              className="ps-ed-tool ps-only-mob"
-              aria-label={t("Photo")}
-              title={t("Photo")}
-              onClick={onTriggerFileUpload}
-            >
-              <ImagePlus size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`ps-ed-tool ps-only-mob${inlineTrayOpen ? " on" : ""}`}
-              aria-label={t("Insert")}
-              title={t("Insert")}
-              aria-expanded={inlineTrayOpen}
-              onClick={(e) => {
-                inlineTrigger.current = e.currentTarget;
-                setPairTargetPos(null);
-                setTrayTop(plusTop + 34);
-                setInlineTrayOpen((v) => !v);
-              }}
-            >
-              <Plus size={15} aria-hidden="true" />
-            </button>
-            {reading.units > 0 ? <span className="ps-ed-meter ps-hide-mob">{t("{n} min read", { n: reading.minutes })}</span> : null}
-            {onOpenInZuPost ? (
-              <button type="button" className="ps-ed-tool accent ps-hide-mob" disabled={!hasArticleContent} onClick={onOpenInZuPost}>
-                <Send size={13} aria-hidden="true" />
-                <span>{t("Open in ZuPost")}</span>
-              </button>
-            ) : onPushToXDrafts ? (
-              <button
-                type="button"
-                className={`ps-ed-tool ps-hide-mob${copiedKey === "x-api-draft" ? " on" : ""}`}
-                disabled={pushingXDraft || !hasArticleContent}
-                onClick={onPushToXDrafts}
-              >
-                <Send size={13} aria-hidden="true" />
-                <span>{pushingXDraft ? t("Sending…") : copiedKey === "x-api-draft" ? t("Sent to X Drafts") : t("Send to X Drafts")}</span>
-              </button>
-            ) : null}
-            {!focused || showTools ? (
-              <button
-                type="button"
-                className={`ps-ed-distribute ps-hide-mob${distributeOpen ? " on" : ""}`}
-                aria-expanded={distributeOpen}
-                onClick={onToggleDistribute}
-              >
-                <Send size={13} aria-hidden="true" />
-                <span>{t("Distribute")}</span>
-                {activeTargetsCount > 0 ? <span className="ps-ed-badge">{activeTargetsCount}</span> : null}
-              </button>
-            ) : null}
-          </div>
+          <button
+            type="button"
+            className={`ps-ed-tool ps-hide-mob${sidebarOpen ? " on" : ""}`}
+            aria-expanded={sidebarOpen}
+            onClick={onToggleSidebar}
+          >
+            <PanelLeft size={14} aria-hidden="true" />
+            <span>{t("Sources")}</span>
+          </button>
         </div>
-      ) : null}
+
+        <div className="ps-substack-fmt" data-hscroll="true">
+          <button
+            type="button"
+            className="ps-ed-tool"
+            title={t("Undo")}
+            aria-label={t("Undo")}
+            disabled={!editor?.can().undo()}
+            onClick={() => editor?.chain().focus().undo().run()}
+          >
+            <Undo2 size={14.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="ps-ed-tool"
+            title={t("Redo")}
+            aria-label={t("Redo")}
+            disabled={!editor?.can().redo()}
+            onClick={() => editor?.chain().focus().redo().run()}
+          >
+            <Redo2 size={14.5} aria-hidden="true" />
+          </button>
+          <span className="ps-ed-sep" />
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("heading", { level: 2 }) ? " on" : ""}`}
+            title={t("Heading")}
+            aria-label={t("Heading")}
+            onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+          >
+            <Heading2 size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("heading", { level: 3 }) ? " on" : ""}`}
+            title={t("Subheading")}
+            aria-label={t("Subheading")}
+            onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+          >
+            <Heading3 size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("bold") ? " on" : ""}`}
+            title={t("Bold")}
+            aria-label={t("Bold")}
+            onClick={() => editor?.chain().focus().toggleBold().run()}
+          >
+            <Bold size={14.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("italic") ? " on" : ""}`}
+            title={t("Italic")}
+            aria-label={t("Italic")}
+            onClick={() => editor?.chain().focus().toggleItalic().run()}
+          >
+            <Italic size={14.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("blockquote") ? " on" : ""}`}
+            title={t("Quote")}
+            aria-label={t("Quote")}
+            onClick={() => editor?.chain().focus().toggleWrap("blockquote").run()}
+          >
+            <Quote size={14.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("bulletList") ? " on" : ""}`}
+            title={t("Bullet list")}
+            aria-label={t("Bullet list")}
+            onClick={() => editor?.chain().focus().toggleBulletList().run()}
+          >
+            <List size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("orderedList") ? " on" : ""}`}
+            title={t("Numbered list")}
+            aria-label={t("Numbered list")}
+            onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+          >
+            <ListOrdered size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`ps-ed-tool${editor?.isActive("link") || linkInputOpen ? " on" : ""}`}
+            title={t("Link")}
+            aria-label={t("Link")}
+            onClick={handleOpenLinkInput}
+          >
+            <Link2 size={14.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="ps-ed-tool"
+            title={t("Divider")}
+            aria-label={t("Divider")}
+            onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+          >
+            <Minus size={14.5} aria-hidden="true" />
+          </button>
+
+          <span className="ps-ed-sep" />
+
+          <button type="button" className="ps-ed-tool ps-hide-mob" onClick={onTriggerFileUpload}>
+            <ImagePlus size={14.5} aria-hidden="true" />
+            <span>{t("Photo")}</span>
+          </button>
+          {aiAvailable ? (
+            <button type="button" className="ps-ed-tool accent" disabled={polishing} onClick={onPolishArticle}>
+              <Sparkles size={14} aria-hidden="true" />
+              <span>{polishing ? t("Polishing…") : t("Polish")}</span>
+            </button>
+          ) : null}
+        </div>
+
+        <div className="ps-substack-bar-right">
+          <button type="button" className="ps-ed-tool ps-only-mob" aria-label={t("Photo")} title={t("Photo")} onClick={onTriggerFileUpload}>
+            <ImagePlus size={15} aria-hidden="true" />
+          </button>
+          {reading.units > 0 ? <span className="ps-ed-meter ps-hide-mob">{t("{n} min read", { n: reading.minutes })}</span> : null}
+          {onOpenInZuPost ? (
+            <button type="button" className="ps-ed-tool accent ps-hide-mob" disabled={!hasArticleContent} onClick={onOpenInZuPost}>
+              <Send size={13} aria-hidden="true" />
+              <span>{t("Open in ZuPost")}</span>
+            </button>
+          ) : onPushToXDrafts ? (
+            <button
+              type="button"
+              className={`ps-ed-tool ps-hide-mob${copiedKey === "x-api-draft" ? " on" : ""}`}
+              disabled={pushingXDraft || !hasArticleContent}
+              onClick={onPushToXDrafts}
+            >
+              <Send size={13} aria-hidden="true" />
+              <span>{pushingXDraft ? t("Sending…") : copiedKey === "x-api-draft" ? t("Sent to X Drafts") : t("Send to X Drafts")}</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`ps-ed-distribute ps-hide-mob${distributeOpen ? " on" : ""}`}
+            aria-expanded={distributeOpen}
+            onClick={onToggleDistribute}
+          >
+            <Send size={13} aria-hidden="true" />
+            <span>{t("Distribute")}</span>
+            {activeTargetsCount > 0 ? <span className="ps-ed-badge">{activeTargetsCount}</span> : null}
+          </button>
+        </div>
+      </div>
 
       {linkInputOpen ? (
         <div className="ps-link-bar">
@@ -1415,27 +1401,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       ) : null}
 
       <article className="ps-substack-sheet">
-        {focused ? (
-          <div className="ps-writing-tools">
-            {props.draftControls}
-            <button
-              type="button"
-              aria-expanded={inlineTrayOpen}
-              onClick={(e) => {
-                inlineTrigger.current = e.currentTarget;
-                setPairTargetPos(null);
-                setTrayTop(plusTop + 34);
-                setInlineTrayOpen((v) => !v);
-              }}
-            >
-              <Plus size={16} />
-              {t("Insert Materials")}
-            </button>
-            <button type="button" aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>
-              {t("Formatting")}
-            </button>
-          </div>
-        ) : null}
         <textarea
           ref={titleRef}
           rows={1}
@@ -1809,6 +1774,29 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           ) : null}
         </div>
       </article>
+
+      <div className="ps-ed-corner-dock">
+        <button
+          type="button"
+          className={inlineTrayOpen ? "ps-ed-dock-btn on" : "ps-ed-dock-btn"}
+          aria-label={t("Materials")}
+          title={t("Materials")}
+          aria-expanded={inlineTrayOpen}
+          onClick={(e) => {
+            inlineTrigger.current = e.currentTarget;
+            setPairTargetPos(null);
+            setTrayTop(plusTop + 34);
+            setInlineTrayOpen((v) => !v);
+          }}
+        >
+          <FolderOpen size={17} aria-hidden="true" />
+        </button>
+        {onOpenSettings ? (
+          <button type="button" className="ps-ed-dock-btn" aria-label={t("Settings")} title={t("Settings")} onClick={onOpenSettings}>
+            <Settings size={17} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
