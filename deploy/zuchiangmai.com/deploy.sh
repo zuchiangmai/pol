@@ -275,25 +275,64 @@ remote_env=(
 # up to the stores says how far it is, packages/host/src/storage.ts), and stops at once when the unit is not running.
 # shellcheck disable=SC2016 # expanded on the machine
 prelude='wait_host() {
-  local port=$1 unit=$2 most=$3 waited=0
+  local port=$1 unit=$2 most=$3 ticks=0 max_ticks=$(( $3 * 4 ))
   until curl -fsS -o /dev/null "http://127.0.0.1:$port/.well-known/zu-svc" 2>/dev/null; do
     if ! systemctl is-active --quiet "$unit"; then
       sudo journalctl -u "$unit" --no-pager -n 40 >&2 || true
       echo "$unit is not running" >&2
       return 1
     fi
-    if [ "$waited" -ge "$most" ]; then
+    if [ "$ticks" -ge "$max_ticks" ]; then
       sudo journalctl -u "$unit" --no-pager -n 40 >&2 || true
       echo "$unit does not answer on $port after $most s" >&2
       return 1
     fi
-    if [ "$waited" -gt 0 ] && [ $((waited % 15)) = 0 ]; then
-      echo "  waiting for $unit ($waited s): $(sudo journalctl -u "$unit" --no-pager -n 1 -o cat 2>/dev/null || true)"
+    if [ "$ticks" -gt 0 ] && [ $((ticks % 60)) = 0 ]; then
+      echo "  waiting for $unit ($((ticks / 4)) s): $(sudo journalctl -u "$unit" --no-pager -n 1 -o cat 2>/dev/null || true)"
     fi
-    sleep 1
-    waited=$((waited + 1))
+    sleep 0.25
+    ticks=$((ticks + 1))
   done
-  echo "$unit answers on $port after $waited s"
+  printf "%s answers on %s after %d.%02d s\n" "$unit" "$port" "$((ticks / 4))" "$(((ticks % 4) * 25))"
+}
+upgrade_smoke_stamp() {
+  [ -n "${UPGRADE:-}" ] || return 1
+  sudo -u "$SERVICE_USER" /usr/local/bin/node -e '\''
+    const fs = require("fs"), path = require("path"), crypto = require("crypto");
+    const [release, dataDir] = process.argv.slice(1);
+    const layer = JSON.parse(fs.readFileSync(path.join(release, "deploy/zuchiangmai.com/layer.rendered.json"), "utf8"));
+    const patch = layer.patches.find((p) => p.op === "config" && p.id === "upgrade");
+    if (!patch?.config) process.exit(1);
+    const report = JSON.parse(fs.readFileSync(path.join(dataDir, "upgrade/report.json"), "utf8"));
+    if (!Array.isArray(report.refused) || report.archived?.failed !== 0 || (report.files?.failed ?? 0) !== 0) process.exit(1);
+    const hash = crypto.createHash("sha256");
+    hash.update(JSON.stringify(patch.config) + "\0");
+    const walkCode = (dir) => {
+      for (const name of fs.readdirSync(dir).sort()) {
+        const full = path.join(dir, name);
+        const st = fs.statSync(full);
+        if (st.isDirectory()) walkCode(full);
+        else if (st.isFile()) { hash.update(full.slice(release.length) + "\0"); hash.update(fs.readFileSync(full)); hash.update("\0"); }
+      }
+    };
+    walkCode(path.join(release, "packages/upgrade"));
+    const statInput = (target) => {
+      if (!target) return;
+      const st = fs.statSync(target);
+      hash.update(`${target}:${st.size}:${Math.trunc(st.mtimeMs)}\0`);
+      if (st.isDirectory()) {
+        for (const name of fs.readdirSync(target).sort()) {
+          const cst = fs.statSync(path.join(target, name));
+          hash.update(`${name}:${cst.size}:${Math.trunc(cst.mtimeMs)}\0`);
+        }
+      }
+    };
+    for (const key of ["from", "roster", "keys", "sola", "prepared"]) {
+      const val = patch.config[key];
+      if (typeof val === "string" && val !== "") statInput(val);
+    }
+    process.stdout.write(hash.digest("hex"));
+  '\'' "$RELEASE" /srv/pol-data 2>/dev/null
 }'
 
 # Ignore any ControlMaster / ControlPath in ~/.ssh/config: tool runners that
@@ -449,10 +488,12 @@ git -C "$root" archive --format=tar "$sha" | tar -x -C "$stage/src"
 rm -rf "$stage/src/docs" "$stage/src/vectors" "$stage/src/.github" "$stage/src/.agents"
 find "$stage/src" -type d -name test -prune -exec rm -rf {} +
 find "$stage/src" -type f -name '*.test.*' -delete
+cp "$stage/layer.rendered.json" "$stage/layer.smoke.json" "$stage/layer.create.json" \
+  "$stage/pol.service" "$stage/pol-iroh-relay.service" "$stage/pol-backup.service" "$stage/pol-backup.timer" \
+  "$stage/src/deploy/zuchiangmai.com/"
 
-send "source tree for $sha (hardlinking unchanged /srv/pol files)" "rsync -rlptDcz --delete --link-dest=/srv/pol --exclude='/site/' --exclude='node_modules/' --exclude='**/node_modules/' -e '$ssh_cmd' $(printf %q "$stage/src/") $(printf %q "$HOST:$release/")"
-send "built site assets for $sha (hardlinking unchanged /srv/pol/site blobs, generating .gz remotely)" "rsync -rlptDc --compress --skip-compress=gz/png/webp/woff2/zip/tgz --delete --exclude='*.gz' --link-dest=/srv/pol/site -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
-send "rendered layers and systemd units for $sha" "scp -q -o ControlMaster=no -o ControlPath=none $(printf %q "$stage/layer.rendered.json") $(printf %q "$stage/layer.smoke.json") $(printf %q "$stage/layer.create.json") $(printf %q "$stage/pol.service") $(printf %q "$stage/pol-iroh-relay.service") $(printf %q "$stage/pol-backup.service") $(printf %q "$stage/pol-backup.timer") $(printf %q "$HOST:$release/deploy/zuchiangmai.com/")"
+send "source tree, rendered layers and systemd units for $sha (hardlinking unchanged /srv/pol files)" "rsync -rlptDcz --delete --link-dest=/srv/pol --exclude='/site/' --exclude='node_modules/' --exclude='**/node_modules/' -e '$ssh_cmd' $(printf %q "$stage/src/") $(printf %q "$HOST:$release/")"
+send "built site assets for $sha (hardlinking unchanged /srv/pol/site blobs and prebuilt .gz files)" "rsync -rlptDc --compress --skip-compress=gz/png/webp/woff2/zip/tgz --delete --link-dest=/srv/pol/site -e '$ssh_cmd' $(printf %q "$stage/site/") $(printf %q "$HOST:$release/site/")"
 
 # ---- 5. set up the release ------------------------------------------------------------
 
@@ -545,44 +586,13 @@ tried() {
 if [ "$(uname -m)" != x86_64 ]; then
   echo "note: no chrome-headless-shell build for $(uname -m): the shot row cannot start here, and link screenshots stay off"
 else
-  missing=""
-  for pkg in $SHELL_PACKAGES; do
-    case $pkg in *t64) apt-cache show "$pkg" >/dev/null 2>&1 || pkg=${pkg%t64} ;; esac
-    dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed' || missing="$missing $pkg"
-  done
-  command -v unzip >/dev/null || missing="$missing unzip"
-  if [ -n "$missing" ]; then
-    echo "the browser's packages:$missing"
-    sudo apt-get update -qq
-    # shellcheck disable=SC2086 # one word per package
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $missing
-  fi
-  if [ "$(cat "$SHELL_DIR/.pol-version" 2>/dev/null || true)" != "$SHELL_VERSION $SHELL_SHA256" ] || ! tried off 2>/dev/null; then
-    tmp=$(mktemp -d)
-    curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/$SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip" -o "$tmp/shell.zip"
-    echo "$SHELL_SHA256  $tmp/shell.zip" | sha256sum -c --quiet - || { rm -rf "$tmp"; echo "chrome-headless-shell $SHELL_VERSION does not match its pinned SHA-256; nothing installed" >&2; exit 1; }
-    (cd "$tmp" && unzip -q shell.zip)
-    [ -x "$tmp/chrome-headless-shell-linux64/chrome-headless-shell" ] || { rm -rf "$tmp"; echo "no chrome-headless-shell in the zip" >&2; exit 1; }
-    echo "$SHELL_VERSION $SHELL_SHA256" >"$tmp/chrome-headless-shell-linux64/.pol-version"
-    # Root's, readable and runnable by the service user; pol.service's ProtectHome hides /home, not /opt.
-    sudo rm -rf "$SHELL_DIR"
-    sudo cp -rT "$tmp/chrome-headless-shell-linux64" "$SHELL_DIR"
-    rm -rf "$tmp"
-    echo "chrome-headless-shell $SHELL_VERSION installed at $BROWSER"
-  fi
-  tried off || { echo "$BROWSER does not start as $SERVICE_USER (above: what it said)" >&2; exit 1; }
   # The sandbox, as the rendered layer has the row and pol.service lets it.
   row_sandbox=$(node -e '
     const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).patches.filter((p) => p.op === "config" && p.id === "shot");
     process.stdout.write(rows.at(-1)?.config?.sandbox === false ? "off" : "on");' "$RELEASE/deploy/zuchiangmai.com/layer.rendered.json")
   restrict=$(grep -E '^RestrictNamespaces=' "$RELEASE/deploy/zuchiangmai.com/pol.service" | tail -n 1 || true)
-  # The AppArmor profile that lets the browser make the user namespace its
-  # sandbox needs, where Ubuntu (24.04 on) keeps unprivileged ones from programs
-  # without such a profile (kernel.apparmor_restrict_unprivileged_userns = 1).
-  # Written as Ubuntu writes the one for Chrome: unconfined, plus userns.
-  if [ "$row_sandbox" = on ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
-    command -v apparmor_parser >/dev/null || { echo "the kernel restricts user namespaces through AppArmor, but there is no apparmor_parser to let the browser have one" >&2; exit 1; }
-    profile=$(cat <<'EOF'
+  apparmor_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)
+  profile=$(cat <<'EOF'
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -592,22 +602,89 @@ profile pol-chrome-headless-shell /opt/chrome-headless-shell-linux64/chrome-head
   include if exists <local/pol-chrome-headless-shell>
 }
 EOF
-    )
-    if [ "$(sudo cat /etc/apparmor.d/pol-chrome-headless-shell 2>/dev/null || true)" != "$profile" ]; then
-      printf '%s\n' "$profile" | sudo tee /etc/apparmor.d/pol-chrome-headless-shell >/dev/null
-      sudo chmod 644 /etc/apparmor.d/pol-chrome-headless-shell
-      echo "the browser's AppArmor profile (userns) put in place"
+  )
+  compute_shell_stamp() {
+    local bin_stat="" aa_current=""
+    [ -x "$BROWSER" ] && bin_stat=$(stat -c '%i:%s:%Y' "$BROWSER" 2>/dev/null || true)
+    if [ "$row_sandbox" = on ] && [ "$apparmor_userns" = 1 ]; then
+      aa_current=$(sudo cat /etc/apparmor.d/pol-chrome-headless-shell 2>/dev/null || true)
+      [ "$aa_current" = "$profile" ] || return 1
     fi
-    sudo apparmor_parser -r /etc/apparmor.d/pol-chrome-headless-shell
-  fi
-  if [ "$row_sandbox" = off ]; then
-    echo "the shot row's browser starts; the layer has it run without its sandbox"
-  elif tried on "$restrict"; then
-    echo "the shot row's browser starts with its sandbox under pol.service's ${restrict:-namespaces}"
-  elif tried on; then
-    echo "ERROR (shot): the browser starts with its sandbox on this machine, but not under pol.service's $restrict, which should allow user pid net: link screenshots will not turn on (Embassy says the server has no usable browser); README.md \"Link Screenshots\"" >&2
+    [ -n "$bin_stat" ] || return 1
+    printf '%s\n' \
+      "version=$SHELL_VERSION:$SHELL_SHA256" \
+      "bin=$bin_stat" \
+      "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)" \
+      "user=$SERVICE_USER" \
+      "sandbox=$row_sandbox" \
+      "restrict=$restrict" \
+      "aa=$apparmor_userns" \
+      "pkgs=$SHELL_PACKAGES" | sha256sum | cut -d' ' -f1
+  }
+  shell_stamp=$(compute_shell_stamp || true)
+  if [ -n "$shell_stamp" ] && [ "$(cat "$SHELL_DIR/.pol-ready" 2>/dev/null || true)" = "$shell_stamp" ]; then
+    echo "chrome-headless-shell $SHELL_VERSION ready (${shell_stamp:0:12})"
   else
-    echo "ERROR (shot): this machine gives the browser's sandbox no user namespaces, even with its AppArmor profile: link screenshots will not turn on (Embassy says the server has no usable browser) until they are allowed; the sandbox stays on (README.md \"Link Screenshots\")" >&2
+    missing=""
+    for pkg in $SHELL_PACKAGES; do
+      case $pkg in *t64) apt-cache show "$pkg" >/dev/null 2>&1 || pkg=${pkg%t64} ;; esac
+      dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed' || missing="$missing $pkg"
+    done
+    command -v unzip >/dev/null || missing="$missing unzip"
+    if [ -n "$missing" ]; then
+      echo "the browser's packages:$missing"
+      sudo apt-get update -qq
+      # shellcheck disable=SC2086 # one word per package
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $missing
+    fi
+    if [ "$(cat "$SHELL_DIR/.pol-version" 2>/dev/null || true)" != "$SHELL_VERSION $SHELL_SHA256" ] || ! tried off 2>/dev/null; then
+      tmp=$(mktemp -d)
+      curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/$SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip" -o "$tmp/shell.zip"
+      echo "$SHELL_SHA256  $tmp/shell.zip" | sha256sum -c --quiet - || { rm -rf "$tmp"; echo "chrome-headless-shell $SHELL_VERSION does not match its pinned SHA-256; nothing installed" >&2; exit 1; }
+      (cd "$tmp" && unzip -q shell.zip)
+      [ -x "$tmp/chrome-headless-shell-linux64/chrome-headless-shell" ] || { rm -rf "$tmp"; echo "no chrome-headless-shell in the zip" >&2; exit 1; }
+      echo "$SHELL_VERSION $SHELL_SHA256" >"$tmp/chrome-headless-shell-linux64/.pol-version"
+      # Root's, readable and runnable by the service user; pol.service's ProtectHome hides /home, not /opt.
+      sudo rm -rf "$SHELL_DIR"
+      sudo cp -rT "$tmp/chrome-headless-shell-linux64" "$SHELL_DIR"
+      rm -rf "$tmp"
+      echo "chrome-headless-shell $SHELL_VERSION installed at $BROWSER"
+    fi
+    tried off || { echo "$BROWSER does not start as $SERVICE_USER (above: what it said)" >&2; exit 1; }
+    # The AppArmor profile that lets the browser make the user namespace its
+    # sandbox needs, where Ubuntu (24.04 on) keeps unprivileged ones from programs
+    # without such a profile (kernel.apparmor_restrict_unprivileged_userns = 1).
+    # Written as Ubuntu writes the one for Chrome: unconfined, plus userns.
+    if [ "$row_sandbox" = on ] && [ "$apparmor_userns" = 1 ]; then
+      command -v apparmor_parser >/dev/null || { echo "the kernel restricts user namespaces through AppArmor, but there is no apparmor_parser to let the browser have one" >&2; exit 1; }
+      if [ "$(sudo cat /etc/apparmor.d/pol-chrome-headless-shell 2>/dev/null || true)" != "$profile" ]; then
+        printf '%s\n' "$profile" | sudo tee /etc/apparmor.d/pol-chrome-headless-shell >/dev/null
+        sudo chmod 644 /etc/apparmor.d/pol-chrome-headless-shell
+        echo "the browser's AppArmor profile (userns) put in place"
+      fi
+      sudo apparmor_parser -r /etc/apparmor.d/pol-chrome-headless-shell
+    fi
+    shell_ready_ok=0
+    if [ "$row_sandbox" = off ]; then
+      echo "the shot row's browser starts; the layer has it run without its sandbox"
+      shell_ready_ok=1
+    elif tried on "$restrict"; then
+      echo "the shot row's browser starts with its sandbox under pol.service's ${restrict:-namespaces}"
+      shell_ready_ok=1
+    elif tried on; then
+      echo "ERROR (shot): the browser starts with its sandbox on this machine, but not under pol.service's $restrict, which should allow user pid net: link screenshots will not turn on (Embassy says the server has no usable browser); README.md \"Link Screenshots\"" >&2
+    else
+      echo "ERROR (shot): this machine gives the browser's sandbox no user namespaces, even with its AppArmor profile: link screenshots will not turn on (Embassy says the server has no usable browser) until they are allowed; the sandbox stays on (README.md \"Link Screenshots\")" >&2
+    fi
+    if [ "$shell_ready_ok" = 1 ]; then
+      shell_stamp=$(compute_shell_stamp || true)
+      if [ -n "$shell_stamp" ]; then
+        printf '%s\n' "$shell_stamp" | sudo tee "$SHELL_DIR/.pol-ready" >/dev/null
+        sudo chmod 644 "$SHELL_DIR/.pol-ready"
+      fi
+    else
+      sudo rm -f "$SHELL_DIR/.pol-ready"
+    fi
   fi
 fi
 cd "$RELEASE"
@@ -680,7 +757,16 @@ sudo systemd-run --quiet --collect --unit=pol-smoke --uid="$SERVICE_USER" --work
 # Up to 15 minutes: a catalog of an older layout is filled from every store first.
 wait_host 4190 pol-smoke 900
 cd "$RELEASE"
-node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers --head --commit "$FULL_SHA" ${UPGRADE:+--upgrade} || {
+smoke_upgrade_flag=
+if [ -n "${UPGRADE:-}" ]; then
+  up_stamp=$(upgrade_smoke_stamp || true)
+  if [ "$FIRST" = 0 ] && [ -n "$up_stamp" ] && [ "$(cat /srv/pol-releases/.upgrade-smoke.stamp 2>/dev/null || true)" = "$up_stamp" ]; then
+    echo "ok   V0.2 upgrade corpus and packages/upgrade unchanged (${up_stamp:0:12})"
+  else
+    smoke_upgrade_flag=--upgrade
+  fi
+fi
+node scripts/release-smoke.ts check http://127.0.0.1:8090 --directory "$DID_DIRECTORY" --headers --head --commit "$FULL_SHA" ${smoke_upgrade_flag:+$smoke_upgrade_flag} || {
   sudo journalctl -u pol-smoke --no-pager -n 40
   exit 1
 }
@@ -715,6 +801,19 @@ on_machine "switch to $sha" <<'REMOTE'
 # -e, not -f: on the first release /srv/pol does not exist, and readlink -f
 # would still print "/srv/pol", making /srv/pol-previous point at /srv/pol.
 current=$(readlink -e /srv/pol 2>/dev/null || true)
+relay_restart=0
+if [ "$FIRST" = 1 ] || ! cmp -s "$RELEASE/deploy/zuchiangmai.com/pol-iroh-relay.service" /etc/systemd/system/pol-iroh-relay.service 2>/dev/null; then
+  relay_restart=1
+elif [ -z "$current" ] || ! cmp -s "$current/deploy/zuchiangmai.com/iroh-relay.toml" "$RELEASE/deploy/zuchiangmai.com/iroh-relay.toml" 2>/dev/null; then
+  relay_restart=1
+elif ! systemctl is-active --quiet pol-iroh-relay; then
+  relay_restart=1
+else
+  relay_pid=$(systemctl show -p MainPID --value pol-iroh-relay 2>/dev/null || echo 0)
+  if [ "${relay_pid:-0}" -le 0 ] || [ "$(sudo readlink "/proc/$relay_pid/exe" 2>/dev/null || true)" != "/usr/local/bin/iroh-relay" ]; then
+    relay_restart=1
+  fi
+fi
 # The release that was live becomes the previous one, for rollback.sh.
 if [ -n "$current" ] && [ "$current" != "$RELEASE" ]; then sudo ln -sfn "$current" /srv/pol-previous; fi
 # One symlink, made beside and renamed over /srv/pol: the switch is a single rename.
@@ -731,12 +830,14 @@ sudo systemctl daemon-reload
 sudo systemctl enable --quiet pol
 sudo systemctl restart pol
 sudo systemctl enable --now --quiet pol-backup.timer
-# The iroh relay reads its config from the live release when it starts, so
-# it is restarted with each one; devices connected through it reconnect.
-# With --first, V0.2's relay on the same port was stopped above (and the
-# unit's Conflicts= would stop it first anyway).
+# Only restart pol-iroh-relay when its unit, binary, or config changed, or when
+# it is not yet running, keeping live device connections uninterrupted otherwise.
 sudo systemctl enable --quiet pol-iroh-relay
-sudo systemctl restart pol-iroh-relay
+if [ "$relay_restart" = 1 ]; then
+  sudo systemctl restart pol-iroh-relay
+else
+  echo "pol-iroh-relay unchanged and active; skipping restart"
+fi
 sudo cp "$RELEASE/deploy/zuchiangmai.com/limits.conf" /etc/nginx/conf.d/pol-limits.conf
 sudo cp "$RELEASE/deploy/zuchiangmai.com/nginx.conf" /etc/nginx/sites-available/pol
 sudo ln -sfn /etc/nginx/sites-available/pol /etc/nginx/sites-enabled/pol
@@ -774,10 +875,24 @@ fail_after_switch() {
 
 on_machine "smoke check on the live port" <<'REMOTE' || fail_after_switch "the live check failed"
 cd /srv/pol
-node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head --commit "$FULL_SHA" ${UPGRADE:+--upgrade}
+live_upgrade_flag=
+up_stamp=
+if [ -n "${UPGRADE:-}" ]; then
+  up_stamp=$(upgrade_smoke_stamp || true)
+  if [ "$FIRST" = 0 ] && [ -n "$up_stamp" ] && [ "$(cat /srv/pol-releases/.upgrade-smoke.stamp 2>/dev/null || true)" = "$up_stamp" ]; then
+    echo "ok   V0.2 upgrade corpus and packages/upgrade unchanged (${up_stamp:0:12})"
+  else
+    live_upgrade_flag=--upgrade
+  fi
+fi
+node scripts/release-smoke.ts check http://127.0.0.1:8000 --directory "$DID_DIRECTORY" --headers --head --commit "$FULL_SHA" ${live_upgrade_flag:+$live_upgrade_flag}
+if [ -n "$live_upgrade_flag" ]; then
+  up_stamp=$(upgrade_smoke_stamp || true)
+  [ -z "$up_stamp" ] || printf '%s\n' "$up_stamp" >/srv/pol-releases/.upgrade-smoke.stamp
+fi
 # The iroh relay: running, answering on 127.0.0.1:3340, and the host's pass
 # for it says no to an endpoint nobody holds.
-for _ in $(seq 1 30); do curl -sS -o /dev/null http://127.0.0.1:3340/ 2>/dev/null && break; sleep 1; done
+for _ in $(seq 1 120); do curl -sS -o /dev/null http://127.0.0.1:3340/ 2>/dev/null && break; sleep 0.25; done
 systemctl is-active --quiet pol-iroh-relay || { systemctl --no-pager --lines=20 status pol-iroh-relay; echo "pol-iroh-relay is not running" >&2; exit 1; }
 curl -sS -o /dev/null http://127.0.0.1:3340/ || { echo "nothing answers on 127.0.0.1:3340" >&2; exit 1; }
 nobody=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
@@ -786,14 +901,25 @@ pass=$(curl -fsS -X POST -H "X-Iroh-NodeId: $nobody" http://127.0.0.1:4100/.well
 echo "ok   pol-iroh-relay is running; the pass says false for an endpoint nobody holds"
 REMOTE
 
+check_public() {
+  local label=$1 url=$2 attempt
+  for attempt in 1 2 3; do
+    if curl -fsS --max-time 15 -o /dev/null -w "$label %{http_code}\n" "$url"; then
+      return 0
+    fi
+    [ "$attempt" -lt 3 ] && sleep "$attempt"
+  done
+  return 1
+}
+
 if [ "$dry" = 1 ]; then
   printf '\n# --- the public address\ncurl -fsS -o /dev/null -w "page %%{http_code}\\n" %s/\ncurl -fsS -o /dev/null -w "zu-svc %%{http_code}\\n" %s/.well-known/zu-svc\n' "$SITE" "$SITE"
   echo
   echo "dry run: nothing was sent to the machine"
   exit 0
 fi
-curl -fsS -o /dev/null -w "page %{http_code}\n" "$SITE/" || fail_after_switch "$SITE/ does not answer"
-curl -fsS -o /dev/null -w "zu-svc %{http_code}\n" "$SITE/.well-known/zu-svc" || fail_after_switch "$SITE/.well-known/zu-svc does not answer"
+check_public "page" "$SITE/" || fail_after_switch "$SITE/ does not answer"
+check_public "zu-svc" "$SITE/.well-known/zu-svc" || fail_after_switch "$SITE/.well-known/zu-svc does not answer"
 
 # Keep the five newest release directories (always keeping live and previous) so
 # fast rollbacks stay available without filling the disk.

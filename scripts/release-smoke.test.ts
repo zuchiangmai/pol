@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { type Card, fillPage, headOf, isKnownSpaShellRoute, type Logo, robotsTxt, sitemapXml } from "../packages/city-head/src/head.ts";
+import { verifyWorkerCacheHeader } from "./release-smoke.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const FILES = ["scripts/release-smoke.ts", "scripts/version.ts", "packages/contract/src/logo.ts"];
@@ -205,3 +206,50 @@ test("head fails when a missing handle route returns a soft-404 200 instead of 4
   expect(out).toContain("/@smoke-check: 200, expected 404");
   expect(code).not.toBe(0);
 }, 30_000);
+
+test("head retries transient 502 responses up to 3 attempts and fails when 502 persists", async () => {
+  const origin = await host({ name: "测试城" }, false);
+  const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
+  let transient = 2;
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/" && transient > 0) {
+      transient -= 1;
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad Gateway\n");
+      return;
+    }
+    ready?.(req, res);
+  });
+  const passed = await smoke(origin);
+  rmSync(dir, { recursive: true, force: true });
+  dir = "";
+  expect(transient).toBe(0);
+  expect(passed.code).toBe(0);
+
+  let persistent = 0;
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/") {
+      persistent += 1;
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("Bad Gateway\n");
+      return;
+    }
+    ready?.(req, res);
+  });
+  const failed = await smoke(origin);
+  expect(persistent).toBe(3);
+  expect(failed.code).not.toBe(0);
+  expect(failed.out).toContain("502, expected 200");
+}, 30_000);
+
+test("verifyWorkerCacheHeader accepts no-cache/no-store and rejects Cloudflare max-age=14400 rewrites", () => {
+  expect(() => verifyWorkerCacheHeader("/sw.js", "no-cache, no-store, must-revalidate")).not.toThrow();
+  expect(() => verifyWorkerCacheHeader("/sw.js", "no-store")).not.toThrow();
+  expect(() => verifyWorkerCacheHeader("/sw.js", "public, max-age=14400")).toThrow("without max-age");
+  expect(() => verifyWorkerCacheHeader("/sw.js", "no-cache, max-age=14400")).toThrow("without max-age");
+  expect(() => verifyWorkerCacheHeader("/sw.js", "")).toThrow("expected no-cache or no-store");
+});

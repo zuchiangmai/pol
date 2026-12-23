@@ -147,7 +147,7 @@ fi
 COPYFILE_DISABLE=1 tar --no-xattrs --format ustar -czf "$temp/bundle.tgz" -C "$HERE" provision.sh bin -C "$temp" skills "${bundle_extra[@]}"
 digest="$(shasum -a 256 "$temp/bundle.tgz" | cut -d' ' -f1)"
 echo "Uploading CLI, tools, and skills (bundle $digest, content $content_digest)"
-split -b 27000 "$temp/bundle.tgz" "$temp/part-"
+split -b 93000 "$temp/bundle.tgz" "$temp/part-"
 
 exe "ssh $VM 'umask 077 && mkdir $STAGE'"
 for part in "$temp"/part-*; do
@@ -166,8 +166,8 @@ fi
 exe "ssh $VM 'nohup bash $STAGE/provision.sh $STAGE $mode $content_digest $provision_digest > $STAGE/log 2>&1 & echo started'"
 
 tail=""
-for _ in $(seq 1 120); do
-  sleep 10
+for _ in $(seq 1 600); do
+  sleep 2
   tail="$(exe "ssh $VM 'tail -n 3 $STAGE/log'")"
   case "$tail" in
     *"PROVISION OK"*) echo "$tail"; break ;;

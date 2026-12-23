@@ -176,10 +176,12 @@ location /market/ {
 # browser asks again every time. A V0.2 device finds this /sw.js in place
 # of V0.2's and is taken over (README.md "Service Worker on V0.2 Devices").
 location = /sw.js {
-    add_header Cache-Control "no-cache";
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    add_header CDN-Cache-Control "no-store" always;
 }
 location = /precache.json {
-    add_header Cache-Control "no-cache";
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    add_header CDN-Cache-Control "no-store" always;
 }
 # The version document says which commit the page here is built from
 # (scripts/version.ts): asked again every time, like the page. A release

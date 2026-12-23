@@ -20,6 +20,7 @@ interface Identity {
 class SmokeError extends Error {}
 
 const HEAD_FILES_WAIT_MS = 60_000;
+const TRANSIENT_GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
 function fail(what: string): never {
   throw new SmokeError(what);
@@ -41,26 +42,45 @@ async function get(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-async function expectStatus(url: string, status: number): Promise<Response> {
-  const res = await get(url);
+async function getSettled(url: string, avoidTransient = true): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const res = await get(url);
+    if (avoidTransient && TRANSIENT_GATEWAY_STATUSES.has(res.status) && attempt < 3) {
+      await new Promise((r) => setTimeout(r, 300 * attempt));
+      continue;
+    }
+    return res;
+  }
+}
+
+function assertStatus(url: string, res: Response, status: number): Response {
   if (res.status !== status) fail(`${url}: ${res.status}, expected ${status}`);
   return res;
 }
 
-async function expectStatusWithin(url: string, status: number, waitMs: number): Promise<Response> {
+async function expectStatus(url: string, status: number): Promise<Response> {
+  const res = await getSettled(url, !TRANSIENT_GATEWAY_STATUSES.has(status));
+  return assertStatus(url, res, status);
+}
+
+async function pollStatusWithin(url: string, status: number, waitMs: number): Promise<Response> {
   const until = Date.now() + waitMs;
   for (;;) {
     const res = await get(url);
-    if (res.status === status || Date.now() >= until) {
-      if (res.status !== status) fail(`${url}: ${res.status}, expected ${status} within ${waitMs / 1000}s`);
-      return res;
-    }
-    await new Promise((r) => setTimeout(r, 1000));
+    if (res.status === status || Date.now() >= until) return res;
+    await new Promise((r) => setTimeout(r, 250));
   }
 }
 
 function cacheControl(res: Response): string {
   return (res.headers.get("cache-control") ?? "").toLowerCase();
+}
+
+export function verifyWorkerCacheHeader(what: string, headerValue: string): void {
+  const cc = headerValue.toLowerCase();
+  if (cc.includes("max-age=") || (!cc.includes("no-cache") && !cc.includes("no-store"))) {
+    fail(`${what}: Cache-Control is "${cc}", expected no-cache or no-store without max-age`);
+  }
 }
 
 async function makeIdentity(file: string): Promise<void> {
@@ -76,75 +96,95 @@ async function makeIdentity(file: string): Promise<void> {
 }
 
 async function checkPage(origin: string, headers: boolean): Promise<void> {
-  const page = await expectStatus(`${origin}/`, 200);
-  const html = await page.text();
+  const missing = `${origin}/@smoke-check`;
+  let missingGatewayErrors = 0;
+  const [page, , , sw, precache] = await Promise.all([
+    expectStatus(`${origin}/`, 200),
+    expectStatus(`${origin}/settings`, 200),
+    waitFor(
+      `${missing}: expected 404 after the static fallback`,
+      async () => {
+        const res = await get(missing);
+        if (res.status === 404) return true;
+        if (res.status === 200) {
+          const body = await res.text();
+          if (body.includes("<title>Polis</title>") && !body.includes('property="og:type"')) return false;
+        }
+        if (TRANSIENT_GATEWAY_STATUSES.has(res.status) && ++missingGatewayErrors < 3) return false;
+        return fail(`${missing}: ${res.status}, expected 404`);
+      },
+      HEAD_FILES_WAIT_MS,
+    ),
+    expectStatus(`${origin}/sw.js`, 200),
+    expectStatus(`${origin}/precache.json`, 200),
+  ]);
+  const [html, files] = await Promise.all([page.text(), precache.json() as Promise<unknown>]);
   if (!/<script/i.test(html)) fail(`${origin}/: no <script> in the page`);
   ok("page 200");
-  await expectStatus(`${origin}/settings`, 200);
-  const missing = `${origin}/@smoke-check`;
-  await waitFor(
-    `${missing}: expected 404 after the static fallback`,
-    async () => {
-      const res = await get(missing);
-      if (res.status === 404) return true;
-      if (res.status === 200) {
-        const body = await res.text();
-        if (body.includes("<title>Polis</title>") && !body.includes('property="og:type"')) return false;
-      }
-      return fail(`${missing}: ${res.status}, expected 404`);
-    },
-    HEAD_FILES_WAIT_MS,
-  );
   ok("a path of the app answers with the page, and a missing path answers 404");
-  const sw = await expectStatus(`${origin}/sw.js`, 200);
-  const precache = await expectStatus(`${origin}/precache.json`, 200);
-  const files = (await precache.json()) as unknown;
   if (!Array.isArray(files) || files.length === 0) fail("/precache.json lists no files");
   ok(`sw.js and precache.json (${files.length} files)`);
   if (!headers) return;
+  if (!cacheControl(page).includes("no-cache")) fail(`the page: Cache-Control is "${cacheControl(page)}", expected no-cache`);
   for (const [what, res] of [
-    ["the page", page],
     ["/sw.js", sw],
     ["/precache.json", precache],
   ] as const) {
     if (!cacheControl(res).includes("no-cache")) fail(`${what}: Cache-Control is "${cacheControl(res)}", expected no-cache`);
+    verifyWorkerCacheHeader(what, cacheControl(res));
   }
   const hashed = files.find((f): f is string => typeof f === "string" && /^\/assets\/.+-[A-Za-z0-9_-]{8}\.js$/.test(f));
   if (hashed === undefined) fail("/precache.json lists no hashed script");
-  const asset = await expectStatus(`${origin}${hashed}`, 200);
+  const [asset] = await Promise.all([
+    expectStatus(`${origin}${hashed}`, 200),
+    expectStatus(`${origin}/assets/no-such-file-00000000.js`, 404),
+  ]);
   if (!cacheControl(asset).includes("immutable")) fail(`${hashed}: Cache-Control is "${cacheControl(asset)}", expected immutable`);
-  await expectStatus(`${origin}/assets/no-such-file-00000000.js`, 404);
   ok("cache headers: page and worker asked again each time, hashed files kept for good, a missing file is 404");
 }
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
 async function checkHead(origin: string): Promise<void> {
-  const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as {
-    name?: unknown;
-    tagline?: unknown;
-    listed?: unknown;
-  };
+  const robotsPromise = pollStatusWithin(`${origin}/robots.txt`, 200, HEAD_FILES_WAIT_MS);
+  const sitemapPromise = pollStatusWithin(`${origin}/sitemap.xml`, 200, HEAD_FILES_WAIT_MS);
+  const [cardRes, homeRes, otherRes, missingRes, logo, publicSw] = await Promise.all([
+    getSettled(`${origin}/.well-known/pol-city`),
+    getSettled(`${origin}/`),
+    getSettled(`${origin}/settings`),
+    getSettled(`${origin}/@smoke-check`),
+    get(`${origin}/.well-known/pol-head/logo`),
+    origin.startsWith("https://") ? getSettled(`${origin}/sw.js`) : Promise.resolve(undefined),
+  ]);
+  assertStatus(`${origin}/.well-known/pol-city`, cardRes, 200);
+  assertStatus(`${origin}/`, homeRes, 200);
+  assertStatus(`${origin}/settings`, otherRes, 200);
+  const [card, home, other, picture] = await Promise.all([
+    cardRes.json() as Promise<{ name?: unknown; tagline?: unknown; listed?: unknown }>,
+    homeRes.text(),
+    otherRes.text(),
+    logo.status === 200 ? logo.arrayBuffer().then((buf) => new Uint8Array(buf)) : Promise.resolve(undefined),
+  ]);
   const name = typeof card.name === "string" ? card.name : "";
   const tagline = typeof card.tagline === "string" ? card.tagline : "";
   const escaped = (text: string): string => text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
-  const read = async (path: string, expected: string) => {
+  const validatePage = (path: string, html: string, expected: string): void => {
     const title = escaped(expected);
-    const html = await (await expectStatus(`${origin}${path}`, 200)).text();
     const said = /<title>([^<]*)<\/title>/i.exec(html)?.[1];
     if (name !== "" && said !== title) fail(`${origin}${path}: the title is "${said ?? ""}", not "${title}"`);
     if (!html.includes('<meta property="og:type" content="website">')) fail(`${origin}${path}: the head is not filled (no og:type)`);
     if (card.listed === false && !html.includes('<meta name="robots" content="noindex">'))
       fail(`${origin}${path}: the city is off the public list, and the page has no noindex`);
-    return html;
   };
-  const home = await read("/", homeTitle(name, tagline));
+  validatePage("/", home, homeTitle(name, tagline));
   if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
-  const other = await read("/settings", name);
+  validatePage("/settings", other, name);
   if (other.includes('<link rel="canonical"')) fail(`${origin}/settings: a canonical link`);
-  await expectStatus(`${origin}/@smoke-check`, 404);
-  const logo = await get(`${origin}/.well-known/pol-head/logo`);
-  const picture = logo.status === 200 ? new Uint8Array(await logo.arrayBuffer()) : undefined;
+  assertStatus(`${origin}/@smoke-check`, missingRes, 404);
+  if (publicSw !== undefined) {
+    assertStatus(`${origin}/sw.js`, publicSw, 200);
+    verifyWorkerCacheHeader(`${origin}/sw.js`, cacheControl(publicSw));
+  }
   const icon = picture && (await logos()).iconType((logo.headers.get("content-type") ?? "").split(";")[0] ?? "", picture);
   const at = `/.well-known/pol-head/logo?v=${(logo.headers.get("etag") ?? "").replace(/"/g, "")}`;
   for (const [path, html] of [
@@ -157,10 +197,12 @@ async function checkHead(origin: string): Promise<void> {
     if (!icon && link.includes("/.well-known/pol-head/logo"))
       fail(`${origin}${path}: the icon is a logo a search engine does not take: ${link}`);
   }
+  const [robotsRes, sitemapRes] = await Promise.all([robotsPromise, sitemapPromise]);
+  if (robotsRes.status !== 200) fail(`${origin}/robots.txt: ${robotsRes.status}, expected 200 within ${HEAD_FILES_WAIT_MS / 1000}s`);
+  if (sitemapRes.status !== 200) fail(`${origin}/sitemap.xml: ${sitemapRes.status}, expected 200 within ${HEAD_FILES_WAIT_MS / 1000}s`);
+  const [robots, sitemap] = await Promise.all([robotsRes.text(), sitemapRes.text()]);
   const noindex = home.includes('<meta name="robots" content="noindex">');
-  const robots = await (await expectStatusWithin(`${origin}/robots.txt`, 200, HEAD_FILES_WAIT_MS)).text();
   if (!robots.startsWith("User-agent: *")) fail(`${origin}/robots.txt: not the host's: ${JSON.stringify(robots.slice(0, 40))}`);
-  const sitemap = await (await expectStatusWithin(`${origin}/sitemap.xml`, 200, HEAD_FILES_WAIT_MS)).text();
   if (!sitemap.includes("<sitemapindex") && !sitemap.includes("<urlset"))
     fail(`${origin}/sitemap.xml: not the host's: ${JSON.stringify(sitemap.slice(0, 40))}`);
   if (noindex && (sitemap.includes("<url>") || sitemap.includes("<sitemap>")))
@@ -300,24 +342,35 @@ async function check(
   commit?: string,
   head = false,
 ): Promise<void> {
-  await checkPage(origin, headers);
-  if (commit !== undefined) await checkVersion(origin, commit, headers);
-  await expectStatus(`${origin}/.well-known/zu-svc`, 200);
-  ok("zu-svc 200");
-  const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as { did?: unknown; name?: unknown };
-  if (typeof card.did !== "string") fail("pol-city names no city");
-  ok(`pol-city: ${card.did} "${String(card.name ?? "")}"`);
-  const doc = await resolveDocument(directory, card.did);
-  if (!JSON.stringify(doc.service ?? []).includes('"city"')) fail("the city's DID document has no #pol service of type city");
-  ok("the city's DID document resolves, marked as a city");
-  if (head) await checkHead(origin);
-  if (upgrade) await checkUpgrade(origin);
-  if (write !== undefined) await checkWrite(origin, directory, card.did, write);
-  if (appointed !== undefined) {
-    const n = await appointments(origin, card.did, appointed);
+  const verifyCity = async (): Promise<string> => {
+    const card = (await (await expectStatus(`${origin}/.well-known/pol-city`, 200)).json()) as { did?: unknown; name?: unknown };
+    if (typeof card.did !== "string") fail("pol-city names no city");
+    ok(`pol-city: ${card.did} "${String(card.name ?? "")}"`);
+    const doc = await resolveDocument(directory, card.did);
+    if (!JSON.stringify(doc.service ?? []).includes('"city"')) fail("the city's DID document has no #pol service of type city");
+    ok("the city's DID document resolves, marked as a city");
+    return card.did;
+  };
+  const [, , , cityDid] = await Promise.all([
+    checkPage(origin, headers),
+    commit !== undefined ? checkVersion(origin, commit, headers) : Promise.resolve(),
+    expectStatus(`${origin}/.well-known/zu-svc`, 200).then(() => ok("zu-svc 200")),
+    verifyCity(),
+    upgrade ? checkUpgrade(origin) : Promise.resolve(),
+  ]);
+  const verifyAppointed = async (): Promise<void> => {
+    if (appointed === undefined) return;
+    const n = await appointments(origin, cityDid, appointed);
     if (n !== 1) fail(`the city has appointed ${appointed} ${n} times, expected once`);
     ok("the listed coordinator is appointed once");
+  };
+  if (write !== undefined) {
+    if (head) await checkHead(origin);
+    await checkWrite(origin, directory, cityDid, write);
+    await verifyAppointed();
+    return;
   }
+  await Promise.all([head ? checkHead(origin) : Promise.resolve(), verifyAppointed()]);
 }
 
 async function main(): Promise<void> {
@@ -354,10 +407,12 @@ async function main(): Promise<void> {
   process.exit(2);
 }
 
-main().then(
-  () => process.exit(0),
-  (err: unknown) => {
-    console.error(`FAIL ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  },
-);
+if (import.meta.main) {
+  main().then(
+    () => process.exit(0),
+    (err: unknown) => {
+      console.error(`FAIL ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    },
+  );
+}

@@ -137,13 +137,18 @@ test("formatPlanSummary and formatOutputs render approval table and workflow out
 test("workflows, CODEOWNERS, and production nginx enforce environment isolation and /version.json", () => {
   const prodWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-production.yml"), "utf8");
   const planSection = prodWorkflow.slice(prodWorkflow.indexOf("  plan:"), prodWorkflow.indexOf("  deploy:"));
-  const deploySection = prodWorkflow.slice(prodWorkflow.indexOf("  deploy:"));
+  const deploySection = prodWorkflow.slice(prodWorkflow.indexOf("  deploy:"), prodWorkflow.indexOf("  refresh-agent-vm:"));
+  const refreshVmSection = prodWorkflow.slice(prodWorkflow.indexOf("  refresh-agent-vm:"));
   expect(planSection).not.toContain("secrets.");
   expect(planSection).not.toContain("name: production");
   expect(deploySection).toContain("name: production");
   expect(deploySection).toContain("url: https://zuchiangmai.com");
   expect(deploySection).toContain("--auto-rollback");
-  expect(deploySection).toContain("deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base");
+  expect(deploySection).not.toContain("deploy/agent-vm/apply.sh");
+  expect(refreshVmSection).toContain("needs: plan");
+  expect(refreshVmSection).toContain("continue-on-error: true");
+  expect(refreshVmSection).toContain("name: production");
+  expect(refreshVmSection).toContain("deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base");
 
   const previewWorkflow = readFileSync(join(ROOT, ".github/workflows/deploy-preview.yml"), "utf8");
   expect(previewWorkflow).toContain("name: preview");
@@ -157,16 +162,13 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
     agentVmWorkflow.indexOf("  refresh_production:"),
   );
   const agentProd = agentVmWorkflow.slice(agentVmWorkflow.indexOf("  refresh_production:"));
-  expect(agentOn).toContain("release:");
-  expect(agentOn).toContain("types: [published]");
+  expect(agentOn).not.toContain("release:");
+  expect(agentOn).toContain("workflow_run:");
+  expect(agentOn).toContain("workflow_dispatch:");
   expect(agentPlan).not.toContain("secrets.");
-  expect(agentPlan).toContain("github.event_name == 'release'");
-  expect(agentPlan).toContain("startsWith(github.event.release.tag_name, 'v0.3.')");
-  expect(agentPlan).toContain("fetch-tags: true");
-  expect(agentPlan).toContain('if [ "$EVENT_NAME" = "release" ]; then');
-  expect(agentPlan).toContain("^v0\\.3\\.[0-9]+$");
-  expect(agentPlan).toContain('echo "target=production"');
-  expect(agentPlan).toContain('echo "mode=auto"');
+  expect(agentPlan).not.toContain("github.event_name == 'release'");
+  expect(agentPlan).toContain("github.event_name == 'workflow_run'");
+  expect(agentPlan).toContain("github.event_name == 'workflow_dispatch'");
   expect(agentPreview).toContain("name: preview");
   expect(agentPreview).toContain("pol-agent-base-preview");
   expect(agentPreview).toContain("auto) args+=(--auto) ;;");
@@ -186,7 +188,11 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(releaseCliWorkflow).toContain("demos --schema");
   expect(releaseCliWorkflow).toContain("gh release upload");
 
-  for (const rel of [".github/workflows/release-cli.yml", ".github/workflows/refresh-agent-vm.yml"]) {
+  for (const rel of [
+    ".github/workflows/deploy-production.yml",
+    ".github/workflows/release-cli.yml",
+    ".github/workflows/refresh-agent-vm.yml",
+  ]) {
     const parsed = parse(readFileSync(join(ROOT, rel), "utf8")) as {
       jobs?: Record<string, { steps?: { run?: string }[] }>;
     };
@@ -220,6 +226,16 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   const prodLocations = readFileSync(join(ROOT, "deploy/zuchiangmai.com/locations.inc"), "utf8");
   expect(prodLocations).toContain("location = /version.json {");
   expect(prodLocations).toContain('add_header Cache-Control "no-cache" always;');
+  for (const nginxPath of ["deploy/zuchiangmai.com/locations.inc", "deploy/polis.exe.xyz/nginx.conf"]) {
+    const nginxText = readFileSync(join(ROOT, nginxPath), "utf8");
+    for (const route of ["location = /sw.js {", "location = /precache.json {"]) {
+      const start = nginxText.indexOf(route);
+      expect(start, `${nginxPath} ${route}`).toBeGreaterThanOrEqual(0);
+      const block = nginxText.slice(start, nginxText.indexOf("}", start) + 1);
+      expect(block, `${nginxPath} ${route}`).toContain('add_header Cache-Control "no-cache, no-store, must-revalidate" always;');
+      expect(block, `${nginxPath} ${route}`).toContain('add_header CDN-Cache-Control "no-store" always;');
+    }
+  }
 });
 
 test("production deploy.sh and rollback.sh pass bash syntax check and reject malformed target arguments", () => {

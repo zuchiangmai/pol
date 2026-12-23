@@ -306,3 +306,18 @@ test("migrated host.sqlite (meta.actors_migrated = yes) skips legacy actors/ and
   expect(await copyData(data, copied)).toEqual({ databases: 1, linked: 0, copied: 1 });
   expect(files(copied)).toEqual(["city.json", "host.sqlite"]);
 });
+
+test("copyData copies nested non-blob files intact without creating manifest artifacts while backup still writes full SHA-256 manifests", async () => {
+  put("city.json", "keys\n");
+  put("upgrade/report.json", '{"records":42,"refused":[],"archived":{"signed":0,"same":42,"failed":0}}\n');
+  put("social/did_zu_city/queue.json", '[{"id":"q1"}]\n');
+
+  const copied = join(tmp, "fast-copy");
+  expect(await copyData(data, copied)).toEqual({ databases: 0, linked: 0, copied: 3 });
+  expect(tree(copied)).toEqual(tree(data));
+
+  const status = await backup(data, root, day(25));
+  expect(status).toMatchObject({ ok: true, error: null });
+  const snap = join(root, "20261125T203000Z");
+  verify(snap, data);
+});
