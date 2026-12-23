@@ -1011,9 +1011,6 @@
       "s": "Preview Card"
     },
     {
-      "s": "Card & Contacts"
-    },
-    {
       "s": "微信",
       "en": "WeChat"
     },
@@ -11472,31 +11469,13 @@
       "s": "Preview articles section"
     },
     {
-      "s": "Article unavailable."
-    },
-    {
-      "s": "Subscribe"
-    },
-    {
-      "s": "No articles yet."
-    },
-    {
       "s": "Previous"
-    },
-    {
-      "s": "Page {current} of {total}"
     },
     {
       "s": "Next"
     },
     {
-      "s": "All articles"
-    },
-    {
       "s": "Copy link"
-    },
-    {
-      "s": "More articles"
     },
     {
       "s": "我的花园",
@@ -11730,9 +11709,6 @@
     {
       "s": "Name",
       "ctx": "Garden name (URL /@name)"
-    },
-    {
-      "s": "Back to Garden"
     },
     {
       "s": "Its {n, plural, one {# subpage} other {# subpages}} will also be deleted (undoable)."
@@ -12377,21 +12353,6 @@
     },
     {
       "s": "{n, plural, one {# file} other {# files}} · {size}"
-    },
-    {
-      "s": "Works"
-    },
-    {
-      "s": "Talks"
-    },
-    {
-      "s": "Related posts"
-    },
-    {
-      "s": "Show more"
-    },
-    {
-      "s": "View post"
     },
     {
       "s": "No public credit record found."

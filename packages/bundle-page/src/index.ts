@@ -35,7 +35,6 @@ export const bundle = {
     { op: "insert", row: { id: "app-log-ui", name: "@pol/app-log/client" } },
     { op: "insert", row: { id: "app-vault-ui", name: "@pol/app-vault/client" } },
     { op: "insert", row: { id: "upgrade-ui", name: "@pol/upgrade/client" } },
-    { op: "insert", row: { id: "garden-ui", name: "@pol/garden/client" } },
     { op: "insert", row: { id: "ui-tree", name: "@pol/ui-tree/client" } },
   ],
 } as const satisfies Layer;

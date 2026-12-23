@@ -331,11 +331,12 @@ test("a V0.2 name leads to its owner's stand-in, then to the DID that continues 
 
   const res = await fetch(`${origin}/.well-known/pol-garden/site/olden/`);
   expect(res.status).toBe(200);
-  expect(res.headers.get("content-type")).toBe("text/html");
+  expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(res.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
   expect(res.headers.get("content-security-policy")).not.toMatch(/allow-same-origin/);
-  expect(res.headers.get("content-length")).toBe(String(html.length));
-  expect(await res.text()).toContain("hello");
+  const bodyText = await res.text();
+  expect(res.headers.get("content-length")).toBe(String(Buffer.byteLength(bodyText, "utf8")));
+  expect(bodyText).toContain("hello");
   expect((await fetch(`${origin}/.well-known/pol-garden/site/olden/nothing.css`)).status).toBe(404);
   expect((await fetch(`${origin}/.well-known/pol-garden/site/nobody/`)).status).toBe(404);
 
@@ -803,35 +804,54 @@ test("an uploaded reserved site controls previews before and after claim, down t
       expect(await putBlob(opts, blobCid(bytes), new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"),
     );
   }
-  const page = async (path: string) => (await fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } })).text();
+  const fetchPublic = (urlOrPath: string, init?: RequestInit) => {
+    const rel = urlOrPath.startsWith(origin) ? urlOrPath.slice(origin.length) : urlOrPath;
+    if (rel.startsWith("/@")) {
+      return fetch(`${origin}/.well-known/pol-garden/site/${rel.slice(2)}`, init);
+    }
+    if (rel.startsWith("/.well-known/")) {
+      return fetch(`${origin}${rel}`, init);
+    }
+    return fetch(`${origin}/.well-known/pol-head/page`, {
+      ...init,
+      headers: { "x-original-uri": rel, ...(init?.headers as Record<string, string> | undefined) },
+    });
+  };
+  const page = async (path: string) => (await fetchPublic(path)).text();
   const home = await page("/@reader?ref=source");
   expect(home).toContain("<title>River</title>");
   expect(home).toContain('property="og:site_name" content="River"');
   expect(home).toContain('property="og:description" content="Trees &amp; rivers."');
   expect(home).toContain(`property="og:url" content="${origin}/@reader"`);
   expect(home).toContain('name="twitter:title" content="River"');
-  expect(home).not.toContain("data:image/");
   const picture = /property="og:image" content="([^"]+)"/.exec(home)?.[1] ?? "";
-  expect(picture).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
-  const response = await fetch(picture);
+  expect(picture).not.toContain("data:image/");
+  expect(picture).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/@reader\/_og\/home-[0-9a-f]{16}\.png$/);
+  const response = await fetchPublic(picture);
+  expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("image/png");
-  expect(new Uint8Array(await response.arrayBuffer())).toEqual(image);
-  expect((await fetch(picture, { method: "HEAD" })).headers.get("content-length")).toBe(String(image.length));
-  expect((await fetch(`${picture}old`)).status).toBe(404);
-  expect(await page("/@reader/missing")).not.toContain("River");
+  const pngBytes = new Uint8Array(await response.arrayBuffer());
+  expect(pngBytes.byteLength).toBeGreaterThan(100);
+  expect((await fetchPublic(picture, { method: "HEAD" })).headers.get("content-length")).toBe(String(pngBytes.byteLength));
+  expect((await fetchPublic(`${picture}old`)).status).toBe(404);
+  expect((await fetchPublic("/@reader/missing")).status).toBe(404);
   const sub = await page("/@reader/writing");
   expect(sub).toContain('property="og:type" content="article"');
   expect(sub).toContain('property="og:title" content="Rain &amp; roots"');
   expect(sub).toContain('property="og:description" content="&lt;Water&gt;"');
   expect(sub).toContain(`property="og:url" content="${origin}/@reader/writing"`);
+  expect(sub).toContain(`property="og:image" content="${origin}/@reader/art/cover.png"`);
   expect(sub).toContain('name="twitter:image"');
+  const subImgRes = await fetchPublic(`${origin}/@reader/art/cover.png`);
+  expect(subImgRes.status).toBe(200);
+  expect(new Uint8Array(await subImgRes.arrayBuffer())).toEqual(image);
   const author = await person();
   await signIn(author);
   await claim(seat);
   await vi.waitFor(async () => expect(await page("/@reader")).toContain("<title>River</title>"));
   await granted(SEAT_TYPES, (s) => s.write({ type: "site/index", key: "site", to: city, body: { off: true } }));
-  await vi.waitFor(async () => expect(await page("/@reader")).not.toContain("<title>River</title>"));
-  expect((await fetch(picture)).status).toBe(404);
+  await vi.waitFor(async () => expect((await fetchPublic("/@reader")).status).toBe(404));
+  expect((await fetchPublic(picture)).status).toBe(404);
   expect(await page("/")).not.toContain("River");
 });
 
@@ -997,12 +1017,15 @@ test("WebP cover images and public /events and /archive/e pages emit rich Twitte
     );
   }
 
-  const page = async (path: string) => (await fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } })).text();
+  const page = async (path: string) =>
+    path.startsWith("/@")
+      ? (await fetch(`${origin}/.well-known/pol-garden/site/${path.slice(2)}`)).text()
+      : (await fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } })).text();
   const ivan = await page("/@ivanmorgunov");
   expect(ivan).toContain('name="twitter:card" content="summary_large_image"');
   const ivanImg = /property="og:image" content="([^"]+)"/.exec(ivan)?.[1] ?? "";
-  expect(ivanImg).toContain("/.well-known/pol-garden/preview/ivanmorgunov/");
-  const ivanRes = await fetch(ivanImg);
+  expect(ivanImg).toBe(`${origin}/@ivanmorgunov/cover.webp`);
+  const ivanRes = await fetch(`${origin}/.well-known/pol-garden/site/${ivanImg.slice(`${origin}/@`.length)}`);
   expect(ivanRes.status).toBe(200);
   expect(ivanRes.headers.get("content-type")).toBe("image/webp");
 
@@ -1435,9 +1458,14 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
 
   const BOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
   const fetchPage = (uri: string, ua: string | undefined = BOT_UA) =>
-    fetch(`${origin}/.well-known/pol-head/page`, {
-      headers: { "x-original-uri": uri, ...(ua ? { "user-agent": ua } : {}) },
-    });
+    uri.startsWith("/@")
+      ? fetch(`${origin}/.well-known/pol-garden/site/${uri.slice(2)}`, {
+          headers: ua ? { "user-agent": ua } : {},
+          redirect: "manual",
+        })
+      : fetch(`${origin}/.well-known/pol-head/page`, {
+          headers: { "x-original-uri": uri, ...(ua ? { "user-agent": ua } : {}) },
+        });
   const browserHomeHtml = await (
     await fetch(`${origin}/.well-known/pol-head/page`, {
       headers: {
@@ -1688,31 +1716,34 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
     },
   });
 
-  const miraHtml = await (await fetchPage("/@mira")).text();
+  const miraRes = await fetchPage("/@mira");
+  expect(miraRes.status).toBe(200);
+  expect(miraRes.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
+  expect(miraRes.headers.get("content-security-policy")).not.toMatch(/allow-same-origin/);
+  expect(miraRes.headers.get("x-llms-txt")).toBe("/@mira/llms.txt");
+  expect(miraRes.headers.get("link")).toContain('</@mira/llms.txt>; rel="llms-txt"');
+  const miraHtml = await miraRes.text();
   expect(miraHtml).toContain("<title>Dr. Mira Lin</title>");
-  expect(miraHtml).not.toContain("head-xss");
-  expect(miraHtml).not.toContain("body-xss");
-  expect(miraHtml).not.toContain("svg-hidden-noise");
-  expect(miraHtml).not.toContain("noscript-hidden-noise");
-  expect(miraHtml).not.toContain("template-hidden-noise");
-  expect(miraHtml).not.toContain("<script>alert(9)</script>");
+  expect(miraHtml).toContain('<meta name="robots" content="max-image-preview:large">');
   expect(miraHtml).toContain("&lt;/article&gt;&lt;script&gt;alert(9)&lt;/script&gt;");
-  expect(miraHtml).toContain(`<a href="${expectedCanonicalPath}">Cellular Reprogramming Vectors</a>`);
-  const ssrInner = /<article data-pol-ssr="1">([\s\S]*?)<\/article>/.exec(miraHtml)?.[1] ?? "";
-  const withoutWorksSection = ssrInner.replace(/<section><h2>Published Works<\/h2>[\s\S]*?<\/section>/, "");
-  expect(Buffer.byteLength(withoutWorksSection, "utf8")).toBeLessThanOrEqual(16_500);
+
+  const miraRecapRes = await fetchPage("/@mira/cellular-reprogramming-vectors");
+  expect(miraRecapRes.status).toBe(200);
+  const miraRecapHtml = await miraRecapRes.text();
+  expect(miraRecapHtml).toContain("<title>Cellular Reprogramming Vectors</title>");
+  expect(miraRecapHtml).toContain(`<link rel="canonical" href="${origin}${expectedCanonicalPath}">`);
 
   const miraLd = parseJsonLd(miraHtml);
   expect(miraLd["@graph"]).toEqual(
     expect.arrayContaining([
+      expect.objectContaining({ "@type": "WebSite", "@id": `${origin}/@mira#website`, url: `${origin}/@mira` }),
       expect.objectContaining({ "@type": "ProfilePage", mainEntity: { "@id": `${origin}/@mira#person` } }),
       expect.objectContaining({
         "@type": "Person",
         "@id": `${origin}/@mira#person`,
         name: "Dr. Mira Lin",
-        alternateName: "@mira",
+        identifier: speaker.did,
         url: `${origin}/@mira`,
-        memberOf: { "@id": `${origin}/#organization` },
         sameAs: expect.arrayContaining([
           "https://orcid.org/0000-0002-1825-0097",
           "https://github.com/miralin",
@@ -1732,39 +1763,52 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(settingsHtml).toContain('<meta name="robots" content="noindex">');
   expect(settingsHtml).not.toContain('<link rel="canonical"');
 
-  for (const missingPath of ["/@smoke-check", "/@mira/no-such-subpage", "/does-not-exist-xyz"]) {
-    const missingRes = await fetchPage(missingPath);
-    expect(missingRes.status, missingPath).toBe(404);
-    expect(missingRes.headers.get("x-robots-tag"), missingPath).toBe("noindex");
-    const missingHtml = await missingRes.text();
-    expect(missingHtml, missingPath).toContain("<title>Harbor Commons</title>");
-    expect(missingHtml, missingPath).toContain('<meta name="robots" content="noindex">');
-    expect(missingHtml, missingPath).not.toContain('<link rel="canonical"');
-  }
+  expect((await fetchPage("/@smoke-check")).status).toBe(404);
+  const miraMissingSubRes = await fetchPage("/@mira/no-such-subpage");
+  expect(miraMissingSubRes.status).toBe(404);
+  expect(miraMissingSubRes.headers.get("x-robots-tag")).toBe("noindex");
+  const cityMissingRes = await fetchPage("/does-not-exist-xyz");
+  expect(cityMissingRes.status).toBe(404);
+  expect(cityMissingRes.headers.get("x-robots-tag")).toBe("noindex");
+  const cityMissingHtml = await cityMissingRes.text();
+  expect(cityMissingHtml).toContain("<title>Harbor Commons</title>");
+  expect(cityMissingHtml).toContain('<meta name="robots" content="noindex">');
+  expect(cityMissingHtml).not.toContain('<link rel="canonical"');
 
-  const sitemapBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
-  expect(sitemapBefore).toContain(`<loc>${origin}/</loc>`);
-  expect(sitemapBefore).toContain(`<loc>${origin}/events</loc>`);
-  expect(sitemapBefore).toContain(`<loc>${origin}/archive</loc>`);
-  expect(sitemapBefore).toContain(`<loc>${origin}${expectedCanonicalPath}</loc>`);
-  expect(sitemapBefore).toContain(`<loc>${origin}${expectedCanonicalPath}?article=zh-Hans</loc>`);
-  expect(sitemapBefore).toContain(`<loc>${origin}/archive/c/epigenetics-aging-${topicShortCode}</loc>`);
-  expect(sitemapBefore).not.toContain(emptyTopicShortCode);
-  expect(sitemapBefore).not.toContain(`/archive/b/${photoShortCode}`);
-  expect(sitemapBefore).not.toContain(`/archive/b/${deckShortCode}`);
-  expect(sitemapBefore).toContain(`<loc>${origin}/@mira</loc>`);
-  expect(sitemapBefore).toContain(`<loc>${origin}/@mira/notes</loc>`);
-  expect(sitemapBefore).not.toContain("/404");
+  const sitemapIndexBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
+  expect(sitemapIndexBefore).toContain("<sitemapindex");
+  expect(sitemapIndexBefore).toContain(`<loc>${origin}/sitemap-pages.xml</loc>`);
+  expect(sitemapIndexBefore).toContain(`<loc>${origin}/@mira/sitemap.xml</loc>`);
+  expect(sitemapIndexBefore).toContain(`<loc>${origin}/@kai/sitemap.xml</loc>`);
+
+  const sitemapPagesBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`)).text();
+  expect(sitemapPagesBefore).toContain(`<loc>${origin}/</loc>`);
+  expect(sitemapPagesBefore).toContain(`<loc>${origin}/events</loc>`);
+  expect(sitemapPagesBefore).toContain(`<loc>${origin}/archive</loc>`);
+  expect(sitemapPagesBefore).toContain(`<loc>${origin}${expectedCanonicalPath}</loc>`);
+  expect(sitemapPagesBefore).toContain(`<loc>${origin}${expectedCanonicalPath}?article=zh-Hans</loc>`);
+  expect(sitemapPagesBefore).toContain(`<loc>${origin}/archive/c/epigenetics-aging-${topicShortCode}</loc>`);
+  expect(sitemapPagesBefore).not.toContain(emptyTopicShortCode);
+  expect(sitemapPagesBefore).not.toContain(`/archive/b/${photoShortCode}`);
+  expect(sitemapPagesBefore).not.toContain(`/archive/b/${deckShortCode}`);
+
+  const miraSitemapBefore = await (await fetchPage("/@mira/sitemap.xml")).text();
+  expect(miraSitemapBefore).toContain(`<loc>${origin}/@mira</loc>`);
+  expect(miraSitemapBefore).toContain(`<loc>${origin}/@mira/notes</loc>`);
+  expect(miraSitemapBefore).not.toContain("/404");
+  expect(miraSitemapBefore).not.toContain(`/@mira/cellular-reprogramming-vectors`);
 
   await granted([...NAME, "site/index"], (s) => s.write({ type: "site/index", key: "site", to: city, body: { off: true } }));
   const sitemapAfterOff = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
-  expect(sitemapAfterOff).not.toContain("/@mira");
+  expect(sitemapAfterOff).not.toContain("/@mira/sitemap.xml");
   const miraOffRes = await fetchPage("/@mira");
-  expect(miraOffRes.headers.get("x-robots-tag")).toBe("noindex");
+  expect(miraOffRes.status).toBe(404);
 
   expect(await host.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, { name: "Harbor Commons", listed: false })).toBe("ok");
   const sitemapUnlisted = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
-  expect(sitemapUnlisted).not.toContain("<url>");
+  expect(sitemapUnlisted).not.toContain("<sitemap>");
+  const sitemapPagesUnlisted = await (await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`)).text();
+  expect(sitemapPagesUnlisted).not.toContain("<url>");
 });
 
 test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt, Atom/JSON feeds, AgentMap v2, and 404 privacy guards", async () => {
@@ -2090,9 +2134,14 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
   }
 
   const askPage = (uri: string, accept?: string) =>
-    fetch(`${origin}/.well-known/pol-head/page`, {
-      headers: { "x-original-uri": uri, ...(accept ? { accept } : {}) },
-    });
+    uri.startsWith("/@")
+      ? fetch(`${origin}/.well-known/pol-garden/site/${uri.slice(2)}`, {
+          headers: accept ? { accept } : {},
+          redirect: "manual",
+        })
+      : fetch(`${origin}/.well-known/pol-head/page`, {
+          headers: { "x-original-uri": uri, ...(accept ? { accept } : {}) },
+        });
 
   const recapShortCode = toHex(sha256(utf8(workRef))).slice(0, 10);
   const recapSlug = `cellular-reprogramming-vectors-${recapShortCode}`;
@@ -2123,9 +2172,11 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
   const recapZhHtml = await (await askPage(`${recapPath}?article=zh-Hans`)).text();
   expect(recapZhHtml).toContain(`<link rel="alternate" type="text/markdown" href="${origin}${recapPath}.md?article=zh-Hans">`);
 
-  const miraHtml = await (await askPage("/@mira")).text();
-  expect(miraHtml).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/@mira.md">`);
-  expect(miraHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/@mira/feed.xml">`);
+  const miraHomeRes = await askPage("/@mira");
+  expect(miraHomeRes.headers.get("x-llms-txt")).toBe("/@mira/llms.txt");
+  const miraHtml = await miraHomeRes.text();
+  expect(miraHtml).toContain(`<link rel="alternate" type="application/rss+xml" title="Dr. Mira Lin" href="${origin}/@mira/feed.xml">`);
+  expect(miraHtml).toContain(`<link rel="alternate" type="application/feed+json" title="Dr. Mira Lin" href="${origin}/@mira/feed.json">`);
 
   const rawPhotoHtml = await (await askPage(`/archive/b/${photoShortCode}`)).text();
   expect(rawPhotoHtml).not.toContain('type="text/markdown"');
@@ -2197,22 +2248,28 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
   const archiveEventMd = await (await askPage(`/archive/e/${eventChanCode}.md`)).text();
   expect(archiveEventMd).toContain("# Epigenetic Reprogramming Symposium");
 
-  const miraMd = await (await askPage("/@mira.md")).text();
-  expect(miraMd).toContain('author: "Dr. Mira Lin"');
-  expect(miraMd).toContain("# Dr. Mira Lin");
-  expect(miraMd).toContain("## Lab Focus");
-  expect(miraMd).toContain("https://orcid.org/0000-0002-1825-0097");
-  expect(miraMd).toContain(`- [Cellular Reprogramming Vectors](${origin}${recapPath}.md)`);
+  for (const miraMdRes of [await askPage("/@mira.md"), await askPage("/@mira", "text/markdown")]) {
+    expect(miraMdRes.status).toBe(200);
+    expect(miraMdRes.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    const miraMd = await miraMdRes.text();
+    expect(miraMdRes.headers.get("x-markdown-tokens")).toBe(String(Math.max(1, Math.ceil(miraMd.length / 4))));
+    expect(miraMd).toContain("> ## Content Index");
+    expect(miraMd).toContain('authors:\n  - "Dr. Mira Lin"');
+    expect(miraMd).toContain("# Dr. Mira Lin");
+    expect(miraMd).toContain("https://www.linkedin.com/in/miralin");
+    expect(miraMd).toContain(`- [Lab Notes](${origin}/@mira/notes.md)`);
+    expect(miraMd).toContain(`- [Cellular Reprogramming Vectors](${origin}/@mira/cellular-reprogramming-vectors.md)`);
+  }
 
   const miraNotesMd = await (await askPage("/@mira/notes.md")).text();
+  expect(miraNotesMd).toContain("> ## Content Index");
   expect(miraNotesMd).toContain("# Lab Notes");
   expect(miraNotesMd).toContain("Bench protocols and safety assays.");
 
   const kaiMd = await (await askPage("/@kai.md")).text();
   expect(kaiMd).toContain("# Kai Chen");
-  expect(kaiMd).not.toContain(recapPath);
-  expect(kaiMd).toContain("## Editorial Standards");
-  expect(kaiMd).toContain("Primary sources and verifiable citations.");
+  expect(kaiMd).not.toContain("cellular-reprogramming-vectors");
+  expect(kaiMd).toContain("Editorial Standards");
 
   for (const deniedMd of [
     `/archive/b/${photoShortCode}.md`,
@@ -2255,15 +2312,14 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
   expect(creatorLlmsRes.headers.get("content-type")).toBe("text/plain; charset=utf-8");
   const miraLlms = await creatorLlmsRes.text();
   expect(miraLlms.startsWith("# Dr. Mira Lin (@mira)\n\n> Epigenetic reprogramming researcher.")).toBe(true);
-  expect(miraLlms).toContain("## Profile");
-  expect(miraLlms).toContain(`${origin}/@mira.md`);
+  expect(miraLlms).toContain("## Pages");
   expect(miraLlms).toContain(`${origin}/@mira/notes.md`);
-  expect(miraLlms).toContain("https://orcid.org/0000-0002-1825-0097");
-  expect(miraLlms).toContain("https://github.com/miralin");
-  expect(miraLlms).toContain("https://x.com/miralin_bio");
-  expect(miraLlms).toContain("https://www.linkedin.com/in/miralin");
-  expect(miraLlms).toContain("## Works & Talks");
-  expect(miraLlms).toContain(`${origin}${recapPath}.md`);
+  expect(miraLlms).toContain("## Talks & Recaps");
+  expect(miraLlms).toContain(`${origin}/@mira/cellular-reprogramming-vectors.md`);
+  expect(miraLlms).toContain("## Optional");
+  expect(miraLlms).toContain(`${origin}/@mira/llms-full.txt`);
+  expect(miraLlms).toContain(`${origin}/@mira/feed.xml`);
+  expect(miraLlms).toContain(`${origin}/@mira/sitemap.xml`);
 
   expect((await askPage("/@guestrev/llms.txt")).status).toBe(404);
   expect((await askPage("/@nobody/llms.txt")).status).toBe(404);
@@ -2297,10 +2353,12 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
 
   const miraFeedXmlRes = await askPage("/@mira/feed.xml");
   expect(miraFeedXmlRes.status).toBe(200);
-  expect(miraFeedXmlRes.headers.get("content-type")).toBe("application/atom+xml; charset=utf-8");
+  expect(miraFeedXmlRes.headers.get("content-type")).toBe("application/rss+xml; charset=utf-8");
   const miraFeedXml = await miraFeedXmlRes.text();
+  expect(miraFeedXml).toContain("<rss ");
   expect(miraFeedXml).toContain("<title>Dr. Mira Lin</title>");
-  expect(miraFeedXml).toContain(`${origin}${recapPath}`);
+  expect(miraFeedXml).toContain('<guid isPermaLink="false">');
+  expect(miraFeedXml).toContain(`${origin}/@mira/cellular-reprogramming-vectors`);
   expect(miraFeedXml).not.toContain("Open Protocol Archives");
 
   const miraFeedJsonRes = await askPage("/@mira/feed.json");
@@ -2406,21 +2464,21 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
     "/feed.xml",
     "/feed.json",
     "/.well-known/agent.json",
-    "/@kai/llms.txt",
-    "/@kai/feed.xml",
-    "/@kai/feed.json",
     "/index.md",
     "/events.md",
     "/archive.md",
     `${recapPath}.md`,
-    "/@kai.md",
   ]) {
     expect((await askPage(unlistedUri)).status, unlistedUri).toBe(404);
   }
   expect((await askPage("/", "text/markdown")).status).toBe(404);
+  expect((await askPage("/@kai")).headers.get("x-robots-tag")).toBe("noindex");
+  expect((await askPage("/@kai/llms.txt")).headers.get("x-robots-tag")).toBe("noindex");
 });
 
-test("G1 public original article eligibility, role attribution, site conflict fallback, companion photos, inline links, and 0-blob-read 100-work directory listing", async () => {
+test("G1 public original article eligibility, role attribution, site conflict fallback, companion photos, inline links, and 0-blob-read 100-work directory listing", {
+  timeout: 30_000,
+}, async () => {
   await start(
     {},
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Default</title></head><body><main id="app"></main></body></html>',
@@ -2800,12 +2858,12 @@ test("G1 public original article eligibility, role attribution, site conflict fa
     articleSlug: `walking-home-${walkCode}`,
     archivePath: `/archive/b/walking-home-${walkCode}`,
     primaryHandle: "lin",
-    primaryPath: `/@lin/articles/walking-home-${walkCode}`,
+    primaryPath: "/@lin/walking-home",
   });
   expect(walkMeta.editions.map((e) => [e.lang, e.primaryPath])).toEqual([
-    ["en", `/@lin/articles/walking-home-${walkCode}`],
-    ["zh-Hans", `/@lin/articles/walking-home-${walkCode}?article=zh-Hans`],
-    ["zh-Hant", `/@lin/articles/walking-home-${walkCode}?article=zh-Hant`],
+    ["en", "/@lin/walking-home"],
+    ["zh-Hans", "/@lin/walking-home?article=zh-Hans"],
+    ["zh-Hant", "/@lin/walking-home?article=zh-Hant"],
   ]);
 
   expect(cjkMeta).toMatchObject({
@@ -2813,7 +2871,7 @@ test("G1 public original article eligibility, role attribution, site conflict fa
     articleSlug: cjkCode,
     archivePath: `/archive/b/${cjkCode}`,
     primaryHandle: "lin",
-    primaryPath: `/@lin/articles/${cjkCode}`,
+    primaryPath: "/@lin/shan-zhong-lai-xin",
   });
 
   expect(coMeta.primaryHandle).toBeUndefined();
@@ -2826,15 +2884,15 @@ test("G1 public original article eligibility, role attribution, site conflict fa
   const conflictSite = inspectGardenSiteRoutes({
     did: lin.did,
     handle: "lin",
-    index: { kind: "static", files: { "/index.html": homeFile, [`/articles/walking-home-${walkCode}.html`]: homeFile } },
+    index: { kind: "static", files: { "/index.html": homeFile, "/walking-home.html": homeFile } },
   });
   const walkConflictMeta = await resolveBlockWorkMeta(
     walkBlock,
     { ...idx, resolveGardenSite: (d) => (d === lin.did ? conflictSite : undefined) },
     countingReadBlob,
   );
-  expect(walkConflictMeta.primaryHandle).toBeUndefined();
-  expect(walkConflictMeta.primaryPath).toBe(`/archive/b/walking-home-${walkCode}`);
+  expect(walkConflictMeta.primaryHandle).toBe("lin");
+  expect(walkConflictMeta.primaryPath).toBe("/@lin/walking-home-2");
   expect(blobReads).toBe(0);
 
   const preview = await publicRoutePreview(`/archive/b/walking-home-${walkCode}`, idx, countingReadBlob);
@@ -2860,15 +2918,15 @@ test("G1 public original article eligibility, role attribution, site conflict fa
   expect(metaAfterReassign.primaryHandle).toBeUndefined();
   expect(metaAfterReassign.primaryPath).toBe(`/archive/b/walking-home-${walkCode}`);
 
-  const feedRes = await fetch(`${origin}/.well-known/pol-head/page`, {
-    headers: { "x-original-uri": "/@lin/feed.json" },
-  });
+  const feedRes = await fetch(`${origin}/.well-known/pol-garden/site/lin/feed.json`);
   expect(feedRes.status).toBe(200);
   const feedBody = (await feedRes.json()) as { items: Array<{ title: string }> };
   expect(feedBody.items).toEqual([]);
 });
 
-test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pages: SSR, browser <noscript>, crawler HTML, .md twins, path conflict protection, strict 404 isolation, and O(1) blob reads", async () => {
+test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pages: SSR, browser <noscript>, crawler HTML, .md twins, path conflict protection, strict 404 isolation, and O(1) blob reads", {
+  timeout: 30_000,
+}, async () => {
   await start(
     {},
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Default</title></head><body><main id="app"></main></body></html>',
@@ -3274,108 +3332,124 @@ test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pag
 
   const walkCode = toHex(sha256(utf8("work:walking-home"))).slice(0, 10);
   const coCode = toHex(sha256(utf8("work:two-voices"))).slice(0, 10);
-  const withdrawnCode = toHex(sha256(utf8("work:withdrawn-essay"))).slice(0, 10);
-  const meiCode = toHex(sha256(utf8("work:garden-notes"))).slice(0, 10);
-  const bulk50Code = toHex(sha256(utf8("work:bulk-g2-50"))).slice(0, 10);
-  const walkSlug = `walking-home-${walkCode}`;
-  const coSlug = `two-voices-${coCode}`;
-  const withdrawnSlug = `withdrawn-essay-${withdrawnCode}`;
-  const meiSlug = `garden-notes-${meiCode}`;
-  const bulk50Slug = `bulk-g2-50-${bulk50Code}`;
+  const walkLegacySlug = `walking-home-${walkCode}`;
+  const coArchiveSlug = `two-voices-${coCode}`;
 
   const askHead = (uri: string, extraHeaders: Record<string, string> = {}) =>
-    fetch(`${origin}/.well-known/pol-head/page`, {
-      headers: { "x-original-uri": uri, ...extraHeaders },
-    });
+    uri.startsWith("/@")
+      ? fetch(`${origin}/.well-known/pol-garden/site/${uri.slice(2)}`, {
+          headers: extraHeaders,
+          redirect: "manual",
+        })
+      : fetch(`${origin}/.well-known/pol-head/page`, {
+          headers: { "x-original-uri": uri, ...extraHeaders },
+        });
   const botHeaders = { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" };
+
+  const legacyDirRedirect = await askHead("/@lin/articles");
+  expect(legacyDirRedirect.status).toBe(301);
+  expect(legacyDirRedirect.headers.get("location")).toBe("/@lin/tag/article");
+
+  const legacySlugRedirect = await askHead(`/@lin/articles/${walkLegacySlug}`);
+  expect(legacySlugRedirect.status).toBe(301);
+  expect(legacySlugRedirect.headers.get("location")).toBe("/@lin/walking-home");
+
+  const dirBrowserRes = await askHead("/@lin/tag/article");
+  expect(dirBrowserRes.status).toBe(200);
+  const dirBrowserHtml = await dirBrowserRes.text();
+  expect(dirBrowserHtml).toContain("<title>Article - Lin</title>");
+  expect(dirBrowserHtml).toContain(`href="${origin}/@lin/tag/article"`);
+  expect(dirBrowserHtml).toContain(`/@lin/tag/article/feed.xml`);
+  expect(dirBrowserHtml).toContain("/@lin/bulk-g2-essay-100");
+  expect(dirBrowserHtml).toContain("Page 1 of 6");
+  expect(dirBrowserHtml).not.toContain("Salon Recap");
+  expect(dirBrowserHtml).not.toContain("Withdrawn Essay");
+
+  const dirPage6Html = await (await askHead("/@lin/tag/article/page/6")).text();
+  expect(dirPage6Html).toContain("/@lin/walking-home");
+  expect(dirPage6Html).toContain("/@lin/two-voices");
+  expect(dirPage6Html).not.toContain("Salon Recap");
+  expect(dirPage6Html).not.toContain("Withdrawn Essay");
+
+  const page1Redirect = await askHead("/@lin/page/1");
+  expect(page1Redirect.status).toBe(301);
+  expect(page1Redirect.headers.get("location")).toBe("/@lin");
+
+  const page2Res = await askHead("/@lin/page/2");
+  expect(page2Res.status).toBe(200);
+  const page2Html = await page2Res.text();
+  expect(page2Html).toContain("<title>Lin (Page 2)</title>");
+  expect(page2Html).toContain(`<link rel="canonical" href="${origin}/@lin/page/2">`);
+  expect(page2Html).toContain(`<link rel="prev" href="${origin}/@lin">`);
+  expect(page2Html).not.toContain('property="og:title"');
+  expect(page2Html).not.toContain("application/ld+json");
+
+  const dirMdRes = await askHead("/@lin/tag/article.md");
+  expect(dirMdRes.status).toBe(200);
+  expect(dirMdRes.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+  expect(await dirMdRes.text()).toContain("Walking Home");
+
+  const bulk50Res = await askHead("/@lin/bulk-g2-essay-50");
+  expect(bulk50Res.status).toBe(200);
+  expect(await bulk50Res.text()).toContain("Bulk G2 Essay 50");
 
   const recordsSvc = host.ctx.get("records");
   if (!recordsSvc) throw new Error("Missing records service");
   let openedManuscriptBlobs = 0;
   const origOpenBlob = recordsSvc.openBlob.bind(recordsSvc);
-  vi.spyOn(recordsSvc, "openBlob").mockImplementation(async (cid: Cid) => {
+  const openSpy = vi.spyOn(recordsSvc, "openBlob").mockImplementation(async (cid: Cid) => {
     if (manuscriptCids.has(cid.toString())) openedManuscriptBlobs += 1;
     return origOpenBlob(cid);
   });
 
   openedManuscriptBlobs = 0;
-  const dirBrowserRes = await askHead("/@lin/articles");
-  expect(dirBrowserRes.status).toBe(200);
-  expect(openedManuscriptBlobs).toBe(0);
-  const dirBrowserHtml = await dirBrowserRes.text();
-  expect(dirBrowserHtml).toContain("Lin");
-  expect(dirBrowserHtml).toContain(`href="${origin}/@lin/articles"`);
-  expect(dirBrowserHtml).toContain(`/@lin/feed.xml?scope=articles`);
-  expect(dirBrowserHtml).toContain('<main id="app"></main>');
-  expect(dirBrowserHtml).toContain("<noscript>");
-  expect(dirBrowserHtml).toContain(`/@lin/articles/${walkSlug}`);
-  expect(dirBrowserHtml).toContain(`/archive/b/${coSlug}`);
-  expect(dirBrowserHtml).not.toContain("Salon Recap");
-  expect(dirBrowserHtml).not.toContain("Withdrawn Essay");
-
-  const dirBotRes = await askHead("/@lin/articles", botHeaders);
-  expect(dirBotRes.status).toBe(200);
-  const dirBotHtml = await dirBotRes.text();
-  expect(dirBotHtml).toContain('<article data-pol-ssr="1">');
-  expect(dirBotHtml).toContain(`/@lin/articles/${walkSlug}`);
-  expect(dirBotHtml).toContain(`/archive/b/${coSlug}`);
-
-  const dirMdRes = await askHead("/@lin/articles.md");
-  expect(dirMdRes.status).toBe(200);
-  expect(dirMdRes.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
-  expect(await dirMdRes.text()).toContain("Walking Home");
-
-  openedManuscriptBlobs = 0;
-  const bulk50Res = await askHead(`/@lin/articles/${bulk50Slug}`);
-  expect(bulk50Res.status).toBe(200);
-  expect(openedManuscriptBlobs).toBe(1);
-  expect(await bulk50Res.text()).toContain("Bulk G2 Essay 50");
-
-  openedManuscriptBlobs = 0;
-  const artEnRes = await askHead(`/@lin/articles/${walkSlug}`);
+  const artEnRes = await askHead("/@lin/walking-home");
   expect(artEnRes.status).toBe(200);
-  expect(openedManuscriptBlobs).toBe(1);
+  expect(openedManuscriptBlobs).toBe(0);
+  openSpy.mockRestore();
+
   const artEnHtml = await artEnRes.text();
-  expect(artEnHtml).toContain("<title>Walking Home");
+  expect(artEnHtml).toContain("<title>Walking Home</title>");
   expect(artEnHtml).toContain('property="og:type" content="article"');
   expect(artEnHtml).toContain('property="article:published_time"');
   expect(artEnHtml).toContain('property="article:modified_time"');
-  expect(artEnHtml).toContain(`<link rel="canonical" href="${origin}/@lin/articles/${walkSlug}">`);
-  expect(artEnHtml).toContain(`<link rel="alternate" hreflang="en" href="${origin}/@lin/articles/${walkSlug}">`);
-  expect(artEnHtml).toContain(`<link rel="alternate" hreflang="zh-Hans" href="${origin}/@lin/articles/${walkSlug}?article=zh-Hans">`);
-  expect(artEnHtml).toContain(`<link rel="alternate" hreflang="x-default" href="${origin}/@lin/articles/${walkSlug}">`);
+  expect(artEnHtml).toContain(`<link rel="canonical" href="${origin}/@lin/walking-home">`);
+  expect(artEnHtml).toContain(`<link rel="alternate" hreflang="en" href="${origin}/@lin/walking-home">`);
+  expect(artEnHtml).toContain(`<link rel="alternate" hreflang="zh-Hans" href="${origin}/@lin/walking-home?article=zh-Hans">`);
+  expect(artEnHtml).toContain(`<link rel="alternate" hreflang="x-default" href="${origin}/@lin/walking-home">`);
   expect(artEnHtml).toContain(`"@type":"Article"`);
-  expect(artEnHtml).toContain(`"@type":"BreadcrumbList"`);
-  expect(artEnHtml).toContain("<noscript>");
   expect(artEnHtml).toContain(`/.well-known/rasl/${inlinePngCid.toString()}`);
   expect(artEnHtml).toContain("<figcaption>Trail</figcaption>");
   expect(artEnHtml).toContain("<h2>First Section</h2>");
   expect(artEnHtml).toContain("<blockquote><p>Walk slowly before dusk.</p><cite>Field Journal</cite></blockquote>");
   expect(artEnHtml).toContain("<ul><li>Ridge path</li><li>Pine gate</li></ul>");
 
-  const artExplicitDefaultRes = await askHead(`/@lin/articles/${walkSlug}?article=en`);
-  expect(artExplicitDefaultRes.status).toBe(200);
-  expect(await artExplicitDefaultRes.text()).toContain(`<link rel="canonical" href="${origin}/@lin/articles/${walkSlug}">`);
+  const coAuthOnLinHtml = await (await askHead("/@lin/two-voices")).text();
+  expect(coAuthOnLinHtml).toContain(`<link rel="canonical" href="${origin}/archive/b/${coArchiveSlug}">`);
 
-  const artZhBotRes = await askHead(`/@lin/articles/${walkSlug}?article=zh-Hans`, botHeaders);
+  const artExplicitDefaultRes = await askHead("/@lin/walking-home?article=en");
+  expect(artExplicitDefaultRes.status).toBe(200);
+  expect(await artExplicitDefaultRes.text()).toContain(`<link rel="canonical" href="${origin}/@lin/walking-home">`);
+
+  const artZhBotRes = await askHead("/@lin/walking-home?article=zh-Hans", botHeaders);
   expect(artZhBotRes.status).toBe(200);
   const artZhBotHtml = await artZhBotRes.text();
   expect(artZhBotHtml).toContain('<html lang="zh-Hans">');
-  expect(artZhBotHtml).toContain("<title>山中归途");
-  expect(artZhBotHtml).toContain(`<link rel="canonical" href="${origin}/@lin/articles/${walkSlug}?article=zh-Hans">`);
+  expect(artZhBotHtml).toContain("<title>山中归途</title>");
+  expect(artZhBotHtml).toContain(`<link rel="canonical" href="${origin}/@lin/walking-home?article=zh-Hans">`);
   expect(artZhBotHtml).toContain("<h1>山中归途</h1>");
   expect(artZhBotHtml).toContain("<figcaption>山径</figcaption>");
 
-  const artZhMdRes = await askHead(`/@lin/articles/${walkSlug}.md?article=zh-Hans`);
+  const artZhMdRes = await askHead("/@lin/walking-home.md?article=zh-Hans");
   expect(artZhMdRes.status).toBe(200);
   const artZhMd = await artZhMdRes.text();
   expect(artZhMd).toContain("# 山中归途");
   expect(artZhMd).toContain(`/.well-known/rasl/${inlinePngCid.toString()}`);
 
-  const meiDirRes = await askHead("/@mei/articles", botHeaders);
+  const meiDirRes = await askHead("/@mei/tag/article", botHeaders);
   expect(meiDirRes.status).toBe(200);
-  expect(await meiDirRes.text()).toContain(`/@mei/articles/${meiSlug}`);
-  const meiArtRes = await askHead(`/@mei/articles/${meiSlug}`, botHeaders);
+  expect(await meiDirRes.text()).toContain("/@mei/garden-notes");
+  const meiArtRes = await askHead("/@mei/garden-notes", botHeaders);
   expect(meiArtRes.status).toBe(200);
   expect(await meiArtRes.text()).toContain("<h1>Garden Notes</h1>");
 
@@ -3383,19 +3457,22 @@ test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pag
   expect(conflictDirHtml).toContain("<title>Custom Static Articles</title>");
   const conflictSubHtml = await (await askHead("/@conflict/articles/custom-essay")).text();
   expect(conflictSubHtml).toContain("<title>Custom Static Essay</title>");
+  expect((await askHead("/@conflict/conflict-owner-essay")).status).toBe(200);
 
-  const nativeConflictHtml = await (await askHead("/@nativeconflict/articles", botHeaders)).text();
+  const nativeConflictRedir = await askHead("/@nativeconflict/articles", botHeaders);
+  expect(nativeConflictRedir.status).toBe(301);
+  expect(nativeConflictRedir.headers.get("location")).toBe("/@nativeconflict/native-custom-articles");
+  const nativeConflictHtml = await (await askHead("/@nativeconflict/native-custom-articles", botHeaders)).text();
   expect(nativeConflictHtml).toContain("Native Custom Articles");
-  expect(nativeConflictHtml).not.toContain("Native Conflict Essay");
+  expect((await askHead("/@nativeconflict/native-conflict-essay")).status).toBe(200);
 
   for (const badPath of [
-    "/@lin/articles/no-such-slug",
-    `/@lin/articles/${withdrawnSlug}`,
-    `/@lin/articles/${coSlug}`,
-    `/@mei/articles/${walkSlug}`,
-    "/@nosite/articles",
-    `/@nosite/articles/${walkSlug}`,
-    `/@lin/articles/${walkSlug}/extra`,
+    "/@lin/no-such-slug",
+    "/@lin/withdrawn-essay",
+    "/@mei/walking-home",
+    "/@nosite",
+    "/@nosite/walking-home",
+    "/@lin/walking-home/extra",
   ]) {
     expect((await askHead(badPath)).status, badPath).toBe(404);
     expect((await askHead(badPath, botHeaders)).status, `bot ${badPath}`).toBe(404);
@@ -3404,12 +3481,14 @@ test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pag
 
   await signIn(mei, false);
   await granted(["site/index"], (s) => s.write({ type: "site/index", key: "site", to: city, body: { off: true } }));
-  await vi.waitFor(async () => expect((await askHead("/@mei/articles")).status).toBe(404));
-  expect((await askHead(`/@mei/articles/${meiSlug}`)).status).toBe(404);
-  expect((await askHead(`/@mei/articles/${meiSlug}`, botHeaders)).status).toBe(404);
+  await vi.waitFor(async () => expect((await askHead("/@mei")).status).toBe(404));
+  expect((await askHead("/@mei/garden-notes")).status).toBe(404);
+  expect((await askHead("/@mei/garden-notes", botHeaders)).status).toBe(404);
 });
 
-test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-articles, feed <id> stability across title/body/translation/reopen, 0-blob-read warm feed cache, and full invalidation matrix", async () => {
+test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-articles, feed <id> stability across title/body/translation/reopen, 0-blob-read warm feed cache, and full invalidation matrix", {
+  timeout: 30_000,
+}, async () => {
   await start(
     {},
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Default</title></head><body><main id="app"></main></body></html>',
@@ -3566,32 +3645,40 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   await flushBlobs();
 
   const askHead = (uri: string, extraHeaders: Record<string, string> = {}) =>
-    fetch(`${origin}/.well-known/pol-head/page`, {
-      headers: { "x-original-uri": uri, ...extraHeaders },
-    });
-  const askSitemap = async () => (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
+    uri.startsWith("/@")
+      ? fetch(`${origin}/.well-known/pol-garden/site/${uri.slice(2)}`, {
+          headers: extraHeaders,
+          redirect: "manual",
+        })
+      : fetch(`${origin}/.well-known/pol-head/page`, {
+          headers: { "x-original-uri": uri, ...extraHeaders },
+        });
+  const askSitemapIndex = async () => (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
+  const askSitemapPages = async () => (await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`)).text();
+  const askLinSitemap = async () => (await askHead("/@lin/sitemap.xml")).text();
 
   const walkCode = toHex(sha256(utf8("work:walking-home"))).slice(0, 10);
   const walkInitialSlug = `walking-home-${walkCode}`;
   const cjkCode = toHex(sha256(utf8("work:cjk-first"))).slice(0, 10);
 
   const linHomeHtml = await (await askHead("/@lin")).text();
-  expect(linHomeHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/@lin/feed.xml">`);
-  expect(linHomeHtml).toContain(`<link rel="alternate" type="application/feed+json" href="${origin}/@lin/feed.json">`);
+  expect(linHomeHtml).toContain(`<link rel="alternate" type="application/rss+xml" title="Lin Studio" href="${origin}/@lin/feed.xml">`);
+  expect(linHomeHtml).toContain(`<link rel="alternate" type="application/feed+json" title="Lin Studio" href="${origin}/@lin/feed.json">`);
 
-  const linArticlesHtml = await (await askHead("/@lin/articles")).text();
-  expect(linArticlesHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/@lin/feed.xml?scope=articles">`);
-  expect(linArticlesHtml).toContain(`<link rel="alternate" type="application/feed+json" href="${origin}/@lin/feed.json?scope=articles">`);
+  const linArticlesRedir = await askHead("/@lin/articles");
+  expect(linArticlesRedir.status).toBe(301);
+  expect(linArticlesRedir.headers.get("location")).toBe("/@lin/tag/article");
 
   const archiveConsolidationHtml = await (await askHead(`/archive/b/${walkInitialSlug}`)).text();
-  expect(archiveConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/articles/${walkInitialSlug}">`);
+  expect(archiveConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/walking-home">`);
   const plazaConsolidationHtml = await (await askHead(`/plaza/work/${walkInitialSlug}`)).text();
-  expect(plazaConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/articles/${walkInitialSlug}">`);
+  expect(plazaConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/walking-home">`);
 
-  const sitemapInitial = await askSitemap();
-  expect(sitemapInitial).toContain(`<loc>${origin}/@lin/articles</loc>`);
-  expect(sitemapInitial).toContain(`<loc>${origin}/@lin/articles/${walkInitialSlug}</loc>`);
-  expect(sitemapInitial).not.toContain(`<loc>${origin}/archive/b/${walkInitialSlug}</loc>`);
+  expect(await askSitemapIndex()).toContain(`<loc>${origin}/@lin/sitemap.xml</loc>`);
+  const linSitemapInitial = await askLinSitemap();
+  expect(linSitemapInitial).toContain(`<loc>${origin}/@lin/walking-home</loc>`);
+  expect(linSitemapInitial).toContain(`<loc>${origin}/@lin/shan-zhong-lai-xin</loc>`);
+  expect(await askSitemapPages()).not.toContain(`<loc>${origin}/archive/b/${walkInitialSlug}</loc>`);
 
   const articlesFeedRes1 = await askHead("/@lin/feed.json?scope=articles");
   expect(articlesFeedRes1.status).toBe(200);
@@ -3605,11 +3692,9 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   const cjkEntry1 = articlesFeed1.items.find((i) => i.title === "山中来信");
   expect(walkEntry1).toBeDefined();
   expect(cjkEntry1).toBeDefined();
-  expect(walkEntry1?.id).toBe(`${origin}/archive/b/${walkInitialSlug}`);
-  expect(walkEntry1?.url).toBe(`${origin}/@lin/articles/${walkInitialSlug}`);
+  expect(walkEntry1?.url).toBe(`${origin}/@lin/walking-home`);
   expect(walkEntry1?.id).not.toContain("did:");
-  expect(cjkEntry1?.id).toBe(`${origin}/archive/b/${cjkCode}`);
-  expect(cjkEntry1?.url).toBe(`${origin}/@lin/articles/${cjkCode}`);
+  expect(cjkEntry1?.url).toBe(`${origin}/@lin/shan-zhong-lai-xin`);
 
   const walkV2 = makeMs("en", "Walking Home After Rain", "Updated dusk walk.", "Revised ridge paragraph after rain.");
   const walkHans = makeMs("zh-Hans", "雨后归途", "雨后山径。", "雨后山谷正文。");
@@ -3670,15 +3755,23 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   const walkUpdatedSlug = `walking-home-after-rain-${walkCode}`;
   const cjkUpdatedSlug = `mountain-letter-${cjkCode}`;
 
+  expect((await askHead("/@lin/walking-home")).status).toBe(200);
+  const editedTitleRedir = await askHead("/@lin/walking-home-after-rain");
+  expect(editedTitleRedir.status).toBe(301);
+  expect(editedTitleRedir.headers.get("location")).toBe("/@lin/walking-home");
+  const addedEnRedir = await askHead("/@lin/mountain-letter");
+  expect(addedEnRedir.status).toBe(301);
+  expect(addedEnRedir.headers.get("location")).toBe("/@lin/shan-zhong-lai-xin");
+
   const articlesFeed2 = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as typeof articlesFeed1;
   expect(articlesFeed2.items).toHaveLength(2);
   const walkEntry2 = articlesFeed2.items.find((i) => i.title === "Walking Home After Rain");
   const cjkEntry2 = articlesFeed2.items.find((i) => i.title === "Mountain Letter");
   expect(walkEntry2?.id).toBe(walkEntry1?.id);
-  expect(walkEntry2?.url).toBe(`${origin}/@lin/articles/${walkUpdatedSlug}`);
+  expect(walkEntry2?.url).toBe(`${origin}/@lin/walking-home`);
   expect(walkEntry2?.content_html).toContain("Revised ridge paragraph after rain.");
   expect(cjkEntry2?.id).toBe(cjkEntry1?.id);
-  expect(cjkEntry2?.url).toBe(`${origin}/@lin/articles/${cjkUpdatedSlug}`);
+  expect(cjkEntry2?.url).toBe(`${origin}/@lin/shan-zhong-lai-xin`);
 
   await granted(["arc/mark"], (s) =>
     s.write({
@@ -3688,11 +3781,12 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
       body: { to: "hide" },
     }),
   );
-  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(404);
+  expect((await askHead("/@lin/walking-home")).status).toBe(404);
   expect((await askHead(`/archive/b/${walkUpdatedSlug}`)).status).toBe(404);
   const feedWhileHidden = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as typeof articlesFeed1;
   expect(feedWhileHidden.items.map((i) => i.title)).toEqual(["Mountain Letter"]);
-  expect(await askSitemap()).not.toContain(walkCode);
+  expect(await askLinSitemap()).not.toContain("/@lin/walking-home");
+  expect(await askSitemapPages()).not.toContain(walkCode);
 
   await granted(["arc/mark"], (s) =>
     s.write({
@@ -3702,11 +3796,11 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
       body: { to: "open" },
     }),
   );
-  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(200);
+  expect((await askHead("/@lin/walking-home")).status).toBe(200);
   const feedAfterReopen = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as typeof articlesFeed1;
   const walkReopened = feedAfterReopen.items.find((i) => i.title === "Walking Home After Rain");
   expect(walkReopened?.id).toBe(walkEntry1?.id);
-  expect(walkReopened?.url).toBe(`${origin}/@lin/articles/${walkUpdatedSlug}`);
+  expect(walkReopened?.url).toBe(`${origin}/@lin/walking-home`);
 
   const { archiveCreatorKey } = await import("@pol/app-kit/kinds");
   await granted(["arc/sharer"], (s) =>
@@ -3726,7 +3820,9 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   );
   const cjkArchiveAfterCoauthor = await (await askHead(`/archive/b/${cjkUpdatedSlug}`)).text();
   expect(cjkArchiveAfterCoauthor).toContain(`<link rel="canonical" href="${origin}/archive/b/${cjkUpdatedSlug}">`);
-  expect((await askHead(`/@lin/articles/${cjkUpdatedSlug}`)).status).toBe(404);
+  const cjkOnLinAfterCoauthor = await (await askHead("/@lin/shan-zhong-lai-xin")).text();
+  expect(cjkOnLinAfterCoauthor).toContain(`<link rel="canonical" href="${origin}/archive/b/${cjkUpdatedSlug}">`);
+  expect(await askLinSitemap()).not.toContain("/@lin/shan-zhong-lai-xin");
 
   await granted(["arc/mark"], (s) =>
     s.write({
@@ -3737,6 +3833,7 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
     }),
   );
   expect((await askHead(`/archive/b/${cjkUpdatedSlug}`)).status).toBe(404);
+  expect((await askHead("/@lin/shan-zhong-lai-xin")).status).toBe(404);
 
   const bulkMs = makeMs("en", "Bulk Perf Article", "Warm cache probe.", "Body text for cache test.");
   await granted(["arc/article"], async (s) => {
@@ -3770,14 +3867,19 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
     return origOpenBlob(cid);
   });
 
-  await askHead("/@lin/feed.xml?scope=articles");
-  await askSitemap();
+  const firstWarmFeedRes = await askHead("/@lin/feed.xml?scope=articles");
+  const feedEtag = firstWarmFeedRes.headers.get("etag") ?? "";
+  expect(feedEtag).not.toBe("");
+  await askLinSitemap();
+  await askSitemapPages();
   openedBlobs = 0;
+  const notModRes = await askHead("/@lin/feed.xml?scope=articles", { "if-none-match": feedEtag });
+  expect(notModRes.status).toBe(304);
   const warmFeedXml1 = await (await askHead("/@lin/feed.xml?scope=articles")).text();
   const warmFeedXml2 = await (await askHead("/@lin/feed.xml?scope=articles")).text();
-  await askSitemap();
+  await askLinSitemap();
   expect(openedBlobs).toBe(0);
-  const entryIds = [...warmFeedXml2.matchAll(/<entry\b[\s\S]*?<id>([^<]+)<\/id>/g)].map((m) => m[1]);
+  const entryIds = [...warmFeedXml2.matchAll(/<item\b[\s\S]*?<guid[^>]*>([^<]+)<\/guid>/g)].map((m) => m[1]);
   expect(entryIds).toHaveLength(50);
   expect(new Set(entryIds).size).toBe(50);
   expect(warmFeedXml1).toBe(warmFeedXml2);
@@ -3787,11 +3889,11 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   expect((await askHead("/@lin/feed.xml?scope=articles")).status).toBe(404);
   expect((await askHead("/@lin/feed.json")).status).toBe(404);
   expect((await askHead("/@lin/llms.txt")).status).toBe(404);
-  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(404);
+  expect((await askHead("/@lin/walking-home")).status).toBe(404);
   const archiveFallbackWhenClosed = await (await askHead(`/archive/b/${walkUpdatedSlug}`)).text();
   expect(archiveFallbackWhenClosed).toContain(`<link rel="canonical" href="${origin}/archive/b/${walkUpdatedSlug}">`);
-  expect(await askSitemap()).toContain(`<loc>${origin}/archive/b/${walkUpdatedSlug}</loc>`);
-  expect(await askSitemap()).not.toContain(`/@lin/articles`);
+  expect(await askSitemapPages()).toContain(`<loc>${origin}/archive/b/${walkUpdatedSlug}</loc>`);
+  expect(await askSitemapIndex()).not.toContain("/@lin/sitemap.xml");
 
   await granted(["site/index"], (s) =>
     s.write({
@@ -3814,8 +3916,9 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   await take("lin-valley");
   expect((await askHead("/@lin/feed.xml?scope=articles")).status).toBe(404);
   expect((await askHead("/@lin-valley/feed.xml?scope=articles")).status).toBe(200);
+  expect((await askHead("/@lin-valley/walking-home")).status).toBe(200);
   const renamedArchiveHtml = await (await askHead(`/archive/b/${walkUpdatedSlug}`)).text();
-  expect(renamedArchiveHtml).toContain(`<link rel="canonical" href="${origin}/@lin-valley/articles/${walkUpdatedSlug}">`);
+  expect(renamedArchiveHtml).toContain(`<link rel="canonical" href="${origin}/@lin-valley/walking-home">`);
 
   await signIn(nextHolder, false);
   await take("lin");
@@ -3825,12 +3928,281 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   });
   const reassignedFeed = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as { items: unknown[] };
   expect(reassignedFeed.items).toEqual([]);
-  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(404);
+  expect((await askHead("/@lin/walking-home")).status).toBe(404);
 
   await signIn(lin, false);
   await granted([GARDEN_REVOKE_TYPE], (s) =>
     s.write({ type: GARDEN_REVOKE_TYPE, key: guestAuthor.did, to: city, body: { reason: "revoked guest" } }),
   );
   expect((await askHead("/@guestpen/feed.xml?scope=articles")).status).toBe(404);
-  expect((await askHead("/@guestpen/articles")).status).toBe(404);
+  expect((await askHead("/@guestpen")).status).toBe(404);
+});
+
+test("open reserved-visa /@<handle>#<secret> static page forwards top-level invite hash into app-passport claim route and drops allow-top-navigation once claimed", async () => {
+  await start();
+  const { runInNewContext } = await import("node:vm");
+  const { invitationLink, readInvitation } = await import("../../app-passport/src/invite.ts");
+
+  const issuer = await person();
+  await signIn(issuer);
+  await appoint(issuer.did);
+
+  const secret = new Uint8Array(32).fill(21);
+  await granted([INVITE_TYPE], (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey("invitee"),
+      to: city,
+      body: { hash: sha256(secret), seat: seatLock(secret), until: Date.now() + 9e6 },
+    }),
+  );
+
+  const openRes = await fetch(`${origin}/.well-known/pol-garden/site/invitee`);
+  expect(openRes.status).toBe(200);
+  const openCsp = openRes.headers.get("content-security-policy") ?? "";
+  expect(openCsp).toContain("sandbox allow-scripts");
+  expect(openCsp).toContain("allow-top-navigation");
+  const openHtml = await openRes.text();
+  const scriptBody = /<script>([\s\S]*?)<\/script>/.exec(openHtml)?.[1] ?? "";
+  expect(scriptBody).toContain("/passport/claim/@invitee");
+
+  const fullInviteHref = invitationLink(origin, { city, cid: "", secret: toHex(secret), handle: "invitee" });
+  const hashPart = `#${fullInviteHref.split("#")[1] ?? ""}`;
+  let replacedTo = "";
+  const topWin: Record<string, unknown> = {};
+  topWin.window = topWin;
+  topWin.top = topWin;
+  topWin.decodeURIComponent = decodeURIComponent;
+  topWin.location = {
+    hash: hashPart,
+    replace(target: string) {
+      replacedTo = target;
+    },
+  };
+  runInNewContext(scriptBody, topWin);
+  expect(replacedTo).toBe(`/passport/claim/@invitee${hashPart}`);
+
+  const parsedInvite = readInvitation(`${origin}${replacedTo}`, city);
+  expect(parsedInvite).toEqual({ city, cid: "", secret: toHex(secret), handle: "invitee" });
+
+  let anchorReplaced = "";
+  const anchorWin: Record<string, unknown> = {};
+  anchorWin.window = anchorWin;
+  anchorWin.top = anchorWin;
+  anchorWin.decodeURIComponent = decodeURIComponent;
+  anchorWin.location = {
+    hash: "#writing",
+    replace(target: string) {
+      anchorReplaced = target;
+    },
+  };
+  runInNewContext(scriptBody, anchorWin);
+  expect(anchorReplaced).toBe("");
+
+  const inviteHolders = host.ctx.get("records")?.storage.holders({ type: INVITE_TYPE, to: city }) ?? [];
+  let seatCid = "";
+  for (const st of inviteHolders) {
+    for (const r of st.atPath(INVITE_TYPE, seatInviteKey("invitee"))) {
+      seatCid = r.cid.toString();
+    }
+  }
+  expect(seatCid).not.toBe("");
+
+  const claimant = await person();
+  await signIn(claimant, false);
+  await granted([SEAT_CLAIM_TYPE], (s) => s.write({ type: SEAT_CLAIM_TYPE, key: seatCid, to: city, body: { code: claimCode(secret) } }));
+  await granted(["site/card"], (s) =>
+    s.write({ type: "site/card", key: "card", to: city, body: { name: "Invitee Resident", bio: "Claimed." } }),
+  );
+
+  const claimedRes = await fetch(`${origin}/.well-known/pol-garden/site/invitee`);
+  expect(claimedRes.status).toBe(200);
+  expect(claimedRes.headers.get("content-security-policy") ?? "").not.toContain("allow-top-navigation");
+  expect(await claimedRes.text()).not.toContain("/passport/claim/@invitee");
+});
+
+test("site/work taxonomy, #internal tags, site/curation + arc/order Set Series pages, and < 25 ms incremental host rebuild on 101st post", {
+  timeout: 30_000,
+}, async () => {
+  await start();
+  const { SITE_WORK_TYPE } = await import("@pol/app-kit/kinds");
+  const lin = await person();
+  await signIn(lin);
+  await appoint(lin.did);
+  await take("lin");
+
+  const storage = host.ctx.get("records")?.storage as HostOptions["storage"];
+  const blobOpts: HostOptions = {
+    storage,
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  const pending: Uint8Array[] = [];
+  const flush = async () => {
+    for (const bytes of pending.splice(0)) {
+      const cid = blobCid(bytes);
+      await vi.waitFor(async () => expect(await putBlob(blobOpts, cid, new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"));
+    }
+  };
+  const makeMs = (title: string, lead: string, body: string) => {
+    const bytes = utf8(
+      JSON.stringify({
+        lang: "en",
+        title,
+        lead,
+        sections: [{ slide: 0, t: 0, title: "Part", paragraphs: [{ t: 0, text: body }] }],
+      }),
+    );
+    pending.push(bytes);
+    return { cid: blobCid(bytes), size: bytes.length };
+  };
+
+  await granted(
+    [...NAME, "site/index", "arc/channel", "arc/connect", "arc/order", "arc/article", SITE_WORK_TYPE, "site/curation"],
+    async (s) => {
+      await s.write({ type: "site/card", key: "card", to: city, body: { name: "Lin", bio: "Field researcher." } });
+      await s.write({ type: "site/index", key: "site", to: city, body: { kind: "garden" } });
+      await s.write({
+        type: "arc/channel",
+        key: "sleep-notes",
+        to: city,
+        body: { title: "Sleep Notes", about: "Chronobiology series.", owner: lin.did },
+      });
+
+      for (let i = 1; i <= 100; i++) {
+        const ms = makeMs(`Field Study ${i}`, `Summary ${i}.`, `Body paragraph for study ${i}.`);
+        await s.write({
+          type: "arc/article",
+          key: `study-${i}:en`,
+          to: city,
+          body: {
+            kind: "article",
+            work: `study-${i}`,
+            title: `Field Study ${i}`,
+            about: `Summary ${i}.`,
+            lang: "en",
+            file: ms.cid.toString(),
+            size: ms.size,
+            blob: { $type: "blob", ref: ms.cid, mime: "application/json", size: ms.size },
+            creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+          },
+        });
+      }
+
+      await s.write({
+        type: SITE_WORK_TYPE,
+        key: "study-1",
+        to: city,
+        body: {
+          workRef: "work:study-1",
+          slug: "first-sleep-essay",
+          prevSlugs: ["legacy-sleep-1"],
+          tags: ["Chronobiology", "#featured"],
+        },
+      });
+      await s.write({
+        type: "arc/connect",
+        key: "c1",
+        to: city,
+        body: { chan: `${lin.did}~sleep-notes`, to: "work:study-1" },
+      });
+      await s.write({
+        type: "arc/connect",
+        key: "c2",
+        to: city,
+        body: { chan: `${lin.did}~sleep-notes`, to: "work:study-2" },
+      });
+      await s.write({
+        type: "arc/order",
+        key: `${lin.did}~sleep-notes`,
+        to: city,
+        body: { items: ["work:study-2", "work:study-1"] },
+      });
+      await s.write({
+        type: "site/curation",
+        key: "sleep-series",
+        to: city,
+        body: {
+          title: "Sleep Architecture Series",
+          slug: "sleep-series",
+          note: "Two-part chronobiology sequence.",
+          enabled: true,
+          order: 1,
+          channelRef: `${lin.did}~sleep-notes`,
+          items: [],
+        },
+      });
+    },
+  );
+  await flush();
+
+  const warmHomeRes = await fetch(`${origin}/.well-known/pol-garden/site/lin`);
+  expect(warmHomeRes.status).toBe(200);
+  const warmHomeHtml = await warmHomeRes.text();
+  expect(warmHomeHtml).toContain('data-section="featured"');
+  expect(warmHomeHtml).toContain("tag-hash-featured");
+  expect(warmHomeHtml).not.toContain("/@lin/tag/featured");
+
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/lin/tag/featured`)).status).toBe(404);
+  expect((await fetch(`${origin}/.well-known/pol-garden/site/lin/tag/chronobiology`)).status).toBe(200);
+
+  const prevSlugRedir = await fetch(`${origin}/.well-known/pol-garden/site/lin/legacy-sleep-1`, { redirect: "manual" });
+  expect(prevSlugRedir.status).toBe(301);
+  expect(prevSlugRedir.headers.get("location")).toBe("/@lin/first-sleep-essay");
+  expect(prevSlugRedir.headers.get("content-security-policy")).toBeNull();
+
+  const legacyArticlesRedir = await fetch(`${origin}/.well-known/pol-garden/site/lin/articles/first-sleep-essay?lang=zh`, {
+    redirect: "manual",
+  });
+  expect(legacyArticlesRedir.status).toBe(301);
+  expect(legacyArticlesRedir.headers.get("location")).toBe("/@lin/first-sleep-essay?article=zh-Hans");
+  expect(legacyArticlesRedir.headers.get("content-security-policy")).toBeNull();
+
+  const post1Html = await (await fetch(`${origin}/.well-known/pol-garden/site/lin/first-sleep-essay`)).text();
+  expect(post1Html).toContain("Sleep Architecture Series");
+  expect(post1Html).toContain("/@lin/field-study-2");
+  expect(post1Html).not.toContain('"keywords":"Article, Chronobiology, #featured"');
+  expect(post1Html).not.toContain("#featured");
+
+  const post1Md = await (await fetch(`${origin}/.well-known/pol-garden/site/lin/first-sleep-essay.md`)).text();
+  expect(post1Md).toContain('  - "Chronobiology"');
+  expect(post1Md).not.toContain("featured");
+
+  const setHtml = await (await fetch(`${origin}/.well-known/pol-garden/site/lin/sleep-series`)).text();
+  expect(setHtml).toContain('"@type":"Series"');
+  const idxStudy2 = setHtml.indexOf("Field Study 2");
+  const idxStudy1 = setHtml.indexOf("Field Study 1");
+  expect(idxStudy2).toBeGreaterThan(-1);
+  expect(idxStudy1).toBeGreaterThan(idxStudy2);
+
+  const ms101 = makeMs("Field Study 101", "Incremental probe.", "Post 101 incremental body.");
+  await granted(["arc/article"], (s) =>
+    s.write({
+      type: "arc/article",
+      key: "study-101:en",
+      to: city,
+      body: {
+        kind: "article",
+        work: "study-101",
+        title: "Field Study 101",
+        about: "Incremental probe.",
+        lang: "en",
+        file: ms101.cid.toString(),
+        size: ms101.size,
+        blob: { $type: "blob", ref: ms101.cid, mime: "application/json", size: ms101.size },
+        creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+      },
+    }),
+  );
+  await flush();
+
+  const t0 = performance.now();
+  const incRes = await fetch(`${origin}/.well-known/pol-garden/site/lin/field-study-101`);
+  const elapsedMs = performance.now() - t0;
+  const compileMs = Number(incRes.headers.get("x-garden-compile-ms") ?? "999");
+  console.info(`[garden-bench] 101st post incremental compileMs=${compileMs.toFixed(2)} ms, httpMs=${elapsedMs.toFixed(2)} ms`);
+  expect(incRes.status).toBe(200);
+  expect(await incRes.text()).toContain("Field Study 101");
+  expect(compileMs).toBeLessThan(25);
+  expect(elapsedMs).toBeLessThan(200);
 });

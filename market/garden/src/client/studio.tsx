@@ -48,7 +48,6 @@ import {
 import { cleanCardLinks } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { writeZip } from "./lib/zip.ts";
-import { usePortfolioFrame } from "./portfolio-frame.ts";
 import { formatSpace } from "./sheets.tsx";
 import { Sigil } from "./site.tsx";
 import type { Env, StudioTab, T } from "./store.ts";
@@ -221,8 +220,6 @@ export function Studio({
     mountedRef.current = { sig: styleSignature, srcDoc: injectIdiomorphBridge(bakedPreview.homeHtml), gen: mountedRef.current.gen + 1 };
   }
   const previewGen = mountedRef.current.gen;
-  const editorFrame = usePortfolioFrame(g.me, face.watchPortfolio, previewGen);
-  const visitorFrame = usePortfolioFrame(g.me, face.watchPortfolio, String(visitorSlug));
 
   useEffect(() => {
     if (loadedGenRef.current !== previewGen) return;
@@ -2010,9 +2007,8 @@ export function Studio({
                 sandbox="allow-scripts"
                 referrerPolicy="no-referrer"
                 srcDoc={mountedRef.current.srcDoc}
-                onLoad={(event) => {
+                onLoad={() => {
                   loadedGenRef.current = previewGen;
-                  editorFrame(event.currentTarget);
                   iframeRef.current?.contentWindow?.postMessage({ type: "garden:morph", html: latestHtmlRef.current }, "*");
                 }}
               />
@@ -2209,7 +2205,6 @@ export function Studio({
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             srcDoc={visitorHtml}
-            onLoad={(event) => visitorFrame(event.currentTarget)}
           />
           <nav className="gs-visitor-bar">
             <span>

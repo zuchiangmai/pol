@@ -12,9 +12,10 @@ import {
   normalizeCreatorRoleLabel,
   withoutCityCreators,
 } from "./creator.ts";
+import { claimUniqueGardenSlug, normalizeExplicitGardenSlug, PROTECTED_GARDEN_SLUGS, resolveGardenWorkBaseSlug } from "./garden-slug.ts";
 import type { ArchiveMaterialItem, DeckArticleRef } from "./materials.ts";
 import { normalizeArticleLang, recapBlockId } from "./recap.ts";
-import { canServeGardenArticlePath, type GardenSiteRouteInfo } from "./site.ts";
+import { canServeGardenWork, type GardenSiteRouteInfo } from "./site.ts";
 
 const BCP47_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
 const DEFAULT_MAX_ARTICLE_BLOB_BYTES = 4 * 1024 * 1024;
@@ -52,6 +53,7 @@ export interface ResolvedPublicArticle {
   readonly blockId: string;
   readonly shortCode: string;
   readonly articleSlug: string;
+  readonly gardenSlug?: string;
   readonly archivePath: string;
   readonly primaryPath: string;
   readonly primaryHandle?: string;
@@ -77,6 +79,7 @@ export interface PublicArticleResolveOptions {
   readonly resolveDid?: ((did: string) => string) | undefined;
   readonly siteOfDid?: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
   readonly blockCodes?: ReadonlyMap<string, string> | Iterable<string> | undefined;
+  readonly lockedWorkSlugs?: ReadonlyMap<string, string> | undefined;
   readonly isReadableBlob?: ((cid: string, size: number) => boolean) | undefined;
   readonly maxBlobBytes?: number | undefined;
 }
@@ -305,8 +308,31 @@ export function resolvePublicOriginalArticle(
   );
 
   const site = soleAuthorDid && selfPublished ? options?.siteOfDid?.(soleAuthorDid) : undefined;
-  const primaryHandle = canServeGardenArticlePath(site, articleSlug) ? site.handle : undefined;
-  const primaryPath = primaryHandle ? `/@${primaryHandle}/articles/${articleSlug}` : archivePath;
+  const primaryHandle = canServeGardenWork(site, workRef) ? site.handle : undefined;
+  let gardenSlug: string | undefined;
+  if (primaryHandle && site) {
+    const explicitSlug = normalizeExplicitGardenSlug(site.workTaxonomy?.get(workRef)?.slug);
+    const preallocated = !explicitSlug ? site.workSlugs?.get(workRef) : undefined;
+    if (preallocated) {
+      gardenSlug = preallocated;
+    } else {
+      const used = new Set<string>(PROTECTED_GARDEN_SLUGS);
+      for (const r of site.reservedSlugs ?? []) used.add(r);
+      const lockedSlug = !explicitSlug ? normalizeExplicitGardenSlug(options?.lockedWorkSlugs?.get(workRef)) : undefined;
+      const baseSlug =
+        explicitSlug ??
+        lockedSlug ??
+        resolveGardenWorkBaseSlug({
+          editions: readableRefs.map((ed) => ({
+            lang: normalizedEditionLang(ed.lang),
+            title: ed.title?.trim() || (ed === defRef ? item.title : undefined),
+          })),
+          defaultTitle: defRef.title?.trim() || item.title,
+        });
+      gardenSlug = claimUniqueGardenSlug(baseSlug, used);
+    }
+  }
+  const primaryPath = primaryHandle && gardenSlug ? `/@${primaryHandle}/${gardenSlug}` : archivePath;
 
   const editions: PublicArticleEdition[] = editionCredits.map(({ ed, resolved }) => {
     const lang = normalizedEditionLang(ed.lang);
@@ -350,6 +376,7 @@ export function resolvePublicOriginalArticle(
     blockId,
     shortCode,
     articleSlug,
+    ...(gardenSlug ? { gardenSlug } : {}),
     archivePath,
     primaryPath,
     ...(primaryHandle ? { primaryHandle } : {}),
@@ -370,6 +397,26 @@ export function resolvePublicOriginalArticle(
   };
 }
 
+function withGardenPath(art: ResolvedPublicArticle, handle: string, gardenSlug: string): ResolvedPublicArticle {
+  const primaryPath = `/@${handle}/${gardenSlug}`;
+  if (art.primaryPath === primaryPath && art.gardenSlug === gardenSlug && art.primaryHandle === handle) {
+    return art;
+  }
+  const editions: PublicArticleEdition[] = art.editions.map((ed) => ({
+    ...ed,
+    primaryPath: ed.isDefault ? primaryPath : `${primaryPath}?article=${encodeURIComponent(ed.lang)}`,
+  }));
+  const defaultEdition = editions.find((e) => e.isDefault) ?? editions[0] ?? art.defaultEdition;
+  return {
+    ...art,
+    gardenSlug,
+    primaryHandle: handle,
+    primaryPath,
+    defaultEdition,
+    editions,
+  };
+}
+
 /** Resolves and orders all eligible public original `Article`s across `items` (newest first by `publishedAt`). */
 export function resolvePublicOriginalArticles(
   items: Iterable<ArchiveMaterialItem>,
@@ -384,22 +431,69 @@ export function resolvePublicOriginalArticles(
         .map((m) => recapBlockId(m.origin?.blockRef ?? m.article?.workKey ?? m.ref)),
     );
   const sharedOptions: PublicArticleResolveOptions = { ...options, blockCodes };
-  const resolved: ResolvedPublicArticle[] = [];
+  const initial: ResolvedPublicArticle[] = [];
   for (const item of list) {
     const art = resolvePublicOriginalArticle(item, sharedOptions);
-    if (art) resolved.push(art);
+    if (art) initial.push(art);
   }
+
+  const byAuthor = new Map<string, { readonly site: GardenSiteRouteInfo; readonly works: ResolvedPublicArticle[] }>();
+  for (const art of initial) {
+    if (!art.soleAuthorDid || !art.selfPublished || !art.primaryHandle) continue;
+    const site = sharedOptions.siteOfDid?.(art.soleAuthorDid);
+    if (!canServeGardenWork(site, art.workRef)) continue;
+    const bucket = byAuthor.get(site.handle);
+    if (bucket) bucket.works.push(art);
+    else byAuthor.set(site.handle, { site, works: [art] });
+  }
+
+  const updatedByRef = new Map<string, ResolvedPublicArticle>();
+  for (const { site, works } of byAuthor.values()) {
+    const used = new Set<string>(PROTECTED_GARDEN_SLUGS);
+    for (const r of site.reservedSlugs ?? []) used.add(r);
+    const chrono = [...works].sort((a, b) => a.publishedAt - b.publishedAt || (a.blockId < b.blockId ? -1 : a.blockId > b.blockId ? 1 : 0));
+    for (const art of chrono) {
+      const explicitSlug = normalizeExplicitGardenSlug(site.workTaxonomy?.get(art.workRef)?.slug);
+      const pre = !explicitSlug ? site.workSlugs?.get(art.workRef) : undefined;
+      let slug: string;
+      if (pre && !used.has(pre)) {
+        used.add(pre);
+        slug = pre;
+      } else {
+        const locked = !explicitSlug ? normalizeExplicitGardenSlug(sharedOptions.lockedWorkSlugs?.get(art.workRef)) : undefined;
+        const base =
+          explicitSlug ??
+          locked ??
+          resolveGardenWorkBaseSlug({
+            editions: art.editions.map((ed) => ({
+              lang: ed.lang,
+              title: ed.ref.title?.trim() || (ed.isDefault ? art.defaultTitle : undefined),
+            })),
+            defaultTitle: art.defaultTitle,
+          });
+        slug = claimUniqueGardenSlug(base, used);
+      }
+      updatedByRef.set(art.workRef, withGardenPath(art, site.handle, slug));
+    }
+  }
+
+  const resolved = initial.map((art) => updatedByRef.get(art.workRef) ?? art);
   resolved.sort((a, b) => b.publishedAt - a.publishedAt || (a.workRef < b.workRef ? -1 : a.workRef > b.workRef ? 1 : 0));
   return resolved;
 }
 
-/** Resolves a `[title-slug-]shortCode` URL segment (including across title edits) to its matching `ResolvedPublicArticle`. */
+/** Resolves a flat Garden slug or `[title-slug-]shortCode` URL segment to its matching `ResolvedPublicArticle`. */
 export function resolvePublicOriginalArticleSlug(
   param: string,
   articles: Iterable<ResolvedPublicArticle>,
   blockCodes?: ReadonlyMap<string, string>,
 ): ResolvedPublicArticle | undefined {
   const list = Array.isArray(articles) ? (articles as readonly ResolvedPublicArticle[]) : [...articles];
+  const clean = decodeURIComponent(param).trim().toLowerCase();
+  if (clean) {
+    const byGardenSlug = list.find((a) => a.gardenSlug === clean);
+    if (byGardenSlug) return byGardenSlug;
+  }
   const codes = blockCodes ?? new Map(list.map((a) => [a.blockId, a.shortCode]));
   return resolveRecordSlug(
     param,

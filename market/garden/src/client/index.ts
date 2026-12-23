@@ -15,7 +15,7 @@ import { strip } from "./lib/strip.ts";
 import { buildStaticPreview, guessMime, readZip } from "./lib/zip.ts";
 import { GardenPage } from "./page.tsx";
 import { GardenFacesQuick, GardenPagesQuick } from "./quick.tsx";
-import { AssistantPreview, type ReadFace, ReadPage } from "./read.tsx";
+import { AssistantPreview, PassportGardenPreview } from "./read.tsx";
 import { type GardenFace, gardenUiStore, type Imported, type SvgNode } from "./store.ts";
 import { type WhoGardenFace, WhoGardenHosted, WhoGardenPage } from "./who.tsx";
 
@@ -434,41 +434,15 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "main", key: "garden", locale: "garden", store, inject: () => face }, GardenPage),
   );
 
-  const read: ReadFace = {
-    canAttend: () => ctx.slots.entriesOfSlot("garden.attend").length > 0,
-    watchPortfolio: model.watchPortfolio,
-    ...(model.readPublicationDirectory ? { readPublicationDirectory: model.readPublicationDirectory } : {}),
-    ...(model.readPublicationArticle ? { readPublicationArticle: model.readPublicationArticle } : {}),
-    copyLink: (path) => copyPlain(`${publicOrigin()}${path}`),
-    hooks: { garden: model.sources.garden, creditRevision: model.sources.creditRevision },
-    credits: (args) => cmds.credits(args),
-    open: (name, version) => cmds.open({ name, ...(version !== undefined ? { version } : {}) }),
-    versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
-    articleParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("article") || ""),
-    replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
-  };
   ctx.slots.inject("demos.garden", () =>
     ctx.slots.register(
       {
         name: "demos.garden",
         key: "garden",
         locale: "garden",
-        inject: () => ({ hooks: { garden: model.sources.garden }, watchPortfolio: model.watchPortfolio }),
+        inject: () => ({}),
       },
       AssistantPreview,
-    ),
-  );
-  ctx.slots.inject("garden.reader", () =>
-    ctx.slots.register(
-      {
-        name: "garden.reader",
-        id: "garden",
-        order: 0,
-        locale: "garden",
-        children: { "garden.card": { kind: "list", scope: "root" }, "garden.attend": { kind: "list", scope: "root" } },
-        inject: () => read,
-      },
-      ReadPage,
     ),
   );
   ctx.slots.inject("passport.garden", () =>
@@ -478,9 +452,9 @@ export function apply(ctx: Context): void {
         id: "garden",
         order: 0,
         locale: "garden",
-        inject: () => ({ ...read, canAttend: () => false }),
+        inject: () => ({}),
       },
-      ReadPage,
+      PassportGardenPreview,
     ),
   );
 

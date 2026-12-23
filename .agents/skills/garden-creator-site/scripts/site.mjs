@@ -89,10 +89,10 @@ async function publicAssets(src, dest, assets, path = "") {
 
 async function build() {
   const root = [process.env.POL_ROOT, process.cwd(), resolve("pol"), resolve(here, "../../../..")].find(
-    (dir) => dir && existsSync(join(dir, "market/garden/src/portfolio-bridge.ts")),
+    (dir) => dir && existsSync(join(dir, "market/garden/src/static-baker.ts")),
   );
   const baker = root ? join(root, "market/garden/src/static-baker.ts") : join(here, "baker.mjs");
-  if (!existsSync(baker)) throw Error("Run from the Pol checkout with the Garden portfolio bridge or set POL_ROOT.");
+  if (!existsSync(baker)) throw Error("Run from the Pol checkout with the Garden static baker or set POL_ROOT.");
   const { defaultStudioDraft, bakeStaticSite, validateStaticHtml, studioFrom } = await import(pathToFileURL(baker).href);
   const profile = JSON.parse(await readFile(join(folder, "profile.json"), "utf8"));
   for (const key of ["name", "tagline"])
@@ -121,7 +121,8 @@ async function build() {
     { ...draft, profile: { ...draft.profile, kicker: profile.kicker || "" }, homeTemplate, articles: [] },
     [],
   );
-  if (!homeHtml.includes("garden:portfolio:v1")) throw Error("Add a data-garden-portfolio collection to this home");
+  if (!/data-garden-portfolio\s*=\s*["'](?:events|articles)["']/i.test(homeHtml))
+    throw Error("Add a data-garden-portfolio collection to this home");
   const check = validateStaticHtml(homeTemplate);
   if (check.issues.length) throw Error(`Resolve unsupported references before building\n${check.issues.join("\n")}`);
   const out = join(folder, "dist");

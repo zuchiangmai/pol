@@ -46,7 +46,6 @@
     "@pol/app-vault": "*",
     "@pol/app-workshop": "*",
     "@pol/boot": "*",
-    "@pol/garden": "*",
     "@pol/locale": "*",
     "@pol/ui": "*",
     "@pol/ui-city": "*",

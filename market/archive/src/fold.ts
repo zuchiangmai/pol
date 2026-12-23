@@ -1544,6 +1544,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         readonly pending: boolean;
         readonly baseCredits: CreatorCredits;
         readonly cleared: boolean;
+        readonly updateAt?: number | undefined;
       }
     >;
   }
@@ -1577,6 +1578,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         readonly pending: boolean;
         readonly baseCredits: CreatorCredits;
         readonly cleared: boolean;
+        readonly updateAt?: number | undefined;
       }
     >();
     const candidates = new Map<string, string[]>();
@@ -1610,7 +1612,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         if (files) files.push(a.body.file);
         else candidates.set(lang, [a.body.file]);
       }
-      accepted.set(lang, { art: a, lang, at, pending, baseCredits, cleared });
+      accepted.set(lang, { art: a, lang, at, pending, baseCredits, cleared, updateAt: update?.at });
       if (file) {
         const { supplement, ...text } = file;
         loadedArticles.set(lang, supplement && canEditGroup(a.by) ? file : text);
@@ -1828,8 +1830,10 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const parentDeckCredits = linkedDeck ? normalizedCreditsOf(linkedDeck) : undefined;
     const performers = artBlock.event ? eventPerformersByChanId.get(artBlock.event) : undefined;
     const sharerDid = artBlock.sharer && "by" in artBlock.sharer ? resolveCityDid(city, artBlock.sharer.by) : undefined;
-    const creditEntries = new Map<string, NonNullable<ArcBlock["articleCredits"]> extends ReadonlyMap<string, infer V> ? V : never>();
-    for (const [lang, entry] of accepted) {
+    const orderedAccepted = [...accepted.values()].sort(
+      (a, b) => langPriority(a.lang) - langPriority(b.lang) || (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0),
+    );
+    const initialEnriched = orderedAccepted.map((entry) => {
       const enriched = resolveEditionCredits({
         baseCredits: entry.baseCredits,
         cleared: entry.cleared,
@@ -1839,7 +1843,32 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         parentDeckCredits,
         eventPerformers: performers,
       });
+      return { entry, enriched };
+    });
+    const siblingDidCreator = initialEnriched.find((x) => !x.entry.cleared && x.enriched.creator?.some((c) => Boolean(c.did)))?.enriched
+      .creator;
+    const groupUpdate =
+      r.credits?.length && !artBlock.archived
+        ? corrections(artBlock.ref, (by) => canShare(w, artBlock, by), undefined, {
+            original: artBlock,
+            hosts: eventCreditHosts(w, artBlock),
+          })
+        : undefined;
+    const normalizedGroupCredits = groupUpdate ? normalizedCreditsOf(groupUpdate.credits) : undefined;
+    const groupCleared = groupUpdate !== undefined && Object.keys(normalizedGroupCredits ?? {}).length === 0;
+    const creditEntries = new Map<string, NonNullable<ArcBlock["articleCredits"]> extends ReadonlyMap<string, infer V> ? V : never>();
+    for (const { entry, enriched } of initialEnriched) {
+      const lang = entry.lang;
       const files = candidates.get(lang);
+      const useGroup = groupUpdate !== undefined && (entry.updateAt === undefined || groupUpdate.at >= entry.updateAt);
+      const finalCredits: CreatorCredits = useGroup
+        ? groupCleared
+          ? {}
+          : (normalizedGroupCredits ?? {})
+        : !entry.cleared && !entry.baseCredits.creator?.length && !enriched.creator?.length && siblingDidCreator
+          ? { ...enriched, creator: siblingDidCreator }
+          : enriched;
+      const finalCleared = useGroup ? groupCleared : entry.cleared;
       creditEntries.set(lang, {
         declaredCredits: entry.baseCredits,
         by: entry.art.by,
@@ -1851,8 +1880,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         ...(entry.art.body.about ? { about: entry.art.body.about } : {}),
         at: entry.at,
         ...(entry.pending ? { pending: true as const } : {}),
-        ...(entry.cleared ? { creditsCleared: true as const } : {}),
-        ...enriched,
+        ...(finalCleared ? { creditsCleared: true as const } : {}),
+        ...finalCredits,
       });
     }
     artBlock.articleCredits = creditEntries;

@@ -103,6 +103,7 @@ declare module "cordis" {
   interface Events {
     "head/preview"(path: string, options?: { readonly lang?: string }): Promise<PagePreview | undefined>;
     "head/sitemap"(): Promise<readonly SitemapEntry[] | undefined>;
+    "head/sitemaps"(): Promise<readonly SitemapEntry[] | undefined>;
     "head/llms"(options?: { readonly full?: boolean; readonly handle?: string }): Promise<string | undefined>;
     "head/feed"(options?: { readonly handle?: string; readonly scope?: FeedScope }): Promise<FeedDocument | undefined>;
     "head/agent-pages"(): Promise<readonly AgentMapPage[] | undefined>;
@@ -341,8 +342,6 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
   const defaultFeedPath = (p: PagePreview): string | undefined => {
     if (p.personal === false) return "/feed.xml";
     const target = p.canonicalPath ?? place.path ?? "";
-    const articlesMatch = /^\/@([^/?#]+)\/articles(?:\/|$|[?#])/.exec(target);
-    if (articlesMatch?.[1]) return `/@${articlesMatch[1].toLowerCase()}/feed.xml?scope=articles`;
     const handle = /^\/@([^/?#]+)/.exec(target)?.[1];
     return handle ? `/@${handle.toLowerCase()}/feed.xml` : undefined;
   };
@@ -946,6 +945,36 @@ export function agentMapOf(card: Card | undefined, site: string, pages?: readonl
 }
 
 const ISO_LASTMOD = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+export function sitemapIndexXml(site: string | undefined, indexed: boolean, sitemaps?: readonly SitemapEntry[]): string {
+  const rows: string[] = [];
+  if (indexed && site !== undefined) {
+    const byPath = new Map<string, string | undefined>();
+    byPath.set("/sitemap-pages.xml", undefined);
+    for (const entry of sitemaps ?? []) {
+      if (!/^\/[!-~]*$/.test(entry.path)) continue;
+      const lastmod = entry.lastmod && ISO_LASTMOD.test(entry.lastmod) ? entry.lastmod : undefined;
+      if (!byPath.has(entry.path) || (byPath.get(entry.path) === undefined && lastmod !== undefined)) {
+        byPath.set(entry.path, lastmod);
+      }
+    }
+    for (const [p, lastmod] of byPath) {
+      const loc = escapeHtml(`${site}${p}`);
+      rows.push(
+        lastmod
+          ? `  <sitemap><loc>${loc}</loc><lastmod>${escapeHtml(lastmod)}</lastmod></sitemap>`
+          : `  <sitemap><loc>${loc}</loc></sitemap>`,
+      );
+    }
+  }
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...rows,
+    "</sitemapindex>",
+    "",
+  ].join("\n");
+}
 
 export function sitemapXml(site: string | undefined, indexed: boolean, entries?: readonly SitemapEntry[]): string {
   const rows: string[] = [];

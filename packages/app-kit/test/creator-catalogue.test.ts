@@ -583,13 +583,14 @@ test("keeps name-only speakers unlinked, classifies post/note as related, and pr
   const postId = `zu://${publisher}/post/note/copied-credit-post`;
 
   expect(index.read(namedRecapId)?.creator).toEqual([
-    { name: "  tom   sanderson ", roleName: "Speaker" },
+    { did: tom, name: "tom sanderson", roleName: "Speaker" },
+    { did: coSpeaker, name: "Co Speaker", roleName: "Speaker" },
     { did: editor, name: "Editorial", roleName: "Editor" },
   ]);
-  expect(index.profile(coSpeaker).some((r) => r.id === namedRecapId)).toBe(false);
+  expect(index.profile(coSpeaker).some((r) => r.id === namedRecapId)).toBe(true);
 
   const tomRows = index.profile(tom);
-  expect(tomRows.some((r) => r.id === namedRecapId)).toBe(false);
+  expect(tomRows.some((r) => r.id === namedRecapId)).toBe(true);
   expect(index.eventArticles("zu://" + host + "/ev/event/talk-named").find((r) => r.id === namedRecapId)).toMatchObject({
     role: "creator",
     about: "Key findings from the morning lecture.",

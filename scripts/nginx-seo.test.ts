@@ -212,7 +212,7 @@ test("top-level machine files and /.well-known/agent.json route to pol-head and 
     const missing = blocks.find((b) => b.kind === "named" && b.pattern === "@missing");
     expect(missing?.body, path).toContain("return 404;");
 
-    for (const uri of ["/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/feed.xml", "/feed.json"]) {
+    for (const uri of ["/robots.txt", "/sitemap.xml", "/sitemap-pages.xml", "/llms.txt", "/llms-full.txt", "/feed.xml", "/feed.json"]) {
       const matched = resolveLocation(blocks, uri);
       expect(matched?.kind, `${path} ${uri}`).toBe("regex");
       expect(matched?.body, `${path} ${uri}`).toContain("rewrite ^/(.*)$ /.well-known/pol-head/$1? break;");
@@ -239,16 +239,25 @@ test("top-level machine files and /.well-known/agent.json route to pol-head and 
   }
 });
 
-test("creator machine files and Markdown twins route to pol-head/page with @missing 404 while preserving V0.2 podcasts and SPA routes", () => {
-  const machineAndMarkdownRoutes = [
+test("personal /@* static sites proxy directly to pol-garden/site with @missing 404 while city Markdown twins and SPA routes stay intact", () => {
+  const personalStaticRoutes = [
+    "/@logan",
+    "/@logan/walking-home",
+    "/@logan/tag/essays",
+    "/@logan/page/2",
+    "/@logan.md",
+    "/@logan/walking-home.md",
     "/@logan/llms.txt",
+    "/@logan/llms-full.txt",
     "/@logan/feed.xml",
     "/@logan/feed.json",
+    "/@logan/sitemap.xml",
+    "/@logan/_og/home-0123456789abcdef.png",
+    "/@logan/podcast/feed.xml",
+  ];
+  const cityMarkdownRoutes = [
     "/archive/b/gene-therapy-d81694b554.md",
     "/events/night-market-kxoqs5b.md",
-    "/@logan.md",
-    "/@logan/works.md",
-    "/@logan/works/essay-1.md",
     "/plaza/work/city-notes-123.md",
     "/events.md",
     "/archive.md",
@@ -256,10 +265,9 @@ test("creator machine files and Markdown twins route to pol-head/page with @miss
   ];
   const spaRoutes = [
     "/archive/b/d81694b554",
-    "/@logan",
-    "/@logan/works",
     "/events/night-market-kxoqs5b",
     "/plaza/work/city-notes-123",
+    "/passport/claim/@logan",
     "/settings",
     "/",
   ];
@@ -269,7 +277,19 @@ test("creator machine files and Markdown twins route to pol-head/page with @miss
     const blocks = parseLocations(text);
     const expectedProxy = path.endsWith(".inc") ? "proxy_pass http://127.0.0.1:$pol_host_port;" : "proxy_pass http://127.0.0.1:4100;";
 
-    for (const uri of machineAndMarkdownRoutes) {
+    for (const uri of personalStaticRoutes) {
+      const matched = resolveLocation(blocks, uri);
+      expect(matched?.kind, `${path} ${uri}`).toBe("preferential");
+      expect(matched?.pattern, `${path} ${uri}`).toBe("/@");
+      expect(matched?.body, `${path} ${uri}`).toContain("rewrite ^/@(.*)$ /.well-known/pol-garden/site/$1 break;");
+      expect(matched?.body, `${path} ${uri}`).toContain(expectedProxy);
+      expect(matched?.body, `${path} ${uri}`).toContain("proxy_intercept_errors on;");
+      expect(matched?.body, `${path} ${uri}`).toContain("error_page 404 500 502 503 504 = @missing;");
+      expect(matched?.body, `${path} ${uri}`).not.toContain("@page_as_built");
+      expect(matched?.body, `${path} ${uri}`).not.toContain("return 503;");
+    }
+
+    for (const uri of cityMarkdownRoutes) {
       const matched = resolveLocation(blocks, uri);
       expect(matched?.kind, `${path} ${uri}`).toBe("regex");
       expect(matched?.body, `${path} ${uri}`).toContain("rewrite ^ /.well-known/pol-head/page? break;");
@@ -283,33 +303,6 @@ test("creator machine files and Markdown twins route to pol-head/page with @miss
       expect(matched?.body, `${path} ${uri}`).toContain("proxy_intercept_errors on;");
       expect(matched?.body, `${path} ${uri}`).toContain("error_page 404 500 502 503 504 = @missing;");
       expect(matched?.body, `${path} ${uri}`).not.toContain("@page_as_built");
-    }
-
-    const v02Podcast = resolveLocation(blocks, "/@logan/podcast/feed.xml");
-    if (path.endsWith(".inc")) {
-      expect(v02Podcast?.kind, path).toBe("regex");
-      expect(v02Podcast?.body, path).toContain("Retry-After 86400");
-      expect(v02Podcast?.body, path).toContain("return 503;");
-    } else {
-      expect(v02Podcast?.kind, path).toBe("prefix");
-      expect(v02Podcast?.pattern, path).toBe("/");
-    }
-
-    for (const scopedFeedRequest of ["/@lin/feed.xml?scope=articles", "/@lin/feed.json?scope=articles"]) {
-      const q = scopedFeedRequest.indexOf("?");
-      const uriOnly = scopedFeedRequest.slice(0, q);
-      const matched = resolveLocation(blocks, uriOnly);
-      expect(matched?.kind, `${path} ${scopedFeedRequest}`).toBe("regex");
-      expect(matched?.body, `${path} ${scopedFeedRequest}`).toContain("rewrite ^ /.well-known/pol-head/page? break;");
-      expect(matched?.body, `${path} ${scopedFeedRequest}`).toContain("proxy_set_header X-Original-URI $request_uri;");
-      expect(matched?.body, `${path} ${scopedFeedRequest}`).not.toContain("return 503;");
-    }
-
-    const nestedArticlesFeedXml = resolveLocation(blocks, "/@lin/articles/feed.xml");
-    if (path.endsWith(".inc")) {
-      expect(nestedArticlesFeedXml?.kind, path).toBe("regex");
-      expect(nestedArticlesFeedXml?.body, path).toContain("Retry-After 86400");
-      expect(nestedArticlesFeedXml?.body, path).toContain("return 503;");
     }
 
     for (const uri of spaRoutes) {

@@ -266,9 +266,9 @@ const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/](?:@deepseek-ai[\\/])?dsh-client-ui-renderer[\\/]/;
 const RELEASE_MODULES = /[\\/](?:packages[\\/]ui[\\/]src[\\/]release\.ts$|(?:@deepseek-ai[\\/])?dsh-client-modules[\\/])/;
 const CITY_KERNEL_PKG =
-  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]shell\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
+  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device|garden)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]shell\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
 const CITY_SHELL_PKG =
-  /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|identity|notes|workshop)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
+  /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|identity|notes|workshop))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
 const DESK_THEMES =
   /[\\/]packages[\\/]client[\\/](?:ui-desk[\\/]src[\\/]client[\\/](?:agent|classic|now|now-feed|now-rules)\.(?:tsx?|css)|ui-widgets[\\/])/;
 const UI_IDENTITY_ROUTES =
@@ -278,12 +278,19 @@ const BOOT_SHELL_PKG =
   /[\\/]packages[\\/](?:ui|client[\\/](?:ui-theme|ui-layout))[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/](?:index|source)\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:alert-dialog|button|chevron|figures|host|input|sheet|switch)\.(?:tsx?|css)$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/]kiln\.css$|[\\/]node_modules[\\/]lucide-react[\\/]/;
 
 const TARGET = ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"];
+const VITE_INTERNAL_AT = /^\/@(?:fs|vite|id|react-refresh)(?:[/?#]|$)/;
 
 export default defineConfig({
   root: import.meta.dirname,
   server: {
     proxy: {
       "/.well-known": { target: host, changeOrigin: false },
+      "^/@(?!(?:fs|vite|id|react-refresh)(?:[/?#]|$))": {
+        target: host,
+        changeOrigin: false,
+        bypass: (req) => (req.url && VITE_INTERNAL_AT.test(req.url) ? req.url : undefined),
+        rewrite: (p) => `/.well-known/pol-garden/site/${p.slice(2)}`,
+      },
       "/relay": { target: relay, ws: true, changeOrigin: false },
       "/ping": { target: relay, changeOrigin: false },
     },

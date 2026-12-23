@@ -128,12 +128,24 @@ test("its addresses are its own: /passport and what follows it; an invitation th
   expect(drawers()).toEqual([missing]);
 
   const joined: string[] = [];
-  const joinModel = makeModel({
+  const heldSlot = cell<HeldVisaInvite | null>(null);
+  const baseJoinModel = makeModel({
     joinWith: async (text) => {
       joined.push(text);
+      if (text.startsWith("/passport/claim/@ray#")) {
+        heldSlot.set({
+          city: "did:zu:creek",
+          cityName: "Creek",
+          handle: "ray",
+          cardName: "Ray",
+          inviter: "Ada",
+        });
+        return { city: "did:zu:creek", state: "held", reserved: "ray" };
+      }
       return { city: "did:zu:creek", state: "held" };
     },
   });
+  const joinModel: PassportModel = { ...baseJoinModel, sources: { ...baseJoinModel.sources, held: heldSlot } };
   const provider = root.use({
     name: "app-passport",
     apply: (ctx: Context) => {
@@ -166,6 +178,10 @@ test("its addresses are its own: /passport and what follows it; an invitation th
   layout.go("/@ray#Gis8TV5vcIGSo7TF1uf4CQ");
   await vi.waitFor(() => expect(location.pathname).toBe("/passport"));
   expect(joined).toContain("/@ray#Gis8TV5vcIGSo7TF1uf4CQ");
+
+  layout.go("/passport/claim/@ray#Gis8TV5vcIGSo7TF1uf4CQ");
+  await vi.waitFor(() => expect(location.pathname).toBe("/passport/welcome"));
+  expect(joined).toContain("/passport/claim/@ray#Gis8TV5vcIGSo7TF1uf4CQ");
 
   await provider.dispose();
   await vi.waitFor(() => expect(layout.pages().some((p) => p.key === "app-passport")).toBe(false));

@@ -26,7 +26,6 @@ export const pageShell = {
   "@pol/app-vault/client": () => import("@pol/app-vault/client"),
   "@pol/app-workshop/client": () => import("@pol/app-workshop/client"),
   "@pol/upgrade/client": () => import("@pol/upgrade/client"),
-  "@pol/garden/client": () => import("@pol/garden/client"),
   "@pol/ui-tree/client": () => import("@pol/ui-tree/client"),
   "@pol-market/health": () => import("@pol-market/health"),
   "@pol-market/health/client": () => import("@pol-market/health/client"),

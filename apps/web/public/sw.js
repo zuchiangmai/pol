@@ -1,6 +1,6 @@
 const KEPT = "pol-page-v2";
 const ANY = { ignoreVary: true };
-const NOT_OURS = ["/.pol-software/", "/.well-known/", "/directory/", "/health/whoop/app", "/legal/"];
+const NOT_OURS = ["/.pol-software/", "/.well-known/", "/directory/", "/health/whoop/app", "/legal/", "/@"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const CITY_ASSET = /^\/(?:favicon\.ico|apple-touch-icon(?:-precomposed)?\.png|icon-(?:180|192|512)\.png|manifest\.webmanifest)$/;
 const PRECACHE_CONCURRENCY = 4;
@@ -412,7 +412,7 @@ async function page(event) {
   const cache = await caches.open(KEPT);
   const state = await catalog(cache);
   const kept = isStaticAssetPath(url.pathname) ? undefined : await cachedPage(cache, state);
-  const preview = url.pathname.startsWith("/@") || event.request.cache === "reload" || event.request.cache === "no-store";
+  const preview = event.request.cache === "reload" || event.request.cache === "no-store";
   if (kept && (!preview || state.candidate)) return kept;
   try {
     let res = await within(3000, fetch(event.request));

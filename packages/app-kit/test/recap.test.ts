@@ -61,18 +61,50 @@ test("story metadata keeps alt text separate from the visible caption and valida
   expect(read([{ ...figure, alt: "x".repeat(1001) }, cue], edition)).toBeUndefined();
 });
 
-test("a single session never inherits unrelated speakers or a guessed DID from a shared agenda", () => {
+test("resolveRecapCredits attaches all 2+ panel agenda/deck speaker DIDs, resolves claimed did:seat to did:zu, enriches unambiguous name-only speakers, and keeps city/org out of creator", () => {
   const alice = { did: "did:web:alice.example", name: "Alice" };
   const bob = { did: "did:web:bob.example", name: "Bob" };
-  const base = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Desk", roleName: "Editor" }] };
-  expect(resolveRecapCredits({}, undefined, [alice, bob], {})).toEqual({});
+  const seatDid = "did:seat:bafyreiaukcick4csgzcof2dkniykspgpkjct43bn2grkhwlxas7z5rguvq";
+  const claimedDid = "did:web:claimed.example";
+  const cityDid = "did:web:city.example";
+  const cityScope = { did: cityDid, label: "Zuzalu", seatDids: { [seatDid]: claimedDid } };
+
+  expect(resolveRecapCredits({}, undefined, [alice, bob], cityScope)).toEqual({
+    creator: [
+      { ...alice, roleName: "Speaker" },
+      { ...bob, roleName: "Speaker" },
+    ],
+  });
+
   const translated = { agent: [{ name: "Archive", roleName: "Translation" }] };
-  expect(resolveRecapCredits(translated, undefined, [alice], {})).toEqual(translated);
-  expect(resolveRecapCredits(base, undefined, [alice, bob], {})).toEqual(base);
+  expect(
+    resolveRecapCredits(translated, undefined, [alice, { did: seatDid, name: "Mei" }, { did: cityDid, name: "Zuzalu" }], cityScope),
+  ).toEqual({
+    creator: [
+      { ...alice, roleName: "Speaker" },
+      { did: claimedDid, name: "Mei", roleName: "Speaker" },
+    ],
+    ...translated,
+  });
+
+  const base = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Desk", roleName: "Editor" }] };
+  expect(resolveRecapCredits(base, undefined, [alice, bob], cityScope)).toEqual({
+    creator: [
+      { ...alice, roleName: "Speaker" },
+      { ...bob, roleName: "Speaker" },
+    ],
+    contributor: base.contributor,
+  });
+
   const namesakes = { creator: ["one", "two"].map((slug) => ({ name: "Alice", url: "https://example.org/" + slug, roleName: "Speaker" })) };
-  expect(resolveRecapCredits(namesakes, undefined, [alice], {})).toEqual(namesakes);
-  expect(resolveRecapCredits(base, undefined, [alice, { ...bob, name: "Alice" }], {})).toEqual(base);
-  expect(resolveRecapCredits(base, { creator: [{ ...bob, roleName: "Speaker" }] }, [bob], {})).toEqual(base);
+  expect(resolveRecapCredits(namesakes, undefined, [{ name: "Alice" }], cityScope)).toEqual(namesakes);
+
+  const ambiguousAgenda = [alice, { ...bob, name: "Alice" }];
+  const ambiguousResolved = resolveRecapCredits(base, undefined, ambiguousAgenda, cityScope);
+  expect(ambiguousResolved.creator?.[0]).toEqual({ name: "Alice", roleName: "Speaker" });
+
+  const explicitOverride = { creator: [{ ...alice, roleName: "Speaker" }] };
+  expect(resolveRecapCredits(explicitOverride, undefined, [alice, bob], cityScope)).toEqual(explicitOverride);
 });
 
 test("a city draft requires an automatic, audio-backed review source and never passes as a personal rule", () => {

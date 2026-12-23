@@ -77,7 +77,8 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     node(script, "build", "site");
     const index = join(site, "dist/index.html");
     const html = readFileSync(index, "utf8");
-    expect(html).toContain("garden:portfolio:v1");
+    expect(html).not.toContain("garden:portfolio:v1");
+    expect(html).toContain('data-garden-portfolio="events"');
     expect(html).toContain("สวัสดี");
     expect(html).toContain("./cover.jpg");
     expect(readFileSync(join(site, "preview.html"), "utf8")).toContain("<iframe");

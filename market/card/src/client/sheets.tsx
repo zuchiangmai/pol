@@ -40,7 +40,6 @@ export type CardPageProps = MainProps<CardFace, "card"> & CardStoreProps;
 export type CardOverlayProps = EntryProps<"shell.overlay", CardFace, "card.sections", "card">;
 export type HallCardProps = EntryProps<"app-hall.card", CardFace, never, "card">;
 export type EventPersonProps = EntryProps<"events.person", CardFace, never, "card">;
-export type GardenCardProps = EntryProps<"garden.card", CardFace, never, "card">;
 type T = CardPageProps["t"];
 
 const CONTACT_ORDER: readonly ContactKind[] = [

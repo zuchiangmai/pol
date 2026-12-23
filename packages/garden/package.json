@@ -3,34 +3,24 @@
   "version": "0.1.30",
   "private": true,
   "type": "module",
-  "description": "Garden: each resident's own space in a city. On the host it gives out names (/@name), counts what each person keeps and holds them to a quota; on the device it finds a person by name; on the page it draws a resident's page at /@name, where Garden's reader goes.",
+  "description": "Garden: each resident's own space in a city. On the host it gives out names (/@name), compiles and serves personal static websites top-level under sandbox CSP, counts what each person keeps, and holds them to a quota; on the device it finds a person by name.",
   "pol": {
     "title": "花园",
     "role": "boot"
   },
   "exports": {
-    "./client": "./src/client/index.ts",
     "./device": "./src/device.ts",
     "./host": "./src/host.ts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "1.1.1",
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/city-head": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/host": "*",
-    "@pol/locale": "*",
-    "@pol/ui": "*",
-    "@pol/ui-kit": "*",
-    "@pol/ui-layout": "*",
     "@pol/zu": "*",
-    "cordis": "*",
-    "entities": "7.0.1",
-    "react": "19.3.0",
-    "ultrahtml": "1.7.0"
-  },
-  "devDependencies": {
-    "@pol/page-testing": "*"
+    "cordis": "*"
   }
 }

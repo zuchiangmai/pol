@@ -1307,7 +1307,7 @@ test("hub.chat receives 90s translate timeout, 30m rolling live window leaves re
       return jsonResponse(404, {});
     };
 
-    let nowMs = Date.UTC(2026, 11, 11, 7, 0, 0);
+    const nowMs = Date.UTC(2026, 11, 11, 7, 0, 0);
     await putGrant(storage, 30, nowMs + 86_400_000, GUEST, "g-rolling", nowMs - 1_000);
 
     const svc = zutalkProvider({

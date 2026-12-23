@@ -59,6 +59,7 @@ import {
   type Source,
   s,
   seasonRefsFromHeld,
+  seatDid,
   seatKey,
   seatOfDid,
   seatOffice,
@@ -987,7 +988,28 @@ function buildPlazaSiteRouting(all: readonly HeldRecord[], city: string, view: C
   const ownIndexByDid = new Map<string, { readonly body: Readonly<Record<string, unknown>>; readonly at: number }>();
   const seatIndexByCid = new Map<string, { readonly body: Readonly<Record<string, unknown>>; readonly at: number }>();
   const v02IndexByDid = new Map<string, { readonly body: Readonly<Record<string, unknown>>; readonly at: number }>();
-  const pagesByDid = new Map<string, Map<string, { readonly key: string; readonly slug?: string; readonly at: number }>>();
+  const hasCardByDid = new Set<string>();
+  const pagesByDid = new Map<
+    string,
+    Map<string, { readonly key: string; readonly slug?: string; readonly title?: string; readonly home?: boolean; readonly at: number }>
+  >();
+  const curationsByDid = new Map<
+    string,
+    Map<string, { readonly key: string; readonly title?: string; readonly slug?: string; readonly enabled?: boolean; readonly at: number }>
+  >();
+  const worksByDid = new Map<
+    string,
+    Map<
+      string,
+      {
+        readonly workRef: string;
+        readonly slug?: string;
+        readonly tags?: readonly string[];
+        readonly hidden?: boolean;
+        readonly at: number;
+      }
+    >
+  >();
 
   for (const r of all) {
     if (r.header.to !== city || r.header.body === null || !isValueMapRecord(r.body)) continue;
@@ -1020,6 +1042,19 @@ function buildPlazaSiteRouting(all: readonly HeldRecord[], city: string, view: C
         const prev = seatIndexByCid.get(s.cid);
         if (!prev || at > prev.at) seatIndexByCid.set(s.cid, { body: r.body, at });
       }
+    } else if (r.header.type === "site/card") {
+      if (r.header.key === "me") {
+        const signer = r.header.by;
+        const canonical = resolveDid(signer);
+        const rev = Math.max(revoked.get(signer) ?? -1, revoked.get(canonical) ?? -1);
+        if (rev < 0 || at > rev) hasCardByDid.add(canonical);
+      } else {
+        for (const s of seats.list) {
+          if (r.header.key !== seatKey(s.cid, "me")) continue;
+          if ((r.header.by !== s.by && !office(r.header.by, at)) || (s.claim && at > s.claim.at)) continue;
+          hasCardByDid.add(resolveDid(seatDid(s.cid)));
+        }
+      }
     } else if (r.header.type === "site/page") {
       if (r.header.by === city && isValueMapRecord(r.body.v02)) continue;
       const signer = r.header.by;
@@ -1030,8 +1065,58 @@ function buildPlazaSiteRouting(all: readonly HeldRecord[], city: string, view: C
       const prev = pMap.get(r.header.key);
       if (!prev || at > prev.at) {
         const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
-        pMap.set(r.header.key, { key: r.header.key, ...(slug ? { slug } : {}), at });
+        const title = typeof r.body.title === "string" ? r.body.title : undefined;
+        const home = typeof r.body.home === "boolean" ? r.body.home : undefined;
+        pMap.set(r.header.key, {
+          key: r.header.key,
+          ...(slug ? { slug } : {}),
+          ...(title ? { title } : {}),
+          ...(home !== undefined ? { home } : {}),
+          at,
+        });
         pagesByDid.set(canonical, pMap);
+      }
+    } else if (r.header.type === "site/curation") {
+      const signer = r.header.by;
+      const canonical = resolveDid(signer);
+      const rev = Math.max(revoked.get(signer) ?? -1, revoked.get(canonical) ?? -1);
+      if (rev >= 0 && at <= rev) continue;
+      const cMap = curationsByDid.get(canonical) ?? new Map();
+      const prev = cMap.get(r.header.key);
+      if (!prev || at > prev.at) {
+        const title = typeof r.body.title === "string" ? r.body.title : undefined;
+        const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
+        const enabled = typeof r.body.enabled === "boolean" ? r.body.enabled : undefined;
+        cMap.set(r.header.key, {
+          key: r.header.key,
+          ...(title ? { title } : {}),
+          ...(slug ? { slug } : {}),
+          ...(enabled !== undefined ? { enabled } : {}),
+          at,
+        });
+        curationsByDid.set(canonical, cMap);
+      }
+    } else if (r.header.type === "site/work") {
+      const signer = r.header.by;
+      const canonical = resolveDid(signer);
+      const rev = Math.max(revoked.get(signer) ?? -1, revoked.get(canonical) ?? -1);
+      if (rev >= 0 && at <= rev) continue;
+      const workRef = typeof r.body.workRef === "string" ? r.body.workRef.trim() : "";
+      if (!workRef) continue;
+      const wMap = worksByDid.get(canonical) ?? new Map();
+      const prev = wMap.get(r.header.key);
+      if (!prev || at > prev.at) {
+        const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
+        const hidden = typeof r.body.hidden === "boolean" ? r.body.hidden : undefined;
+        const tags = Array.isArray(r.body.tags) ? r.body.tags.filter((t): t is string => typeof t === "string") : undefined;
+        wMap.set(r.header.key, {
+          workRef,
+          ...(slug ? { slug } : {}),
+          ...(tags ? { tags } : {}),
+          ...(hidden !== undefined ? { hidden } : {}),
+          at,
+        });
+        worksByDid.set(canonical, wMap);
       }
     }
   }
@@ -1075,8 +1160,11 @@ function buildPlazaSiteRouting(all: readonly HeldRecord[], city: string, view: C
       inspectGardenSiteRoutes({
         did,
         handle,
+        hasCard: hasCardByDid.has(did),
         index: idxBody,
         pages: pagesByDid.get(did)?.values(),
+        curations: curationsByDid.get(did)?.values(),
+        works: worksByDid.get(did)?.values(),
       }),
     );
   }

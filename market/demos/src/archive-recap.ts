@@ -348,7 +348,12 @@ export function buildRecapCreators(opts: {
   const explicit = recapSpeakerCredits(explicitSpeakers, view);
   const performers = event && eventCredits(event.body.agenda ?? [], event.hosts ?? [event.host]).performer;
   const deck = deckCreators?.filter((person) => classifyCreatorRole(person.roleName) === "speaker");
-  const resolved = resolveRecapCredits({ creator: explicit }, deck?.length ? { creator: deck } : undefined, performers, view);
+  const resolved = resolveRecapCredits(
+    explicit.length ? { creator: explicit } : {},
+    deck?.length ? { creator: deck } : undefined,
+    performers,
+    view,
+  );
   return CreatorList.is(resolved.creator) ? resolved.creator : [];
 }
 

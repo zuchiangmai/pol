@@ -856,7 +856,7 @@ test("Recap preview and full manuscript expose the subtitle without replacing th
 });
 
 test.each([false, true])(
-  "G3 Plaza resolves primaryPath to /@<handle>/articles/<slug> for eligible sole-author original Articles and falls back to /archive/b/<slug> on co-authored, closed, conflicting, or revoked sites (Archive mounted = %s)",
+  "G3 Plaza resolves flat primaryPath to /@<handle>/<slug> (appending -2 on reserved slug collision) and falls back to /archive/b/<slug> on co-authored, closed, hidden, or revoked sites (Archive mounted = %s)",
   async (shared) => {
     const lin = "did:web:lin.example";
     const mei = "did:web:mei.example";
@@ -889,7 +889,7 @@ test.each([false, true])(
         kind: "static",
         files: {
           "/index.html": { hash: "h2", mime: "text/html", size: 12 },
-          "/articles/index.html": { hash: "h3", mime: "text/html", size: 12 },
+          "/mei-static-conflict-essay/index.html": { hash: "h3", mime: "text/html", size: 12 },
         },
       },
     });
@@ -994,12 +994,12 @@ test.each([false, true])(
     const joint = snap1.find((w) => w.title === "Shared Basin Study");
     const conflict = snap1.find((w) => w.title === "Mei Static Conflict Essay");
     const guest = snap1.find((w) => w.title === "Guest Dispatch");
-    expect(solo?.primaryPath).toMatch(/^\/@lin\/articles\/river-field-notes-/);
+    expect(solo?.primaryPath).toBe("/@lin/river-field-notes");
     expect(solo?.creatorHandles).toEqual({ [lin]: "lin" });
     expect(joint?.primaryPath).toMatch(/^\/archive\/b\/shared-basin-study-/);
     expect(joint?.creatorHandles).toEqual({ [lin]: "lin", [mei]: "mei" });
-    expect(conflict?.primaryPath).toMatch(/^\/archive\/b\/mei-static-conflict-essay-/);
-    expect(guest?.primaryPath).toMatch(/^\/@guestwriter\/articles\/guest-dispatch-/);
+    expect(conflict?.primaryPath).toBe("/@mei/mei-static-conflict-essay-2");
+    expect(guest?.primaryPath).toBe("/@guestwriter/guest-dispatch");
 
     device.seed(host, { type: "garden/revoke", key: visitor, to: city, at: now - 6, body: {} });
     device.seed(lin, { type: "site/index", key: "site", to: city, at: now - 5, body: { kind: "static", off: true } });

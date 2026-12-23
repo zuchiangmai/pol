@@ -300,6 +300,28 @@ function collectPortfolio(index: CreatorCatalogue, owner: string, nameOf?: (did:
     }
   }
 
+  for (const entry of entries) {
+    if (seenArticleIds.has(entry.id)) continue;
+    if (entry.kind !== "article" || entry.workKind !== "recap") continue;
+    const matchedEv = entry.event ? events.get(entry.event) : undefined;
+    if (!matchedEv) continue;
+    const source = index.source(entry.id);
+    if (source?.kind !== "article" || source.workKind !== "recap") continue;
+    const parent = entry.isBasedOn?.[0];
+    const possibleDeck = parent ? index.read(parent) : undefined;
+    const deckReading = possibleDeck?.id.includes("/arc/deck/") ? possibleDeck : undefined;
+    const attribution = buildAttribution(entry, matchedEv.reading, deckReading, ownerId, true, index, nameOf);
+    if (!attribution.credits.some((credit) => credit.owner)) continue;
+    seenArticleIds.add(entry.id);
+    articles.push({
+      entry,
+      source,
+      eventId: entry.event,
+      editorial: true,
+      attribution,
+    });
+  }
+
   return { events, articles };
 }
 

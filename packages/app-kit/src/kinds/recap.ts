@@ -1,3 +1,4 @@
+import { resolveCityDid } from "@pol/contract/city";
 import { recordSlug } from "@pol/contract/routes";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
@@ -8,17 +9,47 @@ import {
   type CreatorCredits,
   classifyCreatorRole,
   isCitySelfCredit,
+  isCreatorDid,
   pruneAgentCollaborators,
 } from "./creator.ts";
 import { manuscriptSubtitle, RECAP_SUBTITLE_MAX } from "./manuscript.ts";
 
+function normalizeSpeakerKey(raw: string | undefined): string {
+  return (raw ?? "").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+function canonicalRecapCreator(person: Creator, city: CityCreditScope): Creator | undefined {
+  if (person.type === "Organization") return undefined;
+  const rawDid = person.did?.trim();
+  const resolvedDid = rawDid && isCreatorDid(rawDid) ? resolveCityDid(city, rawDid) : undefined;
+  const cleanName = person.name?.trim().replace(/\s+/gu, " ") || undefined;
+  const candidate: Creator = {
+    ...(resolvedDid ? { did: resolvedDid } : {}),
+    ...(cleanName ? { name: cleanName } : {}),
+    ...(person.type ? { type: person.type } : {}),
+    ...(person.url ? { url: person.url } : {}),
+    ...(person.roleName ? { roleName: person.roleName } : {}),
+  };
+  if ((!candidate.did && !candidate.name) || isCitySelfCredit(candidate, city)) return undefined;
+  return candidate;
+}
+
 export function recapSpeakerCredits(names: readonly string[] | undefined, view: CityCreditScope): readonly Creator[] {
   const speakers = new Map<string, Creator>();
   for (const value of names ?? []) {
-    const name = value.trim().replace(/\s+/gu, " ");
-    if (!name || name.length > 160 || /^(?:did:|https?:)/iu.test(name) || isCitySelfCredit({ name }, view)) continue;
-    const key = name;
-    if (!speakers.has(key)) speakers.set(key, { name, roleName: CREATOR_ROLE_LABELS.speaker });
+    const trimmed = value.trim().replace(/\s+/gu, " ");
+    if (!trimmed || trimmed.length > 512) continue;
+    if (isCreatorDid(trimmed)) {
+      const did = resolveCityDid(view, trimmed);
+      if (!isCitySelfCredit({ did }, view)) {
+        const key = `did:${did}`;
+        if (!speakers.has(key)) speakers.set(key, { did, roleName: CREATOR_ROLE_LABELS.speaker });
+      }
+      continue;
+    }
+    if (trimmed.length > 160 || /^(?:did:|https?:)/iu.test(trimmed) || isCitySelfCredit({ name: trimmed }, view)) continue;
+    const key = `name:${trimmed}`;
+    if (!speakers.has(key)) speakers.set(key, { name: trimmed, roleName: CREATOR_ROLE_LABELS.speaker });
   }
   return [...speakers.values()];
 }
@@ -29,29 +60,125 @@ export function resolveRecapCredits(
   agenda: readonly Creator[] | undefined,
   city: CityCreditScope,
 ): CreatorCredits {
-  const usable = (person: Creator) =>
-    person.type !== "Organization" && !isCitySelfCredit(person, city) && Boolean(person.did || person.name?.trim());
-  const deckSpeakers = (deck?.creator ?? []).filter(
-    (person) => usable(person) && classifyCreatorRole(person.roleName, "speaker") === "speaker",
-  );
-  const performers = (agenda ?? []).filter(usable);
-  const own = (base.creator ?? []).filter((person) => !isCitySelfCredit(person, city));
-  const hasCredit = own.some((person) => {
+  const deckSpeakers = (deck?.creator ?? [])
+    .map((person) => canonicalRecapCreator(person, city))
+    .filter((person): person is Creator => person !== undefined && classifyCreatorRole(person.roleName, "speaker") === "speaker");
+  const performers = (agenda ?? [])
+    .map((person) => canonicalRecapCreator(person, city))
+    .filter((person): person is Creator => person !== undefined);
+  const rawOwn = (base.creator ?? [])
+    .map((person) => canonicalRecapCreator(person, city))
+    .filter((person): person is Creator => person !== undefined);
+
+  const candidates = [...deckSpeakers, ...performers];
+  const didsByName = new Map<string, Set<string>>();
+  const nameByDid = new Map<string, string>();
+  for (const cand of candidates) {
+    if (cand.did && cand.name && !nameByDid.has(cand.did)) {
+      nameByDid.set(cand.did, cand.name);
+    }
+    const norm = normalizeSpeakerKey(cand.name);
+    if (cand.did && norm) {
+      const set = didsByName.get(norm);
+      if (set) set.add(cand.did);
+      else didsByName.set(norm, new Set([cand.did]));
+    }
+  }
+
+  const ownNamelessCounts = new Map<string, number>();
+  for (const person of rawOwn) {
+    if (person.did) continue;
+    const norm = normalizeSpeakerKey(person.name);
+    if (norm) ownNamelessCounts.set(norm, (ownNamelessCounts.get(norm) ?? 0) + 1);
+  }
+
+  const hadExplicitDidCredit = rawOwn.some((person) => {
+    if (!person.did) return false;
     const role = classifyCreatorRole(person.roleName);
     return role === "speaker" || role === "author";
   });
-  const fallback =
-    hasCredit || base.agent?.length || base.contributor?.length || base.translator?.length
-      ? []
-      : deckSpeakers.length
-        ? deckSpeakers
-        : performers.length === 1
-          ? performers
-          : [];
-  const creator = [...fallback.map((person) => ({ ...person, roleName: CREATOR_ROLE_LABELS.speaker })), ...own];
+  const hadAnySpeakerOrAuthor = rawOwn.some((person) => {
+    const role = classifyCreatorRole(person.roleName);
+    return role === "speaker" || role === "author";
+  });
+
+  const enrichedOwn = rawOwn.map((person): Creator => {
+    if (person.did) {
+      const matchedName = !person.name ? nameByDid.get(person.did) : undefined;
+      return matchedName ? { ...person, name: matchedName } : person;
+    }
+    const role = classifyCreatorRole(person.roleName);
+    if (role !== "speaker" && role !== "author") return person;
+    const norm = normalizeSpeakerKey(person.name);
+    if (!norm || (ownNamelessCounts.get(norm) ?? 0) !== 1) return person;
+    const matchedDids = didsByName.get(norm);
+    const uniqueDid = matchedDids && matchedDids.size === 1 ? [...matchedDids][0] : undefined;
+    return uniqueDid ? { ...person, did: uniqueDid } : person;
+  });
+
+  const enrichedHasDid = enrichedOwn.some((person) => {
+    if (!person.did) return false;
+    const role = classifyCreatorRole(person.roleName);
+    return role === "speaker" || role === "author";
+  });
+  const sourceSpeakers = deckSpeakers.length > 0 ? deckSpeakers : performers;
+  const fallbackSpeakers = hadExplicitDidCredit
+    ? []
+    : hadAnySpeakerOrAuthor
+      ? enrichedHasDid
+        ? sourceSpeakers.filter((person) => Boolean(person.did))
+        : []
+      : sourceSpeakers;
+
+  const merged: Creator[] = [];
+  const speakerIndexByDid = new Map<string, number>();
+  const seenExact = new Set<string>();
+  const pushCreator = (person: Creator) => {
+    const role = classifyCreatorRole(person.roleName);
+    if (person.did && (role === "speaker" || role === "author")) {
+      const existingIdx = speakerIndexByDid.get(person.did);
+      if (existingIdx !== undefined) {
+        const prev = merged[existingIdx];
+        if (prev) {
+          merged[existingIdx] = {
+            ...prev,
+            ...(!prev.name && person.name ? { name: person.name } : {}),
+            ...(!prev.url && person.url ? { url: person.url } : {}),
+          };
+        }
+        return;
+      }
+      speakerIndexByDid.set(person.did, merged.length);
+    }
+    const exactKey = JSON.stringify([person.did, person.name, person.type, person.url, person.roleName]);
+    if (seenExact.has(exactKey)) return;
+    seenExact.add(exactKey);
+    merged.push(person);
+  };
+
+  for (const person of enrichedOwn) {
+    const role = classifyCreatorRole(person.roleName);
+    if (role === "speaker" || role === "author") pushCreator(person);
+  }
+  for (const person of fallbackSpeakers) {
+    pushCreator({ ...person, roleName: CREATOR_ROLE_LABELS.speaker });
+  }
+  for (const person of enrichedOwn) {
+    const role = classifyCreatorRole(person.roleName);
+    if (role !== "speaker" && role !== "author") pushCreator(person);
+  }
+
   const creditText = base.creditText ?? deck?.creditText;
   const { creator: _stored, ...credits } = base;
-  return pruneAgentCollaborators({ ...credits, ...(creator.length ? { creator } : {}), ...(creditText ? { creditText } : {}) });
+  return pruneAgentCollaborators(
+    {
+      ...credits,
+      ...(merged.length ? { creator: merged } : {}),
+      ...(creditText ? { creditText } : {}),
+    },
+    undefined,
+    city.seatDids,
+  );
 }
 
 export const RECAP_TASK_PREFIX = "[Event recap ";

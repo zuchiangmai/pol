@@ -88,7 +88,7 @@
               return /-hant\b|-tw\b/.test(code) ? "zh-Hant" : "zh-Hans";
             }
             const base = code.split("-")[0];
-            if (Object.prototype.hasOwnProperty.call(words, base)) return base;
+            if (Object.hasOwn(words, base)) return base;
           }
           return "en";
         };
@@ -236,7 +236,7 @@
         };
         window.addEventListener("pol:boot-error", (event) => {
           const detail = event.detail || {};
-          if (typeof detail.lang === "string" && Object.prototype.hasOwnProperty.call(words, detail.lang)) {
+          if (typeof detail.lang === "string" && Object.hasOwn(words, detail.lang)) {
             lang = detail.lang;
             w = words[lang];
           }

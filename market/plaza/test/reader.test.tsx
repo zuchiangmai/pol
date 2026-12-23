@@ -252,7 +252,7 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
     kind: "article",
     title: "Solo River Essay",
     at: 5000,
-    primaryPath: "/@lin/articles/solo-river-essay-1122334455",
+    primaryPath: "/@lin/solo-river-essay",
     primaryHandle: "lin",
     archivePath: "/archive/b/solo-river-essay-1122334455",
     creatorHandles: { "did:web:lin.example": "lin" },
@@ -345,14 +345,14 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
 
   const articleTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-article");
   const recapTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-recap");
-  expect(articleTile?.getAttribute("href")).toBe("/@lin/articles/solo-river-essay-1122334455");
+  expect(articleTile?.getAttribute("href")).toBe("/@lin/solo-river-essay");
   expect(recapTile?.getAttribute("href")).toMatch(/^\/plaza\/work\/townhall-recap-/);
 
   act(() => {
     articleTile?.click();
   });
   expect(storeState.browse.position?.id).toBe("work:solo-essay");
-  expect(go).toHaveBeenCalledWith("/@lin/articles/solo-river-essay-1122334455");
+  expect(go).toHaveBeenCalledWith("/@lin/solo-river-essay");
 
   const readArticle = vi.fn(async (cid: string) => ({
     title: cid === "solo-zh-cid" ? "独行河畔" : "Solo River Essay",
@@ -390,12 +390,10 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
   await vi.waitFor(() => expect(box.querySelector("h1")?.textContent).toBe("独行河畔"));
   expect(box.querySelector<HTMLAnchorElement>('.pz-credit a[href="/@lin"]')?.textContent).toBe("Lin");
   expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe(
-    "/@lin/articles/solo-river-essay-1122334455?article=zh-Hans",
+    "/@lin/solo-river-essay?article=zh-Hans",
   );
 
   click('button[lang="en"]');
   expect(go).toHaveBeenLastCalledWith(`/plaza/work/${soloArticle.blockId}`, { replace: true });
-  expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe(
-    "/@lin/articles/solo-river-essay-1122334455",
-  );
+  expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe("/@lin/solo-river-essay");
 });

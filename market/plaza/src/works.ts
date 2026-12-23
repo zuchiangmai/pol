@@ -4,10 +4,12 @@ import {
   type CityCreditScope,
   type CreatorCredits,
   type GardenSiteRouteInfo,
+  type ResolvedPublicArticle,
   recapBlockId,
   recordCodeMap,
   resolveCanonicalArticleDid,
   resolvePublicOriginalArticle,
+  resolvePublicOriginalArticles,
   SITE_NAME,
   translationLang,
 } from "@pol/app-kit";
@@ -195,17 +197,20 @@ export function enrichPlazaWorkRouting(
   work: PlazaWork,
   item: ArchiveMaterialItem | undefined,
   routing?: PlazaSiteRoutingContext,
+  preResolved?: ResolvedPublicArticle,
 ): PlazaWork {
   const creatorHandles = collectWorkCreatorHandles(work, routing);
   if (work.kind !== "article" || !item) {
     return creatorHandles ? { ...work, creatorHandles } : work;
   }
-  const resolved = resolvePublicOriginalArticle(item, {
-    city: routing?.cityView,
-    resolveDid: routing?.resolveDid,
-    siteOfDid: routing?.siteOfDid,
-    blockCodes: routing?.blockCodes,
-  });
+  const resolved =
+    preResolved ??
+    resolvePublicOriginalArticle(item, {
+      city: routing?.cityView,
+      resolveDid: routing?.resolveDid,
+      siteOfDid: routing?.siteOfDid,
+      blockCodes: routing?.blockCodes,
+    });
   if (!resolved) {
     return creatorHandles ? { ...work, creatorHandles } : work;
   }
@@ -236,6 +241,13 @@ export function materialWorks(
         .map((m) => recapBlockId(m.origin?.blockRef ?? m.article?.workKey ?? m.ref)),
     );
   const sharedRouting: PlazaSiteRoutingContext | undefined = routing ? { ...routing, blockCodes } : { blockCodes };
+  const resolvedOriginals = resolvePublicOriginalArticles(items, {
+    city: sharedRouting.cityView,
+    resolveDid: sharedRouting.resolveDid,
+    siteOfDid: sharedRouting.siteOfDid,
+    blockCodes,
+  });
+  const resolvedByWorkRef = new Map(resolvedOriginals.map((a) => [a.workRef, a]));
 
   for (const item of items) {
     if (item.source !== "archive") continue;
@@ -334,7 +346,10 @@ export function materialWorks(
       editions,
       blockId,
     );
-    if (work) works.push(enrichPlazaWorkRouting(work, item, sharedRouting));
+    if (work) {
+      const preResolved = resolvedByWorkRef.get(workRef) ?? resolvedByWorkRef.get(item.ref);
+      works.push(enrichPlazaWorkRouting(work, item, sharedRouting, preResolved));
+    }
   }
   return works;
 }

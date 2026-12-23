@@ -197,10 +197,11 @@ test("a live section is an explicit per-page choice and survives a Studio round 
   ).homeHtml;
   expect(plain).not.toContain("garden:portfolio:v1");
   const site = bakeStaticSite(studio, []).homeHtml;
-  expect(site).toContain("garden:portfolio:v1");
+  expect(site).not.toContain("garden:portfolio:v1");
+  expect(site).toContain('data-garden-portfolio="events"');
   expect(site).toContain("data-title");
-  expect(bakeStaticSite(studio, [], [], { preview: true }).homeHtml).toContain("garden:portfolio:v1");
-  expect(bakeStaticSite({ ...studio, externalHtml: site }, []).homeHtml.match(/garden:portfolio:v1/g)).toHaveLength(1);
+  expect(bakeStaticSite(studio, [], [], { preview: true }).homeHtml).not.toContain("garden:portfolio:v1");
+  expect(bakeStaticSite({ ...studio, externalHtml: site }, []).homeHtml).toContain('data-garden-portfolio="events"');
 });
 
 test("a translated span keeps all editions through authoring, preview and another bake", () => {

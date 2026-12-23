@@ -18,6 +18,8 @@ import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { blobSchema } from "./archive.ts";
+import { normalizeExplicitGardenSlug, transliterateGardenSlug } from "./garden-slug.ts";
+import { recapBlockId } from "./recap.ts";
 import { assignable, isSeatDid, SEAT_STEP_TYPES, type SeatOffice, type Seats, seatDid, seatsOf } from "./seat.ts";
 import { isStandIn, parseHeld, readV02, standIn, type V02Held, v02FromHeld } from "./v02.ts";
 
@@ -90,6 +92,28 @@ export const Cards = record("site/card", CardBody);
 export const Pages = record("site/page", PageBody);
 export const Names = record("garden/name", s.object({}));
 
+/** Record type name for owner-curated Garden work taxonomy (`tags`, `slug`, `prevSlugs`, `hidden`). */
+export const SITE_WORK_TYPE = "site/work";
+
+const SiteWorkBody = s.object({
+  workRef: s.string(600),
+  slug: s.optional(s.string(80)),
+  prevSlugs: s.optional(s.array(s.string(80), 32)),
+  tags: s.optional(s.array(s.string(64), 32)),
+  hidden: s.optional(s.boolean()),
+});
+
+/** Owner-signed per-work Garden taxonomy & flat slug configuration stored on `site/work`. */
+export type SiteWork = Infer<typeof SiteWorkBody>;
+
+/** Record definition for `site/work`. */
+export const SiteWorks = record(SITE_WORK_TYPE, SiteWorkBody);
+
+/** Deterministic Zu-safe 64-hex record key for a `site/work` entry addressing `workRef`. */
+export function siteWorkRecordKey(workRef: string): string {
+  return recapBlockId(workRef.trim());
+}
+
 /** A coordinator revokes a non-resident visitor's Garden page and releases their handle. Key: visitor DID. */
 export const GARDEN_REVOKE_TYPE = "garden/revoke";
 
@@ -144,40 +168,129 @@ const SiteSummaries = record("site/index", IndexSummaryBody);
 /** A name as the city's host takes it (`garden/name`; the site's address `/@name`): 2 to 32 of `a-z`, `0-9` and `-`, not at either end. */
 export const SITE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 
-/** Routing and path-conflict snapshot for one person's Garden site (`/@handle`). */
+/** Owner taxonomy metadata attached to one synced work on a personal Garden site. */
+export interface GardenWorkTaxonomy {
+  readonly workRef: string;
+  readonly slug?: string | undefined;
+  readonly prevSlugs?: readonly string[] | undefined;
+  readonly tags?: readonly string[] | undefined;
+  readonly hidden?: boolean | undefined;
+}
+
+/** Routing and flat slug reservation snapshot for one person's Garden site (`/@handle`). */
 export interface GardenSiteRouteInfo {
   readonly did: string;
   readonly handle: string;
   readonly active: boolean;
-  readonly staticPaths?: ReadonlySet<string>;
-  readonly nativePageIds?: ReadonlySet<string>;
+  readonly staticPaths?: ReadonlySet<string> | undefined;
+  readonly nativePageIds?: ReadonlySet<string> | undefined;
+  readonly reservedSlugs?: ReadonlySet<string> | undefined;
+  readonly workSlugs?: ReadonlyMap<string, string> | undefined;
+  readonly hiddenWorks?: ReadonlySet<string> | undefined;
+  readonly workTaxonomy?: ReadonlyMap<string, GardenWorkTaxonomy> | undefined;
 }
 
-/** Extracts active state, static file paths, and native page IDs/slugs from a person's `site/index` and `site/page` records. */
+function topLevelHtmlSlugOfPath(normalizedPath: string): string | undefined {
+  const clean = normalizedPath.replace(/^\/+|\/+$/g, "");
+  if (!clean) return undefined;
+  const lower = clean.toLowerCase();
+  if (lower === "index.html" || lower === "index.htm" || lower === "404.html" || lower === "404") return undefined;
+  const parts = clean.split("/").filter(Boolean);
+  if (parts.length === 1) {
+    const single = parts[0] ?? "";
+    if (/\.(?:html?)$/i.test(single)) {
+      return single.replace(/\.(?:html?)$/i, "").toLowerCase() || undefined;
+    }
+    if (!single.includes(".")) return single.toLowerCase();
+    return undefined;
+  }
+  if (parts.length === 2 && /^index\.html?$/i.test(parts[1] ?? "")) {
+    const dir = (parts[0] ?? "").toLowerCase();
+    return dir && !dir.includes(".") ? dir : undefined;
+  }
+  return undefined;
+}
+
+/** Extracts active state, reserved flat slugs, and owner work taxonomy from a person's `site/*` records. */
 export function inspectGardenSiteRoutes(options: {
   readonly did: string;
   readonly handle?: string | undefined;
+  readonly hasCard?: boolean | undefined;
+  readonly unclaimedSeat?: boolean | undefined;
   readonly index?: Readonly<Record<string, unknown>> | undefined;
-  readonly pages?: Iterable<{ readonly key: string; readonly slug?: string | undefined }> | undefined;
+  readonly pages?:
+    | Iterable<{
+        readonly key: string;
+        readonly slug?: string | undefined;
+        readonly title?: string | undefined;
+        readonly home?: boolean | undefined;
+      }>
+    | undefined;
+  readonly curations?:
+    | Iterable<{
+        readonly key: string;
+        readonly title?: string | undefined;
+        readonly slug?: string | undefined;
+        readonly enabled?: boolean | undefined;
+      }>
+    | undefined;
+  readonly works?: Iterable<GardenWorkTaxonomy> | undefined;
+  readonly workSlugs?: ReadonlyMap<string, string> | undefined;
 }): GardenSiteRouteInfo {
   const handle = options.handle?.trim().toLowerCase() ?? "";
   const validHandle = SITE_NAME.test(handle);
   const idx = options.index;
   const active =
     validHandle &&
-    idx !== undefined &&
-    idx.off !== true &&
-    (idx.kind === "static" || idx.kind === "garden" || typeof idx.root === "string");
-  if (!idx) {
-    return { did: options.did, handle, active: false };
+    idx?.off !== true &&
+    (idx !== undefined
+      ? idx.kind === "static" || idx.kind === "garden" || typeof idx.root === "string" || options.unclaimedSeat === true
+      : options.hasCard === true || options.unclaimedSeat === true);
+
+  const reservedSlugs = new Set<string>();
+  const hiddenWorks = new Set<string>();
+  const workTaxonomy = new Map<string, GardenWorkTaxonomy>();
+
+  if (options.works) {
+    for (const w of options.works) {
+      const ref = w.workRef.trim();
+      if (!ref) continue;
+      workTaxonomy.set(ref, w);
+      if (w.hidden === true) hiddenWorks.add(ref);
+    }
   }
-  if (idx.kind === "static") {
+
+  if (options.curations) {
+    for (const cur of options.curations) {
+      if (cur.enabled === false) continue;
+      const setSlug = normalizeExplicitGardenSlug(cur.slug) ?? (cur.title ? transliterateGardenSlug(cur.title) : "");
+      if (setSlug) reservedSlugs.add(setSlug);
+    }
+  }
+
+  if (!idx && !options.hasCard && !options.unclaimedSeat) {
+    return {
+      did: options.did,
+      handle,
+      active: false,
+      ...(hiddenWorks.size > 0 ? { hiddenWorks } : {}),
+      ...(workTaxonomy.size > 0 ? { workTaxonomy } : {}),
+      ...(options.workSlugs ? { workSlugs: options.workSlugs } : {}),
+    };
+  }
+
+  if (idx?.kind === "static") {
     const staticPaths = new Set<string>();
-    if (isValueMap(idx.files)) {
-      for (const [rawPath, entry] of Object.entries(idx.files)) {
+    const filesMap = isValueMap(idx.files) ? idx.files : undefined;
+    const isThemeBundle = Boolean(filesMap && isValueMap(filesMap["/home.html"]) && isValueMap(filesMap["/post.html"]));
+    if (filesMap) {
+      for (const [rawPath, entry] of Object.entries(filesMap)) {
         if (!isValueMap(entry)) continue;
         const normalized = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
         staticPaths.add(normalized);
+        if (isThemeBundle && /^\/(?:home|post|page|tag)\.html$/i.test(normalized)) continue;
+        const topSlug = topLevelHtmlSlugOfPath(normalized);
+        if (topSlug) reservedSlugs.add(topSlug);
       }
     }
     return {
@@ -185,31 +298,48 @@ export function inspectGardenSiteRoutes(options: {
       handle,
       active,
       ...(staticPaths.size > 0 ? { staticPaths } : {}),
+      ...(reservedSlugs.size > 0 ? { reservedSlugs } : {}),
+      ...(hiddenWorks.size > 0 ? { hiddenWorks } : {}),
+      ...(workTaxonomy.size > 0 ? { workTaxonomy } : {}),
+      ...(options.workSlugs ? { workSlugs: options.workSlugs } : {}),
     };
   }
+
   const nativePageIds = new Set<string>();
-  if (Array.isArray(idx.pages)) {
+  const rootKey = typeof idx?.root === "string" && idx.root.trim() !== "" ? idx.root.trim() : undefined;
+  if (idx && Array.isArray(idx.pages)) {
     const activeKeys = new Set<string>();
     for (const entry of idx.pages) {
       if (typeof entry === "string" && entry.trim() !== "") {
-        activeKeys.add(entry.trim());
-        nativePageIds.add(entry.trim().toLowerCase());
+        const trimmed = entry.trim();
+        activeKeys.add(trimmed);
+        nativePageIds.add(trimmed.toLowerCase());
+        if (trimmed !== rootKey && trimmed.toLowerCase() !== "home") {
+          const kSlug = normalizeExplicitGardenSlug(trimmed);
+          if (kSlug) reservedSlugs.add(kSlug);
+        }
       }
     }
-    if (typeof idx.root === "string" && idx.root.trim() !== "") {
-      activeKeys.add(idx.root.trim());
-      nativePageIds.add(idx.root.trim().toLowerCase());
+    if (rootKey) {
+      activeKeys.add(rootKey);
+      nativePageIds.add(rootKey.toLowerCase());
     }
     if (options.pages) {
       for (const p of options.pages) {
         if (!activeKeys.has(p.key)) continue;
         const slug = p.slug?.trim().toLowerCase();
         if (slug) nativePageIds.add(slug);
+        if (p.home === true || p.key === rootKey || p.key.toLowerCase() === "home") continue;
+        const pageSlug =
+          normalizeExplicitGardenSlug(p.slug) ??
+          ((p.title ? transliterateGardenSlug(p.title) : "") || undefined) ??
+          normalizeExplicitGardenSlug(p.key);
+        if (pageSlug) reservedSlugs.add(pageSlug);
       }
     }
   } else {
-    if (typeof idx.root === "string" && idx.root.trim() !== "") {
-      nativePageIds.add(idx.root.trim().toLowerCase());
+    if (rootKey) {
+      nativePageIds.add(rootKey.toLowerCase());
     }
     if (options.pages) {
       for (const p of options.pages) {
@@ -217,6 +347,12 @@ export function inspectGardenSiteRoutes(options: {
         if (k) nativePageIds.add(k);
         const slug = p.slug?.trim().toLowerCase();
         if (slug) nativePageIds.add(slug);
+        if (p.home === true || p.key === rootKey || k === "home") continue;
+        const pageSlug =
+          normalizeExplicitGardenSlug(p.slug) ??
+          ((p.title ? transliterateGardenSlug(p.title) : "") || undefined) ??
+          normalizeExplicitGardenSlug(p.key);
+        if (pageSlug) reservedSlugs.add(pageSlug);
       }
     }
   }
@@ -225,31 +361,16 @@ export function inspectGardenSiteRoutes(options: {
     handle,
     active,
     ...(nativePageIds.size > 0 ? { nativePageIds } : {}),
+    ...(reservedSlugs.size > 0 ? { reservedSlugs } : {}),
+    ...(hiddenWorks.size > 0 ? { hiddenWorks } : {}),
+    ...(workTaxonomy.size > 0 ? { workTaxonomy } : {}),
+    ...(options.workSlugs ? { workSlugs: options.workSlugs } : {}),
   };
 }
 
-/** Returns true when an existing static file or native Garden page occupies `/articles` or `/articles/<articleSlug>`. */
-export function hasGardenArticlesPathConflict(site: GardenSiteRouteInfo, articleSlug?: string): boolean {
-  const paths = site.staticPaths;
-  if (paths) {
-    if (paths.has("/articles") || paths.has("/articles.html") || paths.has("/articles/index.html")) return true;
-    const slug = articleSlug?.trim();
-    if (slug && (paths.has(`/articles/${slug}`) || paths.has(`/articles/${slug}.html`) || paths.has(`/articles/${slug}/index.html`))) {
-      return true;
-    }
-  }
-  const pageIds = site.nativePageIds;
-  if (pageIds) {
-    if (pageIds.has("articles")) return true;
-    const slug = articleSlug?.trim().toLowerCase();
-    if (slug && pageIds.has(`articles/${slug}`)) return true;
-  }
-  return false;
-}
-
-/** Type guard returning true when `site` is active, has a valid handle, and has no `/articles` path collision for `articleSlug`. */
-export function canServeGardenArticlePath(site: GardenSiteRouteInfo | undefined, articleSlug?: string): site is GardenSiteRouteInfo {
-  return Boolean(site && site.active && SITE_NAME.test(site.handle) && !hasGardenArticlesPathConflict(site, articleSlug));
+/** Type guard returning true when `site` is active, has a valid handle, and has not hidden `workRef`. */
+export function canServeGardenWork(site: GardenSiteRouteInfo | undefined, workRef?: string): site is GardenSiteRouteInfo {
+  return Boolean(site && site.active && SITE_NAME.test(site.handle) && (!workRef || !site.hiddenWorks?.has(workRef)));
 }
 
 const HANDLE_TOKEN = /^[A-Za-z0-9_.-]{1,64}$/;

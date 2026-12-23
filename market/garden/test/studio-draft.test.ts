@@ -50,7 +50,7 @@ test("preview is isolated from the device, and the selected draft contains only 
   expect(preview.html).toContain('src="data:image/png;base64,AQID"');
   expect(preview.html).toContain("Content-Security-Policy");
   expect(preview.html).toContain("data-garden-preview-links");
-  expect(preview.html).toContain("garden:portfolio:v1");
+  expect(preview.html).not.toContain("garden:portfolio:v1");
   expect(preview.html).not.toMatch(/data-edit-id|onerror=|data-garden-studio/);
   expect(model.sources.studio.getSnapshot().rev).toBe(0);
   const saved = await unwrapOutcome(c.import.run({ format: "studio", files, expectedRev: preview.rev, expectedOwner: me }));

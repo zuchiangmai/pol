@@ -4,6 +4,8 @@ export * from "./creator.ts";
 export * from "./creator-catalogue.ts";
 export * from "./events.ts";
 export * from "./forms.ts";
+export type * from "./garden-compiler.ts";
+export * from "./garden-slug.ts";
 export * from "./live.ts";
 export * from "./manuscript.ts";
 export * from "./materials.ts";

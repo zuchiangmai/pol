@@ -13,8 +13,6 @@ import {
   publicationBlocks,
 } from "@pol/app-kit/kinds";
 import { Cid } from "@pol/zu";
-import { decodeHTML, decodeHTMLAttribute } from "entities";
-import { ELEMENT_NODE, type Node, parse, TEXT_NODE } from "ultrahtml";
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
@@ -36,8 +34,6 @@ export function siteOf(endpoint: string | undefined): string | undefined {
 
 const MAX_MANUSCRIPT_CACHE_ITEMS = 512;
 const MAX_ARTICLE_BYTES = 524_288;
-const MAX_STATIC_BODY_BYTES = 16_384;
-const MAX_SAME_AS_ITEMS = 24;
 
 export type ReadBlobBytes = (cid: Cid, limit: number) => Promise<Uint8Array | undefined>;
 export type ManuscriptCache = Map<string, Manuscript | null>;
@@ -48,7 +44,6 @@ export interface ActiveGardenSummary {
   readonly name: string;
   readonly bio: string;
   readonly lastmod?: string;
-  readonly subpaths: readonly string[];
 }
 
 export interface ResolvedPersonRef {
@@ -215,10 +210,11 @@ export function renderManuscriptBlocksHtml(manuscript: Manuscript, options?: Ren
   return parts.join("");
 }
 
-interface ResolvedCreditEntry {
+export interface ResolvedCreditEntry {
   readonly roleKind: "speaker" | "editor" | "author" | "other";
   readonly roleLabel: string;
   readonly displayName: string;
+  readonly did?: string;
   readonly handle?: string;
   readonly externalUrl?: string;
   readonly entityType: "Person" | "Organization";
@@ -312,10 +308,12 @@ export function resolveWorkCredits(options: {
     if (!displayName) continue;
     if (!c.did && cityScope && isCitySelfCredit({ name: displayName }, cityScope)) continue;
     const externalUrl = !handle && c.url && isCreditUrl(c.url) ? c.url : undefined;
+    const actorDid = resolved?.did ?? (c.did && c.did.startsWith("did:") ? c.did : undefined);
     out.push({
       roleKind,
       roleLabel,
       displayName,
+      ...(actorDid ? { did: actorDid } : {}),
       ...(handle ? { handle } : {}),
       ...(externalUrl ? { externalUrl } : {}),
       entityType: c.type === "Organization" ? "Organization" : "Person",
@@ -324,12 +322,14 @@ export function resolveWorkCredits(options: {
   if (defaultRole === "author" && out.length === 0 && authorDid && (!city?.cityDid || authorDid !== city.cityDid)) {
     const resolved = city?.resolvePerson(authorDid);
     const handle = resolved?.handle;
+    const actorDid = resolved?.did ?? (authorDid.startsWith("did:") ? authorDid : undefined);
     const displayName = (authorNameOverride ?? "").trim() || resolved?.name || (handle ? `@${handle}` : "");
     if (displayName && !(cityScope && isCitySelfCredit({ name: displayName }, cityScope))) {
       out.push({
         roleKind: "author",
         roleLabel: "Author",
         displayName,
+        ...(actorDid ? { did: actorDid } : {}),
         ...(handle ? { handle } : {}),
         entityType: "Person",
       });
@@ -426,6 +426,7 @@ export function creditsToJsonLdActors(
       "@type": c.entityType,
       ...(c.handle && c.entityType === "Person" ? { "@id": `${site}/@${c.handle}#person` } : {}),
       name: c.displayName,
+      ...(c.did ? { identifier: c.did } : {}),
       ...(c.handle ? { url: `${site}/@${c.handle}` } : c.externalUrl ? { url: c.externalUrl } : {}),
     };
     if (c.roleKind === "editor") editors.push(actor);
@@ -437,238 +438,38 @@ export function creditsToJsonLdActors(
   };
 }
 
-const IGNORED_TAGS = new Set([
-  "head",
-  "script",
-  "style",
-  "svg",
-  "noscript",
-  "template",
-  "iframe",
-  "canvas",
-  "audio",
-  "video",
-  "object",
-  "embed",
-]);
-
-const TEXT_BLOCK_TAGS = new Set(["h1", "h2", "h3", "h4", "p", "li", "blockquote"]);
-
-const EXTERNAL_PROFILE_HOST =
-  /(?:^|\.)(?:github\.com|x\.com|twitter\.com|linkedin\.com|bsky\.app|substack\.com|medium\.com|youtube\.com|orcid\.org|scholar\.google\.com|t\.me|telegram\.me|instagram\.com|threads\.net|farcaster\.xyz|warpcast\.com|mastodon\.social)$/i;
-
-const BOILERPLATE_HOST =
-  /(?:^|\.)(?:fonts\.googleapis\.com|fonts\.gstatic\.com|schema\.org|w3\.org|creativecommons\.org|unpkg\.com|jsdelivr\.net|cloudflare\.com|wa\.me|whatsapp\.com)$/i;
-
-function parseExternalProfileUrl(raw: string, siteOrigin: string | undefined, requireKnownOrRoot: boolean): string | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 2000 || !/^https?:\/\//i.test(trimmed)) return undefined;
-  try {
-    const u = new URL(trimmed);
-    if ((u.protocol !== "https:" && u.protocol !== "http:") || !u.hostname || u.username || u.password) return undefined;
-    if (siteOrigin && u.origin === siteOrigin) return undefined;
-    if (BOILERPLATE_HOST.test(u.hostname)) return undefined;
-    if (!requireKnownOrRoot) return u.href;
-    if (EXTERNAL_PROFILE_HOST.test(u.hostname)) return u.href;
-    if (!/\.(?:css|js|mjs|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|pdf|zip|mp3|mp4)$/i.test(u.pathname)) return u.href;
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function collectVisiblePlainText(node: Node, pieces: string[]): void {
-  if (node.type === TEXT_NODE) {
-    pieces.push(node.value);
-    return;
-  }
-  if (node.type !== ELEMENT_NODE) return;
-  const tag = node.name.toLowerCase();
-  if (IGNORED_TAGS.has(tag)) return;
-  if (Object.hasOwn(node.attributes, "hidden") || node.attributes["aria-hidden"] === "true") return;
-  for (const child of node.children) collectVisiblePlainText(child, pieces);
-}
-
-function hasNestedBlockElement(node: Node): boolean {
-  if (node.type !== ELEMENT_NODE) return false;
-  for (const child of node.children) {
-    if (child.type !== ELEMENT_NODE) continue;
-    const tag = child.name.toLowerCase();
-    if (IGNORED_TAGS.has(tag)) continue;
-    if (TEXT_BLOCK_TAGS.has(tag) || hasNestedBlockElement(child)) return true;
-  }
-  return false;
-}
-
-interface StaticHtmlMarkdownBlock {
-  readonly kind: "h1" | "h2" | "h3" | "quote" | "li" | "p";
-  readonly text: string;
-}
-
-interface StaticHtmlSeoExtract {
-  readonly lang?: string;
-  readonly blocksHtml: string;
-  readonly markdownBlocks: readonly StaticHtmlMarkdownBlock[];
-  readonly hasH1: boolean;
-  readonly sameAs: readonly string[];
-}
-
-export function extractStaticHtmlSeo(html: string, siteOrigin: string | undefined): StaticHtmlSeoExtract {
-  let lang: string | undefined;
-  let hasH1 = false;
-  let usedBytes = 0;
-  let lastLine = "";
-  const blocks: string[] = [];
-  const markdownBlocks: StaticHtmlMarkdownBlock[] = [];
-  const sameAsSet = new Set<string>();
-
-  const addSameAs = (raw: string | undefined, rel: string | undefined) => {
-    if (!raw || sameAsSet.size >= MAX_SAME_AS_ITEMS) return;
-    const isRelMe = Boolean(rel && /(?:^|\s)me(?:$|\s)/i.test(rel));
-    const valid = parseExternalProfileUrl(decodeHTMLAttribute(raw), siteOrigin, !isRelMe);
-    if (valid) sameAsSet.add(valid);
-  };
-
-  const scanHeadLinks = (node: Node) => {
-    if (node.type !== ELEMENT_NODE) return;
-    const tag = node.name.toLowerCase();
-    if (tag === "link" && /(?:^|\s)me(?:$|\s)/i.test(node.attributes.rel ?? "")) {
-      addSameAs(node.attributes.href, "me");
+export function prefersMarkdown(accept: string | null | undefined): boolean {
+  if (!accept) return false;
+  let mdQ = 0;
+  let htmlQ = -1;
+  let wildQ = -1;
+  for (const part of accept.split(",")) {
+    const segments = part.split(";").map((s) => s.trim());
+    const media = (segments[0] ?? "").toLowerCase();
+    if (!media) continue;
+    let q = 1;
+    for (let i = 1; i < segments.length; i++) {
+      const param = segments[i] ?? "";
+      const eq = param.indexOf("=");
+      if (eq === -1) continue;
+      if (param.slice(0, eq).trim().toLowerCase() !== "q") continue;
+      const parsed = Number(param.slice(eq + 1).trim());
+      q = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
     }
-    for (const child of node.children) scanHeadLinks(child);
-  };
-
-  const walkVisible = (node: Node) => {
-    if (node.type !== ELEMENT_NODE) return;
-    const tag = node.name.toLowerCase();
-    const attrs = node.attributes;
-    if (tag === "html" && !lang && attrs.lang) {
-      const candidate = decodeHTMLAttribute(attrs.lang).trim();
-      if (BCP47_LANG.test(candidate)) lang = candidate;
-    }
-    if (tag === "head") {
-      scanHeadLinks(node);
-      return;
-    }
-    if (IGNORED_TAGS.has(tag)) return;
-    if (Object.hasOwn(attrs, "hidden") || attrs["aria-hidden"] === "true") return;
-
-    if (tag === "link" && /(?:^|\s)me(?:$|\s)/i.test(attrs.rel ?? "")) {
-      addSameAs(attrs.href, "me");
-    }
-    if (tag === "a" && attrs.href) {
-      addSameAs(attrs.href, attrs.rel);
-    }
-
-    if (TEXT_BLOCK_TAGS.has(tag) && !hasNestedBlockElement(node)) {
-      for (const child of node.children) {
-        if (child.type === ELEMENT_NODE) walkLinksOnly(child);
-      }
-      if (usedBytes >= MAX_STATIC_BODY_BYTES) return;
-      const pieces: string[] = [];
-      collectVisiblePlainText(node, pieces);
-      const clean = decodeHTML(pieces.join(" ")).replace(/\s+/g, " ").trim();
-      if (!clean || clean === lastLine) return;
-      lastLine = clean;
-      const escaped = escapeHtml(clean);
-      let chunk: string;
-      let mdKind: StaticHtmlMarkdownBlock["kind"];
-      if (tag === "h1" && !hasH1) {
-        hasH1 = true;
-        chunk = `<h1>${escaped}</h1>`;
-        mdKind = "h1";
-      } else if (tag === "h1" || tag === "h2") {
-        chunk = `<h2>${escaped}</h2>`;
-        mdKind = "h2";
-      } else if (tag === "h3" || tag === "h4") {
-        chunk = `<h3>${escaped}</h3>`;
-        mdKind = "h3";
-      } else if (tag === "blockquote") {
-        chunk = `<blockquote><p>${escaped}</p></blockquote>`;
-        mdKind = "quote";
-      } else if (tag === "li") {
-        chunk = `<p>${escaped}</p>`;
-        mdKind = "li";
-      } else {
-        chunk = `<p>${escaped}</p>`;
-        mdKind = "p";
-      }
-      const nextBytes = usedBytes + Buffer.byteLength(chunk, "utf8");
-      if (nextBytes <= MAX_STATIC_BODY_BYTES) {
-        blocks.push(chunk);
-        markdownBlocks.push({ kind: mdKind, text: clean });
-        usedBytes = nextBytes;
-      }
-      return;
-    }
-
-    for (const child of node.children) walkVisible(child);
-  };
-
-  const walkLinksOnly = (node: Node) => {
-    if (node.type !== ELEMENT_NODE) return;
-    const tag = node.name.toLowerCase();
-    if (IGNORED_TAGS.has(tag)) return;
-    if (tag === "a" && node.attributes.href) addSameAs(node.attributes.href, node.attributes.rel);
-    for (const child of node.children) walkLinksOnly(child);
-  };
-
-  const root = parse(html);
-  for (const child of root.children) walkVisible(child);
-  return {
-    ...(lang ? { lang } : {}),
-    blocksHtml: blocks.join(""),
-    markdownBlocks,
-    hasH1,
-    sameAs: [...sameAsSet],
-  };
-}
-
-export function extractCardSameAs(card: Record<string, unknown> | undefined, siteOrigin: string | undefined): readonly string[] {
-  if (!card || !Array.isArray(card.links)) return [];
-  const out = new Set<string>();
-  for (const raw of card.links) {
-    if (out.size >= MAX_SAME_AS_ITEMS) break;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const item = raw as Record<string, unknown>;
-    const url = typeof item.url === "string" ? item.url.trim() : "";
-    const kind = typeof item.kind === "string" ? item.kind : "";
-    const val = typeof item.value === "string" ? item.value.trim().replace(/^@+/, "") : "";
-    if (url) {
-      const parsed = parseExternalProfileUrl(url, siteOrigin, false);
-      if (parsed) out.add(parsed);
-    } else if (kind === "github" && /^[A-Za-z0-9_.-]{1,64}$/.test(val)) {
-      out.add(`https://github.com/${val}`);
-    } else if (kind === "x" && /^[A-Za-z0-9_.-]{1,64}$/.test(val)) {
-      out.add(`https://x.com/${val}`);
+    if (media === "text/markdown") {
+      if (q > mdQ) mdQ = q;
+    } else if (media === "text/html" || media === "application/xhtml+xml") {
+      if (q > htmlQ) htmlQ = q;
+    } else if (media === "text/*" || media === "*/*") {
+      if (q > wildQ) wildQ = q;
     }
   }
-  return [...out];
+  if (mdQ <= 0) return false;
+  if (htmlQ >= 0) return mdQ > htmlQ;
+  if (wildQ >= 0) return mdQ >= wildQ;
+  return true;
 }
 
-export function canonicalGardenSubpaths(files: Record<string, unknown>): readonly string[] {
-  const out = new Set<string>();
-  const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-  for (const [filePath, meta] of Object.entries(files)) {
-    if (!isObj(meta) || !filePath.startsWith("/")) continue;
-    if (/(?:^|\/)\.\.?(?:\/|$)|\\/.test(filePath)) continue;
-    const isHtml = filePath.endsWith(".html") || meta.mime === "text/html";
-    if (!isHtml) continue;
-    if (filePath === "/index.html" || filePath === "/404.html" || filePath.endsWith("/404.html")) continue;
-    let sub: string;
-    if (filePath.endsWith("/index.html")) {
-      sub = filePath.slice(0, -"/index.html".length);
-    } else if (filePath.endsWith(".html") && !isObj(files[filePath.slice(0, -5)])) {
-      sub = filePath.slice(0, -5);
-    } else {
-      sub = filePath;
-    }
-    if (!sub || sub === "/") continue;
-    const encoded = sub
-      .split("/")
-      .map((seg, i) => (i === 0 ? "" : encodeURIComponent(seg)))
-      .join("/");
-    if (/^\/[!-~]+$/.test(encoded)) out.add(encoded);
-  }
-  return [...out].sort();
+export function markdownTokensOf(markdown: string): string {
+  return String(Math.max(1, Math.ceil(markdown.length / 4)));
 }

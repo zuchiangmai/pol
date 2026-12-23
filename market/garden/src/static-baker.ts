@@ -15,7 +15,6 @@ import type {
   StudioProfile,
   StudioTurn,
 } from "./model.ts";
-import { PORTFOLIO_BRIDGE, refreshPortfolioStyle } from "./portfolio-bridge.ts";
 import { fileRef } from "./records.ts";
 
 interface FoundationStyle {
@@ -1053,21 +1052,12 @@ export function transformStaticPageHtml(
 ): string {
   const { cleanHtml } = validateStaticHtml(rawHtml);
   const ast = parse(cleanHtml);
-  let portfolio = false;
-  let bridged = false;
   let seq = 0;
 
   walkSync(ast, (node) => {
     if (node.type !== ELEMENT_NODE) return;
     const tag = (node.name ?? "").toLowerCase();
     const attrs = node.attributes ?? {};
-    if (Object.hasOwn(attrs, "data-garden-portfolio")) portfolio = true;
-    if (tag === "script" && Object.hasOwn(attrs, "data-portfolio-bridge")) bridged = true;
-    if (tag === "style" && Object.hasOwn(attrs, "data-portfolio-style")) {
-      for (const child of node.children) {
-        if (child.type === TEXT_NODE) child.value = refreshPortfolioStyle(child.value);
-      }
-    }
     delete attrs.contenteditable;
     delete attrs.spellcheck;
     delete attrs["data-edit-id"];
@@ -1123,9 +1113,6 @@ export function transformStaticPageHtml(
   });
 
   let out = renderSync(ast);
-  if (portfolio && !bridged) {
-    out = out.includes("</body>") ? out.replace("</body>", () => `${PORTFOLIO_BRIDGE}</body>`) : out + PORTFOLIO_BRIDGE;
-  }
   if (opts.preview) {
     out = out.includes("</body>") ? out.replace("</body>", `${PREVIEW_BRIDGE}</body>`) : `${out}${PREVIEW_BRIDGE}`;
   }

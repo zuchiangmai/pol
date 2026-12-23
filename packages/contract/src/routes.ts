@@ -8,7 +8,7 @@ export const APP_PAGE = "shell.app";
 /** The page that opens an uninstalled app on demand when a deep link names it. */
 export const OPENING_PAGE = "workshop.opening";
 
-const SERVED = ["/.well-known/", "/directory/"] as const;
+const SERVED = ["/.well-known/", "/directory/", "/@"] as const;
 
 /** The path an old #/ address stands for (#/push is /push); undefined when the hash is not one. */
 export function legacyPath(hash: string): string | undefined {

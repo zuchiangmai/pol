@@ -1045,6 +1045,37 @@ test("Recap credits come from speakers, never from signing or editing alone", ()
     expect(buildRecapCreators({ view, deckCreators: [{ did: speaker, roleName: "Speaker" }] })).toEqual([
       { did: speaker, roleName: "Speaker" },
     ]);
+    const speakerTwo = "did:zu:cccccccccccccccccccccccc";
+    const panelEvent = {
+      ref: `${cityDid}~panel`,
+      host: cityDid,
+      hosts: [cityDid],
+      key: "panel",
+      at: now,
+      standing: "on" as const,
+      why: undefined,
+      joined: [],
+      seen: [],
+      body: {
+        title: "Panel",
+        start: now,
+        end: now + 1000,
+        place: "Hall",
+        about: "",
+        agenda: [
+          { at: now, title: "Part 1", who: "Dr. Lin", by: speaker },
+          { at: now + 100, title: "Part 2", who: "Prof. Mei", by: speakerTwo },
+        ],
+      },
+    };
+    expect(buildRecapCreators({ view, event: panelEvent, explicitSpeakers: ["Dr. Lin"] })).toEqual([
+      { did: speaker, name: "Dr. Lin", roleName: "Speaker" },
+      { did: speakerTwo, name: "Prof. Mei", roleName: "Speaker" },
+    ]);
+    expect(buildRecapCreators({ view, event: panelEvent })).toEqual([
+      { did: speaker, name: "Dr. Lin", roleName: "Speaker" },
+      { did: speakerTwo, name: "Prof. Mei", roleName: "Speaker" },
+    ]);
   } finally {
     device.dispose();
   }

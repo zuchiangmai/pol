@@ -3,13 +3,34 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
+import { compilePersonalStaticSite, computeGardenSiteInputHash } from "@pol/app-kit/garden-compiler";
 import {
+  type ArchiveMaterialItem,
   assignable,
-  canServeGardenArticlePath,
+  type CachedCompiledWorkPages,
+  type CachedRenderedEdition,
+  type CardLink,
+  type CompiledPersonalStaticSite,
+  type CompiledStaticAsset,
+  eventSlug,
   GARDEN_REVOKE_TYPE,
+  type GardenCreditActor,
+  type GardenEventInput,
+  type GardenEvergreenPageInput,
+  type GardenImageMeta,
+  type GardenSetInput,
   type GardenSiteRouteInfo,
+  type GardenStaticThemeInput,
+  type GardenThemeStaticAsset,
+  type GardenWorkEditionInput,
+  type GardenWorkInput,
+  type GardenWorkTaxonomy,
   inspectGardenSiteRoutes,
+  isPublicOriginalArticleCandidate,
+  normalizeArticleLang,
+  parseHeld,
   reservedNameOf,
+  resolvePublicOriginalArticle,
   SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
   SEAT_RELEASE_TYPE,
@@ -17,6 +38,8 @@ import {
   SEAT_WITHDRAW_TYPE,
   type Seat,
   type Seats,
+  SITE_WORK_TYPE,
+  SiteWorks,
   seatDid,
   seatKey,
   seatLinkOf,
@@ -27,37 +50,54 @@ import {
 } from "@pol/app-kit/kinds";
 import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
-import { iconTypeOf } from "@pol/contract/logo";
+import { iconTypeOf, pictureSize } from "@pol/contract/logo";
+import { recordSlug } from "@pol/contract/routes";
 import type { PersonStore } from "@pol/host";
 import type {} from "@pol/host/quota";
-import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE, resolvePath } from "@pol/zu";
+import {
+  Cid,
+  decode,
+  type Header,
+  hasRole,
+  heldAt,
+  INVITE_TYPE,
+  isDid,
+  ROLE_TYPE,
+  resolvePath,
+  sha256,
+  toHex,
+  utf8,
+  type ValueMap,
+} from "@pol/zu";
 import type { Context } from "cordis";
+import { buildCityFeedDocument, buildCityLlmsFullTxt, buildCityLlmsTxt, buildPublicAgentPages } from "./aeo.ts";
+import { renderGardenOgPng } from "./og-card.ts";
 import {
-  buildCityFeedDocument,
-  buildCityLlmsFullTxt,
-  buildCityLlmsTxt,
-  buildCreatorFeedDocument,
-  buildCreatorLlmsTxt,
-  buildPublicAgentPages,
-} from "./aeo.ts";
-import { gardenPreview, type Picture, type Preview, sitePath } from "./preview.ts";
-import {
+  applyPublicIndexRecord,
   buildPublicIndex,
   buildPublicSitemapEntries,
-  creditedWorksForDids,
-  gardenPublicationRoutePreview,
+  createPublicIndexCache,
+  eventEndOf,
   isPublicPreviewRecordType,
+  type Preview,
   type PublicIndex,
+  type PublicIndexIncrementalCache,
   publicRoutePreview,
 } from "./public-preview.ts";
 import {
   type ActiveGardenSummary,
-  canonicalGardenSubpaths,
+  BCP47_LANG,
   isoDateOf,
+  loadCachedManuscript,
   type ManuscriptCache,
+  markdownTokensOf,
+  prefersMarkdown,
   type ResolvedPersonRef,
+  resolveWorkCredits,
   type SeoCityContext,
   siteOf,
+  workCreditsPerson,
+  workEditionCredits,
 } from "./seo.ts";
 
 export const name = "garden";
@@ -71,15 +111,57 @@ const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
 const V02_SHORT = /^[0-9a-f]{16}$/;
 const SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+const MAX_INLINE_STATIC_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_PUBLIC_ARTICLE_BYTES = 524_288;
+const MAX_EDITION_CACHE_ITEMS = 2048;
+const MAX_OG_CARD_CACHE_ITEMS = 1024;
+const MAX_IMAGE_DIM_CACHE_ITEMS = 1024;
 
-const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+const isMap = (x: unknown): x is ValueMap => x !== null && typeof x === "object" && !Array.isArray(x);
 
-function bodyOf(store: PersonStore, header: Header): Record<string, unknown> | undefined {
+function bodyOf(store: PersonStore, header: Header): ValueMap | undefined {
   if (header.body === null) return undefined;
   const bytes = store.getBody(header.body);
   if (!bytes) return undefined;
   const value = decode(bytes);
   return isMap(value) ? value : undefined;
+}
+
+function webpSize(bytes: Uint8Array): { readonly w: number; readonly h: number } | undefined {
+  if (bytes.length < 30) return undefined;
+  const tag = (i: number) => String.fromCharCode(bytes[i] ?? 0, bytes[i + 1] ?? 0, bytes[i + 2] ?? 0, bytes[i + 3] ?? 0);
+  if (tag(0) !== "RIFF" || tag(8) !== "WEBP") return undefined;
+  const u16 = (i: number) => (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8);
+  const u24 = (i: number) => u16(i) | ((bytes[i + 2] ?? 0) << 16);
+  const chunk = tag(12);
+  if (chunk === "VP8X") return { w: u24(24) + 1, h: u24(27) + 1 };
+  if (chunk === "VP8L" && bytes[20] === 0x2f) {
+    const bits = (u16(21) | (u16(23) << 16)) >>> 0;
+    return { w: (bits & 0x3fff) + 1, h: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === "VP8 " && ((bytes[20] ?? 1) & 1) === 0 && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+    return { w: u16(26) & 0x3fff, h: u16(28) & 0x3fff };
+  }
+  return undefined;
+}
+
+function detectImageDims(bytes: Uint8Array): { readonly w: number; readonly h: number; readonly mime: string } | undefined {
+  for (const mime of ["image/jpeg", "image/png", "image/webp"] as const) {
+    const size = mime === "image/webp" ? webpSize(bytes) : pictureSize(mime, bytes);
+    if (size && size.w > 0 && size.h > 0 && size.w <= 8192 && size.h <= 8192) {
+      return { w: size.w, h: size.h, mime };
+    }
+  }
+  return undefined;
+}
+
+function boundedSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  if (map.has(key)) map.delete(key);
+  else if (map.size >= max) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
 }
 
 const RESERVED: ReadonlySet<string> = new Set(["admin", "city", "pol", "polis", "root", "www", "zu"]);
@@ -113,6 +195,20 @@ export interface Space {
   readonly resident: boolean;
 }
 
+interface LargeStaticBlobEntry {
+  readonly cid: Cid;
+  readonly mime: string;
+}
+
+interface CachedCompiledHandleSite {
+  readonly inputHash: string;
+  readonly compiled: CompiledPersonalStaticSite;
+  readonly unclaimedSeat: boolean;
+  readonly largeStaticBlobs: ReadonlyMap<string, LargeStaticBlobEntry>;
+  readonly lastCompileMs: number;
+  readonly lastmod?: string | undefined;
+}
+
 export function apply(ctx: Context, config: LiveFields<Config>): void {
   const root = ctx.records.storage.root;
   mkdirSync(root, { recursive: true });
@@ -127,7 +223,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     readonly names: Map<string, string>;
     readonly links: Map<string, string>;
     readonly olds: Map<string, string>;
-    readonly sites: Map<string, Record<string, unknown>>;
+    readonly sites: Map<string, ValueMap>;
     readonly shorts: Map<string, string | null>;
   }
   let reading: Reading | undefined;
@@ -295,8 +391,61 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return undefined;
   };
   const handle = (n: string): string | undefined => (config.domain === "" ? undefined : `${n}.${config.domain}`);
+
+  const compiledSites = new Map<string, CachedCompiledHandleSite>();
+  const workPageCachesByHandle = new Map<string, Map<string, CachedCompiledWorkPages>>();
+  const lockedWorkSlugsByDid = new Map<string, Map<string, string>>();
+  const dirtyHandles = new Set<string>();
+  let allHandlesDirty = false;
+  const handlesByDid = new Map<string, Set<string>>();
+  const handlesByWorkKey = new Map<string, Set<string>>();
+  const handlesByEventRef = new Map<string, Set<string>>();
+  const handlesByChannelRef = new Map<string, Set<string>>();
+  const handlesByBlobCid = new Map<string, Set<string>>();
+  const sharedEditionCache = new Map<string, CachedRenderedEdition>();
+  const sharedOgCardCache = new Map<string, Uint8Array>();
+  const imageDimsCache = new Map<string, { readonly w: number; readonly h: number; readonly mime: string } | null>();
+
+  const evictCompiledHandle = (n: string): void => {
+    const lower = n.toLowerCase();
+    compiledSites.delete(lower);
+    workPageCachesByHandle.delete(lower);
+    dirtyHandles.delete(lower);
+  };
+
+  const addHandleIndex = (map: Map<string, Set<string>>, key: string | undefined, who: string): void => {
+    if (!key) return;
+    let set = map.get(key);
+    if (!set) {
+      set = new Set();
+      map.set(key, set);
+    }
+    set.add(who);
+  };
+
+  const markHandlesFromSet = (set: ReadonlySet<string> | undefined): boolean => {
+    if (!set || set.size === 0) return false;
+    for (const h of set) dirtyHandles.add(h);
+    return true;
+  };
+
+  const markHandlesForDid = (did: string): boolean => {
+    let matched = false;
+    const canonical = resolvePersonDid(did);
+    for (const target of [did, canonical]) {
+      const h = nameOf(target);
+      if (h) {
+        dirtyHandles.add(h.toLowerCase());
+        matched = true;
+      }
+      if (markHandlesFromSet(handlesByDid.get(target))) matched = true;
+    }
+    return matched;
+  };
+
   const release = (n: string): void => {
     db.prepare("delete from names where name = ?").run(n);
+    evictCompiledHandle(n);
     const h = handle(n);
     if (h) ctx.did.handles.remove(h);
   };
@@ -400,45 +549,126 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return held === undefined || held === header.by ? undefined : "deny";
   });
 
-  ctx.on("records/kept", (header) => {
-    const currentCity = city();
-    if ((header.to === currentCity || header.by === currentCity) && isPublicPreviewRecordType(header.type)) {
+  ctx.on("blobs/stored", (cid) => {
+    const key = cid.toString();
+    publicIndexCache?.presentBlobs.add(key);
+    if (publicIndex?.publicArticles?.pendingBlobCids.some((c) => c.toString() === key)) {
       publicIndex = undefined;
-      creatorSiteMetaCache.clear();
     }
-    if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
-    if ((header.type === INVITE_TYPE || header.type === ROLE_TYPE || header.type.startsWith("seat/")) && header.to === city())
+    const waiting = handlesByBlobCid.get(key);
+    if (waiting && waiting.size > 0) {
+      for (const who of waiting) dirtyHandles.add(who);
+    } else {
+      allHandlesDirty = true;
+    }
+  });
+
+  ctx.on("records/kept", (header, cid) => {
+    const currentCity = city();
+    if (publicIndexCache && currentCity && publicIndexCache.city === currentCity) {
+      applyPublicIndexRecord(publicIndexCache, storage, header, cid);
+    }
+    if (header.type === NAME_TYPE && header.to === currentCity && NAME.test(header.key)) {
+      if (header.body === null) {
+        if (taken(header.key) === header.by) release(header.key);
+      } else {
+        const row = db.prepare("select name from names where did = ?").get(header.by);
+        const prevName = row ? String(row.name) : undefined;
+        if (prevName !== undefined && prevName !== header.key) release(prevName);
+        db.prepare("insert into names (name, did) values (?, ?) on conflict (name) do update set did = excluded.did").run(
+          header.key,
+          header.by,
+        );
+        dirtyHandles.add(header.key.toLowerCase());
+        const h = handle(header.key);
+        if (h) ctx.did.handles.set(h, header.by);
+      }
+    }
+    if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === currentCity) {
+      reading = undefined;
+      allHandlesDirty = true;
+    }
+    if ((header.type === INVITE_TYPE || header.type === ROLE_TYPE || header.type.startsWith("seat/")) && header.to === currentCity) {
       seated = undefined;
-    if ((header.type === ROLE_TYPE || header.type === GARDEN_REVOKE_TYPE) && header.to === city()) {
+      allHandlesDirty = true;
+    }
+    if ((header.type === ROLE_TYPE || header.type === GARDEN_REVOKE_TYPE) && header.to === currentCity) {
       revocations = undefined;
+      allHandlesDirty = true;
+      if (header.type === GARDEN_REVOKE_TYPE) {
+        for (const who of handlesByDid.get(header.key) ?? []) evictCompiledHandle(who);
+      }
       const rows = db.prepare("select name, did from names").all();
       for (const row of rows) if (lapsed(String(row.did), String(row.name))) release(String(row.name));
     }
-    if (header.type !== NAME_TYPE || header.to !== city() || !NAME.test(header.key)) return;
-    if (header.body === null) {
-      if (taken(header.key) === header.by) release(header.key);
-      return;
+    if ((header.to === currentCity || header.by === currentCity) && isPublicPreviewRecordType(header.type)) {
+      publicIndex = undefined;
+      if (header.type.startsWith("site/") || header.type === NAME_TYPE) {
+        const sp = seatPathOf(header.key);
+        if (sp) {
+          const s = seats().seat(sp.seat);
+          if (s) dirtyHandles.add(s.name.toLowerCase());
+          else allHandlesDirty = true;
+        } else {
+          markHandlesForDid(header.by);
+        }
+      } else if (header.type === "arc/article") {
+        let hit = markHandlesForDid(header.by);
+        const recStore = storage.existing(header.by);
+        const b = recStore ? bodyOf(recStore, header) : undefined;
+        if (b) {
+          const wKey = typeof b.work === "string" && b.work.trim() ? `work:${b.work.trim()}` : `article:${header.by}~${header.key}`;
+          if (markHandlesFromSet(handlesByWorkKey.get(wKey))) hit = true;
+          if (markHandlesFromSet(handlesByWorkKey.get(`${header.by}~${header.key}`))) hit = true;
+          if (typeof b.event === "string" && markHandlesFromSet(handlesByEventRef.get(b.event))) hit = true;
+          if (Array.isArray(b.creator)) {
+            for (const c of b.creator) {
+              if (isMap(c) && typeof c.did === "string" && markHandlesForDid(c.did)) hit = true;
+            }
+          }
+        }
+        if (!hit) allHandlesDirty = true;
+      } else if (header.type === "ev/event") {
+        const evRef = `${header.by}~${header.key}`;
+        let hit = markHandlesForDid(header.by);
+        if (markHandlesFromSet(handlesByEventRef.get(evRef))) hit = true;
+        const recStore = storage.existing(header.by);
+        const b = recStore ? bodyOf(recStore, header) : undefined;
+        if (b && Array.isArray(b.agenda)) {
+          for (const part of b.agenda) {
+            if (isMap(part) && typeof part.by === "string" && markHandlesForDid(part.by)) hit = true;
+          }
+        }
+        if (!hit) allHandlesDirty = true;
+      } else if (header.type === "arc/order" || header.type === "arc/channel" || header.type === "arc/connect") {
+        const recStore = storage.existing(header.by);
+        const b = recStore ? bodyOf(recStore, header) : undefined;
+        const chanKey =
+          header.type === "arc/order"
+            ? header.key
+            : header.type === "arc/channel"
+              ? `${header.by}~${header.key}`
+              : typeof b?.chan === "string"
+                ? b.chan
+                : undefined;
+        if (!markHandlesFromSet(chanKey ? handlesByChannelRef.get(chanKey) : undefined)) {
+          if (!markHandlesForDid(header.by)) allHandlesDirty = true;
+        }
+      } else {
+        allHandlesDirty = true;
+      }
     }
-    const row = db.prepare("select name from names where did = ?").get(header.by);
-    const before = row ? String(row.name) : undefined;
-    if (before !== undefined && before !== header.key) release(before);
-    db.prepare("insert into names (name, did) values (?, ?) on conflict (name) do update set did = excluded.did").run(
-      header.key,
-      header.by,
-    );
-    const h = handle(header.key);
-    if (h) ctx.did.handles.set(h, header.by);
   });
 
   const seatRecordEntry = (
     cid: string,
     c: string,
     type: string,
-    field: string,
+    fieldName: string,
   ): { readonly body: Record<string, unknown>; readonly at?: number } | undefined => {
     const s = seats().seat(cid);
     if (!s) return undefined;
-    const key = seatKey(cid, field);
+    const key = seatKey(cid, fieldName);
     const counts = officeAt(c);
     let best: { store: PersonStore; header: Header; cid: Cid } | undefined;
     for (const store of storage.holders({ type, to: c, key })) {
@@ -450,32 +680,34 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           best = { store, header: r.header, cid: r.cid };
       }
     }
-    return best ? { body: bodyOf(best.store, best.header) ?? {}, at: Number(best.header.at) } : undefined;
+    if (!best || best.header.body === null) return undefined;
+    return { body: bodyOf(best.store, best.header) ?? {}, at: Number(best.header.at) };
   };
 
   const siteRecordEntry = (
     did: string,
-    field: "site" | "card",
+    fieldName: "site" | "card",
   ): { readonly body: Record<string, unknown>; readonly at?: number } | undefined => {
-    const type = field === "site" ? SITE_TYPE : "site/card";
+    const type = fieldName === "site" ? SITE_TYPE : "site/card";
     const c = city();
     if (c === undefined) return undefined;
     const seat = seatOfDid(did);
-    if (seat !== undefined) return seatRecordEntry(seat, c, type, field);
+    if (seat !== undefined) return seatRecordEntry(seat, c, type, fieldName);
     if (!did.startsWith(STAND_IN)) {
       const store = storage.existing(did);
       const rev = revokedAt(did);
-      const own = store
-        ?.atPath(type, field)
-        .find((r) => r.header.to === c && r.header.by === did && (rev === undefined || Number(r.header.at) > rev));
-      if (store && own) return { body: bodyOf(store, own.header) ?? {}, at: Number(own.header.at) };
+      const top = store ? resolvePath(store.atPath(type, fieldName), storage.lookup).current[0] : undefined;
+      if (store && top && top.header.to === c && top.header.by === did && (rev === undefined || Number(top.header.at) > rev)) {
+        if (top.header.body === null) return undefined;
+        return { body: bodyOf(store, top.header) ?? {}, at: Number(top.header.at) };
+      }
       for (const s of seats().list) {
         if (s.claim?.by !== did) continue;
-        const got = seatRecordEntry(s.cid, c, type, field);
+        const got = seatRecordEntry(s.cid, c, type, fieldName);
         if (got) return got;
       }
     }
-    if (field === "card") return undefined;
+    if (fieldName === "card") return undefined;
     const old = oldIdOf(did);
     if (old === undefined || v02Revoked(old)) return undefined;
     const v02Body = read().sites.get(old);
@@ -484,7 +716,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return { body: v02Body, ...(v02At ? { at: v02At } : {}) };
   };
 
-  const siteRecord = (did: string, field: "site" | "card"): Record<string, unknown> | undefined => siteRecordEntry(did, field)?.body;
+  const siteRecord = (did: string, fieldName: "site" | "card"): Record<string, unknown> | undefined =>
+    siteRecordEntry(did, fieldName)?.body;
 
   const resolvePersonDid = (did: string): string => {
     const seat = seatOfDid(did);
@@ -520,56 +753,189 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     };
   };
 
-  const gardenPageEntriesOf = (
-    did: string,
-    index?: Record<string, unknown>,
-  ): readonly { readonly key: string; readonly slug?: string; readonly title: string; readonly text: string }[] => {
+  const gardenPageEntriesOf = (did: string, index?: Record<string, unknown>): readonly GardenEvergreenPageInput[] => {
     const c = city();
     const store = c === undefined ? undefined : storage.existing(did);
     if (!c || !store) return [];
+    const rootKey = typeof index?.root === "string" && index.root.trim() !== "" ? index.root.trim() : undefined;
     const listedKeys = Array.isArray(index?.pages)
-      ? new Set([
-          ...index.pages.filter((k): k is string => typeof k === "string" && k.trim() !== ""),
-          ...(typeof index.root === "string" && index.root.trim() !== "" ? [index.root] : []),
-        ])
+      ? new Set([...index.pages.filter((k): k is string => typeof k === "string" && k.trim() !== ""), ...(rootKey ? [rootKey] : [])])
       : undefined;
     const rev = revokedAt(did);
-    const items: {
-      readonly key: string;
-      readonly slug?: string;
-      readonly title: string;
-      readonly text: string;
-      readonly order: number;
-      readonly at: number;
-    }[] = [];
+    const seenKeys = new Set<string>();
+    const items: (GardenEvergreenPageInput & { readonly sortOrder: number; readonly sortAt: number })[] = [];
     for (const { header } of store.select({ type: "site/page", to: c })) {
-      if (header.by !== did || header.body === null) continue;
+      if (header.by !== did || seenKeys.has(header.key)) continue;
+      seenKeys.add(header.key);
       if (listedKeys && !listedKeys.has(header.key)) continue;
-      const at = Number(header.at);
-      if (rev !== undefined && at <= rev) continue;
       const top = resolvePath(store.atPath("site/page", header.key), storage.lookup).current[0];
-      if (!top || top.header.body === null || Number(top.header.at) !== at) continue;
+      if (!top || top.header.body === null) continue;
+      const at = Number(top.header.at);
+      if (rev !== undefined && at <= rev) continue;
       const b = bodyOf(store, top.header);
       if (!b || typeof b.title !== "string" || typeof b.text !== "string") continue;
       const order = typeof b.order === "number" && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER;
-      const slug = typeof b.slug === "string" ? b.slug : undefined;
-      items.push({ key: header.key, ...(slug ? { slug } : {}), title: b.title, text: b.text, order, at });
+      const slug = typeof b.slug === "string" && b.slug.trim() ? b.slug.trim() : undefined;
+      const prevSlugs = Array.isArray(b.prevSlugs)
+        ? b.prevSlugs.filter((x): x is string => typeof x === "string" && x.trim() !== "")
+        : undefined;
+      const isHome = Boolean(
+        b.home === true ||
+          (rootKey !== undefined && header.key === rootKey) ||
+          (!rootKey && header.key.toLowerCase() === "home" && index?.kind === "garden"),
+      );
+      items.push({
+        key: header.key,
+        title: b.title,
+        markdown: b.text,
+        ...(typeof b.summary === "string" && b.summary.trim() ? { summary: b.summary.trim() } : {}),
+        ...(slug ? { explicitSlug: slug } : {}),
+        ...(prevSlugs && prevSlugs.length > 0 ? { prevSlugs } : {}),
+        ...(Number.isFinite(order) && order < Number.MAX_SAFE_INTEGER ? { order } : {}),
+        at,
+        updatedAt: at,
+        ...(isHome ? { home: true } : {}),
+        sortOrder: order,
+        sortAt: at,
+      });
+    }
+    items.sort((a, b) => a.sortOrder - b.sortOrder || b.sortAt - a.sortAt);
+    return items.map(({ sortOrder: _so, sortAt: _sa, ...rest }) => rest);
+  };
+
+  interface RawOwnerCuration {
+    readonly key: string;
+    readonly title: string;
+    readonly note?: string | undefined;
+    readonly slug?: string | undefined;
+    readonly prevSlugs?: readonly string[] | undefined;
+    readonly enabled: boolean;
+    readonly order: number;
+    readonly at: number;
+    readonly channelRef?: string | undefined;
+    readonly rawItems: readonly Record<string, unknown>[];
+  }
+
+  const gardenCurationEntriesOf = (did: string): readonly RawOwnerCuration[] => {
+    const c = city();
+    const store = c === undefined ? undefined : storage.existing(did);
+    if (!c || !store) return [];
+    const rev = revokedAt(did);
+    const seenKeys = new Set<string>();
+    const items: RawOwnerCuration[] = [];
+    for (const { header } of store.select({ type: "site/curation", to: c })) {
+      if (header.by !== did || seenKeys.has(header.key)) continue;
+      seenKeys.add(header.key);
+      const top = resolvePath(store.atPath("site/curation", header.key), storage.lookup).current[0];
+      if (!top || top.header.body === null) continue;
+      const at = Number(top.header.at);
+      if (rev !== undefined && at <= rev) continue;
+      const b = bodyOf(store, top.header);
+      if (!b || typeof b.title !== "string" || !b.title.trim()) continue;
+      const enabled = typeof b.enabled === "boolean" ? b.enabled : true;
+      const order = typeof b.order === "number" && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER;
+      const slug = typeof b.slug === "string" && b.slug.trim() ? b.slug.trim() : undefined;
+      const prevSlugs = Array.isArray(b.prevSlugs)
+        ? b.prevSlugs.filter((x): x is string => typeof x === "string" && x.trim() !== "")
+        : undefined;
+      const channelRef = typeof b.channelRef === "string" && b.channelRef.trim() ? b.channelRef.trim() : undefined;
+      const rawItems = Array.isArray(b.items) ? b.items.filter(isMap) : [];
+      items.push({
+        key: header.key,
+        title: b.title.trim(),
+        ...(typeof b.note === "string" && b.note.trim() ? { note: b.note.trim() } : {}),
+        ...(slug ? { slug } : {}),
+        ...(prevSlugs && prevSlugs.length > 0 ? { prevSlugs } : {}),
+        enabled,
+        order,
+        at,
+        ...(channelRef ? { channelRef } : {}),
+        rawItems,
+      });
     }
     items.sort((a, b) => a.order - b.order || b.at - a.at);
-    return items.map(({ key, slug, title, text }) => ({ key, ...(slug ? { slug } : {}), title, text }));
+    return items;
+  };
+
+  const gardenWorkTaxonomiesOf = (did: string): ReadonlyMap<string, GardenWorkTaxonomy> => {
+    const c = city();
+    const store = c === undefined ? undefined : storage.existing(did);
+    const out = new Map<string, GardenWorkTaxonomy>();
+    if (!c || !store) return out;
+    const rev = revokedAt(did);
+    const seenKeys = new Set<string>();
+    for (const { header } of store.select({ type: SITE_WORK_TYPE, to: c })) {
+      if (header.by !== did || seenKeys.has(header.key)) continue;
+      seenKeys.add(header.key);
+      const top = resolvePath(store.atPath(SITE_WORK_TYPE, header.key), storage.lookup).current[0];
+      if (!top || top.header.body === null) continue;
+      const at = Number(top.header.at);
+      if (rev !== undefined && at <= rev) continue;
+      const b = bodyOf(store, top.header);
+      const parsed = parseHeld([{ cid: top.cid, header: top.header, body: b }], SiteWorks, c)[0]?.body;
+      if (!parsed) continue;
+      const workRef = parsed.workRef.trim();
+      if (!workRef) continue;
+      out.set(workRef, {
+        workRef,
+        ...(parsed.slug ? { slug: parsed.slug } : {}),
+        ...(parsed.prevSlugs && parsed.prevSlugs.length > 0 ? { prevSlugs: parsed.prevSlugs } : {}),
+        ...(parsed.tags && parsed.tags.length > 0 ? { tags: parsed.tags } : {}),
+        ...(parsed.hidden ? { hidden: true } : {}),
+      });
+    }
+    return out;
+  };
+
+  const readChannelOrderRefs = (channelRef: string): readonly string[] => {
+    const c = city();
+    if (!c || !channelRef) return [];
+    let bestAt = -1;
+    let bestItems: readonly string[] = [];
+    for (const store of storage.holders({ type: "arc/order", to: c, key: channelRef })) {
+      const top = resolvePath(store.atPath("arc/order", channelRef), storage.lookup).current[0];
+      if (!top || top.header.body === null) continue;
+      const at = Number(top.header.at);
+      if (at <= bestAt) continue;
+      const b = bodyOf(store, top.header);
+      if (!b || !Array.isArray(b.items)) continue;
+      bestAt = at;
+      bestItems = b.items.filter((x): x is string => typeof x === "string" && x.trim() !== "");
+    }
+    return bestItems;
   };
 
   const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
     const canonical = resolvePersonDid(did);
     if (leftAt(canonical) !== undefined) return undefined;
     const h = nameOf(canonical) ?? nameOf(did);
+    const unclaimedSeat = seatOfDid(canonical) !== undefined;
     const index = siteRecord(canonical, "site");
+    const card = siteRecord(canonical, "card");
     const pages = index && index.kind !== "static" ? gardenPageEntriesOf(canonical, index) : undefined;
+    const curations = !unclaimedSeat ? gardenCurationEntriesOf(canonical) : undefined;
+    const taxonomies = !unclaimedSeat ? gardenWorkTaxonomiesOf(canonical) : undefined;
+    const workSlugs = lockedWorkSlugsByDid.get(canonical);
     return inspectGardenSiteRoutes({
       did: canonical,
       handle: h,
+      hasCard: card !== undefined,
+      unclaimedSeat,
       index,
-      pages,
+      pages: pages?.map((p) => ({
+        key: p.key,
+        ...(p.explicitSlug ? { slug: p.explicitSlug } : {}),
+        title: p.title,
+        ...(p.home ? { home: true } : {}),
+      })),
+      curations: curations?.map((c) => ({
+        key: c.key,
+        title: c.title,
+        ...(c.slug ? { slug: c.slug } : {}),
+        enabled: c.enabled,
+      })),
+      works: taxonomies?.values(),
+      ...(workSlugs && workSlugs.size > 0 ? { workSlugs } : {}),
     });
   };
 
@@ -590,24 +956,28 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     for (const who of [...candidates].sort()) {
       const did = holder(who);
       if (!did) continue;
-      const entry = siteRecordEntry(did, "site");
-      const index = entry?.body;
-      if (!index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) continue;
-      const card = siteRecord(did, "card");
-      const snap = isMap(index.coverSnap) ? index.coverSnap : undefined;
+      const unclaimedSeat = seatOfDid(did) !== undefined;
+      const siteEntry = siteRecordEntry(did, "site");
+      const cardEntry = siteRecordEntry(did, "card");
+      const index = siteEntry?.body;
+      const card = cardEntry?.body;
+      if (index?.off === true) continue;
+      const hasPublishedSite =
+        index !== undefined && (index.kind === "static" || index.kind === "garden" || typeof index.root === "string");
+      if (!hasPublishedSite && !card && !unclaimedSeat) continue;
+      const snap = isMap(index?.coverSnap) ? index.coverSnap : undefined;
       const cardName = typeof card?.name === "string" ? card.name.trim() : "";
       const snapHead = typeof snap?.headline === "string" ? snap.headline.trim() : "";
       const cardBio = typeof card?.bio === "string" ? card.bio.trim() : "";
       const snapSub = typeof snap?.subline === "string" ? snap.subline.trim() : "";
-      const subpaths = index.kind === "static" && isMap(index.files) ? canonicalGardenSubpaths(index.files) : [];
-      const lastmod = isoDateOf(entry.at);
+      const cached = compiledSites.get(who);
+      const lastmod = cached?.lastmod ?? isoDateOf(Math.max(siteEntry?.at ?? 0, cardEntry?.at ?? 0) || undefined);
       out.push({
         handle: who,
         did,
         name: cardName || snapHead || `@${who}`,
         bio: cardBio || snapSub,
         ...(lastmod ? { lastmod } : {}),
-        subpaths,
       });
     }
     return out;
@@ -638,96 +1008,20 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     };
   };
 
-  const cidOf = (file: unknown) => {
+  const cidOf = (file: unknown): Cid | undefined => {
     if (!isMap(file)) return undefined;
     const ref = isMap(file.blob) ? file.blob.ref : undefined;
-    return ref instanceof Cid ? ref : typeof file.hash === "string" && file.hash.startsWith("b") ? Cid.parse(file.hash) : undefined;
-  };
-  const readPreviewFile = async (file: unknown, limit: number, prefix = false) => {
-    const cid = cidOf(file);
-    if (!cid) return undefined;
-    const blob = await ctx.records.openBlob(cid);
-    if (!blob) return undefined;
-    try {
-      if (blob.size <= limit) return await blob.file.readFile();
-      if (!prefix) return undefined;
-      const bytes = new Uint8Array(limit);
-      const { bytesRead } = await blob.file.read(bytes, 0, limit, 0);
-      return bytes.subarray(0, bytesRead);
-    } finally {
-      await blob.file.close();
+    if (ref instanceof Cid) return ref;
+    if (typeof file.hash === "string" && file.hash.startsWith("b")) {
+      try {
+        return Cid.parse(file.hash);
+      } catch {
+        return undefined;
+      }
     }
+    return undefined;
   };
-  const MAX_CREATOR_META_CACHE_ITEMS = 256;
-  interface CachedCreatorSiteMeta {
-    readonly key: string;
-    readonly authorName: string;
-    readonly bio: string;
-    readonly iconPath?: string;
-    readonly image?: Picture;
-    readonly icon?: Picture;
-    readonly sameAs: readonly string[];
-  }
-  const creatorSiteMetaCache = new Map<string, CachedCreatorSiteMeta>();
-  const manuscriptCache: ManuscriptCache = new Map();
-  let publicIndex: PublicIndex | undefined;
-  let publicIndexChainHead: string | undefined;
-  const readPublicIndex = () => {
-    const c = city();
-    if (c === undefined) return undefined;
-    const currentHead = ctx.cities.chain(c).chain.at(-1)?.cid.toString();
-    if (!publicIndex || publicIndexChainHead !== currentHead) {
-      publicIndexChainHead = currentHead;
-      publicIndex = buildPublicIndex(storage, c, ctx.cities.state(c), ctx.cities.terms(c), { resolveGardenSite });
-    }
-    return publicIndex;
-  };
-  const resolveCreatorSiteMeta = async (
-    who: string,
-    did: string,
-    siteEntry: { readonly body: Record<string, unknown>; readonly at?: number },
-    cardEntry: { readonly body: Record<string, unknown>; readonly at?: number } | undefined,
-  ): Promise<CachedCreatorSiteMeta | undefined> => {
-    const index = siteEntry.body;
-    const card = cardEntry?.body;
-    const currentSite = ctx.cities.site();
-    const key = `${who}|${did}|${siteEntry.at ?? 0}|${cardEntry?.at ?? 0}|${currentSite ?? ""}`;
-    const hit = creatorSiteMetaCache.get(who);
-    if (hit && hit.key === key) {
-      creatorSiteMetaCache.delete(who);
-      creatorSiteMetaCache.set(who, hit);
-      return hit;
-    }
-    const rootPreview = await gardenPreview(who, "/", index, card, currentSite, readPreviewFile);
-    if (!rootPreview) return undefined;
-    const snap = isMap(index.coverSnap) ? index.coverSnap : undefined;
-    const authorName =
-      rootPreview.page.author ||
-      (typeof card?.name === "string" && card.name.trim() ? card.name.trim() : "") ||
-      (typeof snap?.headline === "string" && snap?.headline.trim() ? snap.headline.trim() : "") ||
-      rootPreview.page.title ||
-      `@${who}`;
-    const bio =
-      rootPreview.page.description ||
-      (typeof card?.bio === "string" && card.bio.trim() ? card.bio.trim() : "") ||
-      (typeof snap?.subline === "string" && snap?.subline.trim() ? snap.subline.trim() : "");
-    const iconPath = rootPreview.page.icon?.href ?? rootPreview.page.image?.path;
-    const entry: CachedCreatorSiteMeta = {
-      key,
-      authorName,
-      bio,
-      ...(iconPath ? { iconPath } : {}),
-      ...(rootPreview.image ? { image: rootPreview.image } : {}),
-      ...(rootPreview.icon ? { icon: rootPreview.icon } : {}),
-      sameAs: rootPreview.sameAs ?? [],
-    };
-    if (creatorSiteMetaCache.size >= MAX_CREATOR_META_CACHE_ITEMS) {
-      const oldest = creatorSiteMetaCache.keys().next().value;
-      if (oldest !== undefined) creatorSiteMetaCache.delete(oldest);
-    }
-    creatorSiteMetaCache.set(who, entry);
-    return entry;
-  };
+
   const readBlobBytes = async (cid: Cid, limit: number): Promise<Uint8Array | undefined> => {
     const blob = await ctx.records.openBlob(cid);
     if (!blob) return undefined;
@@ -738,71 +1032,680 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       await blob.file.close();
     }
   };
-  const preview = async (path: string, lang?: string): Promise<Preview | undefined> => {
+
+  const readBlobPrefix = async (cid: Cid, maxBytes: number): Promise<Uint8Array | undefined> => {
+    const blob = await ctx.records.openBlob(cid);
+    if (!blob) return undefined;
     try {
-      const [name = "", ...parts] = path.slice(2).split("/");
-      const who = name.toLowerCase();
-      if (!NAME.test(who) || parts.length > 24 || path.length > 2048 || /%(?:2e|2f|5c)|\\|\/\.\.?(?:\/|$)/i.test(path)) return undefined;
-      const did = holder(who);
-      if (!did) return undefined;
-      const siteEntry = siteRecordEntry(did, "site");
-      const index = siteEntry?.body;
-      if (!siteEntry || !index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
-      const decodedParts = parts.filter(Boolean).map(decodeURIComponent);
-      const subpath = decodedParts.length === 0 ? "/" : `/${decodedParts.join("/")}`;
-      const cardEntry = siteRecordEntry(did, "card");
-      const card = cardEntry?.body;
-      const pubIdx = readPublicIndex();
-      const canonicalDid = resolvePersonDid(did);
-      const staticFiles = index.kind === "static" && isMap(index.files) ? index.files : undefined;
-      const staticLeaf = staticFiles ? sitePath(staticFiles, subpath) : undefined;
-      const nativeEntries =
-        index.kind === "garden" && (subpath === "/" || decodedParts.length === 1) ? gardenPageEntriesOf(canonicalDid, index) : [];
-      const nativeSubpage =
-        index.kind === "garden" && decodedParts.length === 1
-          ? nativeEntries.find((p) => p.key === decodedParts[0] || p.slug === decodedParts[0])
-          : undefined;
+      const len = Math.min(blob.size, maxBytes);
+      if (len <= 0) return undefined;
+      const buf = new Uint8Array(len);
+      const { bytesRead } = await blob.file.read(buf, 0, len, 0);
+      return buf.subarray(0, bytesRead);
+    } finally {
+      await blob.file.close();
+    }
+  };
 
-      if (subpath === "/" || staticLeaf !== undefined || nativeSubpage !== undefined) {
-        const cityCtx = subpath === "/" ? seoCityContext(pubIdx) : undefined;
-        const creditedWorks =
-          subpath === "/" && pubIdx
-            ? await creditedWorksForDids(pubIdx, equivalentDidsOf(did), readBlobBytes, manuscriptCache, cityCtx)
-            : [];
-        const gardenPages = index.kind === "garden" && subpath === "/" ? nativeEntries.map(({ title, text }) => ({ title, text })) : [];
-        return await gardenPreview(who, subpath, index, card, ctx.cities.site(), readPreviewFile, {
-          creditedWorks,
-          gardenPages,
-          ...(nativeSubpage && decodedParts[0]
-            ? { nativePage: { segment: decodedParts[0], title: nativeSubpage.title, text: nativeSubpage.text } }
-            : {}),
-        });
-      }
-
-      if (decodedParts[0] === "articles" && (decodedParts.length === 1 || decodedParts.length === 2) && pubIdx) {
-        const slug = decodedParts[1];
-        const siteRoute = (pubIdx.resolveGardenSite ?? resolveGardenSite)(did);
-        if (!canServeGardenArticlePath(siteRoute, slug)) return undefined;
-        const siteMeta = await resolveCreatorSiteMeta(who, did, siteEntry, cardEntry);
-        return await gardenPublicationRoutePreview(pubIdx, readBlobBytes, {
-          handle: who,
-          ownerDids: equivalentDidsOf(did),
-          authorName: siteMeta?.authorName ?? `@${who}`,
-          siteDescription: siteMeta?.bio ?? "",
-          ...(siteMeta?.image ? { siteImage: siteMeta.image } : {}),
-          ...(siteMeta?.icon ? { siteIcon: siteMeta.icon } : {}),
-          ...(slug !== undefined ? { slug } : {}),
-          ...(lang ? { lang } : {}),
-          city: seoCityContext(pubIdx),
-          cache: manuscriptCache,
-        });
-      }
-
-      return undefined;
+  const resolveRaslImageMeta = async (cidText: string | undefined, trackedBlobs: Set<string>): Promise<GardenImageMeta | undefined> => {
+    if (!cidText) return undefined;
+    trackedBlobs.add(cidText);
+    let cid: Cid;
+    try {
+      cid = Cid.parse(cidText);
     } catch {
       return undefined;
     }
+    let dims = imageDimsCache.get(cidText);
+    if (dims === undefined) {
+      const prefix = await readBlobPrefix(cid, 4096);
+      if (!prefix) return undefined;
+      dims = detectImageDims(prefix) ?? null;
+      boundedSet(imageDimsCache, cidText, dims, MAX_IMAGE_DIM_CACHE_ITEMS);
+    }
+    return {
+      src: `/.well-known/rasl/${cidText}`,
+      ...(dims ? { width: dims.w, height: dims.h, mime: dims.mime } : {}),
+    };
   };
+
+  const manuscriptCache: ManuscriptCache = new Map();
+  let publicIndex: PublicIndex | undefined;
+  let publicIndexChainHead: string | undefined;
+  let publicIndexCache: PublicIndexIncrementalCache | undefined;
+  const readPublicIndex = (): PublicIndex | undefined => {
+    const c = city();
+    if (c === undefined) return undefined;
+    if (!publicIndexCache || publicIndexCache.city !== c) {
+      publicIndexCache = createPublicIndexCache(c);
+    }
+    const currentHead = ctx.cities.chain(c).chain.at(-1)?.cid.toString();
+    if (!publicIndex || publicIndexChainHead !== currentHead) {
+      publicIndexChainHead = currentHead;
+      publicIndex = buildPublicIndex(storage, c, ctx.cities.state(c), ctx.cities.terms(c), {
+        resolveGardenSite,
+        cache: publicIndexCache,
+      });
+      for (const entry of publicIndex.publicArticles?.all ?? []) {
+        if (entry.article.soleAuthorDid && entry.article.gardenSlug) {
+          let map = lockedWorkSlugsByDid.get(entry.article.soleAuthorDid);
+          if (!map) {
+            map = new Map();
+            lockedWorkSlugsByDid.set(entry.article.soleAuthorDid, map);
+          }
+          if (!map.has(entry.article.workRef)) {
+            map.set(entry.article.workRef, entry.article.gardenSlug);
+          }
+        }
+      }
+    }
+    return publicIndex;
+  };
+
+  const parseCardLinks = (raw: unknown): readonly CardLink[] => {
+    if (!Array.isArray(raw)) return [];
+    const out: CardLink[] = [];
+    for (const entry of raw) {
+      if (!isMap(entry)) continue;
+      const label = typeof entry.label === "string" ? entry.label.trim() : "";
+      const url = typeof entry.url === "string" ? entry.url.trim() : "";
+      const kind = typeof entry.kind === "string" ? (entry.kind.trim() as CardLink["kind"]) : undefined;
+      const value = typeof entry.value === "string" ? entry.value.trim() : undefined;
+      if (!label && !url && !value) continue;
+      out.push({
+        label,
+        url,
+        ...(kind ? { kind } : {}),
+        ...(value ? { value } : {}),
+      });
+    }
+    return out;
+  };
+
+  const buildWorkMediaMaps = (
+    item: ArchiveMaterialItem,
+    allMaterials: readonly ArchiveMaterialItem[],
+  ): {
+    readonly photoCids: ReadonlyMap<string, string>;
+    readonly slideCids: ReadonlyMap<number, string>;
+    readonly coverCid?: string | undefined;
+  } => {
+    const photoCids = new Map<string, string>();
+    const put = (k: string | undefined, cid: string | undefined, overwrite = false) => {
+      if (!k || !cid) return;
+      if (!overwrite && photoCids.has(k)) return;
+      photoCids.set(k, cid);
+    };
+    const shaHex = (s: string) => toHex(sha256(utf8(s)));
+    for (const p of item.article?.photos ?? []) {
+      if (!p.cid) continue;
+      put(p.key, p.cid);
+      if (p.ref) {
+        put(p.ref, p.cid);
+        put(shaHex(p.ref), p.cid);
+      }
+      put(p.cid, p.cid);
+    }
+    for (const rawRef of item.from ?? item.article?.from ?? []) {
+      const linked = allMaterials.find(
+        (m) => m.kind === "image" && (m.ref === rawRef || (m.origin !== undefined && `${m.origin.by}~${m.origin.key}` === rawRef)),
+      );
+      const cid = linked ? (linked.posterCid ?? linked.fileCid ?? linked.cid) : undefined;
+      if (!cid || !linked) continue;
+      put(rawRef, cid, true);
+      put(shaHex(rawRef), cid, true);
+      put(linked.ref, cid, true);
+      put(shaHex(linked.ref), cid, true);
+      put(linked.manuscriptPhotoId, cid, true);
+      if (linked.origin) {
+        const oRef = `${linked.origin.by}~${linked.origin.key}`;
+        put(oRef, cid, true);
+        put(shaHex(oRef), cid, true);
+      }
+      put(cid, cid, true);
+    }
+    const slideCids = new Map<number, string>();
+    for (const fig of item.publication?.figures ?? item.article?.legacyPublication?.figures ?? []) {
+      if (fig.slide > 0 && fig.cid && !slideCids.has(fig.slide)) slideCids.set(fig.slide, fig.cid);
+    }
+    const coverCid = item.article?.cover?.cid ?? item.posterCid;
+    return { photoCids, slideCids, ...(coverCid ? { coverCid } : {}) };
+  };
+
+  const compileHandleSite = async (rawWho: string): Promise<CachedCompiledHandleSite | undefined> => {
+    const who = rawWho.trim().toLowerCase();
+    if (!NAME.test(who)) return undefined;
+    const did = holder(who);
+    if (!did) {
+      evictCompiledHandle(who);
+      return undefined;
+    }
+
+    const prev = compiledSites.get(who);
+    if (prev && !allHandlesDirty && !dirtyHandles.has(who)) {
+      return prev;
+    }
+
+    const unclaimedSeat = seatOfDid(did) !== undefined;
+    const canonicalDid = resolvePersonDid(did);
+    const siteEntry = siteRecordEntry(did, "site");
+    const cardEntry = siteRecordEntry(did, "card");
+    const index = siteEntry?.body;
+    const card = cardEntry?.body;
+
+    if (index?.off === true) {
+      evictCompiledHandle(who);
+      return undefined;
+    }
+
+    const hasPublishedSite = index !== undefined && (index.kind === "static" || index.kind === "garden" || typeof index.root === "string");
+    if (!hasPublishedSite && !card && !unclaimedSeat) {
+      evictCompiledHandle(who);
+      return undefined;
+    }
+
+    const ownerDids = equivalentDidsOf(did);
+    for (const d of ownerDids) {
+      let set = handlesByDid.get(d);
+      if (!set) {
+        set = new Set();
+        handlesByDid.set(d, set);
+      }
+      set.add(who);
+    }
+
+    const trackedBlobs = new Set<string>();
+    const largeStaticBlobs = new Map<string, LargeStaticBlobEntry>();
+    const staticFiles = new Map<string, GardenThemeStaticAsset>();
+    let homeTemplate: string | undefined;
+    let postTemplate: string | undefined;
+    let pageTemplate: string | undefined;
+    let tagTemplate: string | undefined;
+    let legacyStaticHtml: string | undefined;
+    const evergreenPages: GardenEvergreenPageInput[] = [];
+
+    if (index?.kind === "static" && isMap(index.files)) {
+      const filesObj = index.files;
+      const isFourFileTheme = isMap(filesObj["/home.html"]) && isMap(filesObj["/post.html"]);
+      for (const [rawPath, meta] of Object.entries(filesObj)) {
+        if (!isMap(meta)) continue;
+        const normPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+        if (/(?:^|\/)\.\.?(?:\/|$)|\\/.test(normPath)) continue;
+        const cid = cidOf(meta);
+        if (!cid) continue;
+        trackedBlobs.add(cid.toString());
+        const mime = typeof meta.mime === "string" && meta.mime.trim() !== "" ? meta.mime.trim() : "application/octet-stream";
+        const declaredSize = typeof meta.size === "number" && Number.isFinite(meta.size) ? meta.size : 0;
+
+        if (isFourFileTheme && /^\/(?:home|post|page|tag)\.html$/i.test(normPath)) {
+          const bytes = await readBlobBytes(cid, MAX_INLINE_STATIC_FILE_BYTES);
+          if (!bytes) continue;
+          const text = new TextDecoder().decode(bytes);
+          const lower = normPath.toLowerCase();
+          if (lower === "/home.html") homeTemplate = text;
+          else if (lower === "/post.html") postTemplate = text;
+          else if (lower === "/page.html") pageTemplate = text;
+          else if (lower === "/tag.html") tagTemplate = text;
+          continue;
+        }
+
+        if (isFourFileTheme && normPath === "/index.html") {
+          continue;
+        }
+
+        if (isFourFileTheme && /^\/pages\/[a-z0-9-]+\.html$/i.test(normPath)) {
+          const bytes = await readBlobBytes(cid, MAX_INLINE_STATIC_FILE_BYTES);
+          if (!bytes) continue;
+          const htmlText = new TextDecoder().decode(bytes);
+          const slug = normPath.slice("/pages/".length, -".html".length).toLowerCase();
+          const titleMatch = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(htmlText) ?? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(htmlText);
+          const cleanTitle =
+            (titleMatch?.[1] ?? slug)
+              .replace(/<[^>]+>/g, "")
+              .replace(/\s+/g, " ")
+              .trim() || slug;
+          evergreenPages.push({
+            key: `page:${slug}`,
+            title: cleanTitle,
+            html: htmlText,
+            explicitSlug: slug,
+            ...(siteEntry?.at ? { at: siteEntry.at, updatedAt: siteEntry.at } : {}),
+          });
+          continue;
+        }
+
+        if (!isFourFileTheme && normPath === "/index.html") {
+          const bytes = await readBlobBytes(cid, MAX_INLINE_STATIC_FILE_BYTES);
+          if (bytes) legacyStaticHtml = new TextDecoder().decode(bytes);
+          continue;
+        }
+
+        if (declaredSize > MAX_INLINE_STATIC_FILE_BYTES) {
+          largeStaticBlobs.set(normPath, { cid, mime });
+          continue;
+        }
+        const bytes = await readBlobBytes(cid, MAX_INLINE_STATIC_FILE_BYTES);
+        if (bytes) {
+          staticFiles.set(normPath, { bytes, mime });
+        } else {
+          largeStaticBlobs.set(normPath, { cid, mime });
+        }
+      }
+    }
+
+    if (index?.kind !== "static") {
+      evergreenPages.push(...gardenPageEntriesOf(canonicalDid, index));
+    }
+
+    const snap = isMap(index?.coverSnap) ? index.coverSnap : undefined;
+    const themeColors = isMap(index?.style) && isMap(index.style.colors) ? index.style.colors : undefined;
+    const bg = (typeof snap?.bg === "string" && snap.bg) || (typeof themeColors?.bg === "string" && themeColors.bg) || undefined;
+    const ink = (typeof snap?.ink === "string" && snap.ink) || (typeof themeColors?.ink === "string" && themeColors.ink) || undefined;
+    const accent =
+      (typeof snap?.accent === "string" && snap.accent) ||
+      (typeof themeColors?.accent === "string" && themeColors.accent) ||
+      (isMap(index?.style) && typeof index.style.accent === "string" ? index.style.accent : undefined) ||
+      undefined;
+
+    const cardName = typeof card?.name === "string" ? card.name.trim() : "";
+    const snapHead = typeof snap?.headline === "string" ? snap.headline.trim() : "";
+    const cardBio = typeof card?.bio === "string" ? card.bio.trim() : "";
+    const snapSub = typeof snap?.subline === "string" ? snap.subline.trim() : "";
+    const links = parseCardLinks(card?.links);
+
+    let avatarUrl: string | undefined;
+    if (isMap(card?.avatar) && isMap(card.avatar.file) && typeof card.avatar.file.hash === "string") {
+      const avHash = card.avatar.file.hash.trim();
+      if (avHash) {
+        trackedBlobs.add(avHash);
+        avatarUrl = `/.well-known/rasl/${avHash}`;
+      }
+    }
+
+    let coverImage: GardenImageMeta | undefined;
+    const coverCid = typeof snap?.coverCid === "string" && snap.coverCid.trim() ? snap.coverCid.trim() : undefined;
+    if (coverCid) {
+      coverImage = await resolveRaslImageMeta(coverCid, trackedBlobs);
+    }
+
+    const pubIdx = readPublicIndex();
+    const cityCtx = seoCityContext(pubIdx);
+    const siteOrigin = siteOf(ctx.cities.site()) ?? "";
+    const unlistedCity = ctx.cities.card()?.listed === false;
+    const ownerTaxonomies = !unclaimedSeat ? gardenWorkTaxonomiesOf(canonicalDid) : new Map<string, GardenWorkTaxonomy>();
+    const lockedMap = lockedWorkSlugsByDid.get(canonicalDid) ?? new Map<string, string>();
+
+    const events: GardenEventInput[] = [];
+    const eventByRef = new Map<string, GardenEventInput>();
+    if (pubIdx) {
+      for (const ev of pubIdx.visibleEvents) {
+        const involved =
+          ownerDids.has(ev.host) ||
+          Boolean(ev.hosts?.some((h) => ownerDids.has(h))) ||
+          Boolean(ev.body.agenda?.some((part) => part.by !== undefined && ownerDids.has(part.by)));
+        if (!involved) continue;
+        const slug = eventSlug(ev, pubIdx.eventCodes);
+        const end = eventEndOf(ev);
+        const evInput: GardenEventInput = {
+          ref: ev.ref,
+          slug,
+          path: `/events/${slug}`,
+          title: ev.body.title,
+          ...(ev.body.about ? { about: ev.body.about } : {}),
+          start: ev.body.start,
+          end,
+          ...(ev.body.tz ? { tz: ev.body.tz } : {}),
+          ...(ev.body.place ? { place: ev.body.place } : {}),
+          ended: end < cityCtx.now,
+        };
+        events.push(evInput);
+        eventByRef.set(ev.ref, evInput);
+        addHandleIndex(handlesByEventRef, ev.ref, who);
+      }
+    }
+
+    const works: GardenWorkInput[] = [];
+    const workRefAliases = new Map<string, string>();
+    const channelWorkRefs = new Map<string, string[]>();
+
+    if (pubIdx) {
+      const resolveOpts = pubIdx.resolveDid ? { resolveDid: pubIdx.resolveDid } : undefined;
+      for (const block of pubIdx.blocks) {
+        const { item } = block;
+        if ((item.workKind !== "article" && item.workKind !== "recap") || !item.article?.articles.length) continue;
+        if (!workCreditsPerson(item, ownerDids, resolveOpts)) continue;
+
+        const workRef = item.origin?.blockRef ?? item.article.workKey ?? item.ref;
+        const tax =
+          ownerTaxonomies.get(workRef) ??
+          ownerTaxonomies.get(item.ref) ??
+          (item.origin ? ownerTaxonomies.get(`${item.origin.by}~${item.origin.key}`) : undefined);
+
+        workRefAliases.set(workRef, workRef);
+        workRefAliases.set(item.ref, workRef);
+        addHandleIndex(handlesByWorkKey, workRef, who);
+        addHandleIndex(handlesByWorkKey, item.ref, who);
+        if (item.eventRef) addHandleIndex(handlesByEventRef, item.eventRef, who);
+        if (item.origin) {
+          workRefAliases.set(`${item.origin.by}~${item.origin.key}`, workRef);
+          workRefAliases.set(item.origin.blockRef, workRef);
+          addHandleIndex(handlesByWorkKey, `${item.origin.by}~${item.origin.key}`, who);
+          addHandleIndex(handlesByWorkKey, item.origin.blockRef, who);
+        }
+
+        const noteChannel = (ch: string | undefined) => {
+          if (!ch) return;
+          const list = channelWorkRefs.get(ch);
+          if (list) {
+            if (!list.includes(workRef)) list.push(workRef);
+          } else {
+            channelWorkRefs.set(ch, [workRef]);
+          }
+        };
+        noteChannel(item.channelRef);
+        for (const tr of item.topicRefs ?? []) noteChannel(tr);
+
+        const rawEds = item.article.articles.filter((ed) => {
+          if (!ed.cid || !(ed.size > 0 && ed.size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
+          trackedBlobs.add(ed.cid);
+          try {
+            return pubIdx.hasBlob ? pubIdx.hasBlob(Cid.parse(ed.cid)) : true;
+          } catch {
+            return false;
+          }
+        });
+        if (rawEds.length === 0) continue;
+
+        const defRef =
+          rawEds.find((a) => a.cid === item.fileCid) ?? rawEds.find((a) => normalizeArticleLang(a.lang) === "en") ?? rawEds[0]!;
+        const enRef = rawEds.find((a) => normalizeArticleLang(a.lang) === "en");
+
+        const slugTitle = (enRef?.title && enRef.title.trim()) || (defRef.title && defRef.title.trim()) || item.title;
+        const archiveSlug = recordSlug(block.id, slugTitle, pubIdx.blockCodes);
+        const shortCode = pubIdx.blockCodes.get(block.id) ?? block.id.slice(0, 10);
+
+        let soleOwnerAuthor = false;
+        if (item.workKind === "article" && isPublicOriginalArticleCandidate(item)) {
+          const resolvedOrig = resolvePublicOriginalArticle(item, {
+            city: cityCtx.cityDid ? { did: cityCtx.cityDid, label: cityCtx.cityName } : pubIdx.cityScope,
+            resolveDid: pubIdx.resolveDid,
+            blockCodes: pubIdx.blockCodes,
+            maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+          });
+          if (resolvedOrig?.soleAuthorDid && resolvedOrig.selfPublished && ownerDids.has(resolvedOrig.soleAuthorDid)) {
+            soleOwnerAuthor = true;
+          }
+        }
+
+        const { photoCids, slideCids, coverCid: workCoverCid } = buildWorkMediaMaps(item, pubIdx.materials);
+        const workCover = await resolveRaslImageMeta(workCoverCid, trackedBlobs);
+
+        const originMeta = pubIdx.workOrigins?.get(block.id);
+        let earliestAt = originMeta?.initialAt && originMeta.initialAt > 0 ? originMeta.initialAt : Number.POSITIVE_INFINITY;
+        let latestAt = item.at;
+        const editions: GardenWorkEditionInput[] = [];
+        for (const ed of rawEds) {
+          const normLang = normalizeArticleLang(ed.lang);
+          const lang = normLang && BCP47_LANG.test(normLang) ? normLang : "en";
+          const edAt = ed.at && ed.at > 0 ? ed.at : item.at;
+          if (edAt > 0 && edAt < earliestAt) earliestAt = edAt;
+          if (edAt > latestAt) latestAt = edAt;
+          const activeCredits = workEditionCredits(item, ed);
+          const resolvedCredits = resolveWorkCredits({ ...activeCredits, city: cityCtx });
+          const actors: GardenCreditActor[] = resolvedCredits.map((c) => ({
+            roleKind: c.roleKind,
+            roleLabel: c.roleLabel,
+            name: c.displayName,
+            ...(c.did ? { did: c.did } : {}),
+            ...(c.handle ? { handle: c.handle } : {}),
+            ...(c.externalUrl ? { url: c.externalUrl } : {}),
+            entityType: c.entityType,
+          }));
+          editions.push({
+            lang,
+            isDefault: ed === defRef,
+            cid: ed.cid,
+            title: ed.title?.trim() || item.title,
+            ...(ed.about?.trim() ? { about: ed.about.trim() } : {}),
+            publishedAt: edAt,
+            updatedAt: edAt,
+            credits: actors,
+            ...(activeCredits.creditText ? { creditText: activeCredits.creditText } : {}),
+            ...((item.article.pages ?? item.deck?.pages) ? { pages: item.article.pages ?? item.deck?.pages } : {}),
+            photoCids,
+            slideCids,
+          });
+        }
+        const publishedAt = Number.isFinite(earliestAt) ? earliestAt : item.at;
+
+        const linkedEv =
+          item.eventRef !== undefined
+            ? (eventByRef.get(item.eventRef) ??
+              (() => {
+                const pubEv = pubIdx.visibleEvents.find((e) => e.ref === item.eventRef);
+                if (!pubEv) return undefined;
+                const evSlug = eventSlug(pubEv, pubIdx.eventCodes);
+                return {
+                  ref: pubEv.ref,
+                  slug: evSlug,
+                  path: `/events/${evSlug}`,
+                  title: pubEv.body.title,
+                  start: pubEv.body.start,
+                  end: eventEndOf(pubEv),
+                  ...(pubEv.body.tz ? { tz: pubEv.body.tz } : {}),
+                  ...(pubEv.body.place ? { place: pubEv.body.place } : {}),
+                };
+              })())
+            : undefined;
+
+        const lockedSlug = lockedMap.get(workRef) ?? originMeta?.initialGardenSlug;
+        const prevSlugs = [...(tax?.prevSlugs ?? []), ...(lockedSlug && tax?.slug && tax.slug !== lockedSlug ? [lockedSlug] : [])];
+
+        works.push({
+          workRef,
+          workKind: item.workKind,
+          shortCode,
+          archiveSlug,
+          legacyArticleSlug: archiveSlug,
+          publishedAt,
+          updatedAt: Math.max(latestAt, publishedAt),
+          tieBreaker: block.id,
+          soleOwnerAuthor,
+          ...(tax?.slug ? { explicitSlug: tax.slug } : {}),
+          ...(lockedSlug ? { lockedSlug } : {}),
+          ...(prevSlugs.length > 0 ? { prevSlugs } : {}),
+          ...(tax?.tags ? { ownerTags: tax.tags } : {}),
+          ...(tax?.hidden ? { hidden: true } : {}),
+          ...(workCover ? { cover: workCover } : {}),
+          ...(linkedEv
+            ? {
+                event: {
+                  title: linkedEv.title,
+                  path: linkedEv.path,
+                  start: linkedEv.start,
+                  end: linkedEv.end,
+                  ...(linkedEv.tz ? { tz: linkedEv.tz } : {}),
+                  ...(linkedEv.place ? { place: linkedEv.place } : {}),
+                },
+              }
+            : {}),
+          editions,
+        });
+      }
+    }
+
+    const rawCurations = !unclaimedSeat ? gardenCurationEntriesOf(canonicalDid) : [];
+    const sets: GardenSetInput[] = [];
+    for (const cur of rawCurations) {
+      const memberRefs: string[] = [];
+      const seenRefs = new Set<string>();
+      const addWorkRef = (candidate: string | undefined) => {
+        if (!candidate) return;
+        const mapped = workRefAliases.get(candidate) ?? (works.some((w) => w.workRef === candidate) ? candidate : undefined);
+        if (mapped && !seenRefs.has(mapped)) {
+          seenRefs.add(mapped);
+          memberRefs.push(mapped);
+        }
+      };
+
+      const externalItems: { readonly title: string; readonly url?: string; readonly meta?: string }[] = [];
+      for (const rawItem of cur.rawItems) {
+        const refVal = typeof rawItem.ref === "string" ? rawItem.ref.trim() : "";
+        const mapped = refVal ? (workRefAliases.get(refVal) ?? (works.some((w) => w.workRef === refVal) ? refVal : undefined)) : undefined;
+        if (mapped) {
+          addWorkRef(mapped);
+          continue;
+        }
+        const itemTitle = typeof rawItem.title === "string" ? rawItem.title.trim() : "";
+        if (!itemTitle) continue;
+        const itemUrl = typeof rawItem.url === "string" && rawItem.url.trim() ? rawItem.url.trim() : undefined;
+        const itemExcerpt = typeof rawItem.excerpt === "string" && rawItem.excerpt.trim() ? rawItem.excerpt.trim() : undefined;
+        externalItems.push({
+          title: itemTitle,
+          ...(itemUrl ? { url: itemUrl } : {}),
+          ...(itemExcerpt ? { meta: itemExcerpt } : {}),
+        });
+      }
+
+      if (cur.channelRef && pubIdx?.topicChannels.some((tc) => tc.rawId === cur.channelRef)) {
+        addHandleIndex(handlesByChannelRef, cur.channelRef, who);
+        const orderRefs = readChannelOrderRefs(cur.channelRef);
+        for (const ordRef of orderRefs) {
+          addWorkRef(ordRef);
+        }
+        for (const chWorkRef of channelWorkRefs.get(cur.channelRef) ?? []) {
+          addWorkRef(chWorkRef);
+        }
+      }
+
+      sets.push({
+        key: cur.key,
+        title: cur.title,
+        ...(cur.note ? { description: cur.note } : {}),
+        ...(cur.slug ? { explicitSlug: cur.slug } : {}),
+        ...(cur.prevSlugs ? { prevSlugs: cur.prevSlugs } : {}),
+        ...(memberRefs.length > 0 ? { workRefs: memberRefs } : {}),
+        ...(externalItems.length > 0 ? { externalItems } : {}),
+        ...(cur.order < Number.MAX_SAFE_INTEGER ? { order: cur.order } : {}),
+        at: cur.at,
+        updatedAt: cur.at,
+        enabled: cur.enabled,
+      });
+    }
+
+    const themeInput: GardenStaticThemeInput = {
+      ...(bg ? { bg } : {}),
+      ...(ink ? { ink } : {}),
+      ...(accent ? { accent } : {}),
+      ...(homeTemplate ? { homeTemplate } : {}),
+      ...(postTemplate ? { postTemplate } : {}),
+      ...(pageTemplate ? { pageTemplate } : {}),
+      ...(tagTemplate ? { tagTemplate } : {}),
+      ...(legacyStaticHtml ? { legacyStaticHtml } : {}),
+      ...(staticFiles.size > 0 ? { staticFiles } : {}),
+    };
+
+    const compileInput = {
+      handle: who,
+      did: canonicalDid,
+      siteOrigin,
+      ...(cityCtx.cityName ? { cityName: cityCtx.cityName } : {}),
+      unclaimedSeat,
+      noindex: unlistedCity,
+      profile: {
+        name: cardName || snapHead || (legacyStaticHtml ? "" : `@${who}`),
+        ...(cardBio || snapSub ? { bio: cardBio || snapSub } : {}),
+        ...(typeof snap?.kicker === "string" && snap.kicker.trim() ? { kicker: snap.kicker.trim() } : {}),
+        ...(avatarUrl ? { avatarSrc: avatarUrl } : {}),
+        ...(coverImage ? { cover: coverImage } : {}),
+        ...(links.length > 0 ? { links } : {}),
+      },
+      theme: themeInput,
+      ...(evergreenPages.length > 0 ? { pages: evergreenPages } : {}),
+      ...(sets.length > 0 ? { sets } : {}),
+      ...(works.length > 0 ? { works } : {}),
+      ...(events.length > 0 ? { events } : {}),
+    };
+
+    const inputHash = computeGardenSiteInputHash([compileInput]);
+    for (const blobCidStr of trackedBlobs) {
+      let set = handlesByBlobCid.get(blobCidStr);
+      if (!set) {
+        set = new Set();
+        handlesByBlobCid.set(blobCidStr, set);
+      }
+      set.add(who);
+    }
+
+    if (prev && prev.inputHash === inputHash && prev.unclaimedSeat === unclaimedSeat) {
+      dirtyHandles.delete(who);
+      return prev;
+    }
+
+    let handleWorkCache = workPageCachesByHandle.get(who);
+    if (!handleWorkCache) {
+      handleWorkCache = new Map();
+      workPageCachesByHandle.set(who, handleWorkCache);
+    }
+
+    const lruEditionCache = {
+      get: (k: string) => {
+        const hit = sharedEditionCache.get(k);
+        if (hit) {
+          sharedEditionCache.delete(k);
+          sharedEditionCache.set(k, hit);
+        }
+        return hit;
+      },
+      set: (k: string, v: CachedRenderedEdition) => boundedSet(sharedEditionCache, k, v, MAX_EDITION_CACHE_ITEMS),
+    };
+    const lruOgCache = {
+      get: (k: string) => {
+        const hit = sharedOgCardCache.get(k);
+        if (hit) {
+          sharedOgCardCache.delete(k);
+          sharedOgCardCache.set(k, hit);
+        }
+        return hit;
+      },
+      set: (k: string, v: Uint8Array) => boundedSet(sharedOgCardCache, k, v, MAX_OG_CARD_CACHE_ITEMS),
+    };
+
+    const compileT0 = performance.now();
+    const compiled = await compilePersonalStaticSite({
+      ...compileInput,
+      editionCache: lruEditionCache,
+      workPageCache: handleWorkCache,
+      ogCardCache: lruOgCache,
+      loadManuscript: (cidText, pages) => loadCachedManuscript(cidText, pages, readBlobBytes, manuscriptCache),
+    });
+    const lastCompileMs = performance.now() - compileT0;
+
+    const nextLocked = new Map<string, string>(lockedMap);
+    for (const [workRef, slug] of compiled.allocated.workSlugs) {
+      nextLocked.set(workRef, slug);
+    }
+    if (nextLocked.size > 0) {
+      lockedWorkSlugsByDid.set(canonicalDid, nextLocked);
+    }
+
+    let maxModAt = Math.max(siteEntry?.at ?? 0, cardEntry?.at ?? 0);
+    for (const w of works) if (w.updatedAt > maxModAt) maxModAt = w.updatedAt;
+    const lastmod = isoDateOf(maxModAt > 0 ? maxModAt : undefined);
+
+    const entry: CachedCompiledHandleSite = {
+      inputHash,
+      compiled,
+      unclaimedSeat,
+      largeStaticBlobs,
+      lastCompileMs,
+      ...(lastmod ? { lastmod } : {}),
+    };
+    compiledSites.set(who, entry);
+    dirtyHandles.delete(who);
+    return entry;
+  };
+
   const publicPreview = async (path: string, lang?: string): Promise<Preview | undefined> => {
     try {
       const idx = readPublicIndex();
@@ -817,10 +1720,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       return undefined;
     }
   };
-  ctx.on(
-    "head/preview",
-    async (path, options) => (path.startsWith("/@") ? await preview(path, options?.lang) : await publicPreview(path, options?.lang))?.page,
-  );
+
+  ctx.on("head/preview", async (path, options) => (path.startsWith("/@") ? undefined : (await publicPreview(path, options?.lang))?.page));
   ctx.on("head/sitemap", async () => {
     try {
       const idx = readPublicIndex();
@@ -829,55 +1730,26 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       return undefined;
     }
   });
-  const resolveActiveCreator = async (
-    rawHandle: string,
-    options?: { readonly includeCreditedWorks?: boolean; readonly city?: SeoCityContext },
-  ) => {
-    const who = rawHandle.toLowerCase();
-    if (!NAME.test(who)) return undefined;
-    const did = holder(who);
-    if (!did) return undefined;
-    const siteEntry = siteRecordEntry(did, "site");
-    const index = siteEntry?.body;
-    if (!siteEntry || !index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
-    const cardEntry = siteRecordEntry(did, "card");
-    const siteMeta = await resolveCreatorSiteMeta(who, did, siteEntry, cardEntry);
-    if (!siteMeta) return undefined;
-    const pubIdx = readPublicIndex();
-    const dids = equivalentDidsOf(did);
-    const creditedWorks =
-      options?.includeCreditedWorks && pubIdx ? await creditedWorksForDids(pubIdx, dids, readBlobBytes, manuscriptCache, options.city) : [];
-    const subpaths = index.kind === "static" && isMap(index.files) ? canonicalGardenSubpaths(index.files) : [];
-    return {
-      handle: who,
-      dids,
-      authorName: siteMeta.authorName,
-      bio: siteMeta.bio,
-      subpaths,
-      sameAs: siteMeta.sameAs,
-      creditedWorks,
-      ...(siteMeta.iconPath ? { iconPath: siteMeta.iconPath } : {}),
-      pubIdx,
-    };
-  };
+  ctx.on("head/sitemaps", async () => {
+    try {
+      return activeGardens().map((g) => ({
+        path: `/@${g.handle}/sitemap.xml`,
+        ...(g.lastmod ? { lastmod: g.lastmod } : {}),
+      }));
+    } catch {
+      return undefined;
+    }
+  });
   ctx.on("head/llms", async (options) => {
     try {
-      const idx = readPublicIndex();
-      const cityCtx = seoCityContext(idx);
       if (options?.handle !== undefined) {
-        const creator = await resolveActiveCreator(options.handle, { includeCreditedWorks: true, city: cityCtx });
-        if (!creator) return undefined;
-        return buildCreatorLlmsTxt({
-          handle: creator.handle,
-          authorName: creator.authorName,
-          bio: creator.bio,
-          subpaths: creator.subpaths,
-          sameAs: creator.sameAs,
-          creditedWorks: creator.creditedWorks,
-          city: cityCtx,
-        });
+        const entry = await compileHandleSite(options.handle);
+        const asset = entry?.compiled.files.get(options.full ? "/llms-full.txt" : "/llms.txt");
+        return asset ? new TextDecoder().decode(asset.bytes) : undefined;
       }
+      const idx = readPublicIndex();
       if (!idx) return undefined;
+      const cityCtx = seoCityContext(idx);
       return options?.full
         ? await buildCityLlmsFullTxt(idx, cityCtx, readBlobBytes, manuscriptCache)
         : await buildCityLlmsTxt(idx, cityCtx, readBlobBytes, manuscriptCache);
@@ -887,25 +1759,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   });
   ctx.on("head/feed", async (options) => {
     try {
+      if (options?.handle !== undefined) return undefined;
       const idx = readPublicIndex();
-      const cityCtx = seoCityContext(idx);
-      if (options?.handle !== undefined) {
-        const creator = await resolveActiveCreator(options.handle);
-        if (!creator?.pubIdx) return undefined;
-        return await buildCreatorFeedDocument({
-          handle: creator.handle,
-          dids: creator.dids,
-          authorName: creator.authorName,
-          bio: creator.bio,
-          ...(creator.iconPath ? { iconPath: creator.iconPath } : {}),
-          ...(options.scope ? { scope: options.scope } : {}),
-          index: creator.pubIdx,
-          city: cityCtx,
-          readBlob: readBlobBytes,
-          cache: manuscriptCache,
-        });
-      }
-      return idx ? await buildCityFeedDocument(idx, cityCtx, readBlobBytes, manuscriptCache) : undefined;
+      return idx ? await buildCityFeedDocument(idx, seoCityContext(idx), readBlobBytes, manuscriptCache) : undefined;
     } catch {
       return undefined;
     }
@@ -918,31 +1774,244 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       return undefined;
     }
   });
-  const site = async ([name = "", ...path]: string[]): Promise<Response> => {
-    const did = holder(name.toLowerCase());
-    const index = did === undefined ? undefined : siteRecord(did, "site");
-    if (index?.kind !== "static" || index.off === true || !isMap(index.files)) return problem(404, "no uploaded site here");
-    const files = index.files;
-    const want = `/${path.join("/")}`;
-    let at = sitePath(files, want);
-    let status = 200;
-    if (at === undefined && isMap(files["/404.html"])) {
-      at = "/404.html";
-      status = 404;
+
+  const servePersonalSite = async (req: Request, rawSiteRest: string): Promise<Response> => {
+    if (allHandlesDirty) {
+      for (const k of compiledSites.keys()) dirtyHandles.add(k);
+      allHandlesDirty = false;
     }
-    const file = at === undefined ? undefined : (files[at] as Record<string, unknown>);
-    const cid = cidOf(file);
-    const held = cid === undefined ? undefined : await ctx.records.openBlob(cid);
-    if (!file || !held) return problem(404, "no such file in this site");
-    const body = Readable.toWeb(held.file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>;
-    return new Response(body, {
+
+    if (rawSiteRest.length > 2048 || /%(?:2e|2f|5c)|\\|(?:^|\/)\.\.?(?:\/|$)/i.test(rawSiteRest)) {
+      return problem(404, "not found");
+    }
+
+    const rawSegments = rawSiteRest.split("/");
+    let decodedSegments: string[];
+    try {
+      decodedSegments = rawSegments.map((s) => decodeURIComponent(s));
+    } catch {
+      return problem(404, "not found");
+    }
+
+    let first = (decodedSegments[0] ?? "").trim();
+    const restParts = decodedSegments.slice(1).filter((p) => p !== "");
+    if (restParts.length > 24) return problem(404, "not found");
+
+    let want = restParts.length === 0 ? "/" : `/${restParts.join("/")}`;
+    if (restParts.length === 0 && first.toLowerCase().endsWith(".md")) {
+      first = first.slice(0, -3);
+      want = "/index.md";
+    }
+    const who = first.toLowerCase();
+    if (!NAME.test(who)) return problem(404, "no uploaded site here");
+
+    const entry = await compileHandleSite(who);
+    if (!entry) return problem(404, "no uploaded site here");
+
+    const reqUrl = new URL(req.url);
+    const rawArticleParam = reqUrl.searchParams.get("article") ?? reqUrl.searchParams.get("lang") ?? reqUrl.searchParams.get("garden-lang");
+    const normArticleLang =
+      rawArticleParam && BCP47_LANG.test(rawArticleParam) ? (normalizeArticleLang(rawArticleParam) ?? rawArticleParam) : undefined;
+    const rawScopeParam = reqUrl.searchParams.get("scope");
+    const rawTagParam = reqUrl.searchParams.get("tag")?.trim().toLowerCase();
+
+    const commonMetaHeaders = (extra: Record<string, string> = {}): Record<string, string> => {
+      const unlisted = ctx.cities.card()?.listed === false;
+      return {
+        "x-content-type-options": "nosniff",
+        "x-garden-compile-ms": entry.lastCompileMs.toFixed(2),
+        link: `</@${who}/llms.txt>; rel="llms-txt", </@${who}/llms-full.txt>; rel="llms-full-txt"`,
+        "x-llms-txt": `/@${who}/llms.txt`,
+        ...(unlisted ? { "x-robots-tag": "noindex" } : {}),
+        ...extra,
+      };
+    };
+
+    const baseHeaders = (extra: Record<string, string> = {}): Record<string, string> =>
+      commonMetaHeaders({
+        "content-security-policy": entry.unclaimedSeat ? `${SANDBOX} allow-top-navigation` : SANDBOX,
+        ...extra,
+      });
+
+    const isMdPath = want.endsWith(".md") && want !== "/index.md";
+    const redirectLookupPath = want === "/" || want === "/index.html" ? `/@${who}` : `/@${who}${isMdPath ? want.slice(0, -3) : want}`;
+    const redirectTarget = entry.compiled.redirects.get(redirectLookupPath);
+    if (redirectTarget) {
+      const suffix = isMdPath ? ".md" : "";
+      const query = normArticleLang ? `?article=${encodeURIComponent(normArticleLang)}` : "";
+      return new Response(null, {
+        status: 301,
+        headers: commonMetaHeaders({
+          location: `${redirectTarget}${suffix}${query}`,
+          "cache-control": "no-cache",
+        }),
+      });
+    }
+
+    const negotiatedMd =
+      !want.endsWith(".md") &&
+      !want.endsWith(".xml") &&
+      !want.endsWith(".json") &&
+      !want.endsWith(".txt") &&
+      !want.startsWith("/_og/") &&
+      prefersMarkdown(req.headers.get("accept"));
+
+    if (want === "/feed.xml" || want === "/feed.json") {
+      if (rawScopeParam !== null && rawScopeParam !== "" && rawScopeParam !== "all" && rawScopeParam !== "articles") {
+        return problem(404, "not found");
+      }
+      let feedAsset: CompiledStaticAsset | undefined;
+      if (rawTagParam) {
+        feedAsset = entry.compiled.queryVariants.get(`${want}?tag=${rawTagParam}`);
+      } else if (rawScopeParam === "articles") {
+        feedAsset = entry.compiled.queryVariants.get(`${want}?scope=articles`);
+      } else {
+        feedAsset = entry.compiled.files.get(want);
+      }
+      if (!feedAsset) return problem(404, "not found");
+      const headers = baseHeaders({
+        "content-type": feedAsset.mime,
+        "cache-control": "no-cache",
+        etag: feedAsset.etag,
+      });
+      if (req.headers.get("if-none-match") === feedAsset.etag) return new Response(null, { status: 304, headers });
+      return new Response(req.method === "HEAD" ? null : feedAsset.bytes.slice(), {
+        status: 200,
+        headers: { ...headers, "content-length": String(feedAsset.bytes.byteLength) },
+      });
+    }
+
+    let lookupWant = want;
+    if (negotiatedMd) {
+      if (want === "/" || want === "/index.html") {
+        lookupWant = "/index.md";
+      } else {
+        const stripped = want.replace(/\/index\.html$/i, "").replace(/\.html$/i, "");
+        lookupWant = `${stripped}.md`;
+      }
+    }
+
+    let asset: CompiledStaticAsset | undefined;
+    let status = 200;
+
+    if (normArticleLang) {
+      const cleanBase =
+        lookupWant === "/" || lookupWant === "/index.html"
+          ? "/"
+          : lookupWant.endsWith(".md")
+            ? lookupWant
+            : lookupWant.replace(/\/index\.html$/i, "").replace(/\/+$/, "") || "/";
+      const wantLower = normArticleLang.toLowerCase();
+      const wantPrimary = wantLower.split("-")[0] ?? wantLower;
+      let prefixFallback: CompiledStaticAsset | undefined;
+      for (const [qk, qAsset] of entry.compiled.queryVariants) {
+        const qAt = qk.indexOf("?article=");
+        if (qAt < 0) continue;
+        const qPath = qk.slice(0, qAt);
+        if (qPath !== cleanBase) continue;
+        const qLang = qk.slice(qAt + "?article=".length).toLowerCase();
+        if (qLang === wantLower) {
+          asset = qAsset;
+          break;
+        }
+        if (!prefixFallback && (qLang.split("-")[0] ?? qLang) === wantPrimary) {
+          prefixFallback = qAsset;
+        }
+      }
+      if (!asset && prefixFallback) {
+        asset = prefixFallback;
+      }
+    }
+
+    if (!asset && lookupWant.startsWith("/_og/")) {
+      const ogSpec = entry.compiled.ogCards.get(lookupWant);
+      if (ogSpec) {
+        let pngBytes = sharedOgCardCache.get(ogSpec.hash16);
+        if (!pngBytes) {
+          pngBytes = await renderGardenOgPng(ogSpec);
+          boundedSet(sharedOgCardCache, ogSpec.hash16, pngBytes, MAX_OG_CARD_CACHE_ITEMS);
+        }
+        asset = {
+          path: lookupWant,
+          bytes: pngBytes,
+          mime: "image/png",
+          etag: `"${ogSpec.hash16}"`,
+          immutable: true,
+        };
+      }
+    }
+
+    if (!asset) {
+      const candidates =
+        lookupWant === "/"
+          ? ["/index.html"]
+          : lookupWant.endsWith("/")
+            ? [`${lookupWant}index.html`]
+            : [lookupWant, `${lookupWant}/index.html`, `${lookupWant}.html`];
+      for (const cPath of candidates) {
+        const hit = entry.compiled.files.get(cPath);
+        if (hit) {
+          asset = hit;
+          break;
+        }
+        const largeBlob = entry.largeStaticBlobs.get(cPath);
+        if (largeBlob) {
+          const held = await ctx.records.openBlob(largeBlob.cid);
+          if (!held) return problem(404, "no such file in this site");
+          const etag = `"${largeBlob.cid.toString().slice(-16)}"`;
+          const headers = baseHeaders({
+            "content-type": largeBlob.mime,
+            "cache-control": "no-cache",
+            etag,
+          });
+          if (req.headers.get("if-none-match") === etag) {
+            await held.file.close();
+            return new Response(null, { status: 304, headers });
+          }
+          if (req.method === "HEAD") {
+            await held.file.close();
+            return new Response(null, { status: 200, headers: { ...headers, "content-length": String(held.size) } });
+          }
+          const stream = Readable.toWeb(held.file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>;
+          return new Response(stream, {
+            status: 200,
+            headers: { ...headers, "content-length": String(held.size) },
+          });
+        }
+      }
+    }
+
+    const isAssetExtension = /\.(?:css|js|mjs|cjs|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|pdf|zip|xml|json|txt|md)$/i.test(lookupWant);
+    if (!asset && !isAssetExtension) {
+      const custom404 = entry.compiled.files.get("/404.html");
+      if (custom404) {
+        asset = custom404;
+        status = 404;
+      }
+    }
+
+    if (!asset) return problem(404, "no such file in this site");
+
+    const isMarkdown = asset.mime.startsWith("text/markdown");
+    const isHtml = asset.mime.startsWith("text/html");
+    const headers = baseHeaders({
+      "content-type": asset.mime,
+      "cache-control": asset.immutable ? "public, max-age=31536000, immutable" : "no-cache",
+      etag: asset.etag,
+      ...(isMarkdown || isHtml ? { vary: "Accept" } : {}),
+      ...(isMarkdown ? { "x-markdown-tokens": markdownTokensOf(new TextDecoder().decode(asset.bytes)) } : {}),
+      ...(status === 404 ? { "x-robots-tag": "noindex" } : {}),
+    });
+
+    if (status === 200 && req.headers.get("if-none-match") === asset.etag) {
+      return new Response(null, { status: 304, headers });
+    }
+
+    return new Response(req.method === "HEAD" ? null : asset.bytes.slice(), {
       status,
       headers: {
-        "content-type": typeof file.mime === "string" && file.mime !== "" ? file.mime : "application/octet-stream",
-        "content-length": String(held.size),
-        "content-security-policy": SANDBOX,
-        "x-content-type-options": "nosniff",
-        "cache-control": "no-cache",
+        ...headers,
+        "content-length": String(asset.bytes.byteLength),
       },
     });
   };
@@ -951,11 +2020,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     path: "pol-garden/",
     methods: ["GET", "HEAD"],
     async handle(req, rest) {
-      if (rest.startsWith("preview/") || rest.startsWith("icon/") || rest.startsWith("public-preview/")) {
-        const data = rest.startsWith("public-preview/")
-          ? await publicPreview(`/${rest.slice("public-preview/".length)}`)
-          : await preview(`/@${rest.slice(rest.indexOf("/") + 1)}`);
-        const image = rest.startsWith("icon/") ? data?.icon : data?.image;
+      if (rest.startsWith("public-preview/")) {
+        const data = await publicPreview(`/${rest.slice("public-preview/".length)}`);
+        const image = data?.image;
         if (!image || new URL(req.url).searchParams.get("v") !== image.version) return problem(404, "Picture not found");
         return new Response(req.method === "HEAD" ? null : image.bytes.slice(), {
           headers: {
@@ -967,20 +2034,38 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           },
         });
       }
+      const slashAt = rest.indexOf("/");
+      const rawWhat = slashAt === -1 ? rest : rest.slice(0, slashAt);
+      let what: string;
+      try {
+        what = decodeURIComponent(rawWhat);
+      } catch {
+        return problem(404, "nothing here");
+      }
+      if (what === "site") {
+        const siteRest = slashAt === -1 ? "" : rest.slice(slashAt + 1);
+        return servePersonalSite(req, siteRest);
+      }
       if (req.method !== "GET") return problem(405, "Method not allowed");
-      const [what, arg = ""] = rest.split("/").map(decodeURIComponent);
+      let arg = "";
+      if (slashAt !== -1) {
+        try {
+          arg = decodeURIComponent(rest.slice(slashAt + 1).split("/")[0] ?? "");
+        } catch {
+          return problem(404, "nothing here");
+        }
+      }
       if (what === "name") {
         const did = holder(arg.toLowerCase());
         if (!did) return problem(404, "no one holds this name");
         return new Response(did, { status: 200, headers: { "content-type": "text/plain", ...CORS } });
       }
-      if (what === "site") return site(rest.split("/").slice(1).map(decodeURIComponent));
       if (what === "of" && (isDid(arg) || oldIdOf(arg) !== undefined)) {
-        const name = nameOf(arg) ?? null;
-        const h = name === null ? undefined : handle(name);
+        const foundName = nameOf(arg) ?? null;
+        const h = foundName === null ? undefined : handle(foundName);
         const space: Space = {
           did: arg,
-          name,
+          name: foundName,
           ...(h === undefined ? {} : { handle: h }),
           used: used(arg),
           quota: quotaOf(arg),

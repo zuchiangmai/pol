@@ -1743,6 +1743,7 @@ export function archiveMaterialsUnit(
                 readonly rawRef: DeckArticleRef;
                 readonly baseCredits: CreatorCredits;
                 readonly cleared: boolean;
+                readonly updateAt?: number | undefined;
               }
             >();
             for (const art of chronoArticles) {
@@ -1777,7 +1778,7 @@ export function archiveMaterialsUnit(
                   size: art.body.size,
                 };
                 articleByLang.set(lang, rawRef);
-                acceptedRecordsByLang.set(lang, { art, rawRef, baseCredits: credits, cleared });
+                acceptedRecordsByLang.set(lang, { art, rawRef, baseCredits: credits, cleared, updateAt: update?.at });
               }
             }
 
@@ -1810,26 +1811,53 @@ export function archiveMaterialsUnit(
                 const rawRecapEvent = primaryArt.body.event ?? rawDeckEvent;
                 const recapCtx = resolveContext(recapWorkKey, primaryArt.by, rawRecapEvent, undefined, deckRef);
                 const performers = eventPerformersOf((rawRecapEvent ? mergedV02.here(rawRecapEvent) : undefined) ?? recapCtx.eventRef);
-                const enrichedArticles: DeckArticleRef[] = [...acceptedRecordsByLang.values()]
-                  .map(({ art, rawRef, baseCredits, cleared }) => {
-                    const enriched = resolveEditionCredits({
-                      baseCredits,
-                      cleared,
-                      workKind: recapKind,
-                      source,
-                      signerBy: art.by,
-                      sharerDid: resolvedSharerDid,
-                      parentDeckCredits: deckCredits,
-                      eventPerformers: performers,
-                    });
+                const initialEnriched = orderedEntries.map((entry) => {
+                  const { art, rawRef, baseCredits, cleared, updateAt } = entry;
+                  const enriched = resolveEditionCredits({
+                    baseCredits,
+                    cleared,
+                    workKind: recapKind,
+                    source,
+                    signerBy: art.by,
+                    sharerDid: resolvedSharerDid,
+                    parentDeckCredits: deckCredits,
+                    eventPerformers: performers,
+                  });
+                  return { rawRef, art, baseCredits, cleared, updateAt, enriched };
+                });
+                const siblingDidCreator = initialEnriched.find((e) => !e.cleared && e.enriched.creator?.some((c) => Boolean(c.did)))
+                  ?.enriched.creator;
+                const groupUpdate = primaryArt.archived
+                  ? undefined
+                  : corrections(
+                      recapWorkKey,
+                      (by) =>
+                        by === primaryArt.by ||
+                        by === deck.by ||
+                        isDeckEventHost(by) ||
+                        (coordinators.has(by) && managed(deck.by, deckRef, rawRecapEvent)),
+                    );
+                const normalizedGroupCredits = groupUpdate ? normalizeCreditObject(groupUpdate.credits) : undefined;
+                const groupCleared = groupUpdate !== undefined && !Object.keys(normalizedGroupCredits ?? {}).length;
+                const enrichedArticles: DeckArticleRef[] = initialEnriched
+                  .map(({ art, rawRef, baseCredits, cleared, updateAt, enriched }): DeckArticleRef => {
+                    const useGroup = groupUpdate !== undefined && (updateAt === undefined || groupUpdate.at >= updateAt);
+                    const finalCredits: CreatorCredits = useGroup
+                      ? groupCleared
+                        ? {}
+                        : (normalizedGroupCredits ?? {})
+                      : !cleared && !baseCredits.creator?.length && !enriched.creator?.length && siblingDidCreator
+                        ? { ...enriched, creator: siblingDidCreator }
+                        : enriched;
+                    const finalCleared = useGroup ? groupCleared : cleared;
                     return {
                       by: art.by,
                       key: art.key,
                       at: art.at,
                       ...(rawRef.title ? { title: rawRef.title } : {}),
                       ...(rawRef.about ? { about: rawRef.about } : {}),
-                      ...enriched,
-                      ...(cleared ? { creditsCleared: true as const } : {}),
+                      ...finalCredits,
+                      ...(finalCleared ? { creditsCleared: true as const } : {}),
                       lang: rawRef.lang,
                       cid: rawRef.cid,
                       size: rawRef.size,
@@ -1867,14 +1895,6 @@ export function archiveMaterialsUnit(
                   visibleEvent(sourceEv, cityView)
                     ? sourceEvRef
                     : undefined;
-                const groupUpdate = primaryArt.archived
-                  ? undefined
-                  : corrections(
-                      recapWorkKey,
-                      (by) => by === primaryArt.by || by === deck.by || (coordinators.has(by) && managed(deck.by, deckRef, rawRecapEvent)),
-                    );
-                const normalizedGroupCredits = groupUpdate ? normalizeCreditObject(groupUpdate.credits) : undefined;
-                const groupCleared = groupUpdate !== undefined && !Object.keys(normalizedGroupCredits ?? {}).length;
                 const topCredits = normalizedGroupCredits ?? archiveCreditsOf(primaryEnriched);
                 const latestAt = enrichedArticles.reduce((maxAt, a) => Math.max(maxAt, a.at ?? deck.at), 0) || deck.at;
 
@@ -2060,7 +2080,13 @@ export function archiveMaterialsUnit(
               !rawGroupEvent;
             const acceptedByLang = new Map<
               string,
-              { readonly art: Item<DeckArticle>; readonly lang: string; readonly baseCredits: CreatorCredits; readonly cleared: boolean }
+              {
+                readonly art: Item<DeckArticle>;
+                readonly lang: string;
+                readonly baseCredits: CreatorCredits;
+                readonly cleared: boolean;
+                readonly updateAt?: number | undefined;
+              }
             >();
             for (const art of chronoGroup) {
               if (publicOnly && art.pending) continue;
@@ -2079,7 +2105,7 @@ export function archiveMaterialsUnit(
               const rawCredits = update?.credits ?? archiveCreditsOf(art.body);
               const cleared = update !== undefined && !Object.keys(rawCredits).length;
               const credits = normalizeCreditObject(rawCredits);
-              acceptedByLang.set(lang, { art, lang, baseCredits: credits, cleared });
+              acceptedByLang.set(lang, { art, lang, baseCredits: credits, cleared, updateAt: update?.at });
             }
             if (acceptedByLang.size === 0) return undefined;
 
@@ -2097,19 +2123,46 @@ export function archiveMaterialsUnit(
 
             const parentDeckCredits = linkedDeck ? normalizeCreditObject(archiveCreditsOf(linkedDeck.body)) : undefined;
             const performers = eventPerformersOf((rawGroupEvent ? mergedV02.here(rawGroupEvent) : undefined) ?? ctxInfo.eventRef);
-            const enrichedArticles: DeckArticleRef[] = [...acceptedByLang.values()]
-              .map(({ art, lang, baseCredits, cleared }) => {
-                const enriched = resolveEditionCredits({
-                  baseCredits,
-                  cleared,
-                  workKind: resolvedWorkKind,
-                  source,
-                  signerBy: art.by,
-                  archived: art.archived,
-                  sharerDid: resolvedSharerDid,
-                  parentDeckCredits,
-                  eventPerformers: performers,
-                });
+            const initialEnriched = orderedEntries.map((entry) => {
+              const { art, lang, baseCredits, cleared, updateAt } = entry;
+              const enriched = resolveEditionCredits({
+                baseCredits,
+                cleared,
+                workKind: resolvedWorkKind,
+                source,
+                signerBy: art.by,
+                archived: art.archived,
+                sharerDid: resolvedSharerDid,
+                parentDeckCredits,
+                eventPerformers: performers,
+              });
+              return { art, lang, baseCredits, cleared, updateAt, enriched };
+            });
+            const siblingDidCreator = initialEnriched.find((e) => !e.cleared && e.enriched.creator?.some((c) => Boolean(c.did)))?.enriched
+              .creator;
+            const groupUpdate = primaryArt.archived
+              ? undefined
+              : corrections(
+                  workKey,
+                  (by) =>
+                    by === trustedOwner ||
+                    by === primaryArt.by ||
+                    isGroupEventHost(by) ||
+                    (coordinators.has(by) && managed(trustedOwner, workKey, rawGroupEvent)),
+                );
+            const normalizedGroupCredits = groupUpdate ? normalizeCreditObject(groupUpdate.credits) : undefined;
+            const groupCleared = groupUpdate !== undefined && !Object.keys(normalizedGroupCredits ?? {}).length;
+            const enrichedArticles: DeckArticleRef[] = initialEnriched
+              .map(({ art, lang, baseCredits, cleared, updateAt, enriched }): DeckArticleRef => {
+                const useGroup = groupUpdate !== undefined && (updateAt === undefined || groupUpdate.at >= updateAt);
+                const finalCredits: CreatorCredits = useGroup
+                  ? groupCleared
+                    ? {}
+                    : (normalizedGroupCredits ?? {})
+                  : !cleared && !baseCredits.creator?.length && !enriched.creator?.length && siblingDidCreator
+                    ? { ...enriched, creator: siblingDidCreator }
+                    : enriched;
+                const finalCleared = useGroup ? groupCleared : cleared;
                 const edTitle = art.body.title?.trim();
                 const edAbout = art.body.about?.trim();
                 const edPublishedAt = art.body.publishedAt && art.body.publishedAt > 0 ? Math.min(art.at, art.body.publishedAt) : art.at;
@@ -2120,8 +2173,8 @@ export function archiveMaterialsUnit(
                   publishedAt: edPublishedAt,
                   ...(edTitle ? { title: edTitle } : {}),
                   ...(edAbout ? { about: edAbout } : {}),
-                  ...enriched,
-                  ...(cleared ? { creditsCleared: true as const } : {}),
+                  ...finalCredits,
+                  ...(finalCleared ? { creditsCleared: true as const } : {}),
                   lang,
                   cid: art.body.file,
                   size: art.body.size,
@@ -2172,15 +2225,6 @@ export function archiveMaterialsUnit(
                 ? sourceEvRef
                 : undefined;
 
-            const groupUpdate = primaryArt.archived
-              ? undefined
-              : corrections(
-                  workKey,
-                  (by) =>
-                    by === trustedOwner || by === primaryArt.by || (coordinators.has(by) && managed(trustedOwner, workKey, rawGroupEvent)),
-                );
-            const normalizedGroupCredits = groupUpdate ? normalizeCreditObject(groupUpdate.credits) : undefined;
-            const groupCleared = groupUpdate !== undefined && !Object.keys(normalizedGroupCredits ?? {}).length;
             const topCredits = normalizedGroupCredits ?? archiveCreditsOf(primaryEnriched);
             const auth =
               source === "archive"

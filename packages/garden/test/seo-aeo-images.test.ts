@@ -1,22 +1,16 @@
+import { compilePersonalStaticSite } from "@pol/app-kit/garden-compiler";
 import type { ArchiveMaterialItem, Happening, Manuscript } from "@pol/app-kit/kinds";
-import { inspectGardenSiteRoutes, recapBlockId } from "@pol/app-kit/kinds";
+import { cleanManuscript, inspectGardenSiteRoutes, recapBlockId } from "@pol/app-kit/kinds";
+import { pictureSize } from "@pol/contract/logo";
 import { recordCodeMap } from "@pol/contract/routes";
 import { Cid, RAW, sha256, toHex, utf8 } from "@pol/zu";
 import { describe, expect, test } from "vitest";
-import {
-  buildCityFeedDocument,
-  buildCityLlmsFullTxt,
-  buildCityLlmsTxt,
-  buildCreatorFeedDocument,
-  buildCreatorLlmsTxt,
-  buildPublicAgentPages,
-} from "../src/aeo.ts";
-import { gardenPreview } from "../src/preview.ts";
+import { buildCityFeedDocument, buildCityLlmsFullTxt, buildCityLlmsTxt, buildPublicAgentPages } from "../src/aeo.ts";
+import { renderGardenOgPng } from "../src/og-card.ts";
 import {
   type BlockEntry,
   buildPublicSitemapEntries,
   creditedWorksForDids,
-  gardenPublicationRoutePreview,
   type PublicIndex,
   publicRoutePreview,
 } from "../src/public-preview.ts";
@@ -243,16 +237,6 @@ describe("SEO & AEO direct RASL image rendering", () => {
     expect((await buildCityFeedDocument(indexCleared, city, readBlob))?.items[0]?.authors ?? []).toEqual([]);
     const subjects = new Set(["did:web:speaker.example", "did:zu:publisher"]);
     expect(await creditedWorksForDids(indexCleared, subjects, readBlob)).toEqual([]);
-    const creatorFeed = await buildCreatorFeedDocument({
-      handle: "drsid",
-      dids: subjects,
-      authorName: "Dr. Sid",
-      bio: "",
-      index: indexCleared,
-      city,
-      readBlob,
-    });
-    expect(creatorFeed?.items ?? []).toEqual([]);
     expect(await creditedWorksForDids(withWork(withdrawn), subjects, readBlob)).toHaveLength(1);
 
     const credits = resolveWorkCredits({
@@ -274,6 +258,7 @@ describe("SEO & AEO direct RASL image rendering", () => {
         roleKind: "speaker",
         roleLabel: "Speaker",
         displayName: "Dr. Sid",
+        did: "did:zu:speaker",
         handle: "drsid",
         entityType: "Person",
       },
@@ -584,7 +569,7 @@ describe("SEO & AEO direct RASL image rendering", () => {
     const conflictSite = inspectGardenSiteRoutes({
       did: conflictDid,
       handle: "conflict",
-      index: { kind: "static", files: { "/index.html": {}, "/articles.html": {} } },
+      index: { kind: "static", files: { "/index.html": {}, "/handcrafted-conflict-essay.html": {} } },
     });
     const speakerSite = inspectGardenSiteRoutes({
       did: recapSpeakerDid,
@@ -640,116 +625,58 @@ describe("SEO & AEO direct RASL image rendering", () => {
         return { did };
       },
       activeGardens: () => [
-        { handle: "lin", did: linDid, name: "Lin Studio", bio: "Notes from the hills.", subpaths: [] },
-        { handle: "conflict", did: conflictDid, name: "Conflict Author", bio: "Custom static pages.", subpaths: ["/articles"] },
-        { handle: "speaker", did: recapSpeakerDid, name: "Speaker Only", bio: "Talks only.", subpaths: [] },
+        { handle: "lin", did: linDid, name: "Lin Studio", bio: "Notes from the hills." },
+        { handle: "conflict", did: conflictDid, name: "Conflict Author", bio: "Custom static pages." },
+        { handle: "speaker", did: recapSpeakerDid, name: "Speaker Only", bio: "Talks only." },
       ],
       resolveGardenSite,
     };
 
     const walkCode = sha256Hex(walkWorkKey).slice(0, 10);
-    const walkSlug = `walking-home-${walkCode}`;
+    const walkArchiveSlug = `walking-home-${walkCode}`;
+    const walkFlatSlug = "walking-home";
     const coCode = sha256Hex(coWorkKey).slice(0, 10);
     const coSlug = `two-voices-${coCode}`;
     const conflictCode = sha256Hex(conflictWorkKey).slice(0, 10);
-    const conflictSlug = `handcrafted-conflict-essay-${conflictCode}`;
+    const conflictArchiveSlug = `handcrafted-conflict-essay-${conflictCode}`;
     const recap1Code = sha256Hex("work:newer-recap-1").slice(0, 10);
     const recap1Slug = `evening-salon-recap-${recap1Code}`;
 
-    const gardenArticleDefault = await gardenPublicationRoutePreview(index, readBlob, {
-      handle: "lin",
-      ownerDids: new Set([linDid]),
-      authorName: "Lin Studio",
-      slug: walkSlug,
-      lang: "en",
-      city,
-    });
-    expect(gardenArticleDefault?.page.canonicalPath).toBe(`/@lin/articles/${walkSlug}`);
-    expect(gardenArticleDefault?.page.author).toBe("Lin Studio");
-    expect(gardenArticleDefault?.page.article).toBe(true);
-    expect(gardenArticleDefault?.page.publishedTime).toBe(new Date(1_700_000_010_000).toISOString());
-    expect(gardenArticleDefault?.page.modifiedTime).toBe(new Date(1_700_000_030_000).toISOString());
-    expect(gardenArticleDefault?.page.alternates).toEqual([
-      { hreflang: "en", path: `/@lin/articles/${walkSlug}` },
-      { hreflang: "zh-Hans", path: `/@lin/articles/${walkSlug}?article=zh-Hans` },
-      { hreflang: "zh-Hant", path: `/@lin/articles/${walkSlug}?article=zh-Hant` },
-      { hreflang: "x-default", path: `/@lin/articles/${walkSlug}` },
-    ]);
-
-    const gardenArticleUnpublishedLang = await gardenPublicationRoutePreview(index, readBlob, {
-      handle: "lin",
-      ownerDids: new Set([linDid]),
-      authorName: "Lin Studio",
-      slug: walkSlug,
-      lang: "fr",
-      city,
-    });
-    expect(gardenArticleUnpublishedLang?.page.canonicalPath).toBe(`/@lin/articles/${walkSlug}`);
-    expect(gardenArticleUnpublishedLang?.page.alternates?.some((a) => a.hreflang === "fr")).toBe(false);
-
-    for (const legacyPath of [`/archive/b/${walkSlug}`, `/plaza/work/${walkSlug}`]) {
+    for (const legacyPath of [`/archive/b/${walkArchiveSlug}`, `/plaza/work/${walkArchiveSlug}`]) {
       const legacyDefault = await publicRoutePreview(legacyPath, index, readBlob, { city, lang: "en" });
-      expect(legacyDefault?.page.canonicalPath, legacyPath).toBe(`/@lin/articles/${walkSlug}`);
+      expect(legacyDefault?.page.canonicalPath, legacyPath).toBe(`/@lin/${walkFlatSlug}`);
       expect(legacyDefault?.page.alternates, legacyPath).toEqual([
-        { hreflang: "en", path: `/@lin/articles/${walkSlug}` },
-        { hreflang: "zh-Hans", path: `/@lin/articles/${walkSlug}?article=zh-Hans` },
-        { hreflang: "zh-Hant", path: `/@lin/articles/${walkSlug}?article=zh-Hant` },
-        { hreflang: "x-default", path: `/@lin/articles/${walkSlug}` },
+        { hreflang: "en", path: `/@lin/${walkFlatSlug}` },
+        { hreflang: "zh-Hans", path: `/@lin/${walkFlatSlug}?article=zh-Hans` },
+        { hreflang: "zh-Hant", path: `/@lin/${walkFlatSlug}?article=zh-Hant` },
+        { hreflang: "x-default", path: `/@lin/${walkFlatSlug}` },
       ]);
-      expect(legacyDefault?.page.markdownPath, legacyPath).toBe(`/@lin/articles/${walkSlug}.md`);
-      expect(legacyDefault?.page.markdown, legacyPath).toContain(`url: "https://city.example/@lin/articles/${walkSlug}"`);
+      expect(legacyDefault?.page.markdownPath, legacyPath).toBe(`/@lin/${walkFlatSlug}.md`);
+      expect(legacyDefault?.page.markdown, legacyPath).toContain(`url: "https://city.example/@lin/${walkFlatSlug}"`);
       const articleJsonLd = legacyDefault?.page.jsonLd?.find((n) => n["@type"] === "Article");
-      expect(articleJsonLd?.url, legacyPath).toBe(`https://city.example/@lin/articles/${walkSlug}`);
+      expect(articleJsonLd?.url, legacyPath).toBe(`https://city.example/@lin/${walkFlatSlug}`);
 
       const legacyHans = await publicRoutePreview(legacyPath, index, readBlob, { city, lang: "zh-Hans" });
-      expect(legacyHans?.page.canonicalPath, `${legacyPath} zh-Hans`).toBe(`/@lin/articles/${walkSlug}?article=zh-Hans`);
+      expect(legacyHans?.page.canonicalPath, `${legacyPath} zh-Hans`).toBe(`/@lin/${walkFlatSlug}?article=zh-Hans`);
       expect(legacyHans?.page.title, `${legacyPath} zh-Hans`).toBe("山中归途");
       const hansJsonLd = legacyHans?.page.jsonLd?.find((n) => n["@type"] === "Article");
-      expect(hansJsonLd?.url, `${legacyPath} zh-Hans`).toBe(`https://city.example/@lin/articles/${walkSlug}?article=zh-Hans`);
+      expect(hansJsonLd?.url, `${legacyPath} zh-Hans`).toBe(`https://city.example/@lin/${walkFlatSlug}?article=zh-Hans`);
 
       const legacyHant = await publicRoutePreview(legacyPath, index, readBlob, { city, lang: "zh-Hant" });
-      expect(legacyHant?.page.canonicalPath, `${legacyPath} zh-Hant`).toBe(`/@lin/articles/${walkSlug}?article=zh-Hant`);
+      expect(legacyHant?.page.canonicalPath, `${legacyPath} zh-Hant`).toBe(`/@lin/${walkFlatSlug}?article=zh-Hant`);
       expect(legacyHant?.page.title, `${legacyPath} zh-Hant`).toBe("山中歸途");
     }
 
     const coPreview = await publicRoutePreview(`/archive/b/${coSlug}`, index, readBlob, { city });
     expect(coPreview?.page.canonicalPath).toBe(`/archive/b/${coSlug}`);
-    const conflictPreview = await publicRoutePreview(`/archive/b/${conflictSlug}`, index, readBlob, { city });
-    expect(conflictPreview?.page.canonicalPath).toBe(`/archive/b/${conflictSlug}`);
+    const conflictPreview = await publicRoutePreview(`/archive/b/${conflictArchiveSlug}`, index, readBlob, { city });
+    expect(conflictPreview?.page.canonicalPath).toBe("/@conflict/handcrafted-conflict-essay-2");
     const recapPreview = await publicRoutePreview(`/archive/b/${recap1Slug}`, index, readBlob, { city });
     expect(recapPreview?.page.canonicalPath).toBe(`/archive/b/${recap1Slug}`);
 
-    const linCredited = await creditedWorksForDids(index, new Set([linDid]), readBlob, undefined, city);
-    const linHomePreview = await gardenPreview(
-      "lin",
-      "/",
-      { kind: "garden" },
-      { name: "Lin Studio", bio: "Notes from the hills." },
-      "https://city.example",
-      async () => undefined,
-      { creditedWorks: linCredited },
-    );
-    expect(linHomePreview?.page.bodyHtml).toContain(`href="/@lin/articles/${walkSlug}"`);
-    expect(linHomePreview?.page.bodyHtml).toContain(`href="/archive/b/${coSlug}"`);
-    expect(linHomePreview?.page.bodyHtml).toContain(`href="/archive/b/${recap1Slug}"`);
-    expect(linHomePreview?.page.markdown).toContain(`(https://city.example/@lin/articles/${walkSlug}.md)`);
-    expect(linHomePreview?.page.markdown).toContain(`(https://city.example/archive/b/${recap1Slug}.md)`);
-
-    const creatorLlms = buildCreatorLlmsTxt({
-      handle: "lin",
-      authorName: "Lin Studio",
-      bio: "Notes from the hills.",
-      subpaths: [],
-      sameAs: [],
-      creditedWorks: linCredited,
-      city,
-    });
-    expect(creatorLlms).toContain(`(https://city.example/@lin/articles/${walkSlug}.md)`);
-    expect(creatorLlms).toContain(`(https://city.example/archive/b/${recap1Slug}.md)`);
-
     const cityLlms = await buildCityLlmsTxt(index, city, readBlob);
-    expect(cityLlms).toContain(`(https://city.example/@lin/articles/${walkSlug}.md)`);
-    expect(cityLlms).not.toContain(`(https://city.example/archive/b/${walkSlug}.md)`);
+    expect(cityLlms).toContain(`(https://city.example/@lin/${walkFlatSlug}.md)`);
+    expect(cityLlms).not.toContain(`(https://city.example/archive/b/${walkArchiveSlug}.md)`);
     expect(cityLlms).toContain(`(https://city.example/archive/b/${recap1Slug}.md)`);
 
     const smallIndex: PublicIndex = {
@@ -758,71 +685,99 @@ describe("SEO & AEO direct RASL image rendering", () => {
       materials: allMaterials.slice(0, 4),
     };
     const cityLlmsFull = await buildCityLlmsFullTxt(smallIndex, city, readBlob);
-    expect(cityLlmsFull).toContain(`URL: https://city.example/@lin/articles/${walkSlug}.md`);
-    expect(cityLlmsFull).not.toContain(`URL: https://city.example/archive/b/${walkSlug}.md`);
+    expect(cityLlmsFull).toContain(`URL: https://city.example/@lin/${walkFlatSlug}.md`);
+    expect(cityLlmsFull).not.toContain(`URL: https://city.example/archive/b/${walkArchiveSlug}.md`);
     expect(cityLlmsFull).toContain(`URL: https://city.example/archive/b/${recap1Slug}.md`);
 
     const agentPages = await buildPublicAgentPages(index, city, readBlob);
     expect(
-      agentPages?.some(
-        (p) => p.path === `/@lin/articles/${walkSlug}` && p.markdownUrl === `https://city.example/@lin/articles/${walkSlug}.md`,
-      ),
+      agentPages?.some((p) => p.path === `/@lin/${walkFlatSlug}` && p.markdownUrl === `https://city.example/@lin/${walkFlatSlug}.md`),
     ).toBe(true);
-    expect(agentPages?.some((p) => p.path === `/archive/b/${walkSlug}`)).toBe(false);
+    expect(agentPages?.some((p) => p.path === `/archive/b/${walkArchiveSlug}`)).toBe(false);
     expect(agentPages?.some((p) => p.path === `/archive/b/${recap1Slug}`)).toBe(true);
 
     const sitemapEntries = await buildPublicSitemapEntries(index, city, readBlob);
     const sitemapPaths = sitemapEntries.map((e) => e.path);
-    expect(sitemapPaths).toContain(`/@lin/articles`);
-    expect(sitemapPaths).toContain(`/@lin/articles/${walkSlug}`);
-    expect(sitemapPaths).toContain(`/@lin/articles/${walkSlug}?article=zh-Hans`);
-    expect(sitemapPaths).toContain(`/@lin/articles/${walkSlug}?article=zh-Hant`);
-    expect(sitemapPaths).not.toContain(`/archive/b/${walkSlug}`);
-    expect(sitemapPaths).not.toContain(`/archive/b/${walkSlug}?article=zh-Hans`);
-    expect(sitemapPaths).not.toContain(`/@lin/articles/${walkSlug}?article=fr`);
+    expect(sitemapPaths).not.toContain(`/@lin`);
+    expect(sitemapPaths).not.toContain(`/@lin/${walkFlatSlug}`);
+    expect(sitemapPaths).not.toContain(`/archive/b/${walkArchiveSlug}`);
     expect(sitemapPaths).toContain(`/archive/b/${coSlug}`);
-    expect(sitemapPaths).toContain(`/archive/b/${conflictSlug}`);
-    expect(sitemapPaths).not.toContain(`/@conflict/articles/${conflictSlug}`);
-    expect(sitemapPaths).not.toContain(`/@speaker/articles`);
-    expect(sitemapPaths.filter((p) => p === "/@conflict/articles")).toHaveLength(1);
+    expect(sitemapPaths).toContain(`/archive/b/${recap1Slug}`);
 
-    const combinedFeed = await buildCreatorFeedDocument({
+    const compiledSite = await compilePersonalStaticSite({
       handle: "lin",
-      dids: new Set([linDid]),
-      authorName: "Lin Studio",
-      bio: "Notes from the hills.",
-      index,
-      city,
-      readBlob,
+      did: linDid,
+      siteOrigin: "https://city.example",
+      profile: { name: "Lin Studio", bio: "Notes from the hills." },
+      works: [
+        {
+          workRef: walkWorkKey,
+          workKind: "article",
+          shortCode: walkCode,
+          archiveSlug: walkArchiveSlug,
+          legacyArticleSlug: walkArchiveSlug,
+          publishedAt: 1_700_000_010_000,
+          updatedAt: 1_700_000_030_000,
+          soleOwnerAuthor: true,
+          editions: walkItem.article!.articles.map((ed, i) => ({
+            lang: ed.lang ?? "en",
+            isDefault: i === 0,
+            cid: ed.cid,
+            title: ed.title ?? walkItem.title,
+            about: ed.about,
+            publishedAt: ed.at ?? 1_700_000_010_000,
+            updatedAt: ed.at ?? 1_700_000_010_000,
+            credits: [{ roleKind: "author", roleLabel: "Author", name: "Lin Studio", handle: "lin", entityType: "Person" }],
+          })),
+        },
+        {
+          workRef: coWorkKey,
+          workKind: "article",
+          shortCode: coCode,
+          archiveSlug: coSlug,
+          legacyArticleSlug: coSlug,
+          publishedAt: 1_700_000_050_000,
+          updatedAt: 1_700_000_050_000,
+          soleOwnerAuthor: false,
+          editions: [
+            {
+              lang: "en",
+              isDefault: true,
+              cid: coCid,
+              title: "Two Voices",
+              about: "Co-authored dialogue.",
+              publishedAt: 1_700_000_050_000,
+              updatedAt: 1_700_000_050_000,
+              credits: [
+                { roleKind: "author", roleLabel: "Author", name: "Lin Studio", handle: "lin", entityType: "Person" },
+                { roleKind: "author", roleLabel: "Author", name: "Mei", handle: "mei", entityType: "Person" },
+              ],
+            },
+          ],
+        },
+      ],
+      loadManuscript: async (cidText) => {
+        const raw = blobsByCid.get(cidText);
+        return raw ? cleanManuscript(JSON.parse(new TextDecoder().decode(raw))) : undefined;
+      },
+      renderOgPng: renderGardenOgPng,
     });
-    expect(combinedFeed?.id).toBe("https://city.example/@lin");
-    expect(combinedFeed?.feedXmlUrl).toBe("https://city.example/@lin/feed.xml");
-    expect(combinedFeed?.feedJsonUrl).toBe("https://city.example/@lin/feed.json");
-    expect(combinedFeed?.items).toHaveLength(50);
-    expect(combinedFeed?.items.some((i) => i.tags?.includes("event"))).toBe(true);
-    expect(combinedFeed?.items.some((i) => i.tags?.includes("recap"))).toBe(true);
 
-    const articlesFeed = await buildCreatorFeedDocument({
-      handle: "lin",
-      dids: new Set([linDid]),
-      authorName: "Lin Studio",
-      bio: "Notes from the hills.",
-      scope: "articles",
-      index,
-      city,
-      readBlob,
-    });
-    expect(articlesFeed?.id).toContain("?scope=articles");
-    expect(articlesFeed?.feedXmlUrl).toBe("https://city.example/@lin/feed.xml?scope=articles");
-    expect(articlesFeed?.feedJsonUrl).toBe("https://city.example/@lin/feed.json?scope=articles");
-    expect(articlesFeed?.items.map((i) => i.title)).toEqual(["Two Voices", "Walking Home"]);
-    expect(articlesFeed?.items.some((i) => i.tags?.includes("event") || i.tags?.includes("recap"))).toBe(false);
+    const ogPngFiles = [...compiledSite.files.entries()].filter(([k]) => k.startsWith("/_og/") && k.endsWith(".png"));
+    expect(ogPngFiles.length).toBeGreaterThan(0);
+    for (const [, ogAsset] of ogPngFiles) {
+      expect(ogAsset.immutable).toBe(true);
+      expect(pictureSize("image/png", ogAsset.bytes)).toEqual({ w: 1200, h: 630 });
+    }
 
-    const walkFeedEntry = articlesFeed?.items.find((i) => i.title === "Walking Home");
-    expect(walkFeedEntry?.url).toBe(`https://city.example/@lin/articles/${walkSlug}`);
-    expect(walkFeedEntry?.contentHtml).toContain(`https://city.example/.well-known/rasl/${photoCid}`);
-    expect(walkFeedEntry?.contentHtml).toContain(`href="https://city.example/@lin/articles"`);
-    expect(walkFeedEntry?.contentHtml).toContain(`href="https://city.example/@lin/articles/${walkSlug}"`);
-    expect(walkFeedEntry?.id).not.toContain("did:");
+    const articlesFeedAsset = compiledSite.queryVariants.get("/feed.json?scope=articles");
+    expect(articlesFeedAsset).toBeDefined();
+    const articlesFeedJson = JSON.parse(new TextDecoder().decode(articlesFeedAsset!.bytes)) as {
+      items: Array<{ id: string; url: string; title: string; content_html?: string }>;
+    };
+    expect(articlesFeedJson.items.map((i) => i.title)).toEqual(["Two Voices", "Walking Home"]);
+    const walkFeedEntry = articlesFeedJson.items.find((i) => i.title === "Walking Home");
+    expect(walkFeedEntry?.url).toBe("https://city.example/@lin/walking-home");
+    expect(walkFeedEntry?.content_html).toContain(`https://city.example/.well-known/rasl/${photoCid}`);
   });
 });

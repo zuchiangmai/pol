@@ -31,6 +31,18 @@ test("short ~48-char reserved visa and general invite URLs encode 16-byte secret
     secret: SECRET_16,
     handle: "ray",
   });
+  expect(readInvitation(`/passport/claim/@ray#${TOKEN_22}`, CITY)).toEqual({
+    city: CITY,
+    cid: "",
+    secret: SECRET_16,
+    handle: "ray",
+  });
+  expect(readInvitation(`https://zuchiangmai.com/passport/claim/@ray#${TOKEN_22}`)).toEqual({
+    city: "zuchiangmai.com",
+    cid: "",
+    secret: SECRET_16,
+    handle: "ray",
+  });
 
   const generalUrl = shortInviteLink("https://zuchiangmai.com", `${CID}.${SECRET_16}`);
   expect(generalUrl).toBe(`https://zuchiangmai.com/join#${TOKEN_22}`);

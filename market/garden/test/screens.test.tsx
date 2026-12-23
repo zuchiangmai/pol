@@ -14,7 +14,7 @@ vi.hoisted(() => {
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { click, page, press, reader, unmount } = await import("./screens/draw.tsx");
+const { click, page, passportPreview, press, unmount } = await import("./screens/draw.tsx");
 
 const keptFile = (name: string): string => readFileSync(join(import.meta.dirname, "screens", `${name}.html`), "utf8");
 
@@ -90,16 +90,15 @@ const SCREENS: Readonly<Record<string, () => Promise<HTMLElement>>> = {
     }),
   "editor-slash": () => page("edit", {}, (box) => click(box, '[data-block="e1a"] .dr-plus')),
   upload: () => page("upload"),
-  "read-home": () => reader("ada", { owner: data.ME, site: SITE }),
-  "read-about": () => reader("ada/farm", { owner: data.ME, site: SITE }),
-  "read-nobody": () => reader("nobody", { owner: data.ME, site: SITE }),
-  "read-offline": () => reader("ada", new Error("offline")),
-  "read-opening": () => reader("ada", "never"),
-  "read-empty": () => reader("ada", { owner: data.ME, site: null }),
-  "read-off": () => reader("ada", { owner: data.ME, site: { id: "v", at: data.AT, by: data.ME, off: true, pending: false } }),
-  "read-upload": () =>
-    reader("ada/a/b", { owner: data.ME, site: null, upload: { src: "/.well-known/pol-garden/site/ada/", name: "阿达" } }),
 };
+
+test("PassportGardenPreview renders a sandboxed iframe targeting the canonical /@handle static site", async () => {
+  const box = await passportPreview("@Ada/extra");
+  const frame = box.querySelector<HTMLIFrameElement>("iframe.dr-plot-frame");
+  expect(frame).not.toBeNull();
+  expect(frame?.getAttribute("src")).toBe("/@ada");
+  expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+});
 
 for (const [name, draw] of Object.entries(SCREENS)) {
   test(`花园's screen ${name} is as kept`, async () => {

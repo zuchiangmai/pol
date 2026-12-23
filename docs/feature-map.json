@@ -37,12 +37,6 @@
       "slots": ["embassy.apps", "main"]
     },
     {
-      "package": "@pol/garden",
-      "source": "packages/garden/src/client/index.ts",
-      "routes": ["/@*"],
-      "slots": ["main"]
-    },
-    {
       "package": "@pol/ui-desk",
       "source": "packages/client/ui-desk/src/client/index.ts",
       "routes": ["/"],
