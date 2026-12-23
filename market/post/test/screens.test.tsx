@@ -235,6 +235,10 @@ async function draw(
           origin: "archive",
           ...(w.fromRef ? { fromRef: w.fromRef } : {}),
         })}
+        publishNow={async (d) => {
+          published.push(d.id);
+          return { sentCount: d.targets.length, errors: [], results: [] };
+        }}
         scheduleAt={async () => ({ sentCount: 1, errors: [] })}
         unscheduleDraft={async () => {}}
         takeDownNote={async () => {}}
@@ -273,6 +277,11 @@ async function draw(
         openExternal={(url) => openedTabs.push(url)}
         openNewTab={(url) => openedTabs.push(url)}
         tSocial={(s, v) => tSocial(s, v)}
+        refreshReplies={async () => {}}
+        sendReply={async () => {}}
+        markRepliesSeen={async (uids) => {
+          seen.push(...uids);
+        }}
         polishSegment={async () => "润色文本"}
         copyLink={async () => true}
         loadTapeQuotes={async () => [
@@ -1452,7 +1461,7 @@ test("Post starts on content and can open a saved edition from its day without c
   try {
     expect(box.querySelector(".ps-home")).not.toBeNull();
     expect(box.querySelector(".ps-topbar-right .ps-primary-cta")).toBeNull();
-    expect(box.querySelectorAll(".ps-home-nav button")).toHaveLength(3);
+    expect(box.querySelectorAll(".ps-home-nav button")).toHaveLength(4);
     expect(box.querySelectorAll(".ps-home-card")).toHaveLength(1);
     expect(box.querySelector(".ps-home-card")?.textContent).toContain("My saved version");
     await act(async () => box.querySelector<HTMLButtonElement>('[data-section="calendar"]')!.click());

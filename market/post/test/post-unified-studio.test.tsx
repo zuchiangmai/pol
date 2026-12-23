@@ -563,7 +563,17 @@ test("ContentHome removes top-bar Link Account/ZuPost, exposes bottom-left Chann
   }
 });
 
-async function mountPostPage(snapshot: PostSnapshot, opts: { readonly search?: string; readonly sub?: string } = {}) {
+async function mountPostPage(
+  snapshot: PostSnapshot,
+  opts: {
+    readonly search?: string;
+    readonly sub?: string;
+    readonly onPublish?: (draft: PostDraft) => void;
+    readonly onMarkSeen?: (uids: readonly string[]) => void;
+    readonly onSaveSlots?: (times: readonly string[]) => void;
+    readonly onUnschedule?: (id: string) => void;
+  } = {},
+) {
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -606,12 +616,20 @@ async function mountPostPage(snapshot: PostSnapshot, opts: { readonly search?: s
         duplicateDraft={async () => "draft-copy"}
         deleteDraft={async () => {}}
         togglePinDraft={async () => {}}
-        setSlotTimes={async () => {}}
+        setSlotTimes={async (times) => {
+          opts.onSaveSlots?.(times);
+        }}
         attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
         saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
         makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
+        publishNow={async (d) => {
+          opts.onPublish?.(d);
+          return { sentCount: d.targets.length, errors: [], results: [] };
+        }}
         scheduleAt={async () => ({ sentCount: 0, errors: [] })}
-        unscheduleDraft={async () => {}}
+        unscheduleDraft={async (id) => {
+          opts.onUnschedule?.(id);
+        }}
         takeDownNote={async () => {}}
         refreshConnections={async () => {}}
         startPlatformAuth={async () => ({ kind: "oauth" })}
@@ -621,6 +639,11 @@ async function mountPostPage(snapshot: PostSnapshot, opts: { readonly search?: s
         revokeAccountGrant={async () => {}}
         openExternal={() => {}}
         tSocial={tSocial}
+        refreshReplies={async () => {}}
+        sendReply={async () => {}}
+        markRepliesSeen={async (uids) => {
+          opts.onMarkSeen?.(uids);
+        }}
         polishSegment={async (text) => text}
         copyLink={async () => true}
         loadTapeQuotes={async () => []}
@@ -713,6 +736,7 @@ test("PostPage List Batch Dock materializes a source entry and dispatches ZUPOST
           attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
+          publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 0, errors: [] })}
           unscheduleDraft={async () => {}}
           takeDownNote={async () => {}}
@@ -724,6 +748,9 @@ test("PostPage List Batch Dock materializes a source entry and dispatches ZUPOST
           revokeAccountGrant={async () => {}}
           openExternal={() => {}}
           tSocial={domain("pol-services")}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
           polishSegment={async (text) => text}
           copyLink={async () => true}
           loadTapeQuotes={async () => []}
@@ -856,11 +883,20 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
 
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${BASE_DRAFT.id}"]`)!.click());
     expect(mounted.box.querySelector(".ps-writing-head")?.textContent).toContain(t("Schedule…"));
-    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Publish"));
+    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).toContain(t("Publish"));
+
+    const publishBtn = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-writing-head button")].find(
+      (b) => b.textContent === t("Publish"),
+    )!;
+    await act(async () => publishBtn.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("@zcm_api");
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] .ui-sheet-close')?.click());
 
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click());
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${RECAP_DRAFT.id}"]`)!.click());
     expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Schedule…"));
+    expect(mounted.box.querySelector(".ps-writing-head")?.textContent).not.toContain(t("Publish"));
   } finally {
     act(() => mounted.root.unmount());
     spy.mockRestore();
@@ -878,5 +914,88 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   } finally {
     act(() => noAccount.root.unmount());
+  }
+});
+
+test("Replies shelf shows unread badge and marks seen; Calendar shelf manages schedule queue; + New includes Audio without Podcast tab", async () => {
+  const seen: string[] = [];
+  const published: string[] = [];
+  const unscheduled: string[] = [];
+  const t = appWords("post");
+  const snap: PostSnapshot = {
+    ...EMPTY_SNAP,
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        accounts: [{ platform: "x", id: "x-1", handle: "zcm_api", name: "ZCM", owner: "me", broken: false }],
+      },
+    ],
+    drafts: [
+      {
+        ...BASE_DRAFT,
+        scheduledAt: NOW + 7_200_000,
+        targets: [{ platform: "x", owner: "me", account: "x-1" }],
+        outcomes: [{ platform: "x", owner: "me", account: "x-1", state: "partial", sent: 1, total: 2, error: "rate limit" }],
+      },
+    ],
+    replies: [
+      {
+        uid: "x:r1",
+        platform: "x",
+        owner: "me",
+        account: "x-1",
+        id: "r1",
+        postId: "p1",
+        authorName: "Bob",
+        authorHandle: "@bob",
+        text: "Nice workshop",
+        at: NOW,
+      },
+    ],
+  };
+
+  const mounted = await mountPostPage(snap, {
+    onPublish: (d) => published.push(d.id),
+    onMarkSeen: (uids) => seen.push(...uids),
+    onUnschedule: (id) => unscheduled.push(id),
+  });
+  try {
+    expect(mounted.box.querySelector(".ps-kind")?.textContent).not.toContain(t("Podcast"));
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-home-new")!.click());
+    expect(document.querySelector(".ps-home-menu")?.textContent).toContain(t("Audio"));
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-home-new")!.click());
+
+    const repliesNav = mounted.box.querySelector<HTMLButtonElement>('[data-section="replies"]')!;
+    expect(repliesNav.querySelector("small")?.textContent).toBe("1");
+    await act(async () => repliesNav.click());
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-shelf-reply-item")!.click());
+    expect(seen).toEqual(["x:r1"]);
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>('[data-section="calendar"]')!.click());
+    const panel = mounted.box.querySelector<HTMLElement>(".ps-shelf-panel")!;
+    expect(panel.textContent).toContain(t("Slot Times"));
+    expect(panel.textContent).toContain(t("Reschedule"));
+    expect(panel.textContent).toContain(t("Withdraw"));
+    expect(panel.textContent).toContain(t("Resume"));
+
+    const resumeBtn = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("Resume"))!;
+    await act(async () => resumeBtn.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("@zcm_api");
+    expect(published).toEqual([]);
+    const confirmBtn = document.querySelector<HTMLButtonElement>('[role="dialog"] .ps-primary-cta')!;
+    await act(async () => confirmBtn.click());
+    expect(published).toEqual([BASE_DRAFT.id]);
+
+    const withdrawBtn = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("Withdraw"))!;
+    await act(async () => withdrawBtn.click());
+    expect(unscheduled).toEqual([BASE_DRAFT.id]);
+  } finally {
+    act(() => mounted.root.unmount());
   }
 });

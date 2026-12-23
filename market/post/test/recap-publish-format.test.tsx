@@ -763,6 +763,7 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "bafy-crop", mime: "image/jpeg", origin: "local" })}
           makeWaveCard={async () => ({ cid: "bafy-wave", mime: "image/jpeg", origin: "archive" })}
+          publishNow={async () => ({ sentCount: 1, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 1, errors: [] })}
           unscheduleDraft={async () => {}}
           takeDownNote={async () => {}}
@@ -775,6 +776,9 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           openExternal={() => {}}
           openNewTab={() => {}}
           tSocial={(s, v) => tSocial(s, v)}
+          refreshReplies={async () => {}}
+          sendReply={async () => {}}
+          markRepliesSeen={async () => {}}
           polishSegment={async (txt) => txt}
           copyLink={async () => true}
           loadTapeQuotes={async () => []}

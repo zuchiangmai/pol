@@ -134,13 +134,25 @@ test("post interface plugin registers into main when model arrives and unregiste
   const app = root.use(guarded({ apply: (c: Context) => void c.provide("model.post", model) }, "post"));
   await app;
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
-  expect(replyCalls).toEqual([]);
+  expect(replyCalls).toEqual([{ force: false }]);
 
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
   expect(frame.box.querySelector(".v2bar")).toBeNull();
   expect(frame.box.querySelector(".ps-topbar")).toBeNull();
   expect(frame.box.querySelector(".ps-nav-btn")).toBeNull();
+  const repliesNav = frame.box.querySelector<HTMLButtonElement>('[data-section="replies"]')!;
+  repliesNav.click();
+  await vi.waitFor(() => expect(replyCalls.length).toBe(2));
+  expect(replyCalls[1]).toEqual({ force: false });
+  const refreshBtn = [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-shelf-reply-bar button")].find(
+    (b) => b.textContent === "Refresh",
+  )!;
+  refreshBtn.click();
+  await vi.waitFor(() => expect(replyCalls.length).toBe(3));
+  expect(replyCalls[2]).toEqual({ force: true });
+  frame.box.querySelector<HTMLButtonElement>('[data-section="content"]')!.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-home-card")).not.toBeNull());
   const switcher = frame.box.querySelector<HTMLButtonElement>(".ps-home-rail .city-switch");
   expect(switcher?.getAttribute("title")).toBe("Switch App");
   expect(switcher?.textContent).toContain("Post");
