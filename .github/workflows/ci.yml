@@ -6,8 +6,9 @@ on:
   push:
     branches: [main]
 
-# pull-requests and checks are read by the push run alone, to ask whether the commit's files already passed on its
-# pull request (scripts/ci-verified.ts).
+# pull-requests, checks, and actions are read to verify whether a main commit's
+# exact tree already passed CI on its pull request (scripts/ci-verified.ts) and
+# to propagate PR test timings and manifests onto main.
 permissions:
   contents: read
   pull-requests: read
@@ -21,14 +22,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# On a pull request, `Gates` and `Tests (1..8/8)` start together at second zero on 4-vCPU ARM64 runners, and `Verify`
-# is the one required status check that says whether all of them passed. Each test file's transitive input closure is
-# content-addressed (scripts/test-cache.ts): files whose exact input digest already passed skip re-execution, and
-# `Verify` records newly proven digests only after every gate and shard succeeds.
+# On a pull request, `Plan tests` and `Gates` start together at second zero on
+# 4-vCPU ARM64 runners. `Plan tests` hashes test inputs once, freezes a single
+# shard plan (`0..8` shards scaled by uncached work), and uploads it as
+# `pol-test-plan-<run_id>`. `Tests` runs only the planned shards without
+# re-hashing or restoring `.cache/test-pass`, and `Verify` merges proven digests
+# and timings only after every gate and shard passes.
 #
-# On a push to main, `Already verified` asks first (~8s) whether the commit's exact tree already passed `Verify` on its
-# pull request; if so, `Gates` and `Tests` are skipped and `Verify` records the digests on `main` and builds the
-# preview archive at once.
+# On a push to main, `Already verified` checks via sparse checkout + REST API
+# whether the commit's exact tree already passed CI `Verify` on its pull
+# request; if so, `Plan tests`, `Gates`, and `Tests` are skipped and `Verify`
+# promotes the PR's digests and timings onto main and builds the preview archive.
 jobs:
   already:
     name: Already verified
@@ -37,11 +41,17 @@ jobs:
     timeout-minutes: 5
     outputs:
       verified: ${{ steps.same.outputs.verified }}
+      verified_run_id: ${{ steps.same.outputs.verified_run_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          sparse-checkout: |
+            .node-version
+            package.json
+            scripts/ci-verified.ts
+          sparse-checkout-cone-mode: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -54,78 +64,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci-verified.ts "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
-  gates:
-    name: Gates
+  plan:
+    name: Plan tests
     needs: already
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.already.result == 'success' && needs.already.outputs.verified != 'true')) }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-
-      - name: Compute content-addressed test digests
-        if: github.event_name == 'pull_request'
-        env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/test-cache.ts --write-manifest "$RUNNER_TEMP/test-digests.json" --head "$PR_HEAD" --tree "$(git rev-parse HEAD^{tree})"
-
-      - name: Cache node_modules
-        id: deps
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            apps/*/node_modules
-            packages/*/node_modules
-            packages/client/*/node_modules
-            market/*/node_modules
-            vendor/*/node_modules
-          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
-
-      - name: Restore npm cache
-        if: steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.npm
-          key: pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Install dependencies
-        if: steps.deps.outputs.cache-hit != 'true'
-        run: npm ci --prefer-offline --no-audit --no-fund
-
-      - name: Run the gates that need no tests
-        run: npm run verify:static
-
-      - name: Upload test digests
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: pol-test-digests-${{ github.run_id }}
-          path: ${{ runner.temp }}/test-digests.json
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
-  tests:
-    name: Tests (${{ matrix.part }}/8)
-    needs: already
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.already.result == 'success' && needs.already.outputs.verified != 'true')) }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    timeout-minutes: 5
+    outputs:
+      has_tests: ${{ steps.plan.outputs.has_tests }}
+      shard_count: ${{ steps.plan.outputs.shard_count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -145,13 +93,49 @@ jobs:
           restore-keys: |
             pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Plan uncached tests for this shard
+      - name: Compute frozen test digests and shard plan
         id: plan
-        run: node scripts/test-shard.ts "${{ matrix.part }}/8" --cache-file .cache/test-pass/digests.json --timings-file .cache/test-pass/timings.json --plan-out "$RUNNER_TEMP/shard-plan.json" >> "$GITHUB_OUTPUT"
+        env:
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node scripts/test-shard.ts \
+            --plan-all "$RUNNER_TEMP/plan/shard-plan.json" \
+            --manifest-out "$RUNNER_TEMP/plan/test-digests.json" \
+            --head "$HEAD_SHA" \
+            --tree "$(git rev-parse HEAD^{tree})" \
+            --cache-file .cache/test-pass/digests.json \
+            --timings-file .cache/test-pass/timings.json \
+            --max-shards 8 \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Upload frozen test plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: pol-test-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  gates:
+    name: Gates
+    needs: already
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.already.result == 'success' && needs.already.outputs.verified != 'true')) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
 
       - name: Cache node_modules
         id: deps
-        if: steps.plan.outputs.empty != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -164,7 +148,7 @@ jobs:
           key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
 
       - name: Restore npm cache
-        if: steps.plan.outputs.empty != 'true' && steps.deps.outputs.cache-hit != 'true'
+        if: steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.npm
@@ -173,26 +157,92 @@ jobs:
             pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
-        if: steps.plan.outputs.empty != 'true' && steps.deps.outputs.cache-hit != 'true'
+        if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Run this part of the tests
-        if: steps.plan.outputs.empty != 'true'
-        run: node scripts/test-shard.ts --run-plan "$RUNNER_TEMP/shard-plan.json" --timings-out "$RUNNER_TEMP/shard-${{ matrix.part }}.json"
+      - name: Cache market build
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pol-market-build
+          key: pol-market-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}-${{ hashFiles('scripts/build-market.ts', 'packages/contract/src/source.ts', 'packages/zu/src/blind.ts', 'packages/app-kit/src/platform.ts', 'market/*/package.json', 'market/*/src/**') }}
+          restore-keys: |
+            pol-market-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}-
+
+      - name: Run the gates that need no tests
+        env:
+          POL_MARKET_BUILD_CACHE_DIR: ${{ runner.temp }}/pol-market-build
+        run: npm run verify:static
+
+      - name: Check web production build
+        run: npx vite build apps/web --outDir "$RUNNER_TEMP/web-check" --emptyOutDir
+
+  tests:
+    name: Tests (${{ matrix.part }}/${{ needs.plan.outputs.shard_count }})
+    needs: [already, plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_tests == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix || '{"part":[1]}') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Download frozen test plan
+        uses: actions/download-artifact@v4
+        with:
+          name: pol-test-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan
+
+      - name: Cache node_modules
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
+
+      - name: Restore npm cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Run this part of the frozen test plan
+        run: node scripts/test-shard.ts --run-plan "$RUNNER_TEMP/plan/shard-plan.json" --shard "${{ matrix.part }}" --timings-out "$RUNNER_TEMP/shard-${{ matrix.part }}.json"
 
       - name: Upload shard timings
-        if: steps.plan.outputs.empty != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: pol-test-timings-${{ github.run_id }}-${{ matrix.part }}
           path: ${{ runner.temp }}/shard-${{ matrix.part }}.json
           if-no-files-found: ignore
-          retention-days: 1
+          retention-days: 7
           overwrite: true
 
   verify:
     name: Verify
-    needs: [already, gates, tests]
+    needs: [already, plan, gates, tests]
     if: always()
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -201,19 +251,52 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           ALREADY: ${{ needs.already.result }}
+          PLAN: ${{ needs.plan.result }}
           GATES: ${{ needs.gates.result }}
           TESTS: ${{ needs.tests.result }}
           VERIFIED: ${{ needs.already.outputs.verified }}
+          HAS_TESTS: ${{ needs.plan.outputs.has_tests }}
         run: |
-          echo "event: $EVENT, already: $ALREADY, gates: $GATES, tests: $TESTS, verified on the pull request: ${VERIFIED:-false}"
+          echo "event: $EVENT, already: $ALREADY, plan: $PLAN, gates: $GATES, tests: $TESTS, verified on the pull request: ${VERIFIED:-false}, has_tests: ${HAS_TESTS:-false}"
           if [ "$EVENT" = push ]; then
             [ "$ALREADY" = success ] || exit 1
           fi
           if [ "$VERIFIED" = true ]; then
-            [ "$GATES" = skipped ] && [ "$TESTS" = skipped ]
+            [ "$PLAN" = skipped ] && [ "$GATES" = skipped ] && [ "$TESTS" = skipped ]
           else
-            [ "$GATES" = success ] && [ "$TESTS" = success ]
+            [ "$PLAN" = success ] && [ "$GATES" = success ] || exit 1
+            if [ "$HAS_TESTS" = true ]; then
+              [ "$TESTS" = success ]
+            else
+              [ "$HAS_TESTS" = false ] && [ "$TESTS" = skipped ]
+            fi
           fi
+
+      - name: Checkout cache scripts (PR)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            .node-version
+            package.json
+            scripts/test-cache.ts
+            scripts/test-inputs.ts
+            scripts/test-paths.ts
+            scripts/lockfile-digest.ts
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
 
       - name: Download shard timings
         if: (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.tests.result == 'success'
@@ -224,113 +307,36 @@ jobs:
           merge-multiple: true
         continue-on-error: true
 
-      - name: Restore verified test cache (PR)
-        if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v4
-        with:
-          path: .cache/test-pass
-          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
-          restore-keys: |
-            pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Download test digests (PR)
-        if: github.event_name == 'pull_request'
+      - name: Download verified PR shard timings (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.already.outputs.verified == 'true' && needs.already.outputs.verified_run_id != ''
         uses: actions/download-artifact@v4
         with:
-          name: pol-test-digests-${{ github.run_id }}
-          path: ${{ runner.temp }}/digests
+          run-id: ${{ needs.already.outputs.verified_run_id }}
+          github-token: ${{ github.token }}
+          pattern: pol-test-timings-${{ needs.already.outputs.verified_run_id }}-*
+          path: ${{ runner.temp }}/timings
+          merge-multiple: true
+        continue-on-error: true
 
-      - name: Merge verified test digests and timings (PR)
-        id: merge_pr
-        if: github.event_name == 'pull_request'
-        env:
-          MANIFEST: ${{ runner.temp }}/digests/test-digests.json
-          TIMINGS_DIR: ${{ runner.temp }}/timings
-        run: |
-          python3 - <<'PY'
-          import json, os, pathlib, re
-          manifest = json.loads(pathlib.Path(os.environ["MANIFEST"]).read_text("utf-8"))
-          schema = manifest["schema"]
-          hex_re = re.compile(r"^[0-9a-f]{64}$")
-          incoming = [d for d in manifest["files"].values() if isinstance(d, str) and hex_re.match(d)]
-          cache_path = pathlib.Path(".cache/test-pass/digests.json")
-          existing = []
-          if cache_path.is_file():
-              try:
-                  parsed = json.loads(cache_path.read_text("utf-8"))
-                  if parsed.get("version") == 1 and parsed.get("schema") == schema and isinstance(parsed.get("digests"), list):
-                      existing = [d for d in parsed["digests"] if isinstance(d, str) and hex_re.match(d)]
-              except Exception:
-                  existing = []
-          existing_set = set(existing)
-          added = 0
-          for d in incoming:
-              if d not in existing_set:
-                  existing_set.add(d)
-                  added += 1
-          incoming_set = set(incoming)
-          dedup_incoming = list(dict.fromkeys(incoming))
-          ordered = [d for d in existing if d not in incoming_set] + dedup_incoming
-          trimmed = ordered[-12000:]
-          cache_path.parent.mkdir(parents=True, exist_ok=True)
-          cache_path.write_text(json.dumps({"version": 1, "schema": schema, "digests": trimmed}) + "\n", "utf-8")
-
-          valid_files = set(manifest["files"].keys())
-          timings_path = pathlib.Path(".cache/test-pass/timings.json")
-          existing_timings = {}
-          if timings_path.is_file():
-              try:
-                  parsed_t = json.loads(timings_path.read_text("utf-8"))
-                  if parsed_t.get("version") == 1 and isinstance(parsed_t.get("timings"), dict):
-                      existing_timings = {k: round(v) for k, v in parsed_t["timings"].items() if isinstance(v, (int, float)) and v >= 0}
-              except Exception:
-                  existing_timings = {}
-          merged_timings = {k: v for k, v in existing_timings.items() if k in valid_files}
-          measured = 0
-          timings_dir = pathlib.Path(os.environ["TIMINGS_DIR"])
-          if timings_dir.is_dir():
-              for shard_file in sorted(timings_dir.glob("*.json")):
-                  try:
-                      shard_data = json.loads(shard_file.read_text("utf-8"))
-                      if shard_data.get("version") == 1 and isinstance(shard_data.get("timings"), dict):
-                          for k, v in shard_data["timings"].items():
-                              if k in valid_files and isinstance(v, (int, float)) and v >= 0:
-                                  prev = merged_timings.get(k)
-                                  merged_timings[k] = round(prev * 0.6 + v * 0.4) if prev is not None else round(v)
-                                  measured += 1
-                  except Exception:
-                      pass
-          sorted_timings = dict(sorted(merged_timings.items()))
-          timings_changed = sorted_timings != existing_timings
-          if sorted_timings and (timings_changed or not timings_path.is_file()):
-              timings_path.write_text(json.dumps({"version": 1, "timings": sorted_timings}) + "\n", "utf-8")
-
-          print(f"test-cache: merged {len(incoming)} digest(s) ({added} new), {measured} timing(s) ({len(sorted_timings)} total)")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"changed={'true' if (added > 0 or timings_changed) else 'false'}\n")
-          PY
-
-      - name: Save verified test cache (PR)
-        if: github.event_name == 'pull_request' && steps.merge_pr.outputs.changed == 'true'
-        uses: actions/cache/save@v4
+      - name: Download frozen test plan
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.result == 'success')
+        uses: actions/download-artifact@v4
         with:
-          path: .cache/test-pass
-          key: pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-r${{ github.run_id }}
+          name: pol-test-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan
 
-      - name: Checkout
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/checkout@v4
+      - name: Download verified PR test plan (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.already.outputs.verified == 'true' && needs.already.outputs.verified_run_id != ''
+        uses: actions/download-artifact@v4
         with:
-          fetch-depth: 1
+          run-id: ${{ needs.already.outputs.verified_run_id }}
+          github-token: ${{ github.token }}
+          name: pol-test-plan-${{ needs.already.outputs.verified_run_id }}
+          path: ${{ runner.temp }}/plan
+        continue-on-error: true
 
-      - name: Setup Node.js
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-
-      - name: Restore verified test cache (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Restore verified test cache
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/cache/restore@v4
         with:
           path: .cache/test-pass
@@ -338,13 +344,18 @@ jobs:
           restore-keys: |
             pol-test-pass-v1-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Record verified test digests and timings (main)
-        id: merge_main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: node scripts/test-cache.ts --record .cache/test-pass/digests.json --timings-file .cache/test-pass/timings.json --timings-dir "$RUNNER_TEMP/timings" >> "$GITHUB_OUTPUT"
+      - name: Merge verified test digests and timings
+        id: merge_cache
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: |
+          if [ -f "$RUNNER_TEMP/plan/test-digests.json" ]; then
+            node scripts/test-cache.ts --merge-manifest "$RUNNER_TEMP/plan/test-digests.json" .cache/test-pass/digests.json --timings-file .cache/test-pass/timings.json --timings-dir "$RUNNER_TEMP/timings" >> "$GITHUB_OUTPUT"
+          else
+            node scripts/test-cache.ts --record .cache/test-pass/digests.json --timings-file .cache/test-pass/timings.json --timings-dir "$RUNNER_TEMP/timings" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Save verified test cache (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.merge_main.outputs.changed == 'true'
+      - name: Save verified test cache
+        if: (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.merge_cache.outputs.changed == 'true'
         uses: actions/cache/save@v4
         with:
           path: .cache/test-pass

@@ -12,6 +12,7 @@ const RUNNER_FILES = [
   ".node-version",
   "package.json",
   "tsconfig.json",
+  "scripts/lockfile-digest.ts",
   "scripts/test-cache.ts",
   "scripts/test-inputs.ts",
   "scripts/test-paths.ts",

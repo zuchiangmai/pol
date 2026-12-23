@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildDigestManifest,
+  buildDigestManifestFromDigests,
   CACHE_SCHEMA,
   computeAllTestDigests,
   loadPassSet,
   loadTimingsFile,
+  mergeDigestManifestFile,
   mergePassCache,
   mergeTimings,
   mergeTimingsDir,
@@ -286,6 +288,24 @@ describe("scripts/test-cache", () => {
       const first = mergeTimingsDir(cacheTimings, shardDir, new Set(["packages/a/test/a.test.ts"]));
       expect(first).toEqual({ total: 1, measured: 1, changed: true });
       expect(loadTimingsFile(cacheTimings)).toEqual({ "packages/a/test/a.test.ts": 3200 });
+
+      const fromMap = buildDigestManifestFromDigests(new Map([["packages/a/test/a.test.ts", "c".repeat(64)]]), { head, tree });
+      const manifestPath = join(dir, "manifest.json");
+      const cacheDigests = join(dir, "cache-digests.json");
+      const cacheTimings2 = join(dir, "cache-timings.json");
+      writeFileSync(manifestPath, JSON.stringify(fromMap));
+
+      const mergedOnce = mergeDigestManifestFile(manifestPath, cacheDigests, { timingsFile: cacheTimings2, timingsDir: shardDir });
+      expect(mergedOnce).toEqual({ totalDigests: 1, addedDigests: 1, measuredTimings: 1, totalTimings: 1, changed: true });
+      expect([...loadPassSet(cacheDigests)]).toEqual(["c".repeat(64)]);
+      expect(loadTimingsFile(cacheTimings2)).toEqual({ "packages/a/test/a.test.ts": 3200 });
+
+      const mergedAgain = mergeDigestManifestFile(manifestPath, cacheDigests, { timingsFile: cacheTimings2, timingsDir: shardDir });
+      expect(mergedAgain.changed).toBe(false);
+
+      const badManifest = join(dir, "bad-manifest.json");
+      writeFileSync(badManifest, JSON.stringify({ version: 1, schema: "old-schema", files: {} }));
+      expect(() => mergeDigestManifestFile(badManifest, cacheDigests)).toThrow(/Incompatible digest manifest schema/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
