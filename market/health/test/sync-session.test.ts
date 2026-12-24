@@ -276,6 +276,19 @@ describe("LAN sync sessions between devices that keep no files", () => {
     expect(await syncPair(a, b, T0 + DAY + 10, r)).toEqual([UP, UP]);
   });
 
+  it("an import the other device lists but never sends is left alone for a day instead of asked for every time", async () => {
+    const [a, b] = [device(), device()];
+    const r = new Rng(9);
+    const { uid } = importRows(a.db, T0 - DAY, 5, T0);
+    const real = host(b);
+    const empty = async () =>
+      ({ merge: { refusedImports: 0, refusedCorrections: 0 }, restoredBlobs: 0 }) as Awaited<ReturnType<typeof real.takePack>>;
+    const sb = await Session.start({ ...real, takePack: empty }, b.name, null, SMALL);
+    await pump(await session(a), sb, T0 + 1, r);
+    expect(b.state.skip.map((k) => [k.what, k.until])).toContainEqual([`i ${uid}`, T0 + 1 + DAY]);
+    expect(await syncPair(a, b, T0 + DAY + 10, r)).toEqual([UP, UP]);
+  });
+
   it("the profile and the WHOOP stop reach the other device", async () => {
     const [a, b] = [device(), device()];
     b.kept = { whoop: { connectedAt: T0 - 10_000 } };

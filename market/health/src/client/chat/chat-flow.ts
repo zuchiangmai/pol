@@ -17,7 +17,7 @@ export type Block =
   | { type: "notice"; text: string; failed?: true }
   | { type: "error"; code: string; detail?: string }
   | { type: "usage"; prompt: number; completion: number; cost?: number; calls: number }
-  | { type: "verify"; status: "ok" | "failed"; receipts: string[] }
+  | { type: "verify"; status: "ok" | "failed"; receipts: string[]; gpuUnchecked?: true }
   | { type: "cites"; map: Record<string, Cite> }
   | { type: "end"; reason: "done" | "cancelled" | "failed" | "budget"; cut?: true }
   | { type: "report"; name: string; sha: string; scan: boolean; got: Extracted; kept?: { items: number; flagged: number } }
@@ -236,6 +236,7 @@ export async function runTurn(
 ): Promise<Block[]> {
   const blocks: Block[] = [];
   const receipts: string[] = [];
+  let gpuUnchecked = false;
   const box = createToolbox(d.db, d.now, undefined, undefined, d.heard);
   const failed = new Set<string>();
   const usage = { prompt: 0, completion: 0, cost: 0, calls: 0 };
@@ -266,7 +267,12 @@ export async function runTurn(
       });
     if (box.proposed.length && reason === "done")
       blocks.push({ type: "records", id: `${d.now()}-${box.proposed.length}`, items: [...box.proposed] });
-    blocks.push({ type: "verify", status: reason === "failed" ? "failed" : "ok", receipts });
+    blocks.push({
+      type: "verify",
+      status: reason === "failed" ? "failed" : "ok",
+      receipts,
+      ...(gpuUnchecked ? { gpuUnchecked: true as const } : {}),
+    });
     blocks.push({ type: "end", reason, ...(cut ? { cut: true as const } : {}) });
     show();
     return blocks;
@@ -299,6 +305,7 @@ export async function runTurn(
       );
       turn = r.turn;
       receipts.push(r.receipt.id);
+      if (r.receipt.gpuUnchecked) gpuUnchecked = true;
     } catch (e) {
       if (signal?.aborted || (e instanceof AiError && e.code === "cancelled")) return finish("cancelled");
       blocks.push({

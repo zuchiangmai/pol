@@ -455,7 +455,11 @@ function DoneSeal({ blocks }: { blocks: readonly Block[] }) {
   return (
     <p className="h-seal-done">
       <ShieldCheck aria-hidden="true" />
-      <span>{t("Verified, {n} encrypted calls", { n: verify.receipts.length })}</span>
+      <span>
+        {verify.gpuUnchecked
+          ? t("Verified except the GPU, {n} encrypted calls", { n: verify.receipts.length })
+          : t("Verified, {n} encrypted calls", { n: verify.receipts.length })}
+      </span>
       {did ? <small>{did}</small> : null}
     </p>
   );

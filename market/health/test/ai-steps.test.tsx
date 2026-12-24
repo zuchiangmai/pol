@@ -1,14 +1,19 @@
 // @vitest-environment happy-dom
 
 import { act, useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { createAiClient } from "../src/client/ai/ai-client.ts";
 import { AiSteps } from "../src/client/ai/ai-steps.tsx";
 import { addStep, type StepRow } from "../src/client/chat/chat-run.ts";
 import type { AiRequest, Step } from "../src/client/lib/ai/protocol.ts";
 
+const roots: Root[] = [];
+
 afterEach(() => {
+  act(() => {
+    for (const r of roots.splice(0)) r.unmount();
+  });
   document.body.innerHTML = "";
 });
 
@@ -23,8 +28,10 @@ function draw(folded = false) {
   let push: (s: Step) => void = () => {};
   const box = document.createElement("div");
   document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
   act(() =>
-    createRoot(box).render(
+    root.render(
       <Harness
         folded={folded}
         feed={(p) => {
@@ -67,7 +74,7 @@ it("fills four stages as their checks pass and keeps every check in a log under 
     "回执 Ed25519 · JCS · SHA-256",
   ]);
   feed([{ id: "receipt", status: "pass" }]);
-  expect(box.querySelector(".h-seal-t")?.textContent).toBe("已通过 4 项验证");
+  expect(box.querySelector(".h-seal-t")?.textContent).toBe("已通过 4 项验证，1 项未检查");
   expect(log()).toEqual(["info", "pass", "pass", "info", "skip", "info", "pass", "info", "pass"]);
 });
 

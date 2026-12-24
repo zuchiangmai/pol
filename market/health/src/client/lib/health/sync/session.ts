@@ -497,7 +497,8 @@ export class Session {
           );
         } else if (blobs.length && uids.length) this.jobs.unshift({ kind: "subset", uids, corrections, chat, blobs: [] });
       } else {
-        this.jobs = this.jobs.filter((j) => j.kind !== "part");
+        const { uid } = job;
+        this.jobs = this.jobs.filter((j) => j.kind !== "part" || j.uid !== uid);
       }
       this.report.oversize++;
       return;
@@ -838,7 +839,7 @@ export class Session {
     const clear: string[] = [];
     for (const uid of w.imports) {
       if (this.splitOpen.has(uid)) continue;
-      if (!stillImports.has(uid) || cur.imports.get(uid)?.status !== "done") {
+      if (!stillImports.has(uid)) {
         clear.push(uid);
         continue;
       }

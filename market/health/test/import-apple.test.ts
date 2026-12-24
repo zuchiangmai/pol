@@ -187,6 +187,22 @@ describe("复查第一轮（Apple 导入，2026-11-18）", () => {
     const c = at("2026-11-19 00:10:00 +0530");
     expect(new Date(c.start_ms + c.tz_min * 60_000).toISOString().slice(0, 16)).toBe("2026-11-19T00:00");
   });
+  it("spreads a long sample over the slots it covers, so steps after midnight count on the next day", () => {
+    const { out } = parse([
+      rec("HKQuantityTypeIdentifierStepCount", {
+        sourceName: "iPhone",
+        unit: "count",
+        startDate: "2026-11-18 23:50:00 +0800",
+        endDate: "2026-11-19 08:50:00 +0800",
+        value: "9000",
+      }),
+    ]);
+    const midnight = Date.parse("2026-11-19T00:00:00+08:00");
+    const sum = (rows: AppleRow[]) => rows.reduce((n, r) => n + (r.value as number), 0);
+    expect(sum(out)).toBe(9000);
+    expect(sum(out.filter((r) => r.start_ms < midnight))).toBe(167);
+    expect(out.every((r) => Number.isInteger(r.value))).toBe(true);
+  });
   it("rejects impossible dates and survives an out-of-range character entity", () => {
     const { out, stats } = parse([
       rec("HKQuantityTypeIdentifierHeartRate", {

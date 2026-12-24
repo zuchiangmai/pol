@@ -133,6 +133,12 @@ function linear(m: MetricUnitRef, unit: string): Linear | null {
   return null;
 }
 
+export const sameInEveryUnit = (m: MetricUnitRef): boolean =>
+  allowedUnits(m).every((u) => {
+    const l = linear(m, u);
+    return l?.[0] === 1 && l[1] === 0;
+  });
+
 export function allowedUnits(m: MetricUnitRef): string[] {
   const out = [m.unit];
   const add = (u: string) => {

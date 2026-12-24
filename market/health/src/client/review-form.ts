@@ -2,6 +2,7 @@ import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { ResultCandidates, ResultLine } from "./lib/health/db/ingest.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { checkRow, type ObsRow } from "./lib/health/db/write.ts";
+import { sameInEveryUnit } from "./lib/health/metrics/units.ts";
 import { pickUnit } from "./lib/health/ocr/unit.ts";
 import { lineCode, metricName, metricTerm } from "./names.ts";
 
@@ -22,7 +23,8 @@ export function initLines(c: ResultCandidates, known: ReadonlyMap<string, Metric
   });
 }
 
-export const unitOf = (m: MetricHit, printed: string | undefined): string | null => (isNumeric(m) ? pickUnit(m.units, printed) : null);
+export const unitOf = (m: MetricHit, printed: string | undefined): string | null =>
+  isNumeric(m) ? (!printed?.trim() && sameInEveryUnit(m) ? m.unit : pickUnit(m.units, printed)) : null;
 
 function rowOf(c: ResultCandidates, l: ResultLine, s: LineState, metric: MetricHit): ObsRow {
   return {

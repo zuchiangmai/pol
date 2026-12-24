@@ -8,7 +8,7 @@ import { erase } from "../src/client/lib/health/db/erase.ts";
 import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
 import { exportPlain, mergeFrom, upgradeForMerge } from "../src/client/lib/health/db/merge.ts";
 import { getSettings, setSetting } from "../src/client/lib/health/db/setting.ts";
-import { rebuildAllSleep } from "../src/client/lib/health/db/sleep-night.ts";
+import { rebuildAllSleep, sleepStale } from "../src/client/lib/health/db/sleep-night.ts";
 import { exportSubset } from "../src/client/lib/health/db/subset.ts";
 import { inventory, nextAt, parseInventory, wants, wire } from "../src/client/lib/health/db/sync.ts";
 import { begin, finish, type ObsRow, write } from "../src/client/lib/health/db/write.ts";
@@ -67,6 +67,17 @@ const sync = (from: NodeDb, to: NodeDb) => {
 };
 
 describe("sleep_night", () => {
+  it("isn't rebuilt on every open for someone who only has naps", () => {
+    const db = device();
+    const start = iso(dayOf(1), "13:00");
+    put(db, OURA, [{ metric: "x:sleep_nap", start_ms: start, end_ms: start + HOUR, tz_min: 0, value: null }]);
+    expect(table(db)).toEqual([]);
+    expect(sleepStale(db)).toBe(false);
+    put(db, APPLE, stagedNight(1));
+    db.exec("DELETE FROM sleep_night");
+    expect(sleepStale(db)).toBe(true);
+  });
+
   it("is filled when sleep is imported, one row per source per night", () => {
     const db = device();
     put(

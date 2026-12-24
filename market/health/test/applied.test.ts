@@ -413,3 +413,14 @@ it("deletes with key checks off, so no deletion reads every value on file once p
   }
   expect(main.all("PRAGMA foreign_key_check")).toEqual([]);
 });
+
+it("every write that lifts the key checks does so in both ways it can run", () => {
+  const src = readFileSync(join(import.meta.dirname, "../src/client/db/handlers.ts"), "utf8");
+  const lifted = [...src.matchAll(/^ {4}(?:async )?(\w+)(?:\(|: )[\s\S]*?^ {4}\},?$/gm)]
+    .filter((m) => m[0].includes("withoutKeyChecks("))
+    .map((m) => m[1]);
+  const listed = Object.entries(OPS)
+    .filter(([, spec]) => "fkOff" in spec)
+    .map(([op]) => op);
+  expect(lifted.sort()).toEqual(listed.sort());
+});

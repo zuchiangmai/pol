@@ -183,10 +183,17 @@ export function AiSteps({ steps: told, started, folded = false }: { steps: reado
   const [ended, setEnded] = useState<number | null>(null);
   useEffect(() => setEnded(running && !failed ? null : (e) => e ?? Date.now()), [running, failed]);
   const passed = steps.filter((s) => s.status === "pass").length;
+  const unchecked = steps.filter((s) => s.status === "skip").length;
   const secs = (Math.max(0, (ended ?? now) - started) / 1000).toFixed(1);
   const rows = (g: Group) => steps.filter((s) => groupOf(s.id) === g);
   const current = [...GROUPS].reverse().find((g) => rows(g).length) ?? "gateway";
-  const title = failed ? t("Verification failed, stopped") : running ? groupDoing(current) : t("{n} checks passed", { n: passed });
+  const title = failed
+    ? t("Verification failed, stopped")
+    : running
+      ? groupDoing(current)
+      : unchecked
+        ? t("{n} checks passed, {k} not checked", { n: passed, k: unchecked })
+        : t("{n} checks passed", { n: passed });
   const head = (
     <>
       <span className="h-seal-mark" data-s={failed ? "fail" : running ? "run" : "pass"}>

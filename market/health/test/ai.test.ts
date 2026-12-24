@@ -560,6 +560,12 @@ describe("consultation tools and the turn loop (§7)", () => {
     }
   });
 
+  it("says so in the answer when the node's GPU couldn't be checked", async () => {
+    const ai = { call: async () => ({ turn: turn({ content: "ok" }), receipt: { ...OK, gpuUnchecked: true as const } }) };
+    const blocks = await runTurn({ ai, db: toolDb(), now: () => NOW }, [], "?", () => {});
+    expect(blocks.find((b) => b.type === "verify")).toMatchObject({ status: "ok", gpuUnchecked: true });
+  });
+
   it("runs tools locally, then keeps the answer with only the cites it uses", async () => {
     const calls: CallRequest[] = [];
     const replies = [

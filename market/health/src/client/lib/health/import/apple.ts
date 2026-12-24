@@ -119,6 +119,7 @@ function appleTime(s: string | undefined): { ms: number; tz: number } | null {
 
 const ATTR = / (\w+)="([^"]*)"/g;
 const SLOT = 15 * 60_000;
+const MAX_SPREAD = 7 * 24 * 3_600_000;
 const BATCH = 5_000;
 const OWN_SOURCE = "PhysiMind";
 
@@ -203,11 +204,21 @@ export function createAppleParser(o: { onRows(rows: AppleRow[]): void }) {
       g = { source, metric: map.metric, unit, tz: start.tz, v: new Map(), tzs: new Map() };
       sums.set(gk, g);
     }
-    const prev = g.v.get(slot);
-    if (prev === undefined) {
-      g.v.set(slot, v);
-      if (start.tz !== g.tz) g.tzs.set(slot, start.tz);
-    } else g.v.set(slot, prev + v);
+    const long = end && end.ms - start.ms <= MAX_SPREAD ? end.ms - start.ms : 0;
+    const last = long ? Math.max(slot, Math.ceil((start.ms + long) / SLOT) - 1) : slot;
+    let before = 0;
+    for (let k = slot; k <= last; k++) {
+      const share = k === last ? v : (v * ((k + 1) * SLOT - start.ms)) / long;
+      const upTo = unit === "{#}" && k !== last ? Math.round(share) : share;
+      const part = upTo - before;
+      before = upTo;
+      if (part === 0 && k !== slot) continue;
+      const prev = g.v.get(k);
+      if (prev === undefined) {
+        g.v.set(k, part);
+        if (start.tz !== g.tz) g.tzs.set(k, start.tz);
+      } else g.v.set(k, prev + part);
+    }
   };
 
   return {
