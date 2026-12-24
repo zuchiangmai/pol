@@ -54,11 +54,9 @@ test("a subtitle is optional, separate from the full lead, and survives a target
   const lead = "The library opens at ten. Visitors can join at the front desk.";
   const subtitle = "Membership starts at the door";
   const raw = { ...story, lang: "en", subtitle, lead };
-  const events = [
-    { seq: 3, kind: "tool_call" as const, data: JSON.stringify({ tool: "deliver_draft", input: { kind: "post_article", body: raw } }) },
-  ];
+  const attempts = [{ seq: 3, callId: "c1", inputKind: "post_article", body: raw }];
   const url = "https://city.example.org/archive/e/readings";
-  const deliver = (body: unknown) => bindRecapEdition(source, body, [], segs, () => events, url);
+  const deliver = (body: unknown) => bindRecapEdition(source, body, [], segs, () => attempts, url);
   const first = deliver(raw);
   expect(first).toMatchObject({ subtitle, lead });
   expect(first.blocks).toHaveLength(raw.blocks.length + 1);
@@ -284,12 +282,8 @@ describe("scheduled event draft evidence", () => {
 
   test("a rejected long draft can repair only its bad timestamps without retyping the other sections", () => {
     const raw = article([intro, { ...middle, timeLabel: "1:02" }, { ...final, text: "Never said" }]);
-    const event = (seq: number, kind: "routine" | "tool_call", payload: object) => ({ seq, kind, data: JSON.stringify(payload), at: 1234 });
-    const events = [
-      event(2, "routine", { recap: source }),
-      event(7, "tool_call", { tool: "deliver_draft", input: { kind: "post_article", body: raw } }),
-    ];
-    const attempt = (body: unknown) => bindRecapEdition(source, body, [], segs, () => events);
+    const attempts = [{ seq: 7, callId: "c1", inputKind: "post_article", body: raw }];
+    const attempt = (body: unknown) => bindRecapEdition(source, body, [], segs, () => attempts);
     expect(() => attempt(raw)).toThrow(/block 2.+block 3.+revise.+7/is);
     const correction = {
       edition: "story",
@@ -304,7 +298,7 @@ describe("scheduled event draft evidence", () => {
     expect(() => attempt({ ...correction, edition: "manuscript" })).toThrow(/edition|version/);
     expect(() => attempt({ ...correction, corrections: [{ block: 1000, timeLabel: "0:39" }] })).toThrow(/block/);
     expect(() => attempt({ ...correction, revise: 3 })).toThrow(/version/);
-    events.push(event(8, "routine", { recap: { ...source, id: "cd".repeat(16) } }));
+    attempts.length = 0;
     expect(() => attempt(correction)).toThrow(/version/);
   });
 

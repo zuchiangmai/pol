@@ -272,19 +272,21 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
     const homeJobId = String(start1.job);
 
     await streamingReady;
-    const liveSnap = await provider.call("get", { job: homeJobId }, { asker: ALICE, to: CITY });
-    expect(valueProblem(retOf(description, "get"), liveSnap)).toBeUndefined();
-    expect(liveSnap.state).toBe("running");
-    expect(liveSnap.pollMs).toBe(150);
-    expect(liveSnap.draftText).toBe("Streaming initial workspace setup...");
+    let liveSnap = await provider.call("view", { job: homeJobId }, { asker: ALICE, to: CITY });
+    for (let i = 0; i < 40 && !liveSnap.live?.text; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      liveSnap = await provider.call("view", { job: homeJobId }, { asker: ALICE, to: CITY });
+    }
+    expect(valueProblem(retOf(description, "view"), liveSnap as unknown as ValueMap)).toBeUndefined();
+    expect(liveSnap.meta.state).toBe("running");
+    expect(liveSnap.live?.text).toBe("Streaming initial workspace setup...");
 
     releaseStream();
     await runner.drain();
 
-    const afterTurn1 = await provider.call("get", { job: homeJobId }, { asker: ALICE, to: CITY });
-    expect(afterTurn1.state).toBe("done");
-    expect(afterTurn1.pollMs).toBe(0);
-    expect(afterTurn1.draftText).toBeUndefined();
+    const afterTurn1 = await provider.call("view", { job: homeJobId }, { asker: ALICE, to: CITY });
+    expect(afterTurn1.meta.state).toBe("done");
+    expect(afterTurn1.live).toBeUndefined();
     expect(vmMock.removedVms.length).toBe(1);
 
     const start2 = await provider.call(
@@ -372,6 +374,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
     await runner.drain();
     expect(lastToolOutput).toContain("v1-from-turn-1 + v2");
   } finally {
+    releaseStream();
     runner.dispose();
     await sandbox.dispose?.();
     await store.close();
@@ -605,9 +608,10 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     expect(seenSystemPrompts[0]).toContain(".pol/MEMORY.md");
     expect(seenToolResults.join("\n")).toContain("Always write in inverted-pyramid paragraphs.");
     expect(seenToolResults.join("\n")).toContain("Tone: crisp Apple HIG English");
-    const syncToolEvents = store
-      .eventsAfter(String(started1.job), 0)
-      .filter((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true);
+    const job1View = await provider.call("view", { job: String(started1.job) }, { asker: ALICE, to: CITY });
+    const syncToolEvents = job1View.entries.filter(
+      (ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data ?? "{}"))?.memorySynced === true,
+    );
     expect(syncToolEvents).toHaveLength(0);
 
     const memListRes = await provider.call("memory-list", { bot: "writer" }, { asker: ALICE, to: CITY });
@@ -632,15 +636,13 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     );
     expect(started2.job).toBe(started1.job);
     await runner.drain();
-    const job2View = await provider.call("get", { job: String(started2.job) }, { asker: ALICE, to: CITY });
-    const deliverables = asArray(job2View.deliverables) ?? [];
-    expect(deliverables.map((d) => asObject(d)?.kind)).toEqual(["post_article", "report"]);
-    const receipts = (asArray(job2View.events) ?? [])
-      .filter((e) => asObject(e)?.kind === "deliverable")
-      .map((e) => JSON.parse(String(asObject(e)?.data)));
+    const job2View = await provider.call("view", { job: String(started2.job) }, { asker: ALICE, to: CITY });
+    const deliverables = job2View.deliverables ?? [];
+    expect(deliverables.map((d) => d.kind)).toEqual(["post_article", "report"]);
+    const receipts = job2View.entries.filter((e) => e.kind === "deliverable").map((e) => JSON.parse(String(e.data ?? "{}")));
     expect(receipts[0]).toMatchObject({ kind: "post_article", model: "drafting-model-2", botOwner: ALICE });
     expect(receipts[1]).not.toHaveProperty("model");
-    expect(job2View.model).toBe("mock-mem");
+    expect(job2View.meta.model).toBe("mock-mem");
 
     const freshPublic = await provider.call(
       "start",
@@ -652,8 +654,8 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     );
     expect(freshPublic.job).not.toBe(started1.job);
     await runner.drain();
-    const freshView = await provider.call("get", { job: String(freshPublic.job) }, { asker: ALICE, to: CITY });
-    expect(freshView.state).toBe("done");
+    const freshView = await provider.call("view", { job: String(freshPublic.job) }, { asker: ALICE, to: CITY });
+    expect(freshView.meta.state).toBe("done");
 
     const statusRes = await provider.call("bots-status", {}, { asker: ALICE, to: CITY });
     expect(valueProblem(retOf(description, "bots-status"), statusRes)).toBeUndefined();
@@ -1043,8 +1045,9 @@ test("event routines share an ordered batch cursor across manual and automatic r
     const all = batches.flat();
     expect(all.map((row) => Number(row?.at))).toEqual(all.map((row) => Number(row?.at)).sort((a, b) => a - b));
     expect(new Set(all.map((row) => row?.key))).toEqual(new Set(Array.from({ length: 46 }, (_, i) => `item-${i + 1}`)));
-    const events = h.store.eventsAfter(manual.job ?? "", 0).filter((event) => event.kind === "routine");
-    expect(events.map((event) => asObject(JSON.parse(event.data))?.matchedCount)).toEqual([20, 20, 6]);
+    const manualView = await h.provider.call("view", { job: manual.job ?? "" }, { asker: ALICE, to: CITY });
+    const events = manualView.entries.filter((event) => event.kind === "routine");
+    expect(events.map((event) => asObject(JSON.parse(event.data ?? "{}"))?.matchedCount)).toEqual([20, 20, 6]);
     expect(skipped).toMatchObject([{ triggered: false, status: "skipped_precheck" }]);
   } finally {
     h.close();
@@ -1263,9 +1266,9 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
     expect(allRoutines.find((r) => r?.id === dailyId)?.lastStatus).toBe("done");
     expect(allRoutines.find((r) => r?.id === dailyId)?.lastJob).toBe(curatorJobId);
 
-    const jobSnap = await provider.call("get", { job: curatorJobId }, { asker: ALICE, to: CITY });
-    expect(jobSnap.unread).toBe(3);
-    const routineEvents = (asArray(jobSnap.events) ?? []).filter((e) => asObject(e)?.kind === "routine");
+    const jobSnap = await provider.call("view", { job: curatorJobId }, { asker: ALICE, to: CITY });
+    expect(jobSnap.meta.unread).toBe(3);
+    const routineEvents = jobSnap.entries.filter((e) => e.kind === "routine");
     expect(routineEvents.length).toBe(3);
 
     const markedRead = await provider.call("bot-home", { bot: "curator-bot", markRead: true }, { asker: ALICE, to: CITY });
@@ -1392,9 +1395,9 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
       { asker: ALICE, to: CITY },
     );
     await runner.drain();
-    const lazyView = await provider.call("get", { job: String(lazyChat.job) }, { asker: ALICE, to: CITY });
-    expect(lazyView.state).toBe("done");
-    expect(lazyView.text).toBe("Recovered.");
+    const lazyView = await provider.call("view", { job: String(lazyChat.job) }, { asker: ALICE, to: CITY });
+    expect(lazyView.meta.state).toBe("done");
+    expect(lazyView.meta.text).toBe("Recovered.");
 
     brokenSandboxMode = "stage_throw";
     const failedSbx = await provider.call(
@@ -1407,25 +1410,25 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
       { asker: ALICE, to: CITY },
     );
     await runner.drain();
-    const failedView = await provider.call("get", { job: String(failedSbx.job) }, { asker: ALICE, to: CITY });
-    expect(failedView.state).toBe("failed");
-    expect(failedView.error).toBe("sandbox disk quota exceeded while staging /workspace");
+    const failedView = await provider.call("view", { job: String(failedSbx.job) }, { asker: ALICE, to: CITY });
+    expect(failedView.meta.state).toBe("failed");
+    expect(failedView.meta.error).toBe("sandbox disk quota exceeded while staging /workspace");
 
     brokenSandboxMode = "provider_429";
     const failed429 = await provider.call("start", { ask: "Trigger provider 429" }, { asker: ALICE, to: CITY });
     await runner.drain();
-    const view429 = await provider.call("get", { job: String(failed429.job) }, { asker: ALICE, to: CITY });
-    expect(view429.state).toBe("failed");
-    expect(view429.error).toMatch(/AI service is busy.*try again later/i);
-    expect(view429.error).not.toContain("DeepSeek");
+    const view429 = await provider.call("view", { job: String(failed429.job) }, { asker: ALICE, to: CITY });
+    expect(view429.meta.state).toBe("failed");
+    expect(view429.meta.error).toMatch(/AI service is busy.*try again later/i);
+    expect(view429.meta.error).not.toContain("DeepSeek");
 
     brokenSandboxMode = "ok";
     mode = "loop_forever";
     const stepStopped = await provider.call("start", { ask: "Hit step cap", maxSteps: 2 }, { asker: ALICE, to: CITY });
     await runner.drain();
-    const stepView = await provider.call("get", { job: String(stepStopped.job) }, { asker: ALICE, to: CITY });
-    expect(stepView.state).toBe("stopped");
-    expect(stepView.stopReason).toMatch(/step limit.*new message/i);
+    const stepView = await provider.call("view", { job: String(stepStopped.job) }, { asker: ALICE, to: CITY });
+    expect(stepView.meta.state).toBe("stopped");
+    expect(stepView.meta.stopReason).toMatch(/step limit.*new message/i);
 
     mode = "hang_for_user_stop";
     const userStopped = await provider.call("start", { ask: "User cancels me" }, { asker: ALICE, to: CITY });
@@ -1433,9 +1436,9 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     await provider.call("stop", { job: String(userStopped.job) }, { asker: ALICE, to: CITY });
     releaseHang();
     await runner.drain();
-    const userStopView = await provider.call("get", { job: String(userStopped.job) }, { asker: ALICE, to: CITY });
-    expect(userStopView.state).toBe("stopped");
-    expect(userStopView.stopReason).toBe("stopped by user");
+    const userStopView = await provider.call("view", { job: String(userStopped.job) }, { asker: ALICE, to: CITY });
+    expect(userStopView.meta.state).toBe("stopped");
+    expect(userStopView.meta.stopReason).toBe("stopped by user");
   } finally {
     releaseHang();
     runner.dispose();
@@ -1535,9 +1538,9 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
 
     expect(stagedPiPaths.size).toBe(0);
 
-    const pausedPi = await piHarness.provider.call("get", { job: String(startedPi.job) }, { asker: ALICE, to: CITY });
-    expect(pausedPi.state).toBe("waiting_approval");
-    expect(asObject(pausedPi.pending)?.tool).toBe("propose_draft");
+    const pausedPi = await piHarness.provider.call("view", { job: String(startedPi.job) }, { asker: ALICE, to: CITY });
+    expect(pausedPi.meta.state).toBe("waiting_approval");
+    expect(pausedPi.pending?.tool).toBe("propose_draft");
 
     await piHarness.provider.call(
       "approve",
@@ -1560,9 +1563,9 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     releasePiTurn2();
     await piHarness.runner.drain();
 
-    const donePi = await piHarness.provider.call("get", { job: String(startedPi.job) }, { asker: ALICE, to: CITY });
-    expect(donePi.state).toBe("done");
-    expect(donePi.text).toContain("Mid-run pi steering follow-up");
+    const donePi = await piHarness.provider.call("view", { job: String(startedPi.job) }, { asker: ALICE, to: CITY });
+    expect(donePi.meta.state).toBe("done");
+    expect(donePi.meta.text).toContain("Mid-run pi steering follow-up");
     expect(stagedPiPaths.size).toBe(0);
     expect(recordedPiPrompts.length).toBe(3);
     expect(recordedPiPrompts[0]).toBe("Original user prompt for pi");
@@ -1687,8 +1690,8 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
       { asker: ALICE, to: CITY },
     );
     await harness.runner.drain();
-    const snap = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
-    expect(snap.state).toBe("done");
+    const snap = await harness.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(snap.meta.state).toBe("done");
 
     const memoriesRes = await harness.provider.call("memory-list", { bot: "pol", owner: ALICE }, { asker: ALICE, to: CITY });
     const memories = asArray(memoriesRes.memories) ?? [];

@@ -33,7 +33,7 @@ export function createDelivery(
     pending?: string,
   ): { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly showReply?: boolean } {
     if (missingRecap(store, targetJob)) return { ok: false, reason: UNFINISHED_ARTICLE, showReply: true };
-    const publication = checkPublication(store.requestEvents(targetJob.id));
+    const publication = checkPublication(store.getTurnPublications(targetJob.id));
     if (!publication.ok) return publication;
     if (pending) return { ok: false, reason: "The website has not passed visual review and was not delivered.", showReply: true };
     if (candidateText.trim().length === 0) {
@@ -109,6 +109,11 @@ export function createDelivery(
       return change.kind === "change" && typeof change.value.pending === "string" ? change.value.pending : undefined;
     },
     pending: openReview,
+    onToolSucceeded(jobId: string, taskId: string | undefined, toolName: string) {
+      if (toolName === "event_materials" || toolName === "pol_event_materials") {
+        store.markEventMaterialsSucceeded(jobId, taskId);
+      }
+    },
     markStatus(meta: PolSessionMetaState, payload: { readonly state: "done" | "stopped" | "failed"; readonly verified?: boolean }) {
       if (payload.state === "done" && payload.verified === true && meta.recapProvenance) {
         meta.recapProvenance = { ...meta.recapProvenance, verified: true };
@@ -123,10 +128,9 @@ export function createDelivery(
       if (!harness) return;
       const rawTrigger = store.recapTrigger(jobId);
       const hasBgOrigin = store.hasBackgroundOrigin(jobId);
-      const routineEvents = store.eventsAfter(jobId, 0).filter((e) => e.kind === "routine");
-      const latestRoutine = routineEvents.at(-1);
-      const triggerJson = rawTrigger ?? latestRoutine?.data;
-      const triggerAt = latestRoutine?.at ?? now();
+      const lastRoutine = store.getLastRoutine(jobId);
+      const triggerJson = rawTrigger ?? lastRoutine.json;
+      const triggerAt = lastRoutine.at ?? now();
       if (!triggerJson && !hasBgOrigin && !bgTriggers?.length) return;
       await harness
         .commit(async (tx) => {

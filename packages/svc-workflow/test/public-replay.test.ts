@@ -128,15 +128,16 @@ test("Demos delegates a public recording, the sweep joins it, and Board verifies
   await h.engine.settled();
   const receipts = () => board.services.progress(owner, { job: String(job) });
   expect(receipts()).toMatchObject([{ language: "th", status: "queued", href: "" }]);
-  const transcript = await store.transcript(required(store.getJob(String(job))));
-  const results = transcript.events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
+  const view = await provider.call("view", { job: String(job) }, caller);
+  const results = view.entries.filter((e) => e.kind === "tool_result");
   expect(results).toContainEqual(
     expect.objectContaining({
       tool: expect.stringMatching(/^(pol_)?archive_translate$/),
       callId: expect.any(String),
-      result: expect.objectContaining({ receipt: expect.objectContaining({ id: required(receipts()[0]).id, job: String(job) }) }),
     }),
   );
+  const translateResult = results.find((e) => /^(pol_)?archive_translate$/.test(String(e.tool ?? "")));
+  expect(translateResult?.isError).not.toBe(true);
   expect(board.snapshot(owner).tasks.filter((t) => t.ruleId === "translation")).toHaveLength(1);
   expect(store.listBotSkillFiles(city, city, bot)).toHaveLength(0);
   await board.tick();

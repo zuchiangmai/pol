@@ -131,10 +131,8 @@ async function createIdempotencyRig(
   };
 }
 
-function countUserEventsWithText(events: unknown, text: string): number {
-  return (asArray(events) ?? [])
-    .map(asObject)
-    .filter((ev) => (ev?.kind === "user" || ev?.kind === "steer") && asObject(JSON.parse(String(ev?.data ?? "{}")))?.text === text).length;
+function countUserEventsWithText(entries: unknown, text: string): number {
+  return (asArray(entries) ?? []).map(asObject).filter((ev) => (ev?.kind === "user" || ev?.kind === "steer") && ev?.text === text).length;
 }
 
 describe("svc-agent mutation idempotency and conflict safety", () => {
@@ -218,8 +216,8 @@ describe("svc-agent mutation idempotency and conflict safety", () => {
       expect(retriedSay.job).toBe(job);
       await rig.runner.drain();
 
-      const snapAfterRetry = await rig.provider.call("get", { job, after: 0 }, ctx);
-      expect(countUserEventsWithText(snapAfterRetry.events, "Add microgrid reserve figures")).toBe(1);
+      const snapAfterRetry = await rig.provider.call("view", { job }, ctx);
+      expect(countUserEventsWithText(snapAfterRetry.entries, "Add microgrid reserve figures")).toBe(1);
       expect(rig.getModelCallCount() - callsAfterTurn1).toBe(1);
       expect(rig.budgetAttempts() - chargesAfterTurn1).toBe(1);
 
@@ -235,11 +233,11 @@ describe("svc-agent mutation idempotency and conflict safety", () => {
       expect(sayB.job).toBe(job);
       await rig.runner.drain();
 
-      const parked = await rig.provider.call("get", { job, after: 0 }, ctx);
-      expect(parked.state).toBe("waiting_approval");
-      expect(countUserEventsWithText(parked.events, "Package the report and ask before finalizing")).toBe(1);
-      expect(asArray(parked.deliverables)).toHaveLength(1);
-      const pendingCallId = String(asObject(parked.pending)?.callId ?? asObject(parked.question)?.callId);
+      const parked = await rig.provider.call("view", { job }, ctx);
+      expect(parked.meta.state).toBe("waiting_approval");
+      expect(countUserEventsWithText(parked.entries, "Package the report and ask before finalizing")).toBe(1);
+      expect(parked.deliverables).toHaveLength(1);
+      const pendingCallId = String(parked.pending?.callId ?? parked.question?.callId);
 
       const callsBeforeApprove = rig.getModelCallCount();
       const chargesBeforeApprove = rig.budgetAttempts();
@@ -262,9 +260,9 @@ describe("svc-agent mutation idempotency and conflict safety", () => {
       expect(retriedApprove.job).toBe(job);
       await rig.runner.drain();
 
-      const finalSnap = await rig.provider.call("get", { job, after: 0 }, ctx);
-      expect(finalSnap.state).toBe("done");
-      expect(asArray(finalSnap.deliverables)).toHaveLength(1);
+      const finalSnap = await rig.provider.call("view", { job }, ctx);
+      expect(finalSnap.meta.state).toBe("done");
+      expect(finalSnap.deliverables).toHaveLength(1);
       expect(rig.getModelCallCount() - callsBeforeApprove).toBe(1);
       expect(rig.budgetAttempts() - chargesBeforeApprove).toBe(1);
       expect(rig.getModelCallCount() - callsBeforeTurn3).toBe(2);
@@ -315,9 +313,9 @@ describe("svc-agent mutation idempotency and conflict safety", () => {
       const listed = await rig.provider.call("list", { owner: ALICE }, ctx);
       expect(asArray(listed.jobs)).toHaveLength(1);
 
-      const detail = await rig.provider.call("get", { job, after: 0 }, ctx);
-      expect(countUserEventsWithText(detail.events, "Create launch checklist")).toBe(1);
-      expect(countUserEventsWithText(detail.events, "Add power redundancy milestones")).toBe(1);
+      const detail = await rig.provider.call("view", { job }, ctx);
+      expect(countUserEventsWithText(detail.entries, "Create launch checklist")).toBe(1);
+      expect(countUserEventsWithText(detail.entries, "Add power redundancy milestones")).toBe(1);
       expect(rig.getModelCallCount()).toBe(2);
     } finally {
       await rig.cleanup();
@@ -394,8 +392,8 @@ describe("svc-agent mutation idempotency and conflict safety", () => {
       await rig.provider.call("say", { job, text: "Run health check again", requestId: "req-distinct-2" }, ctx);
       await rig.runner.drain();
 
-      const detail = await rig.provider.call("get", { job, after: 0 }, ctx);
-      expect(countUserEventsWithText(detail.events, "Run health check again")).toBe(2);
+      const detail = await rig.provider.call("view", { job }, ctx);
+      expect(countUserEventsWithText(detail.entries, "Run health check again")).toBe(2);
       expect(rig.getModelCallCount()).toBe(3);
       expect(rig.budgetAttempts()).toBe(3);
     } finally {
@@ -455,15 +453,15 @@ describe("svc-agent mutation idempotency and conflict safety", () => {
       await rig.provider.call("say", { job, text: "Draft schedule with requestId", requestId: "req-interop-say" }, ctx);
       await rig.runner.drain();
 
-      const paused = await rig.provider.call("get", { job, after: 0 }, ctx);
-      expect(paused.state).toBe("waiting_approval");
+      const paused = await rig.provider.call("view", { job }, ctx);
+      expect(paused.meta.state).toBe("waiting_approval");
 
       await rig.provider.call("approve", { job, callId: "c_legacy_draft", allow: true }, ctx);
       await rig.runner.drain();
 
-      const afterApprove = await rig.provider.call("get", { job, after: 0 }, ctx);
-      expect(afterApprove.state).toBe("done");
-      expect(afterApprove.text).toBe("Legacy approve ok.");
+      const afterApprove = await rig.provider.call("view", { job }, ctx);
+      expect(afterApprove.meta.state).toBe("done");
+      expect(afterApprove.meta.text).toBe("Legacy approve ok.");
 
       await rig.provider.call("say", { job, text: "Long running legacy follow-up" }, ctx);
       const stopped = await rig.provider.call("stop", { job }, ctx);
@@ -569,12 +567,12 @@ describe("svc-agent mutation idempotency and conflict safety", () => {
       const jobsCreated = (asArray(listed.jobs) ?? []).length;
       expect(jobsCreated).toBe(1);
 
-      const finalDetail = await rig.provider.call("get", { job, after: 0 }, ctx);
-      const turnsExecuted = Number(finalDetail.steps);
+      const finalDetail = await rig.provider.call("view", { job }, ctx);
+      const turnsExecuted = Number(finalDetail.meta.steps);
       const modelInvocations = rig.getModelCallCount();
-      const deliverables = asArray(finalDetail.deliverables) ?? [];
+      const deliverables = finalDetail.deliverables ?? [];
 
-      expect(finalDetail.state).toBe("done");
+      expect(finalDetail.meta.state).toBe("done");
       expect(turnsExecuted).toBe(2);
       expect(modelInvocations).toBe(2);
       expect(deliverables).toHaveLength(1);

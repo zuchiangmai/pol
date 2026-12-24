@@ -234,7 +234,6 @@ export async function probeAgentReceipt(
       readonly found: boolean;
       readonly job?: string;
       readonly state?: string;
-      readonly seq?: number;
       readonly entryId?: number;
       readonly restoredSeq?: number;
       readonly item?: ValueMap;
@@ -263,7 +262,6 @@ export async function probeAgentReceipt(
       found: true,
       ...(typeof res.job === "string" && res.job ? { job: res.job } : {}),
       ...(typeof res.state === "string" && res.state ? { state: res.state } : {}),
-      ...(typeof res.seq === "number" || typeof res.seq === "bigint" ? { seq: Number(res.seq) } : {}),
       ...(typeof res.entryId === "number" || typeof res.entryId === "bigint" ? { entryId: Number(res.entryId) } : {}),
       ...(typeof res.restoredSeq === "number" || typeof res.restoredSeq === "bigint" ? { restoredSeq: Number(res.restoredSeq) } : {}),
       ...(isValueMap(res.item) ? { item: res.item } : {}),

@@ -87,23 +87,23 @@ import { requirePersonalBotOwner } from "./roles.ts";
 import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import { createSandboxReads } from "./sandbox-mcp.ts";
-import type { AgentEventRow, AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
+import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus, TurnPublicationRecord } from "./store.ts";
 import type { PersonalAssistant } from "./turn-context.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(cityPublications.keys());
-export function checkPublication(events: readonly AgentEventRow[]): { ok: true } | { ok: false; reason: string } {
+export function checkPublication(records: readonly TurnPublicationRecord[]): { ok: true } | { ok: false; reason: string } {
   const declined = new Set<string>();
   let unconfirmed: string | undefined;
-  for (const event of events) {
-    if (event.kind !== "approval_res" && event.kind !== "tool_result") continue;
-    const data = asObject(JSON.parse(event.data));
-    if (typeof data?.tool !== "string" || !CITY_PUBLISH_TOOLS.has(data.tool)) continue;
-    if (event.kind === "approval_res") {
-      if (data.allow === false && typeof data.callId === "string") declined.add(data.callId);
-    } else if (data.published === true || asObject(data.result)?.published === true) {
+  for (const record of records) {
+    if (!CITY_PUBLISH_TOOLS.has(record.tool)) continue;
+    if (record.kind === "approval_res") {
+      if (record.allow === false) declined.add(record.callId);
+    } else if (record.published === true) {
       unconfirmed = undefined;
       break;
-    } else unconfirmed = typeof data.callId === "string" ? data.callId : "";
+    } else {
+      unconfirmed = record.callId;
+    }
   }
   if (unconfirmed !== undefined) {
     return {
@@ -754,21 +754,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       kept = { cid: cid.toString(), size: bytes.byteLength };
     }
     mintedBlobs.set(kept.cid, { mime, size: kept.size });
+    ctx.store?.recordMintedCid(ctx.jobId, kept.cid);
     return kept;
   };
 
   const isJobMintedCid = (ctx: ToolRunContext, cid: string): boolean => {
     if (mintedBlobs.has(cid)) return true;
+    if (ctx.store?.hasMintedCid(ctx.jobId, cid)) return true;
     const job = ctx.store?.getJob(ctx.jobId);
     if (job?.deliverables.some((d) => d.blobs?.some((b) => b.cid === cid))) return true;
-    for (const ev of ctx.store?.eventsAfter(ctx.jobId, 0) ?? []) {
-      if (ev.kind !== "tool_result") continue;
-      try {
-        const data = asObject(JSON.parse(ev.data));
-        const res = asObject(data?.result);
-        if (res?.cid === cid) return true;
-      } catch {}
-    }
     return false;
   };
 
@@ -965,8 +959,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const activeAttachments = ctx.attachments ?? attachments;
         activeAttachments.stageFiles(ctx.jobId, staged.files);
         if (!ctx.store?.recap(ctx.jobId)) {
-          const eventCount = ctx.store?.eventsAfter(ctx.jobId, 0).length ?? 0;
-          writeStagedRecap(activeAttachments, ctx.jobId, staged.source, eventCount);
+          const inputSeq = ctx.store?.peekJob(ctx.jobId)?.inputSeq ?? 0;
+          writeStagedRecap(activeAttachments, ctx.jobId, staged.source, inputSeq);
         }
         if (opts.getSandbox()) {
           for (const file of staged.files) {
@@ -1919,8 +1913,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const explicitEventRef = rawEventRef ?? (explicitWorkKind !== "article" ? frontmatter?.eventRef : undefined);
         const blocksList = asArray(bodyObj?.blocks) ?? [];
         const stagedInCurrentTurn =
-          stagedEntry !== undefined &&
-          !(ctx.store?.eventsAfter(ctx.jobId, stagedEntry.eventCount).some((e) => e.kind === "user" || e.kind === "steer") ?? false);
+          stagedEntry !== undefined && !(ctx.store?.hasUserOrSteerSince(ctx.jobId, stagedEntry.eventCount) ?? false);
         const blocksReferenceStaged =
           stagedEntry !== undefined &&
           blocksList.some((rawBlk) => {

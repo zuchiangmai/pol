@@ -202,12 +202,12 @@ describe("agent run-to-completion runtime", () => {
     );
     await h.runner.drain();
 
-    const snap = await h.provider.call("get", { job: String(started.job) }, { asker: OWNER, to: CITY });
-    expect(snap.state).toBe("done");
-    expect(snap.text).toBe("Completed all 45 background verification steps.");
+    const snap = await h.provider.call("view", { job: String(started.job), limit: 200 }, { asker: OWNER, to: CITY });
+    expect(snap.meta.state).toBe("done");
+    expect(snap.meta.text).toBe("Completed all 45 background verification steps.");
     expect(probeCalls).toBe(45);
-    expect(snap.steps).toBe(46);
-    const userEvents = h.store.eventsAfter(String(started.job), 0).filter((e) => e.kind === "user");
+    expect(snap.meta.steps).toBe(46);
+    const userEvents = snap.entries.filter((e) => e.kind === "user");
     expect(userEvents).toHaveLength(1);
   });
 
@@ -246,17 +246,17 @@ describe("agent run-to-completion runtime", () => {
     const jobId = String(started.job);
     await h.runner.drain();
 
-    const stoppedSnap = await h.provider.call("get", { job: jobId }, { asker: OWNER, to: CITY });
-    expect(stoppedSnap.state).toBe("stopped");
-    expect(stoppedSnap.steps).toBe(2);
-    expect(stoppedSnap.stopReason).toMatch(/step limit/i);
+    const stoppedSnap = await h.provider.call("view", { job: jobId }, { asker: OWNER, to: CITY });
+    expect(stoppedSnap.meta.state).toBe("stopped");
+    expect(stoppedSnap.meta.steps).toBe(2);
+    expect(stoppedSnap.meta.stopReason).toMatch(/step limit/i);
 
     h.runner.say(OWNER, jobId, "Finish without a step cap", { maxSteps: 0 });
     await h.runner.drain();
 
-    const resumedSnap = await h.provider.call("get", { job: jobId }, { asker: OWNER, to: CITY });
-    expect(resumedSnap.state).toBe("done");
-    expect(resumedSnap.text).toBe("Finished unbounded follow-up.");
+    const resumedSnap = await h.provider.call("view", { job: jobId }, { asker: OWNER, to: CITY });
+    expect(resumedSnap.meta.state).toBe("done");
+    expect(resumedSnap.meta.text).toBe("Finished unbounded follow-up.");
   });
 
   test("auto-continues output hitting stopReason length in-turn, deduplicates overlap, and emits zero extra user events", async () => {
@@ -287,19 +287,15 @@ describe("agent run-to-completion runtime", () => {
     const jobId = String(started.job);
     await h.runner.drain();
 
-    const snap = await h.provider.call("get", { job: jobId }, { asker: OWNER, to: CITY });
-    expect(snap.state).toBe("done");
-    expect(snap.text).toBe(
+    const snap = await h.provider.call("view", { job: jobId }, { asker: OWNER, to: CITY });
+    expect(snap.meta.state).toBe("done");
+    expect(snap.meta.text).toBe(
       "Zuzalu began in 2023 as an experimental pop-up city focused on longevity, cryptography, and public goods governance across global communities.",
     );
 
-    const events = h.store.eventsAfter(jobId, 0);
-    expect(events.filter((e) => e.kind === "user")).toHaveLength(1);
-    const verifiedAssistant = events.filter((e) => {
-      if (e.kind !== "assistant") return false;
-      return asObject(JSON.parse(e.data))?.verified === true;
-    });
-    expect(verifiedAssistant).toHaveLength(1);
+    expect(snap.entries.filter((e) => e.kind === "user")).toHaveLength(1);
+    const doneStatus = snap.entries.filter((e) => e.kind === "status" && asObject(JSON.parse(e.data ?? "{}"))?.verified === true);
+    expect(doneStatus).toHaveLength(1);
   });
 
   test("stops with output interruption if stopReason length persists past 3 auto-recoveries", async () => {
@@ -315,11 +311,11 @@ describe("agent run-to-completion runtime", () => {
     const started = await h.provider.call("start", { ask: "Write endless output" }, { asker: OWNER, to: CITY });
     await h.runner.drain();
 
-    const snap = await h.provider.call("get", { job: String(started.job) }, { asker: OWNER, to: CITY });
+    const snap = await h.provider.call("view", { job: String(started.job), limit: 200 }, { asker: OWNER, to: CITY });
     expect(calls).toBe(4);
-    expect(snap.state).toBe("stopped");
-    expect(snap.stopReason).toMatch(/output limit/i);
-    expect(h.store.eventsAfter(String(started.job), 0).filter((e) => e.kind === "user")).toHaveLength(1);
+    expect(snap.meta.state).toBe("stopped");
+    expect(snap.meta.stopReason).toMatch(/output limit/i);
+    expect(snap.entries.filter((e) => e.kind === "user")).toHaveLength(1);
   });
 
   test("auto-continues silent post-tool empty reply in-turn and delivers final answer with zero extra user events", async () => {
@@ -362,10 +358,10 @@ describe("agent run-to-completion runtime", () => {
     const jobId = String(started.job);
     await h.runner.drain();
 
-    const snap = await h.provider.call("get", { job: jobId }, { asker: OWNER, to: CITY });
-    expect(snap.state).toBe("done");
-    expect(snap.text).toBe("Deployment 0.3.164 is healthy.");
-    expect(h.store.eventsAfter(jobId, 0).filter((e) => e.kind === "user")).toHaveLength(1);
+    const snap = await h.provider.call("view", { job: jobId }, { asker: OWNER, to: CITY });
+    expect(snap.meta.state).toBe("done");
+    expect(snap.meta.text).toBe("Deployment 0.3.164 is healthy.");
+    expect(snap.entries.filter((e) => e.kind === "user")).toHaveLength(1);
   });
 
   test("allows 10 polling calls with changing outputs while stopping 6 identical errors and 25 identical outputs with no_progress", async () => {
@@ -417,28 +413,28 @@ describe("agent run-to-completion runtime", () => {
 
     const okJob = await h.provider.call("start", { ask: "Monitor changing build" }, { asker: OWNER, to: CITY });
     await h.runner.drain();
-    const okSnap = await h.provider.call("get", { job: String(okJob.job) }, { asker: OWNER, to: CITY });
-    expect(okSnap.state).toBe("done");
-    expect(okSnap.text).toBe("Build reached 100%.");
+    const okSnap = await h.provider.call("view", { job: String(okJob.job) }, { asker: OWNER, to: CITY });
+    expect(okSnap.meta.state).toBe("done");
+    expect(okSnap.meta.text).toBe("Build reached 100%.");
     expect(changingCount).toBe(10);
 
     activeMode = "error";
     stepInJob = 0;
     const errJob = await h.provider.call("start", { ask: "Monitor failing endpoint" }, { asker: OWNER, to: CITY });
     await h.runner.drain();
-    const errSnap = await h.provider.call("get", { job: String(errJob.job) }, { asker: OWNER, to: CITY });
-    expect(errSnap.state).toBe("stopped");
-    expect(errSnap.steps).toBe(6);
-    expect(errSnap.stopReason).toMatch(/same result/i);
+    const errSnap = await h.provider.call("view", { job: String(errJob.job) }, { asker: OWNER, to: CITY });
+    expect(errSnap.meta.state).toBe("stopped");
+    expect(errSnap.meta.steps).toBe(6);
+    expect(errSnap.meta.stopReason).toMatch(/same result/i);
 
     activeMode = "same";
     stepInJob = 0;
     const sameJob = await h.provider.call("start", { ask: "Monitor frozen status" }, { asker: OWNER, to: CITY });
     await h.runner.drain();
-    const sameSnap = await h.provider.call("get", { job: String(sameJob.job) }, { asker: OWNER, to: CITY });
-    expect(sameSnap.state).toBe("stopped");
-    expect(sameSnap.steps).toBe(25);
-    expect(sameSnap.stopReason).toMatch(/same result/i);
+    const sameSnap = await h.provider.call("view", { job: String(sameJob.job) }, { asker: OWNER, to: CITY });
+    expect(sameSnap.meta.state).toBe("stopped");
+    expect(sameSnap.meta.steps).toBe(25);
+    expect(sameSnap.meta.stopReason).toMatch(/same result/i);
   });
 
   test("saves periodic mid-turn progress checkpoints every half wall-time window across a 20-minute run", async () => {
@@ -501,14 +497,14 @@ describe("agent run-to-completion runtime", () => {
         return { text: part1, cut: true };
       }
       inPart2 = true;
-      const beforeDelta = h.runner.getLiveDraft(activeJobId);
+      const beforeDelta = (await h.provider.call("view", { job: activeJobId }, { asker: OWNER, to: CITY })).live?.text;
       if (beforeDelta !== undefined) part2DraftFrames.push(beforeDelta);
       for (const token of part2Tokens) {
         req.onDelta?.(token);
-        const currentDraft = h.runner.getLiveDraft(activeJobId);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        const currentDraft = (await h.provider.call("view", { job: activeJobId }, { asker: OWNER, to: CITY })).live?.text;
         expect(currentDraft).toBeDefined();
         if (currentDraft !== undefined) part2DraftFrames.push(currentDraft);
-        await new Promise((resolve) => setTimeout(resolve, 5));
       }
       return { text: part2Tokens.join(""), cut: false };
     });
@@ -519,10 +515,12 @@ describe("agent run-to-completion runtime", () => {
     const watchAbort = new AbortController();
     const watcher = (async () => {
       if (!h.provider.watch) throw new Error("provider.watch unavailable");
-      const stream = h.provider.watch("get", { job: activeJobId }, { asker: OWNER, to: CITY }, watchAbort.signal);
+      const stream = h.provider.watch("view", { job: activeJobId }, { asker: OWNER, to: CITY }, watchAbort.signal);
       for await (const frame of stream) {
-        if (inPart2 && frame.state === "running" && typeof frame.draftText === "string") {
-          watchedPart2DraftFrames.push(frame.draftText);
+        const meta = asObject(frame.meta);
+        const liveText = asObject(frame.live)?.text;
+        if (inPart2 && meta?.state === "running" && typeof liveText === "string") {
+          watchedPart2DraftFrames.push(liveText);
         }
       }
     })();
@@ -545,10 +543,12 @@ describe("agent run-to-completion runtime", () => {
       expect(frameText).not.toContain("pop-up city focused on pop");
     }
 
-    const snap = await h.provider.call("get", { job: activeJobId }, { asker: OWNER, to: CITY });
-    expect(snap.state).toBe("done");
-    expect(snap.text).toBe("Zuzalu began in 2023 as an experimental pop-up city focused on longevity, cryptography, and public goods.");
-    expect(h.runner.getLiveDraft(activeJobId)).toBeUndefined();
+    const snap = await h.provider.call("view", { job: activeJobId }, { asker: OWNER, to: CITY });
+    expect(snap.meta.state).toBe("done");
+    expect(snap.meta.text).toBe(
+      "Zuzalu began in 2023 as an experimental pop-up city focused on longevity, cryptography, and public goods.",
+    );
+    expect(snap.live).toBeUndefined();
   });
 
   test("scrubs legacy pre-upgrade SQLite maxSteps (36/24) across say, /resume, and homeJob reuse to run 45 steps to done", async () => {
@@ -596,8 +596,8 @@ describe("agent run-to-completion runtime", () => {
     expect(h2.store.getJob(sayJobId)?.explicitMaxSteps).toBeUndefined();
     await h2.provider.call("say", { job: sayJobId, text: "继续" }, { asker: OWNER, to: CITY });
     await h2.runner.drain();
-    const saySnap = await h2.provider.call("get", { job: sayJobId }, { asker: OWNER, to: CITY });
-    expect(saySnap.state).toBe("done");
+    const saySnap = await h2.provider.call("view", { job: sayJobId }, { asker: OWNER, to: CITY });
+    expect(saySnap.meta.state).toBe("done");
     expect(sayCounter.count).toBe(45);
     expect(h2.store.getJob(sayJobId)?.stepsUsed).toBeGreaterThanOrEqual(45);
     expect(h2.store.getJob(sayJobId)?.maxSteps).toBeUndefined();
@@ -620,8 +620,8 @@ describe("agent run-to-completion runtime", () => {
     const startedResume = await r1.provider.call("start", { ask: "Stop early then resume", maxSteps: 1 }, { asker: OWNER, to: CITY });
     const resumeJobId = String(startedResume.job);
     await r1.runner.drain();
-    const stoppedEvent = r1.store.eventsAfter(resumeJobId, 0).findLast((ev) => ev.kind === "stopped");
-    expect(stoppedEvent).toBeDefined();
+    const stoppedTerm = r1.store.getLastTerminal(resumeJobId);
+    expect(stoppedTerm?.state).toBe("stopped");
     r1.store.updateJob(resumeJobId, { maxSteps: 36, explicitMaxSteps: false, updatedAt: Date.now() });
     await r1.close();
 
@@ -646,10 +646,11 @@ describe("agent run-to-completion runtime", () => {
     );
     expect(r2.store.getJob(resumeJobId)?.maxSteps).toBe(36);
     expect(r2.store.getJob(resumeJobId)?.explicitMaxSteps).toBeUndefined();
-    await r2.provider.call("say", { job: resumeJobId, text: `/resume ${stoppedEvent?.seq ?? 1}` }, { asker: OWNER, to: CITY });
+    const resumeCursor = stoppedTerm?.entryId ?? stoppedTerm?.seq ?? 1;
+    await r2.provider.call("say", { job: resumeJobId, text: `/resume ${resumeCursor}` }, { asker: OWNER, to: CITY });
     await r2.runner.drain();
-    const resumeSnap = await r2.provider.call("get", { job: resumeJobId }, { asker: OWNER, to: CITY });
-    expect(resumeSnap.state).toBe("done");
+    const resumeSnap = await r2.provider.call("view", { job: resumeJobId }, { asker: OWNER, to: CITY });
+    expect(resumeSnap.meta.state).toBe("done");
     expect(resumeCounter.count).toBe(45);
     expect(r2.store.getJob(resumeJobId)?.stepsUsed).toBeGreaterThanOrEqual(45);
     expect(r2.store.getJob(resumeJobId)?.maxSteps).toBeUndefined();
@@ -693,8 +694,8 @@ describe("agent run-to-completion runtime", () => {
     );
     expect(String(reusedHome.job)).toBe(homeJobId);
     await b2.runner.drain();
-    const homeSnap = await b2.provider.call("get", { job: homeJobId }, { asker: OWNER, to: CITY });
-    expect(homeSnap.state).toBe("done");
+    const homeSnap = await b2.provider.call("view", { job: homeJobId }, { asker: OWNER, to: CITY });
+    expect(homeSnap.meta.state).toBe("done");
     expect(homeCounter.count).toBe(45);
     expect(b2.store.getJob(homeJobId)?.stepsUsed).toBeGreaterThanOrEqual(45);
     expect(b2.store.getJob(homeJobId)?.maxSteps).toBeUndefined();
@@ -751,10 +752,10 @@ describe("agent run-to-completion runtime", () => {
     await h2.provider.call("say", { job: jobId, text: "Follow up while still capped at 1" }, { asker: OWNER, to: CITY });
     await h2.runner.drain();
 
-    const snap = await h2.provider.call("get", { job: jobId }, { asker: OWNER, to: CITY });
-    expect(snap.state).toBe("stopped");
-    expect(snap.steps).toBe(2);
-    expect(snap.stopReason).toMatch(/step limit/i);
+    const snap = await h2.provider.call("view", { job: jobId }, { asker: OWNER, to: CITY });
+    expect(snap.meta.state).toBe("stopped");
+    expect(snap.meta.steps).toBe(2);
+    expect(snap.meta.stopReason).toMatch(/step limit/i);
     expect(h2.store.getJob(jobId)?.maxSteps).toBe(1);
     expect(h2.store.getJob(jobId)?.explicitMaxSteps).toBe(true);
     await h2.close();

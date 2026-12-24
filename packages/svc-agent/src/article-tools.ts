@@ -115,12 +115,12 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
       if (!parent || !host.canUseChatMemory(parent) || !host.isCoordinator(parent.asker)) return;
       const child = store.getOwnedJob(city, job.owner, id);
       if (!child || !store.recapsForChat(parent, id).length) return;
-      const seq = store.maxEventSeq(id);
+      const seq = child.inputSeq;
       const status = await store.reviewStatus(parent, id);
       const visible = status && (await host.canRead(child));
       const live = store.getOwnedJob(city, job.owner, job.id);
       const current = live && store.recapsForChat(live, id)[0];
-      return visible && current && store.maxEventSeq(id) === seq ? status : current;
+      return visible && current && store.peekJob(id)?.inputSeq === seq ? status : current;
     },
     onArticle: async (selection, request, prepare) => {
       const bot = job.bot;
@@ -173,7 +173,7 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
           };
       }
       const project = taskProject(job.clientId).projectId;
-      const intent = { parentJob: job.id, requestSeq: turn?.promptSeq ?? job.submittedEventSeq };
+      const intent = { parentJob: job.id, requestSeq: turn?.promptSeq ?? job.admittedInputSeq };
       const preferences = {
         ...(article.keepOriginal ? intent : {}),
         bot,

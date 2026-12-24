@@ -685,17 +685,19 @@ test("PolGardenDoc survives interrupted turns for direct follow-up delivery, cle
   expect(afterTurn3?.deliverables).toHaveLength(1);
   expect(afterTurn3?.stopReason).toBe("The website has not passed visual review and was not delivered.");
   expect(stepInPhase).toBe(5);
-  expect(JSON.stringify((await runner.get(owner, job)).events)).toContain("Call pol_garden_design with the brief and verified materials");
+  expect(JSON.stringify((await provider.call("view", { job }, callCtx)).entries)).toContain(
+    "Call pol_garden_design with the brief and verified materials",
+  );
 
   phase = "restored";
   stepInPhase = 0;
   await provider.call("restore", { job, seq: preDeliverySeq!, ask: "再提交一次" }, callCtx);
   await runner.drain();
 
-  const { job: afterRestore } = await runner.get(owner, job);
-  expect(afterRestore?.state).toBe("done");
-  expect(afterRestore?.deliverables).toHaveLength(1);
-  expect(afterRestore?.text).toBe("Delivered from rewound checkpoint.");
+  const afterRestoreView = await provider.call("view", { job }, callCtx);
+  expect(afterRestoreView.meta.state).toBe("done");
+  expect(afterRestoreView.deliverables).toHaveLength(1);
+  expect(afterRestoreView.meta.text).toBe("Delivered from rewound checkpoint.");
   expect(directorPrompts).toHaveLength(2);
   expect(directorPrompts[1]).toContain("Durable creator homepage");
 });

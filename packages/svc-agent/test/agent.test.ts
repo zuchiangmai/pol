@@ -190,13 +190,13 @@ test("async loop returns job id immediately, inherits record permissions, pauses
 
     await h.runner.drain();
 
-    const paused = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
-    expect(paused.state).toBe("waiting_approval");
+    const paused = await h.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(paused.meta.state).toBe("waiting_approval");
     expect(paused.pending).toMatchObject({ callId: "c_draft", tool: "propose_draft" });
-    const proposal = JSON.parse(String(asObject(paused.pending)?.input));
+    const proposal = JSON.parse(String(paused.pending?.input));
     expect(proposal).not.toHaveProperty("draft");
     expect(proposal).toHaveProperty("body");
-    await expect(h.provider.call("get", { job: String(started.job) }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
+    await expect(h.provider.call("view", { job: String(started.job) }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
 
     h.runner.dispose();
     await h.store.close();
@@ -236,9 +236,9 @@ test("async loop returns job id immediately, inherits record permissions, pauses
       expect(approved.state).toBe("queued");
       await resumedHarness.runner.drain();
 
-      const done = await resumedHarness.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
-      expect(done.state).toBe("done");
-      expect(done.text).toBe("Draft approved after restart.");
+      const done = await resumedHarness.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+      expect(done.meta.state).toBe("done");
+      expect(done.meta.text).toBe("Draft approved after restart.");
     } finally {
       resumedHarness.runner.dispose();
       await store2.close();
@@ -286,8 +286,8 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
     releaseStep1();
     await h.runner.drain();
 
-    const final = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
-    expect(final.state).toBe("done");
+    const final = await h.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(final.meta.state).toBe("done");
     expect(bashOutput.trim()).toBe("42");
     expect(seenUserMessages).toContain("Also mention units");
     expect(callCount).toBe(2);
@@ -339,10 +339,10 @@ test.each(["create", "init", "network"])("a cloud computer %s failure hides prov
   try {
     const started = await h.provider.call("start", { ask: "List files" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
-    const failed = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
-    expect(failed.state).toBe("failed");
-    expect(failed.error).toBe("Couldn’t start the cloud computer. Try again.");
-    expect(JSON.stringify(failed.events)).not.toContain("private provider details");
+    const failed = await h.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(failed.meta.state).toBe("failed");
+    expect(failed.meta.error).toBe("Couldn’t start the cloud computer. Try again.");
+    expect(JSON.stringify(failed.entries)).not.toContain("private provider details");
   } finally {
     await h.cleanup();
     await sandbox.dispose?.();
@@ -357,30 +357,24 @@ test("only the owner's personal chat carries draft selection across messages", a
     cut: false,
   }));
   const ctx = { asker: ALICE, to: CITY };
-  const read = async (job: string, after = 0, caller: CallContext = ctx) => {
-    const result = await h.provider.call("get", { job, after }, caller);
-    return (asArray(result.events) ?? [])
-      .map(asObject)
-      .filter((ev) => ev?.kind === "user")
-      .map((ev) => asObject(JSON.parse(String(ev?.data)))?.inChat);
+  const read = async (job: string, caller: CallContext = ctx) => {
+    const result = await h.provider.call("view", { job }, caller);
+    return result.entries.filter((ev) => ev.kind === "user").map((ev) => Boolean(asObject(JSON.parse(ev.data ?? "{}"))?.inChat));
   };
   try {
     const request = { bot: "pol", owner: ALICE, ask: "Build a personal site." };
     const job = String((await h.provider.call("start", request, ctx)).job);
     await h.runner.drain();
     expect(await read(job)).toEqual([true]);
-    const cursor = h.store.maxEventSeq(job);
     await h.provider.call("say", { job, text: "Update the title." }, ctx);
     await h.runner.drain();
-    expect(await read(job, cursor)).toEqual([true]);
-    await expect(read(job, cursor, { ...ctx, holder: BOB, cap: "delegated" })).rejects.toMatchObject({ word: "deny" });
-    await expect(h.provider.call("get", { job }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
-    h.store.appendEvent(job, "user", { text: "Excluded", inChat: false }, 10_000);
-    expect(await read(job)).toEqual([true, true, false]);
+    expect(await read(job)).toEqual([true, true]);
+    await expect(read(job, { ...ctx, holder: BOB, cap: "delegated" })).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("view", { job }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
     const stored = { ...request, city: CITY, asker: ALICE, slot: "main", think: false, now: 10_000 };
     for (const source of [{ asker: BOB }, { holder: BOB }, { cap: "delegated" }]) {
       const { job: other } = h.store.createJob({ ...stored, ...source });
-      expect(await read(other.id)).toEqual([false]);
+      expect((await h.provider.call("view", { job: other.id }, ctx)).meta.inChat).toBeUndefined();
     }
     const background = h.runner.start(ALICE, request, { kind: "routine", eventPayload: {} });
     await h.runner.drain();
@@ -421,17 +415,17 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     const started = await h.provider.call("start", { ...bot, ask: "Prepare a draft" }, ctx);
     const job = String(started.job);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 5, tokens: 340_100 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "done", steps: 5, tokens: 340_100 });
     h.store.updateJob(job, { state: "stopped", stopReason: "token limit reached", tokensUsed: 496_610, updatedAt: 10_000 });
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({
       state: "stopped",
       stopReason: expect.stringMatching(/processing limit.*new message/i),
     });
     const again = await h.provider.call("start", { ...bot, ask: "Revise the draft", slot: "main", think: true }, ctx);
     expect(again.job).toBe(job);
     await h.runner.drain();
-    const afterRevise = await h.provider.call("get", { job }, ctx);
-    expect(afterRevise).toMatchObject({
+    const afterRevise = await h.provider.call("view", { job }, ctx);
+    expect(afterRevise.meta).toMatchObject({
       state: "done",
       owner: ALICE,
       profile: "writing",
@@ -440,7 +434,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     });
     await h.provider.call("say", { job, text: "Polish" }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 7, tokens: 496_810 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "done", steps: 7, tokens: 496_810 });
     expect(routes.slice(-2)).toEqual(["main:true", "main:true"]);
     expect(lastUserHistory).toEqual(["Prepare a draft", "Revise the draft", "Polish"]);
   } finally {
@@ -470,9 +464,15 @@ test("a new message replaces a parked question without supplying an answer or re
     const initial = await h.provider.call("start", { ...conversation, ask: "Ask me which format to use" }, ctx);
     const job = String(initial.job);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", question: { callId: "format" } });
+    expect(await h.provider.call("view", { job }, ctx)).toMatchObject({
+      meta: { state: "waiting_approval" },
+      question: { callId: "format" },
+    });
     await h.provider.call("say", { job, text: "Supplement the next answer with examples" }, ctx);
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", question: { callId: "format" } });
+    expect(await h.provider.call("view", { job }, ctx)).toMatchObject({
+      meta: { state: "waiting_approval" },
+      question: { callId: "format" },
+    });
     const skip = { job, callId: "format", allow: false, input: JSON.stringify({ skip: true }) };
     await expect(h.provider.call("approve", { ...skip, callId: "stale" }, ctx)).rejects.toThrow(/does not match/);
     expect(await h.provider.call("approve", skip, ctx)).toMatchObject({ job, state: "stopped" });
@@ -482,14 +482,14 @@ test("a new message replaces a parked question without supplying an answer or re
     expect(await h.provider.call("start", nextRequest, ctx)).toMatchObject({ job });
     expect(await h.provider.call("start", nextRequest, ctx)).toMatchObject({ job });
     await h.runner.drain();
-    const current = await h.provider.call("get", { job, after: 0 }, ctx);
-    expect(current.state).toBe("done");
+    const current = await h.provider.call("view", { job }, ctx);
+    expect(current.meta.state).toBe("done");
     expect(current.question).toBeUndefined();
     expect(current.pending).toBeUndefined();
-    expect(current.events).toEqual(
+    expect(current.entries).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ kind: "approval_res", data: expect.stringContaining('"skipped":true') }),
-        expect.objectContaining({ kind: "user", data: expect.stringContaining("Tell me about room booking instead") }),
+        expect.objectContaining({ kind: "approval", data: expect.stringContaining('"skipped":true') }),
+        expect.objectContaining({ kind: "user", text: "Tell me about room booking instead" }),
       ]),
     );
     await expect(h.provider.call("approve", { job, callId: "format", allow: true }, ctx)).rejects.toThrow(/not waiting/);
@@ -522,17 +522,17 @@ test("an explicit token limit applies to each turn, including writing, and survi
     await h.runner.drain();
     await h.provider.call("say", { job, text: "Check with me" }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", tokens: 1_400 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "waiting_approval", tokens: 1_400 });
     await h.provider.call("approve", { job, callId: "confirm", allow: true }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({
       state: "stopped",
       tokens: 1_400,
       stopReason: expect.stringMatching(/processing limit.*new message/i),
     });
     await h.provider.call("say", { job, text: "Try again" }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 1_800 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "done", steps: 3, tokens: 1_800 });
   } finally {
     await h.cleanup();
   }
@@ -553,14 +553,14 @@ test("steering shares the current step allowance while a checkpoint follow-up st
     await h.provider.call("say", { job, text: "Follow up" }, ctx);
     await h.provider.call("say", { job, text: "Also check this" }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({
       state: "stopped",
       stopReason: expect.stringMatching(/step limit.*new message/i),
       steps: 2,
     });
     await h.provider.call("restore", { job, seq: 1, ask: "Try another way" }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 600 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "done", steps: 3, tokens: 600 });
   } finally {
     await h.cleanup();
   }
@@ -707,25 +707,26 @@ test("the wall deadline cancels the live request, saves work before stopping and
     const job = String((await h.provider.call("start", { ask: "Review the agenda" }, ctx)).job);
     await h.runner.drain();
     const stopped = h.store.getJob(job);
-    const events = h.store.eventsAfter(job, 0);
+    const stoppedView = await h.provider.call("view", { job }, ctx);
     expect(cancelled).toBe(true);
     expect(stopped).toMatchObject({
       state: "stopped",
       stopReason: "wall time limit reached",
       plan: [{ title: "Inspect" }, { title: "Draft" }],
     });
-    expect(events.slice(-2).map((e) => e.kind)).toEqual(["checkpoint", "stopped"]);
+    expect(stoppedView.entries.slice(-2).map((e) => e.kind)).toEqual(["checkpoint", "status"]);
     expect(h.store.getCheckpointState(job, h.store.selectedWorkspace(job) ?? 0)).toMatchObject({
       workspaceArchive: false,
       workspaceSeq: null,
       plan: stopped?.plan,
     });
-    h.runner.say(ALICE, job, "/resume " + events.at(-1)?.seq);
+    const stopTerm = h.store.getLastTerminal(job);
+    h.runner.say(ALICE, job, "/resume " + (stopTerm?.entryId ?? stopTerm?.seq ?? 1));
     await h.runner.drain();
     expect(h.store.getJob(job)).toMatchObject({ taskId: stopped?.taskId, state: "done" });
     expect(resumedWithProgress).toBe(true);
     expect(requests).toBe(3);
-    expect(h.store.eventsAfter(job, 0).some((e) => e.data.includes("Late"))).toBe(false);
+    expect(JSON.stringify((await h.provider.call("view", { job }, ctx)).entries)).not.toContain("Late");
   } finally {
     await h.cleanup();
   }
@@ -754,7 +755,9 @@ test("storage errors during a timeout still leave a terminal event and keep the 
     await h.runner.drain();
     expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/couldn’t be saved/) });
     expect(h.store.selectedWorkspace(job)).toBe(1);
-    expect(h.store.eventsAfter(job, 0).at(-1)?.kind).toBe("stopped");
+    const lastEntry = (await h.provider.call("view", { job }, { asker: ALICE, to: CITY })).entries.at(-1);
+    expect(lastEntry?.kind).toBe("status");
+    expect(JSON.parse(lastEntry?.data ?? "{}").state).toBe("stopped");
   } finally {
     await h.cleanup();
   }
@@ -796,9 +799,10 @@ test("a timeout while saving an approval cannot leave a stopped conversation wai
     expect(saves).toBeGreaterThan(0);
     expect(h.store.getJob(job)?.state).toBe("stopped");
     expect(h.store.getJob(job)?.pending).toBeUndefined();
-    const events = h.store.eventsAfter(job, 0);
-    expect(events.some((e) => e.kind === "approval_req")).toBe(false);
-    expect(events.at(-1)?.kind).toBe("stopped");
+    const view = await h.provider.call("view", { job }, { asker: ALICE, to: CITY });
+    expect(view.entries.some((e) => e.kind === "approval_req")).toBe(false);
+    expect(view.entries.at(-1)?.kind).toBe("status");
+    expect(JSON.parse(view.entries.at(-1)?.data ?? "{}").state).toBe("stopped");
   } finally {
     await h.cleanup();
   }
@@ -838,13 +842,13 @@ test("an approval pause excludes owner wait time and active steps after approval
     await h.runner.drain();
     await new Promise((resolve) => setTimeout(resolve, 420));
     now += 60_000;
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 1 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "waiting_approval", steps: 1 });
     await h.provider.call("approve", { job, callId: "confirm_1", allow: true }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 2 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "waiting_approval", steps: 2 });
     await h.provider.call("approve", { job, callId: "confirm_2", allow: true }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({
       state: "done",
       text: "Completed after owner approvals.",
       steps: 3,
@@ -898,7 +902,7 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
     await h.runner.drain();
     expect(next.state).toBe("queued");
     expect(seenTurns).toEqual([["Begin"], ["Begin", "Follow up"]]);
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 51 });
+    expect((await h.provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "done", steps: 3, tokens: 51 });
   } finally {
     finishSaving();
     await h.cleanup();
@@ -949,7 +953,10 @@ test.each([true, false])("chat needs no computer, configured = %s", async (confi
     expect(Boolean(h.runner.cloudComputerProblem())).toBe(!configured);
     const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
-    expect((await h.runner.get(ALICE, String(started.job))).job).toMatchObject({ state: "done", text: "Hello!" });
+    expect((await h.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY })).meta).toMatchObject({
+      state: "done",
+      text: "Hello!",
+    });
     expect(requests).toHaveLength(1);
     expect(h.vm.rawCommands).toEqual([]);
     expect(h.vm.createdVms).toEqual([]);
@@ -1121,7 +1128,7 @@ test("apply runs chat turns on demand without a computer, honors bot selection a
   const storage = new Storage(dir);
   const vm = createPiVm(join(dir, "vms"));
   const quota = memoryQuota(() => 10_000);
-  await (await AgentStore.open(agentDbPath(dir), "preserve")).close();
+  await (await AgentStore.open(agentDbPath(dir))).close();
   cityKeys(dir, CITY).write("deepseek", "ds_apply_tok");
 
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -1230,9 +1237,10 @@ test("apply runs chat turns on demand without a computer, honors bot selection a
     const started = await provider.call("start", { ask, ...(bot ? { bot } : {}) }, actor);
     const jobId = String(started.job);
     for (let i = 0; i < 60; i++) {
-      const snap = await provider.call("get", { job: jobId }, actor);
-      if (snap.state === "done" || snap.state === "failed") {
-        expect(snap.state).toBe("done");
+      const snap = await provider.call("view", { job: jobId }, actor);
+      const state = asObject(snap.meta)?.state;
+      if (state === "done" || state === "failed") {
+        expect(state).toBe("done");
         return;
       }
       await new Promise((r) => setTimeout(r, 10));
@@ -1274,96 +1282,6 @@ test("apply runs chat turns on demand without a computer, honors bot selection a
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("apply upgrades legacy checkpoint stores on non-preview cities by default and honors POL_AGENT_CHECKPOINTS=preserve", async () => {
-  const baseCfg = {
-    base: "https://api.deepseek.com",
-    keyEnv: "POL_TEST_NONE_AI",
-    exeBase: "https://exe.example",
-    exeTokenEnv: "POL_TEST_NONE_EXE",
-  };
-  const runApply = async (envMode?: string): Promise<boolean> => {
-    const dir = mkdtempSync(join(tmpdir(), "pol-agent-ckpt-default-"));
-    const storage = new Storage(dir);
-    const quota = memoryQuota(() => 10_000);
-    await (await AgentStore.open(agentDbPath(dir), "preserve")).close();
-    if (envMode !== undefined) vi.stubEnv("POL_AGENT_CHECKPOINTS", envMode);
-    else vi.unstubAllEnvs();
-    const root = new Context();
-    new SvcRegistry(root);
-    class TestRecords extends Service {
-      readonly storage = storage;
-      constructor(ctx: Context) {
-        super(ctx, "records");
-      }
-    }
-    class TestCities extends Service {
-      constructor(ctx: Context) {
-        super(ctx, "cities");
-      }
-      city() {
-        return CITY;
-      }
-      site() {
-        return "https://city.example";
-      }
-      state() {
-        return {
-          open: true,
-          closed: false,
-          name: "City",
-          residents: new Set([ALICE]),
-          roles: new Map([[ALICE, new Set(["coordinator"])]]),
-          seatDids: new Map(),
-          invites: new Map(),
-          apps: new Map(),
-          keys: [],
-        };
-      }
-      terms() {
-        return new Map();
-      }
-      async put() {
-        return { stat: "ok" };
-      }
-      async putRecord() {
-        return { stat: "ok" };
-      }
-      async remove() {
-        return { stat: "ok" };
-      }
-    }
-    class TestQuota extends Service {
-      readonly city = {};
-      constructor(ctx: Context) {
-        super(ctx, "quota");
-      }
-      meter(spec: Parameters<typeof quota.register>[0]) {
-        return quota.register(spec).meter;
-      }
-    }
-    new TestRecords(root);
-    new TestCities(root);
-    new TestQuota(root);
-    try {
-      await root.use(PolLoader, { modules: { "@pol/svc-agent": async () => svcAgent } });
-      await root.loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
-      await root.fiber.dispose();
-      const check = await AgentStore.open(agentDbPath(dir), "preserve");
-      const upgraded = check.workspaceReferences;
-      check.close();
-      return upgraded;
-    } finally {
-      vi.unstubAllEnvs();
-      await root.fiber.dispose().catch(() => undefined);
-      storage.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
-  expect(await runApply()).toBe(true);
-  expect(await runApply("preserve")).toBe(false);
 });
 
 test("Embassy-disabled assistant plugins block waitForApps instead of parking an unresumable Connect Apps card", async () => {
@@ -1537,11 +1455,12 @@ test("liveness watchdog lets an active multi-step turn exceed wallTimeMs and del
     const elapsedMs = Date.now() - startedAt;
     expect(elapsedMs).toBeGreaterThanOrEqual(680);
     expect(activeStep).toBe(4);
-    expect((await h.runner.get(ALICE, activeJob)).job).toMatchObject({
+    const activeView = await h.provider.call("view", { job: activeJob }, { asker: ALICE, to: CITY });
+    expect(activeView.meta).toMatchObject({
       state: "done",
       text: "Multi-step report delivered.",
-      deliverables: [{ kind: "report", title: "Multi-step Report" }],
     });
+    expect(activeView.deliverables).toMatchObject([{ kind: "report", title: "Multi-step Report" }]);
 
     const { job: stalledJob } = h.runner.start(ALICE, { ask: "Stall silently" });
     await h.runner.drain();
@@ -1601,14 +1520,13 @@ test("a writing follow-up supplies actual child state and supports a live read w
       ask: "Draft",
       now: 10000,
     }).job.id;
-    h.store.appendEvent(
+    h.store.recordRoutineTrigger(
       child,
-      "routine",
       { manual: true, article: { language: "en", subtitleLanguages: [] }, parentJob: job, recap: { id: "a".repeat(32) } },
       10000,
     );
     h.store.finishJob(child, { state: "failed", word: "busy", error: "private error", kind: "provider" }, 10000);
-    const seq = h.store.maxEventSeq(child);
+    const seq = h.store.getJob(child)?.inputSeq;
     await h.provider.call("say", { job, text: "Is the article running?" }, ctx);
     await h.runner.drain();
     const context = JSON.stringify(requests[1]?.messages);
@@ -1621,7 +1539,7 @@ test("a writing follow-up supplies actual child state and supports a live read w
     expect(output).toContain(child);
     expect(output).toContain("failed");
     expect(output).not.toContain("private error");
-    expect(h.store.maxEventSeq(child)).toBe(seq);
+    expect(h.store.getJob(child)?.inputSeq).toBe(seq);
     expect(h.store.getJob(child)?.state).toBe("failed");
   } finally {
     await h.cleanup();

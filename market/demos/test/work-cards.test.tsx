@@ -15,10 +15,9 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as app from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { projectHomeTurns, resolveLiveActivityStatus } from "../src/turns.ts";
 import { projectWorkLogs } from "../src/work-log.ts";
-import { eventsToEntries } from "./test-entries.ts";
+import { eventsToEntries, mergeTestSnapshot } from "./test-entries.ts";
 
 const me = "did:zu:holder";
 const city = "did:zu:city";
@@ -396,7 +395,7 @@ test("pol_assistant_mail tool calls fold quietly into work logs and specialist p
     },
   ];
   const runningTask = {
-    ...mergeRemoteTaskSnapshot({
+    ...mergeTestSnapshot({
       jobId: "j-mail",
       cityDid: city,
       now: 3000,

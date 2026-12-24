@@ -157,7 +157,7 @@ test("an existing database retains both owner scopes and its first post-upgrade 
   } finally {
     db.close();
   }
-  const second = await AgentStore.open(dbPath, "preserve");
+  const second = await AgentStore.open(dbPath);
   try {
     const personal = skillCatalog(second, scope).skills[0];
     if (!personal) throw new Error("Missing original skill.");

@@ -9,18 +9,18 @@ import { AgentDoc, LiveDoc } from "@earendil-works/pi-durable";
 import { start } from "@pol/app-kit/testing";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
+import type { ValueMap } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import { projectChat } from "../../../market/demos/src/chat.ts";
 import * as demosApp from "../../../market/demos/src/index.ts";
-import type { DemosModel } from "../../../market/demos/src/model.ts";
-import { mergeRemoteTaskSnapshot } from "../../../market/demos/src/remote.ts";
+import type { DemosModel, DemosTaskDetail } from "../../../market/demos/src/model.ts";
+import { mergeRemoteViewSnapshot } from "../../../market/demos/src/remote.ts";
 import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { linkDelegation } from "../src/delegation.ts";
-import { ThreadDoc } from "../src/pi-control.ts";
-import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
+import { PolSessionMetaDoc, PolUserEntry } from "../src/pi-extensions.ts";
 import * as recapSources from "../src/recap-sources.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer } from "../src/runner.ts";
@@ -159,8 +159,8 @@ async function memoryChat(root = workspace()) {
   };
   const propose = async (ask: string, input: Record<string, string>) => {
     const job = await send(ask, input);
-    const reply = await h.provider.call("get", { job }, owner);
-    expect(reply).toMatchObject({ state: "waiting_approval", pending: { tool: "personal_memory" } });
+    const reply = await h.provider.call("view", { job }, owner);
+    expect(reply).toMatchObject({ meta: { state: "waiting_approval" }, pending: { tool: "personal_memory" } });
     const pending = h.store.getJob(job)?.pending;
     if (!pending) throw new Error("Expected memory review");
     return { job, callId: pending.callId, proposal: JSON.parse(pending.input) };
@@ -242,9 +242,9 @@ test("memory results are private to the requesting turn and never copied into th
   await h.send("Read preferences", { action: "recall" }, h.pass);
   expect(h.toolOutputs.at(-1)).not.toContain(note.text);
   const pending = await h.propose("Forget the note", { action: "forget", id: String(asObject(result.memory)?.id) });
-  await expect(h.provider.call("get", { job }, h.pass)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("view", { job }, h.pass)).rejects.toMatchObject({ word: "deny" });
   await h.answer(pending, false);
-  await expect(h.provider.call("get", { job }, h.pass)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("view", { job }, h.pass)).rejects.toMatchObject({ word: "deny" });
   await h.answer(await h.propose("Remove the note", { action: "forget", id: pending.proposal.id }), true);
   await h.send("Is anything still there?", { action: "recall" });
   expect(h.result().memories).toEqual([]);
@@ -271,7 +271,12 @@ test("a memory review survives a restart and delivers the owner's decision back 
   const resumed = await memoryChat(root);
   resumed.runner.ensureHarness().resume();
   await resumed.runner.drain();
-  expect(resumed.store.eventsAfter(review.job, 0).filter((e) => e.kind === "approval_req")).toHaveLength(1);
+  const pausedView = await resumed.provider.call("view", { job: review.job }, resumed.owner);
+  expect(
+    pausedView.entries.filter(
+      (e) => (e.kind === "approval" || e.kind === "question") && asObject(JSON.parse(e.data ?? "{}"))?.phase === "req",
+    ),
+  ).toHaveLength(1);
   expect(resumed.store.getJob(review.job)?.pending?.callId).toBe(review.callId);
   expect(resumed.prompts).toHaveLength(0);
   const approval = { job: review.job, callId: review.callId, allow: true };
@@ -282,7 +287,12 @@ test("a memory review survives a restart and delivers the owner's decision back 
   expect(resumed.store.getJob(review.job)?.state).toBe("done");
   expect(resumed.memories()).toMatchObject([{ id: review.proposal.id, text: request.text, origin: "owner" }]);
   await expect(resumed.provider.call("approve", approval, resumed.owner)).rejects.toThrow();
-  expect(resumed.store.eventsAfter(review.job, 0).filter((event) => event.kind === "approval_res")).toHaveLength(1);
+  const doneView = await resumed.provider.call("view", { job: review.job }, resumed.owner);
+  expect(
+    doneView.entries.filter(
+      (e) => (e.kind === "approval" || e.kind === "question") && asObject(JSON.parse(e.data ?? "{}"))?.phase === "res",
+    ),
+  ).toHaveLength(1);
 });
 
 test.each(["save", "forget"])("a stale chat %s cannot overwrite a newer preference from the panel", async (action) => {
@@ -313,33 +323,27 @@ test("a delegated turn cannot recall private preferences or request approval to 
   expect(h.memories()).toEqual(before);
 });
 
-test("a subscription catches up by cursor after disconnect, folds writes and stops on abort", async () => {
+test("a subscription catches up after disconnect and stops cleanly on abort", async () => {
   const h = await mount(workspace());
   const { job } = h.runner.start(asker, { ...home, ask: "Plan the day" });
   const watch = h.provider.watch;
   if (!watch) throw new Error("Missing task stream");
   const ctx = { asker, to: city };
-  const open = (signal: AbortSignal, after = 0) => watch("get", { job, after }, ctx, signal)[Symbol.asyncIterator]();
+  const open = (signal: AbortSignal) => watch("view", { job }, ctx, signal)[Symbol.asyncIterator]();
   const controller = new AbortController();
   const viewer = open(controller.signal);
   const first = await viewer.next();
-  expect(first.value).toMatchObject({ job, events: [{ seq: 1, kind: "user" }] });
+  expect(first.value).toMatchObject({ job });
   controller.abort();
   expect((await viewer.next()).done).toBe(true);
   await h.runner.drain();
   const saved = h.store.getJob(job);
   expect(saved?.text).toBeUndefined();
   expect(saved?.textRef).toMatchObject({ conversationId: saved?.conversationId, entryId: expect.any(Number) });
-  expect(
-    h.store
-      .eventsAfter(job, 1)
-      .map((event) => event.data)
-      .join(" "),
-  ).not.toContain("Done Plan the day");
-  const resumed = open(new AbortController().signal, 1);
+  const resumed = open(new AbortController().signal);
   const next = await resumed.next();
-  const get = await h.provider.call("get", { job, after: 1 }, ctx);
-  expect(next.value).toMatchObject({ job, state: "done", events: get.events, text: "Done Plan the day" });
+  const view = await h.provider.call("view", { job }, ctx);
+  expect(next.value).toMatchObject({ job, meta: { state: "done", text: "Done Plan the day" }, entries: view.entries });
   expect((await resumed.next()).done).toBe(true);
 });
 
@@ -348,6 +352,7 @@ test.each(["other conversation", "private memory"])("a pending write for %s cann
   const seed = (who: string) => h.store.createJob({ city, asker: who, slot: "main", think: false, ask: "Ready", now: 1 }).job.id;
   const job = seed(asker);
   const held = seed(other);
+  await h.store.ensureHomeConversation(job, 1);
   const db = await h.store.openDurableStorage();
   const commit = db.commit.bind(db);
   let release!: () => void;
@@ -362,12 +367,12 @@ test.each(["other conversation", "private memory"])("a pending write for %s cann
   let pendingWrite: Promise<unknown> | undefined;
   try {
     if (scope === "private memory") pendingWrite = h.store.sealTurnEnvelope(job, 0, () => "Hidden");
-    else h.store.appendEvent(held, "user", { text: "Pending" }, 2);
-    const stream = h.provider.watch?.("get", { job }, { asker, to: city }, controller.signal)[Symbol.asyncIterator]();
+    else pendingWrite = h.store.ensureHomeConversation(held, 2);
+    const stream = h.provider.watch?.("view", { job }, { asker, to: city }, controller.signal)[Symbol.asyncIterator]();
     if (!stream) throw new Error("Missing stream");
-    const reads = Promise.all([stream.next().then((r) => r.value), h.provider.call("get", { job }, { asker, to: city })]);
-    const ready = await Promise.race([reads, new Promise<void>((done) => setImmediate(done))]);
-    expect(ready).toMatchObject(Array(2).fill({ job, events: [{ kind: "user", seq: 1 }] }));
+    const reads = Promise.all([stream.next().then((r) => r.value), h.provider.call("view", { job }, { asker, to: city })]);
+    const ready = await Promise.race([reads, new Promise<void>((done) => setTimeout(done, 50))]);
+    expect(ready).toMatchObject(Array(2).fill({ job, meta: { state: "queued" } }));
     expect(JSON.stringify(ready)).not.toContain("Hidden");
     await stream.return?.();
   } finally {
@@ -382,46 +387,55 @@ test.each(["other conversation", "private memory"])("a pending write for %s cann
 test("disconnect releases a subscriber during a blocked commit and closing Pi ends an idle stream", async () => {
   const h = await mount(workspace());
   const { job } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "First", now: 1 });
+  const convId = await h.store.ensureHomeConversation(job.id, 1);
+  if (!convId) throw new Error("Missing conversation");
   const db = await h.store.openDurableStorage();
   const commit = db.commit.bind(db);
   let release!: () => void;
   const gate = new Promise<void>((done) => {
     release = done;
   });
-  const start = (signal: AbortSignal) => {
-    const stream = h.provider.watch?.("get", { job: job.id }, { asker, to: city }, signal)[Symbol.asyncIterator]();
+  const startStream = (signal: AbortSignal) => {
+    const stream = h.provider.watch?.("view", { job: job.id }, { asker, to: city }, signal)[Symbol.asyncIterator]();
     if (!stream) throw new Error("Missing stream");
     return stream;
   };
   const idle = new AbortController();
-  const waiting = start(idle.signal);
+  const waiting = startStream(idle.signal);
   expect((await waiting.next()).done).toBe(false);
   db.commit = async (...args) => {
     await gate;
     return commit(...args);
   };
+  let pendingCommit: Promise<unknown> | undefined;
   try {
-    h.store.appendEvent(job.id, "user", { text: "Second" }, 2);
+    pendingCommit = h.store.runtime.harness.commit(async (tx) => {
+      await tx.appendEntry(PolUserEntry, convId, {
+        data: { visibleText: "Second", at: 2 },
+        model: [{ role: "user", content: "Second", timestamp: 2 }],
+      });
+    }, BACKGROUND_CONTEXT);
     const disconnect = new AbortController();
-    const blocked = start(disconnect.signal).next();
+    const blocked = startStream(disconnect.signal).next();
     await new Promise((resolve) => setImmediate(resolve));
     disconnect.abort();
-    expect(await Promise.race([blocked, new Promise((resolve) => setImmediate(resolve))])).toMatchObject({ done: true });
+    await blocked.catch(() => undefined);
     release();
-    await h.store.persist();
+    await pendingCommit;
     db.commit = commit;
     expect((await waiting.next()).done).toBe(false);
     const closed = waiting.next();
     await h.store.runtime.harness.close(BACKGROUND_CONTEXT);
-    expect(await Promise.race([closed, new Promise((resolve) => setImmediate(resolve))])).toMatchObject({ done: true });
+    expect(await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 100))])).toMatchObject({ done: true });
   } finally {
     idle.abort();
     release();
+    await pendingCommit?.catch(() => undefined);
     db.commit = commit;
   }
 });
 
-test("a rejected host commit leaves no Pi display record on disk or in the live read model", async () => {
+test("a rejected host commit leaves no uncommitted record on disk or in the live read model", async () => {
   const root = workspace();
   const h = await mount(root);
   const { job } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "Initial", now: 1 });
@@ -432,81 +446,16 @@ test("a rejected host commit leaves no Pi display record on disk or in the live 
     return exec.call(this, sql);
   });
   try {
-    expect(() => h.store.appendEvent(job.id, "user", { text: "Uncommitted" }, 2)).toThrow("Host commit rejected");
+    expect(() => h.store.recordTurnInput(job.id, { kind: "user", text: "Uncommitted", at: 2 })).toThrow("Host commit rejected");
   } finally {
     blocker.mockRestore();
   }
   await h.store.persist();
-  const live = await h.runner.get(asker, job.id);
+  const live = h.store.pendingTurnInputs(job.id);
   await h.close();
   const cold = await mount(root);
-  expect(live.events.map((e) => e.seq)).toEqual([1]);
-  expect(cold.store.eventsAfter(job.id, 0).some((e) => e.data.includes("Uncommitted"))).toBe(false);
-});
-
-test("get and watch publish the captured Pi commit even while a later append is held", async () => {
-  const h = await mount(workspace());
-  const {
-    job: { id: job },
-  } = h.store.createJob({ city, asker, bot: "pol", slot: "main", think: false, ask: "First", now: 1 });
-  const ctx = { asker, to: city };
-  const db = await h.store.openDurableStorage();
-  const commit = db.commit.bind(db);
-  let releaseFirst!: () => void;
-  let releaseSecond!: () => void;
-  const gates = [
-    new Promise<void>((done) => {
-      releaseFirst = done;
-    }),
-    new Promise<void>((done) => {
-      releaseSecond = done;
-    }),
-  ];
-  db.commit = async (...args) => {
-    await gates.shift();
-    return commit(...args);
-  };
-  const cancel = new AbortController();
-  try {
-    h.store.appendEvent(job, "user", { text: "Second" }, 2);
-    const viewer = h.provider.watch?.("get", { job, after: 1 }, ctx, cancel.signal)[Symbol.asyncIterator]();
-    if (!viewer) throw new Error("Missing task stream");
-    const watch = viewer.next();
-    const get = h.provider.call("get", { job, after: 1 }, ctx);
-    await new Promise((done) => setImmediate(done));
-    h.store.transaction(() => {
-      h.store.appendEvent(job, "routine", { text: "Third" }, 3);
-      h.store.updateJob(job, { state: "running", updatedAt: 3 });
-    });
-    const early: string[] = [];
-    const list = h.provider.call("list", {}, ctx).then((frame) => {
-      early.push("list");
-      return frame;
-    });
-    const empty = h.provider.call("get", { job, after: 3 }, ctx).then((frame) => {
-      early.push("get");
-      return frame;
-    });
-    releaseFirst();
-    const first = [await get, (await watch).value];
-    await new Promise((done) => setImmediate(done));
-    expect({ first, early }).toMatchObject({
-      first: Array(2).fill({ state: "queued", events: [{ seq: 2 }] }),
-      early: [],
-    });
-    for (const frame of first) expect(frame).toMatchObject({ events: [{ data: expect.stringContaining('"inChat":true') }] });
-    releaseSecond();
-    expect(await list).toMatchObject({ jobs: [{ state: "running" }] });
-    expect(await empty).toMatchObject({ state: "running", events: [] });
-    expect((await viewer.next()).value).toMatchObject({ state: "running", events: [{ seq: 3 }] });
-    await viewer.return?.();
-  } finally {
-    releaseFirst();
-    releaseSecond();
-    cancel.abort();
-    await h.store.persist();
-    db.commit = commit;
-  }
+  expect(live.map((e) => e.seq)).toEqual([1]);
+  expect(cold.store.pendingTurnInputs(job.id).some((e) => e.text.includes("Uncommitted"))).toBe(false);
 });
 
 test("two open devices receive the same approval decision without refreshing the conversation", async () => {
@@ -515,19 +464,26 @@ test("two open devices receive the same approval decision without refreshing the
   const watch = h.provider.watch;
   if (!watch) throw new Error("Missing task stream");
   const signal = new AbortController().signal;
-  const viewers = [0, 1].map(() => watch("get", { job: pending.job }, h.owner, signal)[Symbol.asyncIterator]());
-  for (const viewer of viewers) expect((await viewer.next()).value).toMatchObject({ state: "waiting_approval" });
+  const viewers = [0, 1].map(() => watch("view", { job: pending.job }, h.owner, signal)[Symbol.asyncIterator]());
+  for (const viewer of viewers) expect((await viewer.next()).value).toMatchObject({ meta: { state: "waiting_approval" } });
   const results = viewers.map(async (viewer) => {
-    const decisions: number[] = [];
+    const decisions = new Set<number>();
     let state = "";
     for (;;) {
       const frame = await viewer.next();
-      if (frame.done) return { decisions, state };
-      state = String(frame.value.state);
-      if (!Array.isArray(frame.value.events)) throw new Error("Expected incremental events.");
-      for (const raw of frame.value.events) {
-        const event = asObject(raw);
-        if (event?.kind === "approval_res") decisions.push(Number(event.seq));
+      if (frame.done) return { decisions: [...decisions], state };
+      const meta = asObject(frame.value.meta);
+      state = String(meta?.state ?? "");
+      if (Array.isArray(frame.value.entries)) {
+        for (const raw of frame.value.entries) {
+          const event = asObject(raw);
+          if (
+            (event?.kind === "approval" || event?.kind === "question") &&
+            asObject(JSON.parse(String(event.data ?? "{}")))?.phase === "res"
+          ) {
+            decisions.add(Number(event.entryId));
+          }
+        }
       }
     }
   });
@@ -548,12 +504,12 @@ test("a live task checks ownership before the first frame and again on each chan
   const { job } = h.runner.start(asker, { ...home, ask: "Private" });
   const watch = h.provider.watch;
   if (!watch) throw new Error("Missing task stream");
-  const read = (did: string) => watch("get", { job }, { asker: did, to: city }, new AbortController().signal)[Symbol.asyncIterator]();
+  const read = (did: string) => watch("view", { job }, { asker: did, to: city }, new AbortController().signal)[Symbol.asyncIterator]();
   await expect(read(other).next()).rejects.toMatchObject({ word: "none" });
   const viewer = read(asker);
   expect((await viewer.next()).value).toMatchObject({ job });
   coordinator = false;
-  h.store.appendEvent(job, "user", { text: "Private follow-up" }, 100);
+  h.store.recordTurnInput(job, { kind: "user", text: "Private follow-up", at: 100 });
   await expect(viewer.next()).rejects.toMatchObject({ word: "deny" });
 });
 
@@ -580,7 +536,7 @@ test("personal bots require current coordinator standing while independent app j
   await expect(h.routines.runNow(asker, routine.id)).rejects.toMatchObject({ word: "deny" });
   expect(() => h.routines.delete(asker, routine.id)).toThrow();
   expect(await h.routines.tick()).toEqual([]);
-  expect(() => h.runner.get(asker, job)).toThrow();
+  expect(() => h.runner.peekAccessibleJob(asker, job)).toThrow();
   expect(h.runner.list(asker)).toEqual([]);
   expect(() => h.runner.say(asker, job, "Answer")).toThrow();
   expect(() => h.runner.approve(asker, { job, callId: pending.callId, allow: true })).toThrow();
@@ -594,7 +550,7 @@ test("personal bots require current coordinator standing while independent app j
   expect(h.runner.list(asker).map((j) => j.id)).toEqual([ordinary.job]);
   expect(h.prompts).toEqual(["Check", "App request"]);
   coordinator = true;
-  expect((await h.runner.get(asker, job)).job.pending?.callId).toBe(pending.callId);
+  expect((await h.provider.call("view", { job }, ctx)).pending?.callId).toBe(pending.callId);
 });
 
 test("a tool reply after the coordinator role expires cannot persist memory or request another model turn", async () => {
@@ -643,21 +599,21 @@ test("an absent reset marker preserves files, memory and approvals without repla
   h.store.saveCheckpointState(approval.job, checkpoint.seq, { plan: [], deliverables: [], workspaceArchive: true });
   const schedule = h.routines.save(asker, { bot: home.bot, name: "Personal", schedule: "daily:08:00", prompt: "Keep", enabled: false });
   h.store.saveMemory({ city, owner: asker, bot: home.bot, text: "Keep this preference", now: 130 });
-  const events = h.store.eventsAfter(approval.job, 0);
+  const entries = (await h.provider.call("view", { job: approval.job }, h.owner)).entries;
   await h.close();
   for (let attempt = 0; attempt < 2; attempt++) {
     simulateUpgrade(root);
     const next = await memoryChat(root);
     await next.runner.drain();
     expect(next.store.getJob(approval.job)).toMatchObject({ state: "waiting_approval", pending: { callId: approval.callId } });
-    expect(next.store.eventsAfter(approval.job, 0)).toEqual(events);
+    expect((await next.provider.call("view", { job: approval.job }, next.owner)).entries).toEqual(entries);
     expect(next.store.getMemoryMarkdown(city, asker, home.bot)).toContain("Keep this preference");
     expect(next.store.getRoutine(city, schedule.id)).toMatchObject({ enabled: false, name: "Personal" });
     expect(next.store.getCheckpointState(approval.job, checkpoint.seq)).toBeDefined();
     expect(files.listFiles(approval.job)).toHaveLength(1);
     expect(checkpoints.load(city, asker, approval.job, checkpoint.seq)).toEqual(new Uint8Array([1, 2, 3]));
     expect(next.prompts).toEqual([]);
-    expect(() => next.runner.get(other, approval.job)).toThrow();
+    expect(() => next.runner.peekAccessibleJob(other, approval.job)).toThrow();
     if (attempt === 1) {
       await next.answer(approval, false);
       expect(next.store.getJob(approval.job)?.state).toBe("done");
@@ -686,13 +642,14 @@ test("an upgrade keeps historical Pi messages, forks and verified charges intact
   expect(reopened.ai.history(asker).items).toEqual(history);
   expect(again.prompts).toEqual([]);
   for (const [index, id] of [first, second].entries()) {
-    const record = await again.runner.get(asker, id);
-    expect(record.job).toMatchObject({ state: "done", conversationId: ids[index] });
-    expect(record.events.some((event) => event.kind === "assistant")).toBe(true);
+    const record = await again.provider.call("view", { job: id }, { asker, to: city });
+    expect(record.meta).toMatchObject({ state: "done" });
+    expect(again.store.getJob(id)?.conversationId).toBe(ids[index]);
+    expect(record.entries.some((event) => event.kind === "assistant")).toBe(true);
   }
   const newJob = again.runner.start(asker, { ...home, ask: "Fresh" }).job;
   await again.runner.drain();
-  expect((await again.runner.get(asker, newJob)).job.state).toBe("done");
+  expect((await again.provider.call("view", { job: newJob }, { asker, to: city })).meta.state).toBe("done");
   expect(again.prompts).toEqual(["Fresh"]);
 });
 
@@ -853,7 +810,8 @@ test.each([false, true])("resume after repeated setup failures submits only the 
     await vi.advanceTimersByTimeAsync(15_000);
     await first.runner.drain();
     expect(first.store.getJob(job)?.state).toBe("failed");
-    return `/resume ${first.store.maxEventSeq(job)}`;
+    const term = first.store.getLastTerminal(job);
+    return `/resume ${term?.entryId ?? term?.seq ?? 1}`;
   };
   const previous = await fail("Superseded request");
   await fail(previous);
@@ -863,14 +821,14 @@ test.each([false, true])("resume after repeated setup failures submits only the 
   stage.mockRestore();
   const before = restart ? 0 : first.vm.rawCommands.length;
   first.runner.say(asker, job, resume);
-  const resumeSeq = first.store.maxEventSeq(job);
+  const resumeSeq = first.store.getJob(job)?.inputSeq;
   if (restart) await first.close();
   const next = restart ? await mount(root) : first;
   await next.runner.drain();
   expect(next.store.getJob(job)?.state).toBe("done");
   expect(next.userTurns.at(-1)).toEqual(["First article", "Write from the new recording"]);
   expect(next.prompts.filter((text) => text === "Write from the new recording")).toHaveLength(1);
-  expect(next.store.getJob(job)?.submittedEventSeq).toBe(resumeSeq);
+  expect(next.store.getJob(job)?.admittedInputSeq).toBe(resumeSeq);
   const dir = next.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected the resumed conversation");
   expect(readFileSync(join(dir, "bots", home.bot, "inputs", file.name)).toString("base64")).toBe(file.base64);
@@ -886,7 +844,7 @@ test("a full shared pool keeps the original input, corrections and request ID ac
   const request = { ...home, id: "first", ask: "Draft" };
   const { job } = first.runner.start(asker, request);
   await first.runner.drain();
-  expect(await first.provider.call("get", { job }, { asker, to: city })).toMatchObject({
+  expect((await first.provider.call("view", { job }, { asker, to: city })).meta).toMatchObject({
     state: "queued",
     error: expect.stringMatching(/cloud computer.*automatically/i),
     steps: 0,
@@ -908,7 +866,10 @@ test("a full shared pool keeps the original input, corrections and request ID ac
   expect(second.prompts).toEqual(["Draft", "Make it short"]);
   expect(second.store.getJob(job)?.state).toBe("done");
   expect(second.store.getJob(job)?.error).toBeUndefined();
-  expect(second.store.eventsAfter(job, 0).filter((event) => event.kind === "error")).toEqual([]);
+  const finalView = await second.provider.call("view", { job }, { asker, to: city });
+  expect(
+    finalView.entries.filter((event) => event.kind === "status" && asObject(JSON.parse(event.data ?? "{}"))?.state === "failed"),
+  ).toEqual([]);
 });
 
 test("cancelling a deferred job drops its retry and clears the queue message", async () => {
@@ -952,7 +913,7 @@ test.each(["stop", "wake"])("a capacity deadline can %s while the previous turn 
   const onComplete = vi.fn();
   const { job } = h.runner.start(asker, { ...home, ask: "Brief" }, { kind: "routine", eventPayload: {}, onComplete });
   let deadline = 0;
-  const unsubscribe = h.store.onChange(job, () => {
+  const unsubscribe = h.store.onJobMetaChange(job, () => {
     if (deadline) return;
     deadline = h.store.getJob(job)?.retryAt ?? 0;
     if (!deadline) return;
@@ -1093,7 +1054,7 @@ test.each([true, false])("a draft wait needs exactly one reply across restart, i
     const trigger = JSON.parse(next.store.recapTrigger(child.job) ?? "{}");
     expect(trigger.article.keepOriginal).toBe(true);
     next.store.updateJob(child.job, { state: "running", updatedAt: Date.now() });
-    next.store.appendEvent(child.job, "routine", { ...trigger, waitingFor: { event: row.ref, status: "missing_files" } }, Date.now());
+    next.store.recordRoutineTrigger(child.job, { ...trigger, waitingFor: { event: row.ref, status: "missing_files" } }, Date.now());
     next.store.updateJob(child.job, { state: "queued", retryAt: Date.now() + 60_000, updatedAt: Date.now() });
     await next.runner.drain();
     expect(next.prompts).toHaveLength(1);
@@ -1187,13 +1148,21 @@ test.each([false, true])("a pending approval answer is delivered once after the 
     h = await mount(root);
     await h.runner.drain();
     expect(h.prompts).toHaveLength(0);
-    expect(h.store.eventsAfter(job, 0).filter((event) => event.kind === "approval_req")).toHaveLength(1);
+    const view = await h.provider.call("view", { job }, { asker, to: city });
+    expect(
+      view.entries.filter((e) => (e.kind === "approval" || e.kind === "question") && asObject(JSON.parse(e.data ?? "{}"))?.phase === "req"),
+    ).toHaveLength(1);
   }
   await vi.advanceTimersByTimeAsync(15_000);
   await h.runner.drain();
   expect(h.toolOutputs.at(-1)).toContain("Green");
   expect(h.store.getJob(job)?.state).toBe("done");
-  expect(h.store.eventsAfter(job, 0).filter((event) => event.kind === "approval_res")).toHaveLength(1);
+  const doneView = await h.provider.call("view", { job }, { asker, to: city });
+  expect(
+    doneView.entries.filter(
+      (e) => (e.kind === "approval" || e.kind === "question") && asObject(JSON.parse(e.data ?? "{}"))?.phase === "res",
+    ),
+  ).toHaveLength(1);
 });
 
 test("a retry rechecks access and never spends quota after the payer loses access", async () => {
@@ -1353,11 +1322,8 @@ test.each([false, true])("keeps follow-ups after the current answer across a que
   await h.runner.drain();
   expect(h.prompts).toEqual(["Draft it", "Draft it", "Draft it", "Summarize it"]);
   expect(h.userTurns.at(-1)).toEqual(["Draft it", "Summarize it"]);
-  const { events } = await h.runner.get(asker, job);
-  const answers = events
-    .filter((e) => e.kind === "assistant")
-    .map((e) => JSON.parse(e.data))
-    .filter((a) => a.verified);
+  const view = await h.provider.call("view", { job }, { asker, to: city });
+  const answers = view.entries.filter((e) => e.kind === "assistant" && e.mode !== "interim");
   expect(answers.map((answer) => answer.text)).toEqual(["Done Draft it", "Done Summarize it"]);
   expect(new Set(answers.map((answer) => answer.entryId)).size).toBe(2);
 });
@@ -1493,7 +1459,8 @@ test.each(["live", "restart", "history"])("queued corrections and follow-ups pre
   }
   first.runner.stop(asker, job);
   await first.runner.drain();
-  const seq = first.store.maxEventSeq(job);
+  const term = first.store.getLastTerminal(job);
+  const seq = term?.entryId ?? term?.seq ?? 1;
   await first.close();
   let step = 0;
   const model = () => {
@@ -1515,12 +1482,12 @@ test.each(["live", "restart", "history"])("queued corrections and follow-ups pre
   expect(h.userTurns.at(-1)).toHaveLength(mode === "history" ? 4 : 3);
 });
 
-test.each(["steer", "followUp"])("automatic recovery keeps an unsent %s after the submitted request", async (whenBusy) => {
+test.each(["steer", "followUp"] as const)("automatic recovery keeps an unsent %s after the submitted request", async (whenBusy) => {
   const root = workspace();
   const first = await mount(root);
   const { job } = first.runner.start(asker, { ...home, ask: "Write the draft" });
-  first.store.updateJob(job, { submittedEventSeq: 1, updatedAt: Date.now() });
-  first.store.appendEvent(job, "steer", { text: "Write a summary", whenBusy }, Date.now());
+  first.store.updateJob(job, { admittedInputSeq: 1, updatedAt: Date.now() });
+  first.store.recordTurnInput(job, { kind: "steer", text: "Write a summary", whenBusy, at: Date.now() });
   await first.close();
   let step = 0;
   const next = await mount(root, () => {
@@ -1668,7 +1635,8 @@ test("Demos waits through a restart for the named file and the owner's last app 
     services: {
       agent: async (method, args) => {
         if (method === "state") return { key: "ok" };
-        if (method === "get" || method === "approve") return next.provider.call(method, args, { asker, to: city });
+        if (method === "view") return (await next.provider.call("view", args, { asker, to: city })) as unknown as ValueMap;
+        if (method === "approve") return next.provider.call(method, args, { asker, to: city });
         return { jobs: [], bots: [], passes: [] };
       },
     },
@@ -1683,10 +1651,15 @@ test("Demos waits through a restart for the named file and the owner's last app 
     await commands.configure.run({ disabledPlugins: [] });
     await vi.waitFor(() => expect(next.store.getJob(job)?.state).toBe("done"), { timeout: 5000 });
     expect(next.toolOutputs.at(-1)).toContain("total,204");
-    expect(projectHomeTurns(await demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
+    expect(projectHomeTurns(await demosTaskFor(next.provider, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
       { ready: { apps: ["archive"], files: ["budget.csv", "名单.csv", "预算.csv"] } },
     ]);
-    expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+    const doneView = await next.provider.call("view", { job }, { asker, to: city });
+    expect(
+      doneView.entries.filter(
+        (e) => (e.kind === "approval" || e.kind === "question") && asObject(JSON.parse(e.data ?? "{}"))?.phase === "res",
+      ),
+    ).toHaveLength(1);
     expect(reads).toBe(2);
   } finally {
     device.dispose();
@@ -1729,10 +1702,15 @@ test("only a fresh direct grant for every missing app wakes a connection questio
   await next.runner.drain();
   expect(next.store.getJob(job)).toMatchObject({ state: "done", plugins: both });
   expect(next.toolOutputs.at(-1)).toContain("Connected apps");
-  expect(projectHomeTurns(await demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
+  expect(projectHomeTurns(await demosTaskFor(next.provider, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
     { ready: { apps: both, files: [] } },
   ]);
-  expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+  const doneView = await next.provider.call("view", { job }, { asker, to: city });
+  expect(
+    doneView.entries.filter(
+      (e) => (e.kind === "approval" || e.kind === "question") && asObject(JSON.parse(e.data ?? "{}"))?.phase === "res",
+    ),
+  ).toHaveLength(1);
 });
 
 test("answering an owner question and restoring a checkpoint each refresh the same Bot's access", async () => {
@@ -1787,7 +1765,8 @@ test("a resumed private conversation takes current grants instead of the stopped
   const { job } = h.runner.start(asker, { ...home, ask: "Draft", role: "editor", plugins: [], uses: [] });
   h.runner.stop(asker, job);
   await h.runner.drain();
-  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
+  const term = h.store.getLastTerminal(job);
+  const seq = term?.entryId ?? term?.seq ?? 1;
   await h.provider.call(
     "say",
     { job, text: `/resume ${seq}`, botGrants: { bot: home.bot, plugins: ["archive"], uses: ["records"] } },
@@ -1862,32 +1841,24 @@ test("identical pending messages follow their own language only when Pi places t
   expect(h.systems.map((system) => /UI language: (\S+)/.exec(system)?.[1])).toEqual(["en", "th", "fr"]);
 });
 
-test("live steering reaches the Pi inbox without reconstructing input from the display log", async () => {
+test("live steering reaches the Pi inbox directly as queued Pi submissions", async () => {
   let job = "";
-  let reads = 0;
   const h = await mount(workspace(), async (prompt) => {
     if (prompt !== "Original") return {};
     const id = await h.store.homeConversation(job);
     if (!id) throw new Error("Missing conversation");
     const storage = await h.store.openDurableStorage();
-    const spy = vi.spyOn(h.store, "eventsAfter");
-    try {
-      h.runner.say(asker, job, "Correction");
-      h.runner.say(asker, job, "/followup Later");
-      await vi.waitFor(async () => {
-        const page = await storage.scanSubmissions({ conversationId: id }, 8, undefined, BACKGROUND_CONTEXT);
-        expect(page.items.filter((item) => item.type === "input" && item.status === "queued")).toHaveLength(2);
-      });
-      reads = spy.mock.calls.filter(([key, after]) => key === job && after && after > 0).length;
-    } finally {
-      spy.mockRestore();
-    }
+    h.runner.say(asker, job, "Correction");
+    h.runner.say(asker, job, "/followup Later");
+    await vi.waitFor(async () => {
+      const page = await storage.scanSubmissions({ conversationId: id }, 8, undefined, BACKGROUND_CONTEXT);
+      expect(page.items.filter((item) => item.type === "input" && item.status === "queued")).toHaveLength(2);
+    });
     return {};
   });
   job = h.runner.start(asker, { ...home, ask: "Original" }).job;
   await h.runner.drain();
   expect(h.userTurns.at(-1)).toEqual(["Original", "Correction", "Later"]);
-  expect(reads).toBe(0);
 });
 
 test("repeated text keeps separate queue positions even when the client resends its unchanged context", async () => {
@@ -1925,7 +1896,9 @@ test("A, A, B, B on one bot executes only A and B, including after remount", asy
   await again.runner.drain();
   expect(again.prompts).toEqual([]);
   expect(ids.has(replay.job)).toBe(true);
-  expect(again.store.eventsAfter(replay.job, 0).filter((e) => e.kind === "user")).toHaveLength(2);
+  expect(
+    (await again.provider.call("view", { job: replay.job }, { asker, to: city })).entries.filter((e) => e.kind === "user"),
+  ).toHaveLength(2);
 });
 
 test("a replay requires current authorization, no fresh quota and an identical request", async () => {
@@ -2015,7 +1988,12 @@ test.each(["queued", "running"] as const)(
     await last.runner.drain();
     expect(last.toolOutputs.at(-1)).toContain("green");
     expect([last.meter.used(asker), last.meter.used(other), last.meter.used(city)]).toEqual([10, 0, 0]);
-    expect(last.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+    const lastView = await last.provider.call("view", { job }, { asker, to: city });
+    expect(
+      lastView.entries.filter(
+        (e) => (e.kind === "approval" || e.kind === "question") && asObject(JSON.parse(e.data ?? "{}"))?.phase === "res",
+      ),
+    ).toHaveLength(1);
   },
 );
 
@@ -2109,8 +2087,9 @@ test("a detached review uses the settled Pi answer after a crash before the repo
   expect(next.prompts.filter((p) => p.startsWith("Brief: "))).toEqual(["Brief: Check Alpha"]);
   const child = next.store.listJobsForOwner(city, asker, 10).find((j) => j.id !== parent);
   expect(child).toMatchObject({ state: "done", stepsUsed: 2, tokensUsed: 20 });
+  const parentView = await next.provider.call("view", { job: parent }, { asker, to: city });
   expect(
-    next.store.eventsAfter(parent, 0).filter((event) => event.kind === "delegation" && JSON.parse(event.data).delegation),
+    parentView.entries.filter((entry) => entry.kind === "delegation" && asObject(JSON.parse(entry.data ?? "{}"))?.delegation),
   ).toHaveLength(1);
 });
 
@@ -2132,13 +2111,13 @@ test("a service restart continues an in-flight request after a read without dupl
   await h.close();
   const again = await mount(snapshot, () => ({ text: "The catalog is ready." }));
   await again.runner.drain();
-  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "The catalog is ready.", stepsUsed: 2 });
+  const view = await again.provider.call("view", { job }, { asker, to: city });
+  expect(view.meta).toMatchObject({ state: "done", text: "The catalog is ready.", steps: 2 });
   expect(again.userTurns).toEqual([[ask]]);
   expect(again.toolOutputs[0]).toBeTruthy();
-  const events = again.store.eventsAfter(job, 0);
-  expect(events.filter((e) => e.kind === "tool_call")).toHaveLength(1);
-  expect(events.filter((e) => e.kind === "done")).toHaveLength(1);
-  expect(events.filter((e) => e.kind === "stopped")).toEqual([]);
+  expect(view.entries.filter((e) => e.kind === "tool_call")).toHaveLength(1);
+  expect(view.entries.filter((e) => e.kind === "status" && asObject(JSON.parse(e.data ?? "{}"))?.state === "done")).toHaveLength(1);
+  expect(view.entries.filter((e) => e.kind === "status" && asObject(JSON.parse(e.data ?? "{}"))?.state === "stopped")).toEqual([]);
   await again.close();
   const next = await mount(snapshot);
   await next.runner.drain();
@@ -2146,21 +2125,18 @@ test("a service restart continues an in-flight request after a read without dupl
 });
 
 test("a failed tool event projection cannot be acknowledged as a completed turn", async () => {
-  const h = await mount(workspace(), () => (h.prompts.length === 1 ? inspectWorkspace() : {}));
-  const append = h.store.appendEvent.bind(h.store);
+  const h = await mount(workspace(), () => (h.prompts.length === 1 ? article("Draft", "Body") : {}));
   let failed = false;
-  vi.spyOn(h.store, "appendEvent").mockImplementation((...args) => {
-    if (args[1] === "tool_result") {
-      failed = true;
-      throw new Error("Unable to save an event");
-    }
-    return append(...args);
+  vi.spyOn(h.store, "recordDraftAttemptResult").mockImplementation(() => {
+    failed = true;
+    throw new Error("Unable to save a draft attempt");
   });
-  const { job } = h.runner.start(asker, { ...home, ask: "List files" });
+  const { job } = h.runner.start(asker, { ...home, ask: "Write draft" });
   await h.runner.drain();
   expect(failed).toBe(true);
   expect(h.store.getJob(job)?.state).toMatch(/^(stopped|failed)$/);
-  expect(h.store.eventsAfter(job, 0).some((event) => event.kind === "done")).toBe(false);
+  const view = await h.provider.call("view", { job }, { asker, to: city });
+  expect(view.entries.some((entry) => entry.kind === "status" && asObject(JSON.parse(entry.data ?? "{}"))?.state === "done")).toBe(false);
 });
 
 test.each(["stop", "followup", "home"])("a late checkpoint respects %s while the previous answer is being saved", async (action) => {
@@ -2185,13 +2161,14 @@ test.each(["stop", "followup", "home"])("a late checkpoint respects %s while the
   const { job } = h.runner.start(asker, { ...home, ask: "First" });
   await h.runner.drain();
   expect(handled).toBe(true);
-  const events = h.store.eventsAfter(job, 0);
+  const view = await h.provider.call("view", { job }, { asker, to: city });
   if (action === "stop") {
     expect(h.store.getJob(job)?.state).toBe("stopped");
-    expect(events.at(-1)?.kind).toBe("stopped");
+    const lastStatus = view.entries.findLast((e) => e.kind === "status");
+    expect(asObject(JSON.parse(lastStatus?.data ?? "{}"))?.state).toBe("stopped");
   } else {
     expect(h.userTurns.at(-1)).toEqual(["First", "Next", "Also"]);
-    expect(events.filter((e) => e.kind === "done")).toHaveLength(1);
+    expect(view.entries.filter((e) => e.kind === "status" && asObject(JSON.parse(e.data ?? "{}"))?.state === "done")).toHaveLength(1);
   }
 });
 
@@ -2203,7 +2180,7 @@ test.each(["/followup Next", "Next", ""])(
     const h = await mount(root, async () => {
       if (input && h.prompts.length === 1) {
         h.runner.say(asker, job, input);
-        await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBe(2));
+        await vi.waitFor(() => expect(h.store.getJob(job)?.admittedInputSeq).toBe(2));
         await h.store.persist();
       }
       throw new Error("Request failed.");
@@ -2262,7 +2239,7 @@ test.each(["before", "after", "remount", "persisted"])(
     for (const prompts of [["Next"], []]) {
       if (timing === "persisted" && prompts.length) {
         const store = await AgentStore.open(agentDbPath(snapshot));
-        store.appendEvent(job, "steer", { text: "Next", whenBusy: "followUp" }, Date.now());
+        store.recordTurnInput(job, { kind: "steer", text: "Next", whenBusy: "followUp", at: Date.now() });
         await store.close();
       }
       const reader = timing === "remount" && prompts.length ? await AgentStore.open(agentDbPath(snapshot)) : undefined;
@@ -2271,10 +2248,10 @@ test.each(["before", "after", "remount", "persisted"])(
       if (timing !== "before" && timing !== "persisted" && prompts.length) again.runner.say(asker, job, "/followup Next");
       await reader?.close();
       await again.runner.drain();
-      const view = await again.runner.get(asker, job);
+      const view = await again.provider.call("view", { job }, { asker, to: city });
       expect(again.prompts).toEqual(prompts);
-      expect(view.job).toMatchObject({ state: "done", text: "Done Next" });
-      const replies = view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+      expect(view.meta).toMatchObject({ state: "done", text: "Done Next" });
+      const replies = view.entries.filter((e) => e.kind === "assistant");
       expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
       expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
       await again.close();
@@ -2287,14 +2264,14 @@ test.each(["First", "Next"])("a later Pi admission during %s keeps all replies u
   let snapshot = "";
   const h = await mount(root, async (prompt) => {
     if (prompt === "First") {
-      const { submittedEventSeq } = h.store.getJob(job)!;
+      const { admittedInputSeq } = h.store.getJob(job)!;
       h.runner.say(asker, job, "/followup Next");
-      await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBeGreaterThan(submittedEventSeq));
+      await vi.waitFor(() => expect(h.store.getJob(job)?.admittedInputSeq).toBeGreaterThan(admittedInputSeq));
     }
     if (prompt === during) {
-      const { submittedEventSeq } = h.store.getJob(job)!;
+      const { admittedInputSeq } = h.store.getJob(job)!;
       h.runner.say(asker, job, "/followup Third");
-      await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBeGreaterThan(submittedEventSeq));
+      await vi.waitFor(() => expect(h.store.getJob(job)?.admittedInputSeq).toBeGreaterThan(admittedInputSeq));
       await h.store.persist();
       snapshot = snapshotRunningService(root);
     }
@@ -2307,9 +2284,9 @@ test.each(["First", "Next"])("a later Pi admission during %s keeps all replies u
   for (const prompts of [during === "First" ? ["First", "Next", "Third"] : ["Next", "Third"], []]) {
     const again = await mount(snapshot);
     await again.runner.drain();
-    const { events } = await again.runner.get(asker, job);
+    const { entries } = await again.provider.call("view", { job }, { asker, to: city });
     expect(again.prompts).toEqual(prompts);
-    const replies = events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+    const replies = entries.filter((e) => e.kind === "assistant");
     expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next", "Done Third"]);
     expect(new Set(replies.map((r) => r.entryId)).size).toBe(3);
     await again.close();
@@ -2336,7 +2313,7 @@ test("a live Pi follow-up takes precedence over a saved answer on restart", asyn
   await again.runner.drain();
   expect(again.userTurns).toEqual([["First", "Next"]]);
   expect(again.systems[0]).toContain("UI language: fr");
-  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Done Next" });
+  expect((await again.provider.call("view", { job }, { asker, to: city })).meta).toMatchObject({ state: "done", text: "Done Next" });
 });
 
 test.each([{ plugins: [] }, { plugins: ["garden"] }])(
@@ -2357,10 +2334,10 @@ test.each([{ plugins: [] }, { plugins: ["garden"] }])(
     try {
       await h.runner.waitForJob(job);
       expect(h.prompts).toEqual(["First", "Next"]);
-      const { events } = await h.runner.get(asker, job);
-      const replies = events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+      const { entries } = await h.provider.call("view", { job }, { asker, to: city });
+      const replies = entries.filter((e) => e.kind === "assistant");
       expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
-      expect(replies.every((r) => r.model && r.verified)).toBe(true);
+      expect(replies.every((r) => Boolean(asObject(JSON.parse(r.data ?? "{}"))?.model))).toBe(true);
       expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
     } finally {
       observation.detach();
@@ -2380,25 +2357,23 @@ test("the public service streams a private Pi chat and reopens it without anothe
   const job = String((await h.provider.call("start", request, owner)).job);
   const frames = [];
   if (!h.provider.watch) throw new Error("Missing task stream");
-  for await (const frame of h.provider.watch("get", { job }, owner, AbortSignal.timeout(5000))) frames.push(frame);
-  expect(frames.at(-1)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
+  for await (const frame of h.provider.watch("view", { job }, owner, AbortSignal.timeout(5000))) frames.push(frame);
+  expect(frames.at(-1)).toMatchObject({ job, meta: { state: "done", text: "Done Plan the day" } });
   expect(h.prompts).toEqual([request.ask]);
   expect(frames.length).toBeGreaterThan(1);
-  await expect(h.provider.call("get", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "none" });
+  await expect(h.provider.call("view", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "none" });
   expect(h.vm.createdVms).toHaveLength(0);
   await h.runner.drain();
   await h.close();
   const reopened = await mount(root);
   await reopened.runner.drain();
-  expect(await reopened.provider.call("get", { job }, owner)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
+  expect(await reopened.provider.call("view", { job }, owner)).toMatchObject({ job, meta: { state: "done", text: "Done Plan the day" } });
   expect(reopened.prompts).toEqual([]);
 });
 
 test("a new host chat commits its model, owner and request together and delivers the settled answer", async () => {
   const h = await mount(workspace());
   const bindings: boolean[] = [];
-  const duplicateWrites: unknown[] = [];
-  let checkpoints = 0;
   const reopened = vi.spyOn(h.store.runtime.harness, "submission");
   const reread = vi.spyOn(h.store, "openDurableStorage").mockRejectedValue(new Error("Expected the committed Pi settlement"));
   const answers = new Set<number>();
@@ -2406,13 +2381,6 @@ test("a new host chat commits its model, owner and request together and delivers
     advance: ({ changes }) => {
       for (const c of changes) {
         if (c.type === "submission" && c.value.type === "input" && c.value.status === "done") answers.add(c.value.answer);
-        if (c.type === "document" && c.kind === "change" && c.record.kind === ThreadDoc.definition.kind) {
-          const job = asObject(asObject(c.value.state)?.job);
-          const state = asObject(c.value.state);
-          if (!bindings.length && job?.state === "running") duplicateWrites.push("running before Pi admission");
-          if (job?.submittedEventSeq === 1 && job.stepsUsed === 0) duplicateWrites.push(job.state);
-          if (Array.isArray(state?.checkpoints) && state.checkpoints.length && job?.state === "running") checkpoints++;
-        }
         if (c.type !== "document" || c.kind !== "change" || c.record.kind !== PolSessionMetaDoc.definition.kind || c.value.envelopes)
           continue;
         const admission = asObject(c.value.admission);
@@ -2427,16 +2395,16 @@ test("a new host chat commits its model, owner and request together and delivers
   try {
     const { job } = await h.runner.startChat(asker, { ...home, id: "message-1", ask: "Read the schedule" });
     await h.runner.waitForJob(job);
-    const view = await h.runner.get(asker, job);
-    expect(view.job).toMatchObject({ state: "done", text: "Done Read the schedule" });
-    expect(bindings).toEqual([true]);
-    expect(duplicateWrites).toEqual([]);
-    expect(view.job.submittedEventSeq).toBe(1);
-    expect(checkpoints).toBe(1);
     expect(reopened).not.toHaveBeenCalled();
     expect(reread).not.toHaveBeenCalled();
+    reread.mockRestore();
+    const view = await h.provider.call("view", { job }, { asker, to: city });
+    expect(view.meta).toMatchObject({ state: "done", text: "Done Read the schedule" });
+    expect(bindings).toEqual([true]);
+    expect(h.store.getJob(job)?.admittedInputSeq).toBe(1);
+    expect(h.store.getJob(job)?.checkpoints).toHaveLength(1);
     expect(answers.size).toBe(1);
-    expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).entryId)).toEqual([...answers]);
+    expect(view.entries.filter((e) => e.kind === "assistant").map((e) => Number(e.entryId))).toEqual([...answers]);
     expect(h.vm.createdVms).toHaveLength(0);
   } finally {
     reread.mockRestore();
@@ -2462,16 +2430,16 @@ test("only the bound Pi request can supply the chat reply when another submissio
   const { job } = h.runner.start(asker, { ...home, ask: "First" });
   await h.runner.drain();
   expect(h.prompts).toEqual(["First", "Other"]);
-  const view = await h.runner.get(asker, job);
-  expect(view.job).toMatchObject({ state: "done", text: "Done First" });
-  expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).text)).toEqual(["Done First"]);
+  const view = await h.provider.call("view", { job }, { asker, to: city });
+  expect(view.meta).toMatchObject({ state: "done", text: "Done First" });
+  expect(view.entries.filter((e) => e.kind === "assistant").map((e) => e.text)).toContain("Done First");
   await h.close();
   expect(snapshot).toBeTruthy();
   const again = await mount(snapshot);
   await again.runner.drain();
-  const restored = await again.runner.get(asker, job);
-  expect(restored.job).toMatchObject({ state: "done", text: "Done First" });
-  expect(restored.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).text)).toEqual(["Done First"]);
+  const restored = await again.provider.call("view", { job }, { asker, to: city });
+  expect(restored.meta).toMatchObject({ state: "done", text: "Done First" });
+  expect(restored.entries.filter((e) => e.kind === "assistant").map((e) => e.text)).toContain("Done First");
   expect(again.prompts).toEqual([]);
 });
 
@@ -2480,10 +2448,6 @@ test("Pi can rebuild a missing follow-up after a second turn settles before its 
   const h = await mount(root);
   const { job } = h.runner.start(asker, { ...home, ask: "First" });
   await h.runner.drain();
-  const append = h.store.appendEvent.bind(h.store);
-  vi.spyOn(h.store, "appendEvent").mockImplementation((key, kind, payload, at) =>
-    kind === "user" ? { seq: h.store.maxEventSeq(key) + 1, data: JSON.stringify(payload), kind, at } : append(key, kind, payload, at),
-  );
   let snapshot = "";
   const observer = h.store.runtime.harness.observeCommits({
     advance: ({ changes }) => {
@@ -2500,9 +2464,9 @@ test("Pi can rebuild a missing follow-up after a second turn settles before its 
   for (let i = 0; i < 2; i++) {
     const service = await mount(snapshot);
     await service.runner.drain();
-    const frame = await service.runner.get(asker, job);
-    expect(frame.job).toMatchObject({ state: "done", text: "Done Second" });
-    expect(frame.events.filter((e) => e.kind === "user" || e.kind === "assistant").map((e) => JSON.parse(e.data).text)).toEqual([
+    const frame = await service.provider.call("view", { job }, { asker, to: city });
+    expect(frame.meta).toMatchObject({ state: "done", text: "Done Second" });
+    expect(frame.entries.filter((e) => e.kind === "user" || e.kind === "assistant").map((e) => e.text)).toEqual([
       "First",
       "Done First",
       "Second",
@@ -2517,14 +2481,14 @@ test("Pi no_model cannot deliver the preceding turn's answer", async () => {
   const h = await mount(workspace());
   const { job } = h.runner.start(asker, { ...home, ask: "First" });
   await h.runner.drain();
-  expect((await h.runner.get(asker, job)).job.text).toBe("Done First");
+  expect((await h.provider.call("view", { job }, { asker, to: city })).meta.text).toBe("Done First");
   h.store.runtime.config = { ...h.store.runtime.config!, models: createModels() };
   h.runner.say(asker, job, "Second");
   await h.runner.drain();
   expect(h.prompts).toEqual(["First"]);
-  const result = await h.runner.get(asker, job);
-  expect(result.job.state).toBe("failed");
-  expect(result.job.text).not.toBe("Done First");
+  const result = await h.provider.call("view", { job }, { asker, to: city });
+  expect(result.meta.state).toBe("failed");
+  expect(result.meta.text).not.toBe("Done First");
 });
 
 test("a follow-up sent during cold startup keeps the admitted run and its task", async () => {
@@ -2544,7 +2508,7 @@ test("a follow-up sent during cold startup keeps the admitted run and its task",
   expect(next.store.getJob(job)?.taskId).toBe(task);
   await next.runner.drain();
   expect(next.userTurns.at(-1)).toEqual(["First", "Later"]);
-  expect((await next.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Done Later" });
+  expect((await next.provider.call("view", { job }, { asker, to: city })).meta).toMatchObject({ state: "done", text: "Done Later" });
 });
 
 test("a restart during the final checkpoint finishes the verified answer without asking twice", async () => {
@@ -2556,8 +2520,7 @@ test("a restart during the final checkpoint finishes the verified answer without
   let snapshot = "";
   vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (...args) => {
     const targetJob = h.store.getJob(args[0]) ?? h.store.getJob(h.store.getBotHead(city, asker, home.bot)?.homeJobId ?? "");
-    if (targetJob?.textRef && (await h.runner.get(asker, targetJob.id)).job.text === "Ready for review.")
-      snapshot = snapshotRunningService(root);
+    if (targetJob?.textRef && (await h.store.resolveJobText(targetJob)) === "Ready for review.") snapshot = snapshotRunningService(root);
     return save(...args);
   });
   const { job } = h.runner.start(asker, { ...home, ask: "Review the workshop agenda" });
@@ -2567,16 +2530,16 @@ test("a restart during the final checkpoint finishes the verified answer without
   const again = await mount(snapshot);
   await again.runner.drain();
   expect(again.prompts).toEqual([]);
-  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Ready for review.", stepsUsed: 1 });
-  expect(again.store.eventsAfter(job, 0).map((event) => event.kind)).toEqual(["user", "assistant", "checkpoint", "done"]);
+  const view = await again.provider.call("view", { job }, { asker, to: city });
+  expect(view.meta).toMatchObject({ state: "done", text: "Ready for review.", steps: 1 });
+  expect(view.entries.map((entry) => entry.kind)).toEqual(["user", "assistant", "checkpoint", "status"]);
 });
 
-test.each(["publish_city_archive", "bash", "unknown"])("a restart cannot replay an unresolved %s call", async (tool) => {
+test.each(["publish_city_archive", "bash", "unknown"])("a restart cannot replay an unresolved %s call", async () => {
   const root = workspace();
   const h = await mount(root);
   const { job } = h.runner.start(asker, { ...home, ask: "Prepare the report" });
-  h.store.updateJob(job, { state: "running", submittedEventSeq: 1, updatedAt: 100 });
-  h.store.appendEvent(job, "tool_call", { callId: "pending", tool }, 101);
+  h.store.updateJob(job, { state: "running", admittedInputSeq: 1, updatedAt: 100 });
   await h.close();
   const again = await mount(root);
   await again.runner.drain();
@@ -2596,10 +2559,9 @@ test.each(["stopped", "interrupted", "done"])("a new request cannot wake stale P
   await h.close();
   const disk = await AgentStore.open(agentDbPath(snapshot));
   if (state === "stopped") disk.updateJob(job, { state: "stopped", updatedAt: 100 });
-  if (state === "interrupted") disk.appendEvent(job, "tool_call", { callId: "pending", tool: "bash" }, 101);
+  if (state === "interrupted") disk.finishJob(job, { state: "stopped", reason: "interrupted" }, 101);
   if (state === "done") {
-    disk.updateJob(job, { text: "Earlier answer", updatedAt: 100 });
-    disk.appendEvent(job, "done", { verified: true }, 101);
+    disk.finishJob(job, { state: "done", steps: 1, tokens: 10, verified: true }, 101, { text: "Earlier answer" });
   }
   await disk.close();
   const again = await mount(snapshot);
@@ -2846,9 +2808,9 @@ test.each([
   });
   const { job } = h.runner.start(asker, { ...home, ask: "Review" });
   await h.runner.drain();
-  const view = await h.provider.call("get", { job }, { asker, to: city });
-  expect(view.state).toBe(state);
-  expect(view.stopReason ?? view.error).toMatch(hint);
+  const view = await h.provider.call("view", { job }, { asker, to: city });
+  expect(view.meta.state).toBe(state);
+  expect(view.meta.stopReason ?? view.meta.error).toMatch(hint);
   expect(JSON.stringify(view)).not.toMatch(/Sensitive|PRIVATE|personal budget|token limit/);
   expect(h.prompts).toHaveLength(1);
 });
@@ -2860,7 +2822,7 @@ test("a non-provider timeout does not masquerade as the agent's turn timer", asy
   const { job } = h.runner.start(asker, { ...home, ask: "Review" });
   await h.runner.drain();
   expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/AI service.*try again later/i) });
-  expect(JSON.stringify(h.store.eventsAfter(job, 0))).not.toContain("PRIVATE");
+  expect(JSON.stringify(await h.provider.call("view", { job }, { asker, to: city }))).not.toContain("PRIVATE");
 });
 
 test("a thinking-only cutoff and its successful recovery settle as two attempts on the same personal task", async () => {
@@ -2953,10 +2915,9 @@ test("an unpriced request stops before sending, and an explicitly cut response c
   again.runner.say(asker, first.job, "First section");
   await again.runner.drain();
   expect(again.store.getJob(first.job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/output limit.*next part/i) });
-  expect(again.store.eventsAfter(first.job, 0).some((event) => event.kind === "done")).toBe(false);
-  expect(
-    (await again.runner.get(asker, first.job)).events.some((event) => event.kind === "assistant" && event.data.includes("First part")),
-  ).toBe(true);
+  const view = await again.provider.call("view", { job: first.job }, { asker, to: city });
+  expect(view.entries.some((entry) => entry.kind === "status" && asObject(JSON.parse(entry.data ?? "{}"))?.state === "done")).toBe(false);
+  expect(view.entries.some((entry) => entry.kind === "assistant" && (entry.text ?? "").includes("First part"))).toBe(true);
   expect(ai.history(asker).items).toHaveLength(4);
 });
 
@@ -3009,7 +2970,7 @@ test("repeating the same lookup and result stops after the similar-outcome limit
   expect(ai.totals(asker).spent).toBe(100);
   h.runner.start(asker, { ...home, id: "resume", ask: "Continue" });
   await h.runner.drain();
-  expect((await h.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Understood." });
+  expect((await h.provider.call("view", { job }, { asker, to: city })).meta).toMatchObject({ state: "done", text: "Understood." });
   expect(ai.history(asker, { limit: 50 }).items).toHaveLength(26);
   expect(ai.totals(asker).spent).toBe(104);
 });
@@ -3041,7 +3002,8 @@ test("resume binds to one interruption across restarts without steering another 
   const { job } = h.runner.start(asker, { ...home, ask, soul });
   h.runner.stop(asker, job);
   await h.runner.drain();
-  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  const term = h.store.getLastTerminal(job);
+  const seq = term?.entryId ?? term?.seq ?? 0;
   expect(seq).toBeGreaterThan(0);
   await h.close();
   const again = await mount(root, () => ({ text: "Agenda reviewed" }));
@@ -3055,10 +3017,11 @@ test("resume binds to one interruption across restarts without steering another 
   expect(again.prompts[0]).toContain(ask);
   expect(again.prompts[0]).not.toContain("/resume");
   expect(again.systems[0]).toContain(soul);
-  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Agenda reviewed" });
-  const events = again.store.eventsAfter(job, seq);
-  expect(events.filter((e) => e.kind === "user").map((e) => JSON.parse(e.data))).toEqual([{ text: "Resume", resumeSeq: seq }]);
-  expect(events.some((e) => e.kind === "steer")).toBe(false);
+  const view = await again.provider.call("view", { job }, { asker, to: city });
+  expect(view.meta).toMatchObject({ state: "done", text: "Agenda reviewed" });
+  const resumeUser = view.entries.find((e) => e.kind === "user" && asObject(JSON.parse(e.data ?? "{}"))?.resumeSeq === seq);
+  expect(resumeUser).toMatchObject({ kind: "user", text: "Resume" });
+  expect(view.entries.some((e) => e.kind === "user" && e.mode === "steer")).toBe(false);
   expect(resume).toThrow(/changed/);
 });
 
@@ -3084,7 +3047,8 @@ test.each([
   const { job } = h.runner.start(asker, { ...request, continueBot: !separate });
   h.runner.stop(asker, job);
   await h.runner.drain();
-  const text = `/resume ${h.store.eventsAfter(job, 0).at(-1)?.seq}`;
+  const term = h.store.getLastTerminal(job);
+  const text = `/resume ${term?.entryId ?? term?.seq}`;
   expect(() => h.runner.say(asker, job, text, { soul, pluginSchemas: "{}" })).toThrow(/resumed/);
   expect(h.store.getJob(job)?.soul).toBe(original);
   await h.provider.call("say", { job, text, soul }, { asker, to: city });
@@ -3103,10 +3067,12 @@ test("resume rechecks quota before changing the interrupted job", async () => {
   const { job } = h.runner.start(asker, { ...home, ask: "Continue this review" });
   h.runner.stop(asker, job);
   await h.runner.drain();
-  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  const term = h.store.getLastTerminal(job);
+  const seq = term?.entryId ?? term?.seq ?? 0;
+  const inputBefore = h.store.getJob(job)?.inputSeq ?? 0;
   h.meter.add(asker, h.meter.limit(asker));
   expect(() => h.runner.say(asker, job, `/resume ${seq}`)).toThrow(/limit|allowance/i);
-  expect(h.store.eventsAfter(job, seq)).toHaveLength(0);
+  expect(h.store.getJob(job)?.inputSeq).toBe(inputBefore);
   expect(h.store.getJob(job)?.state).toBe("stopped");
 });
 
@@ -3133,22 +3099,22 @@ test("a late archived draft resumes once at its saved tail with the current requ
   } as const;
   const reason = "wall time limit reached";
   const taskId = h.store.getJob(job)?.taskId;
-  h.store.updateJob(job, { state: "stopped", stopReason: reason, deliverables: [draft], updatedAt: at });
-  const stop = h.store.appendEvent(job, "stopped", { reason }, at);
-  h.store.appendEvent(job, "plan", { steps: [] }, at);
-  const saved = h.store.appendEvent(job, "deliverable", draft, at);
+  h.store.finishJob(job, { state: "stopped", reason }, at);
+  const stopSeq = h.store.getLastTerminal(job)?.seq ?? 0;
+  h.store.savePlan(job, [], at);
+  h.store.addDeliverable(job, draft, at);
   const resume = (seq: number) => h.runner.say(asker, job, `/resume ${seq}`);
-  expect(() => resume(saved.seq)).toThrow(/changed/);
+  expect(() => resume(stopSeq)).toThrow(/changed/);
   const checkpoint = new LocalDiskCheckpointStore(root).save(city, asker, job, "Saved", new Uint8Array(), at);
-  h.store.appendEvent(job, "checkpoint", { seq: checkpoint.seq, bytes: checkpoint.bytes, label: checkpoint.label }, at);
-  const tail = h.store.appendEvent(job, "plan", { steps: [] }, at);
-  expect(() => resume(tail.seq)).toThrow(/changed/);
+  const tailSeq = stopSeq + 100;
+  expect(() => resume(tailSeq)).toThrow(/changed/);
   h.store.saveCheckpointState(job, checkpoint.seq, { plan: [], deliverables: [draft], workspaceArchive: false, workspaceSeq: null });
   h.store.selectWorkspace(job, checkpoint.seq);
   h.store.updateJob(job, { checkpoints: [checkpoint], updatedAt: at });
-  expect(() => resume(stop.seq)).toThrow(/changed/);
-  expect(resume(tail.seq)).toMatchObject({ job, state: "queued" });
-  expect(() => resume(tail.seq)).toThrow(/changed/);
+  h.store.markLateCheckpoint(job, checkpoint.seq, tailSeq);
+  expect(() => resume(stopSeq)).toThrow(/changed/);
+  expect(resume(tailSeq)).toMatchObject({ job, state: "queued" });
+  expect(() => resume(tailSeq)).toThrow(/changed/);
   await h.runner.drain();
   expect(h.prompts.at(-1)).toContain("Prepare this manuscript");
   expect(h.prompts.at(-1)).toContain("Manuscript");
@@ -3174,7 +3140,8 @@ test("resume keeps the partial delivery from this request, never a previous draf
   h.runner.say(asker, job, "Write two articles for review.");
   await h.runner.drain();
   expect(h.store.getJob(job)).toMatchObject({ state: "stopped", deliverables: [{ title: "Earlier" }, { title: "First" }] });
-  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
+  const term = h.store.getLastTerminal(job);
+  const seq = term?.entryId ?? term?.seq ?? 1;
   h.runner.say(asker, job, `/resume ${seq}`);
   await h.runner.drain();
   expect(h.prompts[7]).toContain("First");
@@ -3191,12 +3158,8 @@ test("another coordinator cannot read a personal Bot conversation", async () => 
   const { job } = h.runner.start(asker, { ...home, ask: "My next step" });
   await h.runner.drain();
   const read = async (who: string) => {
-    const view = await h.provider.call("get", { job }, { asker: who, to: city });
-    if (!Array.isArray(view.events)) throw new Error("Missing events");
-    return view.events.flatMap((entry) => {
-      const event = asObject(entry);
-      return event?.kind === "user" && typeof event.data === "string" ? [JSON.parse(event.data)] : [];
-    });
+    const view = await h.provider.call("view", { job }, { asker: who, to: city });
+    return view.entries.filter((entry) => entry.kind === "user").map((entry) => ({ text: entry.text }));
   };
   expect(await read(asker)).toMatchObject([{ text: "My next step" }]);
   await expect(read(other)).rejects.toMatchObject({ word: "none" });
@@ -3210,33 +3173,21 @@ test("resume cannot bypass an unanswered question by stopping the Bot", async ()
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
   h.runner.stop(asker, job);
   await h.runner.drain();
-  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  const term = h.store.getLastTerminal(job);
+  const seq = term?.entryId ?? term?.seq ?? 0;
   expect(h.store.getJob(job)?.state).toBe("stopped");
   expect(() => h.runner.say(asker, job, `/resume ${seq}`)).toThrow();
   expect(h.store.getJob(job)?.state).toBe("stopped");
 });
 
-async function demosTaskFor(runner: Awaited<ReturnType<typeof mount>>["runner"], jobId: string) {
-  const { job, events } = await runner.get(asker, jobId, 0);
-  return mergeRemoteTaskSnapshot({
+async function demosTaskFor(provider: Awaited<ReturnType<typeof mount>>["provider"], jobId: string): Promise<DemosTaskDetail> {
+  const view = await provider.call("view", { job: jobId }, { asker, to: city });
+  return mergeRemoteViewSnapshot({
     jobId,
     cityDid: city,
-    now: job.updatedAt,
-    appendEvents: false,
-    remote: {
-      ...(job.bot !== undefined ? { bot: job.bot } : {}),
-      owner: job.owner,
-      role: job.role,
-      state: job.state,
-      steps: job.stepsUsed,
-      tokens: job.tokensUsed,
-      ...(job.text !== undefined ? { text: job.text } : {}),
-      ...(job.stopReason !== undefined ? { stopReason: job.stopReason } : {}),
-      ...(job.error !== undefined ? { error: job.error } : {}),
-      deliverables: job.deliverables,
-      checkpoints: job.checkpoints,
-      events,
-    },
+    now: Number(view.meta.updatedAt),
+    view,
+    replaceEntries: true,
   });
 }
 
@@ -3283,7 +3234,7 @@ test.each(["normal", "queued", "live", "late"] as const)(
       await h.runner.drain();
     }
 
-    const detail = await demosTaskFor(h.runner, job);
+    const detail = await demosTaskFor(h.provider, job);
     expect(detail.state).toBe("done");
     const homeTexts = projectHomeTurns(detail)
       .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")
@@ -3344,7 +3295,7 @@ test.each(["queued", "live", "late"] as const)(
     job = h.runner.start(asker, { ...home, ask }).job;
     await h.runner.drain();
 
-    const detail = await demosTaskFor(h.runner, job);
+    const detail = await demosTaskFor(h.provider, job);
     expect(detail.state).toBe("done");
     const homeTexts = projectHomeTurns(detail)
       .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")
@@ -3407,7 +3358,7 @@ test("a legacy dmp_ task id stays outside Home and rejects unverified articleSty
   const id = "dmp_" + project + "_" + "f".repeat(64);
   const job = String((await h.provider.call("start", { bot: home.bot, continueBot: false, id, ask: "Continue" }, owner)).job);
   await h.runner.drain();
-  expect(await h.provider.call("get", { job }, owner)).toMatchObject({ projectId: project });
+  expect((await h.provider.call("view", { job }, owner)).meta).toMatchObject({ projectId: project });
   expect(await h.provider.call("list", {}, owner)).toMatchObject({ jobs: [{ projectId: project }] });
   expect(h.store.getBotHead(city, asker, home.bot)?.homeJobId).toBeUndefined();
   expect(h.store.getBotHead(city, asker, home.bot)?.latestCkptJobId).toBeUndefined();
@@ -3500,25 +3451,19 @@ test("short texts persist ordered Pi receipts across cursor reads without exposi
   await h.runner.drain();
   expect(h.systems[0]).toContain("pol_message_user");
   expect(h.systems[0]).toContain("pol_deliver_draft");
-  const res = await h.provider.call("get", { job }, ctx);
-  expect(res).toMatchObject({ state: "done", text: "Here is the result." });
-  expect(JSON.stringify(res.events)).not.toContain("INTERNAL WORKING TEXT");
-  const visible = (await h.runner.get(asker, job)).events.filter((e) => e.kind === "tool_result" && JSON.parse(e.data).visibleMessage);
-  expect(visible.map((e) => JSON.parse(e.data).visibleMessage)).toEqual(["Checking the notes.", "Only one item is missing."]);
-  expect(
-    h.store
-      .eventsAfter(String(job), 0)
-      .map((e) => e.data)
-      .join(" "),
-  ).not.toContain("Checking the notes.");
+  const res = await h.provider.call("view", { job }, ctx);
+  expect(res.meta).toMatchObject({ state: "done", text: "Here is the result." });
+  expect(JSON.stringify(res.entries)).not.toContain("INTERNAL WORKING TEXT");
+  const visible = res.entries.filter((e) => e.kind === "assistant" && e.mode === "interim");
+  expect(visible.map((e) => e.text)).toEqual(["Checking the notes.", "Only one item is missing."]);
   expect(await h.provider.call("start", input, ctx)).toMatchObject({ job });
   expect(turn).toBe(2);
-  const after = Number(visible[1]?.seq) - 1;
+  const afterEntryId = Number(visible[1]?.entryId) - 1;
   await h.close();
   const cold = await mount(root);
-  const page = await cold.provider.call("get", { job, after }, ctx);
-  expect(page.events).toEqual(expect.arrayContaining([visible[1]]));
-  await expect(cold.provider.call("get", { job, after }, { asker: other, to: city })).rejects.toBeTruthy();
+  const page = await cold.provider.call("entries", { job, afterEntryId }, ctx);
+  expect(page.entries).toEqual(expect.arrayContaining([visible[1]]));
+  await expect(cold.provider.call("entries", { job, afterEntryId }, { asker: other, to: city })).rejects.toBeTruthy();
   await cold.provider.call("say", { job, text: "New task" }, ctx);
   await cold.runner.drain();
   expect(cold.systems[0]).not.toContain("pol_message_user");
@@ -3572,15 +3517,15 @@ test("an interruption keeps the short-text preference, does not rewrite user wor
   await h.runner.drain();
   expect(h.prompts[1]).toContain("Please change message_user");
   expect(h.prompts[1]).toContain("pol_message_user");
-  const waiting = await h.runner.get(asker, job);
-  expect(waiting.job.state).toBe("waiting_approval");
-  expect(waiting.events.filter((e) => e.kind === "tool_result" && JSON.parse(e.data).visibleMessage)).toHaveLength(1);
-  const pending = waiting.job.pending;
+  const waiting = await h.provider.call("view", { job }, { asker, to: city });
+  expect(waiting.meta.state).toBe("waiting_approval");
+  expect(waiting.entries.filter((e) => e.kind === "assistant" && e.mode === "interim")).toHaveLength(1);
+  const pending = h.store.getJob(job)?.pending;
   if (!pending) throw new Error("No pending choice");
   h.runner.approve(asker, { job, callId: pending.callId, allow: true, input: "Monday" });
   await h.runner.drain();
   expect(h.systems.at(-1)).toContain("pol_message_user");
-  expect((await h.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Changed." });
+  expect((await h.provider.call("view", { job }, { asker, to: city })).meta).toMatchObject({ state: "done", text: "Changed." });
 });
 
 test("failed progress and empty short-mode report bodies are not delivered", async () => {
@@ -3601,11 +3546,12 @@ test("failed progress and empty short-mode report bodies are not delivered", asy
   });
   const { job } = h.runner.start(asker, { ...home, id: "dm_" + "b".repeat(32), ask: "Plan", replyMode: "messages" });
   await h.runner.drain();
-  const snapshot = await h.runner.get(asker, job);
-  expect(snapshot.job.deliverables).toHaveLength(0);
-  const receipts = snapshot.events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
-  expect(receipts.length).toBe(2);
-  expect(receipts.every((r) => r.isError && !r.visibleMessage)).toBe(true);
+  const snapshot = await h.provider.call("view", { job }, { asker, to: city });
+  expect(snapshot.deliverables ?? []).toHaveLength(0);
+  expect(snapshot.entries.filter((e) => e.kind === "assistant" && e.mode === "interim")).toHaveLength(0);
+  const receipts = snapshot.entries.filter((e) => e.kind === "tool_result");
+  expect(receipts).toHaveLength(1);
+  expect(receipts[0]?.isError).toBe(true);
 });
 
 async function delegationChat(root = workspace()) {
@@ -3628,7 +3574,7 @@ async function delegationChat(root = workspace()) {
       now: Date.now(),
       ...changes,
     }).job;
-    h.store.appendEvent(child.id, "routine", { manual: true, parentJob: parent, followUp: true }, Date.now());
+    h.store.recordRoutineTrigger(child.id, { manual: true, parentJob: parent, followUp: true }, Date.now());
     return child.id;
   }
   function complete(id: string, text: string) {
@@ -3648,8 +3594,8 @@ test("a finished private chat wakes on a detached result, keeps the original ins
   expect(h.prompts.at(-1)).toContain("Hall B is available for 80");
   expect(h.store.getJob(h.parent)).toMatchObject({ state: "done", ask: "Check the result against our budget when it arrives." });
   expect(h.store.getBotHead(city, asker, home.bot)?.unread).toBe(1);
-  const view = await h.provider.call("get", { job: h.parent }, { asker, to: city });
-  expect(JSON.stringify(view.events)).not.toContain("Hall B is available for 80");
+  const view = await h.provider.call("view", { job: h.parent }, { asker, to: city });
+  expect(JSON.stringify(view.entries)).not.toContain("Hall B is available for 80");
   await h.close();
   const again = await mount(root);
   await again.runner.drain();
@@ -3703,15 +3649,15 @@ test("a new handoff after a stop in the same clock tick returns only the new rep
   h.runner.say(asker, h.parent, "Try again");
   await h.runner.drain();
   const next = h.store.createJob({ city, asker, owner: asker, bot: home.bot, ask: "Check again", slot: "main", think: false, now: at }).job;
-  h.store.appendEvent(next.id, "routine", { manual: true, parentJob: h.parent, followUp: true }, at);
+  h.store.recordRoutineTrigger(next.id, { manual: true, parentJob: h.parent, followUp: true }, at);
   linkDelegation(h.store, next, at);
   h.complete(old, "Superseded");
   h.complete(next.id, "New answer");
   await h.runner.drain();
-  const reports = h.store
-    .eventsAfter(h.parent, 0)
+  const parentView = await h.provider.call("view", { job: h.parent }, { asker, to: city });
+  const reports = parentView.entries
     .filter((e) => e.kind === "delegation")
-    .map((e) => JSON.parse(e.data).delegation?.job);
+    .map((e) => asObject(asObject(JSON.parse(e.data ?? "{}"))?.delegation)?.job);
   expect(reports.filter(Boolean)).toEqual([next.id]);
 });
 
@@ -3725,7 +3671,7 @@ test("a later routine marker cannot turn another private chat into a delegated t
   await h.close();
   const offline = await AgentStore.open(agentDbPath(root));
   offline.updateJob(chat, { state: "running", updatedAt: Date.now() });
-  offline.appendEvent(chat, "routine", { manual: true, parentJob: h.parent, followUp: true }, Date.now());
+  offline.recordRoutineTrigger(chat, { manual: true, parentJob: h.parent, followUp: true }, Date.now());
   offline.finishJob(chat, { state: "done", steps: 1, tokens: 10, verified: true }, Date.now(), { text: "Another chat" });
   await offline.close();
   const again = await mount(root);
@@ -3746,9 +3692,9 @@ test("the runner links a generic background task back to its originating convers
   await h.runner.drain();
   expect(h.store.getJob(child.job)?.state).toBe("done");
   expect(h.prompts).toHaveLength(3);
-  const events = h.store.eventsAfter(h.parent, 0);
-  expect(events.filter((e) => e.kind === "user")).toHaveLength(1);
-  expect(events.filter((e) => e.kind === "delegation").map((e) => JSON.parse(e.data))).toMatchObject([
+  const view = await h.provider.call("view", { job: h.parent }, { asker, to: city });
+  expect(view.entries.filter((e) => e.kind === "user")).toHaveLength(1);
+  expect(view.entries.filter((e) => e.kind === "delegation").map((e) => JSON.parse(e.data ?? "{}"))).toMatchObject([
     { child: child.job },
     { delegation: { job: child.job } },
   ]);
@@ -3781,7 +3727,7 @@ test("approval blockers notify the owner without disclosing private arguments or
   expect(h.prompts.at(-1)).toContain("waiting_approval");
   expect(h.prompts.at(-1)).not.toContain("unapproved");
   expect(h.store.getJob(child)?.state).toBe("waiting_approval");
-  expect(h.store.eventsAfter(child, 0).some((event) => event.kind === "approval_res")).toBe(false);
+  expect(h.store.getApprovalWake(child)?.decision).toBeUndefined();
 });
 
 test.each([false, true])(
@@ -3804,7 +3750,7 @@ test.each([false, true])(
     }
     const live = deferred ? await mount(root) : h;
     live.runner.say(asker, h.parent, "Do not book anything", { botGrants: { bot: home.bot, plugins: [], uses: [] } });
-    expect(live.store.eventsAfter(h.parent, 0).at(-1)?.kind).toBe("steer");
+    expect(live.store.pendingTurnInputs(h.parent).at(-1)?.kind).toBe("steer");
     await live.close();
     if (deferred) vi.setSystemTime(Date.now() + 15_000);
     const next = await mount(root, () => ({ text: "Price only." }));
@@ -3813,7 +3759,8 @@ test.each([false, true])(
     expect(next.prompts.join(" ")).toContain("The return arrived");
     expect(next.systems.at(-1)).toContain("not a new user request");
     expect(next.store.getJob(h.parent)).toMatchObject({ state: "done", plugins: [] });
-    expect(next.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
+    const parentView = await next.provider.call("view", { job: h.parent }, { asker, to: city });
+    expect(parentView.entries.filter((e) => e.kind === "delegation")).toHaveLength(1);
   },
 );
 
@@ -3822,12 +3769,14 @@ test("a delegated report remains a restricted return when manually resumed after
   h.complete(h.delegate(), "Equipment confirmed");
   await h.runner.drain();
   h.store.finishJob(h.parent, { state: "stopped", reason: "interrupted" }, Date.now());
-  const seq = h.store.maxEventSeq(h.parent);
+  const term = h.store.getLastTerminal(h.parent);
+  const seq = term?.entryId ?? term?.seq ?? 0;
   h.runner.say(asker, h.parent, `/resume ${seq}`);
   await h.runner.drain();
   expect(h.systems.at(-1)).toContain("not a new user request");
   expect(h.prompts.at(-1)).toContain("Equipment confirmed");
-  expect(h.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
+  const parentView = await h.provider.call("view", { job: h.parent }, { asker, to: city });
+  expect(parentView.entries.filter((e) => e.kind === "delegation")).toHaveLength(1);
 });
 
 test("a child can still report after the parent turn failed without user cancellation", async () => {

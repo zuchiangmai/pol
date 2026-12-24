@@ -10,90 +10,9 @@ import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { packTarDirectory } from "../src/testing.ts";
 import { scopeBotWorkspaceArchive } from "../src/workspace-transfer.ts";
 
-const legacyTables = `
-create table agent_jobs(id text primary key,city text,asker text,ask text,state text,slot text,think integer,steps_used integer,tokens_used integer,created_at integer,updated_at integer);
-create table agent_events(job_id text,seq integer,kind text,payload_json text,at integer,primary key(job_id,seq));
-`;
-
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
-
-test("initialization upgrades new stores without migrating cities that still need the compatibility release", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pol-checkpoint-init-"));
-  try {
-    const old = agentDbPath(dir);
-    await (await AgentStore.open(old, "preserve")).close();
-    for (const [path, expected] of [
-      [old, false],
-      [agentDbPath(join(dir, "new")), true],
-    ] as const) {
-      const store = await AgentStore.open(path, "initialize");
-      expect(store.workspaceReferences).toBe(expected);
-      await store.close();
-      const reopened = await AgentStore.open(path, "preserve");
-      expect(reopened.workspaceReferences).toBe(expected);
-      await reopened.close();
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("checkpoint migration preserves old archives and failures and blocks legacy writes", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pol-checkpoints-"));
-  const path = agentDbPath(dir);
-  const legacy = new DatabaseSync(path);
-  try {
-    legacy.exec(legacyTables);
-    for (const id of ["a", "c"]) {
-      legacy.prepare("insert into agent_jobs values (?, ?, ?, 'Task', 'done', 'main', 0, 0, 0, 1, 1)").run(id, CITY, ALICE);
-      legacy.prepare("insert into agent_events values (?,1,'user','{}',1)").run(id);
-    }
-    legacy.exec(
-      "create table agent_checkpoint_states (job_id text, seq integer, snapshot_json text not null, primary key(job_id,seq)) strict",
-    );
-    const sql = "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)";
-    const write = legacy.prepare(sql);
-    write.run("a", 1, JSON.stringify({ workspaceArchive: true }));
-    write.run("a", 2, JSON.stringify({ workspaceArchive: false, workspaceUnavailable: true }));
-    const bridge = await AgentStore.open(path, "preserve");
-    expect(bridge.workspaceReferences).toBe(false);
-    bridge.saveCheckpointState("c", 1, { plan: [], deliverables: [], workspaceArchive: true });
-    expect(() => bridge.saveCheckpointState("b", 1, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null })).toThrow();
-    bridge.saveCheckpointState("c", 2, { plan: [], deliverables: [], workspaceArchive: true });
-    await bridge.close();
-    for (let i = 0; i < 2; i++) {
-      const store = await AgentStore.open(path, i === 0 ? "upgrade" : "preserve");
-      expect(store.workspaceReferences).toBe(true);
-      expect(store.workspaceVersion("c", 1)).toBe(1);
-      expect(store.workspaceVersion("c", 2)).toBe(2);
-      try {
-        expect(store.workspaceVersion("a", 1)).toBe(1);
-        expect(store.workspaceVersion("a", 2)).toBeUndefined();
-        expect(store.getCheckpointState("a", 2)?.workspaceUnavailable).toBe(true);
-        if (i === 0) {
-          store.saveCheckpointState("a", 3, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: 1 });
-          store.saveCheckpointState("b", 1, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null });
-        }
-        expect(store.workspaceVersion("a", 3)).toBe(1);
-        expect(store.workspaceVersion("b", 1)).toBeNull();
-        expect(() => write.run("a", 3, "{}")).toThrow(/no such table/);
-        const restarted = new DatabaseSync(path);
-        try {
-          expect(() => restarted.prepare(sql)).toThrow(/no such table/);
-        } finally {
-          restarted.close();
-        }
-      } finally {
-        await store.close();
-      }
-    }
-  } finally {
-    await legacy.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates owners, and recovers interrupted runs", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-store-"));
@@ -139,9 +58,13 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
     expect(store.listJobsForOwner(CITY, BOB, 10)).toEqual([]);
     expect(store.listJobsForOwner(CITY, ALICE, 10).map((j) => j.id)).toEqual([first.job.id]);
 
-    const ev2 = store.appendEvent(first.job.id, "assistant", { step: 1, text: "working" }, 1_020);
-    expect(ev2.seq).toBe(2);
-    expect(store.eventsAfter(first.job.id, 1).map((e) => e.seq)).toEqual([2]);
+    const steer = store.recordTurnInput(first.job.id, {
+      kind: "steer",
+      text: "Focus on afternoon sessions",
+      at: 1_020,
+    });
+    expect(steer.seq).toBe(2);
+    expect(store.pendingTurnInputs(first.job.id).map((i) => i.seq)).toEqual([1, 2]);
 
     const paused = store.createJob({
       city: CITY,
@@ -151,24 +74,82 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
       think: false,
       now: 1_030,
     });
-    store.updateJob(paused.job.id, {
-      state: "waiting_approval",
-      pending: { callId: "c1", tool: "propose_draft", input: "{}" },
-      updatedAt: 1_040,
-    });
+    store.parkApproval(paused.job.id, 42, { callId: "c1", tool: "propose_draft", input: "{}" }, undefined, 1_040);
 
     store.updateJob(first.job.id, { state: "running", updatedAt: 1_050 });
     const recovered = store.recoverRunning(CITY, 2_000);
     expect(recovered).toEqual([first.job.id]);
     expect(store.getJob(first.job.id)?.state).toBe("queued");
     expect(store.getJob(first.job.id)?.stopReason).toBeUndefined();
-    expect(store.eventsAfter(first.job.id, 2)).toEqual([]);
     expect(store.recoverRunning(CITY, 2_001)).toEqual([]);
     expect(store.getJob(paused.job.id)?.state).toBe("waiting_approval");
     expect(store.getJob(paused.job.id)?.pending?.callId).toBe("c1");
   } finally {
     await store.close();
     storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("agent_threads persists workspace checkpoints, recap revisions, draft attempts, and approval wake across restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-threads-"));
+  const dbPath = agentDbPath(dir);
+  const store = await AgentStore.open(dbPath);
+  try {
+    const { job } = store.createJob({
+      city: CITY,
+      asker: ALICE,
+      bot: "pol",
+      ask: "Write weekly digest",
+      slot: "main",
+      think: false,
+      now: 1_000,
+    });
+    store.saveCheckpointState(job.id, 1, { plan: [], deliverables: [], workspaceArchive: true });
+    store.saveCheckpointState(job.id, 2, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: 1 });
+    store.saveCheckpointState(job.id, 3, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null });
+    expect(store.workspaceVersion(job.id, 1)).toBe(1);
+    expect(store.workspaceVersion(job.id, 2)).toBe(1);
+    expect(store.workspaceVersion(job.id, 3)).toBeNull();
+
+    store.recordDraftAttempt(job.id, {
+      callId: "d1",
+      inputKind: "post_article",
+      title: "Draft 1",
+      body: { lang: "en", blocks: [{ kind: "paragraph", text: "Hello" }] },
+      at: 1_100,
+    });
+    expect(await store.draftAttempts(job.id)).toHaveLength(1);
+    expect(store.supersededRecapCheckpoint(job.id, 1)).toBe(false);
+
+    store.recordRoutineTrigger(job.id, { manual: true, recap: { id: "recap-1", from: ["a"] } }, 1_200);
+    expect(store.supersededRecapCheckpoint(job.id, 1)).toBe(true);
+    expect(await store.draftAttempts(job.id)).toEqual([]);
+
+    store.parkApproval(job.id, 55, { callId: "call_1", tool: "propose_draft", input: '{"title":"Orig"}' }, undefined, 1_300);
+    store.setApprovalDecision(
+      job.id,
+      { callId: "call_1", tool: "propose_draft", allow: true, approver: ALICE, at: 1_350 },
+      { state: "queued", pending: null, question: null, updatedAt: 1_350 },
+      '{"title":"Edited"}',
+    );
+    await store.close();
+
+    const reopened = await AgentStore.open(dbPath);
+    try {
+      expect(reopened.workspaceVersion(job.id, 2)).toBe(1);
+      expect(reopened.supersededRecapCheckpoint(job.id, 1)).toBe(true);
+      expect(reopened.getApprovalWake(job.id)).toMatchObject({
+        pending: { callId: "call_1", input: '{"title":"Edited"}' },
+        decision: { allow: true, callId: "call_1" },
+      });
+      reopened.updateJob(job.id, { pendingTaskId: null, updatedAt: 1_400 });
+      expect(reopened.getApprovalWake(job.id)).toBeUndefined();
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -356,13 +337,11 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     "agent_observation_update",
   ] as const;
   const seed = await AgentStore.open(dbPath);
-  seed.close();
+  await seed.close();
   const raw = new DatabaseSync(dbPath);
   try {
-    raw.exec(legacyTables);
     raw.exec(`
       create table agent_turn_taints (job_id text not null, reason text not null, created_at integer not null, primary key (job_id, reason)) strict;
-      create trigger agent_turn_taints_job_removed after delete on agent_jobs begin delete from agent_turn_taints where job_id = old.id; end;
       create table agent_handoffs (target_job text primary key, task_id text not null, source_job text not null, source_seq integer not null, after_seq integer not null, state text not null) strict;
       create table agent_manuscripts (city text not null, deck text not null, source text not null, primary key (city, deck)) strict;
       create table agent_reflections (
@@ -422,21 +401,15 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
         primary key (city, owner_did, bot_id)
       ) strict;
       create index agent_studies_pending on agent_studies(city,updated_at) where pending=1;
-      create trigger agent_reflections_drop after delete on agent_jobs begin delete from agent_reflections where job=old.id; end;
       create trigger agent_reflections_paused_on_insert after insert on agent_studies begin delete from agent_reflections where city=new.city; end;
       create trigger agent_reflections_pause after update of state on agent_studies begin delete from agent_reflections where city=new.city; end;
       create trigger agent_reflections_exclude_delete after delete on agent_observations begin delete from agent_reflection_exclusions where source=old.job; end;
       create trigger agent_reflections_exclude_update after update of fingerprint on agent_observations begin delete from agent_reflection_exclusions where source=old.job; end;
-      create trigger agent_observation_job_removed after delete on agent_jobs begin delete from agent_observations where job=old.id; end;
-      create trigger agent_observation_evidence after delete on agent_events begin delete from agent_observations where job=old.job_id; end;
       create trigger agent_observation_projects_removed after delete on agent_studies begin delete from agent_observations where city=old.city; end;
       create trigger agent_observation_projects after update of state on agent_studies begin delete from agent_observations where city=new.city; end;
       create trigger agent_observation_delete after delete on agent_observations begin delete from agent_observation_revisions where city=old.city; end;
       create trigger agent_observation_update after update on agent_observations begin delete from agent_observation_revisions where city=old.city; end;
       insert into agent_city_passes values ('${CITY}', 'pol', 'city-agent-pol', 'did:key:z6Mkleaked', 'deadbeef', 'bafy1', '["ai/*"]', null, 1, 1);
-      insert into agent_jobs (id, city, asker, ask, state, slot, think, steps_used, tokens_used, created_at, updated_at)
-        values ('ag_legacy00000001', '${CITY}', '${ALICE}', 'Legacy job', 'done', 'main', 0, 1, 10, 1, 1);
-      insert into agent_events values ('ag_legacy00000001', 1, 'user', '{"text":"Legacy"}', 1);
       insert into agent_reflections values ('${CITY}', '${ALICE}', 'pol', '', 'ag_legacy00000001', 1, 100, 0);
       insert into agent_reflection_exclusions values ('ag_legacy00000001', 1, 'fp1', 'ag_legacy00000001', 1);
       insert into agent_observations values ('obs_1', '${CITY}', '${ALICE}', 'pol', '', 'Work habits', 'Old habit', 'fp1', 0, 1, 'ag_legacy00000001', 1, null, null);
@@ -446,20 +419,6 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     `);
   } finally {
     raw.close();
-  }
-
-  const preserved = await AgentStore.open(dbPath, "preserve");
-  preserved.close();
-  const afterPreserve = new DatabaseSync(dbPath);
-  try {
-    const keptCount = afterPreserve
-      .prepare(
-        "select count(*) as c from sqlite_master where type = 'table' and name in ('agent_reflections', 'agent_observations', 'agent_scratchpad_items', 'agent_memory_heads')",
-      )
-      .get() as { c?: number };
-    expect(Number(keptCount.c)).toBe(4);
-  } finally {
-    afterPreserve.close();
   }
 
   const store = await AgentStore.open(dbPath);
@@ -476,21 +435,6 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
       now: 2,
     });
     expect(store.getCityPass(CITY, "pol")?.secretHex).toBe("");
-
-    for (const tool of ["apps", "describe", "call", "read_tool_result", "tool_search", "web_search", "web_fetch"]) {
-      const created = store.createJob({
-        city: CITY,
-        asker: ALICE,
-        ask: `Run ${tool}`,
-        slot: "main",
-        think: false,
-        now: 10,
-      });
-      store.updateJob(created.job.id, { state: "running", updatedAt: 11 });
-      store.appendEvent(created.job.id, "tool_call", { callId: `c_${tool}`, tool }, 12);
-      store.recoverRunning(CITY, 20);
-      expect(store.getJob(created.job.id)?.state).toBe("queued");
-    }
   } finally {
     await store.close();
   }
@@ -511,10 +455,16 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
 
     const keptCoreTables = inspect
       .prepare(
-        "select name from sqlite_master where type = 'table' and name in ('agent_memories', 'agent_memory_docs', 'agent_bot_skills', 'agent_studies', 'agent_rosters') order by name asc",
+        "select name from sqlite_master where type = 'table' and name in ('agent_memories', 'agent_memory_docs', 'agent_bot_skills', 'agent_studies', 'agent_rosters', 'agent_threads', 'agent_thread_clients') order by name asc",
       )
       .all() as Array<{ name: string }>;
-    expect(keptCoreTables.map((r) => r.name)).toEqual(["agent_bot_skills", "agent_memory_docs", "agent_rosters"]);
+    expect(keptCoreTables.map((r) => r.name)).toEqual([
+      "agent_bot_skills",
+      "agent_memory_docs",
+      "agent_rosters",
+      "agent_thread_clients",
+      "agent_threads",
+    ]);
 
     const pendingIdx = inspect.prepare("select name from sqlite_master where type = 'index' and name = 'agent_studies_pending'").all();
     expect(pendingIdx).toEqual([]);

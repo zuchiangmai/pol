@@ -15,6 +15,7 @@ import {
   LiveDoc,
   type LiveState,
   type Observation,
+  type Storage as PiStorage,
   ToolTask,
 } from "@earendil-works/pi-durable";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
@@ -79,7 +80,6 @@ import { createTelegramGuide } from "./im-guide.ts";
 import { describeStop } from "./interruption.ts";
 import { createAssignments } from "./job-assignments.ts";
 import { createDelivery } from "./job-delivery.ts";
-import { extractAssistantText, isPrivateMemoryTool, isShortTextTool } from "./ledger.ts";
 import { createMail } from "./mail.ts";
 import { clientSubmissionKey, PolApprovalSignal, PolSessionMetaDoc, type PolSessionMetaState } from "./pi-extensions.ts";
 import type { AgentCompleter } from "./pi-models.ts";
@@ -131,7 +131,10 @@ import { isRetiredGroupRoundClientId, personalChat, shortTextsEnabled, taskProje
 import type { AgentUploadStore } from "./upload-store.ts";
 import {
   collectToolCallArgs,
+  extractAssistantText,
   isHiddenRawEntry,
+  isPrivateMemoryTool,
+  isShortTextTool,
   projectEntriesForClient,
   projectLiveState,
   projectQueuedInputs,
@@ -463,8 +466,16 @@ function jobOperations(
 
 export type JobOperations = ReturnType<typeof jobOperations>;
 
+export interface AgentProvider extends Provider {
+  call(call: "view", input: ValueMap, ctx: CallContext): Promise<Ret<typeof description, "view">>;
+  call(call: "entries", input: ValueMap, ctx: CallContext): Promise<Ret<typeof description, "entries">>;
+  call(call: string, input: ValueMap, ctx: CallContext): Promise<ValueMap>;
+  watch(call: "view", input: ValueMap, ctx: CallContext, signal: AbortSignal): AsyncIterable<Ret<typeof description, "view">>;
+  watch(call: string, input: ValueMap, ctx: CallContext, signal: AbortSignal): AsyncIterable<ValueMap>;
+}
+
 export function agentProvider(opts: AgentProviderOptions): {
-  readonly provider: Provider;
+  readonly provider: AgentProvider;
   readonly runner: AgentRunner;
   readonly gate: WorkspaceTransferServer;
   readonly routines: RoutineScheduler;
@@ -974,13 +985,24 @@ export function agentProvider(opts: AgentProviderOptions): {
       });
     }
 
-    const harness = runner.ensureHarness();
-    const [liveDoc, inboxDoc, metaDoc] = await Promise.all([
-      harness.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT),
-      harness.snapshot(InboxDoc, convId, BACKGROUND_CONTEXT),
-      harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT),
-    ]);
     const storage = await opts.store.openDurableStorage();
+    const readDoc = async <T>(kind: string): Promise<T | undefined> => {
+      const rec = await storage.findDocument(
+        { kind, scope: { kind: "conversation", conversationId: convId } },
+        "current",
+        BACKGROUND_CONTEXT,
+      );
+      if (!rec) return undefined;
+      const doc = await storage.document(rec.id, "current", BACKGROUND_CONTEXT);
+      return doc?.value as T | undefined;
+    };
+    const [liveDoc, inboxDoc, metaDoc] = await Promise.all([
+      job.state === "running"
+        ? runner.ensureHarness().snapshot(LiveDoc, convId, BACKGROUND_CONTEXT)
+        : readDoc<Readonly<LiveState>>(LiveDoc.definition.kind),
+      readDoc<Readonly<InboxState>>(InboxDoc.definition.kind),
+      readDoc<Readonly<PolSessionMetaState>>(PolSessionMetaDoc.definition.kind),
+    ]);
     const rawEntries: EntryRecord[] = [];
     let hasMoreBefore = false;
     let beforeEntryId: number | undefined;
@@ -1190,102 +1212,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     };
   }
 
-  async function readJob(
-    input: Args<typeof description, "get">,
-    ctx: CallContext,
-    stream = false,
-  ): Promise<Ret<typeof description, "get">> {
-    const asker = requireAsker(ctx.asker);
-    checkDelegation(ctx, input.job);
-    const { job, events, through } = await runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
-    const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
-    const direct = job.asker === asker && job.holder === undefined && job.cap === undefined && !delegated;
-    const chat =
-      job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id, through);
-    const assigned = isEditorialJob(job);
-    const source = assigned || job.deliverables.length ? opts.store.recap(job.id, through) : undefined;
-    const wait = assigned && !source ? asObject(JSON.parse(opts.store.recapTrigger(job.id, through) ?? "null"))?.waitingFor : undefined;
-    const event = source?.event ?? (RecapWait.is(wait) ? wait.event : undefined);
-    const authorized = !assigned || (!!event && (await runner.assignments.assignedToEditor(job, event, source, true)));
-    const recap = job.deliverables.length ? source : undefined;
-    const available =
-      !recap ||
-      ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
-        !!opts.storage &&
-        (job.payer !== opts.city || job.owner === opts.city || (assigned && authorized)) &&
-        (await recapStillPublic(
-          { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
-          recap,
-          job.state === "done" ? "history" : "delivery",
-        )));
-    checkDelegation(ctx, job.id);
-    const withheld = assigned && (!authorized || !available);
-    const draftText = withheld ? undefined : runner.getLiveDraft(job.id);
-    const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
-    return {
-      job: job.id,
-      ...taskProject(job.clientId),
-      ...(job.bot !== undefined ? { bot: job.bot } : {}),
-      owner: job.owner,
-      ...(job.holder !== undefined ? { holder: job.holder } : {}),
-      ...(job.cap !== undefined ? { cap: job.cap } : {}),
-      role: job.role,
-      ...(job.profile !== undefined ? { profile: job.profile } : {}),
-      state: job.state,
-      steps: job.stepsUsed,
-      tokens: job.tokensUsed,
-      ...(job.model !== undefined ? { model: job.model } : {}),
-      ...(!withheld && job.text !== undefined ? { text: job.text } : {}),
-      ...(draftText !== undefined ? { draftText } : {}),
-      ...(!stream && {
-        pollMs:
-          job.state === "running"
-            ? draftText !== undefined
-              ? 150
-              : 450
-            : job.state === "queued"
-              ? Math.min(15000, Math.max(400, job.retryAt - readNow()))
-              : 0,
-      }),
-      ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
-      ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
-      ...(!withheld && job.error !== undefined ? { error: job.error } : {}),
-      ...(!withheld &&
-      job.pending &&
-      (!isPrivateMemoryTool(job.pending.tool) || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
-        ? {
-            pending: {
-              callId: job.pending.callId,
-              tool: job.pending.tool,
-              input: job.pending.input,
-            },
-          }
-        : {}),
-      ...(!withheld && job.question && { question: { ...job.question, options: [...job.question.options] } }),
-      ...(!withheld && job.plan.length && { plan: job.plan.map(({ title, status }) => ({ title, status })) }),
-      ...(!assigned &&
-        !delegated &&
-        job.checkpoints.length && {
-          checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
-        }),
-      ...(!withheld &&
-        available &&
-        job.deliverables.length && {
-          deliverables: job.deliverables.map(({ blobs, ...item }) => ({
-            ...item,
-            ...(blobs?.length && { blobs: blobs.map((blob) => ({ ...blob })) }),
-          })),
-        }),
-      events: (withheld ? [] : events).map((ev) => {
-        if (delegated && (ev.kind === "checkpoint" || ev.kind === "tool_call" || ev.kind === "tool_result")) return { ...ev, data: "{}" };
-        const message = chat && ev.kind === "user" ? asObject(JSON.parse(ev.data)) : undefined;
-        if (!message) return { ...ev };
-        const inChat = direct && message.inChat !== false;
-        return { ...ev, data: JSON.stringify({ ...message, inChat }) };
-      }),
-    };
-  }
-
   const svc = provider(
     description,
     {
@@ -1364,7 +1290,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.maxSteps !== undefined ? { maxSteps: Number(input.maxSteps) } : {}),
         });
       },
-      get: readJob,
       view: (input, ctx) => readView(input, ctx, false),
       entries: readEntries,
       async approve(input, ctx) {
@@ -1530,7 +1455,6 @@ export function agentProvider(opts: AgentProviderOptions): {
             operation: row.operation,
             job: jobId,
             state,
-            ...(row.eventSeq !== undefined && row.operation !== "stop" ? { seq: row.eventSeq } : {}),
             ...(entryId !== undefined && row.operation !== "stop" ? { entryId } : {}),
             ...(row.restoredSeq !== undefined ? { restoredSeq: row.restoredSeq } : {}),
             createdAt: row.createdAt,
@@ -1998,47 +1922,6 @@ export function agentProvider(opts: AgentProviderOptions): {
       "pass-revoke": ward(opts.is, ["coordinator"], "only coordinators revoke city agent passes"),
     },
     {
-      async *get(input, ctx, signal) {
-        const closed = AbortSignal.any([signal, shutdown.signal]);
-        let after = Number(input.after ?? 0);
-        let changed = true;
-        let wake: (() => void) | undefined;
-        const notify = () => {
-          changed = true;
-          wake?.();
-        };
-        const detach = opts.store.onChange(input.job, notify);
-        let cancelRead: (() => void) | undefined;
-        const stop = () => {
-          detach();
-          cancelRead?.();
-          wake?.();
-        };
-        closed.addEventListener("abort", stop, { once: true });
-        try {
-          while (!closed.aborted) {
-            if (!changed)
-              await new Promise<void>((resolve) => {
-                wake = resolve;
-              });
-            if (closed.aborted) break;
-            wake = undefined;
-            changed = false;
-            const cancelled = new Promise<void>((resolve) => {
-              cancelRead = resolve;
-            });
-            const frame = await Promise.race([readJob({ job: input.job, after }, ctx, true), cancelled]);
-            cancelRead = undefined;
-            if (!frame || closed.aborted) break;
-            after = Number(frame.events.at(-1)?.seq ?? after);
-            yield frame;
-            if (frame.state !== "running" && frame.state !== "queued" && frame.state !== "waiting_approval") break;
-          }
-        } finally {
-          closed.removeEventListener("abort", stop);
-          detach();
-        }
-      },
       async *view(input, ctx, signal) {
         const closed = AbortSignal.any([signal, shutdown.signal]);
         const asker = requireAsker(ctx.asker);
@@ -2058,6 +1941,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         let revision = 0;
         let dirty = true;
         let metaDirty = true;
+        let harnessClosed = false;
         let latestRawView: ConversationView | undefined;
         let prevRawEntries: readonly EntryRecord[] | undefined;
         let prevRawBefore: EntryId | undefined;
@@ -2071,6 +1955,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         let lastFrame: Ret<typeof description, "view"> | undefined;
         let attachedConvId: ConversationId | undefined;
         let convObs: Observation<ConversationView> | undefined;
+        let attachEpoch = 0;
 
         let wake: (() => void) | undefined;
         const notify = (isMeta: boolean) => {
@@ -2081,6 +1966,7 @@ export function agentProvider(opts: AgentProviderOptions): {
 
         const detachMeta = opts.store.onJobMetaChange(input.job, () => notify(true));
         const detachConv = () => {
+          attachEpoch += 1;
           convObs?.detach();
           convObs = undefined;
           attachedConvId = undefined;
@@ -2090,16 +1976,84 @@ export function agentProvider(opts: AgentProviderOptions): {
           detachConv();
           wake?.();
         };
+        const detachClose = harness.subscribeClose(() => {
+          harnessClosed = true;
+          stop();
+        });
         closed.addEventListener("abort", stop, { once: true });
 
+        const readDocDirect = async <T>(storage: PiStorage, kind: string, convId: ConversationId): Promise<T | undefined> => {
+          const rec = await storage.findDocument(
+            { kind, scope: { kind: "conversation", conversationId: convId } },
+            "current",
+            BACKGROUND_CONTEXT,
+          );
+          if (!rec) return undefined;
+          const doc = await storage.document(rec.id, "current", BACKGROUND_CONTEXT);
+          return doc?.value as T | undefined;
+        };
+
+        const loadInitialDirect = async (storage: PiStorage, convId: ConversationId, withheld: boolean) => {
+          const rawEntries: EntryRecord[] = [];
+          let hasMoreBefore = false;
+          let beforeEntryId: number | undefined;
+          if (!withheld) {
+            if (fromEntryId !== undefined) {
+              const maxScan = 2 * limit;
+              let cursor: Cursor | undefined;
+              do {
+                const page = await storage.scanEntries(
+                  { conversationId: convId, minEntryId: fromEntryId as EntryId, order: "ascending" },
+                  Math.min(256, maxScan + 1 - rawEntries.length),
+                  cursor,
+                  BACKGROUND_CONTEXT,
+                );
+                rawEntries.push(...page.items);
+                cursor = page.next;
+              } while (cursor !== undefined && rawEntries.length <= maxScan);
+              if (rawEntries.length > maxScan) {
+                rawEntries.length = 0;
+              } else {
+                hasMoreBefore = await hasVisibleEntryBefore(convId, fromEntryId - 1);
+                if (hasMoreBefore) beforeEntryId = rawEntries[0] ? Number(rawEntries[0].id) : fromEntryId;
+              }
+            }
+            if (fromEntryId === undefined || (rawEntries.length === 0 && !hasMoreBefore)) {
+              const collected: EntryRecord[] = [];
+              let visibleCount = 0;
+              let cursor: Cursor | undefined;
+              let moreBefore = false;
+              while (visibleCount <= limit) {
+                const page = await storage.scanEntries({ conversationId: convId, order: "descending" }, 128, cursor, BACKGROUND_CONTEXT);
+                for (const entry of page.items) {
+                  if (!isHiddenRawEntry(entry)) {
+                    if (visibleCount >= limit) {
+                      moreBefore = true;
+                      break;
+                    }
+                    visibleCount += 1;
+                  }
+                  collected.push(entry);
+                }
+                if (moreBefore || !page.next) break;
+                cursor = page.next;
+              }
+              collected.reverse();
+              rawEntries.push(...collected);
+              hasMoreBefore = moreBefore;
+            }
+          }
+          return { rawEntries, hasMoreBefore, beforeEntryId };
+        };
+
         try {
-          while (!closed.aborted) {
+          while (!closed.aborted && !harnessClosed) {
             if (!dirty) {
               await new Promise<void>((resolve) => {
                 wake = resolve;
               });
             }
-            if (closed.aborted) break;
+            if (closed.aborted || harnessClosed) break;
             wake = undefined;
             dirty = false;
 
@@ -2123,30 +2077,43 @@ export function agentProvider(opts: AgentProviderOptions): {
               cachedQueued = [];
               metaDirty = true;
               if (targetConvId !== undefined) {
+                const convId = targetConvId;
+                const myEpoch = attachEpoch;
+                attachedConvId = convId;
                 const obsCtx = withAbortSignal(closed, BACKGROUND_CONTEXT);
-                let sawAdvance = false;
-                convObs = await harness.observeConversation(
-                  targetConvId,
-                  {
-                    advance(call) {
-                      if (call.kind === "value") {
-                        sawAdvance = true;
-                        latestRawView = call.value;
-                        notify(false);
-                      }
+                void harness
+                  .observeConversation(
+                    convId,
+                    {
+                      advance(call) {
+                        if (call.kind === "value") {
+                          latestRawView = call.value;
+                          notify(false);
+                        }
+                      },
+                      end() {
+                        harnessClosed = true;
+                        notify(true);
+                      },
                     },
-                    end() {
-                      notify(true);
-                    },
-                  },
-                  obsCtx,
-                  window,
-                );
-                attachedConvId = targetConvId;
-                if (!sawAdvance) latestRawView = convObs.value;
+                    obsCtx,
+                    window,
+                  )
+                  .then((obs) => {
+                    if (closed.aborted || harnessClosed || myEpoch !== attachEpoch || attachedConvId !== convId) {
+                      obs.detach();
+                      return;
+                    }
+                    convObs = obs;
+                    if (latestRawView === undefined) {
+                      latestRawView = obs.value;
+                      notify(false);
+                    }
+                  })
+                  .catch(() => undefined);
               }
             }
-            if (closed.aborted) break;
+            if (closed.aborted || harnessClosed) break;
 
             const rawView = latestRawView;
             const liveDoc = rawView?.docs[LiveDoc.definition.kind] as Readonly<LiveState> | undefined;
@@ -2192,8 +2159,11 @@ export function agentProvider(opts: AgentProviderOptions): {
             cachedWithheld = visibility.withheld;
             checkDelegation(ctx, job.id);
 
+            const storage = targetConvId !== undefined ? await opts.store.openDurableStorage() : undefined;
             const metaDoc =
-              targetConvId !== undefined ? await harness.snapshot(PolSessionMetaDoc, targetConvId, BACKGROUND_CONTEXT) : undefined;
+              storage && targetConvId !== undefined
+                ? await readDocDirect<Readonly<PolSessionMetaState>>(storage, PolSessionMetaDoc.definition.kind, targetConvId)
+                : undefined;
             const hasBgOrigin = metaDoc?.hasBackgroundOrigin ?? opts.store.hasBackgroundOrigin(job.id);
             const inChat = Boolean(visibility.direct && job.bot && job.owner === asker && !hasBgOrigin);
             const syncedCalls = metaDoc?.syncedCalls?.length ? new Set(metaDoc.syncedCalls) : undefined;
@@ -2206,6 +2176,9 @@ export function agentProvider(opts: AgentProviderOptions): {
               ...(syncedCalls ? { syncedCalls } : {}),
               fallbackAt: job.updatedAt,
             };
+
+            let effectiveLiveDoc = liveDoc;
+            let rawForText = rawView?.entries;
 
             if (rawView !== undefined && targetConvId !== undefined) {
               if (!entriesUnchanged) {
@@ -2231,8 +2204,7 @@ export function agentProvider(opts: AgentProviderOptions): {
                   let { entries: allProjected } = projectEntriesForClient(rawSlice, projectOpts, callMap);
                   let moreBeforeInStore = false;
 
-                  if (fromEntryId === undefined && allProjected.length < limit && scanBefore !== undefined) {
-                    const storage = await opts.store.openDurableStorage();
+                  if (fromEntryId === undefined && allProjected.length < limit && scanBefore !== undefined && storage) {
                     const needed = limit - allProjected.length;
                     const olderRaw: EntryRecord[] = [];
                     let olderVisible = 0;
@@ -2296,15 +2268,39 @@ export function agentProvider(opts: AgentProviderOptions): {
                 cachedQueued = await loadQueuedInputs(inboxDoc, asker, ctx, visibility.delegated, visibility.withheld);
                 prevInboxDoc = inboxDoc;
               }
+            } else if (storage && targetConvId !== undefined) {
+              const [{ rawEntries, hasMoreBefore, beforeEntryId }, directLive, directInbox] = await Promise.all([
+                loadInitialDirect(storage, targetConvId, visibility.withheld),
+                job.state === "running"
+                  ? harness.snapshot(LiveDoc, targetConvId, BACKGROUND_CONTEXT)
+                  : readDocDirect<Readonly<LiveState>>(storage, LiveDoc.definition.kind, targetConvId),
+                readDocDirect<Readonly<InboxState>>(storage, InboxDoc.definition.kind, targetConvId),
+              ]);
+              effectiveLiveDoc = directLive;
+              rawForText = rawEntries;
+              const callMap = collectToolCallArgs(rawEntries);
+              if (!visibility.withheld) await hydrateLeadingShortTextCalls(targetConvId, rawEntries, callMap);
+              const projected = projectEntriesForClient(rawEntries, projectOpts, callMap).entries;
+              cachedCallMap = callMap;
+              cachedEntries = projected;
+              cachedHasMoreBefore = hasMoreBefore;
+              cachedBeforeEntryId =
+                hasMoreBefore && beforeEntryId === undefined
+                  ? projected[0] !== undefined
+                    ? Number(projected[0].entryId)
+                    : undefined
+                  : beforeEntryId;
+              cachedQueued = await loadQueuedInputs(directInbox, asker, ctx, visibility.delegated, visibility.withheld);
             }
+            if (closed.aborted || harnessClosed) break;
 
             const [resolvedText, approval] = await Promise.all([
-              resolveJobTextValue(job, rawView?.entries),
-              resolveSleepingApproval(job, liveDoc, cachedCallMap),
+              resolveJobTextValue(job, rawForText),
+              resolveSleepingApproval(job, effectiveLiveDoc, cachedCallMap),
             ]);
             checkDelegation(ctx, job.id);
             const cutReplyPrefix = runner.getCutReplyPrefix(job.id);
-            const live = projectLiveState(job, liveDoc, cachedCallMap, {
+            const live = projectLiveState(job, effectiveLiveDoc, cachedCallMap, {
               delegated: visibility.delegated,
               withheld: visibility.withheld,
               ...(job.replyMode ? { replyMode: job.replyMode } : {}),
@@ -2336,6 +2332,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           }
         } finally {
           closed.removeEventListener("abort", stop);
+          detachClose();
           detachMeta();
           detachConv();
         }
@@ -2343,7 +2340,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   );
 
-  return { provider: svc, runner, gate, routines, im: imService };
+  return { provider: svc as AgentProvider, runner, gate, routines, im: imService };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -2477,8 +2474,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const city = operatedCity(ctx, name);
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
-  const requested = process.env.POL_AGENT_CHECKPOINTS ?? "upgrade";
-  const store = await AgentStore.open(agentDbPath(root), requested === "upgrade" || requested === "initialize" ? requested : "preserve");
+  const store = await AgentStore.open(agentDbPath(root));
   const checkpoints = new LocalDiskCheckpointStore(root);
   const log = ctx.logger(name);
 

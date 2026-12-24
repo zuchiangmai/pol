@@ -59,11 +59,12 @@ async function fixture() {
   const parent = store.createJob({ ...base, plugins: ["archive", "post"] }).job;
   const { id } = store.createJob({ ...base, role: "editor", profile: "writing" }).job;
   const trigger = { parentJob: parent.id, manual: true, article: { language: "en", subtitleLanguages: [] }, recap: { id: "b".repeat(32) } };
-  store.appendEvent(id, "routine", trigger, 2);
+  store.recordRoutineTrigger(id, trigger, 2);
+  let callCounter = 0;
   const submit = (error: string, content: unknown = body) => {
-    const call = { tool: "deliver_draft", callId: String(store.maxEventSeq(id)) };
-    store.appendEvent(id, "tool_call", { ...call, input: { kind: "post_article", title, body: content } }, 3);
-    store.appendEvent(id, "tool_result", { ...call, isError: true, result: { ok: false, error } }, 4);
+    const callId = `attempt_${++callCounter}`;
+    store.recordDraftAttempt(id, { callId, inputKind: "post_article", title, body: content, at: 3 });
+    store.recordDraftAttemptResult(id, callId, { isError: true, resultError: error });
   };
   return { store, parent, id, trigger, submit };
 }
@@ -103,7 +104,7 @@ test("the writer reports connection failure without guessing about an earlier re
   const { store, parent, id, submit } = await fixture();
   onTestFinished(() => store.close());
   submit("Invalid fact review response. Retry the review before delivery.");
-  store.appendEvent(id, "user", { text: "continue", resumeSeq: 3 }, 6);
+  store.recordTurnInput(id, { kind: "user", text: "continue", resumeSeq: 3, at: 6 });
   const error = "The assistant took too long to connect. Try again.";
   store.finishJob(id, { state: "failed", word: "busy", error }, 7);
   expect(store.recapsForChat(parent, id)[0]?.reason).toBe(error);
@@ -117,11 +118,12 @@ test("the writer's last words reach the chat until the job runs again", async ({
   const { store, parent, id } = await fixture();
   onTestFinished(() => store.close());
   const text = "The recording has no usable speech.";
-  store.appendEvent(id, "assistant", { text, verified: true }, 3);
+  store.recordShownReply(id, text);
   store.finishJob(id, { state: "stopped", reason: UNFINISHED_ARTICLE }, 4);
   expect(await store.readDraft(parent, id)).toMatchObject({ reply: text, status: { reason: UNFINISHED_ARTICLE } });
   expect(JSON.stringify(await store.reviewStatus(parent, id))).not.toContain(text);
-  store.appendEvent(id, "user", { text: "Resume", resumeSeq: store.maxEventSeq(id) }, 5);
+  const stopSeq = store.getLastTerminal(id)?.seq ?? 4;
+  store.recordTurnInput(id, { kind: "user", text: "Resume", resumeSeq: stopSeq, at: 5 });
   store.finishJob(id, { state: "stopped", reason: "step limit reached" }, 6);
   expect((await store.readDraft(parent, id))?.reply).toBeUndefined();
 });
@@ -130,7 +132,7 @@ test("only complete prose from the current materials is supplied and a verified 
   const { store, parent, id, submit, trigger } = await fixture();
   onTestFinished(() => store.close());
   submit("Invalid fact review response. Retry the review before delivery.");
-  store.appendEvent(id, "routine", { ...trigger, recap: { id: "a".repeat(32) } }, 5);
+  store.recordRoutineTrigger(id, { ...trigger, recap: { id: "a".repeat(32) } }, 5);
   store.finishJob(id, { state: "failed", error: "private", word: "busy" }, 6);
   expect((await store.readDraft(parent, id))?.text).toBeUndefined();
   expect(await store.reviewStatus(parent, id)).not.toHaveProperty("candidate");
@@ -156,7 +158,7 @@ test("reads the actual Pi draft and matching failed verdict without exposing dia
 }) => {
   const { store, parent, id } = await fixture();
   onTestFinished(() => store.close());
-  const conversationId = await store.homeConversation(id);
+  const conversationId = await store.ensureHomeConversation(id, 1);
   if (!conversationId) throw new Error("No writing conversation");
   const tool = "deliver_draft";
   const callId = "attempt";
@@ -206,11 +208,10 @@ test("reads the actual Pi draft and matching failed verdict without exposing dia
     });
     return { input, result };
   }, BACKGROUND_CONTEXT);
-  const ref = { durableConversation: conversationId, tool, callId };
-  store.appendEvent(id, "tool_call", { ...ref, entryId: input.id }, 3);
-  store.appendEvent(id, "tool_result", { ...ref, entryId: result.id, isError: true }, 4);
+  store.recordDraftAttempt(id, { callId, durableConversation: conversationId, callEntryId: Number(input.id), at: 3 });
+  store.recordDraftAttemptResult(id, callId, { durableConversation: conversationId, resultEntryId: Number(result.id), isError: true });
   store.finishJob(id, { state: "stopped", reason: new AgentInterruption("no_progress").message }, 5);
-  expect(JSON.stringify(store.eventsAfter(id, 0))).not.toContain(body.lead);
+  expect(JSON.stringify(store.draftAttempts(id))).not.toContain(body.lead);
   expect(await store.reviewStatus(parent, id)).toMatchObject({
     candidate: { title },
     reason: expect.stringMatching(/fact review.*invalid/i),
@@ -243,14 +244,14 @@ test("a late visibility check cannot attach a new manuscript to an earlier notif
   const { store, parent, id, submit, trigger } = await fixture();
   onTestFinished(() => store.close());
   const link = { ...trigger, followUp: true };
-  store.appendEvent(id, "routine", link, 2);
+  store.recordRoutineTrigger(id, link, 2);
   submit("Invalid fact review response.");
   store.finishJob(id, { state: "failed", error: "private", word: "busy" }, 5);
-  const ref = { job: id, seq: store.maxEventSeq(id) };
+  const ref = { job: id, seq: store.getLastTerminal(id)?.seq ?? store.getJob(id)!.inputSeq };
   expect(await delegatedUpdate(store, parent, ref, async () => true)).toMatchObject({ draft: expect.stringContaining(body.lead) });
   const report = await delegatedUpdate(store, parent, ref, async () => {
     store.updateJob(id, { state: "running", updatedAt: 6 });
-    store.appendEvent(id, "routine", { ...link, recap: { id: "c".repeat(32) } }, 7);
+    store.recordRoutineTrigger(id, { ...link, recap: { id: "c".repeat(32) } }, 7);
     submit("Invalid fact review response.", { text: "Changed manuscript" });
     store.finishJob(id, { state: "failed", error: "private", word: "busy" }, 8);
     return true;
@@ -299,7 +300,7 @@ test("retrying after a failed styled Recap or failed waitingFor Recap spawns a n
     now: 1,
   }).job;
   store.updateJob(parent.id, { state: "running", updatedAt: 2 });
-  const convId = await store.homeConversation(parent.id);
+  const convId = await store.ensureHomeConversation(parent.id);
   const styles = articleHarnessAccess(store.runtime.harness, convId);
   let promptSeq = 1;
   const tools = articleTools(parent, {
@@ -524,7 +525,7 @@ test("followDelegations and delegatedUpdate preserve failed state and sanitized 
     plugins: ["archive", "post"],
     now: 1,
   }).job;
-  store.appendEvent(parent.id, "user", { text: "Draft recap" }, 1);
+  store.recordTurnInput(parent.id, { kind: "user", text: "Draft recap", at: 1 });
   store.finishJob(parent.id, { state: "done", steps: 1, tokens: 10, verified: true }, 2, { text: "Started." });
 
   const existingChild = store.createJob({
@@ -539,9 +540,8 @@ test("followDelegations and delegatedUpdate preserve failed state and sanitized 
     think: true,
     now: 2,
   }).job;
-  store.appendEvent(
+  store.recordRoutineTrigger(
     existingChild.id,
-    "routine",
     {
       parentJob: parent.id,
       manual: true,
@@ -558,7 +558,7 @@ test("followDelegations and delegatedUpdate preserve failed state and sanitized 
   const existingUpdate = await delegatedUpdate(
     store,
     store.getJob(parent.id)!,
-    { job: existingChild.id, seq: store.maxEventSeq(existingChild.id) },
+    { job: existingChild.id, seq: store.getLastTerminal(existingChild.id)?.seq ?? store.getJob(existingChild.id)!.inputSeq },
     (child) => readableDraft(child, store, storage, CITY, () => nowMs, is),
   );
   expect(existingUpdate).toMatchObject({
@@ -583,9 +583,8 @@ test("followDelegations and delegatedUpdate preserve failed state and sanitized 
     think: true,
     now: 6,
   }).job;
-  store.appendEvent(
+  store.recordRoutineTrigger(
     waitingChild.id,
-    "routine",
     {
       parentJob: parent.id,
       manual: true,
@@ -596,17 +595,11 @@ test("followDelegations and delegatedUpdate preserve failed state and sanitized 
     7,
   );
   store.finishJob(waitingChild.id, { state: "failed", word: "busy", error: timeoutError }, 8);
-  const delegationEvents = store
-    .eventsAfter(parent.id, 0)
-    .filter((e) => e.kind === "delegation")
-    .map((e) => JSON.parse(e.data).delegation);
-  expect(delegationEvents.at(-1)).toEqual({ job: waitingChild.id, seq: store.maxEventSeq(waitingChild.id) });
+  const waitingSeq = store.getLastTerminal(waitingChild.id)?.seq ?? store.getJob(waitingChild.id)!.inputSeq;
+  expect(store.getActiveDelegation(parent.id)).toMatchObject({ job: waitingChild.id, seq: waitingSeq });
 
-  const waitingUpdate = await delegatedUpdate(
-    store,
-    store.getJob(parent.id)!,
-    { job: waitingChild.id, seq: store.maxEventSeq(waitingChild.id) },
-    (child) => readableDraft(child, store, storage, CITY, () => nowMs, is),
+  const waitingUpdate = await delegatedUpdate(store, store.getJob(parent.id)!, { job: waitingChild.id, seq: waitingSeq }, (child) =>
+    readableDraft(child, store, storage, CITY, () => nowMs, is),
   );
   expect(waitingUpdate).toEqual({
     job: waitingChild.id,
@@ -641,7 +634,8 @@ test("followDelegations and delegatedUpdate preserve failed state and sanitized 
   await runner.drain();
   expect(store.getJob(standalone.job)?.state).toBe("failed");
   expect(store.hasBackgroundOrigin(standalone.job)).toBe(true);
-  const failSeq = store.maxEventSeq(standalone.job);
+  const failTerm = store.getLastTerminal(standalone.job);
+  const failSeq = failTerm?.entryId ?? failTerm?.seq ?? store.getJob(standalone.job)!.inputSeq;
   runner.say(OWNER, standalone.job, `/resume ${failSeq}`);
   await runner.drain();
   expect(store.getJob(standalone.job)?.state).toBe("done");
@@ -657,11 +651,16 @@ test("formatDelegatedUpdate wraps child outcomes in <helper_result> and normaliz
   const { store, parent, id, trigger } = await fixture();
   onTestFinished(() => store.close());
 
-  store.appendEvent(id, "routine", { ...trigger, followUp: true }, 9);
+  store.recordRoutineTrigger(id, { ...trigger, followUp: true }, 9);
   store.finishJob(id, { state: "failed", word: "busy", error: PROVIDER_OVERLOADED_MESSAGE, kind: "provider" }, 10);
   expect(safeJobReason(store.getJob(id)!)).toBe(PROVIDER_OVERLOADED_MESSAGE);
 
-  const failedReport = await delegatedUpdate(store, parent, { job: id, seq: store.maxEventSeq(id) }, async () => true);
+  const failedReport = await delegatedUpdate(
+    store,
+    parent,
+    { job: id, seq: store.getLastTerminal(id)?.seq ?? store.getJob(id)!.inputSeq },
+    async () => true,
+  );
   expect(failedReport).toBeDefined();
   const failedPrompt = formatDelegatedUpdate(failedReport!);
   expect(failedPrompt).toContain(`<helper_result from="${id}" status="failed">`);
@@ -670,7 +669,12 @@ test("formatDelegatedUpdate wraps child outcomes in <helper_result> and normaliz
 
   store.finishJob(id, { state: "failed", word: "busy", error: "private details", kind: "provider" }, 11);
   expect(safeJobReason(store.getJob(id)!)).toBeUndefined();
-  const redactedReport = await delegatedUpdate(store, parent, { job: id, seq: store.maxEventSeq(id) }, async () => true);
+  const redactedReport = await delegatedUpdate(
+    store,
+    parent,
+    { job: id, seq: store.getLastTerminal(id)?.seq ?? store.getJob(id)!.inputSeq },
+    async () => true,
+  );
   const redactedPrompt = formatDelegatedUpdate(redactedReport!);
   expect(redactedPrompt).not.toContain("private details");
   expect(redactedPrompt).toContain(`<helper_result from="${id}" status="failed">`);
@@ -691,7 +695,12 @@ test("formatDelegatedUpdate wraps child outcomes in <helper_result> and normaliz
     13,
   );
   store.finishJob(id, { state: "done", steps: 2, tokens: 20, verified: true }, 14);
-  const completedReport = await delegatedUpdate(store, parent, { job: id, seq: store.maxEventSeq(id) }, async () => true);
+  const completedReport = await delegatedUpdate(
+    store,
+    parent,
+    { job: id, seq: store.getLastTerminal(id)?.seq ?? store.getJob(id)!.inputSeq },
+    async () => true,
+  );
   const completedPrompt = formatDelegatedUpdate(completedReport!);
   expect(completedPrompt).toContain(`<helper_result from="${id}" status="completed">`);
   expect(completedPrompt).toContain("Fermentation Notes");

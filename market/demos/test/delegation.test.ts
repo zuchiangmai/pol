@@ -1,15 +1,14 @@
 import { start } from "@pol/app-kit/testing";
-import type { description } from "@pol/contract/svc/agent";
-import type { Ret, ValueMap } from "@pol/zu";
+import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { legacyGetToView, type RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { adaptAgentView, type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
 
-type Snapshot = Ret<typeof description, "get">;
+type Snapshot = TestAgentSnapshot;
 const owner = "did:zu:member";
 const parent = { job: "chat", bot: "demos", owner, steps: 1, tokens: 5 };
 const child = { ...parent, job: "writer", role: "editor", profile: "writing" } as const;
@@ -54,7 +53,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
           watch(_method, input, next, _end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
             const push = (frame: Snapshot) =>
-              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), frame));
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(String(input.job), frame));
             const stream = { job: input.job, after, next: push, closed: false };
             watches.push(stream);
             return () => {
@@ -323,7 +322,7 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
           watch(_method, input, next, end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
             const push = (frame: Snapshot) =>
-              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), frame));
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(String(input.job), frame));
             const stream = { job: input.job, after, next: push, end, closed: false };
             watches.push(stream);
             return () => {

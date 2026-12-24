@@ -123,6 +123,7 @@ export type PolUserEntryData = {
   localContext?: JsonObject;
   uiLang?: string;
   inChat?: boolean;
+  delegated?: boolean;
   visibleText?: string;
 };
 
@@ -166,6 +167,7 @@ export type PolSessionMetaState = {
   plan?: JsonObject[];
   recapProvenance?: RecapProvenanceState;
   delegatedChildren?: string[];
+  recordedDelegations?: string[];
   hasBackgroundOrigin?: boolean;
   errorKind?: string;
   syncedCalls?: string[];

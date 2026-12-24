@@ -1,30 +1,63 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createSession } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { createControl } from "../../src/pi-control.ts";
 
-async function readControlHistory(root: string, city: string, start: number, end: number) {
-  using source = new DatabaseSync(join(root, "agent", "durable.sqlite"), { readOnly: true });
-  const directory = mkdtempSync(join(tmpdir(), "pol-agent-audit-"));
+interface AuditThreadRow {
+  readonly taskId: string;
+  readonly state: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly deliverables: readonly { readonly createdAt?: number }[];
+  readonly turnInputs: readonly { readonly resumeSeq?: number; readonly restoredSeq?: number }[];
+  readonly resolvedApprovals: readonly { readonly requestedAt?: number; readonly at?: number }[];
+  readonly lastTerminalAt?: number;
+}
+
+function readThreadHistory(root: string, city: string, start: number, end: number): AuditThreadRow[] {
+  const hostPath = join(root, "host.sqlite");
+  if (!existsSync(hostPath)) return [];
+  const db = new DatabaseSync(hostPath, { readOnly: true });
   try {
-    const path = join(directory, "durable.sqlite");
-    await backup(source, path);
-    const storage = await openNodeSqliteStorage(path);
-    let close = () => storage.close(BACKGROUND_CONTEXT);
-    try {
-      const control = createControl(storage, createSession(storage));
-      close = control.close;
-      return await control.load(undefined, (job) => job.city === city && !!job.taskId && job.createdAt >= start && job.createdAt < end);
-    } finally {
-      await close();
-    }
+    db.exec("pragma query_only=on");
+    const rows = db
+      .prepare(
+        "select task_id, state, created_at, updated_at, meta_json from agent_threads where city = ? and task_id is not null and created_at >= ? and created_at < ?",
+      )
+      .all(city, start, end) as {
+      task_id: string;
+      state: string;
+      created_at: number;
+      updated_at: number;
+      meta_json: string;
+    }[];
+    return rows.map((row) => {
+      let meta: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(row.meta_json);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) meta = parsed as Record<string, unknown>;
+      } catch {
+        meta = {};
+      }
+      const deliverables = Array.isArray(meta.deliverables) ? (meta.deliverables as { createdAt?: number }[]) : [];
+      const turnInputs = Array.isArray(meta.turnInputs) ? (meta.turnInputs as { resumeSeq?: number; restoredSeq?: number }[]) : [];
+      const resolvedApprovals = Array.isArray(meta.resolvedApprovals)
+        ? (meta.resolvedApprovals as { requestedAt?: number; at?: number }[])
+        : [];
+      const lastTerminal = meta.lastTerminal as { at?: number } | undefined;
+      return {
+        taskId: row.task_id,
+        state: row.state,
+        createdAt: Number(row.created_at),
+        updatedAt: Number(row.updated_at),
+        deliverables,
+        turnInputs,
+        resolvedApprovals,
+        ...(typeof lastTerminal?.at === "number" ? { lastTerminalAt: lastTerminal.at } : {}),
+      };
+    });
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    db.close();
   }
 }
 
@@ -133,7 +166,7 @@ function quantiles(values: number[]) {
   return { n: values.length, p50: at(0.5), p95: at(0.95) };
 }
 
-function cohort(host: Awaited<ReturnType<typeof readControlHistory>>, db: DatabaseSync) {
+function cohort(host: readonly AuditThreadRow[], db: DatabaseSync) {
   const states: Record<string, number> = {};
   const finished: number[] = [],
     first: number[] = [],
@@ -144,41 +177,30 @@ function cohort(host: Awaited<ReturnType<typeof readControlHistory>>, db: Databa
     drafts = 0,
     resumed = 0,
     resumedVerified = 0;
-  for (const {
-    state: { job },
-    rows,
-  } of host.values()) {
-    if (!job?.taskId) continue;
-    ids.push(job.taskId);
-    let requestedAt: number | undefined, finishedAt: number | undefined, firstDraft: number | undefined;
-    let continued = false,
-      outputs = 0;
-    for (const { kind, at, data } of rows) {
-      if (kind === "approval_req") requestedAt = Math.max(requestedAt ?? at, at);
-      if (kind === "approval_res") {
-        continued = true;
-        if (requestedAt !== undefined) waits.push(at - requestedAt);
-      }
-      if (kind === "user" && !continued) {
-        const input = JSON.parse(data);
-        continued = input?.resumeSeq != null || input?.restoredSeq != null;
-      }
-      if (kind === "done" || kind === "stopped" || kind === "error") finishedAt = Math.max(finishedAt ?? at, at);
-      if (kind === "deliverable") {
-        outputs++;
-        firstDraft = Math.min(firstDraft ?? at, at);
+  for (const row of host) {
+    ids.push(row.taskId);
+    let continued = row.turnInputs.some((input) => input?.resumeSeq != null || input?.restoredSeq != null);
+    for (const approval of row.resolvedApprovals) {
+      continued = true;
+      if (typeof approval.requestedAt === "number" && typeof approval.at === "number") {
+        waits.push(Math.max(0, approval.at - approval.requestedAt));
       }
     }
-    const state = job.state === "done" ? "verified" : job.state;
+    const outputs = row.deliverables.length;
+    let firstDraft: number | undefined;
+    for (const item of row.deliverables) {
+      if (typeof item.createdAt === "number") firstDraft = Math.min(firstDraft ?? item.createdAt, item.createdAt);
+    }
+    const state = row.state === "done" ? "verified" : row.state;
     states[state] = (states[state] ?? 0) + 1;
     if (continued) resumed++;
-    if (outputs) draftIds.push(job.taskId);
+    if (outputs) draftIds.push(row.taskId);
     if (state !== "verified") continue;
     verified++;
     if (continued) resumedVerified++;
-    finished.push(Math.max(0, (finishedAt ?? job.updatedAt) - job.createdAt));
+    finished.push(Math.max(0, (row.lastTerminalAt ?? row.updatedAt) - row.createdAt));
     drafts += outputs;
-    if (firstDraft !== undefined) first.push(Math.max(0, firstDraft - job.createdAt));
+    if (firstDraft !== undefined) first.push(Math.max(0, firstDraft - row.createdAt));
   }
   const costs = db.prepare(`${charges}
     select count(*) attempts,coalesce(sum(net),0) net,
@@ -214,7 +236,7 @@ export async function audit(opts: AuditOptions) {
   const end = date.setUTCMonth(date.getUTCMonth() + 1);
   const ledger = new DatabaseSync(opts.quota, { readOnly: true });
   try {
-    const host = await readControlHistory(opts.root, opts.city, start, end);
+    const host = readThreadHistory(opts.root, opts.city, start, end);
     ledger.exec("pragma query_only=on; begin");
     const breakdown = ledger
       .prepare(`${charges}

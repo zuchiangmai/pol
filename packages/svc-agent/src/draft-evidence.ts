@@ -1,6 +1,6 @@
 import { asArray, asObject } from "@pol/svc-kit";
 import { AgentInterruption, describeStop, INTERRUPTION_MESSAGES, isSafeInterruptionReason } from "./interruption.ts";
-import type { AgentEventRow, AgentJobRow } from "./store.ts";
+import type { AgentJobRow, ResolvedDraftAttempt } from "./store.ts";
 
 export const UNFINISHED_ARTICLE = "The article is unfinished and was not delivered.";
 const stalled = new AgentInterruption("no_progress").message;
@@ -23,12 +23,11 @@ export function safeJobReason(job: AgentJobRow): string | undefined {
   return reason && (reasons.has(reason) || isSafeInterruptionReason(reason)) ? describeStop(reason) : undefined;
 }
 
-export function draftProgress(job: AgentJobRow, events: readonly AgentEventRow[]) {
+export function draftProgress(job: AgentJobRow, deliveryAttempted: boolean) {
   const reason = safeJobReason(job);
-  const attempted = events.some((e) => e.kind === "tool_call" && JSON.parse(e.data).tool === "deliver_draft");
   return {
     ...(reason ? { reason } : {}),
-    ...(attempted ? { deliveryAttempted: true } : {}),
+    ...(deliveryAttempted ? { deliveryAttempted: true } : {}),
   };
 }
 
@@ -69,7 +68,7 @@ function manuscript(title: unknown, raw: unknown) {
   };
 }
 
-export function draftEvidence(job: AgentJobRow, events: readonly AgentEventRow[]) {
+export function draftEvidence(job: AgentJobRow, attempts: readonly ResolvedDraftAttempt[], latestReply?: string) {
   const accepted = job.deliverables.findLast((item) => item.kind === "post_article");
   if (accepted) {
     return {
@@ -77,18 +76,14 @@ export function draftEvidence(job: AgentJobRow, events: readonly AgentEventRow[]
       text: manuscript(accepted.title, accepted.body)?.text,
     };
   }
-  const said = events.findLast((event) => event.kind === "assistant");
-  const reply: string | undefined = said && JSON.parse(said.data).text?.slice(0, 4000);
+  const reply = latestReply?.slice(0, 4000);
   let reason: string | undefined;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const row = events[i];
-    if (row?.kind !== "tool_call") continue;
-    const call = JSON.parse(row.data);
-    if (call.input?.kind !== "post_article") continue;
-    const draft = manuscript(call.input.title, call.input.body);
-    const result = events.findLast((ev) => ev.kind === "tool_result" && ev.seq > row.seq && JSON.parse(ev.data).callId === call.callId);
-    if (result && job.state === "stopped" && job.stopReason === stalled) {
-      reason ??= reviewReason(JSON.parse(result.data).result);
+  for (let i = attempts.length - 1; i >= 0; i--) {
+    const attempt = attempts[i];
+    if (!attempt || attempt.inputKind !== "post_article") continue;
+    const draft = manuscript(attempt.title, attempt.body);
+    if (attempt.resultError && job.state === "stopped" && job.stopReason === stalled) {
+      reason ??= reviewReason({ error: attempt.resultError });
     }
     if (draft) {
       return { candidate: { title: draft.title, blockCount: draft.blockCount, approved: false }, text: draft.text, reason, reply };

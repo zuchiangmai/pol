@@ -224,7 +224,6 @@ describe("svc-agent durable receipts, event requestId stamping, and legacy fallb
         operation: "start",
         job,
         state: "done",
-        seq: 1,
         entryId: startEntryId,
         createdAt: NOW,
       });
@@ -300,20 +299,20 @@ describe("svc-agent durable receipts, event requestId stamping, and legacy fallb
       const sayReceipt = await rig.provider.call("receipt", { requestId: "req-say-full" }, aliceCtx);
       expect(valueProblem(retOf(description, "receipt"), sayReceipt)).toBeUndefined();
       expect(sayReceipt).toMatchObject({ found: true, operation: "say", job, state: "done" });
-      expect(typeof sayReceipt.seq).toBe("number");
+      expect(typeof sayReceipt.entryId).toBe("number");
 
       const approveReceipt = await rig.provider.call("receipt", { requestId: "req-approve-full" }, aliceCtx);
       expect(valueProblem(retOf(description, "receipt"), approveReceipt)).toBeUndefined();
       expect(approveReceipt).toMatchObject({ found: true, operation: "approve", job, state: "done" });
-      expect(typeof approveReceipt.seq).toBe("number");
+      expect(typeof approveReceipt.entryId).toBe("number");
 
       await rig.restart();
 
-      const snapAfterRestart = await rig.provider.call("get", { job, after: 0 }, aliceCtx);
-      const events = (asArray(snapAfterRestart.events) ?? []).map(asObject);
-      expect(events.some((ev) => ev?.kind === "user" && ev.requestId === "req-start-full")).toBe(true);
-      expect(events.some((ev) => ev?.kind === "user" && ev.requestId === "req-say-full")).toBe(true);
-      expect(events.some((ev) => ev?.kind === "approval_res" && ev.requestId === "req-approve-full")).toBe(true);
+      const snapAfterRestart = await rig.provider.call("view", { job }, aliceCtx);
+      const entries = (asArray(snapAfterRestart.entries) ?? []).map(asObject);
+      expect(entries.some((ev) => ev?.kind === "user" && ev.requestId === "req-start-full")).toBe(true);
+      expect(entries.some((ev) => ev?.kind === "user" && ev.requestId === "req-say-full")).toBe(true);
+      expect(entries.some((ev) => ev?.kind === "approval" && ev.requestId === "req-approve-full")).toBe(true);
 
       const ckpts = asArray(snapAfterRestart.checkpoints) ?? [];
       const firstCkptSeq = Number(asObject(ckpts[0])?.seq ?? 1);

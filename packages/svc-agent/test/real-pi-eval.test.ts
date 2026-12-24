@@ -125,13 +125,21 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
             };
           }
           if (step === 2) {
-            const midEvents = store.eventsAfter(jobId, 0);
-            for (const ev of midEvents) {
-              if (ev.kind === "tool_call" || ev.kind === "tool_result") {
-                const payload = asObject(JSON.parse(ev.data));
-                if (typeof payload?.tool === "string") {
-                  liveEventsSeenMidRun.push({ kind: ev.kind, tool: payload.tool });
+            const midView = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+            for (const ev of midView.entries) {
+              if (ev.kind === "tool_call") {
+                const parsed = asObject(JSON.parse(ev.data ?? "{}"));
+                const calls = asArray(parsed?.calls);
+                if (calls?.length) {
+                  for (const tc of calls) {
+                    const tool = asObject(tc)?.tool;
+                    if (typeof tool === "string") liveEventsSeenMidRun.push({ kind: "tool_call", tool });
+                  }
+                } else if (typeof ev.tool === "string") {
+                  liveEventsSeenMidRun.push({ kind: "tool_call", tool: ev.tool });
                 }
+              } else if (ev.kind === "tool_result" && typeof ev.tool === "string") {
+                liveEventsSeenMidRun.push({ kind: "tool_result", tool: ev.tool });
               }
             }
             stepToolTexts.push(...req.messages.filter((m) => m.role === "tool").map((m) => m.content));
@@ -179,9 +187,9 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     jobId = String(started.job);
     await runner.drain();
 
-    const { job: finalJob } = await runner.get(ALICE, jobId);
-    expect(finalJob?.state).toBe("done");
-    expect(finalJob?.text).toBe("已经读取睡眠指南并记住你的偏好。");
+    const finalView = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(finalView.meta.state).toBe("done");
+    expect(finalView.meta.text).toBe("已经读取睡眠指南并记住你的偏好。");
     expect(stepToolTexts.join("\n")).toContain("sleep regularity first");
     expect(stepToolTexts.join("\n")).toContain("real-pi-ok");
     expect(existsSync(join(dir, "agent", "durable.sqlite"))).toBe(true);
@@ -195,11 +203,28 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       ]),
     );
 
-    const allEvents = store.eventsAfter(jobId, 0);
-    const readCalls = allEvents.filter((ev) => ev.kind === "tool_call" && JSON.parse(ev.data).callId === "call_skill_read");
-    const bashCalls = allEvents.filter((ev) => ev.kind === "tool_call" && JSON.parse(ev.data).callId === "call_bash_check");
-    const readResults = allEvents.filter((ev) => ev.kind === "tool_result" && JSON.parse(ev.data).callId === "call_skill_read");
-    const bashResults = allEvents.filter((ev) => ev.kind === "tool_result" && JSON.parse(ev.data).callId === "call_bash_check");
+    const collectCallIds = (entries: typeof finalView.entries) => {
+      const ids: string[] = [];
+      for (const ev of entries) {
+        if (ev.kind !== "tool_call") continue;
+        const parsed = asObject(JSON.parse(ev.data ?? "{}"));
+        const calls = asArray(parsed?.calls);
+        if (calls?.length) {
+          for (const tc of calls) {
+            const id = asObject(tc)?.callId;
+            if (typeof id === "string") ids.push(id);
+          }
+        } else if (typeof ev.callId === "string") {
+          ids.push(ev.callId);
+        }
+      }
+      return ids;
+    };
+    const callIds = collectCallIds(finalView.entries);
+    const readCalls = callIds.filter((id) => id === "call_skill_read");
+    const bashCalls = callIds.filter((id) => id === "call_bash_check");
+    const readResults = finalView.entries.filter((ev) => ev.kind === "tool_result" && ev.callId === "call_skill_read");
+    const bashResults = finalView.entries.filter((ev) => ev.kind === "tool_result" && ev.callId === "call_bash_check");
     expect(readCalls).toHaveLength(1);
     expect(bashCalls).toHaveLength(1);
     expect(readResults).toHaveLength(1);
@@ -279,40 +304,31 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     for (const ask of singleTurnPrompts) {
       const started = await provider.call("start", { bot: "writer", role: "editor", ask }, ctx);
       await runner.drain();
-      const view = await provider.call("get", { job: String(started.job), after: 0 }, ctx);
-      expect(view.state, ask).toBe("done");
-      expect(view.text, ask).toBe(answers.get(ask));
-      expect(view.stopReason, ask).toBeUndefined();
-      const rawEvents = (asArray(view.events) ?? []).map((e) => asObject(e));
-      const assistantEvents = rawEvents.filter((e) => e?.kind === "assistant");
-      expect(assistantEvents).toHaveLength(1);
-      const assistantData = asObject(JSON.parse(String(assistantEvents[0]?.data ?? "{}")));
-      expect(typeof assistantData?.entryId).toBe("number");
-      expect(assistantData?.verified).toBe(true);
-      expect(assistantData?.awaitingVerification).toBeUndefined();
-      const doneEvents = rawEvents.filter((e) => e?.kind === "done");
-      expect(doneEvents).toHaveLength(1);
-      const doneData = asObject(JSON.parse(String(doneEvents[0]?.data ?? "{}")));
-      expect(doneData?.verified).toBe(true);
-      expect(doneData?.text).toBeUndefined();
+      const view = await provider.call("view", { job: String(started.job) }, ctx);
+      expect(view.meta.state, ask).toBe("done");
+      expect(view.meta.text, ask).toBe(answers.get(ask));
+      expect(view.meta.stopReason, ask).toBeUndefined();
+      const assistantEntries = view.entries.filter((e) => e.kind === "assistant");
+      expect(assistantEntries).toHaveLength(1);
+      expect(typeof assistantEntries[0]?.entryId).toBe("number");
+      expect(assistantEntries[0]?.text).toBe(answers.get(ask));
+      const doneEntries = view.entries.filter((e) => e.kind === "status" && asObject(JSON.parse(e.data ?? "{}"))?.state === "done");
+      expect(doneEntries).toHaveLength(1);
+      expect(asObject(JSON.parse(doneEntries[0]?.data ?? "{}"))?.verified).toBe(true);
     }
 
     const turn1 = await provider.call("start", { bot: "writer", role: "editor", ask: "写一篇关于早睡的简短草稿", continueBot: true }, ctx);
     await runner.drain();
-    expect((await provider.call("get", { job: String(turn1.job) }, ctx)).state).toBe("done");
+    expect((await provider.call("view", { job: String(turn1.job) }, ctx)).meta.state).toBe("done");
 
     await provider.call("say", { job: String(turn1.job), text: "太好了谢谢！顺便推荐两本相关的书吧" }, ctx);
     await runner.drain();
-    const turn2 = await provider.call("get", { job: String(turn1.job), after: 0 }, ctx);
-    expect(turn2.state).toBe("done");
-    expect(turn2.text).toBe("推荐《为什么要睡觉》和《昼夜节律密码》。");
-    expect(turn2.stopReason).toBeUndefined();
-    const turn2Events = (asArray(turn2.events) ?? []).map((e) => asObject(e));
-    expect(turn2Events.filter((e) => e?.kind === "user")).toHaveLength(3);
-    expect(turn2Events.filter((e) => e?.kind === "assistant")).toHaveLength(3);
-    for (const doneEv of turn2Events.filter((e) => e?.kind === "done")) {
-      expect(asObject(JSON.parse(String(doneEv?.data ?? "{}")))?.text).toBeUndefined();
-    }
+    const turn2 = await provider.call("view", { job: String(turn1.job) }, ctx);
+    expect(turn2.meta.state).toBe("done");
+    expect(turn2.meta.text).toBe("推荐《为什么要睡觉》和《昼夜节律密码》。");
+    expect(turn2.meta.stopReason).toBeUndefined();
+    expect(turn2.entries.filter((e) => e.kind === "user")).toHaveLength(3);
+    expect(turn2.entries.filter((e) => e.kind === "assistant")).toHaveLength(3);
   });
 
   test("Pi settlement projects one verified AssistantEntry on draft delivery and suppresses unverified draft claims", async () => {
@@ -389,31 +405,26 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     const ctx = { asker: ALICE, to: CITY };
     const failedDraft = await provider.call("start", { bot: "writer", role: "editor", ask: "帮我交一篇睡眠草稿" }, ctx);
     await runner.drain();
-    const failedView = await provider.call("get", { job: String(failedDraft.job), after: 0 }, ctx);
-    expect(failedView.state).toBe("stopped");
-    const failedFinalAssistants = (asArray(failedView.events) ?? [])
-      .map((e) => asObject(e))
-      .filter((e) => e?.kind === "assistant" && asObject(JSON.parse(String(e.data ?? "{}")))?.calls === 0);
+    const failedView = await provider.call("view", { job: String(failedDraft.job) }, ctx);
+    expect(failedView.meta.state).toBe("stopped");
+    const failedFinalAssistants = failedView.entries.filter((e) => e.kind === "assistant" && e.mode !== "interim");
     expect(failedFinalAssistants).toHaveLength(0);
 
     mode = "verified";
     step = 0;
     const okDraft = await provider.call("start", { bot: "writer-ok", role: "editor", ask: "帮我交一篇睡眠草稿" }, ctx);
     await runner.drain();
-    const okView = await provider.call("get", { job: String(okDraft.job), after: 0 }, ctx);
-    expect(okView.state).toBe("done");
-    const okEvents = (asArray(okView.events) ?? []).map((e) => asObject(e));
-    const okFinalAssistants = okEvents.filter((e) => e?.kind === "assistant" && asObject(JSON.parse(String(e.data ?? "{}")))?.calls === 0);
+    const okView = await provider.call("view", { job: String(okDraft.job) }, ctx);
+    expect(okView.meta.state).toBe("done");
+    const okFinalAssistants = okView.entries.filter((e) => e.kind === "assistant" && e.mode !== "interim");
     expect(okFinalAssistants).toHaveLength(1);
-    expect(JSON.parse(String(okFinalAssistants[0]?.data ?? "{}"))).toMatchObject({
+    expect(okFinalAssistants[0]).toMatchObject({
       text: "草稿已生成并可审阅。",
-      calls: 0,
-      verified: true,
       entryId: expect.any(Number),
     });
-    const okDone = okEvents.filter((e) => e?.kind === "done");
+    const okDone = okView.entries.filter((e) => e.kind === "status" && asObject(JSON.parse(e.data ?? "{}"))?.state === "done");
     expect(okDone).toHaveLength(1);
-    expect(asObject(JSON.parse(String(okDone[0]?.data ?? "{}")))?.text).toBeUndefined();
+    expect(asObject(JSON.parse(okDone[0]?.data ?? "{}"))?.verified).toBe(true);
   });
 
   test("warm standby VM pool claims instantaneously, replenishes cleanly, leaks zero VMs on dispose, and boot timeouts preserve retry message", async () => {
@@ -865,8 +876,8 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       { asker: ALICE, to: CITY },
     );
     await runner.drain();
-    const freshView = await provider.call("get", { job: String(freshStart.job) }, { asker: ALICE, to: CITY });
-    expect(freshView.state).toBe("done");
+    const freshView = await provider.call("view", { job: String(freshStart.job) }, { asker: ALICE, to: CITY });
+    expect(freshView.meta.state).toBe("done");
     expect(freshMemoryFile).toContain("Use markdown bullets");
     expect(freshMemoryFile).toContain("Private pin note");
   });

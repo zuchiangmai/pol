@@ -200,10 +200,10 @@ test("propose_draft blocks Post/Archive/Bulletin targets with a deliver_draft re
     const started = await provider.call("start", { bot: "pol", ask: "Save a short post draft" }, { asker: ALICE, to: CITY });
     await runner.drain();
 
-    const final = await provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
-    expect(final.state).toBe("done");
+    const final = await provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(final.meta.state).toBe("done");
     expect(redirectNotice).toContain("pol_deliver_draft");
-    expect(Array.isArray(final.deliverables) ? final.deliverables : []).toHaveLength(1);
+    expect(final.deliverables).toHaveLength(1);
     const proposeTool = createBuiltinTools({
       getSandbox: () => undefined,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
@@ -271,9 +271,9 @@ test("personalAllowlist hot-grants personal assistant access per DID without gra
     expect(roster).toBeDefined();
     const started = await provider.call("start", { bot: "pol", ask: "Hi" }, { asker: BOB, to: CITY });
     await runner.drain();
-    const done = await provider.call("get", { job: String(started.job) }, { asker: BOB, to: CITY });
-    expect(done.state).toBe("done");
-    expect(done.text).toBe("Hello from personal assistant.");
+    const done = await provider.call("view", { job: String(started.job) }, { asker: BOB, to: CITY });
+    expect(done.meta.state).toBe("done");
+    expect(done.meta.text).toBe("Hello from personal assistant.");
     await expect(provider.call("start", { owner: CITY, ask: "Run city task" }, { asker: BOB, to: CITY })).rejects.toMatchObject({
       word: "deny",
     });
@@ -431,8 +431,8 @@ test("zero-VM mode inlines small text attachments (M2), unlocks draw_illustratio
         { asker: ALICE, to: CITY },
       );
       await runner.drain();
-      const done = await provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
-      expect(done.state).toBe("done");
+      const done = await provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+      expect(done.meta.state).toBe("done");
       expect(seenPrompts[0]).toContain("zutalk.txt");
       expect(seenPrompts[0]).toContain("18 actually attended");
     } finally {

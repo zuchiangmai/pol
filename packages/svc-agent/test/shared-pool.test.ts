@@ -394,8 +394,8 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
       await shellSandbox.dispose?.();
     }
 
-    const view = await provider.call("get", { job }, ctx);
-    expect(view).toMatchObject({ state: "done", text: "Ack: Second question" });
+    const view = await provider.call("view", { job }, ctx);
+    expect(view.meta).toMatchObject({ state: "done", text: "Ack: Second question" });
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
@@ -511,8 +511,8 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
     expect(failures[0]?.detail).toContain("source VM state locked");
     expect(failures[0]?.detail).not.toContain("exe1_super_secret_value");
 
-    const queued = await provider.call("get", { job, after: 0 }, ctx);
-    expect(queued.state).toBe("queued");
+    const queued = await provider.call("view", { job }, ctx);
+    expect(queued.meta.state).toBe("queued");
     expect(JSON.stringify(queued)).not.toContain("source VM state locked");
 
     await vi.advanceTimersByTimeAsync(14_999);
@@ -521,8 +521,8 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
     await vi.advanceTimersByTimeAsync(1);
     await runner.drain();
 
-    const finished = await provider.call("get", { job }, ctx);
-    expect(finished).toMatchObject({ state: "done", text: "Recovered after 422" });
+    const finished = await provider.call("view", { job }, ctx);
+    expect(finished.meta).toMatchObject({ state: "done", text: "Recovered after 422" });
     expect(copies).toBe(2);
     expect(replies).toBe(1);
   } finally {

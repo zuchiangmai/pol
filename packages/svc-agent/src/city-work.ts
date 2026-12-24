@@ -349,7 +349,7 @@ export function createCityWork(host: WorkHost): CityWorkService {
   });
 }
 
-export function workKey(id: string) {
+function workKey(id: string) {
   return `workflow:${id}`;
 }
 

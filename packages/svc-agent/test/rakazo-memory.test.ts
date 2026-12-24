@@ -331,7 +331,7 @@ test("personal_memory approval card, Team VM MEMORY.md mirror, 4KB budget guard,
   expect(lastUserText(h.requests.at(-1)!)).not.toContain("Invoices go to finance.");
 
   await expect(
-    h.provider.call("get", { job: jobPriv }, { asker: OWNER, to: CITY, holder: "guest", cap: "guest-pass" }),
+    h.provider.call("view", { job: jobPriv }, { asker: OWNER, to: CITY, holder: "guest", cap: "guest-pass" }),
   ).rejects.toMatchObject({ word: "deny" });
 }, 30_000);
 
@@ -401,9 +401,8 @@ test("zero durable memory leakage in privateCall, Garden, Recap, delegated, and 
     think: false,
     now: 20,
   }).job;
-  h.store.appendEvent(
+  h.store.recordRoutineTrigger(
     recapJob.id,
-    "routine",
     {
       manual: true,
       recap: {

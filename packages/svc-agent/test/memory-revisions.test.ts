@@ -1,12 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type ConversationId, createSession, defineDocFamily, defineEntry, type JsonObject } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { ConversationId } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, test } from "vitest";
-import { ThreadDoc } from "../src/pi-control.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import { isSyntheticToolImageMessage, OMITTED_TOOL_IMAGE_CONTENT, SYNTHETIC_TOOL_IMAGE_CONTENT } from "../src/pi-models.ts";
 import { AgentStore } from "../src/store.ts";
@@ -114,7 +111,7 @@ describe("PolSessionMetaDoc turn envelopes", () => {
     expect(await store.getTurnEnvelope(other, 1)).toBe(" suffix-b");
   });
 
-  test("reopening a host retains both cities’ sealed envelopes in PolSessionMetaDoc and Pi histories", async () => {
+  test("reopening a host retains both cities’ sealed envelopes in PolSessionMetaDoc", async () => {
     const root = mkdtempSync(join(tmpdir(), "memory-revisions-"));
     closers.push(() => rmSync(root, { recursive: true, force: true }));
     const dbPath = join(root, "agent.sqlite");
@@ -127,15 +124,8 @@ describe("PolSessionMetaDoc turn envelopes", () => {
     const convId = (await agentStore.homeConversation(job.id)) as ConversationId;
     const metaBefore = await agentStore.runtime.harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT);
     expect(metaBefore?.envelopes).toEqual({ "1": " sealed" });
-    const pi = new DatabaseSync(join(root, "agent", "durable.sqlite"), { readOnly: true });
-    closers.push(() => pi.close());
-    const prompts = pi.prepare(`select json_extract(record,'$.data.payload.text') as prompt from entries
-      where json_extract(record,'$.kind')='pol.display' order by id`);
-    await agentStore.persist();
-    expect(prompts.all()).toEqual([{ prompt: "hello" }, { prompt: "keep" }]);
     await agentStore.close();
     const reopened = await openStore(dbPath);
-    expect(prompts.all()).toEqual([{ prompt: "hello" }, { prompt: "keep" }]);
     expect(await reopened.getTurnEnvelope(job.id, 1)).toBe(" sealed");
     expect(await reopened.sealTurnEnvelope(other.id, 1, () => " changed")).toBe(" kept");
   });
@@ -189,128 +179,5 @@ describe("PolSessionMetaDoc turn envelopes", () => {
     expect(computeCalls).toBe(1);
     expect(wired3[1]?.content).toBe(wired1[1]?.content);
     expect(wired3[4]?.content).toBe(OMITTED_TOOL_IMAGE_CONTENT);
-  });
-
-  test("falls back seamlessly to ThreadDoc.value.state.envelopes and preserves pol.job state.envelopes across upgrade", async () => {
-    const root = mkdtempSync(join(tmpdir(), "memory-revisions-fallback-"));
-    closers.push(() => rmSync(root, { recursive: true, force: true }));
-    const dbPath = join(root, "host.sqlite");
-
-    const store1 = await openStore(dbPath);
-    const { job } = store1.createJob(request);
-    const convId = (await store1.homeConversation(job.id)) as ConversationId;
-    await store1.runtime.harness.commit(async (tx) => {
-      const meta = await tx.doc(PolSessionMetaDoc, convId);
-      delete meta.envelopes;
-      const thread = await tx.doc(ThreadDoc, convId);
-      const state = (thread.state ?? {}) as JsonObject;
-      thread.state = { ...state, envelopes: { "1": "\n<memory>thread-turn1</memory>" } };
-    }, BACKGROUND_CONTEXT);
-    await store1.close();
-
-    const reopened = await openStore(dbPath);
-    expect(await reopened.getTurnEnvelope(job.id, 1)).toBe("\n<memory>thread-turn1</memory>");
-    const messages = [
-      { role: "system", content: "sys" },
-      { role: "user", content: "hello" },
-      { role: "assistant", content: "hi" },
-      { role: "user", content: "follow up" },
-    ];
-    const wired = await reopened.applyTurnEnvelopes(job.id, messages, () => "\n<memory>meta-turn2</memory>");
-    expect(wired[1]?.content).toBe("hello\n<memory>thread-turn1</memory>");
-    expect(wired[3]?.content).toBe("follow up\n<memory>meta-turn2</memory>");
-    const metaAfterTurn2 = await reopened.runtime.harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT);
-    expect(metaAfterTurn2?.envelopes).toEqual({ "3": "\n<memory>meta-turn2</memory>" });
-
-    reopened.updateJob(job.id, { stepsUsed: 2, updatedAt: 5 });
-    await reopened.persist();
-    await reopened.close();
-
-    const reopenedAgain = await openStore(dbPath);
-    expect(await reopenedAgain.getTurnEnvelope(job.id, 1)).toBe("\n<memory>thread-turn1</memory>");
-    expect(await reopenedAgain.getTurnEnvelope(job.id, 3)).toBe("\n<memory>meta-turn2</memory>");
-    const replayed = await reopenedAgain.applyTurnEnvelopes(job.id, messages, () => "\n<memory>should-not-run</memory>");
-    expect(replayed[1]?.content).toBe("hello\n<memory>thread-turn1</memory>");
-    expect(replayed[3]?.content).toBe("follow up\n<memory>meta-turn2</memory>");
-    expect(await reopenedAgain.clearTurnEnvelopes(job.id)).toBe(2);
-    expect(await reopenedAgain.getTurnEnvelope(job.id, 1)).toBeUndefined();
-    expect(await reopenedAgain.getTurnEnvelope(job.id, 3)).toBeUndefined();
-    await reopenedAgain.close();
-
-    const legacyRoot = mkdtempSync(join(tmpdir(), "memory-revisions-pol-job-"));
-    closers.push(() => rmSync(legacyRoot, { recursive: true, force: true }));
-    const legacyDurablePath = join(legacyRoot, "agent", "durable.sqlite");
-    mkdirSync(join(legacyRoot, "agent"), { recursive: true });
-    const legacyDoc = defineDocFamily<JsonObject, null>({
-      kind: "pol.job",
-      version: 1,
-      family: true,
-      scope: "session",
-      initial: () => ({}),
-      checkpointWhen: () => true,
-    });
-    const legacyEvent = defineEntry<{ seq: number; kind: string; at: number; payload: JsonObject }>("pol.job.event");
-    const piSession = createSession(await openNodeSqliteStorage(legacyDurablePath));
-    const legacyJobId = "ag_legacy_pol_job01";
-    await piSession.commit(async (tx) => {
-      const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
-      await tx.appendEntry(legacyEvent, id, {
-        data: { seq: 1, kind: "user", at: 1, payload: { text: "from legacy pol.job" } },
-      });
-      const doc = await tx.doc(legacyDoc, legacyJobId, null);
-      doc.timeline = id;
-      doc.state = {
-        job: {
-          id: legacyJobId,
-          city: "city_zuzalu",
-          asker: "did:example:owner",
-          owner: "did:example:owner",
-          payer: "did:example:owner",
-          role: "general",
-          ask: "from legacy pol.job",
-          state: "done",
-          slot: "main",
-          think: false,
-          stepsUsed: 1,
-          tokensUsed: 10,
-          turnStartSteps: 0,
-          turnStartTokens: 0,
-          capacityAttempts: 0,
-          retryAt: 0,
-          queuedRoutine: false,
-          submittedEventSeq: 1,
-          plan: [],
-          deliverables: [],
-          checkpoints: [],
-          createdAt: 1,
-          updatedAt: 1,
-        },
-        clients: [],
-        checkpoints: [],
-        restoreSeq: 0,
-        approvalSeq: 0,
-        envelopes: { "1": "\n<memory>pol-job-turn1</memory>" },
-        seq: 1,
-      };
-    }, BACKGROUND_CONTEXT);
-    await piSession.close(BACKGROUND_CONTEXT);
-
-    const upgradedStore = await openStore(join(legacyRoot, "host.sqlite"));
-    expect(await upgradedStore.getTurnEnvelope(legacyJobId, 1)).toBe("\n<memory>pol-job-turn1</memory>");
-    const upgradedConvId = (await upgradedStore.homeConversation(legacyJobId)) as ConversationId;
-    const upgradedThread = await upgradedStore.runtime.harness.snapshot(ThreadDoc, upgradedConvId, BACKGROUND_CONTEXT);
-    expect((upgradedThread?.state as JsonObject | undefined)?.envelopes).toEqual({ "1": "\n<memory>pol-job-turn1</memory>" });
-    const upgradedWire = await upgradedStore.applyTurnEnvelopes(
-      legacyJobId,
-      [
-        { role: "system", content: "sys" },
-        { role: "user", content: "from legacy pol.job" },
-        { role: "assistant", content: "done" },
-        { role: "user", content: "next turn" },
-      ],
-      () => "\n<memory>pol-job-turn2</memory>",
-    );
-    expect(upgradedWire[1]?.content).toBe("from legacy pol.job\n<memory>pol-job-turn1</memory>");
-    expect(upgradedWire[3]?.content).toBe("next turn\n<memory>pol-job-turn2</memory>");
   });
 });

@@ -161,17 +161,27 @@ async function studio(script: { readonly assistant: Step[]; readonly reviews?: s
   let job = "";
   const call = (op: string, input: Record<string, unknown> = {}) => provider.call(op, { job, ...input }, ME);
   const shown = async () =>
-    (await runner.get(OWNER, job)).events
-      .filter((event) => event.kind === "assistant")
-      .map((event) => JSON.parse(event.data))
-      .filter((data) => data.verified === true)
-      .map((data) => data.text);
+    (await provider.call("view", { job }, ME)).entries
+      .filter((entry) => entry.kind === "assistant" && typeof entry.text === "string" && entry.text.length > 0)
+      .map((entry) => entry.text);
+  const readView = async () => {
+    const view = await provider.call("view", { job }, ME);
+    return {
+      ...view.meta,
+      deliverables: view.deliverables ?? [],
+      checkpoints: view.checkpoints ?? [],
+      ...(view.pending !== undefined ? { pending: view.pending } : {}),
+      ...(view.question !== undefined ? { question: view.question } : {}),
+      live: view.live,
+      entries: view.entries,
+    };
+  };
   const live = new Set<unknown>();
   const replies = new Map<unknown, unknown>();
   const follow = async () => {
-    for await (const frame of provider.watch?.("view", { job }, ME, closing.signal) ?? []) {
-      for (const view of [frame, await call("view"), await call("entries")]) {
-        live.add(asObject(view.live)?.text);
+    for await (const frame of provider.watch("view", { job }, ME, closing.signal)) {
+      for (const view of [frame, await provider.call("view", { job }, ME), await provider.call("entries", { job }, ME)]) {
+        if ("live" in view) live.add(asObject(view.live)?.text);
         for (const entry of asArray(view.entries) ?? []) {
           const { entryId, kind, text } = asObject(entry) ?? {};
           if (kind === "assistant") replies.set(entryId, text);
@@ -182,7 +192,7 @@ async function studio(script: { readonly assistant: Step[]; readonly reviews?: s
   const settle = async () => {
     const followed = follow();
     await runner.drain();
-    const view = await call("get");
+    const view = await readView();
     if (view.state === "waiting_approval") return view;
     await followed;
     expect([...replies.values()]).toEqual(await shown());
@@ -205,7 +215,7 @@ async function studio(script: { readonly assistant: Step[]; readonly reviews?: s
       job = id;
       return settle();
     },
-    view: () => call("get"),
+    view: readView,
     send: (text: string) => call("say", { text }),
     async say(text: string) {
       await call("say", { text });
@@ -213,8 +223,8 @@ async function studio(script: { readonly assistant: Step[]; readonly reviews?: s
     },
     async resume() {
       store.updateJob(job, { maxSteps: 40, updatedAt: Date.now() });
-      const stop = store.eventsAfter(job, 0).findLast((event) => event.kind === "stopped");
-      await call("say", { text: `/resume ${stop?.seq}` });
+      const stop = store.getLastTerminal(job);
+      await call("say", { text: `/resume ${stop?.entryId ?? stop?.seq}` });
       return settle();
     },
     async answer(text: string) {
@@ -225,7 +235,10 @@ async function studio(script: { readonly assistant: Step[]; readonly reviews?: s
       return job;
     },
     draft: () => new TextDecoder().decode(readStoredBlob(storage, store.getJob(job)?.deliverables.at(-1)?.blobs?.[0]?.cid)),
-    kinds: () => store.eventsAfter(job, 0).map((event) => event.kind),
+    kinds: async () =>
+      (await provider.call("view", { job }, ME)).entries.map((entry) =>
+        entry.kind === "status" ? String(asObject(JSON.parse(entry.data ?? "{}"))?.state ?? "status") : entry.kind,
+      ),
     shown,
     live,
   };
@@ -249,7 +262,7 @@ test("a rejected site goes back to the assistant until it passes, all within the
   expect(view).toMatchObject({ state: "done", text: "The lines are gone and the language switch sits in the header." });
   expect(view.deliverables).toHaveLength(1);
   expect(await s.shown()).toEqual(["The lines are gone and the language switch sits in the header."]);
-  expect(s.kinds().filter((kind) => kind === "user" || kind === "stopped")).toEqual(["user"]);
+  expect((await s.kinds()).filter((kind) => kind === "user" || kind === "stopped")).toEqual(["user"]);
   expect(s.asked[3]).toSatisfy(isNotice);
   expect(s.asked.join("\n")).not.toContain("Add a visible language switch.");
 });
@@ -364,8 +377,8 @@ test("a reply that goes back is never shown while it is being written", async ()
   const drafts: unknown[] = [];
   const speak = (text: string) => async (req: AgentChatRequest) => {
     req.onDelta?.(text);
-    drafts.push((await s.view()).draftText);
-    await vi.waitFor(() => expect(s.live).toContain(text)).catch(() => undefined);
+    await vi.waitFor(() => expect(s.live).toContain(text), { timeout: 250 }).catch(() => undefined);
+    drafts.push((await s.view()).live?.text);
     return say(text);
   };
   const s = await studio({

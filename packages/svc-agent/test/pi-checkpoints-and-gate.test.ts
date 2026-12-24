@@ -230,7 +230,7 @@ test("0158 separates city ownership from the authenticated caller who pays for t
     expect(personal).toMatchObject({ owner: COORD_1, role: "general" });
     await runner.drain();
 
-    await expect(provider.call("get", { job: String(personal.job) }, { asker: COORD_2, to: CITY })).rejects.toMatchObject({
+    await expect(provider.call("view", { job: String(personal.job) }, { asker: COORD_2, to: CITY })).rejects.toMatchObject({
       word: "none",
     });
 
@@ -242,9 +242,9 @@ test("0158 separates city ownership from the authenticated caller who pays for t
     expect(cityTask).toMatchObject({ owner: CITY, role: "clerk" });
     await runner.drain();
 
-    const readByCoord2 = await provider.call("get", { job: String(cityTask.job) }, { asker: COORD_2, to: CITY });
-    expect(valueProblem(retOf(description, "get"), readByCoord2)).toBeUndefined();
-    expect(readByCoord2).toMatchObject({
+    const readByCoord2 = await provider.call("view", { job: String(cityTask.job) }, { asker: COORD_2, to: CITY });
+    expect(valueProblem(retOf(description, "view"), readByCoord2 as unknown as ValueMap)).toBeUndefined();
+    expect(readByCoord2.meta).toMatchObject({
       owner: CITY,
       role: "clerk",
       state: "done",
@@ -554,17 +554,17 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     const jobId = String(started.job);
     await runner.drain();
 
-    const paused = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(valueProblem(retOf(description, "get"), paused)).toBeUndefined();
-    expect(paused.state).toBe("waiting_approval");
+    const paused = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(valueProblem(retOf(description, "view"), paused as unknown as ValueMap)).toBeUndefined();
+    expect(paused.meta.state).toBe("waiting_approval");
     expect(paused.question).toEqual({
       callId: "c_ask_1",
       prompt: "Which editorial style should we use?",
       options: ["Analytical essay", "Field dispatch"],
     });
-    expect((asArray(paused.plan) ?? []).length).toBe(3);
+    expect((paused.plan ?? []).length).toBe(3);
     expect(vmMock.pausedVms.length).toBe(1);
-    expect((asArray(paused.checkpoints) ?? []).length).toBe(1);
+    expect((paused.checkpoints ?? []).length).toBe(1);
 
     await provider.call(
       "approve",
@@ -585,17 +585,17 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     expect(new Set(receipts.map((row) => row.task)).size).toBe(1);
     expect(ledger.totals(CITY).used).toBe(0);
 
-    const done = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(valueProblem(retOf(description, "get"), done)).toBeUndefined();
-    expect(done.state).toBe("done");
+    const done = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(valueProblem(retOf(description, "view"), done as unknown as ValueMap)).toBeUndefined();
+    expect(done.meta.state).toBe("done");
     expect(done.question).toBeUndefined();
     expect(vmMock.removedVms.length).toBe(1);
 
-    const deliverables = asArray(done.deliverables) ?? [];
+    const deliverables = done.deliverables ?? [];
     expect(deliverables.length).toBe(1);
-    const dlv = asObject(deliverables[0]);
+    const dlv = deliverables[0];
     expect(dlv?.kind).toBe("post_article");
-    const blobs = (asArray(dlv?.blobs) ?? []).map((b) => asObject(b));
+    const blobs = dlv?.blobs ?? [];
     expect(blobs.length).toBe(2);
     expect(blobs[0]?.mime).toBe("image/png");
     expect(blobs[1]?.mime).toBe("image/svg+xml");
@@ -627,8 +627,8 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     expect(restored).toEqual({ job: jobId, state: "queued", restoredSeq: 1 });
     await runner.drain();
 
-    const afterRestore = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(afterRestore.state).toBe("done");
+    const afterRestore = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(afterRestore.meta.state).toBe("done");
     expect(observedRestoredFile).toContain("# Version 1");
     expect(observedRestoredFile).not.toContain("# Version 2");
     expect(observedRestoredFile).toContain("Raw note: Lantern Commons 2026.");
@@ -644,8 +644,8 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
       { asker: ALICE, to: CITY },
     );
     await runner.drain();
-    const branchedDone = await provider.call("get", { job: String(branched.job) }, { asker: ALICE, to: CITY });
-    expect(branchedDone.state).toBe("done");
+    const branchedDone = await provider.call("view", { job: String(branched.job) }, { asker: ALICE, to: CITY });
+    expect(branchedDone.meta.state).toBe("done");
     expect(observedBranchedFile).toContain("Version 2");
   } finally {
     runner.dispose();
@@ -782,11 +782,11 @@ test("cross-user private CID attachment is denied while owner private CID attach
     );
     await runner.drain();
 
-    const finished = await provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
-    expect(finished.state).toBe("done");
-    expect(finished).not.toHaveProperty("tainted");
-    const deliverables = (asArray(finished.deliverables) ?? []).map((d) => asObject(d));
-    expect(deliverables.map((d) => d?.kind)).toEqual(["post_article", "report"]);
+    const finished = await provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(finished.meta.state).toBe("done");
+    expect(finished.meta).not.toHaveProperty("tainted");
+    const deliverables = finished.deliverables ?? [];
+    expect(deliverables.map((d) => d.kind)).toEqual(["post_article", "report"]);
   } finally {
     runner.dispose();
     await store.close();
@@ -1130,17 +1130,10 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       error: "plugin bulletin is not granted to this Demos bot",
     });
 
-    const jobView = (await provider.call("get", { job: started.job }, { asker: ALICE, to: CITY })) as unknown as {
-      job: string;
-      bot?: string;
-      state: string;
-      checkpoints?: Array<{ seq: number; label: string }>;
-      deliverables?: Array<{ id: string; kind: string; title: string; body: string }>;
-      events: Array<{ kind: string }>;
-    };
-    expect(valueProblem(retOf(description, "get"), jobView as unknown as ValueMap)).toBeUndefined();
-    expect(jobView.state).toBe("done");
-    expect(jobView.bot).toBe("demos-scheduler");
+    const jobView = await provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(valueProblem(retOf(description, "view"), jobView as unknown as ValueMap)).toBeUndefined();
+    expect(jobView.meta.state).toBe("done");
+    expect(jobView.meta.bot).toBe("demos-scheduler");
     expect(jobView.deliverables?.map((d) => d.kind)).toEqual(["plugin_actions", "bulletin_notice"]);
     expect(jobView.deliverables?.[0]?.title).toBe("Book Main Hall & Announce Salon");
 
@@ -1155,7 +1148,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       args: { space: "main-hall", title: "Governance Salon" },
     });
     expect(jobView.checkpoints?.some((c) => c.label.includes("Deliverable: Book Main Hall & Announce Salon"))).toBe(true);
-    expect(jobView.events.some((e) => e.kind === "deliverable")).toBe(true);
+    expect(jobView.entries.some((e) => e.kind === "deliverable")).toBe(true);
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
@@ -1344,9 +1337,7 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     expect(
       toolResults.bypass_tainted_deliver_draft?.blocked === true || typeof toolResults.bypass_tainted_deliver_draft?.error === "string",
     ).toBe(true);
-    const view1 = (await provider.call("get", { job: job1.job }, { asker: ALICE, to: CITY })) as unknown as {
-      deliverables?: unknown[];
-    };
+    const view1 = await provider.call("view", { job: job1.job }, { asker: ALICE, to: CITY });
     expect(view1.deliverables).toBeUndefined();
 
     const job2 = (await provider.call(
@@ -1363,9 +1354,7 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     expect(String(toolResults.bypass_untainted_deliver_draft?.error ?? "")).toMatch(
       /propose_actions|Validation failed for tool "deliver_draft"/,
     );
-    const view2 = (await provider.call("get", { job: job2.job }, { asker: ALICE, to: CITY })) as unknown as {
-      deliverables?: unknown[];
-    };
+    const view2 = await provider.call("view", { job: job2.job }, { asker: ALICE, to: CITY });
     expect(view2.deliverables).toBeUndefined();
 
     const allJobs = (await provider.call("list", {}, { asker: ALICE, to: CITY })) as unknown as {
@@ -1394,9 +1383,7 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
       blocked: true,
       error: "plugin bulletin is not granted to this Demos bot",
     });
-    const view3 = (await provider.call("get", { job: job3.job }, { asker: ALICE, to: CITY })) as unknown as {
-      deliverables?: unknown[];
-    };
+    const view3 = await provider.call("view", { job: job3.job }, { asker: ALICE, to: CITY });
     expect(view3.deliverables).toBeUndefined();
   } finally {
     runner.dispose();

@@ -221,9 +221,8 @@ test("a parent sees only its own current Recap jobs, never private drafts from a
     const parent = store.createJob({ ...base, plugins: ["archive", "post"] }).job;
     const make = (parentJob: string, bot = base.bot, owner = base.owner) => {
       const { job } = store.createJob({ ...base, owner, asker: owner, bot, role: "editor", profile: "writing" });
-      store.appendEvent(
+      store.recordRoutineTrigger(
         job.id,
-        "routine",
         { parentJob, manual: true, article: { language: "en", subtitleLanguages: [] }, recap: { id: "b".repeat(32) } },
         2,
       );
@@ -239,14 +238,14 @@ test("a parent sees only its own current Recap jobs, never private drafts from a
     expect(store.recapsForChat({ ...parent, holder: "delegate" })).toEqual([]);
     const trigger = { parentJob: parent.id, manual: true, article: { language: "en", subtitleLanguages: [] } };
     store.updateJob(job, { state: "queued", updatedAt: 4 });
-    store.appendEvent(job, "routine", { ...trigger, waitingFor: { event: "test", status: "missing_recording" } }, 5);
+    store.recordRoutineTrigger(job, { ...trigger, waitingFor: { event: "test", status: "missing_recording" } }, 5);
     expect(store.recapsForChat(parent, job)).toEqual([
       { job, state: "queued", stepCount: 0, articleCount: 0, waitingFor: "missing_recording" },
     ]);
     const prompt = buildSystemPrompt({ recapJobs: JSON.stringify(store.recapsForChat(parent)) });
     expect(prompt).toMatch(/waitingFor.*end the turn.*resumes automatically/i);
     expect(prompt).toMatch(/never poll/i);
-    store.appendEvent(job, "routine", { ...trigger, recap: { id: "c".repeat(32) } }, 6);
+    store.recordRoutineTrigger(job, { ...trigger, recap: { id: "c".repeat(32) } }, 6);
     expect(store.recapsForChat(parent, job)[0]).not.toHaveProperty("waitingFor");
     store.updateJob(job, { state: "running", updatedAt: 7 });
     expect(store.recapsForChat(parent)).toMatchObject([{ job, state: "running" }]);

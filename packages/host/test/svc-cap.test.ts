@@ -251,22 +251,30 @@ describe("zu-svc did:key + cap/grant pass authentication and verification", () =
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("checks a delegated agent/get pass again before each event", async () => {
-    const pass = await issuePass({ can: ["agent/get"], end: nowMs + 10_000 });
+  test("checks a delegated agent/view pass again before each event", async () => {
+    const pass = await issuePass({ can: ["agent/view"], end: nowMs + 10_000 });
     services.load(CITY, {
       description: agent,
       allows: (asker) => asker === ALICE,
       call: async () => ({}),
-      async *watch(_call, _args, ctx) {
-        seenContexts.push(ctx);
-        const snapshot = { job: "j", steps: 0, tokens: 0, state: "running", events: [] };
-        yield { ...snapshot, draftText: "first" };
-        nowMs += 11_000;
-        yield { ...snapshot, draftText: "secret" };
+      watches: {
+        async *view(_args, ctx) {
+          seenContexts.push(ctx);
+          const snapshot = {
+            job: "j",
+            revision: 1,
+            meta: { state: "running", owner: ALICE, role: "general", steps: 0, tokens: 0, createdAt: 1, updatedAt: 1 },
+            entries: [],
+            hasMoreBefore: false,
+          };
+          yield { ...snapshot, live: { phase: "streaming", text: "first" } };
+          nowMs += 11_000;
+          yield { ...snapshot, live: { phase: "streaming", text: "secret" } };
+        },
       },
     });
     const authorization = await authorize(ASSISTANT_A, host, assistantA, { cap: pass.cid });
-    const res = await fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+    const res = await fetch(new URL("/.well-known/zu-svc/agent/view", host), {
       method: "POST",
       headers: { authorization, accept: "text/event-stream", "content-type": "application/cbor" },
       body: encode({ job: "j" }).slice(),

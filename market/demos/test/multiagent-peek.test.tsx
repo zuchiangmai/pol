@@ -2,7 +2,6 @@
 
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
-import type { description } from "@pol/contract/svc/agent";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
@@ -10,19 +9,19 @@ import type { NamesSnapshot } from "@pol/ui/helpers";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
-import type { Ret, ValueMap } from "@pol/zu";
+import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { flushSync } from "react-dom";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { legacyGetToView, type RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { projectHomeTurns } from "../src/turns.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { adaptAgentView, type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
 
-type AgentSnapshot = Ret<typeof description, "get">;
+type AgentSnapshot = TestAgentSnapshot;
 
 const ME = "did:zu:coordinator-a";
 const PEER_COORD = "did:zu:coordinator-b";
@@ -515,8 +514,8 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
           ...agent,
           watch(_method, input, next, _end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
-            const push = (frame: Parameters<typeof legacyGetToView>[1]) =>
-              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), frame));
+            const push = (frame: TestAgentSnapshot) =>
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(String(input.job), frame));
             const stream = { job: input.job, after, next: push, closed: false };
             watches.push(stream);
             return () => {

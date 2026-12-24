@@ -36,9 +36,9 @@ Open the store with `await AgentStore.open(...)`. All users of the same disk roo
 
 Each job has a home Pi conversation. Pi submissions, inboxes, tool tasks, signals and assistant entries carry execution. A request ID is bound to a digest because Pi's native duplicate check compares IDs alone. Approval delivery checks the original task and conversation, then commits its signal and decision digest together. A child conversation belongs to its parent task and reports settlement through Pi. It receives a separate set of instructions and permitted tools.
 
-`pol.thread` holds the host job view, including request identities, policy, approval details, delivery state, checkpoint references and the last accepted input position. `pol.display` stores ordered client events in that same conversation. Neither document history nor client cursors should be exposed without checking the city, owner and delegation. The host still reads pending input and unfinished delivery from this view during recovery. It also verifies plugin receipts and budgets independently. Pi transaction guarantees end at the SQLite boundary.
+`agent_threads` and `agent_thread_clients` in `host.sqlite` index host job state, request identities, policy, approval details, delivery state, checkpoint references and client idempotency keys. Conversation transcripts live directly as native `pi-durable` entries in `durable.sqlite`. Neither document history nor client cursors should be exposed without checking the city, owner and delegation. The host reads pending input and unfinished delivery from its indexed thread state during recovery and verifies plugin receipts and budgets independently. Pi transaction guarantees end at the SQLite boundary.
 
-The service reads committed changes for `watch` and sends live drafts separately. Use `get` to open or resume from the last confirmed sequence. An older server can reply with CBOR or reject a subscription. The CLI signs its fallback read with the same identity and stops on an authorization failure.
+The service projects `view`, `entries` and `watch("view")` directly from `durable.sqlite` and sends live drafts separately. Use `view` and `entries` to open, page or resume from the last confirmed entry ID. The CLI signs its fallback read with the same identity and stops on an authorization failure.
 
 ### Personal and city jobs
 

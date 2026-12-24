@@ -146,11 +146,11 @@ test("two-step upload -> start and upload -> say deliver real PNG images while k
   expect(requests).toHaveLength(2);
   expect(requests[1]?.messages.filter((m) => Array.isArray(m.images) && m.images.length > 0).length).toBeGreaterThanOrEqual(2);
 
-  const jobView = await provider.call("get", { job: String(started.job), after: 0 }, { asker: OWNER_A, to: CITY });
-  const userPayloads = (jobView.events as { readonly kind: string; readonly data: string }[])
+  const jobView = await provider.call("view", { job: String(started.job) }, { asker: OWNER_A, to: CITY });
+  const userPayloads = jobView.entries
     .filter((ev) => ev.kind === "user")
-    .map((ev) => JSON.parse(ev.data) as { readonly attachments?: readonly string[] });
-  expect(userPayloads.map((p) => p.attachments)).toEqual([["diagram.png"], ["followup.png"]]);
+    .map((ev) => JSON.parse(String(ev.data ?? "{}")) as { readonly attachments?: readonly { readonly name: string }[] });
+  expect(userPayloads.map((p) => p.attachments?.map((a) => a.name))).toEqual([["diagram.png"], ["followup.png"]]);
 
   const stateView = await provider.call("state", {}, { asker: OWNER_A, to: CITY });
   expect(stateView.maxAttachmentBytes).toBe(AGENT_ATTACHMENT_MAX_BYTES);

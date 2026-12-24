@@ -181,7 +181,7 @@ test("legacy agent_memories upgrades losslessly into agent_memory_docs and agent
     raw.close();
   }
 
-  const store = await AgentStore.open(dbPath, "preserve");
+  const store = await AgentStore.open(dbPath);
   cleanups.push(() => store.close());
 
   const inspect = new DatabaseSync(dbPath, { readOnly: true });
@@ -252,9 +252,8 @@ test("legacy agent_memories upgrades losslessly into agent_memory_docs and agent
     think: false,
     now: 50,
   }).job;
-  store.appendEvent(
+  store.recordRoutineTrigger(
     recapJob.id,
-    "routine",
     {
       manual: true,
       article: {

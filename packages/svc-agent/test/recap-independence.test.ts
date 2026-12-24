@@ -686,7 +686,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
   expect(body1.blocks[4]).toMatchObject({ kind: "image", cid: roomPhotoBlob2.cid });
   expect(body1.blocks[4].caption).toBeUndefined();
 
-  store.appendEvent(jobId, "steer", { text: "另外写一篇关于公共空间声学设计的独立原创文章" }, now() + 1000);
+  store.recordTurnInput(jobId, { kind: "steer", text: "另外写一篇关于公共空间声学设计的独立原创文章", at: now() + 1000 });
   const turn2Res = (await registry.get("deliver_draft")!.execute(
     {
       kind: "post_article",
@@ -713,7 +713,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
       ),
     },
   ]);
-  store.appendEvent(jobId, "steer", { text: "把结尾再精简一点" }, now() + 2000);
+  store.recordTurnInput(jobId, { kind: "steer", text: "把结尾再精简一点", at: now() + 2000 });
   const turn3Res = (await registry.get("deliver_draft")!.execute(
     {
       kind: "post_article",
@@ -853,7 +853,7 @@ test("an image-only title page supports the same fact review without appearing i
     presentationFile: { cid: "deck", mime: "application/pdf", size: 1234 },
     pictures: [{ ref, cid: "room", mime: "image/png", size: 100 }],
   };
-  store.appendEvent(job.id, "routine", { manual: true, recap }, now());
+  store.recordRoutineTrigger(job.id, { manual: true, recap }, now());
   const attachments = new HostAttachmentStore();
   attachments.stageFiles(job.id, [
     {
@@ -1025,11 +1025,12 @@ test("a recording with a stored transcript and trailing gap enters writing immed
     think: false,
     now: now(),
   });
-  store.appendEvent(job.id, "routine", { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: original.source }, now());
+  store.recordRoutineTrigger(job.id, { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: original.source }, now());
   attachments.stageFiles(job.id, [{ path: "inputs/session.json", bytes: new TextEncoder().encode(original.material) }]);
   store.finishJob(job.id, { state: "failed", word: "busy", error: "Interrupted" }, now());
   chat.mockResolvedValue({ text: "Read the transcript.", model: "writing", tokens: 10, cut: false });
-  runner.say(HOST, job.id, "/resume " + store.maxEventSeq(job.id));
+  const failCursor = store.getLastTerminal(job.id)?.seq ?? store.getJob(job.id)?.inputSeq ?? 1;
+  runner.say(HOST, job.id, "/resume " + failCursor);
   await runner.drain();
   expect(transcribeAudio).not.toHaveBeenCalled();
   expect(attachments.readFile(job.id, "inputs/recording.txt")).toBeUndefined();
@@ -1095,10 +1096,11 @@ test("a private article reuses a timed transcript around isolated omissions with
     now: now(),
   });
   const trigger = { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: original.source };
-  store.appendEvent(job.id, "routine", trigger, now());
+  store.recordRoutineTrigger(job.id, trigger, now());
   attachments.stageFiles(job.id, [{ path: "inputs/session.json", bytes: new TextEncoder().encode(original.material) }]);
   store.finishJob(job.id, { state: "failed", word: "busy", error: "Interrupted" }, now());
-  runner.say(HOST, job.id, "/resume " + store.maxEventSeq(job.id));
+  const failCursor = store.getLastTerminal(job.id)?.seq ?? store.getJob(job.id)?.inputSeq ?? 1;
+  runner.say(HOST, job.id, "/resume " + failCursor);
   await runner.drain();
   expect(store.recap(job.id)).toEqual(resumed?.source);
   expect(transcribeAudio).not.toHaveBeenCalled();
@@ -1269,7 +1271,7 @@ test.each([
           think: false,
           now: now(),
         });
-        store.appendEvent(job.id, "routine", { manual: true, waitingFor: { event, status: "missing_recording" } }, now());
+        store.recordRoutineTrigger(job.id, { manual: true, waitingFor: { event, status: "missing_recording" } }, now());
       }
       elapsed = 31 * 60000;
       const before = store.listJobsForOwner(CITY, HOST, -1);
@@ -1329,24 +1331,23 @@ test.each([
       recap: { event, reviewOnly: true },
     });
     expect(store.getBotHead(CITY, HOST, main)?.homeJobId).toBeUndefined();
-    await expect(async () => runner.get(CITY, job.id, 0)).rejects.toThrow();
+    await expect(async () => runner.peekAccessibleJob(CITY, job.id)).rejects.toThrow();
     await runner.drain();
     expect(chat, store.getJob(job.id)?.error).toHaveBeenCalled();
-    const get = () => service.provider.call("get", { job: job.id, after: 0 }, { asker: HOST, to: CITY });
+    const get = () => service.provider.call("view", { job: job.id }, { asker: HOST, to: CITY });
     const result = await get();
     if (scenario.startsWith("during-")) {
       const completed = scenario === "during-review" ? 2 : 1;
       expect(chat).toHaveBeenCalledTimes(completed);
       expect(store.getJob(job.id)?.tokensUsed).toBe(completed * 5);
       expect(result.deliverables ?? []).toEqual([]);
-      expect(result.events).toEqual([]);
+      expect(result.entries).toEqual([]);
       expect(store.getJob(job.id)?.deliverables).toEqual([]);
-      expect(["stopped", "failed"]).toContain(result.state);
+      expect(["stopped", "failed"]).toContain(result.meta.state);
       expect(progress()[0]?.canOpen).toBe(false);
       return;
     }
-    const events = (asArray(result.events) ?? []).map((row) => asObject(row));
-    expect(result.state, store.getJob(job.id)?.error).toBe("done");
+    expect(result.meta.state, store.getJob(job.id)?.error).toBe("done");
     expect(reviews).toHaveLength(1);
     const review = reviews[0];
     expect(review?.tools?.length ?? 0).toBe(0);
@@ -1364,7 +1365,7 @@ test.each([
     expect(articles).toHaveLength(1);
     expect(articles?.[0]).toMatchObject({ ...article, title, eventRef: event });
     expect(articles?.[0]).not.toHaveProperty("captions");
-    const done = events.filter((e) => e?.kind === "done");
+    const done = result.entries.filter((e) => e.kind === "status" && asObject(JSON.parse(e.data ?? "{}"))?.state === "done");
     expect(done).toHaveLength(1);
     expect(JSON.parse(String(done[0]?.data ?? "{}"))).toMatchObject({ verified: true });
     if (scenario === "other-event") {
@@ -1387,7 +1388,7 @@ test.each([
       expect(progress()[0]).toMatchObject({ assignment: "paused", canOpen: false });
       const held = await get();
       expect(held.deliverables ?? []).toEqual([]);
-      expect(held.events).toEqual([]);
+      expect(held.entries).toEqual([]);
       expect(JSON.stringify(held)).not.toContain(article.lead);
       revision = 5;
       expect((await get()).deliverables).toEqual(deliverables);
@@ -1399,7 +1400,7 @@ test.each([
       await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
       const held = await get();
       expect(held.deliverables ?? []).toEqual([]);
-      expect(held.events).toEqual([]);
+      expect(held.entries).toEqual([]);
       expect(JSON.stringify(held)).not.toContain(title);
       expect(progress()[0]?.canOpen).toBe(false);
       expect((await service.provider.call("checkpoints", { job: job.id }, { asker: HOST, to: CITY })).checkpoints).toEqual([]);
@@ -1654,16 +1655,18 @@ async function writersDesk(steps: (WriterReply | (() => Promise<WriterReply>))[]
     },
     async resume() {
       store.updateJob(job, { maxSteps: 40, updatedAt: Date.now() });
-      runner.say(HOST, job, `/resume ${store.maxEventSeq(job)}`);
+      const stop = store.getLastTerminal(job);
+      runner.say(HOST, job, `/resume ${stop?.entryId ?? stop?.seq}`);
       return settle();
     },
     shown: async () =>
-      (await runner.get(HOST, job)).events
-        .filter((event) => event.kind === "assistant")
-        .map((event) => JSON.parse(event.data))
-        .filter((data) => data.verified === true)
-        .map((data) => data.text),
-    kinds: () => store.eventsAfter(job, 0).map((event) => event.kind),
+      (await provider.call("view", { job }, me)).entries
+        .filter((entry) => entry.kind === "assistant" && typeof entry.text === "string" && entry.text.length > 0)
+        .map((entry) => entry.text),
+    kinds: async () =>
+      (await provider.call("view", { job }, me)).entries.map((entry) =>
+        entry.kind === "status" ? String(asObject(JSON.parse(entry.data ?? "{}"))?.state ?? "status") : entry.kind,
+      ),
   };
 }
 
@@ -1671,7 +1674,7 @@ test("an unfinished article goes back to the writer within the same request unti
   const desk = await writersDesk([say("I have read the transcript."), submit(), say("The article is ready.")]);
   expect(await desk.start()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
   expect(desk.asked.map(isNotice)).toEqual([false, true, true]);
-  expect(desk.kinds()).not.toContain("stopped");
+  expect(await desk.kinds()).not.toContain("stopped");
   expect(desk.replies()).toEqual(["The article is ready."]);
 });
 
@@ -1680,8 +1683,12 @@ test("a writer that gives up on a rejected article corrects it and submits again
     [submit("Everyone changed their mind."), say("The check still objects."), submit(), say("The article is ready.")],
     [revise, pass],
   );
-  expect(await desk.start()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
-  expect(await desk.shown()).toEqual(["The article draft is ready for review."]);
+  expect(await desk.start()).toMatchObject({
+    state: "done",
+    text: "The article draft is ready for review.",
+    deliverables: [{ kind: "post_article" }],
+  });
+  expect(await desk.shown()).toEqual(["The article is ready."]);
   expect(desk.replies()).toEqual(["The article is ready."]);
 });
 
@@ -2063,7 +2070,7 @@ test("legacy assigning-editor waiting jobs auto-resume into Recap drafts on mate
     initiator: { agentId: "recap", city: CITY, revision: 2 },
     recap: { event: waitingEvent, reviewOnly: true },
   });
-  const view = await service.provider.call("get", { job: legacyWaitStarted.job, after: 0 }, { asker: HOST, to: CITY });
+  const view = await service.provider.call("view", { job: legacyWaitStarted.job }, { asker: HOST, to: CITY });
   expect(view.deliverables).toHaveLength(1);
 });
 

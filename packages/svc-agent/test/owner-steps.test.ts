@@ -67,22 +67,19 @@ async function session(declaration: unknown, interactive = true) {
     ).job,
   );
   await runner.drain();
-  const read = () => provider.call("get", { job }, owner);
+  const read = () => provider.call("view", { job }, owner);
   const decide = (input?: string, allow = true) =>
     provider.call("approve", { job, callId: "question", allow, ...(input !== undefined ? { input } : {}) }, owner);
-  return { read, decide, requests, runner };
+  return { read, decide, requests, runner, store, job };
 }
 test("Pi keeps the step declaration and delivers one owner answer for the entire card", async () => {
-  const { read, decide, requests, runner } = await session(question);
+  const { read, decide, requests, runner, store, job } = await session(question);
   const first = await read();
-  expect(first).toMatchObject({ state: "waiting_approval", question: { prompt: question.prompt, options: [] } });
-  const pending = first.pending as { input: string };
-  expect(JSON.parse(pending.input)).toEqual(question);
-  const events = first.events as { kind: string; data: string }[];
-  for (const kind of ["tool_call", "approval_req"]) {
-    const input = JSON.parse(events.find((e) => e.kind === kind)?.data ?? "{}").input;
-    expect(typeof input === "string" ? JSON.parse(input) : input).toEqual(question);
-  }
+  expect(first.meta.state).toBe("waiting_approval");
+  expect(first.question).toMatchObject({ prompt: question.prompt, options: [] });
+  expect(JSON.parse(first.pending?.input ?? "{}")).toEqual(question);
+  const callEntry = first.entries.find((e) => e.kind === "tool_call" && e.tool === "ask_owner");
+  expect(JSON.parse(callEntry?.data ?? "{}")).toMatchObject(question);
   await expect(decide()).rejects.toThrow();
   await expect(decide(JSON.stringify({ answer: "  " }))).rejects.toThrow();
   await expect(decide(JSON.stringify({ answer: 42 }))).rejects.toThrow();
@@ -92,19 +89,17 @@ test("Pi keeps the step declaration and delivers one owner answer for the entire
   await runner.drain();
   await expect(decide(JSON.stringify({ answer }))).rejects.toThrow();
   const result = await read();
-  expect(result.state).toBe("done");
-  expect(
-    (result.events as { kind: string; data: string }[]).filter((e) => e.kind === "approval_res").map((e) => JSON.parse(e.data).answer),
-  ).toEqual([answer]);
+  expect(result.meta.state).toBe("done");
+  expect(store.findPriorApprovalResolution(job, "question")?.answer).toBe(answer);
   expect(requests).toHaveLength(2);
   expect(requests[1]?.messages.at(-1)?.content).toContain("Which day? Friday");
 });
 test("a regular one-question prompt still works outside Demos", async () => {
   const { read, decide, runner } = await session({ prompt: "Which day?", options: ["Friday", "Saturday"] }, false);
-  expect((await read()).state).toBe("waiting_approval");
+  expect((await read()).meta.state).toBe("waiting_approval");
   await decide(JSON.stringify({ answer: "Friday" }));
   await runner.drain();
-  expect((await read()).state).toBe("done");
+  expect((await read()).meta.state).toBe("done");
 });
 test.each([
   ["outside Demos", question, false],
@@ -118,7 +113,7 @@ test.each([
   const { read } = await session(input, interactive);
   const end = await read();
   expect(end.pending).toBeUndefined();
-  expect((end.events as { kind: string }[]).some((e) => e.kind === "approval_req")).toBe(false);
+  expect(end.question).toBeUndefined();
 });
 
 test("an owner can respond to the same multi-step question with ordinary prose", async () => {
@@ -126,7 +121,7 @@ test("an owner can respond to the same multi-step question with ordinary prose",
   const text = "Pick either day. Please use the library.";
   await decide(JSON.stringify({ answer: text }));
   await runner.drain();
-  expect((await read()).state).toBe("done");
+  expect((await read()).meta.state).toBe("done");
   expect(requests[1]?.messages.at(-1)?.content).toContain(text);
 });
 test("a multi-step question can be declined without accepting any defaults", async () => {

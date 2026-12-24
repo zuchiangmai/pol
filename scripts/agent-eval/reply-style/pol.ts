@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asObject, KeyState, memoryQuota } from "@pol/svc-kit";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { type DemosTaskDetail, previewDeliverable } from "../../../market/demos/src/model.ts";
-import { mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "../../../market/demos/src/remote.ts";
+import { isAgentViewPayload, mergeRemoteViewSnapshot } from "../../../market/demos/src/remote.ts";
 import { parseEventJson, projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../../../packages/svc-agent/src/agent.ts";
 import type { AgentCompleter } from "../../../packages/svc-agent/src/runner.ts";
@@ -20,16 +20,15 @@ export function project(detail: DemosTaskDetail, start: number) {
   const messages: string[] = [];
   const pages: Array<{ title: string; source: string }> = [];
   const faults: string[] = [];
-  const events = detail.events;
+  const entries = detail.entries ?? [];
   const tools: string[] = [];
   const seen = new Set<string>();
   const questions = new Set<string>();
   let firstMs: number | null = null;
   let substantiveMs: number | null = null;
   let sampleCut = false;
-  for (const event of events) {
-    const data = parseEventJson(event.data);
-    if (event.kind === "tool_call" && typeof data?.tool === "string") tools.push(data.tool);
+  for (const entry of entries) {
+    if (entry.kind === "tool_call" && typeof entry.tool === "string") tools.push(entry.tool);
   }
   for (const t of projectHomeTurns(detail)) {
     if (t.kind === "deliverable") {
@@ -59,10 +58,11 @@ export function project(detail: DemosTaskDetail, start: number) {
     if (t.kind === "ask_card") questions.add(t.callId);
     const text = t.kind === "ask_card" ? [t.prompt, ...t.options].join("\n") : t.text.trim();
     if (!text) continue;
-    const event = events.find((e) => e.seq === t.seq);
-    const data = event && parseEventJson(event.data);
-    const interim = event?.kind === "tool_result" && typeof data?.visibleMessage === "string";
-    if (t.kind === "assistant" && !interim && data?.verified !== true) faults.push("unverified message");
+    const entry = entries.find((e) => e.entryId === t.seq);
+    const data = entry?.data ? parseEventJson(entry.data) : undefined;
+    const interim = entry?.kind === "assistant" && entry.mode === "interim" && typeof entry.tool === "string";
+    const verified = entry?.kind === "assistant" && entry.mode === "final" && data?.awaitingVerification !== true;
+    if (t.kind === "assistant" && !interim && !verified) faults.push("unverified message");
     if (text === messages.at(-1)) faults.push("duplicate reply");
     messages.push(text);
     firstMs ??= Math.max(0, t.at - start);
@@ -71,7 +71,7 @@ export function project(detail: DemosTaskDetail, start: number) {
   if (detail.question && !questions.has(detail.question.callId)) {
     const q = detail.question;
     messages.push([q.prompt, ...q.options].join("\n"));
-    const time = events.findLast((e) => e.kind === "question" || e.kind === "approval_req")?.at;
+    const time = entries.findLast((e) => e.kind === "question" || e.kind === "approval")?.at;
     if (time !== undefined) {
       firstMs ??= Math.max(0, time - start);
       substantiveMs ??= Math.max(0, time - start);
@@ -81,26 +81,6 @@ export function project(detail: DemosTaskDetail, start: number) {
   if (detail.state !== "done" && !detail.question) faults.push("incomplete task");
   if (detail.deliverables.length !== pages.length) faults.push("undelivered page");
   return { messages, pages, faults, tools, sampleCut, firstMs, substantiveMs, state: detail.state };
-}
-
-function agentSnapshot(value: unknown): value is RemoteAgentGetPayload {
-  const data = asObject(value);
-  return (
-    typeof data?.job === "string" &&
-    typeof data.state === "string" &&
-    Number.isSafeInteger(data.tokens) &&
-    Number.isSafeInteger(data.steps) &&
-    Array.isArray(data.events) &&
-    data.events.every((item) => {
-      const event = asObject(item);
-      return (
-        Number.isSafeInteger(event?.seq) &&
-        typeof event?.kind === "string" &&
-        Number.isSafeInteger(event.at) &&
-        typeof event.data === "string"
-      );
-    })
-  );
 }
 
 export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer: AgentCompleter, signal: AbortSignal) {
@@ -183,9 +163,9 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
     if (!requested || typeof task.job !== "string") throw new Error("The agent did not call a model");
     const job = task.job;
     const snapshot = async () => {
-      const data = await provider.call("get", { job, after: 0 }, ctx);
-      if (!agentSnapshot(data) || data.job !== job) throw new Error("Invalid agent snapshot");
-      return project(mergeRemoteTaskSnapshot({ jobId: job, remote: data, cityDid: city, now: Date.now(), appendEvents: false }), start);
+      const data = await provider.call("view", { job }, ctx);
+      if (!isAgentViewPayload(data) || data.job !== job) throw new Error("Invalid agent snapshot");
+      return project(mergeRemoteViewSnapshot({ jobId: job, view: data, cityDid: city, now: Date.now(), replaceEntries: true }), start);
     };
     const view = await snapshot();
     const finishedMs = Date.now() - start;

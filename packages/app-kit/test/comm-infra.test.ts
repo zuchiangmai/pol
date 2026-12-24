@@ -253,14 +253,21 @@ describe("PLATFORM_MODULES['@pol/app-kit'] compartment exposure", () => {
             if (call === "start") {
               return { job: "job-int-1", state: "running", owner: "did:zu:ada", bot: String(input.bot ?? "pol") };
             }
-            if (call === "get") {
+            if (call === "view") {
               return {
                 job: String(input.job),
-                owner: "did:zu:ada",
-                state: "done",
-                steps: 1,
-                tokens: 10,
-                events: [{ seq: 1, kind: "done", at: 1_000, data: "{}" }],
+                revision: 1,
+                meta: {
+                  state: "done",
+                  owner: "did:zu:ada",
+                  role: "general",
+                  steps: 1,
+                  tokens: 10,
+                  createdAt: 1_000,
+                  updatedAt: 1_000,
+                },
+                entries: [{ entryId: 1, kind: "status", at: 1_000, data: JSON.stringify({ state: "done" }) }],
+                hasMoreBefore: false,
               };
             }
             throw failure("none");
@@ -291,17 +298,22 @@ describe("PLATFORM_MODULES['@pol/app-kit'] compartment exposure", () => {
     expect(submitted.entry.delivery).toBe("accepted");
     expect(submitted.value?.job).toBe("job-int-1");
 
-    const seenEvents: number[] = [];
+    const seenEntries: number[] = [];
     const sub = createStreamSubscription(pluginCtx, {
       serviceClient: svc,
-      fetchSnapshot: (after) => svc.call("get", { job: "job-int-1", after }),
+      fetchSnapshot: (after) => svc.call("view", { job: "job-int-1", ...(after > 0 ? { fromEntryId: after + 1 } : {}) }),
+      eventsOf: (snap) =>
+        snap.entries.map((entry) => ({ seq: Number(entry.entryId), kind: entry.kind, at: Number(entry.at), data: entry.data ?? "{}" })),
+      withEvents: (snap) => snap,
+      isActive: (snap) => snap.meta.state === "queued" || snap.meta.state === "running",
+      ownerOf: (snap) => snap.meta.owner,
       applySnapshot: (snap) => {
-        for (const ev of snap.events) seenEvents.push(Number(ev.seq));
+        for (const entry of snap.entries) seenEntries.push(Number(entry.entryId));
       },
     });
     const finalSnap = await sub.start();
-    expect(finalSnap?.state).toBe("done");
-    expect(seenEvents).toEqual([1]);
+    expect(finalSnap?.meta.state).toBe("done");
+    expect(seenEntries).toEqual([1]);
 
     device.dispose();
     expect(svc.status().ready).toBe(true);

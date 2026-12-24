@@ -125,19 +125,12 @@ export interface AppCommandBus {
   ): Promise<ActionOutcome<unknown>>;
 }
 
-type AgentWatchArgs =
-  | [
-      call: "get",
-      input: Args<typeof agent, "get">,
-      next: (snapshot: Ret<typeof agent, "get">) => void | Promise<void>,
-      end: (error?: Error) => void,
-    ]
-  | [
-      call: "view",
-      input: Args<typeof agent, "view">,
-      next: (snapshot: Ret<typeof agent, "view">) => void | Promise<void>,
-      end: (error?: Error) => void,
-    ];
+type AgentWatchArgs = [
+  call: "view",
+  input: Args<typeof agent, "view">,
+  next: (snapshot: Ret<typeof agent, "view">) => void | Promise<void>,
+  end: (error?: Error) => void,
+];
 
 export interface AppServices {
   readonly views: AppViews;

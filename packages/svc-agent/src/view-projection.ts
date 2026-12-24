@@ -16,8 +16,6 @@ import { asArray, asObject } from "@pol/svc-kit";
 import { RecapWait } from "@pol/svc-kit/archive-materials";
 import { clampUserProgressMessage } from "rakazo-context/reply";
 import { isAutomatedContinuationMessage, joinStreamingCutReply } from "./continuation.ts";
-import { extractAssistantText, isPrivateMemoryTool, isShortTextTool, parseToolResult } from "./ledger.ts";
-import { DisplayEntry } from "./pi-control.ts";
 import {
   extractClientRequestId,
   PolApprovalEntry,
@@ -39,6 +37,26 @@ const MAX_CITATION_TITLE_CHARS = 200;
 const MAX_SUBAGENT_RESULT_CHARS = 12_288;
 const MAX_MAIL_TEXT_CHARS = 2_000;
 const PLUGIN_DENIED_RE = /plugin\s+"?([a-z0-9-]+)"?\s+is\s+not\s+(?:granted|enabled|connected|allowed)/i;
+
+export function isPrivateMemoryTool(name: string): boolean {
+  return name === "personal_memory" || name === "pol_personal_memory" || name === "reflect" || name === "pol_reflect";
+}
+
+export function isShortTextTool(name: unknown): boolean {
+  return name === "message_user" || name === "pol_message_user";
+}
+
+export function extractAssistantText(msg: AssistantMessage): string {
+  return contentText(msg.content.filter((part) => part.type === "text" && part.text)).trim();
+}
+
+export function parseToolResult(rawResultText: string, isError: boolean): unknown {
+  try {
+    return JSON.parse(rawResultText.replace(/^Tool call blocked:\s*/, ""));
+  } catch {
+    return isError ? { error: rawResultText } : { output: rawResultText };
+  }
+}
 
 export interface ToolCallLookupItem {
   readonly tool: string;
@@ -602,9 +620,12 @@ export function isHiddenRawEntry(entry: EntryRecord): boolean {
     SystemEntry.is(entry) ||
     CompactionEntry.is(entry) ||
     ResetEntry.is(entry) ||
-    DisplayEntry.is(entry) ||
+    entry.kind === "pol.display" ||
     entry.kind === "pol.job.event"
   ) {
+    return true;
+  }
+  if (PolUserEntry.is(entry) && asObject(entry.data)?.delegated === true) {
     return true;
   }
   if (UserEntry.is(entry)) {
@@ -655,8 +676,9 @@ function projectEntryForClient(
     const dataObj = asObject(rawData);
     const rawText = contentText(msg.content);
     if (
-      UserEntry.is(entry) &&
-      (isAutomatedContinuationMessage(rawText) || isSyntheticToolImageMessage({ role: "user", content: rawText }))
+      (UserEntry.is(entry) &&
+        (isAutomatedContinuationMessage(rawText) || isSyntheticToolImageMessage({ role: "user", content: rawText }))) ||
+      rawText.trimStart().startsWith("<helper_result ")
     ) {
       return undefined;
     }
@@ -842,6 +864,8 @@ function projectEntryForClient(
       id,
       ...(typeof data.kind === "string" ? { kind: data.kind } : {}),
       ...(typeof data.title === "string" ? { title: data.title } : {}),
+      ...(typeof data.model === "string" ? { model: data.model } : {}),
+      ...(typeof data.botOwner === "string" ? { botOwner: data.botOwner } : {}),
     };
     return {
       entryId,

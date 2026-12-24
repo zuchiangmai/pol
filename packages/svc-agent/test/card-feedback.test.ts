@@ -134,7 +134,7 @@ test("start and say add only this owner's current card observations and keep for
   const third = await next(job);
   expect(third.filter((m) => m.role === "user").map((m) => m.content)).toEqual([ask, "Summarize the outcome.", "What should I bring?"]);
   expect(JSON.stringify(third)).not.toContain("slot12");
-  const history = JSON.stringify(await provider.call("get", { job }, owner));
+  const history = JSON.stringify(await provider.call("view", { job }, owner));
   expect(history).not.toContain("slot12");
   expect(history).not.toContain("chart-1");
   expect(JSON.stringify(requests.map((r) => r.messages)) + history).not.toMatch(

@@ -194,14 +194,14 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     expect(started.role).toBe("editor");
 
     const jobId = String(started.job);
-    let snap = await provider.call("get", { job: jobId }, { asker: CURATOR, to: CITY });
-    for (let i = 0; i < 40 && snap.state !== "done" && snap.state !== "failed"; i++) {
+    let snap = await provider.call("view", { job: jobId }, { asker: CURATOR, to: CITY });
+    for (let i = 0; i < 40 && snap.meta.state !== "done" && snap.meta.state !== "failed"; i++) {
       await new Promise((r) => setTimeout(r, 15));
-      snap = await provider.call("get", { job: jobId }, { asker: CURATOR, to: CITY });
+      snap = await provider.call("view", { job: jobId }, { asker: CURATOR, to: CITY });
     }
 
-    expect(snap.state).toBe("done");
-    expect(snap.model).toBe("anthropic/claude-opus-4.6");
+    expect(snap.meta.state).toBe("done");
+    expect(snap.meta.model).toBe("anthropic/claude-opus-4.6");
     expect(seenRequests.length).toBe(2);
 
     const firstReq = seenRequests[0]!;
@@ -307,12 +307,12 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
       { asker: RESIDENT, to: CITY },
     );
     const jobId = String(started.job);
-    let snap = await provider.call("get", { job: jobId }, { asker: RESIDENT, to: CITY });
-    for (let i = 0; i < 40 && snap.state !== "done" && snap.state !== "failed"; i++) {
+    let snap = await provider.call("view", { job: jobId }, { asker: RESIDENT, to: CITY });
+    for (let i = 0; i < 40 && snap.meta.state !== "done" && snap.meta.state !== "failed"; i++) {
       await new Promise((r) => setTimeout(r, 15));
-      snap = await provider.call("get", { job: jobId }, { asker: RESIDENT, to: CITY });
+      snap = await provider.call("view", { job: jobId }, { asker: RESIDENT, to: CITY });
     }
-    expect(snap.state).toBe("done");
+    expect(snap.meta.state).toBe("done");
     expect(seenModel).toBe("deepseek-reasoner");
     expect(seenTools).not.toContain("pol_draw_illustration");
     expect(seenTools).toContain("pol_search_records");

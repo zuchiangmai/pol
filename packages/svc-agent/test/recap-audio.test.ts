@@ -69,7 +69,7 @@ async function fixture(options?: {
     return { cid: cid.toString(), offset };
   });
   const source = { ...transcript, durationMs: options?.durationMs ?? transcript.durationMs, recordingParts };
-  store.appendEvent(job.id, "routine", { manual: true, recap: source }, 2);
+  store.recordRoutineTrigger(job.id, { manual: true, recap: source }, 2);
   const vm = createPiVm(join(dir, "vm"));
   const sandbox = vm.sandbox();
   const stage = vi.spyOn(sandbox, "stageFiles");
@@ -121,7 +121,7 @@ test("rejects unbound audio, source overrides and invalid windows without stagin
   ]) {
     await expect(f.run(input)).rejects.toThrow();
   }
-  f.store.appendEvent(f.job.id, "routine", { manual: true, recap: transcript }, 3);
+  f.store.recordRoutineTrigger(f.job.id, { manual: true, recap: transcript }, 3);
   await expect(f.run(range)).rejects.toThrow();
   expect(f.staged).toEqual([]);
   expect(f.transcribeAudio).not.toHaveBeenCalled();

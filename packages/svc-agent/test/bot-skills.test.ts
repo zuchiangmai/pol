@@ -244,9 +244,10 @@ test("writing .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQ
     await runner.drain();
     expect(store.getJob(job1Id)?.state).toBe("done");
 
-    const syncEvents = store
-      .eventsAfter(job1Id, 0)
-      .filter((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true);
+    const view1 = await provider.call("view", { job: job1Id }, ctx);
+    const syncEvents = view1.entries.filter(
+      (ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data ?? "{}"))?.memorySynced === true,
+    );
     expect(syncEvents).toHaveLength(1);
 
     expect(store.listMemories(city, owner, bot)).toEqual([

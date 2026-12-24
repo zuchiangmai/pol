@@ -1,6 +1,5 @@
 import { failure, start } from "@pol/app-kit/testing";
-import type { description } from "@pol/contract/svc/agent";
-import type { Ret, ValueMap } from "@pol/zu";
+import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
@@ -8,12 +7,12 @@ import type { DemosModel } from "../src/model.ts";
 import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { LIVE_THROTTLE_MS } from "../src/turn-store.ts";
-import { viewFromGet } from "./test-entries.ts";
+import { type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const owner = "did:zu:owner";
 
-type Snapshot = Ret<typeof description, "get">;
+type Snapshot = TestAgentSnapshot;
 
 interface WatchStream {
   readonly after: number;

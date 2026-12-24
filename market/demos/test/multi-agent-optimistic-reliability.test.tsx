@@ -2,31 +2,30 @@
 
 import { failure, start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
-import type { description } from "@pol/contract/svc/agent";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
-import type { Ret, ValueMap } from "@pol/zu";
+import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { legacyGetToView, type RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { projectHomeTurns } from "../src/turns.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { adaptAgentView, type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
 
 const CITY = "did:zu:cityaaaaaaaaaaaaaaaaaaaa";
 const ADA = "did:zu:adaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bobbbbbbbbbbbbbbbbbbbbbb";
 const NOW = 1_710_000_000_000;
 
-type AgentSnapshot = Ret<typeof description, "get">;
+type AgentSnapshot = TestAgentSnapshot;
 
 interface WatchChannel {
   readonly job: string;
@@ -91,7 +90,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
           watch(_call, input, next, end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
             const push = (snap: AgentSnapshot) =>
-              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), snap));
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(String(input.job), snap));
             const ch: WatchChannel = {
               job: String(input.job),
               after,

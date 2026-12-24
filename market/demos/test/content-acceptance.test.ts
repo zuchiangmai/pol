@@ -89,6 +89,7 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
   const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
   const tools: string[][] = [];
+  const toolOutputs: string[] = [];
   let step = 0;
   const { provider, runner, gate } = agentProvider({
     config,
@@ -107,6 +108,9 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
       async chat(input) {
         const prompt = [...input.messages].reverse().find((message) => message.role === "user")?.content ?? "";
         prompts.push(prompt);
+        for (const message of input.messages) {
+          if (message.role === "tool") toolOutputs.push(message.content);
+        }
         const base = { model: "scripted-content", tokens: 12, text: "", cut: false };
         if (script === "apps") {
           tools.push((input.tools ?? []).map((tool) => tool.function.name));
@@ -245,11 +249,11 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
     const drafts = () => ctx.intercept("data", { read: ["post/draft"] }).data.read("post/draft");
     return { ctx, model, commands: model.commands, close, drafts };
   }
-  return { device, sources, runner, prompts, signer, storage, store, quota, tools };
+  return { device, sources, provider, runner, prompts, signer, storage, store, quota, tools, toolOutputs };
 }
 
 test("direct messages refresh tools in the same writing conversation without changing another chat", async () => {
-  const { device, runner, store, tools } = await contentCity("apps");
+  const { device, provider, runner, store, tools, toolOutputs } = await contentCity("apps");
   const bot = "demos";
   const home = runner.start(me, { bot, continueBot: true, ask: "Hello", plugins: ["events", "archive"], uses: ["records", "blobs"] });
   await runner.drain();
@@ -279,11 +283,12 @@ test("direct messages refresh tools in the same writing conversation without cha
   });
   expect(store.getBotHead(city, me, bot)?.homeJobId).toBe(home.job);
   expect(tools.at(-1)).toEqual(expect.arrayContaining(["pol_search_records", "pol_event_materials"]));
-  const ref = store.eventsAfter(next.data.job, 0).find((event) => event.kind === "tool_result");
-  expect(ref?.data).not.toContain(topics[0]);
-  expect(JSON.parse(ref?.data ?? "{}")).toMatchObject({ durableConversation: expect.any(Number), entryId: expect.any(Number) });
-  const { events } = await runner.get(me, next.data.job);
-  expect(events.find((event) => event.kind === "tool_result")?.data).toContain(topics[0]);
+  const view = await provider.call("view", { job: next.data.job }, { asker: me, to: city });
+  const toolResult = view.entries.find((entry) => entry.kind === "tool_result" && entry.tool === "search_records");
+  expect(toolResult).toMatchObject({ kind: "tool_result", tool: "search_records" });
+  expect(toolResult?.isError).not.toBe(true);
+  expect(toolResult?.data).toBeUndefined();
+  expect(toolOutputs.join("\n")).toContain(topics[0]);
   for (const disabled of [true, false]) {
     await signed.commands.configure.run({ disabledPlugins: disabled ? ["archive"] : [] });
     const followUp = await signed.commands.steer.run({ job: article.job, text: "Check the available tools" });
@@ -474,7 +479,7 @@ test("a notice stays in the assistant until Save Draft creates one local Post dr
 }, 20000);
 
 test("retrying a lost notice response after reload reuses one draft without another tool call or charge", async () => {
-  const { device, runner, storage, store, quota, prompts } = await contentCity("notice");
+  const { device, provider, runner, storage, store, quota, prompts } = await contentCity("notice");
   const request = { ...noticeRequest, idempotencyKey: "R13" };
   const first = await device(true, { loseStart: true });
   expect((await first.commands.dispatch.run(request)).ok).toBe(false);
@@ -483,9 +488,9 @@ test("retrying a lost notice response after reload reuses one draft without anot
   if (!job) throw new Error("Missing accepted request");
   expect(job.state).toBe("done");
   expect(job.deliverables).toHaveLength(1);
-  const events = store.eventsAfter(job.id, 0);
-  expect(events.filter((event) => event.kind === "user")).toHaveLength(1);
-  expect(events.filter((event) => event.kind === "tool_call").map((event) => JSON.parse(event.data).tool)).toEqual(["deliver_draft"]);
+  const view = await provider.call("view", { job: job.id }, { asker: me, to: city });
+  expect(view.entries.filter((entry) => entry.kind === "user")).toHaveLength(1);
+  expect(view.entries.filter((entry) => entry.kind === "tool_call").map((entry) => entry.tool)).toEqual(["deliver_draft"]);
   const charge = quota.overview().monthMicros;
   expect(charge).toBeGreaterThan(0);
   expect(prompts[0]).toContain(noticeRequest.ask);
@@ -500,7 +505,7 @@ test("retrying a lost notice response after reload reuses one draft without anot
   expect((await checkNotice(second.model, job.id)).id).toBe(job.deliverables[0]?.id);
   expect(store.listJobsForOwner(city, me, 10)).toHaveLength(1);
   expect(store.getJob(job.id)?.deliverables).toEqual(job.deliverables);
-  expect(store.eventsAfter(job.id, 0)).toEqual(events);
+  expect((await provider.call("view", { job: job.id }, { asker: me, to: city })).entries).toEqual(view.entries);
   expect(prompts).toHaveLength(2);
   expect(quota.overview().monthMicros).toBe(charge);
   await checkUnpublished(second.ctx, storage);

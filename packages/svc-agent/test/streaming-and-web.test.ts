@@ -164,36 +164,40 @@ test("live tokens push without polling or SQLite writes and clear on completion 
 
     expect(seenBodies[0]?.stream).toBe(true);
 
-    const midEarly = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(midEarly.state).toBe("running");
-    expect(midEarly.pollMs).toBe(150);
-    expect(typeof midEarly.draftText).toBe("string");
-    expect(String(midEarly.draftText).startsWith("Drafting ")).toBe(true);
-    expect(store.eventsAfter(jobId, 0).map((e) => e.kind)).toEqual(["user"]);
+    let midEarly = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    for (let i = 0; i < 30 && !midEarly.live?.text; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      midEarly = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    }
+    expect(midEarly.meta.state).toBe("running");
+    expect(typeof midEarly.live?.text).toBe("string");
+    expect(String(midEarly.live?.text).startsWith("Drafting ")).toBe(true);
+    expect(midEarly.entries.map((e) => e.kind)).toEqual(["user"]);
 
     await new Promise((r) => setTimeout(r, 95));
 
-    const midFlushed = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(midFlushed.state).toBe("running");
-    expect(midFlushed.pollMs).toBe(150);
-    expect(midFlushed.draftText).toBe("Drafting live update [1].");
-    expect(store.eventsAfter(jobId, 0).map((e) => e.kind)).toEqual(["user"]);
+    const midFlushed = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(midFlushed.meta.state).toBe("running");
+    expect(midFlushed.live?.text).toBe("Drafting live update [1].");
+    expect(midFlushed.entries.map((e) => e.kind)).toEqual(["user"]);
 
     const cancel = new AbortController();
-    const subscription = provider.watch?.("get", { job: jobId, after: 1 }, { asker: ALICE, to: CITY }, cancel.signal);
+    const subscription = provider.watch?.("view", { job: jobId }, { asker: ALICE, to: CITY }, cancel.signal);
     if (!subscription) throw new Error("Missing task stream");
     const stream = subscription[Symbol.asyncIterator]();
     const first = await stream.next();
-    expect(first.value).toMatchObject({ draftText: midFlushed.draftText, events: [] });
-    expect(first.value).not.toHaveProperty("pollMs");
+    expect(asObject(first.value?.live)?.text).toBe(midFlushed.live?.text);
     const update = stream.next();
     sseController.enqueue(
       encoder.encode(
         `data: ${JSON.stringify({ id: "cmpl_1", model: "deepseek-v3", choices: [{ index: 0, delta: { content: " Next." } }] })}\n\n`,
       ),
     );
-    expect((await update).value).toMatchObject({ draftText: "Drafting live update [1]. Next.", events: [] });
-    expect(store.eventsAfter(jobId, 0).map((event) => event.kind)).toEqual(["user"]);
+    let nextFrame = await update;
+    while (!nextFrame.done && asObject(nextFrame.value?.live)?.text !== "Drafting live update [1]. Next.") {
+      nextFrame = await stream.next();
+    }
+    expect(asObject(nextFrame.value?.live)?.text).toBe("Drafting live update [1]. Next.");
 
     sseController.enqueue(
       encoder.encode(
@@ -204,25 +208,28 @@ test("live tokens push without polling or SQLite writes and clear on completion 
 
     await runner.waitForJob(jobId);
 
-    const finished = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(finished.state).toBe("done");
-    expect(finished.pollMs).toBe(0);
-    expect(finished.draftText).toBeUndefined();
-    expect(finished.text).toBe("Drafting live update [1]. Next.");
-    const last = await stream.next();
-    expect(last.value).toMatchObject({ text: finished.text, state: "done", events: asArray(finished.events)?.slice(1) });
-    expect(last.value).not.toHaveProperty("draftText");
-    expect((await stream.next()).done).toBe(true);
-    expect(finished.tokens).toBe(48);
-    const assistantEvents = (asArray(finished.events) ?? []).filter((ev) => asObject(ev)?.kind === "assistant");
+    const finished = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(finished.meta.state).toBe("done");
+    expect(finished.live).toBeUndefined();
+    expect(finished.meta.text).toBe("Drafting live update [1]. Next.");
+    let lastValue: Record<string, unknown> | undefined;
+    for (;;) {
+      const step = await stream.next();
+      if (step.done) break;
+      lastValue = step.value as Record<string, unknown>;
+    }
+    expect(asObject(lastValue?.meta)).toMatchObject({ text: finished.meta.text, state: "done" });
+    expect(lastValue).not.toHaveProperty("live");
+    expect(finished.meta.tokens).toBe(48);
+    const assistantEvents = finished.entries.filter((ev) => ev.kind === "assistant");
     expect(assistantEvents.length).toBe(1);
 
     const startedFallback = await provider.call("start", { ask: "Test JSON fallback" }, { asker: ALICE, to: CITY });
     await runner.waitForJob(String(startedFallback.job));
-    const fallbackSnap = await provider.call("get", { job: String(startedFallback.job) }, { asker: ALICE, to: CITY });
-    expect(fallbackSnap.state).toBe("done");
-    expect(fallbackSnap.draftText).toBeUndefined();
-    expect(fallbackSnap.text).toBe("Transparent JSON fallback answer.");
+    const fallbackSnap = await provider.call("view", { job: String(startedFallback.job) }, { asker: ALICE, to: CITY });
+    expect(fallbackSnap.meta.state).toBe("done");
+    expect(fallbackSnap.live).toBeUndefined();
+    expect(fallbackSnap.meta.text).toBe("Transparent JSON fallback answer.");
 
     let hubController!: ReadableStreamDefaultController<Uint8Array>;
     let notifyHubReady!: () => void;
@@ -272,8 +279,13 @@ test("live tokens push without polling or SQLite writes and clear on completion 
       const startedHub = await hubHarness.provider.call("start", { ask: "Stream through hub" }, { asker: ALICE, to: CITY });
       const gateJobId = String(startedHub.job);
       await hubStreamReady;
-      expect(hubHarness.runner.getLiveDraft(gateJobId)).toBe("Gate token 1 ");
-      expect(store.eventsAfter(gateJobId, 0).map((e) => e.kind)).toEqual(["user"]);
+      let hubLive = await hubHarness.provider.call("view", { job: gateJobId }, { asker: ALICE, to: CITY });
+      for (let i = 0; i < 30 && !hubLive.live?.text; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+        hubLive = await hubHarness.provider.call("view", { job: gateJobId }, { asker: ALICE, to: CITY });
+      }
+      expect(hubLive.live?.text).toBe("Gate token 1 ");
+      expect(hubLive.entries.map((e) => e.kind)).toEqual(["user"]);
 
       hubController.enqueue(
         encoder.encode(
@@ -288,11 +300,11 @@ test("live tokens push without polling or SQLite writes and clear on completion 
       hubController.close();
 
       await hubHarness.runner.waitForJob(gateJobId);
-      const hubDone = await hubHarness.provider.call("get", { job: gateJobId, after: 0 }, { asker: ALICE, to: CITY });
-      expect(hubDone.state).toBe("done");
-      expect(hubDone.text).toBe("Gate token 1 + token 2");
-      expect(hubHarness.runner.getLiveDraft(gateJobId)).toBeUndefined();
-      expect(store.eventsAfter(gateJobId, 0).some((ev) => ev.kind === "assistant")).toBe(true);
+      const hubDone = await hubHarness.provider.call("view", { job: gateJobId }, { asker: ALICE, to: CITY });
+      expect(hubDone.meta.state).toBe("done");
+      expect(hubDone.meta.text).toBe("Gate token 1 + token 2");
+      expect(hubDone.live).toBeUndefined();
+      expect(hubDone.entries.some((ev) => ev.kind === "assistant")).toBe(true);
     } finally {
       hubHarness.runner.dispose();
     }
@@ -447,8 +459,8 @@ test("web_search and web_fetch return structured citations when web capability i
     const jobId = String(started.job);
     await runner.waitForJob(jobId);
 
-    const snap = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(snap.state).toBe("done");
+    const snap = await provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(snap.meta.state).toBe("done");
     expect(searchCalls).toEqual([{ query: "Zuzalu protocol", maxResults: 2 }]);
     expect(fetchCalls).toEqual([{ url: "https://zuzalu.city/specs/zu", maxChars: 5000 }]);
 
@@ -738,8 +750,8 @@ test("sessions with mid-run me/* reads allow web_search and web_fetch cleanly", 
     const diaryJobId = String(diaryJob.job);
     await runner.waitForJob(diaryJobId);
 
-    const diarySnap = await provider.call("get", { job: diaryJobId }, { asker: ALICE, to: CITY });
-    expect(diarySnap.state).toBe("done");
+    const diarySnap = await provider.call("view", { job: diaryJobId }, { asker: ALICE, to: CITY });
+    expect(diarySnap.meta.state).toBe("done");
     expect(outboundNetworkCalls).toBe(2);
     expect(lastToolResults.length).toBe(2);
     expect(lastToolResults[0]).toContain("Clean citation");

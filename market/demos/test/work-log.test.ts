@@ -1,13 +1,13 @@
 import { expect, test } from "vitest";
-import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 import { projectWorkLogs } from "../src/work-log.ts";
+import { mergeTestSnapshot } from "./test-entries.ts";
 
 const event = (seq: number, kind: string, at: number, payload: object) => ({ seq, at, kind, data: JSON.stringify(payload) });
 
 function logs(events: ReturnType<typeof event>[], state = "done", viewer = "did:zu:me") {
   const task = {
-    ...mergeRemoteTaskSnapshot({
+    ...mergeTestSnapshot({
       jobId: "job",
       cityDid: "did:zu:city",
       now: 1,

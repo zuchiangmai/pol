@@ -73,7 +73,7 @@ async function createTeamHarness(
     },
   };
   const storage = new Storage(dir);
-  const store = await AgentStore.open(agentDbPath(dir), options?.existingStore ? "preserve" : "initialize");
+  const store = await AgentStore.open(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({ who: "anyone" });
   const quota = memoryQuota(() => 100_000);
@@ -294,9 +294,8 @@ describe("Team Computer shared VM runtime", () => {
           think: false,
           now: 1,
         });
-        h.store.appendEvent(
+        h.store.recordRoutineTrigger(
           job.id,
-          "routine",
           {
             manual: !cityEditorial,
             cityEditorial,
@@ -407,7 +406,9 @@ describe("Team Computer shared VM runtime", () => {
       expect(h.vm.createdVms).toHaveLength(2);
       expect(h.sandbox.vmNameOf?.(other.job)).not.toBe(h.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE)));
       expect(h.store.getJob(other.job)?.state).toBe("done");
-      expect((await h.runner.get(ALICE, other.job)).job.text).not.toContain("owner-only-file");
+      expect(
+        (await h.provider.call("view", { job: other.job }, { asker: ALICE, to: CITY, holder: "guest", cap: "pass" })).meta.text ?? "",
+      ).not.toContain("owner-only-file");
     } finally {
       await h.cleanup();
     }
@@ -528,8 +529,8 @@ describe("Team Computer shared VM runtime", () => {
       const retry = h.runner.start(ALICE, { ask: "Try again", bot: "editor" });
       const bob = h.runner.start(BOB, { ask: "Other user", bot: "editor" });
       await h.runner.drain();
-      expect((await h.runner.get(ALICE, retry.job)).job.text).toContain("alice-only");
-      expect((await h.runner.get(BOB, bob.job)).job.text).not.toContain("alice-only");
+      expect((await h.provider.call("view", { job: retry.job }, { asker: ALICE, to: CITY })).meta.text).toContain("alice-only");
+      expect((await h.provider.call("view", { job: bob.job }, { asker: BOB, to: CITY })).meta.text).not.toContain("alice-only");
       expect(h.store.hasTeamBotSeed(CITY, ALICE, ownerKey)).toBe(true);
     } finally {
       await h.cleanup();
@@ -864,9 +865,20 @@ describe("Team Computer shared VM runtime", () => {
       writeFileSync(join(legacySrc, "small.txt"), "hello legacy cid", "utf8");
       writeFileSync(join(legacySrc, "large.bin"), largeBytes);
 
+      const { job: legacySeedJob } = h.store.createJob({
+        city: CITY,
+        asker: ALICE,
+        owner: ALICE,
+        bot: "bot-cid-legacy",
+        ask: "Legacy seed",
+        slot: "main",
+        think: false,
+        now: 5_000,
+      });
+      const legacyRefJobId = legacySeedJob.id;
       const xferServer = new WorkspaceTransferServer({ storage: h.storage });
       const pushTicket = xferServer.issueWorkspacePush({
-        jobId: "legacy-ref-job",
+        jobId: legacyRefJobId,
         asker: ALICE,
         owner: ALICE,
         gateUrl: "https://gate.test/.well-known/pol-agent-gate",
@@ -875,14 +887,14 @@ describe("Team Computer shared VM runtime", () => {
       const legacyArchive = pushTicket.takeArchive();
       expect(legacyArchive?.byteLength).toBeGreaterThan(0);
 
-      const ckpt1 = h.checkpoints.save(CITY, ALICE, "legacy-ref-job", "Initial save", legacyArchive!, 5_000);
-      h.store.saveCheckpointState("legacy-ref-job", ckpt1.seq, {
+      const ckpt1 = h.checkpoints.save(CITY, ALICE, legacyRefJobId, "Initial save", legacyArchive!, 5_000);
+      h.store.saveCheckpointState(legacyRefJobId, ckpt1.seq, {
         plan: [],
         deliverables: [],
         workspaceArchive: true,
       });
-      const ckpt2 = h.checkpoints.save(CITY, ALICE, "legacy-ref-job", "Chat-only turn", new Uint8Array(), 6_000);
-      h.store.saveCheckpointState("legacy-ref-job", ckpt2.seq, {
+      const ckpt2 = h.checkpoints.save(CITY, ALICE, legacyRefJobId, "Chat-only turn", new Uint8Array(), 6_000);
+      h.store.saveCheckpointState(legacyRefJobId, ckpt2.seq, {
         plan: [],
         deliverables: [],
         workspaceArchive: false,
@@ -892,8 +904,8 @@ describe("Team Computer shared VM runtime", () => {
         city: CITY,
         owner: ALICE,
         bot: "bot-cid-legacy",
-        homeJobId: "legacy-ref-job",
-        latestCkptJobId: "legacy-ref-job",
+        homeJobId: legacyRefJobId,
+        latestCkptJobId: legacyRefJobId,
         latestCkptSeq: ckpt2.seq,
         latestCkptBytes: ckpt1.bytes,
         updatedAt: 6_000,
@@ -905,9 +917,9 @@ describe("Team Computer shared VM runtime", () => {
         { asker: ALICE, to: CITY },
       );
       await h.runner.drain();
-      const { job } = await h.runner.get(ALICE, String(started.job));
-      expect(job?.state).toBe("done");
-      expect(job?.text).toContain("hello legacy cid");
+      const { meta: job } = await h.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+      expect(job.state).toBe("done");
+      expect(job.text).toContain("hello legacy cid");
 
       const sharedVm = h.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE));
       const sharedWs = h.vm.vmDirs.get(sharedVm!)?.workspace;
@@ -1067,7 +1079,7 @@ describe("Team Computer shared VM runtime", () => {
       await h2.provider.call("say", { job: jobA, text: "Read restored draft" }, { asker: ALICE, to: CITY });
       await h2.runner.drain();
       expect(h2.store.getJob(jobA)?.state).toBe("done");
-      expect((await h2.runner.get(ALICE, jobA)).job.text).toContain("v1");
+      expect((await h2.provider.call("view", { job: jobA }, { asker: ALICE, to: CITY })).meta.text).toContain("v1");
 
       const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE));
       const ws = h2.vm.vmDirs.get(vmName!)?.workspace;
@@ -1087,9 +1099,9 @@ describe("Team Computer shared VM runtime", () => {
         { asker: ALICE, to: CITY },
       );
       await h2.runner.drain();
-      const { job: branchSameJob } = await h2.runner.get(ALICE, String(branchSame.job));
-      expect(branchSameJob?.state).toBe("done");
-      expect(branchSameJob?.text).toContain("v1");
+      const { meta: branchSameJob } = await h2.provider.call("view", { job: String(branchSame.job) }, { asker: ALICE, to: CITY });
+      expect(branchSameJob.state).toBe("done");
+      expect(branchSameJob.text).toContain("v1");
       expect(readFileSync(join(ws!, "bots", "bot-a", "draft.txt"), "utf8")).toBe("v1");
       expect(existsSync(join(ws!, "bots", "bot-a", "bots"))).toBe(false);
 
@@ -1099,9 +1111,9 @@ describe("Team Computer shared VM runtime", () => {
         { asker: ALICE, to: CITY },
       );
       await h2.runner.drain();
-      const { job: branchCrossJob } = await h2.runner.get(ALICE, String(branchCross.job));
-      expect(branchCrossJob?.state).toBe("done");
-      expect(branchCrossJob?.text).toContain("v1");
+      const { meta: branchCrossJob } = await h2.provider.call("view", { job: String(branchCross.job) }, { asker: ALICE, to: CITY });
+      expect(branchCrossJob.state).toBe("done");
+      expect(branchCrossJob.text).toContain("v1");
       expect(readFileSync(join(ws!, "bots", "bot-c", "draft.txt"), "utf8")).toBe("v1");
       expect(existsSync(join(ws!, "bots", "bot-c", "old-c.txt"))).toBe(false);
       expect(existsSync(join(ws!, "bots", "bot-c", "bots"))).toBe(false);
@@ -1111,9 +1123,9 @@ describe("Team Computer shared VM runtime", () => {
     }
   }, 45_000);
 
-  it("legacy preserve-mode store parks pol_ask_owner and finishes clean turns without writing workspaceSeq references", async () => {
+  it("reopened store parks pol_ask_owner and finishes clean turns cleanly", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pol-team-legacy-preserve-"));
-    await (await AgentStore.open(agentDbPath(dir), "preserve")).close();
+    await (await AgentStore.open(agentDbPath(dir))).close();
     let mode: "write" | "ask" | "read" = "write";
     const h = await createTeamHarness(
       dir,
@@ -1177,7 +1189,6 @@ describe("Team Computer shared VM runtime", () => {
     );
 
     try {
-      expect(h.store.workspaceReferences).toBe(false);
       const started = await h.provider.call(
         "start",
         { ask: "Write the homepage", bot: "bot-a", owner: ALICE, plugins: ["events", "who"] },
@@ -1191,7 +1202,7 @@ describe("Team Computer shared VM runtime", () => {
       await h.provider.call("say", { job: jobId, text: "Check homepage" }, { asker: ALICE, to: CITY });
       await h.runner.drain();
       expect(h.store.getJob(jobId)?.state).toBe("done");
-      expect((await h.runner.get(ALICE, jobId)).job.text).toContain("<h1>Hi</h1>");
+      expect((await h.provider.call("view", { job: jobId }, { asker: ALICE, to: CITY })).meta.text).toContain("<h1>Hi</h1>");
 
       mode = "ask";
       await h.provider.call("say", { job: jobId, text: "Request Garden permission" }, { asker: ALICE, to: CITY });
@@ -1261,9 +1272,9 @@ describe("Team Computer shared VM runtime", () => {
       );
       await h.runner.drain();
 
-      const { job } = await h.runner.get(ALICE, String(started.job));
-      expect(job?.state).toBe("done");
-      expect(job?.text).toContain("Preserved from Pol");
+      const view = await h.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+      expect(view.meta.state).toBe("done");
+      expect(view.meta.text).toContain("Preserved from Pol");
       expect(existsSync(join(ws, "bots", "pol"))).toBe(false);
       expect(readFileSync(join(ws, "bots", "demos", "legacy-draft.md"), "utf8")).toBe("Preserved from Pol");
       expect(readFileSync(join(ws, "bots", "writer", "peer.txt"), "utf8")).toBe("peer-intact");
