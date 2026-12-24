@@ -101,6 +101,10 @@ async function viaPipe(env: NodeJS.ProcessEnv, host: Parameters<typeof Session.s
   void exited.then(() => {
     gone = true;
   });
+  let broken: Error | undefined;
+  child.stdin.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code !== "EPIPE") broken = e;
+  });
   const s = await Session.start(host, Date.now(), "web", null, { ...WEB_LIMITS, batchRows: 3 });
   const t0 = Date.now();
   for (;;) {
@@ -112,6 +116,7 @@ async function viaPipe(env: NodeJS.ProcessEnv, host: Parameters<typeof Session.s
     while (got.length) await s.onFrame(Date.now(), got.shift() as Uint8Array).catch(() => {});
     if (s.isFinished && !got.length && gone) break;
     if (s.isFinished && !got.length) child.stdin.end();
+    if (broken) throw broken;
     if (Date.now() - t0 > 30_000) throw new Error(`stuck: ${JSON.stringify(s.status)} / ${err}`);
     await new Promise((r) => setTimeout(r, 5));
   }
