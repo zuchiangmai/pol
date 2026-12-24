@@ -47,11 +47,11 @@ export function recapWorkspace(backend: SandboxBackend, sessionId: string, direc
 }
 
 export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: number, recap: boolean) {
-  const bytes = files.reduce((sum, file) => sum + (file.size ?? file.bytes?.byteLength ?? 0), 0);
+  const bytes = files.reduce((sum, file) => sum + (file.size ?? file.bytes.byteLength), 0);
   if (!recap) {
     return {
       files,
-      timeoutMs: bytes > 4 * 1024 * 1024 ? transferTimeout(bytes, timeoutMs) : timeoutMs,
+      timeoutMs: files.some((file) => file.filePath !== undefined) ? transferTimeout(bytes, timeoutMs) : timeoutMs,
     };
   }
   return {

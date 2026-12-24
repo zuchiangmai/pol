@@ -1649,13 +1649,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     let ok = false;
     const limit = bridgeDeadline(signal, bridgeBudgetMs(byteLength));
     try {
-      const bodyInit =
+      const bodyInit: RequestInit & { duplex?: "half" } =
         source instanceof Uint8Array
           ? { body: source.slice() }
-          : ({
-              body: Readable.toWeb(createReadStream(source.filePath)) as unknown as BodyInit,
+          : {
+              body: Readable.toWeb(createReadStream(source.filePath)) as ReadableStream<Uint8Array>,
               duplex: "half",
-            } as RequestInit);
+            };
       const res = await fetcher(bridge.url, {
         method: "PUT",
         headers: {
