@@ -3,10 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
 import { BikePage } from "./board/bike-page.tsx";
+import { Board } from "./board/board.tsx";
 import { CvdPage } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
-import { Board } from "./board/tracks.tsx";
 import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
@@ -494,8 +494,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               room={<RoomNotices deps={deps} room={room} />}
               roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
               roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
-              tracks={board.tracks}
-              board={board.cards}
+              board={board}
             />
           )}
         </Board>

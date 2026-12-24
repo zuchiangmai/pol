@@ -20,13 +20,14 @@ import {
   SmartphoneNfc,
 } from "lucide-react";
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CheckIns } from "./board/check-ins.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { type BikeRide, cardRow } from "./devices/bike/bike-model.ts";
 import { BikeReportRow } from "./devices/bike/bike-report.tsx";
 import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoHomeRow } from "./devices/dynamo/dynamo-report.tsx";
-import { type FdSession, withBestJump } from "./devices/forcedecks/fd-model.ts";
+import { type FdSession, startOf, withBestJump } from "./devices/forcedecks/fd-model.ts";
 import { FdReportRow } from "./devices/forcedecks/fd-report.tsx";
 import { SecaReportRow } from "./devices/seca/seca.tsx";
 import { withoutScans } from "./devices/seca/seca-model.ts";
@@ -232,7 +233,6 @@ interface HomeProps {
   keepStart?: boolean;
   room?: ReactNode;
   roomPast?: ReactNode;
-  tracks?: ReactNode;
   board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
   roomLive?: ReactNode;
 }
@@ -403,7 +403,17 @@ export function Home(p: HomeProps) {
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
 
-      {view === "ready" && p.rows ? p.tracks : null}
+      {view === "ready" && p.rows ? (
+        <CheckIns
+          go={p.go}
+          visits={{
+            seca: scans.map((s) => s.start_ms),
+            dynamo: (p.dynamo ?? []).filter((x) => x.mode !== null).map((x) => x.start_ms),
+            fd: (p.fd ?? []).map(startOf),
+            bike: (p.rides ?? []).map((r) => r.start_ms),
+          }}
+        />
+      ) : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
       {view === "ready" &&

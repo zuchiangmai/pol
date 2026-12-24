@@ -209,39 +209,7 @@ export function countryName(code: string): string {
   }
 }
 
-export function groupShort(why: GroupWhy): string {
-  switch (why) {
-    case "known":
-      return t("Known heart disease");
-    case "fh":
-      return t("Inherited high cholesterol");
-    case "pregnant":
-      return t("During pregnancy");
-    case "ldl":
-      return t("High LDL cholesterol");
-    case "tc":
-      return t("High total cholesterol");
-    case "cnDiabetes":
-      return t("Diabetes at 40 or over");
-    case "ckd":
-      return t("Chronic kidney disease");
-    default:
-      return t("eGFR below 60");
-  }
-}
-
-export function nudgeShort(n: Nudge): string {
-  switch (n) {
-    case "lpa":
-      return t("Lp(a) at the guideline line");
-    case "bp":
-      return t("Recent blood pressure is raised");
-    default:
-      return t("A lab result was marked high");
-  }
-}
-
-export type Tone = "ok" | "warn" | "bad";
+type Tone = "ok" | "warn" | "bad";
 
 export function bandTone(model: ModelId, band: string): Tone {
   if (band === "low" || band === "lowModerate") return "ok";

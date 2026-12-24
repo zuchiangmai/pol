@@ -21,7 +21,7 @@ export interface SleepBoard {
   vitals?: SleepPage["daily"];
 }
 
-export const NEED = 5;
+const NEED = 5;
 
 function versus(d: number, show: (d: number) => string): string {
   if (show(d) === show(0)) return t("Same as average");
