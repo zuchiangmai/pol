@@ -157,7 +157,6 @@ export const feedAgent: BoardAgent = {
   status: "active",
   revision: 1,
 };
-export const seedAgents: BoardAgent[] = [replayAgent, recapAgent, feedAgent];
 export const seedMethod: Method = {
   id: "replay",
   name: "Check Replay",
