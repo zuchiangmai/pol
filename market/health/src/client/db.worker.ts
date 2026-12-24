@@ -100,6 +100,10 @@ async function start(uid: string, hexkey: string, check: boolean) {
       clearOnInit: false,
     });
     openPool = pool;
+    for (const name of PLAIN_NAMES)
+      try {
+        pool.unlink(`/${name}`);
+      } catch {}
     trackReservedLock(sqlite3, "health", (n) => pool.unlink(n));
     lap("storage");
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
@@ -124,7 +128,6 @@ async function start(uid: string, hexkey: string, check: boolean) {
         } catch {}
       },
     };
-    for (const name of PLAIN_NAMES) files.remove(files.path(name));
     let library: ReturnType<typeof openWasm> | undefined;
     for (const fresh of [false, true]) {
       try {

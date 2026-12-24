@@ -1,6 +1,6 @@
 import { type BikeRide, type BikeSeries, normalizedPower } from "../devices/bike/bike-model.ts";
 import { type DynamoMode, type DynamoSide, type DynamoTest, repsOf, secondsOf } from "../devices/dynamo/dynamo-model.ts";
-import type { ExportRow } from "../export/export-csv.ts";
+import type { ExportCount, ExportRow } from "../export/export-csv.ts";
 import {
   findMetrics,
   listReports,
@@ -26,7 +26,7 @@ import {
 import { type CvdRecord, cvdRecord, enterSurvey, type SurveyAnswers } from "../lib/health/db/cvd.ts";
 import { rebuildDaily, scopesOfImport } from "../lib/health/db/daily.ts";
 import type { Db } from "../lib/health/db/engine.ts";
-import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
+import { erase, eraseReplaced, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
 import { type LibSub, listSubs, setSub } from "../lib/health/db/lib-sub.ts";
 import {
@@ -566,16 +566,30 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return ingestResult(db, a.doc, { now: now() });
     },
 
-    exportRows(a: { from: number }): ExportRow[] {
+    exportCounts(a: { from: number }): ExportCount[] {
+      return db
+        .all<{ code: string; name: string; unit: string; n: number; first: number; last: number }>(
+          `SELECT m.code, m.name, m.unit, count(*) AS n, min(o.start_ms) AS first, max(o.start_ms) AS last
+             FROM v_observation o
+             JOIN metric m ON m.id = o.metric_id
+             JOIN import i ON i.id = o.import_id
+            WHERE i.status = 'done' AND o.start_ms >= ?
+            GROUP BY m.id ORDER BY m.code`,
+          [a.from],
+        )
+        .map((r) => ({ ...r, n: num(r.n), first: num(r.first), last: num(r.last) }));
+    },
+
+    exportRows(a: { from: number; to?: number }): ExportRow[] {
       const rows = db.all<Record<string, any>>(
         `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected, s.connector, o.detail
            FROM v_observation o
            JOIN metric m ON m.id = o.metric_id
            JOIN source s ON s.id = o.source_id
            JOIN import i ON i.id = o.import_id
-          WHERE i.status = 'done' AND o.start_ms >= ?
+          WHERE i.status = 'done' AND o.start_ms >= ? AND o.start_ms < ?
           ORDER BY o.start_ms, m.code`,
-        [a.from],
+        [a.from, a.to ?? Number.MAX_SAFE_INTEGER],
       );
       return rows.map((r) => {
         let d: { comparator?: unknown; precision?: unknown; printed?: { ref?: unknown; flag?: unknown } } = {};
@@ -708,14 +722,18 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       const kind = Object.hasOwn(LINKS, a.connector) ? LINKS[a.connector] : undefined;
       if (!kind) throw new HealthDbError("bad_args", "connector");
       if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
-      return db.tx(() => {
-        const { importId } = begin(db, { connector: a.connector, externalId: a.userId, name: kind.name }, kind.parser);
-        const r = write(db, importId, a.rows);
-        const moved = dropMoved(db, scopesOfImport(db, importId));
-        finish(db, importId, { now: now() });
-        rebuildDaily(db, moved, { now: now() });
-        return { written: r.written, rejected: r.rejected };
-      });
+      if (!a.rows.length) return { written: 0, rejected: {} };
+      return withoutKeyChecks(db, () =>
+        db.tx(() => {
+          const { importId } = begin(db, { connector: a.connector, externalId: a.userId, name: kind.name }, kind.parser);
+          const r = write(db, importId, a.rows);
+          const moved = dropMoved(db, scopesOfImport(db, importId));
+          finish(db, importId, { now: now() });
+          rebuildDaily(db, moved, { now: now() });
+          eraseReplaced(db, importId, { now: now() });
+          return { written: r.written, rejected: r.rejected };
+        }),
+      );
     },
 
     reviews(): ReviewItem[] {

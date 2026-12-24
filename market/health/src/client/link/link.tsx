@@ -90,7 +90,7 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   const [round, setRound] = useState(0);
   const left = useRef(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` is what 重新开始 changes, to start a new link
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` is what Start Over changes, to start a new link
   useEffect(() => {
     let stopped = false;
     void (async () => {
@@ -193,11 +193,13 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
           <Button onClick={() => setRound((n) => n + 1)}>{t("Start Again")}</Button>
         </div>
       ) : null}
-      <p className="h-note">
-        {t(
-          "Scan this code with your earlier device to connect this new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices.",
-        )}
-      </p>
+      {st.s === "starting" || st.s === "showing" ? (
+        <p className="h-note">
+          {t(
+            "Scan this code with your earlier device to connect this new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices.",
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }

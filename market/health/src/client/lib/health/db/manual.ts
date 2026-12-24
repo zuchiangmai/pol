@@ -1,4 +1,7 @@
 import { allowedUnits } from "../metrics/units.ts";
+import { uuidv7 } from "../uuidv7.ts";
+import { uuidTime } from "./batches.ts";
+import { dropCitingAnswers } from "./chat.ts";
 import type { Db } from "./engine.ts";
 import { erase } from "./erase.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, type WriteResult, write } from "./write.ts";
@@ -102,13 +105,23 @@ function ownerOf(db: Db, key: ManualKey): number {
   return Number(row.import_id);
 }
 
+function uidAfter(db: Db, importId: number): string {
+  const old = db.all<{ uid: string }>("SELECT uid FROM import WHERE id = ?", [importId])[0]?.uid ?? "";
+  const fresh = uuidv7();
+  const ms = uuidTime(old);
+  const seq = Number.parseInt(old.slice(15, 18), 16);
+  if (ms === null || old.length !== 36 || seq >= 0xfff) return fresh;
+  return `${old.slice(0, 15)}${(seq + 1).toString(16).padStart(3, "0")}${fresh.slice(18)}`;
+}
+
 export function removeManual(db: Db, key: ManualKey, opts: { now?: number } = {}): void {
   db.tx(() => {
     const importId = ownerOf(db, key);
     const others = rowsOf(db, importId).filter((r) => r.metric !== key.code || r.start_ms !== key.start_ms);
-    erase(db, importId, opts);
-    if (!others.length) return;
-    const kept = begin(db, MANUAL_SOURCE, "manual").importId;
+    const uid = uidAfter(db, importId);
+    erase(db, importId, { ...opts, later: true });
+    if (!others.length) return dropCitingAnswers(db);
+    const kept = begin(db, MANUAL_SOURCE, "manual", null, { uid }).importId;
     const { rejected } = write(
       db,
       kept,
@@ -116,6 +129,7 @@ export function removeManual(db: Db, key: ManualKey, opts: { now?: number } = {}
     );
     if (Object.keys(rejected).length) throw new HealthDbError("rejected", JSON.stringify(rejected));
     finish(db, kept, opts);
+    dropCitingAnswers(db);
   });
 }
 

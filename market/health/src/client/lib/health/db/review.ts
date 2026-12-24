@@ -22,12 +22,15 @@ export function addAlias(db: Db, row: PrintedName, metricCode: string): void {
 }
 
 export function lookupAlias(db: Db, row: PrintedName): string | null {
-  for (const alias of aliasesOf(row)) {
-    const r = db.all<{ code: string }>(
-      "SELECT m.code FROM metric_alias a JOIN metric m ON m.id = a.metric_id WHERE a.alias = ? AND a.unit = ?",
+  const urine = specimenOf(row) === "urine";
+  const { specimen: _, ...plain } = row;
+  const own = aliasesOf(row);
+  for (const alias of new Set([...own, ...(urine ? aliasesOf(plain) : [])])) {
+    const r = db.all<{ code: string; name: string }>(
+      "SELECT m.code, m.name FROM metric_alias a JOIN metric m ON m.id = a.metric_id WHERE a.alias = ? AND a.unit = ?",
       [alias, fold(row.unit)],
     )[0];
-    if (r) return r.code;
+    if (r && (/\b(in|of) Urine\b/i.test(r.name) ? urine : own.includes(alias))) return r.code;
   }
   return null;
 }

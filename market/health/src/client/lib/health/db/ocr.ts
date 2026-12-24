@@ -1,7 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { allowedUnits } from "../metrics/units.ts";
 import { codeFor } from "../ocr/codes.ts";
-import { unitFits } from "../ocr/unit.ts";
+import { unitFits, unitless } from "../ocr/unit.ts";
 import type { Db } from "./engine.ts";
 import { addAlias, lookupAlias, type PrintedName } from "./review.ts";
 import { begin, checkRow, HealthDbError, newUid, type ObsRow, parseMeta } from "./write.ts";
@@ -62,7 +62,7 @@ const fits = (db: Db, code: string | null | undefined, it: Omit<OcrItem, "code">
   if (!m) return undefined;
   const text = m.agg === "none";
   if (text !== (typeof it.v === "string")) return undefined;
-  if (!text && m.unit !== "{ratio}" && !unitFits(it.unit, allowedUnits(m))) return undefined;
+  if (!text && !(m.unit === "{ratio}" ? unitless(it.unit) : unitFits(it.unit, allowedUnits(m)))) return undefined;
   return m.code;
 };
 

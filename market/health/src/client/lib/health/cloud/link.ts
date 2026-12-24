@@ -335,7 +335,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
 
     async connection() {
       const s = await load();
-      if (!s) return null;
+      if (!s || !live(s)) return null;
       return typeof s.connectedAt === "number" ? { connectedAt: s.connectedAt } : {};
     },
   };

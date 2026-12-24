@@ -21,7 +21,8 @@ export function dropMoved(db: Db, scopes: readonly Scope[]): Scope[] {
       `SELECT o.start_ms, i.uid, json_extract(o.detail, '$.${connector}') AS record
          FROM observation o JOIN import i ON i.id = o.import_id
         WHERE o.metric_id = ? AND o.source_id = ? AND o.start_ms BETWEEN ? AND ? AND json_valid(o.detail)
-          AND json_type(o.detail, '$.${connector}') = 'text'`,
+          AND json_type(o.detail, '$.${connector}') = 'text'
+          AND json_extract(o.detail, '$.${connector}') NOT IN ('undefined', 'null')`,
       [s.metricId, s.sourceId, s.from - REACH_MS, s.to + REACH_MS],
     );
     const newest = new Map<string, string>();

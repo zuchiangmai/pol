@@ -1,4 +1,5 @@
 import type { Cell } from "@pol/app-kit";
+import { domain } from "@pol/locale/words";
 import { qr } from "@pol/qr";
 import type { HealthModel } from "../model.ts";
 import { accountKeyStore } from "./account-keys.ts";
@@ -48,6 +49,8 @@ import type { AppleState } from "./sources/apple-state.ts";
 import { createSyncStore, type SyncStore } from "./sync-store.ts";
 import { VERSION } from "./version.ts";
 import { clearOpfsHealth, isWipeMsg, type WipeMsg, type WipeResult, wipe } from "./wipe.ts";
+
+const t = domain("health");
 
 export type HealthShell = HealthOs & {
   go(path: string): void;
@@ -189,8 +192,11 @@ export function createDeps(
   };
   const links = createLinkLog({ scratch: own, box });
   const db = createDbClient({ os, tabs: browserTabs(), version: VERSION });
-  const ingest = async (doc: Record<string, unknown>) =>
-    (await db.rpc.ingest({ doc })).outcome === "seen" ? ("seen" as const) : ("saved" as const);
+  const ingest = async (doc: Record<string, unknown>) => {
+    const { outcome } = await db.rpc.ingest({ doc });
+    if (outcome === "review") shell.toast(t("A new test result needs your confirmation. Open it from the Dashboard."));
+    return outcome === "seen" ? ("seen" as const) : ("saved" as const);
+  };
   const uids = async (): Promise<string[]> => {
     const a = await account.get(false);
     return a ? [a.id] : [];

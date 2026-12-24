@@ -1,6 +1,6 @@
 import { allowedUnits } from "../metrics/units.ts";
-import { dimensionless, type Index, matchRow, type Row, specimenOf, unitless } from "./loinc.ts";
-import { unitFits } from "./unit.ts";
+import { dimensionless, type Index, matchRow, type Row, specimenOf } from "./loinc.ts";
+import { unitFits, unitless } from "./unit.ts";
 
 export interface Resolver {
   index: Index;

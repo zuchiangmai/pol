@@ -44,7 +44,7 @@ export function createSessionHost(d: { deviceId: string; db: SyncDb; kept: SyncK
       const parts: Uint8Array[] = [];
       for await (const c of packExport(
         [
-          { name: "db.sqlite", data: bytes, store: true },
+          { name: "db.sqlite", data: bytes },
           { name: "manifest.json", data: manifest },
         ],
         password,

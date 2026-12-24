@@ -73,6 +73,8 @@ function whenOf(uid: string, meta: string | null): number | null {
   return starts.length ? Math.min(...starts) : null;
 }
 
+export const NAMED_SOURCES: ReadonlySet<string> = new Set(["apple_health", "lab", "room"]);
+
 export function batchesOf(db: Db, connector: string): BatchRow[] {
   const rows = db.all<{ id: number; uid: string; name: string; status: string; meta: string | null }>(
     `SELECT i.id, i.uid, s.name, i.status, i.meta FROM import i JOIN source s ON s.id = i.source_id
@@ -86,7 +88,7 @@ export function batchesOf(db: Db, connector: string): BatchRow[] {
       spans.set(Number(id), had ? [Math.min(had[0], from), Math.max(had[1], to)] : [from, to]);
     }
   const metrics = new Map<number, number>();
-  for (const [id, [from, to]] of spans)
+  for (const [id, [from, to]] of NAMED_SOURCES.has(connector) ? [] : spans)
     for (const o of db.all<{ import_id: number }>(
       `SELECT DISTINCT import_id FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ?
         AND source_id IN (SELECT id FROM source WHERE connector = ?)`,

@@ -1,6 +1,6 @@
 import { allowedUnits } from "../metrics/units.ts";
 import { OTHER_SPECIMEN } from "./codes.ts";
-import { unitFits } from "./unit.ts";
+import { unitFits, unitless } from "./unit.ts";
 
 interface LoincTerm {
   name: string;
@@ -143,8 +143,6 @@ export function specimenOf(row: Pick<Row, "name" | "panel" | "specimen">): "urin
   if (row.specimen === "urine" || URINE_NAME.test(row.name.trim()) || URINE_NAME.test((row.panel ?? "").trim())) return "urine";
   return OTHER_SPECIMEN.test(`${row.name} ${row.panel ?? ""}`) ? "other" : null;
 }
-
-export const unitless = (u: string): boolean => /^(-|1|ratio|比值)?$/i.test(u.trim());
 
 export const dimensionless = (u: string): boolean => /^(\{[^}]*\}|1|\[pH\])?$/.test(u);
 

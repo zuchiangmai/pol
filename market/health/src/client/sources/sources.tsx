@@ -4,9 +4,10 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "../lib/health/db/batches.ts";
+import { NAMED_SOURCES } from "../lib/health/db/batches.ts";
 import { unitLabel } from "../model.ts";
 import { metricName, metricTerm } from "../names.ts";
-import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost } from "../parts.tsx";
+import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
 import { cloudOf } from "./cloud.tsx";
 
 const t = domain("health");
@@ -39,8 +40,6 @@ export function sourceName(connector: string): string {
       return connector;
   }
 }
-
-const NAMED = new Set(["apple_health", "lab", "room"]);
 
 const when = (ms: number | null): string => (ms === null ? "–" : fmt.dateTime(ms));
 
@@ -126,6 +125,7 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
     <div className="h-page h-more">
       <TopBar title={t("Manage Data")} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={() => setRound((n) => n + 1)} /> : null}
+      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
@@ -250,6 +250,7 @@ export function SourcePage({
     <div className="h-page h-more h-src">
       <TopBar title={name} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={() => void load()} /> : null}
+      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
@@ -261,7 +262,7 @@ export function SourcePage({
                   value={
                     b.status === "review"
                       ? t("To Confirm")
-                      : NAMED.has(connector)
+                      : NAMED_SOURCES.has(connector)
                         ? b.source
                         : t("{n, plural, one {# metric} other {# metrics}}", { n: b.metrics })
                   }
@@ -308,7 +309,7 @@ export function SourcePage({
           )
         }
       >
-        {open && NAMED.has(connector) ? <p className="h-m">{open.source}</p> : null}
+        {open && NAMED_SOURCES.has(connector) ? <p className="h-m">{open.source}</p> : null}
         {preview ? (
           <>
             <p className="h-m">{t("{n, plural, one {# record} other {# records}}", { $ctx: "import preview total", n: preview.rows })}</p>

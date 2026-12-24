@@ -24,7 +24,6 @@ type Source<T> = Iterable<T> | AsyncIterable<T>;
 interface PackEntry {
   name: string;
   data: Bytes | Source<Bytes>;
-  store?: boolean;
 }
 
 export interface PackOptions {

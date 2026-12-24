@@ -44,6 +44,8 @@ export function groupRows(lines: readonly OcrLine[]): Row[] {
 const digits = (s: string): string => (/[0-9]/.test(s) && /^[0-9Oo.,\-–—~<>≤≥↑↓HL%*\s]+$/.test(s) ? s.replace(/[Oo]/g, "0") : s);
 const thousands = (s: string): string => s.replace(/\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b/g, (m) => m.replace(/,/g, ""));
 
+const decimal = (s: string): string => s.replace(/^([<>≤≥=\s]*-?\d+),(\d{1,2})(?!\d)/, "$1.$2");
+
 const FLAG: Record<string, "H" | "L"> = { H: "H", h: "H", "↑": "H", "\u9ad8": "H", L: "L", l: "L", "↓": "L", "\u4f4e": "L" };
 const QUAL =
   /^(阴性|阳性|弱阳性|正常|异常|未检出|检出|痕量|neg(ative)?|pos(itive)?|normal|abnormal|trace|nil|none|absent|present|reactive|non-?reactive|borderline|equivocal|indeterminate|detected|not ?detected|few|rare|occasional|moderate|many|numerous|clear|hazy|cloudy|turbid|slightly ?turbid|yellow|pale ?yellow|light ?yellow|dark ?yellow|straw|amber|colou?rless|orange|red|brown|[1-4]\+|[+\-±]{1,4})$/i;
@@ -51,7 +53,7 @@ const SHORT_TEXT = /^[A-Za-z一-鿿][A-Za-z一-鿿 +\-/]{0,23}$/;
 const RANGE_RESULT = /^(\d+(?:\.\d+)?)\s*[-–—~]\s*(\d+(?:\.\d+)?)$/;
 
 export function parseValue(raw: string, inResultColumn = false): { v: number | string; cmp?: Item["cmp"]; flag?: "H" | "L" } | null {
-  const s = thousands(digits(raw.normalize("NFKC").trim()));
+  const s = decimal(thousands(digits(raw.normalize("NFKC").trim().replace(/−/g, "-"))));
   const m = /^(<=|>=|<|>|≤|≥)?\s*(-?\d+(?:\.\d+)?)\s*([HLhl↑↓高低])?\s*\*?$/.exec(s);
   if (m) {
     const c = m[1];

@@ -104,7 +104,7 @@ export function CloudRow({
       live.current = false;
     };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stamp 一变就重读
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again whenever stamp changes
   useEffect(() => reload(), [reload, stamp]);
 
   const leaving = useRef(false);
@@ -187,9 +187,9 @@ export function CloudRow({
           !status ? null : on ? (
             <>
               <Button variant="primary" disabled={busy || !dbReady} onClick={() => void sync()}>
-                {t("Sync Now")}
+                {busy ? t("Syncing…") : t("Sync Now")}
               </Button>
-              <Button variant="ghost" onClick={() => void disconnect()}>
+              <Button variant="ghost" disabled={busy || !dbReady} onClick={() => void disconnect()}>
                 {t("Disconnect")}
               </Button>
             </>

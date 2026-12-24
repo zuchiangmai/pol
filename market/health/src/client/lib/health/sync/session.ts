@@ -71,11 +71,8 @@ export type Status =
 
 interface Report {
   packs: number;
-  imports: number;
-  erased: number;
   settings: boolean;
   whoop_disconnected: boolean;
-  blobs: number;
   oversize: number;
 }
 
@@ -304,7 +301,7 @@ export class Session {
   private doneSent: string | null = null;
   private peerDone: { digest: string; lacks: number } | null = null;
   private finished = false;
-  readonly report: Report = { packs: 0, imports: 0, erased: 0, settings: false, whoop_disconnected: false, blobs: 0, oversize: 0 };
+  readonly report: Report = { packs: 0, settings: false, whoop_disconnected: false, oversize: 0 };
   private queue: Promise<unknown> = Promise.resolve();
 
   private constructor(host: SessionHost, name: string, expect: string | null, limits: Limits) {
@@ -326,9 +323,6 @@ export class Session {
 
   get status(): Status {
     return this.st;
-  }
-  get peer(): string | null {
-    return this.peerId;
   }
   get transferring(): boolean {
     return !!this.sending || !!this.incoming || this.jobs.length > 0;
@@ -813,9 +807,6 @@ export class Session {
     };
     const got = await this.host.takePack(bytes, inc.password, check);
     this.report.packs++;
-    this.report.erased += got.merge.erasedImports;
-    this.report.imports += got.merge.addedImports + got.merge.confirmedReviews;
-    this.report.blobs += got.restoredBlobs;
     this.refusedImports += got.merge.refusedImports;
     this.refusedCorrections += got.merge.refusedCorrections;
     const part = inc.part;
