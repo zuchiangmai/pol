@@ -142,8 +142,16 @@ export function mergeRemoteViewSnapshot(params: {
     ...(view.deliverables ? { deliverables: view.deliverables } : {}),
   };
 
-  const hasMoreBefore = params.hasMoreBefore !== undefined ? params.hasMoreBefore : Boolean(view.hasMoreBefore);
-  const rawBeforeEntryId = params.beforeEntryId ?? view.beforeEntryId ?? entries[0]?.entryId;
+  const preserveExistingWindow = !replace && Boolean(existing && (existing.entries?.length ?? 0) > 0);
+  const hasMoreBefore =
+    params.hasMoreBefore !== undefined
+      ? params.hasMoreBefore
+      : preserveExistingWindow
+        ? Boolean(existing?.hasMoreBefore)
+        : Boolean(view.hasMoreBefore);
+  const rawBeforeEntryId =
+    params.beforeEntryId ??
+    (preserveExistingWindow ? (existing?.beforeEntryId ?? entries[0]?.entryId) : (view.beforeEntryId ?? entries[0]?.entryId));
   const beforeEntryId = hasMoreBefore && rawBeforeEntryId !== undefined ? Number(rawBeforeEntryId) : undefined;
   const normalizedLive =
     view.live !== undefined && meta.state !== "done" && meta.state !== "stopped" && meta.state !== "failed"

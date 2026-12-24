@@ -276,10 +276,18 @@ function parseApprovalGrants(raw: unknown): {
 
 const PRELOADED_CHATS_ITEMS = 4;
 const PRELOAD_CONCURRENCY_ITEMS = 2;
+const CACHE_HYDRATE_CONCURRENCY_ITEMS = 4;
+const PREFETCH_DEBOUNCE_MS = 80;
 const WAKE_SYNC_THROTTLE_MS = 5_000;
 
 interface LocalDemosState {
   readonly syncingHistory: boolean;
+  readonly initialHistorySettled: boolean;
+  readonly stateCheckInFlight: boolean;
+  readonly turnCacheHydrating: boolean;
+  readonly hydratingCacheBots: ReadonlySet<string>;
+  readonly loadingBots: ReadonlySet<string>;
+  readonly loadingJobs: ReadonlySet<string>;
   readonly searchRevision: number;
   readonly hydrated: boolean;
   readonly agentKeyState: "unknown" | "checking" | "setup" | "ready" | "offline";
@@ -373,6 +381,12 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
 export function demosStudio(ctx: DemosCtx): DemosModel {
   const initialLocal = (): LocalDemosState => ({
     hydrated: false,
+    initialHistorySettled: !ctx["svc.agent"],
+    stateCheckInFlight: Boolean(ctx["svc.agent"]),
+    turnCacheHydrating: false,
+    hydratingCacheBots: new Set(),
+    loadingBots: new Set(),
+    loadingJobs: new Set(),
     syncingHistory: Boolean(ctx["svc.agent"]),
     searchRevision: 0,
     agentKeyState: ctx["svc.agent"] ? "checking" : "unknown",
@@ -483,11 +497,53 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let pendingWorkFailed = false;
   let localStore: DemosLocalStore | undefined;
   let turnCache: TurnCachePort | undefined;
+  let initialBotHint: string | undefined;
+  let probedRosterReply: { readonly scope: string; readonly revision: string; readonly state: string } | undefined;
+  let pendingTurnCacheJobs:
+    | { readonly revision: number; readonly cache: TurnCachePort; readonly promise: Promise<readonly CachedJobMeta[]> }
+    | undefined;
+  const inFlightRefreshes = new Map<
+    string,
+    {
+      readonly revision: number;
+      readonly check: number;
+      readonly token: symbol;
+      readonly callers: Set<() => boolean>;
+      readonly promise: Promise<DemosTaskDetail | undefined>;
+    }
+  >();
+  const loadingBotTokens = new Map<string, Set<symbol>>();
+  const loadingJobTokens = new Map<string, Set<symbol>>();
+  const pendingPrefetches = new Set<string>();
+  const prefetchedJobs = new Set<string>();
+  let prefetchGeneration = 0;
+  const clearPrefetchState = () => {
+    prefetchGeneration++;
+    pendingPrefetches.clear();
+    prefetchedJobs.clear();
+  };
   const turnStore = createTurnStore({ ...(ctx.clock.pause ? { pause: ctx.clock.pause } : {}) });
   const inFlightAfterEntryId = new Map<string, number>();
   const fallbackDeletedStore = new Map<string, string>();
 
   const deletedStorageKey = (cityDid: string, me: string): string => `demos.deleted.${hashCommandInput({ cityDid, me })}`;
+  const lastActiveBotStorageKey = (cityDid: string, me: string): string => `demos.active-bot.${hashCommandInput({ cityDid, me })}`;
+
+  const readLastActiveBot = (cityDid: string, me: string): string | undefined => {
+    const raw = localStore?.read(lastActiveBotStorageKey(cityDid, me))?.trim();
+    if (!raw) return undefined;
+    return raw === "pol" ? "demos" : raw;
+  };
+
+  const writeLastActiveBot = (cityDid: string, me: string, botId: string | undefined): void => {
+    const key = lastActiveBotStorageKey(cityDid, me);
+    const clean = botId?.trim();
+    if (!clean) {
+      localStore?.remove(key);
+      return;
+    }
+    localStore?.write(key, clean === "pol" ? "demos" : clean);
+  };
 
   const boundDeletedMap = (entries: Iterable<readonly [string, number]>): Map<string, number> => {
     const sorted = [...entries]
@@ -648,6 +704,87 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     localState.set(next);
   };
 
+  const claimLoading = (
+    tokensMap: Map<string, Set<symbol>>,
+    key: string,
+    field: "loadingBots" | "loadingJobs",
+    commit = true,
+  ): { readonly release: () => void; readonly nextSet?: ReadonlySet<string> } => {
+    if (disposed || !key) return { release: () => {} };
+    const token = Symbol();
+    let set = tokensMap.get(key);
+    const wasEmpty = !set || set.size === 0;
+    if (!set) {
+      set = new Set();
+      tokensMap.set(key, set);
+    }
+    set.add(token);
+    let nextSet: Set<string> | undefined;
+    if (wasEmpty) {
+      const cur = localState.getSnapshot()[field];
+      if (!cur.has(key)) {
+        nextSet = new Set(cur);
+        nextSet.add(key);
+        if (commit) updateLocal({ [field]: nextSet });
+      }
+    }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      const currentSet = tokensMap.get(key);
+      if (!currentSet || !currentSet.delete(token)) return;
+      if (currentSet.size === 0) {
+        tokensMap.delete(key);
+        if (!disposed) {
+          const cur = localState.getSnapshot()[field];
+          if (cur.has(key)) {
+            const next = new Set(cur);
+            next.delete(key);
+            updateLocal({ [field]: next });
+          }
+        }
+      }
+    };
+    return { release, ...(nextSet ? { nextSet } : {}) };
+  };
+
+  const beginLoadingJob = (job: string): (() => void) => claimLoading(loadingJobTokens, job, "loadingJobs", true).release;
+
+  const resolveDefaultMainBot = (
+    bots: readonly DemosBot[],
+    mainId: string,
+    pinnedBots: readonly string[],
+    hiddenBots: readonly string[],
+    botOrder: readonly string[],
+  ): DemosBot | undefined => {
+    const defaultVisible =
+      bots.length > 0 ? projectDockSidebarBots({ bots, pinnedBots, hiddenBots, botOrder, activeBotId: "" }).visible[0] : undefined;
+    return bots.find((bot) => bot.id === mainId) ?? defaultVisible ?? bots[0];
+  };
+
+  const isTaskHydrated = (task: DemosTaskDetail | undefined): boolean =>
+    Boolean(task && !task.summaryOnly && ((task.entries?.length ?? 0) > 0 || task.deliverables.length > 0 || task.text !== undefined));
+
+  const findKnownBotJob = (owner: string, botId: string): string | undefined => {
+    const cur = localState.getSnapshot();
+    const candidates = [...cur.byJob.values()]
+      .filter(
+        (t) =>
+          t.bot === botId &&
+          t.owner === owner &&
+          t.scope === "self" &&
+          !cur.deletedJobs.has(t.job) &&
+          (t.summaryOnly || inChat(t) !== false),
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.job.localeCompare(b.job));
+    const hydratedHit = candidates.find((t) => !t.summaryOnly);
+    if (hydratedHit) return hydratedHit.job;
+    if (candidates[0]) return candidates[0].job;
+    const statusJob = cur.botStatuses.get(memoryScope(owner, botId))?.job;
+    return statusJob && !cur.deletedJobs.has(statusJob) ? statusJob : undefined;
+  };
+
   const mergePluginSummaries = (fetched: readonly AppCommandSummary[]): void => {
     if (fetched.length === 0 || disposed) return;
     const mergedMap = new Map(localState.getSnapshot().plugins.map((p) => [p.app, p]));
@@ -770,107 +907,313 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     },
     ({ cityDid, me }, { profiles, roster }) => {
+      const prevBotId = state.getSnapshot().activeBot.id;
       const local = localState.getSnapshot();
       const personalBots = new Map(local.personalBots).set(personalBotScopeKey(cityDid, me), profiles);
-      const removed = local.activeBotId && profiles.get(local.activeBotId)?.removed;
+      const removed = Boolean(local.activeBotId && profiles.get(local.activeBotId)?.removed);
       updateLocal({ personalBots, roster, ...(removed ? { clearActiveBot: true, clearActiveJob: true } : {}) });
+      const nextBotId = state.getSnapshot().activeBot.id;
+      if (nextBotId !== prevBotId && (!local.activeBotId || removed)) {
+        const curAfter = localState.getSnapshot();
+        const activeJobBot = curAfter.activeJobId !== undefined ? curAfter.byJob.get(curAfter.activeJobId)?.bot : undefined;
+        const known = findKnownBotJob(me, nextBotId);
+        const agent = ctx["svc.agent"];
+        if (known) {
+          const existing = curAfter.byJob.get(known);
+          if (isTaskHydrated(existing)) {
+            updateLocal({ activeJobId: known });
+          } else {
+            const botClaim = agent ? claimLoading(loadingBotTokens, nextBotId, "loadingBots", false) : undefined;
+            const jobClaim = agent ? claimLoading(loadingJobTokens, known, "loadingJobs", false) : undefined;
+            updateLocal({
+              activeJobId: known,
+              ...(botClaim?.nextSet ? { loadingBots: botClaim.nextSet } : {}),
+              ...(jobClaim?.nextSet ? { loadingJobs: jobClaim.nextSet } : {}),
+            });
+            if (agent) {
+              const stillSelected = () => !disposed && state.getSnapshot().activeBot.id === nextBotId;
+              void refreshTask(agent, known, stillSelected)
+                .then((opened) => {
+                  if (stillSelected() && opened?.bot === nextBotId && opened.owner === me && inChat(opened) !== false) {
+                    updateLocal({ activeJobId: opened.job });
+                  }
+                })
+                .finally(() => {
+                  jobClaim?.release();
+                  botClaim?.release();
+                });
+            }
+          }
+        } else {
+          const botClaim = agent ? claimLoading(loadingBotTokens, nextBotId, "loadingBots", false) : undefined;
+          if (curAfter.activeJobId !== undefined && activeJobBot !== nextBotId) {
+            updateLocal({
+              clearActiveJob: true,
+              ...(botClaim?.nextSet ? { loadingBots: botClaim.nextSet } : {}),
+            });
+          } else if (botClaim?.nextSet) {
+            updateLocal({ loadingBots: botClaim.nextSet });
+          }
+          if (agent) {
+            const stillSelected = () => !disposed && state.getSnapshot().activeBot.id === nextBotId;
+            void syncBotHomeRef(nextBotId, false, stillSelected)
+              .then(async (homeJob) => {
+                if (!stillSelected() || !homeJob || localState.getSnapshot().deletedJobs.has(homeJob)) return;
+                const opened = await refreshTask(agent, homeJob, stillSelected);
+                if (stillSelected() && opened?.bot === nextBotId && opened.owner === me && inChat(opened) !== false) {
+                  updateLocal({ activeJobId: opened.job });
+                }
+              })
+              .finally(() => {
+                botClaim?.release();
+              });
+          }
+        }
+      }
     },
   );
+
+  const startTurnCacheJobsLoad = (cache: TurnCachePort, cityDid: string, revision: number): Promise<readonly CachedJobMeta[]> => {
+    if (pendingTurnCacheJobs && pendingTurnCacheJobs.revision === revision && pendingTurnCacheJobs.cache === cache) {
+      return pendingTurnCacheJobs.promise;
+    }
+    const promise = cache.loadJobs(cityDid).catch(() => []);
+    pendingTurnCacheJobs = { revision, cache, promise };
+    return promise;
+  };
+
+  const loadCachedTaskDetail = async (
+    cache: TurnCachePort,
+    cityDid: string,
+    meta: CachedJobMeta,
+    revision: number,
+  ): Promise<DemosTaskDetail | undefined> => {
+    const entries = await cache.loadLatestEntries(cityDid, meta.job, meta.conversationId, 50).catch(() => []);
+    if (disposed || revision !== revisionId) return undefined;
+    const cur = localState.getSnapshot();
+    if (cur.deletedJobs.has(meta.job)) return undefined;
+    const existing = cur.byJob.get(meta.job);
+    if (existing && !existing.summaryOnly) return undefined;
+    const { cityDid: _city, ...rest } = meta;
+    const hasMoreBefore = Boolean(meta.hasMoreBefore);
+    const beforeEntryId = hasMoreBefore ? entries[0]?.entryId : undefined;
+    const detail: DemosTaskDetail = {
+      ...rest,
+      revision: entries.at(-1)?.entryId ?? 0,
+      ...(hasMoreBefore ? { hasMoreBefore: true } : {}),
+      ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
+      entries,
+      events: [],
+    };
+    const syntheticView: RemoteAgentViewPayload = {
+      job: detail.job,
+      ...(detail.conversationId !== undefined ? { conversationId: detail.conversationId } : {}),
+      revision: detail.revision ?? 0,
+      meta: {
+        state: detail.state,
+        owner: detail.owner,
+        role: detail.role,
+        bot: detail.bot,
+        steps: detail.steps,
+        tokens: detail.tokens,
+        createdAt: detail.createdAt,
+        updatedAt: detail.updatedAt,
+        ask: detail.ask,
+        ...(detail.text !== undefined ? { text: detail.text } : {}),
+        ...(detail.stopReason !== undefined ? { stopReason: detail.stopReason } : {}),
+        ...(detail.error !== undefined ? { error: detail.error } : {}),
+        ...(detail.errorKind !== undefined ? { errorKind: detail.errorKind } : {}),
+        ...(detail.unread !== undefined ? { unread: detail.unread } : {}),
+        ...(detail.profile !== undefined ? { profile: detail.profile } : {}),
+        ...(detail.roomId !== undefined ? { roomId: detail.roomId } : {}),
+        ...(detail.replyMode !== undefined ? { replyMode: detail.replyMode } : {}),
+        ...(detail.inChat !== undefined ? { inChat: detail.inChat } : {}),
+        ...(detail.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: detail.hasBackgroundOrigin } : {}),
+        ...(detail.delegatedChildren ? { delegatedChildren: detail.delegatedChildren } : {}),
+      },
+      entries,
+      ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
+      hasMoreBefore,
+      ...(detail.plan.length ? { plan: detail.plan } : {}),
+      ...(detail.checkpoints.length ? { checkpoints: detail.checkpoints } : {}),
+      ...(detail.deliverables.length ? { deliverables: detail.deliverables } : {}),
+      ...(detail.recapProvenance
+        ? { recapProvenance: { ...detail.recapProvenance, verified: Boolean(detail.recapProvenance.verified) } }
+        : {}),
+    };
+    turnStore.applyView({
+      job: detail.job,
+      view: syntheticView,
+      candidate: detail,
+      replaceEntries: true,
+      immediateLive: true,
+    });
+    return detail;
+  };
+
+  const hydrateActiveCacheJob = async (params: {
+    readonly cache: TurnCachePort;
+    readonly cityDid: string;
+    readonly me: string;
+    readonly revision: number;
+    readonly targetBot: string;
+    readonly deletedJobs: ReadonlyMap<string, number>;
+    readonly existingByJob: ReadonlyMap<string, DemosTaskDetail>;
+  }): Promise<
+    | {
+        readonly activeDetail?: DemosTaskDetail;
+        readonly activeJobId?: string;
+        readonly remaining: readonly CachedJobMeta[];
+        readonly remainingBots: ReadonlySet<string>;
+      }
+    | undefined
+  > => {
+    const { cache, cityDid, me, revision, targetBot, deletedJobs, existingByJob } = params;
+    const cachedJobs = await startTurnCacheJobsLoad(cache, cityDid, revision);
+    if (disposed || revision !== revisionId) return undefined;
+    const eligible = cachedJobs.filter((meta) => meta.owner === me && meta.scope === "self" && !deletedJobs.has(meta.job));
+    if (eligible.length === 0) return { remaining: [], remainingBots: new Set() };
+    const activeMeta = eligible.find((meta) => meta.bot === targetBot && meta.inChat !== false);
+    let activeDetail: DemosTaskDetail | undefined;
+    let activeJobId: string | undefined;
+    let activeHydrated = false;
+    if (activeMeta) {
+      const existing = existingByJob.get(activeMeta.job);
+      if (existing && !existing.summaryOnly) {
+        activeJobId = activeMeta.job;
+        activeHydrated = true;
+      } else {
+        const detail = await loadCachedTaskDetail(cache, cityDid, activeMeta, revision);
+        if (disposed || revision !== revisionId) return undefined;
+        if (detail) {
+          activeDetail = detail;
+          if (inChat(detail) !== false) activeJobId = detail.job;
+          activeHydrated = true;
+        }
+      }
+    }
+    const remaining = eligible.filter((meta) => meta.job !== activeMeta?.job);
+    const remainingBots = new Set(remaining.map((meta) => meta.bot));
+    if (activeHydrated) remainingBots.delete(targetBot);
+    return {
+      ...(activeDetail ? { activeDetail } : {}),
+      ...(activeJobId !== undefined ? { activeJobId } : {}),
+      remaining,
+      remainingBots,
+    };
+  };
+
+  const hydrateRemainingCacheJobs = async (
+    cache: TurnCachePort,
+    cityDid: string,
+    me: string,
+    revision: number,
+    remaining: readonly CachedJobMeta[],
+  ): Promise<void> => {
+    try {
+      for (let i = 0; i < remaining.length; i += CACHE_HYDRATE_CONCURRENCY_ITEMS) {
+        if (disposed || revision !== revisionId) return;
+        const batch = remaining.slice(i, i + CACHE_HYDRATE_CONCURRENCY_ITEMS);
+        const loaded = (
+          await Promise.all(
+            batch.map(async (meta) => {
+              if (disposed || revision !== revisionId) return undefined;
+              const cur = localState.getSnapshot();
+              if (cur.deletedJobs.has(meta.job)) return undefined;
+              const existing = cur.byJob.get(meta.job);
+              if (existing && !existing.summaryOnly) return undefined;
+              return loadCachedTaskDetail(cache, cityDid, meta, revision);
+            }),
+          )
+        ).filter((item): item is DemosTaskDetail => item !== undefined);
+        if (disposed || revision !== revisionId) return;
+        const stillPendingBots = new Set(remaining.slice(i + CACHE_HYDRATE_CONCURRENCY_ITEMS).map((m) => m.bot));
+        const cur = localState.getSnapshot();
+        const nextMap = new Map(cur.byJob);
+        let inserted = false;
+        for (const item of loaded) {
+          if (cur.deletedJobs.has(item.job)) continue;
+          const prev = nextMap.get(item.job);
+          if (prev && !prev.summaryOnly) continue;
+          nextMap.set(item.job, item);
+          inserted = true;
+        }
+        const preferredBot = cur.activeBotId ?? state.getSnapshot().activeBot.id;
+        const nextActiveJob =
+          inserted && cur.activeJobId === undefined
+            ? [...nextMap.values()]
+                .filter((t) => t.bot === preferredBot && t.owner === me && inChat(t) !== false)
+                .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
+            : undefined;
+        if (inserted || cur.hydratingCacheBots.size !== stillPendingBots.size) {
+          updateLocal({
+            ...(inserted ? { byJob: nextMap } : {}),
+            ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
+            hydratingCacheBots: stillPendingBots,
+          });
+        }
+        for (const item of loaded) {
+          void ensureDeliverablePluginsDescribed(item.deliverables);
+        }
+      }
+    } finally {
+      if (!disposed && revision === revisionId && localState.getSnapshot().hydratingCacheBots.size > 0) {
+        updateLocal({ hydratingCacheBots: new Set() });
+      }
+    }
+  };
 
   const hydrateFromTurnCache = async (cityDid: string, me: string, revision: number): Promise<void> => {
     const cache = turnCache;
     if (!cache || disposed || revision !== revisionId) return;
-    const cachedJobs = await cache.loadJobs(cityDid).catch(() => []);
-    if (disposed || revision !== revisionId || cachedJobs.length === 0) return;
-    const loaded: DemosTaskDetail[] = [];
-    for (const meta of cachedJobs) {
-      if (meta.owner !== me || meta.scope !== "self") continue;
-      if (localState.getSnapshot().deletedJobs.has(meta.job)) continue;
-      const existing = localState.getSnapshot().byJob.get(meta.job);
-      if (existing && !existing.summaryOnly && (existing.entries?.length ?? 0) > 0) continue;
-      const entries = await cache.loadLatestEntries(cityDid, meta.job, meta.conversationId, 50).catch(() => []);
-      if (disposed || revision !== revisionId) return;
-      const { cityDid: _city, ...rest } = meta;
-      const detail: DemosTaskDetail = {
-        ...rest,
-        revision: entries.at(-1)?.entryId ?? 0,
-        entries,
-        events: [],
-      };
-      const syntheticView: RemoteAgentViewPayload = {
-        job: detail.job,
-        ...(detail.conversationId !== undefined ? { conversationId: detail.conversationId } : {}),
-        revision: detail.revision ?? 0,
-        meta: {
-          state: detail.state,
-          owner: detail.owner,
-          role: detail.role,
-          bot: detail.bot,
-          steps: detail.steps,
-          tokens: detail.tokens,
-          createdAt: detail.createdAt,
-          updatedAt: detail.updatedAt,
-          ask: detail.ask,
-          ...(detail.text !== undefined ? { text: detail.text } : {}),
-          ...(detail.stopReason !== undefined ? { stopReason: detail.stopReason } : {}),
-          ...(detail.error !== undefined ? { error: detail.error } : {}),
-          ...(detail.errorKind !== undefined ? { errorKind: detail.errorKind } : {}),
-          ...(detail.unread !== undefined ? { unread: detail.unread } : {}),
-          ...(detail.profile !== undefined ? { profile: detail.profile } : {}),
-          ...(detail.roomId !== undefined ? { roomId: detail.roomId } : {}),
-          ...(detail.replyMode !== undefined ? { replyMode: detail.replyMode } : {}),
-          ...(detail.inChat !== undefined ? { inChat: detail.inChat } : {}),
-          ...(detail.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: detail.hasBackgroundOrigin } : {}),
-          ...(detail.delegatedChildren ? { delegatedChildren: detail.delegatedChildren } : {}),
-        },
-        entries,
-        hasMoreBefore: false,
-        ...(detail.plan.length ? { plan: detail.plan } : {}),
-        ...(detail.checkpoints.length ? { checkpoints: detail.checkpoints } : {}),
-        ...(detail.deliverables.length ? { deliverables: detail.deliverables } : {}),
-        ...(detail.recapProvenance
-          ? { recapProvenance: { ...detail.recapProvenance, verified: Boolean(detail.recapProvenance.verified) } }
-          : {}),
-      };
-      turnStore.applyView({
-        job: detail.job,
-        view: syntheticView,
-        candidate: detail,
-        replaceEntries: true,
-        immediateLive: true,
+    updateLocal({ turnCacheHydrating: true });
+    let clearedHydrating = false;
+    try {
+      const curBefore = localState.getSnapshot();
+      const targetBot = curBefore.activeBotId ?? state.getSnapshot().activeBot.id;
+      const result = await hydrateActiveCacheJob({
+        cache,
+        cityDid,
+        me,
+        revision,
+        targetBot,
+        deletedJobs: curBefore.deletedJobs,
+        existingByJob: curBefore.byJob,
       });
-      loaded.push(detail);
-    }
-    if (loaded.length === 0 || disposed || revision !== revisionId) return;
-    const cur = localState.getSnapshot();
-    const nextMap = new Map(cur.byJob);
-    let inserted = false;
-    for (const item of loaded) {
-      if (cur.deletedJobs.has(item.job)) continue;
-      const prev = nextMap.get(item.job);
-      if (prev && !prev.summaryOnly && (prev.entries?.length ?? 0) > 0) continue;
-      nextMap.set(item.job, item);
-      inserted = true;
-    }
-    if (!inserted) return;
-    const snap = state.getSnapshot();
-    const preferredBot = cur.activeBotId ?? snap.activeBot.id;
-    const nextActiveJob =
-      cur.activeJobId === undefined
-        ? [...nextMap.values()]
-            .filter((t) => t.bot === preferredBot && t.owner === me && inChat(t) !== false)
-            .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
-        : undefined;
-    updateLocal({
-      byJob: nextMap,
-      ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
-    });
-    for (const item of loaded) {
-      void ensureDeliverablePluginsDescribed(item.deliverables);
+      if (!result || disposed || revision !== revisionId) return;
+      const cur = localState.getSnapshot();
+      const nextMap = new Map(cur.byJob);
+      let inserted = false;
+      if (result.activeDetail && !cur.deletedJobs.has(result.activeDetail.job)) {
+        const prev = nextMap.get(result.activeDetail.job);
+        if (!(prev && !prev.summaryOnly)) {
+          nextMap.set(result.activeDetail.job, result.activeDetail);
+          inserted = true;
+        }
+      }
+      const curTargetBot = cur.activeBotId ?? state.getSnapshot().activeBot.id;
+      const nextActiveJob =
+        cur.activeJobId === undefined && curTargetBot === targetBot && result.activeJobId !== undefined ? result.activeJobId : undefined;
+      updateLocal({
+        turnCacheHydrating: false,
+        hydratingCacheBots: result.remainingBots,
+        ...(inserted ? { byJob: nextMap } : {}),
+        ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
+      });
+      clearedHydrating = true;
+      if (result.activeDetail) void ensureDeliverablePluginsDescribed(result.activeDetail.deliverables);
+      if (result.remaining.length > 0) {
+        void hydrateRemainingCacheJobs(cache, cityDid, me, revision, result.remaining);
+      }
+    } finally {
+      if (!clearedHydrating && !disposed && revision === revisionId && localState.getSnapshot().turnCacheHydrating) {
+        updateLocal({ turnCacheHydrating: false });
+      }
     }
   };
 
   const loadLocalState = async (cityDid: string, me: string, revision: number): Promise<void> => {
+    if (turnCache) void startTurnCacheJobsLoad(turnCache, cityDid, revision);
     const [localReceiptRows, connectorRows, deviceBotRows] = await Promise.all([
       ctx.data.read(LOCAL_RECEIPTS_STORE_TYPE).catch(() => []),
       ctx.data.read(CONNECTORS_STORE_TYPE).catch(() => []),
@@ -1072,8 +1415,47 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || revision !== revisionId) return;
     }
 
+    const removedHereLocal = (id: string) => nextDeviceRemovals.size > 0 && nextDeviceRemovals.has(botRemovalKey(cityDid, me, id));
+    const projectedBots = projectPersonalBotRoster([...(nextPersonalBots.get(scopeKey)?.values() ?? [])], removedHereLocal).bots;
+    const defaultMain = resolveDefaultMainBot(projectedBots, loadedMain, loadedPinnedBots, loadedHiddenBots, loadedBotOrder);
+    const normalizedHint = initialBotHint === "pol" ? "demos" : initialBotHint;
+    initialBotHint = undefined;
+    const storedLastBot = readLastActiveBot(cityDid, me);
+    const explicitBotId =
+      cur.activeBotId !== undefined
+        ? undefined
+        : normalizedHint && projectedBots.some((b) => b.id === normalizedHint)
+          ? normalizedHint
+          : storedLastBot && !loadedHiddenBots.includes(storedLastBot) && projectedBots.some((b) => b.id === storedLastBot)
+            ? storedLastBot
+            : undefined;
+    const targetBotId = cur.activeBotId ?? explicitBotId ?? defaultMain?.id ?? FALLBACK_BOT.id;
+
+    let initialActiveJobId: string | undefined;
+    let remainingCacheJobs: readonly CachedJobMeta[] = [];
+    let remainingCacheBots: ReadonlySet<string> = new Set();
+    const activeCache = turnCache;
+    if (activeCache) {
+      const hydrated = await hydrateActiveCacheJob({
+        cache: activeCache,
+        cityDid,
+        me,
+        revision,
+        targetBot: targetBotId,
+        deletedJobs: nextDeleted,
+        existingByJob: nextTasks,
+      });
+      if (!hydrated || disposed || revision !== revisionId) return;
+      if (hydrated.activeDetail) nextTasks.set(hydrated.activeDetail.job, hydrated.activeDetail);
+      initialActiveJobId = hydrated.activeJobId;
+      remainingCacheJobs = hydrated.remaining;
+      remainingCacheBots = hydrated.remainingBots;
+    }
+
     updateLocal({
       hydrated: true,
+      turnCacheHydrating: false,
+      hydratingCacheBots: remainingCacheBots,
       byJob: nextTasks,
       stars,
       reminders,
@@ -1092,11 +1474,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       botOrder: loadedBotOrder,
       approvalGrants: loadedApprovalGrants,
       roster: { main: loadedMain, groups },
+      ...(explicitBotId !== undefined ? { activeBotId: explicitBotId } : {}),
+      ...(cur.activeJobId === undefined && initialActiveJobId !== undefined ? { activeJobId: initialActiveJobId } : {}),
     });
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
     }
-    await hydrateFromTurnCache(cityDid, me, revision);
+    if (activeCache && remainingCacheJobs.length > 0) {
+      void hydrateRemainingCacheJobs(activeCache, cityDid, me, revision, remainingCacheJobs);
+    }
   };
 
   let hydratePromise: Promise<void> | undefined;
@@ -1105,10 +1491,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const next = auth.ok ? personalBotScopeKey(auth.cityDid, auth.me) : undefined;
     const nextMe = auth.ok ? auth.me : undefined;
     if (next !== identity) {
+      const prevIdentity = identity;
       const prevAccountMe = lastAccountMe;
       const accountChanged = prevAccountMe !== undefined && prevAccountMe !== nextMe;
       identity = next;
       lastAccountMe = nextMe;
+      if (prevIdentity !== undefined) initialBotHint = undefined;
       rosterSync.reset();
       revisionId++;
       selectionRevision++;
@@ -1126,6 +1514,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       cardQueue.clear();
       lastCompletedSyncAt = 0;
       pendingWorkFailed = false;
+      pendingTurnCacheJobs = undefined;
+      inFlightRefreshes.clear();
+      loadingBotTokens.clear();
+      loadingJobTokens.clear();
+      clearPrefetchState();
+      if (probedRosterReply && probedRosterReply.scope !== next) probedRosterReply = undefined;
       hydratePromise = undefined;
       const preservedAccess = localState.getSnapshot().personalAccess;
       localState.set({
@@ -1178,17 +1572,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         removedHere,
         local.supportsShortTexts ? local.shortTextBots : undefined,
       );
-      const defaultVisibleBot =
-        bots.length > 0
-          ? projectDockSidebarBots({
-              bots,
-              pinnedBots: local.pinnedBots,
-              hiddenBots: local.hiddenBots,
-              botOrder: local.botOrder,
-              activeBotId: "",
-            }).visible[0]
-          : undefined;
-      const main = bots.find((bot) => bot.id === local.roster.main) ?? defaultVisibleBot ?? bots[0];
+      const main = resolveDefaultMainBot(bots, local.roster.main, local.pinnedBots, local.hiddenBots, local.botOrder);
       const activeBot = bots.find((bot) => bot.id === local.activeBotId) ?? main ?? FALLBACK_BOT;
 
       const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
@@ -1292,6 +1676,38 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
 
       const activeViewTask = active && !editorialEvent(active) ? active : undefined;
+      const hasVisibleActiveChat = Boolean(
+        activeViewTask &&
+          activeViewTask.bot === activeBot.id &&
+          !activeViewTask.summaryOnly &&
+          ((activeViewTask.entries?.length ?? 0) > 0 ||
+            activeViewTask.deliverables.length > 0 ||
+            Boolean(activeViewTask.text) ||
+            Boolean(activeViewTask.ask) ||
+            hasOpenTask(activeViewTask.state)),
+      );
+      const activeSummaryJob = visibleDetails.find((task) => task.bot === activeBot.id && task.summaryOnly)?.job;
+      const activeStatusJob = statusRecord[activeBot.id]?.job;
+      const activeSelectedTask = local.activeJobId !== undefined ? local.byJob.get(local.activeJobId) : undefined;
+      const knownUnhydratedActiveJob =
+        (local.activeJobId !== undefined &&
+        (!activeSelectedTask || activeSelectedTask.bot === activeBot.id) &&
+        !isTaskHydrated(activeSelectedTask)
+          ? local.activeJobId
+          : undefined) ??
+        activeSummaryJob ??
+        (activeStatusJob && !isTaskHydrated(local.byJob.get(activeStatusJob)) ? activeStatusJob : undefined);
+      const activeChatLoading =
+        !hasVisibleActiveChat &&
+        (local.turnCacheHydrating ||
+          local.hydratingCacheBots.has(activeBot.id) ||
+          (Boolean(ctx["svc.agent"]) &&
+            (connection === "checking" ||
+              (connection === "offline" && local.stateCheckInFlight) ||
+              (connection === "ready" &&
+                ((!local.initialHistorySettled && (local.syncingHistory || local.stateCheckInFlight)) ||
+                  local.loadingBots.has(activeBot.id) ||
+                  Boolean(knownUnhydratedActiveJob && (local.loadingJobs.has(knownUnhydratedActiveJob) || local.syncingHistory)))))));
       const activeBotScope = cityDid !== "" ? formatOutboxScope(cityDid, me, `bot:${activeBot.id}`) : "";
       const legacyPolBotScope = cityDid !== "" && activeBot.id === "demos" ? formatOutboxScope(cityDid, me, "bot:pol") : "";
       const activeJobScope = cityDid !== "" && activeViewTask ? formatOutboxScope(cityDid, me, `job:${activeViewTask.job}`) : "";
@@ -1361,6 +1777,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return {
         ready: true,
         syncingHistory: local.syncingHistory,
+        ...(activeChatLoading ? { activeChatLoading: true } : {}),
         mode: connection === "ready" ? "agent" : "none",
         connection,
         readiness,
@@ -1550,6 +1967,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ...(task.delegatedChildren ? { delegatedChildren: task.delegatedChildren } : {}),
     ...(task.inChat !== undefined ? { inChat: task.inChat } : {}),
     ...(task.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: task.hasBackgroundOrigin } : {}),
+    ...(task.hasMoreBefore ? { hasMoreBefore: true } : {}),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   });
@@ -1651,12 +2069,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
 
     const beforeEntryId = committed?.beforeEntryId;
+    const { hasMoreBefore: _candMore, beforeEntryId: _candBefore, ...candidateBase } = candidate;
     const withEntries: DemosTaskDetail = committed
       ? {
-          ...candidate,
+          ...candidateBase,
           entries: committed.entries,
           ...(committed.hasMoreBefore ? { hasMoreBefore: true } : {}),
-          ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
+          ...(committed.hasMoreBefore && beforeEntryId !== undefined ? { beforeEntryId } : {}),
         }
       : candidate;
 
@@ -1712,6 +2131,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   let syncBotsStatusRef: () => Promise<void> = async () => {};
+  let syncBotHomeRef: (botId: string, markRead?: boolean, current?: () => boolean) => Promise<string | undefined> = async () => undefined;
+  let syncBotExtrasRef: (botId: string, current?: () => boolean) => Promise<void> = async () => {};
   let syncBotBrainRef: (botId: string, markRead?: boolean) => Promise<string | undefined> = async () => undefined;
   let syncImChannelsRef: () => Promise<void> = async () => {};
 
@@ -1722,73 +2143,86 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   ): Promise<void> => {
     if (disposed || !requireMember().ok || localState.getSnapshot().deletedJobs.has(jobId)) return;
     if (subscriptions.has(jobId) && (!parent || needsWatch(parent))) return subscriptions.wakeJob(jobId, queued);
+    const existingForWatch = localState.getSnapshot().byJob.get(jobId);
+    const releaseFollow = !isTaskHydrated(existingForWatch) ? beginLoadingJob(jobId) : undefined;
     try {
       await subscriptions.follow(
         jobId,
         () => entryCursor(localState.getSnapshot().byJob.get(jobId)),
         async (snap, after, replaceEntries) => {
-          const cached = localState.getSnapshot().byJob.get(jobId);
-          const meta = snap.meta;
-          if (
-            parent &&
-            (!cached || cached.bot !== parent.bot || meta.bot !== parent.bot || meta.holder !== undefined || meta.cap !== undefined)
-          )
-            throw new Error("This conversation is unavailable.");
-          if (
-            cached?.state === "stopped" &&
-            cached.stopReason === "stopped by user" &&
-            isRunning(meta) &&
-            !snap.entries.some((entry) => Number(entry.entryId) > after)
-          )
-            return;
-          if (
-            cached &&
-            after > 0 &&
-            !replaceEntries &&
-            !isRunning(cached) &&
-            meta.state === cached.state &&
-            !snap.entries.some((entry) => Number(entry.entryId) > after)
-          )
-            return;
-          const detail = await applyRemoteView(jobId, snap, replaceEntries);
-          if (disposed || localState.getSnapshot().byJob.get(jobId) !== detail) return;
-          if (!isRunning(detail)) {
-            void syncBotsStatusRef();
-            void syncBotBrainRef(detail.bot, false);
-          } else if (
-            snap.entries.some((entry) => {
-              if (entry.entryId <= after || entry.kind !== "tool_result") return false;
-              const parsed = entry.data ? parseEventJson(entry.data) : undefined;
-              const tool = entry.tool;
-              return (
-                parsed?.memorySynced === true ||
-                tool === "personal_memory" ||
-                tool === "pol_personal_memory" ||
-                tool === "memory_save" ||
-                tool === "memory_remove" ||
-                tool === "skill_save" ||
-                tool === "pol_skill_save"
-              );
-            })
-          ) {
-            void syncMemories(detail.bot);
-            void syncMemories(SHARED_MEMORY_BOT);
+          try {
+            const cached = localState.getSnapshot().byJob.get(jobId);
+            const meta = snap.meta;
+            if (
+              parent &&
+              (!cached || cached.bot !== parent.bot || meta.bot !== parent.bot || meta.holder !== undefined || meta.cap !== undefined)
+            )
+              throw new Error("This conversation is unavailable.");
+            if (
+              cached?.state === "stopped" &&
+              cached.stopReason === "stopped by user" &&
+              isRunning(meta) &&
+              !snap.entries.some((entry) => Number(entry.entryId) > after)
+            )
+              return;
+            if (
+              cached &&
+              after > 0 &&
+              !replaceEntries &&
+              !isRunning(cached) &&
+              meta.state === cached.state &&
+              !snap.entries.some((entry) => Number(entry.entryId) > after)
+            )
+              return;
+            const detail = await applyRemoteView(jobId, snap, replaceEntries);
+            if (disposed || localState.getSnapshot().byJob.get(jobId) !== detail) return;
+            if (!isRunning(detail)) {
+              void syncBotsStatusRef();
+              void syncBotBrainRef(detail.bot, false);
+            } else if (
+              snap.entries.some((entry) => {
+                if (entry.entryId <= after || entry.kind !== "tool_result") return false;
+                const parsed = entry.data ? parseEventJson(entry.data) : undefined;
+                const tool = entry.tool;
+                return (
+                  parsed?.memorySynced === true ||
+                  tool === "personal_memory" ||
+                  tool === "pol_personal_memory" ||
+                  tool === "memory_save" ||
+                  tool === "memory_remove" ||
+                  tool === "skill_save" ||
+                  tool === "pol_skill_save"
+                );
+              })
+            ) {
+              void syncMemories(detail.bot);
+              void syncMemories(SHARED_MEMORY_BOT);
+            }
+          } finally {
+            releaseFollow?.();
           }
         },
       );
     } catch (error) {
       const cached = localState.getSnapshot().byJob.get(jobId);
       if (!disposed && cached && isRunning(cached)) updateLocal({ error: errorMessage(error) });
+    } finally {
+      releaseFollow?.();
     }
   };
 
   const refreshTask = async (
     agent: NonNullable<DemosCtx["svc.agent"]>,
     job: string,
-    current: () => boolean,
+    current: () => boolean = () => true,
   ): Promise<DemosTaskDetail | undefined> => {
     const revision = revisionId;
     const check = agentCheck;
+    const existingFlight = inFlightRefreshes.get(job);
+    if (existingFlight && existingFlight.revision === revision && existingFlight.check === check) {
+      existingFlight.callers.add(current);
+      return existingFlight.promise;
+    }
     const cached = localState.getSnapshot().byJob.get(job);
     const live = Boolean(agent.watch && subscriptions.has(job) && cached);
     const hasRoutine =
@@ -1796,39 +2230,93 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       (cached?.entries?.some((e) => e.kind === "routine") ?? false) ||
       (cached?.events.some((e) => e.kind === "routine") ?? false);
     const cachedCursor = cached ? entryCursor(cached) : 0;
-    const fromEntryId = live && cachedCursor > 0 && !hasRoutine ? cachedCursor : 0;
-    let remoteFailed = false;
-    const fetched = await callAgentView(agent, {
-      job,
-      ...(fromEntryId > 0 ? { fromEntryId } : {}),
-      limit: 50,
-    }).catch(() => {
-      remoteFailed = true;
-      return undefined;
-    });
-    if (remoteFailed) pendingWorkFailed = true;
-    const local = localState.getSnapshot();
-    if (disposed || revision !== revisionId || check !== agentCheck || local.deletedJobs.has(job)) return;
-    const latest = local.byJob.get(job);
-    const remote = fetched?.view;
-    if (!current() || !remote || remote.job !== job || remote.meta.owner !== ctx.city.source.getSnapshot().me) return latest;
-    if (fetched?.gapped && agent.watch && subscriptions.has(job)) return latest;
+    const warmIncremental = Boolean(
+      cached &&
+        !cached.summaryOnly &&
+        cached.conversationId !== undefined &&
+        cachedCursor > 0 &&
+        !hasRoutine &&
+        turnStore.getCommitted(job),
+    );
+    const fromEntryId = (live || warmIncremental) && cachedCursor > 0 && !hasRoutine ? cachedCursor : 0;
+    const token = Symbol();
+    const callers = new Set<() => boolean>([current]);
+    const run = (async (): Promise<DemosTaskDetail | undefined> => {
+      const releaseJob = beginLoadingJob(job);
+      try {
+        let remoteFailed = false;
+        let fetched = await callAgentView(agent, {
+          job,
+          ...(fromEntryId > 0 ? { fromEntryId } : {}),
+          limit: 50,
+        }).catch(() => {
+          remoteFailed = true;
+          return undefined;
+        });
+        if (remoteFailed) pendingWorkFailed = true;
+        const preLocal = localState.getSnapshot();
+        if (disposed || revision !== revisionId || check !== agentCheck || preLocal.deletedJobs.has(job)) return;
+        const preLatest = preLocal.byJob.get(job);
+        let remote = fetched?.view;
+        let usedFullTailFetch = fromEntryId === 0;
+        const preConvChanged =
+          remote !== undefined &&
+          remote.conversationId !== undefined &&
+          preLatest?.conversationId !== undefined &&
+          remote.conversationId !== preLatest.conversationId;
+        const firstRemoteId = remote && remote.entries.length > 0 ? Number(remote.entries[0]?.entryId ?? 0) : 0;
+        const deltaGapped =
+          fromEntryId > 0 &&
+          !live &&
+          !preConvChanged &&
+          remote !== undefined &&
+          firstRemoteId > fromEntryId + 1 &&
+          remote.hasMoreBefore === true;
+        if (fromEntryId > 0 && remote && (preConvChanged || deltaGapped)) {
+          const fullFetched = await callAgentView(agent, { job, limit: 50 }).catch(() => {
+            remoteFailed = true;
+            return undefined;
+          });
+          if (remoteFailed) pendingWorkFailed = true;
+          if (!fullFetched?.view || (preConvChanged && fullFetched.view.entries.length === 0 && (preLatest?.entries?.length ?? 0) > 0)) {
+            return localState.getSnapshot().byJob.get(job);
+          }
+          fetched = fullFetched;
+          remote = fullFetched.view;
+          usedFullTailFetch = true;
+        }
+        const local = localState.getSnapshot();
+        if (disposed || revision !== revisionId || check !== agentCheck || local.deletedJobs.has(job)) return;
+        const latest = local.byJob.get(job);
+        if (![...callers].some((fn) => fn()) || !remote || remote.job !== job || remote.meta.owner !== ctx.city.source.getSnapshot().me)
+          return latest;
+        if (fetched?.gapped && agent.watch && subscriptions.has(job)) return latest;
 
-    const maxRemoteId = remote.entries.at(-1)?.entryId ?? 0;
-    const acceptedId = latest ? entryCursor(latest) : 0;
-    const convChanged =
-      remote.conversationId !== undefined && latest?.conversationId !== undefined && remote.conversationId !== latest.conversationId;
-    if (!convChanged && fromEntryId > 0 && remote.entries.length > 0 && maxRemoteId < acceptedId) return latest;
-    if (!convChanged && (latest !== cached || (agent.watch && subscriptions.has(job)))) {
-      if (!latest || !needsWatch(latest)) return latest;
-      if (acceptedId < fromEntryId || maxRemoteId < acceptedId || (maxRemoteId === acceptedId && needsWatch(remote.meta))) return latest;
-    }
-    if (!needsWatch(remote.meta)) subscriptions.cancel(job);
-    const detail = await applyRemoteView(job, remote, fromEntryId === 0 || convChanged);
-    if (disposed || revision !== revisionId || check !== agentCheck) return;
-    if (localState.getSnapshot().byJob.get(job) !== detail) return localState.getSnapshot().byJob.get(job);
-    if (needsWatch(detail) && !subscriptions.has(job)) void followJob(job);
-    return detail;
+        const maxRemoteId = remote.entries.at(-1)?.entryId ?? 0;
+        const acceptedId = latest ? entryCursor(latest) : 0;
+        const convChanged =
+          remote.conversationId !== undefined && latest?.conversationId !== undefined && remote.conversationId !== latest.conversationId;
+        if (!convChanged && fromEntryId > 0 && !usedFullTailFetch && remote.entries.length > 0 && maxRemoteId < acceptedId) return latest;
+        if (!convChanged && !usedFullTailFetch && (latest !== cached || (agent.watch && subscriptions.has(job)))) {
+          if (!latest?.summaryOnly) {
+            if (!latest || !needsWatch(latest)) return latest;
+            if (acceptedId < fromEntryId || maxRemoteId < acceptedId || (maxRemoteId === acceptedId && needsWatch(remote.meta)))
+              return latest;
+          }
+        }
+        if (!needsWatch(remote.meta)) subscriptions.cancel(job);
+        const detail = await applyRemoteView(job, remote, usedFullTailFetch || convChanged);
+        if (disposed || revision !== revisionId || check !== agentCheck) return;
+        if (localState.getSnapshot().byJob.get(job) !== detail) return localState.getSnapshot().byJob.get(job);
+        if (needsWatch(detail) && !subscriptions.has(job)) void followJob(job);
+        return detail;
+      } finally {
+        if (inFlightRefreshes.get(job)?.token === token) inFlightRefreshes.delete(job);
+        releaseJob();
+      }
+    })();
+    inFlightRefreshes.set(job, { revision, check, token, callers, promise: run });
+    return run;
   };
 
   const loadEarlier = async (job: string): Promise<boolean> => {
@@ -1916,7 +2404,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const agent = ctx["svc.agent"];
     const task = known?.deliverables.some((item) => item.id === output)
       ? known
-      : agent && (await refreshTask(agent, jobId, () => true).catch(() => undefined));
+      : agent && (await refreshTask(agent, jobId).catch(() => undefined));
     return task && allowed(task) && task.scope === "self" && inChat(task) !== false ? task : undefined;
   };
 
@@ -1952,7 +2440,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
                 const job = probe.job;
                 const stateName = probe.state ?? "done";
                 if (job && !disposed && check === agentCheck) {
-                  await refreshTask(agent, job, () => !disposed && check === agentCheck).catch(() => undefined);
+                  await refreshTask(agent, job).catch(() => undefined);
                 }
                 const val = {
                   ...(job ? { job } : {}),
@@ -1999,22 +2487,102 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     check: number,
     wake = false,
   ): Promise<void> => {
-    await reconcilePendingOutbox(agent, owner, cityDid, check);
-    if (disposed || check !== agentCheck) return;
-    if (wake) await syncImChannelsRef();
+    const current = () => !disposed && check === agentCheck;
+    if (!current()) return;
+
+    const sideTasks: Promise<unknown>[] = [];
+    const runSide = (work: Promise<unknown>) => {
+      sideTasks.push(work.catch(() => undefined));
+    };
+
+    runSide(reconcilePendingOutbox(agent, owner, cityDid, check));
+    runSide(syncImChannelsRef());
+
+    const curActiveBotId = state.getSnapshot().activeBot.id;
+    let rosterSyncPromise: Promise<unknown> | undefined;
     if (!wake) {
       resumeCachedRunningWatches();
-      await rosterSync.sync({ cityDid, me: owner });
-      if (disposed || check !== agentCheck) return;
-      const curActiveBotId = state.getSnapshot().activeBot.id;
-      await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), syncImChannelsRef()]);
-      if (disposed || check !== agentCheck) return;
+      const scopeKey = personalBotScopeKey(cityDid, owner);
+      const initialRosterReply = probedRosterReply?.scope === scopeKey ? probedRosterReply : undefined;
+      if (initialRosterReply) probedRosterReply = undefined;
+      rosterSyncPromise = rosterSync.sync({ cityDid, me: owner }, initialRosterReply).catch(() => undefined);
+      runSide(rosterSyncPromise);
+      runSide(syncBotExtrasRef(curActiveBotId, current));
     }
 
+    let startedActiveJob: string | undefined;
+    let activeViewPromise: Promise<DemosTaskDetail | undefined> | undefined;
+    let hadActiveFailure = false;
+    const ensureActiveViewStarted = (jobId: string | undefined) => {
+      if (!jobId || !current()) return;
+      if (startedActiveJob === jobId) return;
+      const cur = localState.getSnapshot();
+      if (subscriptions.has(jobId) || cur.deletedJobs.has(jobId)) return;
+      startedActiveJob = jobId;
+      const work = refreshTask(agent, jobId)
+        .then((detail) => {
+          if (!detail) {
+            if (current()) hadActiveFailure = true;
+            return undefined;
+          }
+          if (current()) {
+            const latestLocal = localState.getSnapshot();
+            if (
+              latestLocal.activeJobId === undefined &&
+              detail.bot === state.getSnapshot().activeBot.id &&
+              detail.owner === owner &&
+              inChat(detail) !== false
+            ) {
+              updateLocal({ activeJobId: detail.job });
+            }
+          }
+          return detail;
+        })
+        .catch(() => {
+          if (current()) hadActiveFailure = true;
+          return undefined;
+        });
+      activeViewPromise = work;
+    };
+
+    if (!wake) {
+      const curLocal = localState.getSnapshot();
+      const warmActiveJob = curLocal.activeJobId ?? findKnownBotJob(owner, curActiveBotId);
+      const warmTask = warmActiveJob ? curLocal.byJob.get(warmActiveJob) : undefined;
+      if (warmActiveJob && warmTask && !warmTask.summaryOnly && warmTask.bot === curActiveBotId) {
+        ensureActiveViewStarted(warmActiveJob);
+      }
+    }
+
+    const botsStatusPromise = syncBotsStatusRef()
+      .then(() => {
+        if (wake || !current()) return;
+        const activeBotNow = state.getSnapshot().activeBot.id;
+        const cur = localState.getSnapshot();
+        if (cur.activeJobId !== undefined && cur.byJob.get(cur.activeJobId)?.bot === activeBotNow) return;
+        const statusJob = cur.botStatuses.get(memoryScope(owner, activeBotNow))?.job;
+        if (statusJob && !cur.deletedJobs.has(statusJob)) ensureActiveViewStarted(statusJob);
+      })
+      .catch(() => undefined);
+
+    const botHomePromise = !wake
+      ? syncBotHomeRef(curActiveBotId, false, current)
+          .then((homeJob) => {
+            if (!current() || !homeJob) return homeJob;
+            if (state.getSnapshot().activeBot.id === curActiveBotId && !localState.getSnapshot().deletedJobs.has(homeJob)) {
+              ensureActiveViewStarted(homeJob);
+            }
+            return homeJob;
+          })
+          .catch(() => undefined)
+      : Promise.resolve(undefined);
+
+    const before = localState.getSnapshot().byJob;
+    const listPromise = agent.call("list", { owner, limit: MAX_CACHED_TASKS_ITEMS });
+
     try {
-      const before = localState.getSnapshot().byJob;
-      const [res] = await Promise.all([agent.call("list", { owner, limit: MAX_CACHED_TASKS_ITEMS }), wake && syncBotsStatusRef()]);
-      if (disposed || check !== agentCheck) return;
+      const res = await listPromise;
+      if (!current()) return;
       const curSnap = localState.getSnapshot();
       const curMap = new Map(curSnap.byJob);
       let changedCount = 0;
@@ -2026,6 +2594,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           continue;
         const existing = curMap.get(j.job);
         if (before.get(j.job) !== existing || subscriptions.has(j.job)) continue;
+        if (existing && !existing.summaryOnly && inFlightRefreshes.has(j.job)) continue;
         const currentDetail = existing && !existing.summaryOnly && existing.state === j.state;
         const advanced =
           currentDetail &&
@@ -2069,15 +2638,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         });
       }
 
-      const snapNow = state.getSnapshot();
       const activeId = curSnap.activeJobId ?? nextActiveJob;
-      const preloadQueue: string[] = [];
-      const pushPreload = (jobId: string | undefined) => {
-        if (!jobId || preloadQueue.length >= PRELOADED_CHATS_ITEMS || preloadQueue.includes(jobId) || urgentHydrate.includes(jobId)) return;
-        if (subscriptions.has(jobId) || curSnap.deletedJobs.has(jobId)) return;
-        preloadQueue.push(jobId);
-      };
-
       if (activeId && !subscriptions.has(activeId) && !curSnap.deletedJobs.has(activeId)) {
         const cached = curMap.get(activeId);
         if (
@@ -2087,9 +2648,40 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             !res.jobs.some((j) => j.job === activeId) &&
             (cached.summaryOnly || cached.state === "waiting_approval" || needsRemoteHydration(cached)))
         ) {
-          pushPreload(activeId);
+          ensureActiveViewStarted(activeId);
         }
       }
+
+      await Promise.all([botsStatusPromise, botHomePromise]);
+      if (!current()) return;
+      if (!wake && !startedActiveJob) {
+        const latestActiveBot = state.getSnapshot().activeBot.id;
+        const discovered = findKnownBotJob(owner, latestActiveBot);
+        if (discovered) ensureActiveViewStarted(discovered);
+      }
+      if (activeViewPromise) {
+        await activeViewPromise;
+        if (!current()) return;
+      }
+
+      updateLocal({ initialHistorySettled: true });
+
+      const snapNow = state.getSnapshot();
+      const latestMap = localState.getSnapshot().byJob;
+      const preloadBudget = Math.max(0, PRELOADED_CHATS_ITEMS - (startedActiveJob ? 1 : 0));
+      const preloadQueue: string[] = [];
+      const pushPreload = (jobId: string | undefined) => {
+        if (
+          !jobId ||
+          jobId === startedActiveJob ||
+          preloadQueue.length >= preloadBudget ||
+          preloadQueue.includes(jobId) ||
+          urgentHydrate.includes(jobId)
+        )
+          return;
+        if (subscriptions.has(jobId) || curSnap.deletedJobs.has(jobId)) return;
+        preloadQueue.push(jobId);
+      };
 
       if (!wake) {
         const hiddenSet = new Set(curSnap.hiddenBots);
@@ -2104,7 +2696,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ];
 
         const latestCandidatesByBot = new Map<string, DemosTaskDetail[]>();
-        for (const task of [...curMap.values()].sort(
+        for (const task of [...latestMap.values()].sort(
           (a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.job.localeCompare(b.job),
         )) {
           if (
@@ -2120,26 +2712,25 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
 
         for (const botId of priorityBots) {
-          if (preloadQueue.length >= PRELOADED_CHATS_ITEMS) break;
+          if (preloadQueue.length >= preloadBudget) break;
           const head = latestCandidatesByBot.get(botId)?.[0];
           if (head) pushPreload(head.job);
         }
 
-        if (preloadQueue.length < PRELOADED_CHATS_ITEMS) {
+        if (preloadQueue.length < preloadBudget) {
           for (const botId of priorityBots) {
-            if (preloadQueue.length >= PRELOADED_CHATS_ITEMS) break;
+            if (preloadQueue.length >= preloadBudget) break;
             for (const item of latestCandidatesByBot.get(botId) ?? []) {
-              if (preloadQueue.length >= PRELOADED_CHATS_ITEMS) break;
+              if (preloadQueue.length >= preloadBudget) break;
               pushPreload(item.job);
             }
           }
         }
       }
 
-      const toHydrate = [...new Set([...urgentHydrate, ...preloadQueue])];
+      const toHydrate = [...new Set([...urgentHydrate.filter((id) => id !== startedActiveJob), ...preloadQueue])];
       const pending = toHydrate.values();
-      let hadFailure = false;
-      const current = () => !disposed && check === agentCheck;
+      let hadFailure = hadActiveFailure;
       const hydrate = async () => {
         for (const id of pending) {
           if (!current()) return;
@@ -2151,18 +2742,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             subscriptions.has(id)
           )
             continue;
-          const refreshed = await refreshTask(agent, id, current).catch(() => undefined);
+          const refreshed = await refreshTask(agent, id).catch(() => undefined);
           if (!refreshed && current()) hadFailure = true;
         }
       };
       await Promise.all(Array.from({ length: Math.min(toHydrate.length, PRELOAD_CONCURRENCY_ITEMS) }, hydrate));
+      if (rosterSyncPromise) await rosterSyncPromise;
+      if (current()) updateLocal({ syncingHistory: false });
+      await Promise.allSettled(sideTasks);
       if (current() && !hadFailure) {
         pendingWorkFailed = false;
         lastCompletedSyncAt = ctx.clock.now();
       }
     } catch (err) {
       pendingWorkFailed = true;
-      if (!wake && !disposed && check === agentCheck) updateLocal({ error: errorMessage(err) });
+      await Promise.allSettled([botsStatusPromise, botHomePromise, ...sideTasks]);
+      if (!wake && current()) updateLocal({ error: errorMessage(err), initialHistorySettled: true, syncingHistory: false });
     }
   };
 
@@ -2175,19 +2770,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const agent = ctx["svc.agent"];
     const status = agentClient.status();
     if (!agent || status.readiness === "not_found" || status.readiness === "auth_expired" || status.readiness === "forbidden") {
-      updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false });
+      updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false, stateCheckInFlight: false });
       return;
     }
     if (status.readiness === "offline" || status.readiness === "unavailable") {
       updateLocal({
         ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "offline" } : {}),
         syncingHistory: false,
+        stateCheckInFlight: false,
       });
       return;
     }
     const prevKeyState = localState.getSnapshot().agentKeyState;
-    if (prevKeyState !== "ready") updateLocal({ agentKeyState: "checking", syncingHistory: true });
-    else updateLocal({ syncingHistory: true });
+    if (prevKeyState !== "ready") updateLocal({ agentKeyState: "checking", syncingHistory: true, stateCheckInFlight: true });
+    else updateLocal({ syncingHistory: true, stateCheckInFlight: true });
     const pending = agent.call("state", {}).then(
       (reply) => ({
         ok: true as const,
@@ -2219,6 +2815,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         updateLocal({
           ...(keepReady ? {} : { agentKeyState: "offline", supportsShortTexts: false }),
           syncingHistory: false,
+          stateCheckInFlight: false,
         });
         return;
       }
@@ -2229,9 +2826,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ...(outcome.maxAttachmentChunkBytes !== undefined ? { maxAttachmentChunkBytes: outcome.maxAttachmentChunkBytes } : {}),
         maxAttachments: outcome.maxAttachments,
         syncingHistory: true,
+        stateCheckInFlight: false,
       });
       const sync = syncTasks(agent, owner, auth.cityDid, check).finally(() => {
-        if (!disposed && check === agentCheck) updateLocal({ syncingHistory: false });
+        if (!disposed && check === agentCheck) updateLocal({ syncingHistory: false, initialHistorySettled: true });
       });
       historyLoad = sync;
       void sync
@@ -2411,6 +3009,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!removed) {
       updateLocal({ activeBotId: id, clearActiveJob: existing === undefined });
     } else if ((localState.getSnapshot().activeBotId ?? snap.activeBot.id) === id) {
+      writeLastActiveBot(auth.cityDid, auth.me, undefined);
       updateLocal({ clearActiveBot: true, clearActiveJob: true });
     }
     if (!removed && !onlyReplyMode) retryPendingWork();
@@ -3986,6 +4585,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const {
     syncBotsStatus,
+    syncBotHome,
+    syncBotExtras,
     syncBotBrain,
     syncMemories,
     saveMemory,
@@ -4014,6 +4615,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     dispatch,
   });
   syncBotsStatusRef = syncBotsStatus;
+  syncBotHomeRef = syncBotHome;
+  syncBotExtrasRef = syncBotExtras;
   syncBotBrainRef = syncBotBrain;
   syncImChannelsRef = () => syncImChannels({ scope: "self" });
 
@@ -4390,7 +4993,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       if (!shouldClearActive) {
         const latestForBot = snap.tasks.find((t) => t.bot === nextBot?.id && t.scope === targetScope);
-        if (latestForBot) nextActiveJobId = latestForBot.job;
+        const knownForBot = latestForBot?.job ?? findKnownBotJob(expectedOwner, nextBot.id);
+        if (knownForBot) nextActiveJobId = knownForBot;
         else shouldClearActive = true;
       }
     }
@@ -4503,91 +5107,138 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ? curPrefs.unreadBots.filter((id) => id !== nextBot.id)
           : undefined;
 
-    updateLocal({
-      ...(input.webEnabled !== undefined ? { webEnabled: input.webEnabled } : {}),
-      ...(nextDisabledPlugins !== undefined ? { disabledPlugins: nextDisabledPlugins } : {}),
-      ...(nextPinnedBots !== undefined ? { pinnedBots: nextPinnedBots } : {}),
-      ...(nextHiddenBots !== undefined ? { hiddenBots: nextHiddenBots } : {}),
-      ...(nextUnreadBots !== undefined ? { unreadBots: nextUnreadBots } : {}),
-      ...(nextBotOrder !== undefined ? { botOrder: nextBotOrder } : {}),
-      ...(input.scope !== undefined ? { scope: targetScope } : {}),
-      ...(nextBot ? { activeBotId: nextBot.id, scope: targetScope } : {}),
-      ...(nextActiveJobId !== undefined ? { activeJobId: nextActiveJobId, clearError: true } : {}),
-      ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
-    });
+    const willLoadSelectedBot = Boolean(
+      nextBot &&
+        ctx["svc.agent"] !== undefined &&
+        !input.clearActive &&
+        !(nextActiveJobId !== undefined && isTaskHydrated(curPrefs.byJob.get(nextActiveJobId))),
+    );
+    const botClaim = willLoadSelectedBot && nextBot ? claimLoading(loadingBotTokens, nextBot.id, "loadingBots", false) : undefined;
+    const jobClaim =
+      willLoadSelectedBot && nextActiveJobId !== undefined
+        ? claimLoading(loadingJobTokens, nextActiveJobId, "loadingJobs", false)
+        : undefined;
+    let transferredLoading = false;
+    try {
+      updateLocal({
+        ...(input.webEnabled !== undefined ? { webEnabled: input.webEnabled } : {}),
+        ...(nextDisabledPlugins !== undefined ? { disabledPlugins: nextDisabledPlugins } : {}),
+        ...(nextPinnedBots !== undefined ? { pinnedBots: nextPinnedBots } : {}),
+        ...(nextHiddenBots !== undefined ? { hiddenBots: nextHiddenBots } : {}),
+        ...(nextUnreadBots !== undefined ? { unreadBots: nextUnreadBots } : {}),
+        ...(nextBotOrder !== undefined ? { botOrder: nextBotOrder } : {}),
+        ...(input.scope !== undefined ? { scope: targetScope } : {}),
+        ...(nextBot ? { activeBotId: nextBot.id, scope: targetScope } : {}),
+        ...(nextActiveJobId !== undefined ? { activeJobId: nextActiveJobId, clearError: true } : {}),
+        ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
+        ...(botClaim?.nextSet ? { loadingBots: botClaim.nextSet } : {}),
+        ...(jobClaim?.nextSet ? { loadingJobs: jobClaim.nextSet } : {}),
+      });
 
-    const revision = selectionRevision;
-    if (
-      input.webEnabled !== undefined ||
-      nextDisabledPlugins !== undefined ||
-      nextPinnedBots !== undefined ||
-      nextHiddenBots !== undefined ||
-      nextUnreadBots !== undefined ||
-      nextBotOrder !== undefined
-    ) {
-      const latestPrefs = localState.getSnapshot();
-      await ctx.data
-        .write(CONNECTORS_STORE_TYPE, prefsKey(auth.cityDid, auth.me), {
-          webEnabled: latestPrefs.webEnabled,
-          disabledPlugins: [...latestPrefs.disabledPlugins],
-          pinnedBots: [...latestPrefs.pinnedBots],
-          hiddenBots: [...latestPrefs.hiddenBots],
-          unreadBots: [...latestPrefs.unreadBots],
-          botOrder: [...latestPrefs.botOrder],
-        })
-        .catch(() => {});
-    }
-
-    if (nextBot && ctx["svc.agent"] !== undefined && selectionRevision === revision) {
-      const botId = nextBot.id;
-      const current = (): boolean => {
-        if (disposed || revision !== selectionRevision) return false;
-        const latest = state.getSnapshot();
-        return latest.me === auth.me && latest.city === auth.cityDid && latest.scope === targetScope && latest.activeBot.id === botId;
-      };
-      const cur = localState.getSnapshot();
-      const statusKey = memoryScope(expectedOwner, botId);
-      const prevStatus = cur.botStatuses.get(statusKey);
-      if (prevStatus && prevStatus.unread > 0) {
-        const nextStatuses = new Map(cur.botStatuses);
-        nextStatuses.set(statusKey, { ...prevStatus, unread: 0 });
-        updateLocal({ botStatuses: nextStatuses });
+      if (nextBot) writeLastActiveBot(auth.cityDid, auth.me, nextBot.id);
+      const revision = selectionRevision;
+      if (
+        input.webEnabled !== undefined ||
+        nextDisabledPlugins !== undefined ||
+        nextPinnedBots !== undefined ||
+        nextHiddenBots !== undefined ||
+        nextUnreadBots !== undefined ||
+        nextBotOrder !== undefined
+      ) {
+        const latestPrefs = localState.getSnapshot();
+        await ctx.data
+          .write(CONNECTORS_STORE_TYPE, prefsKey(auth.cityDid, auth.me), {
+            webEnabled: latestPrefs.webEnabled,
+            disabledPlugins: [...latestPrefs.disabledPlugins],
+            pinnedBots: [...latestPrefs.pinnedBots],
+            hiddenBots: [...latestPrefs.hiddenBots],
+            unreadBots: [...latestPrefs.unreadBots],
+            botOrder: [...latestPrefs.botOrder],
+          })
+          .catch(() => {});
       }
-      const syncSelection = async (): Promise<void> => {
-        const remoteHomeJob = await syncBotBrain(botId, true, current);
-        if (!current() || input.clearActive || !remoteHomeJob) return;
-        if (nextActiveJobId === remoteHomeJob) {
-          const local = localState.getSnapshot();
-          const status = local.botStatuses.get(statusKey);
-          const task = local.byJob.get(remoteHomeJob);
-          if (
-            status?.job === remoteHomeJob &&
-            task &&
-            (status.state === "waiting_approval" ||
-              (status.state && status.state !== task.state) ||
-              status.updatedAt > Math.max(task.updatedAt, task.entries?.at(-1)?.at ?? task.events.at(-1)?.at ?? 0))
-          ) {
-            await openTask(remoteHomeJob, false, current);
+
+      const agent = ctx["svc.agent"];
+      if (nextBot && agent !== undefined && selectionRevision === revision) {
+        const botId = nextBot.id;
+        const current = (): boolean => {
+          if (disposed || revision !== selectionRevision) return false;
+          const latest = state.getSnapshot();
+          return latest.me === auth.me && latest.city === auth.cityDid && latest.scope === targetScope && latest.activeBot.id === botId;
+        };
+        const cur = localState.getSnapshot();
+        const statusKey = memoryScope(expectedOwner, botId);
+        const prevStatus = cur.botStatuses.get(statusKey);
+        if (prevStatus && prevStatus.unread > 0) {
+          const nextStatuses = new Map(cur.botStatuses);
+          nextStatuses.set(statusKey, { ...prevStatus, unread: 0 });
+          updateLocal({ botStatuses: nextStatuses });
+        }
+        void syncBotExtras(botId, current);
+        const cached = nextActiveJobId === undefined ? undefined : cur.byJob.get(nextActiveJobId);
+        const alreadyHydrated = isTaskHydrated(cached);
+
+        const loadAndSelectJob = async (jobId: string): Promise<void> => {
+          const opened = await refreshTask(agent, jobId, current);
+          if (current() && opened?.bot === botId && opened.owner === expectedOwner && inChat(opened) !== false) {
+            updateLocal({ activeJobId: opened.job });
           }
-          return;
+        };
+
+        const syncHomeJob = async (): Promise<void> => {
+          const remoteHomeJob = await syncBotHome(botId, true, current);
+          if (!current() || input.clearActive || !remoteHomeJob || localState.getSnapshot().deletedJobs.has(remoteHomeJob)) return;
+          if (nextActiveJobId === remoteHomeJob) {
+            const local = localState.getSnapshot();
+            const status = local.botStatuses.get(statusKey);
+            const task = local.byJob.get(remoteHomeJob);
+            if (
+              !isTaskHydrated(task) ||
+              (status?.job === remoteHomeJob &&
+                task &&
+                (status.state === "waiting_approval" ||
+                  (status.state && status.state !== task.state) ||
+                  status.updatedAt > Math.max(task.updatedAt, task.entries?.at(-1)?.at ?? task.events.at(-1)?.at ?? 0)))
+            ) {
+              await loadAndSelectJob(remoteHomeJob);
+            }
+            return;
+          }
+          if (nextActiveJobId && state.getSnapshot().botStatuses[botId]?.job !== remoteHomeJob) return;
+          await loadAndSelectJob(remoteHomeJob);
+        };
+
+        if (nextActiveJobId !== undefined && !alreadyHydrated && !input.clearActive) {
+          const knownJobId = nextActiveJobId;
+          transferredLoading = true;
+          const knownWork = loadAndSelectJob(knownJobId).finally(() => {
+            jobClaim?.release();
+          });
+          const homeWork = syncHomeJob();
+          void Promise.allSettled([knownWork, homeWork]).finally(() => {
+            botClaim?.release();
+          });
+        } else if (nextActiveJobId !== undefined && alreadyHydrated && cached) {
+          if (needsWatch(cached)) {
+            if (!subscriptions.has(cached.job)) void followJob(cached.job);
+          } else if (needsRemoteHydration(cached)) {
+            void refreshTask(agent, cached.job, current);
+          }
+          void syncHomeJob();
+        } else if (!input.clearActive) {
+          transferredLoading = true;
+          void syncHomeJob().finally(() => {
+            jobClaim?.release();
+            botClaim?.release();
+          });
+        } else {
+          void syncBotHome(botId, true, current);
         }
-        if (nextActiveJobId && state.getSnapshot().botStatuses[botId]?.job !== remoteHomeJob) return;
-        const home = await openTask(remoteHomeJob, false, current);
-        if (current() && home?.bot === botId && home.owner === expectedOwner) {
-          updateLocal({ activeJobId: home.job });
-        }
-      };
-      void syncSelection();
-      const cached = nextActiveJobId === undefined ? undefined : cur.byJob.get(nextActiveJobId);
-      if (cached) {
-        if (needsWatch(cached)) {
-          if (!subscriptions.has(cached.job)) void followJob(cached.job);
-        } else if (
-          needsRemoteHydration(cached) ||
-          (!cached.entries?.length && !cached.events.length && !cached.deliverables.length && !cached.text)
-        ) {
-          void openTask(cached.job, false, current);
-        }
+      }
+    } finally {
+      if (!transferredLoading) {
+        jobClaim?.release();
+        botClaim?.release();
       }
     }
     if (input.bot !== undefined || input.disabledPlugins !== undefined || input.refresh === true) retryPendingWork();
@@ -4629,6 +5280,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const now = ctx.clock.now();
     if (
       state.getSnapshot().connection === "ready" &&
+      localState.getSnapshot().initialHistorySettled &&
       !hasPendingOutbox &&
       !pendingWorkFailed &&
       lastCompletedSyncAt > 0 &&
@@ -4679,20 +5331,26 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       agentCheck += 1;
       if (serviceChanged) subscriptions.wake(true);
       if (!auth.ok || !ctx["svc.agent"]) {
-        updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false });
+        updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false, stateCheckInFlight: false });
         return;
       }
       if (agentClient.status().readiness === "offline") {
         updateLocal({
           ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "offline" } : {}),
           syncingHistory: false,
+          stateCheckInFlight: false,
         });
         return;
       }
+      const curLocal = localState.getSnapshot();
+      const shouldResetSettled =
+        !curLocal.initialHistorySettled || (curLocal.agentKeyState === "unknown" && curLocal.byJob.size === 0 && lastCompletedSyncAt === 0);
       updateLocal({
-        ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "checking" } : {}),
+        ...(curLocal.agentKeyState !== "ready" ? { agentKeyState: "checking" } : {}),
         supportsShortTexts: false,
+        ...(shouldResetSettled ? { initialHistorySettled: false } : {}),
         syncingHistory: true,
+        stateCheckInFlight: true,
       });
       resumeCachedRunningWatches();
       retryPendingWork();
@@ -4719,6 +5377,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         (res) => {
           if (disposed || probedScope !== scope) return;
           const allowed = isPlainRecord(res) && typeof res.revision === "string" && typeof res.state === "string";
+          if (allowed) {
+            probedRosterReply = { scope, revision: res.revision, state: res.state };
+          }
           updateLocal({ personalAccess: { scope, allowed } });
           agentClient.status();
           if (allowed) activate();
@@ -4742,6 +5403,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const stopServices = ctx.on?.("services/changed", (name) => {
       if (name === "agent") {
         probedScope = undefined;
+        probedRosterReply = undefined;
         probePersonalAccess();
         connect(true);
       }
@@ -4774,6 +5436,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       pluginsInFlight = undefined;
       pendingTurns.clear();
       inMemoryWirePayloads.clear();
+      inFlightRefreshes.clear();
+      loadingBotTokens.clear();
+      loadingJobTokens.clear();
+      clearPrefetchState();
+      probedRosterReply = undefined;
       stopAgentClient?.();
       stopServices?.();
       stopCity();
@@ -5160,17 +5827,69 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
+  const prefetchBot = (botId: string): void => {
+    const cleanId = botId.trim();
+    if (!cleanId || disposed) return;
+    const auth = requireMember();
+    const agent = ctx["svc.agent"];
+    if (!auth.ok || !agent) return;
+    const snap = state.getSnapshot();
+    if (snap.connection !== "ready" || snap.activeBot.id === cleanId) return;
+    const knownJob = findKnownBotJob(auth.me, cleanId);
+    if (!knownJob) return;
+    const existing = localState.getSnapshot().byJob.get(knownJob);
+    if (isTaskHydrated(existing) || subscriptions.has(knownJob) || inFlightRefreshes.has(knownJob) || prefetchedJobs.has(knownJob)) return;
+    if (pendingPrefetches.has(cleanId)) return;
+    const revision = revisionId;
+    const check = agentCheck;
+    const generation = prefetchGeneration;
+    pendingPrefetches.add(cleanId);
+    void (async () => {
+      try {
+        if (ctx.clock.pause) await ctx.clock.pause(PREFETCH_DEBOUNCE_MS);
+        else await Promise.resolve();
+      } finally {
+        pendingPrefetches.delete(cleanId);
+      }
+      if (disposed || revision !== revisionId || check !== agentCheck || generation !== prefetchGeneration) return;
+      const curAuth = requireMember();
+      const curAgent = ctx["svc.agent"];
+      if (!curAuth.ok || !curAgent || state.getSnapshot().connection !== "ready") return;
+      const jobToFetch = findKnownBotJob(curAuth.me, cleanId);
+      if (!jobToFetch) return;
+      const curExisting = localState.getSnapshot().byJob.get(jobToFetch);
+      if (
+        isTaskHydrated(curExisting) ||
+        subscriptions.has(jobToFetch) ||
+        inFlightRefreshes.has(jobToFetch) ||
+        prefetchedJobs.has(jobToFetch)
+      )
+        return;
+      prefetchedJobs.add(jobToFetch);
+      void refreshTask(curAgent, jobToFetch);
+    })();
+  };
+
   return {
     sources: { state, live: turnStore.liveSource, searchStatus, calendar },
     cards: cardDevice.cards,
     watchAgent: (job, emit) => watchAgentEvents(state, job, emit, cardDevice.watch, turnStore.liveSource),
     wake,
     loadEarlier,
+    prefetchBot,
+    setInitialBotHint(botId) {
+      const clean = botId?.trim();
+      initialBotHint = clean || undefined;
+    },
     registerTurnCache(cache) {
       turnCache = cache;
       const auth = requireMember();
-      if (!disposed && auth.ok && localState.getSnapshot().hydrated && identity === personalBotScopeKey(auth.cityDid, auth.me)) {
-        void hydrateFromTurnCache(auth.cityDid, auth.me, revisionId);
+      if (!disposed && auth.ok && identity === personalBotScopeKey(auth.cityDid, auth.me)) {
+        if (localState.getSnapshot().hydrated) {
+          void hydrateFromTurnCache(auth.cityDid, auth.me, revisionId);
+        } else {
+          void startTurnCacheJobsLoad(cache, auth.cityDid, revisionId);
+        }
       }
       return () => {
         if (turnCache === cache) turnCache = undefined;

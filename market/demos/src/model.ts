@@ -1732,6 +1732,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly residents?: readonly string[];
   readonly syncingHistory?: boolean;
+  readonly activeChatLoading?: boolean;
   readonly ready: boolean;
   readonly mode: DemosMode;
   readonly readiness?: ServiceReadinessState;
@@ -1795,7 +1796,6 @@ export type CachedJobMeta = Omit<
   | "eventsTruncated"
   | "summaryOnly"
   | "beforeEntryId"
-  | "hasMoreBefore"
   | "revision"
 > & { readonly cityDid: string };
 
@@ -1813,6 +1813,8 @@ export interface DemosModel extends Model {
   readonly watchAgent?: (job: string, emit: (event: import("./agent-events.ts").ClientEvent) => void) => () => void;
   readonly wake: () => void;
   readonly loadEarlier?: (job: string) => Promise<boolean>;
+  readonly prefetchBot?: (botId: string) => void;
+  readonly setInitialBotHint?: (botId: string | undefined) => void;
   readonly registerLocalStore?: (store: DemosLocalStore) => () => void;
   readonly registerTurnCache?: (cache: TurnCachePort) => () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;

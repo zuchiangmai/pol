@@ -965,12 +965,9 @@ function createCommitted(initial: M.DemosTaskDetail) {
       const resChanged =
         metaDiff || dSig(prev.deliverables) !== dSig(context.deliverables) || cSig(prev.checkpoints) !== cSig(context.checkpoints);
       const reset = convChanged || Boolean(replace);
+      const hadEntries = self.entries.length > 0;
       const { added, outOfOrder } = ingest(view.entries, reset);
-      const firstIn = view.entries.length ? Number(view.entries[0]!.entryId) : Number.MAX_SAFE_INTEGER;
-      const syncHead =
-        view.hasMoreBefore !== undefined &&
-        (self.entries.length + added.length === view.entries.length || firstIn <= (self.entries[0]?.entryId ?? Number.MAX_SAFE_INTEGER));
-      if (reset || (view.entries.length && syncHead)) syncCursor(Boolean(view.hasMoreBefore), view.beforeEntryId);
+      if (reset || !hadEntries) syncCursor(Boolean(view.hasMoreBefore), view.beforeEntryId);
       if (resChanged || outOfOrder) {
         self.entries = [...byId.values()].sort((a, b) => a.entryId - b.entryId);
         if (self.hasMoreBefore && self.beforeEntryId === undefined) self.beforeEntryId = self.entries[0]?.entryId;
@@ -1074,7 +1071,11 @@ export function createTurnStore(options?: { readonly pause?: (ms?: number) => Pr
       if (!committedMap.has(p.job)) committedMap.set(p.job, c);
       const { changed: committedChanged, added: addedEntries } = c.applyWindow(p.view, p.candidate, p.replaceEntries);
       const liveChanged = updateLive(p.job, p.view, p.candidate, c, Boolean(p.immediateLive || committedChanged || addedEntries.length));
-      const synced = opt({ ...p.candidate }, { hasMoreBefore: c.hasMoreBefore ? true : undefined, beforeEntryId: c.beforeEntryId });
+      const { hasMoreBefore: _candHasMore, beforeEntryId: _candBefore, ...candidateBase } = p.candidate;
+      const synced: M.DemosTaskDetail = opt(candidateBase, {
+        hasMoreBefore: c.hasMoreBefore ? true : undefined,
+        beforeEntryId: c.hasMoreBefore ? c.beforeEntryId : undefined,
+      });
       const coarseChanged = !p.existing || committedChanged || addedEntries.length > 0 || coarseKey(p.existing) !== coarseKey(synced);
       const [committedTurns, live] = [c.getCommittedTurns(), slots.get(p.job)!.snap];
       return { committedChanged, coarseChanged, liveChanged, addedEntries, committedTurns, live };

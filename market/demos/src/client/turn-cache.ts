@@ -3,6 +3,7 @@ import type { CachedJobMeta, DemosTurnEntry, TurnCachePort } from "../model.ts";
 
 export const MAX_CACHED_JOBS_PER_CITY = 50;
 export const MAX_CACHED_ENTRIES_PER_CITY = 5_000;
+const OPEN_DB_TIMEOUT_MS = 2_000;
 
 type ConvKey = number | string;
 type StoredRow = {
@@ -72,6 +73,7 @@ function sanitizeJobMeta(meta: CachedJobMeta): CachedJobMeta {
     ...(meta.recapProvenance !== undefined ? { recapProvenance: meta.recapProvenance } : {}),
     ...(meta.inChat !== undefined ? { inChat: meta.inChat } : {}),
     ...(meta.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: meta.hasBackgroundOrigin } : {}),
+    ...(meta.hasMoreBefore ? { hasMoreBefore: true } : {}),
     ...(meta.delegatedChildren !== undefined ? { delegatedChildren: [...meta.delegatedChildren] } : {}),
   };
 }
@@ -145,19 +147,48 @@ export function createTurnCache(getAccount: () => string, idbFactory?: IDBFactor
     openedName = name;
     if (!openedDb) {
       openedDb = new Promise<IDBDatabase>((ok, err) => {
-        const req = f.open(name, 1);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains("jobs"))
-            db.createObjectStore("jobs", { keyPath: ["cityDid", "job"] }).createIndex("byCity", "cityDid", { unique: false });
-          if (!db.objectStoreNames.contains("entries")) {
-            const st = db.createObjectStore("entries", { keyPath: ["cityDid", "conversationId", "entryId"] });
-            st.createIndex("byJob", ["cityDid", "job", "entryId"], { unique: false });
-            st.createIndex("byCity", "cityDid", { unique: false });
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          err(new Error("IDB open timed out"));
+        }, OPEN_DB_TIMEOUT_MS);
+        try {
+          const req = f.open(name, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains("jobs"))
+              db.createObjectStore("jobs", { keyPath: ["cityDid", "job"] }).createIndex("byCity", "cityDid", { unique: false });
+            if (!db.objectStoreNames.contains("entries")) {
+              const st = db.createObjectStore("entries", { keyPath: ["cityDid", "conversationId", "entryId"] });
+              st.createIndex("byJob", ["cityDid", "job", "entryId"], { unique: false });
+              st.createIndex("byCity", "cityDid", { unique: false });
+            }
+          };
+          req.onsuccess = () => {
+            clearTimeout(timer);
+            if (settled) {
+              try {
+                req.result.close();
+              } catch {}
+              return;
+            }
+            settled = true;
+            ok(req.result);
+          };
+          req.onerror = () => {
+            clearTimeout(timer);
+            if (settled) return;
+            settled = true;
+            err(req.error ?? new Error("IDB open failed"));
+          };
+        } catch (error) {
+          clearTimeout(timer);
+          if (!settled) {
+            settled = true;
+            err(error);
           }
-        };
-        req.onsuccess = () => ok(req.result);
-        req.onerror = () => err(req.error ?? new Error("IDB open failed"));
+        }
       });
     }
     try {
@@ -192,12 +223,40 @@ export function createTurnCache(getAccount: () => string, idbFactory?: IDBFactor
       const c = cityDid && job && cap ? await connect() : undefined;
       if (!c) return [];
       const cid = convKey(job, conversationId);
-      const all = c.db
-        ? ((await reqP(
-            c.db.transaction("entries", "readonly").objectStore("entries").index("byJob").getAll(jobRange(cityDid, job)),
-          )) as StoredRow[])
-        : [...bucket(c.name).entries.values()];
-      return all
+      if (c.db) {
+        const idx = c.db.transaction("entries", "readonly").objectStore("entries").index("byJob");
+        if (typeof idx.openCursor === "function") {
+          const collected: DemosTurnEntry[] = [];
+          await new Promise<void>((ok, err) => {
+            const req = idx.openCursor(jobRange(cityDid, job), "prev");
+            req.onsuccess = () => {
+              const cursor = req.result;
+              if (!cursor || collected.length >= cap) {
+                ok();
+                return;
+              }
+              const row = cursor.value as StoredRow;
+              if (row.cityDid === cityDid && row.job === job && row.conversationId === cid) {
+                collected.push(row.entry);
+                if (collected.length >= cap) {
+                  ok();
+                  return;
+                }
+              }
+              cursor.continue();
+            };
+            req.onerror = () => err(req.error ?? new Error("IDB error"));
+          });
+          return collected.reverse();
+        }
+        const all = (await reqP(idx.getAll(jobRange(cityDid, job)))) as StoredRow[];
+        return all
+          .filter((r) => r.cityDid === cityDid && r.job === job && r.conversationId === cid)
+          .sort((a, b) => a.entryId - b.entryId)
+          .slice(-cap)
+          .map((r) => r.entry);
+      }
+      return [...bucket(c.name).entries.values()]
         .filter((r) => r.cityDid === cityDid && r.job === job && r.conversationId === cid)
         .sort((a, b) => a.entryId - b.entryId)
         .slice(-cap)
@@ -220,10 +279,14 @@ export function createTurnCache(getAccount: () => string, idbFactory?: IDBFactor
       const tx = c.db.transaction(["entries", "jobs"], "readwrite");
       const st = tx.objectStore("entries");
       for (const entry of clean) st.put({ cityDid, job, conversationId: cid, entryId: entry.entryId, entry } satisfies StoredRow);
-      const rows = (await reqP(st.index("byCity").getAll(cityDid))) as StoredRow[];
-      if (rows.length > MAX_CACHED_ENTRIES_PER_CITY) {
-        const jobs = (await reqP(tx.objectStore("jobs").index("byCity").getAll(cityDid))) as CachedJobMeta[];
-        for (const v of evictEntries(rows, jobs, job)) st.delete([v.cityDid, v.conversationId, v.entryId]);
+      const byCity = st.index("byCity");
+      const needsEviction = typeof byCity.count === "function" ? (await reqP(byCity.count(cityDid))) > MAX_CACHED_ENTRIES_PER_CITY : true;
+      if (needsEviction) {
+        const rows = (await reqP(byCity.getAll(cityDid))) as StoredRow[];
+        if (rows.length > MAX_CACHED_ENTRIES_PER_CITY) {
+          const jobs = (await reqP(tx.objectStore("jobs").index("byCity").getAll(cityDid))) as CachedJobMeta[];
+          for (const v of evictEntries(rows, jobs, job)) st.delete([v.cityDid, v.conversationId, v.entryId]);
+        }
       }
       await txP(tx);
     },
@@ -244,10 +307,15 @@ export function createTurnCache(getAccount: () => string, idbFactory?: IDBFactor
       const jSt = tx.objectStore("jobs");
       const eSt = tx.objectStore("entries");
       jSt.put(clean);
-      const jobs = sortJobsDesc((await reqP(jSt.index("byCity").getAll(clean.cityDid))) as CachedJobMeta[]);
-      for (const ev of jobs.slice(MAX_CACHED_JOBS_PER_CITY)) {
-        jSt.delete([ev.cityDid, ev.job]);
-        await deleteIdbJobEntries(eSt, ev.cityDid, ev.job);
+      const byCity = jSt.index("byCity");
+      const needsEviction =
+        typeof byCity.count === "function" ? (await reqP(byCity.count(clean.cityDid))) > MAX_CACHED_JOBS_PER_CITY : true;
+      if (needsEviction) {
+        const jobs = sortJobsDesc((await reqP(byCity.getAll(clean.cityDid))) as CachedJobMeta[]);
+        for (const ev of jobs.slice(MAX_CACHED_JOBS_PER_CITY)) {
+          jSt.delete([ev.cityDid, ev.job]);
+          await deleteIdbJobEntries(eSt, ev.cityDid, ev.job);
+        }
       }
       await txP(tx);
     },

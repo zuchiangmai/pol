@@ -181,19 +181,16 @@ export function createBrainOperations(deps: {
     }
   };
 
-  const syncBotBrain = async (botId: string, markRead = false, current: () => boolean = () => true): Promise<string | undefined> => {
+  const syncBotHome = async (botId: string, markRead = false, current: () => boolean = () => true): Promise<string | undefined> => {
     const session = deps.session();
     const agent = ctx["svc.agent"];
     if (!agent || isDisposed()) return undefined;
     const resolved = resolveBotAndOwner(botId);
     if (!resolved.ok) return undefined;
     try {
-      const [homeRes, routRes] = await Promise.all([
-        agent.call("bot-home", { bot: botId, owner: resolved.owner, ...(markRead ? { markRead: true } : {}) }).catch(() => undefined),
-        agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
-        syncMemories(botId),
-        syncMemories(SHARED_MEMORY_BOT),
-      ]);
+      const homeRes = await agent
+        .call("bot-home", { bot: botId, owner: resolved.owner, ...(markRead ? { markRead: true } : {}) })
+        .catch(() => undefined);
       if (isDisposed() || session !== deps.session() || !current()) return undefined;
       let homeJobId: string | undefined;
 
@@ -236,7 +233,21 @@ export function createBrainOperations(deps: {
           homeJobId = homeRes.job.trim();
         }
       }
+      return homeJobId;
+    } catch {
+      return undefined;
+    }
+  };
 
+  const syncBotRoutines = async (botId: string, current: () => boolean = () => true): Promise<void> => {
+    const session = deps.session();
+    const agent = ctx["svc.agent"];
+    if (!agent || isDisposed()) return;
+    const resolved = resolveBotAndOwner(botId);
+    if (!resolved.ok) return;
+    try {
+      const routRes = await agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined);
+      if (isDisposed() || session !== deps.session() || !current()) return;
       if (isPlainRecord(routRes) && Array.isArray(routRes.routines)) {
         const nextRoutines = new Map(getLocal().routines);
         for (const [id, r] of nextRoutines) {
@@ -252,11 +263,19 @@ export function createBrainOperations(deps: {
         }
         updateLocal({ routines: nextRoutines });
       }
-
-      return homeJobId;
     } catch {
-      return undefined;
+      return;
     }
+  };
+
+  const syncBotExtras = async (botId: string, current: () => boolean = () => true): Promise<void> => {
+    if (!ctx["svc.agent"] || isDisposed()) return;
+    await Promise.all([syncBotRoutines(botId, current), syncMemories(botId), syncMemories(SHARED_MEMORY_BOT)]);
+  };
+
+  const syncBotBrain = async (botId: string, markRead = false, current: () => boolean = () => true): Promise<string | undefined> => {
+    const [homeJobId] = await Promise.all([syncBotHome(botId, markRead, current), syncBotExtras(botId, current)]);
+    return homeJobId;
   };
 
   const saveMemory = async (input: SaveMemoryInput): Promise<ActionOutcome<{ readonly memory: DemosMemoryItem }>> => {
@@ -864,6 +883,9 @@ export function createBrainOperations(deps: {
 
   return {
     syncBotsStatus,
+    syncBotHome,
+    syncBotRoutines,
+    syncBotExtras,
     syncBotBrain,
     syncMemories,
     saveMemory,
