@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { cell, type ServiceDirectorySnapshot } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
@@ -16,8 +17,10 @@ import * as client from "../src/client/index.ts";
 import { createTurnCache } from "../src/client/turn-cache.ts";
 import * as demosApp from "../src/index.ts";
 import type { CachedJobMeta, DemosModel, DemosTurnEntry } from "../src/model.ts";
-import type { RemoteAgentViewPayload } from "../src/remote.ts";
+import { mergeRemoteViewSnapshot, type RemoteAgentViewPayload } from "../src/remote.ts";
 import { personalBotKey } from "../src/roster-sync.ts";
+import type { DemosCtx } from "../src/studio.ts";
+import { createTurnStore } from "../src/turn-store.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -1327,5 +1330,892 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         offlineDevice.dispose();
       }
     });
+  });
+
+  test("?bot=garden then switching to demos never sticks on spinner, and late rosterSync resolves ?bot=custom without flashing", async () => {
+    const demosEntries = makeEntries(2, "Demos after url");
+    const gardenEntries = makeEntries(2, "Garden url");
+    const customEntries = makeEntries(2, "Late custom");
+
+    const device1 = start(demosApp, {
+      me: ADA,
+      city: CITY,
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: [] };
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "demos",
+                  owner: ADA,
+                  job: "job-demos-url",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 50,
+                },
+                {
+                  bot: "garden",
+                  owner: ADA,
+                  job: "job-garden-url2",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 60,
+                },
+              ],
+            };
+          }
+          if (call === "bot-home") {
+            const bot = String(input.bot);
+            return {
+              bot,
+              owner: ADA,
+              job: bot === "garden" ? "job-garden-url2" : "job-demos-url",
+              state: "done",
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+            };
+          }
+          if (call === "view") {
+            await delay(15);
+            if (input.job === "job-demos-url") return makeViewFrame("job-demos-url", "demos", 71, demosEntries) as unknown as ValueMap;
+            if (input.job === "job-garden-url2")
+              return makeViewFrame("job-garden-url2", "garden", 72, gardenEntries) as unknown as ValueMap;
+          }
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+        },
+      },
+    });
+    seedCoordinator(device1);
+    try {
+      await device1.settle();
+      await seedPersonalBot(device1, "garden", "Garden");
+      const model = device1.model<DemosModel>("demos");
+      const { box, introFlashes, stopObserver } = await mountDemosPage(model, "/demos?bot=garden");
+      await vi.waitFor(() => expect(box.textContent).toContain("Garden url reply #2"), { timeout: 2_000 });
+      expect(introFlashes()).toBe(0);
+
+      const demosTile = box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement;
+      expect(demosTile).not.toBeNull();
+      demosTile.click();
+      await vi.waitFor(() => expect(box.textContent).toContain("Demos after url reply #2"), { timeout: 2_000 });
+      expect(box.querySelector(".dm-stream-loading")).toBeNull();
+      expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
+      stopObserver();
+    } finally {
+      if (activeRoot) {
+        await activeRoot.fiber.dispose();
+        activeRoot = undefined;
+      }
+      document.body.replaceChildren();
+      device1.dispose();
+    }
+
+    const remoteRoster = JSON.stringify({
+      bots: [{ id: "custom", name: "Custom", icon: "olive:forest", prompt: "", removed: false, updatedAt: NOW }],
+      main: "",
+      groups: {},
+    });
+    const device2 = start(demosApp, {
+      me: "",
+      city: CITY,
+      roles: [],
+      now: NOW,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: [] };
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "custom",
+                  owner: ADA,
+                  job: "job-custom-late",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 70,
+                },
+              ],
+            };
+          }
+          if (call === "roster-read") {
+            await delay(70);
+            return { revision: "r2", state: remoteRoster, conflict: false };
+          }
+          if (call === "roster-save") {
+            return { revision: "r3", state: String(input.state), conflict: false };
+          }
+          if (call === "bot-home") {
+            const bot = String(input.bot);
+            return bot === "custom"
+              ? { bot, owner: ADA, job: "job-custom-late", state: "done", unread: 0, memoryCount: 0, routineCount: 0 }
+              : { bot, owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+          }
+          if (call === "view" && input.job === "job-custom-late") {
+            await delay(20);
+            return makeViewFrame("job-custom-late", "custom", 73, customEntries) as unknown as ValueMap;
+          }
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r2", state: remoteRoster, conflict: false };
+        },
+      },
+    });
+    seedCoordinator(device2);
+    try {
+      const model = device2.model<DemosModel>("demos");
+      const { box, introFlashes, stopObserver } = await mountDemosPage(model, "/demos?bot=custom");
+      device2.as(ADA, ["coordinator"]);
+      await vi.waitFor(() => expect(box.textContent).toContain("Late custom reply #2"), { timeout: 2_000 });
+      expect(model.sources.state.getSnapshot().activeBot.id).toBe("custom");
+      expect(introFlashes()).toBe(0);
+      stopObserver();
+    } finally {
+      device2.dispose();
+    }
+  });
+
+  test("rapid Garden -> Demos -> Garden switch reuses deduped view and commits Garden history instead of dropping it", async () => {
+    const gardenEntries = makeEntries(2, "Dedup garden");
+    let gardenViewCalls = 0;
+
+    const device = start(demosApp, {
+      me: ADA,
+      city: CITY,
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: [] };
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "garden",
+                  owner: ADA,
+                  job: "job-garden-dedup",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 100,
+                },
+              ],
+            };
+          }
+          if (call === "bot-home") {
+            const bot = String(input.bot);
+            return bot === "garden"
+              ? {
+                  bot,
+                  owner: ADA,
+                  job: "job-garden-dedup",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 100,
+                }
+              : { bot, owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+          }
+          if (call === "view" && input.job === "job-garden-dedup") {
+            gardenViewCalls += 1;
+            await delay(80);
+            return makeViewFrame("job-garden-dedup", "garden", 81, gardenEntries) as unknown as ValueMap;
+          }
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+        },
+      },
+    });
+    seedCoordinator(device);
+    try {
+      await device.settle();
+      await seedPersonalBot(device, "garden", "Garden");
+      const model = device.model<DemosModel>("demos");
+      await model.commands.configure.run({ refresh: true });
+      const { box, stopObserver } = await mountDemosPage(model);
+
+      await model.commands.configure.run({ bot: "garden" });
+      await delay(15);
+      await model.commands.configure.run({ bot: "demos" });
+      await delay(15);
+      await model.commands.configure.run({ bot: "garden" });
+
+      await vi.waitFor(() => expect(box.textContent).toContain("Dedup garden reply #2"), { timeout: 2_000 });
+      expect(gardenViewCalls).toBe(1);
+      expect(model.sources.state.getSnapshot().active?.job).toBe("job-garden-dedup");
+      expect(box.querySelector(".dm-stream-intro")).toBeNull();
+      stopObserver();
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("slow view RPC (>120ms raceClockPause) on summaryOnly and unknown bot switches causes zero welcome-bubble flash", async () => {
+    const demosEntries = makeEntries(2, "Demos base");
+    const gardenEntries = makeEntries(2, "Slow garden");
+    const researchEntries = makeEntries(2, "Slow research");
+
+    const device = start(demosApp, {
+      me: ADA,
+      city: CITY,
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") {
+            return {
+              jobs: [
+                {
+                  job: "job-demos-base",
+                  bot: "demos",
+                  owner: ADA,
+                  role: "general",
+                  state: "done",
+                  ask: "Demos base prompt #1",
+                  steps: 1,
+                  tokens: 20,
+                  deliverableCount: 0,
+                  checkpointCount: 0,
+                  createdAt: NOW,
+                  updatedAt: NOW + 10,
+                },
+                {
+                  job: "job-garden-slow",
+                  bot: "garden",
+                  owner: ADA,
+                  role: "general",
+                  state: "done",
+                  ask: "Slow garden prompt #1",
+                  steps: 1,
+                  tokens: 20,
+                  deliverableCount: 0,
+                  checkpointCount: 0,
+                  createdAt: NOW,
+                  updatedAt: NOW + 20,
+                },
+              ],
+            };
+          }
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "demos",
+                  owner: ADA,
+                  job: "job-demos-base",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 10,
+                },
+                {
+                  bot: "garden",
+                  owner: ADA,
+                  job: "job-garden-slow",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 20,
+                },
+              ],
+            };
+          }
+          if (call === "bot-home") {
+            const bot = String(input.bot);
+            if (bot === "research") {
+              await delay(40);
+              return {
+                bot,
+                owner: ADA,
+                job: "job-research-slow",
+                state: "done",
+                unread: 0,
+                memoryCount: 0,
+                routineCount: 0,
+                updatedAt: NOW + 30,
+              };
+            }
+            if (bot === "garden") {
+              return {
+                bot,
+                owner: ADA,
+                job: "job-garden-slow",
+                state: "done",
+                unread: 0,
+                memoryCount: 0,
+                routineCount: 0,
+                updatedAt: NOW + 20,
+              };
+            }
+            return {
+              bot,
+              owner: ADA,
+              job: "job-demos-base",
+              state: "done",
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+              updatedAt: NOW + 10,
+            };
+          }
+          if (call === "view") {
+            if (input.job === "job-demos-base") return makeViewFrame("job-demos-base", "demos", 91, demosEntries) as unknown as ValueMap;
+            if (input.job === "job-garden-slow") {
+              await delay(200);
+              return makeViewFrame("job-garden-slow", "garden", 92, gardenEntries) as unknown as ValueMap;
+            }
+            if (input.job === "job-research-slow") {
+              await delay(200);
+              return makeViewFrame("job-research-slow", "research", 93, researchEntries) as unknown as ValueMap;
+            }
+          }
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+        },
+      },
+    });
+    seedCoordinator(device);
+    try {
+      await device.settle();
+      await seedPersonalBot(device, "garden", "Garden");
+      await seedPersonalBot(device, "research", "Research");
+      const model = device.model<DemosModel>("demos");
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job-demos-base"));
+      const { box, introFlashes, stopObserver } = await mountDemosPage(model);
+      await vi.waitFor(() => expect(box.textContent).toContain("Demos base reply #2"));
+      expect(introFlashes()).toBe(0);
+
+      (box.querySelector('[data-bot-id="garden"]') as HTMLButtonElement).click();
+      await delay(150);
+      expect(model.sources.state.getSnapshot().activeChatLoading).toBe(true);
+      expect(introFlashes()).toBe(0);
+      await vi.waitFor(() => expect(box.textContent).toContain("Slow garden reply #2"), { timeout: 2_000 });
+      expect(introFlashes()).toBe(0);
+
+      (box.querySelector('[data-bot-id="research"]') as HTMLButtonElement).click();
+      await delay(160);
+      expect(model.sources.state.getSnapshot().activeChatLoading).toBe(true);
+      expect(introFlashes()).toBe(0);
+      await vi.waitFor(() => expect(box.textContent).toContain("Slow research reply #2"), { timeout: 2_000 });
+      expect(introFlashes()).toBe(0);
+      stopObserver();
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("open running and waiting_approval summaryOnly jobs via list+watch never flash welcome bubble before first stream frame", async () => {
+    for (const openState of ["running", "waiting_approval"] as const) {
+      let pushFrame: ((view: RemoteAgentViewPayload) => void) | undefined;
+      const openJob = `job-open-${openState}`;
+      const openEntries = makeEntries(1, `Open ${openState}`);
+
+      const watchApp = {
+        ...demosApp,
+        apply(ctx: DemosCtx) {
+          const agent = ctx["svc.agent"];
+          if (!agent) throw new Error("Missing agent service");
+          demosApp.apply({
+            ...ctx,
+            "svc.agent": {
+              ...agent,
+              watch(_call, _input, next) {
+                pushFrame = (view) => void (next as (v: RemoteAgentViewPayload) => void | Promise<void>)(view);
+                return () => {};
+              },
+            },
+          });
+        },
+      };
+
+      const device = start(watchApp, {
+        me: "",
+        city: CITY,
+        roles: [],
+        now: NOW,
+        services: {
+          agent: async (call): Promise<ValueMap> => {
+            if (call === "state") return { key: "ok" };
+            if (call === "list") {
+              return {
+                jobs: [
+                  {
+                    job: openJob,
+                    bot: "demos",
+                    owner: ADA,
+                    role: "general",
+                    state: openState,
+                    ask: `Open ${openState} prompt #1`,
+                    steps: 1,
+                    tokens: 15,
+                    deliverableCount: 0,
+                    checkpointCount: 0,
+                    createdAt: NOW,
+                    updatedAt: NOW + 10,
+                  },
+                ],
+              };
+            }
+            if (call === "bots-status") {
+              return {
+                bots: [
+                  {
+                    bot: "demos",
+                    owner: ADA,
+                    job: openJob,
+                    state: openState,
+                    unread: 0,
+                    memoryCount: 0,
+                    routineCount: 0,
+                    updatedAt: NOW + 10,
+                  },
+                ],
+              };
+            }
+            if (call === "bot-home") {
+              return { bot: "demos", owner: ADA, job: openJob, state: openState, unread: 0, memoryCount: 0, routineCount: 0 };
+            }
+            return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          },
+        },
+      });
+      seedCoordinator(device);
+      try {
+        const model = device.model<DemosModel>("demos");
+        const { box, introFlashes, stopObserver } = await mountDemosPage(model);
+        device.as(ADA, ["coordinator"]);
+
+        await vi.waitFor(() => expect(pushFrame).toBeDefined(), { timeout: 2_000 });
+        await delay(50);
+        expect(model.sources.state.getSnapshot().activeChatLoading).toBe(true);
+        expect(introFlashes()).toBe(0);
+
+        pushFrame?.({
+          job: openJob,
+          conversationId: 101,
+          revision: 1,
+          meta: {
+            state: openState,
+            owner: ADA,
+            bot: "demos",
+            role: "general",
+            ask: `Open ${openState} prompt #1`,
+            steps: 1,
+            tokens: 15,
+            inChat: true,
+            createdAt: NOW,
+            updatedAt: NOW + 50,
+          },
+          entries: openEntries,
+          hasMoreBefore: false,
+          ...(openState === "running"
+            ? { live: { phase: "thinking" } }
+            : { question: { callId: "q-1", prompt: "Proceed?", options: ["Yes", "No"] } }),
+        });
+
+        await vi.waitFor(() => expect(box.textContent).toContain(`Open ${openState} prompt #1`), { timeout: 2_000 });
+        expect(introFlashes()).toBe(0);
+        expect(model.sources.state.getSnapshot().activeChatLoading).toBeUndefined();
+        stopObserver();
+      } finally {
+        if (activeRoot) {
+          await activeRoot.fiber.dispose();
+          activeRoot = undefined;
+        }
+        document.body.replaceChildren();
+        device.dispose();
+      }
+    }
+  });
+
+  test("transient state error on services/changed and throttled wake never stick initialHistorySettled on an empty bot", async () => {
+    let failState = false;
+    let triggerServiceChanged: (() => void) | undefined;
+    const directory = cell<ServiceDirectorySnapshot>({
+      phase: "ready",
+      directoryMode: "authenticated",
+      authState: "authenticated",
+      did: ADA,
+      city: CITY,
+      ownerEpoch: 1,
+      credentialGeneration: 1,
+      services: ["agent"],
+      active: { agent: "city" },
+      updatedAt: NOW,
+    });
+
+    const app = {
+      ...demosApp,
+      apply(ctx: DemosCtx) {
+        ctx.provide("domain.services", directory);
+        const origOn = ctx.on?.bind(ctx);
+        const listeners: Array<(name: string) => void> = [];
+        demosApp.apply({
+          ...ctx,
+          on(event: string, listener: (...args: unknown[]) => void) {
+            if (event === "services/changed") {
+              listeners.push(listener as (name: string) => void);
+              triggerServiceChanged = () => {
+                for (const fn of listeners) fn("agent");
+              };
+              return () => {};
+            }
+            return origOn ? origOn(event as never, listener as never) : () => {};
+          },
+        } as DemosCtx);
+      },
+    };
+
+    const device = start(app, {
+      me: ADA,
+      city: CITY,
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") {
+            if (failState) throw new Error("transient 503");
+            return { key: "ok" };
+          }
+          if (call === "list") return { jobs: [] };
+          if (call === "bots-status") return { bots: [] };
+          if (call === "bot-home") return { bot: String(input.bot), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+        },
+      },
+    });
+    seedCoordinator(device);
+    try {
+      const model = device.model<DemosModel>("demos");
+      const { box, stopObserver } = await mountDemosPage(model);
+      await vi.waitFor(() => expect(box.querySelector(".dm-stream-intro .dm-greeting")?.textContent).toBe("How can I help?"));
+
+      failState = true;
+      triggerServiceChanged?.();
+      await delay(50);
+      expect(model.sources.state.getSnapshot().connection).toBe("ready");
+      expect(model.sources.state.getSnapshot().activeChatLoading).toBeUndefined();
+      expect(box.querySelector(".dm-stream-loading")).toBeNull();
+      expect(box.querySelector(".dm-stream-intro .dm-greeting")?.textContent).toBe("How can I help?");
+
+      directory.set({ ...directory.getSnapshot(), phase: "offline" });
+      await delay(10);
+      directory.set({ ...directory.getSnapshot(), phase: "ready" });
+      await delay(30);
+      expect(model.sources.state.getSnapshot().connection).toBe("ready");
+      expect(model.sources.state.getSnapshot().activeChatLoading).toBeUndefined();
+      expect(box.querySelector(".dm-stream-loading")).toBeNull();
+      stopObserver();
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("fromEntryId delta preserves hasMoreBefore without spurious coarseChanged, detects <50-entry mid-chat gap, and preserves cache when fork retry fails", async () => {
+    const store = createTurnStore();
+    const initialEntries = makeEntries(6, "Delta base");
+    const fullView = makeViewFrame("job-delta-unit", "demos", 10, initialEntries, { hasMoreBefore: false });
+    const initialCandidate = mergeRemoteViewSnapshot({
+      jobId: "job-delta-unit",
+      view: fullView,
+      cityDid: CITY,
+      now: NOW,
+      replaceEntries: true,
+    });
+    store.applyView({ job: "job-delta-unit", view: fullView, candidate: initialCandidate, replaceEntries: true, immediateLive: true });
+
+    const deltaSameView = makeViewFrame("job-delta-unit", "demos", 10, initialEntries, { fromEntryId: 6, hasMoreBefore: true });
+    const deltaSameCandidate = mergeRemoteViewSnapshot({
+      jobId: "job-delta-unit",
+      view: deltaSameView,
+      existing: initialCandidate,
+      cityDid: CITY,
+      now: NOW + 10,
+      replaceEntries: false,
+    });
+    const sameRes = store.applyView({
+      job: "job-delta-unit",
+      view: deltaSameView,
+      candidate: deltaSameCandidate,
+      existing: initialCandidate,
+      replaceEntries: false,
+      immediateLive: true,
+    });
+    expect(sameRes.coarseChanged).toBe(false);
+    expect(store.getCommitted("job-delta-unit")?.hasMoreBefore).toBe(false);
+    expect(deltaSameCandidate.hasMoreBefore).toBeUndefined();
+
+    const gapCache = createTurnCache(() => ADA);
+    await gapCache.putJob(makeJobMeta("job-gap", "demos", 20, NOW + 100));
+    await gapCache.appendEntries(CITY, "job-gap", 20, makeEntries(10, "Early"));
+    const gapTail = makeEntries(30, "Tail", 81);
+    const gapViewCalls: ValueMap[] = [];
+
+    const gapDevice = start(demosApp, {
+      me: "",
+      city: CITY,
+      roles: [],
+      now: NOW + 500,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: [] };
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "demos",
+                  owner: ADA,
+                  job: "job-gap",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 500,
+                },
+              ],
+            };
+          }
+          if (call === "bot-home") {
+            return {
+              bot: "demos",
+              owner: ADA,
+              job: "job-gap",
+              state: "done",
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+              updatedAt: NOW + 500,
+            };
+          }
+          if (call === "view" && input.job === "job-gap") {
+            gapViewCalls.push(input);
+            return makeViewFrame("job-gap", "demos", 20, gapTail, { hasMoreBefore: true, updatedAt: NOW + 500 }) as unknown as ValueMap;
+          }
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+        },
+      },
+    });
+    seedCoordinator(gapDevice);
+    const gapModel = gapDevice.model<DemosModel>("demos");
+    const unregGap = gapModel.registerTurnCache?.(gapCache);
+    try {
+      gapDevice.as(ADA, ["coordinator"]);
+      await vi.waitFor(() => {
+        const active = gapModel.sources.state.getSnapshot().active;
+        expect(active?.entries?.[0]?.entryId).toBe(81);
+        expect(active?.entries).toHaveLength(30);
+        expect(active?.hasMoreBefore).toBe(true);
+      });
+      expect(gapViewCalls.some((c) => c.fromEntryId === 10)).toBe(true);
+      expect(gapViewCalls.some((c) => c.fromEntryId === undefined)).toBe(true);
+    } finally {
+      unregGap?.();
+      gapDevice.dispose();
+    }
+
+    const forkCache = createTurnCache(() => ADA);
+    await forkCache.putJob(makeJobMeta("job-fork-fail", "demos", 30, NOW + 100));
+    await forkCache.appendEntries(CITY, "job-fork-fail", 30, makeEntries(6, "Keep cached"));
+    let forkRetryAttempted = false;
+
+    const forkDevice = start(demosApp, {
+      me: "",
+      city: CITY,
+      roles: [],
+      now: NOW + 600,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: [] };
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "demos",
+                  owner: ADA,
+                  job: "job-fork-fail",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 600,
+                },
+              ],
+            };
+          }
+          if (call === "bot-home") {
+            return {
+              bot: "demos",
+              owner: ADA,
+              job: "job-fork-fail",
+              state: "done",
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+              updatedAt: NOW + 600,
+            };
+          }
+          if (call === "view" && input.job === "job-fork-fail") {
+            if (input.fromEntryId !== undefined) {
+              return makeViewFrame("job-fork-fail", "demos", 31, [], { hasMoreBefore: true, updatedAt: NOW + 600 }) as unknown as ValueMap;
+            }
+            forkRetryAttempted = true;
+            throw new Error("fork retry failed");
+          }
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+        },
+      },
+    });
+    seedCoordinator(forkDevice);
+    const forkModel = forkDevice.model<DemosModel>("demos");
+    const unregFork = forkModel.registerTurnCache?.(forkCache);
+    try {
+      forkDevice.as(ADA, ["coordinator"]);
+      await vi.waitFor(() => expect(forkRetryAttempted).toBe(true), { timeout: 2_000 });
+      await delay(40);
+      const active = forkModel.sources.state.getSnapshot().active;
+      expect(active?.conversationId).toBe(30);
+      expect(active?.entries).toHaveLength(6);
+      expect(active?.entries?.[5]?.text).toContain("Keep cached reply #6");
+    } finally {
+      unregFork?.();
+      forkDevice.dispose();
+    }
+  });
+
+  test("slow IDB cache read resolving after remote view never clobbers fresher remote turns, and wedged IDB open falls back cleanly", async () => {
+    const staleEntries = makeEntries(2, "Stale cache");
+    const freshEntries = makeEntries(4, "Fresh remote");
+    let resolveSlowRead: ((entries: readonly DemosTurnEntry[]) => void) | undefined;
+
+    const slowCache = {
+      async loadJobs() {
+        return [makeJobMeta("job-race", "demos", 40, NOW + 10)];
+      },
+      loadLatestEntries() {
+        return new Promise<readonly DemosTurnEntry[]>((resolve) => {
+          resolveSlowRead = resolve;
+        });
+      },
+      async appendEntries() {},
+      async putJob() {},
+      async deleteJob() {},
+    };
+
+    const device = start(demosApp, {
+      me: ADA,
+      city: CITY,
+      roles: ["coordinator"],
+      now: NOW + 100,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") {
+            return {
+              jobs: [
+                {
+                  job: "job-race",
+                  bot: "demos",
+                  owner: ADA,
+                  role: "general",
+                  state: "done",
+                  ask: "Fresh remote prompt #1",
+                  steps: 2,
+                  tokens: 40,
+                  deliverableCount: 0,
+                  checkpointCount: 0,
+                  createdAt: NOW,
+                  updatedAt: NOW + 100,
+                },
+              ],
+            };
+          }
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "demos",
+                  owner: ADA,
+                  job: "job-race",
+                  state: "done",
+                  unread: 0,
+                  memoryCount: 0,
+                  routineCount: 0,
+                  updatedAt: NOW + 100,
+                },
+              ],
+            };
+          }
+          if (call === "bot-home") {
+            return {
+              bot: "demos",
+              owner: ADA,
+              job: "job-race",
+              state: "done",
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+              updatedAt: NOW + 100,
+            };
+          }
+          if (call === "view" && input.job === "job-race") {
+            await delay(15);
+            return makeViewFrame("job-race", "demos", 40, freshEntries, { updatedAt: NOW + 100 }) as unknown as ValueMap;
+          }
+          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+        },
+      },
+    });
+    seedCoordinator(device);
+    const model = device.model<DemosModel>("demos");
+    try {
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().ready).toBe(true));
+      const unreg = model.registerTurnCache?.(slowCache);
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.entries).toHaveLength(4), { timeout: 2_000 });
+      resolveSlowRead?.(staleEntries);
+      await delay(30);
+      const active = model.sources.state.getSnapshot().active;
+      expect(active?.entries).toHaveLength(4);
+      expect(active?.entries?.[3]?.text).toBe("Fresh remote reply #4");
+      unreg?.();
+    } finally {
+      device.dispose();
+    }
+
+    vi.useFakeTimers();
+    try {
+      const wedgedFactory = {
+        open() {
+          return {} as IDBOpenDBRequest;
+        },
+        deleteDatabase() {
+          return {} as IDBOpenDBRequest;
+        },
+      } as unknown as IDBFactory;
+      const cache = createTurnCache(() => ADA, wedgedFactory);
+      const writePromise = cache.putJob(makeJobMeta("job-mem", "demos", 50, NOW));
+      await vi.advanceTimersByTimeAsync(2_100);
+      await writePromise;
+      const loadedPromise = cache.loadJobs(CITY);
+      await vi.advanceTimersByTimeAsync(2_100);
+      const loaded = await loadedPromise;
+      expect(loaded.map((j) => j.job)).toEqual(["job-mem"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

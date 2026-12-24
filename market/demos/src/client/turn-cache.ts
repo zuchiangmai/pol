@@ -3,6 +3,7 @@ import type { CachedJobMeta, DemosTurnEntry, TurnCachePort } from "../model.ts";
 
 export const MAX_CACHED_JOBS_PER_CITY = 50;
 export const MAX_CACHED_ENTRIES_PER_CITY = 5_000;
+const OPEN_DB_TIMEOUT_MS = 2_000;
 
 type ConvKey = number | string;
 type StoredRow = {
@@ -146,19 +147,48 @@ export function createTurnCache(getAccount: () => string, idbFactory?: IDBFactor
     openedName = name;
     if (!openedDb) {
       openedDb = new Promise<IDBDatabase>((ok, err) => {
-        const req = f.open(name, 1);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains("jobs"))
-            db.createObjectStore("jobs", { keyPath: ["cityDid", "job"] }).createIndex("byCity", "cityDid", { unique: false });
-          if (!db.objectStoreNames.contains("entries")) {
-            const st = db.createObjectStore("entries", { keyPath: ["cityDid", "conversationId", "entryId"] });
-            st.createIndex("byJob", ["cityDid", "job", "entryId"], { unique: false });
-            st.createIndex("byCity", "cityDid", { unique: false });
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          err(new Error("IDB open timed out"));
+        }, OPEN_DB_TIMEOUT_MS);
+        try {
+          const req = f.open(name, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains("jobs"))
+              db.createObjectStore("jobs", { keyPath: ["cityDid", "job"] }).createIndex("byCity", "cityDid", { unique: false });
+            if (!db.objectStoreNames.contains("entries")) {
+              const st = db.createObjectStore("entries", { keyPath: ["cityDid", "conversationId", "entryId"] });
+              st.createIndex("byJob", ["cityDid", "job", "entryId"], { unique: false });
+              st.createIndex("byCity", "cityDid", { unique: false });
+            }
+          };
+          req.onsuccess = () => {
+            clearTimeout(timer);
+            if (settled) {
+              try {
+                req.result.close();
+              } catch {}
+              return;
+            }
+            settled = true;
+            ok(req.result);
+          };
+          req.onerror = () => {
+            clearTimeout(timer);
+            if (settled) return;
+            settled = true;
+            err(req.error ?? new Error("IDB open failed"));
+          };
+        } catch (error) {
+          clearTimeout(timer);
+          if (!settled) {
+            settled = true;
+            err(error);
           }
-        };
-        req.onsuccess = () => ok(req.result);
-        req.onerror = () => err(req.error ?? new Error("IDB open failed"));
+        }
       });
     }
     try {

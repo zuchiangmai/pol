@@ -118,9 +118,22 @@ function Workspace(props: DemosProps): ReactNode {
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
   const find = useRef<(() => void) | null>(null);
   const { search, move } = props.usePanelInfo((info) => info);
+  const route = `${move}:${search}`;
   const urlBot = new URLSearchParams(search).get("bot")?.trim();
+  const urlBotSyncedRef = useRef<string | undefined>(undefined);
+  const urlBotRequestedRef = useRef<string | undefined>(undefined);
+  const [settledUrlRoute, setSettledUrlRoute] = useState<string | undefined>(undefined);
+  const markUrlBotSynced = () => {
+    urlBotSyncedRef.current = route;
+    setSettledUrlRoute(route);
+  };
+  const hasUrlBot = Boolean(urlBot && snap.bots.some((b) => b.id === urlBot));
   const pendingUrlBotSwitch = Boolean(
-    urlBot && urlBot !== snap.activeBot.id && (snap.bots.some((b) => b.id === urlBot) || snap.syncingHistory === true),
+    urlBot &&
+      urlBotSyncedRef.current !== route &&
+      settledUrlRoute !== route &&
+      urlBot !== snap.activeBot.id &&
+      (hasUrlBot || snap.syncingHistory === true),
   );
   const activeChatLoading = snap.activeChatLoading === true || pendingUrlBotSwitch;
   const fromGardenSeat = fromGarden ? new URLSearchParams(search).get("seat")?.trim() || undefined : undefined;
@@ -129,7 +142,6 @@ function Workspace(props: DemosProps): ReactNode {
     const next = fromGardenSeat?.replace(/^@+/, "");
     if (next) setVisaHandle(next);
   }, [fromGardenSeat]);
-  const urlBotSyncedRef = useRef<string | undefined>(undefined);
   const archiveHandoffRef = useRef<string | undefined>(undefined);
   const [target, setTarget] = useState<{ bot: string; key: string }>();
   const visit = useRef(0);
@@ -177,13 +189,21 @@ function Workspace(props: DemosProps): ReactNode {
   }, [ready, signedIn, snap.activeBot.id, uiActions]);
 
   useEffect(() => {
-    const route = `${move}:${search}`;
     if (!ready || !signedIn || urlBotSyncedRef.current === route) return;
-    urlBotSyncedRef.current = route;
     const params = new URLSearchParams(search);
     const bot = params.get("bot")?.trim();
     const key = params.get("message");
-    if (!bot || !snap.bots.some((b) => b.id === bot)) {
+    if (!bot) {
+      urlBotSyncedRef.current = route;
+      setSettledUrlRoute(route);
+      setTarget(undefined);
+      return;
+    }
+    const found = snap.bots.some((b) => b.id === bot);
+    if (!found) {
+      if (snap.syncingHistory === true) return;
+      urlBotSyncedRef.current = route;
+      setSettledUrlRoute(route);
       setTarget(undefined);
       return;
     }
@@ -192,11 +212,23 @@ function Workspace(props: DemosProps): ReactNode {
       uiActions.setAllAgentsOpen(false);
     }
     setTarget(key ? { bot, key } : undefined);
-    if (bot !== snap.activeBot.id || (key && !activeForCurrentBot)) {
-      if (bot !== snap.activeBot.id) uiActions.syncDraftBot(bot);
-      void configure({ bot });
+    if (bot === snap.activeBot.id) {
+      urlBotSyncedRef.current = route;
+      setSettledUrlRoute(route);
+      if (key && !activeForCurrentBot) void configure({ bot });
+      return;
     }
-  }, [move, search, ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, configure, uiActions]);
+    const requestKey = `${route}:${bot}`;
+    if (urlBotRequestedRef.current === requestKey) return;
+    urlBotRequestedRef.current = requestKey;
+    uiActions.syncDraftBot(bot);
+    void configure({ bot }).then((res) => {
+      if (!res.ok && urlBotRequestedRef.current === requestKey) {
+        urlBotSyncedRef.current = route;
+        setSettledUrlRoute(route);
+      }
+    });
+  }, [route, search, ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, snap.syncingHistory, configure, uiActions]);
 
   useEffect(() => {
     if (!ready || !signedIn) return;
@@ -306,7 +338,6 @@ function Workspace(props: DemosProps): ReactNode {
   });
 
   useEffect(() => {
-    const route = `${move}:${search}`;
     if (!ready || !signedIn || urlWorkSyncedRef.current === route) return;
     urlWorkSyncedRef.current = route;
     const params = new URLSearchParams(search);
@@ -329,11 +360,13 @@ function Workspace(props: DemosProps): ReactNode {
       uiActions.setAllAgentsOpen(false);
       uiActions.setShareMenuOpen(false);
       if (mainId && mainId !== snap.activeBot.id) {
+        urlBotSyncedRef.current = route;
+        setSettledUrlRoute(route);
         uiActions.syncDraftBot(mainId);
         void configure({ bot: mainId });
       }
     }
-  }, [move, search, ready, signedIn, snap, configure, uiActions]);
+  }, [route, search, ready, signedIn, snap, configure, uiActions]);
 
   useEffect(() => {
     if (!focusedEventRef || !handoffs.primaryBotId || !snap.me) return;
@@ -375,6 +408,7 @@ function Workspace(props: DemosProps): ReactNode {
     setFocusedEventRef(undefined);
     setTarget(undefined);
     visit.current += 1;
+    markUrlBotSynced();
     if (snap.activeBot.id !== bot) {
       uiActions.syncDraftBot(bot);
       void configure({ bot });
@@ -423,6 +457,7 @@ function Workspace(props: DemosProps): ReactNode {
   const locked = lifecycle.saving || snap.busy || snap.cityClosed;
 
   const selectBot = (botId: string) => {
+    markUrlBotSynced();
     setWorkRoomId(undefined);
     setFocusedEventRef(undefined);
     visit.current += 1;
@@ -434,6 +469,7 @@ function Workspace(props: DemosProps): ReactNode {
   };
 
   const selectChatHit = (botId: string, turnKey: string) => {
+    markUrlBotSynced();
     setWorkRoomId(undefined);
     setFocusedEventRef(undefined);
     visit.current += 1;
@@ -631,6 +667,7 @@ function Workspace(props: DemosProps): ReactNode {
     });
     if (!saved) return;
     if (ed.mode === "create" && ed.replaceSourceBotId) {
+      markUrlBotSynced();
       const patch = computeReplaceBotSidebarPatch({
         bots: [...snap.bots, saved],
         pinnedBots: snap.pinnedBots,
