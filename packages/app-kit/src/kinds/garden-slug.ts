@@ -301,12 +301,14 @@ export interface AllocatedGardenSiteSlugs {
   readonly workSlugs: ReadonlyMap<string, string>;
   readonly redirects: ReadonlyMap<string, string>;
   readonly usedSlugs: ReadonlySet<string>;
+  readonly hasArticlesPage: boolean;
 }
 
 /**
  * Allocates flat 1-level `/@<handle>/<slug>` routes across `PROTECTED_GARDEN_SLUGS`, evergreen `Page`s,
  * named `Set`s, and chronologically ordered (`publishedAt`, tie-break `tieBreaker || workRef`) `Article`s & `Recap`s,
  * preserving locked published slugs across title edits and building `301` redirects from changed/legacy paths.
+ * `/articles` belongs to the owner's own page or set when one claims it, and to the generated list of works otherwise.
  */
 export function allocateGardenSiteSlugs(input: {
   readonly handle: string;
@@ -314,7 +316,6 @@ export function allocateGardenSiteSlugs(input: {
   readonly pages?: readonly GardenPageSlugCandidate[] | undefined;
   readonly sets?: readonly GardenSetSlugCandidate[] | undefined;
   readonly works?: readonly GardenWorkSlugCandidate[] | undefined;
-  readonly hasPublicArticleTag?: boolean | undefined;
 }): AllocatedGardenSiteSlugs {
   const handle = input.handle.trim().toLowerCase();
   const basePrefix = `/@${handle}`;
@@ -369,6 +370,12 @@ export function allocateGardenSiteSlugs(input: {
       if (cleanOld && cleanOld !== slug) pendingRedirects.push([`${basePrefix}/${cleanOld}`, `${basePrefix}/${slug}`]);
     }
   }
+
+  const articlesPath = `${basePrefix}/articles`;
+  const ownerUsesArticles = used.has("articles");
+  const ownerMovedArticles = pendingRedirects.some(([from]) => from === articlesPath);
+  const hasArticlesPage = !ownerUsesArticles && !ownerMovedArticles && (input.works?.length ?? 0) > 0;
+  used.add("articles");
 
   const orderedWorks = [...(input.works ?? [])].sort((a, b) => {
     if (a.publishedAt !== b.publishedAt) return a.publishedAt - b.publishedAt;
@@ -425,6 +432,8 @@ export function allocateGardenSiteSlugs(input: {
     }
   }
 
+  if (!ownerUsesArticles && !hasArticlesPage) used.delete("articles");
+
   const redirects = new Map<string, string>();
   redirects.set(`${basePrefix}/page/1`, basePrefix);
 
@@ -434,11 +443,9 @@ export function allocateGardenSiteSlugs(input: {
     if (!redirects.has(fromPath)) redirects.set(fromPath, toPath);
   }
 
-  if (!used.has("articles") && !redirects.has(`${basePrefix}/articles`)) {
-    redirects.set(`${basePrefix}/articles`, input.hasPublicArticleTag ? `${basePrefix}/tag/article` : basePrefix);
-  }
+  if (!used.has("articles") && !redirects.has(articlesPath)) redirects.set(articlesPath, basePrefix);
 
-  return { pageSlugs, setSlugs, workSlugs, redirects, usedSlugs: used };
+  return { pageSlugs, setSlugs, workSlugs, redirects, usedSlugs: used, hasArticlesPage };
 }
 
 /** Normalized public or `#`-internal Garden tag with Ghost-compatible CSS class metadata. */

@@ -67,6 +67,55 @@ const IGNORED_TEXT_TAGS = new Set([
   "embed",
 ]);
 
+type ArticlesWords = readonly [index: string, article: string, recap: string];
+const ARTICLES_WORDS_EN: ArticlesWords = ["Articles", "Article", "Recap"];
+const ARTICLES_WORDS: Readonly<Record<string, ArticlesWords>> = {
+  en: ARTICLES_WORDS_EN,
+  zh: ["文章", "文章", "回顾稿"],
+  "zh-hant": ["文章", "文章", "回顧稿"],
+  th: ["บทความ", "บทความ", "บทสรุป"],
+  vi: ["Bài viết", "Bài viết", "Tóm lược"],
+  id: ["Artikel", "Artikel", "Rangkuman"],
+  ja: ["記事", "記事", "レポート"],
+  ko: ["글", "글", "요약"],
+  ru: ["Статьи", "Статья", "Обзор"],
+  es: ["Artículos", "Artículo", "Resumen"],
+  pt: ["Artigos", "Artigo", "Resumo"],
+  de: ["Artikel", "Artikel", "Rückblick"],
+  fr: ["Articles", "Article", "Compte rendu"],
+  hi: ["लेख", "लेख", "सारांश"],
+};
+
+const COLLECTION_POSTS_SECTION = /\{\{#\s*collection\.posts\s*\}\}[\s\S]*?\{\{\/\s*collection\.posts\s*\}\}/;
+const ARTICLES_LIST_TEMPLATE = `<style>
+    .g-articles { box-sizing: border-box; width: 100%; grid-column: 1 / -1; container-type: inline-size; }
+    .g-articles .g-article { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: clamp(20px, 4.4cqi, 52px); align-items: center; padding: 32px 0; color: inherit; text-decoration: none; }
+    .g-articles .g-article + .g-article { border-top: 1px solid var(--lib-rule, color-mix(in srgb, currentColor 18%, transparent)); }
+    .g-articles .g-article.no-cover { grid-template-columns: minmax(0, 1fr); }
+    .g-articles img { display: block; width: 100%; height: auto; margin: 0; }
+    .g-articles .g-article-text { display: grid; gap: 10px; min-width: 0; }
+    .g-articles .g-article-meta { font-family: var(--lib-font, inherit); font-size: 13px; line-height: 1.6; color: var(--lib-accent, inherit); }
+    .g-articles h2 { margin: 0; font-family: var(--lib-head, inherit); font-weight: var(--lib-weight, 600); font-size: clamp(21px, 2.7cqi, 32px); line-height: 1.36; letter-spacing: 0; text-wrap: pretty; }
+    .g-articles p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 44em; margin: 0; font-size: 16px; line-height: 1.7; opacity: 0.82; }
+    .g-articles .g-article:hover h2 { color: var(--lib-accent, inherit); }
+    @container (max-width: 600px) {
+      .g-articles .g-article { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 24px 0 28px; }
+      .g-articles p { font-size: 15px; }
+    }
+  </style>
+  <div class="g-articles">
+    {{#collection.posts}}
+    <a class="g-article{{^hasCover}} no-cover{{/hasCover}}" href="{{&href}}">
+      {{#hasCover}}<img src="{{&coverUrl}}" alt="" loading="lazy" decoding="async"{{#cover.width}} width="{{cover.width}}"{{/cover.width}}{{#cover.height}} height="{{cover.height}}"{{/cover.height}} />{{/hasCover}}
+      <div class="g-article-text">
+        <span class="g-article-meta">{{typeLabel}} · <time datetime="{{publishedIso}}">{{date}}</time></span>
+        <h2 lang="{{lang}}">{{title}}</h2>
+        {{#summary}}<p lang="{{lang}}">{{summary}}</p>{{/summary}}
+      </div>
+    </a>
+    {{/collection.posts}}
+  </div>`;
+
 /** Deterministic `1200x630` Open Graph card render specification for imageless personal site pages. */
 export interface GardenOgCardSpec {
   readonly handle: string;
@@ -389,6 +438,29 @@ function formatYmd(ms: number | undefined): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+function articlesWordsIn(lang: string): ArticlesWords {
+  for (let tag = lang.toLowerCase(); tag; tag = tag.slice(0, Math.max(0, tag.lastIndexOf("-")))) {
+    const words = ARTICLES_WORDS[tag];
+    if (words) return words;
+  }
+  return ARTICLES_WORDS_EN;
+}
+
+function formatLongDate(ms: number, lang: string): string {
+  const options = { dateStyle: "long", calendar: "gregory", timeZone: "UTC" } as const;
+  try {
+    return new Intl.DateTimeFormat(lang, options).format(ms);
+  } catch {
+    return new Intl.DateTimeFormat("en", options).format(ms);
+  }
+}
+
+function matchEditionLang<T>(entries: readonly T[], lang: string, langOf: (entry: T) => string): T | undefined {
+  const want = lang.toLowerCase();
+  const primary = want.split("-")[0];
+  return entries.find((e) => langOf(e).toLowerCase() === want) ?? entries.find((e) => langOf(e).toLowerCase().split("-")[0] === primary);
+}
+
 function cleanColor(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim() ?? "";
   return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : fallback;
@@ -669,7 +741,7 @@ export function buildDefaultGardenThemeTemplates(options?: {
   const border = dark ? "rgba(255,255,255,0.14)" : "rgba(31,29,26,0.12)";
   const muted = dark ? "rgba(236,233,226,0.7)" : "rgba(31,29,26,0.65)";
   const cardBg = dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.72)";
-  const markHeader = `<div class="g-topbar"><a class="g-back" href="{{site.homeHref}}">← {{profile.name}}</a></div>`;
+  const markHeader = `<div class="g-topbar"><a class="g-back" href="{{site.homeHref}}">← {{profile.name}}</a>{{^collection.isArticles}}{{#site.articlesHref}}<a href="{{&site.articlesHref}}">{{site.articlesLabel}}</a>{{/site.articlesHref}}{{/collection.isArticles}}</div>`;
 
   const sharedCss = `<style>
     :root {
@@ -692,7 +764,10 @@ export function buildDefaultGardenThemeTemplates(options?: {
     .g-topbar a { text-decoration: none; color: inherit; opacity: 0.84; }
     .g-topbar a:hover { opacity: 1; color: var(--lib-accent); }
     .g-hero { padding-bottom: 28px; border-bottom: 1px solid ${border}; }
+    .g-hero { position: relative; }
     .g-hero-id { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .g-hero-articles { position: absolute; top: -28px; right: 0; font: 13.5px/1.4 system-ui, -apple-system, sans-serif; color: inherit; text-decoration: none; }
+    .g-hero-articles:hover { color: var(--lib-accent); }
     .g-avatar { width: 68px; height: 68px; border-radius: 50%; object-fit: cover; border: 1px solid ${border}; flex: none; }
     .g-kicker { font: 12.5px/1.4 system-ui, -apple-system, sans-serif; color: ${muted}; margin-bottom: 6px; letter-spacing: 0.03em; }
     h1 { margin: 0; font-size: clamp(28px, 4.6vw, 42px); line-height: 1.18; font-weight: 600; }
@@ -744,6 +819,7 @@ export function buildDefaultGardenThemeTemplates(options?: {
 <body>
   <main class="g-shell">
     <header class="g-hero">
+      {{#site.articlesHref}}<a class="g-hero-articles" href="{{&site.articlesHref}}">{{site.articlesLabel}}</a>{{/site.articlesHref}}
       <div class="g-hero-id">
         {{#profile.hasAvatar}}<img class="g-avatar" src="{{&profile.avatarUrl}}" alt="{{profile.name}}" />{{/profile.hasAvatar}}
         <div>
@@ -928,7 +1004,7 @@ export function buildDefaultGardenThemeTemplates(options?: {
   <main class="g-shell">
     ${markHeader}
     <header class="g-post-head">
-      <div class="g-meta"><span>{{collection.kicker}}</span> · <span>{{collection.countLabel}}</span></div>
+      <div class="g-meta"><span>{{collection.kicker}}</span>{{#collection.countLabel}} · <span>{{collection.countLabel}}</span>{{/collection.countLabel}}</div>
       <h1>{{collection.title}}</h1>
       {{#collection.hasDescription}}<p class="g-post-sub">{{collection.description}}</p>{{/collection.hasDescription}}
     </header>
@@ -1458,15 +1534,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   const pickSiteDefaultEdition = (editions: readonly GardenWorkEditionInput[]): GardenWorkEditionInput => {
     const first = editions[0];
     if (!first) throw new Error("Expected at least one work edition");
-    if (explicitSiteLang) {
-      const wantLower = explicitSiteLang.toLowerCase();
-      const exact = editions.find((e) => e.lang.toLowerCase() === wantLower);
-      if (exact) return exact;
-      const wantPrimary = wantLower.split("-")[0] ?? wantLower;
-      const primary = editions.find((e) => (e.lang.toLowerCase().split("-")[0] ?? "") === wantPrimary);
-      if (primary) return primary;
-    }
-    return editions.find((e) => e.isDefault) ?? first;
+    const inSiteLang = explicitSiteLang ? matchEditionLang(editions, explicitSiteLang, (e) => e.lang) : undefined;
+    return inSiteLang ?? editions.find((e) => e.isDefault) ?? first;
   };
   const siteTitle = input.profile.name.trim() || plainIndexMeta?.title || `@${handle}`;
   const explicitBio = input.profile.bio?.trim() || plainIndexMeta?.description || undefined;
@@ -1476,6 +1545,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     .map((c) => ({ label: c.label, href: c.href }));
   const sameAs = collectSameAsUrls(input.profile.links, plainIndexMeta?.sameAs ?? [], origin || undefined);
   const avatarUrl = input.profile.avatarSrc ? rewriteSiteAssetUrl(input.profile.avatarSrc, handle) : "";
+  const visibleWorks = (input.works ?? []).filter((w) => w.hidden !== true && w.editions.length > 0);
+  const articlesHref = `${basePrefix}/articles`;
   const siteView = {
     handle,
     title: siteTitle,
@@ -1484,6 +1555,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     feedXmlHref: `${basePrefix}/feed.xml`,
     feedJsonHref: `${basePrefix}/feed.json`,
     articlesFeedXmlHref: `${basePrefix}/feed.xml?scope=articles`,
+    articlesHref: visibleWorks.length > 0 ? articlesHref : "",
+    articlesLabel: articlesWordsIn(siteLang)[0],
     llmsTxtHref: `${basePrefix}/llms.txt`,
     lang: siteLang,
   };
@@ -1507,7 +1580,6 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   const homePages = (input.pages ?? []).filter((p) => p.home === true);
   const evergreenPages: GardenEvergreenPageInput[] = (input.pages ?? []).filter((p) => p.home !== true);
   const enabledSets = (input.sets ?? []).filter((s) => s.enabled !== false);
-  const visibleWorks = (input.works ?? []).filter((w) => w.hidden !== true && w.editions.length > 0);
 
   const existingPageSlugs = new Set<string>();
   for (const p of evergreenPages) {
@@ -1584,7 +1656,6 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
 
   const preTagsByWork = new Map<string, readonly ResolvedGardenTag[]>();
   const preRenderedByWork = new Map<string, readonly { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[]>();
-  let hasPublicArticleTag = false;
 
   const renderCachedEdition = async (_work: GardenWorkInput, ed: GardenWorkEditionInput): Promise<CachedRenderedEdition> => {
     const cacheKey = `${ed.cid}\0${designHash}\0${origin}`;
@@ -1628,7 +1699,6 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   for (const w of visibleWorks) {
     const tags = resolveGardenWorkTags(w.workKind, w.ownerTags);
     preTagsByWork.set(w.workRef, tags);
-    if (tags.some((t) => !t.internal && t.slug === "article")) hasPublicArticleTag = true;
     const editionsRendered: { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[] = [];
     for (const ed of w.editions) {
       const rendered = await renderCachedEdition(w, ed);
@@ -1667,7 +1737,6 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     pages: pageCandidates,
     sets: setCandidates,
     works: workCandidates,
-    hasPublicArticleTag,
   });
 
   const files = new Map<string, CompiledStaticAsset>();
@@ -2041,7 +2110,9 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
 
       const edCoverUrl = edCover?.src ? rewriteSiteAssetUrl(edCover.src, handle) : "";
       const templateView = {
-        site: siteView,
+        site: isDefault
+          ? siteView
+          : { ...siteView, articlesHref: `${articlesHref}?article=${edLang}`, articlesLabel: articlesWordsIn(edLang)[0] },
         profile: profileView,
         article: {
           title: edTitle,
@@ -2719,6 +2790,140 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     );
   }
 
+  if (allocated.hasArticlesPage) {
+    const articlesTemplate = (COLLECTION_POSTS_SECTION.test(tagTemplate) ? tagTemplate : defaults.tagTemplate).replace(
+      COLLECTION_POSTS_SECTION,
+      () => ARTICLES_LIST_TEMPLATE,
+    );
+    const articlesUrl = `${origin}${articlesHref}`;
+    const ogImg = await ensureOgImage({
+      slug: "articles",
+      title: articlesWordsIn(siteLang)[0],
+      subtitle: siteTitle,
+      realImage: compiledPostCards.find((p) => p.cover?.src)?.cover,
+    });
+    const editionLangs = [
+      ...new Set(preparedWorks.flatMap(({ work }) => work.editions.map((ed) => ed.lang)).filter((lang) => BCP47_LANG.test(lang))),
+    ].sort();
+    const urlIn = (lang: string): string => (lang === explicitSiteLang ? articlesUrl : `${articlesUrl}?article=${lang}`);
+    const alternates =
+      editionLangs.length > 1
+        ? [
+            ...editionLangs.map((lang) => `<link rel="alternate" hreflang="${escapeHtml(lang)}" href="${escapeHtml(urlIn(lang))}">`),
+            `<link rel="alternate" hreflang="x-default" href="${escapeHtml(articlesUrl)}">`,
+          ]
+        : [];
+
+    const renderArticles = (wantLang: string | undefined) => {
+      const lang = wantLang ?? siteLang;
+      const selfUrl = wantLang ? urlIn(wantLang) : articlesUrl;
+      const [indexWord, articleWord, recapWord] = articlesWordsIn(lang);
+      const posts = preparedWorks.map(({ work, card, defaultEd, editionsRendered }) => {
+        const hit = wantLang ? matchEditionLang(editionsRendered, wantLang, (e) => e.ed.lang) : undefined;
+        const localized = {
+          ...card,
+          date: formatLongDate(card.publishedAt, lang),
+          typeLabel: card.isRecap ? recapWord : articleWord,
+        };
+        if (!hit || hit.ed === defaultEd) return localized;
+        const summary = hit.ed.about?.trim() || hit.rendered.manuscriptLead || "";
+        return {
+          ...localized,
+          lang: hit.ed.lang,
+          href: `${card.href}?article=${encodeURIComponent(hit.ed.lang)}`,
+          mdPath: `${card.mdPath}?article=${encodeURIComponent(hit.ed.lang)}`,
+          title: pickEditionTitle(work.workKind, hit.ed.title, hit.rendered.manuscriptTitle) || card.title,
+          summary,
+          hasSummary: summary !== "",
+        };
+      });
+      const title = `${indexWord} - ${siteTitle}`;
+      const description = `${indexWord} · ${siteTitle}`;
+      const jsonLd = {
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        name: title,
+        url: selfUrl,
+        inLanguage: lang,
+        isPartOf: { "@id": `${homeUrl}#website` },
+        author: { "@id": `${homeUrl}#person` },
+        hasPart: posts.slice(0, 25).map((p, idx) => ({ "@type": "Article", position: idx + 1, headline: p.title, url: p.canonicalUrl })),
+      };
+      const html = injectHeadTagsIntoHtml(
+        Mustache.render(articlesTemplate, {
+          site: { ...siteView, lang },
+          profile: profileView,
+          collection: {
+            kind: "articles",
+            isArticles: true,
+            kicker: siteTitle,
+            slug: "articles",
+            href: articlesHref,
+            title: indexWord,
+            description: "",
+            hasDescription: false,
+            countLabel: "",
+            posts,
+            hasPosts: true,
+            externalItems: [],
+            hasExternalItems: false,
+          },
+          pagination: { page: 1, totalPages: 1, hasNavigation: false },
+        }),
+        {
+          lang,
+          title,
+          metaTags: [
+            `<meta name="robots" content="${noindex ? "noindex" : "max-image-preview:large"}">`,
+            `<link rel="canonical" href="${escapeHtml(selfUrl)}">`,
+            ...alternates,
+            `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(siteTitle)}" href="${escapeHtml(`${homeUrl}/feed.xml`)}">`,
+            `<link rel="alternate" type="application/feed+json" title="${escapeHtml(siteTitle)}" href="${escapeHtml(`${homeUrl}/feed.json`)}">`,
+            `<meta property="og:site_name" content="${escapeHtml(siteTitle)}">`,
+            '<meta property="og:type" content="website">',
+            `<meta property="og:title" content="${escapeHtml(title)}">`,
+            `<meta property="og:description" content="${escapeHtml(description)}">`,
+            `<meta property="og:url" content="${escapeHtml(selfUrl)}">`,
+            `<meta property="og:image" content="${escapeHtml(ogImg.url)}">`,
+            ...(ogImg.width ? [`<meta property="og:image:width" content="${ogImg.width}">`] : []),
+            ...(ogImg.height ? [`<meta property="og:image:height" content="${ogImg.height}">`] : []),
+            '<meta name="twitter:card" content="summary_large_image">',
+            `<meta name="twitter:title" content="${escapeHtml(title)}">`,
+            `<meta name="twitter:description" content="${escapeHtml(description)}">`,
+            `<meta name="twitter:image" content="${escapeHtml(ogImg.url)}">`,
+            `<script type="application/ld+json">${escapeJsonLd(jsonLd)}</script>`,
+          ],
+          ...(unclaimedSeat ? { unclaimedSeatHandle: handle } : {}),
+        },
+      );
+      const md = buildMarkdownTwinText({
+        handle,
+        origin,
+        title,
+        url: selfUrl,
+        language: lang,
+        updatedIso: isoDateOf(Math.max(...posts.map((p) => p.updatedAt))),
+        authors: [siteTitle],
+        bodySections: [
+          posts.map((p) => `- [${escapeMdLabel(p.title)}](${origin}${p.mdPath})${p.summary ? `: ${p.summary}` : ""}`).join("\n"),
+        ],
+      });
+      return {
+        html: makeCompiledAsset("/articles/index.html", html, "text/html; charset=utf-8"),
+        md: makeCompiledAsset("/articles.md", md, "text/markdown; charset=utf-8"),
+      };
+    };
+
+    const defaultPage = renderArticles(undefined);
+    files.set("/articles/index.html", defaultPage.html);
+    files.set("/articles.md", defaultPage.md);
+    for (const lang of editionLangs) {
+      const page = lang === explicitSiteLang ? defaultPage : renderArticles(lang);
+      queryVariants.set(`/articles?article=${lang}`, page.html);
+      queryVariants.set(`/articles.md?article=${lang}`, page.md);
+    }
+  }
+
   let homeIntroHtml = "";
   let homeIntroMd = "";
   if (homePages.length > 0) {
@@ -3027,6 +3232,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   }
   const optionalRows: string[] = [
     `- [Full Markdown Corpus](${homeUrl}/llms-full.txt): Complete articles, recaps, and pages`,
+    ...(allocated.hasArticlesPage ? [`- [Articles](${homeUrl}/articles.md): Every article and recap, newest first`] : []),
     `- [RSS Feed](${homeUrl}/feed.xml): Latest posts and recaps`,
     `- [JSON Feed](${homeUrl}/feed.json): JSON Feed 1.1 stream`,
     `- [Sitemap](${homeUrl}/sitemap.xml): Public self-canonical URLs`,
@@ -3131,6 +3337,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
 
     const siteLastModIso = isoDateOf(latestSiteModMs);
     pushUrl(homeUrl, siteLastModIso, homeRealImage ? homeOgImg.url : undefined);
+    if (allocated.hasArticlesPage) pushUrl(`${origin}${articlesHref}`, siteLastModIso);
     for (const p of compiledPages) {
       pushUrl(`${origin}${p.href}`, p.lastmod ?? siteLastModIso);
     }

@@ -86,7 +86,6 @@ describe("Garden flat 1-level slug generation, collision rules, and tag taxonomy
 
     const allocated = allocateGardenSiteSlugs({
       handle: "lin",
-      hasPublicArticleTag: true,
       pages: [{ key: "about", title: "About", order: 1 }],
       sets: [{ key: "sleep-notes", title: "Sleep Notes", prevSlugs: ["old-sleep-series"], order: 1 }],
       works: [
@@ -137,7 +136,7 @@ describe("Garden flat 1-level slug generation, collision rules, and tag taxonomy
     expect(allocated.workSlugs.get("work:collides-with-page")).toBe("about-2");
 
     expect(allocated.redirects.get("/@lin/page/1")).toBe("/@lin");
-    expect(allocated.redirects.get("/@lin/articles")).toBe("/@lin/tag/article");
+    expect(allocated.redirects.has("/@lin/articles")).toBe(false);
     expect(allocated.redirects.get("/@lin/articles/walking-home")).toBe("/@lin/walking-home");
     expect(allocated.redirects.get("/@lin/articles/walking-home-2")).toBe("/@lin/walking-home-2");
     expect(allocated.redirects.get("/@lin/articles/walking-home-slowly")).toBe("/@lin/walking-home");
@@ -148,6 +147,26 @@ describe("Garden flat 1-level slug generation, collision rules, and tag taxonomy
     expect(allocated.redirects.get("/@lin/sleep-draft")).toBe("/@lin/deep-rest");
     expect(allocated.redirects.get("/@lin/articles/sleep-draft")).toBe("/@lin/deep-rest");
     expect(allocated.redirects.get("/@lin/old-sleep-series")).toBe("/@lin/sleep-notes");
+  });
+
+  test("/articles is the generated list unless the owner's own page or set claims it, and a work never takes it", () => {
+    const works = [{ workRef: "work:a", publishedAt: 1000, defaultTitle: "Articles" }];
+
+    const generated = allocateGardenSiteSlugs({ handle: "alice", works });
+    expect(generated.hasArticlesPage).toBe(true);
+    expect(generated.workSlugs.get("work:a")).toBe("articles-2");
+
+    const empty = allocateGardenSiteSlugs({ handle: "alice" });
+    expect(empty.hasArticlesPage).toBe(false);
+    expect(empty.redirects.get("/@alice/articles")).toBe("/@alice");
+
+    const ownPage = allocateGardenSiteSlugs({ handle: "alice", works, pages: [{ key: "own", explicitSlug: "articles" }] });
+    expect(ownPage.hasArticlesPage).toBe(false);
+    expect(ownPage.pageSlugs.get("own")).toBe("articles");
+
+    const renamedPage = allocateGardenSiteSlugs({ handle: "alice", works, pages: [{ key: "articles", title: "My Writing" }] });
+    expect(renamedPage.hasArticlesPage).toBe(false);
+    expect(renamedPage.redirects.get("/@alice/articles")).toBe("/@alice/my-writing");
   });
 
   test("Garden tag taxonomy merges intrinsic article/recap type tags, supports #internal tags, and builds Ghost post_class tokens", () => {

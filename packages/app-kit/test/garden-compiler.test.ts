@@ -512,6 +512,160 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
       ],
     },
   ];
+  describe("/articles", () => {
+    const edition = (lang: string, title: string, about: string | undefined, isDefault = false) => ({
+      lang,
+      isDefault,
+      cid: `bafy-${lang}-${title}`,
+      title,
+      ...(about ? { about } : {}),
+      publishedAt: Date.UTC(2026, 11, 18),
+      updatedAt: Date.UTC(2026, 11, 18),
+      credits: [credit],
+    });
+    const articleWorks: GardenWorkInput[] = [
+      {
+        workRef: "work:old-essay",
+        workKind: "article",
+        publishedAt: Date.UTC(2026, 11, 1),
+        updatedAt: Date.UTC(2026, 11, 1),
+        soleOwnerAuthor: true,
+        editions: [edition("en", "Old Essay", undefined, true)],
+      },
+      {
+        workRef: "work:new-recap",
+        workKind: "recap",
+        publishedAt: Date.UTC(2026, 11, 18),
+        updatedAt: Date.UTC(2026, 11, 18),
+        soleOwnerAuthor: false,
+        cover: { src: "/.well-known/rasl/cover", width: 1600, height: 900 },
+        editions: [
+          edition("en", "Balance Training", "How balance is trained.", true),
+          edition("zh-Hans", "平衡训练", "平衡能力如何训练。"),
+          edition("th", "การฝึกสมดุล", undefined),
+        ],
+      },
+      {
+        workRef: "work:hidden",
+        workKind: "article",
+        hidden: true,
+        publishedAt: Date.UTC(2026, 11, 19),
+        updatedAt: Date.UTC(2026, 11, 19),
+        soleOwnerAuthor: true,
+        editions: [edition("en", "Hidden Essay", undefined, true)],
+      },
+    ];
+    const compileArticles = (over: Partial<Parameters<typeof compilePersonalStaticSite>[0]> = {}) =>
+      compilePersonalStaticSite({
+        handle: "alice",
+        did: "did:zu:alice",
+        siteOrigin: "https://zuchiangmai.com",
+        profile: { name: "Alice" },
+        works: articleWorks,
+        ...over,
+      });
+
+    test("lists recaps and articles newest first, each with its whole cover, kind, date, title and lead", async () => {
+      const site = await compileArticles();
+      const html = textOf(site.files.get("/articles/index.html")?.bytes);
+      expect(html).toContain("<title>Articles - Alice</title>");
+      expect(html).toContain('<link rel="canonical" href="https://zuchiangmai.com/@alice/articles">');
+      expect(html.indexOf("Balance Training</h2>")).toBeGreaterThan(0);
+      expect(html.indexOf("Balance Training</h2>")).toBeLessThan(html.indexOf("Old Essay</h2>"));
+      expect(html).toMatch(/<img src="\/\.well-known\/rasl\/cover"[^>]* width="1600" height="900"/);
+      expect(html).toContain('Recap · <time datetime="2026-12-18T00:00:00.000Z">December 18, 2026</time>');
+      expect(html).toContain("How balance is trained.");
+      expect(html).toMatch(/class="g-article no-cover" href="\/@alice\/old-essay"/);
+      expect(html.match(/<img /g)).toHaveLength(1);
+      expect(html).not.toContain("Hidden Essay");
+
+      expect(textOf(site.files.get("/articles.md")?.bytes)).toContain(
+        "- [Balance Training](https://zuchiangmai.com/@alice/balance-training.md)",
+      );
+      expect(textOf(site.files.get("/sitemap.xml")?.bytes)).toContain("<loc>https://zuchiangmai.com/@alice/articles</loc>");
+      expect(textOf(site.files.get("/index.html")?.bytes)).toContain('href="/@alice/articles">Articles</a>');
+    });
+
+    test("serves the list in every edition language and links each work in that language", async () => {
+      const site = await compileArticles();
+      const zh = textOf(site.queryVariants.get("/articles?article=zh-Hans")?.bytes);
+      expect(zh).toContain('<html lang="zh-Hans">');
+      expect(zh).toContain("<title>文章 - Alice</title>");
+      expect(zh).toContain('回顾稿 · <time datetime="2026-12-18T00:00:00.000Z">2026年12月18日</time>');
+      expect(zh).toContain('<h2 lang="zh-Hans">平衡训练</h2>');
+      expect(zh).toContain("平衡能力如何训练。");
+      expect(zh).toContain('href="/@alice/balance-training?article=zh-Hans"');
+      expect(zh).toContain('href="/@alice/old-essay"');
+      expect(zh).toContain('<h2 lang="en">Old Essay</h2>');
+      expect(zh).toContain('<link rel="canonical" href="https://zuchiangmai.com/@alice/articles?article=zh-Hans">');
+      expect(zh).toContain('hreflang="th" href="https://zuchiangmai.com/@alice/articles?article=th"');
+      expect(zh).toContain('hreflang="x-default" href="https://zuchiangmai.com/@alice/articles"');
+
+      const th = textOf(site.queryVariants.get("/articles?article=th")?.bytes);
+      expect(th).toContain("ธันวาคม");
+      expect(th).toContain("2026</time>");
+      expect(th).not.toContain("How balance is trained.");
+
+      const zhPost = textOf(site.queryVariants.get("/balance-training?article=zh-Hans")?.bytes);
+      expect(zhPost).toContain('href="/@alice/articles?article=zh-Hans">文章</a>');
+    });
+
+    test("a site in Chinese opens the list in Chinese and still answers in English", async () => {
+      const site = await compileArticles({ profile: { name: "Alice", lang: "zh-Hans" } });
+      const zh = site.files.get("/articles/index.html");
+      expect(textOf(zh?.bytes)).toContain('<h2 lang="zh-Hans">平衡训练</h2>');
+      expect(site.queryVariants.get("/articles?article=zh-Hans")).toBe(zh);
+      expect(textOf(site.queryVariants.get("/articles?article=en")?.bytes)).toContain('href="/@alice/balance-training?article=en"');
+    });
+
+    test("a home page with a malformed lang still compiles, with English dates", async () => {
+      const homeTemplate = '<!doctype html><html lang="zh-12"><head></head><body>{{profile.name}}</body></html>';
+      const site = await compileArticles({ theme: { homeTemplate } });
+      expect(textOf(site.files.get("/articles/index.html")?.bytes)).toContain("December 18, 2026</time>");
+    });
+
+    test("keeps a custom theme's own header and shell and swaps only its list", async () => {
+      const tagTemplate = `<!doctype html><html><head><style>body{--lib-accent:#afdaff}</style></head><body><header id="own">{{profile.name}}</header>{{#collection.isArticles}}<i id="flag"></i>{{/collection.isArticles}}<h1>{{collection.title}}</h1><div class="own-list">{{#collection.posts}}<a class="own-row" href="{{&href}}">{{title}}</a>{{/collection.posts}}</div></body></html>`;
+      const theme = { homeTemplate: "<!doctype html><html><head></head><body>{{profile.name}}</body></html>", tagTemplate };
+      const site = await compileArticles({ theme });
+      const html = textOf(site.files.get("/articles/index.html")?.bytes);
+      expect(html).toContain('<header id="own">Alice</header>');
+      expect(html).toContain('id="flag"');
+      expect(html).toContain("--lib-accent:#afdaff");
+      expect(html).toContain('class="g-article"');
+      expect(html).not.toContain("own-row");
+      const tag = textOf(site.files.get("/tag/recap/index.html")?.bytes);
+      expect(tag).toContain('class="own-row"');
+      expect(tag).not.toContain("g-article");
+      expect(tag).not.toContain('id="flag"');
+
+      const listless = await compileArticles({
+        theme: { ...theme, tagTemplate: "<!doctype html><html><body>{{collection.title}}</body></html>" },
+      });
+      expect(textOf(listless.files.get("/articles/index.html")?.bytes)).toContain("Balance Training</h2>");
+    });
+
+    test("an uploaded articles.html stays at /articles, and a site with no works sends /articles home", async () => {
+      for (const path of ["/articles.html", "/articles/index.html"]) {
+        const own = await compileArticles({
+          theme: { staticFiles: { [path]: asset("<!doctype html><html><head><title>My own list</title></head><body>Mine</body></html>") } },
+        });
+        const html = textOf(own.files.get("/articles/index.html")?.bytes);
+        expect(html, path).toContain("<title>My own list</title>");
+        expect(html, path).not.toContain("g-article");
+        expect(
+          [...own.queryVariants.keys()].some((key) => key.startsWith("/articles?")),
+          path,
+        ).toBe(false);
+      }
+
+      const empty = await compileArticles({ works: [] });
+      expect(empty.files.has("/articles/index.html")).toBe(false);
+      expect(empty.redirects.get("/@alice/articles")).toBe("/@alice");
+      expect(textOf(empty.files.get("/index.html")?.bytes)).not.toContain("/@alice/articles");
+    });
+  });
+
   const contractEvents = [
     {
       ref: "did:zu:city~night",

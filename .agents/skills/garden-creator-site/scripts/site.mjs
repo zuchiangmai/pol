@@ -152,7 +152,7 @@ const STARTER_TAG_TEMPLATE = `<!doctype html>
   <main>
     <a class="back" href="{{&site.homeHref}}">← {{profile.name}}</a>
     <header>
-      <p class="meta">{{collection.kicker}} · {{collection.countLabel}}</p>
+      <p class="meta">{{collection.kicker}}{{#collection.countLabel}} · {{collection.countLabel}}{{/collection.countLabel}}</p>
       <h1>{{collection.title}}</h1>
       {{#collection.hasDescription}}<p>{{collection.description}}</p>{{/collection.hasDescription}}
     </header>
