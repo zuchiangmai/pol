@@ -1,7 +1,7 @@
 import type { RecapSource } from "@pol/app-kit";
+import { buildTranscriptPromptLines, formatClock, slideSample } from "@pol/svc-kit/archive-materials";
 import { expect, test } from "vitest";
 import { bindRecapEdition } from "../src/recap-delivery.ts";
-import { buildTranscriptPromptLines, formatClock, slideSample } from "../src/recap-transcript.ts";
 
 const ref = "did:zu:editor~slides";
 const slide = (page: number) => ({ cid: `slide-${page}`, slide: page, size: 200, mime: "image/png", ref });

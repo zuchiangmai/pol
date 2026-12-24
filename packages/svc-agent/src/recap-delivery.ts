@@ -13,10 +13,9 @@ import {
   type TranscriptSeg,
 } from "@pol/app-kit";
 import { asArray, asObject } from "@pol/svc-kit";
+import { formatClock, recapSpeechOnly } from "@pol/svc-kit/archive-materials";
 import type { HostAttachmentStore } from "./deck-audio.ts";
-import { recapSpeechOnly } from "./recap-quality.ts";
 import { personalArticle } from "./recap-tracks.ts";
-import { formatClock } from "./recap-transcript.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
 const captionPath = "inputs/recap-captions.json";

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { RecapSource } from "@pol/app-kit";
+import { formatClock } from "@pol/svc-kit/archive-materials";
 import { Cid, RAW } from "@pol/zu";
 import type { TranscribeHostAudioResult } from "./deck-audio.ts";
 import { inputTransfer } from "./recap-deck.ts";
-import { formatClock } from "./recap-transcript.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 
 export function canClip(source: RecapSource) {

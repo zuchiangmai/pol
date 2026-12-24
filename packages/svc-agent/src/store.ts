@@ -15,6 +15,7 @@ import type {
   RecapProvenance,
 } from "@pol/contract/svc/agent";
 import { type AiCapabilityProfileId, type AiSubCapability, asArray, asObject, SvcFailure } from "@pol/svc-kit";
+import { RecapWait } from "@pol/svc-kit/archive-materials";
 import { EXECUTION_LEASE_MS } from "rakazo-computer";
 import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
@@ -44,7 +45,6 @@ import {
 import { ThreadDoc } from "./pi-control.ts";
 import { PolSessionMetaDoc, REPLAY_SAFE_BUILTIN_TOOLS } from "./pi-extensions.ts";
 import { isSyntheticToolImageMessage } from "./pi-models.ts";
-import { RecapWait } from "./recap-wait.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";

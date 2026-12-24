@@ -1,21 +1,13 @@
 import { createHash } from "node:crypto";
 import {
   type ArchiveMaterialItem,
-  archiveArticlesFromHeld,
-  archiveDecksFromHeld,
-  archiveFilesFromHeld,
-  archiveFromHeld,
   archiveMaterialsUnit,
-  archivePublicPlacements,
   articleWorkKind,
   type Creator,
   CreatorList,
-  calendarFromHeld,
-  classifyDocumentRole,
   coordinatorAt,
   type DeckArticle,
   type DeckArticleRef,
-  type DeckMaterial,
   FEED_FROM_MAX,
   FEED_LEAD_MAX,
   FEED_PARAGRAPH_MAX,
@@ -26,7 +18,6 @@ import {
   type FeedPostBody,
   FeedPostBodySchema,
   FeedPosts,
-  type FileMaterial,
   feedMaterialKind,
   feedPostKey,
   feedSpeakers,
@@ -36,18 +27,12 @@ import {
   isPublicCalendarEvent,
   isValidFeedPostKey,
   LIVE_GRACE_MS,
-  Materials,
   normalizeArticleLang,
   parseHeld,
-  presentationFile,
   RecapSpeakers,
   readDeckArticle,
   recapSpeakerCredits,
-  resolveCityDid,
-  resolveCityRef,
   selectFeedPostCover,
-  Takes,
-  v02FromHeld,
   withoutCityCreators,
 } from "@pol/app-kit";
 import { CITY_CARD_TYPE, type CityView } from "@pol/contract/city";
@@ -56,10 +41,10 @@ import { foldDraft } from "@pol/contract/projection";
 import { CITY_FEED_AGENT } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import { SvcFailure, type Who } from "@pol/svc-kit";
+import { hasUnresolvedSlideConflict, scanPublicEventArchive } from "@pol/svc-kit/archive-materials";
 import { Cid, SEAT_STEP_TYPES, type ValueMap } from "@pol/zu";
 import { builtinSkill } from "./bot-skills.ts";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
-import { pdfBoxAspectRatio } from "./recap-sources.ts";
 import { hasStoredBlob, readStoredBlob } from "./record-scope.ts";
 import type { AgentStore } from "./store.ts";
 
@@ -174,7 +159,7 @@ export interface FeedScan {
   readonly missing: ReadonlySet<string>;
 }
 
-type BlobReader = (cid: string) => Uint8Array | undefined;
+type BlobReader = (cid: string | undefined) => Uint8Array | undefined;
 
 interface Edition {
   readonly edition: DeckArticleRef;
@@ -482,27 +467,6 @@ function isAutoTranslatedArticle(article: DeckArticle, cityDid: string): boolean
   );
 }
 
-function classifyFileRole(read: BlobReader, body: FileMaterial): "slides" | "file" {
-  let width = body.cover?.w ?? body.w;
-  let height = body.cover?.h ?? body.h;
-  if (!width || !height) {
-    const bytes = read(body.file.cid);
-    const ratio = bytes ? pdfBoxAspectRatio(bytes) : undefined;
-    if (ratio) {
-      width = ratio;
-      height = 1;
-    }
-  }
-  return classifyDocumentRole({
-    title: body.title,
-    fileName: body.file.name,
-    mime: body.file.type,
-    pages: body.pages,
-    width,
-    height,
-  });
-}
-
 function parseJsonSpeakers(bytes: Uint8Array): readonly string[] {
   try {
     const raw: unknown = JSON.parse(new TextDecoder().decode(bytes));
@@ -617,6 +581,7 @@ export async function scanFeedPublishCandidates(opts: FeedScanOptions): Promise<
   let until = Number.POSITIVE_INFINITY;
   const found = (candidates: readonly FeedPublishCandidate[]): FeedScan => ({ version, candidates, until, missing });
   const read: BlobReader = (cid) => {
+    if (!cid) return undefined;
     const bytes = readStoredBlob(storage, cid);
     if (!bytes && !hasStoredBlob(storage, cid)) missing.add(cid);
     return bytes;
@@ -640,28 +605,35 @@ export async function scanFeedPublishCandidates(opts: FeedScanOptions): Promise<
     return found([]);
   }
 
-  const old = v02FromHeld(held, city);
-  const here = (value: string) => resolveCityRef(view, old.here(value));
-  const refOf = (item: { readonly by: string; readonly key: string }) => here(`${item.by}~${item.key}`);
-  const calendar = calendarFromHeld(held, view, old);
   const overBy = (at: number) => {
     if (at > now) until = Math.min(until, at);
     return at <= now;
   };
-  const endedEvents = calendar
-    .filter(
-      (ev) =>
-        !ev.archived &&
-        isDirectoryEvent(ev) &&
-        isPublicCalendarEvent(ev) &&
-        ev.standing === "on" &&
-        ev.body.state !== "cancelled" &&
-        ev.body.cancelled !== true &&
-        ev.body.end > ev.body.start &&
-        overBy(ev.body.state === "live" ? Math.max(ev.body.end, ev.at) + LIVE_GRACE_MS + 1 : ev.body.end),
-    )
-    .sort((a, b) => b.body.end - a.body.end || a.ref.localeCompare(b.ref));
-  if (endedEvents.length === 0) return found([]);
+  const archive = scanPublicEventArchive({
+    held,
+    view,
+    city,
+    filterEvents: (calendar) =>
+      calendar
+        .filter(
+          (ev) =>
+            !ev.archived &&
+            isDirectoryEvent(ev) &&
+            isPublicCalendarEvent(ev) &&
+            ev.standing === "on" &&
+            ev.body.state !== "cancelled" &&
+            ev.body.cancelled !== true &&
+            ev.body.end > ev.body.start &&
+            overBy(ev.body.state === "live" ? Math.max(ev.body.end, ev.at) + LIVE_GRACE_MS + 1 : ev.body.end),
+        )
+        .sort((a, b) => b.body.end - a.body.end || a.ref.localeCompare(b.ref)),
+    includeTake: (take) =>
+      take.body.end !== undefined
+        ? take.body.end > take.body.start && overBy(take.body.end)
+        : Boolean(take.body.parts?.length || take.body.text),
+  });
+  if (!archive) return found([]);
+  const { here, refOf, calendar, events: endedEvents, rawTakes, takesByEvent, rawArticles } = archive;
 
   const existingPostKeys = new Set<string>();
   const existingBaseEventLangs = new Map<string, Set<string>>();
@@ -688,37 +660,7 @@ export async function scanFeedPublishCandidates(opts: FeedScanOptions): Promise<
   const resolved = matUnit.view(unitState).resolve(shownView, { ready: true, happenings: calendar }, { publicOnly: true });
   const publicMaterials = resolved.archiveMaterials.filter((m) => m.source === "archive");
 
-  const placements = archivePublicPlacements(held, view, calendar, here);
-  const isPublishedItem = (item: Item<{ readonly private?: boolean; readonly event?: string }>, type?: string) =>
-    !item.pending &&
-    !item.archived &&
-    !item.body.private &&
-    Boolean(placements(resolveCityDid(view, item.by), [refOf(item)], item.body.event, type));
-
-  const visibleItems = archiveFromHeld(held, view, old).filter((it) => isPublishedItem(it));
-  const visibleItemCids = new Set(visibleItems.map((it) => it.cid));
-  const restrictedTakes = new Set(
-    parseHeld(held, Materials, city)
-      .filter((it) => it.key.startsWith("tape-") && !visibleItemCids.has(it.cid))
-      .map((it) => here(`${it.by}~${it.key.slice(5)}`)),
-  );
-
-  const rawTakes = parseHeld(held, Takes, city);
-  const publicTakes = old
-    .with(Takes, rawTakes)
-    .filter(
-      (take) =>
-        !take.archived &&
-        !take.pending &&
-        !restrictedTakes.has(refOf(take)) &&
-        (take.body.end !== undefined
-          ? take.body.end > take.body.start && overBy(take.body.end)
-          : Boolean(take.body.parts?.length || take.body.text)) &&
-        Boolean(placements(resolveCityDid(view, take.by), [refOf(take), `${take.by}~tape-${take.key}`], take.body.event, Takes.type)),
-    );
-  const publicDecks = archiveDecksFromHeld(held, view, old).filter((d) => isPublishedItem(d));
-  const publicFiles = archiveFilesFromHeld(held, view, old);
-  const visibleArticles = archiveArticlesFromHeld(held, view, old).filter(
+  const visibleArticles = rawArticles.filter(
     (a) => !a.pending && !a.archived && a.body.private !== true && articleWorkKind(a.body) === "recap",
   );
   const articleByRef = new Map<string, Item<DeckArticle>>();
@@ -726,85 +668,6 @@ export async function scanFeedPublishCandidates(opts: FeedScanOptions): Promise<
     articleByRef.set(`${art.by}~${art.key}`, art);
     articleByRef.set(refOf(art), art);
   }
-
-  const takesByEvent = new Map<string, typeof publicTakes>();
-  for (const take of publicTakes) {
-    const evRef = here(take.body.event);
-    const list = takesByEvent.get(evRef);
-    if (list) list.push(take);
-    else takesByEvent.set(evRef, [take]);
-  }
-
-  const decksByEvent = new Map<string, Item<DeckMaterial>[]>();
-  const decksByTake = new Map<string, Item<DeckMaterial>[]>();
-  for (const deck of publicDecks) {
-    if (deck.body.event) {
-      const evRef = here(deck.body.event);
-      const list = decksByEvent.get(evRef);
-      if (list) list.push(deck);
-      else decksByEvent.set(evRef, [deck]);
-    }
-    if (deck.body.take) {
-      const takeRef = here(deck.body.take);
-      const list = decksByTake.get(takeRef);
-      if (list) list.push(deck);
-      else decksByTake.set(takeRef, [deck]);
-    }
-  }
-
-  const filesByEvent = new Map<string, Item<FileMaterial>[]>();
-  for (const file of publicFiles) {
-    if (file.pending || file.archived || file.body.private) continue;
-    const matchedEvents = placements(resolveCityDid(view, file.by), [refOf(file)], file.body.event);
-    if (!matchedEvents) continue;
-    for (const ev of matchedEvents) {
-      const evRef = here(ev.ref);
-      const list = filesByEvent.get(evRef);
-      if (list) list.push(file);
-      else filesByEvent.set(evRef, [file]);
-    }
-  }
-
-  const hasUnresolvedSlideConflict = (eventRef: string): boolean => {
-    const takes = takesByEvent.get(eventRef) ?? [];
-    const evFiles = filesByEvent.get(eventRef) ?? [];
-    const audioFiles = takes.length === 0 ? evFiles.filter((f) => f.body.kind === "audio") : [];
-    const recordingRefs = [...takes.map((t) => refOf(t)), ...audioFiles.map((f) => refOf(f))];
-    if (recordingRefs.length === 0) return false;
-
-    const deckMap = new Map<string, Item<DeckMaterial>>();
-    for (const d of decksByEvent.get(eventRef) ?? []) deckMap.set(refOf(d), d);
-    for (const t of takes) {
-      for (const d of decksByTake.get(refOf(t)) ?? []) deckMap.set(refOf(d), d);
-    }
-    const evDecks = [...deckMap.values()];
-
-    const standaloneSlides = evFiles.filter((f) => {
-      if (f.body.kind !== "file") return false;
-      const format = presentationFile(f.body.file);
-      if (!format) return false;
-      if (evDecks.some((d) => d.body.files.some((df) => df.cid === f.body.file.cid))) return false;
-      if (format === "pdf" && classifyFileRole(read, f.body) === "file") return false;
-      return true;
-    });
-
-    const unpairedDecks = evDecks.filter((d) => !d.body.take?.trim());
-    const slidePoolCount = unpairedDecks.length + standaloneSlides.length;
-
-    for (const take of takes) {
-      const tRef = refOf(take);
-      const pairedDecks = evDecks.filter((d) => d.body.take && here(d.body.take) === tRef);
-      if (pairedDecks.length > 1) return true;
-      const locked = pairedDecks.length === 1 || Boolean(take.body.turns && take.body.turns.length > 0);
-      if (!locked && (slidePoolCount > 1 || (recordingRefs.length > 1 && slidePoolCount >= 1))) {
-        return true;
-      }
-    }
-    if (takes.length === 0 && audioFiles.length > 0) {
-      if (slidePoolCount > 1 || (audioFiles.length > 1 && slidePoolCount >= 1)) return true;
-    }
-    return false;
-  };
 
   const isPosted = (eventRef: string, lang: string, recapCid: string): boolean =>
     existingPostKeys.has(feedPostKey(eventRef, lang)) ||
@@ -817,7 +680,7 @@ export async function scanFeedPublishCandidates(opts: FeedScanOptions): Promise<
   for (const ev of endedEvents) {
     const eventRef = ev.ref;
     if (opts.event !== undefined && opts.event !== eventRef) continue;
-    if (hasUnresolvedSlideConflict(eventRef)) continue;
+    if (hasUnresolvedSlideConflict(archive, read, eventRef)) continue;
 
     const eventMaterials = publicMaterials.filter((m) => m.eventRef === eventRef || m.sourceEvent === eventRef);
     const recapItems = eventMaterials.filter(

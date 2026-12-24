@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { googleSlidesShortcut, presentationFile, presentationLink, presentationMime } from "../src/kinds/presentation.ts";
+import {
+  classifyDocumentRole,
+  documentRoleNeedsPdfBytes,
+  googleSlidesShortcut,
+  pdfBoxAspectRatio,
+  presentationFile,
+  presentationLink,
+  presentationMime,
+} from "../src/kinds/presentation.ts";
 
 test.each([
   ["https://docs.google.com/presentation/d/abc123/edit#slide=id.g1", "google-slides"],
@@ -95,4 +103,189 @@ test("inferPresentationSlides extracts page count and slide text from PPTX and P
   const cleaned = cleanManuscript(compiled);
   expect(cleaned?.sections[0]?.paragraphs[1]).toEqual({ t: 10_000, kind: "figure", photo: photoId, text: "" });
   expect(manuscriptMarkdown(cleaned!)).toContain(`![](photo:${photoId})`);
+});
+
+test("pdfBoxAspectRatio and classifyDocumentRole separate landscape slide PDFs from portrait A4 summaries", () => {
+  const enc = new TextEncoder();
+  const landscapePdf = enc.encode("%PDF-1.7\n1 0 obj << /Type /Page /MediaBox [0 0 960 540] >> endobj\n%%EOF\n");
+  const portraitPdf = enc.encode("%PDF-1.7\n1 0 obj << /Type /Page /MediaBox [0 0 595 842] >> endobj\n%%EOF\n");
+  const rotatedPdf = enc.encode("%PDF-1.7\n1 0 obj << /Type /Page /MediaBox [0 0 595 842] /Rotate 90 >> endobj\n%%EOF\n");
+  const croppedPortraitPdf = enc.encode(
+    "%PDF-1.7\n1 0 obj << /Type /Page /MediaBox [0 0 960 540] /CropBox [0 0 595 842] >> endobj\n%%EOF\n",
+  );
+  const tailPadding = "0".repeat(600_000);
+  const largePdf = enc.encode(`%PDF-1.7\n${tailPadding}\n1 0 obj << /Type /Page /MediaBox [0 0 1280 720] >> endobj\n%%EOF\n`);
+
+  const landscapeRatio = pdfBoxAspectRatio(landscapePdf);
+  const portraitRatio = pdfBoxAspectRatio(portraitPdf);
+  const rotatedRatio = pdfBoxAspectRatio(rotatedPdf);
+  const croppedRatio = pdfBoxAspectRatio(croppedPortraitPdf);
+  const largeRatio = pdfBoxAspectRatio(largePdf);
+
+  expect(landscapeRatio).toBeCloseTo(16 / 9, 4);
+  expect(portraitRatio).toBeCloseTo(595 / 842, 4);
+  expect(rotatedRatio).toBeCloseTo(842 / 595, 4);
+  expect(croppedRatio).toBeCloseTo(595 / 842, 4);
+  expect(largeRatio).toBeCloseTo(16 / 9, 4);
+  expect(pdfBoxAspectRatio(enc.encode("not a pdf"))).toBeUndefined();
+  expect(pdfBoxAspectRatio(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBeUndefined();
+
+  expect(
+    classifyDocumentRole({
+      title: "Talk Material",
+      fileName: "talk-41p.pdf",
+      mime: "application/pdf",
+      pages: 41,
+      width: landscapeRatio,
+      height: landscapeRatio ? 1 : undefined,
+    }),
+  ).toBe("slides");
+  expect(
+    classifyDocumentRole({
+      title: "Talk Material",
+      fileName: "talk-9p.pdf",
+      mime: "application/pdf",
+      pages: 9,
+      width: portraitRatio,
+      height: portraitRatio ? 1 : undefined,
+    }),
+  ).toBe("file");
+  expect(
+    classifyDocumentRole({
+      title: "Rotated Deck",
+      fileName: "deck.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      width: rotatedRatio,
+      height: rotatedRatio ? 1 : undefined,
+    }),
+  ).toBe("slides");
+  expect(
+    classifyDocumentRole({
+      title: "Cropped Handout",
+      fileName: "doc.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      width: croppedRatio,
+      height: croppedRatio ? 1 : undefined,
+    }),
+  ).toBe("file");
+});
+
+test("documentRoleNeedsPdfBytes only requests bytes for ambiguous dims-less PDFs", () => {
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Session Deck",
+      fileName: "deck-b.pdf",
+      mime: "application/pdf",
+      pages: 12,
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Event Booklet",
+      fileName: "booklet.pdf",
+      mime: "application/pdf",
+      pages: 9,
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Unknown Pages",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Partial Dims",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      width: 800,
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Single Page Slides",
+      fileName: "slides.pdf",
+      mime: "application/pdf",
+      pages: 1,
+    }),
+  ).toBe(true);
+
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Exported Deck",
+      fileName: "exported.pptx.pdf",
+      mime: "application/pdf",
+      pages: 12,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Keynote Export",
+      fileName: "talk.key.pdf",
+      mime: "application/pdf",
+      pages: 12,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Talk Notes",
+      fileName: "summary.pdf",
+      mime: "application/pdf",
+      pages: 9,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Session Handout",
+      fileName: "doc.pdf",
+      mime: "application/pdf",
+      pages: 9,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "PowerPoint Deck",
+      fileName: "talk.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      pages: 12,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Bundle",
+      fileName: "assets.zip",
+      mime: "application/zip",
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Sized PDF",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      width: 960,
+      height: 540,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Explicit Override",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      explicitRole: "file",
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "One Page Poster",
+      fileName: "poster.pdf",
+      mime: "application/pdf",
+      pages: 1,
+    }),
+  ).toBe(false);
 });

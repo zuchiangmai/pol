@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   ArchiveCredits,
   type ArchiveTranslation,
@@ -8,7 +10,6 @@ import {
   articleWorkGroupKey,
   articleWorkKind,
   type CreatorCredits,
-  classifyDocumentRole,
   cleanManuscript,
   DEFAULT_EDITION_LANGS,
   type DeckArticle,
@@ -46,7 +47,8 @@ import {
 } from "@pol/app-kit/kinds";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type { AiBudget } from "@pol/svc-kit";
-import { type BlobRef, Cid, decode, isHeldBack, resolvePath, type ValueMap } from "@pol/zu";
+import { resolveDocumentRole } from "@pol/svc-kit/archive-materials";
+import { type BlobRef, Cid, DRISL, decode, isHeldBack, resolvePath, toHex, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
 import {
   articleLineHash,
@@ -1248,7 +1250,21 @@ async function reconcilePublicRecaps(
   for (const { build } of queue) await build();
 }
 
-export function publicSlides(
+function readStoredBlobSync(storage: Storage, rawCid: string | undefined): Uint8Array | undefined {
+  if (!rawCid) return undefined;
+  try {
+    const cid = Cid.parse(rawCid.trim());
+    const bytes =
+      cid.codec === DRISL
+        ? storage.block(cid)
+        : readFileSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()));
+    return bytes && cid.matches(bytes) ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function publicSlideState(
   storage: Storage,
   cityDid: string,
   officeDids: ReadonlySet<string>,
@@ -1259,6 +1275,15 @@ export function publicSlides(
   const docRoleOverrides = collectDocRoleOverrides(storage, cityDid, officeDids);
   const files = selectRecords(storage, cityDid, FileMaterials.type, (v): v is FileMaterial => FileMaterials.fits(v));
   const slidesByEvent = new Map<string, ActiveRecord<FileMaterial>[]>();
+  const pendingByEvent = new Map<string, ActiveRecord<FileMaterial>[]>();
+  const blobCache = new Map<string, Uint8Array | undefined>();
+  const readBlob = (cid: string | undefined): Uint8Array | undefined => {
+    if (!cid) return undefined;
+    if (blobCache.has(cid)) return blobCache.get(cid);
+    const bytes = readStoredBlobSync(storage, cid);
+    blobCache.set(cid, bytes);
+    return bytes;
+  };
 
   for (const f of files) {
     if (f.body.kind !== "file") continue;
@@ -1266,22 +1291,20 @@ export function publicSlides(
     const evRef = f.body.event?.trim() || connectedEvents.get(f.ref) || "";
     if (!evRef) continue;
     const explicitRole = resolveDocRoleOverride(f, docRoleOverrides, officeDids);
-    const role = classifyDocumentRole({
-      title: f.body.title,
-      fileName: f.body.file.name,
-      mime: f.body.file.type,
-      pages: f.body.pages,
-      width: f.body.cover?.w ?? f.body.w,
-      height: f.body.cover?.h ?? f.body.h,
-      explicitRole,
-    });
+    const role = resolveDocumentRole(readBlob, f.body, explicitRole);
+    if (role === "pending") {
+      const pending = pendingByEvent.get(evRef);
+      if (pending) pending.push(f);
+      else pendingByEvent.set(evRef, [f]);
+      continue;
+    }
     if (role !== "slides") continue;
     const list = slidesByEvent.get(evRef);
     if (list) list.push(f);
     else slidesByEvent.set(evRef, [f]);
   }
 
-  return slidesByEvent;
+  return { slidesByEvent, pendingByEvent };
 }
 
 export function replayDeckKey(ref: string, slideRef: string) {
@@ -1366,7 +1389,7 @@ async function reconcileEventSingleSlides(
     activeDeckTakes.add(d.body.take);
   }
 
-  const slidesByEvent = publicSlides(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents);
+  const { slidesByEvent, pendingByEvent } = publicSlideState(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents);
 
   for (const [eventRef, eventTakes] of takesByEvent) {
     const unattachedTakes = eventTakes.filter((t) => !activeDeckTakes.has(t.record.ref));
@@ -1378,10 +1401,7 @@ async function reconcileEventSingleSlides(
     if (!onlyTake || opts.managedReplay?.(onlyTake.record.ref)) continue;
 
     const candidates = slidesByEvent.get(eventRef) ?? [];
-    if (candidates.length === 0) {
-      store.clearSlideConflict(eventRef);
-      continue;
-    }
+    const pending = pendingByEvent.get(eventRef) ?? [];
     if (candidates.length > 1) {
       store.upsertSlideConflict(
         eventRef,
@@ -1389,6 +1409,11 @@ async function reconcileEventSingleSlides(
         candidates.map((c) => c.ref),
         opts.now(),
       );
+      continue;
+    }
+    if (pending.length > 0) continue;
+    if (candidates.length === 0) {
+      store.clearSlideConflict(eventRef);
       continue;
     }
 

@@ -35,7 +35,7 @@ const DOC_FILE_LABEL_RE =
   /\b(?:transcript|subtitles?|captions?|minutes|recap|summary|handout|paper|worksheet|whitepaper)\b|逐字稿|字幕文稿|字幕|纪要|总结|回[顾顧]稿|整理稿|讲义|白皮书/iu;
 const SLIDE_LABEL_RE = /\.(?:pptx?|key)\.pdf$|\b(?:slides?|presentation|deck|pptx?|keynote)\b|课件|幻灯片/iu;
 
-export function classifyDocumentRole(input: {
+export interface DocumentRoleInput {
   readonly title?: string | undefined;
   readonly fileName?: string | undefined;
   readonly mime?: string | undefined;
@@ -43,7 +43,26 @@ export function classifyDocumentRole(input: {
   readonly width?: number | undefined;
   readonly height?: number | undefined;
   readonly explicitRole?: DocumentMaterialRole | undefined;
-}): DocumentMaterialRole {
+}
+
+export function documentRoleNeedsPdfBytes(input: DocumentRoleInput): boolean {
+  if (input.explicitRole === "slides" || input.explicitRole === "file") return false;
+  const format = presentationFile({
+    ...(input.fileName !== undefined ? { name: input.fileName } : {}),
+    ...(input.mime !== undefined ? { type: input.mime } : {}),
+  });
+  if (format !== "pdf") return false;
+  const fileName = input.fileName?.trim() ?? "";
+  if (/\.(?:pptx?|key)\.pdf$/iu.test(fileName)) return false;
+  const label = `${input.title ?? ""} ${fileName}`.trim();
+  if (DOC_FILE_LABEL_RE.test(label)) return false;
+  const w = input.width ?? 0;
+  const h = input.height ?? 0;
+  if (w > 0 && h > 0) return false;
+  return (input.pages ?? 2) > 1 || SLIDE_LABEL_RE.test(label);
+}
+
+export function classifyDocumentRole(input: DocumentRoleInput): DocumentMaterialRole {
   if (input.explicitRole === "slides" || input.explicitRole === "file") return input.explicitRole;
   const format = presentationFile({
     ...(input.fileName !== undefined ? { name: input.fileName } : {}),
@@ -63,6 +82,34 @@ export function classifyDocumentRole(input: {
   }
   if (SLIDE_LABEL_RE.test(label)) return "slides";
   return (input.pages ?? 0) > 1 && w === 0 && h === 0 ? "slides" : "file";
+}
+
+export function pdfBoxAspectRatio(bytes: Uint8Array): number | undefined {
+  if (bytes.byteLength < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d) return;
+  const sampleLimit = 262_144;
+  const decoder = new TextDecoder("latin1");
+  const text =
+    bytes.byteLength <= sampleLimit * 2
+      ? decoder.decode(bytes)
+      : `${decoder.decode(bytes.subarray(0, sampleLimit))}\n${decoder.decode(bytes.subarray(bytes.byteLength - sampleLimit))}`;
+  const boxRe =
+    /\/(CropBox|MediaBox)\s*\[\s*([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s*\]/g;
+  let mediaRatio: number | undefined;
+  for (const match of text.matchAll(boxRe)) {
+    const rawW = Math.abs(Number(match[4]) - Number(match[2]));
+    const rawH = Math.abs(Number(match[5]) - Number(match[3]));
+    if (!(rawW > 0 && rawH > 0)) continue;
+    const around = text.slice(Math.max(0, (match.index ?? 0) - 240), Math.min(text.length, (match.index ?? 0) + 240));
+    const rotateMatch = /\/Rotate\s+(-?\d+)\b/.exec(around);
+    const rot = rotateMatch ? ((Number(rotateMatch[1]) % 360) + 360) % 360 : 0;
+    const swapped = rot === 90 || rot === 270;
+    const w = swapped ? rawH : rawW;
+    const h = swapped ? rawW : rawH;
+    const ratio = w / h;
+    if (match[1] === "CropBox") return ratio;
+    if (mediaRatio === undefined) mediaRatio = ratio;
+  }
+  return mediaRatio;
 }
 
 const googlePath = /^\/presentation\/(?:u\/\d+\/)?d\/((?:e\/)?[\w-]+)(?:\/|$)/;

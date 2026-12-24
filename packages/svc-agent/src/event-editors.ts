@@ -1,5 +1,6 @@
 import { groupBy, isAccountHost, parseAssistantRoster, resolveCityDid } from "@pol/app-kit";
-import { type EditorialScan, type EventEntry, recapCandidates, recapVersion } from "./recap-sources.ts";
+import type { EventEntry } from "@pol/svc-kit/archive-materials";
+import { type EditorialScan, recapCandidates, recapVersion } from "./recap-sources.ts";
 import type { AgentStore } from "./store.ts";
 
 export type { EventEntry };

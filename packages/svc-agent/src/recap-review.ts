@@ -1,6 +1,6 @@
 import { type RecapEdition, s, type TranscriptSeg } from "@pol/app-kit";
+import { formatClock } from "@pol/svc-kit/archive-materials";
 import type { HostModelCallInput, HostModelCallOutput } from "./deck-audio.ts";
-import { formatClock } from "./recap-transcript.ts";
 
 const Issue = s.object({
   block: s.int(),

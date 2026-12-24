@@ -8,6 +8,7 @@ import {
 } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import { SvcFailure, type Who } from "@pol/svc-kit";
+import { pendingMaterials, type RecapWait } from "@pol/svc-kit/archive-materials";
 import {
   buildFeedPostRecordBody,
   type FeedScan,
@@ -21,7 +22,7 @@ import {
 import { cityAgentReference } from "./city-work.ts";
 import { type EditorialEvent, type EventEntry, editorialBatch, editorialEvents, primaryEditor } from "./event-editors.ts";
 import { AgentInterruption } from "./interruption.ts";
-import { pendingMaterials, type RecapWait, recapVersion } from "./recap-sources.ts";
+import { recapVersion } from "./recap-sources.ts";
 import type { AgentRunner } from "./runner.ts";
 import type { AgentStore } from "./store.ts";
 

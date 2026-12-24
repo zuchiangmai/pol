@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { AgentLiveState, LiveToolSlot, PolTurnEntry, QueuedInputItem, RecapProvenance } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
+import { RecapWait } from "@pol/svc-kit/archive-materials";
 import { clampUserProgressMessage } from "rakazo-context/reply";
 import { isAutomatedContinuationMessage, joinStreamingCutReply } from "./continuation.ts";
 import { extractAssistantText, isPrivateMemoryTool, isShortTextTool, parseToolResult } from "./ledger.ts";
@@ -29,7 +30,6 @@ import {
   type RecapProvenanceState,
 } from "./pi-extensions.ts";
 import { isSyntheticToolImageMessage } from "./pi-models.ts";
-import { RecapWait } from "./recap-wait.ts";
 import type { AgentJobRow } from "./store.ts";
 
 const MAX_TOOL_DETAIL_CHARS = 600;

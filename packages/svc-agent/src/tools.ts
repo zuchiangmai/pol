@@ -38,6 +38,7 @@ import {
   searchPublicWeb,
   type Who,
 } from "@pol/svc-kit";
+import { mergeTranscriptSegs, pendingMaterials, type RecapWait, usableRecapSpeech } from "@pol/svc-kit/archive-materials";
 import { Cid, decode, RAW, resolvePath } from "@pol/zu";
 import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
 import { clampUserProgressMessage, isProgressMessageTruncated } from "rakazo-context/reply";
@@ -78,16 +79,8 @@ import {
   recapSubtitle,
   recordingFile,
 } from "./recap-delivery.ts";
-import { usableRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
-import {
-  eventMaterials,
-  mergeTranscriptSegs,
-  type PrepareArticle,
-  pendingMaterials,
-  type RecapWait,
-  recapStillPublic,
-} from "./recap-sources.ts";
+import { eventMaterials, type PrepareArticle, recapStillPublic } from "./recap-sources.ts";
 import { articleRequest, personalArticle } from "./recap-tracks.ts";
 import { canReadRecordScope, classifyStoredRecordScope, putStorageAgentBlob, readHostBlob, readStoredBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
