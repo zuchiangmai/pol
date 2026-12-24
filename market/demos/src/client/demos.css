@@ -697,6 +697,29 @@
   min-width: 0;
 }
 
+.dm-stream-loading {
+  padding-top: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  opacity: 0;
+  animation: dm-stream-loading-in 0.18s ease-out 0.12s forwards;
+}
+
+@keyframes dm-stream-loading-in {
+  to {
+    opacity: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-stream-loading {
+    animation: none;
+    opacity: 0.72;
+  }
+}
+
 .dm-thinking-row {
   align-self: flex-start;
   max-width: 100%;

@@ -282,6 +282,7 @@ const WAKE_SYNC_THROTTLE_MS = 5_000;
 interface LocalDemosState {
   readonly syncingHistory: boolean;
   readonly initialHistorySettled: boolean;
+  readonly stateCheckInFlight: boolean;
   readonly turnCacheHydrating: boolean;
   readonly hydratingCacheBots: ReadonlySet<string>;
   readonly loadingBots: ReadonlySet<string>;
@@ -379,6 +380,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const initialLocal = (): LocalDemosState => ({
     hydrated: false,
     initialHistorySettled: !ctx["svc.agent"],
+    stateCheckInFlight: Boolean(ctx["svc.agent"]),
     turnCacheHydrating: false,
     hydratingCacheBots: new Set(),
     loadingBots: new Set(),
@@ -500,7 +502,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     | undefined;
   const inFlightRefreshes = new Map<
     string,
-    { readonly revision: number; readonly check: number; readonly promise: Promise<DemosTaskDetail | undefined> }
+    { readonly revision: number; readonly check: number; readonly token: symbol; readonly promise: Promise<DemosTaskDetail | undefined> }
   >();
   const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const prefetchedJobs = new Set<string>();
@@ -1549,6 +1551,38 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
 
       const activeViewTask = active && !editorialEvent(active) ? active : undefined;
+      const hasVisibleActiveChat = Boolean(
+        activeViewTask &&
+          activeViewTask.bot === activeBot.id &&
+          !activeViewTask.summaryOnly &&
+          ((activeViewTask.entries?.length ?? 0) > 0 ||
+            activeViewTask.deliverables.length > 0 ||
+            Boolean(activeViewTask.text) ||
+            Boolean(activeViewTask.ask) ||
+            hasOpenTask(activeViewTask.state)),
+      );
+      const activeSummaryJob = visibleDetails.find((task) => task.bot === activeBot.id && task.summaryOnly)?.job;
+      const activeStatusJob = statusRecord[activeBot.id]?.job;
+      const activeSelectedTask = local.activeJobId !== undefined ? local.byJob.get(local.activeJobId) : undefined;
+      const knownUnhydratedActiveJob =
+        (local.activeJobId !== undefined &&
+        (!activeSelectedTask || activeSelectedTask.bot === activeBot.id) &&
+        !isTaskHydrated(activeSelectedTask)
+          ? local.activeJobId
+          : undefined) ??
+        activeSummaryJob ??
+        (activeStatusJob && !isTaskHydrated(local.byJob.get(activeStatusJob)) ? activeStatusJob : undefined);
+      const activeChatLoading =
+        !hasVisibleActiveChat &&
+        (local.turnCacheHydrating ||
+          local.hydratingCacheBots.has(activeBot.id) ||
+          (Boolean(ctx["svc.agent"]) &&
+            (connection === "checking" ||
+              (connection === "offline" && local.stateCheckInFlight) ||
+              (connection === "ready" &&
+                (!local.initialHistorySettled ||
+                  local.loadingBots.has(activeBot.id) ||
+                  Boolean(knownUnhydratedActiveJob && (local.loadingJobs.has(knownUnhydratedActiveJob) || local.syncingHistory)))))));
       const activeBotScope = cityDid !== "" ? formatOutboxScope(cityDid, me, `bot:${activeBot.id}`) : "";
       const legacyPolBotScope = cityDid !== "" && activeBot.id === "demos" ? formatOutboxScope(cityDid, me, "bot:pol") : "";
       const activeJobScope = cityDid !== "" && activeViewTask ? formatOutboxScope(cityDid, me, `job:${activeViewTask.job}`) : "";
@@ -1618,6 +1652,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return {
         ready: true,
         syncingHistory: local.syncingHistory,
+        ...(activeChatLoading ? { activeChatLoading: true } : {}),
         mode: connection === "ready" ? "agent" : "none",
         connection,
         readiness,
@@ -2068,6 +2103,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         turnStore.getCommitted(job),
     );
     const fromEntryId = (live || warmIncremental) && cachedCursor > 0 && !hasRoutine ? cachedCursor : 0;
+    const token = Symbol();
     const run = (async (): Promise<DemosTaskDetail | undefined> => {
       setJobLoading(job, true);
       try {
@@ -2128,11 +2164,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (needsWatch(detail) && !subscriptions.has(job)) void followJob(job);
         return detail;
       } finally {
-        if (inFlightRefreshes.get(job)?.promise === run) inFlightRefreshes.delete(job);
+        if (inFlightRefreshes.get(job)?.token === token) inFlightRefreshes.delete(job);
         setJobLoading(job, false);
       }
     })();
-    inFlightRefreshes.set(job, { revision, check, promise: run });
+    inFlightRefreshes.set(job, { revision, check, token, promise: run });
     return run;
   };
 
@@ -2479,16 +2515,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (!current()) return;
       }
 
-      updateLocal({ initialHistorySettled: true, syncingHistory: false });
+      updateLocal({ initialHistorySettled: true });
 
       const snapNow = state.getSnapshot();
       const latestMap = localState.getSnapshot().byJob;
+      const preloadBudget = Math.max(0, PRELOADED_CHATS_ITEMS - (startedActiveJob ? 1 : 0));
       const preloadQueue: string[] = [];
       const pushPreload = (jobId: string | undefined) => {
         if (
           !jobId ||
           jobId === startedActiveJob ||
-          preloadQueue.length >= PRELOADED_CHATS_ITEMS ||
+          preloadQueue.length >= preloadBudget ||
           preloadQueue.includes(jobId) ||
           urgentHydrate.includes(jobId)
         )
@@ -2526,16 +2563,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
 
         for (const botId of priorityBots) {
-          if (preloadQueue.length >= PRELOADED_CHATS_ITEMS) break;
+          if (preloadQueue.length >= preloadBudget) break;
           const head = latestCandidatesByBot.get(botId)?.[0];
           if (head) pushPreload(head.job);
         }
 
-        if (preloadQueue.length < PRELOADED_CHATS_ITEMS) {
+        if (preloadQueue.length < preloadBudget) {
           for (const botId of priorityBots) {
-            if (preloadQueue.length >= PRELOADED_CHATS_ITEMS) break;
+            if (preloadQueue.length >= preloadBudget) break;
             for (const item of latestCandidatesByBot.get(botId) ?? []) {
-              if (preloadQueue.length >= PRELOADED_CHATS_ITEMS) break;
+              if (preloadQueue.length >= preloadBudget) break;
               pushPreload(item.job);
             }
           }
@@ -2561,6 +2598,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
       };
       await Promise.all(Array.from({ length: Math.min(toHydrate.length, PRELOAD_CONCURRENCY_ITEMS) }, hydrate));
+      if (current()) updateLocal({ syncingHistory: false });
       await Promise.allSettled(sideTasks);
       if (current() && !hadFailure) {
         pendingWorkFailed = false;
@@ -2582,19 +2620,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const agent = ctx["svc.agent"];
     const status = agentClient.status();
     if (!agent || status.readiness === "not_found" || status.readiness === "auth_expired" || status.readiness === "forbidden") {
-      updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false });
+      updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false, stateCheckInFlight: false });
       return;
     }
     if (status.readiness === "offline" || status.readiness === "unavailable") {
       updateLocal({
         ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "offline" } : {}),
         syncingHistory: false,
+        stateCheckInFlight: false,
       });
       return;
     }
     const prevKeyState = localState.getSnapshot().agentKeyState;
-    if (prevKeyState !== "ready") updateLocal({ agentKeyState: "checking", syncingHistory: true });
-    else updateLocal({ syncingHistory: true });
+    if (prevKeyState !== "ready") updateLocal({ agentKeyState: "checking", syncingHistory: true, stateCheckInFlight: true });
+    else updateLocal({ syncingHistory: true, stateCheckInFlight: true });
     const pending = agent.call("state", {}).then(
       (reply) => ({
         ok: true as const,
@@ -2622,6 +2661,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         updateLocal({
           ...(keepReady ? {} : { agentKeyState: "offline", supportsShortTexts: false }),
           syncingHistory: false,
+          stateCheckInFlight: false,
         });
         return;
       }
@@ -2631,6 +2671,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         maxAttachmentBytes: outcome.maxAttachmentBytes,
         maxAttachments: outcome.maxAttachments,
         syncingHistory: true,
+        stateCheckInFlight: false,
       });
       const sync = syncTasks(agent, owner, auth.cityDid, check).finally(() => {
         if (!disposed && check === agentCheck) updateLocal({ syncingHistory: false, initialHistorySettled: true });
@@ -4911,6 +4952,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ? curPrefs.unreadBots.filter((id) => id !== nextBot.id)
           : undefined;
 
+    const willLoadSelectedBot = Boolean(
+      nextBot &&
+        ctx["svc.agent"] !== undefined &&
+        !input.clearActive &&
+        !(nextActiveJobId !== undefined && isTaskHydrated(curPrefs.byJob.get(nextActiveJobId))),
+    );
+    const nextLoadingBots =
+      willLoadSelectedBot && nextBot && !curPrefs.loadingBots.has(nextBot.id) ? new Set(curPrefs.loadingBots).add(nextBot.id) : undefined;
+    const nextLoadingJobs =
+      willLoadSelectedBot && nextActiveJobId !== undefined && !curPrefs.loadingJobs.has(nextActiveJobId)
+        ? new Set(curPrefs.loadingJobs).add(nextActiveJobId)
+        : undefined;
+
     updateLocal({
       ...(input.webEnabled !== undefined ? { webEnabled: input.webEnabled } : {}),
       ...(nextDisabledPlugins !== undefined ? { disabledPlugins: nextDisabledPlugins } : {}),
@@ -4922,6 +4976,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ...(nextBot ? { activeBotId: nextBot.id, scope: targetScope } : {}),
       ...(nextActiveJobId !== undefined ? { activeJobId: nextActiveJobId, clearError: true } : {}),
       ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
+      ...(nextLoadingBots ? { loadingBots: nextLoadingBots } : {}),
+      ...(nextLoadingJobs ? { loadingJobs: nextLoadingJobs } : {}),
     });
 
     if (nextBot) writeLastActiveBot(auth.cityDid, auth.me, nextBot.id);
@@ -4945,6 +5001,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           botOrder: [...latestPrefs.botOrder],
         })
         .catch(() => {});
+    }
+
+    if (nextBot && ctx["svc.agent"] !== undefined && selectionRevision !== revision) {
+      if (willLoadSelectedBot) {
+        setBotLoading(nextBot.id, false);
+        if (nextActiveJobId !== undefined) setJobLoading(nextActiveJobId, false);
+      }
     }
 
     if (nextBot && ctx["svc.agent"] !== undefined && selectionRevision === revision) {
@@ -5001,6 +5064,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             }
           })
           .finally(() => {
+            setJobLoading(knownJobId, false);
             setBotLoading(botId, false);
           });
         void syncHomeJob();
@@ -5109,13 +5173,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       agentCheck += 1;
       if (serviceChanged) subscriptions.wake(true);
       if (!auth.ok || !ctx["svc.agent"]) {
-        updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false });
+        updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false, stateCheckInFlight: false });
         return;
       }
       if (agentClient.status().readiness === "offline") {
         updateLocal({
           ...(localState.getSnapshot().agentKeyState !== "ready" ? { agentKeyState: "offline" } : {}),
           syncingHistory: false,
+          stateCheckInFlight: false,
         });
         return;
       }
@@ -5124,6 +5189,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         supportsShortTexts: false,
         initialHistorySettled: false,
         syncingHistory: true,
+        stateCheckInFlight: true,
       });
       resumeCachedRunningWatches();
       retryPendingWork();

@@ -1726,6 +1726,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly residents?: readonly string[];
   readonly syncingHistory?: boolean;
+  readonly activeChatLoading?: boolean;
   readonly ready: boolean;
   readonly mode: DemosMode;
   readonly readiness?: ServiceReadinessState;

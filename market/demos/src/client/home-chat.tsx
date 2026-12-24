@@ -1233,6 +1233,7 @@ interface HomeChatStageProps {
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
   readonly useFile: DemosProps["useFile"];
   readonly snap: DemosSnapshot;
+  readonly activeChatLoading?: boolean;
   readonly shellApps?: readonly ShellAppLike[] | undefined;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
@@ -1281,6 +1282,7 @@ export function HomeChatStage({
   composerInputRef,
   useFile,
   snap,
+  activeChatLoading = snap.activeChatLoading === true,
   shellApps,
   activeForCurrentBot,
   ui,
@@ -1883,7 +1885,11 @@ export function HomeChatStage({
           {!activeForCurrentBot && !rows.length ? (
             telegram ? null : messages.length ? (
               messages.map(renderNotice)
-            ) : optimisticSubmissions.length > 0 || uncertainSubmissions.length > 0 || handoffs ? null : (
+            ) : optimisticSubmissions.length > 0 || uncertainSubmissions.length > 0 || handoffs ? null : activeChatLoading ? (
+              <div className="dm-stream-loading" role="status" aria-busy="true">
+                <BotAvatar bot={snap.activeBot} state="thinking" className="dm-greeting-bot" />
+              </div>
+            ) : (
               <div className="dm-stream-intro">
                 <div className="dm-time-divider">{t("Today")}</div>
                 <BotAvatar bot={snap.activeBot} state="idle" className="dm-greeting-bot" />

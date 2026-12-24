@@ -17,6 +17,7 @@ import { createTurnCache } from "../src/client/turn-cache.ts";
 import * as demosApp from "../src/index.ts";
 import type { CachedJobMeta, DemosModel, DemosTurnEntry } from "../src/model.ts";
 import type { RemoteAgentViewPayload } from "../src/remote.ts";
+import { personalBotKey } from "../src/roster-sync.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -1110,9 +1111,9 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
 
     await runScenario("cold-boot-and-summaryOnly-gap-and-uncached-switch", async () => {
       const device = start(demosApp, {
-        me: ADA,
+        me: "",
         city: CITY,
-        roles: ["coordinator"],
+        roles: [],
         now: NOW,
         services: {
           agent: async (call, input): Promise<ValueMap> => {
@@ -1188,13 +1189,27 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         },
       });
       seedCoordinator(device);
+      await device.ctx.data.write("demos/bots", personalBotKey(CITY, ADA, "garden"), {
+        kind: "personal",
+        cityDid: CITY,
+        me: ADA,
+        id: "garden",
+        name: "Garden",
+        icon: "olive:forest",
+        role: "general",
+        prompt: "",
+        plugins: [],
+        preferredApps: [],
+        removed: false,
+        updatedAt: NOW,
+      });
       try {
         const model = device.model<DemosModel>("demos");
         const { box, introFlashes, stopObserver } = await mountDemosPage(model);
+        device.as(ADA, ["coordinator"]);
         await vi.waitFor(() => expect(box.textContent).toContain("Demos history reply #2"), { timeout: 2_000 });
         expect(introFlashes()).toBe(0);
 
-        await seedPersonalBot(device, "garden", "Garden");
         await vi.waitFor(() => expect(box.querySelector('[data-bot-id="garden"]')).not.toBeNull());
         (box.querySelector('[data-bot-id="garden"]') as HTMLButtonElement).click();
         await vi.waitFor(() => expect(box.textContent).toContain("Garden history reply #2"), { timeout: 2_000 });

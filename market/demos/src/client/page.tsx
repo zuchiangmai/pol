@@ -118,6 +118,11 @@ function Workspace(props: DemosProps): ReactNode {
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
   const find = useRef<(() => void) | null>(null);
   const { search, move } = props.usePanelInfo((info) => info);
+  const urlBot = new URLSearchParams(search).get("bot")?.trim();
+  const pendingUrlBotSwitch = Boolean(
+    urlBot && urlBot !== snap.activeBot.id && (snap.bots.some((b) => b.id === urlBot) || snap.syncingHistory === true),
+  );
+  const activeChatLoading = snap.activeChatLoading === true || pendingUrlBotSwitch;
   const fromGardenSeat = fromGarden ? new URLSearchParams(search).get("seat")?.trim() || undefined : undefined;
   const [visaHandle, setVisaHandle] = useState<string | undefined>(() => fromGardenSeat?.replace(/^@+/, ""));
   useEffect(() => {
@@ -920,7 +925,8 @@ function Workspace(props: DemosProps): ReactNode {
                 useLive={props.useLive}
                 loadEarlier={props.loadEarlier}
                 shellApps={allShellApps}
-                {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
+                activeChatLoading={activeChatLoading}
+                {...(activeForCurrentBot && !pendingUrlBotSwitch ? { activeForCurrentBot } : {})}
                 ui={ui}
                 uiActions={uiActions}
                 configure={configure}
