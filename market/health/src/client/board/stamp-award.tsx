@@ -94,7 +94,7 @@ export function StampAward({
       }}
     >
       <div className="h-aw-in">
-        <h2 id={id}>{t("{n, plural, one {Well done. This stamp is yours.} other {Well done. These stamps are yours.}}", { n: count })}</h2>
+        <h2 id={id}>{t("Well done.")}</h2>
         <ul className="h-aw-l" data-n={count}>
           {rows.map((r, i) => (
             <li key={r.kind} style={{ animationDelay: `${FIRST_MS + i * NEXT_MS + FALL_MS * 0.8}ms` }}>

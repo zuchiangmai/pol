@@ -235,7 +235,7 @@ describe("the stamp given after a test", () => {
     await act(async () => see[0]?.());
     const dialog = host.querySelector("dialog");
     expect(dialog?.open).toBe(true);
-    expect(dialog?.querySelector("h2")?.textContent).toBe("Well done. This stamp is yours.");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Well done.");
     expect(spoken(dialog?.querySelector("li") ?? undefined)).toBe("Checked in Dec 24VO2 MaxKICKR BIKE SHIFTStamp 2");
     expect(a.opened).toHaveBeenCalledWith({ bike: at(0) });
     expect(a.showing.mock.calls).toEqual([[true]]);
