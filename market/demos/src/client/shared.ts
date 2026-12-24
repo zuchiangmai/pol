@@ -79,6 +79,7 @@ export interface DemosFace
     requestId: string,
   ) => Promise<import("@pol/app-kit").ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;
   readonly dismissSubmission?: DemosModel["dismissSubmission"];
+  readonly uploadAttachment?: DemosModel["uploadAttachment"];
   readonly archiveRecap?: Commands["archiveRecap"];
   readonly gardenSeats?: Commands["gardenSeats"];
   readonly deployGarden?: Commands["deployGarden"];

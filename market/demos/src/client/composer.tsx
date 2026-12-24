@@ -1,4 +1,5 @@
-import { deliveryStatusCopy, serviceReadinessCopy } from "@pol/app-kit";
+import { deliveryStatusCopy, hashCommandInput, serviceReadinessCopy } from "@pol/app-kit";
+import { agentAttachmentMaxCount } from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
@@ -24,6 +25,7 @@ import {
   AttachmentThumbnail,
   FILE_INPUT_ACCEPT,
   prepareWireAttachments,
+  readStagedAttachmentBytes,
   releaseStagedAttachment,
   releaseStagedAttachments,
   stageBytesAttachment,
@@ -62,12 +64,17 @@ interface HomeComposerProps {
   readonly dispatch: DemosFace["dispatch"];
   readonly answer: DemosFace["answer"];
   readonly steer: DemosFace["steer"];
+  readonly uploadAttachment?: DemosFace["uploadAttachment"] | undefined;
   readonly toggleDrafts?: ToggleDrafts;
   readonly resume: DemosFace["resume"];
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
   readonly externalTextareaRef?: RefObject<HTMLTextAreaElement | null>;
+}
+
+function attachmentKeyOf(att: DemosAttachment): string | undefined {
+  return att.localId ?? att.cid;
 }
 
 export function HomeComposer({
@@ -94,6 +101,7 @@ export function HomeComposer({
   dispatch,
   answer,
   steer,
+  uploadAttachment,
   toggleDrafts,
   resume,
   stop,
@@ -151,22 +159,28 @@ export function HomeComposer({
   };
   const gardenAttachmentsRef = useRef<readonly DemosAttachment[]>([]);
   gardenAttachmentsRef.current = garden?.attachments ?? [];
-  const inFlightCidsRef = useRef(new Set<string>());
-  const prevAttachmentCidsRef = useRef<readonly string[]>([]);
+  const inFlightKeysRef = useRef(new Set<string>());
+  const prevAttachmentKeysRef = useRef<readonly string[]>([]);
+  const uploadedAttachmentsRef = useRef(new Map<string, { readonly uploadId: string; readonly mime: string }>());
+  const uploadScopeHash = hashCommandInput({ city: snap.city ?? "", me: snap.me, owner }).slice(0, 24);
   useEffect(() => {
-    const currentCids = ui.attachments.flatMap((att) => (att.cid ? [att.cid] : []));
+    const currentKeys = ui.attachments.flatMap((att) => {
+      const k = attachmentKeyOf(att);
+      return k ? [k] : [];
+    });
     const remaining = new Map<string, number>();
-    for (const cid of currentCids) remaining.set(cid, (remaining.get(cid) ?? 0) + 1);
-    for (const cid of prevAttachmentCidsRef.current) {
-      const count = remaining.get(cid) ?? 0;
+    for (const key of currentKeys) remaining.set(key, (remaining.get(key) ?? 0) + 1);
+    for (const key of prevAttachmentKeysRef.current) {
+      const count = remaining.get(key) ?? 0;
       if (count > 0) {
-        remaining.set(cid, count - 1);
-      } else if (!inFlightCidsRef.current.has(cid)) {
-        releaseStagedAttachment(cid);
+        remaining.set(key, count - 1);
+      } else if (!inFlightKeysRef.current.has(key)) {
+        releaseStagedAttachment(key);
+        uploadedAttachmentsRef.current.delete(`${uploadScopeHash}:${key}`);
       }
     }
-    prevAttachmentCidsRef.current = currentCids;
-  }, [ui.attachments]);
+    prevAttachmentKeysRef.current = currentKeys;
+  }, [ui.attachments, uploadScopeHash]);
   useEffect(
     () => () => {
       if (gardenAttachmentsRef.current.length > 0) {
@@ -289,7 +303,7 @@ export function HomeComposer({
       const attachments = gardenAttachments(
         draft.files.map((f) => {
           const staged = stageBytesAttachment({ name: f.path, mime: f.type, bytes: f.bytes });
-          return { path: f.path, mime: staged.mime, ...(staged.cid ? { cid: staged.cid } : {}) };
+          return { path: f.path, mime: staged.mime, ...(staged.localId ? { localId: staged.localId } : {}) };
         }),
       );
       uiActions.removeDraftReference();
@@ -321,12 +335,13 @@ export function HomeComposer({
       toast(t("Shorten the message to {limit} characters, including quotes.", { limit: String(limit) }), true);
       return;
     }
+    const maxAttachmentCount = agentAttachmentMaxCount(snap);
     if (
       garden &&
       (snap.scope !== "self" ||
         answerQuestion ||
         ui.includeLocalContext ||
-        garden.attachments.length + ui.attachments.length > 20 ||
+        garden.attachments.length + ui.attachments.length > maxAttachmentCount ||
         ui.draftRef)
     ) {
       toast(t("Send the website separately."), true);
@@ -338,8 +353,11 @@ export function HomeComposer({
     const field = textareaRef.current;
     const stillHere = () => field?.isConnected && textareaRef.current === field;
     const sentDraft = outgoingDraft(ui, owner);
-    const inFlightCids = ui.attachments.flatMap((att) => (att.cid ? [att.cid] : []));
-    for (const cid of inFlightCids) inFlightCidsRef.current.add(cid);
+    const inFlightKeys = ui.attachments.flatMap((att) => {
+      const k = attachmentKeyOf(att);
+      return k ? [k] : [];
+    });
+    for (const key of inFlightKeys) inFlightKeysRef.current.add(key);
     let releaseSentFiles = false;
     sending.current = true;
     try {
@@ -521,7 +539,66 @@ export function HomeComposer({
         }
       }
 
-      const wireFiles = files.length > 0 ? await prepareWireAttachments(files) : [];
+      let wireFiles: DemosAttachment[] = [];
+      if (files.length > 0) {
+        if (uploadAttachment) {
+          for (const item of files) {
+            if (item.uploadId !== undefined) {
+              wireFiles.push({ name: item.name, mime: item.mime, uploadId: item.uploadId });
+              continue;
+            }
+            if (item.text !== undefined) {
+              wireFiles.push({ name: item.name, mime: item.mime, text: item.text });
+              continue;
+            }
+            if (item.localId !== undefined) {
+              const cacheKey = `${uploadScopeHash}:${item.localId}`;
+              const cached = uploadedAttachmentsRef.current.get(cacheKey);
+              if (cached) {
+                wireFiles.push({ name: item.name, mime: cached.mime, uploadId: cached.uploadId });
+                continue;
+              }
+              const staged = await readStagedAttachmentBytes(item.localId);
+              if (!staged) {
+                uiActions.restoreDraft(owner, sentDraft);
+                toast(t("Attachment expired. Attach the file again."), true);
+                return;
+              }
+              const uploaded = await uploadAttachment({
+                name: item.name,
+                mime: staged.mime,
+                bytes: staged.bytes,
+                clientNonce: `attachment:${cacheKey}`,
+              });
+              if (!uploaded.ok) {
+                uiActions.restoreDraft(owner, sentDraft);
+                toast(outcomeErrorMessage(uploaded, t("Couldn’t send message. Try again.")), true);
+                return;
+              }
+              const entry = { uploadId: uploaded.data.uploadId, mime: uploaded.data.mime };
+              uploadedAttachmentsRef.current.set(cacheKey, entry);
+              wireFiles.push({ name: item.name, mime: entry.mime, uploadId: entry.uploadId });
+              continue;
+            }
+            if (item.base64 !== undefined) {
+              wireFiles.push({
+                name: item.name,
+                mime: item.mime,
+                base64: item.base64,
+                ...(item.cid !== undefined ? { cid: item.cid } : {}),
+              });
+              continue;
+            }
+            if (item.cid !== undefined) {
+              wireFiles.push({ name: item.name, mime: item.mime, cid: item.cid });
+              continue;
+            }
+            wireFiles.push({ name: item.name, mime: item.mime });
+          }
+        } else {
+          wireFiles = await prepareWireAttachments(files);
+        }
+      }
       const attachments = wireFiles.length > 0 ? { attachments: wireFiles } : {};
       const res = continuing
         ? await steer({
@@ -548,19 +625,25 @@ export function HomeComposer({
           toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
         } else {
           releaseSentFiles = true;
+          for (const item of files) {
+            if (item.localId) uploadedAttachmentsRef.current.delete(`${uploadScopeHash}:${item.localId}`);
+          }
           if (garden) clearGarden();
         }
       } else {
         releaseSentFiles = true;
+        for (const item of files) {
+          if (item.localId) uploadedAttachmentsRef.current.delete(`${uploadScopeHash}:${item.localId}`);
+        }
         if (garden) clearGarden();
       }
     } finally {
-      for (const cid of inFlightCids) {
-        inFlightCidsRef.current.delete(cid);
-        if (releaseSentFiles) releaseStagedAttachment(cid);
+      for (const key of inFlightKeys) {
+        inFlightKeysRef.current.delete(key);
+        if (releaseSentFiles) releaseStagedAttachment(key);
       }
       if (releaseSentFiles) {
-        prevAttachmentCidsRef.current = prevAttachmentCidsRef.current.filter((cid) => !inFlightCids.includes(cid));
+        prevAttachmentKeysRef.current = prevAttachmentKeysRef.current.filter((key) => !inFlightKeys.includes(key));
       }
       sending.current = false;
     }

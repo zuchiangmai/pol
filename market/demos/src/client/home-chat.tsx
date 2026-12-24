@@ -493,6 +493,7 @@ interface HomeChatStageProps {
   readonly steer: DemosFace["steer"];
   readonly retrySubmission?: DemosFace["retrySubmission"];
   readonly dismissSubmission?: DemosFace["dismissSubmission"];
+  readonly uploadAttachment?: DemosFace["uploadAttachment"];
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly toggleDrafts: ToggleDrafts;
   readonly runRoutine: DemosFace["runRoutine"];
@@ -538,6 +539,7 @@ export function HomeChatStage({
   steer,
   retrySubmission,
   dismissSubmission,
+  uploadAttachment,
   saveRoutine,
   toggleDrafts,
   runRoutine,
@@ -2013,6 +2015,7 @@ export function HomeChatStage({
             dispatch={startMessage}
             answer={answer}
             steer={continueMessage}
+            uploadAttachment={uploadAttachment}
             resume={resume}
             stop={stop}
             toast={toast}

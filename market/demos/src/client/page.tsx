@@ -922,6 +922,7 @@ function Workspace(props: DemosProps): ReactNode {
                 steer={steerWithHandoffs}
                 retrySubmission={retryWithHandoffs}
                 dismissSubmission={props.dismissSubmission}
+                uploadAttachment={props.uploadAttachment}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
                 onOpenTask={openTask}
