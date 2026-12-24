@@ -372,6 +372,7 @@ export class Catalog {
 
   private bump(to: string | null, type: string): void {
     this.move(`${to ?? ""}|${type}`);
+    this.move(`${to ?? ""}|${classOf(type)}*`);
   }
 
   private move(k: string): void {

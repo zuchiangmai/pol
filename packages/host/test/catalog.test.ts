@@ -302,16 +302,20 @@ describe("whole again", () => {
 
   test("a version per city and type moves when a record or its body arrives, and only then", async () => {
     const v = () => storage.catalog.version(CITY, "city/role");
-    expect(v()).toBe(0);
+    const all = () => storage.catalog.version(CITY, "city/*");
+    expect([v(), all()]).toEqual([0, 0]);
     const body: ValueMap = { kind: "resident" };
     const h = await signRecord({ by: person(1), to: CITY, type: "city/role", key: "join", at: T, body: bodyCid(body) }, key);
     const store = storage.person(person(1));
     store.put(recordCid(h), encode(h), h);
-    expect(v()).toBe(1);
+    expect([v(), all()]).toEqual([1, 1]);
     await keep(storage, person(1), "ev/join", "x", T);
-    expect(v()).toBe(1);
+    expect([v(), all()]).toEqual([1, 1]);
     store.putBody(h.body as Cid, encode(body));
+    expect([v(), all()]).toEqual([2, 2]);
+    await keep(storage, person(1), "city/invite", "y", T);
     expect(v()).toBe(2);
+    expect(all()).toBeGreaterThan(2);
     expect(storage.holders({ to: CITY, type: "city/role" }).map((s) => s.did)).toEqual([person(1)]);
   });
 

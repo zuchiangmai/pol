@@ -1100,7 +1100,7 @@ test("excludes slide cover when no room photo exists and refuses to sign if Reca
 async function putRecapEvent(
   f: Awaited<ReturnType<typeof setupFeedFixture>>,
   slug: string,
-  options: { readonly end: number; readonly fileOnHost?: boolean },
+  options: { readonly end: number; readonly fileOnHost?: boolean; readonly state?: "live" },
 ) {
   const eventRef = `${f.HOST}~${slug}`;
   const start = f.now() - 10_800_000;
@@ -1117,6 +1117,7 @@ async function putRecapEvent(
     end: options.end,
     tz: "UTC",
     scope: "public",
+    ...(options.state ? { state: options.state } : {}),
   });
   await f.put(f.HOST, f.hostKey, "tape/take", `take-${slug}`, {
     event: eventRef,
@@ -1159,13 +1160,16 @@ test("the feed is scanned again only when a record, the clock or a late file cou
   const f = await setupFeedFixture();
   const scans = countFeedScans(f);
   const end = f.now() + 3_600_000;
-  await putRecapEvent(f, "tonight", { end });
+  const { eventRef } = await putRecapEvent(f, "tonight", { end });
 
   expect(await f.current().editorial.tick(f.now())).toEqual([]);
   expect(scans()).toBe(1);
   f.advance(60_000);
   expect(await f.current().editorial.tick(f.now())).toEqual([]);
   expect(scans()).toBe(0);
+  await f.put(f.GUEST, f.guestKey, "ev/join", eventRef, {});
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(1);
 
   f.advance(end - f.now());
   expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
@@ -1182,6 +1186,18 @@ test("the feed is scanned again only when a record, the clock or a late file cou
   expect(again.cidStr).toBe(recap.cidStr);
   expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
   expect(f.listCityFeedPosts()).toHaveLength(2);
+});
+
+test("an event still marked live is posted once its grace period is over, with no new record", async () => {
+  const f = await setupFeedFixture();
+  const end = f.now() - 3_600_000;
+  await putRecapEvent(f, "marked-live", { end, state: "live" });
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  f.advance(LIVE_GRACE_MS - 60_000);
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  f.advance(120_000);
+  expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
+  expect(f.listCityFeedPosts()).toHaveLength(1);
 });
 
 test("a feed scan reads neither machine translations it will not use nor a Recap already posted", async () => {
