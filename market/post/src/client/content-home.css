@@ -150,7 +150,7 @@
 .ps-cal-link{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;font-size:13px;font-weight:560;text-decoration:none}
 .ps-writing-head{flex-wrap:wrap;padding:10px 24px;border-bottom:1px solid var(--ui-line);background:var(--ui-raised);gap:8px}
 .ps-writing-head>span{margin-right:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ui-muted);font-size:14px}
-.ps-writing.ps-shell .ps-studio-layout.is-article{background:var(--ui-raised)}
+.ps-writing.ps-shell .ps-studio-layout{background:var(--ui-raised)}
 
 
 @container (max-width: 1110px) {
@@ -193,14 +193,14 @@
 @media(max-width:760px){.ps-writing-head{padding:8px;gap:3px}.ps-writing-head button{min-height:42px;padding-inline:9px}}
 @media(max-height:500px){.ps-home-nav button{gap:1px}.ps-home-rail .ps-home-nav:has(button[aria-current=page]){min-height:51px}}
 @media(prefers-reduced-motion:reduce){.ps-home :where(button:not(.ui-select,.city-switch,.city-status-pill)),.ps-art img{transition:none}.ps-home-card:hover img{transform:none}}
-.ps-shell.ps-writing:has(.ps-studio-layout.is-article){height:calc(100dvh - 48px);overflow:hidden}
+.ps-shell.ps-writing:has(.ps-studio-layout){height:calc(100dvh - 48px);overflow:hidden}
 .ps-writing .ps-writing-head{flex:none;position:static;min-height:56px}
-.ps-writing .ps-studio-layout.is-article{flex:1;min-height:0;overflow:hidden}
-.ps-writing .ps-ed-side{position:static;height:100%;max-height:none;min-height:0;overflow-y:auto}
-.ps-writing .ps-center-well.is-article{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;padding:0;background:var(--ui-raised)}
+.ps-writing .ps-studio-layout{flex:1;min-height:0;overflow:hidden}
+.ps-writing .ps-center-well{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;padding:0;background:var(--ui-raised)}
 .ps-writing .ps-substack-desk{display:grid;grid-template-columns:minmax(0,1fr);flex:1;height:100%;min-height:0;background:var(--ui-raised)}
 .ps-writing .ps-substack-desk.has-tray{grid-template-columns:minmax(0,1fr) clamp(320px,31vw,380px)}
 .ps-writing .ps-substack-main{min-width:0;height:100%;overflow-y:auto;padding-bottom:128px}
+.ps-writing .ps-short-stage{max-width:680px;margin:0 auto;padding:24px 28px 40px}
 .ps-writing .ps-substack-sheet{position:relative;max-width:830px;padding:24px 40px 88px;background:var(--ui-raised)}
 .ps-writing .ps-substack-title{font-size:clamp(29px,3.3vw,42px);line-height:1.28;letter-spacing:-.018em}
 .ps-writing .ps-subheading{field-sizing:content;font-size:22px;line-height:1.4}
@@ -229,9 +229,12 @@
 .ps-ed-field-input:focus-visible{outline:2px solid var(--ui-focus);outline-offset:1px}
 .ps-ed-field-area{resize:vertical;min-height:74px}
 .ps-ed-settings-meta{display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--ui-line)}
+.ps-ed-settings-meta:first-child{padding-top:0;border-top:0}
 .ps-writing .ps-inline-tray{position:static;inset:auto;width:auto;height:100%;max-height:none;border:0;border-left:1px solid var(--ui-line);border-radius:0;box-shadow:none;z-index:1}
 .ps-writing .ps-inline-tray-body{max-height:none;flex:1;min-height:0}
 .ps-writing .ps-inline-tray-nav{flex-wrap:wrap;gap:10px;padding:15px}
+.ps-writing .ps-short-preview-nav{flex-wrap:nowrap;align-items:center;gap:6px;padding:12px 14px}
+.ps-writing .ps-short-preview-nav .ps-stage-tabs{margin-bottom:0;flex:1;min-width:0}
 .ps-writing .ps-inline-actions{width:100%}
 .ps-writing .ps-inline-search{flex:1}
 .ps-install{padding:8px 0 18px;line-height:1.6}
@@ -239,6 +242,7 @@
 .ps-home-foot button:first-child{min-width:0;line-height:1.2;text-align:left}
 @media(max-width:760px){
 .ps-writing .ps-substack-sheet{padding:18px 21px 92px}
+.ps-writing .ps-short-stage{padding:16px 16px 32px}
 .ps-writing .ps-substack-desk.has-tray{grid-template-columns:minmax(0,1fr)}
 .ps-ed-corner-dock,.ps-writing .ps-substack-desk.has-tray .ps-ed-corner-dock{right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 .ps-writing .ps-inline-tray{position:fixed;inset:auto 0 0;width:auto;height:75dvh;max-height:75dvh;border:1px solid var(--ui-line);border-radius:18px 18px 0 0;box-shadow:var(--ui-shadow-2);z-index:65;padding-bottom:env(safe-area-inset-bottom,0px)}

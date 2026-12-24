@@ -456,6 +456,8 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
 
     expect(box.querySelector(".ps-media-crop")?.textContent).toBe("裁切");
 
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="预览"]')!.click());
+
     const igTab = [...box.querySelectorAll(".ps-comp-tab")].find((b) => b.textContent === "Instagram") as HTMLButtonElement;
     await act(async () => igTab.click());
 
@@ -491,9 +493,9 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
     expect(document.body.querySelector('.ps-crop-preset[aria-selected="true"]')?.textContent).toBe("1.91:1 FB");
     await act(async () => (document.body.querySelector(".ui-sheet-close") as HTMLButtonElement).click());
 
-    expect(box.querySelector(".ps-source-row .ps-mat-btn")).toBeNull();
-    const quickAddBtn = box.querySelector<HTMLButtonElement>(".ps-source-row .ps-hover-add")!;
-    await act(async () => quickAddBtn.click());
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+    const photoBtn = box.querySelector<HTMLButtonElement>(".ps-inline-photo")!;
+    await act(async () => photoBtn.click());
 
     const cropThumbs = [...box.querySelectorAll<HTMLButtonElement>(".ps-media-crop")];
     expect(cropThumbs).toHaveLength(2);

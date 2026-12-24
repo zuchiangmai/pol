@@ -2503,3 +2503,84 @@ test("article figure disables native image drag, exposes drag handles, selects o
     act(() => mounted.root.unmount());
   }
 });
+
+test("Short Post editor uses centered serene layout with Preview, Materials, and Settings corner dock", async () => {
+  const t = appWords("post");
+  const { event: _ev, ...baseWithoutEvent } = BASE_DRAFT;
+  const shortDraft: PostDraft = {
+    ...baseWithoutEvent,
+    id: "short-clean-ux",
+    format: "short",
+    segments: [{ id: "seg-1", text: "Hello from Zuzalu", media: [] }],
+  };
+  const saved: PostDraft[] = [];
+  const mounted = await mountPostPage(
+    {
+      ...EMPTY_SNAP,
+      channels: [{ id: "did:zu:host~ev-clean", kind: "event", title: "Morning Sync", at: NOW }],
+      drafts: [shortDraft],
+      archiveMaterials: [PHOTO_ITEM],
+    },
+    {
+      persistDrafts: true,
+      onSave: (d) => saved.push(d),
+    },
+  );
+  try {
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${shortDraft.id}"]`)!.click());
+
+    expect(mounted.box.querySelector(".ps-left-shelf")).toBeNull();
+    expect(mounted.box.querySelector(".ps-mob-subnav")).toBeNull();
+    expect(mounted.box.querySelector(".ps-right-stage")).toBeNull();
+    expect(mounted.box.querySelector(".ps-dest-pill")).toBeNull();
+    expect(mounted.box.textContent).not.toContain(t("Pin"));
+    expect(mounted.box.textContent).not.toContain(t("Duplicate"));
+    expect(mounted.box.textContent).not.toContain(t("Copy Link"));
+    expect(mounted.box.textContent).not.toContain(t("Connect Account"));
+
+    const dock = mounted.box.querySelector<HTMLElement>(".ps-ed-corner-dock");
+    expect(dock).not.toBeNull();
+    const previewBtn = dock!.querySelector<HTMLButtonElement>(`button[aria-label="${t("Preview")}"]`)!;
+    const materialsBtn = dock!.querySelector<HTMLButtonElement>(`button[aria-label="${t("Materials")}"]`)!;
+    const settingsBtn = dock!.querySelector<HTMLButtonElement>(`button[aria-label="${t("Settings")}"]`)!;
+    expect(previewBtn).not.toBeNull();
+    expect(materialsBtn).not.toBeNull();
+    expect(settingsBtn).not.toBeNull();
+
+    await act(async () => materialsBtn.click());
+    expect(mounted.box.querySelector(".ps-substack-desk.has-tray")).not.toBeNull();
+    expect(mounted.box.querySelector(".ps-inline-tray")).not.toBeNull();
+    expect(materialsBtn.getAttribute("aria-pressed")).toBe("true");
+
+    const textarea = mounted.box.querySelector<HTMLTextAreaElement>(".ps-node-textarea")!;
+    await act(async () => {
+      textarea.focus();
+      textarea.click();
+    });
+    expect(mounted.box.querySelector(".ps-inline-tray")).not.toBeNull();
+
+    const photoCard = mounted.box.querySelector<HTMLButtonElement>(".ps-inline-photo")!;
+    await act(async () => photoCard.click());
+    await vi.waitFor(() => {
+      expect(saved.at(-1)?.segments[0]?.media.some((m) => m.cid === PHOTO_ITEM.cid)).toBe(true);
+    });
+    expect(mounted.box.querySelector(".ps-inline-tray")).not.toBeNull();
+
+    await act(async () => previewBtn.click());
+    expect(previewBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(materialsBtn.getAttribute("aria-pressed")).toBe("false");
+    const previewTray = mounted.box.querySelector<HTMLElement>(".ps-short-preview-tray")!;
+    expect(previewTray).not.toBeNull();
+    const tabLabels = [...previewTray.querySelectorAll<HTMLButtonElement>(".ps-comp-tab")].map((b) => b.textContent);
+    expect(tabLabels).toEqual(["X", "Instagram", "Bluesky", "Threads", "Farcaster", "Facebook"]);
+
+    await act(async () => settingsBtn.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.querySelector(".ps-link-event")).not.toBeNull();
+    expect(dialog.textContent).toContain(t("Add Tag"));
+    expect(dialog.querySelector(".ps-draft-credit-bar")).not.toBeNull();
+  } finally {
+    act(() => mounted.root.unmount());
+  }
+});

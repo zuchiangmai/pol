@@ -394,7 +394,8 @@ test("linking and unlinking an event keeps speakers and publishing credits indep
     ],
   });
   try {
-    const trigger = box.querySelector<HTMLButtonElement>(".ps-link-event");
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="设置"]')?.click());
+    const trigger = document.querySelector<HTMLButtonElement>(".ps-link-event");
     expect(trigger).toBeTruthy();
     await act(async () => trigger?.click());
     const items = [...document.querySelectorAll<HTMLButtonElement>(".ui-combo-item")];
@@ -402,7 +403,7 @@ test("linking and unlinking an event keeps speakers and publishing credits indep
     await act(async () => items[0]?.click());
     expect(savedDrafts.at(-1)?.event).toBe(event);
     expect(savedDrafts.at(-1)?.creator).toBeUndefined();
-    await act(async () => box.querySelector<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")?.click());
+    await act(async () => document.querySelector<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")?.click());
     expect(savedDrafts.at(-1)?.event).toBeUndefined();
   } finally {
     act(() => root.unmount());
@@ -411,6 +412,9 @@ test("linking and unlinking an event keeps speakers and publishing credits indep
 
 test("post Instagram watermark-free 4:5 live proof omits SWIPE watermark", async () => {
   const { box, root } = await draw([
+    (b) => {
+      b.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="预览"]')?.click();
+    },
     (b) => {
       const insTab = [...b.querySelectorAll(".ps-comp-tab")].find((el) => el.textContent === "Instagram") as HTMLElement;
       insTab.click();
@@ -441,10 +445,16 @@ test("a single archived manuscript opens in a new article without inserting raw 
     ],
   });
   try {
-    const add = box.querySelector<HTMLButtonElement>(".ps-hover-add")!;
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+    const articlesOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+      b.textContent?.includes("文章"),
+    )!;
+    await act(async () => articlesOpt.click());
+    const add = box.querySelector<HTMLButtonElement>(".ps-inline-work .ps-mat-btn.accent")!;
     await act(async () => add.click());
     expect(importedFromRefs).toEqual([{ refs: [ref] }]);
-    await act(async () => box.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-work-title")!.click());
     await act(async () => box.querySelector<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")!.click());
     expect(importedFromRefs).toEqual([{ refs: [ref] }, { refs: [ref] }]);
     expect(savedDrafts).toEqual([]);
@@ -505,19 +515,18 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
     ],
   };
 
-  const { box, root, deckConversions, pushedXDrafts, openedTabs, manualReceipts, toasts } = await draw([], snapWithDeck);
-  expect(box.textContent).toContain("回放");
-  expect(box.textContent).toContain("回顾稿");
-  expect(box.textContent).toContain("18 页");
+  const { box, root, deckConversions, toasts } = await draw([], snapWithDeck);
+  await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+  const replaysTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((b) =>
+    b.textContent?.includes("回放"),
+  )!;
+  await act(async () => replaysTab.click());
+  expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("幻灯片回放原件");
+  expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("18 页");
+  expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("导入回顾稿");
 
-  const cards = [...box.querySelectorAll<HTMLElement>(".ps-source-row")];
-  const replayCard = cards.find((c) => c.textContent?.includes("幻灯片回放原件"))!;
-  const recapCard = cards.find((c) => c.textContent?.includes("从公共物品到信息金融"))!;
-  expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("整篇转长文");
-  expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("Import");
-  expect(recapCard.querySelector(".ps-hover-add")?.getAttribute("title")).toBe("导入回顾稿");
-
-  await act(async () => replayCard.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
+  const replayOpenBtn = box.querySelector<HTMLButtonElement>(".ps-inline-group-head .ps-mat-btn")!;
+  await act(async () => replayOpenBtn.click());
   expect(deckConversions).toHaveLength(0);
   expect(box.querySelector(".ps-loupe-mask")).not.toBeNull();
   expect(box.querySelectorAll(".ps-loupe-foot button")).toHaveLength(0);
@@ -528,7 +537,15 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   });
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
-  await act(async () => recapCard.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
+  await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+  const recapsOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+    b.textContent?.includes("回顾稿"),
+  )!;
+  await act(async () => recapsOpt.click());
+  expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("从公共物品到信息金融");
+  expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("导入回顾稿");
+
+  await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-work-title")!.click());
   expect(box.querySelector(".ps-loupe-mask")).not.toBeNull();
   expect(box.textContent).toContain("从公共物品到信息金融");
   await vi.waitFor(() => expect(box.textContent).toContain("第一章阐述信息市场如何为公共决策提供真实信号。"));
@@ -595,8 +612,13 @@ test("Audio & private Note materials open in Source Loupe, generate watermark-fr
     sub: "from-event/did:zu:host~ev/2026/open|did:zu:bob~a1",
   });
 
-  const audioHit = box.querySelector<HTMLButtonElement>(".ps-source-hit")!;
-  await act(async () => audioHit.click());
+  await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+  const audioTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((b) =>
+    b.textContent?.includes("音频"),
+  )!;
+  await act(async () => audioTab.click());
+  const audioOpenBtn = box.querySelector<HTMLButtonElement>(".ps-inline-group-head .ps-mat-btn")!;
+  await act(async () => audioOpenBtn.click());
   await vi.waitFor(() => expect(box.textContent).toContain("04:12"));
   expect(box.textContent).toContain("公共记忆归城邦，私人草稿归个人 Pod。");
 
@@ -607,14 +629,13 @@ test("Audio & private Note materials open in Source Loupe, generate watermark-fr
   const closeLoupe = box.querySelector<HTMLButtonElement>(".ps-loupe-head .ps-ghost-btn")!;
   await act(async () => closeLoupe.click());
 
-  const filterBtn = box.querySelector<HTMLButtonElement>('button[aria-label="筛选"]')!;
-  await act(async () => filterBtn.click());
-  const privateOpt = [...document.body.querySelectorAll<HTMLButtonElement>(".ps-filter-opt")].find((b) =>
-    b.textContent?.includes("私人素材"),
+  await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+  const textOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+    b.textContent?.includes("正文"),
   )!;
-  await act(async () => privateOpt.click());
+  await act(async () => textOpt.click());
   expect(box.textContent).toContain("深夜私人草稿灵感");
-  await act(async () => box.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
+  await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-quote-row .ps-mat-btn.accent")!.click());
   expect(savedDrafts.at(-1)?.segments.some((s) => s.text.includes("仅自己可见的档案馆不公开手记"))).toBe(true);
   act(() => root.unmount());
 });
@@ -809,14 +830,10 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
   expect(box.querySelector(".ps-substack-bar-left")).toBeNull();
   const materialsBtn = box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!;
   await act(async () => materialsBtn.click());
-  const audioTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav button")].find((b) =>
-    b.textContent?.includes("音频"),
-  )!;
+  const audioTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav button")].find((b) => b.textContent?.includes("音频"))!;
   await act(async () => audioTab.click());
 
-  const audioGroup = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) =>
-    el.textContent?.includes("开幕圆桌全场录音"),
-  )!;
+  const audioGroup = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) => el.textContent?.includes("开幕圆桌全场录音"))!;
   await act(async () => audioGroup.querySelector<HTMLButtonElement>(".ps-inline-group-head .ps-mat-btn")!.click());
   const loupeModal = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
   expect(loupeModal).not.toBeNull();
@@ -992,18 +1009,26 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   });
 
   expect(box.querySelector(".ps-recovery-card")?.textContent).toContain("rate limit");
-  expect(box.querySelector(".ps-linked-pill")?.textContent).toContain("关联活动");
   expect(box.querySelector(".ps-reach-tip")?.textContent).toContain("将链接移至末帖");
+
+  await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="设置"]')!.click());
+  expect(document.querySelector(".ps-linked-pill")?.textContent).toContain("关联活动");
+  await act(async () => document.querySelector<HTMLButtonElement>(".ui-sheet-close")!.click());
 
   const moveLinkBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-reach-tip button")][0]!;
   await act(async () => moveLinkBtn.click());
   expect(savedDrafts.at(-1)?.segments).toHaveLength(2);
   expect(savedDrafts.at(-1)?.segments[1]?.text).toContain("https://zuchiangmai.com/events/1");
 
-  const deckCard = [...box.querySelectorAll<HTMLButtonElement>(".ps-source-hit")].find((b) =>
-    b.textContent?.includes("Pain, Posture & the Nervous System"),
+  await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+  const replaysTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((b) =>
+    b.textContent?.includes("回放"),
   )!;
-  await act(async () => deckCard.click());
+  await act(async () => replaysTab.click());
+  const deckGroup = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) =>
+    el.textContent?.includes("Pain, Posture & the Nervous System"),
+  )!;
+  await act(async () => deckGroup.querySelector<HTMLButtonElement>(".ps-inline-group-head .ps-mat-btn")!.click());
   const loupe = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
   expect(loupe).not.toBeNull();
   await vi.waitFor(() => expect(loupe.textContent).toContain("从公共物品到信息金融"));
@@ -1011,7 +1036,10 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   const doneLoupe = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-head button")].find((b) => b.textContent === "完成")!;
   await act(async () => doneLoupe.click());
 
-  const openAccountsBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-dest-pill")].find((b) => b.textContent?.includes("账号…"))!;
+  await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+  const openAccountsBtn = [...document.querySelectorAll<HTMLButtonElement>(".ps-pub-link")].find((b) =>
+    b.textContent?.includes("管理账号"),
+  )!;
   await act(async () => openAccountsBtn.click());
   const accountsPage = box.querySelector<HTMLElement>(".ps-accounts-page")!;
   expect(accountsPage).not.toBeNull();
@@ -1170,52 +1198,47 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
 
   const { box, root, deckConversions } = await draw([], shelfSnap);
   try {
-    const pillLabels = [...box.querySelectorAll<HTMLButtonElement>(".ps-shelf-top .ps-cat-pill")].map((b) => b.textContent);
-    expect(pillLabels).toContain("回放");
-    expect(pillLabels).toContain("回顾稿");
-    expect(pillLabels).toContain("文章");
-    expect(pillLabels).not.toContain("Decks");
-    expect(pillLabels).not.toContain("图文稿");
-    expect(pillLabels).not.toContain("Notes");
-    expect(pillLabels).not.toContain("手记");
-
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="预览"]')!.click());
     expect(box.querySelector('[data-preview-kind="post"]')).not.toBeNull();
 
-    const clickCat = async (label: string) => {
-      const btn = [...box.querySelectorAll<HTMLButtonElement>(".ps-shelf-top .ps-cat-pill")].find((b) => b.textContent === label)!;
-      await act(async () => btn.click());
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+    const mainLabels = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].map((b) => b.textContent);
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+    const moreLabels = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].map((b) => b.textContent);
+    const allLabels = [...mainLabels, ...moreLabels];
+    expect(allLabels).toContain("回放");
+    expect(allLabels).toContain("回顾稿");
+    expect(allLabels).toContain("文章");
+    expect(allLabels).not.toContain("Decks");
+    expect(allLabels).not.toContain("图文稿");
+    expect(allLabels).not.toContain("Notes");
+    expect(allLabels).not.toContain("手记");
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+
+    const openMoreTab = async (label: string) => {
+      await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+      const opt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) => b.textContent === label)!;
+      await act(async () => opt.click());
     };
 
-    await clickCat("回放");
-    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Governance Slides Replay"]);
-
-    await clickCat("文章");
-    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Sovereign Local-First Cities"]);
-
-    await clickCat("正文");
-    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Quick Hallway Observation"]);
-
-    await clickCat("回顾稿");
-    expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Governance Talk Recap"]);
-    expect(box.querySelector(".ps-source-row")?.textContent).not.toContain("Compiler");
-    expect(box.querySelector(".ps-source-row")?.textContent).toContain("Bob");
-
-    const draftsSeg = [...box.querySelectorAll<HTMLButtonElement>(".ps-seg-btn")].find((b) => b.textContent?.includes("草稿"))!;
-    await act(async () => draftsSeg.click());
-    const draftTags = [...box.querySelectorAll(".ps-draft-item .ps-kind-tag")].map((n) => n.textContent);
-    expect(draftTags.some((label) => label?.includes("回顾稿 · English"))).toBe(true);
-    expect(draftTags.some((label) => label?.includes("回顾稿 · 中文"))).toBe(true);
-    expect(draftTags.some((label) => label?.includes("Edited"))).toBe(false);
-
-    const multiDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-draft-item")].find((b) =>
-      b.textContent?.includes("为什么我们把签名密钥留在浏览器本机"),
+    const replaysBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
+      (b) => b.textContent === "回放",
     )!;
-    await act(async () => multiDraftBtn.click());
-    expect(box.querySelector('[data-preview-kind="thread"]')).not.toBeNull();
+    await act(async () => replaysBtn.click());
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Governance Slides Replay");
 
-    const sourcesSeg = [...box.querySelectorAll<HTMLButtonElement>(".ps-seg-btn")].find((b) => b.textContent?.includes("素材"))!;
-    await act(async () => sourcesSeg.click());
-    await act(async () => box.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
+    await openMoreTab("文章");
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Sovereign Local-First Cities");
+
+    await openMoreTab("正文");
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Quick Hallway Observation");
+
+    await openMoreTab("回顾稿");
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Governance Talk Recap");
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("Compiler");
+    expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Bob");
+
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-work-title")!.click());
     const loupe = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
     expect(loupe.querySelector(".ps-kind-tag")?.textContent).toBe("回顾稿");
     expect(loupe.textContent).toContain("English");
@@ -1265,9 +1288,7 @@ test("the PDF stays busy in the preview until the file resolves, even after chap
   try {
     await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')?.click());
     await act(async () => box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")[1]?.click());
-    const deckRow = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) =>
-      el.textContent?.includes("Workshop slides"),
-    )!;
+    const deckRow = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) => el.textContent?.includes("Workshop slides"))!;
     await act(async () => deckRow.querySelector<HTMLButtonElement>(".ps-mat-btn")?.click());
     expect(read).toHaveBeenCalledWith("slow");
     const button = box.querySelector<HTMLButtonElement>(".ps-loupe-mask button.accent[aria-busy]");
