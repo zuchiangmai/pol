@@ -24,6 +24,7 @@ import {
   Cid,
   createGenesis,
   decode,
+  HOLD_BACK_MS,
   nextAt,
   RAW,
   randomRotationSecret,
@@ -164,6 +165,7 @@ async function setupFeedFixture(options?: {
     key: string,
     body: ValueMap | null,
     explicitPrev?: ReturnType<typeof recordCid>[],
+    sent: { readonly unaddressed?: boolean; readonly ahead?: number } = {},
   ) => {
     const held = storage.existing(by)?.atPath(type, key) ?? [];
     const { current } = resolvePath(held, storage.lookup);
@@ -174,11 +176,11 @@ async function setupFeedFixture(options?: {
     const signed = await signRecord(
       {
         by,
-        to: CITY,
+        ...(sent.unaddressed ? {} : { to: CITY }),
         type,
         key,
         at: nextAt(
-          nowMs,
+          nowMs + (sent.ahead ?? 0),
           current.map((r) => r.header.at),
           Number.isFinite(last) ? last : undefined,
         ),
@@ -1198,6 +1200,29 @@ test("an event still marked live is posted once its grace period is over, with n
   f.advance(120_000);
   expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
   expect(f.listCityFeedPosts()).toHaveLength(1);
+});
+
+test.each([
+  ["with no city named", { unaddressed: true }, 0],
+  ["ahead of time, taking effect while the draft is written", { ahead: HOLD_BACK_MS + 60_000 }, 120_000],
+] as const)("a Recap withdrawn %s is not posted", async (_, sent, later) => {
+  let whileWriting = async () => {};
+  const f = await setupFeedFixture({
+    async reply() {
+      await whileWriting();
+      return JSON.stringify({ title: "Idle draw", lead: "Idle draw fell on three relays.", body: ["Three relays stayed above 64%."] });
+    },
+  });
+  await putRecapEvent(f, "withdrawn", { end: f.now() - 3_600_000 });
+  const withdraw = () => f.put(f.HOST, f.hostKey, "arc/article", "recap-withdrawn", null, undefined, sent);
+  if (later > 0) await withdraw();
+  whileWriting = async () => {
+    if (later > 0) f.advance(later);
+    else await withdraw();
+  };
+  expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
+  expect(f.chat).toHaveBeenCalledTimes(1);
+  expect(f.listCityFeedPosts()).toEqual([]);
 });
 
 test("a feed scan reads neither machine translations it will not use nor a Recap already posted", async () => {

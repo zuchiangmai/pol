@@ -319,6 +319,29 @@ describe("whole again", () => {
     expect(storage.holders({ to: CITY, type: "city/role" }).map((s) => s.did)).toEqual([person(1)]);
   });
 
+  test("a city's version moves when a record it holds is removed or replaced by one that does not name it", async () => {
+    const v = (to: string) => storage.catalog.version(to, "ev/join");
+    const next = async (key_: string, prev: Header, at: number, to?: string, body: ValueMap | null = null) => {
+      const h = await signRecord(
+        { by: person(1), type: "ev/join", key: key_, at, prev: [recordCid(prev)], body: body && bodyCid(body), ...(to ? { to } : {}) },
+        key,
+      );
+      storage.person(person(1)).put(recordCid(h), encode(h), h);
+    };
+    const gone = await keep(storage, person(1), "ev/join", "gone", T);
+    const moved = await keep(storage, person(1), "ev/join", "moved", T);
+    const kept = await keep(storage, person(1), "ev/join", "kept", T, OTHER);
+    let before = v(CITY);
+    await next("gone", gone, T + 10);
+    expect(v(CITY)).toBeGreaterThan(before);
+    before = v(CITY);
+    await next("moved", moved, T + 10, OTHER, { k: "moved" });
+    expect(v(CITY)).toBeGreaterThan(before);
+    before = v(CITY);
+    await next("kept", kept, T + 10, OTHER);
+    expect(v(CITY)).toBe(before);
+  });
+
   test("dids() and catalog rebuild ignore stray non-directory files under actors/", async () => {
     await keep(storage, person(1), "ev/join", "x", T);
     mkdirSync(join(root, "actors"), { recursive: true });
