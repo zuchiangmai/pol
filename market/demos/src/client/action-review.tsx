@@ -8,6 +8,18 @@ import type { DemosHomeTurn } from "../turns.ts";
 import { SkillDiffPreview } from "./draft-diff-card.tsx";
 import type { DemosTranslator } from "./shared.ts";
 
+export function formatLanguageTag(code: string): string {
+  const clean = code.trim();
+  if (!clean) return "";
+  try {
+    return new Intl.DisplayNames([clean], { type: "language" }).of(clean) ?? clean;
+  } catch {
+    return clean;
+  }
+}
+
+const INTERNAL_REVIEW_KEYS = new Set(["cid", "bytes", "w", "h", "work", "expectedRev", "expectedOwner", "manuscript"]);
+
 function readableName(key: string): string {
   const name = key
     .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -236,8 +248,13 @@ export function fieldNameOf(key: string, t: DemosTranslator): string {
       return t("Schedule");
     case "timezone":
       return t("Time Zone");
+    case "lang":
     case "language":
       return t("Language");
+    case "subtitle":
+      return t("Subtitle");
+    case "handle":
+      return t("Handle");
     case "code":
     case "command":
       return t("Command");
@@ -280,10 +297,12 @@ export function ReviewValue({
   t,
   change,
   label,
+  fieldKey,
 }: {
   readonly value: unknown;
   readonly t: DemosTranslator;
   readonly label?: string;
+  readonly fieldKey?: string;
   readonly change?: ((next: unknown) => void) | undefined;
 }): ReactNode {
   if (Array.isArray(value))
@@ -303,16 +322,17 @@ export function ReviewValue({
     ) : (
       "—"
     );
-  if (isPlainRecord(value))
-    return Object.keys(value).length ? (
+  if (isPlainRecord(value)) {
+    const visibleEntries = Object.entries(value).filter(([field]) => !INTERNAL_REVIEW_KEYS.has(field));
+    return visibleEntries.length ? (
       <dl className="dm-review-fields">
-        {Object.entries(value).map(([field, data]) => (
+        {visibleEntries.map(([field, data]) => (
           <div key={field}>
             <dt>{fieldNameOf(field, t)}</dt>
             <dd dir="auto">
               <ReviewValue
                 value={data}
-                label={fieldNameOf(field, t)}
+                fieldKey={field}
                 t={t}
                 change={change ? (next) => change({ ...value, [field]: next }) : undefined}
               />
@@ -323,6 +343,7 @@ export function ReviewValue({
     ) : (
       "—"
     );
+  }
   if (change) {
     if (typeof value === "boolean")
       return <GeneratedField field={{ type: "boolean", label: label ?? "" }} value={value} onChange={(next) => change(next === true)} />;
@@ -336,5 +357,8 @@ export function ReviewValue({
     );
   }
   if (typeof value === "boolean") return value ? t("Yes") : t("No");
+  if ((fieldKey === "lang" || fieldKey === "language") && typeof value === "string" && value.trim()) {
+    return formatLanguageTag(value);
+  }
   return String(value ?? "") || "—";
 }

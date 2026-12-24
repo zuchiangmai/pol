@@ -2199,3 +2199,68 @@ test("reports describe a bounded client-owned chart and secret commands stay out
     },
   });
 });
+
+test("propose_actions strips pure read commands, rejects read-only proposals, and keeps confirmed reads", async () => {
+  const tool = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }).find((t) => t.name === "propose_actions");
+  if (!tool) throw new Error("Missing propose_actions");
+  const pluginSchemas = JSON.stringify({
+    garden: {
+      import: { effect: "write" },
+      publish: { effect: "write" },
+      show: { effect: "read" },
+      studioDraft: { effect: "read", confirm: true },
+    },
+  });
+  const saved: Array<{ body: string }> = [];
+  const baseCtx = {
+    jobId: "garden-gate",
+    city: CITY,
+    asker: ALICE,
+    signal: new AbortController().signal,
+    allowedPlugins: ["garden"],
+    pluginSchemas,
+    onDeliverableAdded: async (d: { body: string }) => {
+      saved.push(d);
+    },
+  };
+
+  const mixed = await tool.execute(
+    {
+      title: "Deploy Garden",
+      summary: "Update and publish page",
+      actions: [
+        { id: "a1", app: "garden", command: "import", args: { format: "static" } },
+        { id: "a2", app: "garden", command: "publish", args: { mode: "studio" } },
+        { id: "a3", app: "garden", command: "show", args: {} },
+      ],
+    },
+    baseCtx,
+  );
+  expect(mixed).toMatchObject({ ok: true });
+  expect(saved).toHaveLength(1);
+  expect(JSON.parse(saved[0]!.body).actions.map((a: { command: string }) => a.command)).toEqual(["import", "publish"]);
+
+  const pureRead = await tool.execute(
+    {
+      title: "Check Garden",
+      summary: "Inspect current page",
+      actions: [{ id: "r1", app: "garden", command: "show", args: {} }],
+    },
+    baseCtx,
+  );
+  expect(pureRead).toMatchObject({ ok: false });
+  expect(String((pureRead as { error?: string }).error)).toMatch(/read/i);
+  expect(saved).toHaveLength(1);
+
+  const confirmedRead = await tool.execute(
+    {
+      title: "Inspect Studio Draft",
+      summary: "Read local studio files",
+      actions: [{ id: "c1", app: "garden", command: "studioDraft", args: { includeFiles: true } }],
+    },
+    baseCtx,
+  );
+  expect(confirmedRead).toMatchObject({ ok: true });
+  expect(saved).toHaveLength(2);
+  expect(JSON.parse(saved[1]!.body).actions.map((a: { command: string }) => a.command)).toEqual(["studioDraft"]);
+});

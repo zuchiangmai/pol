@@ -19,7 +19,6 @@ import {
   type DemosSnapshot,
   type DemosTaskDetail,
   defaultTargetFor,
-  deliverableEditableText,
   deliverableToMarkdown,
   extractErrorEventText,
   isAiQuotaText,
@@ -88,6 +87,7 @@ const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 const RECENT_ACTIVITY_MS = 1000;
 const EMPTY_LIVE_MAP: ReadonlyMap<string, LiveTurnSnapshot> = new Map();
 const useEmptyLive: DemosProps["useLive"] = (pick) => pick(EMPTY_LIVE_MAP);
+const GARDEN_SITE_ACTION_COMMANDS = new Set(["import", "publish", "setCard"]);
 
 function useHeld<T>(value: T | undefined, active: boolean, key: string): T | undefined {
   const [held, setHeld] = useState<{ readonly key: string; readonly value: T }>();
@@ -958,96 +958,44 @@ const CommittedTimeline = memo(function CommittedTimeline({
               );
             }
           }
-          let priorSameKind: DemosDeliverable | undefined;
-          if (!isGardenSite(turn.deliverable) && turn.deliverable.kind !== "plugin_actions") {
-            for (let p = idx - 1; p >= 0; p--) {
-              const prev = timeline[p];
-              if (
-                prev &&
-                "turn" in prev &&
-                prev.turn.kind === "deliverable" &&
-                prev.turn.deliverable.kind === turn.deliverable.kind &&
-                prev.turn.deliverable.id !== turn.deliverable.id &&
-                !isGardenSite(prev.turn.deliverable)
-              ) {
-                priorSameKind = prev.turn.deliverable;
-                break;
-              }
-            }
+          if (isGardenSite(turn.deliverable)) {
+            const hasGardenActions = task.deliverables.some((entry) => {
+              if (entry.kind !== "plugin_actions") return false;
+              const parsedActions = previewDeliverable(entry);
+              return (
+                parsedActions.kind === "plugin_actions" &&
+                parsedActions.actions.some((act) => act.app === "garden" && GARDEN_SITE_ACTION_COMMANDS.has(act.command))
+              );
+            });
+            if (hasGardenActions) return null;
           }
-          const matchingRevisionReceipt = priorSameKind
-            ? snap.receipts.find((r) => r.job === task.job && r.deliverableId === turn.deliverable.id)
-            : undefined;
-          const revisionDiffNode = priorSameKind ? (
-            <DraftDiffCard
-              draftKey={`rev:${task.job}:${turn.deliverable.id}`}
-              title={turn.deliverable.title || t("Revised Draft")}
-              badge={deliverableKindLabel(turn.deliverable.kind, t)}
-              beforeText={deliverableEditableText(priorSameKind)}
-              initialText={deliverableEditableText(turn.deliverable)}
-              disabled={snap.busy || snap.cityClosed}
-              committedLabel={
-                matchingRevisionReceipt ? (matchingRevisionReceipt.target === "post_draft" ? t("Saved") : t("Signed Off")) : undefined
-              }
-              onApply={
-                !snap.cityClosed && (turn.deliverable.kind !== "bulletin_notice" || snap.canManageCity)
-                  ? async (editedText) => {
-                      const target = turn.deliverable.kind === "post_article" ? "post_note" : defaultTargetFor(turn.deliverable.kind);
-                      const res = await adopt({
-                        job: task.job,
-                        deliverableId: turn.deliverable.id,
-                        target,
-                        editedText,
-                      });
-                      if (!res.ok) {
-                        toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
-                        return false;
-                      }
-                      return true;
-                    }
-                  : undefined
-              }
-              onSaveDraft={async (editedText) => {
-                const res = await adopt({
-                  job: task.job,
-                  deliverableId: turn.deliverable.id,
-                  target: "post_draft",
-                  editedText,
-                });
-                if (!res.ok) {
-                  toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
-                  return false;
-                }
-                return true;
-              }}
-              onDiscard={async () => true}
-              t={t}
-            />
-          ) : null;
           return (
-            <Fragment key={messageKey}>
-              <Message kind="file" fileName={turn.deliverable.title} text={() => deliverableToMarkdown(turn.deliverable)} {...actions}>
-                <DeliverableAttachmentCard
-                  cards={cards}
-                  useFile={useFile}
-                  job={task.job}
-                  task={task}
-                  deliverable={turn.deliverable}
-                  plugins={snap.plugins}
-                  shellApps={shellApps}
-                  receipts={snap.receipts}
-                  canManageCity={snap.canManageCity}
-                  cityClosed={snap.cityClosed}
-                  busy={snap.busy}
-                  adopt={adopt}
-                  onOpenCanvas={() => uiActions.openCanvas({ job: task.job, deliverableId: turn.deliverable.id })}
-                  go={go}
-                  toast={toast}
-                  t={t}
-                />
-              </Message>
-              {revisionDiffNode}
-            </Fragment>
+            <Message
+              key={messageKey}
+              kind="file"
+              fileName={turn.deliverable.title}
+              text={() => deliverableToMarkdown(turn.deliverable)}
+              {...actions}
+            >
+              <DeliverableAttachmentCard
+                cards={cards}
+                useFile={useFile}
+                job={task.job}
+                task={task}
+                deliverable={turn.deliverable}
+                plugins={snap.plugins}
+                shellApps={shellApps}
+                receipts={snap.receipts}
+                canManageCity={snap.canManageCity}
+                cityClosed={snap.cityClosed}
+                busy={snap.busy}
+                adopt={adopt}
+                onOpenCanvas={() => uiActions.openCanvas({ job: task.job, deliverableId: turn.deliverable.id })}
+                go={go}
+                toast={toast}
+                t={t}
+              />
+            </Message>
           );
         }
 

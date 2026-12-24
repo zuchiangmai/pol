@@ -10,8 +10,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AccessCard } from "../src/client/access-card.tsx";
 import { ActionDrafts } from "../src/client/action-drafts.tsx";
+import { ReviewValue } from "../src/client/action-review.tsx";
 import { BotSkills } from "../src/client/bot-skills.tsx";
-import { applyEditedProposal, computeWordDiff, DraftDiffCard, extractProposalDraft } from "../src/client/draft-diff-card.tsx";
+import { applyEditedProposal, DraftDiffCard, extractProposalDraft } from "../src/client/draft-diff-card.tsx";
 import { GardenCanvas } from "../src/client/garden-canvas.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "../src/client/home-chat.tsx";
 import * as demosClient from "../src/client/index.ts";
@@ -234,13 +235,7 @@ describe("preview-sandbox", () => {
 });
 
 describe("DraftDiffCard and SkillDiffPreview", () => {
-  test("computes word-level diff and supports inline editing, Apply, Save Draft, and Discard", async () => {
-    const diff = computeWordDiff("Doors open at 10am in North Hall.", "Doors open at noon in South Hall.");
-    expect(diff.some((s) => s.kind === "del" && s.text.includes("10am"))).toBe(true);
-    expect(diff.some((s) => s.kind === "add" && s.text.includes("noon"))).toBe(true);
-    expect(diff.some((s) => s.kind === "del" && s.text.includes("North"))).toBe(true);
-    expect(diff.some((s) => s.kind === "add" && s.text.includes("South"))).toBe(true);
-
+  test("renders pure result preview card with zero red/green diff or inline editor, confirms cleanly, and collapses into a compact receipt", async () => {
     const rawProposal = {
       type: "notice/post",
       key: "town-hall",
@@ -255,7 +250,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       draft: { title: "Town Hall", text: "Doors open at noon." },
     });
 
-    const applied: string[] = [];
+    const confirmed: string[] = [];
     const saved: string[] = [];
     let discarded = false;
 
@@ -268,7 +263,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
           beforeText="Doors open at 9am."
           initialText="Doors open at 10am."
           onApply={async (text) => {
-            applied.push(text);
+            confirmed.push(text);
           }}
           onSaveDraft={async (text) => {
             saved.push(text);
@@ -282,27 +277,22 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
     );
 
     await vi.waitFor(() => expect(host.querySelector('[data-control="draft-diff"]')).not.toBeNull());
-    expect(host.querySelector("del.dm-diff-del")?.textContent).toContain("9am");
-    expect(host.querySelector("ins.dm-diff-add")?.textContent).toContain("10am");
-
-    const editButton = [...host.querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
-    editButton.click();
-
-    await vi.waitFor(() => expect(host.querySelector("textarea.dm-diff-editor")).not.toBeNull());
-    const editor = host.querySelector<HTMLTextAreaElement>("textarea.dm-diff-editor")!;
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(editor, "Doors open at noon sharp.");
-    editor.dispatchEvent(new Event("input", { bubbles: true }));
-
-    await vi.waitFor(() => expect(host.querySelector("ins.dm-diff-add")?.textContent).toContain("noon sharp"));
+    expect(host.textContent).toContain("Doors open at 10am.");
+    expect(host.textContent).not.toContain("9am");
+    expect(host.querySelector("del")).toBeNull();
+    expect(host.querySelector("ins")).toBeNull();
+    expect(host.querySelector("textarea")).toBeNull();
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Edit")).toBe(false);
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Apply")).toBe(false);
 
     const saveDraftBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Save Draft")!;
     saveDraftBtn.click();
-    await vi.waitFor(() => expect(saved).toEqual(["Doors open at noon sharp."]));
+    await vi.waitFor(() => expect(saved).toEqual(["Doors open at 10am."]));
 
-    const applyBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Apply")!;
-    await vi.waitFor(() => expect(applyBtn.disabled).toBe(false));
-    applyBtn.click();
-    await vi.waitFor(() => expect(applied).toEqual(["Doors open at noon sharp."]));
+    const confirmBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm")!;
+    await vi.waitFor(() => expect(confirmBtn.disabled).toBe(false));
+    confirmBtn.click();
+    await vi.waitFor(() => expect(confirmed).toEqual(["Doors open at 10am."]));
 
     const discardBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Discard")!;
     await vi.waitFor(() => expect(discardBtn.disabled).toBe(false));
@@ -310,11 +300,49 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
     await vi.waitFor(() => expect(discarded).toBe(true));
     await vi.waitFor(() => expect(host.querySelector('[data-control="draft-diff"]')).toBeNull());
 
+    unmountCurrent();
+    const receiptHost = render(
+      <ActionDrafts owner="owner-1">
+        <DraftDiffCard draftKey="draft-done" title="Town Hall" initialText="Doors open at 10am." committedLabel="Saved" t={translate} />
+      </ActionDrafts>,
+    );
+    await vi.waitFor(() => expect(receiptHost.querySelector(".dm-receipt-compact")).not.toBeNull());
+    expect(receiptHost.textContent).toContain("Town Hall");
+    expect(receiptHost.textContent).toContain("Saved");
+    expect(receiptHost.querySelector(".dm-diff-body")).toBeNull();
+
     const diffCss = readFileSync(resolve(process.cwd(), "market/demos/src/client/draft-diff-card.css"), "utf8");
-    const delBlock = /\.dm-diff-del\s*\{([^}]*)\}/.exec(diffCss)?.[1] ?? "";
-    expect(delBlock).toContain("color: var(--ui-ink)");
-    expect(delBlock).toContain("color-mix(in srgb, var(--ui-danger) 16%, transparent)");
-    expect(delBlock).toContain("text-decoration-color: var(--ui-danger)");
+    expect(diffCss).not.toContain(".dm-diff-del");
+    expect(diffCss).not.toContain(".dm-diff-add");
+  });
+
+  test("ReviewValue omits internal plumbing keys, formats BCP-47 language tags, and avoids duplicate labels", async () => {
+    const host = render(
+      <ReviewValue
+        value={{
+          title: "Civic Essay",
+          lang: "zh-Hans",
+          cid: "bafkrei123",
+          bytes: 4096,
+          w: 1200,
+          h: 800,
+          work: "article-civic",
+          expectedRev: 2,
+          expectedOwner: "did:zu:ada",
+          manuscript: '{"sections":[]}',
+        }}
+        t={translate}
+      />,
+    );
+    await vi.waitFor(() => expect(host.querySelector(".dm-review-fields")).not.toBeNull());
+    expect(host.textContent).toContain("Civic Essay");
+    expect(host.textContent).toContain("简体中文");
+    expect(host.textContent).not.toMatch(/bafkrei123|4096|1200|800|article-civic|expectedRev|expectedOwner|manuscript/i);
+
+    unmountCurrent();
+    const editableHost = render(<ReviewValue value={{ title: "Edit me" }} t={translate} change={vi.fn()} />);
+    await vi.waitFor(() => expect(editableHost.querySelector("dt")?.textContent).toBe("Title"));
+    expect(editableHost.querySelector("dd label span")?.textContent).toBe("");
   });
 
   test("adopts inline-edited deliverable revisions into post_draft and bulletin_notice without writeConflict", async () => {
@@ -543,26 +571,131 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       );
 
       await vi.waitFor(() => expect(host.querySelector('[data-control="draft-diff"]')).not.toBeNull());
-      const editBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Edit")!;
-      editBtn.click();
-      await vi.waitFor(() => expect(host.querySelector("textarea.dm-diff-editor")).not.toBeNull());
-      const editor = host.querySelector<HTMLTextAreaElement>("textarea.dm-diff-editor")!;
-      expect(editor.value).toBe("Ferry departs at 8am.");
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(editor, longText);
-      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      const diffCard = host.querySelector('[data-control="draft-diff"]');
+      expect(diffCard?.textContent).toContain("Ferry departs at 8am.");
+      expect(diffCard?.querySelector("textarea")).toBeNull();
+      expect(diffCard?.querySelector("del, ins")).toBeNull();
 
-      const applyBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Apply")!;
-      applyBtn.click();
+      const confirmBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm")!;
+      confirmBtn.click();
 
       await vi.waitFor(() => expect(approvals).toHaveLength(1));
-      const rawOverride = String(approvals[0]?.input ?? "");
-      expect(rawOverride.length).toBeGreaterThan(2500);
-      expect(JSON.parse(rawOverride)).toEqual({
-        type: "custom/article",
-        key: "long-article",
-        summary: "Long article proposal",
-        body: { title: "Harbor Schedule", text: longText },
-      });
+      expect(approvals[0]).toMatchObject({ job: "job-propose-long", callId: "prop-call-1", allow: true });
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("HomeChatStage never stacks a red/green revision diff card and suppresses redundant Garden site carrier cards alongside garden actions", async () => {
+    const owner = "did:zu:ada";
+    const city = "did:zu:city";
+    const siteV1 = {
+      id: "site-carrier-1",
+      kind: "report" as const,
+      title: "Personal Page",
+      summary: "Garden site preview",
+      body: JSON.stringify({ kind: "garden_site", handle: "logan", files: [{ path: "index.html" }] }),
+      createdAt: 1000,
+      blobs: [{ path: "index.html", cid: "cid-index", mime: "text/html", size: 64 }],
+    };
+    const gardenActions = {
+      id: "garden-act-1",
+      kind: "plugin_actions" as const,
+      title: "Deploy @logan",
+      summary: "Garden",
+      body: JSON.stringify({
+        actions: [{ id: "g1", app: "garden", command: "publish", label: "Publish", args: { mode: "studio" } }],
+      }),
+      createdAt: 1001,
+      blobs: [],
+    };
+    const reportV1 = {
+      id: "rep-v1",
+      kind: "report" as const,
+      title: "Summary v1",
+      summary: "First summary",
+      body: JSON.stringify({ markdown: "First version text." }),
+      createdAt: 1002,
+      blobs: [],
+    };
+    const reportV2 = {
+      id: "rep-v2",
+      kind: "report" as const,
+      title: "Summary v2",
+      summary: "Second summary",
+      body: JSON.stringify({ markdown: "Second version text." }),
+      createdAt: 1003,
+      blobs: [],
+    };
+    const device = start(demosApp, {
+      me: owner,
+      city,
+      roles: ["coordinator"],
+      now: 1_700_000_000_000,
+      services: {
+        agent: async (method, args): Promise<ValueMap> => {
+          if (method === "state") return { key: "ok" };
+          if (method === "list") return { jobs: [] };
+          if (method === "get") {
+            return {
+              job: String(args.job),
+              bot: "demos",
+              owner,
+              role: "general",
+              state: "done",
+              steps: 2,
+              tokens: 50,
+              events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Build my site"}' }],
+              deliverables: [siteV1, gardenActions, reportV1, reportV2],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    try {
+      await device.settle();
+      const model = device.model<DemosModel>("demos");
+      await model.commands.open.run({ job: "job-no-diff-stack" });
+      const { actions: uiActions, getSnapshot: getUiSnapshot } = demosUiStore().create();
+      const snap = model.sources.state.getSnapshot();
+      const storeState = getUiSnapshot();
+      const host = render(
+        <ActionDrafts owner={draftOwner(snap)}>
+          <HomeChatStage
+            names={testNames}
+            cityName="Zuzalu"
+            find={{ current: null }}
+            target={undefined}
+            context={undefined}
+            composerInputRef={{ current: null }}
+            useFile={() => ({ status: "idle" }) as never}
+            snap={snap}
+            {...(snap.active ? { activeForCurrentBot: snap.active } : {})}
+            ui={{ ...storeState, ...draftFor(storeState, draftOwner(snap)) }}
+            uiActions={uiActions}
+            configure={(input) => model.commands.configure.run(input ?? {})}
+            dispatch={(input) => model.commands.dispatch.run(input)}
+            answer={(input) => model.commands.answer.run(input ?? {})}
+            resume={(input) => model.commands.resume.run(input)}
+            steer={(input) => model.commands.steer.run(input)}
+            saveRoutine={(input) => model.commands.saveRoutine.run(input)}
+            toggleDrafts={async () => true}
+            runRoutine={(input) => model.commands.runRoutine.run(input)}
+            onOpenTask={(jobId) => void model.commands.open.run({ job: jobId })}
+            runAction={(input) => model.commands.runAction.run(input)}
+            adopt={(input) => model.commands.adopt.run(input)}
+            stop={(jobId) => model.commands.stop.run(jobId ? { job: jobId } : {})}
+            go={vi.fn()}
+            toast={vi.fn()}
+            t={translate}
+          />
+        </ActionDrafts>,
+      );
+      await vi.waitFor(() => expect(host.querySelector('[data-deliverable-id="garden-act-1"]')).not.toBeNull());
+      expect(host.querySelector('[data-control="draft-diff"]')).toBeNull();
+      expect(host.querySelector("del, ins")).toBeNull();
+      expect(host.textContent).not.toContain("Garden site preview");
     } finally {
       device.dispose();
     }
@@ -628,7 +761,10 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       );
       summaryArea.dispatchEvent(new Event("input", { bubbles: true }));
 
-      await vi.waitFor(() => expect(document.body.querySelector("[data-skill-diff] ins.dm-diff-add")?.textContent).toContain("community"));
+      await vi.waitFor(() =>
+        expect(document.body.querySelector("[data-skill-diff]")?.textContent).toContain("Summarize confirmed community events"),
+      );
+      expect(document.body.querySelector("[data-skill-diff] del, [data-skill-diff] ins")).toBeNull();
 
       const revertBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Revert")!;
       revertBtn.click();
