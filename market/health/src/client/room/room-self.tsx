@@ -7,6 +7,7 @@ import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/roo
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { metricName } from "../names.ts";
 import { Banner, RowButton, TopBar, useLive } from "../parts.tsx";
+import { markArrived } from "./bloom.tsx";
 import { useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
@@ -641,6 +642,7 @@ export function RoomSelf({
         return;
       }
       if (before && before.room !== device) deps.shell.toast(endText({ ...before, reason: "moved" }, true));
+      if (!r.again) markArrived(r.stay.stay);
       await deps.room.pull(r.stay.stay).catch(() => null);
       await room.reload();
       changed();

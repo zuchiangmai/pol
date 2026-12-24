@@ -6,8 +6,7 @@ import { nightMark } from "../ink/night.ts";
 import { useCalm } from "../ink/still.ts";
 import type { RoomNight } from "../lib/health/score/room/report.ts";
 import { warmBells } from "./bells.ts";
-import flowers from "./flowers.svg";
-import still from "./flowers-still.svg";
+import { Bloom, justArrived } from "./bloom.tsx";
 import { greetingOf, type Morning, morningOf, paceOf } from "./greeting-when.ts";
 import type { ReportView } from "./night-report.tsx";
 import type { RoomStay } from "./room-flow.ts";
@@ -26,13 +25,10 @@ function Card({ title, top, children }: { title: string; top?: ReactNode; childr
 }
 
 export function Arrive({ stay, now, minute }: { stay: RoomStay; now: number; minute: number }) {
-  const calm = useCalm();
+  const [bloom, setBloom] = useState(() => justArrived(stay.stay, Date.now()));
   if (greetingOf({ from: stay.from, now, minute }) !== "arrive") return null;
   return (
-    <Card
-      title={t("You’re here. Sit for a while. There’s no rush.")}
-      top={<img className="h-greet-f" src={calm ? still : flowers} alt="" width={184} height={184} />}
-    >
+    <Card title={t("You’re here. Sit for a while. There’s no rush.")} top={bloom ? <Bloom done={() => setBloom(false)} /> : null}>
       {stay.sides.length ? <p className="h-greet-m">{t("To see your sleep, turn on the Eight Sleep before bed.")}</p> : null}
     </Card>
   );
