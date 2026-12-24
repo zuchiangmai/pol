@@ -22,6 +22,7 @@ import { canScopeToolApproval, type DemosModel, previewDeliverable } from "../sr
 import { BLOCKED_PREVIEW_TAGS, injectPreviewSandbox, isPreviewEscapeMessage, PREVIEW_ESCAPE_MESSAGE_TYPE } from "../src/preview-sandbox.ts";
 import { resolveTaskRoomId } from "../src/studio.ts";
 import { testNames } from "./names.ts";
+import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
 
 let root: Root | undefined;
 
@@ -352,11 +353,13 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       blobs: [],
     };
 
+    let peer: PeerBusServices | undefined;
     const device = start(demosApp, {
       me: owner,
       city,
       roles: ["coordinator"],
       now: 1_700_000_000_000,
+      commandBus: createPeerCommandBus(() => peer!),
       services: {
         agent: async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
@@ -378,6 +381,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
         },
       },
     });
+    peer = device.ctx;
 
     try {
       await device.settle();

@@ -19,6 +19,19 @@ import {
   shortCodeOfId,
   type TapeQuote,
 } from "@pol/app-kit";
+import {
+  type AdoptPostDeliverableInput,
+  type AdoptPostDeliverableResult,
+  adoptedPostDeliverable,
+  adoptPostDeliverable,
+  adoptPostDeliverableArgs,
+  type InspectPostDeliverableInput,
+  type InspectPostDeliverableResult,
+  inspectedPostDeliverable,
+  inspectPostDeliverable,
+  inspectPostDeliverableArgs,
+  type PostDeliverableCtx,
+} from "./adopt.ts";
 import { draftHasArticleContent } from "./article.ts";
 import { ARTICLE_TARGET_ERROR, isRecapDraft, supportsDraft } from "./bridge-pairs.ts";
 import { eligibleEditions, prepareEditions, targetEntities } from "./edition-lock.ts";
@@ -139,6 +152,8 @@ interface PostCommandOps {
     draftId: string,
     target?: DraftTarget,
   ): Promise<{ readonly id: string; readonly url: string; readonly handle?: string }>;
+  inspectDeliverable?(args: InspectPostDeliverableInput): ActionOutcome<InspectPostDeliverableResult>;
+  adoptDeliverable?(args: AdoptPostDeliverableInput): Promise<ActionOutcome<AdoptPostDeliverableResult>>;
 }
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -454,6 +469,47 @@ function multiPageWindow(
 export const settingsCommands = ["accounts", "setSlotTimes", "updateMaterialPrefs"] as const satisfies readonly (keyof ReturnType<
   typeof postCommands
 >)[];
+
+function postDeliverableDefs(ops: {
+  readonly inspectDeliverable?: (input: InspectPostDeliverableInput) => ActionOutcome<InspectPostDeliverableResult>;
+  readonly adoptDeliverable?: (input: AdoptPostDeliverableInput) => Promise<ActionOutcome<AdoptPostDeliverableResult>>;
+  readonly getCtx?: () => PostDeliverableCtx;
+}) {
+  return {
+    inspectDeliverable: cmd({
+      doc: "Inspect an Assistant deliverable before saving it as a Post draft or city note.",
+      effect: "read",
+      args: inspectPostDeliverableArgs,
+      ret: inspectedPostDeliverable,
+      run: async (args: InspectPostDeliverableInput) =>
+        ops.inspectDeliverable ? ops.inspectDeliverable(args) : inspectPostDeliverable(args),
+    }),
+    adoptDeliverable: cmd({
+      doc: "Save an Assistant deliverable as a local Post draft or signed post/note record.",
+      effect: "write",
+      args: adoptPostDeliverableArgs,
+      ret: adoptedPostDeliverable,
+      async run(args: AdoptPostDeliverableInput) {
+        if (ops.adoptDeliverable) return ops.adoptDeliverable(args);
+        if (ops.getCtx) return adoptPostDeliverable(ops.getCtx(), args);
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            retryable: true,
+            messageKey: "Post studio is unavailable.",
+            nextStep: "Open Post studio and retry post.adoptDeliverable.",
+          },
+        };
+      },
+    }),
+  };
+}
+
+export function postDeliverableCommands(ops: Parameters<typeof postDeliverableDefs>[0]) {
+  const defs = postDeliverableDefs(ops);
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
+}
 
 export function postCommands(ops: PostCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>, classify?: ErrorMapper): Promise<ActionOutcome<T>> => {
@@ -1792,6 +1848,7 @@ export function postCommands(ops: PostCommandOps) {
           return { ok: true, data };
         }),
     }),
+    ...postDeliverableDefs(ops),
   };
   return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
 }

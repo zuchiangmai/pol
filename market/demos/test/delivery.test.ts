@@ -9,6 +9,7 @@ import { type DemosDeliverable, type DemosTaskDetail, deliverableToMarkdown, pre
 import { recoveryFor } from "../src/recovery.ts";
 import { needsRemoteHydration, parseStoredTask, serializeTask } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
+import { createPeerCommandBus } from "./peer-bus.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -153,7 +154,17 @@ async function device() {
   const dev = start(demos, { city, me, now, roles: ["coordinator"], offline: true });
   dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
   await dev.settle();
-  const input = { store: dev.ctx.store, data: dev.ctx.data, city: dev.ctx.city.now(), now, task, deliverable: notice };
+  const commandBus = createPeerCommandBus(() => dev.ctx);
+  const input = {
+    store: dev.ctx.store,
+    data: dev.ctx.data,
+    files: dev.ctx.files,
+    commandBus,
+    city: dev.ctx.city.now(),
+    now,
+    task,
+    deliverable: notice,
+  };
   return { dev, input };
 }
 
@@ -666,10 +677,12 @@ test("standalone non-event post_article adopts to arc/article with kind article 
       owner: authorDid,
       deliverables: [standaloneArticle],
     };
+    const commandBus = createPeerCommandBus(() => dev.ctx);
     const res = await adoptDeliverable({
       store: dev.ctx.store,
       data: dev.ctx.data,
       files: dev.ctx.files,
+      commandBus,
       city: dev.ctx.city.now(),
       now,
       task: articleTask,
@@ -703,6 +716,7 @@ test("standalone non-event post_article adopts to arc/article with kind article 
       store: dev.ctx.store,
       data: dev.ctx.data,
       files: dev.ctx.files,
+      commandBus,
       city: dev.ctx.city.now(),
       now,
       task: articleTask,

@@ -1,0 +1,422 @@
+import { ArchiveCredits, archiveCreatorKey, readInteraction, recapBlockId } from "@pol/app-kit";
+import { checkCommandSchemas, start } from "@pol/app-kit/testing";
+import { blobRef } from "@pol/zu";
+import { expect, onTestFinished, test } from "vitest";
+import * as archive from "../src/index.ts";
+import type { ArchiveModel } from "../src/model.ts";
+import { buildRecapCreators } from "../src/recap.ts";
+
+const CITY_DID = "did:zu:cccccccccccccccccccccccc";
+const COORD_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const OTHER_COORD_DID = "did:zu:dddddddddddddddddddddddd";
+const SPEAKER_DID = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+const NOW = 1_700_000_000;
+
+const PNG_2X1 = Uint8Array.from(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8DAwAAABQAB/6P8sQAAAABJRU5ErkJggg==", "base64"),
+);
+const PNG_1X2 = Uint8Array.from(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAD91JpzAAAADUlEQVR4nGNgYGD4DwAAggEA/8b6XwAAAABJRU5ErkJggg==", "base64"),
+);
+
+test("archive.saveRecap exposes withInteraction metadata, validates command schemas, and enforces speaker-only bylines and editor opt-in", async () => {
+  const device = start(archive, {
+    city: CITY_DID,
+    label: "ZuChiangMai",
+    me: COORD_DID,
+    residents: [COORD_DID, OTHER_COORD_DID, SPEAKER_DID],
+    roles: ["coordinator"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  onTestFinished(() => device.dispose());
+  device.office("coordinator", [COORD_DID, OTHER_COORD_DID]);
+
+  device.seed(CITY_DID, {
+    type: "city/role",
+    key: "coord-a",
+    to: CITY_DID,
+    at: NOW - 500,
+    body: { who: COORD_DID, kind: "coordinator", ok: true },
+  });
+  device.seed(CITY_DID, {
+    type: "city/role",
+    key: "coord-d",
+    to: CITY_DID,
+    at: NOW - 490,
+    body: { who: OTHER_COORD_DID, kind: "coordinator", ok: true },
+  });
+
+  const eventRef = `${CITY_DID}~talk-1`;
+  const audioRef = `${CITY_DID}~take-1`;
+  const coverRef = `${CITY_DID}~cover-1`;
+
+  device.seed(CITY_DID, {
+    type: "ev/event",
+    key: "talk-1",
+    to: CITY_DID,
+    at: NOW - 400,
+    body: {
+      title: "Metabolic Reserve Lecture",
+      start: NOW - 350,
+      end: NOW - 200,
+      place: "Hall A",
+      about: "",
+      agenda: [{ at: NOW - 350, title: "Keynote", who: "Dr. Lin", by: SPEAKER_DID }],
+    },
+  });
+
+  const coverKept = await device.ctx.files.put(PNG_2X1, "image/png");
+  const slideFigKept = await device.ctx.files.put(PNG_1X2, "image/png");
+  device.seed(CITY_DID, {
+    type: "arc/file",
+    key: "cover-1",
+    to: CITY_DID,
+    at: NOW - 320,
+    body: {
+      event: eventRef,
+      kind: "image",
+      title: "Cover",
+      file: { cid: coverKept.cid, type: "image/png", size: coverKept.size, blob: coverKept.ref },
+    },
+  });
+
+  await device.settle();
+  const model = device.model<ArchiveModel>("archive");
+  expect(checkCommandSchemas("archive", model.commands)).toEqual([]);
+  expect(model.commands.saveRecap.confirm).toBe(true);
+  expect(readInteraction(model.commands.saveRecap.args)).toEqual({
+    action: "publish",
+    fields: {
+      lang: { control: "text", maxLength: 35 },
+      editedWithAgent: { control: "boolean" },
+    },
+  });
+
+  const source = {
+    id: "ab".repeat(16),
+    event: eventRef,
+    recording: audioRef,
+    from: [audioRef, coverRef],
+    durationMs: 90_000,
+    slideCount: 6,
+    transcript: "transcript-cid",
+    audio: "part-1",
+    recordingParts: [{ cid: "part-1", offset: 0 }],
+    parts: [{ cid: "part-1", mime: "audio/mp4", offset: 0 }],
+    reviewOnly: true,
+    pictures: [{ ref: coverRef, cid: coverKept.cid, mime: "image/png", size: coverKept.size }],
+  };
+
+  const deliverable = {
+    id: "recap-en",
+    kind: "post_article" as const,
+    title: "Strength governs metabolic reserve",
+    summary: "Resistance training anchors insulin clearance.",
+    createdAt: NOW - 10,
+    blobs: [{ path: "work/deck/slide-003.png", cid: slideFigKept.cid, mime: "image/png", size: slideFigKept.size }],
+    body: JSON.stringify({
+      lang: "en",
+      subtitle: "Cohort glucose clearance bounds",
+      lead: "Resistance training anchors insulin clearance across aging cohorts.",
+      blocks: [
+        { kind: "image", cid: coverKept.cid, mime: "image/png", size: coverKept.size, cover: true },
+        { kind: "heading", level: 2, text: "Muscle volume and clearance", timeLabel: "0:15", slide: 3 },
+        { kind: "paragraph", text: "Skeletal muscle clears postprandial glucose loads." },
+        {
+          kind: "image",
+          cid: slideFigKept.cid,
+          mime: "image/png",
+          size: slideFigKept.size,
+          slide: 3,
+          alt: "Clearance curve",
+          caption: "Figure 3: Glucose clearance curve",
+        },
+      ],
+    }),
+  };
+
+  const first = await model.commands.saveRecap.run({
+    lang: "en",
+    source: JSON.stringify({ recap: source }),
+    deliverableId: deliverable.id,
+    deliverables: [deliverable],
+    agent: [{ name: "Demos", roleName: "Drafting", model: "writer-2", operator: { type: "Person", did: COORD_DID } }],
+  });
+  expect(first.ok).toBe(true);
+  if (!first.ok) throw new Error(first.error.messageKey);
+
+  const expectedWork = `recap-${recapBlockId(`${eventRef}\0${audioRef}`).slice(0, 32)}`;
+  const expectedCode = recapBlockId(`work:${expectedWork}`).slice(0, 10);
+  expect(first.data).toMatchObject({
+    code: expectedCode,
+    href: `/archive/b/${expectedCode}?article=en`,
+    created: true,
+    articleCreated: true,
+    lang: "en",
+    sections: 1,
+  });
+
+  const savedRec = device.records("arc/article")[0];
+  expect(savedRec?.body).toMatchObject({
+    kind: "recap",
+    work: expectedWork,
+    event: eventRef,
+    pages: 6,
+    cover: { cid: coverKept.cid, w: 2, h: 1 },
+    creator: [{ did: SPEAKER_DID, name: "Dr. Lin", roleName: "Speaker" }],
+    agent: [{ name: "Demos", roleName: "Drafting", model: "writer-2", operator: { type: "Person", did: COORD_DID } }],
+  });
+  expect(savedRec?.body?.contributor).toBeUndefined();
+  expect(device.records("arc/file").some((r) => r.header.key === `${expectedWork}-fig-3`)).toBe(true);
+
+  const optedIn = await model.commands.saveRecap.run({
+    lang: "en",
+    editedWithAgent: true,
+    source: JSON.stringify({ recap: source }),
+    deliverableId: deliverable.id,
+    deliverables: [deliverable],
+    agent: [{ name: "Demos", roleName: "Drafting", model: "writer-2", operator: { type: "Person", did: COORD_DID } }],
+  });
+  expect(optedIn.ok).toBe(true);
+  expect(device.records("arc/article")[0]?.body).toMatchObject({
+    contributor: [{ did: COORD_DID, roleName: "Editor" }],
+    agent: [{ name: "Demos", roleName: "Drafting", model: "writer-2", operator: { type: "Person", did: COORD_DID }, with: [COORD_DID] }],
+  });
+
+  const artRef = `${COORD_DID}~${expectedWork}:en`;
+  device.tick(100);
+  device.seed(OTHER_COORD_DID, {
+    type: ArchiveCredits.type,
+    key: archiveCreatorKey(artRef, true),
+    to: CITY_DID,
+    at: NOW + 100,
+    body: { credits: { creator: [{ name: "Prof. Mei", roleName: "Speaker" }] } },
+  });
+  await device.settle();
+  device.tick(100);
+
+  const blocked = await model.commands.saveRecap.run({
+    lang: "en",
+    editedWithAgent: true,
+    source: JSON.stringify({ recap: source }),
+    deliverableId: deliverable.id,
+    deliverables: [deliverable],
+  });
+  expect(blocked).toMatchObject({ ok: false, error: { code: "conflict" } });
+});
+
+test("buildRecapCreators suppresses city self-credits and non-speaker deck roles while merging agenda speakers", () => {
+  const device = start(archive, {
+    city: CITY_DID,
+    label: "ZuChiangMai",
+    me: CITY_DID,
+    residents: [SPEAKER_DID],
+    roles: ["coordinator"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  onTestFinished(() => device.dispose());
+  const view = device.ctx.city.now();
+  expect(buildRecapCreators({ view, deckCreators: [{ did: CITY_DID, roleName: "Speaker" }] })).toEqual([]);
+  expect(buildRecapCreators({ view, deckCreators: [{ did: SPEAKER_DID, roleName: "Editor" }] })).toEqual([]);
+  expect(buildRecapCreators({ view, explicitSpeakers: ["ZuChiangMai", "Dr. Lin"] })).toEqual([{ name: "Dr. Lin", roleName: "Speaker" }]);
+});
+
+test("archive.inspectDeliverable and archive.adoptDeliverable publish standalone articles and illustrated slide publications", async () => {
+  const device = start(archive, {
+    city: CITY_DID,
+    label: "ZuChiangMai",
+    me: COORD_DID,
+    residents: [COORD_DID],
+    roles: ["coordinator"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  onTestFinished(() => device.dispose());
+  device.seed(CITY_DID, {
+    type: "city/role",
+    key: "coord-a",
+    to: CITY_DID,
+    at: NOW - 500,
+    body: { who: COORD_DID, kind: "coordinator", ok: true },
+  });
+  await device.settle();
+
+  const model = device.model<ArchiveModel>("archive");
+  const slideBytes = new Uint8Array([0xff, 0xd8, 2, 0xff, 0xd9]);
+  const slideCid = blobRef(slideBytes, "image/jpeg").ref.toString();
+
+  const batchDeliverable = {
+    id: "pub-1",
+    kind: "archive_batch" as const,
+    title: "Governance Lecture",
+    summary: "Opening remarks",
+    createdAt: NOW,
+    blobs: [{ cid: "pdf-cid", path: "talk.pdf", mime: "application/pdf", size: 128 }],
+    body: JSON.stringify({
+      lead: "Opening remarks",
+      lang: "en",
+      markdown: "# Governance Lecture\n\nOpening remarks\n\n## Mechanisms @04:10 #2\n\n[04:12] Polycentric rules.\n\n![Slide two](slide:2)",
+    }),
+  };
+
+  const inspected = await model.commands.inspectDeliverable.run({ deliverable: batchDeliverable });
+  expect(inspected).toEqual({
+    ok: true,
+    data: { inspection: { standalone: true, targetCount: 2, slidePages: [2] } },
+  });
+
+  const adopted = await model.commands.adoptDeliverable.run({
+    prefix: "demos-11111111111111111111111111111111",
+    deliverable: batchDeliverable,
+    slideFigures: [
+      {
+        slide: 2,
+        cid: slideCid,
+        type: "image/jpeg",
+        size: slideBytes.byteLength,
+        w: 1600,
+        h: 900,
+        bytes: slideBytes,
+      },
+    ],
+  });
+  expect(adopted).toEqual({
+    ok: true,
+    data: {
+      keys: ["demos-11111111111111111111111111111111", "demos-11111111111111111111111111111111-fig-2"],
+      standalone: true,
+    },
+  });
+  expect(device.records("arc/article")).toHaveLength(1);
+  expect(device.records("arc/article")[0]?.body).toMatchObject({
+    kind: "article",
+    title: "Governance Lecture",
+    about: "Opening remarks",
+    cover: { cid: slideCid, w: 1600, h: 900 },
+  });
+  expect(device.records("arc/file")).toHaveLength(1);
+});
+
+test("archive.adoptDeliverable resolves image:<name> and /workspace/... paths, omits unresolved ghost image blocks, and avoids dumping unreferenced blobs after authored blocks", async () => {
+  const device = start(archive, {
+    city: CITY_DID,
+    label: "ZuChiangMai",
+    me: COORD_DID,
+    residents: [COORD_DID],
+    roles: ["coordinator"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  onTestFinished(() => device.dispose());
+  device.seed(CITY_DID, {
+    type: "city/role",
+    key: "coord-a",
+    to: CITY_DID,
+    at: NOW - 500,
+    body: { who: COORD_DID, kind: "coordinator", ok: true },
+  });
+  await device.settle();
+
+  const heroKept = await device.ctx.files.put(PNG_2X1, "image/png");
+  const slideKept = await device.ctx.files.put(PNG_1X2, "image/png");
+  const unusedBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x99]);
+  const unusedCid = blobRef(unusedBytes, "image/png").ref.toString();
+
+  const model = device.model<ArchiveModel>("archive");
+  const structuredArticle = {
+    id: "rakazo-arc-1",
+    kind: "post_article" as const,
+    title: "Stratified Longevity Protocols",
+    summary: "Baseline foundations come first.",
+    createdAt: NOW,
+    blobs: [
+      { path: "image:hero", cid: heroKept.cid, mime: "image/png", size: heroKept.size, alt: "Hero fallback" },
+      { path: "work/deck/slide-004.png", cid: slideKept.cid, mime: "image/png", size: slideKept.size },
+      { path: "work/unused.png", cid: unusedCid, mime: "image/png", size: unusedBytes.byteLength },
+    ],
+    body: JSON.stringify({
+      workKind: "article",
+      lang: "en",
+      title: "Stratified Longevity Protocols",
+      lead: "Baseline foundations precede peptide interventions.",
+      blocks: [
+        { kind: "image", src: "image:hero", cover: true, alt: "Stage cover photo" },
+        { kind: "heading", level: 2, text: "Tiered Interventions" },
+        { kind: "paragraph", text: "Sleep and resistance training establish metabolic reserve." },
+        { kind: "image", mediaPath: "/workspace/work/deck/slide-004.png", slide: 4, caption: "Figure 4: Stratified curve" },
+        { kind: "image", mediaPath: "work/missing.png", caption: "Ghost image must not abort or render" },
+      ],
+    }),
+  };
+
+  const adopted = await model.commands.adoptDeliverable.run({
+    prefix: "demos-55555555555555555555555555555555",
+    deliverable: structuredArticle,
+  });
+  expect(adopted).toEqual({
+    ok: true,
+    data: {
+      keys: [
+        "demos-55555555555555555555555555555555",
+        "demos-55555555555555555555555555555555-img-0",
+        "demos-55555555555555555555555555555555-img-1",
+      ],
+      standalone: true,
+    },
+  });
+
+  const savedArticle = device.records("arc/article")[0];
+  expect(savedArticle?.body).toMatchObject({
+    kind: "article",
+    title: "Stratified Longevity Protocols",
+    about: "Baseline foundations precede peptide interventions.",
+    cover: { cid: heroKept.cid, type: "image/png", size: heroKept.size, w: 2, h: 1 },
+  });
+
+  const fileCids = device.records("arc/file").map((r) => (r.body?.file as { cid?: string } | undefined)?.cid);
+  expect(fileCids).toEqual([heroKept.cid, slideKept.cid]);
+  expect(fileCids).not.toContain(unusedCid);
+
+  const storedBytes = await device.ctx.files.read(String(savedArticle?.body?.file));
+  if (!storedBytes) throw new Error("Expected compiled manuscript blob");
+  const manuscript = JSON.parse(new TextDecoder().decode(storedBytes)) as {
+    sections: { title: string; paragraphs: { kind?: string; text: string; photo?: string }[] }[];
+  };
+  expect(manuscript.sections).toHaveLength(1);
+  expect(manuscript.sections[0]?.paragraphs.map((p) => ({ kind: p.kind ?? "text", text: p.text }))).toEqual([
+    { kind: "text", text: "Sleep and resistance training establish metabolic reserve." },
+    { kind: "figure", text: "Figure 4: Stratified curve" },
+  ]);
+
+  const plainArticle = {
+    id: "plain-arc-1",
+    kind: "post_article" as const,
+    title: "Field Note With Photo",
+    summary: "Field Note With Photo",
+    createdAt: NOW + 1,
+    blobs: [{ path: "photo.png", cid: slideKept.cid, mime: "image/png", size: slideKept.size, alt: "Attached field photo" }],
+    body: JSON.stringify({
+      workKind: "article",
+      lang: "en",
+      title: "Field Note With Photo",
+      text: "A plain-text article without a blocks array keeps its attached image.",
+    }),
+  };
+  const plainAdopted = await model.commands.adoptDeliverable.run({
+    prefix: "demos-66666666666666666666666666666666",
+    deliverable: plainArticle,
+  });
+  expect(plainAdopted).toEqual({
+    ok: true,
+    data: {
+      keys: ["demos-66666666666666666666666666666666", "demos-66666666666666666666666666666666-img-0"],
+      standalone: true,
+    },
+  });
+});

@@ -13,6 +13,7 @@ import {
 } from "../src/model.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 import { seedContent } from "./legacy-bot.ts";
+import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
 
@@ -504,11 +505,13 @@ describe("dead-host offline cold read and local sign-off", () => {
     expect(await checkCommandsOffline("demos", pureDeadModel.commands, 500, { probeWrites: true })).toEqual([]);
     pureDeadHost.dispose();
 
+    let deadHostPeer: PeerBusServices | undefined;
     const deadHost = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
       now: NOW,
+      commandBus: createPeerCommandBus(() => deadHostPeer!),
       services: {
         agent: async (call, args) => {
           if (call === "state") return { key: "ok" };
@@ -518,6 +521,7 @@ describe("dead-host offline cold read and local sign-off", () => {
         },
       },
     });
+    deadHostPeer = deadHost.ctx;
     seedCoordinatorRole(deadHost);
     await deadHost.settle();
     await settle();
@@ -628,13 +632,16 @@ describe("dead-host offline cold read and local sign-off", () => {
 
 describe("Personal assistant execution, large binary attachments, and local sign-off", () => {
   test("uses one Bot for editing, cataloging and notices under the signed-in coordinator, large base64 attachments, question answer, steer, restore, and signing post/note, arc/item, and notice/post", async () => {
+    let coordPeer: PeerBusServices | undefined;
     const coordDevice = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
       residents: ["did:zu:ada", "did:zu:bob"],
       now: NOW,
+      commandBus: createPeerCommandBus(() => coordPeer!),
     });
+    coordPeer = coordDevice.ctx;
     seedCoordinatorRole(coordDevice);
 
     interface MockJob {
@@ -1343,12 +1350,14 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     const resume = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let toolPeer: PeerBusServices | undefined;
     const device = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
       residents: ["did:zu:ada"],
       now: NOW,
+      commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
         agent: async (call) => {
           if (call === "state") return { key: "ok" };
@@ -1404,12 +1413,14 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
   });
 
   test("sets mode to none when svc.agent reports unconfigured key without falling back to personal AI", async () => {
+    let toolPeer: PeerBusServices | undefined;
     const device = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
       residents: ["did:zu:ada"],
       now: NOW,
+      commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
         agent: async (call) => {
           if (call === "state") return { key: "missing", provider: "DeepSeek" };
@@ -1419,6 +1430,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
         },
       },
     });
+    toolPeer = device.ctx;
     seedCoordinatorRole(device);
     await device.settle();
     await settle();
@@ -1734,12 +1746,14 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     const approveCalls: ValueMap[] = [];
     let currentPhase: "tool_pending" | "has_deliverable" | "restored_empty" = "tool_pending";
 
+    let toolPeer: PeerBusServices | undefined;
     const device = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
       residents: ["did:zu:ada"],
       now: NOW,
+      commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
         agent: async (call, input) => {
           if (call === "state") return { key: "ok", provider: "DeepSeek" };
@@ -1836,6 +1850,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
         },
       },
     });
+    toolPeer = device.ctx;
     seedCoordinatorRole(device);
     await seedContent(device);
     await device.settle();
@@ -2032,12 +2047,14 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       updatedAt: number;
     }> = [];
 
+    let toolPeer: PeerBusServices | undefined;
     const device = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
       residents: ["did:zu:ada"],
       now: NOW,
+      commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
         agent: async (call, input) => {
           if (
@@ -2166,6 +2183,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
         },
       },
     });
+    toolPeer = device.ctx;
     seedCoordinatorRole(device);
     await device.settle();
     await settle();

@@ -20,6 +20,7 @@ import * as demosApp from "../src/index.ts";
 import { type DemosDeliverable, type DemosModel, deliverableToCleanArticleText, deliverableToMarkdown } from "../src/model.ts";
 import { eventDraftRequest } from "../src/writing-skill.ts";
 import { seedContent } from "./legacy-bot.ts";
+import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -505,30 +506,33 @@ test("coordinator opens one illustrated article without a fabricated second edit
   const observedAgentOwners: Array<{ readonly call: string; readonly owner: unknown }> = [];
   let capturedStartInput: Readonly<Record<string, unknown>> | undefined;
 
+  let canvasPeer: PeerBusServices | undefined;
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
     roles: ["coordinator"],
     residents: ["did:zu:ada"],
     now: NOW,
-    commandBus: {
-      async listApps() {
-        return [
-          {
-            app: "spaces",
-            title: "Spaces",
-            summary: "Public rooms and schedules",
-            commands: {
-              book: {
-                doc: "Book a community room.",
-                effect: "write",
-                confirm: true,
-                args: {
-                  type: "map",
-                  req: ["room", "hours"],
-                  fields: {
-                    room: { type: "string" },
-                    hours: { type: "integer" },
+    commandBus: createPeerCommandBus(() => canvasPeer!, {
+      fallback: {
+        async listApps() {
+          return [
+            {
+              app: "spaces",
+              title: "Spaces",
+              summary: "Public rooms and schedules",
+              commands: {
+                book: {
+                  doc: "Book a community room.",
+                  effect: "write",
+                  confirm: true,
+                  args: {
+                    type: "map",
+                    req: ["room", "hours"],
+                    fields: {
+                      room: { type: "string" },
+                      hours: { type: "integer" },
+                    },
                   },
                   interaction: {
                     action: "book",
@@ -541,22 +545,23 @@ test("coordinator opens one illustrated article without a fabricated second edit
                 },
               },
             },
-          },
-        ];
+          ];
+        },
+        async describeApp(appName: string) {
+          const list = await this.listApps!();
+          return list.find((item) => item.app === appName);
+        },
+        async invoke(appName: string, command: string, args: Readonly<Record<string, unknown>> = {}) {
+          if (appName === "spaces" && command === "book") {
+            bookedCalls.push(args);
+            return { ok: true, data: { booked: true, ...args } };
+          }
+          return { ok: false, error: { code: "not_found", retryable: false, messageKey: "Unknown command." } };
+        },
       },
-      async describeApp(appName: string) {
-        const list = await this.listApps();
-        return list.find((item) => item.app === appName);
-      },
-      async invoke(appName: string, command: string, args: Readonly<Record<string, unknown>> = {}) {
-        if (appName === "spaces" && command === "book") {
-          bookedCalls.push(args);
-          return { ok: true, data: { booked: true, ...args } };
-        }
-        return { ok: false, error: { code: "not_found", retryable: false, messageKey: "Unknown command." } };
-      },
-    },
+    }),
   });
+  canvasPeer = device.ctx;
   seedCoordinatorRole(device);
   await seedContentBot(device);
 
@@ -2306,12 +2311,14 @@ test("The drawer keeps background learning out of files, manages routines, and r
   }> = [];
   let routineRunCount = 0;
 
+  let drawerPeer: PeerBusServices | undefined;
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
     roles: ["coordinator"],
     residents: ["did:zu:ada"],
     now: NOW,
+    commandBus: createPeerCommandBus(() => drawerPeer!),
     services: {
       agent: async (call, input) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
@@ -2463,6 +2470,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
       },
     },
   });
+  drawerPeer = device.ctx;
   seedCoordinatorRole(device);
   await seedContentBot(device);
   await device.settle();

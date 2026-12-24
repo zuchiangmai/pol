@@ -55,6 +55,25 @@ import { pairedArticleBlockOf } from "./fold.ts";
 import type { ArcCard, ArcFlip, Archive, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
 import { PREVIEW_PAGES } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
+import {
+  type AdoptArchiveDeliverableInput,
+  type AdoptArchiveDeliverableResult,
+  type ArchiveDeliverableCtx,
+  type ArchiveDeliverableInput,
+  adoptArchiveDeliverable,
+  adoptArchiveDeliverableArgs,
+  adoptedArchiveDeliverable,
+  type InspectArchiveDeliverableInput,
+  type InspectArchiveDeliverableResult,
+  inspectArchiveDeliverable,
+  inspectArchiveDeliverableArgs,
+  inspectedArchiveDeliverable,
+  type SaveRecapInput,
+  type SaveRecapResult,
+  saveArchiveRecap,
+  savedRecapResult,
+  saveRecapArgs,
+} from "./recap.ts";
 import { blockHrefOf, chanHref, eventMatsHref } from "./routes.ts";
 import { sha256 } from "./sha.ts";
 import { visibleSources } from "./sources.ts";
@@ -140,6 +159,9 @@ export interface PublishArticleResult {
 
 interface ArchiveCommandOps {
   publishArticle?(input: PublishArticleInput): Promise<PublishArticleResult>;
+  saveRecap?(input: SaveRecapInput): Promise<ActionOutcome<SaveRecapResult>>;
+  inspectDeliverable?(deliverable: ArchiveDeliverableInput): ActionOutcome<InspectArchiveDeliverableResult>;
+  adoptDeliverable?(input: AdoptArchiveDeliverableInput): Promise<ActionOutcome<AdoptArchiveDeliverableResult>>;
   readArchive(
     target?:
       | "index"
@@ -918,6 +940,68 @@ type RetOf<D> = {
     ? R
     : never;
 };
+
+function archiveDeliverableDefs(ops: {
+  readonly saveRecap?: (input: SaveRecapInput) => Promise<ActionOutcome<SaveRecapResult>>;
+  readonly inspectDeliverable?: (deliverable: ArchiveDeliverableInput) => ActionOutcome<InspectArchiveDeliverableResult>;
+  readonly adoptDeliverable?: (input: AdoptArchiveDeliverableInput) => Promise<ActionOutcome<AdoptArchiveDeliverableResult>>;
+  readonly getCtx?: () => ArchiveDeliverableCtx;
+}) {
+  return {
+    saveRecap: cmd({
+      doc: "Save a verified event Recap to Archive as a standalone Recap work linked to its event sources. Preview and confirm first.",
+      effect: "write",
+      confirm: true,
+      args: saveRecapArgs,
+      ret: savedRecapResult,
+      errs: {
+        conflict: "Review the latest Recap draft and source files.",
+        forbidden: "Archive access is required.",
+        invalid: "Choose a finished event Recap.",
+        offline: "Connect to the city and try again.",
+      },
+      async run(args: SaveRecapInput) {
+        if (ops.saveRecap) return ops.saveRecap(args);
+        if (ops.getCtx) return saveArchiveRecap(ops.getCtx(), args);
+        return errOutcome("unavailable", "Archive Recap publishing is unavailable.", "Retry archive.saveRecap.");
+      },
+    }),
+    inspectDeliverable: cmd({
+      doc: "Validate an assistant deliverable for Archive publication and list any presentation slide pages to render.",
+      effect: "read",
+      args: inspectArchiveDeliverableArgs,
+      ret: inspectedArchiveDeliverable,
+      errs: {
+        invalid: "Review the complete draft before publishing.",
+      },
+      async run({ deliverable }: InspectArchiveDeliverableInput) {
+        if (ops.inspectDeliverable) return ops.inspectDeliverable(deliverable);
+        return inspectArchiveDeliverable(deliverable);
+      },
+    }),
+    adoptDeliverable: cmd({
+      doc: "Publish an approved assistant deliverable into Archive as a standalone Recap, standalone Article, or Archive item.",
+      effect: "write",
+      args: adoptArchiveDeliverableArgs,
+      ret: adoptedArchiveDeliverable,
+      errs: {
+        conflict: "The content has changed. Review the updated request.",
+        forbidden: "You don’t have permission.",
+        invalid: "Review the complete draft before publishing.",
+      },
+      async run(args: AdoptArchiveDeliverableInput) {
+        if (ops.adoptDeliverable) return ops.adoptDeliverable(args);
+        if (ops.getCtx) return adoptArchiveDeliverable(ops.getCtx(), args);
+        return errOutcome("unavailable", "Archive deliverable publishing is unavailable.", "Retry archive.adoptDeliverable.");
+      },
+    }),
+  };
+}
+
+export function archiveDeliverableCommands(ops: Parameters<typeof archiveDeliverableDefs>[0]) {
+  const defs = archiveDeliverableDefs(ops);
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs);
+}
 
 export function archiveCommands(ops: ArchiveCommandOps) {
   const guard = async <T>(
@@ -2196,6 +2280,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           },
         ),
     }),
+    ...archiveDeliverableDefs(ops),
     publishArticle: cmd({
       doc: "Publish or update a standalone original Article language edition in place with deduplicated figure and cover attachments.",
       effect: "write",

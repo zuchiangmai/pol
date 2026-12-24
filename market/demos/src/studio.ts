@@ -24,7 +24,7 @@ import {
 } from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type Args, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
-import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
+import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt, type SlideSource } from "./adopt.ts";
 import { watchAgentEvents } from "./agent-events.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
 import {
@@ -118,7 +118,6 @@ import {
   lookupAgentJobMutationReceipt,
   probeAgentReceipt,
 } from "./outbox-sync.ts";
-import type { SlideSource } from "./publication.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
 import { recoveryFor } from "./recovery.ts";
 import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "./remote.ts";
@@ -3833,6 +3832,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       data: ctx.data,
       outbox,
       files: ctx.files,
+      ...(bus ? { commandBus: bus } : {}),
       city: ctx.city.source.getSnapshot(),
       now: ctx.clock.now(),
       task,

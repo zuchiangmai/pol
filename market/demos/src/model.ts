@@ -25,9 +25,9 @@ import type {
   AgentRoleId,
   AgentRoutineTriggerKind,
 } from "@pol/contract/svc/agent";
+import type { SlideSource } from "./adopt.ts";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
-import type { SlideSource } from "./publication.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
