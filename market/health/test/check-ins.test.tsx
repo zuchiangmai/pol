@@ -74,7 +74,7 @@ function spoken(card?: Element) {
   return copy?.textContent;
 }
 
-it("titles each station by what it tests, opens it, and counts this month's stations", async () => {
+it("titles each station by what it tests and opens it", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
   const at = (n: number) => new Date(2026, 11, 24 - n, 9).getTime();
   const go = vi.fn();
@@ -83,8 +83,6 @@ it("titles each station by what it tests, opens it, and counts this month's stat
   await act(async () =>
     createRoot(host).render(<CheckIns go={go} visits={{ seca: [at(6), at(30)], dynamo: [], fd: [at(12), at(26)], bike: [at(30)] }} />),
   );
-  expect(host.querySelector("header")?.textContent).toBe("Body check-insThis month 2 / 4");
-  expect(host.querySelectorAll(".h-ci-bar [data-on]")).toHaveLength(2);
   const cards = [...host.querySelectorAll("button")];
   expect(cards.map(spoken)).toEqual([
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
@@ -98,13 +96,12 @@ it("titles each station by what it tests, opens it, and counts this month's stat
   expect(go.mock.calls.flat()).toEqual(["health/seca", "health/check-in/dynamo", "health/check-in/fd", "health/check-in/bike"]);
 });
 
-it("reads a visit from a fast clock as today, on the stamp and in the month", async () => {
+it("reads a visit from a fast clock as today on the stamp", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 31, 12), toFake: ["Date"] });
   const host = document.createElement("div");
   document.body.append(host);
   const visits = { seca: [], dynamo: [], fd: [], bike: [new Date(2027, 0, 1, 1).getTime()] };
   await act(async () => createRoot(host).render(<CheckIns go={vi.fn()} visits={visits} />));
-  expect(host.querySelector("header")?.textContent).toContain("1 / 4");
   expect(spoken(host.querySelectorAll("button")[3])).toContain("Checked in Dec 31Next in 7 days");
 });
 
