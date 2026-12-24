@@ -12,12 +12,12 @@ export const DEVICE_MODEL = {
 export function deviceTitle(kind: keyof typeof DEVICE_MODEL): string {
   switch (kind) {
     case "seca":
-      return t("Body Composition");
+      return t("Body Fat & Muscle");
     case "fd":
-      return t("Jump Performance");
+      return t("Jump & Power");
     case "bike":
-      return t("Cycling Power");
+      return t("VO2 Max");
     case "dynamo":
-      return t("Strength & Mobility");
+      return t("Strength & Flexibility");
   }
 }

@@ -4,13 +4,11 @@ import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
+import { RiskLine } from "../src/client/board/cvd-card.tsx";
 import { riderOf, viewOf } from "../src/client/board/cvd-data.ts";
 import type { Enter } from "../src/client/board/cvd-inputs.tsx";
 import { CvdBoardCard, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
-import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
-import { boardTiles, orderOf, sleepTile, Tracks } from "../src/client/board/tracks.tsx";
 import type { CvdRecord } from "../src/client/lib/health/db/cvd.ts";
 import type { Profile } from "../src/client/profile.ts";
 
@@ -73,130 +71,6 @@ async function draw(node: React.ReactNode) {
   return host;
 }
 
-const SLEEP: SleepBoard = {
-  summary: {
-    duration: { asleep: 440, bed: 480, nap: null, n: 7, bedOnly: false },
-    goal: null,
-    deviation: null,
-    regularity: null,
-    jetlag: null,
-    trend: [{ day: "2026-12-12", asleep: 457, bed: 480, shifted: false, sourceId: 1, efficiency: 90 }],
-    score: {
-      day: "2026-12-12",
-      total: 84,
-      asleep: 457,
-      duration: { points: 50, max: 50 },
-      efficiency: { points: 24, max: 25, value: 92 },
-      bedtime: { points: 10, max: 25, shift: -84 },
-    },
-    recent: 7,
-  },
-  sources: [],
-};
-
-const noLpa = { tc: lab(6.3 * 38.67), hdl: lab(1.4 * 38.67), ldl: lab(4.2 * 38.6654) };
-const quiet = { add: null, lpa: null, bp: NOW, flag: null };
-
-function tileText(m: TileModel): string {
-  const host = document.createElement("div");
-  document.body.append(host);
-  act(() => {
-    createRoot(host).render(<Tracks tiles={[m]} go={vi.fn()} move={vi.fn()} />);
-  });
-  return host.querySelector(".h-tile")?.textContent ?? "";
-}
-
-describe("health tracking row", () => {
-  it("keeps the saved order, drops unknown keys and adds tiles the order misses", () => {
-    expect(orderOf(null)).toEqual(["sleep", "cvd"]);
-    expect(orderOf("cvd,bogus,cvd")).toEqual(["cvd", "sleep"]);
-  });
-
-  it("puts tracked tiles first in the saved order and the coming ones after, without a button", async () => {
-    const go = vi.fn();
-    const tiles = boardTiles(
-      orderOf("cvd,sleep"),
-      { board: SLEEP, failed: false },
-      { view: viewOf(record({ dismissed: quiet, labs: noLpa }), PROFILE, NOW), failed: false },
-    );
-    const host = await draw(<Tracks tiles={tiles} go={go} move={vi.fn()} />);
-    const names = [...host.querySelectorAll(".h-tile-n")].map((n) => n.textContent);
-    expect(names).toEqual(["Cardiovascular", "Sleep", "Metabolic", "Cognition", "Cancer"]);
-    expect(host.querySelectorAll("button.h-tile")).toHaveLength(2);
-    expect(host.querySelectorAll("[data-soon]")).toHaveLength(3);
-    expect(host.querySelector("[data-soon]")?.textContent).toContain("Coming soon");
-    host.querySelectorAll<HTMLButtonElement>("button.h-tile")[1]?.click();
-    expect(go).toHaveBeenCalledWith("health/sleep");
-  });
-
-  it("moves tiles in edit mode and stops opening them", async () => {
-    const go = vi.fn();
-    const move = vi.fn();
-    const tiles = boardTiles(orderOf(null), { board: SLEEP, failed: false }, { view: viewOf(record(), PROFILE, NOW), failed: false });
-    const host = await draw(<Tracks tiles={tiles} go={go} move={move} />);
-    const edit = [...host.querySelectorAll("button")].find((b) => b.textContent === "Edit");
-    await act(async () => edit?.click());
-    expect(edit?.textContent).toBe("Done");
-    expect(host.querySelector<HTMLButtonElement>("button.h-tile")?.disabled).toBe(true);
-    const earlier = host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep earlier"]');
-    expect(earlier?.getAttribute("aria-disabled")).toBe("true");
-    await act(async () => earlier?.click());
-    expect(move).not.toHaveBeenCalled();
-    const later = host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep later"]');
-    await act(async () => later?.click());
-    expect(move).toHaveBeenCalledWith("sleep", 1);
-    expect(document.activeElement).toBe(later);
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("Sleep moved to position 2 of 2");
-    expect(go).not.toHaveBeenCalled();
-  });
-
-  it("shows the sleep level, a missing-nights count or a way to connect", () => {
-    expect(tileText(sleepTile(undefined))).toBe("SleepLoading…");
-    expect(tileText(boardTiles(["cvd"], { board: SLEEP, failed: false }, { view: null, failed: false })[0] as TileModel)).toBe(
-      "CardiovascularLoading…",
-    );
-    expect(tileText(sleepTile(SLEEP))).toBe("SleepGood7 hr 37 min");
-    const few = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 2 } };
-    expect(tileText(sleepTile(few))).toBe("SleepNeeds 3 more nights");
-    expect(tileText(sleepTile(null))).toBe("SleepNo recent nightsConnect a device");
-    const stale = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 6 } };
-    expect(tileText(sleepTile(stale))).toBe("SleepNo recent nightsConnect a device");
-    expect(tileText(sleepTile(undefined, true))).toBe("SleepCan’t read the data.");
-    const lost = boardTiles(orderOf(null), { board: undefined, failed: false }, { view: null, failed: true });
-    expect(lost.map((x) => x.sub)).toEqual([null, "Can’t read the data."]);
-  });
-
-  it("walks the cardiovascular tile through its states", () => {
-    const at = (r: CvdRecord, p: Profile = PROFILE) => cvdTile(viewOf(r, p, NOW));
-    expect(at(record({ panel: false, labs: {}, bp: null }))).toMatchObject({ to: "health/cvd", cta: "Start", dot: false });
-    expect(tileText(at(record({ dismissed: quiet, labs: noLpa })))).toBe("Cardiovascular8.1%High10-year estimate");
-    const nudged = at(record());
-    expect(nudged).toMatchObject({ dot: true, sub: "Lp(a) at the guideline line" });
-    expect(at(record({ answers: { ...record().answers, known: "yes" } }))).toMatchObject({
-      dot: true,
-      sub: "Known heart disease",
-      cta: "See a doctor",
-    });
-    expect(at(record({ panel: false }))).toMatchObject({ to: "health/cvd", dot: true, sub: "Lp(a) at the guideline line" });
-    const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
-    expect(seen.nudges).toEqual([]);
-    expect(seen.reminders).toEqual(["lpa", "bp"]);
-    expect(cvdTile(seen)).toMatchObject({ dot: false, sub: "10-year estimate" });
-    expect(tileText(at(record({ bp: null, labs: noLpa })))).toBe("Cardiovascular3 of 4 collectedAdd data");
-    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, known: "yes" } })))).toBe(
-      "CardiovascularHigher riskKnown heart diseaseSee a doctor",
-    );
-    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, smoking: null, ckd: null } })))).toBe(
-      "Cardiovascular2 more questionsContinue",
-    );
-    const old = { tc: lab(6.3 * 38.67, "mg/dL", 400), hdl: lab(1.4 * 38.67, "mg/dL", 400) };
-    expect(at(record({ dismissed: quiet, labs: old }))).toMatchObject({ dim: true, sub: "Over a year old", cta: "Update" });
-    expect(tileText(at(record({ dismissed: quiet, labs: noLpa }), { birth: "2000-01", gender: "Male" }))).toBe(
-      "CardiovascularDoesn't applyFor ages 40–89",
-    );
-  });
-});
-
 describe("dashboard card", () => {
   it("shows the estimate, its level on the guideline scale, the inputs and the reminder", async () => {
     const go = vi.fn();
@@ -219,7 +93,11 @@ describe("dashboard card", () => {
     const group = await draw(<CvdBoardCard view={viewOf(known, PROFILE, NOW)} go={vi.fn()} />);
     expect(group.textContent).toContain("Higher risk group");
     expect(group.textContent).toContain("Risk scores are for people without heart or blood vessel disease");
-    expect((await draw(<CvdBoardCard view={viewOf(record({ bp: null }), PROFILE, NOW)} go={vi.fn()} />)).textContent).toBe("");
+    const bare = record({ panel: false, bp: null });
+    const warned = await draw(<CvdBoardCard view={viewOf(bare, PROFILE, NOW)} go={vi.fn()} />);
+    expect(warned.textContent).toBe("CardiovascularYour lipoprotein(a) result is in the range guidelines treat as raised.");
+    const seen = { ...bare, dismissed: { ...bare.dismissed, lpa: NOW } };
+    expect((await draw(<CvdBoardCard view={viewOf(seen, PROFILE, NOW)} go={vi.fn()} />)).textContent).toBe("");
   });
 
   const fitRide = (ago: number, power: number) => ({

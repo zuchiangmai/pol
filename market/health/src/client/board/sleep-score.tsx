@@ -22,7 +22,7 @@ function arc(from: number, to: number): string {
 
 const bands = (): string[] => [t("Good", { $ctx: "sleep score" }), t("Fair", { $ctx: "sleep score" }), t("Poor", { $ctx: "sleep score" })];
 
-export function scoreBand(total: number): string {
+function scoreBand(total: number): string {
   const [good, fair, poor] = bands();
   return (total >= 80 ? good : total >= 60 ? fair : poor) ?? "";
 }
@@ -53,7 +53,7 @@ function fitWord(word: SVGTextElement, probe: SVGTextElement, { base: BASE, fit:
 
 const DIAL: Fit = { base: BASE, fit: FIT, min: MIN };
 
-export function useFittedWord(band: string, size: Fit) {
+function useFittedWord(band: string, size: Fit) {
   const word = useRef<SVGTextElement>(null);
   const probe = useRef<SVGTextElement>(null);
   const { base, fit: room, min } = size;

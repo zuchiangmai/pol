@@ -192,7 +192,7 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
       {tests === null ? <p className="h-note">{t("Loading…")}</p> : null}
       {tests !== null && !g ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("No strength and mobility tests yet.")}</p>
+          <p className="h-notice-t">{t("No strength and flexibility tests yet.")}</p>
           <p className="h-note">{t("Scan the code on the device in the testing room to start a test.")}</p>
         </div>
       ) : null}

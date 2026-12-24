@@ -474,7 +474,7 @@ function Reminders({ view }: { view: CvdView }) {
 
 const hasRisk = (view: CvdView): boolean => view.result.kind === "risk" || (view.result.kind === "group" && view.result.why !== "pregnant");
 
-export const hasBoardCard = (view: CvdView): boolean => hasRisk(view) || !!view.bikeVo2 || !!view.facts.vo2max;
+export const hasBoardCard = (view: CvdView): boolean => hasRisk(view) || !!view.bikeVo2 || !!view.facts.vo2max || view.nudges.length > 0;
 
 function Scale({ model, age, pct }: { model: Extract<Assessment, { kind: "risk" }>["model"]; age: number; pct: number }) {
   const scale = bandLines(model, age);
@@ -567,7 +567,7 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
           {view.bikeVo2 ? <HeartNotes bpMed={facts.answers.bpMed === "yes"} pregnant={facts.answers.pregnant === "yes"} /> : null}
         </>
       ) : null}
-      {scored ? <Reminders view={view} /> : null}
+      <Reminders view={view} />
       {scored ? (
         <p className="h-cvd-sub">
           {t("{n, number} of {total, number} heart-related lab tests on file", {

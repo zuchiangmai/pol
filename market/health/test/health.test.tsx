@@ -398,9 +398,9 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
       reports={{ seca: true, fd: true, bike: false }}
     />,
   );
-  expect(labels(both)).toEqual([h("Dashboard"), h("Assistant"), "E1 West", h("Body Composition"), h("Jump Performance"), h("More")]);
+  expect(labels(both)).toEqual([h("Dashboard"), h("Assistant"), "E1 West", h("Body Fat & Muscle"), h("Jump & Power"), h("More")]);
   expect(both.querySelector(".h-side-n")?.textContent).toBe(`, ${h("Checked in")}`);
-  expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("Jump Performance"));
+  expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("Jump & Power"));
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
   expect(went).toEqual(["health", "health/chat", "health/sleep-room/stay", "health/seca", "health/fd", "health/more"]);
   const before = [...went];
@@ -428,7 +428,7 @@ test("a DynaMo test reaches the dashboard as a report card that opens its report
   const home = mount(<App deps={deps} sub="" />);
   await settle(8);
   const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
-    (b) => b.querySelector("b")?.textContent === domain("health")("Strength & Mobility"),
+    (b) => b.querySelector("b")?.textContent === domain("health")("Strength & Flexibility"),
   );
   expect(card).toBeDefined();
   expect(home.textContent).not.toContain(domain("health")("Tested movement"));
@@ -465,8 +465,8 @@ test("the app tells its side panel where you are, and lists Reports only with a 
   const seca = mount(<App deps={deps} sub="seca" />);
   await settle(5);
   expect(seca.querySelector(".h-side")?.textContent).toContain("报告");
-  expect(seca.querySelector('.h-side [aria-current="page"] .h-side-l')?.textContent).toBe(domain("health")("Body Composition"));
-  expect(seca.querySelector(".h-side")?.textContent).not.toContain(domain("health")("Jump Performance"));
+  expect(seca.querySelector('.h-side [aria-current="page"] .h-side-l')?.textContent).toBe(domain("health")("Body Fat & Muscle"));
+  expect(seca.querySelector(".h-side")?.textContent).not.toContain(domain("health")("Jump & Power"));
 });
 
 test("更多 lists every way in with how far each has come; 身份码 says how to move to a new phone in the person's words", async () => {
