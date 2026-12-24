@@ -1422,11 +1422,15 @@ export class AgentRunner {
     }
   }
 
+  holdsReply(jobId: string): boolean {
+    return Boolean(this.active.get(jobId.trim())?.deliveryPending);
+  }
+
   getLiveDraft(jobId: string): string | undefined {
-    if (process.env.POL_AGENT_STREAM === "0") return undefined;
+    if (process.env.POL_AGENT_STREAM === "0" || this.holdsReply(jobId)) return undefined;
     const turn = this.active.get(jobId.trim());
     if (!turn || turn.parked.signal.aborted) return undefined;
-    return turn?.streamDraft;
+    return turn.streamDraft;
   }
 
   getCutReplyPrefix(jobId: string): string | undefined {
@@ -1938,7 +1942,6 @@ export class AgentRunner {
         source: () => this.active.get(job.id)?.source,
         foreground,
         signal,
-        request: ownerTurn?.source.prompt ?? job.ask,
         durableState,
         harness: this.harness,
         conversation: fallbackConvId,
@@ -7007,6 +7010,7 @@ export class AgentRunner {
     const at = this.now();
 
     if (!verdict.ok) {
+      if (verdict.showReply) this.showAnswer(postCkptJob, reply, finalText);
       if (hasQueuedFollowup) return;
       await this.commitNativeStatus(conv.id, { state: "stopped", stopReason: verdict.reason, at });
       this.store.finishJob(job.id, { state: "stopped", reason: verdict.reason }, at, { text: null });
@@ -7247,6 +7251,7 @@ export class AgentRunner {
     const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
     const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials && !item.recovered;
     let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
+    if (!item.approvalWake && !item.admitted) await this.delivery.reopenReview(conv.id, latestJob, item.isResume);
     await this.delivery.syncRoutine(this.harness, conv.id, latestJob.id, item.bgTriggers);
     if (item.delegation) {
       const delEv = this.store
@@ -7449,10 +7454,10 @@ export class AgentRunner {
             : item.prompt,
       );
     }
-    const admitInternalContinuation = async (content: string, tag: string) => {
+    const admitInternalContinuation = async (content: string, after: EntryId) => {
       delete activeTurn.receipt;
-      const liveJob = this.store.getJob(job.id) ?? latestJob;
-      const requestId = `auto:${job.id}:${liveJob.taskId ?? liveJob.submittedEventSeq}:${tag}`;
+      delete activeTurn.joinedFinalText;
+      const requestId = submissionKey(job.id, after, "auto");
       const admittedAuto = await conv.commit(async (tx) => {
         const previous = await tx.submissionByRequest(conv.id, requestId);
         if (previous) return previous;
@@ -7472,10 +7477,7 @@ export class AgentRunner {
       }
     };
 
-    const settleWithAutoContinuation = async (
-      initial: Exclude<SettledSubmissionRecord, { type: "write" }> | undefined,
-      scopeTag: string,
-    ) => {
+    const settleWithAutoContinuation = async (initial: Exclude<SettledSubmissionRecord, { type: "write" }> | undefined) => {
       let current = initial;
       let lengthRecoveries = 0;
       let silentContinuations = 0;
@@ -7522,7 +7524,7 @@ export class AgentRunner {
           activeTurn.streamDraft = activeTurn.cutReplyPrefix;
           this.store.notifyChange(job.id);
           lengthRecoveries += 1;
-          await admitInternalContinuation(cutReplyAtLimitPrompt(activeTurn.cutReplyPrefix), `${scopeTag}:cut-${lengthRecoveries}`);
+          await admitInternalContinuation(cutReplyAtLimitPrompt(activeTurn.cutReplyPrefix), current.answer);
           current = await receipt();
           continue;
         }
@@ -7537,7 +7539,7 @@ export class AgentRunner {
             if (!stepsExhausted && !tokensExhausted && lengthRecoveries < MAX_SELF_RECOVERIES_PER_RUN) {
               activeTurn.streamDraft = prevPrefix;
               lengthRecoveries += 1;
-              await admitInternalContinuation(cutReplyAtLimitPrompt(prevPrefix), `${scopeTag}:cut-${lengthRecoveries}`);
+              await admitInternalContinuation(cutReplyAtLimitPrompt(prevPrefix), current.answer);
               current = await receipt();
               continue;
             }
@@ -7552,18 +7554,22 @@ export class AgentRunner {
         }
 
         const effectiveText = activeTurn.joinedFinalText ?? extractAssistantText(lastMsg);
-        if (effectiveText.trim() === "" && (activeTurn.toolResultsInTurn ?? 0) > 0) {
-          if (!stepsExhausted && !tokensExhausted && silentContinuations < MAX_SILENT_TOOL_CONTINUATIONS) {
-            const planned = await this.delivery.plan(liveJob, conv.id, "");
-            if (!planned.verdict.ok && !this.isTurnStopped(activeTurn)) {
-              silentContinuations += 1;
-              await admitInternalContinuation(SILENT_TOOL_CONTINUATION_PROMPT, `${scopeTag}:silent-${silentContinuations}`);
-              current = await receipt();
-              continue;
-            }
-          }
+        let prompt = await this.delivery.sendBack(conv.id, liveJob);
+        if (
+          !prompt &&
+          effectiveText.trim() === "" &&
+          (activeTurn.toolResultsInTurn ?? 0) > 0 &&
+          !stepsExhausted &&
+          !tokensExhausted &&
+          silentContinuations < MAX_SILENT_TOOL_CONTINUATIONS &&
+          !this.delivery.check(liveJob, "").ok
+        ) {
+          silentContinuations += 1;
+          prompt = SILENT_TOOL_CONTINUATION_PROMPT;
         }
-        break;
+        if (!prompt || this.isTurnStopped(activeTurn)) break;
+        await admitInternalContinuation(prompt, current.answer);
+        current = await receipt();
       }
       return current;
     };
@@ -7574,7 +7580,7 @@ export class AgentRunner {
       settled = await receipt();
     }
     if (savedAnswer === undefined) {
-      settled = await settleWithAutoContinuation(settled, "main");
+      settled = await settleWithAutoContinuation(settled);
     }
     if (taskInputs?.bound && settled?.status !== "unanswered") {
       const refreshedJob = this.store.getJob(job.id) ?? latestJob;
@@ -7587,7 +7593,7 @@ export class AgentRunner {
         delete activeTurn.conv;
         inputs.clear();
         await submitInput(taskInputs.prompt(latestJob));
-        settled = await settleWithAutoContinuation(await receipt(), "refresh");
+        settled = await settleWithAutoContinuation(await receipt());
         if (settled?.status !== "unanswered") await taskInputs.assertCurrent(this.store.getJob(job.id) ?? latestJob);
       }
     }

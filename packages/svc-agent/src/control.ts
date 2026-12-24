@@ -154,7 +154,7 @@ export class JobControls {
             const last = events.findLast(terminal);
             if (meta?.admission?.turn === job.taskId && (!last || (meta.admission.seq ?? 0) > last.seq)) {
               const { id, seq } = meta.admission;
-              const input = await storage.submission(id as SubmissionId, ctx);
+              let input = await storage.submission(id as SubmissionId, ctx);
               const admittedEvent = seq !== undefined ? events.find((e) => e.seq === seq) : undefined;
               const expectedRequestId =
                 input?.type === "input" && admittedEvent?.requestId
@@ -174,6 +174,15 @@ export class JobControls {
               )
                 throw new Error("Invalid Pi submission binding.");
               owner.projectAdmission(home, meta);
+              while (input.status === "done") {
+                const next: SubmissionRecord | undefined = await storage.submissionByRequest(
+                  home,
+                  submissionKey(key, input.answer, "auto"),
+                  ctx,
+                );
+                if (!next || next.type === "write") break;
+                input = next;
+              }
               const live = input.status === "queued" || input.status === "placed" ? await harness.snapshot(LiveDoc, home, ctx) : undefined;
               let blocked = input.status === "unanswered" && input.reason === "aborted";
               for (const slot of [...(live?.tools ?? []), ...(live?.nestedTools ?? [])]) {

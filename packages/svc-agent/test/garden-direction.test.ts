@@ -683,7 +683,8 @@ test("PolGardenDoc survives interrupted turns for direct follow-up delivery, cle
   const afterTurn3 = store.getJob(job);
   expect(afterTurn3?.state).toBe("stopped");
   expect(afterTurn3?.deliverables).toHaveLength(1);
-  expect(afterTurn3?.stopReason).toBe("The Garden site has not passed visual review.");
+  expect(afterTurn3?.stopReason).toBe("The website has not passed visual review and was not delivered.");
+  expect(stepInPhase).toBe(5);
   expect(JSON.stringify((await runner.get(owner, job)).events)).toContain("Call pol_garden_design with the brief and verified materials");
 
   phase = "restored";

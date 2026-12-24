@@ -592,6 +592,11 @@ export function collectToolCallArgs(entries: readonly EntryRecord[]): Map<string
   return map;
 }
 
+function isAutomatedNotice(entry: EntryRecord): boolean {
+  const msg = UserEntry.is(entry) ? entry.model?.[0] : undefined;
+  return msg?.role === "user" && isAutomatedContinuationMessage(contentText(msg.content));
+}
+
 export function isHiddenRawEntry(entry: EntryRecord): boolean {
   if (
     SystemEntry.is(entry) ||
@@ -635,7 +640,7 @@ function sanitizeAttachments(raw: unknown): JsonObject[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-export function projectEntryForClient(
+function projectEntryForClient(
   entry: EntryRecord,
   opts: ProjectEntryOptions,
   callMap: Map<string, ToolCallLookupItem>,
@@ -925,14 +930,20 @@ export function projectEntryForClient(
   return undefined;
 }
 
+const isReply = (entry: PolTurnEntry | undefined) => entry?.kind === "assistant" && entry.mode === "final";
+
+export const withoutLastReply = (entries: PolTurnEntry[]) => (isReply(entries.at(-1)) ? entries.slice(0, -1) : entries);
+
 export function projectEntriesForClient(
   rawEntries: readonly EntryRecord[],
   opts: ProjectEntryOptions,
   seedCalls?: Map<string, ToolCallLookupItem>,
+  earlier: readonly PolTurnEntry[] = [],
 ): { readonly entries: PolTurnEntry[]; readonly callMap: Map<string, ToolCallLookupItem> } {
   const callMap = seedCalls ?? new Map<string, ToolCallLookupItem>();
-  const entries: PolTurnEntry[] = [];
+  const entries = [...earlier];
   for (const raw of rawEntries) {
+    if (isAutomatedNotice(raw) && isReply(entries.at(-1))) entries.pop();
     const projected = projectEntryForClient(raw, opts, callMap);
     if (projected) entries.push(projected);
   }

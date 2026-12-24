@@ -69,9 +69,12 @@ export const PolWorkspaceDoc = defineDoc<PolWorkspaceDocState>({
 
 export type PolGardenDocState = {
   revision?: boolean;
+  selected?: boolean;
   commission?: { brief: string; materials: string };
   pending?: string;
   rejected?: string;
+  rounds?: number;
+  returned?: number;
   inspected?: {
     fingerprint: string;
     views: Array<{ focus: string; desktop: string; mobile: string }>;
@@ -104,8 +107,8 @@ export function extractClientRequestId(rawKey: string | undefined, asker: string
   return extracted || undefined;
 }
 
-export function submissionKey(job: string, turn: number | string | undefined, type: "input" | "continue"): string {
-  return JSON.stringify(type === "continue" ? [job, turn, type] : [job, turn]);
+export function submissionKey(job: string, turn: number | string | undefined, type: "input" | "continue" | "auto"): string {
+  return JSON.stringify(type === "input" ? [job, turn] : [job, turn, type]);
 }
 
 export type PolUserEntryData = {
