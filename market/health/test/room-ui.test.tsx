@@ -1419,7 +1419,9 @@ test("slow breathing opens over the page, ends on its own, and stops when the pa
   vi.setSystemTime(NIGHT);
   const release = vi.fn(async () => {});
   Object.defineProperty(navigator, "wakeLock", { value: { request: async () => ({ release }) }, configurable: true });
-  const fetched = vi.spyOn(globalThis, "fetch");
+  const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(""));
+  const audio = vi.fn();
+  vi.stubGlobal("AudioContext", audio);
   const { box } = await open(
     "sleep-room/stay",
     withReport({ nights: [clockNight()] }, { stay: { from: NIGHT - 5 * H, winTo: NIGHT - 60_000 } }),
@@ -1437,7 +1439,8 @@ test("slow breathing opens over the page, ends on its own, and stops when the pa
   await flush(156_000);
   expect(dialog()?.textContent).toContain("You can put the phone down now. Good night.");
   expect(release).toHaveBeenCalled();
-  expect(fetched).not.toHaveBeenCalled();
+  expect(fetched.mock.calls.map(([url]) => /bell-(long|short)/.exec(String(url))?.[1])).toEqual(["long", "short"]);
+  expect(audio).not.toHaveBeenCalled();
   await click(button(box, "Back"));
   expect(dialog()).toBeNull();
   await click(button(box, "Start"));
@@ -1446,6 +1449,7 @@ test("slow breathing opens over the page, ends on its own, and stops when the pa
   expect(dialog()).toBeNull();
   seen.mockRestore();
   fetched.mockRestore();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "wakeLock");
 });
 

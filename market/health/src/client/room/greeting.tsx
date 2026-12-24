@@ -1,10 +1,11 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { InkCircle } from "../ink/ink-circle.tsx";
 import { nightMark } from "../ink/night.ts";
 import { useCalm } from "../ink/still.ts";
 import type { RoomNight } from "../lib/health/score/room/report.ts";
+import { warmBells } from "./bells.ts";
 import { greetingOf, type Morning, morningOf, paceOf } from "./greeting-when.ts";
 import type { ReportView } from "./night-report.tsx";
 import type { RoomStay } from "./room-flow.ts";
@@ -86,6 +87,7 @@ function MorningCard({ state, night }: { state: Morning; night: RoomNight | unde
 }
 
 function NightCard({ late, breathe }: { late: boolean; breathe: () => void }) {
+  useEffect(warmBells, []);
   return (
     <Card title={late ? t("It’s fine to still be awake.") : t("That’s enough for today.")}>
       <p>{t("For a quiet moment, breathe slowly with the light for three minutes.")}</p>

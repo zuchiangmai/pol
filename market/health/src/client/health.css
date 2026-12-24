@@ -1308,7 +1308,7 @@
   .h-breath-m { display: grid; place-items: center; }
   .h-breath-m > * { grid-area: 1 / 1; }
   .h-breath-m p { margin: 0; font-size: 22px; text-align: center; text-wrap: balance; }
-  .h-breath-o { inline-size: min(56vmin, 260px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #a39a8c55 0, #a39a8c22 55%, #a39a8c00 72%); }
+  .h-breath-o { inline-size: min(56vmin, 260px, 100dvh - 240px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #a39a8c55 0, #a39a8c22 55%, #a39a8c00 72%); }
   .h-breath-t { margin: 0; min-block-size: 3em; color: #857d70; text-align: center; text-wrap: balance; }
   .h-ride { text-align: center; }
   .h-ride > * { align-self: center; }

@@ -35,6 +35,13 @@ async function load(to: AudioContext, url: string): Promise<AudioBuffer | null> 
   }
 }
 
+export function warmBells(): void {
+  for (const url of [long, short])
+    void fetch(url)
+      .then((r) => r.arrayBuffer())
+      .catch(() => undefined);
+}
+
 export function startBells(): void {
   if (typeof AudioContext === "undefined") return;
   if (!ctx) {

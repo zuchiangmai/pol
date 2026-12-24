@@ -226,10 +226,10 @@ export function PastStayPage({
   const nights = useNights(deps, stay ?? null);
   const span = useMemo(() => (stay ? spanOf(stay) : null), [stay]);
   const view = useRoomReport(deps, span, "");
-  const [justLeft, setJustLeft] = useState(false);
+  const [justLeft, setJustLeft] = useState<string | null>(null);
   const id = stay?.stay;
   useEffect(() => {
-    if (id !== undefined && takeLeft(id)) setJustLeft(true);
+    if (id !== undefined && takeLeft(id)) setJustLeft(id);
   }, [id]);
   const readings = useMemo<RoomReading[]>(
     () => (avg ? [...avg].filter(([c]) => AIR_CODES.includes(c)).map(([c, v]) => ({ side: null, code: c, value: v, at: end })) : []),
@@ -257,7 +257,7 @@ export function PastStayPage({
     <div className="h-page h-self h-room-page h-stay-page">
       <TopBar title={stay.name} sub={stayLine(stay, days.length)} back="page" onBack={back} right={<HistoryButton open={history} />} />
       <div className="h-stay">
-        {justLeft && view.report ? (
+        {justLeft === stay.stay && view.report ? (
           <Farewell name={stay.name} days={days} report={view.failed ? null : view.report} time={stayedFor(stay.to - stay.from)} />
         ) : null}
         {view.failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}

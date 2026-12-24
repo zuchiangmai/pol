@@ -287,9 +287,9 @@ export function StayBody({
       changed();
       const stays = await deps.db.rpc.roomStays().catch(() => []);
       const kept = stays.some((s) => s.stay === stay.stay);
-      if (kept) markLeft(stay.stay);
-      else deps.shell.toast(t("Left {room}", { room: stay.name }));
+      if (!kept) deps.shell.toast(t("Left {room}", { room: stay.name }));
       await room.reload();
+      if (kept) markLeft(stay.stay);
       left(kept);
     } finally {
       setBusy(false);

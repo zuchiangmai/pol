@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Bell, BellOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { holdScreen } from "../devices/bike/room-live.ts";
+import { holdScreen, onHidden } from "../devices/bike/room-live.ts";
 import { useCalm } from "../ink/still.ts";
 import { bellsOn, hushBells, keepBells, startBells, strike } from "./bells.ts";
 import { type Breath, breathAt, lightFrames, TOTAL_S } from "./breaths.ts";
@@ -26,19 +26,17 @@ export function SlowBreath({ close }: { close: () => void }) {
   useEffect(() => {
     const dialog = box.current;
     dialog?.showModal();
-    const hidden = () => {
-      if (document.visibilityState === "hidden") leave.current();
-    };
-    document.addEventListener("visibilitychange", hidden);
+    const stop = onHidden(() => dialog?.close());
     return () => {
-      document.removeEventListener("visibilitychange", hidden);
+      stop();
       hushBells();
       dialog?.close();
     };
   }, []);
 
+  const began = useRef(performance.now());
   useEffect(() => {
-    const from = performance.now();
+    const from = began.current;
     const timer = setInterval(() => {
       const sec = (performance.now() - from) / 1000;
       const next = breathAt(sec);
@@ -51,6 +49,7 @@ export function SlowBreath({ close }: { close: () => void }) {
 
   useEffect(() => {
     const run = light.current?.animate?.(lightFrames(calm), { duration: TOTAL_S * 1000, fill: "forwards" });
+    if (run) run.currentTime = performance.now() - began.current;
     run?.finished?.catch(() => undefined);
     return () => run?.cancel();
   }, [calm]);
@@ -75,9 +74,10 @@ export function SlowBreath({ close }: { close: () => void }) {
   return (
     <dialog ref={box} className="h-breath" aria-label={t("Slow breathing")} aria-describedby="h-breath-s" onClose={() => leave.current()}>
       <p id="h-breath-s" className="visually-hidden" role="status">
-        {done
-          ? t("You can put the phone down now. Good night.")
-          : `${t("Slow breathing started. Three minutes.")} ${bell ? t("Breathe in each time you hear the bell.") : ""}`}
+        {done ? t("You can put the phone down now. Good night.") : t("Slow breathing started. Three minutes.")}
+      </p>
+      <p className="visually-hidden" role="status">
+        {bell && !done ? t("Breathe in each time you hear the bell.") : ""}
       </p>
       {done ? (
         <span />

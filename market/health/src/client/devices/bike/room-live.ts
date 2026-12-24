@@ -104,6 +104,14 @@ const BROKEN_RELOAD_MS = 30_000;
 const probe = async (): Promise<boolean> => (await fetch(location.href, { method: "HEAD", cache: "no-store" })).ok;
 const reload = (): void => location.reload();
 
+export function onHidden(run: () => void): () => void {
+  const changed = (): void => {
+    if (document.visibilityState === "hidden") run();
+  };
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+}
+
 export function holdScreen(): () => void {
   let lock: WakeLockSentinel | undefined;
   let gone = false;
