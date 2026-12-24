@@ -417,6 +417,64 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     expect(h.listCityRecords(DeckArticles.type)).toEqual(before);
   });
 
+  test("reads the language of an original that names none, and puts it back where a translation into that language covered it", async () => {
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+    const publish = async (
+      work: string,
+      key: string,
+      lang: string,
+      title: string,
+      agent: readonly { name: string; roleName: string }[] = [],
+    ) => {
+      const paragraphs = [{ t: 0, text: `${title}. The nervous system decides how the body holds tension.` }];
+      const bytes = utf8(JSON.stringify({ lang, title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs }] }));
+      const blob = h.makeBlob(bytes);
+      const stat = await h.root.cities.put(DeckArticles.type, key, {
+        kind: "recap",
+        work,
+        title,
+        lang,
+        file: blob.cid.toString(),
+        size: bytes.byteLength,
+        blob: blob.ref,
+        ...(agent.length > 0 ? { agent: agent.map((a) => ({ ...a, operator: { type: "Organization", did: h.cityDid } })) } : {}),
+      });
+      expect(stat).toBe("ok");
+      return blob;
+    };
+    const settle = async () => {
+      await h.engine.settled();
+      await h.root.cities.settled();
+      await h.engine.settled();
+    };
+    const at = (key: string) => h.listCityRecords(DeckArticles.type).find((r) => r.key === key)?.body;
+    const slotOf = (work: string) => sha256Hex(`work:${work}`).slice(0, 32);
+    const covered = slotOf("covered");
+    const blobs = [
+      await publish("covered", "covered-orig", "", "Pain, Posture & the Nervous System"),
+      await publish("covered", `${covered}:en`, "en", "Pain, Posture, and the Nervous System", [
+        { name: "Archive", roleName: "Translation" },
+      ]),
+      await publish("fresh", "fresh-orig", "", "The Heart of Aging"),
+    ];
+    for (const blob of blobs) await blob.upload();
+    await settle();
+
+    expect(translateCalls).toContain("fr");
+    expect(translateCalls).not.toContain("en");
+    expect(at(`${slotOf("fresh")}:en`)).toBeUndefined();
+    expect(at(`${covered}:en`)).toEqual(at("covered-orig"));
+    expect(at(`${covered}:fr`)?.title).toBe("[fr] Pain, Posture & the Nervous System");
+
+    translateCalls.length = 0;
+    const before = h.listCityRecords(DeckArticles.type);
+    await h.deliver(h.coordinator, Marks.type, `${h.cityDid}~again`, { to: "open" });
+    await settle();
+    expect(translateCalls).toEqual([]);
+    expect(h.listCityRecords(DeckArticles.type)).toEqual(before);
+  });
+
   test("converts scripts first, then repairs wrong-language editions, then fills missing ones", async () => {
     let waiting = true;
     const calls: { readonly lang: string; readonly text: string }[] = [];

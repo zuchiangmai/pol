@@ -18,6 +18,7 @@ import {
   type DeckMaterial,
   DeckMaterials,
   type DocumentMaterialRole,
+  detectArticleLang,
   type FileMaterial,
   FileMaterials,
   fillTranscriptGaps,
@@ -31,6 +32,7 @@ import {
   Materials,
   manuscriptInlineMarkdown,
   manuscriptTranslationFields,
+  publicationBlocks,
   RECAP_SUBTITLE_MAX,
   Reels,
   segsOfTokens,
@@ -914,7 +916,10 @@ async function reconcilePublicRecaps(
       }
       const parsed = parseStoredManuscript(bytes);
       if (!parsed || !isManuscript(parsed.manuscript)) continue;
-      const langCode = rec.body.lang.trim() === "" ? "" : translationLang(rec.body.lang.trim());
+      const langCode =
+        rec.body.lang.trim() === ""
+          ? detectArticleLang(publicationBlocks(parsed.manuscript), parsed.manuscript.lead)
+          : translationLang(rec.body.lang.trim());
       const prev = editions.get(langCode);
       const byCity = rec.by === cityDid;
       if (prev && !prev.generated && byCity && prev.record.body.file === rec.body.file) continue;

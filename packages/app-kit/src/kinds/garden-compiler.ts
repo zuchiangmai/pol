@@ -461,6 +461,15 @@ function matchEditionLang<T>(entries: readonly T[], lang: string, langOf: (entry
   return entries.find((e) => langOf(e).toLowerCase() === want) ?? entries.find((e) => langOf(e).toLowerCase().split("-")[0] === primary);
 }
 
+function oneEditionPerLang(work: GardenWorkInput): GardenWorkInput {
+  const shown = new Map<string, GardenWorkEditionInput>();
+  for (const edition of work.editions) {
+    const lang = edition.lang.toLowerCase();
+    if (edition.isDefault || !shown.has(lang)) shown.set(lang, edition);
+  }
+  return shown.size === work.editions.length ? work : { ...work, editions: [...shown.values()] };
+}
+
 function cleanColor(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim() ?? "";
   return /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ? trimmed : fallback;
@@ -1545,7 +1554,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     .map((c) => ({ label: c.label, href: c.href }));
   const sameAs = collectSameAsUrls(input.profile.links, plainIndexMeta?.sameAs ?? [], origin || undefined);
   const avatarUrl = input.profile.avatarSrc ? rewriteSiteAssetUrl(input.profile.avatarSrc, handle) : "";
-  const visibleWorks = (input.works ?? []).filter((w) => w.hidden !== true && w.editions.length > 0);
+  const visibleWorks = (input.works ?? []).filter((w) => w.hidden !== true && w.editions.length > 0).map(oneEditionPerLang);
   const articlesHref = `${basePrefix}/articles`;
   const siteView = {
     handle,
