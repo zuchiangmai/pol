@@ -29,6 +29,7 @@ import {
   SlidersHorizontal,
   Sun,
   Table2,
+  Trash2,
   Video,
   X,
   XCircle,
@@ -100,6 +101,7 @@ interface HomeProps {
   zone: number;
   useFile: (cid: string, type: string) => string | undefined;
   onOpen: (entry: ContentEntry) => Promise<void>;
+  onDeleteDraft?: (draftId: string) => Promise<void>;
   onNew: (kind: Exclude<ContentKind, "recap"> | "audio") => Promise<void>;
   onQueueBatch?: (entries: readonly ContentEntry[], opts?: { readonly eventId?: string }) => Promise<void>;
   onComposeFromMedia?: (items: readonly MaterialItem[], format: "short" | "article") => Promise<void>;
@@ -241,6 +243,7 @@ export function ContentHome(p: HomeProps) {
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [limit, setLimit] = useState(12);
   const [busy, setBusy] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const [dark, setDark] = useState(
     () =>
       typeof document !== "undefined" &&
@@ -591,8 +594,67 @@ export function ContentHome(p: HomeProps) {
       </div>
     );
   };
+  const deleteDraftAction = (row: ContentEntry, className: string) => {
+    const draftId = !p.closed && p.onDeleteDraft ? row.draft?.id : undefined;
+    if (!draftId) return null;
+    const confirming = confirmDeleteId === draftId;
+    return (
+      <div className={confirming ? `${className} is-confirming` : className}>
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              className="ps-row-del-cancel"
+              disabled={busy === `del:${draftId}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmDeleteId("");
+              }}
+            >
+              {t("Cancel")}
+            </button>
+            <button
+              type="button"
+              className="ps-row-del-confirm"
+              disabled={busy === `del:${draftId}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void run(`del:${draftId}`, async () => {
+                  await p.onDeleteDraft!(draftId);
+                  setConfirmDeleteId("");
+                  setSelectedIds((prev) => {
+                    if (!prev.has(row.id)) return prev;
+                    const next = new Set(prev);
+                    next.delete(row.id);
+                    return next;
+                  });
+                });
+              }}
+            >
+              {t("Confirm Delete")}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="ps-row-del-btn"
+            aria-label={t("Delete")}
+            title={t("Delete")}
+            disabled={Boolean(busy) || p.addingFile}
+            onClick={(e) => {
+              e.stopPropagation();
+              setConfirmDeleteId(draftId);
+            }}
+          >
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    );
+  };
   const tile = (row: ContentEntry, idx?: number, withTriage = false) => {
     const label = row.title || t("No name");
+    const draftDelete = !p.closed && p.onDeleteDraft && row.draft ? row.draft.id : undefined;
     const card = (
       <button
         type="button"
@@ -640,7 +702,15 @@ export function ContentHome(p: HomeProps) {
         </span>
       </button>
     );
-    if (!withTriage) return card;
+    if (!withTriage) {
+      if (!draftDelete) return card;
+      return (
+        <div className="ps-cover-tile" key={row.id} data-draft-tile={draftDelete}>
+          {card}
+          {deleteDraftAction(row, "ps-tile-delete")}
+        </div>
+      );
+    }
     return (
       <div className="ps-list-row" key={row.id} data-focused={idx === focusedIndex ? "true" : undefined}>
         <input
@@ -652,6 +722,7 @@ export function ContentHome(p: HomeProps) {
           onChange={() => toggleSelected(row.id)}
         />
         {card}
+        {deleteDraftAction(row, "ps-row-delete")}
       </div>
     );
   };

@@ -531,6 +531,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [returnExternal, setReturnExternal] = useState(false);
   const [openNote, setOpenNote] = useState<{ key: string; by: string }>();
   const [confirmDeleteNoteKey, setConfirmDeleteNoteKey] = useState("");
+  const [confirmDeleteDraftId, setConfirmDeleteDraftId] = useState("");
   const [editingNoteCredits, setEditingNoteCredits] = useState<{ key: string; value: CreatorCredits }>();
   const [savingNoteCredits, setSavingNoteCredits] = useState(false);
   const [noteCreditError, setNoteCreditError] = useState("");
@@ -1882,6 +1883,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (shelf) setOriginPage(module);
     setReturnExternal(false);
     setDetailsOpen(false);
+    setConfirmDeleteDraftId("");
     setShortMaterialsOpen(false);
     setShortPreviewOpen(false);
     setUndoEntry(null);
@@ -1892,6 +1894,29 @@ export function PostPage(props: PostPageProps): ReactNode {
       syncWorkRoute({ workRef: routeMeta.workRef, ...(routeMeta.lang ? { lang: routeMeta.lang } : {}) });
     } else {
       syncWorkRoute({ draftId: id });
+    }
+  };
+  const handleDeleteActiveDraft = async (draft: PostDraft): Promise<void> => {
+    if (closed || busy) return;
+    setBusy(true);
+    try {
+      await deleteDraft(draft.id);
+      setConfirmDeleteDraftId("");
+      setDetailsOpen(false);
+      setUndoEntry(null);
+      setEditionSheet(undefined);
+      const sibling = workEditions.find((ed) => ed.draft && ed.draft.id !== draft.id)?.draft;
+      if (sibling) {
+        chooseDraft(sibling.id);
+      } else {
+        uiActions.setSelectedId("");
+        uiActions.setModule(originPage);
+        syncPostRoute(shelfPathOf(originPage), true);
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : t("Couldn’t finish. Try again."));
+    } finally {
+      setBusy(false);
     }
   };
   const materializeEntryDraft = async (entry: ContentEntry): Promise<PostDraft | undefined> => {
@@ -3071,6 +3096,11 @@ export function PostPage(props: PostPageProps): ReactNode {
         zone={snap.zoneMinutes}
         useFile={useFile}
         onOpen={openShelfItem}
+        onDeleteDraft={async (draftId) => {
+          if (closed) return;
+          await deleteDraft(draftId);
+          if (selectedId === draftId) uiActions.setSelectedId("");
+        }}
         onNew={async (format) => {
           if (closed) return;
           if (format === "video" || format === "audio") {
@@ -3276,7 +3306,15 @@ export function PostPage(props: PostPageProps): ReactNode {
         />
       ) : null}
       {activeDraft ? (
-        <Sheet open={detailsOpen} onOpenChange={setDetailsOpen} title={t("Settings")} closeLabel={t("Close")}>
+        <Sheet
+          open={detailsOpen}
+          onOpenChange={(open) => {
+            setDetailsOpen(open);
+            if (!open) setConfirmDeleteDraftId("");
+          }}
+          title={t("Settings")}
+          closeLabel={t("Close")}
+        >
           <div className="ps-ed-settings-sheet">
             {isArticle ? (
               <>
@@ -3561,6 +3599,35 @@ export function PostPage(props: PostPageProps): ReactNode {
                 </div>
               ) : null}
             </div>
+            {!closed ? (
+              <div className="ps-ed-settings-danger">
+                {confirmDeleteDraftId === activeDraft.id ? (
+                  <>
+                    <button type="button" className="ps-ghost-btn" disabled={busy} onClick={() => setConfirmDeleteDraftId("")}>
+                      {t("Cancel")}
+                    </button>
+                    <button
+                      type="button"
+                      className="ps-ghost-btn danger"
+                      disabled={busy}
+                      onClick={() => void handleDeleteActiveDraft(activeDraft)}
+                    >
+                      {t("Confirm Delete")}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="ps-ghost-btn danger"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteDraftId(activeDraft.id)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>{t("Delete Draft")}</span>
+                  </button>
+                )}
+              </div>
+            ) : null}
           </div>
         </Sheet>
       ) : null}

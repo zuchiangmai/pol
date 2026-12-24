@@ -230,6 +230,7 @@
 .ps-ed-field-area{resize:vertical;min-height:74px}
 .ps-ed-settings-meta{display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--ui-line)}
 .ps-ed-settings-meta:first-child{padding-top:0;border-top:0}
+.ps-ed-settings-danger{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:14px;border-top:1px solid var(--ui-line)}
 .ps-writing .ps-inline-tray{position:static;inset:auto;width:auto;height:100%;max-height:none;border:0;border-left:1px solid var(--ui-line);border-radius:0;box-shadow:none;z-index:1}
 .ps-writing .ps-inline-tray-body{max-height:none;flex:1;min-height:0}
 .ps-writing .ps-inline-tray-nav{flex-wrap:wrap;gap:10px;padding:15px}
@@ -269,9 +270,21 @@
 
 @media(max-width:600px){.ps-writing-head>.ps-session-status{order:1;flex-basis:100%;white-space:normal;padding-inline:10px;padding-bottom:4px}.ps-writing-head:has(.ps-session-status)>button:first-child{margin-inline-end:auto}}
 
-.ps-list-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;border-bottom:1px solid var(--ui-line);padding:2px 6px}
+.ps-cover-tile{position:relative;min-width:0}
+.ps-tile-delete{position:absolute;top:8px;right:8px;z-index:2;display:inline-flex;align-items:center;gap:4px;opacity:0;transition:opacity .15s}
+.ps-cover-tile:hover .ps-tile-delete,.ps-cover-tile:focus-within .ps-tile-delete,.ps-tile-delete.is-confirming{opacity:1}
+.ps-tile-delete.is-confirming{padding:3px;border-radius:9px;background:color-mix(in srgb,var(--ui-raised) 94%,transparent);border:1px solid var(--ui-line);box-shadow:var(--ui-shadow-1)}
+.ps-list-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;border-bottom:1px solid var(--ui-line);padding:2px 6px}
 .ps-list-row[data-focused=true]{background:var(--ph-tint);border-radius:8px}
 .ps-list-row .ps-home-card{border-bottom:0;padding:14px 0}
+.ps-row-delete{display:inline-flex;align-items:center;gap:4px;opacity:0;transition:opacity .15s}
+.ps-list-row:hover .ps-row-delete,.ps-list-row:focus-within .ps-row-delete,.ps-row-delete.is-confirming{opacity:1}
+.ps-home .ps-row-del-btn{min-height:32px;width:32px;padding:0;border-radius:8px;color:var(--ph-muted);background:color-mix(in srgb,var(--ui-raised) 90%,transparent);border:1px solid var(--ui-line)}
+.ps-home .ps-row-del-btn:hover{color:var(--ui-danger);border-color:color-mix(in srgb,var(--ui-danger) 40%,var(--ui-line));background:color-mix(in srgb,var(--ui-danger) 8%,var(--ui-raised))}
+.ps-home .ps-row-del-cancel{min-height:30px;padding:4px 10px;border-radius:7px;font-size:12.5px;color:var(--ui-ink);background:var(--ui-raised);border:1px solid var(--ui-line)}
+.ps-home .ps-row-del-confirm{min-height:30px;padding:4px 10px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--ui-danger);background:color-mix(in srgb,var(--ui-danger) 10%,var(--ui-raised));border:1px solid color-mix(in srgb,var(--ui-danger) 40%,var(--ui-line))}
+.ps-home .ps-row-del-confirm:hover{background:color-mix(in srgb,var(--ui-danger) 16%,var(--ui-raised))}
+@media(hover:none){.ps-tile-delete,.ps-row-delete{opacity:1}}
 .ps-row-check{width:17px;height:17px;margin:0;accent-color:var(--ui-accent);cursor:pointer;flex:none}
 .ps-channel-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ps-pill{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 9px;border-radius:999px;border:1px solid var(--ui-line);background:var(--ui-raised);color:var(--ph-muted);font-size:12px;font-weight:560;line-height:1.2;text-decoration:none;white-space:nowrap}
@@ -330,4 +343,4 @@
 @media(max-width:760px){.ps-edition-bar.is-article{padding:12px 21px 0}}
 .ps-home .ps-batch-dock .ps-home-new{min-height:36px;padding:6px 14px}
 .ps-home .ps-batch-dock .ps-white{min-height:36px;padding:6px 12px}
-@media(max-width:760px){.ps-batch-dock{bottom:calc(74px + env(safe-area-inset-bottom,0px));flex-wrap:wrap;justify-content:center;padding:8px 12px}.ps-list-row{grid-template-columns:auto minmax(0,1fr);gap:8px;padding-inline:0}}
+@media(max-width:760px){.ps-batch-dock{bottom:calc(74px + env(safe-area-inset-bottom,0px));flex-wrap:wrap;justify-content:center;padding:8px 12px}.ps-list-row{grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding-inline:0}}

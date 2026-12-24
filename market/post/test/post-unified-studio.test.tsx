@@ -583,6 +583,7 @@ async function mountPostPage(
     readonly onSendReply?: (uid: string, text: string) => void;
     readonly onSaveSlots?: (times: readonly string[]) => void;
     readonly onUnschedule?: (id: string) => void;
+    readonly onDeleteDraft?: (id: string) => void;
     readonly persistDrafts?: boolean;
   } = {},
 ) {
@@ -631,7 +632,12 @@ async function mountPostPage(
           studioCell.set({ ...cur, drafts: cur.drafts.map((x) => (x.id === d.id ? d : x)) });
         }}
         duplicateDraft={async () => "draft-copy"}
-        deleteDraft={async () => {}}
+        deleteDraft={async (id) => {
+          opts.onDeleteDraft?.(id);
+          if (!opts.persistDrafts) return;
+          const cur = studioCell.getSnapshot();
+          studioCell.set({ ...cur, drafts: cur.drafts.filter((x) => x.id !== id) });
+        }}
         togglePinDraft={async () => {}}
         setSlotTimes={async (times) => {
           opts.onSaveSlots?.(times);
@@ -2820,5 +2826,64 @@ test("SourceLoupe prunes pseudo-workflow bloat across Recap, Video, Audio, and N
     expect(dialog.querySelectorAll("button.ps-pub-link")).toHaveLength(1);
   } finally {
     act(() => emptyShort.root.unmount());
+  }
+});
+
+test("drafts can be deleted with two-step confirmation from both ContentHome and Editor Settings", async () => {
+  const t = appWords("post");
+  const deleted: string[] = [];
+  const secondDraft: PostDraft = {
+    ...BASE_DRAFT,
+    id: "draft-2",
+    title: "Second Short Draft",
+    segments: [{ id: "seg-2", text: "Another draft body", media: [] }],
+  };
+  const mounted = await mountPostPage(
+    { ...EMPTY_SNAP, drafts: [BASE_DRAFT, secondDraft] },
+    { persistDrafts: true, onDeleteDraft: (id) => deleted.push(id) },
+  );
+  try {
+    const firstTile = mounted.box.querySelector<HTMLElement>(`[data-draft-tile="${BASE_DRAFT.id}"]`)!;
+    expect(firstTile).not.toBeNull();
+    const deleteIcon = firstTile.querySelector<HTMLButtonElement>(`button[aria-label="${t("Delete")}"]`)!;
+    expect(deleteIcon).not.toBeNull();
+
+    await act(async () => deleteIcon.click());
+    expect(deleted).toEqual([]);
+    expect(mounted.box.querySelector(".ps-writing-head")).toBeNull();
+    expect(firstTile.textContent).toContain(t("Cancel"));
+    expect(firstTile.textContent).toContain(t("Confirm Delete"));
+
+    await act(async () => firstTile.querySelector<HTMLButtonElement>(".ps-row-del-cancel")!.click());
+    expect(firstTile.querySelector(".ps-row-del-confirm")).toBeNull();
+    expect(deleted).toEqual([]);
+
+    await act(async () => firstTile.querySelector<HTMLButtonElement>(`button[aria-label="${t("Delete")}"]`)!.click());
+    await act(async () => firstTile.querySelector<HTMLButtonElement>(".ps-row-del-confirm")!.click());
+    expect(deleted).toEqual([BASE_DRAFT.id]);
+    expect(mounted.box.querySelector(`[data-draft-tile="${BASE_DRAFT.id}"]`)).toBeNull();
+
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${secondDraft.id}"]`)!.click());
+    expect(mounted.box.querySelector(".ps-writing-head")).not.toBeNull();
+
+    const settingsBtn = mounted.box.querySelector<HTMLButtonElement>(`.ps-ed-dock-btn[aria-label="${t("Settings")}"]`)!;
+    await act(async () => settingsBtn.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const deleteDraftBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes(t("Delete Draft")),
+    );
+    expect(deleteDraftBtn).not.toBeUndefined();
+
+    await act(async () => deleteDraftBtn!.click());
+    expect(deleted).toEqual([BASE_DRAFT.id]);
+    const confirmBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("Confirm Delete"));
+    expect(confirmBtn).not.toBeUndefined();
+
+    await act(async () => confirmBtn!.click());
+    expect(deleted).toEqual([BASE_DRAFT.id, secondDraft.id]);
+    expect(mounted.box.querySelector(".ps-writing-head")).toBeNull();
+    expect(mounted.box.querySelector(".ps-home")).not.toBeNull();
+  } finally {
+    act(() => mounted.root.unmount());
   }
 });
