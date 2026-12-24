@@ -1026,6 +1026,12 @@
   .h-tile-dots { display: flex; gap: 4px; }
   .h-tile-dots i { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--h-inset); box-shadow: inset 0 0 0 1px var(--h-line); }
   .h-tile-dots i[data-on] { background: var(--h-ink); box-shadow: none; }
+  .h-ci-go { flex: none; padding-block-end: 18px; }
+  .h-ci-go-a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 12px 18px 0; }
+  .h-ci-go-a a { display: inline-flex; align-items: center; gap: 6px; min-block-size: 44px; color: var(--h-accent); font-size: 15px; font-weight: 600; text-decoration: none; }
+  .h-ci-go-a a:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; border-radius: 6px; }
+  .h-ci-go-a a svg { inline-size: 18px; block-size: 18px; flex: none; }
+  @media (hover: hover) { .h-ci-go-a a:hover { text-decoration: underline; text-underline-offset: 3px; } }
   .h-ci { container: checkins / inline-size; margin-block-end: 16px; }
   .h-ci-l { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .h-ci-c { all: unset; box-sizing: border-box; inline-size: 100%; block-size: 100%; padding: 14px 12px; border-radius: 20px; background: var(--h-card); box-shadow: var(--h-card-shadow); color: var(--h-ink); cursor: pointer; display: grid; grid-template: "i s" auto "n n" 1fr "f f" auto "d d" auto / 1fr auto; row-gap: 10px; -webkit-tap-highlight-color: transparent; transition: scale .15s ease-out; }

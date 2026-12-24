@@ -86,7 +86,7 @@ it("titles each station by what it tests and opens it", async () => {
   const cards = [...host.querySelectorAll("button")];
   expect(cards.map(spoken)).toEqual([
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
-    "Strength & FlexibilityVALD DynaMo PlusNo check-ins yet",
+    "Grip StrengthVALD DynaMo PlusNo check-ins yet",
     "Jump & PowerVALD ForceDecksDue in 2 days 2 in a row",
     "VO2 MaxKICKR BIKE SHIFTLast visit Nov 24 · 23 days overdue",
   ]);
@@ -94,6 +94,30 @@ it("titles each station by what it tests and opens it", async () => {
   expect(dates).toEqual(["Dec 18", "Dec 18"]);
   for (const c of cards) c.click();
   expect(go.mock.calls.flat()).toEqual(["health/seca", "health/check-in/dynamo", "health/check-in/fd", "health/check-in/bike"]);
+});
+
+it("points to the testing place instead of four empty cards", async () => {
+  localStorage.removeItem("health:stations-seen");
+  const open = async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => createRoot(host).render(<CheckIns go={vi.fn()} visits={{ seca: [], dynamo: [], fd: [], bike: [] }} />));
+    return host;
+  };
+  const host = await open();
+  expect(host.querySelector("h2")?.textContent).toBe("Get tested at Zuzalu Longevity Building");
+  expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Confirm"]);
+  const map = host.querySelector("a");
+  expect([map?.textContent?.trim(), map?.getAttribute("href"), map?.target]).toEqual([
+    "Directions in Google Maps",
+    "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic",
+    "_blank",
+  ]);
+  act(() => host.querySelector("button")?.click());
+  expect(host.querySelector("h2")).toBeNull();
+  expect(host.querySelectorAll(".h-ci-c")).toHaveLength(4);
+  expect(document.activeElement).toBe(host.querySelector(".h-ci-c"));
+  expect((await open()).querySelectorAll(".h-ci-c")).toHaveLength(4);
 });
 
 it("reads a visit from a fast clock as today on the stamp", async () => {

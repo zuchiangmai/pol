@@ -1,15 +1,18 @@
 import { domain, fmt } from "@pol/locale/words";
-import { Flame } from "lucide-react";
-import type { ReactNode } from "react";
+import { Button } from "@pol/ui-kit/button";
+import { Flame, Navigation } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { daysBetween } from "../count.ts";
 import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
 import { localToday, useToday } from "./sleep-today.ts";
 import { Stamp } from "./stamp.tsx";
+import { keepSeen, wasSeen } from "./stations-seen.ts";
 
 const t = domain("health");
 
 export type Kind = keyof typeof DEVICE_MODEL;
 
+const MAP_URL = "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic";
 const SOON = 2;
 const DOTS = [5, 4, 3, 2, 1, 0];
 
@@ -87,13 +90,43 @@ function statusText({ state, last, left }: ReturnType<typeof checkIn>, date: str
 export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(path: string): void }) {
   const now = useToday();
   const today = localToday(now);
+  const [seen, setSeen] = useState(wasSeen);
+  const list = useRef<HTMLUListElement>(null);
+  const confirmed = useRef(false);
+  useEffect(() => {
+    if (seen && confirmed.current) list.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [seen]);
   const rows = STATIONS.map((s) => {
     const days = visits[s.kind].map((ms) => localToday(Math.min(ms, now)));
     return { ...s, ...checkIn(days, s.period, today) };
   });
+  if (!seen && rows.every((r) => r.state === "none"))
+    return (
+      <section className="h-start h-ci-go" aria-labelledby="h-ci-go">
+        <div className="h-start-h">
+          <h2 id="h-ci-go">{t("Get tested at {place}", { place: "Zuzalu Longevity Building" })}</h2>
+          <p>{t("Measure your body fat and muscle, grip strength, jumps and VO2 max. Your results will show up here.")}</p>
+        </div>
+        <div className="h-ci-go-a">
+          <Button
+            variant="primary"
+            onClick={() => {
+              keepSeen();
+              confirmed.current = true;
+              setSeen(true);
+            }}
+          >
+            {t("Confirm")}
+          </Button>
+          <a href={MAP_URL} target="_blank" rel="noopener noreferrer">
+            <Navigation aria-hidden="true" /> {t("Directions in Google Maps")}
+          </a>
+        </div>
+      </section>
+    );
   return (
     <div className="h-ci">
-      <ul className="h-ci-l">
+      <ul className="h-ci-l" ref={list}>
         {rows.map((r) => {
           const date = r.last ? fmt.dateTime(new Date(`${r.last}T12:00`), { month: "short", day: "numeric" }) : "";
           return (
