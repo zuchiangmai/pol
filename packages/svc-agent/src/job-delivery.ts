@@ -4,10 +4,11 @@ import { recapArticles } from "@pol/app-kit";
 import { asObject } from "@pol/svc-kit";
 import type { AgentProviderOptions } from "./agent.ts";
 import { deliveryReceipt, readableDraft } from "./article-tools.ts";
+import { UNFINISHED_ARTICLE } from "./draft-evidence.ts";
 import { markGardenRevisionIfSelected, reopenGardenReview, returnGardenSite, snapshotGardenDoc } from "./garden-direction.ts";
 import type { createAssignments } from "./job-assignments.ts";
 import { PolGardenDoc, PolRoutineEntry, PolSessionMetaDoc, type PolSessionMetaState } from "./pi-extensions.ts";
-import { checkRecapDelivery } from "./recap-delivery.ts";
+import { missingRecap } from "./recap-delivery.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { personalArticle } from "./recap-tracks.ts";
 import { isPersonalBotOwner } from "./roles.ts";
@@ -31,8 +32,7 @@ export function createDelivery(
     candidateText: string,
     pending?: string,
   ): { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly showReply?: boolean } {
-    const article = checkRecapDelivery(store, targetJob);
-    if (!article.ok) return article;
+    if (missingRecap(store, targetJob)) return { ok: false, reason: UNFINISHED_ARTICLE, showReply: true };
     const publication = checkPublication(store.requestEvents(targetJob.id));
     if (!publication.ok) return publication;
     if (pending) return { ok: false, reason: "The website has not passed visual review and was not delivered.", showReply: true };

@@ -466,23 +466,14 @@ export function bindRecapEdition(
   return draft;
 }
 
-export function checkRecapDelivery(store: AgentStore, targetJob: AgentJobRow): { ok: true } | { ok: false; reason: string } {
+export function missingRecap(store: AgentStore, targetJob: AgentJobRow): string | undefined {
   const tRecap = store.recap(targetJob.id);
-  if (tRecap) {
-    const articles = recapArticles(targetJob.deliverables, tRecap);
-    if (!articles) {
-      return { ok: false, reason: "Deliver the illustrated Recap before finishing." };
-    }
-    const request = personalArticle(store.recapTrigger(targetJob.id));
-    if (request && (articles.length !== 1 || articles[0]?.lang !== request.language))
-      return { ok: false, reason: "Deliver exactly the requested article." };
-    if (!tRecap.reviewOnly) {
-      const hasEn = articles.some((a) => a.lang === "en");
-      const hasZh = articles.some((a) => a.lang === "zh-Hans");
-      if (!hasEn || !hasZh) {
-        return { ok: false, reason: "Deliver both English (en) and Simplified Chinese (zh-Hans) editions of the Recap." };
-      }
-    }
-  }
-  return { ok: true };
+  if (!tRecap) return undefined;
+  const articles = recapArticles(targetJob.deliverables, tRecap);
+  if (!articles) return "Deliver the illustrated Recap before finishing.";
+  const request = personalArticle(store.recapTrigger(targetJob.id));
+  if (request && (articles.length !== 1 || articles[0]?.lang !== request.language)) return "Deliver exactly the requested article.";
+  if (!tRecap.reviewOnly && ["en", "zh-Hans"].some((lang) => !articles.some((a) => a.lang === lang)))
+    return "Deliver both English (en) and Simplified Chinese (zh-Hans) editions of the Recap.";
+  return undefined;
 }

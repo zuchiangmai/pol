@@ -2,8 +2,10 @@ import { asArray, asObject } from "@pol/svc-kit";
 import { AgentInterruption, describeStop, INTERRUPTION_MESSAGES, isSafeInterruptionReason } from "./interruption.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
+export const UNFINISHED_ARTICLE = "The article is unfinished and was not delivered.";
 const stalled = new AgentInterruption("no_progress").message;
 const reasons = new Set([
+  UNFINISHED_ARTICLE,
   "No cloud computer became available. Please try again later.",
   "The cloud computer stopped after work began. Review the task before continuing.",
   "All cloud computers are busy. Retry the file operation later.",
@@ -75,6 +77,8 @@ export function draftEvidence(job: AgentJobRow, events: readonly AgentEventRow[]
       text: manuscript(accepted.title, accepted.body)?.text,
     };
   }
+  const said = events.findLast((event) => event.kind === "assistant");
+  const reply: string | undefined = said && JSON.parse(said.data).text?.slice(0, 4000);
   let reason: string | undefined;
   for (let i = events.length - 1; i >= 0; i--) {
     const row = events[i];
@@ -87,8 +91,8 @@ export function draftEvidence(job: AgentJobRow, events: readonly AgentEventRow[]
       reason ??= reviewReason(JSON.parse(result.data).result);
     }
     if (draft) {
-      return { candidate: { title: draft.title, blockCount: draft.blockCount, approved: false }, text: draft.text, reason };
+      return { candidate: { title: draft.title, blockCount: draft.blockCount, approved: false }, text: draft.text, reason, reply };
     }
   }
-  return { reason };
+  return { reason, reply };
 }

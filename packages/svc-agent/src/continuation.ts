@@ -28,6 +28,13 @@ export function gardenReworkPrompt(round: number): string {
   );
 }
 
+export function articleReworkPrompt(missing: string, round: number): string {
+  return automatedPrompt(
+    `The article is not delivered, so nobody has seen your last reply. ${missing} Finish it now: correct what the latest pol_deliver_draft result names, if there is one, then submit the complete article with pol_deliver_draft. Remove or qualify what the event materials do not support, and never add facts to fill a gap. If the materials cannot support an article, say plainly what is missing. If the owner's latest message asks for something else, do that instead.` +
+      (round < MAX_REWORK_ROUNDS ? "" : " This is the last round. If you cannot submit the article, say plainly what is not done."),
+  );
+}
+
 export function cutReplyAtLimitPrompt(cut: string): string {
   const trimmed = cut.trimEnd();
   if (!trimmed) {

@@ -527,6 +527,7 @@ interface ResourceLease {
   review?: { ids: readonly ConversationId[]; check: () => void };
   receipt?: Exclude<SettledSubmissionRecord, { type: "write" }>;
   deliveryPending?: string | undefined;
+  article?: boolean;
   computerLease?: TurnComputerLease;
   workspaceDirty: boolean;
   committingDelivery: boolean;
@@ -1423,7 +1424,8 @@ export class AgentRunner {
   }
 
   holdsReply(jobId: string): boolean {
-    return Boolean(this.active.get(jobId.trim())?.deliveryPending);
+    const turn = this.active.get(jobId.trim());
+    return Boolean(turn?.deliveryPending || turn?.article);
   }
 
   getLiveDraft(jobId: string): string | undefined {
@@ -7243,6 +7245,7 @@ export class AgentRunner {
     }
 
     const taskInputs = this.jobInputs.forTurn(job);
+    activeTurn.article = !!taskInputs;
     let changedMaterials: string | undefined;
     if (taskInputs && !item.approvalWake) {
       if (job.queuedRoutine && !job.submittedEventSeq && !item.hadSteer) item.directOwnerTurn ??= taskInputs.directOwnerTurn;
@@ -7607,7 +7610,7 @@ export class AgentRunner {
         }
 
         const effectiveText = activeTurn.joinedFinalText ?? extractAssistantText(lastMsg);
-        let prompt = await this.delivery.sendBack(conv.id, liveJob);
+        let prompt = (await this.delivery.sendBack(conv.id, liveJob)) ?? (await taskInputs?.sendBack(liveJob));
         if (
           !prompt &&
           effectiveText.trim() === "" &&

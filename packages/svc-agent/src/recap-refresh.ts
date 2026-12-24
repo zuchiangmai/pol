@@ -2,11 +2,13 @@ import { posix } from "node:path";
 import { automaticArticle, cityArticle, groupBy, hashCommandInput, RECAP_TASK_PREFIX, type RecapSource, recapSource } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
 import { asObject, SvcFailure, type Who } from "@pol/svc-kit";
+import { articleReworkPrompt, MAX_REWORK_ROUNDS } from "./continuation.ts";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import { editorialInstructions } from "./editorial-skills.ts";
 import { primaryEditor } from "./event-editors.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { createAssignments } from "./job-assignments.ts";
+import { missingRecap } from "./recap-delivery.ts";
 import { nextRecap, RecapWait, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition } from "./recap-tracks.ts";
 import { isPersonalBotOwner } from "./roles.ts";
@@ -269,6 +271,10 @@ export function createJobInputs(host: InputHost) {
   function forTurn(job: AgentJobRow) {
     let source = host.store.recap(job.id);
     if (!source && !(job.profile === "writing" && host.store.recapTrigger(job.id))) return;
+    let rounds = 0;
+    const assertCurrent = async (current: AgentJobRow) => {
+      await refreshSource(current, source, true);
+    };
     return {
       get bound() {
         return !!source;
@@ -277,13 +283,25 @@ export function createJobInputs(host: InputHost) {
         return personalArticle(host.store.recapTrigger(job.id))?.useOpening === true;
       },
       prompt: (current: AgentJobRow) => host.store.recapPrompt(current),
-      async assertCurrent(current: AgentJobRow) {
-        await refreshSource(current, source, true);
-      },
+      assertCurrent,
       async refresh(current: AgentJobRow) {
         const fresh = await refreshSource(current, source, false);
-        if (fresh) source = fresh.source;
+        if (fresh) {
+          source = fresh.source;
+          rounds = 0;
+        }
         return fresh?.changes;
+      },
+      async sendBack(current: AgentJobRow) {
+        const missing = rounds < MAX_REWORK_ROUNDS && missingRecap(host.store, current);
+        if (!missing) return undefined;
+        try {
+          await assertCurrent(current);
+        } catch {
+          return undefined;
+        }
+        rounds += 1;
+        return articleReworkPrompt(missing, rounds);
       },
     };
   }

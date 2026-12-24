@@ -2415,10 +2415,16 @@ export class AgentStore {
     const job = this.getJob(jobId);
     if (!job) return;
     const all = this.eventsAfter(jobId, 0);
-    const rows = all
-      .slice(all.findLastIndex((event) => event.kind === "routine") + 1)
-      .filter((event) => (event.kind === "tool_call" || event.kind === "tool_result") && JSON.parse(event.data).tool === "deliver_draft")
-      .slice(-8);
+    const latest = all.slice(all.findLastIndex((event) => event.kind === "routine") + 1);
+    const said = latest
+      .slice(latest.findLastIndex((event) => event.kind === "user" || event.kind === "steer") + 1)
+      .findLast((event) => event.kind === "assistant" && JSON.parse(event.data).verified === true);
+    const rows = [
+      ...latest
+        .filter((event) => (event.kind === "tool_call" || event.kind === "tool_result") && JSON.parse(event.data).tool === "deliver_draft")
+        .slice(-8),
+      ...(said ? [said] : []),
+    ];
     const { textRef, ...meta } = job;
     const recent =
       rows.length && !job.deliverables.some((d) => d.kind === "post_article")
@@ -2436,6 +2442,7 @@ export class AgentStore {
         ...(details.article ? { article: details.article } : {}),
       },
       text: details.text,
+      reply: details.reply,
     };
   }
 

@@ -28,7 +28,7 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { articleHarnessAccess, articleTools, readableDraft } from "../src/article-tools.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { delegatedUpdate, formatDelegatedUpdate } from "../src/delegation.ts";
-import { safeJobReason } from "../src/draft-evidence.ts";
+import { safeJobReason, UNFINISHED_ARTICLE } from "../src/draft-evidence.ts";
 import {
   AgentInterruption,
   normalizeAgentRunFailure,
@@ -111,6 +111,19 @@ test("the writer reports connection failure without guessing about an earlier re
   submit("secret diagnostic");
   store.finishJob(id, { state: "failed", word: "busy", error: "private error" }, 8);
   expect(JSON.stringify(await store.reviewStatus(parent, id))).not.toMatch(/private error|secret diagnostic/);
+});
+
+test("the writer's last words reach the chat until the job runs again", async ({ onTestFinished }) => {
+  const { store, parent, id } = await fixture();
+  onTestFinished(() => store.close());
+  const text = "The recording has no usable speech.";
+  store.appendEvent(id, "assistant", { text, verified: true }, 3);
+  store.finishJob(id, { state: "stopped", reason: UNFINISHED_ARTICLE }, 4);
+  expect(await store.readDraft(parent, id)).toMatchObject({ reply: text, status: { reason: UNFINISHED_ARTICLE } });
+  expect(JSON.stringify(await store.reviewStatus(parent, id))).not.toContain(text);
+  store.appendEvent(id, "user", { text: "Resume", resumeSeq: store.maxEventSeq(id) }, 5);
+  store.finishJob(id, { state: "stopped", reason: "step limit reached" }, 6);
+  expect((await store.readDraft(parent, id))?.reply).toBeUndefined();
 });
 
 test("only complete prose from the current materials is supplied and a verified delivery takes priority", async ({ onTestFinished }) => {
