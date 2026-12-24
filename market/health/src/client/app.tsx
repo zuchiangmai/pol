@@ -28,7 +28,7 @@ import { watchTests } from "./devices/self-watch.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { CategoryCard, DbNotice, DbPage, Home, ReadFailed, TakeCtx, visitsOf } from "./home.tsx";
+import { CategoryCard, DbNotice, DbPage, Home, TakeCtx, visitsOf } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
@@ -37,7 +37,7 @@ import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
 import { type DbShut, dbView, groupLatest } from "./model.ts";
 import { More } from "./more.tsx";
-import { copier, SheetHost, SideNav, Tabs, TopBar, Waiting } from "./parts.tsx";
+import { copier, Failed, SheetHost, SideNav, Tabs, TopBar, Waiting } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
@@ -459,7 +459,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     page = (
       <div className="h-page">
         <TopBar title={report ? deviceTitle(report) : t("PhysiMind")} back="page" onBack={up} />
-        <ReadFailed onReload={refresh} />
+        <Failed title={t("Can’t read the data.")} retry={refresh} />
       </div>
     );
   else if (sub === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
@@ -565,7 +565,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             <div className="h-body">{page}</div>
           </div>
           {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}
-          {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
+          {at && (view !== "opening" || at !== "home") ? <Tabs at={at} go={go} /> : null}
           {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
           <BackupAsk
             deps={deps}

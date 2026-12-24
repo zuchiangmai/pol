@@ -5,7 +5,7 @@ import type { Deps } from "../../deps.ts";
 import { Failed, TopBar, Waiting } from "../../parts.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
-import { BirthFields, birthFrom, birthParts, failText, NO_BIRTH, NotSaved, SexField, Unreadable } from "../station-parts.tsx";
+import { BirthFields, birthFrom, birthParts, failText, NO_BIRTH, NotSaved, SexField, Unreadable, useOnce } from "../station-parts.tsx";
 import type { FdProfile, FdView, FetchResult } from "./fd-self-flow.ts";
 
 const t = domain("health");
@@ -21,16 +21,17 @@ type State =
   | { s: "opening" }
   | { s: "open"; name: string | null }
   | { s: "closed" }
-  | { s: "error"; code: string; ended?: boolean };
+  | { s: "error"; code: string; lease?: number };
 
-function stateOf(v: FdView): State {
+function stateOf(v: FdView, dismissed: number | null): State {
   if (v.profile.state === "creating") return { s: "creating" };
   if (v.profile.state === "failed") return { s: "profile_failed" };
   const l = v.lease;
   if (!l) return { s: "ready" };
   if (l.state === "opening") return { s: "opening" };
   if (l.state === "open") return { s: "open", name: v.profile.name };
-  return l.state === "failed" ? { s: "error", code: l.code ?? "failed", ended: true } : { s: "closed" };
+  if (l.state === "closed") return { s: "closed" };
+  return l.since === dismissed ? { s: "ready" } : { s: "error", code: l.code ?? "failed", lease: l.since };
 }
 
 export function FdSelf({
@@ -51,32 +52,13 @@ export function FdSelf({
   const [earlier, setEarlier] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
   const mine = useRef(false);
+  const dismissed = useRef<number | null>(null);
   const [watch, setWatch] = useState(0);
   const [bad, setBad] = useState(false);
   const [born, setBorn] = useState(NO_BIRTH);
   const [gender, setGender] = useState<FdProfile["gender"] | null>(null);
   const [known, setKnown] = useState({ birth: false, gender: false });
   const alive = useRef(true);
-
-  const onResult = useCallback(
-    (r: FetchResult) => {
-      if (!alive.current) return;
-      if (!r.ok) {
-        if (r.code === "noprofile") return setSt({ s: "form" });
-        if (r.code === "network") return setSt((cur) => (cur.s === "loading" ? { s: "error", code: "network" } : cur));
-        return setSt({ s: "error", code: r.code });
-      }
-      setUnsaved(r.unsaved);
-      if (r.bad > 0) setBad(true);
-      if (r.taken > 0) {
-        if (mine.current) setGot((n) => n + r.taken);
-        else setEarlier((n) => n + r.taken);
-        changed();
-      }
-      setSt(stateOf(r.view));
-    },
-    [changed],
-  );
 
   const register = useCallback(
     async (p: FdProfile) => {
@@ -102,6 +84,26 @@ export function FdSelf({
     if (p.birth && p.gender) return register({ birth: p.birth, gender: p.gender });
     setSt({ s: "form" });
   }, [deps, register]);
+
+  const onResult = useCallback(
+    (r: FetchResult) => {
+      if (!alive.current) return;
+      if (!r.ok) {
+        if (r.code === "noprofile") return void fromProfile().catch(() => alive.current && setSt({ s: "error", code: "failed" }));
+        if (r.code === "network") return setSt((cur) => (cur.s === "loading" ? { s: "error", code: "network" } : cur));
+        return setSt({ s: "error", code: r.code });
+      }
+      setUnsaved(r.unsaved);
+      if (r.bad > 0) setBad(true);
+      if (r.taken > 0) {
+        if (mine.current) setGot((n) => n + r.taken);
+        else setEarlier((n) => n + r.taken);
+        changed();
+      }
+      setSt(stateOf(r.view, dismissed.current));
+    },
+    [changed, fromProfile],
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -138,26 +140,9 @@ export function FdSelf({
     if (st.s === "closed" && got > 0 && mine.current) deps.shell.go("health/fd");
   }, [st.s, got, deps]);
 
-  const working = useRef(false);
-  const [pending, setPending] = useState(false);
+  const [pending, once] = useOnce();
   const testing = pending || unsaved || st.s === "opening" || st.s === "open";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
-  const once = useCallback(
-    <A extends unknown[]>(f: (...a: A) => Promise<void>) =>
-      async (...a: A) => {
-        if (working.current) return;
-        working.current = true;
-        setPending(true);
-        try {
-          await f(...a);
-        } finally {
-          working.current = false;
-          if (alive.current) setPending(false);
-        }
-      },
-    [],
-  );
-
   const save = useCallback(async () => {
     const birth = birthFrom(born, deps.now());
     if ((!known.birth && !birth) || (!known.gender && !gender)) return;
@@ -183,14 +168,17 @@ export function FdSelf({
       setSt({ s: "opening" });
       return setWatch((n) => n + 1);
     }
-    if (r.code === "noprofile") return setSt({ s: "form" });
+    if (r.code === "noprofile") return fromProfile();
     if (r.code === "busy") return setSt({ s: "busy" });
     if (r.code === "upstream") return setSt({ s: "down" });
     setSt({ s: "ready", err: r.code });
-  }, [deps, device]);
+  }, [deps, device, fromProfile]);
 
   const retry = () => {
-    if (st.s === "error" && st.ended) return setSt({ s: "ready" });
+    if (st.s === "error" && st.lease !== undefined) {
+      dismissed.current = st.lease;
+      return setSt({ s: "ready" });
+    }
     setSt({ s: "loading" });
     void deps.fd.saved(device).then(
       (kept) => (kept ? setWatch((n) => n + 1) : fromProfile()),
@@ -225,14 +213,14 @@ export function FdSelf({
               {st.err === "save" ? t("Couldn’t save. Try again, and reload the page if it keeps failing.") : failText(st.err)}
             </p>
           ) : null}
-          <Button variant="primary" disabled={!filled || pending} onClick={() => void once(save)()}>
+          <Button variant="primary" disabled={!filled || pending} onClick={() => void once(save)}>
             {t("Next")}
           </Button>
         </section>
       ) : null}
       {st.s === "creating" ? <Waiting title={t("Creating your profile on the device… This takes about 30 seconds.")} /> : null}
       {st.s === "profile_failed" ? (
-        <Failed title={t("The profile wasn’t created. Try again.")} retry={() => void once(fromProfile)()} />
+        <Failed title={t("The profile wasn’t created. Try again.")} retry={() => void once(fromProfile)} />
       ) : null}
       {st.s === "ready" || st.s === "busy" || st.s === "down" || st.s === "closed" ? (
         <>
@@ -241,7 +229,7 @@ export function FdSelf({
           {st.s === "closed" ? <p className="h-notice-t">{t("The test has ended.", { $ctx: "device check closed" })}</p> : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
           {st.s === "ready" && !st.err ? <p className="h-note">{t("You can start the test now.")}</p> : null}
-          <Button variant="primary" disabled={pending} onClick={() => void once(begin)()}>
+          <Button variant="primary" disabled={pending} onClick={() => void once(begin)}>
             {pending ? t("Starting…") : st.s === "busy" || st.s === "down" ? t("Try Again") : t("Start Test")}
           </Button>
         </>

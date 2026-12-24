@@ -98,7 +98,7 @@ const LIMITS: Record<Key, { mmol?: [number, number]; mg?: [number, number]; any?
   dbp: { any: [30, 160] },
   tc: { mmol: [1, 20], mg: [40, 770] },
   hdl: { mmol: [0.1, 5], mg: [4, 190] },
-  waist: { any: [40, 200] },
+  waist: { any: [50, 200] },
   egfr: { any: [1, 200] },
 };
 
@@ -108,10 +108,10 @@ const limitOf = (k: Key, unit: string): [number, number] =>
 const unitOf = (k: Key, lipidUnit: string): string =>
   k === "sbp" || k === "dbp" ? "mm[Hg]" : k === "waist" ? "cm" : k === "egfr" ? EGFR_UNIT : lipidUnit;
 
-const shown = (m: Measure, g: Guide): string =>
-  g === "other"
-    ? `${m.cmp ?? ""}${num(m.value, 0)} ${unitLabel(MGDL)}`
-    : `${m.cmp ?? ""}${num(m.value / MG_PER_MMOL, 2)} ${unitLabel(MMOL)}`;
+export const lipidText = (mg: number, g: Guide): string =>
+  g === "other" ? withUnit(num(mg, 0), MGDL) : withUnit(num(mg / MG_PER_MMOL, 2), MMOL);
+
+const shown = (m: Measure, g: Guide): string => `${m.cmp ?? ""}${lipidText(m.value, g)}`;
 
 function meta(m: Measure & { derived?: true }): string {
   return [
@@ -151,7 +151,7 @@ function rowsOf(view: CvdView, group: Group): Row[] {
     }
     case "waist": {
       const w = facts.waist;
-      return [{ key: "waist", value: w ? `${num(w.value * (w.unit === "m" ? 100 : 1))} cm` : null, meta: w ? meta(w) : null }];
+      return [{ key: "waist", value: w ? `${num(w.value * 100)} cm` : null, meta: w ? meta(w) : null }];
     }
     default: {
       const e = egfrOf(facts, view.now) ?? facts.labs.egfr ?? null;

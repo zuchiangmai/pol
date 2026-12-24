@@ -8,7 +8,7 @@ import { TopBar, Waiting } from "../../parts.tsx";
 import { ageOf } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
-import { failText, NotSaved, Unreadable } from "../station-parts.tsx";
+import { failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
 import { bikePage, recentRide } from "./bike-model.ts";
@@ -128,7 +128,8 @@ export function BikeSelf({
   const [err, setErr] = useState<string | null>(null);
   const [watch, setWatch] = useState(0);
   const [now, setNow] = useState(() => deps.now());
-  const [pending, setPending] = useState(false);
+  const [pending, once] = useOnce();
+  const [stale, setStale] = useState<string | null>(null);
   const alive = useRef(true);
   const [need, recheck] = useAboutYou(deps);
   const [checked, setChecked] = useState(false);
@@ -161,8 +162,9 @@ export function BikeSelf({
       setChecked(true);
       if (!r.ok) {
         if (r.code === "none") setMine(null);
-        return;
+        return setStale(r.code === "none" ? null : r.code);
       }
+      setStale(null);
       setMine(r.session);
       setBad(r.bad > 0);
       setUnsaved(r.unsaved);
@@ -262,16 +264,11 @@ export function BikeSelf({
   const testing = pending || page.phase === "riding" || page.phase === "sorting" || page.phase === "unsaved";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
 
-  const act = async (f: () => Promise<void>) => {
-    if (pending) return;
-    setPending(true);
-    setErr(null);
-    try {
+  const act = (f: () => Promise<void>) =>
+    once(async () => {
+      setErr(null);
       await f();
-    } finally {
-      if (alive.current) setPending(false);
-    }
-  };
+    });
   const begin = () =>
     act(async () => {
       setRefused(false);
@@ -342,7 +339,9 @@ export function BikeSelf({
       ) : null}
       {page.phase === "riding" ? null : (
         <>
-          {page.phase === "sorting" ? <Waiting title={t("Putting your data together…")} note={reasonText(page.reason)} /> : null}
+          {page.phase === "sorting" ? (
+            <Waiting title={t("Putting your data together…")} note={stale ? failText(stale) : reasonText(page.reason)} />
+          ) : null}
           {page.phase === "unsaved" ? <NotSaved /> : null}
           {page.phase === "unread" ? <Unreadable /> : null}
           {page.phase === "saved" ? (

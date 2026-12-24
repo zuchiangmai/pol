@@ -1,6 +1,5 @@
 import { domain } from "@pol/locale/words";
 import { aiPrivacy } from "./ai/ai-settings.tsx";
-import type { Deps } from "./deps.ts";
 import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
@@ -89,7 +88,12 @@ export function Privacy({ back }: { back: () => void }) {
         t(
           "After you connect WHOOP, Oura, Withings or Polar, synced data passes through the server and isn’t kept. Wahoo data comes straight to this device. On a phone, after you sign in, a page on this site takes you back to the app.",
         ),
-        t("The Android app asks GitHub for the latest version only when you tap Check for Updates, and sends nothing about you."),
+        t(
+          "The Android app asks GitHub for the latest version when you tap Check for Updates, and the app download page asks for it when it opens. Neither sends anything about you.",
+        ),
+        t(
+          "During a bike or DynaMo test, the live values on screen pass through the server without end-to-end encryption. They don’t include your name.",
+        ),
         t("Apart from the anonymous usage count below, nothing else is sent."),
       ],
     ],

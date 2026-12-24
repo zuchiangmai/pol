@@ -45,7 +45,7 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
       ) : null}
       {st.s === "ok" ? (
         <>
-          <p className="h-big">{st.code}</p>
+          {expired ? null : <p className="h-big">{st.code}</p>}
           {expired ? (
             <div className="h-notice">
               <p className="h-notice-t">{t("This short code has expired.")}</p>

@@ -18,15 +18,15 @@ const SCORES = ["x:bed_sleep_quality_score", "x:bed_sleep_fitness_score", "x:bed
 
 const mean = (xs: readonly number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
-export function useBedNights(deps: Deps, stay: RoomSpan, key: unknown): BedNights[] {
-  const [got, setGot] = useState<BedNights[]>([]);
+export function useBedNights(deps: Deps, stay: RoomSpan, key: unknown): { nights: BedNights[]; failed: boolean } {
+  const [got, setGot] = useState<{ nights: BedNights[]; failed: boolean }>({ nights: [], failed: false });
   const { room, from, to } = stay;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when new readings arrive, to ask again
   useEffect(() => {
     let live = true;
     void deps.db.rpc.roomNights({ room, from, to: to ?? Date.now() }).then(
-      (r) => live && setGot(r),
-      () => live && setGot([]),
+      (r) => live && setGot({ nights: r, failed: false }),
+      () => live && setGot({ nights: [], failed: true }),
     );
     return () => {
       live = false;

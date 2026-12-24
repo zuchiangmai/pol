@@ -40,11 +40,12 @@ interface Facts {
 function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
   const [f, setF] = useState<Facts | null>(null);
   const load = useCallback(async () => {
-    const p = await deps.profile.get();
+    let p: Profile = {};
     let height: number | null = null;
     let weight: number | null = null;
     let failed = false;
     try {
+      p = await deps.profile.get();
       const st = await deps.db.open();
       failed = st.state !== "ready";
       if (!failed) {

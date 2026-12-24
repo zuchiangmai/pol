@@ -7,7 +7,7 @@ import { birthLabel, ethnicityLabel, sexLabel } from "../../personal.tsx";
 import { isComplete, type Profile as Saved } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
-import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSaved, SexField } from "../station-parts.tsx";
+import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSaved, SexField, useOnce } from "../station-parts.tsx";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
 
 const t = domain("health");
@@ -133,7 +133,8 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         timer = setTimeout(() => void once(), POLL_MS);
         return;
       }
-      setSt(r.state === "cancelled" ? { s: "ready" } : { s: "ready", note: r.state === "none" ? "failed" : r.state });
+      if (r.state === "none") changed();
+      setSt(r.state === "cancelled" || r.state === "none" ? { s: "ready" } : { s: "ready", note: r.state });
     };
     void once();
     const off = deps.onVisible(() => {
@@ -173,25 +174,9 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
     setSt({ s: "form", edit: true });
   }, [saved]);
 
-  const working = useRef(false);
-  const [pending, setPending] = useState(false);
+  const [pending, once] = useOnce();
   const testing = pending || st.s === "waiting";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
-  const once = useCallback(
-    <A extends unknown[]>(f: (...a: A) => Promise<void>) =>
-      async (...a: A) => {
-        if (working.current) return;
-        working.current = true;
-        setPending(true);
-        try {
-          await f(...a);
-        } finally {
-          working.current = false;
-          if (alive.current) setPending(false);
-        }
-      },
-    [],
-  );
   const go = useCallback(async () => {
     const r = await deps.seca.start(device);
     if (!alive.current) return;
@@ -237,7 +222,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
               {st.err === "save" ? t("Couldn’t save. Try again, and reload the page if it keeps failing.") : failText(st.err)}
             </p>
           ) : null}
-          <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)()}>
+          <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)}>
             {t("Save")}
           </Button>
           {st.edit ? (
@@ -263,7 +248,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
             <p className="h-notice-t">{t("Couldn’t get the result of this measurement.")}</p>
           ) : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
-          <Button variant="primary" disabled={pending} onClick={() => void once(begin)()}>
+          <Button variant="primary" disabled={pending} onClick={() => void once(begin)}>
             {pending ? t("Starting…") : t("Start Test")}
           </Button>
         </>
@@ -279,7 +264,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         }
         cancelLabel={t("Cancel")}
         actionLabel={t("Continue")}
-        onAction={() => void once(go)()}
+        onAction={() => void once(go)}
       />
       {st.s === "waiting" && st.unsaved ? <NotSaved /> : null}
       {st.s === "waiting" && !st.unsaved ? (

@@ -136,8 +136,12 @@ export type Shown =
 
 const DURATION: Record<string, number> = { ms: 1, s: 1000, min: 60_000, h: 3_600_000 };
 
-const metres = (v: number, code?: string): [number, string] =>
-  code === "loinc:8302-2" || code === "x:waist_circumference" ? [v * 100, "cm"] : v >= 1000 ? [v / 1000, "km"] : [v, "m"];
+const metres = (v: number, code = ""): [number, string] =>
+  code === "loinc:8302-2" || code === "x:waist_circumference"
+    ? [v * 100, "cm"]
+    : v >= 1000 && !code.includes("altitude")
+      ? [v / 1000, "km"]
+      : [v, "m"];
 
 export function shownOf(r: Pick<LatestRow, "agg" | "value" | "unit" | "start_ms" | "end_ms"> & { code?: string; cmp?: string }): Shown {
   if (r.agg === "interval") return r.end_ms === null ? { kind: "none" } : { kind: "duration", ms: r.end_ms - r.start_ms };

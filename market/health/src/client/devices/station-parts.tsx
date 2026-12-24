@@ -1,5 +1,6 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Waiting } from "../parts.tsx";
 
 const t = domain("health");
@@ -24,6 +25,30 @@ export const failText = (code: string): string => {
       return t("Something went wrong. Try again.");
   }
 };
+
+export function useOnce(): [boolean, (f: () => Promise<void>) => Promise<void>] {
+  const [pending, setPending] = useState(false);
+  const working = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const once = useCallback(async (f: () => Promise<void>) => {
+    if (working.current) return;
+    working.current = true;
+    setPending(true);
+    try {
+      await f();
+    } finally {
+      working.current = false;
+      if (alive.current) setPending(false);
+    }
+  }, []);
+  return [pending, once];
+}
 
 export const NotSaved = () => (
   <Waiting title={t("Results received, not saved on this device yet. Trying again…")} note={t("Keep this page open")} />

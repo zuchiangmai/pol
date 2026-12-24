@@ -34,7 +34,7 @@ import { withoutScans } from "./devices/seca/seca-model.ts";
 import { placeCards } from "./masonry.ts";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm, resultText } from "./names.ts";
-import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
+import { Banner, Failed, MetricName, RowButton, TopBar } from "./parts.tsx";
 import { ROOM_CODES } from "./room/room-chart.tsx";
 import { SourceFold } from "./source-fold.tsx";
 
@@ -357,7 +357,7 @@ export function Home(p: HomeProps) {
             </Button>
           }
         >
-          {t("Add Health to your Home Screen and back up regularly.")}
+          {t("Add PhysiMind to your Home Screen and back up regularly.")}
         </Banner>
       ) : null}
       {view === "ready" && p.rows && p.fresh > 0 ? (
@@ -403,7 +403,9 @@ export function Home(p: HomeProps) {
           {t("Couldn’t refresh. Showing the data from the last update.")}
         </Banner>
       ) : null}
-      {view === "ready" && !p.rows && p.readFailed ? <ReadFailed onReload={p.onReload} /> : null}
+      {view === "ready" && !p.rows && p.readFailed ? (
+        <Failed title={t("Can’t read the data.")} {...(p.onReload ? { retry: p.onReload } : {})} />
+      ) : null}
       {view !== "ready" && view !== "opening" ? (
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
@@ -671,7 +673,7 @@ function Wait() {
       <p className="h-hold-t">{t("Decrypting your data…")}</p>
       <p className="h-hold-b">
         {t(
-          "Your health data is stored encrypted on this device. Each time Health opens, the data is decrypted on this device before it appears. This takes a moment.",
+          "Your health data is stored encrypted on this device. Each time PhysiMind opens, the data is decrypted on this device before it appears. This takes a moment.",
         )}
       </p>
       <div className="h-skel" aria-hidden="true">
@@ -698,7 +700,7 @@ function Busy() {
   const { state } = useContext(TakeCtx);
   const body =
     state === "waiting"
-      ? t("Another tab is working on your data. When it finishes, it releases Health, and this tab continues automatically.")
+      ? t("Another tab is working on your data. When it finishes, it releases PhysiMind, and this tab continues automatically.")
       : state === "silent"
         ? t("Find it and close it, then wait a few seconds. This page tries again every few seconds, so there’s no need to keep trying.")
         : t("PhysiMind can be used in only one tab at a time. Choose Use Here, and the other tab will release it.");
@@ -822,27 +824,7 @@ export function DbNotice({
   );
 }
 
-export function ReadFailed({ onReload }: { readonly onReload: (() => void) | undefined }) {
-  return (
-    <Notice
-      title={t("Can’t read the data.")}
-      body={t("Try again. If it still doesn’t work, refresh the page.")}
-      action={<Button onClick={onReload}>{t("Try Again")}</Button>}
-    />
-  );
-}
-
-export function Notice({
-  title,
-  body,
-  detail,
-  action,
-}: {
-  title: string;
-  body?: string;
-  detail?: string | undefined;
-  action?: React.ReactNode;
-}) {
+function Notice({ title, body, detail, action }: { title: string; body?: string; detail?: string | undefined; action?: React.ReactNode }) {
   return (
     <div className="h-notice">
       <p className="h-notice-t">{title}</p>

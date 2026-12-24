@@ -25,7 +25,7 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
     busy.current = true;
     const r = await Promise.resolve()
       .then(() => ask.onCode(c.trim()))
-      .catch(() => "");
+      .catch(() => t("Couldn’t finish. Try again."));
     if (r === true) return close();
     busy.current = false;
     setErr(r || t("This code isn’t valid. Scan it again or try another code."));

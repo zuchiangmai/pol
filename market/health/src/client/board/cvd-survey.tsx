@@ -234,7 +234,6 @@ export function SurveyView({
     <fieldset
       key={it.q}
       className="h-cq"
-      aria-invalid={errs.has(it.q) || undefined}
       aria-describedby={[it.hint ? `${id}-${it.q}-h` : "", errs.has(it.q) ? `${id}-${it.q}-e` : ""].filter(Boolean).join(" ") || undefined}
     >
       <legend>{it.title}</legend>
@@ -287,11 +286,7 @@ export function SurveyView({
               })
             : null}
           {!profile.birth ? (
-            <fieldset
-              className="h-cq"
-              aria-invalid={errs.has("birth") || undefined}
-              aria-describedby={errs.has("birth") ? `${id}-birth-e` : undefined}
-            >
+            <fieldset className="h-cq" aria-describedby={errs.has("birth") ? `${id}-birth-e` : undefined}>
               <legend>{t("Birth month")}</legend>
               <div className="h-birth">
                 <label className="h-field">

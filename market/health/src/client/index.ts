@@ -104,11 +104,10 @@ export function apply(ctx: Context): void {
   ctx.effect(() => unwire, "health.wiring");
 
   if (typeof location !== "undefined" && isHealthPath(location.pathname)) {
-    if (isPublicSub(subHere())) void loadHealthPage().catch(() => undefined);
-    else if (canPrewarmHealth()) {
-      void loadHealthPage().catch(() => undefined);
-      wire();
-    }
+    const open = isPublicSub(subHere());
+    const warm = !open && canPrewarmHealth();
+    if (open || warm) void loadHealthPage().catch(() => undefined);
+    if (warm) wire();
   }
 
   const face: HealthFace = {

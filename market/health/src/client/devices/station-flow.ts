@@ -62,7 +62,15 @@ function sealedBytes(ct: string): Uint8Array | null {
   }
 }
 
-async function takeSealed(d: StationDeps, info: Uint8Array, device: string, ct: string): Promise<"taken" | "seen" | "bad" | "later"> {
+interface SealedResult {
+  id: string;
+  at: number;
+  tz: number;
+  obs: unknown[];
+  rest: Record<string, unknown>;
+}
+
+async function openSealed(d: StationDeps, info: Uint8Array, device: string, ct: string): Promise<SealedResult | "bad" | "later"> {
   const sk = await d.keys.secret();
   if (!sk) return "later";
   const bytes = sealedBytes(ct);
@@ -76,14 +84,27 @@ async function takeSealed(d: StationDeps, info: Uint8Array, device: string, ct: 
     return "bad";
   }
   if (!isObj(p)) return "bad";
-  const { id, at, tz, obs } = p;
-  if (p.v !== 1 || p.device !== device || typeof id !== "string" || int(at) === null || int(tz) === null || !Array.isArray(obs))
-    return "bad";
+  const { id, obs, ...rest } = p;
+  const at = int(p.at);
+  const tz = int(p.tz);
+  if (p.v !== 1 || p.device !== device || typeof id !== "string" || at === null || tz === null || !Array.isArray(obs)) return "bad";
+  return { id, at, tz, obs, rest };
+}
+
+export async function takeSealed(
+  d: StationDeps,
+  info: Uint8Array,
+  device: string,
+  ct: string,
+): Promise<{ got: "taken" | "seen"; at: number; rest: Record<string, unknown> } | { got: "bad" } | { got: "later" }> {
+  const p = await openSealed(d, info, device, ct);
+  if (p === "bad" || p === "later") return p === "bad" ? { got: "bad" } : { got: "later" };
+  const { id, at, tz, obs, rest } = p;
   try {
     const out = await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${device}`, at, tz, obs });
-    return out === "seen" ? "seen" : "taken";
-  } catch {
-    return "later";
+    return { got: out === "seen" ? "seen" : "taken", at, rest };
+  } catch (e) {
+    return (e as { code?: string })?.code === "bad_result" ? { got: "bad" } : { got: "later" };
   }
 }
 
@@ -100,7 +121,7 @@ export async function takePage(
     const seq = int(it.seq);
     const ct = str(it.ct);
     if (seq === null || seq <= out.next) continue;
-    const got = ct ? await takeSealed(d, info, device, ct) : "bad";
+    const got = ct ? (await takeSealed(d, info, device, ct)).got : "bad";
     if (got === "later") return { ...out, stuck: true };
     if (got === "taken") out.taken++;
     else if (got === "bad") out.bad++;

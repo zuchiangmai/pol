@@ -7,7 +7,7 @@ import { clockOf } from "../bike/clock.ts";
 import { holdScreen, keepLive } from "../bike/room-live.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
-import { Choice, failText, NotSaved, Unreadable } from "../station-parts.tsx";
+import { Choice, failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import {
   type DynamoCheck,
   type DynamoSample,
@@ -107,7 +107,8 @@ export function DynamoSelf({
   const [err, setErr] = useState<string | null>(null);
   const [watch, setWatch] = useState(0);
   const [now, setNow] = useState(() => deps.now());
-  const [pending, setPending] = useState(false);
+  const [pending, once] = useOnce();
+  const [stale, setStale] = useState<string | null>(null);
   const alive = useRef(true);
   const mineRef = useRef<DynamoSession | null>(null);
   mineRef.current = mine;
@@ -135,8 +136,9 @@ export function DynamoSelf({
       if (!alive.current) return;
       if (!r.ok) {
         if (r.code === "none") setMine(null);
-        return;
+        return setStale(r.code === "none" ? null : r.code);
       }
+      setStale(null);
       if (r.session.state === "open") {
         setMovement(r.session.movement);
         setSide(r.session.side);
@@ -198,16 +200,11 @@ export function DynamoSelf({
   const testing = pending || page.phase === "prep" || page.phase === "measuring" || page.phase === "sorting" || page.phase === "unsaved";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
 
-  const act = async (f: () => Promise<void>) => {
-    if (pending) return;
-    setPending(true);
-    setErr(null);
-    try {
+  const act = (f: () => Promise<void>) =>
+    once(async () => {
+      setErr(null);
       await f();
-    } finally {
-      if (alive.current) setPending(false);
-    }
-  };
+    });
   const begin = (pick: { mode: DynamoMode; side: DynamoSide; movement: string }) =>
     act(async () => {
       setRefused(null);
@@ -362,7 +359,9 @@ export function DynamoSelf({
           {asym === null ? <p className="h-note">{t("Test the other side to see the difference.")}</p> : null}
         </section>
       ) : null}
-      {page.phase === "sorting" ? <Waiting title={t("Putting your data together…")} note={reasonText(page.reason)} /> : null}
+      {page.phase === "sorting" ? (
+        <Waiting title={t("Putting your data together…")} note={stale ? failText(stale) : reasonText(page.reason)} />
+      ) : null}
       {page.phase === "unsaved" ? <NotSaved /> : null}
       {page.phase === "unread" ? <Unreadable /> : null}
       {page.phase === "saved" ? (

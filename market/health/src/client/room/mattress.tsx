@@ -237,10 +237,11 @@ function Panels({ deps, stay, until, readings, past = false }: MattressProps) {
   const end = until ? Math.min(now, quantize(until)) : now;
   const from = past ? stay.from : Math.max(stay.from, end - DAY_MS);
   const { series } = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings, stay.winTo);
-  const nights = useBedNights(deps, stay, readings);
+  const { nights, failed } = useBedNights(deps, stay, readings);
   const mine = readings.filter((r) => r.at >= stay.from && (stay.to === null || r.at <= stay.to));
   return (
     <>
+      {failed ? <p className="h-note">{t("Can’t read the sleep data for this bed.")}</p> : null}
       {([null, "left", "right"] as const).map((side) => (
         <Panel
           key={side ?? "bed"}

@@ -7,25 +7,29 @@ import { bandLabel, bandTone, groupShort, groupText, modelName, noneText, nudgeS
 
 const t = domain("health");
 
-export function pctText(pct: number): string {
+function pctText(pct: number): string {
   return pct < 0.05 ? "<0.1" : fmt.number(pct, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
+
+export const RiskNumber = ({ risk }: { risk: Extract<Assessment, { kind: "risk" }> }) => (
+  <p className="h-cvd-num">
+    <b>
+      {pctText(risk.pct)}
+      <small>%</small>
+    </b>
+    {risk.band ? (
+      <span className="h-cvd-band" data-tone={bandTone(risk.model, risk.band)}>
+        {bandLabel(risk.band)}
+      </span>
+    ) : null}
+  </p>
+);
 
 export function RiskLine({ result }: { result: Assessment }) {
   if (result.kind === "risk")
     return (
       <div className="h-cvd-risk">
-        <p className="h-cvd-num">
-          <b>
-            {pctText(result.pct)}
-            <small>%</small>
-          </b>
-          {result.band ? (
-            <span className="h-cvd-band" data-tone={bandTone(result.model, result.band)}>
-              {bandLabel(result.band)}
-            </span>
-          ) : null}
-        </p>
+        <RiskNumber risk={result} />
         <p className="h-cvd-sub">{t("10-year estimate · {model}", { model: modelName(result.model) })}</p>
       </div>
     );
@@ -135,7 +139,7 @@ export function cvdTile(view: CvdView): TileModel {
         cta: t("Edit answers"),
       };
     case "profile":
-      return { ...base, main: <Word tone="mute">{t("No estimate")}</Word>, sub: t("Needs sex and birth month"), cta: null };
+      return { ...base, main: <Word tone="mute">{t("No estimate")}</Word>, sub: t("Needs sex and birth month"), cta: t("Continue") };
     case "age":
       return {
         ...base,

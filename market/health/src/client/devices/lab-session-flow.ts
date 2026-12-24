@@ -251,12 +251,14 @@ export function createLabSelf<S extends LabSession>(
       const h = await self.saved(device);
       if (!h) return { ok: false, code: "none" };
       let taken = 0;
+      let bad = 0;
       let stuck = false;
       let older = 0;
       for (const o of (await read()).devices[device]?.older ?? []) {
         const r = await drain(device, o.feed);
         if (r.ok) {
           taken += r.taken;
+          bad += r.bad;
           stuck ||= r.stuck;
         }
         const done = r.ok
@@ -277,7 +279,7 @@ export function createLabSelf<S extends LabSession>(
         return { ok: false, code: "none" };
       }
       if (!r.ok) return r;
-      return { ok: true, session: r.session, taken: taken + r.taken, bad: r.bad, unsaved: stuck || r.stuck, older };
+      return { ok: true, session: r.session, taken: taken + r.taken, bad: bad + r.bad, unsaved: stuck || r.stuck, older };
     },
 
     following(s) {
@@ -307,7 +309,7 @@ export function createLabSelf<S extends LabSession>(
         if (e.gen !== k.gen || now - e.last > KEEP_MS) continue;
         const r = await self.check(device);
         if (!r.ok) {
-          failed ||= r.code !== "none";
+          failed ||= r.code === "network" || r.code === "server" || r.code === "slow";
           continue;
         }
         taken += r.taken;

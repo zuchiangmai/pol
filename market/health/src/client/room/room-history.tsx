@@ -84,16 +84,16 @@ function useAverages(deps: Deps, s: RoomPastStay | null): { avg: Map<string, num
   return { avg: here?.avg ?? null, failed: here?.avg === null };
 }
 
-function useNights(deps: Deps, s: RoomPastStay | null): RoomReading[] {
-  const [got, setGot] = useState<RoomReading[]>([]);
+function useNights(deps: Deps, s: RoomPastStay | null): { nights: RoomReading[]; failed: boolean } {
+  const [got, setGot] = useState<{ nights: RoomReading[]; failed: boolean }>({ nights: [], failed: false });
   const room = s?.room;
   const to = s?.to;
   useEffect(() => {
     if (room === undefined || to === undefined) return;
     let live = true;
     void deps.db.rpc.roomLatest({ room, before: endOf(to) }).then(
-      (r) => live && setGot(r),
-      () => live && setGot([]),
+      (r) => live && setGot({ nights: r, failed: false }),
+      () => live && setGot({ nights: [], failed: true }),
     );
     return () => {
       live = false;
@@ -228,7 +228,7 @@ export function PastStayPage({
   const { avg, failed: noAverages } = useAverages(deps, stay ?? null);
   const [code, setCode] = useState("x:room_temperature");
   const end = stay?.to ?? 0;
-  const nights = useNights(deps, stay ?? null);
+  const { nights, failed: noNights } = useNights(deps, stay ?? null);
   const span = useMemo(() => (stay ? spanOf(stay) : null), [stay]);
   const view = useRoomReport(deps, span, "");
   const [justLeft, setJustLeft] = useState<string | null>(null);
@@ -265,7 +265,7 @@ export function PastStayPage({
         {justLeft === stay.stay && (view.report || view.failed) ? (
           <Farewell name={stay.name} nights={days.length} report={view.report} time={stayedFor(stay.to - stay.from)} />
         ) : null}
-        {view.failed || noAverages ? <Failed title={t("Can’t read the data.")} /> : null}
+        {view.failed || noAverages || noNights ? <Failed title={t("Can’t read the data.")} /> : null}
         {view.report?.nights.length ? (
           <>
             <StaySummary report={view.report} nights={days.length} ms={stay.to - stay.from} />

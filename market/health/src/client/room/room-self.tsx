@@ -154,6 +154,7 @@ export function useSeries(
   const [got, setGot] = useState<{ room: string; from: number; size: number; series: RoomSeries[] } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when new readings arrive, to ask again
   useEffect(() => {
+    setFailed(false);
     if (!room || to <= from || deps.db.status().state !== "ready") {
       setGot(null);
       return;

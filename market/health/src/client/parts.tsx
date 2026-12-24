@@ -279,6 +279,7 @@ export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m
   const [failed, setFailed] = useState(false);
   const ready = useLive().useDb((x) => x.state === "ready");
   useEffect(() => {
+    setFailed(false);
     if (!q.trim() || !ready) return setHits(null);
     let live = true;
     const named = codesNamed(q);

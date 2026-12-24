@@ -1,8 +1,6 @@
 import type { Ethnicity } from "../../lib/health/profile-values.ts";
-import { hpkeOpen } from "../../lib/health/proto/hpke.ts";
 import { type Failure, readReply } from "../../lib/health/proto/request.ts";
-import { unb64url } from "../../lib/sig.ts";
-import { KEEP_MS, publicKey, type StationDeps } from "../station-flow.ts";
+import { KEEP_MS, publicKey, type StationDeps, takeSealed } from "../station-flow.ts";
 
 export const SECA_INFO = new TextEncoder().encode("sibian-health-seca-1");
 
@@ -22,6 +20,7 @@ const K_TICKET = "seca-ticket";
 const K_GEN = "seca-gen";
 const kPdf = (device: string, at: number) => `seca-pdf:${device}|${at}`;
 const IDP = /^[A-Za-z0-9-]{8,64}$/;
+const PDF = /^\/h\/1\/seca\/pdf\/[A-Za-z0-9_-]{43}$/;
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
 
 type PollState =
@@ -66,34 +65,6 @@ export function createSecaSelf(d: StationDeps): SecaSelf {
   };
   const clear = async (t: Ticket) => {
     if ((await ticketOf())?.ticket === t.ticket) await d.scratch.set(K_TICKET, undefined);
-  };
-
-  const take = async (t: Ticket, ct: string): Promise<number | null> => {
-    const sk = await d.keys.secret();
-    if (!sk) return null;
-    let p: Record<string, unknown>;
-    try {
-      const bytes = unb64url(ct);
-      const plain = await hpkeOpen(sk, bytes.subarray(0, 32), bytes.subarray(32), { info: SECA_INFO });
-      if (!plain) return null;
-      p = JSON.parse(new TextDecoder().decode(plain)) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-    const { id, at, tz, obs, pdf, pdfUntil } = p;
-    if (
-      p.v !== 1 ||
-      p.device !== t.device ||
-      typeof id !== "string" ||
-      typeof at !== "number" ||
-      typeof tz !== "number" ||
-      !Array.isArray(obs)
-    )
-      return null;
-    await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${t.device}`, at, tz, obs });
-    if (typeof pdf === "string" && /^\/h\/1\/seca\/pdf\/[A-Za-z0-9_-]{43}$/.test(pdf) && typeof pdfUntil === "number")
-      await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
-    return at;
   };
 
   return {
@@ -157,14 +128,18 @@ export function createSecaSelf(d: StationDeps): SecaSelf {
       if (!r || typeof r.state !== "string") return { state: "error" };
       if (r.state === "waiting") return { state: "waiting" };
       if (r.state === "ready" && typeof r.ct === "string") {
-        let at: number | null;
-        try {
-          at = await take(t, r.ct);
-        } catch {
-          return { state: "unsaved" };
+        const res = await takeSealed(d, SECA_INFO, t.device, r.ct);
+        if (res.got === "later") return { state: "unsaved" };
+        if (res.got === "bad") {
+          await clear(t);
+          return { state: "failed" };
         }
+        const { at, rest } = res;
+        const { pdf, pdfUntil } = rest;
+        if (typeof pdf === "string" && PDF.test(pdf) && typeof pdfUntil === "number")
+          await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
         await clear(t);
-        return at === null ? { state: "failed" } : { state: "ready", at };
+        return { state: "ready", at };
       }
       await clear(t);
       return r.state === "timeout" || r.state === "replaced" || r.state === "cancelled" ? { state: r.state } : { state: "failed" };

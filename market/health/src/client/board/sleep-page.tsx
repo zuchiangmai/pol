@@ -295,9 +295,25 @@ export function StagesPie({ nights }: { nights: readonly Night[] }) {
   ) : null;
 }
 
+function nightly(daily: PageData["daily"], codes: readonly string[]): PageData["daily"] {
+  const days = new Map<string, PageData["daily"]>();
+  for (const code of codes)
+    for (const d of daily) {
+      if (d.code !== code) continue;
+      const had = days.get(d.day);
+      if (!had) days.set(d.day, [d]);
+      else if (had[0]?.code === code) had.push(d);
+    }
+  return [...days.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([day, all]) => ({ code: (all[0] as (typeof all)[number]).code, day, value: mean(all.map((d) => d.value)) as number }));
+}
+
 export function SleepPageView({
   data,
   range,
+  picked = range,
+  unsaved = false,
   setRange,
   today,
   age = null,
@@ -307,6 +323,8 @@ export function SleepPageView({
 }: {
   data: PageData | null;
   range: Range;
+  picked?: Range;
+  unsaved?: boolean;
   setRange: (r: Range) => void;
   today: string;
   metrics?: ReactNode;
@@ -324,7 +342,7 @@ export function SleepPageView({
   const sjl = s?.jetlag ? Math.round(s.jetlag.sjl) : 0;
   const sjlSc = s?.jetlag ? Math.round(s.jetlag.sjlSc) : 0;
   const eff = mean(nights.map((n) => n.efficiency).filter((v): v is number => v !== null));
-  const dailyMean = (codes: string[]) => mean((data?.daily ?? []).filter((d) => codes.includes(d.code)).map((d) => d.value));
+  const dailyMean = (codes: string[]) => mean(nightly(data?.daily ?? [], codes).map((d) => d.value));
   const shifted = shiftedDays(nights);
   const brands = [
     { code: "x:sleep_performance", label: t("WHOOP sleep performance") },
@@ -398,13 +416,13 @@ export function SleepPageView({
   const period = rangeLabel(range);
   const trends = NIGHT_TRENDS.map((m) => ({
     ...m,
-    points: (data?.daily ?? []).filter((d) => m.codes.includes(d.code)),
-    prev: mean((data?.dailyBefore ?? []).filter((d) => m.codes.includes(d.code)).map((d) => d.value)),
+    points: nightly(data?.daily ?? [], m.codes),
+    prev: mean(nightly(data?.dailyBefore ?? [], m.codes).map((d) => d.value)),
   })).filter((m) => m.points.length);
   const brandTrends = brands.map((b) => ({
     ...b,
-    points: (data?.daily ?? []).filter((d) => d.code === b.code),
-    prev: mean((data?.dailyBefore ?? []).filter((d) => d.code === b.code).map((d) => d.value)),
+    points: nightly(data?.daily ?? [], [b.code]),
+    prev: mean(nightly(data?.dailyBefore ?? [], [b.code]).map((d) => d.value)),
   }));
   return (
     <>
@@ -413,7 +431,7 @@ export function SleepPageView({
           <legend>{t("Period")}</legend>
           <div className="h-segctl">
             {RANGES.map((r) => (
-              <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}>
+              <button key={r} type="button" aria-pressed={picked === r} onClick={() => setRange(r)}>
                 {rangeLabel(r)}
               </button>
             ))}
@@ -532,7 +550,11 @@ export function SleepPageView({
                     </div>
                   )
                 ) : (
-                  <p className="h-cat-none">{t("Needs sleep data for 6 days in a row in the last 14 days.")}</p>
+                  <p className="h-cat-none">
+                    {nights.every((n) => n.asleepMs === null)
+                      ? t("Needs 5 nights of data in the last 14 days.")
+                      : t("Needs sleep data for 6 days in a row in the last 14 days.")}
+                  </p>
                 )}
                 {s?.jetlag ? (
                   <Stat
@@ -588,6 +610,12 @@ export function SleepPageView({
       {metrics}
       {data ? (
         <Section title={t("Sleep settings")}>
+          {unsaved ? (
+            <p className="h-slp-err" role="alert">
+              <CircleAlert aria-hidden="true" />
+              {t("Couldn't save it on this device.")}
+            </p>
+          ) : null}
           <fieldset className="h-slp-set">
             <legend>{t("Workdays")}</legend>
             <div className="h-slp-set-t">
@@ -730,11 +758,12 @@ export function SleepDetail({
     <div className="h-page h-slp">
       <TopBar title={t("Sleep")} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={() => setTick((n) => n + 1)} /> : null}
-      {unsaved ? <p className="h-note">{t("Couldn't save it on this device.")}</p> : null}
       {failed && !got ? null : (
         <SleepPageView
           data={got?.data ?? null}
           range={got?.range ?? picked}
+          picked={failed && got ? got.range : picked}
+          unsaved={unsaved}
           setRange={setPicked}
           today={got?.today ?? today}
           metrics={metrics}

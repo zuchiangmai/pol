@@ -49,6 +49,7 @@ interface Entry {
   gen: number;
   cursor: number;
   lastLease: number | null;
+  bad: number;
 }
 interface Kept {
   gen: number;
@@ -96,7 +97,7 @@ function readKept(v: unknown): Kept {
       const label = str(e.label);
       const g = int(e.gen);
       if (!ext || !EXT.test(ext) || !feed || !FEED.test(feed) || !label || g === null) continue;
-      devices[device] = { ext, feed, label, gen: g, cursor: int(e.cursor) ?? 0, lastLease: int(e.lastLease) };
+      devices[device] = { ext, feed, label, gen: g, cursor: int(e.cursor) ?? 0, lastLease: int(e.lastLease), bad: int(e.bad) ?? 0 };
     }
   return { gen, devices };
 }
@@ -178,7 +179,8 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       const kept = await update((k) => {
         if (k.gen !== gen) return false;
         const old = k.devices[device];
-        k.devices[device] = old && old.ext === ext ? { ...old, feed, label, gen } : { ext, feed, label, gen, cursor: 0, lastLease: null };
+        k.devices[device] =
+          old && old.ext === ext ? { ...old, feed, label, gen } : { ext, feed, label, gen, cursor: 0, lastLease: null, bad: 0 };
         return true;
       });
       return kept ? { ok: true, label, state } : { ok: false, code: "server" };
@@ -196,7 +198,9 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       ended.delete(device);
       await update((k) => {
         const e = k.devices[device];
-        if (e) e.lastLease = now;
+        if (!e) return;
+        e.lastLease = now;
+        e.bad = 0;
       });
       return { ok: true };
     },
@@ -206,7 +210,6 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       if (!h) return { ok: false, code: "noprofile" };
       let feed = h.feed;
       let taken = 0;
-      let bad = 0;
       let renewed = false;
       for (let page = 0; page < 50; page++) {
         const cursor = (await read()).devices[device]?.cursor ?? 0;
@@ -232,16 +235,19 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         if (!view) return { ok: false, code: "server" };
         const got = await takePage(d, FD_INFO, device, cursor, r.body.items);
         taken += got.taken;
-        bad += got.bad;
         const now = d.now();
         if (view.lease && view.lease.state !== "opening" && view.lease.state !== "open") {
           if (!ended.has(device)) ended.set(device, now);
         } else ended.delete(device);
-        await update((k) => {
+        const bad = await update((k) => {
           const e = k.devices[device];
-          if (!e || e.ext !== h.ext) return;
-          if (got.next > e.cursor) e.cursor = got.next;
+          if (!e || e.ext !== h.ext) return got.bad;
+          if (got.next > e.cursor) {
+            e.cursor = got.next;
+            e.bad += got.bad;
+          }
           if (view.lease) e.lastLease = Math.max(e.lastLease ?? 0, view.lease.since);
+          return e.bad;
         });
         if (got.stuck || r.body.more !== true) return { ok: true, view, taken, bad, unsaved: got.stuck };
       }
@@ -292,7 +298,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         if (e.gen !== k.gen || e.lastLease === null || now - e.lastLease > KEEP_MS) continue;
         const r = await self.check(device);
         if (!r.ok) {
-          failed ||= r.code !== "noprofile";
+          failed ||= r.code === "network" || r.code === "server" || r.code === "slow";
           continue;
         }
         taken += r.taken;

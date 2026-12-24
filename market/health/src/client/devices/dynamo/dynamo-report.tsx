@@ -1,4 +1,5 @@
 import { domain, fmt } from "@pol/locale/words";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { localDay } from "../../lib/health/score/sleep/clock.ts";
 import { ChangeCard } from "../change-card.tsx";
@@ -213,9 +214,9 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
   return (
     <button type="button" className="h-report" onClick={() => go("health/dynamo")}>
       <span className="h-report-t">
-        <b>{deviceTitle("dynamo")}</b>
+        <b>{test.movement === "grip" ? deviceTitle("dynamo") : movementName(test.movement)}</b>
         <small>
-          {tested(test.start_ms, test.tz_min)} · {movementName(test.movement)} · {test.side ? sideText(test.side) : "–"}
+          {tested(test.start_ms, test.tz_min)} · {test.side ? sideText(test.side) : "–"}
         </small>
       </span>
       <span className="h-report-v">
@@ -224,6 +225,7 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
           <b>{withUnit(test.mode, test.best)}</b>
         </span>
       </span>
+      <ChevronRight aria-hidden="true" className="h-report-go" />
     </button>
   );
 }

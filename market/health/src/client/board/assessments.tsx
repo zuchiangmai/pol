@@ -90,7 +90,7 @@ export function sleepTile(board: SleepBoard | null | undefined, failed = false):
     };
   }
   if (s?.recent) return { ...base, main: icon, sub: t("Not enough data to judge"), cta: null };
-  return { ...base, main: icon, sub: t("No recent nights"), cta: t("Connect a device") };
+  return { ...base, to: "health/more", main: icon, sub: t("No recent nights"), cta: t("Connect a device") };
 }
 
 function heartTile(view: CvdView | null, failed: boolean): TileModel {
