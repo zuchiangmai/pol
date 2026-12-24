@@ -303,7 +303,7 @@ describe("names learned from a report", () => {
 
   it("in blood never file a urine row, and the other way round", () => {
     const { db, h } = device();
-    learnAliases(db, [{ name: "Creatinine", unit: "mg/dL", code: "loinc:2160-0" }]);
+    learnAliases(db, [{ name: "Creatinine", unit: "mg/dL", code: "loinc:2160-0" }], 1n);
     expect(h.aliasCodes({ items })).toEqual([null, null, "loinc:2160-0"]);
     const named = items.map((x, i) => ({ ...x, named: i < 2 ? "loinc:2161-8" : "loinc:2160-0" }));
     const id = h.ingestOcr({ sha: sha("7"), source: "ai", items: named, text: "", at: NOON, tz: 480, dated: true }).importId;
@@ -317,7 +317,7 @@ describe("names learned from a report", () => {
     expect(stale.h.aliasCodes({ items })).toEqual(["loinc:2161-8", null, null]);
 
     const other = device();
-    learnAliases(other.db, [{ name: "Creatinine", unit: "mg/dL", specimen: "urine", code: "loinc:2161-8" }]);
+    learnAliases(other.db, [{ name: "Creatinine", unit: "mg/dL", specimen: "urine", code: "loinc:2161-8" }], 1n);
     expect(other.h.aliasCodes({ items: [{ name: "Creatinine", unit: "mg/dL" }] })).toEqual([null]);
     expect(other.h.aliasCodes({ items: [{ name: "Creatinine", unit: "mg/dL", specimen: "urine" }] })).toEqual(["loinc:2161-8"]);
   });

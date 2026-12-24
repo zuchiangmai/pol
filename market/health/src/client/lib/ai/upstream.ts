@@ -95,6 +95,9 @@ function dataUrlBytes(data: string): Uint8Array {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
+export const tcbNote = (status: string): Check[] =>
+  status.startsWith("OutOfDate") ? [{ id: "up-1t", status: "info", detail: `TCB ${status}` }] : [];
+
 export async function verifyUpstream(
   record: SessionRecord,
   sessionId: string,
@@ -125,6 +128,7 @@ export async function verifyUpstream(
       td = v.report.asTd10();
       const debug = td ? ((td.tdAttributes[0] ?? 1) & 1) === 1 : true;
       add("up-1", !!td && !debug, `TCB ${v.status}`);
+      out.push(...tcbNote(v.status));
     } catch (e) {
       add("up-1", false, msg(e));
     }

@@ -1,5 +1,8 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { type Row, specimenOf } from "../ocr/loinc.ts";
 import type { Db } from "./engine.ts";
+import { getSettings, setSetting } from "./setting.ts";
 import { finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, write } from "./write.ts";
 
 const fold = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
@@ -15,10 +18,21 @@ function aliasesOf({ name, panel, specimen }: PrintedName): [string, ...string[]
   return specimen ? [`${specimen}/${full}`] : [full, bare];
 }
 
-export function addAlias(db: Db, row: PrintedName, metricCode: string): void {
+const chosenKey = (alias: string, unit: string): string => `alias.${bytesToHex(sha256(utf8ToBytes(`${alias}\u0000${unit}`)))}`;
+
+function chosenCode(db: Db, alias: string, unit: string): string | null {
+  const key = chosenKey(alias, unit);
+  const code = getSettings(db, [key])[key];
+  return typeof code === "string" ? code : null;
+}
+
+export function addAlias(db: Db, row: PrintedName, metricCode: string, at: bigint): void {
   const m = db.all<{ id: number }>("SELECT id FROM metric WHERE code = ?", [metricCode])[0];
   if (!m) throw new HealthDbError("no_metric", metricCode);
-  db.exec("INSERT OR REPLACE INTO metric_alias (alias, unit, metric_id) VALUES (?, ?, ?)", [aliasesOf(row)[0], fold(row.unit), m.id]);
+  const [alias] = aliasesOf(row);
+  const unit = fold(row.unit);
+  db.exec("INSERT OR REPLACE INTO metric_alias (alias, unit, metric_id) VALUES (?, ?, ?)", [alias, unit, m.id]);
+  if (chosenCode(db, alias, unit) !== metricCode) setSetting(db, chosenKey(alias, unit), metricCode, at);
 }
 
 export function lookupAlias(db: Db, row: PrintedName): string | null {
@@ -26,10 +40,13 @@ export function lookupAlias(db: Db, row: PrintedName): string | null {
   const { specimen: _, ...plain } = row;
   const own = aliasesOf(row);
   for (const alias of new Set([...own, ...(urine ? aliasesOf(plain) : [])])) {
-    const r = db.all<{ code: string; name: string }>(
-      "SELECT m.code, m.name FROM metric_alias a JOIN metric m ON m.id = a.metric_id WHERE a.alias = ? AND a.unit = ?",
-      [alias, fold(row.unit)],
-    )[0];
+    const unit = fold(row.unit);
+    const r =
+      db.all<{ code: string; name: string }>("SELECT code, name FROM metric WHERE code = ?", [chosenCode(db, alias, unit)])[0] ??
+      db.all<{ code: string; name: string }>(
+        "SELECT m.code, m.name FROM metric_alias a JOIN metric m ON m.id = a.metric_id WHERE a.alias = ? AND a.unit = ?",
+        [alias, unit],
+      )[0];
     if (r && (/\b(in|of) Urine\b/i.test(r.name) ? urine : own.includes(alias))) return r.code;
   }
   return null;

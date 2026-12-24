@@ -3,6 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { describe, expect, it } from "vitest";
 import { gpuVerdict, verifyGpu } from "../src/client/lib/ai/nras.ts";
 import { PHALA } from "../src/client/lib/ai/trust.ts";
+import { tcbNote } from "../src/client/lib/ai/upstream.ts";
 
 const NONCE = "ab".repeat(32);
 const payload = (nonce: string) => JSON.stringify({ nonce, evidence_list: [] });
@@ -70,4 +71,10 @@ describe("judging NVIDIA's verdict", () => {
     const checks = gpuVerdict(plat([]), {}, NONCE);
     expect(checks.some((c) => c.status === "fail")).toBe(true);
   });
+});
+
+it("a node whose platform is out of date is noted, one that is up to date isn't", () => {
+  expect(tcbNote("OutOfDate")).toEqual([{ id: "up-1t", status: "info", detail: "TCB OutOfDate" }]);
+  expect(tcbNote("OutOfDateConfigurationNeeded")).toHaveLength(1);
+  expect(tcbNote("UpToDate")).toEqual([]);
 });

@@ -15,6 +15,8 @@ const failText = (code: string): string => {
   switch (code) {
     case "not_apple":
       return t("This isn’t an Apple Health export.");
+    case "damaged":
+      return t("This file is incomplete or damaged. Export it from the Health app again.");
     case "db":
       return t("Available once the database on this device is open.");
     default:

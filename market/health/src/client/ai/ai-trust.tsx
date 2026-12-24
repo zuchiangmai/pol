@@ -35,6 +35,8 @@ export function checkLabel(id: string): string {
       return t("The model node's evidence is complete and not expired");
     case "up-1":
       return t("The model node is confirmed to run on TDX hardware with debug mode off");
+    case "up-1t":
+      return t("Intel says the model node’s security updates are out of date");
     case "up-2":
       return t("The model node's signing address and TLS key are bound into its attestation");
     case "up-3":

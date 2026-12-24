@@ -17,7 +17,7 @@ import {
   setAtOf,
   upgradeForMerge,
 } from "../src/client/lib/health/db/merge.ts";
-import { addAlias } from "../src/client/lib/health/db/review.ts";
+import { addAlias, lookupAlias } from "../src/client/lib/health/db/review.ts";
 import { begin, finish, write } from "../src/client/lib/health/db/write.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
@@ -313,11 +313,25 @@ describe("merging two devices, again and again", () => {
     }
   });
 
-  it("G3: one printed name mapped to two measures on two devices goes to the smaller code on both", () => {
+  it("G3: one printed name mapped to two measures on two devices goes to the one chosen last on both, whichever code is smaller", () => {
+    for (const [first, last] of [
+      [WEIGHT, HEIGHT],
+      [HEIGHT, WEIGHT],
+    ] as const) {
+      const [a, b] = [device("a"), device("b")];
+      const row = { name: "体重", unit: "kg" };
+      addAlias(a.db, row, first, 1n);
+      addAlias(b.db, row, last, 2n);
+      converge(a, b);
+      expect([lookupAlias(a.db, row), lookupAlias(b.db, row)]).toEqual([last, last]);
+    }
+  });
+
+  it("G3: the stored list of names still settles on one code on both", () => {
     const a = device("a");
     const b = device("b");
-    addAlias(a.db, { name: "体重", unit: "kg" }, WEIGHT);
-    addAlias(b.db, { name: "体重", unit: "kg" }, HEIGHT);
+    addAlias(a.db, { name: "体重", unit: "kg" }, WEIGHT, 1n);
+    addAlias(b.db, { name: "体重", unit: "kg" }, HEIGHT, 1n);
     const s = converge(a, b);
     expect(s.alias.map((r) => (JSON.parse(r) as { code: string }).code)).toEqual([[HEIGHT, WEIGHT].sort()[0]]);
   });

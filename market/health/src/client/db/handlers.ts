@@ -669,7 +669,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         if (e instanceof HealthDbError) throw e;
         if (e instanceof AppleFormatError) throw new HealthDbError("not_apple");
         throw new HealthDbError(
-          e instanceof ZipError && e.code === "not_zip" ? "not_apple" : "import_failed",
+          e instanceof ZipError ? (e.code === "not_zip" ? "not_apple" : "damaged") : "import_failed",
           e instanceof Error ? e.message : String(e),
         );
       }
@@ -811,7 +811,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           const kept = a.noOverwrite ? besideOthers(db, a.importId, rows) : rows;
           const res = confirmReview(db, a.importId, kept, a.text, { now: now() });
           if (a.strict && Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
-          if (a.aliases?.length) learnAliases(db, a.aliases);
+          if (a.aliases?.length) learnAliases(db, a.aliases, nextAt(db, now()));
           if (rows.length && !res.written) erase(db, res.importId, { now: now() });
           return { importId: res.importId, written: res.written, rest };
         }),

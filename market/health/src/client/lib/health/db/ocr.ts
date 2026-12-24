@@ -208,11 +208,11 @@ export function besideOthers(db: Db, importId: number, rows: readonly ObsRow[]):
   });
 }
 
-export function learnAliases(db: Db, list: readonly (PrintedName & { code: string })[]): number {
+export function learnAliases(db: Db, list: readonly (PrintedName & { code: string })[], at: bigint): number {
   let n = 0;
   for (const x of list) {
     try {
-      addAlias(db, x, x.code);
+      addAlias(db, x, x.code, at);
       n++;
     } catch (e) {
       if (!(e instanceof HealthDbError && e.code === "no_metric")) throw e;
