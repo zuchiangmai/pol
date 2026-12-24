@@ -12,7 +12,7 @@ const INTERNAL_SUMMARY_KEYS = new Set(["cid", "bytes", "w", "h", "work", "expect
 const MAX_VISIBLE_THUMBS = 4;
 const MAX_EXCERPT_CHARS = 260;
 
-export interface EditorialMediaItem {
+interface EditorialMediaItem {
   readonly key: string;
   readonly cid?: string | undefined;
   readonly bytes?: Uint8Array | undefined;
@@ -194,7 +194,7 @@ export function extractEditorialPreview(
   };
 }
 
-export function extractEditorialMedia(
+function extractEditorialMedia(
   args: Readonly<Record<string, unknown>>,
   editorial: EditorialInteraction | undefined,
 ): readonly EditorialMediaItem[] {
@@ -439,7 +439,7 @@ export function GardenSiteResultPreview({
   );
 }
 
-export interface SummaryFieldEntry {
+interface SummaryFieldEntry {
   readonly key: string;
   readonly label?: string | undefined;
   readonly rule?: InteractionField | undefined;
