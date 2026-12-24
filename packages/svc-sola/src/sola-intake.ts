@@ -189,7 +189,7 @@ export function remoteOf(v: unknown, web: string): Remote | undefined {
     str(roles.find((r) => r.role === "group_host" && str(r.display_name))?.display_name) ||
     str(owner.nickname) ||
     str(owner.name) ||
-    groupLabel;
+    (account(owner.id) ? groupLabel : "");
   const venue = asObject(x.venue) ?? {};
   const place = asObject(x.place) ?? {};
   const tz = str(x.timezone) && zoneOk(str(x.timezone)) ? str(x.timezone) : "UTC";
@@ -316,19 +316,15 @@ function resolveSpace(venueId: string, rawPlace: string, index: SpaceIndex): Spa
   return { place: rawPlace };
 }
 
-function resolvedHostsOf(raw: readonly SourceHost[], fallback: string): SourceHost[] {
-  const cleaned = cleanHosts(raw, fallback);
-  if (cleaned.length > 0) return cleaned;
-  const fb = fallback.slice(0, 120).trim();
-  return fb ? [{ id: "", name: fb, image: "", url: "" }] : [];
+function resolvedHostsOf(raw: readonly SourceHost[]): SourceHost[] {
+  return cleanHosts(raw);
 }
 
 function snapshot(x: Remote, group: { id: string; name: string }, now: number, resolved: SpaceMatch): ValueMap {
   const f = formOf(x);
   const groupLabel = (group.name || x.group.nickname || x.group.name).slice(0, 200);
-  const fallback = groupLabel || FROM;
-  const hosts = resolvedHostsOf(x.hosts, fallback);
-  const hostLabel = (x.host || hosts[0]?.name || fallback).slice(0, 200);
+  const hosts = resolvedHostsOf(x.hosts);
+  const hostLabel = (x.host || hosts[0]?.name || "").slice(0, 200);
   return {
     title: f.title,
     start: f.start,
@@ -359,7 +355,7 @@ function snapshot(x: Remote, group: { id: string; name: string }, now: number, r
       id: x.id,
       url: x.url.slice(0, 2000),
       group: groupLabel,
-      host: hostLabel,
+      ...(hostLabel ? { host: hostLabel } : {}),
       seen: now,
       gid: group.id,
       ...(x.series ? { series: x.series } : {}),
@@ -673,10 +669,8 @@ export function intake(o: IntakeOptions) {
                 full = await whole(sid);
               }
               if (full !== undefined && full !== "gone") {
-                const groupLabel = (g.name || full.group.nickname || full.group.name).slice(0, 200);
-                const fallback = groupLabel || FROM;
-                hosts = resolvedHostsOf(full.hosts, fallback);
-                nextHostLabel = (full.host || hosts[0]?.name || fallback).slice(0, 200);
+                hosts = resolvedHostsOf(full.hosts);
+                nextHostLabel = (full.host || hosts[0]?.name || "").slice(0, 200);
               }
             }
             if (hosts === undefined) {
@@ -692,8 +686,9 @@ export function intake(o: IntakeOptions) {
           const nextSrc: Record<string, unknown> = {
             ...baseSrc,
             ...(x !== "gone" && x.venueId ? { venueId: x.venueId } : {}),
-            ...(nextHostLabel !== undefined && change.srcHosts !== undefined ? { host: nextHostLabel } : {}),
+            ...(nextHostLabel !== undefined && nextHostLabel !== "" && change.srcHosts !== undefined ? { host: nextHostLabel } : {}),
           };
+          if (nextHostLabel === "" && change.srcHosts !== undefined) delete nextSrc.host;
           const next: Record<string, unknown> = { ...body, src: nextSrc };
           if (cancel) Object.assign(next, { cancelled: true, state: "cancelled", stateFrom: FROM });
           else {

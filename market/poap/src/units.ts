@@ -27,7 +27,7 @@ export interface PoapSlice {
 }
 
 const OWN_RELEVANT = new Set(["poap/drop", "poap/claim", "poap/grant"]);
-const EXTRA_RELEVANT = new Set(["sola/auto", "v02/link"]);
+const EXTRA_RELEVANT = new Set(["sola/auto", "sola/account", "v02/link"]);
 
 function isRelevant(type: string, includeEvents: boolean): boolean {
   if (OWN_RELEVANT.has(type)) return true;
@@ -56,12 +56,13 @@ export function poapUnit(city: string, includeEvents = true): Unit<Paths<HeldRec
         ? [
             { to: city, type: "ev/*" },
             { to: city, type: "sola/auto" },
+            { to: city, type: "sola/account" },
             { to: city, by: city, type: "v02/link" },
             { to: city, by: city, type: "ev/*" },
           ]
         : []),
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type, includeEvents)) return state;

@@ -44,9 +44,7 @@ export function PublicPage(props: PageProps): ReactNode {
   const long = [...e.title].length > 16 ? "long" : undefined;
   const speakers = speakersOf(e);
   const speaking = new Set(speakers.flatMap((p) => p.did ?? []));
-  const hosts = (e.src ? facesOf(e) : (e.hosts.length ? e.hosts : [e.host]).map((who) => ({ who }))).filter(
-    (face) => !("who" in face && speaking.has(face.who)),
-  );
+  const hosts = facesOf(e, k.city).filter((face) => !("who" in face && speaking.has(face.who)));
   const strip = (): ReactNode => k.renderSlot("events.strip", slotOwner);
   const hosting = hostsEvent(view.role);
   const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;

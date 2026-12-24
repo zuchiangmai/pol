@@ -6,6 +6,7 @@ import {
   archiveCreditsOf,
   archiveCreditUpdates,
   articleWorkGroupKey,
+  type CityCreditScope,
   type CityView,
   CREATOR_ROLE_LABELS,
   type Creator,
@@ -19,6 +20,7 @@ import {
   type Happening,
   type Item,
   isArchiveText,
+  isCitySelfCredit,
   isCreatorDid,
   isManuscript,
   type LivePackFile,
@@ -32,13 +34,13 @@ import {
   postNoteTitle,
   postPlatformLabel,
   presentationFile,
-  pruneAgentCollaborators,
   type Reel,
   resolveArchiveChannels,
   resolveCityDid,
   resolveEffectiveEventRef,
   resolveRecapCredits,
   type SpaceItemBody,
+  sanitizeCreatorCredits,
   stillTranslates,
   type Take,
   type TranscriptFile,
@@ -162,11 +164,16 @@ const SAFE = /^https?:\/\//i;
 const safe = (u: string | undefined): string => (u !== undefined && SAFE.test(u) ? u : "");
 const HTTP = /^https?:\/\/\S+$/i;
 
-export function cleanSharer(v: unknown): ArcSharer | null {
+export function cleanSharer(v: unknown, city?: CityCreditScope): ArcSharer | null {
   if (v === null || typeof v !== "object") return null;
   const x = v as { by?: unknown; who?: unknown; url?: unknown };
-  if (typeof x.by === "string" && x.by.startsWith("did:")) return { by: x.by };
+  if (typeof x.by === "string" && x.by.startsWith("did:")) {
+    const resolved = city ? resolveCityDid(city, x.by) : x.by;
+    if (city && isCitySelfCredit({ did: resolved }, city)) return null;
+    return { by: resolved };
+  }
   const who = typeof x.who === "string" ? x.who.trim().slice(0, 40) : "";
+  if (who !== "" && city && isCitySelfCredit({ name: who }, city)) return null;
   const raw = typeof x.url === "string" ? x.url.trim() : "";
   const url = raw.length <= 500 && HTTP.test(raw) ? raw : "";
   return who !== "" ? { who, ...(url !== "" ? { url } : {}) } : null;
@@ -524,7 +531,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const ref = refOf(c);
     const id = idOf(ref);
     const base = {
-      ...archiveCreditsOf(c.body),
+      ...sanitizeCreatorCredits(archiveCreditsOf(c.body), city),
       id,
       ref,
       by: c.by,
@@ -613,11 +620,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
     });
   };
-  const normalizedCreditsOf = (body: unknown): CreatorCredits => {
-    const { creator: original, ...rest } = archiveCreditsOf(body);
-    const creator = normalizeCreators(original);
-    return pruneAgentCollaborators({ ...rest, ...(creator ? { creator } : {}) });
-  };
+  const normalizedCreditsOf = (body: unknown): CreatorCredits => sanitizeCreatorCredits(archiveCreditsOf(body), city);
 
   const common = (item: Item<Material> | Item<FileMaterial> | Item<DeckRecord>, kind: ArcKind, type: string): Block => {
     const ref = refOf(item);
@@ -648,7 +651,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       in: [],
       state: "open",
       private: item.body.private === true,
-      sharer: cleanSharer(item.body.sharer),
+      sharer: cleanSharer(item.body.sharer, city),
       ...normalizedCreditsOf(item.body),
       pending: item.pending,
       ...(item.archived === true ? { archived: true } : {}),
@@ -863,7 +866,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const title = postNoteTitle(note.body) || site || "Post";
     const mediaWaiting = media.some((m) => how.waiting(m.cid) || (m.posterCid !== undefined && how.waiting(m.posterCid)));
     const postBlock: Block = {
-      ...archiveCreditsOf(note.body),
+      ...normalizedCreditsOf(note.body),
       id,
       ref: synthRef,
       revision: note.cid,
@@ -1092,7 +1095,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       in: [],
       state: "open",
       private: explicitPrivate !== undefined ? explicitPrivate === true : !hasExplicitWork && linkedDeckBlock?.private === true,
-      sharer: cleanSharer(seedRec.body.sharer) ?? linkedDeckBlock?.sharer ?? null,
+      sharer: cleanSharer(seedRec.body.sharer, city) ?? linkedDeckBlock?.sharer ?? null,
       pending: seedRec.pending || (files?.[0] ? how.waiting(files[0].file) : false) || (rawCover ? how.waiting(rawCover.cid) : false),
       ...(seedRec.archived === true ? { archived: true } : {}),
     };
@@ -1219,7 +1222,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
     if (e.body.catalog && !b.private && (b.kind === "file" || b.kind === "link" || b.kind === "image" || isArchiveText(b.kind))) {
       b.catalog = e.body.catalog;
-      Object.assign(b, catalogCredits(b, b.catalog));
+      Object.assign(b, sanitizeCreatorCredits(catalogCredits(archiveCreditsOf(b), b.catalog), city));
     }
     if (b.kind === "file" && b.files?.[0] && presentationFile(b.files[0]) === "pptx" && e.body.pics?.length) {
       const pages = e.body.pics.slice(0, Math.min(PREVIEW_PAGES, b.pages ?? 0));
@@ -1488,7 +1491,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const s of [...r.sharers].sort(byTime)) {
     const id = blockIdOfKey(s.key);
     const b = id === undefined ? undefined : blocks.get(id);
-    if (b && !b.archived && (isFoldBlockOwner(b, s.by) || steers(w, b, s.by))) b.sharer = cleanSharer(s.body.sharer);
+    if (b && !b.archived && (isFoldBlockOwner(b, s.by) || steers(w, b, s.by))) b.sharer = cleanSharer(s.body.sharer, city);
   }
 
   const corrections = archiveCreditUpdates(r.credits ?? []);

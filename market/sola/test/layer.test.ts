@@ -446,3 +446,21 @@ test("manual take falls back to the group name for nameless Social Layer hosts a
   });
   expect(now(api).accounts).toEqual([{ id: "u401", name: "Builders", image: "", url: "https://sola.day/profile/u401", n: 1, who: "" }]);
 });
+
+test("sola.linkAccount resolves @handle to resident DID and refuses invalid non-DID values", async () => {
+  const device = start(sola, { me: "did:zu:cy", city: CITY, residents: ["did:zu:cy", "did:zu:kitmah"], roles: ["curator"], now: NOW });
+  device.seed("did:zu:kitmah", { type: "garden/name", key: "kitmah", to: CITY, at: NOW - 100, body: {} });
+  const api = device.model<SolaModel>("sola");
+  await settle();
+
+  const ok = await api.commands.linkAccount.run({ accountId: "u777", who: "@kitmah" });
+  expect(ok).toEqual({ ok: true, data: { accountId: "u777", linked: true, who: "did:zu:kitmah" } });
+
+  const invalid = await api.commands.linkAccount.run({ accountId: "u777", who: "not-a-real-handle-or-did" });
+  expect(invalid.ok).toBe(false);
+  if (!invalid.ok) expect(invalid.error.code).toBe("invalid");
+
+  const citySelf = await api.commands.linkAccount.run({ accountId: "u777", who: CITY });
+  expect(citySelf.ok).toBe(false);
+  device.dispose();
+});

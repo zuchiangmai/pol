@@ -234,9 +234,10 @@ export const coverOf = (e: Ev): PictureRef | null =>
   e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;
 export const handleOf = (k: Pick<Kit, "nameOf">, did: string): string | undefined => k.nameOf.handle?.(did);
 export function hostCandidates(k: Kit, extra: readonly string[] = []): string[] {
+  const cityId = k.city?.id;
   const worldPeople = [...k.world.values()].flatMap((ev) => [ev.by, ...ev.hosts, ...ev.going.keys()]);
   return [...new Set([k.me, ...(k.city?.members ?? []), ...(k.nameOf.known ?? []), ...extra, ...worldPeople])].filter(
-    (who) => isAccountHost(who) && !isStandIn(who),
+    (who) => who !== cityId && isAccountHost(who) && !isStandIn(who),
   );
 }
 export const residents = (k: Kit): string[] => [...(k.city?.members ?? [])];

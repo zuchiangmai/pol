@@ -44,6 +44,8 @@ import {
   type SeenBody,
   type SelfCheckinBody,
   SelfCheckins,
+  type SourceAccountBody,
+  SourceAccounts,
   type SpaceCheckinBody,
   SpaceCheckins,
   type SpaceHoldBody,
@@ -78,6 +80,7 @@ type SpacesEntry =
   | { readonly tag: "hosts"; readonly item: Item<HostsBody> }
   | { readonly tag: "trash"; readonly item: Item<TrashBody> }
   | { readonly tag: "grant"; readonly item: Item<{ on: boolean; key?: string }> }
+  | { readonly tag: "account"; readonly item: Item<SourceAccountBody> }
   | { readonly tag: "policy"; readonly item: Item<{ allowVisitors: boolean }> }
   | { readonly tag: "places"; readonly item: Item<SpacePlacesBody> }
   | { readonly tag: "spaceItem"; readonly item: Item<SpaceItemBody> }
@@ -97,7 +100,7 @@ function isRelevant(type: string, includeEvents: boolean): boolean {
     return true;
   }
   if (!includeEvents) return false;
-  return type.startsWith("ev/") || type === "sola/auto";
+  return type.startsWith("ev/") || type === "sola/auto" || type === SourceAccounts.type;
 }
 
 function toV02Held(record: HeldRecord): V02Held {
@@ -205,6 +208,10 @@ function decodeSpaceRecord(record: HeldRecord, city: string): SpacesEntry | unde
       const item = IntakeGrants.parse(record);
       return item ? { tag: "grant", item } : undefined;
     }
+    case SourceAccounts.type: {
+      const item = SourceAccounts.parse(record);
+      return item ? { tag: "account", item } : undefined;
+    }
     case VisitorPolicy.type: {
       if (key === "policy") {
         const item = VisitorPolicy.parse(record);
@@ -232,12 +239,13 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
         ? [
             { to: city, type: "ev/*" },
             { to: city, type: "sola/auto" },
+            { to: city, type: SourceAccounts.type },
             { to: city, by: city, type: "ev/*" },
           ]
         : []),
       { to: city, by: city, type: LINK_TYPE },
     ],
-    version: 3,
+    version: 4,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type, includeEvents)) return state;
@@ -271,6 +279,7 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
       const rawHosts: Item<HostsBody>[] = [];
       const rawTrash: Item<TrashBody>[] = [];
       const grants: Item<{ on: boolean; key?: string }>[] = [];
+      const accounts: Item<SourceAccountBody>[] = [];
       const policies: Item<{ allowVisitors: boolean }>[] = [];
 
       for (const { value } of sorted) {
@@ -344,6 +353,9 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
           case "grant":
             grants.push(value.item);
             break;
+          case "account":
+            accounts.push(value.item);
+            break;
           case "policy":
             policies.push(value.item);
             break;
@@ -365,6 +377,7 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
         hosts: v02.with(HostLists, rawHosts),
         trash: v02.with(Trash, rawTrash),
         grants,
+        accounts,
         policies,
       };
       return {

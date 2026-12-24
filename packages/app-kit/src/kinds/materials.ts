@@ -41,12 +41,22 @@ import {
   CREATOR_ROLE_LABELS,
   type Creator,
   type CreatorCredits,
+  isCitySelfCredit,
   isCreatorDid,
   normalizeLegacyCompilerRole,
-  pruneAgentCollaborators,
+  sanitizeCreatorCredits,
   withoutCityCreators,
 } from "./creator.ts";
-import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref, seasonRefsFromHeld } from "./events.ts";
+import {
+  calendarFromHeld,
+  coordinatorAt,
+  type DomainCalendarSnap,
+  type Happening,
+  ref,
+  resolveEventPerformers,
+  SourceAccounts,
+  seasonRefsFromHeld,
+} from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { cleanManuscript, type Manuscript } from "./manuscript.ts";
 import { recapBlockId, resolveRecapCredits } from "./recap.ts";
@@ -476,7 +486,7 @@ export function archivePublicPlacements(
       coordinators.has(resolved)
     );
   };
-  const hosts = (e: Happening, who: string) => (e.hosts ?? [e.host]).includes(who);
+  const hosts = (e: Happening, who: string) => (e.hosts ?? (e.host === city.did ? [] : [e.host])).includes(who);
   const mayPlace = (e: Happening, who: string) =>
     local(who) || hosts(e, who) || (e.approved ?? e.joined).includes(who) || e.seen.includes(who);
   type Placement = { event: Happening; by: string; off: boolean };
@@ -554,7 +564,7 @@ function isRelevantType(type: string, includeEvents: boolean): boolean {
     return true;
   }
   if (!includeEvents) return false;
-  return type.startsWith("ev/") || type === "sola/auto" || type.startsWith("v02-ev/");
+  return type.startsWith("ev/") || type === "sola/auto" || type === SourceAccounts.type || type.startsWith("v02-ev/");
 }
 
 function cleanTagList(lists: readonly (readonly string[] | undefined)[]): readonly string[] {
@@ -1166,6 +1176,7 @@ export function archiveMaterialsUnit(
         ? [
             { to: city, type: "ev/*" },
             { to: city, type: "sola/auto" },
+            { to: city, type: SourceAccounts.type },
             { to: city, by: city, type: "ev/*" },
           ]
         : []),
@@ -1182,7 +1193,7 @@ export function archiveMaterialsUnit(
       { to: city, by: city, type: "tape/take" },
     ],
     settleMs: 32,
-    version: 3,
+    version: 4,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevantType(rec.header.type, includeEvents)) return state;
@@ -1291,7 +1302,7 @@ export function archiveMaterialsUnit(
             channels.push({
               id: chRef,
               kind: "topic",
-              ...archiveCreditsOf(ch.body),
+              ...sanitizeCreatorCredits(archiveCreditsOf(ch.body), cityView),
               title: ch.body.title,
               at: ch.at,
             });
@@ -1304,8 +1315,13 @@ export function archiveMaterialsUnit(
             inlineSharer?: { by?: string | undefined; who?: string | undefined },
           ): { authorDid: string; authorNameOverride?: string } => {
             const over = sharerByRef.get(itemRef) ?? inlineSharer;
-            if (over?.who?.trim()) return { authorDid: byDid, authorNameOverride: over.who.trim() };
-            if (over?.by?.trim()) return { authorDid: resolveCityDid(cityView, mergedV02.links.did(over.by.trim())) };
+            const cleanWho = over?.who?.trim();
+            if (cleanWho && !isCitySelfCredit({ name: cleanWho }, cityView)) return { authorDid: byDid, authorNameOverride: cleanWho };
+            const cleanBy = over?.by?.trim();
+            if (cleanBy) {
+              const resolved = resolveCityDid(cityView, mergedV02.links.did(cleanBy));
+              if (resolved !== cityView.did) return { authorDid: resolved };
+            }
             return { authorDid: byDid };
           };
 
@@ -1456,7 +1472,7 @@ export function archiveMaterialsUnit(
             by === cityView.did ||
             residents.has(by) ||
             coordinators.has(by) ||
-            (event.hosts ?? [event.host]).includes(by) ||
+            (event.hosts ?? (event.host === cityView.did ? [] : [event.host])).includes(by) ||
             (event.approved ?? event.joined).includes(by) ||
             event.seen.includes(by);
           const managed = (by: string, blockRef: string, event?: string): boolean => {
@@ -1488,13 +1504,7 @@ export function archiveMaterialsUnit(
               return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
             });
           };
-          const normalizeCreditObject = ({ creator: raw, ...credits }: CreatorCredits): CreatorCredits => {
-            const creator = normalizeCreators(raw);
-            return pruneAgentCollaborators({
-              ...credits,
-              ...(creator ? { creator } : {}),
-            });
-          };
+          const normalizeCreditObject = (credits: CreatorCredits): CreatorCredits => sanitizeCreatorCredits(credits, cityView);
           const identity = (
             item: Item<unknown>,
             type: string,
@@ -1521,7 +1531,7 @@ export function archiveMaterialsUnit(
               event.standing === "on" &&
               eventAllows(event, item.by) &&
               !connectMap.get(`${event.ref}|${blockRef}`)?.off
-                ? (event.hosts ?? [event.host])
+                ? (event.hosts ?? (event.host === cityView.did ? [] : [event.host]))
                 : undefined;
             const update = original.archived
               ? undefined
@@ -1654,15 +1664,7 @@ export function archiveMaterialsUnit(
           const eventPerformersOf = (evRef: string | undefined): readonly Creator[] | undefined => {
             const ev = evRef ? calByRef.get(evRef) : undefined;
             if (!ev?.body.agenda?.length) return undefined;
-            const seen = new Set<string>();
-            const list: Creator[] = [];
-            for (const part of [...ev.body.agenda].sort((a, b) => a.at - b.at)) {
-              const name = part.who.trim();
-              const did = part.by && isCreatorDid(part.by) ? part.by : undefined;
-              if ((!did && !name) || (did && seen.has(did))) continue;
-              if (did) seen.add(did);
-              list.push({ ...(did ? { did } : {}), ...(name ? { name } : {}) });
-            }
+            const list = resolveEventPerformers(ev, undefined, cityView);
             return list.length > 0 ? list : undefined;
           };
 
@@ -1683,7 +1685,7 @@ export function archiveMaterialsUnit(
             if (workKind === "recap")
               return resolveRecapCredits(normalizeCreditObject(baseCredits), parentDeckCredits, eventPerformers, cityView);
             if (rawOwnCreators?.length || baseCredits.creditText || baseCredits.contributor || baseCredits.translator || baseCredits.agent)
-              return baseCredits;
+              return normalizeCreditObject(baseCredits);
             const candidateDid = sharerDid && isCreatorDid(sharerDid) ? sharerDid : signerBy;
             const resolvedSigner = resolveCityDid(cityView, mergedV02.links.did(signerBy));
             const resolvedCandidate = resolveCityDid(cityView, mergedV02.links.did(candidateDid));
@@ -1747,9 +1749,12 @@ export function archiveMaterialsUnit(
               }
             }
             const rawSharerDid = authorizedSharer?.by?.trim();
-            const resolvedSharerDid = rawSharerDid?.startsWith("did:")
+            const candidateSharerDid = rawSharerDid?.startsWith("did:")
               ? resolveCityDid(cityView, mergedV02.links.did(rawSharerDid))
               : undefined;
+            const resolvedSharerDid = candidateSharerDid && candidateSharerDid !== cityView.did ? candidateSharerDid : undefined;
+            const rawSharerWho = authorizedSharer?.who?.trim();
+            const resolvedSharerWho = rawSharerWho && !isCitySelfCredit({ name: rawSharerWho }, cityView) ? rawSharerWho : undefined;
 
             const deckEventRefs = new Set<string>();
             if (ctxInfo.eventRef) deckEventRefs.add(ctxInfo.eventRef);
@@ -1759,7 +1764,11 @@ export function archiveMaterialsUnit(
             const isDeckEventHost = (who: string): boolean => {
               for (const evRef of deckEventRefs) {
                 const ev: Happening | undefined = calByRef.get(evRef);
-                if (ev && (ev.host === who || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === who) ?? false))) return true;
+                if (
+                  ev &&
+                  ((ev.host !== cityView.did && ev.host === who) || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === who) ?? false))
+                )
+                  return true;
               }
               return false;
             };
@@ -1863,8 +1872,8 @@ export function archiveMaterialsUnit(
             const excerpt = about || inlineQuotes[0]?.text || "";
             const auth =
               source === "archive"
-                ? authorizedSharer?.who?.trim()
-                  ? { authorDid: deck.by, authorNameOverride: authorizedSharer.who.trim() }
+                ? resolvedSharerWho
+                  ? { authorDid: deck.by, authorNameOverride: resolvedSharerWho }
                   : resolvedSharerDid
                     ? { authorDid: resolvedSharerDid }
                     : { authorDid: deck.by }
@@ -2098,7 +2107,10 @@ export function archiveMaterialsUnit(
 
             const isEventHostFor = (evRef: string | undefined, who: string): boolean => {
               const ev = evRef ? calByRef.get(mergedV02.here(evRef)) : undefined;
-              return !!ev && (ev.host === who || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === who) ?? false));
+              return (
+                !!ev &&
+                ((ev.host !== cityView.did && ev.host === who) || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === who) ?? false))
+              );
             };
 
             const isResidentOrLinked = (who: string): boolean => {
@@ -2126,9 +2138,12 @@ export function archiveMaterialsUnit(
               }
             }
             const rawSharerDid = authorizedSharer?.by?.trim();
-            const resolvedSharerDid = rawSharerDid?.startsWith("did:")
+            const candidateSharerDid = rawSharerDid?.startsWith("did:")
               ? resolveCityDid(cityView, mergedV02.links.did(rawSharerDid))
               : undefined;
+            const resolvedSharerDid = candidateSharerDid && candidateSharerDid !== cityView.did ? candidateSharerDid : undefined;
+            const rawSharerWho = authorizedSharer?.who?.trim();
+            const resolvedSharerWho = rawSharerWho && !isCitySelfCredit({ name: rawSharerWho }, cityView) ? rawSharerWho : undefined;
 
             const groupEventRefs = new Set<string>();
             if (rawGroupEvent) groupEventRefs.add(mergedV02.here(rawGroupEvent));
@@ -2138,7 +2153,11 @@ export function archiveMaterialsUnit(
             const isGroupEventHost = (who: string): boolean => {
               for (const evRef of groupEventRefs) {
                 const ev = calByRef.get(evRef);
-                if (ev && (ev.host === who || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === who) ?? false))) return true;
+                if (
+                  ev &&
+                  ((ev.host !== cityView.did && ev.host === who) || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === who) ?? false))
+                )
+                  return true;
               }
               return false;
             };
@@ -2304,8 +2323,8 @@ export function archiveMaterialsUnit(
             const topCredits = normalizedGroupCredits ?? archiveCreditsOf(primaryEnriched);
             const auth =
               source === "archive"
-                ? authorizedSharer?.who?.trim()
-                  ? { authorDid: trustedOwner, authorNameOverride: authorizedSharer.who.trim() }
+                ? resolvedSharerWho
+                  ? { authorDid: trustedOwner, authorNameOverride: resolvedSharerWho }
                   : resolvedSharerDid
                     ? { authorDid: resolvedSharerDid }
                     : { authorDid: trustedOwner }
@@ -2584,7 +2603,7 @@ export function archiveMaterialsUnit(
             const ev = calByRef.get(evRef);
             if (!ev) continue;
             const canMod =
-              (ev.hosts ?? [ev.host]).some((h) => resolveCityDid(cityView, h) === rep.by) ||
+              (ev.hosts ?? (ev.host === cityView.did ? [] : [ev.host])).some((h) => resolveCityDid(cityView, h) === rep.by) ||
               !!ev.body.mods?.includes(rep.by) ||
               inOffice.has(rep.by);
             if (!canMod) continue;

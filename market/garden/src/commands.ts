@@ -60,7 +60,18 @@ interface GardenCommandOps {
     readonly bio?: string;
     readonly links?: readonly CardLink[];
     readonly seat?: string;
-  }): Promise<{ readonly owner: string; readonly name: string; readonly bio: string; readonly linksCount: number }>;
+    readonly avatar?: Uint8Array;
+    readonly avatarMime?: string;
+    readonly avatarCid?: string;
+    readonly avatarDataUrl?: string;
+    readonly clearAvatar?: boolean;
+  }): Promise<{
+    readonly owner: string;
+    readonly name: string;
+    readonly bio: string;
+    readonly linksCount: number;
+    readonly avatarCid?: string;
+  }>;
   takeName(name: string): Promise<void>;
   publish(mode: "garden" | "studio"): Promise<PublishResult>;
   unpublish(plot?: string): Promise<{ readonly unpublished: boolean }>;
@@ -835,7 +846,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         }),
     }),
     setCard: cmd({
-      doc: "Update the profile card name, bio, or links for your garden or a delegated seat.",
+      doc: "Update the profile card name, bio, links, or avatar for your garden or a delegated seat.",
       effect: "write",
       args: withInteraction(
         s.object({
@@ -843,6 +854,11 @@ export function gardenCommands(ops: GardenCommandOps) {
           bio: s.optional(s.doc(s.string(400), "Short bio")),
           links: s.optional(s.doc(s.array(CardLinkSchema, 8), "Profile links")),
           seat: s.optional(s.doc(s.text(128), "Optional delegated seat CID, did:seat:, visa:, or @handle")),
+          avatar: s.optional(s.doc(s.bytes(5_000_000), "Raw image bytes for a new avatar (CLI: @path or base64url)")),
+          avatarMime: s.optional(s.doc(s.string(64), "MIME type for avatar bytes (auto-detected when omitted)")),
+          avatarCid: s.optional(s.doc(s.text(200), "Existing uploaded blob CID to use as avatar")),
+          avatarDataUrl: s.optional(s.doc(s.string(7_000_000), "Data URL (data:image/...;base64,...) for a new avatar")),
+          clearAvatar: s.optional(s.doc(s.boolean(), "Remove the current avatar")),
         }),
         {
           action: "save",
@@ -858,6 +874,11 @@ export function gardenCommands(ops: GardenCommandOps) {
             bio: { control: "text", maxLength: 400, label: "Bio", visibility: "primary" },
             links: { control: "links", maxItems: 8, label: "Link", addLabel: "Add Link", visibility: "addable" },
             seat: { control: "text", maxLength: 128, label: "Handle", hidden: true },
+            avatar: { control: "file", typeField: "avatarMime", accept: "image/*", maxBytes: 5_000_000, label: "Avatar", hidden: true },
+            avatarMime: { control: "hidden", label: "Avatar MIME" },
+            avatarCid: { control: "hidden", label: "Avatar CID" },
+            avatarDataUrl: { control: "hidden", label: "Avatar Data URL" },
+            clearAvatar: { control: "hidden", label: "Remove Avatar" },
           },
         },
       ),
@@ -866,6 +887,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         name: s.string(),
         bio: s.string(),
         linksCount: s.int(),
+        avatarCid: s.optional(s.string()),
       }),
       errs: {
         forbidden: "Sign in first.",
@@ -879,6 +901,11 @@ export function gardenCommands(ops: GardenCommandOps) {
                 ...(args.name !== undefined ? { name: args.name } : {}),
                 ...(args.bio !== undefined ? { bio: args.bio } : {}),
                 ...(args.links !== undefined ? { links: args.links } : {}),
+                ...(args.avatar !== undefined ? { avatar: args.avatar } : {}),
+                ...(args.avatarMime !== undefined ? { avatarMime: args.avatarMime } : {}),
+                ...(args.avatarCid !== undefined ? { avatarCid: args.avatarCid } : {}),
+                ...(args.avatarDataUrl !== undefined ? { avatarDataUrl: args.avatarDataUrl } : {}),
+                ...(args.clearAvatar !== undefined ? { clearAvatar: args.clearAvatar } : {}),
               }
             : args;
           return {

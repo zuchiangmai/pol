@@ -20,6 +20,8 @@ import {
   recordCodeMap,
   recordSlug,
   ref,
+  resolveCityDid,
+  resolveEventInitiators,
   type Source,
   safeUrl,
   type Take,
@@ -581,14 +583,17 @@ const eventOf = (
   names: ReadonlyMap<string, string> = new Map(),
   cardNames: ReadonlyMap<string, string> = new Map(),
   codes?: ReadonlyMap<string, string>,
+  city?: Pick<CityView, "did" | "label" | "seatDids">,
 ): PlazaEvent => {
-  const isSrc = e.body.src !== undefined;
-  const primary = e.hosts?.[0] ?? (isSrc ? "" : e.host);
-  const resolvedPrimary = primary ? (primary.startsWith("did:") ? cardNames.get(primary) || names.get(primary) || "" : primary) : "";
+  const initiators = resolveEventInitiators(e, city);
+  const firstAccount = initiators.find((x): x is Extract<typeof x, { readonly kind: "account" }> => x.kind === "account");
+  const primary = firstAccount?.did ?? "";
+  const organizer =
+    initiators
+      .map((init) => (init.kind === "account" ? cardNames.get(init.did) || names.get(init.did) || "" : init.name))
+      .find((label) => label !== "") ?? "";
   const group = e.body.src?.group?.trim() || e.body.src?.gid?.trim() || "";
-  const srcHost = e.body.srcHosts?.[0]?.name?.trim() || e.body.src?.host?.trim() || group || e.body.src?.from?.trim() || "";
-  const organizer = isSrc ? resolvedPrimary || srcHost : resolvedPrimary;
-  const residentHosted = !isSrc;
+  const residentHosted = initiators.some((x) => x.kind === "account");
   const tags = e.body.tags && e.body.tags.length > 0 ? e.body.tags : undefined;
   return {
     id: e.ref,
@@ -729,6 +734,7 @@ function eventsOf(
   cardNames: ReadonlyMap<string, string> = new Map(),
   whoOf: WhoOf = NOBODY,
   standaloneRecaps: readonly PlazaWork[] = [],
+  city?: Pick<CityView, "did" | "label" | "seatDids">,
 ): ShowcaseEvent[] {
   const rules: readonly PlazaRule[] = config.rules ?? DEFAULT_RULES;
   const codes = recordCodeMap(calendar.map((e) => e.ref));
@@ -774,7 +780,7 @@ function eventsOf(
       evRecaps,
     );
     if (photos.length === 0 && uniqueCount === 0) continue;
-    const base = eventOf(e, names, cardNames, codes);
+    const base = eventOf(e, names, cardNames, codes, city);
     const { explicit, pinned, pinOrder } = verdictOf(e.ref, base.seriesKey, choices);
     const { ruleId } = ruleMatchOf(base, rules);
     const searchText = buildEventSearchText(e, eventItems(e.ref), eventFiles(e.ref), eventDecks(e.ref), eventTakes(e.ref), evRecaps);
@@ -827,6 +833,7 @@ function comingOf(
   choices: ReadonlyMap<string, Item<ShowChoice>> = new Map(),
   names: ReadonlyMap<string, string> = new Map(),
   cardNames: ReadonlyMap<string, string> = new Map(),
+  city?: Pick<CityView, "did" | "label" | "seatDids">,
 ): PlazaEvent[] {
   const hour = 3_600_000;
   const codes = recordCodeMap(calendar.map((e) => e.ref));
@@ -836,7 +843,7 @@ function comingOf(
       if (e.body.state !== "live" && e.body.end - e.body.start > 36 * hour && now >= e.body.start + 12 * hour) return false;
       return true;
     })
-    .map((e) => eventOf(e, names, cardNames, codes))
+    .map((e) => eventOf(e, names, cardNames, codes, city))
     .filter((e) => {
       const v = verdictOf(e.id, e.seriesKey, choices).explicit;
       return v !== "hidden" && v !== "series-hidden";
@@ -1059,7 +1066,8 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       }
 
       const whoOf = (by: string): string => {
-        const did = data.links.did(by);
+        const did = resolveCityDid(city, data.links.did(by));
+        if (did === city.did) return "";
         return cardNames.get(did) || prettyHandle(data.names.get(did) ?? "");
       };
 
@@ -1093,6 +1101,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
         cardNames,
         whoOf,
         standaloneRecaps,
+        city,
       );
       return {
         loaded: true,
@@ -1100,7 +1109,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
         ...(city.seatDids ? { seatDids: city.seatDids } : {}),
         city: citySummary,
         config,
-        coming: comingOf(visibleCalendar, now, activeChoices, data.names, cardNames),
+        coming: comingOf(visibleCalendar, now, activeChoices, data.names, cardNames, city),
         events,
         works: visibleWorks(works, events, config.mode === "manual").map((work) =>
           activeChoices.get(WORK_PREFIX + work.blockId)?.body.on ? { ...work, starred: true } : work,

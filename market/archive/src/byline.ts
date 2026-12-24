@@ -1,4 +1,4 @@
-import type { ArchiveCatalog } from "@pol/app-kit";
+import { type ArchiveCatalog, type CityCreditScope, isCitySelfCredit } from "@pol/app-kit";
 
 type Byline = NonNullable<ArchiveCatalog["byline"]>;
 const labels = [
@@ -18,23 +18,26 @@ const labels = [
 const roles = new Map<string, string>();
 for (const group of labels) for (const label of group) roles.set(label.toLowerCase(), group[0]);
 const normalized = (s: string) => s.replace(/[ \t\u3000]+/gu, " ").trim();
-const blocked = /^(?:unknown|anonymous|admin|system|null|none|佚名|未知|匿名|不详|未署名|管理员|本人|上传者|作者)$/iu;
-export function cleanName(value: unknown): string {
+const blocked =
+  /^(?:unknown|anonymous|admin|system|null|none|佚名|未知|匿名|不详|未署名|管理员|本人|上传者|作者|zuchiangmai|zuzalu\s*chiang\s*mai|4\s*seas\s+community)$/iu;
+export function cleanName(value: unknown, city?: CityCreditScope): string {
   if (typeof value !== "string" || value.length > 160 || /[\p{Cc}\p{Cf}<>@:/\\{}[\]=]|https?|\bwww\./iu.test(value)) return "";
   const name = normalized(value);
-  return name.length <= 96 && /[\p{L}]/u.test(name) && !blocked.test(name) ? name : "";
+  if (name.length > 96 || !/[\p{L}]/u.test(name) || blocked.test(name)) return "";
+  if (city && isCitySelfCredit({ name }, city)) return "";
+  return name;
 }
 const citation = /^[ \t]*#{0,6}[ \t]*(?:references|bibliography|works cited|参考文献|参考资料|引用文献|資料來源)\s*[:：]?\s*$/imu;
 const unsafe =
   /(?:ignore (?:all|previous)|instruction|system prompt|sample byline|example|citation|quoted|上传者|举例|示例|忽略|指令|请将|原作者|参考文献)/iu;
-export function readByline(raw: unknown, text: string): Byline {
+export function readByline(raw: unknown, text: string, city?: CityCreditScope): Byline {
   if (!Array.isArray(raw) || raw.length > 8) return [];
   const source = normalized(text.split(citation, 1)[0] ?? "");
   const found = new Map<string, { name: string; roleName: string; offset: number }>();
   for (const row of raw) {
     if (!row || typeof row !== "object" || typeof row.role !== "string" || typeof row.evidence !== "string" || row.evidence.length > 200)
       continue;
-    const name = cleanName(row.name),
+    const name = cleanName(row.name, city),
       role = normalized(row.role),
       proof = normalized(row.evidence);
     const roleName = roles.get(role.toLowerCase());

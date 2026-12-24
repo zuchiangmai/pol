@@ -14,7 +14,6 @@ import {
   faceName,
   facesOf,
   kickerOf,
-  Mark,
   Missing,
   Poster,
   type Run,
@@ -131,11 +130,10 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
   const speakers = speakersOf(e);
-  const hosts = e.hosts.length ? e.hosts : [e.host];
   const go = `/events/${evSlug(k, e)}`;
-  const faces = e.src ? facesOf(e) : [];
+  const faces = facesOf(e, k.city);
   const only = faces.length === 1 ? faces[0] : undefined;
-  const byline = t("Hosted by {name}", { name: fmt.list(faces.map((f) => faceName(k, f))) });
+  const byline = faces.length ? t("Hosted by {name}", { name: fmt.list(faces.map((f) => faceName(k, f))) }) : "";
   const theirs = only && !("who" in only) ? only.url : "";
   return (
     <div className="ev-drawer-b">
@@ -147,7 +145,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
         <p className="ev-card-m ev-drawer-hosts">
           <SpeakerLine k={k} people={speakers} />
         </p>
-      ) : e.src ? (
+      ) : faces.length ? (
         <p className="ev-card-m ev-drawer-hosts">
           {faces.map((f) => (
             <FaceIcon key={faceKey(f)} f={f} size={18} />
@@ -160,14 +158,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
             byline
           )}
         </p>
-      ) : (
-        <p className="ev-card-m ev-drawer-hosts">
-          {hosts.map((h) => (
-            <Mark key={h} who={h} size={18} />
-          ))}
-          {t("Hosted by {name}", { name: fmt.list(hosts.map((h) => k.nameOf(h))) })}
-        </p>
-      )}
+      ) : null}
       <WhenWhere k={k} e={e} />
       {k.closed === undefined ? <div className="ev-strip">{k.renderSlot("events.strip", slotOwner)}</div> : null}
       {nh ? <Unheld t={t} /> : null}

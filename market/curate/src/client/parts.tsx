@@ -1,4 +1,4 @@
-import { type ContactAnswer, type FormReviewStatus, latestHostApplyOf } from "@pol/app-kit";
+import { type ContactAnswer, type FormReviewStatus, latestHostApplyOf, resolveEventInitiators } from "@pol/app-kit";
 import type { ReactNode } from "react";
 import type { CurateEvent } from "../model.ts";
 import { Ico } from "./icons.tsx";
@@ -20,9 +20,15 @@ export function reviewStatusBadge(t: T, status: FormReviewStatus): { text: strin
 
 export const titleOf = (t: T, e: CurateEvent): string => e.title || t("No name");
 export const hostName = (k: Kit, e: CurateEvent): string => {
-  if (e.src) return e.src.host || e.src.group || e.src.from;
-  const handle = handleOf(k, e.host);
-  return handle ? `${k.nameOf(e.host)} @${handle}` : k.nameOf(e.host);
+  const filteredHosts = e.hosts.filter((h) => h !== k.c.id);
+  const initiators = resolveEventInitiators({ host: e.host, hosts: filteredHosts, src: e.src }, { did: k.c.id, label: k.c.name });
+  const first = initiators[0];
+  if (!first) return "";
+  if (first.kind === "account") {
+    const handle = handleOf(k, first.did);
+    return handle ? `${k.nameOf(first.did)} @${handle}` : k.nameOf(first.did);
+  }
+  return first.name;
 };
 export const startOf = (e: CurateEvent): string => {
   const w = wall(e.start, e.tz);

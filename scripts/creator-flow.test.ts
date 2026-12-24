@@ -131,7 +131,15 @@ test("a published note links the speaker, the source and its actual writer acros
         expect.objectContaining({ name: "Read the notes", role: "related", isBasedOn: [expect.stringContaining("/arc/item/")] }),
       ]),
     );
-    expect((await credits(desk)).items).toHaveLength(0);
+    const deskItems = (await credits(desk)).items;
+    expect(deskItems).toHaveLength(2);
+    expect(deskItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Fieldwork", role: "performer" }),
+        expect.objectContaining({ name: "Read the notes", role: "related" }),
+      ]),
+    );
+    expect(deskItems.some((item) => item.name === "Field notes")).toBe(false);
     expect((await credits(editor)).items).toMatchObject([{ role: "creator", kind: "post" }]);
     expect(ownPosts()).toHaveLength(1);
     for (const device of devices) {

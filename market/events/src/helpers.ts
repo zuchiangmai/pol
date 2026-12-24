@@ -2,11 +2,14 @@ import {
   type CityHold,
   type CitySpace,
   EVENT_SPAN_MS,
+  type EventInitiatorCity,
   effectiveSpaceEnd,
   findSpaceConflict as findHoldConflict,
+  isStandIn,
   LIVE_GRACE_MS,
   matchCitySpace,
   eventZoneOffset as offsetOf,
+  resolveEventInitiators,
   type SpaceSlot,
   type SpaceTranslate,
   scheduledEventPhase,
@@ -89,24 +92,30 @@ export function eventsIn(k: { readonly world: ReadonlyMap<string, Ev>; readonly 
 
 export type HostFace = { readonly who: string } | { readonly name: string; readonly image: string; readonly url: string };
 
-export function hostFaces(e: Pick<Ev, "src" | "srcHosts">): HostFace[] {
-  if (!e.src) return [];
-  const fallback = e.src.host || e.src.group || e.src.from;
-  const out: HostFace[] = [];
-  const seenWho = new Set<string>();
-  const theirs = e.srcHosts.length ? e.srcHosts : fallback ? [{ id: "", name: fallback, image: "", url: e.src.url }] : [];
-  for (const x of theirs) {
-    if (x.who) {
-      if (!seenWho.has(x.who)) {
-        seenWho.add(x.who);
-        out.push({ who: x.who });
-      }
-      continue;
-    }
-    const name = x.name || fallback;
-    if (name) out.push({ name, image: x.image, url: x.url });
-  }
-  return out;
+export function hostFaces(
+  e: Pick<Ev, "src" | "srcHosts"> & Partial<Pick<Ev, "host" | "hosts" | "polis" | "hostLog">>,
+  city?: EventInitiatorCity,
+): HostFace[] {
+  const cityDid = city?.did ?? (e.polis || undefined);
+  const effectiveCity: EventInitiatorCity | undefined = city || cityDid ? { ...city, did: cityDid } : undefined;
+  const filteredHosts = e.hosts?.filter((h) => h !== cityDid && !(e.src && isStandIn(h)));
+  const hasExplicit =
+    e.hostLog && e.hostLog.length > 0 ? e.hostLog.length > 1 : e.src && e.srcHosts.some((h) => Boolean(h.who)) ? false : undefined;
+  const initiators = resolveEventInitiators(
+    {
+      host: e.host ?? "",
+      ...(filteredHosts !== undefined ? { hosts: filteredHosts } : {}),
+      ...(hasExplicit !== undefined ? { explicitHosts: hasExplicit } : {}),
+      src: e.src,
+      srcHosts: e.srcHosts,
+    },
+    effectiveCity,
+  );
+  return initiators.map((init): HostFace => {
+    if (init.kind === "account") return { who: init.did };
+    if (init.kind === "city_official") return { name: init.name, image: "", url: "" };
+    return { name: init.name, image: init.image ?? "", url: init.url ?? "" };
+  });
 }
 
 export interface SpaceConflictInfo {

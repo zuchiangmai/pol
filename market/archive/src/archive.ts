@@ -1460,7 +1460,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       if (initial.kind === "image") {
         const photo = job.input.photo;
         if (!photo) return;
-        const names = [...new Set(photo.names.map(cleanName).filter(Boolean))];
+        const names = [...new Set(photo.names.map((n) => cleanName(n)).filter(Boolean))];
         const byline = names.map((name) => ({ name, roleName: "摄影" }));
         const keywords = [...new Set(photo.keywords.map((s) => s.trim()).filter(Boolean))];
         if (!byline.length && !keywords.length) return;

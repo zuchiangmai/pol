@@ -159,7 +159,11 @@ test("agent work stays on its own edition, separate from creator profile members
   expect(index.read(`zu://${publisher}/arc/article/agent-only`)).toMatchObject({ agent: [{ model: "example/transcriber" }] });
   expect(index.read(`zu://${publisher}/arc/article/agent-only`)).not.toHaveProperty("creator");
   expect(index.profile(editor).some((e) => e.id === id)).toBe(false);
-  expect(index.profile(host)).toEqual([]);
+  expect(index.profile(host).map((e) => [e.name, e.role])).toEqual([
+    ["Field notes", "performer"],
+    ["mine", "related"],
+    ["story", "related"],
+  ]);
   expect(index.profile(publisher)).toEqual([]);
   device.dispose();
 });
@@ -168,7 +172,7 @@ test("a post can credit one person and cover someone else's talk or work without
   const { device, unit, claimed, view } = example();
   const folded = checkUnit(unit, device.records());
   const index = folded.resolve(claimed);
-  expect(index.people).toEqual([speaker, seat, editor].sort());
+  expect(index.people).toEqual([speaker, seat, editor, host].sort());
   expect(folded.resolve({ ...claimed, did: "did:web:other.example" }).people).toEqual([]);
   const rows = index.profile(speaker);
   expect(checkUnit({ ...unit, view: (s) => unit.view(s).resolve(claimed).profile(speaker) }, device.records())).toEqual(rows);
@@ -196,7 +200,11 @@ test("a post can credit one person and cover someone else's talk or work without
       .map((r) => r.name)
       .sort(),
   ).toEqual(["Summary", "story"]);
-  expect(index.profile(host)).toEqual([]);
+  expect(index.profile(host).map((e) => [e.name, e.role])).toEqual([
+    ["Field notes", "performer"],
+    ["mine", "related"],
+    ["story", "related"],
+  ]);
   expect(index.profile(publisher)).toEqual([]);
   expect(
     folded

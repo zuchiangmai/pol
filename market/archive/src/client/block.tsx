@@ -1,4 +1,4 @@
-import { ARCHIVE_TEXT_LIMIT, compileManuscript, isArchiveText } from "@pol/app-kit";
+import { ARCHIVE_TEXT_LIMIT, compileManuscript, isArchiveText, isCitySelfCredit } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -711,7 +711,16 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 <Unsent pending={!!b.pending} />
               </>,
             ],
-            b.sharer && (!("by" in b.sharer) || b.sharer.by !== b.by)
+            b.sharer &&
+            (!("by" in b.sharer) || b.sharer.by !== b.by) &&
+            !(
+              w.here &&
+              isCitySelfCredit("by" in b.sharer ? { did: b.sharer.by } : { name: b.sharer.who }, {
+                did: w.here.id,
+                label: w.here.name,
+                ...(w.seatDids ? { seatDids: w.seatDids } : {}),
+              })
+            )
               ? [
                   t("Shared by"),
                   "by" in b.sharer ? (

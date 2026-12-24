@@ -259,23 +259,83 @@ export function withoutCityCreators(creator: readonly Creator[] | undefined, cit
   return filtered.length > 0 ? filtered : undefined;
 }
 
+export interface SanitizeCreatorCreditsOptions {
+  readonly extra?: readonly Creator[] | undefined;
+  readonly resolveSeats?: boolean | undefined;
+  readonly pruneAgents?: boolean | undefined;
+}
+
+function sanitizeCreatorList(
+  list: readonly Creator[] | undefined,
+  city?: CityCreditScope,
+  resolveSeats = false,
+): readonly Creator[] | undefined {
+  if (!list?.length) return undefined;
+  const out: Creator[] = [];
+  const seen = new Set<string>();
+  for (const person of list) {
+    const rawDid = person.did?.trim();
+    const resolvedDid = rawDid ? (city ? resolveCityDid(city, rawDid) : rawDid) : undefined;
+    const keptDid = resolveSeats ? resolvedDid : rawDid;
+    const role = normalizeLegacyCompilerRole(person.roleName);
+    const next: Creator = {
+      ...(keptDid ? { did: keptDid } : {}),
+      ...(person.name !== undefined ? { name: person.name } : {}),
+      ...(person.type !== undefined ? { type: person.type } : {}),
+      ...(person.url !== undefined ? { url: person.url } : {}),
+      ...(role !== undefined ? { roleName: role } : {}),
+    };
+    if (city && isCitySelfCredit(next, city)) continue;
+    const key = JSON.stringify([resolvedDid, resolvedDid ? undefined : next.name, next.type, next.url, next.roleName]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(next);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function sanitizeCreatorCredits(
+  credits: CreatorCredits,
+  city?: CityCreditScope,
+  options?: SanitizeCreatorCreditsOptions,
+): CreatorCredits {
+  const resolveSeats = options?.resolveSeats === true;
+  const creator = sanitizeCreatorList(credits.creator, city, resolveSeats);
+  const contributor = sanitizeCreatorList(credits.contributor, city, resolveSeats);
+  const translator = sanitizeCreatorList(credits.translator, city, resolveSeats);
+  const creditText = credits.creditText?.trim();
+  const base: CreatorCredits = {
+    ...(creator ? { creator } : {}),
+    ...(creditText ? { creditText } : {}),
+    ...(contributor ? { contributor } : {}),
+    ...(translator ? { translator } : {}),
+    ...(credits.agent ? { agent: credits.agent } : {}),
+  };
+  if (options?.pruneAgents === false) return base;
+  return pruneAgentCollaborators(base, options?.extra ?? [], city?.seatDids);
+}
+
 export function creatorMatches(creator: readonly Creator[] | undefined, did: string, city: Bindings): boolean {
   const target = resolveCityDid(city, did);
   return !!target && !!creator?.some((p) => p.did !== undefined && resolveCityDid(city, p.did) === target);
 }
 
-export function resolvedCreators(creator: readonly Creator[] | undefined, city: Bindings): readonly Creator[] {
+export function resolvedCreators(creator: readonly Creator[] | undefined, city?: CityCreditScope): readonly Creator[] {
   const seen = new Set<string>();
   const result: Creator[] = [];
+  const filterCity = Boolean(city && (city.did || city.label || city.names?.length));
   for (const person of creator ?? []) {
     if (!person.did) {
+      if (filterCity && city && isCitySelfCredit(person, city)) continue;
       result.push(person);
       continue;
     }
-    const did = resolveCityDid(city, person.did);
+    const did = city ? resolveCityDid(city, person.did) : person.did;
+    const resolved = did === person.did ? person : { ...person, did, name: person.name ?? person.did };
+    if (filterCity && city && isCitySelfCredit(resolved, city)) continue;
     if (seen.has(did)) continue;
     seen.add(did);
-    result.push(did === person.did ? person : { ...person, did, name: person.name ?? person.did });
+    result.push(resolved);
   }
   return result;
 }

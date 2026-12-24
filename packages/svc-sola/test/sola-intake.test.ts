@@ -653,9 +653,10 @@ test("nameless Social Layer owners and anonymous events fall back to the group n
     src: { id: "401", group: "Builders", host: "Builders" },
   });
   expect(body(s, "402")).toMatchObject({
-    srcHosts: [{ id: "", name: "Builders", image: "", url: "" }],
-    src: { id: "402", group: "Builders", host: "Builders" },
+    src: { id: "402", group: "Builders" },
   });
+  expect(body(s, "402")?.srcHosts).toBeUndefined();
+  expect((body(s, "402")?.src as Record<string, unknown> | undefined)?.host).toBeUndefined();
 
   (s.sola.events.get("401") as Record<string, unknown>).owner = { id: 42, nickname: "Real Name", image_url: "" };
   s.tick();

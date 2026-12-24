@@ -8,6 +8,7 @@ import {
   type CommandEnv,
   defineCommands,
   type Infer,
+  isCreatorDid,
   type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
@@ -56,6 +57,7 @@ export interface SolaCommandOps {
     settings: { readonly since: string; readonly tags: readonly string[]; readonly weekly: boolean },
   ): Promise<void>;
   autoOff(c: SolaCity, f: SolaFollow): Promise<void>;
+  resolveWho?(c: SolaCity, raw: string): Promise<string | undefined>;
   linkAccount(c: SolaCity, a: SolaAccountRow, who: string): Promise<void>;
   unlinkAccount(c: SolaCity, a: SolaAccountRow): Promise<void>;
   connectWallet(c: SolaCity): Promise<{ readonly account: SolaAccount | null }>;
@@ -76,6 +78,8 @@ export interface SolaCommandOps {
 }
 
 const SID = /^[\w.:-]{1,80}$/;
+const DID_PATTERN = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/i;
+const isValidLinkDid = (value: string): boolean => isCreatorDid(value) || DID_PATTERN.test(value);
 const REVIEWERS_ONLY = "Only coordinators and curators can do this.";
 const COORDINATORS_ONLY = "Only coordinators can connect Social Layer.";
 const BAD_GROUP = "Check the Social Layer group link and enter it again.";
@@ -1078,11 +1082,11 @@ export function solaCommands(ops: SolaCommandOps) {
         }),
     }),
     linkAccount: cmd({
-      doc: "Link or unlink a Social Layer host account to a city resident identity (reviewers only).",
+      doc: "Link or unlink a Social Layer host account to a city resident identity by DID or @handle (reviewers only).",
       effect: "write",
       args: s.object({
         accountId: s.doc(s.text(80), "Social Layer account ID"),
-        who: s.optional(s.doc(s.string(128), "Resident DID to link (required when unlink is false)")),
+        who: s.optional(s.doc(s.string(128), "Resident DID or @handle to link (required when unlink is false)")),
         unlink: s.optional(s.doc(s.boolean(), "When true, remove the link")),
       }),
       ret: s.object({
@@ -1091,7 +1095,7 @@ export function solaCommands(ops: SolaCommandOps) {
         who: s.optional(s.string()),
       }),
       errs: {
-        invalid: "Resident DID is required when linking.",
+        invalid: "Resident DID or @handle is required when linking.",
         forbidden: "Only coordinators and curators can link host accounts.",
       },
       run: (args) =>
@@ -1110,21 +1114,38 @@ export function solaCommands(ops: SolaCommandOps) {
               await ops.unlinkAccount(city, acct);
               return { ok: true, data: { accountId: args.accountId, linked: false } };
             }
-            const who = args.who?.trim() ?? "";
-            if (who === "") {
+            const rawWho = args.who?.trim() ?? "";
+            if (rawWho === "") {
               return {
                 ok: false,
                 error: {
                   code: "invalid",
                   field: "who",
                   retryable: false,
-                  messageKey: "Resident DID is required.",
-                  nextStep: "Pass --who <resident-did> or pass --unlink true.",
+                  messageKey: "Resident DID or @handle is required.",
+                  nextStep: "Pass --who <resident-did-or-@handle> or pass --unlink true.",
                 },
               };
             }
-            await ops.linkAccount(city, acct, who);
-            return { ok: true, data: { accountId: args.accountId, linked: true, who } };
+            const resolved = ops.resolveWho
+              ? await ops.resolveWho(city, rawWho)
+              : isValidLinkDid(rawWho) && rawWho !== city.id
+                ? rawWho
+                : undefined;
+            if (!resolved || !isValidLinkDid(resolved) || resolved === city.id) {
+              return {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  field: "who",
+                  retryable: false,
+                  messageKey: "Enter a valid resident DID or @handle.",
+                  nextStep: "Pass an existing resident @handle or valid did:zu:/did:seat: DID in --who.",
+                },
+              };
+            }
+            await ops.linkAccount(city, acct, resolved);
+            return { ok: true, data: { accountId: args.accountId, linked: true, who: resolved } };
           },
         ),
     }),

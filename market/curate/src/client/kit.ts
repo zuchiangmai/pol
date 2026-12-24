@@ -17,9 +17,10 @@ export interface NameOf {
 export const handleOf = (k: Pick<Kit, "nameOf">, did: string): string | undefined => k.nameOf.handle?.(did);
 
 export function hostCandidates(k: Kit, e: CurateEvent): string[] {
+  const cityId = k.c.id;
   const worldPeople = k.evs.flatMap((ev) => [ev.by, ...ev.hosts, ...ev.going.keys()]);
   return [...new Set([...k.c.members, ...(k.nameOf.known ?? []), ...e.going.keys(), ...worldPeople])].filter(
-    (who) => isAccountHost(who) && !isStandIn(who),
+    (who) => who !== cityId && isAccountHost(who) && !isStandIn(who),
   );
 }
 
