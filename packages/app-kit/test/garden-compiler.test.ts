@@ -610,6 +610,25 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
       expect(zhPost).toContain('href="/@alice/articles?article=zh-Hans">文章</a>');
     });
 
+    test("shows the original alone when a second edition claims its language", async () => {
+      const works = articleWorks.map((work) =>
+        work.workRef === "work:new-recap"
+          ? { ...work, editions: [edition("en", "Balance Training, Translated Back", undefined), ...work.editions] }
+          : work,
+      );
+      for (const lang of [undefined, "zh-Hans"]) {
+        const site = await compileArticles({ works, profile: { name: "Alice", ...(lang ? { lang } : {}) } });
+        const pages = [...site.files, ...site.queryVariants].filter(([, file]) => file.mime.startsWith("text/"));
+        expect(
+          pages.filter(([, file]) => textOf(file.bytes).includes("Translated Back")).map(([path]) => path),
+          lang,
+        ).toEqual([]);
+        const post = site.queryVariants.get("/balance-training?article=en") ?? site.files.get("/balance-training/index.html");
+        expect(textOf(post?.bytes), lang).toContain("<title>Balance Training");
+        expect(textOf(post?.bytes).match(/hreflang="en"/g), lang).toHaveLength(1);
+      }
+    });
+
     test("a site in Chinese opens the list in Chinese and still answers in English", async () => {
       const site = await compileArticles({ profile: { name: "Alice", lang: "zh-Hans" } });
       const zh = site.files.get("/articles/index.html");
