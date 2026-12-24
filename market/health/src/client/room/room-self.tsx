@@ -715,18 +715,18 @@ export function RoomSelf({
                 <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
               </ul>
             </section>
-            <div className="h-room-go">
-              {cur ? (
-                <Banner tone="warn">
-                  {t("You’re checked in to {old}. Checking in to {room} ends that stay.", { old: cur.name, room: place.name })}
-                </Banner>
-              ) : null}
-              {ready ? null : <p className="h-help">{t("Available once the database on this device is open.")}</p>}
-              <div role="status">{msg ? <p className="h-warn">{msg}</p> : null}</div>
-              <Button variant="primary" disabled={busy || !ready} onClick={() => void checkIn()}>
-                {cur ? t("Move to {room}", { room: place.name }) : t("Check In")}
-              </Button>
-            </div>
+          </div>
+          <div className="h-room-go h-room-dock">
+            {cur ? (
+              <Banner tone="warn">
+                {t("You’re checked in to {old}. Checking in to {room} ends that stay.", { old: cur.name, room: place.name })}
+              </Banner>
+            ) : null}
+            {ready ? null : <p className="h-help">{t("Available once the database on this device is open.")}</p>}
+            <div role="status">{msg ? <p className="h-warn">{msg}</p> : null}</div>
+            <Button variant="primary" disabled={busy || !ready} onClick={() => void checkIn()}>
+              {cur ? t("Move to {room}", { room: place.name }) : t("Check In")}
+            </Button>
           </div>
         </>
       )}

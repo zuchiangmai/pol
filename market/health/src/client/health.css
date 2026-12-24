@@ -537,6 +537,12 @@
   .h-room-what small { font-size: 12px; color: var(--h-muted); }
   .h-room-go { display: flex; flex-direction: column; gap: 10px; }
   .h-room-go > .ui-button { block-size: 52px; font-size: 16px; border-radius: 16px; }
+  .h-room-dock { --h-foot: env(safe-area-inset-bottom, 0px); position: sticky; inset-block-end: 0; z-index: 2; align-items: center; margin-block: auto calc(-24px - var(--h-foot)); margin-inline: calc(-1 * var(--h-pad)); padding: 20px var(--h-pad) calc(12px + var(--h-foot)); background: linear-gradient(to top, var(--h-bg) 72%, color-mix(in srgb, var(--h-bg) 0%, transparent)); pointer-events: none; }
+  .h-body:has(> .h-page > .h-room-dock) { display: flex; flex-direction: column; }
+  .h-page:has(> .h-room-dock) { flex: 1; }
+  .h-room-dock > * { pointer-events: auto; inline-size: min(100%, 440px); }
+  .h-room-dock > [role="status"]:empty { display: none; }
+  .h-room-dock :is(.h-help, .h-warn) { margin: 0; text-align: center; }
   @container app (min-width: 760px) {
     .h-room-in { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "hero what" "hero go"; align-items: start; column-gap: 20px; }
     .h-room-in:has(.h-room-how) { grid-template-areas: "hero what" "hero how" "hero go"; }
@@ -544,7 +550,7 @@
     .h-room-hero { grid-area: hero; block-size: 100%; justify-content: center; padding: 40px 32px; }
     .h-room-what { grid-area: what; }
     .h-room-go { grid-area: go; }
-  }
+    }
   .h-card[data-soon] { background: transparent; box-shadow: none; border: 1px dashed var(--h-line); }
   .h-card[data-soon] h2, .h-card[data-soon] .h-help { color: var(--muted); opacity: .7; }
   .h-actions { display: flex; flex-wrap: wrap; gap: 8px; }

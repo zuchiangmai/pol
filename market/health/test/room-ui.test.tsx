@@ -201,6 +201,7 @@ test("scanning a room's code shows what the room records and checks in, then sho
     "This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.",
   );
   expect(box.textContent).not.toContain("Sensor data from rooms isn’t encrypted");
+  expect(button(box, "Check In")?.closest(".h-room-page > .h-room-dock")).toBeTruthy();
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(button(box, "Leave Room")).toBeTruthy();
