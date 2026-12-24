@@ -205,18 +205,6 @@ describe("svc-agent durable receipts, event requestId stamping, and legacy fallb
         ),
       ).rejects.toMatchObject({ word: "conflict" });
 
-      const startReceipt = await rig.provider.call("receipt", { requestId: "req-start-full" }, aliceCtx);
-      expect(valueProblem(retOf(description, "receipt"), startReceipt)).toBeUndefined();
-      expect(startReceipt).toEqual({
-        found: true,
-        operation: "start",
-        job,
-        state: "done",
-        seq: 1,
-        createdAt: NOW,
-      });
-      expect(await rig.provider.call("receipt", { requestId: "req-start-full" }, bobCtx)).toEqual({ found: false });
-
       const durableStorage = await rig.store.openDurableStorage();
       const jobRow = rig.store.getJob(job);
       if (!jobRow?.conversationId) throw new Error("Missing conversationId");
@@ -226,6 +214,21 @@ describe("svc-agent durable receipts, event requestId stamping, and legacy fallb
         BACKGROUND_CONTEXT,
       );
       expect(piSubStart?.requestId).toBe(clientSubmissionKey(ALICE, "req-start-full"));
+      const startEntryId = piSubStart?.type === "input" && piSubStart.entry !== undefined ? Number(piSubStart.entry) : undefined;
+      expect(typeof startEntryId).toBe("number");
+
+      const startReceipt = await rig.provider.call("receipt", { requestId: "req-start-full" }, aliceCtx);
+      expect(valueProblem(retOf(description, "receipt"), startReceipt)).toBeUndefined();
+      expect(startReceipt).toEqual({
+        found: true,
+        operation: "start",
+        job,
+        state: "done",
+        seq: 1,
+        entryId: startEntryId,
+        createdAt: NOW,
+      });
+      expect(await rig.provider.call("receipt", { requestId: "req-start-full" }, bobCtx)).toEqual({ found: false });
 
       phase = "park";
       await rig.provider.call("say", { job, text: "Ask before publishing", requestId: "req-say-full" }, aliceCtx);

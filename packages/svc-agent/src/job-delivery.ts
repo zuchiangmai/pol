@@ -1,10 +1,12 @@
-import type { CommitPublication, ConversationId, Harness } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { CommitPublication, ConversationId, Harness, JsonObject } from "@earendil-works/pi-durable";
 import { recapArticles } from "@pol/app-kit";
+import { asObject } from "@pol/svc-kit";
 import type { AgentProviderOptions } from "./agent.ts";
 import { deliveryReceipt, readableDraft } from "./article-tools.ts";
 import { markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
 import type { createAssignments } from "./job-assignments.ts";
-import { PolGardenDoc } from "./pi-extensions.ts";
+import { PolGardenDoc, PolRoutineEntry, PolSessionMetaDoc, type PolSessionMetaState } from "./pi-extensions.ts";
 import { checkRecapDelivery } from "./recap-delivery.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { personalArticle } from "./recap-tracks.ts";
@@ -13,6 +15,7 @@ import type { BackgroundBotTrigger } from "./runner.ts";
 import type { AgentJobRow } from "./store.ts";
 import { checkPublication } from "./tools.ts";
 import { taskProject } from "./turn-context.ts";
+import { buildRecapProvenance, toRecapProvenanceState } from "./view-projection.ts";
 
 export function createDelivery(
   { store, city, storage, is: isFn }: Pick<AgentProviderOptions, "store" | "city" | "storage" | "is">,
@@ -102,6 +105,45 @@ export function createDelivery(
     },
     async pending(id: ConversationId, job: AgentJobRow) {
       return (await snapshotGardenDoc(store.runtime.harness, id, job.plugins))?.pending;
+    },
+    markStatus(meta: PolSessionMetaState, payload: { readonly state: "done" | "stopped" | "failed"; readonly verified?: boolean }) {
+      if (payload.state === "done" && payload.verified === true && meta.recapProvenance) {
+        meta.recapProvenance = { ...meta.recapProvenance, verified: true };
+      }
+    },
+    async syncRoutine(
+      harness: Harness | undefined,
+      convId: ConversationId,
+      jobId: string,
+      bgTriggers?: readonly BackgroundBotTrigger[],
+    ): Promise<void> {
+      if (!harness) return;
+      const rawTrigger = store.recapTrigger(jobId);
+      const hasBgOrigin = store.hasBackgroundOrigin(jobId);
+      const routineEvents = store.eventsAfter(jobId, 0).filter((e) => e.kind === "routine");
+      const latestRoutine = routineEvents.at(-1);
+      const triggerJson = rawTrigger ?? latestRoutine?.data;
+      const triggerAt = latestRoutine?.at ?? now();
+      if (!triggerJson && !hasBgOrigin && !bgTriggers?.length) return;
+      await harness
+        .commit(async (tx) => {
+          const meta = await tx.doc(PolSessionMetaDoc, convId);
+          if (hasBgOrigin) meta.hasBackgroundOrigin = true;
+          if (!triggerJson) return;
+          if (meta.recapProvenance?.triggerJson === triggerJson) return;
+          const provenance = buildRecapProvenance(triggerJson, false);
+          if (provenance) meta.recapProvenance = toRecapProvenanceState(provenance);
+          let parsed: JsonObject = {};
+          try {
+            parsed = (asObject(JSON.parse(triggerJson)) ?? {}) as JsonObject;
+          } catch {
+            parsed = {};
+          }
+          if (Object.keys(parsed).length > 0) {
+            await tx.appendEntry(PolRoutineEntry, convId, { data: { ...parsed, at: triggerAt } });
+          }
+        }, BACKGROUND_CONTEXT)
+        .catch(() => undefined);
     },
   };
 }

@@ -45,7 +45,7 @@ import { cityPublications } from "./city-publication.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import type { AgentJobRow } from "./store.ts";
-import { boundCliToolOutput, redactKeptToolText, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
+import { boundCliToolOutput, redactKeptToolText, redactRuntimeSecrets, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
 import type { AgentTool, SubagentBatch, ToolRunContext } from "./tools.ts";
 
 const checkpointAt16 = (_v: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }) => info.deltasSinceBase >= 16;
@@ -258,6 +258,8 @@ function acquireCodemodeWorker(): () => void {
   };
 }
 
+const USER_RECORD_TOOLS = new Set(["get_record", "pol_get_record", "search_records", "pol_search_records"]);
+
 function boundAndRedactToolResult(
   call: ToolHookCall,
   result: ToolExecutionResult,
@@ -267,6 +269,7 @@ function boundAndRedactToolResult(
   const secrets = options.runtimeSecrets?.() ?? [];
   const recovery = options.resolveToolRecovery?.(sessionKey);
   const existingNotice = recovery?.notice(call.id);
+  const preserveRecordFields = USER_RECORD_TOOLS.has(call.name);
   let changed = false;
 
   const nextDiagnostics = result.diagnostics?.map((diag) => {
@@ -286,7 +289,7 @@ function boundAndRedactToolResult(
       nextOutput.push(part);
       continue;
     }
-    const redacted = redactKeptToolText(part.text, secrets);
+    const redacted = preserveRecordFields ? redactRuntimeSecrets(part.text, secrets) : redactKeptToolText(part.text, secrets);
     if (redacted !== part.text) changed = true;
     if (call.name === READ_TOOL_RESULT || (existingNotice !== undefined && redacted.startsWith(existingNotice))) {
       nextOutput.push(redacted === part.text ? part : { type: "text", text: redacted });

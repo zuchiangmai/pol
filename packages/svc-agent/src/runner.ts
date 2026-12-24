@@ -133,7 +133,6 @@ import {
   PolCheckpointEntry,
   PolDelegationEntry,
   PolDeliverableEntry,
-  PolRoutineEntry,
   PolSessionMetaDoc,
   type PolSessionMetaState,
   PolStatusEntry,
@@ -196,7 +195,6 @@ import {
   turnContext,
 } from "./turn-context.ts";
 import { startTurnTiming, type TurnTiming } from "./turn-timing.ts";
-import { buildRecapProvenance, toRecapProvenanceState } from "./view-projection.ts";
 import {
   externalizeArchiveCids,
   extractArchiveCidManifest,
@@ -1408,9 +1406,7 @@ export class AgentRunner {
     return this.harness
       .commit(async (tx) => {
         const meta = await tx.doc(PolSessionMetaDoc, convId);
-        if (payload.state === "done" && payload.verified === true && meta.recapProvenance) {
-          meta.recapProvenance = { ...meta.recapProvenance, verified: true };
-        }
+        this.delivery.markStatus(meta, payload);
         if (payload.errorKind) meta.errorKind = payload.errorKind;
         else delete meta.errorKind;
         const entry = await tx.appendEntry(PolStatusEntry, convId, {
@@ -1431,47 +1427,13 @@ export class AgentRunner {
       .catch(() => undefined);
   }
 
-  private async syncNativeRoutineTrigger(
-    convId: ConversationId,
-    jobId: string,
-    bgTriggers?: readonly BackgroundBotTrigger[],
-  ): Promise<void> {
-    if (!this.harness) return;
-    const rawTrigger = this.store.recapTrigger(jobId);
-    const hasBgOrigin = this.store.hasBackgroundOrigin(jobId);
-    const routineEvents = this.store.eventsAfter(jobId, 0).filter((e) => e.kind === "routine");
-    const latestRoutine = routineEvents.at(-1);
-    const triggerJson = rawTrigger ?? latestRoutine?.data;
-    const triggerAt = latestRoutine?.at ?? this.now();
-    if (!triggerJson && !hasBgOrigin && !bgTriggers?.length) return;
-    await this.harness
-      .commit(async (tx) => {
-        const meta = await tx.doc(PolSessionMetaDoc, convId);
-        if (hasBgOrigin) meta.hasBackgroundOrigin = true;
-        if (!triggerJson) return;
-        if (meta.recapProvenance?.triggerJson === triggerJson) return;
-        const provenance = buildRecapProvenance(triggerJson, false);
-        if (provenance) meta.recapProvenance = toRecapProvenanceState(provenance);
-        let parsed: JsonObject = {};
-        try {
-          parsed = (asObject(JSON.parse(triggerJson)) ?? {}) as JsonObject;
-        } catch {
-          parsed = {};
-        }
-        if (Object.keys(parsed).length > 0) {
-          await tx.appendEntry(PolRoutineEntry, convId, { data: { ...parsed, at: triggerAt } });
-        }
-      }, BACKGROUND_CONTEXT)
-      .catch(() => undefined);
-  }
-
   private buildPolUserEntryData(
     job: AgentJobRow,
     seq: number | undefined,
     visibleText: string,
-    opts: { readonly turn?: string; readonly isSteer?: boolean; readonly uiLang?: string } = {},
+    opts: { readonly turn?: string; readonly isSteer?: boolean; readonly uiLang?: string; readonly event?: AgentEventRow } = {},
   ): PolUserEntryData {
-    const ev = seq !== undefined && seq > 0 ? this.store.eventsAfter(job.id, seq - 1)[0] : undefined;
+    const ev = opts.event ?? (seq !== undefined && seq > 0 ? this.store.eventsAfter(job.id, seq - 1)[0] : undefined);
     const payload = ev && ev.seq === seq ? asObject(JSON.parse(ev.data)) : undefined;
     const requestId = ev && ev.seq === seq ? ev.requestId : undefined;
     const rawAtts = asArray(payload?.attachments);
@@ -5654,7 +5616,9 @@ export class AgentRunner {
       this.admitSteers(active, active.conv, {
         ...message,
         text: appendInlineTextAttachments(message.text, files.inlineTexts),
+        visibleText: message.text,
         seq: ev.seq,
+        event: ev,
         images: files.imageCandidates,
         reconfigure: reconfigure || files.stagedFiles.length > 0,
       });
@@ -5798,6 +5762,8 @@ export class AgentRunner {
     conv: Conversation,
     live?: ReturnType<typeof parseFollowupInput> & {
       seq: number;
+      visibleText?: string;
+      event?: AgentEventRow;
       uiLang: string | undefined;
       images: readonly PendingImageCandidate[];
       reconfigure: boolean;
@@ -5806,7 +5772,12 @@ export class AgentRunner {
     const { jobId, source, controller } = turn;
     const job = this.store.getJob(jobId);
     if (!job || !this.holdsResources(jobId, turn)) return;
-    const inputs: (ReturnType<typeof parseFollowupInput> & { seq: number; uiLang?: string | undefined })[] = live ? [live] : [];
+    const inputs: (ReturnType<typeof parseFollowupInput> & {
+      seq: number;
+      visibleText?: string;
+      event?: AgentEventRow;
+      uiLang?: string | undefined;
+    })[] = live ? [live] : [];
     if (!live) {
       for (const event of this.store.eventsAfter(jobId, job.submittedEventSeq)) {
         if (event.kind !== "user" && event.kind !== "steer") continue;
@@ -5822,6 +5793,7 @@ export class AgentRunner {
           text: merge ? [prev.text, parsed.text].join("\n\n") : parsed.text,
           whenBusy: parsed.whenBusy,
           seq: event.seq,
+          event,
           ...(uiLang ? { uiLang } : {}),
         });
       }
@@ -5844,7 +5816,7 @@ export class AgentRunner {
         controller.signal.throwIfAborted();
         await this.delivery.selectInputs(conv, job.plugins, attachments?.turnAttachments);
         if (live?.reconfigure) await this.configureLiveChat(job, conv, controller.signal);
-        for (const { text, whenBusy, seq, uiLang } of inputs) {
+        for (const { text, visibleText, whenBusy, seq, event, uiLang } of inputs) {
           if (this.isTurnStopped(turn)) return;
           controller.signal.throwIfAborted();
           const imageCandidates = live?.images ?? source.pendingImages?.get(seq);
@@ -5862,9 +5834,10 @@ export class AgentRunner {
           const content: UserMessage["content"] = resolvedImages.images.length
             ? [{ type: "text", text: note }, ...resolvedImages.images]
             : note;
-          const polUserData = this.buildPolUserEntryData(job, seq, text, {
+          const polUserData = this.buildPolUserEntryData(job, seq, visibleText ?? text, {
             isSteer: whenBusy === "steer",
             ...(uiLang ? { uiLang } : {}),
+            ...(event ? { event } : {}),
           });
           await this.admitSubmission(
             turn,
@@ -7099,7 +7072,7 @@ export class AgentRunner {
     const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
     const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials && !item.recovered;
     let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
-    await this.syncNativeRoutineTrigger(conv.id, latestJob.id, item.bgTriggers);
+    await this.delivery.syncRoutine(this.harness, conv.id, latestJob.id, item.bgTriggers);
     if (item.delegation) {
       const delEv = this.store
         .eventsAfter(latestJob.id, 0)

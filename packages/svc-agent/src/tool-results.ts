@@ -16,10 +16,16 @@ const CREDENTIAL_STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
 const CREDENTIAL_FIELD_NAME = /api[._-]?key|token|password|passwd|secret|authorization|credential/i;
 const PAGINATION_TOKEN_NAME = /^(?:next[._-]?)?page[._-]?token$/i;
 
-export function redactKeptToolText(text: string, secrets: readonly string[]): string {
+export function redactRuntimeSecrets(text: string, secrets: readonly string[]): string {
   const expanded = secrets.flatMap((secret) => (secret ? [secret, JSON.stringify(secret).slice(1, -1)] : []));
-  return sanitizeSensitiveText(redactSecrets(text, expanded)).replace(CREDENTIAL_STRING_FIELD, (field, prefix: string, name: string) =>
-    CREDENTIAL_FIELD_NAME.test(name) && !PAGINATION_TOKEN_NAME.test(name) ? `${prefix}"[redacted]"` : field,
+  return redactSecrets(text, expanded);
+}
+
+export function redactKeptToolText(text: string, secrets: readonly string[]): string {
+  return sanitizeSensitiveText(redactRuntimeSecrets(text, secrets)).replace(
+    CREDENTIAL_STRING_FIELD,
+    (field, prefix: string, name: string) =>
+      CREDENTIAL_FIELD_NAME.test(name) && !PAGINATION_TOKEN_NAME.test(name) ? `${prefix}"[redacted]"` : field,
   );
 }
 
