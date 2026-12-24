@@ -39,6 +39,7 @@ import {
   type SocialPlatform,
 } from "@pol/contract/svc/social";
 import { type AccountBody, AccountTable, accountKey, reconcileAccounts, withRecordedAccounts } from "./accounts.ts";
+import { adoptPostDeliverable, inspectPostDeliverable } from "./adopt.ts";
 import {
   articleToLongPostText,
   articleToPlatformPosts,
@@ -3569,6 +3570,17 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (!draftCommand.is(input)) throw refusal("Check the article and its X account.");
       const { id, url, handle } = await saveXDraft(input);
       return { id, url, handle };
+    },
+
+    inspectDeliverable: (args) => inspectPostDeliverable(args),
+
+    async adoptDeliverable(args) {
+      await loaded;
+      return adoptPostDeliverable(ctx, args, (saved) => {
+        const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== saved.id);
+        updateLocal({ drafts: sortDrafts([saved, ...rest]) });
+        afterEdit?.();
+      });
     },
   });
 

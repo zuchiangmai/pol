@@ -21,6 +21,8 @@
     "./client": "./src/client/index.ts"
   },
   "devDependencies": {
+    "@pol-market/archive": "*",
+    "@pol-market/post": "*",
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",

@@ -5,6 +5,7 @@ import { expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
+import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:ari";
@@ -495,23 +496,21 @@ test("Save Draft in the original conversation renders its bound deck and request
   };
   const jpeg = new Uint8Array([255, 216, 255, 217]);
   const calls: string[] = [];
+  let peer: PeerBusServices | undefined;
   const { device, commands, serviceWrites } = await session(
     async (call) => (call === "get" ? interrupted({ deliverables: [draft] }) : {}),
     NOW,
-    {
-      async listApps() {
-        return [];
+    createPeerCommandBus(() => peer!, {
+      fallback: {
+        async invoke(app, cmd, args) {
+          calls.push(`${app}.${cmd}`);
+          expect(args).toEqual({ bytes: jpeg, width: 1600, height: 900, mime: "image/jpeg" });
+          return { ok: true, data: { cid: blobRef(jpeg, "image/jpeg").ref.toString(), mime: "image/jpeg", size: jpeg.length } };
+        },
       },
-      async describeApp() {
-        return undefined;
-      },
-      async invoke(app, cmd, args) {
-        calls.push(`${app}.${cmd}`);
-        expect(args).toEqual({ bytes: jpeg, width: 1600, height: 900, mime: "image/jpeg" });
-        return { ok: true, data: { cid: blobRef(jpeg, "image/jpeg").ref.toString(), mime: "image/jpeg", size: jpeg.length } };
-      },
-    },
+    }),
   );
+  peer = device.ctx;
   try {
     const model = device.model<DemosModel>("demos");
     const input = { job: JOB, deliverableId: "draft", target: "post_draft" as const };

@@ -113,6 +113,13 @@ import {
   type TranscriptMode,
 } from "./model.ts";
 import {
+  type AdoptArchiveDeliverableInput,
+  adoptArchiveDeliverable,
+  inspectArchiveDeliverable,
+  type SaveRecapInput,
+  saveArchiveRecap,
+} from "./recap.ts";
+import {
   Articles,
   AutoCollects,
   Channels,
@@ -138,7 +145,7 @@ import { firstUploads } from "./uploads.ts";
 
 export type Ctx = AppContext<
   (typeof PAGE_SERVICES)[number] | "data" | "files",
-  "svc.ai" | "svc.link" | "svc.stt" | "svc.shot" | "domain.services"
+  "svc.ai" | "svc.link" | "svc.stt" | "svc.shot" | "domain.services" | "domain.events"
 >;
 
 const EMPTY_WORLD: World = {
@@ -2236,6 +2243,9 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
   const commands = archiveCommands({
     composeArticle,
     publishArticle,
+    saveRecap: (input: SaveRecapInput) => saveArchiveRecap(ctx, input),
+    inspectDeliverable: (deliverable) => inspectArchiveDeliverable(deliverable),
+    adoptDeliverable: (input: AdoptArchiveDeliverableInput) => adoptArchiveDeliverable(ctx, input),
     async readArchive(target) {
       await localReady(slice);
       if (target === undefined) await syncFiles();

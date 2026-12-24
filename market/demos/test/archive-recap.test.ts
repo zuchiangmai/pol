@@ -1,10 +1,11 @@
 import { ArchiveCredits, archiveCreatorKey, manuscriptProblems, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
-import { buildRecapCreators, draftAgentCredit } from "../src/archive-recap.ts";
+import { draftAgentCredit } from "../src/archive-recap.ts";
 import { projectChat, selectedDraft } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
 
 const me = "did:zu:reviewer";
 const city = "did:zu:city";
@@ -90,6 +91,7 @@ async function readStoredArticleJson(device: ReturnType<typeof start>, cid: stri
 async function setup(plugins?: string[], initial = remote, who = me) {
   const calls: { app: string; command: string; args: Readonly<Record<string, unknown>>; confirmed: boolean; cached: boolean }[] = [];
   let current: typeof remote | undefined = initial;
+  let peer: PeerBusServices | undefined;
   const device = start(demos, {
     city,
     me: who,
@@ -106,19 +108,13 @@ async function setup(plugins?: string[], initial = remote, who = me) {
         return {};
       },
     },
-    commandBus: {
-      async listApps() {
-        return [];
-      },
-      async describeApp() {
-        return undefined;
-      },
-      async invoke(app, command, args = {}, options) {
+    commandBus: createPeerCommandBus(() => peer!, {
+      onInvoke(app, command, args = {}, options) {
         calls.push({ app, command, args, confirmed: options?.confirmed === true, cached: !!options?.idempotencyKey });
-        return { ok: true as const, data: archived };
       },
-    },
+    }),
   });
+  peer = device.ctx;
   device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who, kind: "coordinator", ok: true } });
   await device.settle();
   const ops = device.model<DemosModel>("demos").commands;
@@ -139,7 +135,13 @@ test("archiveRecap writes a standalone Recap arc/article without calling archive
   const { ops, calls, device } = await setup();
   expect(ops.archiveRecap.confirm).toBe(true);
   expect(await ops.archiveRecap.run(request)).toEqual({ ok: true, data: archived });
-  expect(calls).toHaveLength(0);
+  expect(calls).toEqual([
+    expect.objectContaining({
+      app: "archive",
+      command: "saveRecap",
+      confirmed: true,
+    }),
+  ]);
   const records = device.records("arc/article");
   expect(records).toHaveLength(1);
   const savedRecord = records[0];
@@ -661,6 +663,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     ],
   };
 
+  let fgPeer: PeerBusServices | undefined;
   const device = start(demos, {
     city,
     me: editorDid,
@@ -674,18 +677,9 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
         return {};
       },
     },
-    commandBus: {
-      async listApps() {
-        return [];
-      },
-      async describeApp() {
-        return undefined;
-      },
-      async invoke() {
-        return { ok: true as const, data: {} };
-      },
-    },
+    commandBus: createPeerCommandBus(() => fgPeer!),
   });
+  fgPeer = device.ctx;
 
   try {
     device.seed(city, {
@@ -990,76 +984,6 @@ test("the agent operator and model come from an exact delivery, never from draft
   expect(draftAgentCredit({ ...task, owner: "did:web:someone.example" }, draft, owner)).not.toHaveProperty("operator");
   expect(draftAgentCredit(task, story, owner)).toEqual({ name: "Demos", roleName: "Drafting" });
   expect(draftAgentCredit({ owner, events: [] }, draft, owner)).toEqual({ name: "Demos", roleName: "Drafting" });
-});
-
-test("Recap credits come from speakers, never from signing or editing alone", () => {
-  const cityDid = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
-  const speaker = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
-  const device = start(demos, {
-    city: cityDid,
-    label: "ZuChiangMai",
-    me: cityDid,
-    residents: [speaker],
-    roles: ["coordinator"],
-    now,
-    offline: true,
-  });
-  try {
-    const view = device.ctx.city.now();
-    expect(buildRecapCreators({ view, deckCreators: [{ did: cityDid, roleName: "Speaker" }] })).toEqual([]);
-    const creators = buildRecapCreators({
-      view,
-      explicitSpeakers: ["Speaker One"],
-    });
-    expect(creators).toEqual([{ name: "Speaker One", roleName: "Speaker" }]);
-    expect(buildRecapCreators({ view, deckCreators: [{ did: speaker, roleName: "Editor" }] })).toEqual([]);
-    expect(
-      buildRecapCreators({
-        view,
-        deckCreators: [{ name: "Writer", roleName: "Author" }, { name: "Unknown" }],
-        explicitSpeakers: ["Speaker One", "Speaker Two"],
-      }),
-    ).toEqual([
-      { name: "Speaker One", roleName: "Speaker" },
-      { name: "Speaker Two", roleName: "Speaker" },
-    ]);
-    expect(buildRecapCreators({ view, deckCreators: [{ did: speaker, roleName: "Speaker" }] })).toEqual([
-      { did: speaker, roleName: "Speaker" },
-    ]);
-    const speakerTwo = "did:zu:cccccccccccccccccccccccc";
-    const panelEvent = {
-      ref: `${cityDid}~panel`,
-      host: cityDid,
-      hosts: [cityDid],
-      key: "panel",
-      at: now,
-      standing: "on" as const,
-      why: undefined,
-      joined: [],
-      seen: [],
-      body: {
-        title: "Panel",
-        start: now,
-        end: now + 1000,
-        place: "Hall",
-        about: "",
-        agenda: [
-          { at: now, title: "Part 1", who: "Dr. Lin", by: speaker },
-          { at: now + 100, title: "Part 2", who: "Prof. Mei", by: speakerTwo },
-        ],
-      },
-    };
-    expect(buildRecapCreators({ view, event: panelEvent, explicitSpeakers: ["Dr. Lin"] })).toEqual([
-      { did: speaker, name: "Dr. Lin", roleName: "Speaker" },
-      { did: speakerTwo, name: "Prof. Mei", roleName: "Speaker" },
-    ]);
-    expect(buildRecapCreators({ view, event: panelEvent })).toEqual([
-      { did: speaker, name: "Dr. Lin", roleName: "Speaker" },
-      { did: speakerTwo, name: "Prof. Mei", roleName: "Speaker" },
-    ]);
-  } finally {
-    device.dispose();
-  }
 });
 
 test("an unsolicited city assignment imports once without taking over a host's first conversation", async () => {

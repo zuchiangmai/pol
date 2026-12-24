@@ -1,10 +1,11 @@
 import { ArchiveCredits, archiveCreatorKey, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
-import { blobRef } from "@pol/zu";
+import { blobRef, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { archiveVerifiedRecap } from "../src/archive-recap.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
+import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
 
 const CITY_DID = "did:zu:cccccccccccccccccccccccc";
 const COORD_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -36,7 +37,8 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
   const roomRef = `${CITY_DID}~symposium-room`;
   const slidesRef = `${CITY_DID}~symposium-slides`;
 
-  let remoteJob: Record<string, unknown> | undefined;
+  let remoteJob: ValueMap | undefined;
+  let peer: PeerBusServices | undefined;
   const device = start(demos, {
     city: CITY_DID,
     label: "ZuChiangMai",
@@ -44,6 +46,7 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
     residents: [COORD_DID, SPEAKER_DID],
     roles: ["coordinator"],
     now: NOW,
+    commandBus: createPeerCommandBus(() => peer!),
     services: {
       agent: async (call) => {
         if (call === "get" && remoteJob) return remoteJob;
@@ -52,6 +55,7 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
       },
     },
   });
+  peer = device.ctx;
 
   try {
     device.seed(CITY_DID, {
@@ -172,7 +176,7 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
 
     remoteJob = {
       job: "job-symposium",
-      bot: "pol",
+      bot: "demos",
       owner: COORD_DID,
       role: "editor",
       profile: "writing",
@@ -302,6 +306,7 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
   });
 
   let currentDraft = makeDraft("Initial lead.");
+  let peer: PeerBusServices | undefined;
   const device = start(demos, {
     city: CITY_DID,
     label: "ZuChiangMai",
@@ -309,12 +314,13 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
     residents: [COORD_DID, OTHER_COORD_DID, SPEAKER_DID, OUTSIDER_DID],
     roles: ["coordinator"],
     now: NOW,
+    commandBus: createPeerCommandBus(() => peer!),
     services: {
       agent: async (call) => {
         if (call === "get") {
           return {
             job: "job-byline",
-            bot: "pol",
+            bot: "demos",
             owner: COORD_DID,
             role: "editor",
             profile: "writing",
@@ -339,6 +345,7 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
       },
     },
   });
+  peer = device.ctx;
 
   try {
     device.office("coordinator", [COORD_DID, OTHER_COORD_DID]);
@@ -511,6 +518,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
   };
 
   let agentGetCalls = 0;
+  let peer: PeerBusServices | undefined;
   const coordDevice = start(demos, {
     city: CITY_DID,
     label: "ZuChiangMai",
@@ -518,6 +526,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
     residents: [COORD_DID, SPEAKER_DID],
     roles: ["coordinator"],
     now: NOW,
+    commandBus: createPeerCommandBus(() => peer!),
     services: {
       agent: async (call, args) => {
         if (call === "get") {
@@ -525,7 +534,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
           if (args.job === "city-scope-assistant") {
             return {
               job: "city-scope-assistant",
-              bot: "pol",
+              bot: "demos",
               owner: COORD_DID,
               role: "general",
               profile: "assistant",
@@ -542,7 +551,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
           }
           return {
             job: "city-recap-assigned",
-            bot: "pol",
+            bot: "demos",
             owner: COORD_DID,
             role: "editor",
             profile: "writing",
@@ -572,6 +581,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
       },
     },
   });
+  peer = coordDevice.ctx;
 
   try {
     coordDevice.seed(CITY_DID, {
@@ -588,7 +598,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
     const callsBeforeCityScope = agentGetCalls;
     const cityScopedTask: DemosTaskDetail = {
       job: "city-scope-assistant",
-      bot: "pol",
+      bot: "demos",
       owner: COORD_DID,
       scope: "city",
       role: "general",
@@ -737,6 +747,7 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
     }),
   };
 
+  let peer: PeerBusServices | undefined;
   const device = start(demos, {
     city: CITY_DID,
     label: "ZuChiangMai",
@@ -744,28 +755,24 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
     residents: [COORD_DID, SPEAKER_DID],
     roles: ["coordinator"],
     now: NOW,
-    commandBus: {
-      async listApps() {
-        return [];
+    commandBus: createPeerCommandBus(() => peer!, {
+      fallback: {
+        async invoke(app, cmd, args) {
+          if (app === "post" && cmd === "uploadMedia") {
+            const bytes = args?.bytes as Uint8Array;
+            return { ok: true, data: { cid: blobRef(bytes, "image/jpeg").ref.toString(), mime: "image/jpeg", size: bytes.length } };
+          }
+          return { ok: true, data: {} };
+        },
       },
-      async describeApp() {
-        return undefined;
-      },
-      async invoke(app, cmd, args) {
-        if (app === "post" && cmd === "uploadMedia") {
-          const bytes = args?.bytes as Uint8Array;
-          return { ok: true, data: { cid: blobRef(bytes, "image/jpeg").ref.toString(), mime: "image/jpeg", size: bytes.length } };
-        }
-        return { ok: true, data: {} };
-      },
-    },
+    }),
     services: {
       agent: async (call, input) => {
         if (call === "get") {
           if (input.job === "job-routine-recap") {
             return {
               job: "job-routine-recap",
-              bot: "pol",
+              bot: "demos",
               owner: COORD_DID,
               role: "editor",
               profile: "writing",
@@ -782,7 +789,7 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
           if (input.job === "job-adopt-suite") {
             return {
               job: "job-adopt-suite",
-              bot: "pol",
+              bot: "demos",
               owner: COORD_DID,
               role: "general",
               profile: "assistant",
@@ -802,6 +809,7 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
       },
     },
   });
+  peer = device.ctx;
 
   try {
     device.seed(CITY_DID, {

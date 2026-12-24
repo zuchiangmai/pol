@@ -39,6 +39,7 @@ import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as demos from "../src/index.ts";
 import { previewDeliverable } from "../src/model.ts";
+import { createPeerCommandBus } from "./peer-bus.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
 const me = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -226,6 +227,14 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
       await ctx.host.refresh();
       expect(ctx.host.names).toContain("agent");
     }
+    const peerCtx = ctx
+      .intercept("keys", { types: ["post/note", "arc/item", "arc/article", "arc/file"] })
+      .intercept("data", { read: ["post/draft"], write: ["post/draft"] });
+    ctx.provide("commandBus");
+    ctx.set(
+      "commandBus",
+      createPeerCommandBus(() => peerCtx),
+    );
     await ctx.intercept("keys", demos.grants.keys).intercept("data", demos.grants.data).use(guarded(demos, demos.name));
     const model = ctx["model.demos"];
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().ready).toBe(true));

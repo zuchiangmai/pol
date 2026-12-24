@@ -19,6 +19,7 @@ import type { DemosTranslator } from "../src/client/shared.ts";
 import { buildZuPostVerifyInput, selectZuPostDraftStatus, type ZuPostVerifyInput } from "../src/client/zupost-client.ts";
 import * as demosApp from "../src/index.ts";
 import type { DemosDeliverable, DemosModel } from "../src/model.ts";
+import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
 
 const t: DemosTranslator = (key) => key;
 
@@ -484,23 +485,26 @@ test("post_article adopt derives a stable (job, lang) demos-* draft key, overwri
     }),
   };
 
+  let revisePeer: PeerBusServices | undefined;
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
     roles: ["coordinator"],
     now: NOW,
-    commandBus: {
-      async listApps() {
-        return [{ app: "post", title: "Post", summary: "Post", commands: {} }];
+    commandBus: createPeerCommandBus(() => revisePeer!, {
+      fallback: {
+        async listApps() {
+          return [{ app: "post", title: "Post", summary: "Post", commands: {} }];
+        },
+        async describeApp(app: string) {
+          return app === "post" ? { app: "post", title: "Post", summary: "Post", commands: {} } : undefined;
+        },
+        async invoke(app: string, command: string) {
+          syncCalls.push(`${app}.${command}`);
+          return { ok: true as const, data: {} };
+        },
       },
-      async describeApp(app: string) {
-        return app === "post" ? { app: "post", title: "Post", summary: "Post", commands: {} } : undefined;
-      },
-      async invoke(app: string, command: string) {
-        syncCalls.push(`${app}.${command}`);
-        return { ok: true as const, data: {} };
-      },
-    },
+    }),
     services: {
       agent: async (call) => {
         if (call === "state") return { key: "ok" };
@@ -532,6 +536,7 @@ test("post_article adopt derives a stable (job, lang) demos-* draft key, overwri
     at: NOW - 1000,
     body: { who: "did:zu:ada", kind: "coordinator", ok: true },
   });
+  revisePeer = device.ctx;
 
   try {
     await device.settle();
@@ -625,11 +630,13 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
   let liveDeliverables: readonly DemosDeliverable[] = [liveV1];
   let liveUpdatedAt = NOW + 1;
 
+  let livePeer: PeerBusServices | undefined;
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
     roles: ["coordinator"],
     now: NOW,
+    commandBus: createPeerCommandBus(() => livePeer!),
     services: {
       agent: async (call, input) => {
         if (call === "state") return { key: "ok" };
@@ -724,6 +731,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
   });
 
   const uiCtx = new Context();
+  livePeer = device.ctx;
   try {
     await device.settle();
     const model = device.model<DemosModel>("demos");
