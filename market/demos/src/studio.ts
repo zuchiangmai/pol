@@ -512,11 +512,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   >();
   const loadingBotTokens = new Map<string, Set<symbol>>();
   const loadingJobTokens = new Map<string, Set<symbol>>();
-  const prefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const pendingPrefetches = new Set<string>();
   const prefetchedJobs = new Set<string>();
+  let prefetchGeneration = 0;
   const clearPrefetchState = () => {
-    for (const timer of prefetchTimers.values()) clearTimeout(timer);
-    prefetchTimers.clear();
+    prefetchGeneration++;
+    pendingPrefetches.clear();
     prefetchedJobs.clear();
   };
   const turnStore = createTurnStore({ ...(ctx.clock.pause ? { pause: ctx.clock.pause } : {}) });
@@ -5824,12 +5825,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!knownJob) return;
     const existing = localState.getSnapshot().byJob.get(knownJob);
     if (isTaskHydrated(existing) || subscriptions.has(knownJob) || inFlightRefreshes.has(knownJob) || prefetchedJobs.has(knownJob)) return;
-    if (prefetchTimers.has(cleanId)) return;
+    if (pendingPrefetches.has(cleanId)) return;
     const revision = revisionId;
     const check = agentCheck;
-    const timer = setTimeout(() => {
-      prefetchTimers.delete(cleanId);
-      if (disposed || revision !== revisionId || check !== agentCheck) return;
+    const generation = prefetchGeneration;
+    pendingPrefetches.add(cleanId);
+    void (async () => {
+      try {
+        if (ctx.clock.pause) await ctx.clock.pause(PREFETCH_DEBOUNCE_MS);
+        else await Promise.resolve();
+      } finally {
+        pendingPrefetches.delete(cleanId);
+      }
+      if (disposed || revision !== revisionId || check !== agentCheck || generation !== prefetchGeneration) return;
       const curAuth = requireMember();
       const curAgent = ctx["svc.agent"];
       if (!curAuth.ok || !curAgent || state.getSnapshot().connection !== "ready") return;
@@ -5845,8 +5853,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return;
       prefetchedJobs.add(jobToFetch);
       void refreshTask(curAgent, jobToFetch);
-    }, PREFETCH_DEBOUNCE_MS);
-    prefetchTimers.set(cleanId, timer);
+    })();
   };
 
   return {
