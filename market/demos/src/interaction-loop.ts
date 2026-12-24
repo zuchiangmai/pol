@@ -52,6 +52,12 @@ export interface CardForm {
 export interface CardBridge {
   venues?(source: PlaceSource, input: VenueQuery): Promise<VenueList>;
   addresses?(source: PlaceSource, query: string, lang: string): Promise<readonly { label: string; place: string }[]>;
+  readFile?(
+    job: string,
+    app: string,
+    cid: string,
+    type?: string,
+  ): Promise<{ readonly bytes: Uint8Array; readonly type: string } | undefined>;
   change(item: CardInteraction): void;
   telegram(bot: string): (command: string, phase: CardPhase) => void;
   upload(

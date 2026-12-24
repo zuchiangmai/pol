@@ -486,6 +486,53 @@ export function eventReceiptCode(value: unknown): string | undefined {
   return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,119}$/.test(value) ? value : undefined;
 }
 
+export function safeLocalRoute(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("..")) return undefined;
+  if (/[\p{Cc}\p{Cf}\s]/u.test(trimmed)) return undefined;
+  return trimmed.slice(0, 200);
+}
+
+function cleanRouteHandle(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/^@+/, "");
+  if (!cleaned || /^(?:did|visa):/i.test(cleaned) || /^[0-9a-f]{32,}$/i.test(cleaned)) return "";
+  return cleaned;
+}
+
+export function resolveReceiptRoute(
+  routeTemplate: string | undefined,
+  result: unknown,
+  args?: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const res = isPlainRecord(result) ? result : undefined;
+  const directHref = safeLocalRoute(res?.href) ?? safeLocalRoute(res?.url) ?? safeLocalRoute(res?.archiveHref);
+  if (!routeTemplate) return directHref;
+  if (routeTemplate === "{href}") return directHref;
+  if (!routeTemplate.includes("{")) return safeLocalRoute(routeTemplate) ?? directHref;
+  let unresolved = false;
+  const resolved = routeTemplate.replace(/\{([A-Za-z][A-Za-z0-9_-]{0,63})\}/g, (_match, key: string) => {
+    const fromResult = res && Object.hasOwn(res, key) ? res[key] : undefined;
+    const fromArgs = args && Object.hasOwn(args, key) ? args[key] : undefined;
+    let candidate = "";
+    if (key === "handle") {
+      candidate = cleanRouteHandle(fromResult) || cleanRouteHandle(fromArgs) || cleanRouteHandle(args?.seat);
+    } else if (typeof fromResult === "string" && fromResult.trim()) {
+      candidate = fromResult.trim();
+    } else if (typeof fromArgs === "string" && fromArgs.trim()) {
+      candidate = fromArgs.trim();
+    }
+    if (!candidate || /[/\\\s]/.test(candidate) || candidate.includes("..")) {
+      unresolved = true;
+      return "";
+    }
+    return encodeURIComponent(candidate);
+  });
+  if (unresolved) return directHref;
+  return safeLocalRoute(resolved) ?? directHref;
+}
+
 export function pluginRefusalReason(data: unknown): string | undefined {
   if (!isPlainRecord(data) || data.status !== "refused") return;
   return typeof data.reason === "string" && data.reason ? data.reason : "Action refused.";

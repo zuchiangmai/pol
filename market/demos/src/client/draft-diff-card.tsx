@@ -1,140 +1,10 @@
 import { Button } from "@pol/ui-kit/button";
+import { Icon } from "@pol/ui-kit/figures";
 import { type ReactNode, useRef, useState } from "react";
 import { isPlainRecord } from "../model.ts";
 import { useActionDraft } from "./action-drafts.tsx";
 import type { DemosTranslator } from "./shared.ts";
 import "./draft-diff-card.css";
-
-interface WordDiffSegment {
-  readonly kind: "equal" | "add" | "del";
-  readonly text: string;
-}
-
-const wordSegmenter =
-  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter("und", { granularity: "word" }) : undefined;
-
-function segmentTokens(input: string): string[] {
-  if (!input) return [];
-  if (wordSegmenter) {
-    const out: string[] = [];
-    for (const part of wordSegmenter.segment(input)) {
-      if (part.segment) out.push(part.segment);
-    }
-    return out;
-  }
-  return input.split(/(\s+|\b)/).filter(Boolean);
-}
-
-function coalesceSegments(raw: readonly WordDiffSegment[]): WordDiffSegment[] {
-  const out: WordDiffSegment[] = [];
-  for (const seg of raw) {
-    if (!seg.text) continue;
-    const prev = out.at(-1);
-    if (prev && prev.kind === seg.kind) {
-      out[out.length - 1] = { kind: prev.kind, text: prev.text + seg.text };
-    } else {
-      out.push(seg);
-    }
-  }
-  return out;
-}
-
-function lcsDiffTokens(a: readonly string[], b: readonly string[]): WordDiffSegment[] {
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let endA = a.length;
-  let endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-    endA--;
-    endB--;
-  }
-  const prefix: WordDiffSegment[] = start > 0 ? [{ kind: "equal", text: a.slice(0, start).join("") }] : [];
-  const suffix: WordDiffSegment[] = endA < a.length ? [{ kind: "equal", text: a.slice(endA).join("") }] : [];
-  const midA = a.slice(start, endA);
-  const midB = b.slice(start, endB);
-  if (midA.length === 0 && midB.length === 0) return coalesceSegments([...prefix, ...suffix]);
-  if (midA.length === 0) return coalesceSegments([...prefix, { kind: "add", text: midB.join("") }, ...suffix]);
-  if (midB.length === 0) return coalesceSegments([...prefix, { kind: "del", text: midA.join("") }, ...suffix]);
-
-  const m = midA.length;
-  const n = midB.length;
-  if (m * n > 40_000) {
-    return coalesceSegments([...prefix, { kind: "del", text: midA.join("") }, { kind: "add", text: midB.join("") }, ...suffix]);
-  }
-
-  const width = n + 1;
-  const dp = new Uint16Array((m + 1) * width);
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      if (midA[i] === midB[j]) {
-        dp[i * width + j] = (dp[(i + 1) * width + j + 1] ?? 0) + 1;
-      } else {
-        const down = dp[(i + 1) * width + j] ?? 0;
-        const right = dp[i * width + j + 1] ?? 0;
-        dp[i * width + j] = down >= right ? down : right;
-      }
-    }
-  }
-
-  const middle: WordDiffSegment[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (midA[i] === midB[j]) {
-      middle.push({ kind: "equal", text: midA[i] ?? "" });
-      i++;
-      j++;
-    } else if ((dp[(i + 1) * width + j] ?? 0) >= (dp[i * width + j + 1] ?? 0)) {
-      middle.push({ kind: "del", text: midA[i] ?? "" });
-      i++;
-    } else {
-      middle.push({ kind: "add", text: midB[j] ?? "" });
-      j++;
-    }
-  }
-  while (i < m) {
-    middle.push({ kind: "del", text: midA[i] ?? "" });
-    i++;
-  }
-  while (j < n) {
-    middle.push({ kind: "add", text: midB[j] ?? "" });
-    j++;
-  }
-  return coalesceSegments([...prefix, ...middle, ...suffix]);
-}
-
-export function computeWordDiff(before: string, after: string): readonly WordDiffSegment[] {
-  if (before === after) return after ? [{ kind: "equal", text: after }] : [];
-  if (!before) return after ? [{ kind: "add", text: after }] : [];
-  if (!after) return [{ kind: "del", text: before }];
-  return lcsDiffTokens(segmentTokens(before), segmentTokens(after));
-}
-
-function WordDiffView({ before, after }: { readonly before: string; readonly after: string }): ReactNode {
-  const segments = computeWordDiff(before, after);
-  return (
-    <div className="dm-diff-body" data-diff-view="word" dir="auto">
-      {segments.map((seg, idx) => {
-        const key = `${seg.kind}-${idx}`;
-        if (seg.kind === "add") {
-          return (
-            <ins key={key} className="dm-diff-add">
-              {seg.text}
-            </ins>
-          );
-        }
-        if (seg.kind === "del") {
-          return (
-            <del key={key} className="dm-diff-del">
-              {seg.text}
-            </del>
-          );
-        }
-        return <span key={key}>{seg.text}</span>;
-      })}
-    </div>
-  );
-}
 
 const PROPOSAL_OBJECT_TEXT_FIELDS = ["text", "content", "markdown", "body", "summary"] as const;
 const PROPOSAL_ROOT_TEXT_FIELDS = ["text", "content", "markdown", "body"] as const;
@@ -259,14 +129,13 @@ interface DraftDiffCardProps {
   readonly draftKey: string;
   readonly title: string;
   readonly badge?: string | undefined;
-  readonly beforeText: string;
+  readonly beforeText?: string | undefined;
   readonly initialText: string;
   readonly disabled?: boolean | undefined;
   readonly committedLabel?: string | undefined;
-  readonly defaultEditing?: boolean | undefined;
-  readonly onApply?: ((editedText: string) => Promise<boolean | void>) | undefined;
-  readonly onSaveDraft?: ((editedText: string) => Promise<boolean | void>) | undefined;
-  readonly onDiscard?: (() => Promise<boolean | void>) | undefined;
+  readonly onApply?: ((editedText: string) => Promise<boolean | undefined> | Promise<void>) | undefined;
+  readonly onSaveDraft?: ((editedText: string) => Promise<boolean | undefined> | Promise<void>) | undefined;
+  readonly onDiscard?: (() => Promise<boolean | undefined> | Promise<void>) | undefined;
   readonly t: DemosTranslator;
 }
 
@@ -274,28 +143,22 @@ export function DraftDiffCard({
   draftKey,
   title,
   badge,
-  beforeText,
   initialText,
   disabled = false,
   committedLabel,
-  defaultEditing = false,
   onApply,
   onSaveDraft,
   onDiscard,
   t,
 }: DraftDiffCardProps): ReactNode {
   const session = useActionDraft(draftKey, true, Boolean(committedLabel));
-  const [draftTexts, setDraftTexts] = session.field("draftTexts");
   const [discardedDrafts, setDiscardedDrafts] = session.field("discardedDrafts");
-  const [editing, setEditing] = useState(defaultEditing);
   const [working, setWorking] = useState(false);
   const lockedRef = useRef(false);
 
   const discarded = discardedDrafts.has(draftKey);
   if (discarded) return null;
 
-  const currentText = Object.hasOwn(draftTexts, draftKey) ? (draftTexts[draftKey] ?? "") : initialText;
-  const baseline = beforeText || (currentText !== initialText ? initialText : "");
   const locked = disabled || working || Boolean(committedLabel);
 
   const run = async (kind: "apply" | "save" | "discard") => {
@@ -311,13 +174,11 @@ export function DraftDiffCard({
         return;
       }
       if (kind === "apply" && onApply) {
-        const res = await onApply(currentText);
-        if (res !== false) setEditing(false);
+        await onApply(initialText);
         return;
       }
       if (kind === "save" && onSaveDraft) {
-        const res = await onSaveDraft(currentText);
-        if (res !== false) setEditing(false);
+        await onSaveDraft(initialText);
       }
     } finally {
       setWorking(false);
@@ -325,71 +186,61 @@ export function DraftDiffCard({
     }
   };
 
+  if (committedLabel) {
+    return (
+      <section className="dm-action-box dm-diff-card dm-receipt-compact" data-control="draft-diff" data-committed="true" aria-label={title}>
+        <div className="dm-receipt-row">
+          <span className="dm-receipt-check" aria-hidden="true">
+            <Icon name="i-check" />
+          </span>
+          <span className="dm-receipt-title" dir="auto">
+            {title}
+          </span>
+          <span className="dm-badge" data-tone="ok" role="status">
+            {committedLabel}
+          </span>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section
-      className="dm-action-box dm-diff-card"
-      data-control="draft-diff"
-      data-committed={committedLabel ? "true" : "false"}
-      aria-label={title}
-    >
+    <section className="dm-action-box dm-diff-card" data-control="draft-diff" data-committed="false" aria-label={title}>
       <div className="dm-diff-head">
         <h3 className="dm-action-title" dir="auto">
           {title}
         </h3>
-        <div className="dm-diff-head-actions">
-          {!committedLabel ? (
-            <Button type="button" variant="ghost" disabled={locked} aria-expanded={editing} onClick={() => setEditing((prev) => !prev)}>
-              {editing ? t("Done") : t("Edit")}
-            </Button>
-          ) : null}
-          {committedLabel || badge ? (
-            <span className="dm-badge" data-tone={committedLabel ? "ok" : undefined} role={committedLabel ? "status" : undefined}>
-              {committedLabel ?? badge}
-            </span>
-          ) : null}
-        </div>
+        {badge ? <span className="dm-badge">{badge}</span> : null}
       </div>
 
-      <WordDiffView before={baseline} after={currentText} />
-
-      {editing && !committedLabel ? (
-        <textarea
-          className="dm-diff-editor"
-          aria-label={t("Draft text")}
-          dir="auto"
-          disabled={locked}
-          value={currentText}
-          onChange={(e) => {
-            const nextValue = e.target.value;
-            setDraftTexts((prev) => ({ ...prev, [draftKey]: nextValue }));
-          }}
-        />
-      ) : null}
-
-      {!committedLabel ? (
-        <div className="dm-acts">
-          {onApply ? (
-            <Button type="button" variant="primary" disabled={locked || !currentText.trim()} onClick={() => void run("apply")}>
-              {t("Apply")}
-            </Button>
-          ) : null}
-          {onSaveDraft ? (
-            <Button
-              type="button"
-              variant={onApply ? "secondary" : "primary"}
-              disabled={locked || !currentText.trim()}
-              onClick={() => void run("save")}
-            >
-              {t("Save Draft")}
-            </Button>
-          ) : null}
-          {onDiscard ? (
-            <Button type="button" variant="ghost" disabled={locked} onClick={() => void run("discard")}>
-              {t("Discard")}
-            </Button>
-          ) : null}
+      {initialText.trim() ? (
+        <div className="dm-diff-body" dir="auto">
+          {initialText}
         </div>
       ) : null}
+
+      <div className="dm-acts dm-diff-foot">
+        {onApply ? (
+          <Button type="button" variant="primary" disabled={locked || !initialText.trim()} onClick={() => void run("apply")}>
+            {t("Confirm")}
+          </Button>
+        ) : null}
+        {onSaveDraft ? (
+          <Button
+            type="button"
+            variant={onApply ? "secondary" : "primary"}
+            disabled={locked || !initialText.trim()}
+            onClick={() => void run("save")}
+          >
+            {t("Save Draft")}
+          </Button>
+        ) : null}
+        {onDiscard ? (
+          <Button type="button" variant="ghost" disabled={locked} onClick={() => void run("discard")}>
+            {t("Discard")}
+          </Button>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -401,7 +252,6 @@ interface SkillDiffSide {
 }
 
 export function SkillDiffPreview({
-  before,
   after,
   canRevert,
   busy,
@@ -415,17 +265,14 @@ export function SkillDiffPreview({
   readonly onRevert?: (() => void | Promise<void>) | undefined;
   readonly t: DemosTranslator;
 }): ReactNode {
-  const beforeName = before?.name ?? "";
-  const beforeSummary = before?.summary ?? "";
-  const afterSummary = after.summary ?? "";
-  const beforeSteps = (before?.steps ?? []).join("\n");
-  const afterSteps = (after.steps ?? []).join("\n");
+  const summary = after.summary?.trim() ?? "";
+  const steps = (after.steps ?? []).map((step) => step.trim()).filter(Boolean);
 
   return (
     <div className="dm-skill-diff" data-skill-diff="">
       <div className="dm-diff-head">
         <span className="dm-skill-diff-title" dir="auto">
-          {beforeName && beforeName !== after.name ? <WordDiffView before={beforeName} after={after.name} /> : after.name}
+          {after.name}
         </span>
         {canRevert && onRevert ? (
           <Button type="button" variant="ghost" disabled={busy} onClick={() => void onRevert()}>
@@ -433,16 +280,24 @@ export function SkillDiffPreview({
           </Button>
         ) : null}
       </div>
-      {afterSummary || beforeSummary ? (
-        <div>
+      {summary ? (
+        <div className="dm-skill-preview-block">
           <span className="dm-skill-diff-label">{t("Summary")}</span>
-          <WordDiffView before={beforeSummary} after={afterSummary} />
+          <p className="dm-skill-preview-text" dir="auto">
+            {summary}
+          </p>
         </div>
       ) : null}
-      {afterSteps || beforeSteps ? (
-        <div>
+      {steps.length > 0 ? (
+        <div className="dm-skill-preview-block">
           <span className="dm-skill-diff-label">{t("Steps")}</span>
-          <WordDiffView before={beforeSteps} after={afterSteps} />
+          <ol className="dm-skill-preview-steps">
+            {Object.entries(steps).map(([slot, step]) => (
+              <li key={slot} dir="auto">
+                {step}
+              </li>
+            ))}
+          </ol>
         </div>
       ) : null}
     </div>

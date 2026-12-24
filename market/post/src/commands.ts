@@ -18,6 +18,7 @@ import {
   s,
   shortCodeOfId,
   type TapeQuote,
+  withInteraction,
 } from "@pol/app-kit";
 import {
   type AdoptPostDeliverableInput,
@@ -64,6 +65,16 @@ const relationFields = {
   event: s.optional(s.doc(s.string(600), "Reference to the event linked to this post. On update, pass an empty string to unlink.")),
   from: s.optional(s.doc(s.array(s.string(600), 40), "Up to 40 source material references")),
 };
+
+const hiddenRelationFields = {
+  creator: { control: "hidden" },
+  contributor: { control: "hidden" },
+  agent: { control: "hidden" },
+  creditText: { control: "hidden" },
+  translator: { control: "hidden" },
+  event: { control: "hidden" },
+  from: { control: "hidden" },
+} as const;
 
 interface PostCommandOps {
   saveXDraft?(input: XDraftRequest): Promise<XDraftReceipt>;
@@ -798,17 +809,38 @@ export function postCommands(ops: PostCommandOps) {
     create: cmd({
       doc: "Create a new multi-platform post draft.",
       effect: "write",
-      args: s.object({
-        media: s.optional(s.doc(mediaAttachmentSchema, "A stored attachment for the first segment.")),
-        format: s.optional(s.doc(draftFormatSchema, "Choose a short post or an article")),
-        ...relationFields,
-        text: s.optional(s.doc(s.string(5000), "Initial post text, up to 5,000 characters. Ignored when segments are supplied.")),
-        segments: s.optional(s.doc(s.array(s.string(5000), 25), "Up to 25 thread entries in order, each up to 5,000 characters")),
-        scheduledAt: s.optional(s.doc(s.int(), "Planned publication time as a Unix timestamp in milliseconds")),
-        targets: s.optional(
-          s.doc(s.array(targetSchema, 32), "Up to 32 publishing targets with platform, owner, account ID and optional holder DID"),
-        ),
-      }),
+      args: withInteraction(
+        s.object({
+          media: s.optional(s.doc(mediaAttachmentSchema, "A stored attachment for the first segment.")),
+          format: s.optional(s.doc(draftFormatSchema, "Choose a short post or an article")),
+          ...relationFields,
+          text: s.optional(s.doc(s.string(5000), "Initial post text, up to 5,000 characters. Ignored when segments are supplied.")),
+          segments: s.optional(s.doc(s.array(s.string(5000), 25), "Up to 25 thread entries in order, each up to 5,000 characters")),
+          scheduledAt: s.optional(s.doc(s.int(), "Planned publication time as a Unix timestamp in milliseconds")),
+          targets: s.optional(
+            s.doc(s.array(targetSchema, 32), "Up to 32 publishing targets with platform, owner, account ID and optional holder DID"),
+          ),
+        }),
+        {
+          action: "save",
+          previewKind: "editorial",
+          submitLabel: "Save Draft",
+          receiptRoute: "/post?draft={id}",
+          receiptLinkLabel: "Open in Post",
+          editorial: {
+            bodyField: "text",
+          },
+          fields: {
+            text: { control: "textarea", maxLength: 5000, label: "Text" },
+            format: { control: "slots", choiceLabels: { short: "Short Post", article: "Article" }, label: "Format" },
+            scheduledAt: { control: "datetime", label: "Schedule" },
+            segments: { control: "hidden" },
+            targets: { control: "hidden" },
+            media: { control: "hidden" },
+            ...hiddenRelationFields,
+          },
+        },
+      ),
       ret: s.object({ id: s.string(), code: s.string() }),
       run: (args) =>
         guard("Check local device storage and retry post.create.", async () => {
@@ -828,42 +860,84 @@ export function postCommands(ops: PostCommandOps) {
     update: cmd({
       doc: "Update text segments, targets, or formatting fields on an existing post draft.",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(128), "Draft short code or ID"),
-        format: s.optional(s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post")),
-        editionSource: s.optional(s.doc(s.text(600), "Source work reference of an imported article. Must match from and lang.")),
-        lang: s.optional(s.doc(s.text(35), "Exact language of this source edition, as listed in Archive")),
-        title: s.optional(s.doc(s.string(300), "Article title, up to 300 characters")),
-        subtitle: s.optional(s.doc(s.string(RECAP_SUBTITLE_MAX), "Short article subtitle, separate from the opening paragraph")),
-        lead: s.optional(s.doc(s.string(2000), "Article introduction, up to 2,000 characters")),
-        blocks: s.optional(
-          s.doc(
-            s.array(articleBlockSchema, ARTICLE_BLOCK_LIMIT),
-            `Up to ${ARTICLE_BLOCK_LIMIT} article blocks in order, each with an ID and a content type`,
+      args: withInteraction(
+        s.object({
+          id: s.doc(s.text(128), "Draft short code or ID"),
+          format: s.optional(s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post")),
+          editionSource: s.optional(s.doc(s.text(600), "Source work reference of an imported article. Must match from and lang.")),
+          lang: s.optional(s.doc(s.text(35), "Exact language of this source edition, as listed in Archive")),
+          title: s.optional(s.doc(s.string(300), "Article title, up to 300 characters")),
+          subtitle: s.optional(s.doc(s.string(RECAP_SUBTITLE_MAX), "Short article subtitle, separate from the opening paragraph")),
+          lead: s.optional(s.doc(s.string(2000), "Article introduction, up to 2,000 characters")),
+          blocks: s.optional(
+            s.doc(
+              s.array(articleBlockSchema, ARTICLE_BLOCK_LIMIT),
+              `Up to ${ARTICLE_BLOCK_LIMIT} article blocks in order, each with an ID and a content type`,
+            ),
           ),
-        ),
-        segments: s.optional(s.doc(s.array(segmentSchema, 25), "Up to 25 thread entries, each with an ID, text and a media list")),
-        targets: s.optional(
-          s.doc(s.array(targetSchema, 32), "Up to 32 publishing targets with platform, owner, account ID and optional holder DID"),
-        ),
-        channel: s.optional(s.doc(s.string(80), "Farcaster channel identifier, up to 80 characters")),
-        insDark: s.optional(s.doc(s.boolean(), "Use a dark Instagram slide background")),
-        insTheme: s.optional(s.doc(insThemeSchema, "Color theme for Instagram slides")),
-        insCover: s.optional(s.doc(s.boolean(), "Include a cover slide in the Instagram carousel")),
-        insFrame: s.optional(s.doc(insFrameSchema, "Use matte to fit images inside a frame or crop to fill the slide")),
-        xNumbered: s.optional(s.doc(s.boolean(), "Number the posts in the X thread")),
-        caption: s.optional(s.doc(s.string(5000), "Custom Instagram caption, up to 5,000 characters")),
-        tag: s.optional(s.doc(s.string(80), "Draft label, up to 80 characters")),
-        pinned: s.optional(s.doc(s.boolean(), "Pin the draft in the draft list")),
-        scheduledAt: s.optional(s.doc(s.int(), "Planned publication time as a Unix timestamp in milliseconds")),
-        ...relationFields,
-        clearCredits: s.optional(s.doc(s.boolean(), "Clear all previous credits before applying the supplied credits")),
-        outcomes: s.optional(
-          s.doc(s.array(outcomeSchema, 32), "Up to 32 per-account delivery results with state and optional error or progress"),
-        ),
-        submitted: s.optional(s.doc(s.boolean(), "Mark the scheduled draft as submitted for delivery")),
-        withdrawn: s.optional(s.doc(s.boolean(), "Mark the draft as withdrawn from scheduled delivery")),
-      }),
+          segments: s.optional(s.doc(s.array(segmentSchema, 25), "Up to 25 thread entries, each with an ID, text and a media list")),
+          targets: s.optional(
+            s.doc(s.array(targetSchema, 32), "Up to 32 publishing targets with platform, owner, account ID and optional holder DID"),
+          ),
+          channel: s.optional(s.doc(s.string(80), "Farcaster channel identifier, up to 80 characters")),
+          insDark: s.optional(s.doc(s.boolean(), "Use a dark Instagram slide background")),
+          insTheme: s.optional(s.doc(insThemeSchema, "Color theme for Instagram slides")),
+          insCover: s.optional(s.doc(s.boolean(), "Include a cover slide in the Instagram carousel")),
+          insFrame: s.optional(s.doc(insFrameSchema, "Use matte to fit images inside a frame or crop to fill the slide")),
+          xNumbered: s.optional(s.doc(s.boolean(), "Number the posts in the X thread")),
+          caption: s.optional(s.doc(s.string(5000), "Custom Instagram caption, up to 5,000 characters")),
+          tag: s.optional(s.doc(s.string(80), "Draft label, up to 80 characters")),
+          pinned: s.optional(s.doc(s.boolean(), "Pin the draft in the draft list")),
+          scheduledAt: s.optional(s.doc(s.int(), "Planned publication time as a Unix timestamp in milliseconds")),
+          ...relationFields,
+          clearCredits: s.optional(s.doc(s.boolean(), "Clear all previous credits before applying the supplied credits")),
+          outcomes: s.optional(
+            s.doc(s.array(outcomeSchema, 32), "Up to 32 per-account delivery results with state and optional error or progress"),
+          ),
+          submitted: s.optional(s.doc(s.boolean(), "Mark the scheduled draft as submitted for delivery")),
+          withdrawn: s.optional(s.doc(s.boolean(), "Mark the draft as withdrawn from scheduled delivery")),
+        }),
+        {
+          action: "save",
+          previewKind: "editorial",
+          submitLabel: "Save Draft",
+          receiptRoute: "/post?draft={id}",
+          receiptLinkLabel: "Open in Post",
+          editorial: {
+            titleField: "title",
+            subtitleField: "subtitle",
+            bodyField: "lead",
+            langField: "lang",
+          },
+          fields: {
+            title: { control: "text", maxLength: 300, label: "Title" },
+            subtitle: { control: "text", maxLength: RECAP_SUBTITLE_MAX, label: "Subtitle" },
+            lead: { control: "textarea", maxLength: 2000, label: "Summary" },
+            lang: { control: "text", maxLength: 35, label: "Language" },
+            caption: { control: "textarea", maxLength: 5000, label: "Caption" },
+            id: { control: "hidden" },
+            format: { control: "hidden" },
+            editionSource: { control: "hidden" },
+            blocks: { control: "hidden" },
+            segments: { control: "hidden" },
+            targets: { control: "hidden" },
+            channel: { control: "hidden" },
+            insDark: { control: "hidden" },
+            insTheme: { control: "hidden" },
+            insCover: { control: "hidden" },
+            insFrame: { control: "hidden" },
+            xNumbered: { control: "hidden" },
+            tag: { control: "hidden" },
+            pinned: { control: "hidden" },
+            scheduledAt: { control: "hidden" },
+            clearCredits: { control: "hidden" },
+            outcomes: { control: "hidden" },
+            submitted: { control: "hidden" },
+            withdrawn: { control: "hidden" },
+            ...hiddenRelationFields,
+          },
+        },
+      ),
       ret: s.object({ id: s.string(), code: s.string(), updated: s.boolean() }),
       errs: { not_found: "Couldn’t find this draft." },
       run: (args) =>
@@ -1015,10 +1089,25 @@ export function postCommands(ops: PostCommandOps) {
     publish: cmd({
       doc: "Publish a draft immediately across its selected social targets and sign a local city receipt.",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(128), "Draft short code or ID"),
-        insSlides: s.optional(s.doc(s.array(mediaAttachmentSchema, 20), "Up to 20 rendered Instagram slide attachments in carousel order")),
-      }),
+      args: withInteraction(
+        s.object({
+          id: s.doc(s.text(128), "Draft short code or ID"),
+          insSlides: s.optional(
+            s.doc(s.array(mediaAttachmentSchema, 20), "Up to 20 rendered Instagram slide attachments in carousel order"),
+          ),
+        }),
+        {
+          action: "publish",
+          previewKind: "summary",
+          submitLabel: "Publish Post",
+          receiptRoute: "/post",
+          receiptLinkLabel: "Open in Post",
+          fields: {
+            id: { control: "text", maxLength: 128, label: "Draft" },
+            insSlides: { control: "hidden" },
+          },
+        },
+      ),
       ret: s.object({
         sentCount: s.int(),
         errors: s.array(s.string()),
@@ -1071,11 +1160,27 @@ export function postCommands(ops: PostCommandOps) {
     schedule: cmd({
       doc: "Schedule a draft for future delivery across its selected social targets.",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(128), "Draft short code or ID"),
-        runAt: s.doc(s.int(), "Future publish timestamp in milliseconds"),
-        insSlides: s.optional(s.doc(s.array(mediaAttachmentSchema, 20), "Up to 20 rendered Instagram slide attachments in carousel order")),
-      }),
+      args: withInteraction(
+        s.object({
+          id: s.doc(s.text(128), "Draft short code or ID"),
+          runAt: s.doc(s.int(), "Future publish timestamp in milliseconds"),
+          insSlides: s.optional(
+            s.doc(s.array(mediaAttachmentSchema, 20), "Up to 20 rendered Instagram slide attachments in carousel order"),
+          ),
+        }),
+        {
+          action: "publish",
+          previewKind: "summary",
+          submitLabel: "Schedule Post",
+          receiptRoute: "/post?draft={id}",
+          receiptLinkLabel: "Open in Post",
+          fields: {
+            id: { control: "text", maxLength: 128, label: "Draft" },
+            runAt: { control: "datetime", label: "Schedule" },
+            insSlides: { control: "hidden" },
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -1148,7 +1253,14 @@ export function postCommands(ops: PostCommandOps) {
       doc: "Withdraw a published post receipt from the local city log.",
       effect: "write",
       confirm: true,
-      args: s.object({ id: s.doc(s.text(256), "Published post key or short code") }),
+      args: withInteraction(s.object({ id: s.doc(s.text(256), "Published post key or short code") }), {
+        action: "cancel",
+        previewKind: "summary",
+        submitLabel: "Withdraw Post",
+        fields: {
+          id: { control: "text", maxLength: 256, label: "Post" },
+        },
+      }),
       ret: s.object({ key: s.string(), code: s.string(), removed: s.boolean() }),
       errs: {
         not_found: "Published note not found.",

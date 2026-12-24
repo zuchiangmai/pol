@@ -2239,6 +2239,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         ctx.allowedPlugins !== undefined
           ? new Set(ctx.allowedPlugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))
           : undefined;
+      let parsedSchemas: Record<string, unknown> | undefined;
+      if (ctx.pluginSchemas) {
+        try {
+          parsedSchemas = asObject(JSON.parse(ctx.pluginSchemas));
+        } catch {
+          parsedSchemas = undefined;
+        }
+      }
+      const strippedReads: string[] = [];
       const actionIds = new Set<string>();
       const normalizedActions: Array<{
         readonly id: string;
@@ -2285,6 +2294,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (Object.keys(argsObj).some((key) => !isActionField(key))) throw new Error("Unsupported internal proposal field");
         const fields = proposalFields(item.fields);
         const choices = proposalChoices(item.choices);
+        const appSchema = parsedSchemas ? asObject(parsedSchemas[app]) : undefined;
+        const cmdSchema = appSchema ? asObject(appSchema[command]) : undefined;
+        if (cmdSchema?.effect === "read" && cmdSchema.confirm !== true) {
+          strippedReads.push(`${app}.${command}`);
+          continue;
+        }
         normalizedActions.push({
           ...(choices.length ? { choices } : {}),
           ...(fields.length ? { fields } : {}),
@@ -2294,6 +2309,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(label ? { label } : {}),
           args: argsObj,
         });
+      }
+
+      if (normalizedActions.length === 0) {
+        return {
+          ok: false,
+          error: `propose_actions is only for write or confirmed commands; run read-only commands (${strippedReads.join(", ")}) directly with read tools instead.`,
+        };
       }
 
       const deliverable: DeliverableItem = {

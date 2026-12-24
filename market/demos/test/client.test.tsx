@@ -1326,26 +1326,28 @@ test("publication review shows the destination and complete content and a partia
   const room = (id: string) => box.querySelector<HTMLInputElement>(`[data-action-id="${id}"] input[type="checkbox"]`);
   expect(room("North room")?.checked).toBe(true);
   expect(room("constructor")?.checked).toBe(true);
-  const sign = () => [...box.querySelectorAll("button")].find((el) => el.textContent === "Sign & Run");
+  const sign = () => [...box.querySelectorAll("button")].find((el) => el.textContent === "Confirm");
   expect(sign()?.disabled).toBe(false);
   room("constructor")?.click();
   await vi.waitFor(() => expect(room("constructor")?.checked).toBe(false));
   expect(box.textContent).toContain("1 selected");
-  click("Sign & Run");
+  click("Confirm");
   await vi.waitFor(() => expect(bookings).toEqual(["North room"]));
   expect(committed()).toBe("false");
   expect(room("North room")?.disabled).toBe(true);
   expect(room("constructor")?.disabled).toBe(false);
   room("constructor")?.click();
   await vi.waitFor(() => expect(room("constructor")?.checked).toBe(true));
-  click("Sign & Run");
+  click("Confirm");
   await vi.waitFor(() => expect(committed()).toBe("true"));
+  expect(box.querySelector('[data-deliverable-id="rooms"]')?.classList.contains("dm-receipt-compact")).toBe(true);
+  expect(box.querySelectorAll('[data-deliverable-id="rooms"] input[type="checkbox"]')).toHaveLength(0);
   expect(bookings).toEqual(["North room", "East room"]);
   expect(model.sources.state.getSnapshot().receipts.filter((item) => item.target === "plugin_command")).toHaveLength(2);
   device.dispose();
 });
 
-test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio inline, and skips redundant publish", async () => {
+test("cohesive Garden card renders read-only result summary with Preview, skips redundant publish, and collapses to compact receipt", async () => {
   await applyLanguages(["en"]);
   const invoked: Array<{ readonly app: string; readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
   const job = "garden-deploy";
@@ -1558,9 +1560,10 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
   for (const card of [pairCard(), tripleCard()]) {
     expect(card?.textContent).toContain("@logan Personal Page");
     expect(card?.textContent).toContain("Static page");
-    expect(card?.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
-    expect(card?.textContent).not.toMatch(/Format|Bytes|Filename|File Name/);
-    expect([...(card?.querySelectorAll("button") ?? [])].some((b) => b.textContent?.includes("Add Link"))).toBe(true);
+    expect(card?.textContent).toContain("L");
+    expect(card?.textContent).toContain("爱好去中心化");
+    expect(card?.querySelectorAll("input, textarea, select")).toHaveLength(0);
+    expect(card?.textContent).not.toMatch(/Format|Bytes|Filename|File Name|Add Link/);
     expect([...(card?.querySelectorAll("button") ?? [])].some((b) => b.textContent === "Deploy")).toBe(true);
   }
   const previewBtn = [...(pairCard()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Preview");
@@ -1570,28 +1573,15 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
   expect(box.querySelector(".dm-canvas-pane .dm-canvas-foot")).toBeNull();
   expect(box.querySelector<HTMLIFrameElement>(".dm-canvas-pane iframe.dm-garden-frame")?.srcdoc).toContain("Logan Garden");
 
-  const setInputValue = (el: HTMLInputElement | HTMLTextAreaElement, next: string) => {
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, next);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  const findFieldInput = (root: HTMLElement | null, currentVal: string) =>
-    [...(root?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])].find((el) => el.value === currentVal);
-  expect(findFieldInput(tripleCard(), "L")).toBeDefined();
-  const bioInput = findFieldInput(tripleCard(), "爱好去中心化");
-  expect(bioInput).toBeDefined();
-  if (!bioInput) throw new Error("Missing Bio input");
-  setInputValue(bioInput, "Decentralized web builder");
-  await vi.waitFor(() => expect(bioInput.value).toBe("Decentralized web builder"));
   const deployBtn = [...(tripleCard()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Deploy");
   deployBtn?.click();
   await vi.waitFor(() => expect(tripleCard()?.getAttribute("data-committed")).toBe("true"));
+  expect(tripleCard()?.classList.contains("dm-receipt-compact")).toBe(true);
   expect(invoked.map((entry) => `${entry.app}.${entry.name}`)).toEqual(["garden.import", "garden.setCard"]);
   expect(invoked.find((entry) => entry.name === "setCard")?.args).toMatchObject({
     handle: "logan",
     name: "L",
-    bio: "Decentralized web builder",
+    bio: "爱好去中心化",
   });
   device.dispose();
 });

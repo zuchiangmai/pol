@@ -88,9 +88,25 @@ test("archive.saveRecap exposes withInteraction metadata, validates command sche
   expect(model.commands.saveRecap.confirm).toBe(true);
   expect(readInteraction(model.commands.saveRecap.args)).toEqual({
     action: "publish",
+    previewKind: "editorial",
+    submitLabel: "Save to Archive",
+    receiptRoute: "{href}",
+    receiptLinkLabel: "Open Article",
+    editorial: {
+      titleField: "title",
+      subtitleField: "lead",
+      langField: "lang",
+    },
     fields: {
-      lang: { control: "text", maxLength: 35 },
-      editedWithAgent: { control: "boolean" },
+      lang: { control: "text", maxLength: 35, label: "Language" },
+      title: { control: "text", maxLength: 300, label: "Title" },
+      lead: { control: "textarea", maxLength: 4000, label: "Summary" },
+      editedWithAgent: { control: "boolean", label: "Credit as Editor" },
+      source: { control: "hidden" },
+      deliverableId: { control: "hidden" },
+      deliverables: { control: "hidden" },
+      speakers: { control: "hidden" },
+      agent: { control: "hidden" },
     },
   });
 

@@ -36,6 +36,7 @@ import {
   type TranscriptFile,
   translationLang,
   utf8,
+  withInteraction,
 } from "@pol/app-kit";
 import { readingTape, restoreFigureMetadata } from "./article.ts";
 import { legacyCityPair, manuscriptKeys, manuscriptLang, manuscriptStatus } from "./article-languages.ts";
@@ -270,29 +271,60 @@ const ARC_BLOCK_KINDS = [
   "post",
 ] as const;
 
-const replayArgs = s.object({
-  channel: s.doc(s.text(600), "Public event ID, reference, short code or slug"),
-  slides: s.doc(s.text(600), "Existing presentation file or Replay in that event, by ID, code or reference"),
-  recording: s.doc(s.text(600), "Existing recording in that event, by ID, code or take reference"),
-  title: s.optional(s.doc(s.text(120), "Title for a new Replay. Defaults to the presentation title.")),
-  cover: s.optional(s.doc(s.text(600), "Existing photo in that event, by ID, code or reference")),
-  flips: s.optional(s.doc(s.array(flipSchema, 2000), "Optional slide turn timestamps in milliseconds")),
-  end: s.optional(s.doc(s.int(), "Optional end of the slide timeline in milliseconds")),
-  expect: s.optional(
-    s.doc(
-      s.object({
-        slides: s.optional(s.text(200)),
-        pages: s.optional(s.int()),
-        audio: s.optional(s.array(s.text(200), 2000)),
-        parts: s.optional(s.array(s.object({ cid: s.text(200), offset: s.int() }), 2000)),
-        durationMs: s.optional(s.int()),
-        transcript: s.optional(s.text(200)),
-        photos: s.optional(s.array(s.object({ id: s.text(64), cid: s.text(200) }), 40)),
-      }),
-      "Pin the source files and recording parts the assistant reviewed. Changes stop the write.",
+const hiddenCollectionCredits = {
+  creator: { control: "hidden" },
+  contributor: { control: "hidden" },
+  agent: { control: "hidden" },
+  creditText: { control: "hidden" },
+} as const;
+
+const hiddenCreatorFields = {
+  ...hiddenCollectionCredits,
+  translator: { control: "hidden" },
+} as const;
+
+const replayArgs = withInteraction(
+  s.object({
+    channel: s.doc(s.text(600), "Public event ID, reference, short code or slug"),
+    slides: s.doc(s.text(600), "Existing presentation file or Replay in that event, by ID, code or reference"),
+    recording: s.doc(s.text(600), "Existing recording in that event, by ID, code or take reference"),
+    title: s.optional(s.doc(s.text(120), "Title for a new Replay. Defaults to the presentation title.")),
+    cover: s.optional(s.doc(s.text(600), "Existing photo in that event, by ID, code or reference")),
+    flips: s.optional(s.doc(s.array(flipSchema, 2000), "Optional slide turn timestamps in milliseconds")),
+    end: s.optional(s.doc(s.int(), "Optional end of the slide timeline in milliseconds")),
+    expect: s.optional(
+      s.doc(
+        s.object({
+          slides: s.optional(s.text(200)),
+          pages: s.optional(s.int()),
+          audio: s.optional(s.array(s.text(200), 2000)),
+          parts: s.optional(s.array(s.object({ cid: s.text(200), offset: s.int() }), 2000)),
+          durationMs: s.optional(s.int()),
+          transcript: s.optional(s.text(200)),
+          photos: s.optional(s.array(s.object({ id: s.text(64), cid: s.text(200) }), 40)),
+        }),
+        "Pin the source files and recording parts the assistant reviewed. Changes stop the write.",
+      ),
     ),
-  ),
-});
+  }),
+  {
+    action: "publish",
+    previewKind: "summary",
+    submitLabel: "Create Replay",
+    receiptRoute: "{href}",
+    receiptLinkLabel: "Open Replay",
+    fields: {
+      title: { control: "text", maxLength: 120, label: "Title" },
+      channel: { control: "hidden" },
+      slides: { control: "hidden" },
+      recording: { control: "hidden" },
+      cover: { control: "hidden" },
+      flips: { control: "hidden" },
+      end: { control: "hidden" },
+      expect: { control: "hidden" },
+    },
+  },
+);
 
 const blockSummarySchema = s.object({
   ...creatorFields,
@@ -1454,12 +1486,27 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     newChannel: cmd({
       doc: "Create a personal collection or, as a coordinator, a city collection.",
       effect: "write",
-      args: s.object({
-        ...collectionCreditFields,
-        title: s.doc(s.text(80), "Channel title"),
-        owner: s.optional(s.doc(s.text(128), "Your DID (default) or the current city DID for a city collection")),
-        set: s.optional(s.doc(s.boolean(), "Create a collection set to which only coordinators can add items")),
-      }),
+      args: withInteraction(
+        s.object({
+          ...collectionCreditFields,
+          title: s.doc(s.text(80), "Channel title"),
+          owner: s.optional(s.doc(s.text(128), "Your DID (default) or the current city DID for a city collection")),
+          set: s.optional(s.doc(s.boolean(), "Create a collection set to which only coordinators can add items")),
+        }),
+        {
+          action: "save",
+          previewKind: "summary",
+          submitLabel: "Create Collection",
+          receiptRoute: "/archive/c/{code}",
+          receiptLinkLabel: "Open Collection",
+          fields: {
+            title: { control: "text", maxLength: 80, label: "Title" },
+            set: { control: "boolean", label: "Collection Set" },
+            owner: { control: "hidden" },
+            ...hiddenCollectionCredits,
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -1491,37 +1538,70 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     addItem: cmd({
       doc: "Add text, a transcript, sign-up questions, a link, an image, a video, an audio recording, or a presentation (PDF, PPTX, PPT, or Keynote) to an archive channel. Use a link for Google Slides, Gamma, or iCloud Keynote.",
       effect: "write",
-      args: s.object({
-        channel: s.doc(s.text(256), "Destination channel ID, short code, slug, or title"),
-        kind: s.doc(s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio"), "Material kind"),
-        title: s.optional(s.doc(s.string(120), "Optional title")),
-        body: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "Text, transcript, or sign-up questions")),
-        url: s.optional(s.doc(s.string(2000), "HTTP(S) URL for link items")),
-        desc: s.optional(s.doc(s.string(400), "Optional link description")),
-        site: s.optional(s.doc(s.string(80), "Optional link site name")),
-        tr: s.optional(s.doc(s.string(1000), "Optional translated summary")),
-        tidy: s.optional(s.doc(TidyInput, "Catalog a public document, note, link or image, preserving manual titles and credits")),
-        bytes: s.optional(
-          s.doc(
-            s.bytes(MAX_FILE_BYTES),
-            "Raw bytes for image (including Canon CR3/CR2/CRW/HIF, HEIC, DNG/NEF/ARW, JPEG, PNG, WebP), video, or presentation file (PDF, PPTX, PPT, or Keynote)",
+      args: withInteraction(
+        s.object({
+          channel: s.doc(s.text(256), "Destination channel ID, short code, slug, or title"),
+          kind: s.doc(s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio"), "Material kind"),
+          title: s.optional(s.doc(s.string(120), "Optional title")),
+          body: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "Text, transcript, or sign-up questions")),
+          url: s.optional(s.doc(s.string(2000), "HTTP(S) URL for link items")),
+          desc: s.optional(s.doc(s.string(400), "Optional link description")),
+          site: s.optional(s.doc(s.string(80), "Optional link site name")),
+          tr: s.optional(s.doc(s.string(1000), "Optional translated summary")),
+          tidy: s.optional(s.doc(TidyInput, "Catalog a public document, note, link or image, preserving manual titles and credits")),
+          bytes: s.optional(
+            s.doc(
+              s.bytes(MAX_FILE_BYTES),
+              "Raw bytes for image (including Canon CR3/CR2/CRW/HIF, HEIC, DNG/NEF/ARW, JPEG, PNG, WebP), video, or presentation file (PDF, PPTX, PPT, or Keynote)",
+            ),
           ),
-        ),
-        type: s.optional(s.doc(s.string(120), "MIME type for bytes payload")),
-        name: s.optional(s.doc(s.string(120), "Original filename")),
-        w: s.optional(s.doc(s.int(), "Width in pixels")),
-        h: s.optional(s.doc(s.int(), "Height in pixels")),
-        dur: s.optional(s.doc(s.int(), "Duration in milliseconds")),
-        pages: s.optional(s.doc(s.int(), "Presentation page count")),
-        picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
-        previewPages: s.optional(
-          s.doc(s.array(pictureSchema, PREVIEW_PAGES), "Leading slide images for a public PPTX, starting at page one"),
-        ),
-        from: s.optional(s.doc(s.array(s.string(600), 60), "Source block IDs, short codes or manuscript references (by~key)")),
-        private: s.optional(s.doc(s.boolean(), "Mark item private to its author")),
-        sharer: s.optional(s.doc(sharerSchema, "Legacy sharing attribution, independent of creator credits")),
-        ...creatorFields,
-      }),
+          type: s.optional(s.doc(s.string(120), "MIME type for bytes payload")),
+          name: s.optional(s.doc(s.string(120), "Original filename")),
+          w: s.optional(s.doc(s.int(), "Width in pixels")),
+          h: s.optional(s.doc(s.int(), "Height in pixels")),
+          dur: s.optional(s.doc(s.int(), "Duration in milliseconds")),
+          pages: s.optional(s.doc(s.int(), "Presentation page count")),
+          picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
+          previewPages: s.optional(
+            s.doc(s.array(pictureSchema, PREVIEW_PAGES), "Leading slide images for a public PPTX, starting at page one"),
+          ),
+          from: s.optional(s.doc(s.array(s.string(600), 60), "Source block IDs, short codes or manuscript references (by~key)")),
+          private: s.optional(s.doc(s.boolean(), "Mark item private to its author")),
+          sharer: s.optional(s.doc(sharerSchema, "Legacy sharing attribution, independent of creator credits")),
+          ...creatorFields,
+        }),
+        {
+          action: "save",
+          previewKind: "summary",
+          submitLabel: "Save to Archive",
+          receiptRoute: "/archive/b/{code}",
+          receiptLinkLabel: "Open Item",
+          fields: {
+            title: { control: "text", maxLength: 120, label: "Title" },
+            kind: { control: "text", label: "Type" },
+            body: { control: "textarea", label: "Content" },
+            url: { control: "text", maxLength: 2000, label: "Link" },
+            desc: { control: "textarea", maxLength: 400, label: "Description" },
+            private: { control: "boolean", label: "Private" },
+            channel: { control: "hidden" },
+            site: { control: "hidden" },
+            tr: { control: "hidden" },
+            tidy: { control: "hidden" },
+            bytes: { control: "hidden" },
+            type: { control: "hidden" },
+            name: { control: "hidden" },
+            w: { control: "hidden" },
+            h: { control: "hidden" },
+            dur: { control: "hidden" },
+            pages: { control: "hidden" },
+            picture: { control: "hidden" },
+            previewPages: { control: "hidden" },
+            from: { control: "hidden" },
+            sharer: { control: "hidden" },
+            ...hiddenCreatorFields,
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -1636,7 +1716,31 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       doc: "Create or reuse a public slide transcript from an event’s existing recording and presentation. Optionally add one edited article. A conflicting edition needs review. If pending, the device is still syncing.",
       effect: "write",
       confirm: true,
-      args: compositionArgs,
+      args: withInteraction(compositionArgs, {
+        action: "publish",
+        previewKind: "editorial",
+        submitLabel: "Save to Archive",
+        receiptRoute: "{href}",
+        receiptLinkLabel: "Open Article",
+        editorial: {
+          titleField: "title",
+          bodyField: "markdown",
+          langField: "lang",
+          coverField: "cover",
+        },
+        fields: {
+          title: { control: "text", maxLength: 120, label: "Title" },
+          lang: { control: "text", maxLength: 35, label: "Language" },
+          markdown: { control: "textarea", label: "Content" },
+          channel: { control: "hidden" },
+          slides: { control: "hidden" },
+          recording: { control: "hidden" },
+          cover: { control: "hidden" },
+          captions: { control: "hidden" },
+          expect: { control: "hidden" },
+          ...hiddenCreatorFields,
+        },
+      }),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -1890,10 +1994,25 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     remove: cmd({
       doc: "Remove, hide, restore, or privatize a block, or drop a topic channel.",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(256), "Block or channel ID, ref, short code, or slug"),
-        mode: s.optional(s.doc(s.oneOf("drop", "hide", "open", "mine"), "Block visibility state (default drop)")),
-      }),
+      args: withInteraction(
+        s.object({
+          id: s.doc(s.text(256), "Block or channel ID, ref, short code, or slug"),
+          mode: s.optional(s.doc(s.oneOf("drop", "hide", "open", "mine"), "Block visibility state (default drop)")),
+        }),
+        {
+          action: "cancel",
+          previewKind: "summary",
+          submitLabel: "Remove",
+          fields: {
+            id: { control: "text", maxLength: 256, label: "Record" },
+            mode: {
+              control: "slots",
+              choiceLabels: { drop: "Remove", hide: "Hide", open: "Restore", mine: "Private" },
+              label: "Visibility",
+            },
+          },
+        },
+      ),
       ret: s.object({
         entity: s.oneOf("block", "channel"),
         id: s.string(),
@@ -1933,23 +2052,49 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     edit: cmd({
       doc: "Edit a block's title, body, cover, keywords, or sharer, or a channel's title, about text, or status.",
       effect: "write",
-      args: s.object({
-        kind: s.doc(s.oneOf("b", "c"), "Target kind: 'b' for block, 'c' for channel"),
-        id: s.doc(s.text(256), "Target ID, ref, short code, or slug"),
-        key: s.doc(s.oneOf("title", "body", "about", "status", "sharer", "keywords", "cover", "docRole"), "Field to update"),
-        value: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "New string value for title, body, about, or status")),
-        bytes: s.optional(s.doc(s.bytes(2 * 1024 * 1024), "Cover image bytes (JPEG, PNG, or WebP) when key='cover'")),
-        type: s.optional(s.doc(s.string(120), "Optional cover image MIME type when key='cover'")),
-        w: s.optional(s.doc(s.int(), "Optional cover width in pixels when key='cover'")),
-        h: s.optional(s.doc(s.int(), "Optional cover height in pixels when key='cover'")),
-        picture: s.optional(s.doc(pictureSchema, "Cover image payload when key='cover'")),
-        clearCover: s.optional(s.doc(s.boolean(), "Clear custom cover when key='cover'")),
-        keywords: s.optional(s.doc(s.array(s.text(60), 8), "Replace search keywords in all languages. An empty list clears them.")),
-        sharerBy: s.optional(s.doc(s.string(128), "Resident sharer DID when key='sharer'")),
-        sharerWho: s.optional(s.doc(s.string(80), "External sharer name when key='sharer'")),
-        sharerUrl: s.optional(s.doc(s.string(2000), "External sharer URL when key='sharer'")),
-        clearSharer: s.optional(s.doc(s.boolean(), "Clear sharer attribution when key='sharer'")),
-      }),
+      args: withInteraction(
+        s.object({
+          kind: s.doc(s.oneOf("b", "c"), "Target kind: 'b' for block, 'c' for channel"),
+          id: s.doc(s.text(256), "Target ID, ref, short code, or slug"),
+          key: s.doc(s.oneOf("title", "body", "about", "status", "sharer", "keywords", "cover", "docRole"), "Field to update"),
+          value: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "New string value for title, body, about, or status")),
+          bytes: s.optional(s.doc(s.bytes(2 * 1024 * 1024), "Cover image bytes (JPEG, PNG, or WebP) when key='cover'")),
+          type: s.optional(s.doc(s.string(120), "Optional cover image MIME type when key='cover'")),
+          w: s.optional(s.doc(s.int(), "Optional cover width in pixels when key='cover'")),
+          h: s.optional(s.doc(s.int(), "Optional cover height in pixels when key='cover'")),
+          picture: s.optional(s.doc(pictureSchema, "Cover image payload when key='cover'")),
+          clearCover: s.optional(s.doc(s.boolean(), "Clear custom cover when key='cover'")),
+          keywords: s.optional(s.doc(s.array(s.text(60), 8), "Replace search keywords in all languages. An empty list clears them.")),
+          sharerBy: s.optional(s.doc(s.string(128), "Resident sharer DID when key='sharer'")),
+          sharerWho: s.optional(s.doc(s.string(80), "External sharer name when key='sharer'")),
+          sharerUrl: s.optional(s.doc(s.string(2000), "External sharer URL when key='sharer'")),
+          clearSharer: s.optional(s.doc(s.boolean(), "Clear sharer attribution when key='sharer'")),
+        }),
+        {
+          action: "save",
+          previewKind: "summary",
+          submitLabel: "Save Changes",
+          receiptRoute: "/archive",
+          receiptLinkLabel: "Open Archive",
+          fields: {
+            key: { control: "text", label: "Field" },
+            value: { control: "textarea", label: "Content" },
+            keywords: { control: "tags", maxItems: 8, maxLength: 60, label: "Tags" },
+            kind: { control: "hidden" },
+            id: { control: "hidden" },
+            bytes: { control: "hidden" },
+            type: { control: "hidden" },
+            w: { control: "hidden" },
+            h: { control: "hidden" },
+            picture: { control: "hidden" },
+            clearCover: { control: "hidden" },
+            sharerBy: { control: "hidden" },
+            sharerWho: { control: "hidden" },
+            sharerUrl: { control: "hidden" },
+            clearSharer: { control: "hidden" },
+          },
+        },
+      ),
       ret: s.object({
         kind: s.oneOf("b", "c"),
         id: s.string(),
@@ -2224,15 +2369,34 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     saveArticle: cmd({
       doc: "Save a complete language edition of a Recap, Article or deck manuscript in Markdown.",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(256), "Recap, article or deck block ID or short code"),
-        lang: s.doc(s.string(35), "Language code (empty string for original language)"),
-        ...creatorFields,
-        markdown: s.doc(
-          s.text(400_000),
-          "`# Title`, an optional `### Subtitle` of up to 160 characters, the full introduction, then chapters such as `## Chapter title @12:30 #4` (time and slide). Inside a chapter, `### ` starts a subheading. Use `[12:40]` for times, `- ` for points, `1. ` for steps, `> ` for quotes and `![caption](slide:4)` for slides.",
-        ),
-      }),
+      args: withInteraction(
+        s.object({
+          id: s.doc(s.text(256), "Recap, article or deck block ID or short code"),
+          lang: s.doc(s.string(35), "Language code (empty string for original language)"),
+          ...creatorFields,
+          markdown: s.doc(
+            s.text(400_000),
+            "`# Title`, an optional `### Subtitle` of up to 160 characters, the full introduction, then chapters such as `## Chapter title @12:30 #4` (time and slide). Inside a chapter, `### ` starts a subheading. Use `[12:40]` for times, `- ` for points, `1. ` for steps, `> ` for quotes and `![caption](slide:4)` for slides.",
+          ),
+        }),
+        {
+          action: "save",
+          previewKind: "editorial",
+          submitLabel: "Save Article",
+          receiptRoute: "/archive",
+          receiptLinkLabel: "Open Archive",
+          editorial: {
+            bodyField: "markdown",
+            langField: "lang",
+          },
+          fields: {
+            id: { control: "hidden" },
+            lang: { control: "text", maxLength: 35, label: "Language" },
+            markdown: { control: "textarea", label: "Content" },
+            ...hiddenCreatorFields,
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         lang: s.string(),
@@ -2284,46 +2448,76 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     publishArticle: cmd({
       doc: "Publish or update a standalone original Article language edition in place with deduplicated figure and cover attachments.",
       effect: "write",
-      args: s.object({
-        work: s.doc(s.text(120), "Stable work identifier (for example article-civic-notes)"),
-        lang: s.optional(s.doc(s.string(35), "BCP 47 language tag (defaults to en)")),
-        title: s.optional(s.doc(s.string(200), "Optional explicit edition title")),
-        subtitle: s.optional(s.doc(s.string(160), "Optional edition subtitle")),
-        about: s.optional(s.doc(s.string(1000), "Optional edition summary override")),
-        manuscript: s.optional(s.doc(s.string(400_000), "Lossless Manuscript JSON string")),
-        markdown: s.optional(s.doc(s.string(400_000), "Alternative Markdown manuscript body")),
-        figures: s.optional(
-          s.doc(
-            s.array(
+      args: withInteraction(
+        s.object({
+          work: s.doc(s.text(120), "Stable work identifier (for example article-civic-notes)"),
+          lang: s.optional(s.doc(s.string(35), "BCP 47 language tag (defaults to en)")),
+          title: s.optional(s.doc(s.string(200), "Optional explicit edition title")),
+          subtitle: s.optional(s.doc(s.string(160), "Optional edition subtitle")),
+          about: s.optional(s.doc(s.string(1000), "Optional edition summary override")),
+          manuscript: s.optional(s.doc(s.string(400_000), "Lossless Manuscript JSON string")),
+          markdown: s.optional(s.doc(s.string(400_000), "Alternative Markdown manuscript body")),
+          figures: s.optional(
+            s.doc(
+              s.array(
+                s.object({
+                  photo: s.optional(s.string(200)),
+                  cid: s.optional(s.string(200)),
+                  bytes: s.optional(s.bytes(MAX_FILE_BYTES)),
+                  type: s.optional(s.string(120)),
+                  title: s.optional(s.string(200)),
+                  w: s.optional(s.int()),
+                  h: s.optional(s.int()),
+                }),
+                60,
+              ),
+              "Inline figure attachments deduplicated by content CID",
+            ),
+          ),
+          cover: s.optional(
+            s.doc(
               s.object({
-                photo: s.optional(s.string(200)),
                 cid: s.optional(s.string(200)),
                 bytes: s.optional(s.bytes(MAX_FILE_BYTES)),
                 type: s.optional(s.string(120)),
-                title: s.optional(s.string(200)),
                 w: s.optional(s.int()),
                 h: s.optional(s.int()),
               }),
-              60,
+              "Optional cover image attachment",
             ),
-            "Inline figure attachments deduplicated by content CID",
           ),
-        ),
-        cover: s.optional(
-          s.doc(
-            s.object({
-              cid: s.optional(s.string(200)),
-              bytes: s.optional(s.bytes(MAX_FILE_BYTES)),
-              type: s.optional(s.string(120)),
-              w: s.optional(s.int()),
-              h: s.optional(s.int()),
-            }),
-            "Optional cover image attachment",
-          ),
-        ),
-        channel: s.optional(s.doc(s.string(512), "Optional personal or city collection ID or code")),
-        ...creatorFields,
-      }),
+          channel: s.optional(s.doc(s.string(512), "Optional personal or city collection ID or code")),
+          ...creatorFields,
+        }),
+        {
+          action: "publish",
+          previewKind: "editorial",
+          submitLabel: "Save to Archive",
+          receiptRoute: "{href}",
+          receiptLinkLabel: "Open Article",
+          editorial: {
+            titleField: "title",
+            subtitleField: "subtitle",
+            bodyField: "markdown",
+            langField: "lang",
+            figuresField: "figures",
+            coverField: "cover",
+          },
+          fields: {
+            work: { control: "hidden" },
+            lang: { control: "text", maxLength: 35, label: "Language" },
+            title: { control: "text", maxLength: 200, label: "Title" },
+            subtitle: { control: "text", maxLength: 160, label: "Subtitle" },
+            about: { control: "textarea", maxLength: 1000, label: "Summary" },
+            manuscript: { control: "hidden" },
+            markdown: { control: "textarea", label: "Content" },
+            figures: { control: "hidden" },
+            cover: { control: "hidden" },
+            channel: { control: "hidden" },
+            ...hiddenCreatorFields,
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         code: s.string(),
