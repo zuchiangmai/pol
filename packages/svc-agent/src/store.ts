@@ -6,7 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Storage as PiStorage } from "@earendil-works/pi-durable";
 import { hashCommandInput, RECAP_BOT, recapDelay, recapSource, studyStateSchema } from "@pol/app-kit";
-import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
+import type {
+  AgentDeliverableKind,
+  AgentEventKind,
+  AgentJobState,
+  AgentRoleId,
+  AgentRoutineTriggerKind,
+  RecapProvenance,
+} from "@pol/contract/svc/agent";
 import { type AiCapabilityProfileId, type AiSubCapability, asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { EXECUTION_LEASE_MS } from "rakazo-computer";
 import { READ_TOOL_RESULT } from "rakazo-context";
@@ -39,6 +46,7 @@ import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
 import { isRetiredGroupRoundClientId, taskProject } from "./turn-context.ts";
+import { buildRecapProvenance } from "./view-projection.ts";
 
 export interface PendingApproval {
   readonly callId: string;
@@ -191,6 +199,7 @@ export interface AgentReceiptRow {
   readonly payloadHash: string;
   readonly jobId?: string;
   readonly eventSeq?: number;
+  readonly entryId?: number;
   readonly restoredSeq?: number;
   readonly responseJson: string;
   readonly createdAt: number;
@@ -206,6 +215,7 @@ export interface SaveReceiptInput {
   readonly payloadHash: string;
   readonly jobId?: string;
   readonly eventSeq?: number;
+  readonly entryId?: number;
   readonly restoredSeq?: number;
   readonly response: unknown;
   readonly createdAt: number;
@@ -768,6 +778,7 @@ const SCHEMA = `
     payload_hash  text not null,
     job_id        text,
     event_seq     integer,
+    entry_id      integer,
     restored_seq  integer,
     response_json text not null,
     created_at    integer not null,
@@ -793,6 +804,7 @@ function rowToReceipt(row: Record<string, unknown>): AgentReceiptRow {
     payloadHash: String(row.payload_hash),
     ...(typeof row.job_id === "string" && row.job_id !== "" ? { jobId: row.job_id } : {}),
     ...(typeof row.event_seq === "number" ? { eventSeq: row.event_seq } : {}),
+    ...(typeof row.entry_id === "number" ? { entryId: row.entry_id } : {}),
     ...(typeof row.restored_seq === "number" ? { restoredSeq: row.restored_seq } : {}),
     responseJson: String(row.response_json),
     createdAt: Number(row.created_at),
@@ -819,7 +831,7 @@ export function parsePending(raw: string | null): PendingApproval | undefined {
   }
 }
 
-function approvalDetails(pending: PendingApproval | undefined, legacy?: unknown): { question?: OwnerQuestion; draft?: unknown } {
+export function approvalDetails(pending: PendingApproval | undefined, legacy?: unknown): { question?: OwnerQuestion; draft?: unknown } {
   const raw = typeof legacy === "string" ? legacy : pending?.input;
   if (!raw || (!legacy && pending?.tool !== "ask_owner" && pending?.tool !== "propose_draft")) return {};
   try {
@@ -1371,6 +1383,26 @@ export class AgentStore {
     this.changes.emit(jobId);
   }
 
+  onJobMetaChange(jobId: string, fn: () => void): () => void {
+    const watch = this.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (
+          changes.some(
+            (change) =>
+              change.type === "document" &&
+              change.kind === "change" &&
+              ((change.record.kind === ThreadDoc.definition.kind && change.value.key === jobId) ||
+                (change.record.kind === PolSessionMetaDoc.definition.kind && change.value.jobId === jobId)),
+          )
+        ) {
+          fn();
+        }
+      },
+      end: () => {},
+    });
+    return () => watch.detach();
+  }
+
   static async open(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
     const root = dbPath === ":memory:" ? undefined : dirname(dbPath);
     if (root) mkdirSync(root, { recursive: true });
@@ -1467,6 +1499,10 @@ export class AgentStore {
         if (this.db.isTransaction) this.db.exec("rollback");
         throw err;
       }
+    }
+    const postReceiptColumns = this.db.prepare("pragma table_info(agent_receipts)").all();
+    if (!postReceiptColumns.some((column) => column.name === "entry_id")) {
+      this.db.exec("alter table agent_receipts add column entry_id integer");
     }
     this.db.exec("update agent_city_passes set secret_hex = '' where secret_hex != ''");
     if (mode !== "preserve") {
@@ -1720,8 +1756,8 @@ export class AgentStore {
       this.db
         .prepare(
           `insert into agent_receipts (
-            city, asker, holder, cap, request_id, operation, payload_hash, job_id, event_seq, restored_seq, response_json, created_at
-          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            city, asker, holder, cap, request_id, operation, payload_hash, job_id, event_seq, entry_id, restored_seq, response_json, created_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.city,
@@ -1733,6 +1769,7 @@ export class AgentStore {
           input.payloadHash,
           input.jobId ?? null,
           input.eventSeq !== undefined ? Math.trunc(input.eventSeq) : null,
+          input.entryId !== undefined ? Math.trunc(input.entryId) : null,
           input.restoredSeq !== undefined ? Math.trunc(input.restoredSeq) : null,
           responseJson,
           createdAt,
@@ -1743,8 +1780,29 @@ export class AgentStore {
     });
   }
 
+  updateReceiptEntryId(city: string, asker: string, requestId: string, entryId: number, pass?: ReceiptPassScope): void {
+    if (!this.db.isOpen) return;
+    const clean = cleanRequestId(requestId);
+    if (!clean || !Number.isSafeInteger(entryId) || entryId < 1) return;
+    const { holder, cap } = normalizePassScope(pass);
+    this.db
+      .prepare(
+        "update agent_receipts set entry_id = ? where city = ? and asker = ? and holder = ? and cap = ? and request_id = ? and entry_id is null",
+      )
+      .run(Math.trunc(entryId), city, asker, holder, cap, clean);
+  }
+
   maxEventSeq(jobId: string): number {
     return this.db.isOpen ? (this.controls.get(jobId)?.seq ?? 0) : 0;
+  }
+
+  peekJob(id: string): Readonly<AgentJobRow> | undefined {
+    return this.db.isOpen ? this.controls.get(id)?.job : undefined;
+  }
+
+  peekJobInCity(city: string, id: string): Readonly<AgentJobRow> | undefined {
+    const job = this.peekJob(id);
+    return job?.city === city ? job : undefined;
   }
 
   getOwnedJob(city: string, ownerDid: string, id: string) {
@@ -2119,6 +2177,45 @@ export class AgentStore {
   recap(jobId: string, through?: number) {
     const trigger = this.recapTrigger(jobId, through);
     return trigger ? recapSource(trigger) : undefined;
+  }
+
+  recapProvenanceForJob(jobId: string, through = Infinity): RecapProvenance | undefined {
+    if (!this.db.isOpen) return undefined;
+    const triggerEv = this.controls.lastEvent(jobId, (event) => {
+      if (event.kind !== "routine" || event.seq > through) return false;
+      const trigger = asObject(JSON.parse(event.data));
+      return trigger?.recap !== undefined || !!asObject(trigger?.waitingFor);
+    });
+    if (!triggerEv) return undefined;
+    const doneEv = this.controls.lastEvent(jobId, (event) => event.kind === "done" && event.seq <= through);
+    let verified = false;
+    if (doneEv && doneEv.seq > triggerEv.seq) {
+      try {
+        verified = asObject(JSON.parse(doneEv.data))?.verified === true;
+      } catch {
+        verified = false;
+      }
+    }
+    return buildRecapProvenance(triggerEv.data, verified);
+  }
+
+  delegatedChildrenForJob(jobId: string): string[] {
+    if (!this.db.isOpen) return [];
+    const seen = new Set<string>();
+    for (const event of this.controls.events(jobId, 0)) {
+      if (event.kind !== "delegation") continue;
+      const child = asObject(JSON.parse(event.data))?.child;
+      if (typeof child === "string" && child.trim()) seen.add(child.trim());
+    }
+    return [...seen];
+  }
+
+  latestErrorKind(jobId: string): string | undefined {
+    if (!this.db.isOpen) return undefined;
+    const errEv = this.controls.lastEvent(jobId, (event) => event.kind === "error");
+    if (!errEv) return undefined;
+    const kind = asObject(JSON.parse(errEv.data))?.kind;
+    return typeof kind === "string" && kind.trim() ? kind.trim() : undefined;
   }
 
   supersededRecapCheckpoint(jobId: string, seq: number) {

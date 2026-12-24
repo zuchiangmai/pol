@@ -45,8 +45,10 @@ async function setup() {
         },
         "svc.agent": {
           ...agent,
-          watch(method, input, next, end) {
-            expect(method).toBe("get");
+          watch(...args) {
+            expect(args[0]).toBe("get");
+            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            const [, input, next, end] = args;
             const channel = { after: Number(input.after), job: input.job, next, end, closed: false };
             streams.push(channel);
             return () => {

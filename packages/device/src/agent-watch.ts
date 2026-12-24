@@ -21,7 +21,13 @@ import {
 import { ServiceError, wordOfStatus } from "./link-error.ts";
 
 type Snapshot = Ret<typeof agentDescription, "get">;
+type ViewSnapshot = Ret<typeof agentDescription, "view">;
 const FRAME_LIMIT = 48 * 1024 * 1024;
+
+function snapshotState(snapshot: ValueMap): unknown {
+  if (typeof snapshot.state === "string") return snapshot.state;
+  return isValueMap(snapshot.meta) ? snapshot.meta.state : undefined;
+}
 
 export type ServiceWatch = <T extends ValueMap = ValueMap>(
   call: string,
@@ -96,7 +102,7 @@ async function consume<T extends ValueMap>(
         pending = 0;
         if (event.event === "end") {
           if (!last) throw failure(service, call, "offline");
-          const state = last.state;
+          const state = snapshotState(last);
           const open = state === "queued" || state === "running" || (!stopAtApproval && state === "waiting_approval");
           if (open) throw failure(service, call, "offline");
           return last;
@@ -111,7 +117,7 @@ async function consume<T extends ValueMap>(
         const current = fromJson(revision);
         if (!validFrame<T>(current, output, job)) throw failure(service, call, "bad");
         await next(current);
-        if (stopAtApproval && current.state === "waiting_approval") return current;
+        if (stopAtApproval && snapshotState(current) === "waiting_approval") return current;
         last = current;
       }
     }
@@ -168,6 +174,14 @@ export async function streamAgentGet(
   next: (snapshot: Snapshot) => void | Promise<void>,
 ): Promise<Snapshot> {
   return streamServiceWatch<Snapshot>({ ...opts, service: "agent", description: agentDescription }, "get", args, next);
+}
+
+export async function streamAgentView(
+  opts: WatchOptions,
+  args: Args<typeof agentDescription, "view">,
+  next: (snapshot: ViewSnapshot) => void | Promise<void>,
+): Promise<ViewSnapshot> {
+  return streamServiceWatch<ViewSnapshot>({ ...opts, service: "agent", description: agentDescription }, "view", args, next);
 }
 
 export function serviceWatchClient(service: string, description: Description, options: () => WatchOptions): ServiceWatch {

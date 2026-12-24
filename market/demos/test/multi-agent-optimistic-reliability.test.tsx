@@ -53,7 +53,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
   const job = "dm_opt_mail_cache_1";
   const promptText = "Check voltage & draft handoff";
   const watches: WatchChannel[] = [];
-  let sayGate = deferred<ValueMap>();
+  const sayGate = deferred<ValueMap>();
   let mailListGate: { promise: Promise<void>; resolve: () => void } | undefined;
   let failMailListOnce = false;
   let mailListCalls = 0;
@@ -86,7 +86,9 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
         ...ctx,
         "svc.agent": {
           ...baseAgent,
-          watch(_call, input, next, end) {
+          watch(...args) {
+            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            const [, input, next, end] = args;
             const after = Number(input.after ?? 0);
             const ch: WatchChannel = {
               job: String(input.job),

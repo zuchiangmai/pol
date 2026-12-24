@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asArray, asObject } from "@pol/svc-kit";
+import { redactSecrets, sanitizeSensitiveText } from "rakazo-context/errors";
 
 const TOOL_PREVIEW_BYTES = 16 * 1024;
 const MIN_TOOL_PREVIEW_BYTES = 128;
@@ -11,6 +12,22 @@ const SHORT_LEAF_CHARS = 128;
 const KEPT_LEAF_BYTES = 64;
 const ENCODED_OMITTED_MARKER = "[encoded data omitted]";
 const TEXT_OMITTED_MARKER = "[omitted]";
+const CREDENTIAL_STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
+const CREDENTIAL_FIELD_NAME = /api[._-]?key|token|password|passwd|secret|authorization|credential/i;
+const PAGINATION_TOKEN_NAME = /^(?:next[._-]?)?page[._-]?token$/i;
+
+export function redactRuntimeSecrets(text: string, secrets: readonly string[]): string {
+  const expanded = secrets.flatMap((secret) => (secret ? [secret, JSON.stringify(secret).slice(1, -1)] : []));
+  return redactSecrets(text, expanded);
+}
+
+export function redactKeptToolText(text: string, secrets: readonly string[]): string {
+  return sanitizeSensitiveText(redactRuntimeSecrets(text, secrets)).replace(
+    CREDENTIAL_STRING_FIELD,
+    (field, prefix: string, name: string) =>
+      CREDENTIAL_FIELD_NAME.test(name) && !PAGINATION_TOKEN_NAME.test(name) ? `${prefix}"[redacted]"` : field,
+  );
+}
 
 export interface ToolOutputShortenInfo {
   readonly toolName: string;

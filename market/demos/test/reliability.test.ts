@@ -345,7 +345,9 @@ describe("demos communication reliability and stream recovery", () => {
             ? {
                 "svc.agent": {
                   ...baseAgent,
-                  watch(_call, input, onUpdate, onEnd) {
+                  watch(...args) {
+                    if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+                    const [, input, onUpdate, onEnd] = args;
                     watchConnections += 1;
                     const connIndex = watchConnections;
                     let cancelled = false;
@@ -1371,7 +1373,9 @@ describe("demos communication reliability and stream recovery", () => {
             ? {
                 "svc.agent": {
                   ...baseAgent,
-                  watch(_call, input, onUpdate) {
+                  watch(...args) {
+                    if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+                    const [, input, onUpdate] = args;
                     watchConnections += 1;
                     const after = Number(input.after ?? 0);
                     queueMicrotask(async () => {
