@@ -18,6 +18,6 @@ export function deviceTitle(kind: keyof typeof DEVICE_MODEL): string {
     case "bike":
       return t("VO2 Max");
     case "dynamo":
-      return t("Strength & Flexibility");
+      return t("Grip Strength");
   }
 }

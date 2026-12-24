@@ -334,7 +334,7 @@ export function Home(p: HomeProps) {
           latest
             ? t("Last updated {date}", { date: day(latest) })
             : empty
-              ? t("Your data is encrypted and stored on this device.")
+              ? t("Your data is encrypted and stored in this browser.")
               : undefined
         }
         back="desk"

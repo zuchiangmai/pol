@@ -203,7 +203,7 @@ test("AI and 更多 are tab pages and 记录 is not, and there is no 记录 page
   }
   const add = mount(<App deps={deps} sub="add" />);
   await settle(5);
-  expect(add.querySelector(".h-start")).not.toBeNull();
+  expect(add.querySelector('[aria-labelledby="h-start-t"]')).not.toBeNull();
   expect(add.textContent).not.toContain("搜索指标名称或编号");
   const more = mount(<App deps={deps} sub="more" />);
   await settle(5);
@@ -284,9 +284,9 @@ test("with nothing recorded, the 看板 says where to start, and each way in goe
   const { deps, went } = await openDeps();
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
-  const start = home.querySelector(".h-start") as HTMLElement;
+  const start = home.querySelector('[aria-labelledby="h-start-t"]') as HTMLElement;
   expect(start.textContent).toContain("开始记录你的健康");
-  expect(home.textContent).toContain("数据加密保存在这台设备上");
+  expect(home.textContent).toContain("数据加密保存在当前浏览器中");
   const press = (root: Element, text: string) =>
     act(() => ([...root.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement).click());
   press(start, "记一项数据");
@@ -309,8 +309,8 @@ test("with nothing recorded, the 看板 says where to start, and each way in goe
   });
   const later = mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(later.querySelector(".h-start")).toBeNull();
-  expect(later.textContent).not.toContain("数据加密保存在这台设备上");
+  expect(later.querySelector('[aria-labelledby="h-start-t"]')).toBeNull();
+  expect(later.textContent).not.toContain("数据加密保存在当前浏览器中");
 });
 
 test("an Apple import finished from the getting-started card shows its result: the card stays until the sheet is closed", async () => {
@@ -335,7 +335,11 @@ test("an Apple import finished from the getting-started card shows its result: t
   );
   await settle(5);
   act(() =>
-    ([...home.querySelectorAll(".h-start button")].find((b) => b.textContent?.includes("Apple 健康")) as HTMLButtonElement).click(),
+    (
+      [...home.querySelectorAll('[aria-labelledby="h-start-t"] button')].find((b) =>
+        b.textContent?.includes("Apple 健康"),
+      ) as HTMLButtonElement
+    ).click(),
   );
   await settle(2);
   const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement | null;
@@ -350,7 +354,7 @@ test("an Apple import finished from the getting-started card shows its result: t
     },
     { timeout: 10_000 },
   );
-  expect(home.querySelector(".h-start")).not.toBeNull();
+  expect(home.querySelector('[aria-labelledby="h-start-t"]')).not.toBeNull();
   act(() =>
     (
       [...(sheet()?.querySelectorAll("button") ?? [])].find(
@@ -359,7 +363,7 @@ test("an Apple import finished from the getting-started card shows its result: t
     ).click(),
   );
   await settle(5);
-  expect(home.querySelector(".h-start")).toBeNull();
+  expect(home.querySelector('[aria-labelledby="h-start-t"]')).toBeNull();
 });
 
 test("the getting-started card is there with the network down: every way in is on this device", async () => {
@@ -372,9 +376,13 @@ test("the getting-started card is there with the network down: every way in is o
   await deps.db.open();
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(home.querySelector(".h-start")?.textContent).toContain("开始记录你的健康");
+  expect(home.querySelector('[aria-labelledby="h-start-t"]')?.textContent).toContain("开始记录你的健康");
   act(() =>
-    ([...home.querySelectorAll(".h-start button")].find((b) => b.textContent?.includes("记一项数据")) as HTMLButtonElement).click(),
+    (
+      [...home.querySelectorAll('[aria-labelledby="h-start-t"] button')].find((b) =>
+        b.textContent?.includes("记一项数据"),
+      ) as HTMLButtonElement
+    ).click(),
   );
   expect(went).toEqual(["health/chat/new"]);
 });
@@ -428,7 +436,7 @@ test("a DynaMo test reaches the dashboard as a report card that opens its report
   const home = mount(<App deps={deps} sub="" />);
   await settle(8);
   const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
-    (b) => b.querySelector("b")?.textContent === domain("health")("Strength & Flexibility"),
+    (b) => b.querySelector("b")?.textContent === domain("health")("Grip Strength"),
   );
   expect(card).toBeDefined();
   expect(home.textContent).not.toContain(domain("health")("Tested movement"));
