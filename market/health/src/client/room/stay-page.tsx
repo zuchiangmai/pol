@@ -357,7 +357,7 @@ export function StayBody({
       <div role="status" className="h-stay-msg">
         {msg && (msg.bad || !stale) ? <p className={msg.bad ? "h-warn" : "h-ok"}>{msg.text}</p> : null}
       </div>
-      <Arrive stay={stay} now={now} minute={minute} />
+      <Arrive stay={stay} />
       {attention ? null : greeting}
       {breathing ? <SlowBreath close={() => setBreathing(false)} /> : null}
       <div className="h-stay-cols">

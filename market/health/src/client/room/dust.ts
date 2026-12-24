@@ -1,4 +1,5 @@
 const CELL = 2;
+const PACE = 0.5;
 const SWEEP = 0.9;
 const STRAY = 0.3;
 const LIFE: readonly [number, number] = [1, 1.4];
@@ -105,7 +106,7 @@ export function dissolve(canvas: HTMLCanvasElement, picture: HTMLImageElement, s
   let frame = 0;
   const step = (ms: number) => {
     began ??= ms;
-    const s = (ms - began) / 1000;
+    const s = ((ms - began) / 1000) * PACE;
     if (s >= LAST) return done();
     draw(s);
     frame = requestAnimationFrame(step);

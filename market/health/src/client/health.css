@@ -1348,9 +1348,13 @@
   .h-bloom img { display: block; inline-size: 184px; block-size: 184px; }
   .h-bloom canvas { position: absolute; inset-block-start: -56px; inset-inline-start: 50%; inline-size: 288px; block-size: 240px; margin-inline-start: -144px; pointer-events: none; }
   .h-bloom[data-out="dust"] img { visibility: hidden; }
-  .h-bloom[data-out="fade"] img { opacity: 0; transition: opacity 2s ease-in-out; }
+  .h-bloom[data-out="fade"] img { opacity: 0; transition: opacity 3.6s ease-in-out; }
+  .h-arrive { display: flex; flex-direction: column; }
+  .h-arrive > .h-sec { flex: 1 1 auto; min-block-size: 0; box-sizing: border-box; }
+  .h-arrive[data-out] { opacity: 0; transition: opacity 1.6s ease-in; }
   @media (prefers-reduced-motion: no-preference) {
-    .h-bloom[data-out] { block-size: 0; margin-block-end: -8px; transition: block-size .5s cubic-bezier(.2, 0, 0, 1) 2s, margin-block-end .5s cubic-bezier(.2, 0, 0, 1) 2s; }
+    .h-arrive[data-out] > .h-sec { overflow: hidden; justify-content: flex-end; padding-block: 0; transition: padding-block 1.6s cubic-bezier(.4, 0, .2, 1); }
+    .h-arrive[data-out] > .h-sec > * { flex: none; }
   }
   .h-bye-l { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 12px; }
   .h-bye-l li { inline-size: 72px; }

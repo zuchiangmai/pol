@@ -1,6 +1,6 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { InkCircle } from "../ink/ink-circle.tsx";
 import { nightMark } from "../ink/night.ts";
 import { useCalm } from "../ink/still.ts";
@@ -13,7 +13,7 @@ import type { RoomStay } from "./room-flow.ts";
 
 const t = domain("health");
 
-function Card({ title, top, children }: { title: string; top?: ReactNode; children: ReactNode }) {
+function Card({ title, top, children }: { title: string; top?: ReactNode; children?: ReactNode }) {
   const id = useId();
   return (
     <section className="h-sec h-greet" aria-labelledby={id}>
@@ -24,13 +24,29 @@ function Card({ title, top, children }: { title: string; top?: ReactNode; childr
   );
 }
 
-export function Arrive({ stay, now, minute }: { stay: RoomStay; now: number; minute: number }) {
-  const [bloom, setBloom] = useState(() => justArrived(stay.stay, Date.now()));
-  if (greetingOf({ from: stay.from, now, minute }) !== "arrive") return null;
+const LEAVE_MS = 1600;
+
+export function Arrive({ stay }: { stay: RoomStay }) {
+  const [phase, setPhase] = useState<"here" | "leaving" | "gone">(() => (justArrived(stay.stay, Date.now()) ? "here" : "gone"));
+  const calm = useCalm();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (phase !== "leaving") return;
+    const card = box.current;
+    if (card && !calm)
+      card.animate?.([{ height: `${card.offsetHeight}px` }, { height: "0px", marginBottom: "-16px" }], {
+        duration: LEAVE_MS,
+        easing: "cubic-bezier(.4, 0, .2, 1)",
+        fill: "forwards",
+      });
+    const timer = setTimeout(() => setPhase("gone"), LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [phase, calm]);
+  if (phase === "gone") return null;
   return (
-    <Card title={t("You’re here. Sit for a while. There’s no rush.")} top={bloom ? <Bloom done={() => setBloom(false)} /> : null}>
-      {stay.sides.length ? <p className="h-greet-m">{t("To see your sleep, turn on the Eight Sleep before bed.")}</p> : null}
-    </Card>
+    <div ref={box} className="h-arrive" data-out={phase === "leaving" ? "" : undefined}>
+      <Card title={t("You’re here. Sit for a while. There’s no rush.")} top={<Bloom done={() => setPhase("leaving")} />}></Card>
+    </div>
   );
 }
 

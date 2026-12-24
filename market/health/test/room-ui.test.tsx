@@ -209,7 +209,7 @@ test("scanning a room's code shows what the room records and checks in, then sho
   expect(box.querySelector(".h-air")).toBeNull();
 });
 
-test("flowers open once on the arrival card right after check-in, then go for good", async () => {
+test("right after check-in the arrival card shows its flowers once, then both go for good", async () => {
   vi.setSystemTime(NOW);
   const stays: RoomStay[] = [];
   const setup = (d: Deps) => {
@@ -218,21 +218,24 @@ test("flowers open once on the arrival card right after check-in, then go for go
   };
   const { box } = await open("s/e1-east", setup);
   await click(button(box, "Check In"));
-  const flower = box.querySelector(".h-greet img");
+  const card = box.querySelector(".h-arrive");
+  expect(card?.previousElementSibling?.className).toBe("h-stay-msg");
+  expect(card?.nextElementSibling?.className).toBe("h-stay-cols");
+  expect(card?.textContent).toBe("You’re here. Sit for a while. There’s no rush.");
+  const flower = card?.querySelector("img");
   expect(flower?.getAttribute("src")).toContain("flowers.svg");
-  vi.useFakeTimers({ now: NOW });
   await act(async () => void flower?.dispatchEvent(new Event("load")));
-  await act(async () => vi.advanceTimersByTime(2300));
-  expect(box.querySelector(".h-greet img")).toBe(flower);
-  await act(async () => vi.advanceTimersByTime(100));
+  await flush(2300);
+  expect(box.querySelector(".h-bloom")?.hasAttribute("data-out")).toBe(false);
+  await flush(100);
   expect(box.querySelector(".h-bloom")?.getAttribute("data-out")).toBe("fade");
-  await act(async () => vi.advanceTimersByTime(2400));
-  expect(box.querySelector(".h-greet img")).toBeNull();
-  expect(box.querySelector(".h-greet")?.textContent).toContain("There’s no rush.");
-  vi.setSystemTime(NOW + 10_000);
+  await flush(4000);
+  expect(box.querySelector(".h-arrive")?.hasAttribute("data-out")).toBe(true);
+  await flush(1600);
+  expect(box.querySelector(".h-arrive")).toBeNull();
   const again = await open("s/e1-east", setup);
-  expect(again.box.querySelector(".h-greet")?.textContent).toContain("There’s no rush.");
-  expect(again.box.querySelector(".h-greet img")).toBeNull();
+  expect(button(again.box, "Leave Room")).toBeTruthy();
+  expect(again.box.querySelector(".h-arrive")).toBeNull();
 });
 
 test("right after check-in the room's current air readings are on the page, with no chart yet", async () => {
@@ -1430,18 +1433,6 @@ test("a room that needs attention now comes before the greeting", async () => {
   expect(live?.nextElementSibling).toBe(greet(stuffy.box));
   const fine = await morningStay({ nights: [clockNight()] });
   expect(greet(fine.box)?.nextElementSibling?.className).toBe("h-stay-cols");
-});
-
-test("someone who just checked in is told there is no rush, and about the bed only where there is one", async () => {
-  vi.setSystemTime(NOW);
-  const bed = await open("sleep-room/stay", withReport({}, { stay: { stay: "BBBBBBBBBBBBBBBBBBBBBQ", from: NOW - 60_000 } }));
-  expect(greet(bed.box)?.textContent).toContain("There’s no rush.");
-  expect(greet(bed.box)?.querySelector("img")).toBeNull();
-  expect(greet(bed.box)?.previousElementSibling?.className).toBe("h-stay-msg");
-  expect(greet(bed.box)?.nextElementSibling?.className).toBe("h-stay-cols");
-  expect(greet(bed.box)?.textContent).toContain("turn on the Eight Sleep before bed");
-  const none = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 60_000, sides: [] } }));
-  expect(greet(none.box)?.textContent).not.toContain("Eight Sleep");
 });
 
 test("slow breathing opens over the page, ends on its own, and stops when the page is hidden", async () => {

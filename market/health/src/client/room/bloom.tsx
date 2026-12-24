@@ -6,7 +6,7 @@ import still from "./flowers-still.svg";
 
 const SIZE = 184;
 const OPEN_MS = 2400;
-const FADE_MS = 2400;
+const FADE_MS = 4000;
 const LATE_MS = 6000;
 const SWAP_MS = 3000;
 
@@ -19,7 +19,7 @@ export function markArrived(stay: string): void {
 export function justArrived(stay: string, now: number): boolean {
   if (arrived?.stay !== stay) return false;
   arrived.shown ??= now;
-  return now - arrived.shown < SWAP_MS;
+  return Math.abs(now - arrived.shown) < SWAP_MS;
 }
 
 export function Bloom({ done }: { done: () => void }) {
@@ -49,14 +49,7 @@ export function Bloom({ done }: { done: () => void }) {
 
   return (
     <div className="h-bloom" data-out={phase === "dust" || phase === "fade" ? phase : undefined}>
-      <img
-        src={calm ? still : flowers}
-        alt=""
-        width={SIZE}
-        height={SIZE}
-        onLoad={() => setPhase((p) => (p === "wait" ? "open" : p))}
-        onError={() => over.current()}
-      />
+      <img src={calm ? still : flowers} alt="" width={SIZE} height={SIZE} onLoad={() => setPhase((p) => (p === "wait" ? "open" : p))} />
       <canvas ref={dust} />
     </div>
   );
