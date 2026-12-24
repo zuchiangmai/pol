@@ -309,7 +309,22 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
             app: "spaces",
             title: "Spaces",
             summary: "Rooms",
-            commands: { book: { doc: "Book room.", effect: "write" as const, confirm: true, args: { type: "map" as const, fields: {} } } },
+            commands: {
+              book: {
+                doc: "Book room.",
+                effect: "write" as const,
+                confirm: true,
+                args: {
+                  type: "map" as const,
+                  fields: { room: { type: "string" as const } },
+                  interaction: {
+                    action: "book" as const,
+                    submitLabel: "Confirm Booking",
+                    fields: { room: { control: "text" as const } },
+                  },
+                },
+              },
+            },
           },
         ];
       },
@@ -512,6 +527,14 @@ test("coordinator opens one illustrated article without a fabricated second edit
                   fields: {
                     room: { type: "string" },
                     hours: { type: "integer" },
+                  },
+                  interaction: {
+                    action: "book",
+                    submitLabel: "Confirm Booking",
+                    fields: {
+                      room: { control: "text" },
+                      hours: { control: "stepper" },
+                    },
                   },
                 },
               },
@@ -1293,6 +1316,22 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
                     bio: { type: "string" },
                     links: { type: "list" },
                   },
+                  interaction: {
+                    action: "save",
+                    submitLabel: "Save",
+                    bundle: {
+                      group: "garden-site",
+                      role: "fields",
+                      singleton: true,
+                      handleFields: ["seat", "handle"],
+                    },
+                    fields: {
+                      handle: { control: "hidden" },
+                      name: { control: "text", maxLength: 40, label: "Name", visibility: "primary" },
+                      bio: { control: "text", maxLength: 400, label: "Bio", visibility: "primary" },
+                      links: { control: "links", maxItems: 8, label: "Link", addLabel: "Add Link", visibility: "addable" },
+                    },
+                  },
                 },
               },
               import: {
@@ -1308,6 +1347,28 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
                     bytes: { type: "string" },
                     filename: { type: "string" },
                   },
+                  interaction: {
+                    action: "publish",
+                    submitLabel: "Deploy",
+                    bundle: {
+                      group: "garden-site",
+                      role: "artifact",
+                      singleton: true,
+                      submitLabel: "Deploy",
+                      previewKind: "garden-site",
+                      handleFields: ["seat", "handle"],
+                      formatField: "format",
+                      formatLabels: { markdown: "Markdown page" },
+                      defaultFormatLabel: "Static page",
+                      supersedes: { command: "publish", unlessFalseArg: "publish" },
+                    },
+                    fields: {
+                      handle: { control: "hidden" },
+                      format: { control: "hidden" },
+                      bytes: { control: "hidden" },
+                      filename: { control: "hidden" },
+                    },
+                  },
                 },
               },
               publish: {
@@ -1318,6 +1379,18 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
                   type: "map",
                   req: [],
                   fields: { handle: { type: "string" } },
+                  interaction: {
+                    action: "publish",
+                    submitLabel: "Deploy",
+                    bundle: {
+                      group: "garden-site",
+                      role: "commit",
+                      submitLabel: "Deploy",
+                      previewKind: "garden-site",
+                      handleFields: ["seat", "handle"],
+                    },
+                    fields: { handle: { control: "hidden" } },
+                  },
                 },
               },
             },

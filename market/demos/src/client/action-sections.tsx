@@ -1,4 +1,4 @@
-import type { InteractionField } from "@pol/app-kit";
+import type { CommandInteraction, InteractionField, InteractionSection } from "@pol/app-kit";
 import { GeneratedField } from "@pol/ui-kit/generative";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useRef } from "react";
@@ -35,17 +35,16 @@ export function signupText(s: SignupPreview, t: DemosTranslator) {
   }
 }
 
-export function checkinLabel(mode: unknown, t: DemosTranslator) {
-  return mode === "host" ? t("Host check-in") : mode === "self" ? t("Self check-in") : t("No check-in");
-}
 export function SignupLimit({
   value,
   max,
+  fieldLabel,
   update,
   t,
 }: {
   value: unknown;
   max: number;
+  fieldLabel?: string | undefined;
   update: (n: number | undefined | "") => void;
   t: DemosTranslator;
 }) {
@@ -68,7 +67,7 @@ export function SignupLimit({
       {enabled && (
         <GeneratedField
           className="dm-schema-field"
-          field={{ type: "stepper", label: t("Signup limit"), required: true, min: 1, max }}
+          field={{ type: "stepper", label: fieldLabel ?? t("Signup limit"), required: true, min: 1, max }}
           value={typeof value === "number" ? value : String(value)}
           invalid={value !== "" && (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > max)}
           onChange={(v) => update(v === "" ? "" : Number(v))}
@@ -77,78 +76,95 @@ export function SignupLimit({
     </div>
   );
 }
-type Field = { key: string; rule: InteractionField | undefined; valid: boolean };
-export function ActionSections<T extends Field>({
+
+type SectionField = { key: string; rule: InteractionField | undefined; valid: boolean; label?: string | undefined };
+
+function summarizeField(field: SectionField, values: Record<string, unknown>, t: DemosTranslator): string {
+  const { key, rule } = field;
+  if (!rule) return "";
+  const val = values[key];
+  if (rule.control === "textarea") return typeof val === "string" ? val.trim() : "";
+  if (rule.control === "text") {
+    if (typeof val !== "string" || !val.trim()) return "";
+    return rule.label ? t(rule.label) : (field.label ?? key);
+  }
+  if (rule.control === "tags" || rule.control === "agenda" || rule.control === "people") {
+    const count = Array.isArray(val) ? val.length : 0;
+    return count > 0 && rule.summaryCount ? t(rule.summaryCount, { n: count }) : "";
+  }
+  if (rule.control === "stepper") {
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+      const tpl = rule.summaryCount ?? (rule.purpose === "limit" ? "Limit {n}" : "{n} planned");
+      return t(tpl, { n: val });
+    }
+    const empty = rule.summaryEmpty ?? (rule.purpose === "limit" ? "No signup limit" : undefined);
+    return empty ? t(empty) : "";
+  }
+  if (rule.control === "boolean") {
+    if (val === true) return t(rule.summaryTrue ?? rule.label ?? field.label ?? key);
+    return rule.summaryFalse ? t(rule.summaryFalse) : "";
+  }
+  if (rule.control === "slots") {
+    if (typeof val !== "string" || !val || val === (rule.summaryOmitChoice ?? "off")) return "";
+    const choiceText = rule.choiceLabels?.[val];
+    return choiceText ? t(choiceText) : audienceLabel(val, t) || val;
+  }
+  return "";
+}
+
+export function ActionSections<T extends SectionField>({
   fields,
+  sections,
   render,
   values,
   t,
   publish,
 }: {
   fields: readonly T[];
+  sections?: CommandInteraction["sections"];
   render: (f: T) => ReactNode;
   values: Record<string, unknown>;
   t: DemosTranslator;
   publish: boolean;
 }) {
   if (!publish) return <>{fields.map(render)}</>;
-  const entries = fields.filter((f) => !f.rule?.section && f.key !== "scope");
-  const host = Array.isArray(values.hosts) ? values.hosts.length : 0;
-  const tags = Array.isArray(values.tags) ? values.tags.length : 0;
-  const agenda = Array.isArray(values.agenda) ? values.agenda.length : 0;
-  const groups = [
-    [
-      "details",
-      t("Event Details"),
-      [
-        typeof values.about === "string" ? values.about.trim() : "",
-        values.link ? t("Meeting link") : "",
-        tags ? t("{n} tags", { n: tags }) : "",
-        agenda ? t("{n} sessions", { n: agenda }) : "",
-        host ? t("{n} hosts", { n: host }) : "",
-      ]
-        .filter(Boolean)
-        .join(" · ") || t("Description, agenda, hosts"),
-    ],
-    [
-      "registration",
-      t("Sign-up rules"),
-      [
-        values.plan ? t("{n} planned", { n: values.plan }) : "",
-        values.cap ? t("Limit {n}", { n: values.cap }) : t("No signup limit"),
-        values.approve ? t("Approval required") : t("Instant signup"),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    ],
-    [
-      "features",
-      t("Check-in and interaction"),
-      [
-        values.checkin === "host" || values.checkin === "self" ? checkinLabel(values.checkin, t) : "",
-        values.live ? t("Live interaction") : "",
-      ]
-        .filter(Boolean)
-        .join(" · ") || t("Off"),
-    ],
-  ] as const;
+  const isFooter = (f: T) => f.rule?.placement === "footer" || (!sections && f.key === "scope" && f.rule?.control === "slots");
+  const topEntries = fields.filter((f) => !f.rule?.section && !isFooter(f));
+  const footerEntries = fields.filter((f) => !f.rule?.section && isFooter(f));
+  const resolvedSections: readonly InteractionSection[] =
+    sections ??
+    [...new Set(fields.map((f) => f.rule?.section).filter((id): id is string => typeof id === "string"))].map((id) => ({
+      id,
+      title: id.charAt(0).toUpperCase() + id.slice(1),
+    }));
   return (
     <>
-      {entries.map(render)}
+      {topEntries.map(render)}
       <div className="dm-form-sections">
-        {groups.map(([group, title, summary]) => {
-          const members = fields.filter((f) => f.rule?.section === group);
+        {resolvedSections.map((sec) => {
+          const members = fields.filter((f) => f.rule?.section === sec.id);
           if (!members.length) return null;
+          const orderedForSummary = sec.summaryFields
+            ? [
+                ...sec.summaryFields.flatMap((key) => members.filter((m) => m.key === key)),
+                ...members.filter((m) => !sec.summaryFields?.includes(m.key)),
+              ]
+            : members;
+          const summary =
+            orderedForSummary
+              .map((m) => summarizeField(m, values, t))
+              .filter(Boolean)
+              .join(" · ") || (sec.emptySummary ? t(sec.emptySummary) : "");
           return (
             <details
-              key={group}
-              data-section={group}
+              key={sec.id}
+              data-section={sec.id}
               ref={(node) => {
                 if (node && members.some((f) => !f.valid)) node.open = true;
               }}
             >
               <summary>
-                <span>{title}</span>
+                <span>{t(sec.title)}</span>
                 <span dir="auto">{summary}</span>
               </summary>
               <div className="dm-section-fields">{members.map(render)}</div>
@@ -156,7 +172,7 @@ export function ActionSections<T extends Field>({
           );
         })}
       </div>
-      {fields.filter((f) => f.key === "scope").map(render)}
+      {footerEntries.map(render)}
     </>
   );
 }

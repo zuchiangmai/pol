@@ -1,6 +1,6 @@
 import { commandDescriptorOf } from "@pol/contract/outcome";
 import { expect, test } from "vitest";
-import { defineCommands, readInteraction, s, withInteraction } from "../src/index.ts";
+import { buildSecretPayload, defineCommands, readInteraction, resolveCommandArgs, s, withInteraction } from "../src/index.ts";
 
 const args = s.object({
   title: s.text(120),
@@ -92,4 +92,113 @@ test("locations can only bind to an existing string, and counts and time paths a
   ]) {
     expect(check(patch)).toBeUndefined();
   }
+});
+
+test("declarative sections, clearFlag, requireWhenSet, choicesStyle, receiptRoute, bundle, and secret specs validate strictly", () => {
+  const richSchema = s.object({
+    event: s.text(64),
+    plan: s.optional(s.int()),
+    clearPlan: s.optional(s.boolean()),
+    cap: s.optional(s.int()),
+    scope: s.optional(s.oneOf("public", "polis")),
+    links: s.optional(s.array(s.object({ label: s.string(40), url: s.text(500) }), 8)),
+    raw: s.optional(s.bytes(1024)),
+  });
+  const declared = withInteraction(richSchema, {
+    action: "save",
+    choicesStyle: "slots",
+    submitLabel: "Submit",
+    declineLabel: "Declined",
+    partialWarning: "Check remaining settings.",
+    receiptRoute: "/events/{slug}",
+    receiptLinkLabel: "View Event",
+    persistDraft: true,
+    waitForLookup: true,
+    editFields: ["plan", "cap", "scope"],
+    lookup: { field: "event", command: "show", argument: "event", name: "view.title" },
+    sections: [{ id: "registration", title: "Sign-up rules", emptySummary: "Default" }],
+    bundle: {
+      group: "garden-site",
+      role: "artifact",
+      singleton: true,
+      supersedes: { command: "publish", unlessFalseArg: "publish" },
+    },
+    fields: {
+      event: { control: "text", maxLength: 64 },
+      plan: { control: "stepper", section: "registration", clearFlag: "clearPlan", label: "Expected Attendance" },
+      cap: { control: "stepper", section: "registration", requireWhenSet: true, label: "Signup limit" },
+      scope: {
+        control: "slots",
+        placement: "footer",
+        choiceLabels: { public: "Public", polis: "Residents only" },
+      },
+      links: { control: "links", maxItems: 8, visibility: "addable", addLabel: "Add Link" },
+      raw: { control: "hidden" },
+    },
+  });
+  expect(readInteraction(declared.field)?.sections).toEqual([{ id: "registration", title: "Sign-up rules", emptySummary: "Default" }]);
+
+  expect(
+    readInteraction({
+      ...richSchema.field,
+      interaction: {
+        action: "save",
+        receiptRoute: "//evil.example/{slug}",
+        fields: { event: { control: "text" } },
+      },
+    }),
+  ).toBeUndefined();
+
+  expect(
+    readInteraction({
+      ...richSchema.field,
+      interaction: {
+        action: "save",
+        sections: [{ id: "registration", title: "Rules" }],
+        fields: { plan: { control: "stepper", section: "undeclared" } },
+      },
+    }),
+  ).toBeUndefined();
+
+  expect(
+    readInteraction({
+      ...richSchema.field,
+      interaction: {
+        action: "save",
+        fields: { plan: { control: "stepper", clearFlag: "cap" } },
+      },
+    }),
+  ).toBeUndefined();
+
+  const boxArgs = resolveCommandArgs(undefined, "box-env");
+  const boxInteraction = readInteraction(boxArgs);
+  expect(boxInteraction?.targetLabel).toBe("Environment Secret");
+  expect(buildSecretPayload(boxInteraction?.secret, { env: "OPENAI_API_KEY" }, "sk-1")).toEqual({
+    env: "OPENAI_API_KEY",
+    name: "OPENAI_API_KEY",
+    value: "sk-1",
+  });
+
+  const recordSecret = withInteraction(s.object({ platform: s.text(32), values: s.record(s.string(512)) }), {
+    action: "save",
+    secret: {
+      targetField: "values",
+      mode: "record",
+      keyArg: "field",
+      keyMapField: "platform",
+      keyMap: { farcaster: "apiKey" },
+      defaultKey: "key",
+      label: "API Key",
+    },
+    fields: { platform: { control: "text", maxLength: 32 } },
+  });
+  const recSpec = readInteraction(recordSecret.field)?.secret;
+  expect(buildSecretPayload(recSpec, { platform: "farcaster" }, "fc-key")).toEqual({
+    platform: "farcaster",
+    values: { apiKey: "fc-key" },
+  });
+  expect(buildSecretPayload(recSpec, { platform: "x", field: "clientSecret" }, "x-sec")).toEqual({
+    platform: "x",
+    values: { clientSecret: "x-sec" },
+  });
 });

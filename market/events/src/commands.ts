@@ -185,23 +185,72 @@ const personalSignup = {
   is: (value: unknown): value is { event: string } => signupTarget.is(value) && Object.keys(value).every((k) => k === "event"),
 };
 
-const liveControl = { control: "boolean", section: "features" } as const;
+const scopeChoices = {
+  public: "Public",
+  polis: "Residents only",
+  link: "Anyone with the link",
+} as const;
+const checkinChoices = {
+  off: "No check-in",
+  self: "Self check-in",
+  host: "Host check-in",
+} as const;
+const eventSections = [
+  { id: "details", title: "Event Details", emptySummary: "Description, agenda, hosts" },
+  { id: "registration", title: "Sign-up rules", summaryFields: ["plan", "cap", "approve"] },
+  { id: "features", title: "Check-in and interaction", emptySummary: "Off" },
+] as const;
+const liveControl = {
+  control: "boolean",
+  section: "features",
+  label: "Live interaction",
+  summaryTrue: "Live interaction",
+} as const;
 const registration = {
-  approve: { control: "boolean", section: "registration" },
-  plan: { control: "stepper", purpose: "estimate", min: 1, max: PLAN_MAX, section: "registration" },
-  checkin: { control: "slots", section: "features" },
+  approve: {
+    control: "boolean",
+    section: "registration",
+    label: "Require approval",
+    summaryTrue: "Approval required",
+    summaryFalse: "Instant signup",
+  },
+  plan: {
+    control: "stepper",
+    purpose: "estimate",
+    min: 1,
+    max: PLAN_MAX,
+    section: "registration",
+    label: "Expected Attendance",
+    summaryCount: "{n} planned",
+  },
+  checkin: {
+    control: "slots",
+    section: "features",
+    label: "Check-in",
+    choiceLabels: checkinChoices,
+    summaryOmitChoice: "off",
+  },
 } as const;
 const eventOptions = {
-  about: { control: "textarea", maxLength: 4000, section: "details" },
-  link: { control: "text", maxLength: 500, section: "details" },
-  tags: { control: "tags", maxItems: 10, maxLength: 40, section: "details" },
-  agenda: { control: "agenda", maxItems: 50, section: "details" },
-  hosts: { control: "people", maxItems: 100, maxLength: 512, section: "details" },
+  about: { control: "textarea", maxLength: 4000, section: "details", label: "Description" },
+  link: { control: "text", maxLength: 500, section: "details", label: "Meeting link" },
+  tags: { control: "tags", maxItems: 10, maxLength: 40, section: "details", label: "Tags", summaryCount: "{n} tags" },
+  agenda: { control: "agenda", maxItems: 50, section: "details", summaryCount: "{n} sessions" },
+  hosts: { control: "people", maxItems: 100, maxLength: 512, section: "details", summaryCount: "{n} hosts" },
   guests: { control: "people", maxItems: 200, maxLength: 256 },
   crew: { control: "people", maxItems: CREW_MAX, maxLength: 256 },
   mods: { control: "people", maxItems: MODS_MAX, maxLength: 256 },
   ...registration,
-  cap: { control: "stepper", purpose: "limit", min: 1, max: PLAN_MAX, section: "registration" },
+  cap: {
+    control: "stepper",
+    purpose: "limit",
+    min: 1,
+    max: PLAN_MAX,
+    section: "registration",
+    label: "Signup limit",
+    summaryCount: "Limit {n}",
+    summaryEmpty: "No signup limit",
+  },
 } as const;
 
 const liveField = s.optional(s.doc(s.boolean(), "Enable audience interaction in the event’s Live room"));
@@ -1115,6 +1164,12 @@ export function eventsCommands(ops: EventsCommandOps) {
         }),
         {
           action: "publish",
+          submitLabel: "Publish Event",
+          partialWarning: "Event created. Some settings still need attention.",
+          receiptRoute: "/events/{slug}",
+          receiptLinkLabel: "View Event",
+          persistDraft: true,
+          sections: eventSections,
           fields: {
             title: { control: "text", maxLength: TITLE_MAX },
             start: { control: "datetime" },
@@ -1132,7 +1187,13 @@ export function eventsCommands(ops: EventsCommandOps) {
             },
             ...eventOptions,
             live: liveControl,
-            scope: { control: "slots", defaultChoice: "public" },
+            scope: {
+              control: "slots",
+              defaultChoice: "public",
+              label: "Visibility",
+              placement: "footer",
+              choiceLabels: scopeChoices,
+            },
           },
         },
       ),
@@ -1207,13 +1268,20 @@ export function eventsCommands(ops: EventsCommandOps) {
         }),
         {
           action: "save",
+          submitLabel: "Submit",
+          persistDraft: true,
+          waitForLookup: true,
+          editFields: ["scope", "approve", "plan", "cap", "checkin"],
           lookup: eventLookup,
+          sections: eventSections,
           fields: {
             ...eventOptions,
+            plan: { ...eventOptions.plan, clearFlag: "clearPlan" },
+            cap: { ...eventOptions.cap, requireWhenSet: true },
             title: { control: "text", maxLength: TITLE_MAX },
             start: { control: "datetime" },
             end: { control: "datetime", after: "start" },
-            scope: { control: "slots" },
+            scope: { control: "slots", label: "Visibility", choiceLabels: scopeChoices },
             tz: { control: "timezone" },
           },
         },
@@ -1282,7 +1350,12 @@ export function eventsCommands(ops: EventsCommandOps) {
           event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
           hosts: s.doc(s.array(s.string(512), 100), "Host @handles, DIDs, or organization display names"),
         }),
-        { action: "save", lookup: eventLookup, fields: { hosts: { control: "people", maxItems: 100, maxLength: 512 } } },
+        {
+          action: "save",
+          submitLabel: "Submit",
+          lookup: eventLookup,
+          fields: { hosts: { control: "people", maxItems: 100, maxLength: 512 } },
+        },
       ),
       ret: s.object({
         id: s.string(),
@@ -1337,6 +1410,10 @@ export function eventsCommands(ops: EventsCommandOps) {
       args: withInteraction(personalSignup, {
         action: "signup",
         selfOnly: true,
+        submitLabel: "Confirm Signup",
+        approvalSubmitLabel: "Request to Join",
+        receiptRoute: "/events/{slug}",
+        receiptLinkLabel: "View Event",
         lookup: eventLookup,
         fields: { event: { control: "text", maxLength: 256 } },
       }),
@@ -1359,6 +1436,7 @@ export function eventsCommands(ops: EventsCommandOps) {
       args: withInteraction(personalSignup, {
         action: "cancel",
         selfOnly: true,
+        submitLabel: "Confirm",
         lookup: eventLookup,
         fields: { event: { control: "text", maxLength: 256 } },
       }),
@@ -1541,6 +1619,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         }),
         {
           action: "upload",
+          submitLabel: "Upload Image",
           lookup: eventLookup,
           fields: { bytes: { control: "file", typeField: "type", nameField: "name", accept: "image/*", maxBytes: 10_000_000 } },
         },
@@ -1676,7 +1755,16 @@ export function eventsCommands(ops: EventsCommandOps) {
           checkin: s.optional(s.doc(checkinModeSchema, "Check-in mode (off, self, host)")),
           live: s.optional(s.doc(s.boolean(), "Toggle live stream capability")),
         }),
-        { action: "save", lookup: eventLookup, fields: { ...registration, live: liveControl } },
+        {
+          action: "save",
+          submitLabel: "Submit",
+          persistDraft: true,
+          waitForLookup: true,
+          editFields: ["approve", "plan", "checkin", "live"],
+          lookup: eventLookup,
+          sections: eventSections,
+          fields: { ...registration, plan: { ...registration.plan, clearFlag: "clearPlan" }, live: liveControl },
+        },
       ),
       ret: s.object({
         id: s.string(),
@@ -1764,6 +1852,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         }),
         {
           action: "save",
+          submitLabel: "Submit",
           lookup: { ...eventLookup, field: "def", form: "feedback" },
           fields: { answers: { control: "form", definitionField: "def" } },
         },

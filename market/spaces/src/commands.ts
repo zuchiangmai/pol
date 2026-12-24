@@ -624,6 +624,9 @@ export function spacesCommands(ops: SpacesCommandOps) {
         }),
         {
           action: "book",
+          choicesStyle: "slots",
+          submitLabel: "Confirm Booking",
+          declineLabel: "Booking Declined",
           lookup: {
             field: "space",
             command: "show",
@@ -639,7 +642,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
             start: { control: "datetime" },
             end: { control: "datetime", after: "start" },
             title: { control: "text", maxLength: HOLD_TITLE_MAX },
-            attendees: { control: "stepper", min: 1 },
+            attendees: { control: "stepper", min: 1, label: "People" },
             note: { control: "textarea", maxLength: HOLD_NOTE_MAX },
             answers: { control: "form" },
           },
@@ -1000,7 +1003,11 @@ export function spacesCommands(ops: SpacesCommandOps) {
           type: s.doc(s.text(120), "Image MIME type"),
           caption: s.optional(s.doc(s.string(120), "Optional photo caption")),
         }),
-        { action: "upload", fields: { bytes: { control: "file", typeField: "type", accept: "image/*", maxBytes: 4_000_000 } } },
+        {
+          action: "upload",
+          submitLabel: "Upload Image",
+          fields: { bytes: { control: "file", typeField: "type", accept: "image/*", maxBytes: 4_000_000 } },
+        },
       ),
       ret: s.object({ cid: s.string(), mime: s.string(), size: s.int(), caption: s.optional(s.string()) }),
       errs: { unavailable: "Photo storage isn’t available on this device." },

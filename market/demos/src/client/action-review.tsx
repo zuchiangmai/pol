@@ -210,6 +210,10 @@ export function fieldNameOf(key: string, t: DemosTranslator): string {
       return t("Event Name");
     case "guests":
       return t("Guests");
+    case "attendees":
+      return t("People");
+    case "cap":
+      return t("Capacity");
     case "hosts":
       return t("Hosts");
     case "title":
