@@ -232,7 +232,7 @@ test("a late background result returns through Pi to the original Demos chat wit
   });
   const snapshot = () => model.sources.state.getSnapshot();
   const startChat = async (ask: string) => {
-    const sent = await model.commands.dispatch.run({ ask, bot: "pol", continueBot: false });
+    const sent = await model.commands.dispatch.run({ ask, bot: "demos", continueBot: false });
     if (!sent.ok) throw Error(JSON.stringify(sent.error));
     await runner.drain();
     model.wake?.();
@@ -247,7 +247,7 @@ test("a late background result returns through Pi to the original Demos chat wit
   expect(current).not.toBe(parent);
   const child = runner.start(
     owner,
-    { bot: "pol", ask: "Price Room 2", continueBot: false },
+    { bot: "demos", ask: "Price Room 2", continueBot: false },
     { kind: "routine", eventPayload: { parentJob: parent, manual: true } },
   );
   await runner.drain();
