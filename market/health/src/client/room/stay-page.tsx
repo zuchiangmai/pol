@@ -306,7 +306,7 @@ export function StayBody({
           <Confirm
             trigger={
               <Button variant="ghost" className="h-stay-out" disabled={busy}>
-                {t("I’ve Left")}
+                {t("Leave Room")}
               </Button>
             }
             title={t("Leave {room}?", { room: stay.name })}
@@ -383,7 +383,7 @@ export function StayBody({
           )}
         </section>
       ) : null}
-      <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p>
+      <p className="h-note">{t("Your stay doesn’t end by itself. Tap “Leave Room” when you leave.")}</p>
     </div>
   );
 }

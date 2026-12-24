@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { Flame, Navigation } from "lucide-react";
+import { Navigation } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { daysBetween } from "../count.ts";
 import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
@@ -14,7 +14,6 @@ export type Kind = keyof typeof DEVICE_MODEL;
 
 const MAP_URL = "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic";
 const SOON = 2;
-const DOTS = [5, 4, 3, 2, 1, 0];
 
 const STATIONS: { kind: Kind; period: number; icon: ReactNode }[] = [
   {
@@ -65,26 +64,18 @@ const STATIONS: { kind: Kind; period: number; icon: ReactNode }[] = [
 ];
 
 export function checkIn(days: readonly string[], period: number, today: string) {
-  const newest = [...days].sort().reverse();
-  const last = newest[0];
-  if (!last) return { state: "none" as const, last: "", left: 0, streak: 0, dots: DOTS.map(() => false) };
-  const ago = daysBetween(last, today);
-  const left = period - ago;
-  const missed = Math.max(0, Math.ceil(ago / period) - 1);
-  const hit = new Set(days.map((d) => Math.floor(daysBetween(d, last) / period)));
-  let first = last;
-  for (const d of newest) if (daysBetween(d, first) <= period) first = d;
-  const streak = left < 0 ? 0 : Math.floor(daysBetween(first, last) / period) + 1;
+  const visits = new Set(days).size;
+  const last = [...days].sort().at(-1);
+  if (!last) return { state: "none" as const, last: "", left: 0, visits };
+  const left = period - daysBetween(last, today);
   const state = left < 0 ? ("late" as const) : left <= SOON ? ("due" as const) : ("done" as const);
-  return { state, last, left, streak, dots: DOTS.map((i) => hit.has(i - missed)) };
+  return { state, last, left, visits };
 }
 
-function statusText({ state, last, left }: ReturnType<typeof checkIn>, date: string): string {
+function statusText({ last, left }: ReturnType<typeof checkIn>, date: string): string {
   if (!last) return t("No check-ins yet");
-  if (state === "late")
-    return t("{n, plural, one {Last visit {date} · # day overdue} other {Last visit {date} · # days overdue}}", { n: -left, date });
-  if (state === "done") return t("{n, plural, one {Next in # day} other {Next in # days}}", { n: left });
-  return left ? t("{n, plural, one {Due in # day} other {Due in # days}}", { n: left }) : t("Due today");
+  if (left < 0) return t("Last visit {date} · Come back whenever suits you", { date });
+  return left ? t("{n, plural, one {Next in # day} other {Next in # days}}", { n: left }) : t("You can test again today");
 }
 
 export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(path: string): void }) {
@@ -165,16 +156,7 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
                 <span className="h-ci-s">{r.state === "done" ? <Stamp day={r.last} /> : null}</span>
                 <span className="h-ci-f">
                   <span className="h-ci-w">{statusText(r, date)}</span>
-                  {r.streak > 1 ? (
-                    <span className="h-ci-r">
-                      <Flame aria-hidden="true" /> {t("{n, number} in a row", { n: r.streak })}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="h-ci-d" aria-hidden="true">
-                  {DOTS.map((d, i) => (
-                    <i key={d} data-on={r.dots[i] ? "" : undefined} />
-                  ))}
+                  {r.visits > 1 ? <span>{t("{n, plural, one {# visit so far} other {# visits so far}}", { n: r.visits })}</span> : null}
                 </span>
               </button>
             </li>

@@ -36,7 +36,7 @@ export const whyText = (why: Vo2Why): string => {
     case "odd":
       return t("This ride’s power and heart rate don’t give a usable result.");
     default:
-      return t("Power or heart rate didn’t stay steady long enough for a result.");
+      return t("This ride needed more steady time for a result. The ride is saved.");
   }
 };
 

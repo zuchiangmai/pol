@@ -35,36 +35,25 @@ const TODAY = "2026-12-24";
 const ago = (n: number) => new Date(Date.UTC(2026, 11, 24 - n)).toISOString().slice(0, 10);
 const run = (period: number, ...days: number[]) => {
   const r = checkIn(days.map(ago), period, TODAY);
-  return [r.state, r.left, r.streak, r.dots.map((d) => (d ? "x" : "-")).join("")];
+  return [r.state, r.left, r.visits];
 };
 
 describe("check-in periods", () => {
-  it("asks for the next visit two days ahead and calls it late the day after it was due", () => {
-    expect(run(7, 4)).toEqual(["done", 3, 1, "-----x"]);
-    expect(run(7, 5)).toEqual(["due", 2, 1, "-----x"]);
-    expect(run(7, 7)).toEqual(["due", 0, 1, "-----x"]);
-    expect(run(7, 8)).toEqual(["late", -1, 0, "----x-"]);
-    expect(run(7, 14)).toEqual(["late", -7, 0, "----x-"]);
-    expect(run(7, 15)).toEqual(["late", -8, 0, "---x--"]);
+  it("asks for the next visit two days ahead and still knows when the day has passed", () => {
+    expect(run(7, 4)).toEqual(["done", 3, 1]);
+    expect(run(7, 5)).toEqual(["due", 2, 1]);
+    expect(run(7, 7)).toEqual(["due", 0, 1]);
+    expect(run(7, 8)).toEqual(["late", -1, 1]);
   });
 
-  it("counts whole periods, not visits", () => {
-    expect(run(28, 0, 0, 1)).toEqual(["done", 28, 1, "-----x"]);
-    expect(run(7, 0, 7, 14)).toEqual(["done", 7, 3, "---xxx"]);
-    expect(run(7, 0, 14)).toEqual(["done", 7, 1, "---x-x"]);
-    expect(run(7, ...Array.from({ length: 70 }, (_, i) => i))).toEqual(["done", 7, 10, "xxxxxx"]);
-  });
-
-  it("breaks the row at a late visit, and an extra visit never shortens it", () => {
-    expect(run(7, 0, 13)[2]).toBe(1);
-    expect(run(7, 0, 8, 15)[2]).toBe(1);
-    expect(run(7, 0, 1, 14)[2]).toBe(1);
-    expect(run(7, 1, 8, 15)[2]).toBe(3);
-    expect(run(7, 0, 1, 8, 15)[2]).toBe(3);
+  it("counts the days someone came, and a long gap takes none of them away", () => {
+    expect(run(28, 0, 0, 1)).toEqual(["done", 28, 2]);
+    expect(run(7, 0, 90, 200)).toEqual(["done", 7, 3]);
+    expect(run(7, 90, 200)).toEqual(["late", -83, 2]);
   });
 
   it("has nothing to show without a visit", () => {
-    expect(run(7)).toEqual(["none", 0, 0, "------"]);
+    expect(run(7)).toEqual(["none", 0, 0]);
   });
 });
 
@@ -85,16 +74,24 @@ it("titles each station by what it tests and opens it", async () => {
   );
   const cards = [...host.querySelectorAll("button")];
   expect(cards.map(spoken)).toEqual([
-    "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
+    "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days2 visits so far",
     "Grip StrengthVALD DynaMo PlusNo check-ins yet",
-    "Jump & PowerVALD ForceDecksDue in 2 days 2 in a row",
-    "VO2 MaxKICKR BIKE SHIFTLast visit Nov 24 · 23 days overdue",
+    "Jump & PowerVALD ForceDecksNext in 2 days2 visits so far",
+    "VO2 MaxKICKR BIKE SHIFTLast visit Nov 24 · Come back whenever suits you",
   ]);
+  expect(cards.map((c) => c.querySelector(".h-ci-f")?.childElementCount)).toEqual([2, 1, 2, 1]);
   expect(host.querySelector("a")).toBeNull();
   const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
   expect(dates).toEqual(["Dec 18", "Dec 18"]);
   for (const c of cards) c.click();
   expect(go.mock.calls.flat()).toEqual(["health/seca", "health/check-in/dynamo", "health/check-in/fd", "health/check-in/bike"]);
+});
+
+it("says a test can be done again on the day it is due", async () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
+  const visits = { seca: [], dynamo: [], fd: [], bike: [new Date(2026, 11, 17, 9).getTime()] };
+  const host = await draw(<CheckIns go={vi.fn()} visits={visits} />);
+  expect(spoken(host.querySelectorAll("button")[3])).toBe("VO2 MaxKICKR BIKE SHIFTYou can test again today");
 });
 
 it("points to the testing place instead of four empty cards", async () => {

@@ -190,7 +190,7 @@ function liveNow(live: LiveVo2, r: Exclude<Vo2Result, { ok: true }>, careful: bo
     <>
       <SteadyBar seconds={steady.seconds} watts={steady.watts} room={steady.room} />
       {zone ? <ZoneLine zone={zone} /> : null}
-      <p className="h-note">{t("Going outside the power range starts the count again.")}</p>
+      <p className="h-note">{t("Outside the power range, the time moves back. Return to it and keep riding.")}</p>
     </>
   );
 }

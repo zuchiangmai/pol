@@ -290,6 +290,7 @@ test("while riding, the page keeps the screen on and shows the VO2 max building 
   await settle(() => !!box.querySelector(".h-bike-steady"));
   expect(box.querySelector(".h-bike-steady .h-bike-goal")?.textContent).toMatch(/^Hold this pace for 01:[23]\d more to get your result\.$/);
   expect(box.querySelector(".h-bike-steady .h-bike-zone")?.textContent).toBe("Keep power at 123–157 W");
+  expect(box.querySelector(".h-vo2")?.textContent).toContain("Outside the power range, the time moves back. Return to it and keep riding.");
   await ride(150, 6 * 60);
   await flush(5000);
   await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max, this ride");

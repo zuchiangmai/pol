@@ -702,7 +702,7 @@ export function RoomSelf({
                 </li>
                 <li>
                   {t(
-                    "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours.",
+                    "Your stay doesn’t end by itself. Tap “Leave Room” when you leave, or data from whoever sleeps here next is recorded as yours.",
                   )}
                 </li>
                 <li>

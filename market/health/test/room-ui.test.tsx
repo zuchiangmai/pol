@@ -181,6 +181,11 @@ const click = async (el: Element | null | undefined) => {
   await act(async () => (el as HTMLElement).click());
   await flush();
 };
+const leaveDialog = () => {
+  const box = document.querySelector("[role=alertdialog]");
+  if (!box) throw new Error("the leave dialog is not open");
+  return box;
+};
 const button = (root: ParentNode, text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 test("scanning a room's code shows what the room records and checks in, then shows the stay", async () => {
@@ -197,7 +202,7 @@ test("scanning a room's code shows what the room records and checks in, then sho
   expect(box.textContent).not.toContain("Sensor data from rooms isn’t encrypted");
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
-  expect(button(box, "I’ve Left")).toBeTruthy();
+  expect(button(box, "Leave Room")).toBeTruthy();
   expect(box.textContent).toContain("This room’s sensors aren’t sending data right now.");
   expect(box.querySelector(".h-air")).toBeNull();
 });
@@ -332,21 +337,21 @@ test("leaving asks first, then checks out and says so", async () => {
     ];
     d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomStays" ? kept : Reflect.get(o, k)) }) };
   });
-  await click(button(document.body, "I’ve Left"));
-  expect(document.body.textContent).toContain("Leave E1 East?");
   await click(button(document.body, "Leave Room"));
+  expect(document.body.textContent).toContain("Leave E1 East?");
+  await click(button(leaveDialog(), "Leave Room"));
   expect(calls.filter((c) => c.startsWith("out"))).toEqual(["out AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(toasts).toContain("Left E1 East");
   expect(went.at(-1)).toBe("health/sleep-room/history/AAAAAAAAAAAAAAAAAAAAAQ");
-  expect(button(box, "I’ve Left")).toBeUndefined();
+  expect(button(box, "Leave Room")).toBeUndefined();
   expect(box.textContent).toContain("Your stay in E1 East has ended");
 });
 
 test("leaving a stay that kept no data goes to the dashboard, not to a page that can't find it", async () => {
   vi.setSystemTime(NOW);
   const { box, went } = await open("sleep-room/stay", (d) => void fakeRoom(d, [stayOf({ from: NOW - 6 * 3_600_000 })]));
-  await click(button(box, "I’ve Left"));
-  await click(button(document.body, "Leave Room"));
+  await click(button(box, "Leave Room"));
+  await click(button(leaveDialog(), "Leave Room"));
   expect(went.at(-1)).toBe("health");
 });
 
@@ -802,7 +807,7 @@ test("a past stay shows its averages and charts over the whole stay, with nothin
   expect(box.textContent).toContain("Stay average");
   expect(button(box, "This stay")).toBeUndefined();
   expect(button(box, "Set as Priority")).toBeUndefined();
-  expect(button(box, "I’ve Left")).toBeUndefined();
+  expect(button(box, "Leave Room")).toBeUndefined();
 });
 
 test("nights count the evenings slept, with an arrival after midnight counting for the night before", () => {
