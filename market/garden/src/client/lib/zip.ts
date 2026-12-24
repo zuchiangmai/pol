@@ -34,7 +34,7 @@ export function buildStaticPreview(list: readonly SiteFile[]): { readonly docume
   };
 
   const page = new TextDecoder().decode(entry.bytes);
-  const rawHtml = entry.path === "/home.html" ? renderSampleHome(page) : page;
+  const rawHtml = entry.path === "/home.html" ? renderSampleHome(page, Date.now()) : page;
   return {
     document: rewriteSiteAssets(rawHtml, entryDir, blobForPath),
     close() {

@@ -1,17 +1,12 @@
 import Mustache from "mustache";
 
-/**
- * A Garden homepage is a Mustache template that the city fills in again whenever the owner's events or works change.
- * These helpers settle the owner's own words in that template, and fill the rest for a preview.
- */
-
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-type Token = readonly [kind: string, name: string, start: number, end: number, children?: readonly Token[], close?: number];
+type Tokens = ReturnType<typeof Mustache.parse>;
 type Frame = Readonly<Record<string, unknown>>;
 
-export interface LiveEvent {
+interface LiveEvent {
   readonly id: string;
   readonly title: string;
   readonly summary?: string;
@@ -23,7 +18,7 @@ export interface LiveEvent {
   readonly recap?: { readonly title: string; readonly summary?: string };
 }
 
-export interface LiveWork {
+interface LiveWork {
   readonly id: string;
   readonly kind: "article" | "recap";
   readonly title: string;
@@ -31,7 +26,7 @@ export interface LiveWork {
   readonly at: number;
 }
 
-export interface LiveHome {
+interface LiveHome {
   readonly profile: {
     readonly name: string;
     readonly tagline?: string;
@@ -54,12 +49,13 @@ function lookup(stack: readonly unknown[], name: string): unknown {
   );
 }
 
-/** Settles the values given here and leaves every other Mustache tag for the city to fill in later. */
 export function bakeTemplate(template: string, values: Frame): string {
   const inert = (text: string) => text.replaceAll("{{", "&#123;&#123;");
-  const bake = (tokens: readonly Token[], stack: readonly unknown[]): string =>
+  const bake = (tokens: Tokens, stack: readonly unknown[]): string =>
     tokens
-      .map(([kind, name, start, end, children = [], close = end]) => {
+      .map((token) => {
+        const [kind, name, start, end] = token;
+        const [children, close] = token.length === 6 ? [token[4], token[5]] : [[], end];
         if (kind === "text") return name;
         if (kind === "!") return "";
         const value = lookup(stack, name);
@@ -74,15 +70,9 @@ export function bakeTemplate(template: string, values: Frame): string {
         return items.map((item) => bake(children, item === true ? stack : [item, ...stack])).join("");
       })
       .join("");
-  return bake(Mustache.parse(template) as unknown as readonly Token[], [values]);
+  return bake(Mustache.parse(template), [values]);
 }
 
-/** The live blocks of older websites. The city stopped filling them in, so they stay hidden forever. */
-export function hasRetiredBlock(html: string): boolean {
-  return /\sdata-garden-portfolio\b/.test(html);
-}
-
-/** Whether the city will fill this collection in on a homepage template. */
 export function showsLive(template: string, collection: "articles" | "events"): boolean {
   const names = collection === "events" ? "(?:hasE|e)vents" : "(?:hasA|a)rticles|(?:hasP|p)osts";
   return new RegExp(`\\{\\{#\\s*(?:${names})\\s*\\}\\}`).test(template);
@@ -162,7 +152,6 @@ function workView(work: LiveWork) {
   };
 }
 
-/** The homepage as a visitor would see it with this content. The city itself renders the published page. */
 export function renderLiveHome(template: string, home: LiveHome): string {
   const works = home.works.map(workView).sort((a, b) => b.publishedAt - a.publishedAt);
   const articles = works.filter((work) => work.isArticle);
@@ -197,8 +186,7 @@ export function renderLiveHome(template: string, home: LiveHome): string {
   });
 }
 
-/** Fills a homepage template with rows named “Sample”, so its live lists can be judged before anything is published. */
-export function renderSampleHome(template: string, profile: LiveHome["profile"] = { name: "Sample name" }, now = Date.now()): string {
+export function renderSampleHome(template: string, now: number, profile: LiveHome["profile"] = { name: "Sample name" }): string {
   const day = Math.floor(now / DAY) * DAY;
   return renderLiveHome(template, {
     profile,

@@ -1490,7 +1490,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
-  /** The templates beside an imported `/home.html`: article pages, other pages and lists. */
   const themePagesOf = async ({ externalHtml, externalLive, mediaFiles }: StudioDraft) => {
     const pages: { readonly path: string; readonly ref: FileRef; readonly html: string }[] = [];
     if (externalHtml === undefined || !externalLive) return pages;
@@ -1503,7 +1502,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
     return pages;
   };
-  const bakeStudio = () => bakeStaticSite(studio, hostedEventsNow(), personOf(me()).card?.body.links ?? []);
+  const bakeStudio = () => bakeStaticSite(studio, hostedEventsNow(), personOf(me()).card?.body.links ?? [], { now: ctx.clock.now() });
 
   const publishStudioSite = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
@@ -1730,7 +1729,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const previewStudio = (list: readonly SiteFile[]): string => {
     const { home, live, assets } = studioSource(list);
-    const html = transformStaticPageHtml(live ? renderSampleHome(home) : home, {}, { preview: false, subpage: false });
+    const html = transformStaticPageHtml(live ? renderSampleHome(home, ctx.clock.now()) : home, {}, { preview: false, subpage: false });
     return previewDocument(html, assets);
   };
 

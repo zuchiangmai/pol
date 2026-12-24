@@ -190,7 +190,7 @@ export async function captureGarden(files, focus = "") {
   const { cleanHtml, issues } = validateStaticHtml(new TextDecoder().decode(home.bytes));
   if (issues.length) throw Error("Fix invalid HTML before taking screenshots.");
   const html = previewDocument(
-    transformStaticPageHtml(live ? renderSampleHome(cleanHtml) : cleanHtml, {}, { preview: false, subpage: false }),
+    transformStaticPageHtml(live ? renderSampleHome(cleanHtml, Date.now()) : cleanHtml, {}, { preview: false, subpage: false }),
     files.filter((file) => file !== home),
   );
   process.env.PLAYWRIGHT_BROWSERS_PATH ??= "0";

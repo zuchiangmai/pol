@@ -1,7 +1,6 @@
 import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { validateStaticHtml } from "./scripts/baker.mjs";
-import { hasRetiredBlock } from "./scripts/live.mjs";
 
 const out = process.argv[2];
 const restore = out === "--restore";
@@ -74,7 +73,7 @@ else {
     if (!THEME_FILES.has(rel)) continue;
     const html = readFileSync(path, "utf8");
     if (!html.trim()) throw Error(`Blank ${rel}`);
-    if (hasRetiredBlock(html))
+    if (/\sdata-garden-portfolio\b/.test(html))
       throw Error(`${rel} uses data-garden-portfolio, which stays empty. Move the page to live templates as build.md describes.`);
     const { issues } = validateStaticHtml(html);
     if (issues.length) throw Error(issues.join("\n"));

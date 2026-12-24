@@ -1247,7 +1247,7 @@ export function bakeStaticSite(
         works: studio.articles.flatMap(({ id, workId, title, summary, lastPublishedAt }) =>
           workId && lastPublishedAt !== undefined ? [{ id, kind: "article", title, summary, at: lastPublishedAt }] : [],
         ),
-        now: opts.now ?? Date.now(),
+        now: opts.now ?? 0,
       })
     : homePage;
 

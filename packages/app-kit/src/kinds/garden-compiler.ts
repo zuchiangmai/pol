@@ -713,7 +713,6 @@ function rewriteSiteAssetUrl(rawUrl: string, handle: string): string {
   return /^(?:[/?&%]|[a-z][a-z0-9+.-]*:)/i.test(trimmed) ? trimmed : `/@${handle}/${trimmed}`;
 }
 
-/** A template page opens at `/@alice`, where a browser would look for `assets/a.png` outside the site. */
 function rewriteLocalUrls(node: ElementNode, handle: string): void {
   const attrs = node.attributes;
   const name = (node.name ?? "").toLowerCase();

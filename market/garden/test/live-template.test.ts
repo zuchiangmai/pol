@@ -47,7 +47,7 @@ test("settled values become plain text while the live lists stay for the city to
     baked,
   ).toBe(`<h1>Alice &#123;&#123;site.handle}} &lt;3</h1><a href="mailto:alice@example.com?a=1&b=2">Mail &amp; more</a><a href="https://example.com">Site</a>
 {{#hasEvents}}{{#events}}<b>{{title}}</b>{{^isPast}}Alice &#123;&#123;site.handle}} &lt;3{{/isPast}}{{/events}}{{/hasEvents}}<i>{{&site.basePath}}</i>`);
-  expect(renderSampleHome(baked)).toContain("<b>Sample workshop</b>Alice &#123;&#123;site.handle}} &lt;3");
+  expect(renderSampleHome(baked, at)).toContain("<b>Sample workshop</b>Alice &#123;&#123;site.handle}} &lt;3");
 });
 
 test("a homepage counts as live only when it lists the collection itself", () => {

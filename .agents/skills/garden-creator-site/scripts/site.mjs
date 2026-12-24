@@ -226,7 +226,7 @@ async function build() {
   const live = root ? join(root, "market/garden/src/live-template.ts") : join(here, "live.mjs");
   if (!existsSync(baker)) throw Error("Run from the Pol checkout with the Garden static baker or set POL_ROOT.");
   const { defaultStudioDraft, validateStaticHtml, studioFrom } = await import(pathToFileURL(baker).href);
-  const { bakeTemplate, hasRetiredBlock, renderLiveHome, renderSampleHome } = await import(pathToFileURL(live).href);
+  const { bakeTemplate, renderLiveHome, renderSampleHome } = await import(pathToFileURL(live).href);
   const profile = JSON.parse(await readFile(join(folder, "profile.json"), "utf8"));
   for (const key of ["name", "tagline"])
     if (typeof profile[key] !== "string" || !profile[key].trim()) throw Error(`Provide a creator ${key}`);
@@ -262,7 +262,7 @@ async function build() {
   const control = language.replace(style, "").replace(script, "").trim();
   /** Settles the owner's own words and adds the shared language control. The live lists stay for the city to fill in. */
   const page = (name, source) => {
-    if (hasRetiredBlock(source))
+    if (/\sdata-garden-portfolio\b/.test(source))
       throw Error(
         `${name} uses data-garden-portfolio. The city no longer fills those blocks in, so visitors would see nothing. List events with {{#hasEvents}}{{#events}}…{{/events}}{{/hasEvents}} and works with {{#hasArticles}}{{#articles}}…{{/articles}}{{/hasArticles}}.`,
       );
@@ -333,7 +333,7 @@ async function build() {
     start: now + (3 - i) * 86_400_000,
   }));
   const views = {
-    sample: renderSampleHome(home, owner, now),
+    sample: renderSampleHome(home, now, owner),
     empty: plain,
     many: renderLiveHome(home, { profile: owner, events: many, works: [], now }),
   };
