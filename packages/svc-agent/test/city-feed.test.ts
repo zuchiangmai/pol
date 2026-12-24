@@ -43,7 +43,7 @@ import { feedRoutePreview } from "../../garden/src/feed-seo.ts";
 import { buildPublicIndex, publicRoutePreview } from "../../garden/src/public-preview.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { CityEditorial } from "../src/city-editorial.ts";
-import { FEED_EVIDENCE_BOUNDARY, validateFeedBriefDraft } from "../src/city-feed.ts";
+import { FEED_EVIDENCE_BOUNDARY, scanFeedPublishCandidates, validateFeedBriefDraft } from "../src/city-feed.ts";
 import type { CityRecordSigner } from "../src/city-pass.ts";
 import { createStorageCityReader, loadFoldedCityView } from "../src/city-reader.ts";
 import { readStoredBlob } from "../src/record-scope.ts";
@@ -1095,4 +1095,165 @@ test("excludes slide cover when no room photo exists and refuses to sign if Reca
   expect(f.listCityFeedPosts().map((p) => p.key)).toEqual([feedPostKey(slideOnlyEvent, "en")]);
   const raceJob = raceResult[0]?.job ? f.current().store.getJob(raceResult[0].job) : undefined;
   expect(raceJob?.state).toBe("stopped");
+});
+
+async function putRecapEvent(
+  f: Awaited<ReturnType<typeof setupFeedFixture>>,
+  slug: string,
+  options: { readonly end: number; readonly fileOnHost?: boolean },
+) {
+  const eventRef = `${f.HOST}~${slug}`;
+  const start = f.now() - 10_800_000;
+  const transcript = writeRawBlob(
+    f.dir,
+    transcriptBytes({ segs: [{ t: 1_000, d: 3_000, sp: "1", text: `Idle draw dropped at ${slug}.` }] }),
+    TAPE_FILE_TYPE,
+  );
+  await f.put(f.HOST, f.hostKey, "ev/event", slug, {
+    title: `Mesh Night ${slug}`,
+    place: "North Roof",
+    about: "",
+    start,
+    end: options.end,
+    tz: "UTC",
+    scope: "public",
+  });
+  await f.put(f.HOST, f.hostKey, "tape/take", `take-${slug}`, {
+    event: eventRef,
+    title: `Recording ${slug}`,
+    start,
+    end: f.now() - 7_200_000,
+    text: { file: transcript.cidStr, size: transcript.size, blob: transcript.ref },
+  });
+  const recap = makeRecapBlob(f.dir, "en", `Duty cycles ${slug}`, "Three relays stayed above 64%.", [`Idle draw fell at ${slug}.`]);
+  if (options.fileOnHost === false) rmSync(blobFile(f.dir, recap.cid));
+  await f.put(f.HOST, f.hostKey, "arc/article", `recap-${slug}`, {
+    kind: "recap",
+    work: `work-${slug}`,
+    event: eventRef,
+    title: `Recap ${slug}`,
+    lang: "en",
+    creator: [{ did: f.SPEAKER, name: "Mira", roleName: "Speaker" }],
+    file: recap.cidStr,
+    size: recap.size,
+    blob: recap.ref,
+  });
+  return { eventRef, recap };
+}
+
+function blobFile(root: string, cid: Cid) {
+  return join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+}
+
+function countFeedScans(f: Awaited<ReturnType<typeof setupFeedFixture>>) {
+  const holders = vi.spyOn(f.storage, "holders");
+  onTestFinished(() => holders.mockRestore());
+  return () => {
+    const scans = holders.mock.calls.filter(([filter]) => filter.type === FEED_POST_TYPE).length;
+    holders.mockClear();
+    return scans;
+  };
+}
+
+test("the feed is scanned again only when a record, the clock or a late file could change the answer", async () => {
+  const f = await setupFeedFixture();
+  const scans = countFeedScans(f);
+  const end = f.now() + 3_600_000;
+  await putRecapEvent(f, "tonight", { end });
+
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(1);
+  f.advance(60_000);
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(0);
+
+  f.advance(end - f.now());
+  expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
+  expect(f.listCityFeedPosts()).toHaveLength(1);
+  expect(scans()).toBe(1);
+
+  const { recap } = await putRecapEvent(f, "late", { end: f.now() - 60_000, fileOnHost: false });
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(1);
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(0);
+
+  const again = makeRecapBlob(f.dir, "en", "Duty cycles late", "Three relays stayed above 64%.", ["Idle draw fell at late."]);
+  expect(again.cidStr).toBe(recap.cidStr);
+  expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
+  expect(f.listCityFeedPosts()).toHaveLength(2);
+});
+
+test("a feed scan reads neither machine translations it will not use nor a Recap already posted", async () => {
+  const f = await setupFeedFixture();
+  const { eventRef, recap } = await putRecapEvent(f, "read", { end: f.now() - 3_600_000 });
+  const translations: string[] = [];
+  for (const lang of ["fr", "de", "ja"]) {
+    const file = makeRecapBlob(f.dir, lang, `Cycles ${lang}`, "Relais solaires.", [`1.4 mA ${lang}`]);
+    translations.push(file.cidStr);
+    await f.put(f.CITY, f.cityKey, "arc/article", `work-read:${lang}`, {
+      kind: "recap",
+      work: "work-read",
+      event: eventRef,
+      title: `Cycles ${lang}`,
+      lang,
+      creator: [{ did: f.SPEAKER, name: "Mira", roleName: "Speaker" }],
+      agent: [{ name: "Pol", model: "tr-v1", operator: { did: f.CITY, type: "Organization" }, roleName: "Translation" }],
+      file: file.cidStr,
+      size: file.size,
+    });
+  }
+
+  const matches = vi.spyOn(Cid.prototype, "matches");
+  onTestFinished(() => matches.mockRestore());
+  const filesRead = async () => {
+    matches.mockClear();
+    const { candidates } = await scanFeedPublishCandidates({
+      storage: f.storage,
+      city: f.CITY,
+      store: f.current().store,
+      now: f.now(),
+      is: f.is,
+    });
+    return { candidates, files: matches.mock.contexts.map((cid) => String(cid)) };
+  };
+
+  const before = await filesRead();
+  expect(before.candidates.map((c) => c.lang)).toEqual(["en"]);
+  expect(before.files).toContain(recap.cidStr);
+  expect(before.files.filter((cid) => translations.includes(cid))).toEqual([]);
+
+  expect(await f.current().editorial.tick(f.now())).toHaveLength(1);
+  const after = await filesRead();
+  expect(after.candidates).toEqual([]);
+  expect(after.files.filter((cid) => cid === recap.cidStr || translations.includes(cid))).toEqual([]);
+});
+
+test("a feed scan writes each record into its table once, however many records the city holds", async () => {
+  const f = await setupFeedFixture();
+  const { eventRef } = await putRecapEvent(f, "table", { end: f.now() - 3_600_000 });
+  for (let i = 0; i < 24; i++) {
+    const file = writeRawBlob(f.dir, new TextEncoder().encode(`relay-${i}`), "text/csv");
+    await f.put(f.HOST, f.hostKey, "arc/file", `sheet-${i}`, {
+      kind: "file",
+      event: eventRef,
+      title: `Relay sheet ${i}`,
+      file: { cid: file.cidStr, type: "text/csv", name: `relay-${i}.csv`, size: file.size, blob: file.ref },
+    });
+  }
+
+  const writes = new Map<string, number>();
+  const set = Map.prototype.set;
+  const spy = vi.spyOn(Map.prototype, "set").mockImplementation(function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
+    if (this !== writes && typeof key === "string" && key.includes("\u0000arc/file\u0000"))
+      set.call(writes, key, (writes.get(key) ?? 0) + 1);
+    return set.call(this, key, value);
+  });
+  try {
+    await scanFeedPublishCandidates({ storage: f.storage, city: f.CITY, now: f.now(), is: f.is });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(writes.size).toBe(24);
+  expect(Math.max(...writes.values())).toBe(1);
 });
