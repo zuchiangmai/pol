@@ -16,7 +16,7 @@ import { asArray, asObject } from "@pol/svc-kit";
 import { formatClock, recapSpeechOnly } from "@pol/svc-kit/archive-materials";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import { personalArticle } from "./recap-tracks.ts";
-import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableBlobItem, DeliverableItem } from "./store.ts";
+import type { AgentJobRow, AgentStore, DeliverableBlobItem, DeliverableItem, ResolvedDraftAttempt } from "./store.ts";
 
 const captionPath = "inputs/recap-captions.json";
 
@@ -203,20 +203,17 @@ export function recapSubtitle(value: unknown, title: unknown, lead: unknown) {
   return subtitle;
 }
 
-type ReadAttempts = () => readonly Pick<AgentEventRow, "seq" | "kind" | "data">[];
+type ReadAttempts = () => readonly ResolvedDraftAttempt[];
 
 function submittedDraft(read: ReadAttempts, lang: unknown, seq?: number) {
-  const events = read();
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i];
-    if (!event || event.kind === "routine") return;
-    if (event.kind !== "tool_call" || (seq !== undefined && seq !== event.seq)) continue;
-    const call = asObject(JSON.parse(event.data));
-    const input = asObject(call?.input);
-    if (call?.tool !== "deliver_draft" || input?.kind !== "post_article") continue;
-    const body = asObject(input.body);
+  const attempts = read();
+  for (let i = attempts.length - 1; i >= 0; i--) {
+    const attempt = attempts[i];
+    if (!attempt || (seq !== undefined && seq !== attempt.seq)) continue;
+    if (attempt.inputKind !== "post_article") continue;
+    const body = asObject(attempt.body);
     if (Array.isArray(body?.blocks) && (lang === undefined || body.lang === lang || body.edition === lang)) {
-      return { seq: event.seq, title: input.title ?? body.title, body };
+      return { seq: attempt.seq, title: attempt.title ?? body.title, body };
     }
   }
 }

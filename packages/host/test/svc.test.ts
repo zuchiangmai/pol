@@ -213,37 +213,47 @@ test("default request limit allows 48 MB payloads on agent and stt while capping
   });
 });
 
-test("agent/get negotiates authorized Chord deltas and aborts an idle producer on TCP disconnect", async () => {
+test("agent/view negotiates authorized Chord deltas and aborts an idle producer on TCP disconnect", async () => {
   const released = vi.fn();
-  const state = { job: "j", state: "running", steps: 0, tokens: 0, events: [] };
+  const baseView = {
+    job: "j",
+    revision: 1,
+    meta: { state: "running", owner: ALICE, role: "general", steps: 0, tokens: 0, createdAt: 1, updatedAt: 1 },
+    entries: [],
+    hasMoreBefore: false,
+  };
   services.load(CITY, {
     description: agent,
     allows: (asker) => asker === ALICE,
-    call: async () => state,
-    async *watch(_call, _args, _ctx, signal) {
-      try {
-        yield { ...state, draftText: "Talk" };
-        yield { ...state, draftText: "Talk" };
-        yield { ...state, draftText: "Talk 一" };
-        if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
-      } finally {
-        released();
-      }
+    call: async () => baseView,
+    watches: {
+      async *view(_args, _ctx, signal) {
+        try {
+          yield { ...baseView, live: { phase: "streaming", text: "Talk" } };
+          yield { ...baseView, live: { phase: "streaming", text: "Talk" } };
+          yield { ...baseView, live: { phase: "streaming", text: "Talk 一" } };
+          if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+        } finally {
+          released();
+        }
+      },
     },
   });
   await start();
   const controller = new AbortController();
   const watch = (authorization: string) =>
-    fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+    fetch(new URL("/.well-known/zu-svc/agent/view", host), {
       method: "POST",
       headers: { accept: "text/event-stream", "content-type": "application/cbor", authorization },
       body: encode({ job: "j" }).slice(),
       signal: controller.signal,
     });
   try {
-    expect(await callService(host, "agent", "get", { job: "j" }, { authorization: await authorize(ALICE, host, alice) })).toEqual(state);
+    expect(await callService(host, "agent", "view", { job: "j" }, { authorization: await authorize(ALICE, host, alice) })).toEqual(
+      baseView,
+    );
     expect((await watch(await authorize(BOB, host, bob))).status).toBe(403);
-    const unauthWatch = await fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+    const unauthWatch = await fetch(new URL("/.well-known/zu-svc/agent/view", host), {
       method: "POST",
       headers: { accept: "text/event-stream", "content-type": "application/cbor" },
       body: encode({ job: "j" }).slice(),
@@ -261,7 +271,7 @@ test("agent/get negotiates authorized Chord deltas and aborts an idle producer o
       if (chunk.done) throw new Error("stream ended before its second delta");
       data += chunk.value;
     }
-    expect(data).toContain('data: [["a",["draftText"]," 一"]]');
+    expect(data).toContain('data: [["a",["live","text"]," 一"]]');
     expect(data.match(/Talk/g)).toHaveLength(1);
   } finally {
     controller.abort();
@@ -369,20 +379,34 @@ test("any service call with a watch handler streams Chord deltas over SSE while 
   await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
 });
 
-test("legacy watch-only agent provider only negotiates SSE on agent/get and falls through to CBOR on agent/start", async () => {
+test("watch-enabled agent provider only negotiates SSE on agent/view and falls through to CBOR on agent/start", async () => {
   const watchSpy = vi.fn();
   const callSpy = vi.fn(async (call: string) => {
     if (call === "start") return { job: "j-start", state: "queued" };
-    return { job: "j-start", state: "running", steps: 0, tokens: 0, events: [] };
+    return {
+      job: "j-start",
+      revision: 0,
+      meta: { state: "running", owner: ALICE, role: "general", steps: 0, tokens: 0, createdAt: 1, updatedAt: 1 },
+      entries: [],
+      hasMoreBefore: false,
+    };
   });
   services.load(CITY, {
     description: agent,
     allows: (asker) => asker === ALICE,
     call: callSpy,
-    async *watch(call, args, ctx, signal) {
-      watchSpy(call, args, ctx);
-      if (signal.aborted) return;
-      yield { job: "j-start", state: "done", steps: 1, tokens: 0, events: [] };
+    watches: {
+      async *view(args, ctx, signal) {
+        watchSpy("view", args, ctx);
+        if (signal.aborted) return;
+        yield {
+          job: "j-start",
+          revision: 1,
+          meta: { state: "done", owner: ALICE, role: "general", steps: 1, tokens: 0, createdAt: 1, updatedAt: 2 },
+          entries: [],
+          hasMoreBefore: false,
+        };
+      },
     },
   });
   await start();
@@ -403,7 +427,7 @@ test("legacy watch-only agent provider only negotiates SSE on agent/get and fall
   expect(callSpy.mock.calls[0]?.[0]).toBe("start");
   expect(watchSpy).not.toHaveBeenCalled();
 
-  const getRes = await fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+  const viewRes = await fetch(new URL("/.well-known/zu-svc/agent/view", host), {
     method: "POST",
     headers: {
       accept: "text/event-stream",
@@ -412,11 +436,11 @@ test("legacy watch-only agent provider only negotiates SSE on agent/get and fall
     },
     body: encode({ job: "j-start" }).slice(),
   });
-  expect(getRes.status).toBe(200);
-  expect(getRes.headers.get("content-type")).toBe("text/event-stream");
-  await getRes.text();
+  expect(viewRes.status).toBe(200);
+  expect(viewRes.headers.get("content-type")).toBe("text/event-stream");
+  await viewRes.text();
   expect(watchSpy).toHaveBeenCalledOnce();
-  expect(watchSpy.mock.calls[0]?.[0]).toBe("get");
+  expect(watchSpy.mock.calls[0]?.[0]).toBe("view");
 });
 
 test("watch lookup rejects Object.prototype keys in provider().watch and SSE dispatch", async () => {

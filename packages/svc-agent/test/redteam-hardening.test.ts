@@ -149,7 +149,7 @@ async function createProbeRig(
 }
 
 describe("svc-agent red-team hardening", () => {
-  test("PROBE 1A-i: recovers cleanly from transient pi.commit failure on start without unhandledRejection, without bricking JobControls for other users, and reconciles orphaned receipts across restart", async () => {
+  test("PROBE 1A-i: rolls back thread metadata and receipt atomically on host.sqlite transaction failure without bricking other users", async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (err: unknown) => {
       unhandled.push(err);
@@ -164,15 +164,15 @@ describe("svc-agent red-team hardening", () => {
     const aliceCtx = { asker: ALICE, to: CITY };
     const bobCtx = { asker: BOB, to: CITY };
     try {
-      const controls = (rig.store as unknown as { controls: { pi: { commit: (...args: unknown[]) => Promise<unknown> } } }).controls;
-      const origCommit = controls.pi.commit.bind(controls.pi);
+      const storeAny = rig.store as unknown as { saveReceipt: (...args: unknown[]) => unknown };
+      const origSaveReceipt = storeAny.saveReceipt.bind(rig.store);
       let failOnce = true;
-      controls.pi.commit = async (...args: unknown[]) => {
+      storeAny.saveReceipt = (...args: unknown[]) => {
         if (failOnce) {
           failOnce = false;
-          throw new Error("SQLITE_BUSY: durable.sqlite locked transiently");
+          throw new Error("SQLITE_BUSY: host.sqlite locked transiently");
         }
-        return origCommit(...args);
+        return origSaveReceipt(...args);
       };
 
       await expect(rig.provider.call("start", { requestId: "req-split-start", ask: "Important task" }, aliceCtx)).rejects.toThrow(
@@ -183,11 +183,12 @@ describe("svc-agent red-team hardening", () => {
       expect(unhandled).toHaveLength(0);
 
       expect(await rig.provider.call("receipt", { requestId: "req-split-start" }, aliceCtx)).toEqual({ found: false });
+      expect(rig.store.listJobsForOwner(CITY, ALICE, 20)).toEqual([]);
 
       const bobStarted = await rig.provider.call("start", { requestId: "req-bob-unrelated", ask: "Bob task" }, bobCtx);
       await rig.runner.drain();
-      const bobSnap = await rig.provider.call("get", { job: String(bobStarted.job), after: 0 }, bobCtx);
-      expect(bobSnap.state).toBe("done");
+      const bobSnap = await rig.provider.call("view", { job: String(bobStarted.job) }, bobCtx);
+      expect(bobSnap.meta.state).toBe("done");
       expect(rig.getModelCallCount()).toBe(1);
 
       await rig.crashAndRestart();
@@ -197,10 +198,10 @@ describe("svc-agent red-team hardening", () => {
       const retried = await rig.provider.call("start", { requestId: "req-split-start", ask: "Important task" }, aliceCtx);
       await rig.runner.drain();
       const receipt = await rig.provider.call("receipt", { requestId: "req-split-start" }, aliceCtx);
-      const aliceSnap = await rig.provider.call("get", { job: String(retried.job), after: 0 }, aliceCtx);
+      const aliceSnap = await rig.provider.call("view", { job: String(retried.job) }, aliceCtx);
 
-      expect(aliceSnap.state).toBe("done");
-      expect(aliceSnap.text).toBe("Completed.");
+      expect(aliceSnap.meta.state).toBe("done");
+      expect(aliceSnap.meta.text).toBe("Completed.");
       expect(receipt).toMatchObject({ found: true, operation: "start", job: retried.job, state: "done" });
       expect(rig.getModelCallCount()).toBe(2);
       expect(unhandled).toHaveLength(0);
@@ -210,7 +211,7 @@ describe("svc-agent red-team hardening", () => {
     }
   });
 
-  test("PROBE 1A-ii: reconciles orphaned split-commit receipts across say, restore, approve, and stop after crash before durable.sqlite commit", async () => {
+  test("PROBE 1A-ii: leaves zero orphaned receipts across say, restore, approve, and stop when a host.sqlite transaction fails", async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (err: unknown) => {
       unhandled.push(err);
@@ -239,20 +240,28 @@ describe("svc-agent red-team hardening", () => {
       return { text: "Turn done.", model: "deepseek-chat", tokens: 20, cut: false };
     });
     const aliceCtx = { asker: ALICE, to: CITY };
+    const failNextReceipt = (msg: string) => {
+      const storeAny = rig.store as unknown as { saveReceipt: (...args: unknown[]) => unknown };
+      const orig = storeAny.saveReceipt.bind(rig.store);
+      let armed = true;
+      storeAny.saveReceipt = (...args: unknown[]) => {
+        if (armed) {
+          armed = false;
+          throw new Error(msg);
+        }
+        return orig(...args);
+      };
+    };
     try {
       const started = await rig.provider.call("start", { requestId: "req-t1", ask: "Turn 1" }, aliceCtx);
       const job = String(started.job);
       await rig.runner.drain();
       expect(rig.getModelCallCount()).toBe(1);
 
-      const controls = (rig.store as unknown as { controls: { pi: { commit: (...args: unknown[]) => Promise<unknown> } } }).controls;
-      controls.pi.commit = async () => {
-        throw new Error("crash before durable.sqlite commit");
-      };
-
+      failNextReceipt("crash during say transaction");
       await expect(
         rig.provider.call("say", { job, text: "Turn 2 important follow-up", requestId: "req-t2-lost" }, aliceCtx),
-      ).rejects.toThrow("crash before durable.sqlite commit");
+      ).rejects.toThrow("crash during say transaction");
       await new Promise((r) => setTimeout(r, 20));
 
       await rig.crashAndRestart();
@@ -262,19 +271,14 @@ describe("svc-agent red-team hardening", () => {
       expect(sayRetry).toEqual({ job, state: "queued" });
       await rig.runner.drain();
       const sayReceipt = await rig.provider.call("receipt", { requestId: "req-t2-lost" }, aliceCtx);
-      const transcript = await rig.provider.call("get", { job, after: 0 }, aliceCtx);
+      const transcript = await rig.provider.call("view", { job }, aliceCtx);
 
       expect(sayReceipt).toMatchObject({ found: true, operation: "say", job, state: "done" });
-      expect(Number(sayReceipt.seq)).toBeLessThanOrEqual(rig.store.maxEventSeq(job));
       expect(rig.getModelCallCount()).toBe(2);
-      expect((transcript.events as Array<{ data: string }>).some((e) => e.data.includes("Turn 2 important follow-up"))).toBe(true);
+      expect(transcript.entries.some((e) => e.text === "Turn 2 important follow-up")).toBe(true);
 
-      const ckptSnap = await rig.provider.call("get", { job, after: 0 }, aliceCtx);
-      const firstCkptSeq = Number(((ckptSnap.checkpoints as Array<{ seq: number }>) ?? [])[0]?.seq ?? 1);
-      const controlsRestore = (rig.store as unknown as { controls: { pi: { commit: (...args: unknown[]) => Promise<unknown> } } }).controls;
-      controlsRestore.pi.commit = async () => {
-        throw new Error("crash during restore before durable.sqlite commit");
-      };
+      const firstCkptSeq = Number(transcript.checkpoints?.[0]?.seq ?? 1);
+      failNextReceipt("crash during restore transaction");
       await expect(
         rig.provider.call("restore", { job, seq: firstCkptSeq, ask: "Restored branch", requestId: "req-restore-lost" }, aliceCtx),
       ).rejects.toThrow("crash during restore");
@@ -285,18 +289,15 @@ describe("svc-agent red-team hardening", () => {
       expect(await rig.provider.call("receipt", { requestId: "req-restore-lost" }, aliceCtx)).toEqual({ found: false });
       await rig.provider.call("restore", { job, seq: firstCkptSeq, ask: "Restored branch", requestId: "req-restore-lost" }, aliceCtx);
       await rig.runner.drain();
-      const postRestoreTranscript = await rig.provider.call("get", { job, after: 0 }, aliceCtx);
-      expect((postRestoreTranscript.events as Array<{ data: string }>).some((e) => e.data.includes("Restored branch"))).toBe(true);
+      const postRestoreTranscript = await rig.provider.call("view", { job }, aliceCtx);
+      expect(postRestoreTranscript.entries.some((e) => e.text === "Restored branch")).toBe(true);
 
       park = true;
       await rig.provider.call("say", { job, text: "Park for approval", requestId: "req-t3-park" }, aliceCtx);
       await rig.runner.drain();
-      expect((await rig.provider.call("get", { job, after: 0 }, aliceCtx)).state).toBe("waiting_approval");
+      expect((await rig.provider.call("view", { job }, aliceCtx)).meta.state).toBe("waiting_approval");
 
-      const controls2 = (rig.store as unknown as { controls: { pi: { commit: (...args: unknown[]) => Promise<unknown> } } }).controls;
-      controls2.pi.commit = async () => {
-        throw new Error("crash during approve before durable.sqlite commit");
-      };
+      failNextReceipt("crash during approve transaction");
       park = false;
       await expect(
         rig.provider.call(
@@ -317,17 +318,14 @@ describe("svc-agent red-team hardening", () => {
       );
       expect(approveRetry).toEqual({ job, state: "queued" });
       await rig.runner.drain();
-      expect((await rig.provider.call("get", { job, after: 0 }, aliceCtx)).state).toBe("done");
+      expect((await rig.provider.call("view", { job }, aliceCtx)).meta.state).toBe("done");
 
       park = true;
       await rig.provider.call("say", { job, text: "Park again to stop", requestId: "req-t4-park" }, aliceCtx);
       await rig.runner.drain();
-      expect((await rig.provider.call("get", { job, after: 0 }, aliceCtx)).state).toBe("waiting_approval");
+      expect((await rig.provider.call("view", { job }, aliceCtx)).meta.state).toBe("waiting_approval");
 
-      const controls3 = (rig.store as unknown as { controls: { pi: { commit: (...args: unknown[]) => Promise<unknown> } } }).controls;
-      controls3.pi.commit = async () => {
-        throw new Error("crash during stop before durable.sqlite commit");
-      };
+      failNextReceipt("crash during stop transaction");
       await expect(rig.provider.call("stop", { job, requestId: "req-stop-lost" }, aliceCtx)).rejects.toThrow("crash during stop");
       await new Promise((r) => setTimeout(r, 20));
 
@@ -336,7 +334,7 @@ describe("svc-agent red-team hardening", () => {
       expect(await rig.provider.call("receipt", { requestId: "req-stop-lost" }, aliceCtx)).toEqual({ found: false });
       const stopRetry = await rig.provider.call("stop", { job, requestId: "req-stop-lost" }, aliceCtx);
       expect(stopRetry).toEqual({ job, state: "stopped" });
-      expect((await rig.provider.call("get", { job, after: 0 }, aliceCtx)).state).toBe("stopped");
+      expect((await rig.provider.call("view", { job }, aliceCtx)).meta.state).toBe("stopped");
       expect(unhandled).toHaveLength(0);
     } finally {
       await rig.cleanup();
@@ -396,8 +394,8 @@ describe("svc-agent red-team hardening", () => {
       expect(started.state).toBe("queued");
       await rig.runner.drain();
 
-      const afterFail = await rig.provider.call("get", { job: String(started.job), after: 0 }, aliceCtx);
-      expect(afterFail.state).toBe("failed");
+      const afterFail = await rig.provider.call("view", { job: String(started.job) }, aliceCtx);
+      expect(afterFail.meta.state).toBe("failed");
       expect(rig.getModelCallCount()).toBe(0);
 
       const retryStart = await rig.provider.call("start", { requestId: "req-admit-1", ask: "Hello" }, aliceCtx);
@@ -405,9 +403,9 @@ describe("svc-agent red-team hardening", () => {
       expect(retryStart.state).toBe("queued");
       await rig.runner.drain();
 
-      const afterRetryStart = await rig.provider.call("get", { job: String(started.job), after: 0 }, aliceCtx);
-      expect(afterRetryStart.state).toBe("done");
-      expect(afterRetryStart.text).toBe("OK");
+      const afterRetryStart = await rig.provider.call("view", { job: String(started.job) }, aliceCtx);
+      expect(afterRetryStart.meta.state).toBe("done");
+      expect(afterRetryStart.meta.text).toBe("OK");
       expect(rig.getModelCallCount()).toBe(1);
 
       const idempotentAfterDone = await rig.provider.call("start", { requestId: "req-admit-1", ask: "Hello" }, aliceCtx);
@@ -429,15 +427,15 @@ describe("svc-agent red-team hardening", () => {
       holdModel = false;
       await rig.runner.drain();
 
-      const afterSteerFail = await rig.provider.call("get", { job: job2, after: 0 }, aliceCtx);
-      expect(afterSteerFail.state).toBe("failed");
+      const afterSteerFail = await rig.provider.call("view", { job: job2 }, aliceCtx);
+      expect(afterSteerFail.meta.state).toBe("failed");
 
       const retrySteer = await rig.provider.call("say", { job: job2, text: "Urgent steer", requestId: "req-steer-1" }, aliceCtx);
       expect(retrySteer).toEqual({ job: job2, state: "queued" });
       await rig.runner.drain();
 
-      const afterSteerRecovered = await rig.provider.call("get", { job: job2, after: 0 }, aliceCtx);
-      expect(afterSteerRecovered.state).toBe("done");
+      const afterSteerRecovered = await rig.provider.call("view", { job: job2 }, aliceCtx);
+      expect(afterSteerRecovered.meta.state).toBe("done");
       expect(await rig.provider.call("say", { job: job2, text: "Urgent steer", requestId: "req-steer-1" }, aliceCtx)).toEqual({
         job: job2,
         state: "done",
@@ -447,7 +445,7 @@ describe("svc-agent red-team hardening", () => {
       const s3 = await rig.provider.call("start", { requestId: "req-sig-job", ask: "Ask approval" }, aliceCtx);
       const job3 = String(s3.job);
       await rig.runner.drain();
-      expect((await rig.provider.call("get", { job: job3, after: 0 }, aliceCtx)).state).toBe("waiting_approval");
+      expect((await rig.provider.call("view", { job: job3 }, aliceCtx)).meta.state).toBe("waiting_approval");
 
       const harness = rig.store.runtime.harness;
       const origConversation = harness.conversation.bind(harness);
@@ -475,8 +473,8 @@ describe("svc-agent red-team hardening", () => {
       expect(appRes.state).toBe("queued");
       await rig.runner.drain();
 
-      const parkedAfterSignalFail = await rig.provider.call("get", { job: job3, after: 0 }, aliceCtx);
-      expect(parkedAfterSignalFail.state).toBe("waiting_approval");
+      const parkedAfterSignalFail = await rig.provider.call("view", { job: job3 }, aliceCtx);
+      expect(parkedAfterSignalFail.meta.state).toBe("waiting_approval");
       expect(await rig.provider.call("receipt", { requestId: "req-sig-1" }, aliceCtx)).toEqual({ found: false });
 
       const retryAppSameId = await rig.provider.call(
@@ -487,7 +485,7 @@ describe("svc-agent red-team hardening", () => {
       expect(retryAppSameId).toEqual({ job: job3, state: "queued" });
       await rig.runner.drain();
 
-      expect((await rig.provider.call("get", { job: job3, after: 0 }, aliceCtx)).state).toBe("done");
+      expect((await rig.provider.call("view", { job: job3 }, aliceCtx)).meta.state).toBe("done");
       expect(await rig.provider.call("receipt", { requestId: "req-sig-1" }, aliceCtx)).toMatchObject({
         found: true,
         operation: "approve",
@@ -567,8 +565,8 @@ describe("svc-agent red-team hardening", () => {
       releaseCityJob?.();
       await rig.runner.drain();
 
-      await expect(rig.provider.call("get", { job: cityJob, after: 0 }, aliceCtx)).rejects.toMatchObject({ word: "none" });
-      await expect(rig.provider.call("get", { job: botJob, after: 0 }, aliceCtx)).rejects.toMatchObject({ word: "deny" });
+      await expect(rig.provider.call("view", { job: cityJob }, aliceCtx)).rejects.toMatchObject({ word: "none" });
+      await expect(rig.provider.call("view", { job: botJob }, aliceCtx)).rejects.toMatchObject({ word: "deny" });
       await expect(
         rig.provider.call("start", { requestId: "req-city-secret", owner: CITY, ask: "Run city audit" }, aliceCtx),
       ).rejects.toMatchObject({ word: "deny" });
@@ -645,9 +643,9 @@ describe("svc-agent red-team hardening", () => {
       await rig.runner.drain();
 
       expect(jobB.job).not.toBe(jobA.job);
-      expect((await rig.provider.call("get", { job: String(jobA.job), after: 0 }, cityPassACtx)).state).toBe("done");
-      expect((await rig.provider.call("get", { job: String(jobB.job), after: 0 }, cityPassBCtx)).state).toBe("done");
-      await expect(rig.provider.call("get", { job: String(jobA.job), after: 0 }, cityPassBCtx)).rejects.toMatchObject({ word: "deny" });
+      expect((await rig.provider.call("view", { job: String(jobA.job) }, cityPassACtx)).meta.state).toBe("done");
+      expect((await rig.provider.call("view", { job: String(jobB.job) }, cityPassBCtx)).meta.state).toBe("done");
+      await expect(rig.provider.call("view", { job: String(jobA.job) }, cityPassBCtx)).rejects.toMatchObject({ word: "deny" });
 
       expect(await rig.provider.call("receipt", { requestId: "daily-digest" }, cityPassACtx)).toMatchObject({
         found: true,
@@ -673,7 +671,7 @@ describe("svc-agent red-team hardening", () => {
       await rig.runner.drain();
 
       expect(passJob.job).not.toBe(humanJob.job);
-      await expect(rig.provider.call("get", { job: String(humanJob.job), after: 0 }, alicePassCtx)).rejects.toMatchObject({
+      await expect(rig.provider.call("view", { job: String(humanJob.job) }, alicePassCtx)).rejects.toMatchObject({
         word: "deny",
       });
       expect(asArray((await rig.provider.call("list", {}, alicePassCtx)).jobs)?.map((j) => asObject(j)?.job)).toEqual([passJob.job]);
@@ -778,7 +776,7 @@ describe("svc-agent red-team hardening", () => {
     }
   });
 
-  test("PROBE 3A & 3B: cleans up withRequestLock Map entries synchronously and returns 401 without x-zu-svc-missing on unauthenticated SSE agent/get", async () => {
+  test("PROBE 3A & 3B: cleans up withRequestLock Map entries synchronously and returns 401 without x-zu-svc-missing on unauthenticated SSE agent/view", async () => {
     const rig = await createProbeRig(
       () => ({
         text: "Done.",
@@ -804,7 +802,7 @@ describe("svc-agent red-team hardening", () => {
 
       const services = new Services();
       services.load(CITY, rig.provider);
-      const sseReq = new Request("http://127.0.0.1/.well-known/zu-svc/agent/get", {
+      const sseReq = new Request("http://127.0.0.1/.well-known/zu-svc/agent/view", {
         method: "POST",
         headers: {
           "content-type": "application/cbor",
@@ -812,7 +810,7 @@ describe("svc-agent red-team hardening", () => {
         },
         body: encode({ job: "ag_123" }).slice(),
       });
-      const sseRes = await svcCall.handle(sseReq, "agent/get", {
+      const sseRes = await svcCall.handle(sseReq, "agent/view", {
         services,
         keys: { isCurrentKey: () => false, isKeyOf: () => false },
         nonces: new NonceStore(),

@@ -4,10 +4,10 @@ import type { ValueMap } from "@pol/zu";
 import { describe, expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import type { RemoteAgentGetPayload, RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import { needsRemoteHydration } from "../src/storage.ts";
 import type { DemosCtx } from "../src/studio.ts";
-import { adaptAgentView, viewFromGet } from "./test-entries.ts";
+import { adaptAgentView, type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
 
 const CITY = "did:zu:city";
 const CITY_B = "did:zu:city-b";
@@ -352,7 +352,7 @@ describe("demos communication reliability and stream recovery", () => {
                   watch(...args) {
                     if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
                     const [, input, onUpdate, onEnd] = args;
-                    const push = (snap: RemoteAgentGetPayload) =>
+                    const push = (snap: TestAgentSnapshot) =>
                       (onUpdate as (v: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(job, snap));
                     watchConnections += 1;
                     const connIndex = watchConnections;
@@ -876,7 +876,7 @@ describe("demos communication reliability and stream recovery", () => {
                     const session = {
                       onUpdate: (snap: ValueMap) =>
                         (onUpdate as (v: RemoteAgentViewPayload) => void | Promise<void>)(
-                          viewFromGet(job, snap as unknown as RemoteAgentGetPayload),
+                          viewFromGet(job, snap as unknown as TestAgentSnapshot),
                         ),
                       onEnd,
                     };

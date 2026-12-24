@@ -74,10 +74,6 @@ function watchHandlerOf(provider: Provider, call: string): WatchHandler | undefi
     const handler = provider.watches[call];
     return typeof handler === "function" ? handler : undefined;
   }
-  if (provider.watch && provider.description.name === "agent" && call === "get") {
-    const watch = provider.watch.bind(provider);
-    return (input, ctx, signal) => watch(call, input, ctx, signal);
-  }
   return undefined;
 }
 

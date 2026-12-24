@@ -126,7 +126,7 @@ test("one city-paid attempt survives reloading without a second charge or a pers
   await f.runner.drain();
   const result = f.service.get(work.requestId);
   const saved = f.store.getJob(ticket.job);
-  expect(saved).toMatchObject({ owner: city, payer: city, taskId: ticket.task, state: "done", submittedEventSeq: 1 });
+  expect(saved).toMatchObject({ owner: city, payer: city, taskId: ticket.task, state: "done", admittedInputSeq: 1 });
   expect(saved?.conversationId).toBe(await f.store.homeConversation(ticket.job));
   expect(result).toMatchObject({
     job: ticket.job,
@@ -149,7 +149,7 @@ test("one city-paid attempt survives reloading without a second charge or a pers
   expect(f.meter.used(city)).toBe(300);
   expect(f.meter.used(owner)).toBe(0);
   expect(f.runner.list(owner, 20, city)).toEqual([]);
-  expect(() => f.runner.get(owner, ticket.job)).toThrow();
+  expect(() => f.runner.peekAccessibleJob(owner, ticket.job)).toThrow();
   expect(() => f.runner.say(owner, ticket.job, "Accept")).toThrow();
   expect(() => f.runner.start(owner, { ask: "Use city", owner: city, bot: "primary" })).toThrow();
   expect(f.getSandbox).not.toHaveBeenCalled();
@@ -309,34 +309,6 @@ test("public agent follow-ups expire from the receipt store without erasing char
   const next = await f.restart();
   expect(next.service.get(follow.requestId)).toMatchObject({ text: "", spent: 126 });
   expect(next.service.get(work.requestId)?.text).toBe("Page 7.");
-});
-
-test("an upgrade imports the original work IDs without executing or charging an interrupted attempt", async () => {
-  const f = await fixture();
-  const host = new DatabaseSync(agentDbPath(f.dir));
-  try {
-    host.exec(
-      "create table agent_city_work(city text, request text, digest text, agent text, bot text, job text, task text, state text, text text, error text, tokens integer, updated integer)",
-    );
-    const add = host.prepare("insert into agent_city_work values (?,?,?,?,?,?,?,?,?,?,?,?)");
-    const digest = hashCommandInput({ agentId: work.agentId, prompt: work.prompt, budgetMicros: work.budgetMicros, route: undefined });
-    add.run(city, work.requestId, digest, work.agentId, null, "ag_old", "tsk_old", "done", "Verified.", null, 80, Date.now());
-    add.run(city, "interrupted", "digest", work.agentId, null, "ag_lost", "tsk_lost", "running", "", null, 0, Date.now());
-    add.run(city, "room", "room_digest", work.agentId, "primary", "ag_room", "tsk_room", "done", "Old room body.", null, 5, Date.now());
-    const next = await f.restart();
-    expect(next.service.get("room")?.text).toBe("Old room body.");
-    using backup = new DatabaseSync(join(f.dir, "agent", "migrations", "workflow-jobs-v1", "host.sqlite"), { readOnly: true });
-    expect(backup.prepare("select text from agent_city_work where request='room'").get()?.text).toBe("");
-    expect(backup.prepare("select text from agent_city_work where request=?").get(work.requestId)?.text).toBe("Verified.");
-    expect(next.service.submit(work)).toMatchObject({ job: "ag_old", task: "tsk_old", state: "done", text: "Verified.", tokens: 80 });
-    expect(next.service.get("interrupted")).toMatchObject({ job: "ag_lost", task: "tsk_lost", state: "stopped" });
-    expect(next.store.getJob("ag_old")?.dispatch).toMatchObject({ kind: "evidence" });
-    expect(host.prepare("select 1 from sqlite_schema where name='agent_city_work'").get()).toBeUndefined();
-    expect((await f.restart()).service.get(work.requestId)?.job).toBe("ag_old");
-    expect(f.chat).not.toHaveBeenCalled();
-  } finally {
-    host.close();
-  }
 });
 
 test("a workflow can only spend against its bound active city assistant revision", async () => {

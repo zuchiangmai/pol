@@ -20,7 +20,6 @@ import {
 } from "@pol/zu";
 import { ServiceError, wordOfStatus } from "./link-error.ts";
 
-type Snapshot = Ret<typeof agentDescription, "get">;
 type ViewSnapshot = Ret<typeof agentDescription, "view">;
 const FRAME_LIMIT = 48 * 1024 * 1024;
 
@@ -166,14 +165,6 @@ export async function streamServiceWatch<T extends ValueMap = ValueMap>(
     signal,
   });
   return consume<T>(res, signal, opts.service, call, output, expectedJob, next, opts.stopAtApproval);
-}
-
-export async function streamAgentGet(
-  opts: WatchOptions,
-  args: Args<typeof agentDescription, "get">,
-  next: (snapshot: Snapshot) => void | Promise<void>,
-): Promise<Snapshot> {
-  return streamServiceWatch<Snapshot>({ ...opts, service: "agent", description: agentDescription }, "get", args, next);
 }
 
 export async function streamAgentView(

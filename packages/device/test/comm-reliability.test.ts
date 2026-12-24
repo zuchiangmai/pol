@@ -40,9 +40,15 @@ function makeAgentProvider(allows: (asker: string | undefined) => boolean = (ask
     async call(call, input) {
       if (call === "state") return { key: "ok", provider: "Mock" };
       if (call === "list") return { jobs: [] };
-      if (call === "get") {
+      if (call === "view") {
         if (input.job === "missing") throw new SvcFailure("none", "job not found");
-        return { job: String(input.job), state: "done", steps: 1, tokens: 10, events: [] };
+        return {
+          job: String(input.job),
+          revision: 0,
+          meta: { state: "done", owner: ALICE, role: "general", steps: 1, tokens: 10, createdAt: 1, updatedAt: 1 },
+          entries: [],
+          hasMoreBefore: false,
+        };
       }
       throw new SvcFailure("none", `unsupported test call ${call}`);
     },
@@ -294,9 +300,9 @@ describe("device host-link and link communication reliability", () => {
 
     const agentBridge = stack.device.get("svc.agent") as SvcBridge;
     const pubBridge = stack.device.get("svc.pub") as SvcBridge;
-    const err = await agentBridge.call("get", { job: "missing" }).catch((e: unknown) => e);
+    const err = await agentBridge.call("view", { job: "missing" }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
-    expect(err).toMatchObject({ word: "none", status: 404, service: "agent", call: "get" });
+    expect(err).toMatchObject({ word: "none", status: 404, service: "agent", call: "view" });
 
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(stack.getZuSvcListCount()).toBe(1);

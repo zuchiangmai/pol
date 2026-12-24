@@ -1,9 +1,9 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { AssistantEntry } from "@earendil-works/pi-durable";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { agentMeter, agentProvider, Config } from "../../src/agent.ts";
-import { DisplayEntry, ThreadDoc } from "../../src/pi-control.ts";
 import { AgentStore, agentDbPath } from "../../src/store.ts";
 import { createBuiltinTools, ToolRegistry } from "../../src/tools.ts";
 
@@ -16,18 +16,15 @@ const storage = new Storage(root);
 const store = await AgentStore.open(agentDbPath(root));
 const queued: number[] = [];
 let failOnce = stage === "resume" && action === "interrupt";
-if (action === "resume")
-  store.runtime.harness.observeCommits({
-    advance: ({ changes }) => {
-      for (const change of changes) {
-        if (change.type === "document" && change.kind === "change" && change.record.kind === ThreadDoc.definition.kind) {
-          const doc = change.value.state as { job?: { state?: string; retryAt: number } } | undefined;
-          if (doc?.job?.state === "queued") queued.push(doc.job.retryAt);
-        }
-      }
-    },
-    end: () => {},
-  });
+if (action === "resume") {
+  const existing = store.listJobsForOwner(city, asker, 1)[0];
+  if (existing) {
+    store.onJobMetaChange(existing.id, () => {
+      const current = store.getJob(existing.id);
+      if (current?.state === "queued") queued.push(current.retryAt);
+    });
+  }
+}
 const config = Config({});
 const { meter } = memoryQuota(() => 10000).register(agentMeter(config));
 const getSandbox = () => undefined;
@@ -69,7 +66,7 @@ const { provider, runner } = agentProvider({
       }
       if (child) return { ...reply, text: "Research complete." };
       if (last?.role === "tool") return { ...reply, text: "Combined." };
-      if (["answer", "missing", "shown", "retry", "resume"].includes(stage)) return { ...reply, text: "Already answered." };
+      if (["answer", "retry", "resume"].includes(stage)) return { ...reply, text: "Already answered." };
       const write = {
         id: "write",
         type: "function" as const,
@@ -107,19 +104,18 @@ const { provider, runner } = agentProvider({
 const harness = runner.ensureHarness();
 const kill = () => process.kill(process.pid, "SIGKILL");
 if (action === "interrupt") {
-  if (stage === "missing" || stage === "unsafe" || stage.startsWith("result")) {
-    const append = store.appendEvent.bind(store);
-    store.appendEvent = (job, kind, payload, at) =>
-      kind === (stage === "missing" ? "user" : stage === "unsafe" ? "tool_call" : "tool_result")
-        ? { seq: 1, kind, data: JSON.stringify(payload), at }
-        : append(job, kind, payload, at);
-  }
-  let queued = 0;
+  let queuedCount = 0;
   harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
-        if (stage === "beforeApproval" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "tool_call") kill();
-        if (stage === "sequential" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.payload.callId === "write") kill();
+        if (stage === "beforeApproval" && c.type === "entry" && AssistantEntry.is(c.value)) {
+          const msg = c.value.model?.[0];
+          if (msg?.role === "assistant" && msg.content.some((p) => p.type === "toolCall")) kill();
+        }
+        if (stage === "sequential" && c.type === "entry" && AssistantEntry.is(c.value)) {
+          const msg = c.value.model?.[0];
+          if (msg?.role === "assistant" && msg.content.some((p) => p.type === "toolCall" && p.id === "write")) kill();
+        }
         if (
           ["resultLive", "resultShort", "resultQueued"].includes(stage) &&
           c.type === "entry" &&
@@ -129,21 +125,12 @@ if (action === "interrupt") {
         if (c.type === "submission" && c.value.status === "done") {
           if (
             stage === "result" ||
-            ["answer", "missing", "retry", "resume"].includes(stage) ||
+            ["answer", "retry", "resume"].includes(stage) ||
             ((stage === "child" || stage === "named") && c.value.requestId?.startsWith("child:"))
           )
             kill();
         }
-        if (
-          (stage === "shown" || stage === "resultShown") &&
-          c.type === "entry" &&
-          DisplayEntry.is(c.value) &&
-          c.value.data.kind === "assistant" &&
-          c.value.data.payload.verified
-        )
-          kill();
-        if (stage === "steers" && c.type === "submission" && c.value.status === "queued" && ++queued === 2) kill();
-        if (stage === "decision" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "approval_res") kill();
+        if (stage === "steers" && c.type === "submission" && c.value.status === "queued" && ++queuedCount === 2) kill();
         if (stage === "signal" && c.type === "document" && c.kind === "change" && c.record.kind === "pol.meta" && c.value.approval) kill();
       }
     },
@@ -172,7 +159,9 @@ if (action === "interrupt") {
   if (stage === "wait") kill();
   const job = store.getJob(String(started.job));
   if (stage === "resume" && job) {
-    runner.say(asker, job.id, `/resume ${store.maxEventSeq(job.id)}`);
+    const term = store.getLastTerminal(job.id);
+    const cursor = term?.entryId ?? term?.seq ?? job.inputSeq;
+    runner.say(asker, job.id, `/resume ${cursor}`);
     await runner.drain();
   }
   if (!job?.pending) throw new Error("Missing approval at interruption.");
@@ -188,6 +177,10 @@ if (action === "interrupt") {
     await provider.call("stop", { job: job.id }, owner);
     kill();
   }
+  if (stage === "decision") {
+    runner.approve(asker, { job: job.id, callId: job.pending.callId, allow: true, input: '{"answer":"Yes"}' });
+    kill();
+  }
   await provider.call("approve", { job: job.id, callId: job.pending.callId, allow: true, input: '{"answer":"Yes"}' }, owner);
   await runner.drain();
   throw new Error("The fixture did not reach the interruption.");
@@ -201,20 +194,27 @@ if (action === "approve") {
   await provider.call("approve", { job: job.id, callId: job.pending.callId, allow: true, input: '{"answer":"Yes"}' }, owner);
   await runner.drain();
 }
-const frame = await runner.get(asker, job.id);
+const view = await provider.call("view", { job: job.id }, owner);
+const subagentResults = view.entries
+  .filter((e) => e.kind === "tool_result" && e.data)
+  .map((e) => {
+    try {
+      const parsed = JSON.parse(e.data!);
+      return parsed.results;
+    } catch {
+      return undefined;
+    }
+  })
+  .filter(Boolean);
 console.log(
   JSON.stringify({
     queued,
-    state: frame.job.state,
-    text: frame.job.text,
-    events: frame.events.map((e) => e.kind),
-    messages: frame.events
-      .filter((e) => e.kind === "tool_result")
-      .map((e) => JSON.parse(e.data).visibleMessage)
-      .filter(Boolean),
-    ...(stage === "named"
-      ? { results: frame.events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data).result.results) }
-      : {}),
+    state: view.meta.state,
+    text: view.meta.text,
+    plan: view.plan ?? [],
+    entries: view.entries.map((e) => ({ kind: e.kind, mode: e.mode, tool: e.tool, text: e.text })),
+    messages: view.entries.filter((e) => e.kind === "assistant" && e.mode === "interim" && typeof e.text === "string").map((e) => e.text),
+    ...(stage === "named" ? { results: subagentResults } : {}),
   }),
 );
 runner.dispose();

@@ -633,7 +633,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: async (method, args): Promise<ValueMap> => {
+        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "get") {
@@ -650,7 +650,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     try {

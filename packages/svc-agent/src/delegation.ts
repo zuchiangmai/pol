@@ -1,55 +1,40 @@
-import { randomUUID } from "node:crypto";
-import { asObject } from "@pol/svc-kit";
 import { resultPrompt } from "rakazo-context/helper-prompt";
 import { safeJobReason } from "./draft-evidence.ts";
 import { assignment, delegationStopped, peerReport } from "./peer-work.ts";
-import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
+import type { AgentJobRow, AgentStore } from "./store.ts";
 import { taskProject } from "./turn-context.ts";
 
 export type Delegation = { job: string; seq: number };
 const prompt = "A delegated task has an update. Follow the owner's latest instructions in this conversation.";
 
-export function delegationInput(event: AgentEventRow | undefined): Delegation | undefined {
-  if (event?.kind !== "delegation") return;
-  const data = asObject(JSON.parse(event.data));
-  const ref = asObject(data?.delegation);
-  if (typeof ref?.job === "string" && typeof ref.seq === "number") return { job: ref.job, seq: ref.seq };
+export function currentDelegation(store: AgentStore, jobId: string): Delegation | undefined {
+  const active = store.getActiveDelegation(jobId);
+  return active ? { job: active.job, seq: active.seq } : undefined;
 }
 
-export function currentDelegation(events: readonly AgentEventRow[]) {
-  return delegationInput(
-    events.findLast(
-      (event) => event.kind === "routine" || (event.kind === "user" && !JSON.parse(event.data).resumeSeq) || !!delegationInput(event),
-    ),
-  );
+function origin(store: AgentStore, jobId: string) {
+  const rec = store.getDelegationOrigin(jobId);
+  if (!rec || !rec.manual || !rec.followUp) return undefined;
+  return {
+    parent: rec.parentJob,
+    article: Boolean(rec.article),
+    seq: rec.seq,
+    firstRoutineSeq: rec.firstRoutineSeq,
+    waiting: rec.waitingStatus,
+  };
 }
 
-function origin(events: readonly AgentEventRow[]) {
-  const row = events.findLast((event) => event.kind === "routine");
-  if (!row) return;
-  const data = asObject(JSON.parse(row.data));
-  if (data?.manual !== true || data.followUp !== true || typeof data.parentJob !== "string") return;
-  const status = asObject(data.waitingFor)?.status;
-  let seq = row.seq;
-  if (typeof status === "string") {
-    for (let i = events.indexOf(row) - 1; i >= 0; i--) {
-      const previous = events[i]!;
-      if (previous.kind !== "routine") continue;
-      const earlier = JSON.parse(previous.data);
-      if (earlier.parentJob !== data.parentJob || earlier.waitingFor?.status !== status) break;
-      seq = previous.seq;
-    }
-  }
-  return { parent: data.parentJob, article: !!data.article, seq, waiting: typeof status === "string" ? status : undefined };
-}
-
-function signal(child: AgentJobRow, events: readonly AgentEventRow[], link: NonNullable<ReturnType<typeof origin>>) {
+function signal(store: AgentStore, child: AgentJobRow, link: NonNullable<ReturnType<typeof origin>>) {
   if (child.state === "running") return;
   if (child.state === "queued") return link.waiting && child.retryAt ? link.seq : undefined;
-  const kind = child.state === "waiting_approval" ? "approval_req" : child.state === "failed" ? "error" : child.state;
-  const event = events.findLast((row) => row.kind === kind);
-  if (!event || event.seq <= link.seq || (kind === "done" && JSON.parse(event.data).verified !== true)) return;
-  return event.seq;
+  if (child.state === "waiting_approval") {
+    const seq = child.inputSeq;
+    return seq > link.seq ? seq : undefined;
+  }
+  const term = store.getLastTerminal(child.id);
+  if (!term || term.state !== child.state || term.seq <= link.seq) return;
+  if (child.state === "done" && term.verified !== true) return;
+  return term.seq;
 }
 
 function pair(store: AgentStore, child: AgentJobRow, parent: AgentJobRow, article: boolean) {
@@ -76,34 +61,18 @@ function pair(store: AgentStore, child: AgentJobRow, parent: AgentJobRow, articl
 }
 
 export function linkDelegation(store: AgentStore, child: AgentJobRow, at: number): string | undefined {
-  const link = origin(store.eventsAfter(child.id, 0));
+  const link = origin(store, child.id);
   if (!link) return undefined;
   const parent = store.getJobInCity(child.city, link.parent);
   if (parent && pair(store, child, parent, link.article)) {
-    store.appendEvent(parent.id, "delegation", { child: child.id }, at);
+    store.recordDelegationLink(parent.id, child.id, at);
     return parent.id;
   }
   return undefined;
 }
 
-function answeredDraftWait(history: readonly AgentEventRow[], child: string) {
-  const linked = history.findIndex((event) => event.kind === "delegation" && JSON.parse(event.data).child === child);
-  const call = history[linked - 1];
-  if (call?.kind !== "tool_call") return false;
-  const { tool, callId } = JSON.parse(call.data);
-  if (tool !== "event_materials" || !callId) return false;
-  let received = false;
-  let answered = false;
-  for (const event of history.slice(linked + 1)) {
-    if (event.kind === "done") return answered && JSON.parse(event.data).verified === true;
-    if (event.kind === "error" || event.kind === "stopped" || event.kind === "user" || delegationInput(event)) return false;
-    if (event.kind === "tool_result") {
-      const result = JSON.parse(event.data);
-      if (result.tool === tool && result.callId === callId && !result.isError) received = true;
-    }
-    if (received && event.kind === "assistant" && JSON.parse(event.data).verified === true) answered = true;
-  }
-  return false;
+function answeredDraftWait(store: AgentStore, parentId: string, child: string): boolean {
+  return store.getLinkedChild(parentId, child)?.answeredDraftWait === true;
 }
 
 export function followDelegations(
@@ -115,24 +84,15 @@ export function followDelegations(
   const deferred = new Map<string, Set<string>>();
   function inspect(id: string) {
     if (!store.hasBackgroundOrigin(id)) return;
-    const events = store.eventsAfter(id, 0);
-    const link = origin(events);
+    const link = origin(store, id);
     if (!link) return;
     const child = store.getJobInCity(city, id);
-    const seq = child && signal(child, events, link);
+    const seq = child && signal(store, child, link);
     const parent = store.getJobInCity(city, link.parent);
     if (!child || !seq || !parent || !pair(store, child, parent, link.article) || !eligible(parent.owner)) return;
-    const history = store.eventsAfter(parent.id, 0);
-    if (delegationStopped(history, child)) return;
-    if (link.article && child.state === "queued" && events.find((e) => e.kind === "routine")?.seq === seq && answeredDraftWait(history, id))
-      return;
-    if (
-      history.some((event) => {
-        const seen = delegationInput(event);
-        return seen?.job === id && seen.seq >= seq;
-      })
-    )
-      return;
+    if (delegationStopped(store, parent.id, child)) return;
+    if (link.article && child.state === "queued" && link.firstRoutineSeq === seq && answeredDraftWait(store, parent.id, id)) return;
+    if (store.hasReportedDelegation(parent.id, id, seq)) return;
     if (parent.state === "stopped" && parent.stopReason === "stopped by user") return;
     if (
       parent.state === "running" ||
@@ -151,20 +111,7 @@ export function followDelegations(
     const input = store.transaction(() => {
       const work = assignment(store, child);
       const peers = work && (child.state === "done" || child.state === "failed") ? peerReport(store, child, work) : undefined;
-      const event = store.appendEvent(parent.id, "delegation", { text: prompt, delegation: ref, ...(peers ? { peers } : {}) }, at);
-      store.updateJob(parent.id, {
-        state: "queued",
-        taskId: `tsk_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
-        beginTurn: true,
-        queuedRoutine: true,
-        retryAt: 0,
-        capacityAttempts: 0,
-        text: null,
-        stopReason: null,
-        error: null,
-        updatedAt: at,
-      });
-      return event;
+      return store.recordDelegationReturn(parent.id, ref, prompt, peers, at);
     });
     enqueue(parent, input.seq, ref, prompt);
   }
@@ -189,14 +136,12 @@ export async function delegatedUpdate(
 ) {
   if (!store.hasBackgroundOrigin(ref.job)) return;
   const child = store.getJobInCity(parent.city, ref.job);
-  const events = store.eventsAfter(ref.job, 0);
-  const link = origin(events);
+  const link = origin(store, ref.job);
   if (!child || !link || link.parent !== parent.id || !pair(store, child, parent, link.article)) return;
   const current = () => {
     const from = store.getJobInCity(parent.city, parent.id);
     const to = store.getJobInCity(parent.city, child.id);
-    const latest = store.eventsAfter(child.id, 0);
-    const next = origin(latest);
+    const next = origin(store, child.id);
     return !!(
       from &&
       to &&
@@ -205,11 +150,11 @@ export async function delegatedUpdate(
       next.seq === link.seq &&
       from.taskId === parent.taskId &&
       pair(store, to, from, next.article) &&
-      signal(to, latest, next) === ref.seq
+      signal(store, to, next) === ref.seq
     );
   };
   const state = { job: child.id, state: child.state, reason: safeJobReason(child) };
-  if (signal(child, events, link) !== ref.seq) return { job: child.id, superseded: true };
+  if (signal(store, child, link) !== ref.seq) return { job: child.id, superseded: true };
   if (child.state === "queued") return { ...state, waitingFor: link.waiting };
   if (link.article) {
     const draft = await store.readDraft(parent, child.id);
@@ -224,12 +169,12 @@ export async function delegatedUpdate(
     return peers && current() ? { ...state, peers } : { ...state, unavailable: true };
   }
   if (child.state !== "done") return state;
-  const { job } = await store.transcript(child, ref.seq);
+  const text = await store.resolveJobText(child);
   if (!current()) return { job: child.id, unavailable: true };
   return {
     ...state,
-    result: job.text?.slice(0, 32000),
-    outputs: job.deliverables.slice(0, 12).map(({ id, kind, title, summary }) => ({ id, kind, title, summary })),
+    result: text?.slice(0, 32000),
+    outputs: child.deliverables.slice(0, 12).map(({ id, kind, title, summary }) => ({ id, kind, title, summary })),
   };
 }
 

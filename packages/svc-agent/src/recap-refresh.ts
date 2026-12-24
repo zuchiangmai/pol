@@ -191,10 +191,7 @@ export function createJobInputs(host: InputHost) {
     host.store.transaction(() => {
       if (host.store.getJob(job.id)?.state === "stopped" || !authorized() || recapVersion(storage, host.city) !== latest.version)
         throw new AgentInterruption("materials");
-      const events = host.store.eventsAfter(job.id, 0);
-      if (
-        events.some((e) => e.kind === "done" || ((e.kind === "user" || e.kind === "steer") && asObject(JSON.parse(e.data))?.attachments))
-      ) {
+      if (host.store.hasCompletedTurn(job.id) || host.store.hasUserAttachments(job.id)) {
         throw new AgentInterruption("materials", "The event changed. Start a new draft to keep your previous work separate.");
       }
       const duplicate =
@@ -234,9 +231,8 @@ export function createJobInputs(host: InputHost) {
           ? cityAgentReference(host.store, host.city, CITY_RECAP_AGENT, at, `${baseAsk}\n${String(payload?.eventTitle ?? "")}`)
           : "";
       const ask = recapRef ? `${baseAsk}${recapRef}` : baseAsk;
-      host.store.appendEvent(
+      host.store.recordRoutineTrigger(
         job.id,
-        "routine",
         {
           ...payload,
           ...(cityRun
@@ -285,7 +281,7 @@ export function createJobInputs(host: InputHost) {
       }
       if (err.target) {
         const trigger = host.store.recapTrigger(job.id);
-        if (trigger) host.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), waitingFor: err.target }, at);
+        if (trigger) host.store.recordRoutineTrigger(job.id, { ...asObject(JSON.parse(trigger)), waitingFor: err.target }, at);
       }
       host.store.updateJob(job.id, {
         state: "queued",

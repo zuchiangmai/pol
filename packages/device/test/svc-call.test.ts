@@ -391,36 +391,89 @@ test("HostLink coalesces synchronous and in-flight again() bursts into at most o
   }
 });
 
-async function offerWatch(watch: NonNullable<Provider["watch"]>, allows = () => true) {
+function sampleView(
+  job: string,
+  state: string,
+  extra: Partial<{
+    revision: number;
+    steps: number;
+    tokens: number;
+    text: string;
+    pollMs: number;
+    entries: Array<{ entryId: number; kind: string; at: number; data?: string }>;
+    live: { phase: string; text?: string };
+  }> = {},
+) {
+  return {
+    job,
+    revision: extra.revision ?? 0,
+    meta: {
+      state,
+      owner: ALICE,
+      role: "general",
+      steps: extra.steps ?? 0,
+      tokens: extra.tokens ?? 0,
+      createdAt: 1,
+      updatedAt: 1,
+      ...(extra.text !== undefined ? { text: extra.text } : {}),
+      ...(extra.pollMs !== undefined ? { pollMs: extra.pollMs } : {}),
+    },
+    entries: extra.entries ?? [],
+    hasMoreBefore: false,
+    ...(extra.live !== undefined ? { live: extra.live } : {}),
+  };
+}
+
+async function offerWatch(viewWatch: NonNullable<NonNullable<Provider["watches"]>["view"]>, allows = () => true) {
   await signedIn();
   host.svc.provide(CITY, {
     description: agent,
     allows: (asker) => asker === ALICE,
-    wards: { get: { allows } },
+    wards: { view: { allows } },
     call: async () => {
       throw new Error("watch must not repeat a one-shot call");
     },
-    watch,
+    watches: { view: viewWatch },
   });
   await device.host.refresh();
   await device.services.settled();
   seen = [];
 }
 
-test("one signed get streams cursor events and draft deltas to a compartment in order", async () => {
-  await offerWatch(async function* (call, input, ctx) {
-    expect([call, input, ctx]).toEqual(["get", { job: "j", after: 2 }, { asker: ALICE, to: CITY }]);
-    const state = { job: "j", state: "running", steps: 1, tokens: 0, events: [] };
-    yield { ...state, draftText: "Talk", events: [{ seq: 3, kind: "user", at: 3, data: "{}" }] };
-    yield { ...state, draftText: "Talk 一" };
-    yield { ...state, draftText: "Revised" };
-    yield { ...state, state: "done", text: "Revised", events: [{ seq: 4, kind: "done", at: 4, data: "{}" }] };
+test("one signed view streams cursor entries and live deltas to a compartment in order", async () => {
+  await offerWatch(async function* (input, ctx) {
+    expect([input, ctx]).toEqual([
+      { job: "j", fromEntryId: 3 },
+      { asker: ALICE, to: CITY },
+    ]);
+    yield sampleView("j", "running", {
+      revision: 3,
+      steps: 1,
+      live: { phase: "streaming", text: "Talk" },
+      entries: [{ entryId: 3, kind: "user", at: 3 }],
+    });
+    yield sampleView("j", "running", {
+      revision: 3,
+      steps: 1,
+      live: { phase: "streaming", text: "Talk 一" },
+    });
+    yield sampleView("j", "running", {
+      revision: 3,
+      steps: 1,
+      live: { phase: "streaming", text: "Revised" },
+    });
+    yield sampleView("j", "done", {
+      revision: 4,
+      steps: 1,
+      text: "Revised",
+      entries: [{ entryId: 4, kind: "status", at: 4, data: JSON.stringify({ state: "done" }) }],
+    });
   });
   const app = await run(
     "studio",
     bundle(
       '["svc.agent"]',
-      `const stop = ctx["svc.agent"].watch("get", {job:"j", after:2},
+      `const stop = ctx["svc.agent"].watch("view", {job:"j", fromEntryId:3},
          async value => { await Promise.resolve(); out(value); },
          err => out(err ? err.word : "complete"));
        ctx.effect(() => stop);`,
@@ -428,13 +481,13 @@ test("one signed get streams cursor events and draft deltas to a compartment in 
   );
   await vi.waitFor(() => expect(app.at(-1)).toBe("complete"));
   expect(app).toMatchObject([
-    { draftText: "Talk", events: [{ seq: 3 }] },
-    { draftText: "Talk 一", events: [] },
-    { draftText: "Revised" },
-    { state: "done", text: "Revised", events: [{ seq: 4 }] },
+    { live: { text: "Talk" }, entries: [{ entryId: 3 }] },
+    { live: { text: "Talk 一" }, entries: [] },
+    { live: { text: "Revised" } },
+    { meta: { state: "done", text: "Revised" }, entries: [{ entryId: 4 }] },
     "complete",
   ]);
-  expect(app[3]).not.toHaveProperty("draftText");
+  expect(app[3]).not.toHaveProperty("live");
   expect(seen).toHaveLength(1);
   expect(readAuthorization(seen[0] ?? null)).toMatchObject({ by: ALICE });
 });
@@ -443,17 +496,16 @@ test("loss of the call ward stops a live answer before the next frame", async ()
   let allowed = true;
   await offerWatch(
     async function* () {
-      const state = { job: "j", state: "running", steps: 0, tokens: 0, events: [] };
-      yield state;
+      yield sampleView("j", "running");
       allowed = false;
-      yield { ...state, text: "not visible" };
+      yield sampleView("j", "running", { text: "not visible" });
     },
     () => allowed,
   );
   const seen: unknown[] = [];
   const done = new Promise((resolve) =>
     device.get("svc.agent").watch(
-      "get",
+      "view",
       { job: "j" },
       (snap: unknown) => {
         seen.push(snap);
@@ -469,9 +521,9 @@ test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and re
   const released = vi.fn();
   const end = vi.fn();
   const next = vi.fn();
-  await offerWatch(async function* (_call, _input, _ctx, signal) {
+  await offerWatch(async function* (_input, _ctx, signal) {
     try {
-      yield { job: "j", state: "running", steps: 1, tokens: 2, events: [] };
+      yield sampleView("j", "running", { steps: 1, tokens: 2 });
       await new Promise<void>((resolve) => {
         if (signal.aborted) resolve();
         else signal.addEventListener("abort", () => resolve(), { once: true });
@@ -480,7 +532,7 @@ test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and re
       released();
     }
   });
-  const stop = device.get("svc.agent").watch("get", { job: "j" }, next, end);
+  const stop = device.get("svc.agent").watch("view", { job: "j" }, next, end);
   await vi.waitFor(() => expect(next).toHaveBeenCalledOnce());
   if (mode === "cancel") stop();
   else if (mode === "reload") device.keys.load({ did: ALICE, signer: alice });
@@ -490,12 +542,12 @@ test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and re
   else expect(end).toHaveBeenCalledWith(expect.objectContaining({ word: mode === "reload" ? "stale" : "auth" }));
 });
 
-test("an older host can answer the negotiated get once in CBOR", async () => {
-  const state = { job: "j", state: "running", steps: 0, tokens: 0, events: [], pollMs: 100 };
+test("an older host can answer the negotiated view once in CBOR", async () => {
+  const state = sampleView("j", "running", { pollMs: 100 });
   const next = vi.fn();
   const fetch = vi.fn(async () => new Response(encode(state).slice(), { headers: { "content-type": "application/cbor" } }));
   const watch = agentWatch(() => ({ origin: ORIGIN, statement: async () => "signed", lifetime: new AbortController().signal, fetch }));
-  await expect(new Promise((end) => watch("get", { job: "j" }, next, end))).resolves.toBeUndefined();
+  await expect(new Promise((end) => watch("view", { job: "j" }, next, end))).resolves.toBeUndefined();
   expect(next).toHaveBeenCalledWith(state);
   expect(fetch).toHaveBeenCalledOnce();
   expect(fetch.mock.contexts[0]).toBeUndefined();
@@ -503,10 +555,10 @@ test("an older host can answer the negotiated get once in CBOR", async () => {
 
 test("an answer for another job never reaches the app", async () => {
   await offerWatch(async function* () {
-    yield { job: "other", state: "running", steps: 1, tokens: 2, events: [] };
+    yield sampleView("other", "running", { steps: 1, tokens: 2 });
   });
   const next = vi.fn();
-  const done = new Promise((end) => device.get("svc.agent").watch("get", { job: "j" }, next, end));
+  const done = new Promise((end) => device.get("svc.agent").watch("view", { job: "j" }, next, end));
   await expect(done).resolves.toMatchObject({ word: "bad" });
   expect(next).not.toHaveBeenCalled();
 });
@@ -514,14 +566,14 @@ test("an answer for another job never reaches the app", async () => {
 test.each(["queued", "running", "waiting_approval", "empty"] as const)(
   "SSE event: end while %s emits offline so clients reconnect",
   async (mode) => {
-    const state = mode === "empty" ? undefined : { job: "j", state: mode, steps: 0, tokens: 0, events: [] };
+    const state = mode === "empty" ? undefined : sampleView("j", mode);
     const fetch = vi.fn(async () => {
       const body = [...(state ? [`data: ${JSON.stringify([["r", state]])}\n\n`] : []), "event: end\n\n"].join("");
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
     });
     const next = vi.fn();
     const watch = agentWatch(() => ({ origin: ORIGIN, statement: async () => "signed", lifetime: new AbortController().signal, fetch }));
-    await expect(new Promise((end) => watch("get", { job: "j" }, next, end))).resolves.toMatchObject({ word: "offline" });
+    await expect(new Promise((end) => watch("view", { job: "j" }, next, end))).resolves.toMatchObject({ word: "offline" });
   },
 );
 

@@ -189,9 +189,9 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
   const { job } = await before.provider.call("start", request, ctx);
   if (typeof job !== "string") throw new Error("Missing job.");
   await before.runner.drain();
-  const paused = await before.provider.call("get", { job, after: 0 }, ctx);
-  expect(paused.state).toBe("waiting_approval");
-  const callId = asObject(paused.question)?.callId;
+  const paused = await before.provider.call("view", { job }, ctx);
+  expect(paused.meta.state).toBe("waiting_approval");
+  const callId = paused.question?.callId;
   if (typeof callId !== "string") throw new Error("Missing question.");
   const december = { city, month: "2026-12", quota: path, root, now: time, invoice: invoice.slice() };
   const pending = await audit(december);
@@ -207,12 +207,12 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
   expect(pending.supplier).toEqual({ matched: 2, missingOnInvoice: 0, missingInLedger: 0, mismatched: 0, matchedDelta: 0 });
   time = Date.UTC(2027, 0, 1);
   const { provider, runner } = await mount();
-  expect((await provider.call("get", { job, after: 0 }, ctx)).state).toBe("waiting_approval");
+  expect((await provider.call("view", { job }, ctx)).meta.state).toBe("waiting_approval");
   await provider.call("approve", { job, callId, allow: true, input: JSON.stringify({ answer: "Use field notes" }) }, ctx);
   await runner.drain();
-  const done = await provider.call("get", { job, after: 0 }, ctx);
-  expect(done.state).toBe("done");
-  const drafts = asArray(done.deliverables) ?? [];
+  const done = await provider.call("view", { job }, ctx);
+  expect(done.meta.state).toBe("done");
+  const drafts = done.deliverables ?? [];
   expect(drafts).toHaveLength(3);
   for (const [i, picture] of pictures.entries()) {
     const draft = asObject(drafts[i]);

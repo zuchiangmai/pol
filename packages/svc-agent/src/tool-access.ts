@@ -123,19 +123,7 @@ interface TurnTools extends Omit<ArticleHost, "styles"> {
 }
 
 function ownerRequest(store: AgentStore, job: AgentJobRow): string {
-  let said: string[] = [];
-  let ended = false;
-  for (const { kind, data } of store.eventsAfter(job.id, 0)) {
-    const { text, tool, answer, resumeSeq } = asObject(JSON.parse(data)) ?? {};
-    const words = kind === "user" || kind === "steer" ? text : kind === "approval_res" && tool === "ask_owner" ? answer : undefined;
-    if (kind === "done" || kind === "stopped" || kind === "error") ended = true;
-    else if (resumeSeq !== undefined) ended = false;
-    else if (typeof words === "string" && words.trim()) {
-      said = ended ? [words.trim()] : [...said, words.trim()];
-      ended = false;
-    }
-  }
-  return said.join("\n\n") || job.ask;
+  return store.ownerRequest(job.id) || job.ask;
 }
 
 export function toolContext(job: AgentJobRow, allowedTools: ReadonlySet<string>, host: TurnTools) {

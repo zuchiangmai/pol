@@ -813,8 +813,8 @@ test("new tools obey the city profile's plugin grants", async () => {
     await h.runner.drain();
     expect(seen[1]).toContain("pol_archive_count");
     expect(calls).toHaveBeenCalledTimes(1);
-    const snap = await h.provider.call("get", { job: String(job) }, calendarCaller);
-    expect(snap.state).toBe("done");
+    const snap = await h.provider.call("view", { job: String(job) }, calendarCaller);
+    expect(snap.meta.state).toBe("done");
   } finally {
     await root.fiber.dispose();
     await h.cleanup();
@@ -1099,18 +1099,18 @@ test("multi-turn pi job keeps one cloud computer across write, edit, bash, read,
     const jobId = String(started.job);
     await h.runner.drain();
 
-    const turn1 = await h.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(turn1.state).toBe("done");
-    expect(turn1.text).toBe("First turn complete: sum is 42.");
+    const turn1 = await h.provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(turn1.meta.state).toBe("done");
+    expect(turn1.meta.text).toBe("First turn complete: sum is 42.");
     expect(h.vm.createdVms.length).toBe(1);
     expect(h.vm.removedVms.length).toBe(0);
 
     await h.provider.call("say", { job: jobId, text: "Verify src/calc.mjs is still there" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
 
-    const turn2 = await h.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(turn2.state).toBe("done");
-    expect(turn2.text).toBe("Follow-up verified persisted calc.mjs in the same VM.");
+    const turn2 = await h.provider.call("view", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(turn2.meta.state).toBe("done");
+    expect(turn2.meta.text).toBe("Follow-up verified persisted calc.mjs in the same VM.");
     expect(h.vm.createdVms.length).toBe(1);
     expect(h.vm.removedVms.length).toBe(0);
 
@@ -1298,8 +1298,8 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     const started = await h.provider.call("start", { ask: "Write hello.txt" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
 
-    const finished = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
-    expect(finished.state).toBe("done");
+    const finished = await h.provider.call("view", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(finished.meta.state).toBe("done");
     expect(h.vm.createdVms.length).toBe(1);
     expect(h.vm.removedVms.length).toBe(0);
     const workspace = h.vm.vmDirs.get(h.vm.createdVms[0] ?? "")?.workspace ?? "";
@@ -1439,10 +1439,15 @@ test("pi-models and pi-durable accept pol-* host plugin tools by both canonical 
     const activeNames = (requests[0]?.tools ?? []).map((t) => t.function.name);
     expect(activeNames).toContain("pol_ops_status");
 
-    const evs = (await h.runner.get(ALICE, String(job))).events.filter((e) => e.kind === "tool_result");
+    const view = await h.provider.call("view", { job: String(job) }, calendarCaller);
+    const evs = view.entries.filter((e) => e.kind === "tool_result");
     expect(evs).toHaveLength(2);
-    expect(JSON.parse(evs[0]!.data)).toMatchObject({ callId: "c_pref", tool: "pol_ops_status", result: { healthy: true } });
-    expect(JSON.parse(evs[1]!.data)).toMatchObject({ callId: "c_canon", tool: "pol_ops_status", result: { healthy: true } });
+    expect(evs[0]).toMatchObject({ callId: "c_pref", tool: "pol_ops_status" });
+    expect(evs[0]?.isError).toBeUndefined();
+    expect(evs[1]).toMatchObject({ callId: "c_canon", tool: "pol_ops_status" });
+    expect(evs[1]?.isError).toBeUndefined();
+    const toolMsgs = requests[2]?.messages.filter((m) => m.role === "tool") ?? [];
+    expect(toolMsgs.map((m) => JSON.parse(m.content))).toMatchObject([{ healthy: true }, { healthy: true }]);
 
     remove();
     await h.provider.call("start", { ask: "status after unload", plugins: ["pol-ops"], uses: ["records"] }, calendarCaller);
@@ -1620,11 +1625,13 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
   try {
     const { job } = await h.provider.call("start", { ask: "Write article", role: "editor", profile: "writing" }, calendarCaller);
     await h.runner.drain();
-    const results = (await h.runner.get(ALICE, String(job))).events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
+    const view = await h.provider.call("view", { job: String(job) }, calendarCaller);
+    const results = view.entries.filter((e) => e.kind === "tool_result");
     expect(results[0]).toMatchObject({ callId: "c_empty", isError: true });
     expect(results[1]).toMatchObject({ callId: "c_ms", isError: true });
     expect(results[2]).toMatchObject({ callId: "c_memo", isError: true });
-    expect(results[3]).toMatchObject({ callId: "c_md", result: { ok: true } });
+    expect(results[3]).toMatchObject({ callId: "c_md" });
+    expect(results[3]?.isError).toBeUndefined();
     const deliverables = h.store.getJob(String(job))?.deliverables ?? [];
     expect(deliverables).toHaveLength(1);
     const parsed = JSON.parse(deliverables[0]!.body);
@@ -1967,18 +1974,20 @@ test("POL_AGENT_STREAM=0 suppresses liveDraft even on a single-candidate route w
     vi.stubEnv("POL_AGENT_STREAM", mode);
     const dir = mkdtempSync(join(tmpdir(), `pol-stream-gate-${mode}-`));
     const observedDrafts: Array<string | undefined> = [];
-    const h = await makeFullHarness(dir, (req) => {
+    const h = await makeFullHarness(dir, async (req) => {
       req.onDelta?.("Hel");
-      observedDrafts.push(h.runner.getLiveDraft(req.user));
+      await new Promise((r) => setTimeout(r, 15));
+      observedDrafts.push((await h.provider.call("view", { job: req.user }, { asker: ALICE, to: CITY })).live?.text);
       req.onDelta?.("lo");
-      observedDrafts.push(h.runner.getLiveDraft(req.user));
+      await new Promise((r) => setTimeout(r, 15));
+      observedDrafts.push((await h.provider.call("view", { job: req.user }, { asker: ALICE, to: CITY })).live?.text);
       return { ...complete, text: "Hello" };
     });
     try {
       const { job } = await h.provider.call("start", { ask: "Say hello" }, { asker: ALICE, to: CITY });
       await h.runner.drain();
       expect(h.store.getJob(String(job))?.state).toBe("done");
-      expect((await h.runner.get(ALICE, String(job))).job.text).toBe("Hello");
+      expect((await h.provider.call("view", { job: String(job) }, { asker: ALICE, to: CITY })).meta.text).toBe("Hello");
       if (mode === "0") {
         expect(observedDrafts).toEqual([undefined, undefined]);
       } else {

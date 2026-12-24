@@ -1,17 +1,16 @@
 import { failure, start } from "@pol/app-kit/testing";
-import type { description } from "@pol/contract/svc/agent";
-import type { Ret, ValueMap } from "@pol/zu";
+import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { projectHomeTurns } from "../src/turns.ts";
-import { adaptAgentView, viewFromGet } from "./test-entries.ts";
+import { adaptAgentView, type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
 
 const owner = "did:zu:owner";
 const city = "did:zu:city";
-type Snapshot = Ret<typeof description, "get">;
+type Snapshot = TestAgentSnapshot;
 interface Stream {
   after: number;
   job: string;
@@ -25,7 +24,7 @@ async function setup() {
   const approve = vi.fn(async (): Promise<ValueMap> => ({ job: "1", state: "queued" }));
   const say = vi.fn(async (job: string): Promise<ValueMap> => ({ job, state: "running" }));
   const list = vi.fn(async (): Promise<ValueMap> => ({ jobs: [] }));
-  const get = vi.fn(async (): Promise<ValueMap> => {
+  const get = vi.fn(async (): Promise<Snapshot> => {
     throw failure("deny");
   });
   const delays: number[] = [];
@@ -72,7 +71,7 @@ async function setup() {
     city,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
         if (call === "say") return say(String(input.job));

@@ -18,25 +18,6 @@ export type AgentImPlatformId = "telegram";
 
 export type AgentImChannelStatus = "pending_claim" | "connected" | "error";
 
-/** Event kinds persisted in a job's append-only log. */
-export type AgentEventKind =
-  | "user"
-  | "steer"
-  | "assistant"
-  | "tool_call"
-  | "approval_req"
-  | "approval_res"
-  | "tool_result"
-  | "plan"
-  | "checkpoint"
-  | "question"
-  | "deliverable"
-  | "routine"
-  | "delegation"
-  | "done"
-  | "stopped"
-  | "error";
-
 export type PolTurnEntryKind =
   | "user"
   | "assistant"
@@ -149,21 +130,6 @@ const RECAP_PROVENANCE_SHAPE = {
     eventTitle: { type: "string" },
     eventPath: { type: "string" },
     waitingFor: { type: "string", doc: "JSON RecapWait while queued for Archive materials." },
-  },
-} as const satisfies FieldShape;
-
-const EVENT_SHAPE = {
-  type: "map",
-  req: ["seq", "kind", "at", "data"],
-  fields: {
-    seq: { type: "integer", doc: "Monotonic sequence number within the job." },
-    kind: {
-      type: "string",
-      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, routine, delegation, done, stopped, or error.",
-    },
-    at: { type: "integer", doc: "Timestamp in epoch milliseconds." },
-    data: { type: "string", doc: "JSON-encoded event payload." },
-    requestId: { type: "string", doc: "Client idempotency key that produced this event, when supplied." },
   },
 } as const satisfies FieldShape;
 
@@ -572,50 +538,6 @@ export const description = service({
       },
       errs: { conflict: "The requestId was already used with different arguments." },
     },
-    get: {
-      doc: "Returns current job state, structured deliverables, checkpoints, and incremental events after `after`.",
-      args: {
-        type: "map",
-        req: ["job"],
-        fields: {
-          job: { type: "string" },
-          after: { type: "integer", doc: "Return only events with seq greater than this cursor." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "state", "steps", "tokens", "events"],
-        fields: {
-          job: { type: "string" },
-          projectId: { type: "string", doc: "Opaque project identifier for routing personal conversations and drafts." },
-          bot: { type: "string" },
-          owner: { type: "string" },
-          holder: { type: "string" },
-          cap: { type: "string" },
-          role: { type: "string" },
-          profile: { type: "string" },
-          state: { type: "string" },
-          steps: { type: "integer" },
-          tokens: { type: "integer" },
-          model: { type: "string" },
-          text: { type: "string" },
-          draftText: { type: "string", doc: "In-progress streaming assistant text for the active step." },
-          pollMs: { type: "integer", doc: "Suggested client poll interval in milliseconds." },
-          stopReason: {
-            type: "string",
-            doc: "Reason when state is stopped (e.g. step limit reached, wall time limit reached, stopped by user).",
-          },
-          unread: { type: "integer", doc: "Unread background routine items for this bot." },
-          error: { type: "string" },
-          pending: PENDING_SHAPE,
-          question: QUESTION_SHAPE,
-          plan: { type: "list", items: PLAN_STEP_SHAPE },
-          checkpoints: { type: "list", items: CHECKPOINT_SHAPE },
-          deliverables: { type: "list", items: DELIVERABLE_SHAPE },
-          events: { type: "list", items: EVENT_SHAPE },
-        },
-      },
-    },
     view: {
       doc: "Returns native pi-durable conversation view window, metadata, live streaming state, approvals, queued inputs, and provenance.",
       args: {
@@ -820,7 +742,6 @@ export const description = service({
           operation: { type: "string" },
           job: { type: "string" },
           state: { type: "string" },
-          seq: { type: "integer" },
           entryId: { type: "integer" },
           restoredSeq: { type: "integer" },
           item: MAIL_SHAPE,

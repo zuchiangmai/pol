@@ -1,13 +1,14 @@
 import { expect, test } from "vitest";
 import { demosUiStore, draftFor, outgoingDraft } from "../src/client/store.ts";
-import { mergeListedJobSummary, mergeRemoteTaskSnapshot } from "../src/remote.ts";
+import { mergeListedJobSummary } from "../src/remote.ts";
 import { needsRemoteHydration } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
+import { mergeTestSnapshot } from "./test-entries.ts";
 
 test("queue messages only survive a queued summary and never mask the final failure", () => {
   const cityDid = "did:zu:city";
   const error = "All cloud computers are busy. This task will retry automatically.";
-  const existing = mergeRemoteTaskSnapshot({
+  const existing = mergeTestSnapshot({
     jobId: "chat",
     cityDid,
     now: 100,
@@ -19,7 +20,7 @@ test("queue messages only survive a queued summary and never mask the final fail
   expect(listed("running").error).toBeUndefined();
   expect(listed("stopped").error).toBeUndefined();
   expect(needsRemoteHydration(listed("failed"))).toBe(true);
-  const resumed = mergeRemoteTaskSnapshot({
+  const resumed = mergeTestSnapshot({
     jobId: existing.job,
     cityDid,
     existing,
@@ -35,13 +36,13 @@ test("streamed text stays until the message that replaces it arrives", () => {
   const base = { jobId: "chat", cityDid: "did:zu:city", now: 100, appendEvents: true };
   const usage = { steps: 1, tokens: 10 };
   const user = { seq: 1, kind: "user", at: 1, data: '{"text":"Hi"}' };
-  const streaming = mergeRemoteTaskSnapshot({
+  const streaming = mergeTestSnapshot({
     ...base,
     appendEvents: false,
     remote: { ...usage, state: "running", draftText: "Checking now.", events: [user] },
   });
   const after = (remote: { state: string; events: (typeof user)[] }) =>
-    mergeRemoteTaskSnapshot({ ...base, existing: streaming, remote: { ...usage, ...remote } }).draftText;
+    mergeTestSnapshot({ ...base, existing: streaming, remote: { ...usage, ...remote } }).draftText;
   expect(after({ state: "running", events: [] })).toBe("Checking now.");
   expect(
     after({ state: "running", events: [{ seq: 2, kind: "assistant", at: 2, data: '{"text":"Checking now.","calls":1}' }] }),
@@ -53,7 +54,7 @@ test("real owner question events show a single permanent choice or a skipped car
   const question = { callId: "q1", prompt: "Which format?", options: ["Brief", "Table"] };
   const project = (response: object) =>
     projectHomeTurns(
-      mergeRemoteTaskSnapshot({
+      mergeTestSnapshot({
         jobId: "chat",
         cityDid: "did:zu:city",
         now: 100,
@@ -162,7 +163,7 @@ test("late send receipts cannot restore or clear another account’s draft", () 
 });
 
 test("a question from an earlier request cannot replace an active tool review", () => {
-  const snapshot = mergeRemoteTaskSnapshot({
+  const snapshot = mergeTestSnapshot({
     jobId: "chat",
     cityDid: "did:zu:city",
     now: 100,
@@ -193,7 +194,7 @@ test("historical error events stay visible beneath their user turn when a follow
     { seq: 3, kind: "user", at: 3_000, data: JSON.stringify({ text: "你能看到一个录音吗。" }) },
   ];
 
-  const running = mergeRemoteTaskSnapshot({
+  const running = mergeTestSnapshot({
     jobId: "ag_city_comms",
     cityDid,
     now: 3_500,
@@ -210,7 +211,7 @@ test("historical error events stay visible beneath their user turn when a follow
     historical: true,
   });
 
-  const failedAgain = mergeRemoteTaskSnapshot({
+  const failedAgain = mergeTestSnapshot({
     jobId: "ag_city_comms",
     cityDid,
     now: 5_000,
@@ -241,7 +242,7 @@ test("historical error events stay visible beneath their user turn when a follow
 test("single AssistantEntry projection upserts by entryId, accepts text-free done events, and deduplicates legacy dual-event transcripts", () => {
   const cityDid = "did:zu:city";
 
-  const singleEntrySnapshot = mergeRemoteTaskSnapshot({
+  const singleEntrySnapshot = mergeTestSnapshot({
     jobId: "ag_durable_1",
     cityDid,
     now: 2_000,
@@ -280,7 +281,7 @@ test("single AssistantEntry projection upserts by entryId, accepts text-free don
     streaming: false,
   });
 
-  const legacyDualSnapshot = mergeRemoteTaskSnapshot({
+  const legacyDualSnapshot = mergeTestSnapshot({
     jobId: "ag_93ae552133ec4ff2",
     cityDid,
     now: 5_000,

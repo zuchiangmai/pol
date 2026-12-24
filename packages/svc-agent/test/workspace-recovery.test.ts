@@ -484,7 +484,8 @@ test("a damaged archive falls back to the newest verified one and an unreadable 
   h.runner.say(asker, job, "Third");
   await h.runner.drain();
   expect(h.history.at(-1)).toEqual(["First", "Third"]);
-  expect(h.store.eventsAfter(job, 0).some((event) => event.kind === "checkpoint" && JSON.parse(event.data).restoredSeq === 1)).toBe(true);
+  expect(h.store.getCheckpointState(job, 1)?.workspaceArchive).toBe(true);
+  expect(h.store.getCheckpointState(job, 3)?.workspaceArchive).toBe(true);
   writeFileSync(join(dir, "manifest.json"), "[]");
   h.runner.say(asker, job, "Fourth");
   await h.runner.drain();
@@ -575,10 +576,10 @@ test("a follow-up submitted directly from a restored checkpoint is no longer pen
   const { job } = h.runner.start(asker, { ask: "Source" });
   await h.runner.drain();
   await h.runner.restore(asker, { job, seq: 1, ask: "Continue from here" });
-  const inputSeq = h.store.maxEventSeq(job);
+  const inputSeq = h.store.getJob(job)?.inputSeq;
   await h.runner.drain();
   expect(h.history.at(-1)).toEqual(["Source", "Continue from here"]);
-  expect(h.store.getJob(job)?.submittedEventSeq).toBe(inputSeq);
+  expect(h.store.getJob(job)?.admittedInputSeq).toBe(inputSeq);
 });
 
 test.each([true, false])("a manual restore stays on the selected checkpoint after restart (queued follow-up %s)", async (queued) => {

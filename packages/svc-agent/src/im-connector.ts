@@ -1403,7 +1403,7 @@ export class ImConnectorService {
       }
     }
 
-    const turnSeq = this.store.maxEventSeq(job.id);
+    const turnSeq = this.store.peekJob(job.id)?.inputSeq ?? job.inputSeq;
     const operationId = `turn:${target.channel.channelId}:${job.id}:${turnSeq}`;
     const task = this.deliverCard(
       target.channel,

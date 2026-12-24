@@ -16,6 +16,7 @@ import {
   ToolRegistry,
 } from "@pol/svc-agent";
 import { KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
+import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../market/demos/src/chat.ts";
 import * as demos from "../market/demos/src/index.ts";
@@ -140,7 +141,7 @@ async function host(answer?: (request: AgentChatRequest) => string) {
     city,
     roles: ["coordinator"],
     services: {
-      agent: (call, input) => provider.call(call, input, actor),
+      agent: async (call, input) => (await provider.call(call, input, actor)) as unknown as ValueMap,
       workflow: (call, input) => workflow.call(call, input, actor),
     },
   });
@@ -155,7 +156,7 @@ async function host(answer?: (request: AgentChatRequest) => string) {
     rmSync(dir, { recursive: true, force: true });
   });
   await device.settle();
-  return { model: device.model<DemosModel>("demos"), board, workflow, runner, chat, attach, device };
+  return { model: device.model<DemosModel>("demos"), board, workflow, runner, provider, chat, attach, device };
 }
 
 test("a public conflict reaches only the designated Demos work chat and a human reply never approves a write", async () => {
@@ -225,7 +226,7 @@ test("a late background result returns through Pi to the original Demos chat wit
   const request = "Compare the venue with our limit of 100.";
   const internal = "Room 2 costs 80. Internal reference 3434.";
   const result = "Room 2 is within budget by 20.";
-  const { model, runner, chat, device } = await host(({ messages }) => {
+  const { model, runner, provider, chat, device } = await host(({ messages }) => {
     const context = JSON.stringify(messages);
     if (context.includes(internal)) return result;
     return context.includes("Price Room 2") ? internal : "Checking.";
@@ -251,9 +252,9 @@ test("a late background result returns through Pi to the original Demos chat wit
     { kind: "routine", eventPayload: { parentJob: parent, manual: true } },
   );
   await runner.drain();
-  expect((await runner.get(owner, child.job)).job.state).toBe("done");
+  expect((await provider.call("view", { job: child.job }, actor)).meta.state).toBe("done");
   expect(JSON.stringify(chat.mock.calls.at(-1))).toContain(request);
-  expect((await runner.get(owner, parent)).job.text).toBe(result);
+  expect((await provider.call("view", { job: parent }, actor)).meta.text).toBe(result);
   const turns = () =>
     projectChat(snapshot().active, snapshot().libraryTasks)
       .rows.filter(({ task }) => task.job === parent)

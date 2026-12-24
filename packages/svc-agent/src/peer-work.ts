@@ -2,12 +2,12 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import { type ConversationId, configure, type Harness, ProviderDoc, type SubmissionId, UsageDoc } from "@earendil-works/pi-durable";
 import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
-import { SvcFailure } from "@pol/svc-kit";
-import { extractAssistantText } from "./ledger.ts";
+import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { PolSessionMetaDoc, sumConversationTokens } from "./pi-extensions.ts";
-import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
+import type { AgentJobRow, AgentStore } from "./store.ts";
 import type { SubagentBatch } from "./tools.ts";
 import { taskProject } from "./turn-context.ts";
+import { extractAssistantText } from "./view-projection.ts";
 
 type Identity = { bot: string; name: string } | { index: number };
 type Member = ({ bot: string; name: string; profile: string } | { index: number }) & { brief: string };
@@ -78,12 +78,53 @@ function resolveMembers(store: AgentStore, parent: AgentJobRow, members: Member[
   });
 }
 
+function parseMember(raw: unknown): Member | undefined {
+  const obj = asObject(raw);
+  if (!obj || typeof obj.brief !== "string") return undefined;
+  if (typeof obj.bot === "string" && typeof obj.name === "string" && typeof obj.profile === "string") {
+    return { bot: obj.bot, name: obj.name, profile: obj.profile, brief: obj.brief };
+  }
+  if (typeof obj.index === "number") {
+    return { index: obj.index, brief: obj.brief };
+  }
+  return undefined;
+}
+
+function parsePeerWork(raw: unknown, parentJob: string): Assignment | undefined {
+  const obj = asObject(raw);
+  if (!obj || typeof obj.callId !== "string") return undefined;
+  if (obj.mode !== "parallel" && obj.mode !== "chain") return undefined;
+  const rawMembers = asArray(obj.members);
+  if (!rawMembers) return undefined;
+  const members: Member[] = [];
+  for (const item of rawMembers) {
+    const member = parseMember(item);
+    if (!member) return undefined;
+    members.push(member);
+  }
+  return { parentJob, callId: obj.callId, mode: obj.mode, members };
+}
+
+function parseAnswer(raw: unknown): Answer | undefined {
+  const obj = asObject(raw);
+  if (!obj) return undefined;
+  if (obj.status !== "completed" && obj.status !== "failed" && obj.status !== "skipped") return undefined;
+  const result = typeof obj.result === "string" ? obj.result : undefined;
+  if (typeof obj.bot === "string" && typeof obj.name === "string") {
+    return { bot: obj.bot, name: obj.name, status: obj.status, ...(result !== undefined ? { result } : {}) };
+  }
+  if (typeof obj.index === "number") {
+    return { index: obj.index, status: obj.status, ...(result !== undefined ? { result } : {}) };
+  }
+  return undefined;
+}
+
 export function assignment(store: AgentStore, job: AgentJobRow): Assignment | undefined {
   if (!job.clientId?.startsWith("personal-")) return;
-  const trigger = store.eventsAfter(job.id, 0).find((e) => e.kind === "routine");
-  if (!trigger) return;
-  const data = JSON.parse(trigger.data);
-  if (data.manual && data.followUp && data.peerWork) return { ...data.peerWork, parentJob: data.parentJob };
+  const origin = store.getDelegationOrigin(job.id);
+  if (origin?.manual && origin.followUp && origin.peerWork) {
+    return parsePeerWork(origin.peerWork, origin.parentJob);
+  }
 }
 
 export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: string, batch: SubagentBatch, now: number, turn: number) {
@@ -121,21 +162,18 @@ export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: strin
       ask: participants?.map((p) => p.name).join(" · ") ?? "Independent review",
     });
     if (created) {
-      store.appendEvent(job.id, "routine", { manual: true, followUp: true, parentJob, peerWork }, now);
+      store.recordRoutineTrigger(job.id, { manual: true, followUp: true, parentJob, peerWork }, now);
       store.updateJob(job.id, { queuedRoutine: true, updatedAt: now });
     }
     return { job, created, receipt: { queued: true, job: job.id, participants } };
   });
 }
 
-export function delegationStopped(history: readonly AgentEventRow[], child: AgentJobRow) {
-  const handoff = history.find((event) => event.kind === "delegation" && JSON.parse(event.data).child === child.id);
-  return history.some(
-    (event) =>
-      event.kind === "stopped" &&
-      (handoff ? event.seq > handoff.seq : event.at >= child.createdAt) &&
-      JSON.parse(event.data).reason === "stopped by user",
-  );
+export function delegationStopped(store: AgentStore, parentId: string, child: AgentJobRow) {
+  const linked = store.getLinkedChild(parentId, child.id);
+  const stopped = store.getStoppedEpoch(parentId);
+  if (linked) return stopped.stoppedAtEpoch !== undefined && stopped.stoppedAtEpoch > linked.turnSeq;
+  return stopped.stoppedByUserAt !== undefined && stopped.stoppedByUserAt >= child.createdAt;
 }
 
 function profiles(store: AgentStore, job: AgentJobRow, work: Assignment) {
@@ -149,7 +187,7 @@ function profiles(store: AgentStore, job: AgentJobRow, work: Assignment) {
     job.owner !== job.payer ||
     job.owner !== job.asker ||
     taskProject(job.clientId).projectId !== taskProject(parent.clientId).projectId ||
-    delegationStopped(store.eventsAfter(parent.id, 0), job)
+    delegationStopped(store, parent.id, job)
   )
     denied();
   return resolveMembers(store, parent, work.members);
@@ -157,9 +195,8 @@ function profiles(store: AgentStore, job: AgentJobRow, work: Assignment) {
 
 function answers(store: AgentStore, job: AgentJobRow, work: Assignment) {
   const replies = new Map<string | number, Answer>();
-  for (const event of store.eventsAfter(job.id, 0)) {
-    if (event.kind !== "delegation") continue;
-    const answer: Answer | undefined = JSON.parse(event.data).peerAnswer;
+  for (const raw of store.getPeerAnswers(job.id)) {
+    const answer = parseAnswer(raw);
     if (
       answer &&
       work.members.some((m) => memberKey(m) === memberKey(answer) && (!("bot" in answer) || ("bot" in m && m.name === answer.name)))
@@ -192,7 +229,7 @@ export async function runPeers(
   admitted: (ids: ConversationId[], input: SubmissionId, check: () => void) => void,
 ) {
   const ctx = withAbortSignal(signal, BACKGROUND_CONTEXT);
-  const home = await store.homeConversation(job.id);
+  const home = await store.ensureHomeConversation(job.id, now());
   if (!home) denied();
   const current = () => {
     signal.throwIfAborted();
@@ -299,7 +336,7 @@ export async function runPeers(
       const text = await review(index, prompt);
       result = text ? { ...reviewer, status: "completed", result: text.slice(0, 12000) } : { ...reviewer, status: "failed" };
     }
-    store.appendEvent(job.id, "delegation", { peerAnswer: result }, now());
+    store.recordPeerAnswer(job.id, result);
     await store.persist();
     return result;
   };

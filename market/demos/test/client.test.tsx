@@ -3815,7 +3815,7 @@ test("approving a personal_memory card in chat refreshes Knowledge cards automat
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "routine-list") return { routines: [] };
@@ -3908,7 +3908,7 @@ test("approving a personal_memory card in chat refreshes Knowledge cards automat
           return { job: "dm_mem_approve_1", state: "done" };
         }
         return {};
-      },
+      }),
     },
   });
   await device.settle();

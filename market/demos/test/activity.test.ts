@@ -1,14 +1,14 @@
 import { expect, test } from "vitest";
 import { projectChat } from "../src/chat.ts";
-import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { projectHomeTurns, resolveLiveActivityStatus } from "../src/turns.ts";
+import { mergeTestSnapshot } from "./test-entries.ts";
 
 function event(seq: number, kind: string, payload: object) {
   return { seq, at: seq * 10, kind, data: JSON.stringify(payload) };
 }
 
 function conversation(events: ReturnType<typeof event>[], state = "done", draftText = "") {
-  return mergeRemoteTaskSnapshot({
+  return mergeTestSnapshot({
     jobId: "report",
     cityDid: "did:zu:city",
     now: 200,

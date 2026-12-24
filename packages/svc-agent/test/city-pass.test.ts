@@ -272,10 +272,10 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(h.writeCount()).toBe(0);
       await h.provider.call("approve", { job: h.job, callId: h.pending?.callId ?? "", allow: true }, h.ctx);
       await h.runner.drain();
-      const view = await h.provider.call("get", { job: h.job }, h.ctx);
-      expect(view.state).toBe("done");
-      expect(view.holder).toBeTruthy();
-      expect(view.cap).toBeTruthy();
+      const view = await h.provider.call("view", { job: h.job }, h.ctx);
+      expect(view.meta.state).toBe("done");
+      expect(view.meta.holder).toBeTruthy();
+      expect(view.meta.cap).toBeTruthy();
       expect(h.writeCount()).toBe(1);
       expect(h.notices()).toHaveLength(1);
       expect(h.scriptedReplies).toHaveLength(0);
@@ -289,8 +289,8 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     try {
       await h.provider.call("approve", { job: h.job, callId: h.pending?.callId ?? "", allow: false }, h.ctx);
       await h.runner.drain();
-      const view = await h.provider.call("get", { job: h.job }, h.ctx);
-      expect(view).toMatchObject({ state: "stopped", stopReason: "Publication declined." });
+      const view = await h.provider.call("view", { job: h.job }, h.ctx);
+      expect(view.meta).toMatchObject({ state: "stopped", stopReason: "Publication declined." });
       expect(h.writeCount()).toBe(0);
       expect(h.notices()).toHaveLength(0);
     } finally {
@@ -314,8 +314,9 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     try {
       expect(h.notices()).toHaveLength(0);
       expect(h.pending?.tool).toBe("publish_city_notice");
-      const request = h.store.eventsAfter(h.job, 0).find((event) => event.kind === "tool_call");
-      expect(request?.data).toContain(h.pending?.callId);
+      const view = await h.provider.call("view", { job: h.job }, h.ctx);
+      const request = view.entries.find((event) => event.kind === "tool_call");
+      expect(request?.callId).toBe(h.pending?.callId);
       expect(() => h.approve('{"text":"Something else"}')).toThrow(/changed|match/i);
       h.runner.say(h.COORD, h.job, "Change noon to evening.");
       h.approve();
@@ -407,8 +408,9 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(h.store.getJob(h.job)?.state).toBe(fault === "after" ? "done" : "stopped");
       if (fault === "after") {
         const cid = h.notices()[0]?.cid.toString();
-        const results = (await h.runner.get(h.COORD, h.job)).events.filter((e) => e.kind === "tool_result");
-        expect(results.map((e) => e.data).join("")).toContain(cid);
+        const view = await h.provider.call("view", { job: h.job }, h.ctx);
+        const results = view.entries.filter((e) => e.kind === "tool_result");
+        expect(results.map((e) => e.data ?? "").join("")).toContain(cid);
       }
       expect(h.scriptedReplies).toHaveLength(0);
     } finally {
@@ -533,10 +535,10 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(h.seenToolNames.plain_city_dispatch).toContain("pol_publish_city_notice");
       expect(h.seenToolNames.plain_city_dispatch).toContain("pol_publish_city_archive");
 
-      const view = await h.provider.call("get", { job: String(started.job) }, { asker: h.COORD, to: h.CITY });
-      expect(view.state).toBe("done");
-      expect(view.holder).toBe(pass.who);
-      expect(view.cap).toBe(pass.cap);
+      const view = await h.provider.call("view", { job: String(started.job) }, { asker: h.COORD, to: h.CITY });
+      expect(view.meta.state).toBe("done");
+      expect(view.meta.holder).toBe(pass.who);
+      expect(view.meta.cap).toBe(pass.cap);
 
       const vmInspection = h.toolResults.plain_city_dispatch?.[0] ?? "";
       expect(vmInspection).not.toContain("pass.json");
@@ -637,9 +639,10 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       const notices = h.storage.existing(h.CITY)?.select({ type: "notice/post", to: h.CITY }) ?? [];
       expect(notices).toHaveLength(0);
 
-      const view = await h.provider.call("get", { job: String(started.job) }, { asker: h.COORD, to: h.CITY });
-      const toolResultEvent = (view.events as Array<{ kind: string; data: string }>).find((e) => e.kind === "tool_result");
-      expect(toolResultEvent?.data).toContain("does not allow agent/publish-notice");
+      const view = await h.provider.call("view", { job: String(started.job) }, { asker: h.COORD, to: h.CITY });
+      const toolResultEvent = view.entries.find((e) => e.kind === "tool_result");
+      expect(JSON.parse(toolResultEvent?.data ?? "{}")).toMatchObject({ published: false, denied: true });
+      expect(h.toolResults.scope_denied?.[0] ?? "").toContain("does not allow agent/publish-notice");
     } finally {
       h.runner.dispose();
       await h.sandbox.dispose?.();

@@ -21,13 +21,13 @@ const note = "Keep summaries under three sentences.";
 const clock = 1_800_000_000_000;
 const reminder = "Review the agenda.";
 
-async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade", pause?: (message: string) => Promise<void>) {
+async function setup(configured = true, pause?: (message: string) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "pol-no-computer-"));
   let coordinator = true;
   const requests: AgentChatRequest[] = [];
-  const open = async (format = mode) => {
+  const open = async () => {
     const storage = new Storage(root);
-    const store = await AgentStore.open(agentDbPath(root), format);
+    const store = await AgentStore.open(agentDbPath(root));
     const config = Config({});
     const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
     const getSandbox = () => undefined;
@@ -149,9 +149,9 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
   return {
     first: current,
     requests,
-    async restart(format = mode) {
+    async restart() {
       await current.close();
-      current = await open(format);
+      current = await open();
       return current;
     },
     revoke() {
@@ -160,34 +160,13 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
   };
 }
 
-test("preserve mode keeps a one-time reminder pending without a computer until the store is upgraded", async () => {
-  const { first, restart, requests } = await setup(true, "preserve");
-  const due = clock + 60_000;
-  await first.provider.call("routine-save", { bot, name: "Agenda", prompt: reminder, schedule: `once:${due}` }, owner);
-  const attempt = await first.routines.tick(due);
-  await first.runner.drain();
-  expect(await first.provider.call("routine-list", { bot }, owner)).toMatchObject({ routines: [{ enabled: true }] });
-  expect(attempt).toMatchObject([{ bot, triggered: false }]);
-  expect(first.runner.isReady()).toBe(false);
-  expect(requests).toHaveLength(0);
-
-  const upgraded = await restart("upgrade");
-  expect(await upgraded.routines.tick(due + 1)).toMatchObject([{ bot, triggered: true }]);
-  await upgraded.runner.drain();
-  expect(await upgraded.provider.call("routine-list", { bot }, owner)).toMatchObject({
-    routines: [{ enabled: false, lastStatus: "done" }],
-  });
-  expect(await (await restart()).routines.tick(due + 2)).toEqual([]);
-  expect(requests).toHaveLength(1);
-});
-
 test("a private assistant recalls notes and delivers a reminder once after restarting a city without a computer", async () => {
   const { first, restart, requests } = await setup();
   expect(first.runner.isReady()).toBe(true);
   expect(first.runner.cloudComputerProblem()).toContain("exe.dev");
   const job = String((await first.provider.call("start", { bot, continueBot: true, ask: "Hello" }, owner)).job);
   await first.runner.drain();
-  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: "Hello!" });
+  expect((await first.provider.call("view", { job }, owner)).meta).toMatchObject({ state: "done", text: "Hello!" });
   await first.provider.call("memory-save", { bot, kind: "profile", topic: "Style", text: note }, owner);
   const due = clock + 60_000;
   await first.provider.call("routine-save", { bot, name: "Agenda", prompt: reminder, schedule: `once:${due}` }, owner);
@@ -196,7 +175,7 @@ test("a private assistant recalls notes and delivers a reminder once after resta
   expect(await next.provider.call("memory-list", { bot }, owner)).toMatchObject({ memories: [{ text: note }] });
   await next.provider.call("say", { job, text: recall }, owner);
   await next.runner.drain();
-  expect(await next.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: note });
+  expect((await next.provider.call("view", { job }, owner)).meta).toMatchObject({ state: "done", text: note });
   const userMsgs =
     requests
       .at(-1)
@@ -212,7 +191,7 @@ test("a private assistant recalls notes and delivers a reminder once after resta
   expect(requests).toHaveLength(3);
   expect(await next.routines.tick(due)).toMatchObject([{ job, bot, triggered: true }]);
   await next.runner.drain();
-  expect(await next.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: reminder, unread: 1 });
+  expect((await next.provider.call("view", { job }, owner)).meta).toMatchObject({ state: "done", text: reminder, unread: 1 });
   expect(await next.provider.call("routine-list", { bot }, owner)).toMatchObject({
     routines: [{ enabled: false, lastStatus: "done", lastJob: job }],
   });
@@ -244,7 +223,7 @@ test("personal grants and revocation still apply without a computer", async () =
   ]) {
     const job = String((await provider.call("start", { bot: id, ask: recall }, ctx)).job);
     await runner.drain();
-    expect(await provider.call("get", { job }, ctx)).toMatchObject({ state: "done", text: "No saved style." });
+    expect((await provider.call("view", { job }, ctx)).meta).toMatchObject({ state: "done", text: "No saved style." });
   }
   await provider.call("routine-save", { bot, name: "Agenda", prompt: reminder, schedule: `once:${clock + 1}` }, owner);
   revoke();
@@ -254,7 +233,7 @@ test("personal grants and revocation still apply without a computer", async () =
   expect(requests).toHaveLength(4);
   const task = await provider.call("start", { ask: "Independent resident question" }, owner);
   await runner.drain();
-  expect(await provider.call("get", { job: String(task.job) }, owner)).toMatchObject({ state: "done", text: "Hello!" });
+  expect((await provider.call("view", { job: String(task.job) }, owner)).meta).toMatchObject({ state: "done", text: "Hello!" });
   expect(requests.at(-1)?.tools?.map((t) => t.function.name) ?? []).not.toContain("pol_personal_memory");
 });
 
@@ -265,7 +244,7 @@ test("a model that requests an unavailable shell receives a tool error without e
   } = await setup();
   const job = String((await provider.call("start", { bot, ask: "Run a command" }, owner)).job);
   await runner.drain();
-  expect(await provider.call("get", { job }, owner)).toMatchObject({ state: "done" });
+  expect((await provider.call("view", { job }, owner)).meta).toMatchObject({ state: "done" });
   expect(requests).toHaveLength(2);
   expect(requests[0]?.tools?.map((t) => t.function.name) ?? []).not.toContain("bash");
   expect(requests[1]?.messages.at(-1)).toMatchObject({ role: "tool", content: expect.stringMatching(/bash.*(not found|not available)/i) });
@@ -280,7 +259,7 @@ test("a city with no model credentials reports the missing AI service independen
   expect(await provider.call("state", {}, owner)).toMatchObject({ key: "missing" });
   const job = String((await provider.call("start", { bot, ask: "Hello" }, owner)).job);
   await runner.drain();
-  expect(await provider.call("get", { job }, owner)).toMatchObject({
+  expect((await provider.call("view", { job }, owner)).meta).toMatchObject({
     state: "failed",
     error: expect.stringMatching(/city needs access to the AI service/),
   });
@@ -303,7 +282,7 @@ test.each(["parallel", "chain"])("Pi resumes the parent once after %s delegation
   await first.provider.call("memory-save", { bot, kind: "profile", topic: "Style", text: note }, owner);
   const job = String((await first.provider.call("start", { bot, ask: "Delegate " + mode + " private parent detail" }, owner)).job);
   await first.runner.drain();
-  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: "Combined." });
+  expect((await first.provider.call("view", { job }, owner)).meta).toMatchObject({ state: "done", text: "Combined." });
   expect(requests).toHaveLength(4);
   const children = requests.filter((request) => request.messages.at(-1)?.content.startsWith("Brief: "));
   expect(children).toHaveLength(2);
@@ -329,7 +308,7 @@ test("named Pi children return to the original assistant without inheriting tool
     (await first.provider.call("start", { bot, ask: "Delegate named @Reader @Reviewer", collaborators: selected }, owner)).job,
   );
   await first.runner.drain();
-  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: "Combined." });
+  expect((await first.provider.call("view", { job }, owner)).meta).toMatchObject({ state: "done", text: "Combined." });
   const child = requests.filter((req) => req.messages.at(-1)?.content.startsWith("Brief: "));
   expect(child).toHaveLength(2);
   const read = JSON.stringify(child[0]?.messages),
@@ -370,7 +349,7 @@ test.each([
   const blocked = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const { first, requests } = await setup(true, "upgrade", async (content) => {
+  const { first, requests } = await setup(true, async (content) => {
     if (content.startsWith(waitFor)) {
       arrived();
       await blocked;
@@ -395,17 +374,15 @@ test.each([
     release();
   }
   await first.runner.drain();
-  const frame = await first.provider.call("get", { job }, owner);
-  const reports = (frame.events as { kind: string; data: string }[]).filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
+  const frame = await first.provider.call("view", { job }, owner);
+  const reports = frame.entries.filter((e) => e.kind === "tool_result").map((e) => ({ tool: e.tool, ...JSON.parse(e.data ?? "{}") }));
   expect(reports).toMatchObject([
     {
       tool: "subagents",
-      result: {
-        results: [
-          { bot: "reader", result: "Alpha" },
-          { bot: "reviewer", result: "Beta" },
-        ],
-      },
+      results: [
+        { bot: "reader", result: "Alpha" },
+        { bot: "reviewer", result: "Beta" },
+      ],
     },
   ]);
   const children = requests.filter((req) => req.messages.at(-1)?.content.startsWith("Brief: "));
@@ -515,7 +492,7 @@ test("removing a reviewer after admission prevents dispatch with the old instruc
 
 test("background named reviews return once after a newer foreground turn without taking its context", async () => {
   const gate = latch();
-  const { first, requests, restart } = await setup(true, "upgrade", async (message) => {
+  const { first, requests, restart } = await setup(true, async (message) => {
     if (message === "Brief: Read A") await gate.wait;
   });
   try {
@@ -530,21 +507,23 @@ test("background named reviews return once after a newer foreground turn without
       ).job,
     );
     await first.runner.waitForJob(parent);
-    const initial = await first.provider.call("get", { job: parent }, owner);
-    expect(initial).toMatchObject({ state: "done", text: "Sent." });
-    const link = first.store.eventsAfter(parent, 0).find((e) => e.kind === "delegation");
-    const child = JSON.parse(link!.data).child;
+    const initial = await first.provider.call("view", { job: parent }, owner);
+    expect(initial.meta).toMatchObject({ state: "done", text: "Sent." });
+    const link = initial.entries.find((e) => e.kind === "delegation");
+    const child = JSON.parse(link?.data ?? "{}").child;
     expect(child).not.toBe(parent);
     expect(first.store.getJob(child)).toMatchObject({ owner: asker, payer: asker, bot, plugins: [], uses: [] });
     await expect(first.provider.call("say", { job: child, text: "Change my assignment." }, owner)).rejects.toThrow();
-    await expect(first.provider.call("get", { job: child }, { asker: other, to: city })).rejects.toThrow();
+    await expect(first.provider.call("view", { job: child }, { asker: other, to: city })).rejects.toThrow();
     await first.provider.call("say", { job: parent, text: "A separate private question" }, owner);
     await first.runner.waitForJob(parent);
-    expect(await first.provider.call("get", { job: parent }, owner)).toMatchObject({ state: "done", text: "Hello!" });
+    expect((await first.provider.call("view", { job: parent }, owner)).meta).toMatchObject({ state: "done", text: "Hello!" });
     gate.release();
     await first.runner.drain();
-    const events = first.store.eventsAfter(parent, 0);
-    const reports = events.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation).map((e) => JSON.parse(e.data));
+    const afterView = await first.provider.call("view", { job: parent }, owner);
+    const reports = afterView.entries
+      .filter((e) => e.kind === "delegation" && JSON.parse(e.data ?? "{}").delegation)
+      .map((e) => JSON.parse(e.data ?? "{}"));
     expect(reports).toMatchObject([
       {
         delegation: { job: child },
@@ -557,7 +536,7 @@ test("background named reviews return once after a newer foreground turn without
         },
       },
     ]);
-    expect(await first.provider.call("get", { job: parent }, owner)).toMatchObject({ state: "done", text: "Named review delivered." });
+    expect(afterView.meta).toMatchObject({ state: "done", text: "Named review delivered." });
     const reads = requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "));
     expect(reads.map((r) => r.messages.at(-1)?.content)).toEqual(["Brief: Read A", "Brief: Review Alpha"]);
     expect(reads.every((r) => !r.tools?.length)).toBe(true);
@@ -566,7 +545,8 @@ test("background named reviews return once after a newer foreground turn without
     expect(JSON.stringify(reads[1])).not.toContain("venue access");
     const next = await restart();
     await next.runner.drain();
-    expect(next.store.eventsAfter(parent, 0).filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation)).toHaveLength(1);
+    const reopenedView = await next.provider.call("view", { job: parent }, owner);
+    expect(reopenedView.entries.filter((e) => e.kind === "delegation" && JSON.parse(e.data ?? "{}").delegation)).toHaveLength(1);
   } finally {
     gate.release();
   }
@@ -574,7 +554,7 @@ test("background named reviews return once after a newer foreground turn without
 
 test("a private request without a roster gets a detached review and just one return to the owner", async () => {
   const gate = latch();
-  const { first, requests, restart } = await setup(true, "upgrade", async (message) => {
+  const { first, requests, restart } = await setup(true, async (message) => {
     if (message === "Brief: Read A") await gate.wait;
   });
   try {
@@ -582,18 +562,18 @@ test("a private request without a roster gets a detached review and just one ret
     const ask = "Delegate background 帮我核对，做完后告诉我。不要外发。";
     const parent = String((await first.provider.call("start", { bot, ask }, owner)).job);
     await first.runner.waitForJob(parent);
-    expect(await first.provider.call("get", { job: parent }, owner)).toMatchObject({ state: "done", text: "Sent." });
+    expect((await first.provider.call("view", { job: parent }, owner)).meta).toMatchObject({ state: "done", text: "Sent." });
     const jobs = first.store.listJobsForOwner(city, asker, 10);
     expect(jobs).toHaveLength(2);
     const child = jobs.find((j) => j.id !== parent)!;
     expect(child).toMatchObject({ bot, owner: asker, payer: asker, plugins: [], uses: [] });
     gate.release();
     await first.runner.drain();
-    const events = first.store.eventsAfter(parent, 0);
-    expect(events.filter((e) => e.kind === "user")).toHaveLength(1);
-    const replies = events.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation);
+    const afterView = await first.provider.call("view", { job: parent }, owner);
+    expect(afterView.entries.filter((e) => e.kind === "user")).toHaveLength(1);
+    const replies = afterView.entries.filter((e) => e.kind === "delegation" && JSON.parse(e.data ?? "{}").delegation);
     expect(replies).toHaveLength(1);
-    expect(JSON.parse(replies[0]!.data)).toMatchObject({
+    expect(JSON.parse(replies[0]!.data ?? "{}")).toMatchObject({
       delegation: { job: child.id },
       peers: { results: [{ result: "Alpha" }, { result: "Beta" }] },
     });
@@ -605,7 +585,7 @@ test("a private request without a roster gets a detached review and just one ret
     expect(requests.filter((r) => r.messages.at(-1)?.content.includes("<helper_result "))).toHaveLength(1);
     const next = await restart();
     await next.runner.drain();
-    expect(next.store.eventsAfter(parent, 0)).toHaveLength(events.length);
+    expect((await next.provider.call("view", { job: parent }, owner)).entries).toHaveLength(afterView.entries.length);
   } finally {
     gate.release();
   }
@@ -629,7 +609,7 @@ test.each([
 ] as const)("a busy chat uses the timing of the selected owner request after %s", async (ask, text, count) => {
   const entered = latch();
   const gate = latch();
-  const { first, requests } = await setup(true, "upgrade", async (content) => {
+  const { first, requests } = await setup(true, async (content) => {
     if (content.startsWith(ask)) {
       entered.release();
       await gate.wait;
@@ -652,7 +632,7 @@ test("a new background review can run in the same clock tick as an earlier stop"
   const entered = latch();
   const gate = latch();
   const ask = "Hold this turn.";
-  const { first, requests } = await setup(true, "upgrade", async (content) => {
+  const { first, requests } = await setup(true, async (content) => {
     if (content.startsWith(ask)) {
       entered.release();
       await gate.wait;
@@ -669,7 +649,7 @@ test("a new background review can run in the same clock tick as an earlier stop"
   await first.provider.call("say", { job, text: "Delegate independent in the background" }, owner);
   await first.runner.drain();
   expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(2);
-  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: "Named review delivered." });
+  expect((await first.provider.call("view", { job }, owner)).meta).toMatchObject({ state: "done", text: "Named review delivered." });
 });
 
 test.each([false, true])("repeated calls dispatch once per owner request, selected = %s", async (named) => {
@@ -681,26 +661,27 @@ test.each([false, true])("repeated calls dispatch once per owner request, select
   for (const count of [1, 2]) {
     if (count === 2) await first.provider.call("say", { job: parent, text: ask, ...peers }, owner);
     await first.runner.drain();
-    const history = first.store.eventsAfter(parent, 0);
-    expect(history.filter((e) => e.kind === "delegation" && JSON.parse(e.data).child)).toHaveLength(count);
-    expect(history.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation)).toHaveLength(count);
+    const history = (await first.provider.call("view", { job: parent }, owner)).entries;
+    expect(history.filter((e) => e.kind === "delegation" && JSON.parse(e.data ?? "{}").child)).toHaveLength(count);
+    expect(history.filter((e) => e.kind === "delegation" && JSON.parse(e.data ?? "{}").delegation)).toHaveLength(count);
     expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(count * 2);
   }
 });
 
 test("a failed reviewer cannot be verified as a completed review or hide the surviving result", async () => {
-  const { first, requests } = await setup(true, "upgrade", async (brief) => {
+  const { first, requests } = await setup(true, async (brief) => {
     if (brief === "Brief: Read B") throw new Error("Raw provider diagnostic");
   });
   const { job } = await first.provider.call("start", { bot, ask: "Duplicate review in the background" }, owner);
   await first.runner.drain();
-  const events = first.store.eventsAfter(String(job), 0);
+  const parentView = await first.provider.call("view", { job: String(job) }, owner);
   const child = first.store.listJobsForOwner(city, asker, 10).find((j) => j.id !== job)!;
   expect(child.state).toBe("failed");
-  expect(first.store.eventsAfter(child.id, 0).some((event) => event.kind === "done")).toBe(false);
-  const reports = events.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation);
+  const childView = await first.provider.call("view", { job: child.id }, owner);
+  expect(childView.entries.some((event) => event.kind === "status" && JSON.parse(event.data ?? "{}").state === "done")).toBe(false);
+  const reports = parentView.entries.filter((e) => e.kind === "delegation" && JSON.parse(e.data ?? "{}").delegation);
   expect(reports).toHaveLength(1);
-  expect(JSON.parse(reports[0]!.data)).toMatchObject({
+  expect(JSON.parse(reports[0]!.data ?? "{}")).toMatchObject({
     delegation: { job: child.id },
     peers: { results: [{ status: "completed", result: "Alpha" }, { status: "failed" }] },
   });
@@ -768,10 +749,9 @@ test("reopening a v0.3.203 store hides retired dmr_ group-round rows from list, 
     now: clock,
   });
   first.store.recordClientRequest(city, asker, writerClientId, legacyWriter.clientDigest ?? "d1", legacyWriter.id, clock);
-  first.store.appendEvent(legacyWriter.id, "assistant", { text: "Group round reply" }, clock + 1);
   first.store.finishJob(legacyWriter.id, { state: "done", steps: 1, tokens: 12, verified: true }, clock + 1, {
     text: "Group round reply",
-    submittedEventSeq: 1,
+    admittedInputSeq: 1,
   });
   first.store.saveReceipt({
     city,
@@ -780,7 +760,7 @@ test("reopening a v0.3.203 store hides retired dmr_ group-round rows from list, 
     operation: "start",
     payloadHash: "legacy-hash",
     jobId: legacyWriter.id,
-    eventSeq: 1,
+    inputSeq: 1,
     response: { job: legacyWriter.id, state: "queued", bot, owner: asker, role: "general" },
     createdAt: clock,
   });
@@ -799,7 +779,7 @@ test("reopening a v0.3.203 store hides retired dmr_ group-round rows from list, 
   });
   first.store.finishJob(legacyReviewer.id, { state: "done", steps: 1, tokens: 10, verified: true }, clock + 3, {
     text: "Reviewer group reply",
-    submittedEventSeq: 1,
+    admittedInputSeq: 1,
   });
   first.store.upsertBotHead({
     city,
@@ -842,7 +822,7 @@ test("reopening a v0.3.203 store hides retired dmr_ group-round rows from list, 
   expect((await next.provider.call("bot-home", { bot: "reviewer" }, owner)).job).toBeUndefined();
   expect(await next.provider.call("receipt", { requestId: writerClientId }, owner)).toEqual({ found: false });
 
-  await expect(next.provider.call("get", { job: legacyWriter.id }, owner)).rejects.toThrow(/no agent job/i);
+  await expect(next.provider.call("view", { job: legacyWriter.id }, owner)).rejects.toThrow(/no agent job/i);
   await expect(next.provider.call("say", { job: legacyWriter.id, text: "Continue" }, owner)).rejects.toThrow(/no agent job/i);
   await expect(next.provider.call("restore", { job: legacyWriter.id, seq: 1 }, owner)).rejects.toThrow(/no agent job/i);
   await expect(next.provider.call("checkpoints", { job: legacyWriter.id }, owner)).rejects.toThrow(/no agent job/i);

@@ -513,19 +513,16 @@ test("a pass cannot read or fork the owner’s private history, instructions or 
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
   expect(memPending?.tool).toBe("personal_memory");
 
-  await expect(h.provider.call("get", { job }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("view", { job }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
   await expect(h.provider.call("approve", { job, callId: memPending!.callId, allow: true }, delegatedCtx)).rejects.toMatchObject({
     word: "deny",
   });
 
-  const events = h.store.eventsAfter(job, 0);
-  const privateToolCalls = events.filter((ev) => {
-    if (ev.kind !== "tool_call") return false;
-    return asObject(JSON.parse(ev.data))?.tool === "personal_memory";
-  });
+  const view = await h.provider.call("view", { job }, ownerCtx);
+  const privateToolCalls = view.entries.filter((ev) => ev.kind === "tool_call" && ev.tool === "personal_memory");
   expect(privateToolCalls.length).toBe(2);
   for (const ev of privateToolCalls) {
-    expect(asObject(JSON.parse(ev.data))?.input).toEqual({});
+    expect(asObject(JSON.parse(ev.data ?? "{}"))).toEqual({});
   }
 
   await h.provider.call("approve", { job, callId: memPending!.callId, allow: true }, ownerCtx);
@@ -559,7 +556,7 @@ test("a pass cannot read or fork the owner’s private history, instructions or 
     { ...delegatedCtx, holder: "different" },
   ]) {
     const job = String(delegated.job);
-    await expect(h.provider.call("get", { job }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("view", { job }, other)).rejects.toMatchObject({ word: "deny" });
     await expect(h.provider.call("say", { job, text: "unauthorized" }, other)).rejects.toMatchObject({ word: "deny" });
     await expect(h.provider.call("stop", { job }, other)).rejects.toMatchObject({ word: "deny" });
     await expect(h.provider.call("checkpoints", { job }, other)).rejects.toMatchObject({ word: "deny" });

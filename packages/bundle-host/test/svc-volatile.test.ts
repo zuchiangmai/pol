@@ -512,9 +512,9 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
     const started = await provider.call("start", { ask }, { asker: COORD, to: CITY });
     const jobId = String(started.job);
     for (let i = 0; i < 60; i++) {
-      const snap = await provider.call("get", { job: jobId }, { asker: COORD, to: CITY });
-      if (snap.state === "done" || snap.state === "failed") {
-        expect(snap.state).toBe("done");
+      const snap = (await provider.call("view", { job: jobId }, { asker: COORD, to: CITY })) as { meta: { state: string } };
+      if (snap.meta.state === "done" || snap.meta.state === "failed") {
+        expect(snap.meta.state).toBe("done");
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -571,8 +571,8 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
     const parked = await provider.call("start", { ask: "Park with active leased VM" }, { asker: ANA, to: CITY });
     const parkedId = String(parked.job);
     for (let i = 0; i < 60; i++) {
-      const snap = await provider.call("get", { job: parkedId }, { asker: ANA, to: CITY });
-      if (snap.state === "waiting_approval") break;
+      const snap = (await provider.call("view", { job: parkedId }, { asker: ANA, to: CITY })) as { meta: { state: string } };
+      if (snap.meta.state === "waiting_approval") break;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
 
@@ -585,7 +585,9 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
         db.close();
       }
     };
-    expect((await provider.call("get", { job: parkedId }, { asker: ANA, to: CITY })).state).toBe("waiting_approval");
+    expect(((await provider.call("view", { job: parkedId }, { asker: ANA, to: CITY })) as { meta: { state: string } }).meta.state).toBe(
+      "waiting_approval",
+    );
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp "))).toHaveLength(5);
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("rm "))).toHaveLength(3);
     expect(countLeases()).toBe(2);

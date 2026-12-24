@@ -326,8 +326,8 @@ test("same-owner specialist delegation runs in-turn without approval and leaves 
   await runner.drain();
 
   expect(sawInTurnReply).toBe(true);
-  const frame = await provider.call("get", { job: String(started.job) }, source);
-  expect(frame).toMatchObject({ state: "done", text: "Reviewer confirmed the terminology." });
+  const frame = await provider.call("view", { job: String(started.job) }, source);
+  expect(frame.meta).toMatchObject({ state: "done", text: "Reviewer confirmed the terminology." });
   expect(store.listJobsForOwner(city, sender, 20, "review")).toEqual([]);
   const home = await provider.call("bot-home", { bot: "review" }, source);
   expect(home).toMatchObject({ bot: "review", owner: sender, unread: 0 });

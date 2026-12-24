@@ -1,15 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { type ConversationId, createSession, defineDocFamily, type JsonObject, StorageRequestError } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { AssistantEntry, type ConversationId, StorageRequestError, ToolResultEntry } from "@earendil-works/pi-durable";
+import { Storage } from "@pol/host";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { createControl, ThreadDoc } from "../src/pi-control.ts";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
+import { PiRuntime } from "../src/pi-runtime.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 function database() {
   const root = mkdtempSync(join(tmpdir(), "pol-pi-host-"));
@@ -17,6 +20,7 @@ function database() {
   return agentDbPath(root);
 }
 const input = { city: "test", asker: "owner", slot: "main", think: false, ask: "Hi", now: 1, clientId: "one" };
+
 test("a confirmed input survives SIGKILL without shutdown and binds its content", async () => {
   const path = database();
   const child = spawnSync(
@@ -44,13 +48,12 @@ test("a confirmed input survives SIGKILL without shutdown and binds its content"
     const { created, job } = cold.createJob(input);
     expect(created).toBe(false);
     expect(() => cold.createJob({ ...input, ask: "changed" })).toThrow();
-    expect(cold.eventsAfter(job.id, 0)).toHaveLength(1);
-    const storage = await cold.openDurableStorage();
-    expect((await storage.scanConversations({}, 20, undefined, ctx)).items).toHaveLength(1);
+    expect(cold.pendingTurnInputs(job.id)).toHaveLength(1);
   } finally {
     await cold.close();
   }
 });
+
 test("concurrent opens share one writer until the last handle closes", async () => {
   const path = database();
   const [a, b] = await Promise.all([AgentStore.open(path), AgentStore.open(path)]);
@@ -58,15 +61,16 @@ test("concurrent opens share one writer until the last handle closes", async () 
   const { job } = a.createJob(input);
   await a.close();
   expect(b.getJob(job.id)).toEqual(job);
-  b.appendEvent(job.id, "done", {}, 2);
+  b.finishJob(job.id, { state: "done", steps: 1, tokens: 2, verified: true }, 2, { text: "Done" });
   await b.close();
   const cold = await AgentStore.open(path);
   try {
-    expect(cold.eventsAfter(job.id, 1).map((e) => e.kind)).toEqual(["done"]);
+    expect(cold.getJob(job.id)).toMatchObject({ state: "done", text: "Done" });
   } finally {
     await cold.close();
   }
 });
+
 test("a self-closing harness finishes closing storage before another writer opens", async () => {
   const path = database();
   const first = await AgentStore.open(path);
@@ -80,10 +84,10 @@ test("a self-closing harness finishes closing storage before another writer open
     notify = done;
   });
   const close = store.close.bind(store);
-  store.close = async (ctx) => {
+  store.close = async (c) => {
     notify();
     await promise;
-    return close(ctx);
+    return close(c);
   };
   const closing = first.runtime.harness.close(ctx);
   await entered;
@@ -109,239 +113,234 @@ test("a self-closing harness finishes closing storage before another writer open
   }
 });
 
+test("O(active) cold start and listJobsForOwner perform zero scanConversations or scanEntries on completed threads", async () => {
+  const path = database();
+  const seed = await AgentStore.open(path);
+  const completedIds: string[] = [];
+  const storageProto = Object.getPrototypeOf(await seed.openDurableStorage()) as {
+    scanConversations: (...args: unknown[]) => unknown;
+    scanEntries: (...args: unknown[]) => unknown;
+  };
+  try {
+    for (let i = 0; i < 50; i++) {
+      const { job } = seed.createJob({
+        city: "test",
+        asker: "owner",
+        slot: "main",
+        think: false,
+        ask: `Completed task ${i}`,
+        now: 100 + i,
+      });
+      const convId = await seed.ensureHomeConversation(job.id, 100 + i);
+      if (!convId) throw new Error("Missing conversation");
+      await seed.runtime.harness.commit(async (tx) => {
+        await tx.appendEntry(convId, { kind: "note", data: `entry-${i}` });
+      }, ctx);
+      seed.finishJob(job.id, { state: "done", steps: 1, tokens: 10, verified: true }, 200 + i, { text: `Answer ${i}` });
+      completedIds.push(job.id);
+    }
+  } finally {
+    await seed.close();
+  }
+
+  const inspectSpy = vi.spyOn(PiRuntime.prototype, "inspectActive");
+  const scanConvs = vi.spyOn(storageProto, "scanConversations");
+  const scanEntries = vi.spyOn(storageProto, "scanEntries");
+  const cold = await AgentStore.open(path);
+  try {
+    expect(inspectSpy).not.toHaveBeenCalled();
+    expect(scanConvs).not.toHaveBeenCalled();
+    expect(scanEntries).not.toHaveBeenCalled();
+    const listed = cold.listJobsForOwner("test", "owner", 100);
+    expect(listed).toHaveLength(50);
+    expect(scanConvs).not.toHaveBeenCalled();
+    expect(scanEntries).not.toHaveBeenCalled();
+
+    const active = cold.createJob({
+      city: "test",
+      asker: "owner",
+      slot: "main",
+      think: false,
+      ask: "Active task",
+      now: 1000,
+    }).job;
+    await cold.ensureHomeConversation(active.id, 1000);
+    cold.updateJob(active.id, { state: "running", updatedAt: 1001 });
+    await cold.close();
+
+    inspectSpy.mockClear();
+    scanConvs.mockClear();
+    scanEntries.mockClear();
+    const reopened = await AgentStore.open(path);
+    try {
+      expect(inspectSpy).toHaveBeenCalledOnce();
+      const probedIds = inspectSpy.mock.calls[0]?.[0]?.map((p) => p.id) ?? [];
+      expect(probedIds).toEqual([active.id]);
+      expect(scanConvs).not.toHaveBeenCalled();
+      expect(scanEntries).not.toHaveBeenCalled();
+      expect(reopened.listJobsForOwner("test", "owner", 100)).toHaveLength(51);
+      expect(scanConvs).not.toHaveBeenCalled();
+      expect(scanEntries).not.toHaveBeenCalled();
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    inspectSpy.mockRestore();
+    scanConvs.mockRestore();
+    scanEntries.mockRestore();
+    await cold.close();
+  }
+});
+
+test("private approval overrides stay strictly in host.sqlite and never enter durable.sqlite", async () => {
+  const path = database();
+  const store = await AgentStore.open(path);
+  try {
+    const { job } = store.createJob(input);
+    await store.ensureHomeConversation(job.id, 2);
+    const proposal = { callId: "review", tool: "propose_draft", input: JSON.stringify({ draft: { title: "Original", body: "Proposal" } }) };
+    const override = JSON.stringify({ draft: { title: "Accepted", body: "Private override" } });
+    store.parkApproval(job.id, 30, proposal, undefined, 5);
+    store.setApprovalDecision(
+      job.id,
+      { callId: proposal.callId, tool: proposal.tool, allow: true, approver: "owner", at: 6 },
+      { state: "queued", pending: null, question: null, updatedAt: 6 },
+      override,
+    );
+
+    const secret = store.createJob({ ...input, clientId: "two" }).job;
+    await store.ensureHomeConversation(secret.id, 7);
+    const memory = { callId: "new", signalCallId: "signal", tool: "personal_memory", input: JSON.stringify({ text: "Secret proposal" }) };
+    store.parkApproval(secret.id, 31, memory, '{"action":"save"}', 7);
+    store.setApprovalDecision(
+      secret.id,
+      { callId: memory.callId, tool: memory.tool, allow: true, approver: "owner", at: 8 },
+      { state: "queued", pending: null, question: null, updatedAt: 8 },
+    );
+    await store.close();
+
+    const cold = await AgentStore.open(path);
+    try {
+      expect(cold.getApprovalWake(job.id)?.pending).toEqual({ ...proposal, input: override });
+      expect(cold.getApprovalWake(secret.id)?.pending).toEqual(memory);
+      for (const id of [job.id, secret.id]) {
+        cold.updateJob(id, { pendingTaskId: null, updatedAt: 9 });
+        expect(cold.getApprovalWake(id)).toBeUndefined();
+      }
+    } finally {
+      await cold.close();
+    }
+
+    using raw = new DatabaseSync(join(path, "..", "agent", "durable.sqlite"), { readOnly: true });
+    expect(
+      raw.prepare("select count(*) as n from entries where instr(record,'Private override') or instr(record,'Secret proposal')").get()?.n,
+    ).toBe(0);
+    expect(
+      raw
+        .prepare("select count(*) as n from document_revisions where instr(content,'Private override') or instr(content,'Secret proposal')")
+        .get()?.n,
+    ).toBe(0);
+  } finally {
+    await store.close();
+  }
+});
+
+test("private memory tool calls and results remain redacted in calls.view and calls.entries", async () => {
+  const root = join(database(), "..");
+  const city = "did:zu:cccccccccccccccccccccccc";
+  const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const storage = new Storage(root);
+  const store = await AgentStore.open(agentDbPath(root));
+  onTestFinished(async () => {
+    await store.close();
+    storage.close();
+  });
+  const config = Config({});
+  const { meter } = memoryQuota(() => 10000).register(agentMeter(config));
+  const getSandbox = () => undefined;
+  const { provider, runner } = agentProvider({
+    city,
+    store,
+    storage,
+    config,
+    meter,
+    getSandbox,
+    tools: new ToolRegistry(createBuiltinTools({ storage, store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
+    keys: new KeyState("test"),
+    is: () => true,
+    completer: {
+      provider: "Mock",
+      model: "test",
+      chat: async () => ({ text: "", model: "test", tokens: 0, cut: false }),
+    },
+  });
+  onTestFinished(() => runner.dispose());
+  const { job } = store.createJob({ city, asker: owner, owner, ask: "Remember secret", slot: "main", think: false, now: 1 });
+  const convId = await store.ensureHomeConversation(job.id, 1);
+  if (!convId) throw new Error("Missing conversation");
+  await store.runtime.harness.commit(async (tx) => {
+    await tx.appendEntry(AssistantEntry, convId, {
+      model: [
+        {
+          role: "assistant",
+          provider: "openai",
+          api: "openai-completions",
+          model: "mock",
+          timestamp: 2,
+          stopReason: "toolUse",
+          usage: {
+            input: 1,
+            output: 1,
+            totalTokens: 2,
+            cacheRead: 0,
+            cacheWrite: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          content: [{ type: "toolCall", id: "mem1", name: "pol_personal_memory", arguments: { text: "Top secret diary" } }],
+        },
+      ],
+    });
+    await tx.appendEntry(ToolResultEntry, convId, {
+      data: { diagnostics: [] },
+      model: [
+        {
+          role: "toolResult",
+          toolCallId: "mem1",
+          toolName: "pol_personal_memory",
+          isError: false,
+          timestamp: 3,
+          content: [{ type: "text", text: JSON.stringify({ ok: true, secret: "Top secret result" }) }],
+        },
+      ],
+    });
+  }, ctx);
+  store.finishJob(job.id, { state: "done", steps: 1, tokens: 2, verified: true }, 4, { text: "Saved." });
+
+  const view = await provider.call("view", { job: job.id }, { asker: owner, to: city });
+  const page = await provider.call("entries", { job: job.id }, { asker: owner, to: city });
+  expect(JSON.stringify(view)).not.toMatch(/Top secret diary|Top secret result/);
+  expect(JSON.stringify(page)).not.toMatch(/Top secret diary|Top secret result/);
+});
+
 test("metadata and execution commits share the Pi allocator", async () => {
   const store = await AgentStore.open(":memory:");
   try {
     const { job } = store.createJob(input);
     const harness = store.runtime.harness;
-    const home = await store.homeConversation(job.id);
+    const home = await store.ensureHomeConversation(job.id, 1);
     if (!home) throw new Error("Missing home.");
     const entry = await harness.commit(async (tx) => {
       const result = await tx.appendEntry(home, { kind: "note", data: "only in the transcript" });
-      store.appendEvent(job.id, "done", {}, 2);
       return result;
     }, ctx);
     const storage = await store.openDurableStorage();
     expect((await storage.entry(home, entry.id, ctx))?.entry).toEqual(entry);
-    expect(store.eventsAfter(job.id, 0).map((e) => e.kind)).toEqual(["user", "done"]);
-    expect(await harness.snapshot(ThreadDoc, home, ctx)).toMatchObject({ key: job.id });
-  } finally {
-    await store.close();
-  }
-});
-test("a paged Pi history resolves all delivery references without a separate read per entry", async () => {
-  const path = database();
-  const store = await AgentStore.open(path);
-  const { job } = store.createJob(input);
-  const deliveries = Array.from({ length: 140 }, (_, i) => ({
-    id: String(i),
-    kind: "report" as const,
-    title: "Revision",
-    summary: "Ready",
-    body: `Content ${i}`,
-    createdAt: 2 + i,
-  }));
-  try {
-    store.transaction(() => {
-      for (const item of deliveries) store.addDeliverable(job.id, item, item.createdAt);
-      store.saveCheckpointState(job.id, 1, { plan: [], deliverables: deliveries, workspaceArchive: false });
-    });
-    await store.persist();
-    const storage = await store.openDurableStorage();
-    const read = vi.spyOn(storage, "entry");
-    const pages = vi.spyOn(storage, "scanEntries");
-    const projection = createControl(storage, store.runtime.harness);
-    await projection.load();
-    expect(read.mock.calls.length).toBe(0);
-    expect(pages.mock.calls.length).toBe(2);
-  } finally {
-    await store.close();
-  }
-  const restored = await AgentStore.open(path);
-  try {
-    expect(restored.getJob(job.id)?.deliverables).toEqual(deliveries);
-    expect(restored.getCheckpointState(job.id, 1)?.deliverables).toEqual(deliveries);
-    expect(restored.eventsAfter(job.id, 128).map((e) => e.seq)).toEqual(Array.from({ length: 13 }, (_, i) => 129 + i));
-  } finally {
-    await restored.close();
-  }
-});
-
-test.each(["another conversation", "another event kind"])("a display reference cannot read from %s", async (source) => {
-  const path = database();
-  const store = await AgentStore.open(path);
-  try {
-    const { job } = store.createJob(input);
-    const other = store.createJob({ ...input, asker: "peer", clientId: "two", ask: "Private" }).job;
-    store.savePlan(job.id, [], 3);
-    await store.persist();
-    const home = await store.homeConversation(job.id);
-    const peer = await store.homeConversation(other.id);
-    if (!home || !peer) throw new Error("Missing conversation.");
-    await store.runtime.harness.commit(async (tx) => {
-      const ref = await tx.latestEntryId(source === "another conversation" ? peer : home);
-      if (!ref) throw new Error("Missing entry.");
-      const doc = await tx.doc(ThreadDoc, home);
-      const state = doc.state as JsonObject;
-      (state.job as JsonObject).ask = ref;
-    }, ctx);
-  } finally {
-    await store.close();
-  }
-  await expect(AgentStore.open(path).then((next) => next.close())).rejects.toThrow("Invalid Pi job reference.");
-});
-
-async function previousJob(broken?: string) {
-  const path = database();
-  mkdirSync(join(path, "..", "agent"), { recursive: true });
-  const storage = await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite"));
-  const session = createSession(storage);
-  const legacy = defineDocFamily<JsonObject, null>({
-    kind: "pol.job",
-    scope: "session",
-    version: 1,
-    family: true,
-    initial: () => ({}),
-    checkpointWhen: () => true,
-  });
-  const { home, archive, second } = await session.commit(async (tx) => {
-    const archive = (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
-    const home = (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
-    if (broken !== "metadata") {
-      const meta = await tx.doc(PolSessionMetaDoc, home);
-      meta.jobId = broken === "job" ? "another" : "old";
-      meta.city = broken === "city" ? "second" : input.city;
-      meta.owner = broken === "owner" ? "another" : "owner";
-      meta.asker = broken === "asker" ? "another" : input.asker;
-    }
-    const prompt = await tx.appendEntry(archive, { kind: "pol.job.event", data: { seq: 1, kind: "user", payload: { text: "Hi" }, at: 1 } });
-    const doc = await tx.doc(legacy, "old", null);
-    doc.timeline = archive;
-    doc.state = {
-      job: {
-        ...input,
-        id: "old",
-        owner: "owner",
-        conversationId: broken === "conversation" ? 927 : home,
-        state: "done",
-        ask: prompt.id,
-        deliverables: [],
-      },
-      clients: [],
-      checkpoints: [],
-      restoreSeq: 0,
-      approvalSeq: 0,
-      seq: 1,
-    };
-    const second = broken === "interrupted" ? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id : undefined;
-    if (broken === "shared archive" || second) {
-      const next = await tx.doc(legacy, "second", null);
-      const log = second ? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id : archive;
-      if (second) await tx.appendEntry(log, { kind: "pol.job.event", data: { seq: 1, kind: "user", payload: { text: "Replay" }, at: 1 } });
-      next.timeline = log;
-      next.state = {
-        job: {
-          ...input,
-          id: "second",
-          owner: "another",
-          state: "queued",
-          ask: "Replay",
-          deliverables: [],
-          ...(second ? { conversationId: second } : {}),
-        },
-        clients: [],
-        checkpoints: [],
-        restoreSeq: 0,
-        approvalSeq: 0,
-        seq: 1,
-      };
-    }
-    return { home, archive, second };
-  }, ctx);
-  await session.close(ctx);
-  return { path, home, archive, second };
-}
-
-test.each(["owner", "asker", "city", "job", "metadata", "conversation", "shared archive"])(
-  "legacy Pi refuses invalid %s before retiring its job",
-  async (broken) => {
-    const { path, home } = await previousJob(broken);
-    await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow();
-    const storage = await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite"));
-    try {
-      expect(await storage.findDocument({ kind: "pol.job", key: "old", scope: { kind: "session" } }, "current", ctx)).toBeDefined();
-      expect(
-        await storage.findDocument({ kind: "pol.thread", scope: { kind: "conversation", conversationId: home } }, "current", ctx),
-      ).toBeUndefined();
-    } finally {
-      await storage.close(ctx);
-    }
-  },
-);
-
-test("a partially migrated Pi ledger resumes from the first unbound conversation", async () => {
-  const { path, home, second } = await previousJob("interrupted");
-  if (!second) throw new Error("Expected second conversation.");
-  await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow(/legacy Pi conversation/);
-  const pi = createSession(await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite")));
-  try {
-    expect((await pi.snapshot(ThreadDoc, home, ctx))?.key).toBe("old");
-    expect(await pi.snapshot(ThreadDoc, second, ctx)).toBeUndefined();
-    await pi.commit(async (tx) => {
-      Object.assign(await tx.doc(PolSessionMetaDoc, second), { city: input.city, jobId: "second", owner: "another", asker: input.asker });
-    }, ctx);
-  } finally {
-    await pi.close(ctx);
-  }
-  const store = await AgentStore.open(path);
-  try {
-    expect(await store.homeConversation("old")).toBe(home);
-    expect(await store.homeConversation("second")).toBe(second);
-    expect(store.eventsAfter("old", 0)).toHaveLength(1);
-    expect(store.eventsAfter("second", 0)).toHaveLength(1);
+    expect(await harness.snapshot(PolSessionMetaDoc, home, ctx)).toMatchObject({ jobId: job.id });
   } finally {
     await store.close();
   }
 });
 
-test("the previous Pi timeline is archived once and further events use the live conversation", async () => {
-  const { path, home, archive } = await previousJob();
-  const store = await AgentStore.open(path);
-  try {
-    using host = new DatabaseSync(path, { readOnly: true });
-    expect(host.prepare("select city from agent_history_reset").all()).toEqual([{ city: input.city }]);
-    expect(await store.homeConversation("old")).toBe(home);
-    expect(store.getJob("old")?.ask).toBe("Hi");
-    store.appendEvent("old", "done", {}, 2);
-    await store.persist();
-    const db = await store.openDurableStorage();
-    expect((await db.scanEntries({ conversationId: archive }, 10, undefined, ctx)).items).toHaveLength(1);
-    expect((await db.scanEntries({ conversationId: home }, 10, undefined, ctx)).items).toHaveLength(1);
-    expect(await db.findDocument({ kind: "pol.job", key: "old", scope: { kind: "session" } }, "current", ctx)).toBeUndefined();
-  } finally {
-    await store.close();
-  }
-  const cold = await AgentStore.open(path);
-  try {
-    expect(cold.eventsAfter("old", 0).map((e) => e.kind)).toEqual(["user", "done"]);
-  } finally {
-    await cold.close();
-  }
-  const backup = join(path, "..", "agent", "migrations", "pi-native-v1");
-  const restored = database();
-  for (const file of ["host.sqlite", "agent/durable.sqlite"]) {
-    expect(statSync(join(backup, file)).mode & 0o777).toBe(0o600);
-    cpSync(join(backup, file), join(restored, "..", file));
-  }
-  const copy = await AgentStore.open(restored);
-  try {
-    expect(await copy.homeConversation("old")).toBe(home);
-    expect(copy.getJob("old")).toMatchObject({ state: "done", ask: "Hi" });
-    expect(copy.eventsAfter("old", 0).map((e) => e.kind)).toEqual(["user"]);
-  } finally {
-    await copy.close();
-  }
-});
 test("independent memory databases use native ordered receipts and reject invalid requests", async () => {
   const a = await AgentStore.open(":memory:");
   const b = await AgentStore.open(":memory:");
@@ -369,13 +368,10 @@ test.each([
   "answer",
   "retry",
   "resume",
-  "missing",
-  "shown",
   "result",
   "resultLive",
   "resultQueued",
   "resultShort",
-  "resultShown",
   "child",
   "beforeApproval",
   "named",
@@ -416,7 +412,7 @@ test.each([
       "result",
       "resultLive",
       "resultQueued",
-      "resultShown",
+      "resultShort",
       "beforeApproval",
       "sequential",
       "wait",
@@ -434,29 +430,19 @@ test.each([
         ],
       ]);
     if (stage === "resultShort") expect(result.messages).toEqual(["Reading."]);
-    if (stage.startsWith("result")) {
-      expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(1);
-      expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(stage === "resultQueued" ? 2 : 1);
+    if (!stopped) expect(result.text).toBe(["answer", "retry", "resume"].includes(stage) ? "Already answered." : "Combined.");
+    if (["answer", "retry"].includes(stage)) {
+      expect(result.entries.filter((e: { kind: string }) => e.kind === "assistant")).toHaveLength(1);
+      expect(result.entries.filter((e: { kind: string }) => e.kind === "user")).toHaveLength(1);
     }
-    if (!stopped)
-      expect(result.text).toBe(["answer", "missing", "shown", "retry", "resume"].includes(stage) ? "Already answered." : "Combined.");
-    if (["answer", "missing", "shown", "retry"].includes(stage)) {
-      expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
-      expect(result.events.filter((kind: string) => kind === "user")).toHaveLength(1);
-    }
-    expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(
-      approved || stage === "stop" || stage === "skip" ? 1 : 0,
-    );
-    expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(approved || stage === "skip" ? 1 : 0);
     expect(result.queued).toEqual(stage === "retry" ? [0] : []);
     expect(invoke("resume")).toEqual({ ...result, queued: [] });
     if (stage === "unsafe") {
-      expect(result.events).not.toContain("tool_call");
       expect(readFileSync(join(root, "receipts"), "utf8")).toBe("written\n");
     }
     if (stage === "sequential") {
-      expect(result.events.filter((kind: string) => kind === "plan")).toHaveLength(1);
-      expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(2);
+      expect(result.plan).toHaveLength(1);
+      expect(result.entries.filter((e: { kind: string }) => e.kind === "tool_result")).toHaveLength(2);
     }
     expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
       stage === "resume"

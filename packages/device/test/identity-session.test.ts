@@ -50,9 +50,15 @@ function makeAgentProvider(allows: (asker: string | undefined) => boolean = (ask
     allows,
     async call(call, input) {
       if (call === "state") return { key: "ok", provider: "Mock" };
-      if (call === "get") {
+      if (call === "view") {
         if (input.job === "missing") throw new SvcFailure("none", "job not found");
-        return { job: String(input.job), state: "done", steps: 1, tokens: 5, events: [] };
+        return {
+          job: String(input.job),
+          revision: 0,
+          meta: { state: "done", owner: ALICE, role: "general", steps: 1, tokens: 5, createdAt: 1, updatedAt: 1 },
+          entries: [],
+          hasMoreBefore: false,
+        };
       }
       throw new SvcFailure("none", `unsupported ${call}`);
     },

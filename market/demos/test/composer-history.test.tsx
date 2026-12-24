@@ -12,8 +12,8 @@ import { DemosPage } from "../src/client/page.tsx";
 import { demosUiStore, draftFor } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
-import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { useTestNames } from "./names.ts";
+import { mergeTestSnapshot } from "./test-entries.ts";
 
 test("ArrowUp recalls only the current Bot’s last visible request as an editable draft", async () => {
   const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
@@ -26,7 +26,7 @@ test("ArrowUp recalls only the current Bot’s last visible request as an editab
     const { actions, getSnapshot } = demosUiStore().create();
     const { id } = snap.activeBot;
     const send = vi.fn();
-    const task = mergeRemoteTaskSnapshot({
+    const task = mergeTestSnapshot({
       jobId: "daily",
       cityDid: "did:zu:city",
       now: 100,
@@ -123,7 +123,7 @@ test("one visible draft follows the reader out of the drawer and clears after a 
     const { id } = snap.activeBot;
     actions.syncDraftBot(id);
     const send = vi.fn().mockResolvedValue({ ok: true, data: {} });
-    const task = mergeRemoteTaskSnapshot({
+    const task = mergeTestSnapshot({
       jobId: "daily",
       cityDid: "did:zu:city",
       now: 100,
@@ -221,7 +221,7 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
     const { id } = snap.activeBot;
     const send = vi.fn();
     const task = (job: string, at: number, text: string, answer: string) =>
-      mergeRemoteTaskSnapshot({
+      mergeTestSnapshot({
         jobId: job,
         cityDid: "did:zu:city",
         now: at,

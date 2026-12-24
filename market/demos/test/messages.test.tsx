@@ -22,8 +22,8 @@ import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { CardBridge, SignupPreview } from "../src/interaction-loop.ts";
 import { type DemosModel, type DemosTaskDetail, previewDeliverable } from "../src/model.ts";
-import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { testNames } from "./names.ts";
+import { mergeTestSnapshot } from "./test-entries.ts";
 
 let root: Root | undefined;
 
@@ -348,7 +348,7 @@ test("composer keeps Stop side-by-side with Send while steering and stops on Esc
     const stop = vi.fn().mockResolvedValue({ ok: true, data: {} });
     const steer = vi.fn().mockResolvedValue({ ok: true, data: {} });
     const noop = vi.fn().mockResolvedValue({ ok: true, data: {} });
-    const runningTask = mergeRemoteTaskSnapshot({
+    const runningTask = mergeTestSnapshot({
       jobId: "run_steer_1",
       cityDid: "did:zu:city",
       now: 100,
@@ -457,7 +457,7 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
         ? { seq, at: 1_000 + seq * 1_000, kind: "user", data: JSON.stringify({ text: `Question ${seq}`, inChat: true }) }
         : { seq, at: 1_000 + seq * 1_000, kind: "assistant", data: JSON.stringify({ text: `Answer **${seq}** with \`code\`.` }) };
     });
-    const baseTask = mergeRemoteTaskSnapshot({
+    const baseTask = mergeTestSnapshot({
       jobId: "perf_100",
       cityDid: "did:zu:city",
       now: 200_000,

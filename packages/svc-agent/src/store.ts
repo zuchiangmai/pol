@@ -1,32 +1,30 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ConversationId, Storage as PiStorage } from "@earendil-works/pi-durable";
+import { contentText } from "@earendil-works/pi-ai";
+import {
+  AssistantEntry,
+  type ConversationId,
+  type EntryId,
+  type EntryRecord,
+  type JsonObject,
+  type Storage as PiStorage,
+  ToolResultEntry,
+} from "@earendil-works/pi-durable";
 import { hashCommandInput, parseAssistantRoster, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
-import type {
-  AgentDeliverableKind,
-  AgentEventKind,
-  AgentJobState,
-  AgentRoleId,
-  AgentRoutineTriggerKind,
-  RecapProvenance,
-} from "@pol/contract/svc/agent";
+import type { AgentDeliverableKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind, RecapProvenance } from "@pol/contract/svc/agent";
 import { type AiCapabilityProfileId, type AiSubCapability, asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { RecapWait } from "@pol/svc-kit/archive-materials";
 import { EXECUTION_LEASE_MS } from "rakazo-computer";
-import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { expiredReply } from "./city-work.ts";
-import { JobControls } from "./control.ts";
-import { delegationInput } from "./delegation.ts";
 import { draftEvidence, draftProgress } from "./draft-evidence.ts";
 import { ImStore } from "./im-store.ts";
-import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
 import { MailStore } from "./mail-store.ts";
 import {
   allocateSkillSlug,
@@ -42,14 +40,29 @@ import {
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
-import { ThreadDoc } from "./pi-control.ts";
-import { PolSessionMetaDoc, REPLAY_SAFE_BUILTIN_TOOLS } from "./pi-extensions.ts";
+import { PolSessionMetaDoc, type PolSessionMetaState } from "./pi-extensions.ts";
 import { isSyntheticToolImageMessage } from "./pi-models.ts";
+import { type ActiveThreadProbe, PiRuntime } from "./pi-runtime.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
 import { isRetiredGroupRoundClientId, taskProject } from "./turn-context.ts";
-import { buildRecapProvenance } from "./view-projection.ts";
+import { buildRecapProvenance, extractAssistantText, isPrivateMemoryTool, parseToolResult } from "./view-projection.ts";
+
+export type TextRef = { readonly conversationId: number; readonly entryId: number };
+
+export function isTextRef(value: unknown): value is { readonly conversationId: ConversationId; readonly entryId: EntryId } {
+  const ref = asObject(value);
+  return (
+    !!ref &&
+    typeof ref.conversationId === "number" &&
+    Number.isSafeInteger(ref.conversationId) &&
+    ref.conversationId > 0 &&
+    typeof ref.entryId === "number" &&
+    Number.isSafeInteger(ref.entryId) &&
+    ref.entryId > 0
+  );
+}
 
 export interface PendingApproval {
   readonly callId: string;
@@ -163,7 +176,8 @@ export interface AgentJobRow {
   readonly capacityAttempts: number;
   readonly retryAt: number;
   readonly queuedRoutine: boolean;
-  readonly submittedEventSeq: number;
+  readonly inputSeq: number;
+  readonly admittedInputSeq: number;
   readonly text?: string;
   readonly textRef?: TextRef;
   readonly stopReason?: string;
@@ -177,12 +191,204 @@ export interface AgentJobRow {
   readonly updatedAt: number;
 }
 
-export interface AgentEventRow {
+export interface PendingInputRecord {
   readonly seq: number;
-  readonly kind: AgentEventKind;
-  readonly data: string;
-  readonly at: number;
+  readonly kind: "user" | "steer" | "delegation";
+  readonly text: string;
+  readonly whenBusy?: "steer" | "followUp";
+  readonly uiLang?: string;
   readonly requestId?: string;
+  readonly resumeSeq?: number;
+  readonly restoredSeq?: number;
+  readonly bot?: string;
+  readonly delegated?: boolean;
+  readonly attachments?: readonly {
+    readonly name: string;
+    readonly mime: string;
+    readonly size?: number;
+    readonly cid?: string;
+  }[];
+  readonly localContext?: JsonObject;
+  readonly inChat?: boolean;
+  readonly at: number;
+}
+
+export interface ApprovalDecisionRecord {
+  readonly callId: string;
+  readonly tool?: string;
+  readonly allow: boolean;
+  readonly approver?: string;
+  readonly decisionDigest?: string;
+  readonly answer?: string;
+  readonly ready?: JsonObject;
+  readonly revised?: boolean;
+  readonly delegated?: boolean;
+  readonly skipped?: boolean;
+  readonly requestId?: string;
+  readonly seq: number;
+  readonly at: number;
+}
+
+export interface ApprovalWakeRecord {
+  readonly pending: PendingApproval;
+  readonly approvalSeq: number;
+  readonly requestedAt?: number;
+  readonly decision?: ApprovalDecisionRecord;
+  readonly overrideInput?: string;
+  readonly stale?: boolean;
+  readonly delegated?: boolean;
+}
+
+export interface PriorApprovalResolution {
+  readonly callId: string;
+  readonly tool?: string;
+  readonly allow: boolean;
+  readonly skipped?: boolean;
+  readonly answer?: string;
+  readonly decisionDigest?: string;
+  readonly requestedAt?: number;
+  readonly seq: number;
+  readonly at: number;
+}
+
+export interface DraftAttemptRecord {
+  readonly seq: number;
+  readonly callId: string;
+  readonly durableConversation?: number;
+  readonly callEntryId?: number;
+  readonly resultEntryId?: number;
+  readonly inputKind?: string;
+  readonly title?: string;
+  readonly body?: unknown;
+  readonly isError?: boolean;
+  readonly resultError?: string;
+  readonly at: number;
+}
+
+export interface ResolvedDraftAttempt {
+  readonly seq: number;
+  readonly callId: string;
+  readonly inputKind?: string;
+  readonly title?: string;
+  readonly body?: unknown;
+  readonly isError?: boolean;
+  readonly resultError?: string;
+}
+
+export interface TurnPublicationRecord {
+  readonly kind: "approval_res" | "tool_result";
+  readonly callId: string;
+  readonly tool: string;
+  readonly allow?: boolean;
+  readonly published?: boolean;
+}
+
+export interface LastTerminalRecord {
+  readonly state: "done" | "stopped" | "failed";
+  readonly seq: number;
+  readonly entryId?: number;
+  readonly lateEntryId?: number;
+  readonly lateCheckpointSeq?: number;
+  readonly reason?: string;
+  readonly verified?: boolean;
+  readonly resumable: boolean;
+  readonly deliveredAfterStop?: boolean;
+  readonly lateDraft?: boolean;
+  readonly at: number;
+}
+
+export interface DelegationOriginRecord {
+  readonly parentJob: string;
+  readonly manual: boolean;
+  readonly followUp: boolean;
+  readonly article?: boolean;
+  readonly waitingStatus?: string;
+  readonly seq: number;
+  readonly firstRoutineSeq: number;
+  readonly peerWork?: JsonObject;
+  readonly at: number;
+}
+
+export interface LinkedChildRecord {
+  readonly child: string;
+  readonly at: number;
+  readonly turnSeq: number;
+  readonly linkedTaskId?: string;
+  readonly linkedWhileRunning?: boolean;
+  readonly eventMaterialsSucceeded?: boolean;
+  readonly answeredDraftWait?: boolean;
+}
+
+export interface ActiveDelegationRecord {
+  readonly job: string;
+  readonly seq: number;
+  readonly peers?: JsonObject;
+  readonly at: number;
+}
+
+interface ThreadMeta {
+  uses?: readonly AiSubCapability[];
+  soul?: string;
+  plugins?: readonly string[];
+  pluginSchemas?: string;
+  maxSteps?: number;
+  explicitMaxSteps?: boolean;
+  dispatch?: Dispatch;
+  pending?: PendingApproval;
+  question?: OwnerQuestion;
+  plan?: readonly PlanStepItem[];
+  deliverables?: readonly DeliverableItem[];
+  checkpoints?: readonly CheckpointRecord[];
+  checkpointStates?: Array<{ seq: number; recapRevision?: number; state: CheckpointStateSnapshot }>;
+  pendingRestore?: { seq: number; sourceBot?: string };
+  turnInputs?: PendingInputRecord[];
+  turnStartSeq?: number;
+  turnEpoch?: number;
+  firstNonUserAction?: string;
+  hasCompletedTurn?: boolean;
+  hasUserAttachments?: boolean;
+  hasUserInput?: boolean;
+  approvalWake?: ApprovalWakeRecord;
+  resolvedApprovals?: PriorApprovalResolution[];
+  lastTerminal?: LastTerminalRecord;
+  stoppedAtEpoch?: number;
+  turnHistory?: Array<{ minSeq: number; maxSeq: number; state: "done" | "stopped" | "failed" }>;
+  recapTrigger?: string;
+  recapTriggerAt?: number;
+  recapHistory?: Array<{ id: string; from: readonly string[]; at: number }>;
+  recapEdits?: string[];
+  draftAttempts?: DraftAttemptRecord[];
+  draftAttemptSeq?: number;
+  turnPublications?: TurnPublicationRecord[];
+  delegationOrigin?: DelegationOriginRecord;
+  activeDelegation?: ActiveDelegationRecord;
+  linkedChildren?: LinkedChildRecord[];
+  reportedDelegations?: Array<{ job: string; seq: number; at: number }>;
+  peerAnswers?: JsonObject[];
+  lastRoutineJson?: string;
+  lastRoutineAt?: number;
+  latestReply?: string;
+  ownerRequestParts?: string[];
+  ownerRequestEnded?: boolean;
+  turnAsk?: string;
+  turnDeliverableIds?: string[];
+  mintedCids?: string[];
+}
+
+interface ThreadRowExtras {
+  parentJobId?: string;
+  errorKind?: string;
+  hasBackgroundOrigin: boolean;
+  restoreSeq: number;
+  recapRevision: number;
+  recapVerified: boolean;
+  stoppedByUserAt?: number;
+}
+
+interface LoadedThread {
+  job: AgentJobRow;
+  extras: ThreadRowExtras;
+  meta: ThreadMeta;
 }
 
 export type AgentReceiptOperation = "start" | "say" | "approve" | "stop" | "restore" | "mail-act";
@@ -201,7 +407,7 @@ export interface AgentReceiptRow {
   readonly operation: AgentReceiptOperation;
   readonly payloadHash: string;
   readonly jobId?: string;
-  readonly eventSeq?: number;
+  readonly inputSeq?: number;
   readonly entryId?: number;
   readonly restoredSeq?: number;
   readonly responseJson: string;
@@ -217,7 +423,7 @@ export interface SaveReceiptInput {
   readonly operation: AgentReceiptOperation;
   readonly payloadHash: string;
   readonly jobId?: string;
-  readonly eventSeq?: number;
+  readonly inputSeq?: number;
   readonly entryId?: number;
   readonly restoredSeq?: number;
   readonly response: unknown;
@@ -269,7 +475,12 @@ export interface CreateJobInput {
   readonly explicitMaxSteps?: boolean;
   readonly plan?: readonly PlanStepItem[];
   readonly deliverables?: readonly DeliverableItem[];
-  readonly initialAttachments?: readonly string[];
+  readonly initialAttachments?: readonly {
+    readonly name: string;
+    readonly mime: string;
+    readonly size?: number;
+    readonly cid?: string;
+  }[];
   readonly conversationId?: number;
   readonly taskId?: string;
   readonly payer?: string;
@@ -278,7 +489,6 @@ export interface CreateJobInput {
 
 export interface UpdateJobPatch {
   readonly replyMode?: "chat" | "messages";
-  readonly approvalInput?: string;
   readonly state?: AgentJobState;
   readonly payer?: string;
   readonly taskId?: string | null;
@@ -301,7 +511,7 @@ export interface UpdateJobPatch {
   readonly capacityAttempts?: number;
   readonly retryAt?: number;
   readonly queuedRoutine?: boolean;
-  readonly submittedEventSeq?: number;
+  readonly admittedInputSeq?: number;
   readonly slot?: string;
   readonly think?: boolean;
   readonly maxSteps?: number | null;
@@ -554,6 +764,81 @@ const SCHEMA = `
   create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
 
+  create table if not exists agent_threads (
+    id                    text primary key,
+    city                  text not null,
+    owner_did             text not null,
+    asker_did             text not null,
+    payer_did             text not null,
+    bot_id                text,
+    holder                text not null default '',
+    cap                   text not null default '',
+    client_id             text,
+    client_digest         text,
+    dispatch_kind         text,
+    parent_job_id         text,
+    state                 text not null,
+    conversation_id       integer,
+    task_id               text,
+    pending_task_id       integer,
+    role_id               text not null,
+    profile_id            text,
+    slot                  text not null,
+    think                 integer not null default 0,
+    reply_mode            text,
+    ui_lang               text,
+    model                 text,
+    ask                   text not null,
+    text                  text,
+    text_conv_id          integer,
+    text_entry_id         integer,
+    stop_reason           text,
+    error                 text,
+    error_kind            text,
+    steps_used            integer not null default 0,
+    tokens_used           integer not null default 0,
+    turn_start_steps      integer not null default 0,
+    turn_start_tokens     integer not null default 0,
+    capacity_attempts     integer not null default 0,
+    retry_at              integer not null default 0,
+    queued_routine        integer not null default 0,
+    has_background_origin integer not null default 0,
+    input_seq             integer not null default 0,
+    admitted_input_seq    integer not null default 0,
+    restore_seq           integer not null default 0,
+    recap_revision        integer not null default 0,
+    recap_verified        integer not null default 0,
+    stopped_by_user_at    integer,
+    created_at            integer not null,
+    updated_at            integer not null,
+    meta_json             text not null default '{}'
+  ) strict;
+  create index if not exists agent_threads_owner_list
+    on agent_threads(city, owner_did, updated_at desc, id desc);
+  create index if not exists agent_threads_active
+    on agent_threads(city, state, updated_at asc)
+    where state in ('queued', 'running', 'waiting_approval');
+  create index if not exists agent_threads_city_created
+    on agent_threads(city, created_at asc);
+  create index if not exists agent_threads_parent
+    on agent_threads(city, owner_did, bot_id, parent_job_id)
+    where parent_job_id is not null;
+  create index if not exists agent_threads_client
+    on agent_threads(city, asker_did, holder, cap, client_id)
+    where client_id is not null;
+
+  create table if not exists agent_thread_clients (
+    city       text not null,
+    asker_did  text not null,
+    holder     text not null default '',
+    cap        text not null default '',
+    client_id  text not null,
+    job_id     text not null,
+    digest     text not null,
+    created_at integer not null,
+    primary key (city, asker_did, holder, cap, client_id)
+  ) strict;
+  create index if not exists agent_thread_clients_job on agent_thread_clients(job_id);
   create table if not exists agent_bot_heads (
     city               text not null,
     owner_did          text not null,
@@ -803,7 +1088,7 @@ function rowToReceipt(row: Record<string, unknown>): AgentReceiptRow {
     operation,
     payloadHash: String(row.payload_hash),
     ...(typeof row.job_id === "string" && row.job_id !== "" ? { jobId: row.job_id } : {}),
-    ...(typeof row.event_seq === "number" ? { eventSeq: row.event_seq } : {}),
+    ...(typeof row.event_seq === "number" ? { inputSeq: row.event_seq } : {}),
     ...(typeof row.entry_id === "number" ? { entryId: row.entry_id } : {}),
     ...(typeof row.restored_seq === "number" ? { restoredSeq: row.restored_seq } : {}),
     responseJson: String(row.response_json),
@@ -873,12 +1158,6 @@ function parsePlugins(raw: string | null): string[] | undefined {
   }
 }
 
-function publicEvent(event: AgentEventRow): AgentEventRow {
-  if (event.kind !== "approval_req") return event;
-  const details = approvalDetails(parsePending(event.data));
-  return details.question || details.draft ? { ...event, data: JSON.stringify({ ...details, ...JSON.parse(event.data) }) } : event;
-}
-
 function jobFields(fields: Omit<CreateJobInput, "now"> | UpdateJobPatch) {
   const values: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(fields)) {
@@ -886,10 +1165,108 @@ function jobFields(fields: Omit<CreateJobInput, "now"> | UpdateJobPatch) {
     if (["uiLang", "holder", "cap", "soul", "pluginSchemas", "bot"].includes(key)) values[key] = value?.trim() || null;
     else if (key === "plugins") values[key] = [...new Set(fields.plugins?.map((item) => item.trim().toLowerCase()).filter(Boolean))];
     else if (key === "uses") values[key] = [...new Set(fields.uses)];
-    else if (["capacityAttempts", "retryAt", "submittedEventSeq"].includes(key)) values[key] = Math.max(0, Math.trunc(value));
+    else if (["capacityAttempts", "retryAt", "admittedInputSeq"].includes(key)) values[key] = Math.max(0, Math.trunc(value));
     else values[key] = value;
   }
   return values;
+}
+
+function parseThreadMeta(raw: unknown): ThreadMeta {
+  if (typeof raw !== "string" || !raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as ThreadMeta) : {};
+  } catch {
+    return {};
+  }
+}
+
+function rowToThread(row: Record<string, unknown>): LoadedThread {
+  const meta = parseThreadMeta(row.meta_json);
+  const holder = typeof row.holder === "string" && row.holder !== "" ? row.holder : undefined;
+  const cap = typeof row.cap === "string" && row.cap !== "" ? row.cap : undefined;
+  const textConvId = typeof row.text_conv_id === "number" ? Math.trunc(row.text_conv_id) : undefined;
+  const textEntryId = typeof row.text_entry_id === "number" ? Math.trunc(row.text_entry_id) : undefined;
+  const textRef: TextRef | undefined =
+    textConvId !== undefined && textEntryId !== undefined ? { conversationId: textConvId, entryId: textEntryId } : undefined;
+  const job: AgentJobRow = {
+    ...(meta.dispatch !== undefined ? { dispatch: meta.dispatch } : {}),
+    ...(row.reply_mode === "chat" || row.reply_mode === "messages" ? { replyMode: row.reply_mode } : {}),
+    id: String(row.id),
+    city: String(row.city),
+    asker: String(row.asker_did),
+    owner: String(row.owner_did),
+    payer: String(row.payer_did),
+    ...(typeof row.task_id === "string" && row.task_id !== "" ? { taskId: row.task_id } : {}),
+    ...(typeof row.conversation_id === "number" ? { conversationId: Math.trunc(row.conversation_id) } : {}),
+    ...(typeof row.pending_task_id === "number" ? { pendingTaskId: Math.trunc(row.pending_task_id) } : {}),
+    ...(typeof row.ui_lang === "string" && row.ui_lang !== "" ? { uiLang: row.ui_lang } : {}),
+    ...(holder !== undefined ? { holder } : {}),
+    ...(cap !== undefined ? { cap } : {}),
+    role: parseRoleOrGeneral(row.role_id),
+    ...(typeof row.profile_id === "string" && row.profile_id !== "" ? { profile: row.profile_id as AiCapabilityProfileId } : {}),
+    ...(meta.uses !== undefined ? { uses: meta.uses } : {}),
+    ...(typeof row.bot_id === "string" && row.bot_id !== "" ? { bot: row.bot_id } : {}),
+    ...(meta.soul !== undefined ? { soul: meta.soul } : {}),
+    ...(meta.plugins !== undefined ? { plugins: meta.plugins } : {}),
+    ...(meta.pluginSchemas !== undefined ? { pluginSchemas: meta.pluginSchemas } : {}),
+    ...(typeof row.client_id === "string" && row.client_id !== "" ? { clientId: row.client_id } : {}),
+    ...(typeof row.client_digest === "string" && row.client_digest !== "" ? { clientDigest: row.client_digest } : {}),
+    ask: String(row.ask),
+    state: String(row.state) as AgentJobState,
+    slot: String(row.slot),
+    think: Number(row.think ?? 0) !== 0,
+    ...(meta.maxSteps !== undefined ? { maxSteps: meta.maxSteps } : {}),
+    ...(meta.explicitMaxSteps === true ? { explicitMaxSteps: true } : {}),
+    ...(typeof row.model === "string" && row.model !== "" ? { model: row.model } : {}),
+    stepsUsed: Math.max(0, Math.trunc(Number(row.steps_used ?? 0))),
+    tokensUsed: Math.max(0, Math.trunc(Number(row.tokens_used ?? 0))),
+    turnStartSteps: Math.max(0, Math.trunc(Number(row.turn_start_steps ?? 0))),
+    turnStartTokens: Math.max(0, Math.trunc(Number(row.turn_start_tokens ?? 0))),
+    capacityAttempts: Math.max(0, Math.trunc(Number(row.capacity_attempts ?? 0))),
+    retryAt: Math.max(0, Math.trunc(Number(row.retry_at ?? 0))),
+    queuedRoutine: Number(row.queued_routine ?? 0) !== 0,
+    inputSeq: Math.max(0, Math.trunc(Number(row.input_seq ?? 0))),
+    admittedInputSeq: Math.max(0, Math.trunc(Number(row.admitted_input_seq ?? 0))),
+    ...(typeof row.text === "string" ? { text: row.text } : {}),
+    ...(textRef !== undefined ? { textRef } : {}),
+    ...(typeof row.stop_reason === "string" ? { stopReason: row.stop_reason } : {}),
+    ...(typeof row.error === "string" ? { error: row.error } : {}),
+    ...(meta.pending !== undefined ? { pending: meta.pending } : {}),
+    ...(meta.question !== undefined ? { question: meta.question } : {}),
+    plan: meta.plan ?? [],
+    deliverables: meta.deliverables ?? [],
+    checkpoints: meta.checkpoints ?? [],
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+  const extras: ThreadRowExtras = {
+    ...(typeof row.parent_job_id === "string" && row.parent_job_id !== "" ? { parentJobId: row.parent_job_id } : {}),
+    ...(typeof row.error_kind === "string" && row.error_kind !== "" ? { errorKind: row.error_kind } : {}),
+    hasBackgroundOrigin: Number(row.has_background_origin ?? 0) !== 0,
+    restoreSeq: Math.max(0, Math.trunc(Number(row.restore_seq ?? 0))),
+    recapRevision: Math.max(0, Math.trunc(Number(row.recap_revision ?? 0))),
+    recapVerified: Number(row.recap_verified ?? 0) !== 0,
+    ...(typeof row.stopped_by_user_at === "number" ? { stoppedByUserAt: Math.trunc(row.stopped_by_user_at) } : {}),
+  };
+  return { job, extras, meta };
+}
+
+function readToolResultPayloadFromEntry(entry: EntryRecord): unknown {
+  const msg = entry.model?.[0];
+  if (!ToolResultEntry.is(entry) || msg?.role !== "toolResult") return undefined;
+  if (isPrivateMemoryTool(msg.toolName)) return { ok: !msg.isError };
+  const diagnostics = entry.data?.diagnostics ?? [];
+  const output = diagnostics.length ? msg.content.slice(0, -1) : msg.content;
+  const text = contentText(output);
+  return parseToolResult(
+    text ||
+      diagnostics
+        .map((d) => d.message)
+        .filter(Boolean)
+        .join("\n"),
+    msg.isError,
+  );
 }
 
 function rowToCityPass(row: Record<string, unknown>): AgentCityPassRow {
@@ -1154,35 +1531,6 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
   };
 }
 
-const legacyReads = new Set([...REPLAY_SAFE_BUILTIN_TOOLS, "subagents", "read", "ls", "tool_search", READ_TOOL_RESULT, "update_plan"]);
-
-function canRestartLegacyTurn(events: readonly AgentEventRow[], acceptedSeq?: number): boolean {
-  let requested = false;
-  const unsettled = new Map<string, string>();
-  const signals = new Map<string, string>();
-  for (const event of events) {
-    if (event.kind === "user" || event.kind === "steer" || delegationInput(event)) requested = true;
-    if (event.kind !== "tool_call" && event.kind !== "tool_result" && event.kind !== "approval_req" && event.kind !== "approval_res")
-      continue;
-    const data = asObject(JSON.parse(event.data));
-    if (!data) return false;
-    const { callId, signalCallId } = data;
-    if (typeof callId !== "string" || !callId) return false;
-    if (event.kind === "approval_req" && typeof signalCallId === "string" && signalCallId) signals.set(callId, signalCallId);
-    const id = signals.get(callId) ?? callId;
-    const accepted = event.kind === "approval_res" && event.seq === acceptedSeq;
-    const tool = data.tool ?? (accepted ? unsettled.get(id) : undefined);
-    if (typeof tool !== "string" || !tool) return false;
-    if (event.kind === "tool_result" || accepted) {
-      if (unsettled.get(id) === tool) unsettled.delete(id);
-    } else if (event.kind !== "tool_call" || !legacyReads.has(tool)) {
-      if (unsettled.has(id) && (event.kind === "tool_call" || unsettled.get(id) !== tool)) return false;
-      unsettled.set(id, tool);
-    }
-  }
-  return requested && !unsettled.size;
-}
-
 export function agentDbPath(root: string): string {
   return join(root, "host.sqlite");
 }
@@ -1206,19 +1554,225 @@ export class AgentStore {
   readonly rosters: RosterStore;
   readonly im: ImStore;
   private readonly db: DatabaseSync;
-  private readonly controls: JobControls;
-  readonly workspaceReferences: boolean;
+  private readonly pi: PiRuntime;
+  private readonly unsubAdmission: () => void;
   private readonly changes = new EventEmitter();
   private readonly changedJobs = new Set<string>();
+  private readonly changedMetaJobs = new Set<string>();
 
-  jobIds(city: string) {
-    return this.controls.jobs(city).map((job) => job.id);
+  private loadThread(id: string): LoadedThread | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.db.prepare("select * from agent_threads where id = ?").get(id) as Record<string, unknown> | undefined;
+    return row ? rowToThread(row) : undefined;
+  }
+
+  private loadCityThreads(city: string): LoadedThread[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db.prepare("select * from agent_threads where city = ? order by created_at asc").all(city) as Record<
+      string,
+      unknown
+    >[];
+    return rows.map(rowToThread);
+  }
+
+  private saveThread(loaded: LoadedThread): void {
+    const { job, extras, meta } = loaded;
+    const nextMeta: ThreadMeta = { ...meta };
+    if (job.uses !== undefined) nextMeta.uses = job.uses;
+    else delete nextMeta.uses;
+    if (job.soul !== undefined) nextMeta.soul = job.soul;
+    else delete nextMeta.soul;
+    if (job.plugins !== undefined) nextMeta.plugins = job.plugins;
+    else delete nextMeta.plugins;
+    if (job.pluginSchemas !== undefined) nextMeta.pluginSchemas = job.pluginSchemas;
+    else delete nextMeta.pluginSchemas;
+    if (job.maxSteps !== undefined) nextMeta.maxSteps = job.maxSteps;
+    else delete nextMeta.maxSteps;
+    if (job.explicitMaxSteps === true) nextMeta.explicitMaxSteps = true;
+    else delete nextMeta.explicitMaxSteps;
+    if (job.dispatch !== undefined) nextMeta.dispatch = job.dispatch;
+    else delete nextMeta.dispatch;
+    if (job.pending !== undefined) nextMeta.pending = job.pending;
+    else delete nextMeta.pending;
+    if (job.question !== undefined) nextMeta.question = job.question;
+    else delete nextMeta.question;
+    if (job.plan.length > 0) nextMeta.plan = job.plan;
+    else delete nextMeta.plan;
+    if (job.deliverables.length > 0) nextMeta.deliverables = job.deliverables;
+    else delete nextMeta.deliverables;
+    if (job.checkpoints.length > 0) nextMeta.checkpoints = job.checkpoints;
+    else delete nextMeta.checkpoints;
+
+    this.db
+      .prepare(`
+        insert into agent_threads (
+          id, city, owner_did, asker_did, payer_did, bot_id, holder, cap, client_id, client_digest,
+          dispatch_kind, parent_job_id, state, conversation_id, task_id, pending_task_id,
+          role_id, profile_id, slot, think, reply_mode, ui_lang, model, ask,
+          text, text_conv_id, text_entry_id, stop_reason, error, error_kind,
+          steps_used, tokens_used, turn_start_steps, turn_start_tokens,
+          capacity_attempts, retry_at, queued_routine, has_background_origin,
+          input_seq, admitted_input_seq, restore_seq, recap_revision, recap_verified,
+          stopped_by_user_at, created_at, updated_at, meta_json
+        ) values (
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?,
+          ?, ?, ?, ?,
+          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?
+        )
+        on conflict(id) do update set
+          owner_did = excluded.owner_did,
+          asker_did = excluded.asker_did,
+          payer_did = excluded.payer_did,
+          bot_id = excluded.bot_id,
+          holder = excluded.holder,
+          cap = excluded.cap,
+          client_id = excluded.client_id,
+          client_digest = excluded.client_digest,
+          dispatch_kind = excluded.dispatch_kind,
+          parent_job_id = excluded.parent_job_id,
+          state = excluded.state,
+          conversation_id = excluded.conversation_id,
+          task_id = excluded.task_id,
+          pending_task_id = excluded.pending_task_id,
+          role_id = excluded.role_id,
+          profile_id = excluded.profile_id,
+          slot = excluded.slot,
+          think = excluded.think,
+          reply_mode = excluded.reply_mode,
+          ui_lang = excluded.ui_lang,
+          model = excluded.model,
+          ask = excluded.ask,
+          text = excluded.text,
+          text_conv_id = excluded.text_conv_id,
+          text_entry_id = excluded.text_entry_id,
+          stop_reason = excluded.stop_reason,
+          error = excluded.error,
+          error_kind = excluded.error_kind,
+          steps_used = excluded.steps_used,
+          tokens_used = excluded.tokens_used,
+          turn_start_steps = excluded.turn_start_steps,
+          turn_start_tokens = excluded.turn_start_tokens,
+          capacity_attempts = excluded.capacity_attempts,
+          retry_at = excluded.retry_at,
+          queued_routine = excluded.queued_routine,
+          has_background_origin = excluded.has_background_origin,
+          input_seq = excluded.input_seq,
+          admitted_input_seq = excluded.admitted_input_seq,
+          restore_seq = excluded.restore_seq,
+          recap_revision = excluded.recap_revision,
+          recap_verified = excluded.recap_verified,
+          stopped_by_user_at = excluded.stopped_by_user_at,
+          updated_at = excluded.updated_at,
+          meta_json = excluded.meta_json
+      `)
+      .run(
+        job.id,
+        job.city,
+        job.owner,
+        job.asker,
+        job.payer,
+        job.bot ?? null,
+        job.holder ?? "",
+        job.cap ?? "",
+        job.clientId ?? null,
+        job.clientDigest ?? null,
+        job.dispatch?.kind ?? null,
+        extras.parentJobId ?? null,
+        job.state,
+        job.conversationId ?? null,
+        job.taskId ?? null,
+        job.pendingTaskId ?? null,
+        job.role,
+        job.profile ?? null,
+        job.slot,
+        job.think ? 1 : 0,
+        job.replyMode ?? null,
+        job.uiLang ?? null,
+        job.model ?? null,
+        job.ask,
+        job.text ?? null,
+        job.textRef?.conversationId ?? null,
+        job.textRef?.entryId ?? null,
+        job.stopReason ?? null,
+        job.error ?? null,
+        extras.errorKind ?? null,
+        Math.max(0, Math.trunc(job.stepsUsed)),
+        Math.max(0, Math.trunc(job.tokensUsed)),
+        Math.max(0, Math.trunc(job.turnStartSteps)),
+        Math.max(0, Math.trunc(job.turnStartTokens)),
+        Math.max(0, Math.trunc(job.capacityAttempts)),
+        Math.max(0, Math.trunc(job.retryAt)),
+        job.queuedRoutine ? 1 : 0,
+        extras.hasBackgroundOrigin ? 1 : 0,
+        Math.max(0, Math.trunc(job.inputSeq)),
+        Math.max(0, Math.trunc(job.admittedInputSeq)),
+        Math.max(0, Math.trunc(extras.restoreSeq)),
+        Math.max(0, Math.trunc(extras.recapRevision)),
+        extras.recapVerified ? 1 : 0,
+        extras.stoppedByUserAt ?? null,
+        Math.trunc(job.createdAt),
+        Math.trunc(job.updatedAt),
+        JSON.stringify(nextMeta),
+      );
+    this.changedMetaJobs.add(job.id);
+  }
+
+  private projectAdmission(conversation: number, { jobId, admission, owner, city, asker }: PolSessionMetaState, at?: number): void {
+    if (!this.db.isOpen || !jobId || !admission?.seq) return;
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return;
+    const { job } = loaded;
+    if (
+      job.conversationId !== conversation ||
+      job.taskId !== admission.turn ||
+      job.admittedInputSeq >= admission.seq ||
+      job.owner !== owner ||
+      job.city !== city ||
+      job.asker !== asker
+    ) {
+      return;
+    }
+    const flipRunning = at !== undefined && job.state === "queued";
+    const nextJob: AgentJobRow = {
+      ...job,
+      admittedInputSeq: admission.seq,
+      ...(flipRunning
+        ? {
+            state: "running",
+            capacityAttempts: 0,
+            retryAt: 0,
+            queuedRoutine: false,
+            updatedAt: at,
+          }
+        : {}),
+    };
+    if (flipRunning) {
+      Reflect.deleteProperty(nextJob, "error");
+      Reflect.deleteProperty(nextJob, "stopReason");
+    }
+    this.transaction(() => {
+      this.saveThread({ ...loaded, job: nextJob });
+      if (flipRunning) this.changedJobs.add(job.id);
+    });
+  }
+
+  jobIds(city: string): string[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db.prepare("select id from agent_threads where city = ? order by created_at asc").all(city) as Array<{
+      id?: unknown;
+    }>;
+    return rows.map((row) => String(row.id));
   }
 
   onJobState(city: string, handler: (job: AgentJobRow) => void) {
     const key = "state:" + city;
-    this.changes.on(key, handler);
-    return () => this.changes.off(key, handler);
+    this.pi.events.on(key, handler);
+    return () => this.pi.events.off(key, handler);
   }
 
   private readonly changedRoutines = new Set<string>();
@@ -1230,44 +1784,62 @@ export class AgentStore {
   }
 
   get runtime() {
-    return this.controls.runtime;
-  }
-  async openDurableStorage(): Promise<PiStorage> {
-    await this.persist();
-    return this.controls.storage;
+    return this.pi.runtime;
   }
 
-  persist() {
-    return this.controls.persist();
+  async openDurableStorage(): Promise<PiStorage> {
+    return this.pi.storage;
   }
-  async homeConversation(id: string) {
-    await this.persist();
-    return this.controls.home(id);
+
+  async persist(): Promise<void> {}
+
+  async homeConversation(id: string): Promise<ConversationId | undefined> {
+    const conv = this.peekJob(id)?.conversationId;
+    return conv !== undefined ? (conv as ConversationId) : undefined;
+  }
+
+  async ensureHomeConversation(id: string, now = Date.now()): Promise<ConversationId | undefined> {
+    const job = this.getJob(id);
+    if (!job) return undefined;
+    if (job.conversationId !== undefined) return job.conversationId as ConversationId;
+    const conv = await this.runtime.harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        init: async (tx, convId) => {
+          const meta = await tx.doc(PolSessionMetaDoc, convId);
+          meta.jobId = job.id;
+          meta.city = job.city;
+          meta.asker = job.asker;
+          meta.owner = job.owner;
+          meta.payer = job.payer;
+          if (job.bot !== undefined) meta.bot = job.bot;
+          if (job.holder !== undefined) meta.holder = job.holder;
+          if (job.cap !== undefined) meta.cap = job.cap;
+        },
+      },
+      BACKGROUND_CONTEXT,
+    );
+    const convNum = Number(conv.id);
+    this.bindConversation(job.id, convNum, now);
+    return conv.id;
   }
 
   private async jobConversationId(jobId: string): Promise<ConversationId | undefined> {
     const job = this.getJob(jobId);
     if (!job) return undefined;
-    const id = job.conversationId ?? (await this.homeConversation(jobId));
+    const id = job.conversationId;
     return id !== undefined ? (id as ConversationId) : undefined;
   }
 
-  private async readTurnEnvelopes(jobId: string, convId: ConversationId | undefined): Promise<Record<string, string> | undefined> {
-    const controlEnvelopes = readEnvelopesMap(this.controls.get(jobId)?.envelopes);
-    if (convId === undefined) return controlEnvelopes;
-    const [meta, thread] = await Promise.all([
-      this.runtime.harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT),
-      this.runtime.harness.snapshot(ThreadDoc, convId, BACKGROUND_CONTEXT),
-    ]);
-    const docThreadEnvelopes = readEnvelopesMap(asObject(thread?.state)?.envelopes);
-    const metaEnvelopes = readEnvelopesMap(meta?.envelopes);
-    if (!docThreadEnvelopes && !controlEnvelopes && !metaEnvelopes) return undefined;
-    return { ...docThreadEnvelopes, ...controlEnvelopes, ...metaEnvelopes };
+  private async readTurnEnvelopes(convId: ConversationId | undefined): Promise<Record<string, string> | undefined> {
+    if (convId === undefined) return undefined;
+    const meta = await this.runtime.harness.snapshot(PolSessionMetaDoc, convId, BACKGROUND_CONTEXT);
+    return readEnvelopesMap(meta?.envelopes);
   }
 
   async getTurnEnvelope(jobId: string, userIndex: number): Promise<string | undefined> {
     const convId = await this.jobConversationId(jobId);
-    const saved = await this.readTurnEnvelopes(jobId, convId);
+    const saved = await this.readTurnEnvelopes(convId);
     return saved?.[String(userIndex)];
   }
 
@@ -1275,9 +1847,10 @@ export class AgentStore {
     if (!Number.isSafeInteger(userIndex) || userIndex < 0) throw new RangeError("userIndex must be a non-negative safe integer.");
     const job = this.getJob(jobId);
     if (!job) return computeSuffix();
-    const convId = await this.jobConversationId(jobId);
+    const convNum = await this.ensureHomeConversation(jobId, job.updatedAt);
+    const convId = convNum !== undefined ? (convNum as ConversationId) : undefined;
     const key = String(userIndex);
-    const existing = (await this.readTurnEnvelopes(jobId, convId))?.[key];
+    const existing = (await this.readTurnEnvelopes(convId))?.[key];
     if (existing !== undefined) return existing;
     const suffix = computeSuffix();
     if (convId === undefined) return suffix;
@@ -1307,7 +1880,7 @@ export class AgentStore {
     if (last < 0) return [...messages];
     const latest = await this.sealTurnEnvelope(jobId, last, computeCurrentSuffix);
     const convId = await this.jobConversationId(jobId);
-    const saved = await this.readTurnEnvelopes(jobId, convId);
+    const saved = await this.readTurnEnvelopes(convId);
     return messages.map((message, index) => {
       if (!isUser(message)) return message;
       const suffix = index === last ? latest : saved?.[String(index)];
@@ -1317,86 +1890,210 @@ export class AgentStore {
 
   async clearTurnEnvelopes(jobId: string): Promise<number> {
     const convId = await this.jobConversationId(jobId);
-    const cleared = new Set<string>(Object.keys(readEnvelopesMap(this.controls.get(jobId)?.envelopes) ?? {}));
-    if (cleared.size > 0) {
-      this.transaction(() => {
-        delete this.controls.edit(jobId).envelopes;
-      });
-      await this.persist();
-    }
-    if (convId === undefined) return cleared.size;
-    const threadSnap = await this.runtime.harness.snapshot(ThreadDoc, convId, BACKGROUND_CONTEXT);
-    const hasThreadEnvelopes = readEnvelopesMap(asObject(threadSnap?.state)?.envelopes) !== undefined;
+    if (convId === undefined) return 0;
+    const cleared = new Set<string>();
     await this.runtime.harness.commit(async (tx) => {
       const meta = await tx.doc(PolSessionMetaDoc, convId);
       if (meta.envelopes) {
         for (const k of Object.keys(meta.envelopes)) cleared.add(k);
         delete meta.envelopes;
       }
-      if (hasThreadEnvelopes) {
-        const thread = await tx.doc(ThreadDoc, convId);
-        const rawState = thread.state;
-        if (rawState && typeof rawState === "object" && !Array.isArray(rawState)) {
-          const threadEnvs = readEnvelopesMap(rawState.envelopes);
-          if (threadEnvs) {
-            for (const k of Object.keys(threadEnvs)) cleared.add(k);
-            delete rawState.envelopes;
-          }
-        }
-      }
     }, BACKGROUND_CONTEXT);
     return cleared.size;
   }
 
-  async transcript(job: AgentJobRow, after = 0) {
-    const frame = await this.controls.snapshot(job.id, after);
-    if (!frame || frame.job.city !== job.city || frame.job.owner !== job.owner) throw new SvcFailure("none", "Conversation unavailable.");
-    const view = await readTranscript(frame.job, frame.events.map(publicEvent), this.controls.storage);
-    return { ...view, through: frame.through };
+  async resolveJobText(job: Readonly<AgentJobRow>): Promise<string | undefined> {
+    if (job.text !== undefined) return job.text;
+    const ref = job.textRef;
+    if (!ref) return undefined;
+    const storage = await this.openDurableStorage();
+    const convId = ref.conversationId as ConversationId;
+    const record = await storage.findDocument(
+      { kind: PolSessionMetaDoc.definition.kind, scope: { kind: "conversation", conversationId: convId } },
+      "current",
+      BACKGROUND_CONTEXT,
+    );
+    const meta = record && (await storage.document(record.id, "current", BACKGROUND_CONTEXT))?.value;
+    if (!meta || meta.jobId !== job.id || meta.city !== job.city || meta.owner !== job.owner) {
+      throw new SvcFailure("deny", "Conversation unavailable.");
+    }
+    const entry = (await storage.entry(convId, ref.entryId as EntryId, BACKGROUND_CONTEXT))?.entry;
+    const message = entry?.model?.[0];
+    if (!entry || !AssistantEntry.is(entry) || message?.role !== "assistant") {
+      throw new SvcFailure("none", "Assistant reply unavailable.");
+    }
+    return extractAssistantText(message);
   }
 
-  async draftAttempts(jobId: string) {
-    const job = this.getJob(jobId);
-    if (!job) return [];
-    const events = this.eventsAfter(jobId, 0);
-    const rows = events
-      .slice(events.findLastIndex((e) => e.kind === "routine") + 1)
-      .filter((e) => e.kind === "tool_call" && JSON.parse(e.data).tool === "deliver_draft");
-    const { textRef, ...meta } = job;
-    return (await readTranscript(meta, rows, await this.openDurableStorage())).events;
-  }
-
-  onChange(jobId: string, fn: () => void): () => void {
-    const watch = this.runtime.harness.observeCommits({
-      advance: ({ changes }) => {
-        if (
-          changes.some(
-            (change) =>
-              change.type === "document" &&
-              change.kind === "change" &&
-              ((change.record.kind === ThreadDoc.definition.kind && change.value.key === jobId) ||
-                (change.record.kind === PolSessionMetaDoc.definition.kind &&
-                  change.value.jobId === jobId &&
-                  change.value.admission &&
-                  changes.some((c) => c.type === "submission" && c.value.id === asObject(change.value.admission)?.id))),
-          )
-        )
-          fn();
-      },
-      end: () => this.changes.off(jobId, fn),
+  recordShownReply(jobId: string, text: string): void {
+    if (!this.db.isOpen) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      loaded.meta.latestReply = trimmed.slice(0, 4000);
+      this.saveThread(loaded);
     });
-    this.changes.on(jobId, fn);
-    return () => {
-      watch.detach();
-      this.changes.off(jobId, fn);
+  }
+
+  ownerRequest(jobId: string): string {
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return "";
+    const joined = loaded.meta.ownerRequestParts?.join("\n\n");
+    return joined || loaded.job.ask;
+  }
+
+  currentTurnSummary(jobId: string): { readonly ask: string; readonly deliverableIds: readonly string[] } {
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return { ask: "", deliverableIds: [] };
+    return {
+      ask: loaded.meta.turnAsk ?? loaded.job.ask,
+      deliverableIds: loaded.meta.turnDeliverableIds ?? loaded.job.deliverables.map((d) => d.id),
     };
   }
 
-  notifyChange(jobId: string): void {
-    this.changes.emit(jobId);
+  recordMintedCid(jobId: string, cid: string): void {
+    if (!this.db.isOpen || !cid) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      const existing = loaded.meta.mintedCids ?? [];
+      if (existing.includes(cid)) return;
+      loaded.meta.mintedCids = [...existing.slice(-255), cid];
+      this.saveThread(loaded);
+    });
+  }
+
+  hasMintedCid(jobId: string, cid: string): boolean {
+    if (!this.db.isOpen || !cid) return false;
+    return this.loadThread(jobId)?.meta.mintedCids?.includes(cid) === true;
+  }
+
+  private async resolveDraftAttemptRecords(
+    job: Readonly<AgentJobRow>,
+    records: readonly DraftAttemptRecord[],
+  ): Promise<ResolvedDraftAttempt[]> {
+    if (records.length === 0) return [];
+    const storage = await this.openDurableStorage();
+    const verifiedConvs = new Set<number>();
+    const verifyConv = async (convNum: number): Promise<void> => {
+      if (verifiedConvs.has(convNum)) return;
+      const convId = convNum as ConversationId;
+      const record = await storage.findDocument(
+        { kind: PolSessionMetaDoc.definition.kind, scope: { kind: "conversation", conversationId: convId } },
+        "current",
+        BACKGROUND_CONTEXT,
+      );
+      const meta = record && (await storage.document(record.id, "current", BACKGROUND_CONTEXT))?.value;
+      if (!meta || meta.jobId !== job.id || meta.city !== job.city || meta.owner !== job.owner) {
+        throw new SvcFailure("deny", "Conversation unavailable.");
+      }
+      verifiedConvs.add(convNum);
+    };
+    const out: ResolvedDraftAttempt[] = [];
+    for (const rec of records) {
+      let inputKind = rec.inputKind;
+      let title = rec.title;
+      let body = rec.body;
+      let isError = rec.isError;
+      let resultError = rec.resultError;
+      if (rec.durableConversation !== undefined && rec.callEntryId !== undefined) {
+        await verifyConv(rec.durableConversation);
+        const entry = (await storage.entry(rec.durableConversation as ConversationId, rec.callEntryId as EntryId, BACKGROUND_CONTEXT))
+          ?.entry;
+        const msg = entry?.model?.[0];
+        if (!entry || !AssistantEntry.is(entry) || msg?.role !== "assistant") continue;
+        const call = msg.content.find(
+          (part) =>
+            part.type === "toolCall" && part.id === rec.callId && (part.name === "deliver_draft" || part.name === "pol_deliver_draft"),
+        );
+        if (call?.type !== "toolCall") continue;
+        const args = asObject(call.arguments);
+        if (typeof args?.kind === "string") inputKind = args.kind;
+        if (typeof args?.title === "string") title = args.title;
+        if (args?.body !== undefined) body = args.body;
+      }
+      if (rec.durableConversation !== undefined && rec.resultEntryId !== undefined) {
+        await verifyConv(rec.durableConversation);
+        const resEntry = (await storage.entry(rec.durableConversation as ConversationId, rec.resultEntryId as EntryId, BACKGROUND_CONTEXT))
+          ?.entry;
+        const resMsg = resEntry?.model?.[0];
+        if (resEntry && ToolResultEntry.is(resEntry) && resMsg?.role === "toolResult" && resMsg.toolCallId === rec.callId) {
+          isError = Boolean(resMsg.isError);
+          const payload = asObject(readToolResultPayloadFromEntry(resEntry));
+          if (typeof payload?.error === "string") resultError = payload.error;
+        }
+      }
+      out.push({
+        seq: rec.seq,
+        callId: rec.callId,
+        ...(inputKind !== undefined ? { inputKind } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(body !== undefined ? { body } : {}),
+        ...(isError !== undefined ? { isError } : {}),
+        ...(resultError !== undefined ? { resultError } : {}),
+      });
+    }
+    return out;
+  }
+
+  async draftAttempts(jobId: string): Promise<ResolvedDraftAttempt[]> {
+    const loaded = this.loadThread(jobId);
+    if (!loaded || !loaded.meta.draftAttempts?.length) return [];
+    return this.resolveDraftAttemptRecords(loaded.job, loaded.meta.draftAttempts);
+  }
+
+  recordDraftAttempt(jobId: string, attempt: Omit<DraftAttemptRecord, "seq"> & { readonly seq?: number }): DraftAttemptRecord | undefined {
+    if (!this.db.isOpen) return undefined;
+    return this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return undefined;
+      const nextSeq = attempt.seq ?? (loaded.meta.draftAttemptSeq ?? 0) + 1;
+      const record: DraftAttemptRecord = { ...attempt, seq: nextSeq };
+      const existing = loaded.meta.draftAttempts ?? [];
+      const filtered = existing.filter((item) => item.callId !== record.callId);
+      loaded.meta.draftAttempts = [...filtered.slice(-31), record];
+      loaded.meta.draftAttemptSeq = Math.max(loaded.meta.draftAttemptSeq ?? 0, nextSeq);
+      this.saveThread(loaded);
+      return record;
+    });
+  }
+
+  recordDraftAttemptResult(
+    jobId: string,
+    callId: string,
+    update: {
+      readonly durableConversation?: number;
+      readonly resultEntryId?: number;
+      readonly isError?: boolean;
+      readonly resultError?: string;
+    },
+  ): void {
+    if (!this.db.isOpen) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded?.meta.draftAttempts?.length) return;
+      const index = loaded.meta.draftAttempts.findLastIndex((item) => item.callId === callId);
+      if (index < 0) return;
+      const prev = loaded.meta.draftAttempts[index]!;
+      loaded.meta.draftAttempts[index] = {
+        ...prev,
+        ...(update.durableConversation !== undefined ? { durableConversation: update.durableConversation } : {}),
+        ...(update.resultEntryId !== undefined ? { resultEntryId: update.resultEntryId } : {}),
+        ...(update.isError !== undefined ? { isError: update.isError } : {}),
+        ...(update.resultError !== undefined ? { resultError: update.resultError } : {}),
+      };
+      this.saveThread(loaded);
+    });
+  }
+
+  emitJobMetaChange(jobId: string): void {
+    this.pi.events.emit("meta:" + jobId);
   }
 
   onJobMetaChange(jobId: string, fn: () => void): () => void {
+    const key = "meta:" + jobId;
     const watch = this.runtime.harness.observeCommits({
       advance: ({ changes }) => {
         if (
@@ -1404,8 +2101,8 @@ export class AgentStore {
             (change) =>
               change.type === "document" &&
               change.kind === "change" &&
-              ((change.record.kind === ThreadDoc.definition.kind && change.value.key === jobId) ||
-                (change.record.kind === PolSessionMetaDoc.definition.kind && change.value.jobId === jobId)),
+              change.record.kind === PolSessionMetaDoc.definition.kind &&
+              change.value.jobId === jobId,
           )
         ) {
           fn();
@@ -1413,33 +2110,69 @@ export class AgentStore {
       },
       end: () => {},
     });
-    return () => watch.detach();
+    this.pi.events.on(key, fn);
+    return () => {
+      watch.detach();
+      this.pi.events.off(key, fn);
+    };
   }
 
-  static async open(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
+  static async open(dbPath: string): Promise<AgentStore> {
     const root = dbPath === ":memory:" ? undefined : dirname(dbPath);
     if (root) mkdirSync(root, { recursive: true });
     const db = new DatabaseSync(dbPath);
-    let controls: JobControls | undefined;
+    let pool: PiRuntime | undefined;
     try {
       if (root) db.exec("pragma journal_mode = WAL;");
       db.exec("pragma busy_timeout = 5000;");
       db.exec(SCHEMA);
-      controls = await JobControls.open(root, db, mode);
-      const store = new AgentStore(root, db, controls, mode);
-      await store.persist();
+      const opened = await PiRuntime.open(root);
+      pool = opened.pool;
+      const store = new AgentStore(root, db, pool);
+      if (opened.freshlyOpened) {
+        const activeRows = db
+          .prepare(
+            "select * from agent_threads where state in ('queued', 'running') and conversation_id is not null and task_id is not null order by updated_at asc",
+          )
+          .all() as Record<string, unknown>[];
+        if (activeRows.length > 0) {
+          const probes: ActiveThreadProbe[] = activeRows.map((row) => {
+            const loaded = rowToThread(row);
+            return {
+              id: loaded.job.id,
+              city: loaded.job.city,
+              owner: loaded.job.owner,
+              asker: loaded.job.asker,
+              ...(loaded.job.holder !== undefined ? { holder: loaded.job.holder } : {}),
+              ...(loaded.job.cap !== undefined ? { cap: loaded.job.cap } : {}),
+              state: loaded.job.state,
+              ...(loaded.job.taskId !== undefined ? { taskId: loaded.job.taskId } : {}),
+              ...(loaded.job.conversationId !== undefined ? { conversationId: loaded.job.conversationId } : {}),
+              retryAt: loaded.job.retryAt,
+              capacityAttempts: loaded.job.capacityAttempts,
+              turnInputs: (loaded.meta.turnInputs ?? []).map((item) => ({
+                seq: item.seq,
+                kind: item.kind,
+                ...(item.requestId !== undefined ? { requestId: item.requestId } : {}),
+              })),
+            };
+          });
+          await pool.inspectActive(probes, (convId, meta, at) => store.projectAdmission(convId, meta, at));
+        }
+      }
       return store;
     } catch (error) {
-      await controls?.release();
+      await pool?.release();
       db.close();
       throw error;
     }
   }
-  private constructor(root: string | undefined, db: DatabaseSync, controls: JobControls, mode: string) {
+
+  private constructor(root: string | undefined, db: DatabaseSync, pi: PiRuntime) {
     this.root = root;
     this.db = db;
-    this.controls = controls;
-    this.workspaceReferences = this.controls.references;
+    this.pi = pi;
+    this.unsubAdmission = pi.onAdmission((convId, meta, at) => this.projectAdmission(convId, meta, at));
     const imColumns = this.db.prepare("pragma table_info(agent_im_channels)").all();
     if (!imColumns.some((column) => column.name === "inline_approval")) {
       this.db.exec("alter table agent_im_channels add column inline_approval integer not null default 1");
@@ -1535,43 +2268,41 @@ export class AgentStore {
       this.db.exec("alter table agent_receipts add column entry_id integer");
     }
     this.db.exec("update agent_city_passes set secret_hex = '' where secret_hex != ''");
-    if (mode !== "preserve") {
-      this.db.exec(`
-        drop trigger if exists agent_turn_taints_job_removed;
-        drop trigger if exists agent_reflections_drop;
-        drop trigger if exists agent_reflections_paused_on_insert;
-        drop trigger if exists agent_reflections_pause;
-        drop trigger if exists agent_reflections_owner_delete;
-        drop trigger if exists agent_reflections_owner_update;
-        drop trigger if exists agent_reflections_exclude_delete;
-        drop trigger if exists agent_reflections_exclude_update;
-        drop trigger if exists agent_observation_job_removed;
-        drop trigger if exists agent_observation_evidence;
-        drop trigger if exists agent_observation_projects_removed;
-        drop trigger if exists agent_observation_projects;
-        drop trigger if exists agent_observation_delete;
-        drop trigger if exists agent_observation_update;
-        drop table if exists agent_turn_taints;
-        drop table if exists agent_handoffs;
-        drop table if exists agent_manuscript_parts;
-        drop table if exists agent_manuscript_writes;
-        drop table if exists agent_manuscripts;
-        drop table if exists agent_reflection_exclusions;
-        drop table if exists agent_reflections;
-        drop table if exists agent_review_clock;
-        drop table if exists agent_observation_turns;
-        drop table if exists agent_observation_revisions;
-        drop table if exists agent_observations;
-        drop table if exists agent_scratchpad_items;
-        drop table if exists agent_memory_revisions;
-        drop table if exists agent_memory_heads;
-        drop table if exists agent_shared_memory_docs;
-        drop table if exists agent_shared_memories;
-        drop table if exists agent_memory_archives;
-        drop index if exists agent_studies_pending;
-        drop table if exists agent_studies;
-      `);
-    }
+    this.db.exec(`
+      drop trigger if exists agent_turn_taints_job_removed;
+      drop trigger if exists agent_reflections_drop;
+      drop trigger if exists agent_reflections_paused_on_insert;
+      drop trigger if exists agent_reflections_pause;
+      drop trigger if exists agent_reflections_owner_delete;
+      drop trigger if exists agent_reflections_owner_update;
+      drop trigger if exists agent_reflections_exclude_delete;
+      drop trigger if exists agent_reflections_exclude_update;
+      drop trigger if exists agent_observation_job_removed;
+      drop trigger if exists agent_observation_evidence;
+      drop trigger if exists agent_observation_projects_removed;
+      drop trigger if exists agent_observation_projects;
+      drop trigger if exists agent_observation_delete;
+      drop trigger if exists agent_observation_update;
+      drop table if exists agent_turn_taints;
+      drop table if exists agent_handoffs;
+      drop table if exists agent_manuscript_parts;
+      drop table if exists agent_manuscript_writes;
+      drop table if exists agent_manuscripts;
+      drop table if exists agent_reflection_exclusions;
+      drop table if exists agent_reflections;
+      drop table if exists agent_review_clock;
+      drop table if exists agent_observation_turns;
+      drop table if exists agent_observation_revisions;
+      drop table if exists agent_observations;
+      drop table if exists agent_scratchpad_items;
+      drop table if exists agent_memory_revisions;
+      drop table if exists agent_memory_heads;
+      drop table if exists agent_shared_memory_docs;
+      drop table if exists agent_shared_memories;
+      drop table if exists agent_memory_archives;
+      drop index if exists agent_studies_pending;
+      drop table if exists agent_studies;
+    `);
 
     this.mail = new MailStore(this.db);
     this.rosters = new RosterStore(this.db, this);
@@ -1860,20 +2591,32 @@ export class AgentStore {
         } catch {}
       }
 
-      for (const job of this.controls.allJobs()) {
+      const threadRows = this.db.prepare("select * from agent_threads where bot_id = 'pol' or dispatch_kind = 'evidence'").all() as Record<
+        string,
+        unknown
+      >[];
+      for (const row of threadRows) {
+        const loaded = rowToThread(row);
+        const job = loaded.job;
         if (job.owner !== job.city && job.bot === "pol") {
           const nextDispatch =
             job.dispatch?.kind === "evidence" && job.dispatch.agentId === "pol" ? { ...job.dispatch, agentId: "demos" } : job.dispatch;
-          this.controls.edit(job.id).job = {
-            ...job,
-            bot: "demos",
-            ...(nextDispatch ? { dispatch: nextDispatch } : {}),
-          };
+          this.saveThread({
+            ...loaded,
+            job: {
+              ...job,
+              bot: "demos",
+              ...(nextDispatch ? { dispatch: nextDispatch } : {}),
+            },
+          });
         } else if (job.owner === job.city && job.dispatch?.kind === "evidence" && job.dispatch.replyBot === "pol") {
-          this.controls.edit(job.id).job = {
-            ...job,
-            dispatch: { ...job.dispatch, replyBot: "demos" },
-          };
+          this.saveThread({
+            ...loaded,
+            job: {
+              ...job,
+              dispatch: { ...job.dispatch, replyBot: "demos" },
+            },
+          });
         }
       }
     });
@@ -1924,7 +2667,8 @@ export class AgentStore {
         capacityAttempts: 0,
         retryAt: 0,
         queuedRoutine: false,
-        submittedEventSeq: 0,
+        inputSeq: 1,
+        admittedInputSeq: 0,
         plan: input.plan ?? [],
         deliverables: input.deliverables ?? [],
         checkpoints: [],
@@ -1932,21 +2676,42 @@ export class AgentStore {
         updatedAt: now,
       });
       for (const [key, value] of Object.entries(job)) if (value == null) Reflect.deleteProperty(job, key);
-      this.controls.edit(id).job = job;
-      this.appendEvent(
-        id,
-        "user",
-        {
-          text: job.ask,
-          owner: job.owner,
-          role: job.role,
-          profile: job.profile,
-          bot: job.bot,
-          ...(initialAttachments && initialAttachments.length > 0 ? { attachments: [...initialAttachments] } : {}),
-        },
-        now,
-        requestId,
-      );
+      const initialInput: PendingInputRecord = {
+        seq: 1,
+        kind: "user",
+        text: job.ask,
+        ...(job.uiLang ? { uiLang: job.uiLang } : {}),
+        ...(job.bot ? { bot: job.bot } : {}),
+        ...(requestId !== undefined ? { requestId } : {}),
+        ...(initialAttachments && initialAttachments.length > 0 ? { attachments: [...initialAttachments] } : {}),
+        at: now,
+      };
+      const meta: ThreadMeta = {
+        turnInputs: [initialInput],
+        turnStartSeq: 1,
+        turnEpoch: 1,
+        hasUserInput: true,
+        ...(job.ask.trim() ? { ownerRequestParts: [job.ask.trim()] } : {}),
+        ownerRequestEnded: false,
+        turnAsk: job.ask,
+        turnDeliverableIds: [],
+        ...(initialAttachments && initialAttachments.length > 0 ? { hasUserAttachments: true } : {}),
+      };
+      const extras: ThreadRowExtras = {
+        hasBackgroundOrigin: false,
+        restoreSeq: 0,
+        recapRevision: 0,
+        recapVerified: false,
+      };
+      this.saveThread({ job, extras, meta });
+      if (job.clientId !== undefined) {
+        this.db
+          .prepare(
+            `insert or ignore into agent_thread_clients (city, asker_did, holder, cap, client_id, job_id, digest, created_at)
+             values (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(job.city, job.asker, job.holder ?? "", job.cap ?? "", job.clientId, job.id, digest, Math.trunc(now));
+      }
       return { job: structuredClone(job), created: true };
     });
   }
@@ -1966,27 +2731,30 @@ export class AgentStore {
       const job = this.getJobInCity(city, jobId);
       if (!job) throw new SvcFailure("none", "Task unavailable.");
       if (this.findJobByClientId(city, asker, clientId, digest, pass)) return;
-      this.controls.edit(jobId).clients.push({
-        city,
-        asker,
-        ...(holder ? { holder } : {}),
-        ...(cap ? { cap } : {}),
-        clientId,
-        digest,
-        createdAt: Math.trunc(now),
-      });
+      this.db
+        .prepare(
+          `insert into agent_thread_clients (city, asker_did, holder, cap, client_id, job_id, digest, created_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(city, asker, holder, cap, clientId, jobId, digest, Math.trunc(now));
     });
   }
 
   findJobByClientId(city: string, asker: string, clientId: string, digest?: string, pass?: ReceiptPassScope): AgentJobRow | undefined {
-    if (!this.db.isOpen) return;
+    if (!this.db.isOpen) return undefined;
     const { holder, cap } = normalizePassScope(pass);
-    const request = this.controls.request(city, asker, clientId, holder, cap);
-    if (!request) return;
-    const job = this.getJobInCity(city, request.id);
-    if (!job || (job.holder ?? "") !== holder || (job.cap ?? "") !== cap) return;
-    if (digest !== undefined && request.digest !== undefined && request.digest !== digest)
+    const req = this.db
+      .prepare(
+        "select job_id, digest, created_at from agent_thread_clients where city = ? and asker_did = ? and holder = ? and cap = ? and client_id = ?",
+      )
+      .get(city, asker, holder, cap, clientId) as { job_id?: unknown; digest?: unknown } | undefined;
+    if (!req?.job_id) return undefined;
+    const job = this.getJobInCity(city, String(req.job_id));
+    if (!job || (job.holder ?? "") !== holder || (job.cap ?? "") !== cap) return undefined;
+    const savedDigest = typeof req.digest === "string" ? req.digest : undefined;
+    if (digest !== undefined && savedDigest !== undefined && savedDigest !== digest) {
       throw new SvcFailure("conflict", "Request ID conflict.");
+    }
     return job;
   }
 
@@ -1998,11 +2766,15 @@ export class AgentStore {
   ): { readonly job: AgentJobRow; readonly createdAt: number } | undefined {
     if (!this.db.isOpen) return undefined;
     const { holder, cap } = normalizePassScope(pass);
-    const request = this.controls.request(city, asker, clientId, holder, cap);
-    if (!request) return undefined;
-    const job = this.getJobInCity(city, request.id);
+    const req = this.db
+      .prepare(
+        "select job_id, created_at from agent_thread_clients where city = ? and asker_did = ? and holder = ? and cap = ? and client_id = ?",
+      )
+      .get(city, asker, holder, cap, clientId) as { job_id?: unknown; created_at?: unknown } | undefined;
+    if (!req?.job_id) return undefined;
+    const job = this.getJobInCity(city, String(req.job_id));
     if (!job || (job.holder ?? "") !== holder || (job.cap ?? "") !== cap) return undefined;
-    return { job, createdAt: request.createdAt };
+    return { job, createdAt: Number(req.created_at) };
   }
 
   getReceipt(city: string, asker: string, requestId: string, pass?: ReceiptPassScope): AgentReceiptRow | undefined {
@@ -2032,17 +2804,18 @@ export class AgentStore {
     if (!this.db.isOpen) return false;
     if (row.operation === "mail-act") return true;
     if (!row.jobId) return false;
-    const job = this.getJobInCity(row.city, row.jobId);
-    if (!job) return false;
-    if (row.eventSeq !== undefined) {
-      if (row.eventSeq > this.maxEventSeq(row.jobId)) return false;
-      const ev = this.controls.events(row.jobId, row.eventSeq - 1)[0];
-      if (!ev || ev.seq !== row.eventSeq) return false;
-      if (ev.requestId !== undefined && ev.requestId !== row.requestId) return false;
+    const loaded = this.loadThread(row.jobId);
+    if (!loaded || loaded.job.city !== row.city) return false;
+    const { job, extras, meta } = loaded;
+    if (row.inputSeq !== undefined) {
+      if (row.inputSeq > job.inputSeq) return false;
+      const matched = meta.turnInputs?.find((item) => item.seq === row.inputSeq);
+      if (matched?.requestId !== undefined && matched.requestId !== row.requestId) return false;
     } else if (row.operation === "stop") {
       if (
         (job.state === "queued" || job.state === "running" || job.state === "waiting_approval") &&
-        !this.controls.events(row.jobId, 0).some((e) => e.kind === "stopped")
+        extras.stoppedByUserAt === undefined &&
+        meta.lastTerminal?.state !== "stopped"
       ) {
         return false;
       }
@@ -2057,28 +2830,15 @@ export class AgentStore {
       }
       return "stopped";
     }
-    if (row.eventSeq === undefined) return liveJob.state;
-    const tail = this.controls.events(liveJob.id, row.eventSeq);
-    let settled: "done" | "stopped" | "failed" | undefined;
-    let laterTurnStarted = false;
-    for (const ev of tail) {
-      if (ev.kind === "done") {
-        settled = "done";
-      } else if (ev.kind === "stopped") {
-        settled = "stopped";
-      } else if (ev.kind === "error") {
-        settled = "failed";
-      } else if (
-        ev.kind === "routine" ||
-        (ev.kind === "checkpoint" && asObject(JSON.parse(ev.data))?.restoredSeq !== undefined) ||
-        (ev.kind === "user" && (settled !== undefined || row.operation === "restore"))
-      ) {
-        laterTurnStarted = true;
-        break;
+    if (row.inputSeq === undefined) return liveJob.state;
+    const loaded = this.loadThread(liveJob.id);
+    const activeTurnStart = loaded?.meta.turnStartSeq;
+    if (activeTurnStart !== undefined && row.inputSeq < activeTurnStart) {
+      const history = loaded?.meta.turnHistory ?? [];
+      for (let i = history.length - 1; i >= 0; i--) {
+        const item = history[i];
+        if (item && row.inputSeq >= item.minSeq && row.inputSeq <= item.maxSeq) return item.state;
       }
-    }
-    if (laterTurnStarted) {
-      if (settled) return settled;
       if (row.operation === "restore" && (storedState === "done" || storedState === "stopped")) {
         return storedState;
       }
@@ -2120,7 +2880,7 @@ export class AgentStore {
           input.operation,
           input.payloadHash,
           input.jobId ?? null,
-          input.eventSeq !== undefined ? Math.trunc(input.eventSeq) : null,
+          input.inputSeq !== undefined ? Math.trunc(input.inputSeq) : null,
           input.entryId !== undefined ? Math.trunc(input.entryId) : null,
           input.restoredSeq !== undefined ? Math.trunc(input.restoredSeq) : null,
           responseJson,
@@ -2144,12 +2904,8 @@ export class AgentStore {
       .run(Math.trunc(entryId), city, asker, holder, cap, clean);
   }
 
-  maxEventSeq(jobId: string): number {
-    return this.db.isOpen ? (this.controls.get(jobId)?.seq ?? 0) : 0;
-  }
-
   peekJob(id: string): Readonly<AgentJobRow> | undefined {
-    return this.db.isOpen ? this.controls.get(id)?.job : undefined;
+    return this.loadThread(id)?.job;
   }
 
   peekJobInCity(city: string, id: string): Readonly<AgentJobRow> | undefined {
@@ -2157,37 +2913,167 @@ export class AgentStore {
     return job?.city === city ? job : undefined;
   }
 
-  getOwnedJob(city: string, ownerDid: string, id: string) {
+  getOwnedJob(city: string, ownerDid: string, id: string): AgentJobRow | undefined {
     const job = this.getJobInCity(city, id);
     return job?.owner === ownerDid ? job : undefined;
   }
 
-  getJobInCity(city: string, id: string) {
+  getJobInCity(city: string, id: string): AgentJobRow | undefined {
     const job = this.getJob(id);
     return job?.city === city ? job : undefined;
   }
 
   getJob(id: string): AgentJobRow | undefined {
-    return this.db.isOpen ? structuredClone(this.controls.get(id)?.job) : undefined;
+    return this.loadThread(id)?.job;
   }
 
   listJobsForOwner(city: string, ownerDid: string, limit: number, bot?: string, includeBots = true): AgentJobRow[] {
     if (!this.db.isOpen) return [];
     const cleanBot = bot?.trim();
-    return structuredClone(
-      this.controls
-        .jobs(city)
-        .filter(
-          (job) =>
-            job.dispatch?.kind !== "evidence" &&
-            !isRetiredGroupRoundClientId(job.clientId) &&
-            job.owner === ownerDid &&
-            (!cleanBot || job.bot === cleanBot) &&
-            (includeBots || !job.bot),
-        )
-        .sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id))
-        .slice(0, limit < 0 ? undefined : limit),
-    );
+    const sql = cleanBot
+      ? "select * from agent_threads where city = ? and owner_did = ? and bot_id = ? and (dispatch_kind is null or dispatch_kind != 'evidence') order by updated_at desc, id desc"
+      : includeBots
+        ? "select * from agent_threads where city = ? and owner_did = ? and (dispatch_kind is null or dispatch_kind != 'evidence') order by updated_at desc, id desc"
+        : "select * from agent_threads where city = ? and owner_did = ? and bot_id is null and (dispatch_kind is null or dispatch_kind != 'evidence') order by updated_at desc, id desc";
+    const rows = (cleanBot ? this.db.prepare(sql).all(city, ownerDid, cleanBot) : this.db.prepare(sql).all(city, ownerDid)) as Record<
+      string,
+      unknown
+    >[];
+    const jobs: AgentJobRow[] = [];
+    for (const row of rows) {
+      const { job } = rowToThread(row);
+      if (isRetiredGroupRoundClientId(job.clientId)) continue;
+      jobs.push(job);
+      if (limit >= 0 && jobs.length >= limit) break;
+    }
+    return jobs;
+  }
+
+  recordTurnInput(
+    jobId: string,
+    input: {
+      readonly kind: "user" | "steer" | "delegation";
+      readonly text: string;
+      readonly whenBusy?: "steer" | "followUp";
+      readonly uiLang?: string;
+      readonly requestId?: string;
+      readonly resumeSeq?: number;
+      readonly restoredSeq?: number;
+      readonly bot?: string;
+      readonly delegated?: boolean;
+      readonly attachments?: readonly {
+        readonly name: string;
+        readonly mime: string;
+        readonly size?: number;
+        readonly cid?: string;
+      }[];
+      readonly localContext?: JsonObject;
+      readonly inChat?: boolean;
+      readonly resetTurn?: boolean;
+      readonly at: number;
+    },
+  ): PendingInputRecord {
+    return this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) throw new SvcFailure("none", "Task unavailable.");
+      const seq = loaded.job.inputSeq + 1;
+      const epoch = (loaded.meta.turnEpoch ?? 0) + 1;
+      const record: PendingInputRecord = {
+        seq,
+        kind: input.kind,
+        text: input.text,
+        ...(input.whenBusy !== undefined ? { whenBusy: input.whenBusy } : {}),
+        ...(input.uiLang !== undefined ? { uiLang: input.uiLang } : {}),
+        ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
+        ...(input.resumeSeq !== undefined ? { resumeSeq: input.resumeSeq } : {}),
+        ...(input.restoredSeq !== undefined ? { restoredSeq: input.restoredSeq } : {}),
+        ...(input.bot !== undefined ? { bot: input.bot } : {}),
+        ...(input.delegated === true ? { delegated: true } : {}),
+        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+        ...(input.localContext !== undefined ? { localContext: input.localContext } : {}),
+        ...(typeof input.inChat === "boolean" ? { inChat: input.inChat } : {}),
+        at: input.at,
+      };
+      if (input.resetTurn) {
+        loaded.meta.turnInputs = [record];
+        loaded.meta.turnStartSeq = seq;
+        loaded.meta.turnPublications = [];
+        if (input.resumeSeq === undefined && input.text.trim()) {
+          loaded.meta.turnAsk = input.text;
+          loaded.meta.turnDeliverableIds = [];
+        }
+        delete loaded.meta.activeDelegation;
+        if (loaded.meta.linkedChildren?.length) {
+          loaded.meta.linkedChildren = loaded.meta.linkedChildren.map(({ linkedTaskId: _, ...rest }) => rest);
+        }
+      } else {
+        const prev = loaded.meta.turnInputs ?? [];
+        loaded.meta.turnInputs = [...prev.slice(-63), record];
+        loaded.meta.turnStartSeq ??= seq;
+      }
+      loaded.meta.turnEpoch = epoch;
+      if (input.kind === "user" || input.kind === "steer") {
+        delete loaded.meta.latestReply;
+        if (input.resumeSeq !== undefined) {
+          loaded.meta.ownerRequestEnded = false;
+        } else if (input.text.trim()) {
+          const trimmed = input.text.trim();
+          const prevParts = loaded.meta.ownerRequestParts ?? (loaded.job.ask.trim() ? [loaded.job.ask.trim()] : []);
+          loaded.meta.ownerRequestParts = (loaded.meta.ownerRequestEnded ? [trimmed] : [...prevParts, trimmed]).slice(-32);
+          loaded.meta.ownerRequestEnded = false;
+        }
+      }
+      if (input.kind === "user") loaded.meta.hasUserInput = true;
+      if (input.attachments?.length) loaded.meta.hasUserAttachments = true;
+      if ((input.kind === "user" || input.kind === "steer") && input.resumeSeq === undefined && input.text.trim()) {
+        loaded.meta.recapEdits = [...(loaded.meta.recapEdits ?? []), input.text].slice(-16);
+      }
+      if (loaded.meta.approvalWake && !loaded.meta.approvalWake.decision && (input.kind === "user" || input.kind === "steer")) {
+        loaded.meta.approvalWake = {
+          ...loaded.meta.approvalWake,
+          stale: true,
+          delegated: Boolean(loaded.meta.approvalWake.delegated || input.delegated),
+        };
+      }
+      loaded.job = { ...loaded.job, inputSeq: seq, updatedAt: Math.max(loaded.job.updatedAt, input.at) };
+      this.saveThread(loaded);
+      return record;
+    });
+  }
+
+  pendingTurnInputs(jobId: string, afterSeq?: number): PendingInputRecord[] {
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return [];
+    const floor = afterSeq ?? loaded.job.admittedInputSeq;
+    return (loaded.meta.turnInputs ?? []).filter((item) => item.seq > floor);
+  }
+
+  hasPendingTurnInputs(jobId: string, afterSeq?: number): boolean {
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return false;
+    const floor = afterSeq ?? loaded.job.admittedInputSeq;
+    return (loaded.meta.turnInputs ?? []).some((item) => item.seq > floor);
+  }
+
+  getTurnInput(jobId: string, seq: number): PendingInputRecord | undefined {
+    const loaded = this.loadThread(jobId);
+    return loaded?.meta.turnInputs?.find((item) => item.seq === seq);
+  }
+
+  inputRequestId(jobId: string, seq: number): string | undefined {
+    return this.getTurnInput(jobId, seq)?.requestId;
+  }
+
+  bumpInputSeq(jobId: string, at: number): number {
+    return this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return 0;
+      const seq = loaded.job.inputSeq + 1;
+      loaded.meta.turnEpoch = (loaded.meta.turnEpoch ?? 0) + 1;
+      loaded.job = { ...loaded.job, inputSeq: seq, updatedAt: Math.max(loaded.job.updatedAt, at) };
+      this.saveThread(loaded);
+      return seq;
+    });
   }
 
   finishJob(
@@ -2197,14 +3083,69 @@ export class AgentStore {
       | { state: "stopped"; reason: string }
       | { state: "failed"; word: string; error: string; kind?: string },
     at: number,
-    patch: Pick<UpdateJobPatch, "text" | "submittedEventSeq" | "capacityAttempts" | "retryAt" | "queuedRoutine"> = {},
+    patch: Pick<UpdateJobPatch, "text" | "admittedInputSeq" | "capacityAttempts" | "retryAt" | "queuedRoutine"> & {
+      readonly statusEntryId?: number;
+      readonly nonResumable?: boolean;
+    } = {},
   ): void {
     this.transaction(() => {
-      const { state, ...data } = outcome;
-      this.appendEvent(jobId, state === "failed" ? "error" : state, data, at);
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      const wasWaitingApproval = loaded.job.state === "waiting_approval" || loaded.job.pending !== undefined;
+      const skippedApproval = loaded.meta.resolvedApprovals?.at(-1)?.skipped === true && outcome.state === "stopped";
+      const epoch = (loaded.meta.turnEpoch ?? 0) + 1;
+      loaded.meta.turnEpoch = epoch;
+      loaded.meta.firstNonUserAction ??= outcome.state === "failed" ? "error" : outcome.state;
+      if (outcome.state === "done") {
+        loaded.meta.hasCompletedTurn = true;
+        if (outcome.verified) {
+          loaded.extras.recapVerified = true;
+          if (loaded.meta.linkedChildren?.length && loaded.job.taskId) {
+            loaded.meta.linkedChildren = loaded.meta.linkedChildren.map((child) => {
+              if (child.linkedTaskId === loaded.job.taskId && child.eventMaterialsSucceeded) {
+                const { linkedTaskId: _, ...rest } = child;
+                return { ...rest, answeredDraftWait: true };
+              }
+              return child;
+            });
+          }
+        }
+      } else if (loaded.meta.linkedChildren?.length) {
+        loaded.meta.linkedChildren = loaded.meta.linkedChildren.map(({ linkedTaskId: _, ...rest }) => rest);
+      }
+      if (outcome.state === "stopped" && outcome.reason === "stopped by user") {
+        loaded.extras.stoppedByUserAt = at;
+        loaded.meta.stoppedAtEpoch = epoch;
+      }
+      if (outcome.state === "failed") {
+        if (outcome.kind) loaded.extras.errorKind = outcome.kind;
+        else delete loaded.extras.errorKind;
+      } else {
+        delete loaded.extras.errorKind;
+      }
+      const terminalSeq = loaded.job.inputSeq + 1;
+      const resumable = outcome.state !== "done" && !wasWaitingApproval && !skippedApproval && !patch.nonResumable;
+      loaded.meta.lastTerminal = {
+        state: outcome.state,
+        seq: terminalSeq,
+        ...(patch.statusEntryId !== undefined ? { entryId: patch.statusEntryId } : {}),
+        ...(outcome.state === "stopped" ? { reason: outcome.reason } : outcome.state === "failed" ? { reason: outcome.error } : {}),
+        ...(outcome.state === "done" && outcome.verified ? { verified: true } : {}),
+        resumable,
+        at,
+      };
+      const hist = loaded.meta.turnHistory ?? [];
+      const minSeq = loaded.meta.turnStartSeq ?? loaded.job.inputSeq;
+      loaded.meta.turnHistory = [...hist.slice(-31), { minSeq, maxSeq: loaded.job.inputSeq, state: outcome.state }];
+      loaded.meta.ownerRequestEnded = true;
+      delete loaded.meta.approvalWake;
+      this.runtime.interrupted.delete(jobId);
+      loaded.job = { ...loaded.job, inputSeq: terminalSeq };
+      this.saveThread(loaded);
+      const { statusEntryId: _s, nonResumable: _n, ...updatePatch } = patch;
       this.updateJob(jobId, {
-        ...patch,
-        state,
+        ...updatePatch,
+        state: outcome.state,
         error: outcome.state === "failed" ? outcome.error : null,
         stopReason: outcome.state === "failed" ? outcome.error : outcome.state === "stopped" ? outcome.reason : null,
         pending: null,
@@ -2215,24 +3156,84 @@ export class AgentStore {
     });
   }
 
+  recordStatusEntryId(jobId: string, entryId: number): void {
+    if (!this.db.isOpen || !Number.isSafeInteger(entryId) || entryId < 1) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded?.meta.lastTerminal) return;
+      loaded.meta.lastTerminal = { ...loaded.meta.lastTerminal, entryId };
+      this.saveThread(loaded);
+    });
+  }
+
+  getLastTerminal(jobId: string): LastTerminalRecord | undefined {
+    return this.loadThread(jobId)?.meta.lastTerminal;
+  }
+
+  markLateCheckpoint(jobId: string, checkpointSeq: number, entryId?: number): void {
+    if (!this.db.isOpen) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      const term = loaded.meta.lastTerminal;
+      if (
+        term &&
+        loaded.job.state === "stopped" &&
+        loaded.job.stopReason === "wall time limit reached" &&
+        term.deliveredAfterStop === true &&
+        loaded.job.checkpoints.some((c) => c.seq === checkpointSeq)
+      ) {
+        loaded.meta.lastTerminal = {
+          ...term,
+          lateDraft: true,
+          lateCheckpointSeq: checkpointSeq,
+          ...(entryId !== undefined ? { lateEntryId: entryId } : {}),
+        };
+        this.saveThread(loaded);
+      }
+    });
+  }
+
   savePlan(jobId: string, steps: readonly PlanStepItem[], at: number): void {
     this.transaction(() => {
-      this.appendEvent(jobId, "plan", { steps }, at);
+      const loaded = this.loadThread(jobId);
+      if (loaded) {
+        loaded.meta.firstNonUserAction ??= "plan";
+        this.saveThread(loaded);
+      }
       this.updateJob(jobId, { plan: steps, updatedAt: at });
     });
   }
 
-  addDeliverable(jobId: string, item: DeliverableItem, at: number) {
+  addDeliverable(jobId: string, item: DeliverableItem, at: number): void {
     this.transaction(() => {
-      this.appendEvent(jobId, "deliverable", item, at);
-      this.updateJob(jobId, { deliverables: [...(this.getJob(jobId)?.deliverables ?? []), item], updatedAt: at });
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      loaded.meta.firstNonUserAction ??= "deliverable";
+      const ids = loaded.meta.turnDeliverableIds ?? [];
+      if (!ids.includes(item.id)) loaded.meta.turnDeliverableIds = [...ids, item.id];
+      if (loaded.job.state === "stopped" && loaded.job.stopReason === "wall time limit reached" && loaded.meta.lastTerminal) {
+        loaded.meta.lastTerminal = { ...loaded.meta.lastTerminal, deliveredAfterStop: true, lateDraft: false };
+      }
+      this.saveThread(loaded);
+      this.updateJob(jobId, { deliverables: [...loaded.job.deliverables, item], updatedAt: at });
     });
   }
 
-  parkApproval(jobId: string, taskId: number, pending: PendingApproval, publicInput: string | undefined, at: number): void {
+  parkApproval(jobId: string, taskId: number, pending: PendingApproval, _publicInput: string | undefined, at: number): void {
     this.transaction(() => {
-      const secret = isPrivateMemoryTool(pending.tool);
-      this.appendEvent(jobId, "approval_req", secret ? { ...pending, input: publicInput ?? "{}" } : pending, at);
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      const approvalSeq = loaded.job.inputSeq + 1;
+      loaded.meta.firstNonUserAction ??= "approval_req";
+      loaded.meta.turnEpoch = (loaded.meta.turnEpoch ?? 0) + 1;
+      loaded.meta.approvalWake = {
+        pending: structuredClone(pending),
+        approvalSeq,
+        requestedAt: at,
+      };
+      loaded.job = { ...loaded.job, inputSeq: approvalSeq };
+      this.saveThread(loaded);
       this.updateJob(jobId, {
         state: "waiting_approval",
         pendingTaskId: taskId,
@@ -2243,16 +3244,129 @@ export class AgentStore {
     });
   }
 
+  setApprovalDecision(jobId: string, decision: Omit<ApprovalDecisionRecord, "seq">, patch: UpdateJobPatch, overrideInput?: string): number {
+    return this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) throw new SvcFailure("none", "Task unavailable.");
+      const seq = loaded.job.inputSeq + 1;
+      const fullDecision: ApprovalDecisionRecord = { ...decision, seq };
+      const existingWake = loaded.meta.approvalWake;
+      const basePending = existingWake?.pending ?? loaded.job.pending;
+      if (basePending) {
+        const resolvedOverride =
+          overrideInput ?? existingWake?.overrideInput ?? (isPrivateMemoryTool(basePending.tool) ? basePending.input : undefined);
+        loaded.meta.approvalWake = {
+          pending: basePending,
+          approvalSeq: existingWake?.approvalSeq ?? seq,
+          ...(existingWake?.requestedAt !== undefined ? { requestedAt: existingWake.requestedAt } : {}),
+          decision: fullDecision,
+          ...(resolvedOverride !== undefined ? { overrideInput: resolvedOverride } : {}),
+          ...(existingWake?.stale ? { stale: true } : {}),
+          ...(existingWake?.delegated ? { delegated: true } : {}),
+        };
+      }
+      const resolved = loaded.meta.resolvedApprovals ?? [];
+      if (decision.tool === "ask_owner" && typeof decision.answer === "string" && decision.answer.trim()) {
+        const trimmed = decision.answer.trim();
+        const prevParts = loaded.meta.ownerRequestParts ?? (loaded.job.ask.trim() ? [loaded.job.ask.trim()] : []);
+        loaded.meta.ownerRequestParts = (loaded.meta.ownerRequestEnded ? [trimmed] : [...prevParts, trimmed]).slice(-32);
+        loaded.meta.ownerRequestEnded = false;
+      }
+      loaded.meta.resolvedApprovals = [
+        ...resolved.slice(-15),
+        {
+          callId: decision.callId,
+          ...(decision.tool !== undefined ? { tool: decision.tool } : {}),
+          allow: decision.allow,
+          ...(decision.skipped === true ? { skipped: true } : {}),
+          ...(decision.answer !== undefined ? { answer: decision.answer } : {}),
+          ...(decision.decisionDigest !== undefined ? { decisionDigest: decision.decisionDigest } : {}),
+          ...(existingWake?.requestedAt !== undefined ? { requestedAt: existingWake.requestedAt } : {}),
+          seq,
+          at: decision.at,
+        },
+      ];
+      loaded.job = { ...loaded.job, inputSeq: seq };
+      this.saveThread(loaded);
+      this.updateJob(jobId, patch);
+      return seq;
+    });
+  }
+
+  recordSkippedApproval(
+    jobId: string,
+    info: { readonly callId: string; readonly tool: string; readonly decisionDigest: string; readonly at: number },
+  ): number {
+    return this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return 0;
+      const seq = loaded.job.inputSeq + 1;
+      const resolved = loaded.meta.resolvedApprovals ?? [];
+      loaded.meta.resolvedApprovals = [
+        ...resolved.slice(-15),
+        {
+          callId: info.callId,
+          tool: info.tool,
+          allow: false,
+          skipped: true,
+          decisionDigest: info.decisionDigest,
+          seq,
+          at: info.at,
+        },
+      ];
+      loaded.job = { ...loaded.job, inputSeq: seq };
+      this.saveThread(loaded);
+      return seq;
+    });
+  }
+
+  getApprovalWake(jobId: string):
+    | {
+        readonly pending: PendingApproval;
+        readonly decision?: ApprovalDecisionRecord;
+        readonly acceptedSeq?: number;
+        readonly stale: boolean;
+        readonly delegated: boolean;
+      }
+    | undefined {
+    const loaded = this.loadThread(jobId);
+    const wake = loaded?.meta.approvalWake;
+    if (!wake) return undefined;
+    const saved = wake.pending;
+    const pending = loaded.job.pending;
+    const input = wake.overrideInput ?? (pending?.callId === saved.callId ? pending.input : saved.input);
+    return {
+      pending: { ...saved, input },
+      ...(wake.decision ? { decision: wake.decision, acceptedSeq: wake.decision.seq } : {}),
+      stale: Boolean(wake.stale),
+      delegated: Boolean(wake.delegated),
+    };
+  }
+
+  findPriorApprovalResolution(jobId: string, callId: string): PriorApprovalResolution | undefined {
+    const loaded = this.loadThread(jobId);
+    if (!loaded || loaded.job.pending?.callId === callId) return undefined;
+    const list = loaded.meta.resolvedApprovals ?? [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i]?.callId === callId) return list[i];
+    }
+    return undefined;
+  }
+
   reopenPendingApproval(jobId: string, pending: PendingApproval, taskId: number | undefined, error: string, at: number): void {
     if (!this.db.isOpen) return;
     this.transaction(() => {
-      const current = this.controls.get(jobId);
-      const job = current?.job;
-      if (!current || !job) return;
-      const minSeq = current.approvalSeq || 0;
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      const minSeq = loaded.meta.approvalWake?.approvalSeq ?? 0;
       this.db
         .prepare("delete from agent_receipts where city = ? and job_id = ? and operation = 'approve' and event_seq > ?")
-        .run(job.city, jobId, minSeq);
+        .run(loaded.job.city, jobId, minSeq);
+      loaded.meta.approvalWake = {
+        pending: structuredClone(pending),
+        approvalSeq: minSeq || loaded.job.inputSeq,
+      };
+      this.saveThread(loaded);
       this.updateJob(jobId, {
         state: "waiting_approval",
         ...(taskId !== undefined ? { pendingTaskId: taskId } : {}),
@@ -2265,60 +3379,240 @@ export class AgentStore {
     });
   }
 
-  activeApproval(jobId: string) {
-    const current = this.controls.get(jobId);
-    if (!current?.approvalSeq) return;
-    const [request, ...tail] = this.controls.events(jobId, current.approvalSeq - 1);
-    const saved = request?.kind === "approval_req" && parsePending(request.data);
-    if (!saved) return;
-    const pending = current.job?.pending;
-    const input = current.approvalInput ?? (pending?.callId === saved.callId ? pending.input : saved.input);
-    let decision: Record<string, unknown> | undefined;
-    let acceptedSeq: number | undefined;
-    let stale = false;
-    let delegated = false;
-    for (const event of tail) {
-      if (event.kind === "done" || event.kind === "stopped" || event.kind === "error") return;
-      if (event.kind === "approval_res") {
-        const candidate = asObject(JSON.parse(event.data));
-        if (
-          candidate?.callId !== saved.callId ||
-          (candidate.tool !== undefined && candidate.tool !== saved.tool) ||
-          candidate.skipped === true ||
-          typeof candidate.allow !== "boolean"
-        )
-          return;
-        acceptedSeq = event.seq;
-        decision = candidate;
-      } else if (!decision && (event.kind === "user" || event.kind === "steer")) {
-        stale = true;
-        delegated ||= asObject(JSON.parse(event.data))?.delegated === true;
-      } else if (decision && event.kind === "tool_result") {
-        const call = asObject(JSON.parse(event.data))?.callId;
-        if (typeof call === "string" && (call === saved.callId || call === saved.signalCallId)) return;
+  recordTurnPublication(jobId: string, record: TurnPublicationRecord): void {
+    if (!this.db.isOpen) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      loaded.meta.turnPublications = [...(loaded.meta.turnPublications ?? []).slice(-31), record];
+      this.saveThread(loaded);
+    });
+  }
+
+  getTurnPublications(jobId: string): TurnPublicationRecord[] {
+    return this.loadThread(jobId)?.meta.turnPublications ?? [];
+  }
+
+  recordRoutineTrigger(jobId: string, payload: Record<string, unknown>, at: number): { readonly seq: number } {
+    return this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return { seq: 0 };
+      const seq = loaded.job.inputSeq + 1;
+      const epoch = (loaded.meta.turnEpoch ?? 0) + 1;
+      loaded.meta.turnEpoch = epoch;
+      delete loaded.meta.latestReply;
+      if (loaded.meta.firstNonUserAction === undefined) {
+        loaded.meta.firstNonUserAction = "routine";
+        loaded.extras.hasBackgroundOrigin = true;
       }
-    }
-    return { pending: { ...saved, input }, decision, acceptedSeq, stale, delegated };
+      const json = JSON.stringify(payload);
+      loaded.meta.lastRoutineJson = json;
+      loaded.meta.lastRoutineAt = at;
+      const hasRecap = asObject(payload.recap)?.id != null;
+      const hasWait = !!asObject(payload.waitingFor);
+      if (hasRecap || hasWait) {
+        loaded.meta.recapTrigger = json;
+        loaded.meta.recapTriggerAt = at;
+        loaded.extras.recapVerified = false;
+        loaded.meta.draftAttempts = [];
+        if (hasRecap && payload.waitingFor === undefined) {
+          loaded.extras.recapRevision += 1;
+          const recapObj = asObject(payload.recap)!;
+          const from = (asArray(recapObj.from) ?? []).filter((item): item is string => typeof item === "string");
+          loaded.meta.recapHistory = [...(loaded.meta.recapHistory ?? []), { id: String(recapObj.id), from, at }];
+        }
+      }
+      if (typeof payload.parentJob === "string" && payload.parentJob) {
+        loaded.extras.parentJobId = payload.parentJob;
+      }
+      if (payload.manual === true && payload.followUp === true && typeof payload.parentJob === "string") {
+        const waitingStatus =
+          typeof asObject(payload.waitingFor)?.status === "string" ? String(asObject(payload.waitingFor)!.status) : undefined;
+        const prev = loaded.meta.delegationOrigin;
+        const sameWaiting = waitingStatus !== undefined && prev?.parentJob === payload.parentJob && prev.waitingStatus === waitingStatus;
+        const originSeq = sameWaiting ? prev.seq : seq;
+        const firstRoutineSeq = prev?.firstRoutineSeq ?? seq;
+        const peerWork = asObject(payload.peerWork) as JsonObject | undefined;
+        loaded.meta.delegationOrigin = {
+          parentJob: payload.parentJob,
+          manual: true,
+          followUp: true,
+          ...(payload.article ? { article: true } : {}),
+          ...(waitingStatus !== undefined ? { waitingStatus } : {}),
+          seq: originSeq,
+          firstRoutineSeq,
+          ...(peerWork ? { peerWork } : {}),
+          at,
+        };
+      }
+      loaded.job = { ...loaded.job, inputSeq: seq, updatedAt: Math.max(loaded.job.updatedAt, at) };
+      this.saveThread(loaded);
+      return { seq };
+    });
+  }
+
+  getLastRoutine(jobId: string): { readonly json?: string; readonly at?: number } {
+    const meta = this.loadThread(jobId)?.meta;
+    return {
+      ...(meta?.lastRoutineJson !== undefined ? { json: meta.lastRoutineJson } : {}),
+      ...(meta?.lastRoutineAt !== undefined ? { at: meta.lastRoutineAt } : {}),
+    };
+  }
+
+  getDelegationOrigin(jobId: string): DelegationOriginRecord | undefined {
+    return this.loadThread(jobId)?.meta.delegationOrigin;
+  }
+
+  getActiveDelegation(jobId: string): ActiveDelegationRecord | undefined {
+    return this.loadThread(jobId)?.meta.activeDelegation;
+  }
+
+  recordDelegationLink(parentId: string, childId: string, at: number): void {
+    if (!this.db.isOpen) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(parentId);
+      if (!loaded) return;
+      const epoch = (loaded.meta.turnEpoch ?? 0) + 1;
+      loaded.meta.turnEpoch = epoch;
+      const existing = loaded.meta.linkedChildren ?? [];
+      loaded.meta.linkedChildren = [
+        ...existing,
+        {
+          child: childId,
+          at,
+          turnSeq: epoch,
+          ...(loaded.job.taskId ? { linkedTaskId: loaded.job.taskId } : {}),
+          ...(loaded.job.state === "running" ? { linkedWhileRunning: true } : {}),
+        },
+      ];
+      this.saveThread(loaded);
+    });
+  }
+
+  markEventMaterialsSucceeded(jobId: string, taskId: string | undefined): void {
+    if (!this.db.isOpen || !taskId) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded?.meta.linkedChildren?.length) return;
+      let changed = false;
+      loaded.meta.linkedChildren = loaded.meta.linkedChildren.map((child) => {
+        if (child.linkedTaskId === taskId && !child.eventMaterialsSucceeded) {
+          changed = true;
+          return { ...child, eventMaterialsSucceeded: true };
+        }
+        return child;
+      });
+      if (changed) this.saveThread(loaded);
+    });
+  }
+
+  getLinkedChild(parentId: string, childId: string): LinkedChildRecord | undefined {
+    return this.loadThread(parentId)?.meta.linkedChildren?.find((item) => item.child === childId);
+  }
+
+  hasReportedDelegation(parentId: string, childId: string, seq: number): boolean {
+    return (this.loadThread(parentId)?.meta.reportedDelegations ?? []).some((item) => item.job === childId && item.seq >= seq);
+  }
+
+  getStoppedEpoch(jobId: string): { readonly stoppedAtEpoch?: number; readonly stoppedByUserAt?: number } {
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return {};
+    return {
+      ...(loaded.meta.stoppedAtEpoch !== undefined ? { stoppedAtEpoch: loaded.meta.stoppedAtEpoch } : {}),
+      ...(loaded.extras.stoppedByUserAt !== undefined ? { stoppedByUserAt: loaded.extras.stoppedByUserAt } : {}),
+    };
+  }
+
+  recordDelegationReturn(
+    parentId: string,
+    ref: { readonly job: string; readonly seq: number },
+    text: string,
+    peers: JsonObject | undefined,
+    at: number,
+  ): { readonly seq: number } {
+    return this.transaction(() => {
+      const loaded = this.loadThread(parentId);
+      if (!loaded) throw new SvcFailure("none", "Task unavailable.");
+      const seq = loaded.job.inputSeq + 1;
+      const epoch = (loaded.meta.turnEpoch ?? 0) + 1;
+      loaded.meta.turnEpoch = epoch;
+      loaded.meta.turnInputs = [{ seq, kind: "delegation", text, at }];
+      loaded.meta.turnPublications = [];
+      loaded.meta.activeDelegation = { job: ref.job, seq: ref.seq, ...(peers ? { peers } : {}), at };
+      loaded.meta.reportedDelegations = [...(loaded.meta.reportedDelegations ?? []), { job: ref.job, seq: ref.seq, at }];
+      if (loaded.meta.linkedChildren?.length) {
+        loaded.meta.linkedChildren = loaded.meta.linkedChildren.map(({ linkedTaskId: _, ...rest }) => rest);
+      }
+      loaded.job = { ...loaded.job, inputSeq: seq };
+      this.saveThread(loaded);
+      this.updateJob(parentId, {
+        state: "queued",
+        taskId: `tsk_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
+        beginTurn: true,
+        queuedRoutine: true,
+        retryAt: 0,
+        capacityAttempts: 0,
+        text: null,
+        stopReason: null,
+        error: null,
+        updatedAt: at,
+      });
+      return { seq };
+    });
+  }
+
+  recordPeerAnswer(jobId: string, answer: JsonObject): void {
+    if (!this.db.isOpen) return;
+    this.transaction(() => {
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      loaded.meta.peerAnswers = [...(loaded.meta.peerAnswers ?? []), answer];
+      this.saveThread(loaded);
+    });
+  }
+
+  getPeerAnswers(jobId: string): readonly JsonObject[] {
+    return this.loadThread(jobId)?.meta.peerAnswers ?? [];
+  }
+
+  hasCompletedTurn(jobId: string): boolean {
+    return this.loadThread(jobId)?.meta.hasCompletedTurn === true;
+  }
+
+  hasUserAttachments(jobId: string): boolean {
+    return this.loadThread(jobId)?.meta.hasUserAttachments === true;
+  }
+
+  hasUserOrSteerSince(jobId: string, sinceSeq: number): boolean {
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return false;
+    return (loaded.meta.turnInputs ?? []).some((item) => item.seq > sinceSeq && (item.kind === "user" || item.kind === "steer"));
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
-    if (!this.workspaceReferences && snapshot.workspaceSeq !== undefined)
-      throw new Error("Upgrade the checkpoint store before saving a workspace reference.");
     this.transaction(() => {
-      const control = this.controls.edit(jobId);
-      control.checkpoints = control.checkpoints.filter((row) => row.seq !== seq);
-      control.checkpoints.push({ seq, state: structuredClone(snapshot) });
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      const prev = loaded.meta.checkpointStates ?? [];
+      loaded.meta.checkpointStates = [
+        ...prev.filter((row) => row.seq !== seq),
+        { seq, recapRevision: loaded.extras.recapRevision, state: structuredClone(snapshot) },
+      ];
+      this.saveThread(loaded);
     });
   }
 
   selectWorkspace(jobId: string, seq: number): void {
     this.transaction(() => {
-      this.controls.edit(jobId).restoreSeq = seq;
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      loaded.extras.restoreSeq = seq;
+      this.saveThread(loaded);
     });
   }
 
   selectedWorkspace(jobId: string): number | undefined {
-    return this.controls.get(jobId)?.restoreSeq || undefined;
+    return this.loadThread(jobId)?.extras.restoreSeq || undefined;
   }
 
   workspaceVersion(jobId: string, seq: number): number | null | undefined {
@@ -2331,35 +3625,15 @@ export class AgentStore {
   pruneCheckpointStates(jobId: string, keptSeqs: readonly number[]): void {
     if (!this.db.isOpen) return;
     this.transaction(() => {
-      const state = this.controls.edit(jobId);
-      state.checkpoints = state.checkpoints.filter((row) => keptSeqs.includes(row.seq));
+      const loaded = this.loadThread(jobId);
+      if (!loaded?.meta.checkpointStates) return;
+      loaded.meta.checkpointStates = loaded.meta.checkpointStates.filter((row) => keptSeqs.includes(row.seq));
+      this.saveThread(loaded);
     });
   }
 
   getCheckpointState(jobId: string, seq: number): CheckpointStateSnapshot | undefined {
-    return structuredClone(this.controls.get(jobId)?.checkpoints.find((row) => row.seq === seq)?.state);
-  }
-
-  appendEvent(jobId: string, kind: AgentEventKind, payload: unknown, at: number, requestId?: string): AgentEventRow {
-    if (!this.db.isOpen) {
-      return {
-        seq: 0,
-        kind,
-        data: JSON.stringify(payload),
-        at,
-        ...(requestId !== undefined ? { requestId } : {}),
-      };
-    }
-    return this.transaction(() => {
-      const event = this.controls.append(jobId, kind, payload, at, requestId);
-      return event;
-    });
-  }
-
-  eventRequestId(jobId: string, seq: number): string | undefined {
-    if (!this.db.isOpen || seq < 1) return undefined;
-    const row = this.controls.events(jobId, seq - 1)[0];
-    return row?.seq === seq ? row.requestId : undefined;
+    return structuredClone(this.loadThread(jobId)?.meta.checkpointStates?.find((row) => row.seq === seq)?.state);
   }
 
   recapsForChat(parent: AgentJobRow, id?: string) {
@@ -2371,34 +3645,40 @@ export class AgentStore {
       parent.owner !== parent.asker ||
       !parent.plugins?.includes("archive") ||
       !parent.plugins.includes("post")
-    )
+    ) {
       return [];
+    }
     const project = taskProject(parent.clientId).projectId;
-    const candidates = id ? [this.controls.get(id)?.job] : this.controls.jobs(parent.city);
-    const rows = candidates
-      .filter(
-        (job): job is AgentJobRow =>
-          !!job &&
-          job.city === parent.city &&
-          job.createdAt >= parent.createdAt &&
-          job.owner === parent.owner &&
-          job.asker === parent.asker &&
-          job.bot === parent.bot &&
-          !job.holder &&
-          !job.cap &&
-          job.profile === "writing" &&
-          taskProject(job.clientId).projectId === project,
-      )
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const rawRows = id
+      ? ((this.db.prepare("select * from agent_threads where id = ?").all(id) as Record<string, unknown>[]) ?? [])
+      : (this.db
+          .prepare(
+            "select * from agent_threads where city = ? and owner_did = ? and bot_id = ? and parent_job_id = ? order by updated_at desc",
+          )
+          .all(parent.city, parent.owner, parent.bot, parent.id) as Record<string, unknown>[]);
     const result = [];
-    for (const job of rows) {
-      const events = this.eventsAfter(job.id, 0);
-      const index = events.findLastIndex((event) => event.kind === "routine");
-      const trigger = asObject(JSON.parse(events[index]?.data ?? "null"));
-      if (trigger?.parentJob !== parent.id || trigger.manual !== true || !trigger.article || (!trigger.recap && !trigger.waitingFor))
+    for (const row of rawRows) {
+      const loaded = rowToThread(row);
+      const { job, meta } = loaded;
+      if (
+        job.city !== parent.city ||
+        job.createdAt < parent.createdAt ||
+        job.owner !== parent.owner ||
+        job.asker !== parent.asker ||
+        job.bot !== parent.bot ||
+        job.holder ||
+        job.cap ||
+        job.profile !== "writing" ||
+        taskProject(job.clientId).projectId !== project
+      ) {
         continue;
+      }
+      const trigger = asObject(JSON.parse(meta.recapTrigger ?? "null"));
+      if (trigger?.parentJob !== parent.id || trigger.manual !== true || !trigger.article || (!trigger.recap && !trigger.waitingFor)) {
+        continue;
+      }
       result.push({
-        ...draftProgress(job, events.slice(index + 1)),
+        ...draftProgress(job, Boolean(meta.draftAttempts?.length)),
         job: job.id,
         state: job.state,
         stepCount: job.stepsUsed,
@@ -2412,28 +3692,20 @@ export class AgentStore {
 
   async readDraft(parent: AgentJobRow, jobId: string) {
     if (!this.recapsForChat(parent, jobId).length) return;
-    const job = this.getJob(jobId);
-    if (!job) return;
-    const all = this.eventsAfter(jobId, 0);
-    const latest = all.slice(all.findLastIndex((event) => event.kind === "routine") + 1);
-    const said = latest
-      .slice(latest.findLastIndex((event) => event.kind === "user" || event.kind === "steer") + 1)
-      .findLast((event) => event.kind === "assistant" && JSON.parse(event.data).verified === true);
-    const rows = [
-      ...latest
-        .filter((event) => (event.kind === "tool_call" || event.kind === "tool_result") && JSON.parse(event.data).tool === "deliver_draft")
-        .slice(-8),
-      ...(said ? [said] : []),
-    ];
-    const { textRef, ...meta } = job;
-    const recent =
-      rows.length && !job.deliverables.some((d) => d.kind === "post_article")
-        ? await readTranscript(meta, rows, await this.openDurableStorage()).catch(() => undefined)
-        : undefined;
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return;
+    const { job, meta } = loaded;
+    const startSeq = job.inputSeq;
+    const recentRecords = (meta.draftAttempts ?? []).slice(-8);
+    const resolvedAttempts =
+      recentRecords.length > 0 && !job.deliverables.some((d) => d.kind === "post_article")
+        ? await this.resolveDraftAttemptRecords(job, recentRecords).catch(() => [])
+        : [];
     const current = this.getJob(parent.id);
     const status = current && this.recapsForChat(current, jobId)[0];
-    if (!status || this.maxEventSeq(jobId) !== all.at(-1)?.seq) return;
-    const details = draftEvidence(job, recent?.events ?? []);
+    const latest = this.peekJob(jobId);
+    if (!status || !latest || latest.inputSeq !== startSeq) return;
+    const details = draftEvidence(job, resolvedAttempts, meta.latestReply);
     return {
       status: {
         ...status,
@@ -2450,12 +3722,15 @@ export class AgentStore {
     return (await this.readDraft(parent, id))?.status;
   }
 
-  hasWaitingRecap(city: string, owner: string, event: string, recording?: string, original?: string) {
-    return this.controls.jobs(city).some((job) => {
-      if (job.owner !== owner || (job.state !== "queued" && job.state !== "running" && job.state !== "waiting_approval")) return false;
-      const trigger = this.recapTrigger(job.id);
-      if (!trigger) return false;
-      const wait = JSON.parse(trigger).waitingFor;
+  hasWaitingRecap(city: string, owner: string, event: string, recording?: string, original?: string): boolean {
+    if (!this.db.isOpen) return false;
+    const rows = this.db
+      .prepare("select * from agent_threads where city = ? and owner_did = ? and state in ('queued', 'running', 'waiting_approval')")
+      .all(city, owner) as Record<string, unknown>[];
+    return rows.some((row) => {
+      const { meta } = rowToThread(row);
+      if (!meta.recapTrigger) return false;
+      const wait = asObject(JSON.parse(meta.recapTrigger))?.waitingFor;
       return (
         RecapWait.is(wait) &&
         wait.event === event &&
@@ -2465,11 +3740,17 @@ export class AgentStore {
   }
 
   editorialAssignments(city: string, since: number) {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare(
+        "select * from agent_threads where city = ? and created_at >= ? and payer_did = ? and owner_did != ? order by created_at asc",
+      )
+      .all(city, since, city, city) as Record<string, unknown>[];
     const result = [];
-    for (const job of this.controls.jobs(city)) {
-      if (job.createdAt < since || job.payer !== city || job.owner === city || job.owner !== job.asker || !job.bot || !isEditorialJob(job))
-        continue;
-      const trigger = asObject(JSON.parse(this.recapTrigger(job.id) ?? "null"));
+    for (const row of rows) {
+      const { job, meta } = rowToThread(row);
+      if (job.owner !== job.asker || !job.bot || !isEditorialJob(job)) continue;
+      const trigger = asObject(JSON.parse(meta.recapTrigger ?? "null"));
       if (trigger?.cityEditorial !== true || trigger.manual !== false) continue;
       const wait = RecapWait.is(trigger.waitingFor) ? trigger.waitingFor : undefined;
       const source = asObject(trigger.recap);
@@ -2503,129 +3784,70 @@ export class AgentStore {
   }
 
   recapHistory(city: string, owner = city): { id: string; job: string; state: string; from: string[] }[] {
-    return this.controls
-      .jobs(city)
-      .filter((job) => job.owner === owner)
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .flatMap((job) =>
-        this.controls.events(job.id, 0).flatMap((event) => {
-          if (event.kind !== "routine") return [];
-          const { recap, waitingFor } = JSON.parse(event.data);
-          if (recap?.id == null || waitingFor !== undefined) return [];
-          return [
-            {
-              id: String(recap.id),
-              job: job.id,
-              state: job.state,
-              from: (asArray(recap.from) ?? []).filter((item): item is string => typeof item === "string"),
-            },
-          ];
-        }),
-      );
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare("select * from agent_threads where city = ? and owner_did = ? and recap_revision > 0 order by created_at desc")
+      .all(city, owner) as Record<string, unknown>[];
+    const out: { id: string; job: string; state: string; from: string[] }[] = [];
+    for (const row of rows) {
+      const { job, meta } = rowToThread(row);
+      for (const item of meta.recapHistory ?? []) {
+        out.push({ id: item.id, job: job.id, state: job.state, from: [...item.from] });
+      }
+    }
+    return out;
   }
 
-  recapTrigger(jobId: string, through = Infinity) {
-    if (!this.db.isOpen) return;
-    return this.controls.lastEvent(jobId, (event) => {
-      if (event.kind !== "routine" || event.seq > through) return false;
-      const trigger = JSON.parse(event.data);
-      return trigger.recap?.id != null || !!asObject(trigger.waitingFor);
-    })?.data;
+  recapTrigger(jobId: string): string | undefined {
+    if (!this.db.isOpen) return undefined;
+    return this.loadThread(jobId)?.meta.recapTrigger;
   }
 
-  recap(jobId: string, through?: number) {
-    const trigger = this.recapTrigger(jobId, through);
+  recap(jobId: string) {
+    const trigger = this.recapTrigger(jobId);
     return trigger ? recapSource(trigger) : undefined;
   }
 
-  recapProvenanceForJob(jobId: string, through = Infinity): RecapProvenance | undefined {
+  recapProvenanceForJob(jobId: string): RecapProvenance | undefined {
     if (!this.db.isOpen) return undefined;
-    const triggerEv = this.controls.lastEvent(jobId, (event) => {
-      if (event.kind !== "routine" || event.seq > through) return false;
-      const trigger = asObject(JSON.parse(event.data));
-      return trigger?.recap !== undefined || !!asObject(trigger?.waitingFor);
-    });
-    if (!triggerEv) return undefined;
-    const doneEv = this.controls.lastEvent(jobId, (event) => event.kind === "done" && event.seq <= through);
-    let verified = false;
-    if (doneEv && doneEv.seq > triggerEv.seq) {
-      try {
-        verified = asObject(JSON.parse(doneEv.data))?.verified === true;
-      } catch {
-        verified = false;
-      }
-    }
-    return buildRecapProvenance(triggerEv.data, verified);
+    const loaded = this.loadThread(jobId);
+    if (!loaded?.meta.recapTrigger) return undefined;
+    return buildRecapProvenance(loaded.meta.recapTrigger, loaded.extras.recapVerified);
   }
 
   delegatedChildrenForJob(jobId: string): string[] {
     if (!this.db.isOpen) return [];
+    const loaded = this.loadThread(jobId);
     const seen = new Set<string>();
-    for (const event of this.controls.events(jobId, 0)) {
-      if (event.kind !== "delegation") continue;
-      const child = asObject(JSON.parse(event.data))?.child;
-      if (typeof child === "string" && child.trim()) seen.add(child.trim());
+    for (const item of loaded?.meta.linkedChildren ?? []) {
+      if (item.child.trim()) seen.add(item.child.trim());
     }
     return [...seen];
   }
 
   latestErrorKind(jobId: string): string | undefined {
     if (!this.db.isOpen) return undefined;
-    const errEv = this.controls.lastEvent(jobId, (event) => event.kind === "error");
-    if (!errEv) return undefined;
-    const kind = asObject(JSON.parse(errEv.data))?.kind;
-    return typeof kind === "string" && kind.trim() ? kind.trim() : undefined;
+    return this.loadThread(jobId)?.extras.errorKind;
   }
 
-  supersededRecapCheckpoint(jobId: string, seq: number) {
-    const events = this.eventsAfter(jobId, 0);
-    const checkpoint = events.find((e) => e.kind === "checkpoint" && JSON.parse(e.data).seq === seq);
-    return !!checkpoint && events.some((e) => e.seq > checkpoint.seq && e.kind === "routine" && JSON.parse(e.data).recap?.id != null);
+  supersededRecapCheckpoint(jobId: string, seq: number): boolean {
+    const loaded = this.loadThread(jobId);
+    if (!loaded) return false;
+    const cp = loaded.meta.checkpointStates?.find((row) => row.seq === seq);
+    return cp !== undefined && loaded.extras.recapRevision > (cp.recapRevision ?? 0);
   }
 
-  recapPrompt(job: AgentJobRow) {
-    const edits = this.eventsAfter(job.id, 1)
-      .filter((e) => e.kind === "user" || e.kind === "steer")
-      .map((e) => JSON.parse(e.data))
-      .filter((data) => data.resumeSeq == null)
-      .slice(-16)
-      .map((data) => (typeof data.text === "string" ? data.text : ""))
-      .filter(Boolean)
-      .join("\n")
-      .slice(-32000);
+  recapPrompt(job: AgentJobRow): string {
+    const edits = (this.loadThread(job.id)?.meta.recapEdits ?? []).slice(-16).join("\n").slice(-32000);
     return [job.ask, edits].filter(Boolean).join("\n\n");
   }
 
-  hasBackgroundOrigin(jobId: string, through = Infinity) {
-    const origin = this.controls.firstEvent(jobId, (e) => !["user", "steer", "checkpoint"].includes(e.kind));
-    return origin?.kind === "routine" && origin.seq <= through;
+  hasBackgroundOrigin(jobId: string): boolean {
+    return this.loadThread(jobId)?.extras.hasBackgroundOrigin === true;
   }
 
-  requestEvents(jobId: string) {
-    if (!this.db.isOpen) return [];
-    const request = this.controls.lastEvent(
-      jobId,
-      (event) => !!delegationInput(event) || (event.kind === "user" && typeof asObject(JSON.parse(event.data))?.resumeSeq !== "number"),
-    );
-    return this.controls.events(jobId, request ? request.seq - 1 : 0);
-  }
-
-  eventsAfter(jobId: string, after: number): AgentEventRow[] {
-    return this.db.isOpen ? this.controls.events(jobId, after).map(publicEvent) : [];
-  }
-
-  hasShownAnswer(id: string, entryId: number | undefined) {
-    if (!entryId) return false;
-    return this.controls.currentTurn(id).turn.some((event) => {
-      if (event.kind !== "assistant") return false;
-      const data = asObject(JSON.parse(event.data));
-      return data?.verified === true && data.entryId === entryId;
-    });
-  }
-
-  bindConversation(id: string, conversationId: number, updatedAt: number) {
+  bindConversation(id: string, conversationId: number, updatedAt: number): void {
     this.transaction(() => {
-      this.controls.bind(id, conversationId);
       this.updateJob(id, { conversationId, updatedAt });
     });
   }
@@ -2633,10 +3855,10 @@ export class AgentStore {
   updateJob(id: string, patch: UpdateJobPatch): void {
     if (!this.db.isOpen) return;
     this.transaction(() => {
-      const previous = this.controls.get(id)?.job;
-      if (!previous) return;
-      const state = this.controls.edit(id);
-      const { approvalInput, beginTurn, ...fields } = patch;
+      const loaded = this.loadThread(id);
+      if (!loaded) return;
+      const previous = loaded.job;
+      const { beginTurn, ...fields } = patch;
       const values = jobFields(fields);
       if (patch.maxSteps === null || (typeof patch.maxSteps === "number" && patch.maxSteps <= 0)) {
         values.maxSteps = null;
@@ -2666,25 +3888,19 @@ export class AgentStore {
         patch.state === "done" ||
         patch.state === "stopped"
       ) {
-        state.approvalSeq = 0;
-        delete state.approvalInput;
-      } else if (patch.pending === null && patch.state === "queued") {
-        const accepted =
-          approvalInput ??
-          state.approvalInput ??
-          (previous.pending && isPrivateMemoryTool(previous.pending.tool) ? previous.pending.input : undefined);
-        if (accepted !== undefined) state.approvalInput = accepted;
+        delete loaded.meta.approvalWake;
       }
-      const job = structuredClone({ ...previous, ...values });
+      const job = structuredClone({ ...previous, ...values }) as AgentJobRow;
       for (const [key, value] of Object.entries(values)) if (value === null) Reflect.deleteProperty(job, key);
-      state.job = job;
+      loaded.job = job;
+      this.saveThread(loaded);
       if (patch.state) this.changedJobs.add(id);
     });
   }
 
-  expireReplies(city: string, now: number) {
+  expireReplies(city: string, now: number): void {
     if (!this.db.isOpen) return;
-    for (const job of this.controls.jobs(city)) {
+    for (const { job } of this.loadCityThreads(city)) {
       if (job.text && expiredReply(job, now)) this.updateJob(job.id, { text: null, updatedAt: job.updatedAt });
     }
   }
@@ -2692,17 +3908,15 @@ export class AgentStore {
   recoverRunning(city: string, at: number): string[] {
     if (!this.db.isOpen) return [];
     return this.transaction(() => {
-      const rows = this.controls
-        .jobs(city)
-        .filter(
-          (job) =>
-            job.state === "running" ||
-            (job.state === "queued" &&
-              (this.runtime.interrupted.has(job.id) || (!job.retryAt && this.controls.lastEvent(job.id, () => true)?.kind === "done"))),
-        )
-        .sort((a, b) => a.updatedAt - b.updatedAt);
+      const rawRows = this.db
+        .prepare("select * from agent_threads where city = ? and state in ('queued', 'running') order by updated_at asc")
+        .all(city) as Record<string, unknown>[];
+      const candidates = rawRows.map(rowToThread).filter(({ job }) => {
+        if (job.state === "running") return true;
+        return this.runtime.interrupted.has(job.id);
+      });
       const recovered: string[] = [];
-      for (const job of rows) {
+      for (const { job, meta } of candidates) {
         this.db.prepare("update agent_computer_execution_leases set expires_at = 0 where job_id = ? and expires_at > 0").run(job.id);
         recovered.push(job.id);
         const admission = this.runtime.interrupted.get(job.id);
@@ -2712,8 +3926,9 @@ export class AgentStore {
           continue;
         }
         if (native && admission.input.status === "done") {
-          if (job.pending || job.question || job.pendingTaskId !== undefined)
+          if (job.pending || job.question || job.pendingTaskId !== undefined) {
             this.updateJob(job.id, { pending: null, question: null, pendingTaskId: null, updatedAt: at });
+          }
           continue;
         }
         if (job.pending || job.question) {
@@ -2721,18 +3936,16 @@ export class AgentStore {
           continue;
         }
         if (native) continue;
-        const approval = job.pendingTaskId !== undefined ? this.activeApproval(job.id) : undefined;
-        const { last, turn } = this.controls.currentTurn(job.id);
-        if (!turn.length && last?.kind === "done") {
-          this.updateJob(job.id, { state: "done", updatedAt: at });
+        if (job.pendingTaskId !== undefined && meta.approvalWake?.decision) {
+          this.updateJob(job.id, { state: "queued", updatedAt: at });
           continue;
         }
-        if (canRestartLegacyTurn(turn, approval?.acceptedSeq)) {
-          this.updateJob(job.id, {
-            state: "queued",
-            queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),
-            updatedAt: at,
-          });
+        if (meta.delegationOrigin?.peerWork !== undefined && job.clientId?.startsWith("personal-")) {
+          this.updateJob(job.id, { state: "queued", updatedAt: at });
+          continue;
+        }
+        if (job.conversationId === undefined && job.admittedInputSeq < job.inputSeq) {
+          this.updateJob(job.id, { state: "queued", updatedAt: at });
           continue;
         }
         this.finishJob(job.id, { state: "stopped", reason: "interrupted" }, at);
@@ -2743,12 +3956,18 @@ export class AgentStore {
 
   listQueuedJobs(city: string, includeInterrupted = false): AgentJobRow[] {
     if (!this.db.isOpen) return [];
-    return structuredClone(
-      this.controls
-        .jobs(city)
-        .filter((job) => job.state === "queued" || (includeInterrupted && job.state === "running" && this.runtime.interrupted.has(job.id)))
-        .sort((a, b) => a.updatedAt - b.updatedAt),
-    );
+    const sql = includeInterrupted
+      ? "select * from agent_threads where city = ? and state in ('queued', 'running') order by updated_at asc"
+      : "select * from agent_threads where city = ? and state = 'queued' order by updated_at asc";
+    const rows = this.db.prepare(sql).all(city) as Record<string, unknown>[];
+    const out: AgentJobRow[] = [];
+    for (const row of rows) {
+      const { job } = rowToThread(row);
+      if (job.state === "queued" || (includeInterrupted && job.state === "running" && this.runtime.interrupted.has(job.id))) {
+        out.push(job);
+      }
+    }
+    return out;
   }
 
   getBotHead(city: string, ownerDid: string, botId: string): AgentBotHeadRow | undefined {
@@ -2775,28 +3994,14 @@ export class AgentStore {
           union all
           select bot_id, updated_at from agent_routines where city = ? and owner_did = ?
           union all
-          select json_extract(value,'$.bot'),json_extract(value,'$.updatedAt') from json_each(?)
+          select bot_id, updated_at from agent_threads
+          where city = ? and owner_did = ? and (dispatch_kind is null or dispatch_kind != 'evidence') and bot_id is not null and holder = '' and cap = ''
         )
         where bot_id is not null and bot_id != ''
         group by bot_id
         order by latest desc, bot_id asc
       `)
-      .all(
-        city,
-        ownerDid,
-        city,
-        ownerDid,
-        city,
-        ownerDid,
-        city,
-        ownerDid,
-        JSON.stringify(
-          this.controls
-            .jobs(city)
-            .filter((j) => j.dispatch?.kind !== "evidence" && j.owner === ownerDid && j.bot && !j.holder && !j.cap)
-            .map(({ bot, updatedAt }) => ({ bot, updatedAt })),
-        ),
-      ) as Array<{ bot_id?: unknown }>;
+      .all(city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid) as Array<{ bot_id?: unknown }>;
     return rows.map((r) => (typeof r.bot_id === "string" ? r.bot_id : "")).filter((b) => b !== "");
   }
 
@@ -3881,10 +5086,12 @@ export class AgentStore {
         return { jobId: head.latestCkptJobId, seq: resolvedHeadSeq };
       }
     }
-    const rows = this.controls
-      .jobs(city)
-      .filter((j) => j.owner === owner && j.bot?.toLowerCase() === cleanBot && j.checkpoints.length && eligible(j))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+    const rawRows = this.db
+      .prepare("select * from agent_threads where city = ? and owner_did = ? and lower(bot_id) = ? order by updated_at desc limit 50")
+      .all(city, owner, cleanBot) as Record<string, unknown>[];
+    const rows = rawRows
+      .map((r) => rowToThread(r).job)
+      .filter((j) => j.checkpoints.length && eligible(j))
       .slice(0, 10);
     for (const { id, checkpoints } of rows) {
       if (id.startsWith("team:")) continue;
@@ -4000,26 +5207,33 @@ export class AgentStore {
     if (!Number.isSafeInteger(seq) || seq <= 0) return;
     const clean = sourceBot?.trim().toLowerCase();
     this.transaction(() => {
-      this.controls.edit(jobId).pendingRestore = { seq, ...(clean ? { sourceBot: clean } : {}) };
+      const loaded = this.loadThread(jobId);
+      if (!loaded) return;
+      loaded.meta.pendingRestore = { seq, ...(clean ? { sourceBot: clean } : {}) };
+      this.saveThread(loaded);
     });
   }
 
   getPendingBotRestore(jobId: string) {
-    return this.db.isOpen ? structuredClone(this.controls.get(jobId)?.pendingRestore) : undefined;
+    return this.db.isOpen ? structuredClone(this.loadThread(jobId)?.meta.pendingRestore) : undefined;
   }
 
   clearPendingBotRestore(jobId: string): void {
-    if (!this.db.isOpen || !this.controls.get(jobId)?.pendingRestore) return;
+    if (!this.db.isOpen) return;
     this.transaction(() => {
-      delete this.controls.edit(jobId).pendingRestore;
+      const loaded = this.loadThread(jobId);
+      if (!loaded?.meta.pendingRestore) return;
+      delete loaded.meta.pendingRestore;
+      this.saveThread(loaded);
     });
   }
 
   async close(): Promise<void> {
     if (!this.db.isOpen) return;
+    this.unsubAdmission();
     this.changes.removeAllListeners();
     this.db.close();
-    await this.controls.release();
+    await this.pi.release();
   }
 
   transaction<T>(work: () => T): T {
@@ -4028,11 +5242,11 @@ export class AgentStore {
     let out: T;
     try {
       out = work();
-      this.controls.flush(this.db);
+      this.db.exec("commit");
     } catch (err) {
       this.changedJobs.clear();
+      this.changedMetaJobs.clear();
       this.changedRoutines.clear();
-      this.controls.rollback();
       if (this.db.isTransaction) this.db.exec("rollback");
       throw err;
     }
@@ -4040,8 +5254,15 @@ export class AgentStore {
       const ids = [...this.changedJobs];
       this.changedJobs.clear();
       for (const id of ids) {
-        const job = this.controls.get(id)?.job;
-        if (job) this.changes.emit("state:" + job.city, job);
+        const job = this.peekJob(id);
+        if (job) this.pi.events.emit("state:" + job.city, job);
+      }
+    }
+    if (this.changedMetaJobs.size) {
+      const ids = [...this.changedMetaJobs];
+      this.changedMetaJobs.clear();
+      for (const id of ids) {
+        this.pi.events.emit("meta:" + id);
       }
     }
     if (this.changedRoutines.size) {

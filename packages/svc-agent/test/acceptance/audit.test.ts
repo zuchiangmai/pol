@@ -100,7 +100,7 @@ test("the audit CLI reads Pi task history without changing the snapshot or expos
   ledger.close();
   const store = await AgentStore.open(agentDbPath(root));
   const { job } = store.createJob({ city, asker: person, ask: "Private prompt", slot: "main", think: false, now });
-  store.appendEvent(job.id, "user", { restoredSeq: 2 }, now + 5);
+  store.recordTurnInput(job.id, { kind: "user", text: "", restoredSeq: 2, at: now + 5 });
   store.updateJob(job.id, { state: "stopped", updatedAt: now + 6 });
   await store.close();
   const snapshot = [quota, join(root, "agent", "durable.sqlite")].map((path) => new DatabaseSync(path, { readOnly: true }));
