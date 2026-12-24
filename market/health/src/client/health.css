@@ -1317,6 +1317,8 @@
   .h-ride-more { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-ride-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .h-vo2 .h-bike-figs { align-self: stretch; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+  .h-vo2-top { display: flex; align-items: center; gap: 16px; }
+  .h-vo2-top .h-ink { flex: none; margin-inline: 0; }
   .h-vo2-v { color: var(--h-muted); font-size: 14px; }
   .h-vo2-v b { color: var(--h-ink); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-bike-figs { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 16px; }

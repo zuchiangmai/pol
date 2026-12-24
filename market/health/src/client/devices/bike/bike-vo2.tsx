@@ -100,10 +100,12 @@ export function RideVo2({
       <span className="h-tag">{t("For reference only")}</span>
       {r.ok ? (
         <>
-          {circle}
-          <p className="h-vo2-v">
-            <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
-          </p>
+          <div className="h-vo2-top">
+            {circle}
+            <p className="h-vo2-v">
+              <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
+            </p>
+          </div>
           <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
           <dl className="h-bike-figs">
             <div>
