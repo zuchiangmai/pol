@@ -6,6 +6,9 @@ import { pathToFileURL } from "node:url";
 
 const folder = process.argv[2];
 if (!folder) throw Error("Pass the site directory produced by site.mjs");
+const dist = (name) => readFileSync(resolve(folder, "dist", name), "utf8");
+const profile = JSON.parse(readFileSync(resolve(folder, "profile.json"), "utf8"));
+const standardEvents = /data-garden-portfolio\s*=\s*["']?events\b/.test(dist("index.html"));
 const requireAtProject = createRequire(resolve("package.json"));
 const { chromium } = requireAtProject(process.env.PLAYWRIGHT_MODULE || "playwright");
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
@@ -36,6 +39,32 @@ try {
     const frame = page.frameLocator("iframe");
     const get = (q) => frame.locator(q).first();
     const click = async (q) => (phone ? await get(q).tap() : await get(q).click());
+    const noOverflow = async () =>
+      assert((await get("body").evaluate((e) => e.ownerDocument.documentElement.scrollWidth)) <= width + 1, "Overflow on homepage");
+    const contacts = async () => {
+      for (const link of profile.links ?? []) {
+        const url = link.url.trim();
+        const destination = !url.includes(":") && url.includes("@") ? "mailto:" + url : url;
+        const linked = await frame
+          .locator("a[href]:visible")
+          .evaluateAll((anchors, href) => anchors.some((a) => a.href === new URL(href).href), destination);
+        assert(linked, "Check the visible destination for " + link.label);
+      }
+    };
+    if (!standardEvents) {
+      await get("body").waitFor();
+      await get("body").evaluate(async ({ ownerDocument: doc }) => {
+        if (doc.readyState !== "complete") await new Promise((done) => doc.defaultView.addEventListener("load", done, { once: true }));
+        await doc.fonts.ready;
+      });
+      await noOverflow();
+      await contacts();
+      for (const name of ["home.html", "post.html", "page.html", "tag.html"]) assert(dist(name).trim(), `Empty dist/${name}`);
+      assert.deepEqual(errors, []);
+      console.log("PASS", width, locale, "four-file site");
+      await page.close();
+      continue;
+    }
     const home = "header [data-garden-home]";
     const brand = (q) =>
       get(q).evaluate((e) => {
@@ -66,7 +95,7 @@ try {
       await get('header [data-view="articles"]').waitFor({ state: name === "published" ? "visible" : "hidden" });
       assert.equal(await items.count(), count);
       assert.equal(page.url(), `${path}#test`);
-      assert((await get("body").evaluate((e) => e.ownerDocument.documentElement.scrollWidth)) <= width + 1, "Overflow on homepage");
+      await noOverflow();
     };
     const row = (id) => `[data-output] [data-open="event/${id}"]`;
     const reader = async (kind) => {
@@ -77,15 +106,7 @@ try {
       assert.equal(await frame.locator("#reading [data-edition],#reading .lb-choice").count(), 0);
     };
     await get(home).waitFor();
-    const profile = JSON.parse(readFileSync(resolve(folder, "profile.json"), "utf8"));
-    for (const link of profile.links ?? []) {
-      const url = link.url.trim();
-      const destination = !url.includes(":") && url.includes("@") ? "mailto:" + url : url;
-      const linked = await frame
-        .locator("a[href]:visible")
-        .evaluateAll((anchors, href) => anchors.some((a) => a.href === new URL(href).href), destination);
-      assert(linked, "Check the visible destination for " + link.label);
-    }
+    await contacts();
     await get('header [data-view="events"]').waitFor({ state: "attached" });
     assert.equal(await items.count(), 0);
     await page.evaluate(() => {

@@ -54,7 +54,7 @@ The standard events container shows three entries and adds a localized full list
 
 ## Browser checks
 
-For the kit’s standard hooks, run the following browser smoke test from an environment with Playwright and Chromium. Set `PLAYWRIGHT_MODULE` to the existing Playwright or playwright-core module directory and `CHROME_PATH` to the local browser executable if needed. This test blocks requests to remote servers and never submits a real registration. Adapt selectors for a custom renderer and inspect the actual visual results as well.
+For the kit’s standard hooks, run the following browser smoke test from an environment with Playwright and Chromium. Set `PLAYWRIGHT_MODULE` to the existing Playwright or playwright-core module directory and `CHROME_PATH` to the local browser executable if needed. A home page without the standard events container gets the four-file checks instead: overflow, approved contact links, four written templates and no script errors. This test blocks requests to remote servers and never submits a real registration. Adapt selectors for a custom renderer and inspect the actual visual results as well.
 
 ```sh
 node "$kit/scripts/check.mjs" ./my-site
