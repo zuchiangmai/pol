@@ -216,7 +216,7 @@ export async function delegatedUpdate(
     const ok = !!draft && (await readable(child));
     if (!current()) return { job: child.id, unavailable: true };
     if (!ok) return child.state !== "done" ? { ...state, unavailable: true } : { job: child.id, unavailable: true };
-    return { ...state, ...draft.status, draft: draft.text };
+    return { ...state, ...draft.status, draft: draft.text, reply: draft.reply };
   }
   const work = assignment(store, child);
   if (work && (child.state === "done" || child.state === "failed")) {

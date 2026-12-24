@@ -1586,29 +1586,30 @@ const submit = (text = "The speaker explained each choice with its own example."
   ],
 });
 
-async function writersDesk(steps: WriterReply[], checks: string[] = []) {
+async function writersDesk(steps: (WriterReply | (() => Promise<WriterReply>))[], checks: string[] = []) {
   const workshop = await setupPrivateWorkshop();
   const { dir, HOST, CITY, hostSigner, put, event, opts, sandbox, provider, runner, chat, store } = workshop;
-  await put(HOST, hostSigner, "arc/file", "photo", {
-    event,
-    kind: "image",
-    title: "Workshop photo",
-    w: 64,
-    h: 64,
-    file: { ...writeRawBlob(dir, SAMPLE_PNG), blob: blobRef(SAMPLE_PNG, "image/png"), type: "image/png", name: "photo.png" },
-  });
+  const photo = (bytes: Uint8Array, type: string) =>
+    put(HOST, hostSigner, "arc/file", "photo", {
+      event,
+      kind: "image",
+      title: "Workshop photo",
+      w: 64,
+      h: 64,
+      file: { ...writeRawBlob(dir, bytes), blob: blobRef(bytes, `image/${type}`), type: `image/${type}`, name: `photo.${type}` },
+    });
+  await photo(SAMPLE_PNG, "png");
   vi.spyOn(sandbox, "exec").mockImplementation(async (request) => {
     if (!request.code.includes("pol-media-prep")) throw new Error("Unexpected command");
     return { exitCode: 0, stderr: "", stdout: JSON.stringify({ source: "0", pages: [] }) };
   });
   const asked: string[] = [];
-  const requests: AgentChatRequest[] = [];
   chat.mockImplementation(async (req) => {
     const base = { model: "writing", tokens: 5, cut: false, text: "" };
     if (req.messages[0]?.content.includes("independently for factual support")) return { ...base, text: checks.shift() ?? pass };
-    requests.push(req);
     asked.push(req.messages.findLast((m) => m.role === "user")?.content ?? "");
-    return { ...base, ...(steps.shift() ?? say(`Unscripted reply ${asked.length}.`)) };
+    const step = steps.shift() ?? say(`Unscripted reply ${asked.length}.`);
+    return { ...base, ...(typeof step === "function" ? await step() : step) };
   });
   const me = { asker: HOST, to: CITY };
   const replies = new Map<unknown, unknown>();
@@ -1632,7 +1633,7 @@ async function writersDesk(steps: WriterReply[], checks: string[] = []) {
   return {
     ...workshop,
     asked,
-    requests,
+    photo,
     replies: () => [...replies.values()],
     async start(more: { maxSteps?: number } = {}) {
       const first = await nextRecap(opts);
@@ -1698,6 +1699,22 @@ test("resuming an unfinished article gives the writer three more rounds", async 
   expect(await desk.start()).toMatchObject({ state: "stopped" });
   expect(await desk.resume()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
   expect(desk.asked.slice(4).map(isNotice)).toEqual([false, true, true, true]);
+});
+
+test("new event materials give the writer three fresh rounds", async () => {
+  const desk = await writersDesk([
+    ...[1, 2, 3].map((n) => say(`Attempt ${n}.`)),
+    async () => {
+      await desk.photo(GIF_1X1, "gif");
+      return say("Attempt 4.");
+    },
+    say("Attempt 5."),
+    submit(),
+    say("The article is ready."),
+  ]);
+  expect(await desk.start()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
+  expect(desk.asked.map(isNotice)).toEqual([false, true, true, true, false, true, true]);
+  expect(desk.replies()).toEqual(["The article is ready."]);
 });
 
 test("an unfinished article that runs out of steps stays resumable instead of being called undeliverable", async () => {

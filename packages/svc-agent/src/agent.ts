@@ -1182,7 +1182,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     checkDelegation(ctx, job.id);
     return {
       job: job.id,
-      entries,
+      entries: !hasMoreAfter && runner.holdsReply(job.id) ? withoutLastReply(entries) : entries,
       ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
       hasMoreBefore,
       hasMoreAfter,

@@ -44,7 +44,7 @@ The service reads committed changes for `watch` and sends live drafts separately
 
 The provider in `agent.ts` binds assignments, inputs, delivery and workflow access. The runner schedules jobs, drives Pi, accounts for usage and commits results. It requests a fresh authorization before spending and waits for the delivery policy after saving progress when the source can change.
 
-- `job-assignments.ts` checks the initiating authority, owner, payer and checkpoint eligibility. `recap-refresh.ts` owns input replacement, retry and freshness checks.
+- `job-assignments.ts` checks the initiating authority, owner, payer and checkpoint eligibility. `recap-refresh.ts` owns input replacement, retry, freshness checks and the return of an unfinished article to its writer.
 - `job-instructions.ts`, `job-workspace.ts` and `tool-access.ts` select instructions, material preparation, skills and permitted tools. `article-tools.ts` handles article requests, visibility and reusable tracks.
 - `city-publication.ts` shares the record rules for approval and execution. `job-delivery.ts` checks the resulting receipts and controls when an answer becomes visible.
 
