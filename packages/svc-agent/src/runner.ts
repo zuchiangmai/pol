@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { basename, posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -33,7 +34,12 @@ import {
 } from "@earendil-works/pi-durable";
 import { hashCommandInput, readQuestionSteps } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
-import { AGENT_ATTACHMENT_MAX_BYTES, type AgentJobState, type AgentRoleId } from "@pol/contract/svc/agent";
+import {
+  AGENT_ATTACHMENT_INLINE_MAX_BYTES,
+  AGENT_ATTACHMENT_MAX_TOTAL_BYTES,
+  type AgentJobState,
+  type AgentRoleId,
+} from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import {
   AI_CAPABILITY_PROFILES,
@@ -237,7 +243,7 @@ function staleMaxStepsScrub(
 function extractRawAssistantText(msg: AssistantMessage): string {
   return contentText(msg.content.filter((part) => part.type === "text" && part.text));
 }
-const MAX_TOTAL_ATTACHMENT_BYTES = 200 * 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = AGENT_ATTACHMENT_MAX_TOTAL_BYTES;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
 const MID_RUN_CAPACITY_STOP = "The cloud computer stopped after work began. Review the task before continuing.";
@@ -3244,7 +3250,8 @@ export class AgentRunner {
     const transfers = this.transfers;
     if (!gateUrl || !transfers) return;
     const scope = { jobId: job.id, asker: job.asker, owner: job.owner, publicOnly: !privateReader(job), gateUrl };
-    return (bytes: Uint8Array) => transfers.issueFilePull(scope, bytes);
+    return (source: Uint8Array | { readonly filePath: string; readonly size: number; readonly sha256?: string }) =>
+      transfers.issueFilePull(scope, source);
   }
 
   private async importSandboxWorkspace(
@@ -4107,6 +4114,17 @@ export class AgentRunner {
       if (needAttachmentStage) {
         for (const path of this.attachments.listFiles(job.id)) {
           if (path.startsWith(".pol/") || (comp.isolatedRoot && bootstrap?.stagedFiles.some((f) => f.path === path))) continue;
+          const info = this.attachments.fileInfo(job.id, path);
+          if (info && info.size > AGENT_ATTACHMENT_INLINE_MAX_BYTES) {
+            extraFiles.push({
+              path: prefixTeamPath(path),
+              bytes: new Uint8Array(0),
+              filePath: info.filePath,
+              size: info.size,
+              reuseIfUnchanged: importedArchive || !!comp.isolatedRoot,
+            });
+            continue;
+          }
           const bytes = this.attachments.readFile(job.id, path);
           if (bytes) extraFiles.push({ path: prefixTeamPath(path), bytes, reuseIfUnchanged: importedArchive || !!comp.isolatedRoot });
         }
@@ -4165,7 +4183,8 @@ export class AgentRunner {
             for (const file of extraFiles) {
               turn.workspaceDirty = true;
               if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
-              const b64 = Buffer.from(file.bytes).toString("base64");
+              const raw = file.bytes.byteLength > 0 || !file.filePath ? file.bytes : readFileSync(file.filePath);
+              const b64 = Buffer.from(raw).toString("base64");
               await sandbox.exec({
                 language: "sh",
                 code: `mkdir -p "$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > '${file.path}'`,
@@ -4488,13 +4507,24 @@ export class AgentRunner {
       if (!att) continue;
       const safeName = sanitizeAttachmentFilename(att.name, i, usedNames);
       const relPath = `inputs/${safeName}`;
-      let bytes: Uint8Array;
+      let bytes: Uint8Array | undefined;
+      let filePath: string | undefined;
+      let fileSize = 0;
+      let fileSha256: string | undefined;
       if (typeof att.uploadId === "string" && att.uploadId.trim() !== "") {
-        const uploaded = this.uploads.read(reader, att.uploadId.trim(), this.now());
-        bytes = uploaded.bytes;
+        const cleanUploadId = att.uploadId.trim();
+        const info = this.uploads.inspect(reader, cleanUploadId, this.now());
+        fileSize = info.size;
+        fileSha256 = info.sha256;
+        if (info.filePath && info.size > AGENT_ATTACHMENT_INLINE_MAX_BYTES) {
+          filePath = info.filePath;
+        } else {
+          bytes = this.uploads.read(reader, cleanUploadId, this.now()).bytes;
+        }
         allPublic = false;
       } else if (typeof att.text === "string") {
         bytes = new Uint8Array(Buffer.from(att.text, "utf8"));
+        fileSize = bytes.byteLength;
       } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
         const resolved = this.storage
           ? readHostBlob(this.storage, att.cid, reader, {
@@ -4504,10 +4534,12 @@ export class AgentRunner {
           : undefined;
         if (resolved) {
           bytes = resolved.bytes;
+          fileSize = bytes.byteLength;
           if (!resolved.isPublic) allPublic = false;
         } else if (typeof att.base64 === "string") {
           try {
-            bytes = decodeAttachmentBase64(att.base64, AGENT_ATTACHMENT_MAX_BYTES);
+            bytes = decodeAttachmentBase64(att.base64, AGENT_ATTACHMENT_INLINE_MAX_BYTES);
+            fileSize = bytes.byteLength;
           } catch (err) {
             if (err instanceof AttachmentValidationError) {
               throw new SvcFailure(/exceeds the .* limit/i.test(err.message) ? "big" : "bad", err.message);
@@ -4521,7 +4553,8 @@ export class AgentRunner {
         }
       } else if (typeof att.base64 === "string") {
         try {
-          bytes = decodeAttachmentBase64(att.base64, AGENT_ATTACHMENT_MAX_BYTES);
+          bytes = decodeAttachmentBase64(att.base64, AGENT_ATTACHMENT_INLINE_MAX_BYTES);
+          fileSize = bytes.byteLength;
         } catch (err) {
           if (err instanceof AttachmentValidationError) {
             throw new SvcFailure(/exceeds the .* limit/i.test(err.message) ? "big" : "bad", err.message);
@@ -4531,30 +4564,43 @@ export class AgentRunner {
       } else {
         throw new SvcFailure("bad", `attachment "${att.name}" must supply uploadId, text, base64, or cid`);
       }
-      totalAttachmentBytes += bytes.byteLength;
+      totalAttachmentBytes += fileSize;
       if (totalAttachmentBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
         throw new SvcFailure("big", "attachments exceed total size limit");
       }
-      const magicImageMime = detectImageMimeType(bytes);
       const declaredMime = att.mime.trim().toLowerCase();
-      const detectedMime = magicImageMime ?? detectMediaMime(bytes, safeName, att.mime);
-      if (att.skipModel !== true && magicImageMime !== undefined) {
-        imageCandidates.push({ name: safeName, mime: magicImageMime, bytes });
-      } else if (att.skipModel !== true && declaredMime.startsWith("image/")) {
-        imageCandidates.push({ name: safeName, mime: att.mime });
-      } else if (
-        !this.getSandbox() &&
-        isInlineTextAttachment(safeName, detectedMime, bytes) &&
-        totalInlineTextChars < INLINE_TEXT_TOTAL_CHARS
-      ) {
-        const rawText = Buffer.from(bytes).toString("utf8");
-        const remaining = Math.min(INLINE_TEXT_MAX_CHARS, INLINE_TEXT_TOTAL_CHARS - totalInlineTextChars);
-        const truncated = rawText.length > remaining;
-        const text = truncated ? `${rawText.slice(0, remaining)}\n...[truncated]` : rawText;
-        totalInlineTextChars += text.length;
-        inlineTexts.push({ name: safeName, text, ...(truncated ? { truncated: true } : {}) });
+      if (bytes) {
+        const magicImageMime = detectImageMimeType(bytes);
+        const detectedMime = magicImageMime ?? detectMediaMime(bytes, safeName, att.mime);
+        if (att.skipModel !== true && magicImageMime !== undefined) {
+          imageCandidates.push({ name: safeName, mime: magicImageMime, bytes });
+        } else if (att.skipModel !== true && declaredMime.startsWith("image/")) {
+          imageCandidates.push({ name: safeName, mime: att.mime });
+        } else if (
+          !this.getSandbox() &&
+          isInlineTextAttachment(safeName, detectedMime, bytes) &&
+          totalInlineTextChars < INLINE_TEXT_TOTAL_CHARS
+        ) {
+          const rawText = Buffer.from(bytes).toString("utf8");
+          const remaining = Math.min(INLINE_TEXT_MAX_CHARS, INLINE_TEXT_TOTAL_CHARS - totalInlineTextChars);
+          const truncated = rawText.length > remaining;
+          const text = truncated ? `${rawText.slice(0, remaining)}\n...[truncated]` : rawText;
+          totalInlineTextChars += text.length;
+          inlineTexts.push({ name: safeName, text, ...(truncated ? { truncated: true } : {}) });
+        }
+        stagedFiles.push({ path: relPath, bytes, size: fileSize, ...(fileSha256 ? { sha256: fileSha256 } : {}) });
+      } else if (filePath) {
+        if (att.skipModel !== true && declaredMime.startsWith("image/")) {
+          imageCandidates.push({ name: safeName, mime: att.mime });
+        }
+        stagedFiles.push({
+          path: relPath,
+          bytes: new Uint8Array(0),
+          filePath,
+          size: fileSize,
+          ...(fileSha256 ? { sha256: fileSha256 } : {}),
+        });
       }
-      stagedFiles.push({ path: relPath, bytes });
       attachmentPaths.push(`/workspace/${relPath}`);
     }
 
@@ -4586,7 +4632,7 @@ export class AgentRunner {
       }
       const prepared = await prepareImageForModel(item.bytes, item.mime, processor);
       if (!prepared) {
-        if (!hasWorkspace || item.bytes.byteLength <= AGENT_ATTACHMENT_MAX_BYTES) {
+        if (!hasWorkspace || item.bytes.byteLength <= AGENT_ATTACHMENT_INLINE_MAX_BYTES) {
           unavailableMarkers.push(unavailableImageMarker(item.name));
         }
         continue;
@@ -4635,7 +4681,16 @@ export class AgentRunner {
 
   uploadAttachment(
     asker: string,
-    input: { readonly name: string; readonly mime: string; readonly bytes: Uint8Array; readonly clientNonce?: string },
+    input: {
+      readonly name: string;
+      readonly mime: string;
+      readonly bytes: Uint8Array;
+      readonly clientNonce?: string;
+      readonly uploadId?: string;
+      readonly offset?: number;
+      readonly totalSize?: number;
+      readonly done?: boolean;
+    },
   ): AgentUploadPutResult {
     this.assertEnabled();
     if (!asker || asker === this.city) {
@@ -4657,6 +4712,10 @@ export class AgentRunner {
       mime: input.mime,
       bytes: input.bytes,
       ...(input.clientNonce !== undefined ? { clientNonce: input.clientNonce } : {}),
+      ...(input.uploadId !== undefined ? { uploadId: input.uploadId } : {}),
+      ...(input.offset !== undefined ? { offset: input.offset } : {}),
+      ...(input.totalSize !== undefined ? { totalSize: input.totalSize } : {}),
+      ...(input.done !== undefined ? { done: input.done } : {}),
       now: this.now(),
     });
   }
@@ -5524,7 +5583,7 @@ export class AgentRunner {
         for (const [i, file] of preparedAtts.stagedFiles.entries()) {
           const name = opts?.attachments?.[i]?.name;
           delete uploads[file.path];
-          if (file.bytes.length && name && needs?.files.includes(name)) uploads[file.path] = name;
+          if ((file.size ?? file.bytes.length) && name && needs?.files.includes(name)) uploads[file.path] = name;
         }
         this.store.updateJob(job.id, { pending: { ...job.pending, input: JSON.stringify({ ...args, uploads }) }, updatedAt: now });
       }
@@ -6068,7 +6127,12 @@ export class AgentRunner {
         !access ||
         !needs ||
         !needs.apps.every((app) => access.plugins.includes(app)) ||
-        !needs.files.every((name) => uploads.some(([path, file]) => file === name && this.attachments.readFile(job.id, path)?.length))
+        !needs.files.every((name) =>
+          uploads.some(
+            ([path, file]) =>
+              file === name && (this.attachments.fileInfo(job.id, path)?.size ?? this.attachments.readFile(job.id, path)?.length),
+          ),
+        )
       ) {
         throw new SvcFailure("deny", "This task is not ready to resume.");
       }

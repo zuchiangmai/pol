@@ -28,9 +28,16 @@ export function recapWorkspace(backend: SandboxBackend, sessionId: string, direc
       if (!backend.stageFiles) throw new Error("The writing workspace is unavailable.");
       return backend.stageFiles(
         sessionId,
-        files.map(({ path, bytes, reuseIfUnchanged }) => {
+        files.map(({ path, bytes, filePath, size, sha256, reuseIfUnchanged }) => {
           if (path.startsWith("/") || path.split("/").includes("..")) throw new Error("Invalid writing path.");
-          return { path: directory + "/" + path, bytes, ...(reuseIfUnchanged ? { reuseIfUnchanged } : {}) };
+          return {
+            path: `${directory}/${path}`,
+            bytes,
+            ...(filePath !== undefined ? { filePath } : {}),
+            ...(size !== undefined ? { size } : {}),
+            ...(sha256 !== undefined ? { sha256 } : {}),
+            ...(reuseIfUnchanged ? { reuseIfUnchanged } : {}),
+          };
         }),
         timeout,
         signal,
@@ -40,8 +47,13 @@ export function recapWorkspace(backend: SandboxBackend, sessionId: string, direc
 }
 
 export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: number, recap: boolean) {
-  if (!recap) return { files, timeoutMs };
-  const bytes = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+  const bytes = files.reduce((sum, file) => sum + (file.size ?? file.bytes.byteLength), 0);
+  if (!recap) {
+    return {
+      files,
+      timeoutMs: files.some((file) => file.filePath !== undefined) ? transferTimeout(bytes, timeoutMs) : timeoutMs,
+    };
+  }
   return {
     files: files.map((file) =>
       /^(?:bots\/\.task-ag_[a-f0-9]{16}\/)?inputs\//.test(file.path) ? { ...file, reuseIfUnchanged: true } : file,

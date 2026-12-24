@@ -18,6 +18,7 @@ import type { description as agentDescription } from "@pol/contract/svc/agent";
 import {
   AGENT_ATTACHMENT_MAX_BYTES,
   AGENT_ATTACHMENT_MAX_COUNT,
+  agentAttachmentChunkBytes,
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
 } from "@pol/contract/svc/agent";
@@ -308,6 +309,7 @@ interface LocalDemosState {
   readonly imChannels: ReadonlyMap<string, DemosImChannel>;
   readonly managedTelegramBotUsername?: string;
   readonly maxAttachmentBytes: number;
+  readonly maxAttachmentChunkBytes?: number;
   readonly maxAttachments: number;
   readonly plugins: readonly AppCommandSummary[];
   readonly approvalGrants: readonly ScopedApprovalGrant[];
@@ -1383,6 +1385,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         imChannels,
         ...(local.managedTelegramBotUsername ? { managedTelegramBotUsername: local.managedTelegramBotUsername } : {}),
         maxAttachmentBytes: local.maxAttachmentBytes,
+        ...(local.maxAttachmentChunkBytes !== undefined ? { maxAttachmentChunkBytes: local.maxAttachmentChunkBytes } : {}),
         maxAttachments: local.maxAttachments,
         plugins: local.plugins,
         disabledPlugins: local.disabledPlugins,
@@ -2194,6 +2197,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           isPlainRecord(reply) && (typeof reply.maxAttachmentBytes === "number" || typeof reply.maxAttachmentBytes === "bigint")
             ? agentAttachmentMaxBytes({ maxAttachmentBytes: Number(reply.maxAttachmentBytes) })
             : AGENT_ATTACHMENT_MAX_BYTES,
+        maxAttachmentChunkBytes:
+          isPlainRecord(reply) && (typeof reply.maxAttachmentChunkBytes === "number" || typeof reply.maxAttachmentChunkBytes === "bigint")
+            ? agentAttachmentChunkBytes({ maxAttachmentChunkBytes: Number(reply.maxAttachmentChunkBytes) })
+            : undefined,
         maxAttachments:
           isPlainRecord(reply) && (typeof reply.maxAttachments === "number" || typeof reply.maxAttachments === "bigint")
             ? agentAttachmentMaxCount({ maxAttachments: Number(reply.maxAttachments) })
@@ -2219,6 +2226,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         agentKeyState: outcome.agentKeyState,
         supportsShortTexts: outcome.supportsShortTexts,
         maxAttachmentBytes: outcome.maxAttachmentBytes,
+        ...(outcome.maxAttachmentChunkBytes !== undefined ? { maxAttachmentChunkBytes: outcome.maxAttachmentChunkBytes } : {}),
         maxAttachments: outcome.maxAttachments,
         syncingHistory: true,
       });
@@ -5129,6 +5137,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         mime: input.mime,
         bytes: input.bytes,
         ...(input.clientNonce ? { clientNonce: input.clientNonce } : {}),
+        ...(input.uploadId !== undefined ? { uploadId: input.uploadId } : {}),
+        ...(input.offset !== undefined ? { offset: input.offset } : {}),
+        ...(input.totalSize !== undefined ? { totalSize: input.totalSize } : {}),
+        ...(input.done !== undefined ? { done: input.done } : {}),
       });
       return {
         ok: true,
@@ -5136,6 +5148,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           uploadId: String(res.uploadId),
           size: Number(res.size),
           mime: String(res.mime),
+          ...(typeof res.offset === "number" || typeof res.offset === "bigint" ? { offset: Number(res.offset) } : {}),
+          ...(typeof res.complete === "boolean" ? { complete: res.complete } : {}),
         },
       };
     } catch (err) {

@@ -1,13 +1,16 @@
 import { argsOf, changeProblem, type Description, descriptionProblem, type FieldDescription, retOf, valueProblem } from "@pol/zu";
 import { expect, test } from "vitest";
 import {
+  AGENT_ATTACHMENT_CHUNK_BYTES,
   AGENT_ATTACHMENT_IMAGE_MAX_EDGE,
   AGENT_ATTACHMENT_IMAGE_QUALITY,
+  AGENT_ATTACHMENT_INLINE_MAX_BYTES,
   AGENT_ATTACHMENT_MAX_BYTES,
   AGENT_ATTACHMENT_MAX_COUNT,
   AGENT_ATTACHMENT_MAX_TOTAL_BYTES,
   AGENT_ATTACHMENT_RECOMPRESS_BYTES,
   AGENT_SERVICE,
+  agentAttachmentChunkBytes,
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
   description,
@@ -100,8 +103,10 @@ test("agent and workflow descriptions remain valid and expose backward-compatibl
 
 test("agent attachment upload contract and limit helpers stay backward-compatible", () => {
   expect(AGENT_SERVICE).toBe(description);
-  expect(AGENT_ATTACHMENT_MAX_BYTES).toBe(10 * 1024 * 1024);
-  expect(AGENT_ATTACHMENT_MAX_TOTAL_BYTES).toBe(32 * 1024 * 1024);
+  expect(AGENT_ATTACHMENT_MAX_BYTES).toBe(512 * 1024 * 1024);
+  expect(AGENT_ATTACHMENT_MAX_TOTAL_BYTES).toBe(1024 * 1024 * 1024);
+  expect(AGENT_ATTACHMENT_CHUNK_BYTES).toBe(4 * 1024 * 1024);
+  expect(AGENT_ATTACHMENT_INLINE_MAX_BYTES).toBe(10 * 1024 * 1024);
   expect(AGENT_ATTACHMENT_MAX_COUNT).toBe(20);
   expect(AGENT_ATTACHMENT_IMAGE_MAX_EDGE).toBe(1_600);
   expect(AGENT_ATTACHMENT_IMAGE_QUALITY).toBe(0.7);
@@ -110,8 +115,15 @@ test("agent attachment upload contract and limit helpers stay backward-compatibl
   expect(agentAttachmentMaxBytes()).toBe(AGENT_ATTACHMENT_MAX_BYTES);
   expect(agentAttachmentMaxBytes(null)).toBe(AGENT_ATTACHMENT_MAX_BYTES);
   expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 0 })).toBe(AGENT_ATTACHMENT_MAX_BYTES);
-  expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 200 * 1024 * 1024 })).toBe(AGENT_ATTACHMENT_MAX_BYTES);
+  expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 3 * 1024 * 1024 * 1024 })).toBe(AGENT_ATTACHMENT_MAX_BYTES);
   expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 8 * 1024 * 1024 })).toBe(8 * 1024 * 1024);
+  expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 512 * 1024 * 1024 })).toBe(512 * 1024 * 1024);
+
+  expect(agentAttachmentChunkBytes()).toBe(AGENT_ATTACHMENT_CHUNK_BYTES);
+  expect(agentAttachmentChunkBytes(null)).toBe(AGENT_ATTACHMENT_CHUNK_BYTES);
+  expect(agentAttachmentChunkBytes({ maxAttachmentChunkBytes: 0 })).toBe(AGENT_ATTACHMENT_CHUNK_BYTES);
+  expect(agentAttachmentChunkBytes({ maxAttachmentChunkBytes: 64 * 1024 * 1024 })).toBe(AGENT_ATTACHMENT_CHUNK_BYTES);
+  expect(agentAttachmentChunkBytes({ maxAttachmentChunkBytes: 2 * 1024 * 1024 })).toBe(2 * 1024 * 1024);
 
   expect(agentAttachmentMaxCount()).toBe(AGENT_ATTACHMENT_MAX_COUNT);
   expect(agentAttachmentMaxCount(null)).toBe(AGENT_ATTACHMENT_MAX_COUNT);
@@ -127,6 +139,17 @@ test("agent attachment upload contract and limit helpers stay backward-compatibl
       clientNonce: "attachment:self:pol:att_1",
     }),
   ).toBeUndefined();
+  expect(
+    valueProblem(argsOf(description, "upload"), {
+      name: "talk.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      bytes: new Uint8Array([80, 75, 3, 4]),
+      uploadId: "upl_0123456789abcdef0123456789abcdef",
+      offset: 4,
+      totalSize: 16_000_000,
+      done: false,
+    }),
+  ).toBeUndefined();
   expect(valueProblem(argsOf(description, "upload"), { name: "slide.png", mime: "image/png", bytes: "not-bytes" })).toBe(
     "input.bytes is not bytes",
   );
@@ -135,6 +158,8 @@ test("agent attachment upload contract and limit helpers stay backward-compatibl
       uploadId: "upl_0123456789abcdef0123456789abcdef",
       size: 4,
       mime: "image/png",
+      offset: 4,
+      complete: true,
     }),
   ).toBeUndefined();
   expect(
@@ -148,6 +173,7 @@ test("agent attachment upload contract and limit helpers stay backward-compatibl
       key: "ok",
       provider: "DeepSeek",
       maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+      maxAttachmentChunkBytes: AGENT_ATTACHMENT_CHUNK_BYTES,
       maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
     }),
   ).toBeUndefined();
@@ -159,6 +185,7 @@ test("agent attachment upload contract and limit helpers stay backward-compatibl
       memoryCount: 0,
       routineCount: 0,
       maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+      maxAttachmentChunkBytes: AGENT_ATTACHMENT_CHUNK_BYTES,
       maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
     }),
   ).toBeUndefined();
@@ -171,9 +198,11 @@ test("agent attachment upload contract and limit helpers stay backward-compatibl
   delete priorStartArgs?.fields?.attachments?.items?.fields?.uploadId;
   const priorBotHomeRet = prevDescription.calls["bot-home"]?.ret as { fields?: Record<string, unknown> } | undefined;
   delete priorBotHomeRet?.fields?.maxAttachmentBytes;
+  delete priorBotHomeRet?.fields?.maxAttachmentChunkBytes;
   delete priorBotHomeRet?.fields?.maxAttachments;
   const priorStateRet = prevDescription.calls.state?.ret as { fields?: Record<string, unknown> } | undefined;
   delete priorStateRet?.fields?.maxAttachmentBytes;
+  delete priorStateRet?.fields?.maxAttachmentChunkBytes;
   delete priorStateRet?.fields?.maxAttachments;
   expect(changeProblem(prevDescription, description)).toBeUndefined();
 });

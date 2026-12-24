@@ -1,5 +1,5 @@
 import { type ActionOutcome, draftSchedule, recapDelay } from "@pol/app-kit";
-import { agentAttachmentMaxBytes, agentAttachmentMaxCount } from "@pol/contract/svc/agent";
+import { agentAttachmentChunkBytes, agentAttachmentMaxBytes, agentAttachmentMaxCount } from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
@@ -59,6 +59,7 @@ interface BrainPatch {
   readonly managedTelegramBotUsername?: string;
   readonly clearManagedTelegramBotUsername?: boolean;
   readonly maxAttachmentBytes?: number;
+  readonly maxAttachmentChunkBytes?: number;
   readonly maxAttachments?: number;
   readonly error?: string;
   readonly clearError?: boolean;
@@ -201,6 +202,10 @@ export function createBrainOperations(deps: {
           typeof homeRes.maxAttachmentBytes === "number" || typeof homeRes.maxAttachmentBytes === "bigint"
             ? agentAttachmentMaxBytes({ maxAttachmentBytes: Number(homeRes.maxAttachmentBytes) })
             : undefined;
+        const homeMaxChunkBytes =
+          typeof homeRes.maxAttachmentChunkBytes === "number" || typeof homeRes.maxAttachmentChunkBytes === "bigint"
+            ? agentAttachmentChunkBytes({ maxAttachmentChunkBytes: Number(homeRes.maxAttachmentChunkBytes) })
+            : undefined;
         const homeMaxCount =
           typeof homeRes.maxAttachments === "number" || typeof homeRes.maxAttachments === "bigint"
             ? agentAttachmentMaxCount({ maxAttachments: Number(homeRes.maxAttachments) })
@@ -217,11 +222,13 @@ export function createBrainOperations(deps: {
           updateLocal({
             botStatuses: nextStatuses,
             ...(homeMaxBytes !== undefined ? { maxAttachmentBytes: homeMaxBytes } : {}),
+            ...(homeMaxChunkBytes !== undefined ? { maxAttachmentChunkBytes: homeMaxChunkBytes } : {}),
             ...(homeMaxCount !== undefined ? { maxAttachments: homeMaxCount } : {}),
           });
-        } else if (homeMaxBytes !== undefined || homeMaxCount !== undefined) {
+        } else if (homeMaxBytes !== undefined || homeMaxChunkBytes !== undefined || homeMaxCount !== undefined) {
           updateLocal({
             ...(homeMaxBytes !== undefined ? { maxAttachmentBytes: homeMaxBytes } : {}),
+            ...(homeMaxChunkBytes !== undefined ? { maxAttachmentChunkBytes: homeMaxChunkBytes } : {}),
             ...(homeMaxCount !== undefined ? { maxAttachments: homeMaxCount } : {}),
           });
         }

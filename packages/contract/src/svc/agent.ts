@@ -258,8 +258,10 @@ const SKILL_FIELDS = {
   steps: { type: "list", items: { type: "string" } },
 } as const;
 export const CITY_NOTE_LIMITS = { topic: 64, text: 240 } as const;
-export const AGENT_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
-export const AGENT_ATTACHMENT_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+export const AGENT_ATTACHMENT_MAX_BYTES = 512 * 1024 * 1024;
+export const AGENT_ATTACHMENT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+export const AGENT_ATTACHMENT_CHUNK_BYTES = 4 * 1024 * 1024;
+export const AGENT_ATTACHMENT_INLINE_MAX_BYTES = 10 * 1024 * 1024;
 export const AGENT_ATTACHMENT_MAX_COUNT = 20;
 export const AGENT_ATTACHMENT_IMAGE_MAX_EDGE = 1_600;
 export const AGENT_ATTACHMENT_IMAGE_QUALITY = 0.7;
@@ -267,7 +269,14 @@ export const AGENT_ATTACHMENT_RECOMPRESS_BYTES = 5 * 1024 * 1024;
 
 export function agentAttachmentMaxBytes(config?: { readonly maxAttachmentBytes?: number } | null): number {
   const raw = config?.maxAttachmentBytes;
-  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 && raw <= 100 * 1024 * 1024 ? raw : AGENT_ATTACHMENT_MAX_BYTES;
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 && raw <= 2 * 1024 * 1024 * 1024
+    ? raw
+    : AGENT_ATTACHMENT_MAX_BYTES;
+}
+
+export function agentAttachmentChunkBytes(config?: { readonly maxAttachmentChunkBytes?: number } | null): number {
+  const raw = config?.maxAttachmentChunkBytes;
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 && raw <= 16 * 1024 * 1024 ? raw : AGENT_ATTACHMENT_CHUNK_BYTES;
 }
 
 export function agentAttachmentMaxCount(config?: { readonly maxAttachments?: number } | null): number {
@@ -464,15 +473,19 @@ export const description = service({
   doc: "Host-managed assistant with durable conversations, approvals, steering, checkpoints, and on-demand cloud computing.",
   calls: {
     upload: {
-      doc: "Stage a private binary chat attachment for the signed-in caller and return an uploadId.",
+      doc: "Stage a private binary chat attachment for the signed-in caller in one call or sequential chunks and return an uploadId.",
       args: {
         type: "map",
         req: ["name", "mime", "bytes"],
         fields: {
           name: { type: "string", doc: "Filename staged under /workspace/inputs/." },
           mime: { type: "string", doc: "MIME media type of the attachment." },
-          bytes: { type: "bytes", doc: "Raw binary payload of the attachment." },
+          bytes: { type: "bytes", doc: "Raw binary payload of the attachment or current sequential chunk." },
           clientNonce: { type: "string", doc: "Optional client-chosen deduplication nonce scoped to the caller." },
+          uploadId: { type: "string", doc: "Existing upload identifier when appending subsequent chunks." },
+          offset: { type: "integer", doc: "Zero-based byte offset of this chunk within the attachment." },
+          totalSize: { type: "integer", doc: "Declared total file size in bytes for a chunked upload." },
+          done: { type: "boolean", doc: "False for intermediate chunks; true (default) finalizes the upload." },
         },
       },
       ret: {
@@ -480,8 +493,10 @@ export const description = service({
         req: ["uploadId", "size", "mime"],
         fields: {
           uploadId: { type: "string", doc: "Opaque host-staged upload identifier." },
-          size: { type: "integer", doc: "Staged attachment size in bytes." },
+          size: { type: "integer", doc: "Bytes written so far or final staged attachment size in bytes." },
           mime: { type: "string", doc: "Normalized MIME media type." },
+          offset: { type: "integer", doc: "Next expected byte offset for resumable chunked uploads." },
+          complete: { type: "boolean", doc: "Whether the staged upload has been finalized." },
         },
       },
     },
@@ -774,6 +789,7 @@ export const description = service({
           workspaceSeq: { type: "integer" },
           workspaceBytes: { type: "integer" },
           maxAttachmentBytes: { type: "integer", doc: "Maximum bytes accepted per uploaded chat attachment." },
+          maxAttachmentChunkBytes: { type: "integer", doc: "Maximum bytes accepted per upload chunk." },
           maxAttachments: { type: "integer", doc: "Maximum number of attachments accepted per chat message." },
           updatedAt: { type: "integer" },
         },
@@ -1214,6 +1230,7 @@ export const description = service({
           ...STATE_CALL.ret.fields,
           shortTexts: { type: "boolean", doc: "Personal chats support short texts." },
           maxAttachmentBytes: { type: "integer", doc: "Maximum bytes accepted per uploaded chat attachment." },
+          maxAttachmentChunkBytes: { type: "integer", doc: "Maximum bytes accepted per upload chunk." },
           maxAttachments: { type: "integer", doc: "Maximum number of attachments accepted per chat message." },
         },
       },

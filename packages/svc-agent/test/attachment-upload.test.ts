@@ -1,7 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_ATTACHMENT_MAX_BYTES, AGENT_ATTACHMENT_MAX_COUNT, AGENT_SERVICE } from "@pol/contract/svc/agent";
+import {
+  AGENT_ATTACHMENT_CHUNK_BYTES,
+  AGENT_ATTACHMENT_INLINE_MAX_BYTES,
+  AGENT_ATTACHMENT_MAX_BYTES,
+  AGENT_ATTACHMENT_MAX_COUNT,
+  AGENT_SERVICE,
+} from "@pol/contract/svc/agent";
 import { Storage } from "@pol/host";
 import { CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
 import { argsOf, Cid, RAW, retOf, valueProblem } from "@pol/zu";
@@ -12,6 +19,7 @@ import type { AgentChatRequest } from "../src/runner.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 import { AgentUploadStore, UPLOAD_ID_RE, UPLOAD_TTL_MS } from "../src/upload-store.ts";
+import { executeWorkspacePush, LARGE_INPUT_CHECKPOINT_SKIP_BYTES, WorkspaceTransferServer } from "../src/workspace-transfer.ts";
 import { SAMPLE_PNG } from "./fixtures/event-media.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -154,9 +162,11 @@ test("two-step upload -> start and upload -> say deliver real PNG images while k
 
   const stateView = await provider.call("state", {}, { asker: OWNER_A, to: CITY });
   expect(stateView.maxAttachmentBytes).toBe(AGENT_ATTACHMENT_MAX_BYTES);
+  expect(stateView.maxAttachmentChunkBytes).toBe(AGENT_ATTACHMENT_CHUNK_BYTES);
   expect(stateView.maxAttachments).toBe(AGENT_ATTACHMENT_MAX_COUNT);
   const homeView = await provider.call("bot-home", { bot: "pol" }, { asker: OWNER_A, to: CITY });
   expect(homeView.maxAttachmentBytes).toBe(AGENT_ATTACHMENT_MAX_BYTES);
+  expect(homeView.maxAttachmentChunkBytes).toBe(AGENT_ATTACHMENT_CHUNK_BYTES);
   expect(homeView.maxAttachments).toBe(AGENT_ATTACHMENT_MAX_COUNT);
 });
 
@@ -229,7 +239,7 @@ test("clientNonce replays idempotently per owner, isolates across owners, reject
   expect(resumed.store.getJob(String(jobAfterRestart.job))?.state).toBe("done");
 });
 
-test("AgentUploadStore enforces 10 MB limit, 24h TTL expiry + sweep, per-owner eviction, and missing host CID returns bad instead of none", async () => {
+test("AgentUploadStore enforces 512 MB limit, chunk limit, 24h TTL expiry + sweep, per-owner eviction, and missing host CID returns bad instead of none", async () => {
   let clock = 1_000_000;
   const { root, provider, runner } = await createTestAgent({ now: () => clock, who: "resident" });
 
@@ -245,10 +255,29 @@ test("AgentUploadStore enforces 10 MB limit, 24h TTL expiry + sweep, per-owner e
     ),
   ).rejects.toMatchObject({ word: "bad", message: "Attachment is empty." });
 
-  const tooBig = new Uint8Array(AGENT_ATTACHMENT_MAX_BYTES + 1);
   await expect(
-    provider.call("upload", { name: "oversize.bin", mime: "application/octet-stream", bytes: tooBig }, { asker: OWNER_A, to: CITY }),
-  ).rejects.toMatchObject({ word: "big", message: "Attachment exceeds the 10 MB limit." });
+    provider.call(
+      "upload",
+      {
+        name: "oversize.bin",
+        mime: "application/octet-stream",
+        bytes: new Uint8Array([1, 2, 3, 4]),
+        offset: 0,
+        totalSize: AGENT_ATTACHMENT_MAX_BYTES + 1,
+        done: false,
+      },
+      { asker: OWNER_A, to: CITY },
+    ),
+  ).rejects.toMatchObject({ word: "big", message: "Attachment exceeds the 512 MB limit." });
+
+  const oversizeSingleChunk = new Uint8Array(AGENT_ATTACHMENT_INLINE_MAX_BYTES + 1);
+  await expect(
+    provider.call(
+      "upload",
+      { name: "oversize-chunk.bin", mime: "application/octet-stream", bytes: oversizeSingleChunk },
+      { asker: OWNER_A, to: CITY },
+    ),
+  ).rejects.toMatchObject({ word: "big", message: "Upload chunk exceeds the 10 MB limit." });
 
   const staged = await provider.call(
     "upload",
@@ -299,4 +328,127 @@ test("AgentUploadStore enforces 10 MB limit, 24h TTL expiry + sweep, per-owner e
   expect(quotaStore.read(OWNER_A, u2.uploadId, 15).size).toBe(40);
   expect(quotaStore.read(OWNER_A, u3.uploadId, 15).size).toBe(40);
   expect(quotaStore.read(OWNER_B, uOther.uploadId, 15).size).toBe(40);
+});
+
+test("chunked streaming upload writes to disk without full-file RAM, retries idempotently across restart, streams via WorkspaceTransferServer, and skips >16 MiB inputs in checkpoints", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-chunked-upload-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+
+  const chunkA = new Uint8Array(4 * 1024 * 1024);
+  const chunkB = new Uint8Array(4 * 1024 * 1024);
+  const chunkC = new Uint8Array(6 * 1024 * 1024 + 800_000);
+  chunkA.fill(0x50);
+  chunkB.fill(0x4b);
+  chunkC.fill(0x03);
+  const totalSize = chunkA.byteLength + chunkB.byteLength + chunkC.byteLength;
+  const expectedSha = createHash("sha256").update(chunkA).update(chunkB).update(chunkC).digest("hex");
+
+  const first = await createTestAgent({ root });
+  const r0 = await first.provider.call(
+    "upload",
+    {
+      name: "talk-deck.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      bytes: chunkA,
+      offset: 0,
+      totalSize,
+      done: false,
+      clientNonce: "chunked-deck-1",
+    },
+    { asker: OWNER_A, to: CITY },
+  );
+  expect(r0.complete).toBe(false);
+  expect(Number(r0.offset)).toBe(chunkA.byteLength);
+  const uploadId = String(r0.uploadId);
+
+  const r0Retry = await first.provider.call(
+    "upload",
+    {
+      name: "talk-deck.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      bytes: chunkA,
+      offset: 0,
+      totalSize,
+      done: false,
+      clientNonce: "chunked-deck-1",
+    },
+    { asker: OWNER_A, to: CITY },
+  );
+  expect(r0Retry.uploadId).toBe(uploadId);
+  expect(Number(r0Retry.offset)).toBe(chunkA.byteLength);
+
+  const r1 = await first.provider.call(
+    "upload",
+    {
+      name: "talk-deck.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      bytes: chunkB,
+      uploadId,
+      offset: chunkA.byteLength,
+      totalSize,
+      done: false,
+    },
+    { asker: OWNER_A, to: CITY },
+  );
+  expect(r1.complete).toBe(false);
+  expect(Number(r1.offset)).toBe(chunkA.byteLength + chunkB.byteLength);
+
+  await first.close();
+
+  const resumed = await createTestAgent({ root });
+  const r2 = await resumed.provider.call(
+    "upload",
+    {
+      name: "talk-deck.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      bytes: chunkC,
+      uploadId,
+      offset: chunkA.byteLength + chunkB.byteLength,
+      totalSize,
+      done: true,
+    },
+    { asker: OWNER_A, to: CITY },
+  );
+  expect(r2.complete).toBe(true);
+  expect(Number(r2.size)).toBe(totalSize);
+
+  const uploadStore = new AgentUploadStore(root);
+  const info = uploadStore.inspect(OWNER_A, uploadId);
+  expect(info.size).toBe(totalSize);
+  expect(info.sha256).toBe(expectedSha);
+  expect(info.filePath).toBe(join(root, "agent-uploads", `${uploadId}.bin`));
+  expect(info.bytes).toBeUndefined();
+  if (!info.filePath) throw new Error("expected disk-backed filePath");
+
+  const transferServer = new WorkspaceTransferServer();
+  const pull = transferServer.issueFilePull(
+    { jobId: "job-1", asker: OWNER_A, owner: OWNER_A, gateUrl: "https://gate.example" },
+    { filePath: info.filePath, size: info.size, ...(info.sha256 ? { sha256: info.sha256 } : {}) },
+  );
+  const res = await transferServer.handle(
+    new Request(`${pull.url}/archive`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${pull.token}` },
+    }),
+  );
+  expect(res.status).toBe(200);
+  expect(Number(res.headers.get("content-length"))).toBe(totalSize);
+  expect(res.headers.get("x-pol-sha256")).toBe(expectedSha);
+  const streamed = new Uint8Array(await res.arrayBuffer());
+  expect(streamed.byteLength).toBe(totalSize);
+  expect(createHash("sha256").update(streamed).digest("hex")).toBe(expectedSha);
+  pull.release();
+
+  const wsRoot = join(root, "ws-export-test");
+  const wsDir = join(wsRoot, "workspace");
+  mkdirSync(join(wsDir, "inputs"), { recursive: true });
+  writeFileSync(join(wsDir, "report.md"), "# Summary\n");
+  writeFileSync(join(wsDir, "inputs", "small.txt"), "kept");
+  const hugeInputPath = join(wsDir, "inputs", "huge-talk.mp4");
+  writeFileSync(hugeInputPath, new Uint8Array(LARGE_INPUT_CHECKPOINT_SKIP_BYTES + 1024));
+  const push = transferServer.issueWorkspacePush({ jobId: "job-1", asker: OWNER_A, owner: OWNER_A, gateUrl: "https://gate.example" });
+  await executeWorkspacePush(wsDir, push, async (input, init) => transferServer.handle(new Request(String(input), init)));
+  const exported = push.takeArchive();
+  expect(exported).toBeDefined();
+  expect(exported?.byteLength).toBeLessThan(1024 * 1024);
 });

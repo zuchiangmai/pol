@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -43,6 +45,9 @@ export { decodeStoredTranscriptSegs, type HostTranscriptSegment, parseTextTransc
 export interface StagedAttachmentFile {
   readonly path: string;
   readonly bytes: Uint8Array;
+  readonly filePath?: string;
+  readonly size?: number;
+  readonly sha256?: string;
 }
 
 export interface TranscribeAudioRequest {
@@ -167,7 +172,17 @@ export class HostAttachmentStore {
         mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
         const tmp = `${target}.tmp.${randomBytes(6).toString("hex")}`;
         try {
-          writeFileSync(tmp, file.bytes, { mode: 0o600 });
+          if (file.filePath) {
+            try {
+              linkSync(file.filePath, tmp);
+            } catch {
+              copyFileSync(file.filePath, tmp);
+            }
+          } else if (file.bytes) {
+            writeFileSync(tmp, file.bytes, { mode: 0o600 });
+          } else {
+            throw new Error(`staged file "${file.path}" requires bytes or filePath`);
+          }
           chmodSync(tmp, 0o600);
           renameSync(tmp, target);
         } catch (err) {
@@ -189,8 +204,9 @@ export class HostAttachmentStore {
     this.memory.delete(safeJob);
     for (const file of files) {
       const rel = normalizeStagedRelPath(file.path);
-      const copy = new Uint8Array(file.bytes.byteLength);
-      copy.set(file.bytes);
+      const raw = file.bytes.byteLength > 0 || !file.filePath ? file.bytes : new Uint8Array(readFileSync(file.filePath));
+      const copy = new Uint8Array(raw.byteLength);
+      copy.set(raw);
       existing.set(rel, copy);
     }
     this.memory.set(safeJob, existing);
@@ -205,12 +221,33 @@ export class HostAttachmentStore {
     if (paths.length === 0) return;
     const files: StagedAttachmentFile[] = [];
     for (const rel of paths) {
-      const bytes = this.readFile(fromJobId, rel);
-      if (bytes) files.push({ path: rel, bytes });
+      if (this.baseDir) {
+        const info = this.fileInfo(fromJobId, rel);
+        if (info) files.push({ path: rel, bytes: new Uint8Array(0), filePath: info.filePath, size: info.size });
+      } else {
+        const bytes = this.readFile(fromJobId, rel);
+        if (bytes) files.push({ path: rel, bytes });
+      }
     }
     if (files.length > 0) {
       this.stageFiles(toJobId, files);
     }
+  }
+
+  fileInfo(jobId: string, relOrWorkspacePath: string): { readonly filePath: string; readonly size: number } | undefined {
+    if (!this.baseDir) return undefined;
+    const safeJob = safeJobSegment(jobId);
+    const rel = normalizeStagedRelPath(relOrWorkspacePath);
+    const candidates = rel.includes("/") ? [rel] : [rel, `inputs/${rel}`];
+    const jobDir = join(this.baseDir, safeJob);
+    for (const cand of candidates) {
+      const target = join(jobDir, ...cand.split("/"));
+      const stat = statSync(target, { throwIfNoEntry: false });
+      if (stat?.isFile()) {
+        return { filePath: target, size: stat.size };
+      }
+    }
+    return undefined;
   }
 
   readFile(jobId: string, relOrWorkspacePath: string): Uint8Array | undefined {

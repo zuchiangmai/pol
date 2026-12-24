@@ -279,6 +279,8 @@ function agentImMessage(err: unknown): string | undefined {
 const attachmentMessages = new Set([
   "Attachment is empty.",
   "Attachment exceeds the 10 MB limit.",
+  "Attachment exceeds the 512 MB limit.",
+  "Upload chunk exceeds the 10 MB limit.",
   "Attachment expired. Attach the file again.",
   "This host does not hold the attachment.",
   "Invalid attachment upload.",

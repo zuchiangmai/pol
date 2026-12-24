@@ -1087,3 +1087,116 @@ test("full Cordis client integration uploads binary attachments via agent/upload
   await root.fiber.dispose();
   expect(revokedUrls).toContain("blob:cordis-pooled-1");
 });
+
+test("composer streams a 14.8 MB slide deck in sequential chunks with retryable chunk recovery without loading full file into wire payload", async () => {
+  const slideBytes = new Uint8Array(14_800_000);
+  slideBytes.set([0x50, 0x4b, 0x03, 0x04], 0);
+  slideBytes[14_799_999] = 0x7f;
+  const chunkSize = 4 * 1024 * 1024;
+  const uploadCalls: Array<{
+    readonly offset?: number;
+    readonly totalSize?: number;
+    readonly done?: boolean;
+    readonly length: number;
+    readonly uploadId?: string;
+  }> = [];
+  let failedOnce = false;
+  const receivedChunks = new Map<number, Uint8Array>();
+  const issuedId = "upl_00000000000000000000000000000042";
+
+  const uploadAttachment: NonNullable<DemosFace["uploadAttachment"]> = vi.fn(async (input) => {
+    expect(valueProblem(argsOf(AGENT_SERVICE, "upload"), { ...input })).toBeUndefined();
+    uploadCalls.push({
+      ...(input.offset !== undefined ? { offset: input.offset } : {}),
+      ...(input.totalSize !== undefined ? { totalSize: input.totalSize } : {}),
+      ...(input.done !== undefined ? { done: input.done } : {}),
+      ...(input.uploadId !== undefined ? { uploadId: input.uploadId } : {}),
+      length: input.bytes.byteLength,
+    });
+    const offset = input.offset ?? 0;
+    if (offset === chunkSize && !failedOnce) {
+      failedOnce = true;
+      return {
+        ok: false as const,
+        error: { code: "offline" as const, retryable: true, messageKey: "Temporary network drop" },
+      };
+    }
+    receivedChunks.set(offset, new Uint8Array(input.bytes));
+    const nextOffset = offset + input.bytes.byteLength;
+    return {
+      ok: true as const,
+      data: {
+        uploadId: issuedId,
+        size: nextOffset,
+        mime: input.mime,
+        offset: nextOffset,
+        complete: input.done === true,
+      },
+    };
+  });
+
+  const dispatch = vi.fn(async () => ({
+    ok: true as const,
+    data: {
+      job: "ag_slide",
+      bot: "demos",
+      state: "running",
+      mode: "agent" as const,
+      owner: "did:zu:owner",
+      scope: "self" as const,
+      role: "general" as const,
+    },
+  }));
+  const snap = makeSnapshot({
+    maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+    maxAttachmentChunkBytes: chunkSize,
+    maxAttachments: 20,
+  });
+  const store = demosUiStore().create();
+  const owner = draftOwner(snap);
+  const tEn = appWords("demos");
+  const renderHarness = () => (
+    <AttachmentComposerHarness snap={snap} store={store} owner={owner} dispatch={dispatch} uploadAttachment={uploadAttachment} t={tEn} />
+  );
+  const { box, rerender } = mountDom(renderHarness());
+  const unsubscribe = store.subscribe(() => rerender(renderHarness()));
+  onTestFinished(unsubscribe);
+
+  const fileInput = box.querySelector<HTMLInputElement>("input.dm-file-input");
+  if (!fileInput) throw new Error("missing file input");
+
+  const slideFile = new File([slideBytes], "keynote-14.8mb.pptx", {
+    type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  });
+  const dt = new DataTransfer();
+  dt.items.add(slideFile);
+  Object.defineProperty(fileInput, "files", { value: dt.files, configurable: true });
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+
+  await vi.waitFor(() => {
+    expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(1);
+  });
+
+  const sendBtn = box.querySelector<HTMLButtonElement>("button.dm-send-btn");
+  if (!sendBtn) throw new Error("missing send button");
+  sendBtn.click();
+
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+  expect(uploadCalls).toHaveLength(5);
+  expect(uploadCalls.map((c) => c.offset)).toEqual([0, chunkSize, chunkSize, chunkSize * 2, chunkSize * 3]);
+  expect(uploadCalls.every((c) => c.length <= chunkSize)).toBe(true);
+  expect(uploadCalls[4]?.done).toBe(true);
+  expect(dispatch).toHaveBeenCalledWith(
+    expect.objectContaining({
+      attachments: [
+        {
+          name: "keynote-14.8mb.pptx",
+          mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          uploadId: issuedId,
+        },
+      ],
+    }),
+  );
+  const totalReassembled = [...receivedChunks.values()].reduce((sum, c) => sum + c.byteLength, 0);
+  expect(totalReassembled).toBe(slideBytes.byteLength);
+});
