@@ -1410,7 +1410,8 @@ test("someone who just checked in is told there is no rush, and about the bed on
   const bed = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 60_000 } }));
   expect(greet(bed.box)?.textContent).toContain("There’s no rush.");
   expect(greet(bed.box)?.querySelector("img")?.getAttribute("src")).toContain("flowers.svg");
-  expect(greet(bed.box)?.nextElementSibling?.className).toBe("h-stay-head");
+  expect(greet(bed.box)?.previousElementSibling?.className).toBe("h-stay-msg");
+  expect(greet(bed.box)?.nextElementSibling?.className).toBe("h-stay-cols");
   expect(greet(bed.box)?.textContent).toContain("turn on the Eight Sleep before bed");
   const none = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 60_000, sides: [] } }));
   expect(greet(none.box)?.textContent).not.toContain("Eight Sleep");
