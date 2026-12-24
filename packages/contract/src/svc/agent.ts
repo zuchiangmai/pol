@@ -186,6 +186,7 @@ const ATTACHMENT_SHAPE = {
     text: { type: "string", doc: "Optional UTF-8 text payload." },
     base64: { type: "string", doc: "Optional base64-encoded binary payload." },
     cid: { type: "string", doc: "Optional host blob CID string to stage directly." },
+    uploadId: { type: "string", doc: "Optional host-staged upload identifier returned by agent/upload." },
   },
 } as const satisfies FieldShape;
 
@@ -291,6 +292,22 @@ const SKILL_FIELDS = {
   steps: { type: "list", items: { type: "string" } },
 } as const;
 export const CITY_NOTE_LIMITS = { topic: 64, text: 240 } as const;
+export const AGENT_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const AGENT_ATTACHMENT_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+export const AGENT_ATTACHMENT_MAX_COUNT = 20;
+export const AGENT_ATTACHMENT_IMAGE_MAX_EDGE = 1_600;
+export const AGENT_ATTACHMENT_IMAGE_QUALITY = 0.7;
+export const AGENT_ATTACHMENT_RECOMPRESS_BYTES = 5 * 1024 * 1024;
+
+export function agentAttachmentMaxBytes(config?: { readonly maxAttachmentBytes?: number } | null): number {
+  const raw = config?.maxAttachmentBytes;
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 && raw <= 100 * 1024 * 1024 ? raw : AGENT_ATTACHMENT_MAX_BYTES;
+}
+
+export function agentAttachmentMaxCount(config?: { readonly maxAttachments?: number } | null): number {
+  const raw = config?.maxAttachments;
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 && raw <= 100 ? raw : AGENT_ATTACHMENT_MAX_COUNT;
+}
 
 const BOT_SCOPE = {
   bot: { type: "string" },
@@ -480,6 +497,28 @@ export const description = service({
   name: "agent",
   doc: "Host-managed assistant with durable conversations, approvals, steering, checkpoints, and on-demand cloud computing.",
   calls: {
+    upload: {
+      doc: "Stage a private binary chat attachment for the signed-in caller and return an uploadId.",
+      args: {
+        type: "map",
+        req: ["name", "mime", "bytes"],
+        fields: {
+          name: { type: "string", doc: "Filename staged under /workspace/inputs/." },
+          mime: { type: "string", doc: "MIME media type of the attachment." },
+          bytes: { type: "bytes", doc: "Raw binary payload of the attachment." },
+          clientNonce: { type: "string", doc: "Optional client-chosen deduplication nonce scoped to the caller." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["uploadId", "size", "mime"],
+        fields: {
+          uploadId: { type: "string", doc: "Opaque host-staged upload identifier." },
+          size: { type: "integer", doc: "Staged attachment size in bytes." },
+          mime: { type: "string", doc: "Normalized MIME media type." },
+        },
+      },
+    },
     start: {
       doc: "Queues a new cloud agent job under personal or city ownership and returns its job id immediately.",
       args: {
@@ -813,6 +852,8 @@ export const description = service({
           routineCount: { type: "integer" },
           workspaceSeq: { type: "integer" },
           workspaceBytes: { type: "integer" },
+          maxAttachmentBytes: { type: "integer", doc: "Maximum bytes accepted per uploaded chat attachment." },
+          maxAttachments: { type: "integer", doc: "Maximum number of attachments accepted per chat message." },
           updatedAt: { type: "integer" },
         },
       },
@@ -1248,7 +1289,12 @@ export const description = service({
       ...STATE_CALL,
       ret: {
         ...STATE_CALL.ret,
-        fields: { ...STATE_CALL.ret.fields, shortTexts: { type: "boolean", doc: "Personal chats support short texts." } },
+        fields: {
+          ...STATE_CALL.ret.fields,
+          shortTexts: { type: "boolean", doc: "Personal chats support short texts." },
+          maxAttachmentBytes: { type: "integer", doc: "Maximum bytes accepted per uploaded chat attachment." },
+          maxAttachments: { type: "integer", doc: "Maximum number of attachments accepted per chat message." },
+        },
       },
     },
     key: KEY_CALL,
@@ -1263,3 +1309,4 @@ export type AgentLiveState = NonNullable<AgentViewSnapshot["live"]>;
 export type LiveToolSlot = NonNullable<AgentLiveState["tools"]>[number];
 export type QueuedInputItem = NonNullable<AgentViewSnapshot["queued"]>[number];
 export type RecapProvenance = NonNullable<AgentViewSnapshot["recapProvenance"]>;
+export const AGENT_SERVICE = description;

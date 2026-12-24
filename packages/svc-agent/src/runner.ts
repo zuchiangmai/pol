@@ -33,7 +33,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { hashCommandInput, readQuestionSteps } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
-import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
+import { AGENT_ATTACHMENT_MAX_BYTES, type AgentJobState, type AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import {
   AI_CAPABILITY_PROFILES,
@@ -69,7 +69,6 @@ import { EXECUTION_LEASE_MS, needsWorkspaceRestore, teamBotWorkspaceDirectory } 
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
 import {
   ATTACHMENT_COUNT_CEILING,
-  ATTACHMENT_MAX_BYTES,
   AttachmentValidationError,
   DEFAULT_SERVER_ATTACHMENT_COUNT,
   decodeAttachmentBase64,
@@ -195,6 +194,7 @@ import {
   turnContext,
 } from "./turn-context.ts";
 import { startTurnTiming, type TurnTiming } from "./turn-timing.ts";
+import { type AgentUploadPutResult, AgentUploadStore } from "./upload-store.ts";
 import {
   externalizeArchiveCids,
   extractArchiveCidManifest,
@@ -265,6 +265,7 @@ export interface StartAttachmentInput {
   readonly text?: string;
   readonly base64?: string;
   readonly cid?: string;
+  readonly uploadId?: string;
   readonly skipModel?: boolean;
 }
 
@@ -359,6 +360,7 @@ export interface AgentRunnerOptions {
   readonly keepBlob?: ToolRunContext["keepBlob"];
   readonly drawIllustration?: ToolRunContext["drawIllustration"];
   readonly attachments?: HostAttachmentStore;
+  readonly uploads?: AgentUploadStore;
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly readWebPage?: ToolRunContext["readWebPage"];
   readonly searchWeb?: ToolRunContext["searchWeb"];
@@ -811,8 +813,15 @@ function normalizeAttachmentsForHash(
     ...(att.text !== undefined ? { text: att.text } : {}),
     ...(att.base64 !== undefined ? { base64: att.base64 } : {}),
     ...(att.cid !== undefined ? { cid: att.cid } : {}),
+    ...(att.uploadId !== undefined ? { uploadId: att.uploadId } : {}),
     ...(att.skipModel !== undefined ? { skipModel: att.skipModel } : {}),
   }));
+}
+
+function eventAttachmentNames(attachments: readonly StartAttachmentInput[] | undefined): readonly string[] | undefined {
+  if (!attachments || attachments.length === 0) return undefined;
+  const names = attachments.map((att) => basename(att.name.trim().replace(/\\/g, "/"))).filter(Boolean);
+  return names.length > 0 ? names : undefined;
 }
 
 function normalizeStringSetForHash(items: readonly string[] | undefined): readonly string[] | undefined {
@@ -894,6 +903,7 @@ export class AgentRunner {
   private readonly keepBlob?: ToolRunContext["keepBlob"];
   private readonly drawIllustration?: ToolRunContext["drawIllustration"];
   private readonly attachments: HostAttachmentStore;
+  private readonly uploads: AgentUploadStore;
   private readonly transcribeAudio?: TranscribeAudioFn;
   private readonly readWebPage?: ToolRunContext["readWebPage"];
   private readonly searchWeb?: ToolRunContext["searchWeb"];
@@ -961,6 +971,7 @@ export class AgentRunner {
     } else {
       this.attachments = new HostAttachmentStore(opts.storage.root);
     }
+    this.uploads = opts.uploads ?? new AgentUploadStore(opts.storage?.root);
     if (opts.transcribeAudio) this.transcribeAudio = opts.transcribeAudio;
     if (opts.readWebPage) this.readWebPage = opts.readWebPage;
     if (opts.searchWeb) this.searchWeb = opts.searchWeb;
@@ -1029,10 +1040,17 @@ export class AgentRunner {
     };
     this.work = opts.operations.work(workHost);
     this.mail = opts.operations.mail(workHost, this.work);
-    const sweep = setInterval(() => this.store.expireReplies(this.city, this.now()), 3_600_000);
+    const sweep = setInterval(() => {
+      this.store.expireReplies(this.city, this.now());
+      this.uploads.sweep(this.now());
+    }, 3_600_000);
     sweep.unref();
-    this.onDispose(() => clearInterval(sweep));
+    this.onDispose(() => {
+      clearInterval(sweep);
+      this.uploads.sweep(this.now());
+    });
     this.store.expireReplies(this.city, bootNow);
+    this.uploads.sweep(bootNow);
 
     let saved: Promise<HarnessInspection> | undefined;
     for (const job of this.store.listQueuedJobs(this.city, true)) {
@@ -4551,28 +4569,32 @@ export class AgentRunner {
       const safeName = sanitizeAttachmentFilename(att.name, i, usedNames);
       const relPath = `inputs/${safeName}`;
       let bytes: Uint8Array;
-      if (typeof att.text === "string") {
+      if (typeof att.uploadId === "string" && att.uploadId.trim() !== "") {
+        const uploaded = this.uploads.read(reader, att.uploadId.trim(), this.now());
+        bytes = uploaded.bytes;
+        allPublic = false;
+      } else if (typeof att.text === "string") {
         bytes = new Uint8Array(Buffer.from(att.text, "utf8"));
-      } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
-        if (!this.storage) throw new SvcFailure("bad", "Host blob storage is not available.");
-        const resolved = readHostBlob(this.storage, att.cid, reader, {
-          city: this.city,
-          isCoordinator: this.isCoordinator,
-        });
-        if (!resolved) throw new SvcFailure("none", "This host does not hold the attachment.");
-        bytes = resolved.bytes;
-        if (!resolved.isPublic) allPublic = false;
       } else if (typeof att.base64 === "string") {
         try {
-          bytes = decodeAttachmentBase64(att.base64, ATTACHMENT_MAX_BYTES);
+          bytes = decodeAttachmentBase64(att.base64, AGENT_ATTACHMENT_MAX_BYTES);
         } catch (err) {
           if (err instanceof AttachmentValidationError) {
             throw new SvcFailure(/exceeds the .* limit/i.test(err.message) ? "big" : "bad", err.message);
           }
           throw err;
         }
+      } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
+        if (!this.storage) throw new SvcFailure("bad", "Host blob storage is not available.");
+        const resolved = readHostBlob(this.storage, att.cid, reader, {
+          city: this.city,
+          isCoordinator: this.isCoordinator,
+        });
+        if (!resolved) throw new SvcFailure("bad", "This host does not hold the attachment.");
+        bytes = resolved.bytes;
+        if (!resolved.isPublic) allPublic = false;
       } else {
-        throw new SvcFailure("bad", `attachment "${att.name}" must supply text, base64, or cid`);
+        throw new SvcFailure("bad", `attachment "${att.name}" must supply uploadId, text, base64, or cid`);
       }
       totalAttachmentBytes += bytes.byteLength;
       if (totalAttachmentBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
@@ -4629,7 +4651,7 @@ export class AgentRunner {
       }
       const prepared = await prepareImageForModel(item.bytes, item.mime, processor);
       if (!prepared) {
-        if (!hasWorkspace || item.bytes.byteLength <= ATTACHMENT_MAX_BYTES) {
+        if (!hasWorkspace || item.bytes.byteLength <= AGENT_ATTACHMENT_MAX_BYTES) {
           unavailableMarkers.push(unavailableImageMarker(item.name));
         }
         continue;
@@ -4674,6 +4696,38 @@ export class AgentRunner {
       }
       release();
     }
+  }
+
+  uploadAttachment(
+    asker: string,
+    input: { readonly name: string; readonly mime: string; readonly bytes: Uint8Array; readonly clientNonce?: string },
+  ): AgentUploadPutResult {
+    this.assertEnabled();
+    if (!asker || asker === this.city) {
+      throw new SvcFailure("deny", "Only the owner can access personal assistants.");
+    }
+    const requiredWho = readLive(this.limits.who);
+    if (
+      this.isFn &&
+      requiredWho !== "anyone" &&
+      !this.isFn(asker, requiredWho) &&
+      !this.isCoordinator(asker) &&
+      !this.canUsePersonal(asker)
+    ) {
+      throw new SvcFailure("deny", `agent service requires ${requiredWho} standing`);
+    }
+    return this.uploads.put({
+      owner: asker,
+      name: input.name,
+      mime: input.mime,
+      bytes: input.bytes,
+      ...(input.clientNonce !== undefined ? { clientNonce: input.clientNonce } : {}),
+      now: this.now(),
+    });
+  }
+
+  sweepUploads(now = this.now()): number {
+    return this.uploads.sweep(now);
   }
 
   async startChat(asker: string, input: StartJobInput): Promise<ReturnType<AgentRunner["start"]>> {
@@ -5121,6 +5175,7 @@ export class AgentRunner {
           bot,
           !directOwnerTurn || Boolean(bgTrigger),
           reqId,
+          eventAttachmentNames(input.attachments),
         );
         const response = {
           job: homeJob.id,
@@ -5170,6 +5225,7 @@ export class AgentRunner {
       if (bgTrigger) {
         this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
       }
+      const startAttNames = eventAttachmentNames(input.attachments);
       const userEv = this.store.appendEvent(
         homeJob.id,
         "user",
@@ -5179,6 +5235,7 @@ export class AgentRunner {
           role: nextRole,
           bot,
           ...(profileId ? { profile: profileId } : {}),
+          ...(startAttNames ? { attachments: startAttNames } : {}),
         },
         now,
         reqId,
@@ -5222,6 +5279,7 @@ export class AgentRunner {
 
     this.assertCapacity(payer);
     const createdAt = this.now();
+    const initialAttachments = eventAttachmentNames(input.attachments);
     const { job, created } = this.store.createJob({
       city: this.city,
       asker,
@@ -5248,6 +5306,7 @@ export class AgentRunner {
       ...(hasExplicitMaxSteps && maxSteps !== undefined ? { maxSteps, explicitMaxSteps: true } : {}),
       ...(branchedPlan ? { plan: branchedPlan } : {}),
       ...(branchedDeliverables ? { deliverables: branchedDeliverables } : {}),
+      ...(initialAttachments ? { initialAttachments } : {}),
       now: createdAt,
     });
 
@@ -5559,6 +5618,7 @@ export class AgentRunner {
         undefined,
         Boolean(opts?.delegated),
         reqId,
+        eventAttachmentNames(opts?.attachments),
       );
       const response = { job: job.id, state: job.state };
       if (reqId !== undefined && payloadHash !== undefined) {
@@ -5602,12 +5662,14 @@ export class AgentRunner {
       ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
       updatedAt: now,
     });
+    const sayAttNames = resumeSeq === undefined ? eventAttachmentNames(opts?.attachments) : undefined;
     const userEv = this.store.appendEvent(
       job.id,
       "user",
       {
         text: resumeSeq !== undefined ? "Resume" : parsedInput.text,
         ...(resumeSeq !== undefined ? { resumeSeq } : {}),
+        ...(sayAttNames ? { attachments: sayAttNames } : {}),
       },
       now,
       reqId,
@@ -5680,6 +5742,7 @@ export class AgentRunner {
     bot?: string,
     delegated = false,
     requestId?: string,
+    attachmentNames?: readonly string[],
   ): AgentEventRow {
     const active = this.active.get(job.id);
     const queued = this.retries.get(job.id)?.input;
@@ -5694,6 +5757,7 @@ export class AgentRunner {
         ...(message.whenBusy === "followUp" ? { whenBusy: message.whenBusy } : {}),
         ...(bot ? { bot } : {}),
         ...(delegated ? { delegated: true } : {}),
+        ...(attachmentNames && attachmentNames.length > 0 ? { attachments: [...attachmentNames] } : {}),
       },
       now,
       requestId,

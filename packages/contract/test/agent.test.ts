@@ -1,6 +1,17 @@
-import { argsOf, descriptionProblem, type FieldDescription, retOf, valueProblem } from "@pol/zu";
+import { argsOf, changeProblem, type Description, descriptionProblem, type FieldDescription, retOf, valueProblem } from "@pol/zu";
 import { expect, test } from "vitest";
-import { description } from "../src/svc/agent.ts";
+import {
+  AGENT_ATTACHMENT_IMAGE_MAX_EDGE,
+  AGENT_ATTACHMENT_IMAGE_QUALITY,
+  AGENT_ATTACHMENT_MAX_BYTES,
+  AGENT_ATTACHMENT_MAX_COUNT,
+  AGENT_ATTACHMENT_MAX_TOTAL_BYTES,
+  AGENT_ATTACHMENT_RECOMPRESS_BYTES,
+  AGENT_SERVICE,
+  agentAttachmentMaxBytes,
+  agentAttachmentMaxCount,
+  description,
+} from "../src/svc/agent.ts";
 import { description as workflowDescription } from "../src/svc/workflow.ts";
 
 test("agent service contract omits retired handoff RPC and tainted fields", () => {
@@ -76,4 +87,84 @@ test("agent and workflow descriptions remain valid and expose backward-compatibl
   }
   expect(valueProblem(argsOf(workflowDescription, "receipt"), { requestId: "req-wf-1" })).toBeUndefined();
   expect(valueProblem(retOf(workflowDescription, "receipt"), { found: false })).toBeUndefined();
+});
+
+test("agent attachment upload contract and limit helpers stay backward-compatible", () => {
+  expect(AGENT_SERVICE).toBe(description);
+  expect(AGENT_ATTACHMENT_MAX_BYTES).toBe(10 * 1024 * 1024);
+  expect(AGENT_ATTACHMENT_MAX_TOTAL_BYTES).toBe(32 * 1024 * 1024);
+  expect(AGENT_ATTACHMENT_MAX_COUNT).toBe(20);
+  expect(AGENT_ATTACHMENT_IMAGE_MAX_EDGE).toBe(1_600);
+  expect(AGENT_ATTACHMENT_IMAGE_QUALITY).toBe(0.7);
+  expect(AGENT_ATTACHMENT_RECOMPRESS_BYTES).toBe(5 * 1024 * 1024);
+
+  expect(agentAttachmentMaxBytes()).toBe(AGENT_ATTACHMENT_MAX_BYTES);
+  expect(agentAttachmentMaxBytes(null)).toBe(AGENT_ATTACHMENT_MAX_BYTES);
+  expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 0 })).toBe(AGENT_ATTACHMENT_MAX_BYTES);
+  expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 200 * 1024 * 1024 })).toBe(AGENT_ATTACHMENT_MAX_BYTES);
+  expect(agentAttachmentMaxBytes({ maxAttachmentBytes: 8 * 1024 * 1024 })).toBe(8 * 1024 * 1024);
+
+  expect(agentAttachmentMaxCount()).toBe(AGENT_ATTACHMENT_MAX_COUNT);
+  expect(agentAttachmentMaxCount(null)).toBe(AGENT_ATTACHMENT_MAX_COUNT);
+  expect(agentAttachmentMaxCount({ maxAttachments: 0 })).toBe(AGENT_ATTACHMENT_MAX_COUNT);
+  expect(agentAttachmentMaxCount({ maxAttachments: 101 })).toBe(AGENT_ATTACHMENT_MAX_COUNT);
+  expect(agentAttachmentMaxCount({ maxAttachments: 12 })).toBe(12);
+
+  expect(
+    valueProblem(argsOf(description, "upload"), {
+      name: "slide.png",
+      mime: "image/png",
+      bytes: new Uint8Array([137, 80, 78, 71]),
+      clientNonce: "attachment:self:pol:att_1",
+    }),
+  ).toBeUndefined();
+  expect(valueProblem(argsOf(description, "upload"), { name: "slide.png", mime: "image/png", bytes: "not-bytes" })).toBe(
+    "input.bytes is not bytes",
+  );
+  expect(
+    valueProblem(retOf(description, "upload"), {
+      uploadId: "upl_0123456789abcdef0123456789abcdef",
+      size: 4,
+      mime: "image/png",
+    }),
+  ).toBeUndefined();
+  expect(
+    valueProblem(argsOf(description, "start"), {
+      ask: "Inspect slide",
+      attachments: [{ name: "slide.png", mime: "image/png", uploadId: "upl_0123456789abcdef0123456789abcdef" }],
+    }),
+  ).toBeUndefined();
+  expect(
+    valueProblem(retOf(description, "state"), {
+      key: "ok",
+      provider: "DeepSeek",
+      maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+      maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
+    }),
+  ).toBeUndefined();
+  expect(
+    valueProblem(retOf(description, "bot-home"), {
+      bot: "pol",
+      owner: "did:zu:owner",
+      unread: 0,
+      memoryCount: 0,
+      routineCount: 0,
+      maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+      maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
+    }),
+  ).toBeUndefined();
+
+  const prevDescription = structuredClone(description) as Description;
+  delete prevDescription.calls.upload;
+  const priorStartArgs = prevDescription.calls.start?.args as
+    | { fields?: { attachments?: { items?: { fields?: Record<string, unknown> } } } }
+    | undefined;
+  delete priorStartArgs?.fields?.attachments?.items?.fields?.uploadId;
+  const priorBotHomeRet = prevDescription.calls["bot-home"]?.ret as { fields?: Record<string, unknown> } | undefined;
+  delete priorBotHomeRet?.fields?.maxAttachmentBytes;
+  delete priorBotHomeRet?.fields?.maxAttachments;
+  const priorStateRet = prevDescription.calls.state?.ret as { fields?: Record<string, unknown> } | undefined;
+  delete priorStateRet?.fields?.maxAttachmentBytes;
+  delete priorStateRet?.fields?.maxAttachments;
+  expect(changeProblem(prevDescription, description)).toBeUndefined();
 });
