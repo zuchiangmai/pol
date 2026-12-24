@@ -1,4 +1,3 @@
-import { seedContent } from "./legacy-bot.ts";
 // @vitest-environment happy-dom
 
 import { failure, start } from "@pol/app-kit/testing";
@@ -20,6 +19,7 @@ import { PaperCanvasPane } from "../src/client/paper-canvas.tsx";
 import * as demosApp from "../src/index.ts";
 import { type DemosDeliverable, type DemosModel, deliverableToCleanArticleText, deliverableToMarkdown } from "../src/model.ts";
 import { eventDraftRequest } from "../src/writing-skill.ts";
+import { seedContent } from "./legacy-bot.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -100,7 +100,7 @@ test("a pending app request can be completed in chat and a failed resume can be 
           return { job, state: "queued" };
         }
         if (call !== "get") return {};
-        const base = { job, bot: "pol", owner: "did:zu:ada", role: "general", steps: 1, tokens: 30 };
+        const base = { job, bot: "demos", owner: "did:zu:ada", role: "general", steps: 1, tokens: 30 };
         if (approvals.length > 1)
           return {
             ...base,
@@ -330,12 +330,12 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
         if (call === "list") return { jobs: [] };
         if (call === "start") {
           observedOwners.push(input.owner);
-          return { job: "dm_res_ui_1", state: "done", bot: "pol", owner: String(input.owner), role: "general" };
+          return { job: "dm_res_ui_1", state: "done", bot: "demos", owner: String(input.owner), role: "general" };
         }
         if (call === "get") {
           return {
             job: "dm_res_ui_1",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:bob",
             role: "general",
             state: "done",
@@ -729,8 +729,8 @@ test("coordinator opens one illustrated article without a fabricated second edit
   frame.open("demos");
   const { box } = frame;
 
-  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="pol"]')).not.toBeNull());
-  const polTile = box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement;
+  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="demos"]')).not.toBeNull());
+  const polTile = box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement;
   const contentTile = box.querySelector('[data-bot-id="content"]') as HTMLButtonElement;
   expect(polTile.getAttribute("data-tone")).toBe("emerald");
   expect(polTile.getAttribute("aria-current")).toBe("true");
@@ -989,7 +989,7 @@ test.each([
   },
 ])("chat reviews a personal memory without exposing internal fields ($label)", async ({ label, values, visible, button, refusal }) => {
   await applyLanguages(["en"]);
-  const base = { job: "chat", bot: "pol", owner: "did:zu:ada", role: "general" };
+  const base = { job: "chat", bot: "demos", owner: "did:zu:ada", role: "general" };
   const approvals: Array<Readonly<Record<string, unknown>>> = [];
   const pending = {
     tool: "personal_memory",
@@ -1052,7 +1052,7 @@ test.each([
 ])("chat retains the reviewed notice and the $status outcome", async ({ action, status, published }) => {
   await applyLanguages(["en"]);
   const city = "did:zu:city";
-  const base = { job: "publish", owner: "did:zu:ada", role: "general", bot: "pol", steps: 1, tokens: 20 };
+  const base = { job: "publish", owner: "did:zu:ada", role: "general", bot: "demos", steps: 1, tokens: 20 };
   const input = { title: "Workshop", text: "Doors open at noon." };
   const call = { callId: "p", tool: "publish_city_notice" };
   const reason = "Publication was not confirmed. Check the destination before trying again.";
@@ -1124,7 +1124,7 @@ test("publication review shows the destination and complete content and a partia
   const bookings: string[] = [];
   const job = "publication";
   const notice = { title: "Town hall", text: "Doors open at noon." };
-  const base = { job, bot: "pol", owner: "did:zu:ada", role: "general" };
+  const base = { job, bot: "demos", owner: "did:zu:ada", role: "general" };
   const actions = ["North room", "East room"].map((room) => ({
     id: room === "East room" ? "constructor" : room,
     app: "spaces",
@@ -1264,7 +1264,7 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
   await applyLanguages(["en"]);
   const invoked: Array<{ readonly app: string; readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
   const job = "garden-deploy";
-  const base = { job, bot: "pol", owner: "did:zu:ada", scope: "self" as const, role: "general" };
+  const base = { job, bot: "demos", owner: "did:zu:ada", scope: "self" as const, role: "general" };
   const html = "<!doctype html><html><body><h1>Logan Garden</h1></body></html>";
   const htmlBase64 = Buffer.from(html, "utf8").toString("base64");
   const device = start(demosApp, {
@@ -1479,7 +1479,7 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
         if (call === "get")
           return {
             job: String(input.job),
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "failed",
@@ -1598,7 +1598,7 @@ test.each(["button", "继续", "Resume"])(
           ];
           return {
             job: String(input.job),
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             steps: 1,
@@ -1656,7 +1656,7 @@ test.each(["button", "继续", "Resume"])(
         job: "draft",
         text: "/resume 3",
         soul: "",
-        botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) },
+        botGrants: { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) },
       },
     ]);
     expect(device.calls.some(({ call }) => ["start", "approve", "restore"].includes(call))).toBe(false);
@@ -1711,7 +1711,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           if (startPayloads.length === 2) modePhase = "stopped";
           return {
             job: nextJob,
-            bot: typeof input.bot === "string" ? input.bot : "pol",
+            bot: typeof input.bot === "string" ? input.bot : "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "queued",
@@ -1722,7 +1722,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           if (modePhase === "failed") {
             return {
               job: jobId,
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "failed",
@@ -1735,7 +1735,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           if (modePhase === "stopped") {
             return {
               job: jobId,
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "stopped",
@@ -1752,7 +1752,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           if (modePhase === "question") {
             return {
               job: jobId,
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "waiting_approval",
@@ -1769,7 +1769,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           if (modePhase === "tool_pending") {
             return {
               job: jobId,
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "waiting_approval",
@@ -1785,7 +1785,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           }
           return {
             job: jobId,
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "done",
@@ -1907,7 +1907,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(composerWhileQuestion.placeholder).toBe("Answer or skip…");
   const toggle = box.querySelector<HTMLButtonElement>(".dm-skip-question");
   toggle?.click();
-  await vi.waitFor(() => expect(composerWhileQuestion.placeholder).toContain("Message Pol"));
+  await vi.waitFor(() => expect(composerWhileQuestion.placeholder).toContain("Message Demos"));
   expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(0);
   expect(approvePayloads).toHaveLength(0);
   setTextarea(composerWhileQuestion, "Start a new topic");
@@ -2245,7 +2245,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
           return {
             bots: [
               {
-                bot: "pol",
+                bot: "demos",
                 owner: "did:zu:ada",
                 job: "job_brain_1",
                 state: "done",
@@ -2311,7 +2311,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
         if (call === "start") {
           return {
             job: "job_brain_1",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "done",
@@ -2320,7 +2320,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
         if (call === "get") {
           return {
             job: "job_brain_1",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "done",
@@ -2473,7 +2473,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
   await typeRequest(box, unsentRequest);
 
   await model.commands.saveRoutine.run({
-    bot: "pol",
+    bot: "demos",
     name: "Morning Solar Check",
     prompt: "Check solar grid metrics.",
     schedule: "weekly:5:09:00",
@@ -2489,12 +2489,12 @@ test("The drawer keeps background learning out of files, manages routines, and r
     expect((box.querySelector('.dm-drawer [role="switch"]') as HTMLButtonElement).getAttribute("aria-checked")).toBe("false"),
   );
 
-  const runRes = await model.commands.runRoutine.run({ id: routines[0]?.id ?? "rt_1", bot: "pol" });
+  const runRes = await model.commands.runRoutine.run({ id: routines[0]?.id ?? "rt_1", bot: "demos" });
   expect(runRes.ok).toBe(true);
   expect(routineRunCount).toBe(1);
   expect(box.querySelector("[data-event-recap]")).toBeNull();
   const retired = await model.commands.saveRoutine.run({
-    bot: "pol",
+    bot: "demos",
     name: "Event Recaps",
     prompt: "Prepare event drafts.",
     schedule: "after-event:30",
@@ -2503,11 +2503,11 @@ test("The drawer keeps background learning out of files, manages routines, and r
   expect(retired.ok).toBe(false);
   expect(box.querySelector("[data-event-recap]")).toBeNull();
   const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
-  memories.push({ id: "review", bot: "pol", text: "Verify sources.", topic: "Skill: Review", updatedAt: NOW - 1 });
-  memories.push({ id: "later", bot: "pol", text: "Prefer short headings.", topic: "Style", updatedAt: NOW });
+  memories.push({ id: "review", bot: "demos", text: "Verify sources.", topic: "Skill: Review", updatedAt: NOW - 1 });
+  memories.push({ id: "later", bot: "demos", text: "Prefer short headings.", topic: "Style", updatedAt: NOW });
   libraryTabBtn.click();
   await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Search"]')).not.toBeNull());
-  await model.commands.saveMemory.run({ bot: "pol", topic: "Units", text: "Always quote kW and kWh." });
+  await model.commands.saveMemory.run({ bot: "demos", topic: "Units", text: "Always quote kW and kWh." });
   const filterMenu = box.querySelector<HTMLButtonElement>('.dm-drawer button[aria-label="Sort and Filter"]');
   filterMenu?.click();
   await vi.waitFor(() => expect(filterMenu?.getAttribute("aria-expanded")).toBe("true"));
@@ -2553,7 +2553,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
             memories: [
               {
                 id: "sk_mem_1",
-                bot: "pol",
+                bot: "demos",
                 topic: "Skill: Morning Conflict Brief",
                 text: "Check today’s events and rooms | 1. Query events · 2. Flag room overlaps",
                 updatedAt: NOW,
@@ -2566,7 +2566,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
             routines: [
               {
                 id: "rtn_stream_1",
-                bot: "pol",
+                bot: "demos",
                 owner: "did:zu:ada",
                 role: "general",
                 name: "Daily Venue Check",
@@ -2585,7 +2585,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
           return {
             routine: {
               id: "rtn_stream_1",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               name: "Daily Venue Check",
@@ -2599,12 +2599,12 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
           };
         }
         if (call === "start") {
-          return { job: "job_5controls", bot: "pol", owner: "did:zu:ada", role: "general", state: "done" };
+          return { job: "job_5controls", bot: "demos", owner: "did:zu:ada", role: "general", state: "done" };
         }
         if (call === "get") {
           return {
             job: "job_5controls",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:ada",
             role: "general",
             state: "done",
@@ -2667,7 +2667,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
                     widget: "routine",
                     routine: {
                       id: "rtn_stream_1",
-                      bot: "pol",
+                      bot: "demos",
                       name: "Daily Venue Check",
                       prompt: "Check venue overlaps",
                       enabled: true,
@@ -2703,7 +2703,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
                     widget: "skill",
                     skill: {
                       id: "sk_mem_1",
-                      bot: "pol",
+                      bot: "demos",
                       name: "Morning Conflict Brief",
                       summary: "Check today’s events and rooms",
                       steps: ["Query events", "Flag room overlaps"],
@@ -2802,7 +2802,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
           jobs: [
             {
               job: "dm_pol_conv_99",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "done",
@@ -2818,7 +2818,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
       if (call === "get") {
         return {
           job: "dm_pol_conv_99",
-          bot: "pol",
+          bot: "demos",
           owner: "did:zu:ada",
           role: "general",
           state: "done",
@@ -2848,7 +2848,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
       icon: "amphora:crimson",
       prompt: "Personal routine helper",
     });
-    await model.commands.configure.run({ bot: "pol" });
+    await model.commands.configure.run({ bot: "demos" });
 
     const activeRoot = new Context();
     root = activeRoot;
@@ -2863,9 +2863,9 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
 
     frame.open("demos");
     const { box } = frame;
-    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="pol"]')).not.toBeNull());
+    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="demos"]')).not.toBeNull());
 
-    const polTile = box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement;
+    const polTile = box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement;
     expect(polTile.getAttribute("data-pinned")).toBe("true");
     expect(polTile.querySelector('[data-pinned-badge="true"]')).not.toBeNull();
     expect(box.querySelector(".dm-dock-sep")).not.toBeNull();
@@ -2882,8 +2882,8 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     composer.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.waitFor(() => expect(composer.value).toContain("Help me set up a routine."));
 
-    (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol"));
+    (box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos"));
     await vi.waitFor(() => expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe(""));
 
     const zuTileAfterSwitch = box.querySelector('[data-bot-id="zu"]') as HTMLButtonElement;
@@ -2892,12 +2892,12 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).toContain("Draft:");
     expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).toContain("Help me set up a routine.");
 
-    const polTileActive = box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement;
+    const polTileActive = box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement;
     polTileActive.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(box.querySelector('[data-dock-menu="pol"]')).not.toBeNull());
+    await vi.waitFor(() => expect(box.querySelector('[data-dock-menu="demos"]')).not.toBeNull());
     expect(box.querySelector('[data-dock-preview="zu"]')).toBeNull();
 
-    const menuText = box.querySelector('[data-dock-menu="pol"]')?.textContent ?? "";
+    const menuText = box.querySelector('[data-dock-menu="demos"]')?.textContent ?? "";
     expect(menuText).toContain("Unpin");
     expect(menuText).toContain("Mark as Unread");
     expect(menuText).toContain("New Window");
@@ -2907,22 +2907,22 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     expect(menuText).toContain("Replace with Another Bot");
 
     (box.querySelector('[data-menu-action="unread"]') as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="pol"] [data-unread-dot="true"]')).not.toBeNull());
+    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="demos"] [data-unread-dot="true"]')).not.toBeNull());
 
-    (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).dispatchEvent(
+    (box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement).dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
     await vi.waitFor(() => expect(box.querySelector('[data-menu-action="copy-link"]')).not.toBeNull());
     (box.querySelector('[data-menu-action="copy-link"]') as HTMLButtonElement).click();
-    await vi.waitFor(() => expect(copiedTexts.at(-1)).toMatch(/\?bot=pol$/));
+    await vi.waitFor(() => expect(copiedTexts.at(-1)).toMatch(/\?bot=demos$/));
     expect(copiedTexts.join(" ")).not.toContain("dm_pol_conv_99");
 
-    (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).dispatchEvent(
+    (box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement).dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
     await vi.waitFor(() => expect(box.querySelector('[data-menu-action="new-window"]')).not.toBeNull());
     (box.querySelector('[data-menu-action="new-window"]') as HTMLButtonElement).click();
-    expect(openedUrls.some((u) => u.includes("?bot=pol"))).toBe(true);
+    expect(openedUrls.some((u) => u.includes("?bot=demos"))).toBe(true);
 
     (box.querySelector('[data-bot-id="content"]') as HTMLButtonElement).dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
@@ -2974,14 +2974,14 @@ test("waiting status is a single noninteractive line that clears when work stops
     if (call === "state") return { key: "ok", provider: "DeepSeek" };
     if (call === "list") return { jobs: [] };
     if (call === "start") {
-      return { job: "dm_shimmer_1", bot: "pol", owner: "did:zu:ada", role: "general", state: "queued" };
+      return { job: "dm_shimmer_1", bot: "demos", owner: "did:zu:ada", role: "general", state: "queued" };
     }
     if (call === "stop") return { job: "dm_shimmer_1", state: "stopped" };
     if (call === "get") {
       if (phase === "queued" || phase === "retrying" || phase === "thinking") {
         return {
           job: "dm_shimmer_1",
-          bot: "pol",
+          bot: "demos",
           owner: "did:zu:ada",
           role: "general",
           state: phase === "thinking" ? "running" : "queued",
@@ -2997,7 +2997,7 @@ test("waiting status is a single noninteractive line that clears when work stops
       if (phase === "tool") {
         return {
           job: "dm_shimmer_1",
-          bot: "pol",
+          bot: "demos",
           owner: "did:zu:ada",
           role: "general",
           state: "running",
@@ -3032,7 +3032,7 @@ test("waiting status is a single noninteractive line that clears when work stops
       if (phase === "stopped") {
         return {
           job: "dm_shimmer_1",
-          bot: "pol",
+          bot: "demos",
           owner: "did:zu:ada",
           role: "general",
           state: "stopped",
@@ -3061,7 +3061,7 @@ test("waiting status is a single noninteractive line that clears when work stops
       if (phase === "plan") {
         return {
           job: "dm_shimmer_1",
-          bot: "pol",
+          bot: "demos",
           owner: "did:zu:ada",
           role: "general",
           state: "running",
@@ -3083,7 +3083,7 @@ test("waiting status is a single noninteractive line that clears when work stops
       }
       return {
         job: "dm_shimmer_1",
-        bot: "pol",
+        bot: "demos",
         owner: "did:zu:ada",
         role: "general",
         state: "done",
@@ -3225,7 +3225,7 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
           await new Promise<void>((resolve) => {
             releaseStart = resolve;
           });
-          return { job: "dm_opt_1", state: "running", bot: "pol", owner: "did:zu:bob", role: "general" };
+          return { job: "dm_opt_1", state: "running", bot: "demos", owner: "did:zu:bob", role: "general" };
         }
         if (call === "say") {
           if (args.text === "Add times") {
@@ -3240,7 +3240,7 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
           if (phase === "running_verify") {
             return {
               job: "dm_opt_1",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "running",
@@ -3268,7 +3268,7 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
           finalCursor = Number(args.after);
           return {
             job: "dm_opt_1",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:bob",
             role: "general",
             state: "done",
@@ -3365,7 +3365,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
   const sayPayloads: Array<Readonly<Record<string, unknown>>> = [];
   let memories: Array<{ id: string; bot: string; topic?: string; text: string; updatedAt: number }> = [
-    { id: "mem_note_1", bot: "pol", topic: "Notes", text: "Private draft note", updatedAt: NOW - 5 },
+    { id: "mem_note_1", bot: "demos", topic: "Notes", text: "Private draft note", updatedAt: NOW - 5 },
   ];
   let phase: "pending_tool" | "done" = "pending_tool";
 
@@ -3402,7 +3402,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
             jobs: [
               {
                 job: "dm_wait_1",
-                bot: "pol",
+                bot: "demos",
                 owner: "did:zu:bob",
                 role: "general",
                 state: phase === "pending_tool" ? "waiting_approval" : "done",
@@ -3416,7 +3416,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
           if (phase === "pending_tool") {
             return {
               job: "dm_wait_1",
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "waiting_approval",
@@ -3435,7 +3435,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
           }
           return {
             job: "dm_wait_1",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:bob",
             role: "general",
             state: "done",
@@ -3496,7 +3496,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
       job: "dm_wait_1",
       callId: "call_tool_1",
       allow: false,
-      botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["web"]) },
+      botGrants: { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["web"]) },
     },
   ]);
   expect(sayPayloads[0]).toMatchObject({ job: "dm_wait_1", text: "Skip the command and summarize" });
@@ -3506,28 +3506,23 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Knowledge|Private draft note/);
   expect(box.querySelector(".dm-drawer [data-memory-id]")).toBeNull();
-  const entries = await model.commands.memories.run({ bot: "pol" });
+  const entries = await model.commands.memories.run({ bot: "demos" });
   expect(entries).toMatchObject({ ok: true, data: { memories: [{ id: "mem_note_1", text: "Private draft note" }] } });
-  const saved = await model.commands.saveMemory.run({ bot: "pol", topic: "Style", text: "Keep replies under 3 bullets." });
+  const saved = await model.commands.saveMemory.run({ bot: "demos", topic: "Style", text: "Keep replies under 3 bullets." });
   expect(saved.ok).toBe(true);
-  const opening = await model.commands.saveMemory.run({ bot: "pol", kind: "article", text: "Open with a question." });
+  const opening = await model.commands.saveMemory.run({ bot: "demos", kind: "article", text: "Open with a question." });
   expect(opening).toMatchObject({ ok: true, data: { memory: { origin: "owner", kind: "article", text: "Open with a question." } } });
-  expect((await model.commands.deleteMemory.run({ id: "mem_note_1", bot: "pol" })).ok).toBe(true);
+  expect((await model.commands.deleteMemory.run({ id: "mem_note_1", bot: "demos" })).ok).toBe(true);
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Keep replies|Open with a question/);
 
   expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
   (box.querySelector(".dm-bot-settings") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-manage-tabs")).not.toBeNull());
-  const tabs = box.querySelectorAll<HTMLButtonElement>(".dm-manage-tabs button");
-  expect([...tabs].map((tab) => tab.textContent)).toEqual(["Settings", "Knowledge"]);
+  await vi.waitFor(() => expect(box.querySelector(".dm-manage-view")).not.toBeNull());
+  expect(box.querySelector(".dm-manage-tabs")).toBeNull();
   expect(box.querySelector(".dm-bot-knowledge")).toBeNull();
-  tabs[1]?.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-bot-knowledge")).not.toBeNull());
   expect(box.querySelector(".dm-manage-view")?.textContent).not.toMatch(
-    /Memories|Learning|Private draft note|Keep replies|Open with a question/,
+    /Memories|Learning|Knowledge|Projects|Private draft note|Keep replies|Open with a question/,
   );
-  tabs[0]?.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-bot-knowledge")).toBeNull());
   (box.querySelector(".dm-manage-cover button:last-child") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector(".dm-creator-sheet")).not.toBeNull());
   expect(box.querySelector(".dm-creator-sheet .dm-seg-bar")).toBeNull();
@@ -3572,13 +3567,13 @@ test("offline notes remain accessible by command and stay out of the personal dr
 
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
-  const saved = await model.commands.saveMemory.run({ bot: "pol", topic: "Local", text: "Save drafts locally first." });
+  const saved = await model.commands.saveMemory.run({ bot: "demos", topic: "Local", text: "Save drafts locally first." });
   if (!saved.ok) throw new Error("Expected offline memory");
   expect(saved.data.memory.text).toBe("Save drafts locally first.");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Save drafts locally first/);
   expect(box.querySelector("[data-memory-id]")).toBeNull();
-  expect((await model.commands.deleteMemory.run({ id: saved.data.memory.id, bot: "pol" })).ok).toBe(true);
-  expect(await model.commands.memories.run({ bot: "pol" })).toMatchObject({ ok: true, data: { total: 0 } });
+  expect((await model.commands.deleteMemory.run({ id: saved.data.memory.id, bot: "demos" })).ok).toBe(true);
+  expect(await model.commands.memories.run({ bot: "demos" })).toMatchObject({ ok: true, data: { total: 0 } });
 
   await app.dispose();
   device.dispose();
@@ -3669,7 +3664,7 @@ test("only an explicit private request opens the event draft skill, and every ac
   action("Preview")?.click();
   await vi.waitFor(() => expect(action("Enable")).toBeDefined());
   expect(steps).toEqual(["pause", "preview"]);
-  expect(rule).toMatchObject({ enabled: false, bot: "pol", plugins: ["archive", "post"] });
+  expect(rule).toMatchObject({ enabled: false, bot: "demos", plugins: ["archive", "post"] });
   const title = document.querySelector<HTMLInputElement>('[aria-label="Event title contains"]');
   if (!title) throw new Error("Expected a title filter");
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(title, "Workshop");
@@ -3835,7 +3830,7 @@ test("HomeChatStage renders live background child Recap writing activity while p
   ];
   const parentSnap = {
     job: parentJob,
-    bot: "pol",
+    bot: "demos",
     owner: "did:zu:ada",
     role: "general",
     profile: "assistant",
@@ -3863,7 +3858,7 @@ test("HomeChatStage renders live background child Recap writing activity while p
           if (input.job === childJob) {
             return {
               job: childJob,
-              bot: "pol",
+              bot: "demos",
               owner: "did:zu:ada",
               role: "editor",
               profile: "writing",

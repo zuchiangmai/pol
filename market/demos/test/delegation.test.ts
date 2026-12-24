@@ -9,7 +9,7 @@ import type { DemosCtx } from "../src/studio.ts";
 
 type Snapshot = Ret<typeof description, "get">;
 const owner = "did:zu:member";
-const parent = { job: "chat", bot: "pol", owner, steps: 1, tokens: 5 };
+const parent = { job: "chat", bot: "demos", owner, steps: 1, tokens: 5 };
 const child = { ...parent, job: "writer", role: "editor", profile: "writing" } as const;
 const trigger = { manual: true, followUp: true, parentJob: parent.job };
 const event = (seq: number, kind: string, data: object) => ({ seq, kind, data: JSON.stringify(data), at: seq });
@@ -201,7 +201,6 @@ test.each([
   { data: { ...trigger, manual: false } },
   { data: { ...trigger, parentJob: child.job } },
   { data: trigger, holder: "other" },
-  { data: trigger, projectId: "ab".repeat(12) },
   { data: trigger, bot: "other" },
   { data: trigger, owner: "did:zu:other" },
 ])("a nonmatching child cannot wake the conversation (%j)", async ({ data, ...other }) => {

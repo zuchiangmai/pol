@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { deviceCards } from "../src/device-cards.ts";
 import { type CardSnapshot, interactionQueue } from "../src/interaction-loop.ts";
 
-const scope = { city: "city", owner: "owner", bot: "pol", job: "conversation" };
+const scope = { city: "city", owner: "owner", bot: "demos", job: "conversation" };
 const snapshot: CardSnapshot = {
   city: scope.city,
   me: scope.owner,

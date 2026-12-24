@@ -16,7 +16,7 @@ export function childDrafts(task: DemosTaskDetail): ReadonlySet<string> {
 export function canReceiveInPost(view: DemosSnapshot, task: DemosTaskDetail): boolean {
   const bot = view.bots.find((b) => b.id === task.bot);
   if (!bot || !view.canManageCity || task.owner !== view.me || task.scope !== "self") return false;
-  if (task.events.some((e) => e.kind === "routine" && cityArticle(e.data)) && task.bot !== (view.mainBot || "pol")) return false;
+  if (task.events.some((e) => e.kind === "routine" && cityArticle(e.data)) && task.bot !== (view.mainBot || "demos")) return false;
   const granted = resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins);
   return granted.includes("post") && granted.includes("archive");
 }

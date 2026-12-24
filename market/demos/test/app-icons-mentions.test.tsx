@@ -47,8 +47,8 @@ function mountDom(node: ReactNode): HTMLElement {
 
 const SAMPLE_BOTS: readonly DemosBot[] = [
   {
-    id: "pol",
-    name: "Pol",
+    id: "demos",
+    name: "Demos",
     icon: "tholos:emerald",
     scope: "self",
     role: "general",
@@ -90,7 +90,7 @@ function makeSnapshot(overrides: Partial<DemosSnapshot> = {}): DemosSnapshot {
       {
         id: "rtn-morning",
         owner: "did:zu:coord",
-        bot: "pol",
+        bot: "demos",
         role: "general",
         name: "Morning Brief",
         prompt: "Check today",
@@ -109,7 +109,7 @@ function makeSnapshot(overrides: Partial<DemosSnapshot> = {}): DemosSnapshot {
       { app: "events", title: "Events", summary: "Calendar", commands: {} },
     ],
     disabledPlugins: ["clock", "notes"],
-    pinnedBots: ["pol"],
+    pinnedBots: ["demos"],
     hiddenBots: [],
     unreadBots: [],
     botOrder: [],
@@ -205,10 +205,10 @@ test("chatMentions and @ menu rows render distinct Bot, Routine, and App hierarc
 
   const store = demosUiStore().create();
   const owner = draftOwner(snap);
-  store.actions.setDraft(owner, "@Pol @Morning Brief @水钟 ", [
-    { kind: "bot", id: "editor", name: "Pol", start: 0, end: 4 },
-    { kind: "routine", id: "rtn-morning", name: "Morning Brief", start: 5, end: 19 },
-    { kind: "app", id: "clock", name: "水钟", start: 20, end: 23 },
+  store.actions.setDraft(owner, "@Demos @Morning Brief @水钟 ", [
+    { kind: "bot", id: "editor", name: "Demos", start: 0, end: 6 },
+    { kind: "routine", id: "rtn-morning", name: "Morning Brief", start: 7, end: 21 },
+    { kind: "app", id: "clock", name: "水钟", start: 22, end: 25 },
   ]);
   const uiState = { ...store.getSnapshot(), ...draftFor(store.getSnapshot(), owner) };
   const box = mountDom(
@@ -232,7 +232,7 @@ test("chatMentions and @ menu rows render distinct Bot, Routine, and App hierarc
   );
 
   const mirror = box.querySelector(".dm-mention-mirror");
-  expect(mirror?.textContent).toBe("@Pol @Morning Brief @水钟 ");
+  expect(mirror?.textContent).toBe("@Demos @Morning Brief @水钟 ");
   expect(mirror?.querySelectorAll("svg")).toHaveLength(0);
   expect([...(mirror?.querySelectorAll("mark") ?? [])].map((m) => m.getAttribute("data-mention-chip"))).toEqual(["bot", "routine", "app"]);
 
@@ -303,7 +303,7 @@ test("inline MentionCapsule renders longest-name-first in UserText and Markdown 
 
   const userBox = mountDom(
     <UserText
-      text={"Ask @Pol and @Podcast Hosting & @Morning Brief, not `@Events`, user@Pol.org, or https://zuzalu.city/@Pol"}
+      text={"Ask @Demos and @Podcast Hosting & @Morning Brief, not `@Events`, user@Demos.org, or https://zuzalu.city/@Demos"}
       entities={entities}
     />,
   );
@@ -311,7 +311,7 @@ test("inline MentionCapsule renders longest-name-first in UserText and Markdown 
   expect(
     userPills.map((el) => ({ kind: el.getAttribute("data-mention-kind"), id: el.getAttribute("data-mention-id"), text: el.textContent })),
   ).toEqual([
-    { kind: "bot", id: "pol", text: "@Pol" },
+    { kind: "bot", id: "demos", text: "@Demos" },
     { kind: "app", id: "podcast-r2", text: "@Podcast Hosting" },
     { kind: "routine", id: "rtn-morning", text: "@Morning Brief" },
   ]);
@@ -322,9 +322,9 @@ test("inline MentionCapsule renders longest-name-first in UserText and Markdown 
       t={tEn}
       text={[
         "Checked **@Events** and @Telegram for @Editor.",
-        "Inline `@Pol` and [link @Events](https://example.org/@Events) and contact@Events.org stay plain.",
+        "Inline `@Demos` and [link @Events](https://example.org/@Events) and contact@Events.org stay plain.",
         "```ts",
-        "const handle = '@Pol';",
+        "const handle = '@Demos';",
         "```",
       ].join("\n\n")}
     />,
@@ -420,7 +420,7 @@ test("ConnectorsSheet, AccessCard, InlinePluginActionsCard, ServiceReply, and Co
           }}
           job="job-1"
           id="s1"
-          bot="pol"
+          bot="demos"
           cityId="did:zu:city"
           t={tEn}
           go={vi.fn()}
@@ -514,14 +514,14 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
         if (call === "list") {
           return {
             jobs: [
-              { job: "job-live", bot: "pol", owner: "did:zu:reader", role: "general", state: "running", ask: "Check all", updatedAt: 10 },
+              { job: "job-live", bot: "demos", owner: "did:zu:reader", role: "general", state: "running", ask: "Check all", updatedAt: 10 },
             ],
           };
         }
         if (call === "get") {
           return {
             job: "job-live",
-            bot: "pol",
+            bot: "demos",
             owner: "did:zu:reader",
             role: "general",
             state: "running",
@@ -544,7 +544,7 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
               { id: "d-rep", kind: "report", title: "Ops Report", summary: "All clear", body: "All clear", blobs: [], createdAt: 5 },
             ],
             events: [
-              { seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "@Events Check rooms and @Pol" }) },
+              { seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "@Events Check rooms and @Demos" }) },
               {
                 seq: 2,
                 kind: "tool_call",
@@ -583,7 +583,7 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
                     widget: "routine",
                     routine: {
                       id: "rt-1",
-                      bot: "pol",
+                      bot: "demos",
                       name: "Daily Check",
                       prompt: "Check",
                       enabled: true,
@@ -645,5 +645,5 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
   expect(frame.box.textContent).not.toContain("◷");
 
   const userCapsules = [...frame.box.querySelectorAll(".dm-user-pill .dm-mention-pill")];
-  expect(userCapsules.map((c) => c.getAttribute("data-mention-id"))).toEqual(["events", "pol"]);
+  expect(userCapsules.map((c) => c.getAttribute("data-mention-id"))).toEqual(["events", "demos"]);
 });

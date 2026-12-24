@@ -34,7 +34,7 @@ async function createMultiAgentRig() {
       key,
       store.rosters.read(key).revision,
       JSON.stringify({
-        main: "pol",
+        main: "demos",
         groups: {},
         bots: [
           { id: "ops", name: "Ops Specialist", prompt: "Inspect harbor voltage.", icon: "star", removed: false, updatedAt: 1 },
@@ -251,7 +251,7 @@ describe("multi-agent specialist mail-act, pass isolation, and cross-owner inlin
       owner: ALICE,
       asker: ALICE,
       payer: ALICE,
-      bot: "pol",
+      bot: "demos",
       slot: "assistant",
       think: false,
       ask: "Coordinate with Bob",

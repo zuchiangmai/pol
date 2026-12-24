@@ -50,7 +50,7 @@ function mentionSkillScopeOf(snap: DemosSnapshot): string {
   if (!snap.ready || !snap.me || !snap.canManageCity || snap.cityClosed || snap.scope !== "self" || snap.activeBot.scope !== "self") {
     return "";
   }
-  return JSON.stringify([snap.city ?? "", snap.me, snap.activeBot.id, snap.learning?.current ?? ""]);
+  return JSON.stringify([snap.city ?? "", snap.me, snap.activeBot.id]);
 }
 
 function peekWorkSkills(snap: DemosSnapshot, scope: string): readonly NormalizedMentionSkill[] {

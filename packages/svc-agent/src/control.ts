@@ -450,6 +450,15 @@ export class JobControls {
     return jobs;
   }
 
+  allJobs(): AgentJobRow[] {
+    const jobs: AgentJobRow[] = [];
+    for (const id of new Set([...this.records.keys(), ...this.changes.keys()])) {
+      const job = this.get(id)?.job;
+      if (job) jobs.push(job);
+    }
+    return jobs;
+  }
+
   edit(key: string) {
     const current = this.changes.get(key);
     if (current?.state) return current.state;

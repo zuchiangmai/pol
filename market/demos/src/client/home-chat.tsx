@@ -1,4 +1,4 @@
-import { deliveryStatusCopy, draftSchedule, RECAP_BOT, readInteraction, readQuestionSteps, recapDelay } from "@pol/app-kit";
+import { deliveryStatusCopy, draftSchedule, readInteraction, readQuestionSteps, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { GeneratedCard, GeneratedQuestions, GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -493,7 +493,6 @@ interface HomeChatStageProps {
   readonly steer: DemosFace["steer"];
   readonly retrySubmission?: DemosFace["retrySubmission"];
   readonly dismissSubmission?: DemosFace["dismissSubmission"];
-  readonly learning?: DemosFace["learning"];
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly toggleDrafts: ToggleDrafts;
   readonly runRoutine: DemosFace["runRoutine"];
@@ -539,7 +538,6 @@ export function HomeChatStage({
   steer,
   retrySubmission,
   dismissSubmission,
-  learning,
   saveRoutine,
   toggleDrafts,
   runRoutine,
@@ -781,7 +779,7 @@ export function HomeChatStage({
     [activeForCurrentBot, snap.libraryTasks, snap.me, snap.activeBot.id],
   );
   const primary =
-    context && snap.activeBot.id === RECAP_BOT && !snap.activeBot.custom && !snap.cityClosed && !showSetupBanner && snap.mode !== "none";
+    context && snap.activeBot.id === "demos" && !snap.activeBot.custom && !snap.cityClosed && !showSetupBanner && snap.mode !== "none";
   const inbox = primary ? context.reminders.inbox : undefined;
   const idle = !snap.busy && !snap.error && (!activeForCurrentBot || activeForCurrentBot.state === "done");
   const delivered = useMemo(() => {
@@ -2015,7 +2013,6 @@ export function HomeChatStage({
             dispatch={startMessage}
             answer={answer}
             steer={continueMessage}
-            learning={learning}
             resume={resume}
             stop={stop}
             toast={toast}

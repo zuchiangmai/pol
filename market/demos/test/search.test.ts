@@ -22,7 +22,7 @@ function task(job: string, extra: ValueMap = {}): ValueMap {
     owner: me,
     historyVersion: HISTORY_VERSION,
     scope: "self",
-    bot: "pol",
+    bot: "demos",
     role: "general",
     state: "done",
     ask: "Hidden summary",
@@ -84,13 +84,13 @@ test("search returns small excerpts of visible messages with the same anchors as
         items: [
           {
             key: keys[2],
-            bot: "pol",
-            botName: "Pol",
+            bot: "demos",
+            botName: "Demos",
             sender: "user",
             at: 109,
             text: expect.stringMatching(/^…早{1,65}FIND ME，好的晚{1,65}…$/),
           },
-          { key: keys[1], bot: "pol", botName: "Pol", sender: "assistant", at: 107, text: "See Find me today" },
+          { key: keys[1], bot: "demos", botName: "Demos", sender: "assistant", at: 107, text: "See Find me today" },
         ],
         nextCursor: keys[1],
       },
@@ -98,13 +98,16 @@ test("search returns small excerpts of visible messages with the same anchors as
     if (!first.ok || !first.data.nextCursor) throw new Error("Missing next page");
     const last = {
       ok: true,
-      data: { items: [{ key: keys[0], bot: "pol", botName: "Pol", sender: "user", at: 101, text: "Find me [a+b]." }], nextCursor: null },
+      data: {
+        items: [{ key: keys[0], bot: "demos", botName: "Demos", sender: "user", at: 101, text: "Find me [a+b]." }],
+        nextCursor: null,
+      },
     };
     expect(await search.run({ query: "find me", cursor: first.data.nextCursor })).toEqual(last);
     expect(await search.run({ query: "[a+b]." })).toEqual(last);
     expect(await search.run({ query: "plan.pdf" })).toEqual({
       ok: true,
-      data: { items: [{ key: keys[0], bot: "pol", botName: "Pol", sender: "user", at: 101, text: "plan.pdf" }], nextCursor: null },
+      data: { items: [{ key: keys[0], bot: "demos", botName: "Demos", sender: "user", at: 101, text: "plan.pdf" }], nextCursor: null },
     });
     expect(await search.run({ query: "receipt" })).toMatchObject({
       ok: true,
@@ -159,7 +162,7 @@ test("search respects the current city, account, coordinator access, private his
     await remove.run({ job: "deleted" });
     await open.run({ job: "another" });
     await open.run({ job: "mine" });
-    const mine = { key: "mine:user-1-0", bot: "pol", botName: "Pol", sender: "user", at: 101, text: "Find me" };
+    const mine = { key: "mine:user-1-0", bot: "demos", botName: "Demos", sender: "user", at: 101, text: "Find me" };
     const another = { ...mine, key: "another:user-1-0", bot: "review", botName: "Review" };
     const personal = { ok: true, data: { items: [mine], nextCursor: null } };
     expect(await find()).toEqual(personal);
@@ -167,10 +170,10 @@ test("search respects the current city, account, coordinator access, private his
     const beforeSave = searchStatus.getSnapshot().revision;
     expect((await saveBot.run({ id: "review", name: "Review" })).ok).toBe(true);
     expect(searchStatus.getSnapshot().revision).toBeGreaterThan(beforeSave);
-    expect((await configure.run({ bot: "pol" })).ok).toBe(true);
+    expect((await configure.run({ bot: "demos" })).ok).toBe(true);
     expect(await find("review")).toEqual({ ok: true, data: { items: [another], nextCursor: null } });
     expect(await find()).toEqual({ ok: true, data: { items: [another, mine], nextCursor: null } });
-    expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+    expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
     const beforeHide = searchStatus.getSnapshot().revision;
     expect((await configure.run({ hiddenBots: ["review"] })).ok).toBe(true);
     expect(searchStatus.getSnapshot().revision).toBeGreaterThan(beforeHide);
@@ -240,7 +243,7 @@ function delayedHistory(count: number) {
     release = resolve;
   });
   const jobs = Array.from({ length: count }, (_, i) => ({
-    bot: "pol",
+    bot: "demos",
     state: "done",
     owner: me,
     job: String(i),

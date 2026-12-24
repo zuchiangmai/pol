@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { deviceCards } from "../src/device-cards.ts";
 import { type CardSnapshot, interactionQueue } from "../src/interaction-loop.ts";
 
-const scope = { city: "city", owner: "ada", bot: "pol", job: "draft" };
+const scope = { city: "city", owner: "ada", bot: "demos", job: "draft" };
 const action = { app: "spaces", command: "book", surface: "room", action: "schedule" };
 test("edit, pause, resume and retry retain only relevant public values for this conversation", () => {
   const q = interactionQueue();
@@ -106,9 +106,9 @@ test("a new plugin can resolve its own display data but cannot turn a lookup int
   const snap: CardSnapshot = {
     city: "city",
     me: "ada",
-    activeBot: { scope: "self", id: "pol", plugins: ["library"] },
+    activeBot: { scope: "self", id: "demos", plugins: ["library"] },
     canManageCity: true,
-    active: { job: "draft", owner: "ada", bot: "pol", scope: "self", deliverables: [] },
+    active: { job: "draft", owner: "ada", bot: "demos", scope: "self", deliverables: [] },
     disabledPlugins: [],
     plugins: [],
   };
@@ -172,9 +172,9 @@ test("event cards accept only the declared action preview and never infer it fro
   const snap: CardSnapshot = {
     city: "city",
     me: "ada",
-    activeBot: { scope: "self", id: "pol", plugins: ["events"] },
+    activeBot: { scope: "self", id: "demos", plugins: ["events"] },
     canManageCity: true,
-    active: { job: "draft", owner: "ada", bot: "pol", scope: "self", deliverables: [] },
+    active: { job: "draft", owner: "ada", bot: "demos", scope: "self", deliverables: [] },
     disabledPlugins: [],
     plugins: [],
   };
@@ -256,9 +256,9 @@ test("venue reads follow only the declared local command and drop private fields
   const snap: CardSnapshot = {
     city: "city",
     me: "ada",
-    activeBot: { scope: "self", id: "pol", plugins: ["library"] },
+    activeBot: { scope: "self", id: "demos", plugins: ["library"] },
     canManageCity: true,
-    active: { job: "draft", owner: "ada", bot: "pol", scope: "self", deliverables: [] },
+    active: { job: "draft", owner: "ada", bot: "demos", scope: "self", deliverables: [] },
     disabledPlugins: [],
     plugins: [],
   };

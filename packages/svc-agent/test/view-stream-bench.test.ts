@@ -116,7 +116,7 @@ test("trunk baseline: streams 100 incremental draftText frames over SSE on a 200
   });
 
   try {
-    const started = await baseProvider.call("start", { ask: "Stream benchmark baseline", bot: "pol" }, { asker: ALICE, to: CITY });
+    const started = await baseProvider.call("start", { ask: "Stream benchmark baseline", bot: "demos" }, { asker: ALICE, to: CITY });
     const jobId = String(started.job);
     await entered;
     if (!activeReq?.onDelta) throw new Error("Expected streaming onDelta callback");

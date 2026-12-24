@@ -25,7 +25,6 @@ function host() {
     if (method === "bots-status") return { bots: [] };
     if (method === "routine-list") return { routines: [] };
     if (method === "memory-list") return { memories: [] };
-    if (method === "study-read") return { state: "", revision: "", learned: "[]", conflict: false, pending: false };
     return {};
   };
   return { call, writes, last: () => state };
@@ -45,7 +44,7 @@ test("short texts stay on this device, with this account and Bot, without writin
   const call: FakeService = async (method, input) => (method === "state" ? { key: "ok", shortTexts: true } : server.call(method, input));
   const a = await session(call);
   await vi.waitFor(() => expect(a.view().activeBot.replyMode).toBe("chat"));
-  const profile = { id: "pol", name: "Pol", replyMode: "messages" } as const;
+  const profile = { id: "demos", name: "Demos", replyMode: "messages" } as const;
   const writes = server.writes.length;
   const before = a.device.calls.length;
   expect(await a.commands.saveBot.run({ ...profile, dryRun: true })).toMatchObject({ ok: true, data: { bot: profile, dryRun: true } });
@@ -55,7 +54,7 @@ test("short texts stay on this device, with this account and Bot, without writin
   expect(a.view().activeBot).toMatchObject(profile);
   expect(a.device.calls.slice(before).map((item) => item.call)).toEqual([]);
   expect(server.writes).toHaveLength(writes);
-  expect(await a.commands.saveBot.run({ id: "pol", name: "Reader" })).toMatchObject({ ok: true });
+  expect(await a.commands.saveBot.run({ id: "demos", name: "Reader" })).toMatchObject({ ok: true });
   await vi.waitFor(() => expect(server.last()).toContain("Reader"));
   expect(server.last()).not.toMatch(/replyMode|shortTexts/);
   expect(a.view().activeBot.replyMode).toBe("messages");
@@ -67,11 +66,11 @@ test("short texts stay on this device, with this account and Bot, without writin
   a.device.office("coordinator", [me, other]);
   a.device.as(other, ["coordinator"]);
   await a.device.settle();
-  await vi.waitFor(() => expect(a.view().bots.find((bot) => bot.id === "pol")?.replyMode).toBe("chat"));
+  await vi.waitFor(() => expect(a.view().bots.find((bot) => bot.id === "demos")?.replyMode).toBe("chat"));
   a.device.as(me, ["coordinator"]);
   await a.device.settle();
-  await vi.waitFor(() => expect(a.view().bots.find((bot) => bot.id === "pol")?.replyMode).toBe("messages"));
-  expect(await a.commands.saveBot.run({ id: "pol", name: "Reader", replyMode: "chat" })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(a.view().bots.find((bot) => bot.id === "demos")?.replyMode).toBe("messages"));
+  expect(await a.commands.saveBot.run({ id: "demos", name: "Reader", replyMode: "chat" })).toMatchObject({ ok: true });
   expect(a.view().activeBot.replyMode).toBe("chat");
 });
 
@@ -79,7 +78,7 @@ test("hosts without short texts keep ordinary requests and cannot opt in", async
   const server = host();
   const a = await session(server.call);
   expect(a.view().activeBot.replyMode).toBeUndefined();
-  expect(await a.commands.saveBot.run({ id: "pol", name: "Pol", replyMode: "messages" })).toMatchObject({ ok: false });
+  expect(await a.commands.saveBot.run({ id: "demos", name: "Demos", replyMode: "messages" })).toMatchObject({ ok: false });
   await a.commands.dispatch.run({ ask: "What changed?" });
   const request = a.device.calls.find((item) => item.call === "start")?.input;
   expect(request).toBeDefined();
@@ -125,7 +124,7 @@ test("a clean device recovers assistant instructions, groups and the main assist
   await vi.waitFor(() => expect(server.last()).toContain('"removed":true'));
   const c = await session(server.call);
   await vi.waitFor(() => expect(c.view().deletedBots.some((bot) => bot.id === id)).toBe(true));
-  expect(c.view().mainBot).toBe("pol");
+  expect(c.view().mainBot).toBe("demos");
 });
 
 test("a late private roster reply cannot reach a different account", async () => {
@@ -152,19 +151,19 @@ test("a late private roster reply cannot reach a different account", async () =>
   release();
   await b.device.settle();
   expect(b.view().me).toBe(other);
-  expect(b.view().bots.map((bot) => bot.id)).toEqual(["pol"]);
+  expect(b.view().bots.map((bot) => bot.id)).toEqual(["demos"]);
 });
 
 test("the visible default primary reaches the host once before any assistant is customized", async () => {
   const server = host();
   const a = await session(server.call);
-  expect(a.view().mainBot).toBe("pol");
-  await vi.waitFor(() => expect(server.last()).toContain('"main":"pol"'));
-  expect(JSON.parse(server.last())).toEqual({ bots: [], main: "pol", groups: {} });
+  expect(a.view().mainBot).toBe("demos");
+  await vi.waitFor(() => expect(server.last()).toContain('"main":"demos"'));
+  expect(JSON.parse(server.last())).toEqual({ bots: [], main: "demos", groups: {} });
   await a.commands.configure.run({ refresh: true });
   await a.device.settle();
   expect(server.writes).toHaveLength(1);
   const next = await session(server.call);
-  expect(next.view().mainBot).toBe("pol");
+  expect(next.view().mainBot).toBe("demos");
   expect(server.writes).toHaveLength(1);
 });

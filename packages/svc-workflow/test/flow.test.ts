@@ -679,3 +679,40 @@ test("updateAgent updates a public agent name and duty with revision checks and 
   h.act({ action: "revokeAgent", id: "materials", revision: 2, confirmed: true });
   expect(() => h.act({ action: "updateAgent", id: "materials", revision: 3, name: "Revoked", duty: "Cannot update." })).toThrow();
 });
+
+test("reopening RegistryStore losslessly migrates legacy pol primary consent and consulting rooms to demos", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-workflow-demos-migrate-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "board.sqlite");
+  const old = new RegistryStore(path, city);
+  old.put("consent", me, { bot: "pol", revision: "rev-0001" });
+  old.put("room", "room-1", {
+    id: "room-1",
+    owner: me,
+    taskId: "task-1",
+    bot: "pol",
+    state: "open",
+    deadline: 999999,
+    messages: [
+      { author: "materials", role: "agent", text: "Check quote.", at: 1 },
+      { author: "pol", role: "bot", text: "Verified.", at: 2 },
+    ],
+  });
+  old.close();
+
+  const upgraded = new RegistryStore(path, city);
+  onTestFinished(() => upgraded.close());
+  expect(upgraded.get("consent", me)).toEqual({ bot: "demos", revision: "rev-0001" });
+  expect(upgraded.get("room", "room-1")).toEqual({
+    id: "room-1",
+    owner: me,
+    taskId: "task-1",
+    bot: "demos",
+    state: "open",
+    deadline: 999999,
+    messages: [
+      { author: "materials", role: "agent", text: "Check quote.", at: 1 },
+      { author: "demos", role: "bot", text: "Verified.", at: 2 },
+    ],
+  });
+});

@@ -59,7 +59,7 @@ export function beginPractice(store: AgentStore, scope: Scope, prompt?: string) 
   if (owner !== city && roster.state) {
     const record = parseAssistantRoster(roster.state);
     const profile = record?.bots.find((entry) => entry.id === bot);
-    if (!record || (profile ? profile.removed : bot !== "pol")) return;
+    if (!record || (profile ? profile.removed : bot !== "demos")) return;
   }
   const methods = store
     .listMemories(city, owner, bot)

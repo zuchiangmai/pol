@@ -27,7 +27,7 @@ function slug(value: string) {
 
 export function telegramNames(input: TelegramRequest, owner: string) {
   const handle = (slug(input.handle ?? "") || tag(owner)).slice(0, 12);
-  const main = input.bot === (input.main || "pol");
+  const main = input.bot === (input.main || "demos");
   const city = input.bot === "city";
   const name = input.bots?.find((b) => b.id === input.bot)?.name;
   const part = (slug(name ?? "") || slug(input.bot) || tag(input.bot)).slice(0, 10);
@@ -35,7 +35,7 @@ export function telegramNames(input: TelegramRequest, owner: string) {
   const fallback = city ? "zcm_city" : `zcm_${handle}`;
   const names = [
     stem,
-    city ? "zcm_coord" : main ? `zcm_${handle}_pol` : `${handle}_${part}`,
+    city ? "zcm_coord" : main ? `zcm_${handle}_demos` : `${handle}_${part}`,
     ...(main ? [`${handle}_zcm`] : []),
     ...[2, 3, 4].map((n) => stem + n),
     `${fallback}_${tag(`${owner}/${input.bot}`)}`,
@@ -172,7 +172,7 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
     const candidates = telegramNames(input, context.owner).filter((n) => !occupied.includes(n));
     const name = input.bots?.find((b) => b.id === bot)?.name || bot;
     const display =
-      input.display || (bot === "city" ? "ZuChiangMai" : bot === (input.main || "pol") ? "Pol · ZuChiangMai" : `${name} · Pol`);
+      input.display || (bot === "city" ? "ZuChiangMai" : bot === (input.main || "demos") ? "Demos · ZuChiangMai" : `${name} · Pol`);
     return { bot, step: "create", card: "tg_claim", display, username: manual ?? candidates[0] ?? "", candidates, occupied };
   }
   if (channel && (step === "resume" || explicit))
@@ -214,15 +214,15 @@ export function createTelegramGuide(opts: { city: string; store: AgentStore; ser
         throw new SvcFailure("bad");
       const roster = rosterOf(asker);
       const bots = roster?.bots.filter((b) => !b.removed).map(({ id, name }) => ({ id, name })) ?? [...(input.bots ?? [])];
-      if (!bots.some((b) => b.id === "pol") && !roster?.bots.some((b) => b.id === "pol" && b.removed))
-        bots.push({ id: "pol", name: "Pol" });
+      if (!bots.some((b) => b.id === "demos") && !roster?.bots.some((b) => b.id === "demos" && b.removed))
+        bots.push({ id: "demos", name: "Demos" });
       const owner = ownerOf(asker, input.bot);
       const channel = get(asker, input.bot);
       const taken = opts.store.im
         .listChannels(opts.city, owner)
         .filter((row) => row.bot !== input.bot)
         .flatMap((row) => [row.botUsername, row.managedSuggestedUsername].filter((v): v is string => !!v).map((v) => v.toLowerCase()));
-      const turn = nextTelegramTurn({ ...input, bots, main: roster?.main || input.main || "pol" }, { owner, channel, taken });
+      const turn = nextTelegramTurn({ ...input, bots, main: roster?.main || input.main || "demos" }, { owner, channel, taken });
       if (turn.step === "pass") return turn;
       const now = opts.now();
       for (const [key, row] of pending) if (row.expires <= now || (row.asker === asker && row.bot === input.bot)) pending.delete(key);
@@ -271,7 +271,7 @@ export function createTelegramGuide(opts: { city: string; store: AgentStore; ser
               id === input.bot ||
               id === "city" ||
               !entry.bots.includes(id) ||
-              (roster && id !== "pol" && !roster.bots.some((b) => b.id === id && !b.removed)),
+              (roster && id !== "demos" && !roster.bots.some((b) => b.id === id && !b.removed)),
           )
         )
           throw new SvcFailure("bad");

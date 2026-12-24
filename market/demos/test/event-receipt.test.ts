@@ -6,7 +6,7 @@ import type { DemosModel } from "../src/model.ts";
 
 const me = "did:zu:owner";
 const city = "did:zu:city";
-const bot = "pol";
+const bot = "demos";
 const job = "reading";
 const code = "event-1234";
 const id = `${me}~${code}`;

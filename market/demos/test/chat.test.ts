@@ -11,7 +11,7 @@ function message(seq: number, at: number, kind: string, payload: object): DemosE
 function chat(job: string, at: number, inChat?: boolean): DemosTaskDetail {
   return {
     job,
-    bot: "pol",
+    bot: "demos",
     scope: "city",
     role: "general",
     owner: "city",
@@ -205,7 +205,7 @@ test("reusable steps are never shown as a file in chat", () => {
     const { turns } = projectChat({ ...base, events: [...base.events, event] }, []);
     return JSON.stringify(turns).includes("List events");
   };
-  expect(visible("pol")).toBe(false);
+  expect(visible("demos")).toBe(false);
   expect(visible("content")).toBe(false);
 });
 
@@ -455,7 +455,7 @@ test("only confirmed personal collaborators appear once, without duplicating chi
   expect(JSON.stringify(turns)).not.toMatch(/private findings|example.org|anonymous/);
   const group = turns[1];
   if (group?.kind !== "collaboration") throw Error("No report");
-  const viewer = { owner: "me", bot: "pol" };
+  const viewer = { owner: "me", bot: "demos" };
   const replay = (ids: string[], isError = false) =>
     projectChat(
       {
@@ -561,8 +561,8 @@ test("a failed summary leaves the bound reply readable without promoting unrelat
     );
   const failed = display(events);
   expect(failed?.unsummarized).toBe(true);
-  expect(failed?.read("reader", { owner: "me", bot: "pol" })?.answer).toBe("Read A");
-  expect(failed?.read("reader", { owner: "other", bot: "pol" })).toBeUndefined();
+  expect(failed?.read("reader", { owner: "me", bot: "demos" })?.answer).toBe("Read A");
+  expect(failed?.read("reader", { owner: "other", bot: "demos" })).toBeUndefined();
   expect(display([...events, message(7, 7, "user", { text: "A different request" })])?.unsummarized).toBeUndefined();
 });
 
@@ -629,7 +629,7 @@ test("concurrent background work follows each job across new turns and replies o
       delegation: { job, seq: 12 },
       peers: { callId: "shared-call", mode: "parallel", results: [{ bot, name, status: "completed", result: `Notes by ${name}` }] },
     });
-  const viewer = { owner: "me", bot: "pol" };
+  const viewer = { owner: "me", bot: "demos" };
   const display = (events: DemosEventItem[]) => projectChat({ ...active, events }, []).turns;
   const waiting = display(work).filter((t) => t.kind === "collaboration");
   expect(waiting.map((t) => t.participants[0])).toMatchObject([
@@ -734,7 +734,7 @@ test("offline history preserves an active chain, its child link, and the report 
     expect(turns).toHaveLength(1);
     return turns[0];
   };
-  const viewer = { owner: "me", bot: "pol" };
+  const viewer = { owner: "me", bot: "demos" };
   const pending = offline([]);
   expect(pending?.participants.map((p) => p.status)).toEqual(["working", "waiting"]);
   expect(pending?.read("editor", viewer)).toEqual({ request: "Edit", answer: "" });

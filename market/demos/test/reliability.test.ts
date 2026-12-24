@@ -41,7 +41,7 @@ describe("demos communication reliability and stream recovery", () => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
-            return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+            return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
           }
           if (call === "routine-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
@@ -50,7 +50,7 @@ describe("demos communication reliability and stream recovery", () => {
               jobs: [
                 {
                   job: existingJob,
-                  bot: "pol",
+                  bot: "demos",
                   owner: ADA,
                   role: "general",
                   state: "done",
@@ -67,7 +67,7 @@ describe("demos communication reliability and stream recovery", () => {
             if (blockGetReconcile) throw failure("timeout", "agent/get: timed out", "agent", "get");
             return {
               job: String(input.job),
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: "done",
@@ -82,7 +82,7 @@ describe("demos communication reliability and stream recovery", () => {
           }
           if (call === "start") {
             remoteStarts += 1;
-            return { job: "dm_new_1", bot: "pol", owner: ADA, role: "general", state: "running" };
+            return { job: "dm_new_1", bot: "demos", owner: ADA, role: "general", state: "running" };
           }
           if (call === "say") {
             remoteSays += 1;
@@ -103,7 +103,7 @@ describe("demos communication reliability and stream recovery", () => {
 
       device.online(false);
 
-      const unsentStart = await model.commands.dispatch.run({ ask: "Check solar battery logs", bot: "pol" });
+      const unsentStart = await model.commands.dispatch.run({ ask: "Check solar battery logs", bot: "demos" });
       const unsentSteer = await model.commands.steer.run({ job: existingJob, text: "Add inverter telemetry" });
 
       expect(remoteStarts).toBe(0);
@@ -148,7 +148,7 @@ describe("demos communication reliability and stream recovery", () => {
         return {
           bots: [
             {
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               job,
               state: "done",
@@ -162,7 +162,7 @@ describe("demos communication reliability and stream recovery", () => {
       }
       if (call === "bot-home") {
         return {
-          bot: String(input.bot ?? "pol"),
+          bot: String(input.bot ?? "demos"),
           owner: ADA,
           job,
           state: "done",
@@ -175,7 +175,7 @@ describe("demos communication reliability and stream recovery", () => {
       if (call === "routine-list") return { routines: [] };
       if (call === "memory-list") return { memories: [] };
       if (call === "start") {
-        return { job, bot: "pol", owner: ADA, role: "general", state: "done" };
+        return { job, bot: "demos", owner: ADA, role: "general", state: "done" };
       }
       if (call === "say") {
         const reqId = typeof input.requestId === "string" && input.requestId.trim() ? input.requestId.trim() : undefined;
@@ -195,7 +195,7 @@ describe("demos communication reliability and stream recovery", () => {
           jobs: [
             {
               job,
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: "done",
@@ -237,7 +237,7 @@ describe("demos communication reliability and stream recovery", () => {
         const after = Number(input.after ?? 0);
         return {
           job,
-          bot: "pol",
+          bot: "demos",
           owner: ADA,
           role: "general",
           state: "done",
@@ -262,7 +262,7 @@ describe("demos communication reliability and stream recovery", () => {
     try {
       await device1.settle();
       const model1 = device1.model<DemosModel>("demos");
-      const started = await model1.commands.dispatch.run({ ask: "Draft power audit", bot: "pol" });
+      const started = await model1.commands.dispatch.run({ ask: "Draft power audit", bot: "demos" });
       expect(started.ok).toBe(true);
       await vi.waitFor(() => expect(model1.sources.state.getSnapshot().active?.text).toBe("Turn 1 audit complete."));
 
@@ -357,7 +357,7 @@ describe("demos communication reliability and stream recovery", () => {
                       if (connIndex === 1) {
                         await onUpdate({
                           job,
-                          bot: "pol",
+                          bot: "demos",
                           owner: ADA,
                           role: "general",
                           state: "running",
@@ -371,7 +371,7 @@ describe("demos communication reliability and stream recovery", () => {
                       if (connIndex === 2) {
                         await onUpdate({
                           job,
-                          bot: "pol",
+                          bot: "demos",
                           owner: ADA,
                           role: "general",
                           state: "done",
@@ -386,7 +386,7 @@ describe("demos communication reliability and stream recovery", () => {
                       }
                       await onUpdate({
                         job,
-                        bot: "pol",
+                        bot: "demos",
                         owner: ADA,
                         role: "general",
                         state: "done",
@@ -421,16 +421,16 @@ describe("demos communication reliability and stream recovery", () => {
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
-            return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+            return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
           }
           if (call === "routine-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
-          if (call === "start") return { job, bot: "pol", owner: ADA, role: "general", state: "running" };
+          if (call === "start") return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
           if (call === "get") {
             const after = Number(input.after ?? 0);
             return {
               job,
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: "done",
@@ -450,7 +450,7 @@ describe("demos communication reliability and stream recovery", () => {
     try {
       await device.settle();
       const model = device.model<DemosModel>("demos");
-      const dispatched = await model.commands.dispatch.run({ ask: "Check reservoir sensors", bot: "pol" });
+      const dispatched = await model.commands.dispatch.run({ ask: "Check reservoir sensors", bot: "demos" });
       expect(dispatched.ok).toBe(true);
 
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
@@ -502,13 +502,13 @@ describe("demos communication reliability and stream recovery", () => {
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
-            return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+            return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
           }
           if (call === "routine-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
           if (call === "start") {
             startCalls += 1;
-            return { job, bot: "pol", owner: ADA, role: "general", state: "done" };
+            return { job, bot: "demos", owner: ADA, role: "general", state: "done" };
           }
           if (call === "say") {
             sayCalls += 1;
@@ -538,7 +538,7 @@ describe("demos communication reliability and stream recovery", () => {
             ];
             return {
               job,
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: "done",
@@ -559,7 +559,7 @@ describe("demos communication reliability and stream recovery", () => {
       const model = device.model<DemosModel>("demos");
 
       failWrites = true;
-      const first = await model.commands.dispatch.run({ ask: "Send despite full local disk", bot: "pol" });
+      const first = await model.commands.dispatch.run({ ask: "Send despite full local disk", bot: "demos" });
       expect(first.ok).toBe(true);
       expect(startCalls).toBe(1);
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.text).toBe("First turn done."));
@@ -595,7 +595,7 @@ describe("demos communication reliability and stream recovery", () => {
           ? {
               bots: [
                 {
-                  bot: "pol",
+                  bot: "demos",
                   owner: ADA,
                   job: createdJob,
                   state: "done",
@@ -610,7 +610,7 @@ describe("demos communication reliability and stream recovery", () => {
       }
       if (call === "bot-home") {
         return {
-          bot: String(input.bot ?? "pol"),
+          bot: String(input.bot ?? "demos"),
           owner: ADA,
           ...(jobsCreated > 0 ? { job: createdJob, state: "done" } : {}),
           unread: 0,
@@ -647,7 +647,7 @@ describe("demos communication reliability and stream recovery", () => {
             releaseStartWire = resolve;
           });
         }
-        return { job: createdJob, bot: "pol", owner: ADA, role: "general", state: "done" };
+        return { job: createdJob, bot: "demos", owner: ADA, role: "general", state: "done" };
       }
       if (call === "say") {
         const reqId = String(input.requestId ?? "");
@@ -668,7 +668,7 @@ describe("demos communication reliability and stream recovery", () => {
               ? [
                   {
                     job: createdJob,
-                    bot: "pol",
+                    bot: "demos",
                     owner: ADA,
                     role: "general",
                     state: "done",
@@ -717,7 +717,7 @@ describe("demos communication reliability and stream recovery", () => {
         ];
         return {
           job: createdJob,
-          bot: "pol",
+          bot: "demos",
           owner: ADA,
           role: "general",
           state: "done",
@@ -779,7 +779,7 @@ describe("demos communication reliability and stream recovery", () => {
     const page1 = await bootPage();
     try {
       await vi.waitFor(() => expect(page1.model.sources.state.getSnapshot().connection).toBe("ready"));
-      const inFlightStart = page1.model.commands.dispatch.run({ ask: "Audit backup inverter", bot: "pol" });
+      const inFlightStart = page1.model.commands.dispatch.run({ ask: "Audit backup inverter", bot: "demos" });
       await startCommitted;
 
       const persistedDuringSend = await page1.dev.ctx.data.read("demos/local-receipts");
@@ -873,7 +873,7 @@ describe("demos communication reliability and stream recovery", () => {
                       if (streamFinished) {
                         await session.onUpdate({
                           job,
-                          bot: "pol",
+                          bot: "demos",
                           owner: ADA,
                           role: "general",
                           state: "done",
@@ -886,7 +886,7 @@ describe("demos communication reliability and stream recovery", () => {
                       } else {
                         await session.onUpdate({
                           job,
-                          bot: "pol",
+                          bot: "demos",
                           owner: ADA,
                           role: "general",
                           state: "running",
@@ -944,7 +944,7 @@ describe("demos communication reliability and stream recovery", () => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
-            return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+            return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
           }
           if (call === "routine-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
@@ -954,7 +954,7 @@ describe("demos communication reliability and stream recovery", () => {
                 ? [
                     {
                       job,
-                      bot: "pol",
+                      bot: "demos",
                       owner: ADA,
                       role: "general",
                       state: streamFinished ? "done" : "running",
@@ -970,7 +970,7 @@ describe("demos communication reliability and stream recovery", () => {
           }
           if (call === "start") {
             jobStarted = true;
-            return { job, bot: "pol", owner: ADA, role: "general", state: "running" };
+            return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
           }
           if (call === "receipt") {
             const reqId = String(input.requestId ?? "");
@@ -992,7 +992,7 @@ describe("demos communication reliability and stream recovery", () => {
             const after = Number(input.after ?? 0);
             return {
               job,
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: streamFinished ? "done" : "running",
@@ -1013,7 +1013,7 @@ describe("demos communication reliability and stream recovery", () => {
       const model = device.model<DemosModel>("demos");
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().connection).toBe("ready"));
 
-      const started = await model.commands.dispatch.run({ ask: "Monitor substation", bot: "pol" });
+      const started = await model.commands.dispatch.run({ ask: "Monitor substation", bot: "demos" });
       expect(started.ok).toBe(true);
       await vi.waitFor(() => expect(watchSessions.length).toBeGreaterThanOrEqual(1));
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events).toHaveLength(1));
@@ -1135,7 +1135,7 @@ describe("demos communication reliability and stream recovery", () => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
-            return { bot: String(input.bot ?? "pol"), owner: activeMe, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+            return { bot: String(input.bot ?? "demos"), owner: activeMe, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
           }
           if (call === "routine-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
@@ -1166,7 +1166,7 @@ describe("demos communication reliability and stream recovery", () => {
           }
           if (call === "start") {
             if (String(input.ask) === "Late pol task") {
-              return { job: "job_pol_late", bot: "pol", owner: ADA, role: "general", state: "running" };
+              return { job: "job_pol_late", bot: "demos", owner: ADA, role: "general", state: "running" };
             }
             const reqId = String(input.requestId ?? input.id ?? "");
             if (!legacyStartedIds.has(reqId)) {
@@ -1240,9 +1240,9 @@ describe("demos communication reliability and stream recovery", () => {
 
       const savedOps = await model.commands.saveBot.run({ id: "ops", name: "Ops", prompt: "Handle operations." });
       expect(savedOps.ok).toBe(true);
-      await model.commands.configure.run({ bot: "pol" });
+      await model.commands.configure.run({ bot: "demos" });
 
-      const startedLatePol = await model.commands.dispatch.run({ ask: "Late pol task", bot: "pol" });
+      const startedLatePol = await model.commands.dispatch.run({ ask: "Late pol task", bot: "demos" });
       expect(startedLatePol.ok).toBe(true);
       holdPolGet = true;
       const inFlightPolOpen = model.commands.open.run({ job: "job_pol_late" });
@@ -1252,7 +1252,7 @@ describe("demos communication reliability and stream recovery", () => {
 
       releaseLateAdaGet?.({
         job: "job_pol_late",
-        bot: "pol",
+        bot: "demos",
         owner: ADA,
         role: "general",
         state: "running",
@@ -1307,7 +1307,7 @@ describe("demos communication reliability and stream recovery", () => {
       });
       await pushLateWatchFrame?.({
         job: "job_pol_late",
-        bot: "pol",
+        bot: "demos",
         owner: ADA,
         role: "general",
         state: "done",
@@ -1382,7 +1382,7 @@ describe("demos communication reliability and stream recovery", () => {
                       const initialEvents = [ev1, ev2, ev5].filter((e) => e.seq > after);
                       await onUpdate({
                         job,
-                        bot: "pol",
+                        bot: "demos",
                         owner: ADA,
                         role: "general",
                         state: "running",
@@ -1412,9 +1412,9 @@ describe("demos communication reliability and stream recovery", () => {
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
             return {
-              bot: String(input.bot ?? "pol"),
+              bot: String(input.bot ?? "demos"),
               owner: ADA,
-              ...(input.bot === "pol" && completedOnServer ? { job, state: "done" } : {}),
+              ...(input.bot === "demos" && completedOnServer ? { job, state: "done" } : {}),
               unread: 0,
               memoryCount: 0,
               routineCount: 0,
@@ -1429,7 +1429,7 @@ describe("demos communication reliability and stream recovery", () => {
                 ? [
                     {
                       job,
-                      bot: "pol",
+                      bot: "demos",
                       owner: ADA,
                       role: "general",
                       state: "done",
@@ -1446,7 +1446,7 @@ describe("demos communication reliability and stream recovery", () => {
             };
           }
           if (call === "start") {
-            return { job, bot: "pol", owner: ADA, role: "general", state: "running" };
+            return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
           }
           if (call === "get") {
             getCalls += 1;
@@ -1454,7 +1454,7 @@ describe("demos communication reliability and stream recovery", () => {
             const all = completedOnServer ? [ev1, ev2, ev5, ev6] : [ev1, ev2, ev5];
             return {
               job,
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: completedOnServer ? "done" : "running",
@@ -1475,7 +1475,7 @@ describe("demos communication reliability and stream recovery", () => {
       const model = device.model<DemosModel>("demos");
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().connection).toBe("ready"));
 
-      const started = await model.commands.dispatch.run({ ask: "Summarize harbor levels", bot: "pol" });
+      const started = await model.commands.dispatch.run({ ask: "Summarize harbor levels", bot: "demos" });
       expect(started.ok).toBe(true);
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events.map((e) => e.seq)).toEqual([1, 2, 5]));
       expect(watchConnections).toBe(1);
@@ -1497,7 +1497,7 @@ describe("demos communication reliability and stream recovery", () => {
 
       await model.commands.configure.run({ bot: "ops" });
       await device.settle();
-      await model.commands.configure.run({ bot: "pol" });
+      await model.commands.configure.run({ bot: "demos" });
       await device.settle();
 
       expect(model.sources.state.getSnapshot().active?.job).toBe(job);
@@ -1524,7 +1524,7 @@ describe("demos communication reliability and stream recovery", () => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
-            return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+            return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
           }
           if (call === "routine-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
@@ -1542,7 +1542,7 @@ describe("demos communication reliability and stream recovery", () => {
             startWireCalls.push(input);
             const reqId = String(input.requestId ?? input.id ?? "");
             committedReceipts.set(reqId, { job, state: "done" });
-            return { job, bot: String(input.bot ?? "pol"), owner: ADA, role: "general", state: "done" };
+            return { job, bot: String(input.bot ?? "demos"), owner: ADA, role: "general", state: "done" };
           }
           if (call === "say") {
             if (failBeforeServerReach) {
@@ -1584,7 +1584,7 @@ describe("demos communication reliability and stream recovery", () => {
             ];
             return {
               job,
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: "done",
@@ -1607,7 +1607,7 @@ describe("demos communication reliability and stream recovery", () => {
 
       const lostStart = await model.commands.dispatch.run({
         ask: "Audit microgrid spec",
-        bot: "pol",
+        bot: "demos",
         continueBot: false,
         web: false,
         attachments: [{ name: "grid-spec.md", mime: "text/markdown", text: "# Microgrid Spec" }],

@@ -256,11 +256,11 @@ test("the recipient is local to a saved roster and never inferred from random pr
   expect(primaryEditor(store, CITY, HOST)).toBeUndefined();
   save("other", [reader]);
   expect(primaryEditor(store, CITY, HOST)).toBeUndefined();
-  save("pol", [reader]);
-  expect(primaryEditor(store, CITY, HOST)).toBe("pol");
-  save("", [{ ...reader, id: "pol" }]);
-  expect(primaryEditor(store, CITY, HOST)).toBe("pol");
-  save("", [{ ...reader, id: "pol", removed: true }]);
+  save("demos", [reader]);
+  expect(primaryEditor(store, CITY, HOST)).toBe("demos");
+  save("", [{ ...reader, id: "demos" }]);
+  expect(primaryEditor(store, CITY, HOST)).toBe("demos");
+  save("", [{ ...reader, id: "demos", removed: true }]);
   expect(primaryEditor(store, CITY, HOST)).toBeUndefined();
 });
 

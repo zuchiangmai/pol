@@ -78,16 +78,16 @@ test("real owner question events show a single permanent choice or a skipped car
 
 test("a late send cannot clear or restore a draft for another account with the same bot", () => {
   const { actions, getSnapshot } = demosUiStore().create();
-  const view = () => draftFor(getSnapshot(), "pol");
+  const view = () => draftFor(getSnapshot(), "demos");
   actions.openAccount("first");
-  actions.setDraft("pol", "Send to @Team ");
-  const sent = outgoingDraft(getSnapshot(), "pol");
+  actions.setDraft("demos", "Send to @Team ");
+  const sent = outgoingDraft(getSnapshot(), "demos");
   actions.openAccount("second");
-  actions.setDraft("pol", "Other draft");
-  actions.markSent("pol", sent);
+  actions.setDraft("demos", "Other draft");
+  actions.markSent("demos", sent);
   expect(view().draft).toBe("Other draft");
-  actions.setDraft("pol", "");
-  actions.restoreDraft("pol", sent);
+  actions.setDraft("demos", "");
+  actions.restoreDraft("demos", sent);
   expect(view().draft).toBe("");
 });
 
@@ -101,13 +101,13 @@ test("late file reads, quotes and send receipts stay with their original bot", (
   actions.addAttachments("content", [{ name: "notes.txt", mime: "text/plain", text: "old" }]);
   const sent = outgoingDraft(getSnapshot(), "content");
   actions.setDraft("content", "Next");
-  actions.syncDraftBot("pol");
-  actions.setDraft("pol", "Separate");
-  actions.setReplyQuote("pol", "Room schedule");
+  actions.syncDraftBot("demos");
+  actions.setDraft("demos", "Separate");
+  actions.setReplyQuote("demos", "Room schedule");
   actions.addAttachments("content", [{ name: "notes.txt", mime: "text/plain", text: "updated" }]);
   actions.setFileError("content", "File too large");
   actions.markSent("content", sent);
-  expect(view("pol")).toMatchObject({
+  expect(view("demos")).toMatchObject({
     draft: "Separate",
     attachments: [],
     replyQuote: "Room schedule",
@@ -129,35 +129,35 @@ test("late file reads, quotes and send receipts stay with their original bot", (
 
 test("a failed send only restores its own untouched draft", () => {
   const { actions, getSnapshot } = demosUiStore().create();
-  const draft = () => draftFor(getSnapshot(), "pol");
+  const draft = () => draftFor(getSnapshot(), "demos");
   actions.openAccount("first");
-  actions.setDraft("pol", "Private");
-  actions.addAttachments("pol", [{ name: "notes.txt", mime: "text/plain", text: "Private notes" }]);
-  const sent = outgoingDraft(getSnapshot(), "pol");
-  actions.markSent("pol", sent);
-  actions.restoreDraft("pol", sent);
+  actions.setDraft("demos", "Private");
+  actions.addAttachments("demos", [{ name: "notes.txt", mime: "text/plain", text: "Private notes" }]);
+  const sent = outgoingDraft(getSnapshot(), "demos");
+  actions.markSent("demos", sent);
+  actions.restoreDraft("demos", sent);
   expect(draft()).toMatchObject({ draft: "Private", attachments: sent.attachments });
-  const next = outgoingDraft(getSnapshot(), "pol");
-  actions.markSent("pol", next);
-  actions.setDraft("pol", "Another idea");
-  actions.setDraft("pol", "");
-  actions.restoreDraft("pol", next);
+  const next = outgoingDraft(getSnapshot(), "demos");
+  actions.markSent("demos", next);
+  actions.setDraft("demos", "Another idea");
+  actions.setDraft("demos", "");
+  actions.restoreDraft("demos", next);
   expect(draft()).toMatchObject({ draft: "", attachments: [] });
 });
 
 test("late send receipts cannot restore or clear another account’s draft", () => {
   const { actions, getSnapshot } = demosUiStore().create();
-  const draft = () => draftFor(getSnapshot(), "pol");
+  const draft = () => draftFor(getSnapshot(), "demos");
   actions.openAccount("first");
-  actions.setDraft("pol", "Private");
-  const sent = outgoingDraft(getSnapshot(), "pol");
-  actions.markSent("pol", sent);
+  actions.setDraft("demos", "Private");
+  const sent = outgoingDraft(getSnapshot(), "demos");
+  actions.markSent("demos", sent);
   actions.openAccount("second");
-  actions.setDraft("pol", "Mine");
-  actions.markSent("pol", sent);
+  actions.setDraft("demos", "Mine");
+  actions.markSent("demos", sent);
   expect(draft().draft).toBe("Mine");
-  actions.setDraft("pol", "");
-  actions.restoreDraft("pol", sent);
+  actions.setDraft("demos", "");
+  actions.restoreDraft("demos", sent);
   expect(draft().draft).toBe("");
 });
 
@@ -316,15 +316,15 @@ test("single AssistantEntry projection upserts by entryId, accepts text-free don
 test("file reads cannot cross accounts and colliding names stay individually removable", () => {
   const { actions, getSnapshot } = demosUiStore().create();
   const file = { name: `${"a".repeat(196)}.png`, mime: "image/png", base64: "AQ==" };
-  const draft = () => draftFor(getSnapshot(), "pol");
+  const draft = () => draftFor(getSnapshot(), "demos");
   actions.openAccount("first");
-  actions.setReadingFiles("pol", true);
+  actions.setReadingFiles("demos", true);
   actions.openAccount("second");
-  actions.addAttachments("pol", [file], { account: "first", error: "old error" });
+  actions.addAttachments("demos", [file], { account: "first", error: "old error" });
   expect(draft()).toMatchObject({ attachments: [], fileError: "", readingFiles: false });
-  actions.addAttachments("pol", [file, file]);
+  actions.addAttachments("demos", [file, file]);
   const renamed = `${"a".repeat(192)} (2).png`;
   expect(draft().attachments.map((a) => a.name)).toEqual([file.name, renamed]);
-  actions.removeAttachment("pol", file.name);
+  actions.removeAttachment("demos", file.name);
   expect(draft().attachments.map((a) => a.name)).toEqual([renamed]);
 });

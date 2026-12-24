@@ -8,7 +8,7 @@ import { projectHomeTurns, resolveLiveActivityStatus } from "../src/turns.ts";
 const base: DemosTaskDetail = {
   job: "job",
   owner: "owner",
-  bot: "pol",
+  bot: "demos",
   scope: "self",
   role: "general",
   state: "running",

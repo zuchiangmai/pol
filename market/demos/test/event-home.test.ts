@@ -77,19 +77,19 @@ test("only an exact trailing event path the user still has access to resolves to
 
 test("an event belongs to this Bot's next message and acknowledgements preserve a newer selection", () => {
   const { getSnapshot, actions } = demosUiStore().create();
-  const draft = () => draftFor(getSnapshot(), "pol");
-  actions.selectEvent("pol", "first");
-  actions.setDraft("pol", "Check the slides");
-  const sent = outgoingDraft(getSnapshot(), "pol");
+  const draft = () => draftFor(getSnapshot(), "demos");
+  actions.selectEvent("demos", "first");
+  actions.setDraft("demos", "Check the slides");
+  const sent = outgoingDraft(getSnapshot(), "demos");
   expect(draftFor(getSnapshot(), "content").eventRef).toBe("");
-  actions.selectEvent("pol", "second");
-  actions.markSent("pol", sent);
+  actions.selectEvent("demos", "second");
+  actions.markSent("demos", sent);
   expect(draft().eventRef).toBe("second");
-  actions.markSent("pol", outgoingDraft(getSnapshot(), "pol"));
+  actions.markSent("demos", outgoingDraft(getSnapshot(), "demos"));
   expect(draft().eventRef).toBe("");
 });
 
-test("Pol sends one suggestion in the current thread and leaves it in place when I reply", () => {
+test("Demos sends one suggestion in the current thread and leaves it in place when I reply", () => {
   const initial = inboxFor("city:me");
   expect(deliverEvent(initial, { ...calendar, ready: false }, "last")).toBe(initial);
   const arrived = deliverEvent(initial, calendar, "last");
@@ -165,23 +165,23 @@ test("a city assignment retires the old host prompt without hiding another event
   expect(refs({ focus: "host" })).toEqual(["gardening"]);
 });
 
-test("replying quotes Pol’s question, while ordinary links and later selections stay independent", () => {
+test("replying quotes Demos’s question, while ordinary links and later selections stay independent", () => {
   const { getSnapshot, actions } = demosUiStore().create();
-  const draft = () => draftFor(getSnapshot(), "pol");
-  actions.setDraft("pol", "Yes");
-  actions.selectEvent("pol", "first", "Would you like to upload more materials?");
-  const sent = outgoingDraft(getSnapshot(), "pol");
+  const draft = () => draftFor(getSnapshot(), "demos");
+  actions.setDraft("demos", "Yes");
+  actions.selectEvent("demos", "first", "Would you like to upload more materials?");
+  const sent = outgoingDraft(getSnapshot(), "demos");
   expect(sent).toMatchObject({ eventRef: "first", eventQuestion: "Would you like to upload more materials?", draft: "Yes" });
-  actions.selectEvent("pol", "second", "Would you like to upload more materials?");
-  actions.markSent("pol", sent);
+  actions.selectEvent("demos", "second", "Would you like to upload more materials?");
+  actions.markSent("demos", sent);
   expect(draft()).toMatchObject({ eventRef: "second", eventQuestion: "Would you like to upload more materials?" });
-  actions.selectEvent("pol", "third");
+  actions.selectEvent("demos", "third");
   expect(draft().eventQuestion).toBe("");
-  actions.selectEvent("pol", "third", "Are you going?");
-  actions.setReplyQuote("pol", "");
+  actions.selectEvent("demos", "third", "Are you going?");
+  actions.setReplyQuote("demos", "");
   expect(draft()).toMatchObject({ eventRef: "third", eventQuestion: "" });
-  actions.setReplyQuote("pol", "A different message");
-  actions.selectEvent("pol", "");
+  actions.setReplyQuote("demos", "A different message");
+  actions.selectEvent("demos", "");
   expect(draft()).toMatchObject({ eventRef: "", eventQuestion: "", replyQuote: "A different message" });
 });
 

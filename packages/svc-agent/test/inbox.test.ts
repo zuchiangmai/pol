@@ -3382,11 +3382,9 @@ test("personal instructions route writing to a skill without embedding procedure
   expect(prompt.length).toBeLessThanOrEqual(3200);
 });
 
-test("a private Garden call sees only its commission even inside a project with a UI language", async () => {
-  const project = "ac".repeat(12);
-  const projectContext = JSON.stringify({ id: project, title: "Private course", brief: "Reader level 1", tasks: [] });
+test("a private Garden call sees only its commission even with a UI language", async () => {
   const h = await mount(workspace(), async (prompt) => {
-    if (prompt.includes("Reader level 1") && h.prompts.length === 1) {
+    if (prompt.includes("Continue") && h.prompts.length === 1) {
       await h.runner.callModelForJob(
         job,
         { messages: [{ role: "user", content: "One commission" }], slot: "main", maxTokens: 200, think: false, user: asker },
@@ -3395,53 +3393,28 @@ test("a private Garden call sees only its commission even inside a project with 
     }
     return { text: "Ready." };
   });
-  const id = "dmp_" + project + "_" + "f".repeat(64);
-  const { job } = h.runner.start(asker, { bot: home.bot, continueBot: false, id, ask: "Continue", projectContext, uiLang: "th" });
+  const { job } = h.runner.start(asker, { bot: home.bot, continueBot: false, ask: "Continue", uiLang: "th" });
   await h.runner.drain();
-  expect(h.prompts[0]).toContain("Reader level 1");
+  expect(h.prompts[0]).toContain("Continue");
   expect(h.prompts[1]).toBe("One commission");
   expect(h.systems[1]).toBe("");
 });
 
-test("a project summary is scoped to the current owner request, outside Home, memory, checkpoints and later turns", async () => {
+test("a legacy dmp_ task id stays outside Home and rejects unverified articleStyles on say", async () => {
   const h = await mount(workspace(), () => ({ text: "Ready." }));
   const owner = { asker, to: city };
   const project = "ac".repeat(12);
   const id = "dmp_" + project + "_" + "f".repeat(64);
-  const data = {
-    id: project,
-    title: "Private course",
-    brief: "Reader level 1",
-    tasks: [{ job: "draft", state: "done", draft: "Light", body: "Unrelated draft prose" }],
-  };
-  const request = { bot: home.bot, continueBot: false, id, ask: "Continue", projectContext: JSON.stringify(data) };
-  const job = String((await h.provider.call("start", request, owner)).job);
+  const job = String((await h.provider.call("start", { bot: home.bot, continueBot: false, id, ask: "Continue" }, owner)).job);
   await h.runner.drain();
-  expect(h.prompts.at(-1)).toContain(data.brief);
   expect(await h.provider.call("get", { job }, owner)).toMatchObject({ projectId: project });
   expect(await h.provider.call("list", {}, owner)).toMatchObject({ jobs: [{ projectId: project }] });
-  expect(h.prompts.at(-1)).not.toContain("Unrelated draft prose");
-  expect(h.systems.join(" ")).not.toContain(data.title);
-  expect(JSON.stringify(h.store.eventsAfter(job, 0))).not.toContain(data.brief);
   expect(h.store.getBotHead(city, asker, home.bot)?.homeJobId).toBeUndefined();
   expect(h.store.getBotHead(city, asker, home.bot)?.latestCkptJobId).toBeUndefined();
   expect((await h.provider.call("bot-home", { bot: home.bot }, owner)).job).toBeUndefined();
-  await expect(h.provider.call("say", { job, text: "Continue" }, owner)).rejects.toThrow();
-  await expect(
-    h.provider.call("say", { job, text: "Continue", projectContext: JSON.stringify({ ...data, id: "ff".repeat(12) }) }, owner),
-  ).rejects.toThrow();
-  await expect(
-    h.provider.call("say", { job, text: "Continue", projectContext: JSON.stringify({ ...data, title: "a".repeat(5000) }) }, owner),
-  ).rejects.toThrow();
-  await h.provider.call("say", { job, text: "Continue", projectContext: JSON.stringify({ ...data, brief: "Reader level 2" }) }, owner);
-  await h.runner.drain();
-  expect(h.prompts.at(-1)).toContain("Reader level 2");
-  expect(JSON.stringify(h.userTurns.at(-1))).not.toContain("Reader level 1");
-  expect(h.store.getBotHead(city, asker, home.bot)?.lastSummary).toBeUndefined();
   const normal = await h.provider.call("start", { ...home, ask: "Hi" }, owner);
   await h.runner.drain();
   expect(normal.job).not.toBe(job);
-  expect(JSON.stringify(h.userTurns.at(-1))).not.toContain(data.title);
   await expect(h.provider.call("start", { ...home, ask: "Use", fromJob: job }, owner)).rejects.toThrow();
   await expect(
     h.provider.call("say", { job: String(normal.job), text: "Hi", articleStyles: ["Use private material"] }, owner),

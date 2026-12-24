@@ -63,7 +63,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
     ) : panel?.kind === "skills" ? (
       <PrivateSkills
         onCatalog={() => open({ kind: "catalog" })}
-        key={JSON.stringify([snap.city, snap.me, snap.activeBot.id, snap.learning?.current])}
+        key={JSON.stringify([snap.city, snap.me, snap.activeBot.id])}
         api={props.work}
         props={props}
         snap={snap}

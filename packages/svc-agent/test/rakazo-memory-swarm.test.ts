@@ -353,7 +353,6 @@ test("privacy isolation leaks zero durable memory in privateCall, Garden, Recap,
     continueBot: false,
     id: gardenClientId,
     ask: "Build garden site",
-    projectContext: JSON.stringify({ id: project, title: "Garden Site", brief: "Site brief", tasks: [] }),
   });
   await h.runner.drain();
   recorded.length = 0;

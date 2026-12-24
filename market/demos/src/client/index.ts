@@ -198,7 +198,6 @@ export function apply(ctx: Context): void {
     readDeck: raw.readDeck,
     requests: { onWake: workWake.subscribe, serviceProgress: cmds.serviceProgress, unfollowService: cmds.unfollowService },
     work: panelCache.work,
-    learning: raw.learning,
     ...(raw.retrySubmission
       ? {
           retrySubmission: (requestId: string) => {

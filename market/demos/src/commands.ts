@@ -664,7 +664,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
     skills: cmd({
-      doc: "Read private skills and completed examples for the current assistant and project.",
+      doc: "Read private skills and completed examples for the current assistant.",
       effect: "read",
       args: s.object(workPageFields),
       ret: skillBook,
@@ -678,7 +678,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
     dismissExample: cmd({
-      doc: "Dismiss one example from this assistant and project.",
+      doc: "Dismiss one example from this assistant.",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(80), "Example ID from skills"),
@@ -691,7 +691,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
     saveSkill: cmd({
-      doc: "Save a private working method to this assistant and project.",
+      doc: "Save a private working method to this assistant.",
       effect: "write",
       args: skillFields,
       ret: skillRecord,
@@ -1474,8 +1474,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           };
         }
         const idemKey = args.idempotencyKey?.trim();
-        const { me, city, learning } = ops.snapshot();
-        const cacheKey = JSON.stringify([city, me, learning?.current, idemKey]);
+        const { me, city } = ops.snapshot();
+        const cacheKey = JSON.stringify([city, me, idemKey]);
         const request = idemKey ? hashCommandInput({ ...args, ask, attachments: undefined, uiLang: undefined, me, city }) : "";
         const files = idemKey && args.attachments ? hashCommandInput({ files: args.attachments }) : "";
         if (idemKey) {

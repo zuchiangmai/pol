@@ -24,7 +24,7 @@ const notice: DemosDeliverable = {
 };
 const task: DemosTaskDetail = {
   job: "job",
-  bot: "pol",
+  bot: "demos",
   owner: me,
   scope: "self",
   role: "clerk",

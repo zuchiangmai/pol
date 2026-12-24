@@ -105,7 +105,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
                   if (ch.closed) return;
                   void next({
                     job: String(input.job),
-                    bot: "pol",
+                    bot: "demos",
                     owner: ADA,
                     role: "general",
                     state: serverState,
@@ -140,7 +140,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
           city: CITY,
           me: ADA,
           coordinators: [ADA, BOB],
-          primary: "pol",
+          primary: "demos",
           consent: true,
           agents: [],
           tasks: [],
@@ -153,7 +153,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
           return {
-            bot: String(input.bot ?? "pol"),
+            bot: String(input.bot ?? "demos"),
             owner: ADA,
             job,
             state: serverState,
@@ -189,7 +189,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
             jobs: [
               {
                 job,
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 role: "general",
                 state: serverState,
@@ -206,7 +206,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
           const after = Number(input.after ?? 0);
           return {
             job,
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             role: "general",
             state: serverState,
@@ -235,7 +235,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "ops", name: "Ops", prompt: "Verify electrical voltage." });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await model.commands.open.run({ job });
 
   await root.use(ViewService);
@@ -256,8 +256,8 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
   const cachedTurns1A = projectHomeTurns(activeTurn1);
   const cachedTurns1B = projectHomeTurns(activeTurn1);
   expect(cachedTurns1A).toBe(cachedTurns1B);
-  const cachedChat1A = projectChat(activeTurn1, model.sources.state.getSnapshot().libraryTasks, { owner: ADA, bot: "pol" });
-  const cachedChat1B = projectChat(activeTurn1, model.sources.state.getSnapshot().libraryTasks, { owner: ADA, bot: "pol" });
+  const cachedChat1A = projectChat(activeTurn1, model.sources.state.getSnapshot().libraryTasks, { owner: ADA, bot: "demos" });
+  const cachedChat1B = projectChat(activeTurn1, model.sources.state.getSnapshot().libraryTasks, { owner: ADA, bot: "demos" });
   expect(cachedChat1A.turns).toBe(cachedChat1B.turns);
   expect(cachedChat1A.rows[0]).toBe(cachedChat1B.rows[0]);
 
@@ -395,7 +395,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
 
   await liveWatch.next({
     job,
-    bot: "pol",
+    bot: "demos",
     owner: ADA,
     role: "general",
     state: "done",
@@ -418,7 +418,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
   expect(completedCollab?.kind).toBe("collaboration");
   if (completedCollab?.kind === "collaboration") {
     expect(completedCollab.participants).toMatchObject([{ bot: "ops", status: "completed" }]);
-    expect(completedCollab.read("ops", { owner: ADA, bot: "pol" })).toEqual({
+    expect(completedCollab.read("ops", { owner: ADA, bot: "demos" })).toEqual({
       request: "Check substation voltage",
       answer: "Substation holds steady at 231V.",
     });
@@ -471,7 +471,7 @@ test("double-clicking inline cross-owner Send or concurrently invoking teamActio
           city: CITY,
           me: ADA,
           coordinators: [ADA, BOB],
-          primary: "pol",
+          primary: "demos",
           consent: true,
           agents: [],
           tasks: [],
@@ -483,7 +483,7 @@ test("double-clicking inline cross-owner Send or concurrently invoking teamActio
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home")
-          return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
         if (call === "list") return { jobs: [] };
@@ -562,7 +562,7 @@ test("double-clicking inline cross-owner Send or concurrently invoking teamActio
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "ops", name: "Ops", prompt: "Handle harbor operations." });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
 
   await root.use(ViewService);
   await root.use(renderer);

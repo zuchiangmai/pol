@@ -20,14 +20,14 @@ const trigger = {
   article: { language: "zh-Hans", subtitleLanguages: [] },
 };
 const row = (seq: number, kind: string, data: object) => ({ seq, at: 1_000 + seq, kind, data: JSON.stringify(data) });
-const first = row(1, "user", { text: ask, owner, bot: "pol", role: "editor", profile: "writing" });
+const first = row(1, "user", { text: ask, owner, bot: "demos", role: "editor", profile: "writing" });
 const wait = row(2, "routine", { ...trigger, waitingFor: { event, status: "missing_recording" } });
 const task: DemosTaskDetail = {
   job: "recap",
   owner,
   scope: "self",
   role: "editor",
-  bot: "pol",
+  bot: "demos",
   state: "queued",
   ask,
   events: [first, wait],
@@ -134,14 +134,14 @@ test("city work links to the existing assignment of this host's primary assistan
       { ...task, scope: "city" },
     ],
     owner,
-    "pol",
+    "demos",
   );
   expect(list).toHaveLength(1);
   const entry = list[0];
   expect(entry?.title).toEqual(trigger.eventTitle);
-  expect(entry?.href).toEqual(`/demos?bot=pol&message=${encodeURIComponent(projectChat(task, [task]).rows[0]?.key ?? "")}`);
+  expect(entry?.href).toEqual(`/demos?bot=demos&message=${encodeURIComponent(projectChat(task, [task]).rows[0]?.key ?? "")}`);
   expect(JSON.stringify(list)).not.toContain(ask);
-  expect(assignedRecaps([task], "other", "pol")).toEqual([]);
+  expect(assignedRecaps([task], "other", "demos")).toEqual([]);
 });
 
 test("an older assignment is reachable by exact event before applying the recent conversations limit", () => {
@@ -152,7 +152,7 @@ test("an older assignment is reachable by exact event before applying the recent
     events: [first, row(2, "routine", { ...trigger, waitingFor: { event: "new" + i, status: "missing_recording" } })],
   }));
   const tasks = [...newer, task, { ...task, owner: "else", job: "private", updatedAt: 8000 }];
-  expect(assignedRecaps(tasks, owner, "pol")).toHaveLength(12);
-  expect(assignedRecaps(tasks, owner, "pol", event)).toEqual(assignedRecaps([task], owner, "pol"));
-  expect(assignedRecaps(tasks, owner, "pol", "absent")).toEqual([]);
+  expect(assignedRecaps(tasks, owner, "demos")).toHaveLength(12);
+  expect(assignedRecaps(tasks, owner, "demos", event)).toEqual(assignedRecaps([task], owner, "demos"));
+  expect(assignedRecaps(tasks, owner, "demos", "absent")).toEqual([]);
 });

@@ -109,7 +109,7 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
 
   const model = device.model<DemosModel>("demos");
   expect((await model.commands.plugins.run({})).ok).toBe(true);
-  expect((await model.commands.saveBot.run({ id: "pol", name: "Pol", plugins: ["events"] })).ok).toBe(true);
+  expect((await model.commands.saveBot.run({ id: "demos", name: "Demos", plugins: ["events"] })).ok).toBe(true);
   await device.settle();
 
   let sawBusy = false;
@@ -126,20 +126,20 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
     return val;
   };
 
-  const firstDispatch = model.commands.dispatch.run({ ask: "First prompt", bot: "pol" });
+  const firstDispatch = model.commands.dispatch.run({ ask: "First prompt", bot: "demos" });
   await flushMicrotasks();
   expect(firstStartResolved).toBe(false);
   const snapBeforeFirstResolve = model.sources.state.getSnapshot();
   expect(snapBeforeFirstResolve.busy).toBe(false);
-  expect(snapBeforeFirstResolve.pendingSends).toMatchObject([{ botId: "pol", text: "First prompt", afterSeq: 0 }]);
+  expect(snapBeforeFirstResolve.pendingSends).toMatchObject([{ botId: "demos", text: "First prompt", afterSeq: 0 }]);
 
-  firstStart.resolve({ job: "chat-1", bot: "pol", owner, role: "general", state: "running" });
+  firstStart.resolve({ job: "chat-1", bot: "demos", owner, role: "general", state: "running" });
   expect((await firstDispatch).ok).toBe(true);
   await vi.waitFor(() => expect(streams.length).toBe(1));
   await streams[0]?.next({
     job: "chat-1",
     owner,
-    bot: "pol",
+    bot: "demos",
     steps: 1,
     tokens: 8,
     state: "done",
@@ -154,25 +154,25 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   const continuedStart = deferred<ValueMap>();
   startHandler = () => continuedStart.promise;
 
-  const secondDispatch = model.commands.dispatch.run({ ask: "Continued prompt", bot: "pol" });
+  const secondDispatch = model.commands.dispatch.run({ ask: "Continued prompt", bot: "demos" });
   await flushMicrotasks();
   const snapBeforeSecondResolve = model.sources.state.getSnapshot();
   expect(snapBeforeSecondResolve.busy).toBe(false);
-  expect(snapBeforeSecondResolve.pendingSends).toMatchObject([{ botId: "pol", text: "Continued prompt", afterSeq: 0 }]);
+  expect(snapBeforeSecondResolve.pendingSends).toMatchObject([{ botId: "demos", text: "Continued prompt", afterSeq: 0 }]);
   expect(snapBeforeSecondResolve.pendingSends?.[0]?.job).toBeUndefined();
 
-  continuedStart.resolve({ job: "chat-1", bot: "pol", owner, role: "general", state: "running" });
+  continuedStart.resolve({ job: "chat-1", bot: "demos", owner, role: "general", state: "running" });
   expect((await secondDispatch).ok).toBe(true);
 
   const snapAfterJobBound = model.sources.state.getSnapshot();
   expect(snapAfterJobBound.busy).toBe(false);
-  expect(snapAfterJobBound.pendingSends).toMatchObject([{ botId: "pol", job: "chat-1", afterSeq: 2, text: "Continued prompt" }]);
+  expect(snapAfterJobBound.pendingSends).toMatchObject([{ botId: "demos", job: "chat-1", afterSeq: 2, text: "Continued prompt" }]);
 
   await vi.waitFor(() => expect(streams.length).toBe(2));
   await streams[1]?.next({
     job: "chat-1",
     owner,
-    bot: "pol",
+    bot: "demos",
     steps: 2,
     tokens: 16,
     state: "running",
@@ -181,13 +181,13 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
 
   const snapAfterCommittedUser = model.sources.state.getSnapshot();
   expect(snapAfterCommittedUser.pendingSends).toBeUndefined();
-  const projected = projectChat(snapAfterCommittedUser.active, snapAfterCommittedUser.libraryTasks, { owner, bot: "pol" });
+  const projected = projectChat(snapAfterCommittedUser.active, snapAfterCommittedUser.libraryTasks, { owner, bot: "demos" });
   expect(projected.rows.some((row) => row.turn.kind === "user" && row.turn.text === "Continued prompt")).toBe(true);
 
   await streams[1]?.next({
     job: "chat-1",
     owner,
-    bot: "pol",
+    bot: "demos",
     steps: 2,
     tokens: 20,
     state: "done",
@@ -200,18 +200,18 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   const steerCall = model.commands.steer.run({ job: "chat-1", text: "Follow-up question" });
   await flushMicrotasks();
   expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([
-    { botId: "pol", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
+    { botId: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
   ]);
   steerGate.resolve({ job: "chat-1", state: "running" });
   expect((await steerCall).ok).toBe(true);
   expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([
-    { botId: "pol", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
+    { botId: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
   ]);
   await vi.waitFor(() => expect(streams.length).toBe(3));
   await streams[2]?.next({
     job: "chat-1",
     owner,
-    bot: "pol",
+    bot: "demos",
     steps: 3,
     tokens: 25,
     state: "done",
@@ -225,9 +225,9 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
 
   const refusedStart = deferred<ValueMap>();
   startHandler = () => refusedStart.promise;
-  const failedDispatch = model.commands.dispatch.run({ ask: "Will fail start", bot: "pol", continueBot: false });
+  const failedDispatch = model.commands.dispatch.run({ ask: "Will fail start", bot: "demos", continueBot: false });
   await flushMicrotasks();
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "pol", text: "Will fail start" }]);
+  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "demos", text: "Will fail start" }]);
   refusedStart.reject(failure("invalid", "agent/start answered 400: Invalid request", "agent", "start"));
   expect((await failedDispatch).ok).toBe(false);
   expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
@@ -237,7 +237,7 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   sayHandler = () => refusedSay.promise;
   const failedSteer = model.commands.steer.run({ job: "chat-1", text: "Will fail say" });
   await flushMicrotasks();
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "pol", job: "chat-1", text: "Will fail say" }]);
+  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "demos", job: "chat-1", text: "Will fail say" }]);
   refusedSay.reject(failure("invalid", "agent/say answered 400: Invalid request", "agent", "say"));
   expect((await failedSteer).ok).toBe(false);
   expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
@@ -247,7 +247,7 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   sayHandler = () => lostReceiptSay.promise;
   const uncertainSteer = model.commands.steer.run({ job: "chat-1", text: "Lost receipt turn" });
   await flushMicrotasks();
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "pol", job: "chat-1", text: "Lost receipt turn" }]);
+  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "demos", job: "chat-1", text: "Lost receipt turn" }]);
   lostReceiptSay.reject(failure("timeout", "agent/say: lost HTTP response", "agent", "say"));
   const uncertainOut = await uncertainSteer;
   expect(uncertainOut.ok).toBe(false);
@@ -288,19 +288,19 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
 
   const memSave1 = deferred<ValueMap>();
   memoryHandler = () => memSave1.promise;
-  const memCreatePromise = model.commands.saveMemory.run({ bot: "pol", topic: "Style", text: "Lead with numbers" });
+  const memCreatePromise = model.commands.saveMemory.run({ bot: "demos", topic: "Style", text: "Lead with numbers" });
   await vi.waitFor(() => expect(snap().memories.map((m) => m.text)).toEqual(["Lead with numbers"]));
   expect(snap().busy).toBe(false);
 
   memSave1.resolve({
-    memory: { id: "mem_srv_1", bot: "pol", topic: "Style", origin: "owner", text: "Lead with numbers", updatedAt: 10 },
+    memory: { id: "mem_srv_1", bot: "demos", topic: "Style", origin: "owner", text: "Lead with numbers", updatedAt: 10 },
   });
   expect((await memCreatePromise).ok).toBe(true);
   expect(snap().memories).toMatchObject([{ id: "mem_srv_1", text: "Lead with numbers" }]);
 
   const memEditFail = deferred<ValueMap>();
   memoryHandler = () => memEditFail.promise;
-  const memEditPromise = model.commands.saveMemory.run({ bot: "pol", id: "mem_srv_1", topic: "Style", text: "Unsaved edit" });
+  const memEditPromise = model.commands.saveMemory.run({ bot: "demos", id: "mem_srv_1", topic: "Style", text: "Unsaved edit" });
   await vi.waitFor(() => expect(snap().memories.map((m) => m.text)).toEqual(["Unsaved edit"]));
   memEditFail.reject(new Error("Write rejected"));
   expect((await memEditPromise).ok).toBe(false);
@@ -308,7 +308,7 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
 
   const memNewFail = deferred<ValueMap>();
   memoryHandler = () => memNewFail.promise;
-  const memNewFailPromise = model.commands.saveMemory.run({ bot: "pol", topic: "Extra", text: "Transient note" });
+  const memNewFailPromise = model.commands.saveMemory.run({ bot: "demos", topic: "Extra", text: "Transient note" });
   await vi.waitFor(() =>
     expect(
       snap()
@@ -323,7 +323,7 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
   const rtSave1 = deferred<ValueMap>();
   routineHandler = () => rtSave1.promise;
   const rtCreatePromise = model.commands.saveRoutine.run({
-    bot: "pol",
+    bot: "demos",
     name: "Morning digest",
     prompt: "Summarize active proposals",
     schedule: "0 9 * * *",
@@ -335,7 +335,7 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
   rtSave1.resolve({
     routine: {
       id: "rt_srv_1",
-      bot: "pol",
+      bot: "demos",
       owner,
       role: "general",
       name: "Morning digest",
@@ -354,7 +354,7 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
   const rtEditFail = deferred<ValueMap>();
   routineHandler = () => rtEditFail.promise;
   const rtEditPromise = model.commands.saveRoutine.run({
-    bot: "pol",
+    bot: "demos",
     id: "rt_srv_1",
     name: "Broken schedule",
     prompt: "Summarize active proposals",
@@ -369,7 +369,7 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
   const rtNewFail = deferred<ValueMap>();
   routineHandler = () => rtNewFail.promise;
   const rtNewFailPromise = model.commands.saveRoutine.run({
-    bot: "pol",
+    bot: "demos",
     name: "Transient routine",
     prompt: "Check inbox",
     schedule: "0 12 * * *",
@@ -440,7 +440,7 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   await device.settle();
 
   const model = device.model<DemosModel>("demos");
-  expect((await model.commands.dispatch.run({ ask: "Stream test", bot: "pol" })).ok).toBe(true);
+  expect((await model.commands.dispatch.run({ ask: "Stream test", bot: "demos" })).ok).toBe(true);
   await vi.waitFor(() => expect(streams.length).toBe(1));
   const channel = streams[0];
   if (!channel) throw new Error("Missing watch channel");
@@ -448,7 +448,7 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   const baseFrame: Snapshot = {
     job: "stream-1",
     owner,
-    bot: "pol",
+    bot: "demos",
     steps: 1,
     tokens: 5,
     state: "running",

@@ -180,11 +180,9 @@ export function createBrainOperations(deps: {
         const parsedHome = parseBotStatusItem(homeRes);
         if (parsedHome) {
           const statusKey = memoryScope(resolved.owner, botId);
-          const prevStatus = getLocal().botStatuses.get(statusKey);
           const nextStatuses = new Map(getLocal().botStatuses);
           nextStatuses.set(statusKey, {
             ...parsedHome,
-            ...(prevStatus?.hasStudy ? { hasStudy: true } : {}),
             owner: parsedHome.owner || resolved.owner,
             ...(markRead ? { unread: 0 } : {}),
           });
@@ -654,7 +652,7 @@ export function createBrainOperations(deps: {
         bot: target.bot,
         bots,
         handle,
-        main: snapshot.mainBot || "pol",
+        main: snapshot.mainBot || "demos",
         occupied: [...(input.occupied ?? [])],
       });
       if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();

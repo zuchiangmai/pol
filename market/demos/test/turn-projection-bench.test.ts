@@ -82,7 +82,7 @@ test("trunk baseline: 100 draftText mergeRemoteTaskSnapshot + projectHomeTurns f
 
   let detail: DemosTaskDetail = {
     job: JOB_ID,
-    bot: "pol",
+    bot: "demos",
     owner: OWNER,
     scope: "self",
     role: "general",
@@ -115,7 +115,7 @@ test("trunk baseline: 100 draftText mergeRemoteTaskSnapshot + projectHomeTurns f
       remote: {
         job: JOB_ID,
         owner: OWNER,
-        bot: "pol",
+        bot: "demos",
         role: "general",
         state: "running",
         steps: 50,

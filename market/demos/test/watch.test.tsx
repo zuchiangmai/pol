@@ -96,10 +96,10 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home")
-          return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "start") return { job, bot: "pol", owner: ADA, role: "general", state: "running" };
+        if (call === "start") return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
         if (call === "get") {
           getAttempts += 1;
           if (getAttempts <= 14) {
@@ -109,7 +109,7 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
           }
           return {
             job,
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             role: "general",
             state: "done",
@@ -147,7 +147,7 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
     frame.open("demos");
     const { box } = frame;
 
-    const dispatched = await model.commands.dispatch.run({ ask: "Audit venue power", bot: "pol" });
+    const dispatched = await model.commands.dispatch.run({ ask: "Audit venue power", bot: "demos" });
     expect(dispatched.ok).toBe(true);
 
     await vi.waitFor(() => expect(getAttempts).toBeGreaterThanOrEqual(15));
@@ -209,7 +209,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home")
-          return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
         if (call === "list") {
@@ -218,7 +218,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
               jobs: [
                 {
                   job: backgroundJob,
-                  bot: "pol",
+                  bot: "demos",
                   owner: ADA,
                   role: "general",
                   state: "running",
@@ -235,7 +235,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
             jobs: [
               {
                 job: watchedJob,
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 role: "general",
                 state: "done",
@@ -249,7 +249,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
               },
               {
                 job: backgroundJob,
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 role: "general",
                 state: "done",
@@ -266,7 +266,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
         }
         if (call === "start") {
           const id = phase === "streaming" ? incrementalJob : watchedJob;
-          return { job: id, bot: "pol", owner: ADA, role: "general", state: "running" };
+          return { job: id, bot: "demos", owner: ADA, role: "general", state: "running" };
         }
         if (call === "get") {
           const id = String(input.job);
@@ -278,7 +278,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
             if (incrementalGets === 1) {
               return {
                 job: id,
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 role: "general",
                 state: "running",
@@ -292,7 +292,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
             }
             return {
               job: id,
-              bot: "pol",
+              bot: "demos",
               owner: ADA,
               role: "general",
               state: "done",
@@ -311,7 +311,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
           }
           return {
             job: id,
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             role: "general",
             state: "done",
@@ -352,7 +352,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     frame.open("demos");
     const { box } = frame;
 
-    const started = await model.commands.dispatch.run({ ask: "Wake check", bot: "pol" });
+    const started = await model.commands.dispatch.run({ ask: "Wake check", bot: "demos" });
     expect(started.ok).toBe(true);
     await vi.waitFor(() => expect(parkedBackoffs).toBeGreaterThanOrEqual(1));
     expect(model.sources.state.getSnapshot().active?.state).toBe("running");
@@ -385,7 +385,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 2);
 
     phase = "streaming";
-    const startedIncremental = await model.commands.dispatch.run({ ask: "Incremental wake", bot: "pol" });
+    const startedIncremental = await model.commands.dispatch.run({ ask: "Incremental wake", bot: "demos" });
     expect(startedIncremental.ok).toBe(true);
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(2));
     expect(incrementalGets).toBe(1);
@@ -430,7 +430,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
           return {
             bots: [
               {
-                bot: "pol",
+                bot: "demos",
                 owner: ADA,
                 job,
                 state: "running",
@@ -444,7 +444,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
         }
         if (call === "bot-home") {
           return {
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             job,
             state: "running",
@@ -457,12 +457,12 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
         if (call === "routine-list") return { routines: [] };
         if (call === "memory-list") {
           return {
-            memories: [{ id: "m1", bot: "pol", topic: "Notes", text: "Private note", updatedAt: sixteenMinutesAgo }],
+            memories: [{ id: "m1", bot: "demos", topic: "Notes", text: "Private note", updatedAt: sixteenMinutesAgo }],
           };
         }
         if (call === "start") {
           startCalls.push(input);
-          return { job, bot: "pol", owner: ADA, role: "general", state: "running" };
+          return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
         }
         if (call === "get") {
           const baseEvents = [
@@ -483,7 +483,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
                 : [];
           return {
             job,
-            bot: "pol",
+            bot: "demos",
             owner: ADA,
             role: "general",
             state: "running",
@@ -538,7 +538,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
     ) as HTMLButtonElement;
     expect(webBtn.disabled).toBe(false);
 
-    await model.commands.dispatch.run({ ask: "Search latest prices", bot: "pol", web: true });
+    await model.commands.dispatch.run({ ask: "Search latest prices", bot: "demos", web: true });
     expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art"]);
   } finally {
     device.dispose();

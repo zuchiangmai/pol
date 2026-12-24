@@ -1303,7 +1303,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.collaborators !== undefined ? { collaborators: input.collaborators } : {}),
           ...(input.selectedApps !== undefined ? { selectedApps: input.selectedApps } : {}),
           ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
-          ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
           ...(input.bot !== undefined ? { bot: input.bot } : {}),
@@ -1357,7 +1356,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.collaborators !== undefined ? { collaborators: input.collaborators } : {}),
           ...(input.selectedApps !== undefined ? { selectedApps: input.selectedApps } : {}),
           ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
-          ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(ctx.holder !== undefined ? { holder: ctx.holder } : {}),
           ...(ctx.cap !== undefined ? { cap: ctx.cap } : {}),
@@ -1558,8 +1556,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, canUsePersonal);
         if (ctx.holder !== undefined || ctx.cap !== undefined || ctx.to !== opts.city) return { bots: [] };
-        const studies = opts.store.studyBots(opts.city, owner);
-        const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...studies])];
+        const botIds = opts.store.listKnownBotsForOwner(opts.city, owner);
         const bots = botIds.map((bot) => {
           const head = opts.store.getBotHead(opts.city, owner, bot);
           const homeJob = personalHome(owner, bot, head?.homeJobId);
@@ -1570,7 +1567,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           return {
             bot,
             owner,
-            ...(studies.has(bot) ? { hasStudy: true } : {}),
             ...(homeJob ? { job: homeJob.id, state: homeJob.state } : {}),
             unread: head?.unread ?? 0,
             memoryCount,
@@ -1611,10 +1607,12 @@ export function agentProvider(opts: AgentProviderOptions): {
         return opts.store.rosters.save(rosterScope(opts.city, ctx, canUsePersonal), input.base, input.state);
       },
       async "study-read"(input, ctx) {
-        return opts.store.readStudy(personalBotScope(opts.city, ctx, input.bot, canUsePersonal));
+        personalBotScope(opts.city, ctx, input.bot, canUsePersonal);
+        return { revision: "0", state: "", learned: "[]", pending: false, conflict: false };
       },
       async "study-save"(input, ctx) {
-        return opts.store.saveStudy(personalBotScope(opts.city, ctx, input.bot, canUsePersonal), input.base, input.state, readNow());
+        personalBotScope(opts.city, ctx, input.bot, canUsePersonal);
+        return { revision: "0", state: "", learned: "[]", pending: false, conflict: false };
       },
       async "skill-list"(input, ctx) {
         const scope = skillScope(

@@ -12,6 +12,35 @@ const mirrorKey = ({ cityDid, me }: Scope) => `roster-base.${hashCommandInput({ 
 export const personalBotKey = (cityDid: string, me: string, bot: string) => `personal.${hashCommandInput({ cityDid, me, bot })}`;
 const rosterKey = ({ cityDid, me }: Scope) => `roster.prefs.${hashCommandInput({ cityDid, me })}`;
 
+function migratePersonalRoster(roster: AssistantRoster): AssistantRoster {
+  const polBot = roster.bots.find((b) => b.id === "pol");
+  const demosBot = roster.bots.find((b) => b.id === "demos");
+  const hasGroupPol = Object.hasOwn(roster.groups, "pol");
+  if (!polBot && roster.main !== "pol" && !hasGroupPol) return roster;
+  let bots = [...roster.bots];
+  if (polBot && !demosBot) {
+    bots = bots.map((b) => (b.id === "pol" ? { ...b, id: "demos", name: b.name === "Pol" ? "Demos" : b.name } : b));
+  } else if (polBot && demosBot) {
+    if (demosBot.removed && !polBot.removed) {
+      bots = bots
+        .filter((b) => b.id !== "pol")
+        .map((b) => (b.id === "demos" ? { ...polBot, id: "demos", name: polBot.name === "Pol" ? "Demos" : polBot.name } : b));
+    } else {
+      bots = bots.filter((b) => b.id !== "pol");
+    }
+  }
+  const groups = { ...roster.groups };
+  if (hasGroupPol) {
+    if (!Object.hasOwn(groups, "demos") && groups.pol) groups.demos = groups.pol;
+    delete groups.pol;
+  }
+  return {
+    bots,
+    main: roster.main === "pol" ? "demos" : roster.main,
+    groups,
+  };
+}
+
 export function preferredApps(prior: readonly string[], granted: readonly string[], current: readonly string[]) {
   const keep = new Set(current);
   const next = new Set(prior.filter((id) => !granted.includes(id) || keep.has(id)));
@@ -109,7 +138,8 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
   function load(scope: Scope, rows: readonly { key: string; value: Record<string, unknown> }[]) {
     const key = mirrorKey(scope);
     const state = rows.find((row) => row.key === key)?.value.state;
-    base = typeof state === "string" ? (parseAssistantRoster(state) ?? blank) : blank;
+    const parsed = typeof state === "string" ? parseAssistantRoster(state) : undefined;
+    base = parsed ? migratePersonalRoster(parsed) : blank;
   }
 
   async function exchange(scope: Scope, revision: number) {
@@ -122,7 +152,8 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
       const local = current();
       if (!local || typeof reply.revision !== "string" || typeof reply.state !== "string") return;
       const before = portable(local);
-      const remote = reply.state ? parseAssistantRoster(reply.state) : blank;
+      const rawRemote = reply.state ? parseAssistantRoster(reply.state) : blank;
+      const remote = rawRemote ? migratePersonalRoster(rawRemote) : undefined;
       if (!remote) return;
       const mergedRoster = merge(base, before, remote);
       const primary = local.primary;
@@ -131,7 +162,7 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
         !base.main &&
         !remote.main &&
         !mergedRoster.main &&
-        (primary === "pol"
+        (primary === "demos"
           ? !mergedRoster.bots.some((b) => b.id === primary && b.removed)
           : mergedRoster.bots.some((b) => b.id === primary && !b.removed))
           ? { ...mergedRoster, main: primary }

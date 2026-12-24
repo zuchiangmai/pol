@@ -120,13 +120,13 @@ test("HomeComposer attaches an unclaimed visa webpage in a new chat as Selected-
     cityClosed: false,
     scope: "self",
     webEnabled: true,
-    bots: [{ id: "pol", name: "Pol", icon: "bot", scope: "self", role: "general", prompt: "", plugins: ["garden"], updatedAt: 1 }],
-    activeBot: { id: "pol", name: "Pol", icon: "bot", scope: "self", role: "general", prompt: "", plugins: ["garden"], updatedAt: 1 },
+    bots: [{ id: "demos", name: "Demos", icon: "bot", scope: "self", role: "general", prompt: "", plugins: ["garden"], updatedAt: 1 }],
+    activeBot: { id: "demos", name: "Demos", icon: "bot", scope: "self", role: "general", prompt: "", plugins: ["garden"], updatedAt: 1 },
     deletedBots: [],
     pinnedBots: [],
     hiddenBots: [],
     unreadBots: [],
-    botOrder: ["pol"],
+    botOrder: ["demos"],
     managedBotIds: [],
     botStatuses: {},
     plugins: [{ app: "garden", title: "Garden", summary: "Website", commands: {} }],
@@ -160,7 +160,7 @@ test("HomeComposer attaches an unclaimed visa webpage in a new chat as Selected-
       ok: true as const,
       data: {
         job: "job-new",
-        bot: "pol",
+        bot: "demos",
         state: "queued",
         mode: "agent" as const,
         owner: "did:zu:coord",
@@ -215,7 +215,7 @@ test("HomeComposer attaches an unclaimed visa webpage in a new chat as Selected-
     const aliceChip = [...host.querySelectorAll("button")].find((b) => b.textContent === "@alice") as HTMLButtonElement;
     aliceChip.click();
 
-    await vi.waitFor(() => expect(gardenDraft).toHaveBeenCalledWith({ bot: "pol", seat: "@alice" }));
+    await vi.waitFor(() => expect(gardenDraft).toHaveBeenCalledWith({ bot: "demos", seat: "@alice" }));
     await vi.waitFor(() => expect(host.querySelector(".dm-composer-quote blockquote")?.textContent).toBe("Garden · @alice"));
     expect(onAttachVisa).toHaveBeenCalledWith("alice");
 

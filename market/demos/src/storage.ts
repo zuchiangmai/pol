@@ -232,7 +232,8 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
   const profile = typeof input.profile === "string" && input.profile.trim() ? input.profile.trim() : existing?.profile;
   const roomId =
     normalizePersistentRoomId(input.roomId) ?? normalizePersistentRoomId(input.workRoomId) ?? normalizePersistentRoomId(existing?.roomId);
-  const bot = inferBotIdForTask(role, typeof input.bot === "string" ? input.bot : existing?.bot);
+  const rawBot = typeof input.bot === "string" ? input.bot : existing?.bot;
+  const bot = inferBotIdForTask(role, scope === "self" && rawBot?.trim() === "pol" ? "demos" : rawBot);
   const state = typeof input.state === "string" ? input.state : "done";
   const pending = state === "waiting_approval" ? parsePending(input.pending) : undefined;
   const question = state === "waiting_approval" ? parseQuestion(input.question) : undefined;
@@ -486,7 +487,6 @@ export function parseBotStatusItem(raw: unknown): DemosBotStatus | undefined {
     unread: Math.max(0, Math.trunc(Number(raw.unread ?? 0))),
     memoryCount: Math.max(0, Math.trunc(Number(raw.memoryCount ?? 0))),
     routineCount: Math.max(0, Math.trunc(Number(raw.routineCount ?? 0))),
-    ...(raw.hasStudy === true ? { hasStudy: true } : {}),
     ...(lastSummary ? { lastSummary } : {}),
     ...(workspaceSeq !== undefined && Number.isFinite(workspaceSeq) ? { workspaceSeq: Math.trunc(workspaceSeq) } : {}),
     ...(workspaceBytes !== undefined && Number.isFinite(workspaceBytes) ? { workspaceBytes: Math.trunc(workspaceBytes) } : {}),

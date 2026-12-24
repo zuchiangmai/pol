@@ -32,7 +32,7 @@ const receipt: DemosReceipt = {
   target: "plugin_command",
   targetKeys: ["events.create", action.id, "reading-group"],
   by: "did:zu:owner",
-  bot: "pol",
+  bot: "demos",
   job: "job",
   deliverableId: card.id,
   key: "receipt",
@@ -41,13 +41,13 @@ const receipt: DemosReceipt = {
   at: 5,
   pending: false,
 };
-const viewer = { me: "did:zu:owner", scope: "self" as const, activeBot: { id: "pol" }, receipts: [receipt] };
+const viewer = { me: "did:zu:owner", scope: "self" as const, activeBot: { id: "demos" }, receipts: [receipt] };
 function conversation(text = "Please confirm to publish.", deliverables = [card]) {
   const task: DemosTaskDetail = {
     scope: "self",
     role: "general",
     job: "job",
-    bot: "pol",
+    bot: "demos",
     owner: "did:zu:owner",
     ask: "Create a reading group",
     state: "done",

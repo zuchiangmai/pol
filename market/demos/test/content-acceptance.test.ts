@@ -45,7 +45,7 @@ const me = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const origin = "http://127.0.0.1:9";
 const topics = ["Seed exchange", "Open workshops", "Shared gardens"];
 const notice = { title: "读书会", text: "周六下午三点小厅读书会" };
-const noticeRequest = { bot: "pol", ask: "把「周六下午三点小厅读书会」存成一份通知草稿，先别发给任何人。", web: false };
+const noticeRequest = { bot: "demos", ask: "把「周六下午三点小厅读书会」存成一份通知草稿，先别发给任何人。", web: false };
 const noticeReply = "通知草稿已备好，未发布。";
 const request = "Prepare three illustrated articles with sources for my review. Do not publish.";
 const revision = "Use an interview format for the second piece only. Keep the first and third as essays.";
@@ -241,7 +241,7 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
 
 test("direct messages refresh tools in the same writing conversation without changing another chat", async () => {
   const { device, runner, store, tools } = await contentCity("apps");
-  const bot = "pol";
+  const bot = "demos";
   const home = runner.start(me, { bot, continueBot: true, ask: "Hello", plugins: ["events", "archive"], uses: ["records", "blobs"] });
   await runner.drain();
   const article = runner.start(me, {
@@ -288,7 +288,7 @@ test("direct messages refresh tools in the same writing conversation without cha
 test("a signed device can review three sourced articles offline, then sign each approved target only once", async () => {
   const { device, sources, runner, prompts, signer, storage } = await contentCity();
   const first = await device(true);
-  const start = await first.commands.dispatch.run({ bot: "pol", ask: request, web: false });
+  const start = await first.commands.dispatch.run({ bot: "demos", ask: request, web: false });
   if (!start.ok) throw new Error(JSON.stringify(start.error));
   const { job } = start.data;
   await runner.drain();

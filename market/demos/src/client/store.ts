@@ -61,7 +61,6 @@ export interface DemosUiState {
   account: string;
   eventInbox: EventInbox | null;
   draftBotId: string;
-  draftProject: string | undefined;
   draftsByBot: Readonly<Record<string, BotDraft>>;
   plusOpen: boolean;
   drawerOpen: boolean;
@@ -93,7 +92,6 @@ function createInitialDemosUiState(): DemosUiState {
     account: "",
     eventInbox: null,
     draftBotId: "",
-    draftProject: undefined,
     draftsByBot: {},
     plusOpen: false,
     drawerOpen: false,
@@ -138,18 +136,8 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
 
 export type ChatUiState = DemosUiState & BotDraft;
 
-export function personalLearning(snap: DemosSnapshot) {
-  return snap.me && snap.scope === "self" && snap.activeBot.scope === "self" && snap.learning?.bot === snap.activeBot.id
-    ? snap.learning
-    : undefined;
-}
-
-function draftKey(bot: string, project?: string): string {
-  return project ? JSON.stringify([bot, project]) : bot;
-}
-
 export function draftOwner(snap: DemosSnapshot): string {
-  return draftKey(snap.activeBot.id, personalLearning(snap)?.current);
+  return snap.activeBot.id;
 }
 
 function persistedDraftStorageKey(account: string, bot: string): string | undefined {
@@ -193,7 +181,16 @@ function readPersistedDraft(account: string, bot: string): string {
   const key = persistedDraftStorageKey(account, bot);
   if (!key) return "";
   try {
-    const raw = localStorage.getItem(key);
+    let raw = localStorage.getItem(key);
+    if ((typeof raw !== "string" || !raw) && bot === "demos") {
+      const legacyKey = persistedDraftStorageKey(account, "pol");
+      const legacyRaw = legacyKey ? localStorage.getItem(legacyKey) : null;
+      if (legacyKey && typeof legacyRaw === "string" && legacyRaw && !containsTelegramToken(legacyRaw)) {
+        raw = legacyRaw.slice(0, 20_000);
+        localStorage.setItem(key, raw);
+        localStorage.removeItem(legacyKey);
+      }
+    }
     if (typeof raw !== "string" || !raw || containsTelegramToken(raw)) return "";
     rememberDraftKey(account, key);
     return raw.slice(0, 20_000);
@@ -280,7 +277,7 @@ export const demosUiStore = () =>
       markSent(state, bot: string, sent: ReturnType<typeof outgoingDraft>) {
         if (state.account !== sent.account) return;
         if (
-          draftKey(state.draftBotId, state.draftProject) === bot &&
+          state.draftBotId === bot &&
           state.draftRef &&
           state.draftRef.job === sent.draftRef?.job &&
           state.draftRef.deliverableId === sent.draftRef.deliverableId
@@ -310,23 +307,21 @@ export const demosUiStore = () =>
                 includeLocalContext: current.includeLocalContext && !sent.includeLocalContext,
               };
         patchDraft(state, bot, patch);
-        if (draftKey(state.draftBotId, state.draftProject) === bot) state.plusOpen = false;
+        if (state.draftBotId === bot) state.plusOpen = false;
       },
       restoreDraft(state, bot: string, { account, draftRef, ...saved }: ReturnType<typeof outgoingDraft>) {
         if (state.account !== account || draftFor(state, bot).revision !== saved.revision + 1) return;
         patchDraft(state, bot, saved);
-        if (draftKey(state.draftBotId, state.draftProject) === bot && !state.draftRef) state.draftRef = draftRef;
+        if (state.draftBotId === bot && !state.draftRef) state.draftRef = draftRef;
       },
-      syncDraftBot(state, botId: string, project?: string) {
-        if (!botId || (state.draftBotId === botId && state.draftProject === project)) return;
-        const targetOwner = draftKey(botId, project);
-        if (!Object.hasOwn(state.draftsByBot, targetOwner)) {
-          const restored = readPersistedDraft(state.account, targetOwner);
+      syncDraftBot(state, botId: string) {
+        if (!botId || state.draftBotId === botId) return;
+        if (!Object.hasOwn(state.draftsByBot, botId)) {
+          const restored = readPersistedDraft(state.account, botId);
           if (restored) {
-            state.draftsByBot = { ...state.draftsByBot, [targetOwner]: { ...EMPTY_DRAFT, draft: restored } };
+            state.draftsByBot = { ...state.draftsByBot, [botId]: { ...EMPTY_DRAFT, draft: restored } };
           }
         }
-        state.draftProject = project;
         state.draftBotId = botId;
         state.plusOpen = false;
         state.shareMenuOpen = false;
@@ -352,7 +347,7 @@ export const demosUiStore = () =>
           attachments.push({ ...item, name });
         }
         patchDraft(state, bot, { attachments, readingFiles: false, fileError: result?.error || draft.fileError });
-        if (draftKey(state.draftBotId, state.draftProject) === bot) state.plusOpen = false;
+        if (state.draftBotId === bot) state.plusOpen = false;
       },
       removeAttachment(state, bot: string, name: string) {
         patchDraft(state, bot, { attachments: draftFor(state, bot).attachments.filter((a) => a.name !== name), fileError: "" });

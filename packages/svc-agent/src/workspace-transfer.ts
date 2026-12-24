@@ -1120,8 +1120,26 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
     });
     ensureOwnerWritableDirs(stageDir, fs, path);
     fs.rmSync(join(stageDir, ...CID_MANIFEST_REL_PATH.split("/")), { force: true });
+    let activeSubdir = cleanBotSubdir;
+    if (cleanBotSubdir === "bots/demos") {
+      const demosCandidate = join(stageDir, "bots", "demos");
+      const polCandidate = join(stageDir, "bots", "pol");
+      const hasDemosUserFiles =
+        (fs.existsSync(demosCandidate) &&
+          !fs.lstatSync(demosCandidate, { throwIfNoEntry: false })?.isSymbolicLink() &&
+          fs.readdirSync(demosCandidate).some((name) => name !== ".pol" && name !== "MEMORY.md")) ||
+        cidItems.some((item) => item.path.startsWith("bots/demos/"));
+      const hasPolFiles =
+        (fs.existsSync(polCandidate) &&
+          !fs.lstatSync(polCandidate, { throwIfNoEntry: false })?.isSymbolicLink() &&
+          fs.readdirSync(polCandidate).some((name) => name !== ".pol" && name !== "MEMORY.md")) ||
+        cidItems.some((item) => item.path.startsWith("bots/pol/"));
+      if (!hasDemosUserFiles && hasPolFiles) {
+        activeSubdir = "bots/pol";
+      }
+    }
     let botDir = stageDir;
-    for (const part of cleanBotSubdir.split("/")) {
+    for (const part of activeSubdir.split("/")) {
       botDir = join(botDir, part);
       if (fs.lstatSync(botDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root traverses a symlink");
     }
@@ -1139,7 +1157,7 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
       }
     };
     stripNestedCidManifests(botDir, "");
-    const prefix = `${cleanBotSubdir}/`;
+    const prefix = `${activeSubdir}/`;
     const scopedCids = cidItems
       .filter((item) => item.path.startsWith(prefix))
       .map((item) => ({ ...item, path: item.path.slice(prefix.length) }))

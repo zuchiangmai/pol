@@ -120,7 +120,7 @@ export function ReminderOptions({ context, t, go }: { context: HomeContext; t: D
       title={t("Event Reminders")}
       closeLabel={t("Close")}
       className="dm-event-sheet"
-      description={t("Pol sends reminders in this chat while it’s open.")}
+      description={t("Demos sends reminders in this chat while it’s open.")}
       onOpenChange={(open) => {
         if (!open) reminders.close();
       }}

@@ -1,7 +1,10 @@
+import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as demos from "../src/index.ts";
+import { libraryKey } from "../src/library.ts";
 import type { DemosModel } from "../src/model.ts";
+import { personalBotKey } from "../src/roster-sync.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { seedContent } from "./legacy-bot.ts";
 
@@ -52,29 +55,29 @@ test("legacy shared profiles stay hidden and removing the built-in Bot is privat
   dev.seed(other, { type: "demos/bot", key: profile.id, to: city, body: { ...profile, plugins: [...profile.plugins] } });
   await dev.settle();
   const records = dev.records("demos/bot");
-  expect(snapshot().bots.map((bot) => bot.id)).toEqual(["pol"]);
-  for (const { id, name } of [{ id: "pol", name: "Pol" }]) {
+  expect(snapshot().bots.map((bot) => bot.id)).toEqual(["demos"]);
+  for (const { id, name } of [{ id: "demos", name: "Demos" }]) {
     expect((await save({ id, name, remove: true })).ok).toBe(false);
     expect((await save({ id, name, remove: true, deviceOnly: true })).ok).toBe(true);
     expect(snapshot().bots.some((bot) => bot.id === id)).toBe(false);
   }
-  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol"]);
+  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["demos"]);
   dev.as(other, ["coordinator"]);
   await dev.settle();
   expect(snapshot().deletedBots).toEqual([]);
-  expect(snapshot().bots.some((bot) => bot.id === "pol")).toBe(true);
+  expect(snapshot().bots.some((bot) => bot.id === "demos")).toBe(true);
   dev.as(me, ["coordinator"]);
   await dev.settle();
-  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol"]);
-  expect((await save({ id: "pol", name: "Pol", restore: true, deviceOnly: true })).ok).toBe(true);
-  expect(snapshot().bots.some((bot) => bot.id === "pol")).toBe(true);
+  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["demos"]);
+  expect((await save({ id: "demos", name: "Demos", restore: true, deviceOnly: true })).ok).toBe(true);
+  expect(snapshot().bots.some((bot) => bot.id === "demos")).toBe(true);
   expect(dev.records("demos/bot")).toEqual(records);
   dev.dispose();
 });
 
 test("a local deletion survives device reload and restoration returns to the same conversation", async () => {
   const { dev, save } = await setup();
-  const bot = { id: "pol", name: "Pol", deviceOnly: true };
+  const bot = { id: "demos", name: "Demos", deviceOnly: true };
   expect(await save({ ...bot, remove: true, dryRun: true })).toMatchObject({ ok: true, data: { dryRun: true } });
   expect(await dev.ctx.data.read("demos/bots")).toEqual([]);
   expect((await save({ ...bot, remove: true })).ok).toBe(true);
@@ -187,7 +190,7 @@ test("same-name creation never overwrites a deleted Bot or inherits its history"
 
 test("deleting a Bot never leaves an enabled routine or resumes a paused one", async () => {
   const { dev, snapshot, save, model } = await setup();
-  const bot = { id: "pol", name: "Pol", deviceOnly: true };
+  const bot = { id: "demos", name: "Demos", deviceOnly: true };
   const routine = { bot: bot.id, id: "reading", name: "Reading", prompt: "Prepare a reading list", schedule: "daily:08:00" };
   expect((await model.commands.saveRoutine.run({ ...routine, enabled: true })).ok).toBe(true);
   expect((await save({ ...bot, remove: true })).ok).toBe(false);
@@ -205,7 +208,7 @@ test("disconnecting Archive or Post and removing the Bot also check for rules en
     id: "rt_a",
     name: "Drafts",
     prompt: "*",
-    bot: "pol",
+    bot: "demos",
     owner: me,
     role: "general",
     schedule,
@@ -226,8 +229,8 @@ test("disconnecting Archive or Post and removing the Bot also check for rules en
   rule.enabled = true;
   expect((await configure.run({ disabledPlugins: ["archive"] })).ok).toBe(false);
   expect((await configure.run({ disabledPlugins: ["post"] })).ok).toBe(false);
-  expect((await saveBot.run({ id: "pol", name: "Pol", plugins: ["archive"] })).ok).toBe(false);
-  expect((await saveBot.run({ id: "pol", name: "Pol", remove: true, deviceOnly: true })).ok).toBe(false);
+  expect((await saveBot.run({ id: "demos", name: "Demos", plugins: ["archive"] })).ok).toBe(false);
+  expect((await saveBot.run({ id: "demos", name: "Demos", remove: true, deviceOnly: true })).ok).toBe(false);
   rule.enabled = false;
   expect((await configure.run({ disabledPlugins: ["post"] })).ok).toBe(true);
   dev.dispose();
@@ -290,7 +293,7 @@ test("stale requests never start a job for a deleted Bot or silently fall back t
     const { saveBot, dispatch } = model.commands;
     expect((await saveBot.run({ id: "content", name: "Content", remove: true })).ok).toBe(true);
     expect((await dispatch.run({ bot: "content", ask: "Draft a note." })).ok).toBe(false);
-    expect((await saveBot.run({ id: "pol", name: "Pol", deviceOnly: true, remove: true })).ok).toBe(true);
+    expect((await saveBot.run({ id: "demos", name: "Demos", deviceOnly: true, remove: true })).ok).toBe(true);
     expect(model.sources.state.getSnapshot().bots).toEqual([]);
     expect((await dispatch.run({ ask: "Draft a note." })).ok).toBe(false);
     expect(starts).toEqual([]);
@@ -302,7 +305,7 @@ test("stale requests never start a job for a deleted Bot or silently fall back t
 test("a new city has one general assistant and a blank SOUL, with no specialist command", async () => {
   const { dev, snapshot, save, model } = await setup();
   try {
-    expect(snapshot().bots.map(({ id, role, prompt }) => ({ id, role, prompt }))).toEqual([{ id: "pol", role: "general", prompt: "" }]);
+    expect(snapshot().bots.map(({ id, role, prompt }) => ({ id, role, prompt }))).toEqual([{ id: "demos", role: "general", prompt: "" }]);
     expect(Object.keys(model.commands)).not.toContain("roles");
     expect(await save({ name: "Reader", prompt: "Only use verified sources." })).toMatchObject({
       ok: true,
@@ -336,7 +339,7 @@ test("a never-used Bot and preferences reload for this account only, with no sha
   dev.as(other, ["coordinator"]);
   expect(snapshot().bots.some((bot) => bot.id === profile.id)).toBe(false);
   await dev.settle();
-  expect(snapshot()).toMatchObject({ webEnabled: true, disabledPlugins: [], pinnedBots: ["pol"] });
+  expect(snapshot()).toMatchObject({ webEnabled: true, disabledPlugins: [], pinnedBots: ["demos"] });
   await save({ id: profile.id, name: "Someone else" });
   dev.as(me, ["coordinator"]);
   await dev.settle();
@@ -373,11 +376,135 @@ test("revoking coordinator status invalidates cached write results and hides all
     expect(await model.commands.saveBot.run(request, env)).toMatchObject({ ok: false, error: { code: "forbidden" } });
     dev.as(other, ["coordinator"]);
     await dev.settle();
-    expect(snapshot().bots.map((b) => b.id)).toEqual(["pol"]);
+    expect(snapshot().bots.map((b) => b.id)).toEqual(["demos"]);
     expect(await model.commands.saveBot.run({ name: "Other reader" }, env)).toMatchObject({
       ok: true,
       data: { bot: { name: "Other reader" } },
     });
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("legacy device personalBotKey(pol), sidebar prefs, stars, short-texts, and roster prefs migrate losslessly to demos with zero Projects state", async () => {
+  const legacyBotKey = personalBotKey(city, me, "pol");
+  const demosBotKey = personalBotKey(city, me, "demos");
+  const legacyShortKey = `short-texts.${hashCommandInput({ cityDid: city, me, bot: "pol" })}`;
+  const demosShortKey = `short-texts.${hashCommandInput({ cityDid: city, me, bot: "demos" })}`;
+  const prefs = `prefs.${hashCommandInput({ cityDid: city, me })}`;
+  const rosterPrefs = `roster.${prefs}`;
+  const approvals = `approvals.${hashCommandInput({ cityDid: city, me })}`;
+  const legacyLib = libraryKey(city, me, "pol");
+  const demosLib = libraryKey(city, me, "demos");
+
+  const dev = start(
+    {
+      ...demos,
+      apply(ctx: DemosCtx) {
+        void ctx.data.write("demos/bots", legacyBotKey, {
+          kind: "personal",
+          cityDid: city,
+          me,
+          id: "pol",
+          name: "Pol",
+          icon: "tholos:emerald",
+          role: "general",
+          prompt: "Keep answers brief.",
+          plugins: ["events"],
+          preferredApps: ["events"],
+          removed: false,
+          updatedAt: 50,
+        });
+        void ctx.data.write("demos/bots", legacyShortKey, { bot: "pol" });
+        void ctx.data.write("demos/connectors", prefs, {
+          webEnabled: false,
+          disabledPlugins: ["archive"],
+          pinnedBots: ["pol"],
+          hiddenBots: [],
+          unreadBots: ["pol"],
+          botOrder: ["pol"],
+        });
+        void ctx.data.write("demos/connectors", rosterPrefs, {
+          main: "pol",
+          groups: { pol: "Primary" },
+        });
+        void ctx.data.write("demos/connectors", legacyLib, { items: ["star-1"] });
+        void ctx.data.write("demos/connectors", approvals, {
+          items: [
+            {
+              id: "grant-1",
+              kind: "app",
+              target: "events",
+              fingerprint: "fp-events",
+              scope: "assistant",
+              botId: "pol",
+              createdAt: 55,
+            },
+          ],
+        });
+        demos.apply(ctx);
+      },
+    },
+    {
+      me,
+      city,
+      roles: ["coordinator"],
+      services: {
+        agent: async (method) => {
+          if (method === "state") return { key: "ok", shortTexts: true };
+          if (method === "roster-read") {
+            return {
+              revision: "r1",
+              state: JSON.stringify({ main: "pol", groups: { pol: "Primary" }, bots: [] }),
+              conflict: false,
+            };
+          }
+          if (method === "roster-save") return { revision: "r2", state: "", conflict: false };
+          if (method === "list") return { jobs: [] };
+          if (method === "bots-status") return { bots: [] };
+          if (method === "routine-list") return { routines: [] };
+          if (method === "memory-list") return { memories: [] };
+          return {};
+        },
+      },
+    },
+  );
+
+  try {
+    await dev.settle();
+    const model = dev.model<DemosModel>("demos");
+    await model.commands.bots.run({});
+    await dev.settle();
+
+    const snap = model.sources.state.getSnapshot();
+    expect(snap.activeBot).toMatchObject({
+      id: "demos",
+      name: "Demos",
+      prompt: "Keep answers brief.",
+      plugins: ["events"],
+      replyMode: "messages",
+    });
+    expect(snap.bots.map((b) => b.id)).toEqual(["demos"]);
+    expect(snap.mainBot).toBe("demos");
+    expect(snap.botGroups).toEqual({ demos: "Primary" });
+    expect(snap.pinnedBots).toEqual(["demos"]);
+    expect(snap.unreadBots).toEqual(["demos"]);
+    expect(snap.botOrder).toEqual(["demos"]);
+    expect(snap.starredItems).toEqual(["star-1"]);
+    expect("projects" in snap).toBe(false);
+    expect("activeProjectId" in snap).toBe(false);
+    expect(Object.keys(model.commands).some((cmd) => /project|study|learn/i.test(cmd))).toBe(false);
+
+    const botRows = await dev.ctx.data.read("demos/bots");
+    expect(botRows.some((r) => r.key === legacyBotKey)).toBe(false);
+    expect(botRows.find((r) => r.key === demosBotKey)?.value).toMatchObject({ id: "demos", name: "Demos", prompt: "Keep answers brief." });
+    expect(botRows.some((r) => r.key === legacyShortKey)).toBe(false);
+    expect(botRows.find((r) => r.key === demosShortKey)?.value).toEqual({ bot: "demos" });
+
+    const connectorRows = await dev.ctx.data.read("demos/connectors");
+    expect(connectorRows.some((r) => r.key === legacyLib)).toBe(false);
+    expect(connectorRows.find((r) => r.key === demosLib)?.value).toEqual({ items: ["star-1"] });
+    expect(connectorRows.find((r) => r.key === approvals)?.value).toMatchObject({ items: [{ botId: "demos" }] });
   } finally {
     dev.dispose();
   }

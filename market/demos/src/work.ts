@@ -149,7 +149,7 @@ const workRoomNeedsReview = (room: WorkInbox["items"][number], tasks: WorkInbox[
 export function resolvePrimaryBotId(snap: Pick<DemosSnapshot, "bots" | "mainBot">): string {
   const selfBots = snap.bots.filter((b) => b.scope === "self");
   if (snap.mainBot && selfBots.some((b) => b.id === snap.mainBot)) return snap.mainBot;
-  return selfBots.find((b) => b.id === "pol")?.id ?? selfBots[0]?.id ?? "";
+  return selfBots.find((b) => b.id === "demos")?.id ?? selfBots[0]?.id ?? "";
 }
 
 export interface RoutedMailItem {
@@ -347,6 +347,10 @@ export function methodExamples(
   return items.slice(0, 48).map((item) => ({ ...item, count: items.filter((x) => x.name === item.name).length }));
 }
 
+function methodKeyFor(city: string, me: string, bot: string, includeProject = false): string {
+  return `method.${hashCommandInput(includeProject ? { city, me, bot, project: "" } : { city, me, bot })}`;
+}
+
 function localKey(snap: DemosSnapshot) {
   if (
     !snap.city ||
@@ -359,7 +363,7 @@ function localKey(snap: DemosSnapshot) {
     !snap.bots.some((b) => b.id === snap.activeBot.id)
   )
     return;
-  return `method.${hashCommandInput({ city: snap.city, me: snap.me, bot: snap.activeBot.id, project: snap.learning?.current ?? "" })}`;
+  return methodKeyFor(snap.city, snap.me, snap.activeBot.id);
 }
 
 function publicOnly(skill: PrivateSkill) {
@@ -386,7 +390,17 @@ export function createWork(
     const key = localKey(snap);
     if (!key) return forbidden();
     const rows = await ctx.data.read("demos/bots");
-    const row = rows.find((r) => r.key === key);
+    const fallbackKeys = snap.city
+      ? [
+          methodKeyFor(snap.city, snap.me, snap.activeBot.id, true),
+          ...(snap.activeBot.id === "demos"
+            ? [methodKeyFor(snap.city, snap.me, "pol", true), methodKeyFor(snap.city, snap.me, "pol")]
+            : []),
+        ]
+      : [];
+    const row =
+      rows.find((r) => r.key === key) ??
+      fallbackKeys.map((candidate) => rows.find((r) => r.key === candidate)).find((r) => r !== undefined);
     if (!active(key)) return forbidden();
     let items: unknown = [];
     if (row) {
@@ -397,17 +411,16 @@ export function createWork(
       }
     }
     if (!limits.is(items)) return writeConflict();
-    const project = snap.learning?.current;
-    const jobs = project
-      ? (snap.learning?.projects.find((p) => p.id === project)?.jobs ?? [])
-      : snap.libraryTasks.filter((t) => !snap.learning?.projects.some((p) => p.jobs.includes(t.job))).map((t) => t.job);
-    const seen = new Set(rows.filter((r) => r.key.startsWith(`${key}.dismiss.`)).map((r) => r.key));
-    const examples =
-      snap.learning && snap.learning.bot !== snap.activeBot.id
-        ? []
-        : methodExamples(snap.receipts, snap.libraryTasks, snap.me, snap.activeBot.id, jobs).filter(
-            (e) => !seen.has(`${key}.dismiss.${e.id}`),
-          );
+    const dismissPrefixes = [key, ...fallbackKeys];
+    const seen = new Set(
+      rows.flatMap((r) => {
+        for (const prefix of dismissPrefixes) {
+          if (r.key.startsWith(`${prefix}.dismiss.`)) return [r.key.slice(`${prefix}.dismiss.`.length)];
+        }
+        return [];
+      }),
+    );
+    const examples = methodExamples(snap.receipts, snap.libraryTasks, snap.me, snap.activeBot.id, undefined).filter((e) => !seen.has(e.id));
     return {
       ok: true,
       data: { items, examples: examples.map((e) => ({ ...e, count: examples.filter((other) => other.name === e.name).length })) },

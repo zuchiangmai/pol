@@ -4,7 +4,7 @@ import type { DemosTaskDetail } from "../src/model.ts";
 
 const base: DemosTaskDetail = {
   job: "job",
-  bot: "pol",
+  bot: "demos",
   owner: "owner",
   scope: "self",
   role: "general",

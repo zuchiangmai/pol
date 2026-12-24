@@ -46,7 +46,7 @@ async function setupDock() {
 
 test("only supporting hosts offer short texts and the editor saves or discards the local switch", async () => {
   const { model, device, button, box } = await setupDock();
-  await button('[data-bot-id="pol"]');
+  await button('[data-bot-id="demos"]');
   (await button(".dm-agent-capsule")).click();
   (await button(".dm-bot-settings")).click();
   const edit = await button(".dm-manage-cover button:last-child");
@@ -74,14 +74,14 @@ test("only supporting hosts offer short texts and the editor saves or discards t
   await vi.waitFor(() => expect(reopened.getAttribute("aria-checked")).toBe("true"));
   (await button(".dm-creator-submit")).click();
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.replyMode).toBe("messages"));
-  expect(await model.commands.bots.run({})).toMatchObject({ ok: true, data: { bots: [{ id: "pol", replyMode: "messages" }] } });
+  expect(await model.commands.bots.run({})).toMatchObject({ ok: true, data: { bots: [{ id: "demos", replyMode: "messages" }] } });
 });
 
 test("single-step New Bot creates general assistants with balanced default emblems while edit mode manages instructions", async () => {
   const { model, box, button, device } = await setupDock();
   const active = () => model.sources.state.getSnapshot().activeBot;
   const snap = () => model.sources.state.getSnapshot();
-  await button('[data-bot-id="pol"]');
+  await button('[data-bot-id="demos"]');
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
 
   const balancedRoster: Array<{ id: string; icon: string }> = [];
@@ -180,38 +180,38 @@ test("dock menus keep the current conversation, require confirmation and recover
   const { device, model, box, button } = await setupDock();
   device.office("coordinator", ["did:zu:writer", "did:zu:other"]);
   await model.commands.saveBot.run({ id: "content", name: "Content" });
-  await model.commands.configure.run({ bot: "pol" });
+  await model.commands.configure.run({ bot: "demos" });
   await device.settle();
   const records = device.records("demos/bot");
   const current = () => model.sources.state.getSnapshot().activeBot.id;
   const content = await button('[data-bot-id="content"]');
-  (await button('[data-bot-id="pol"]')).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  await button('[data-dock-menu="pol"] [data-menu-action="delete"]');
+  (await button('[data-bot-id="demos"]')).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  await button('[data-dock-menu="demos"] [data-menu-action="delete"]');
   const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
   content.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
   (await button('[data-dock-menu="content"] [data-menu-action="delete"]')).click();
-  expect(current()).toBe("pol");
+  expect(current()).toBe("demos");
   await vi.waitFor(() => expect(box.querySelector("[data-dock-menu]")).toBeNull());
   (await button('[role="alertdialog"] button[data-variant="ghost"]')).click();
   await vi.waitFor(() => expect(box.querySelector('[role="alertdialog"]')).toBeNull());
-  expect(current()).toBe("pol");
+  expect(current()).toBe("demos");
   expect(model.sources.state.getSnapshot().deletedBots).toEqual([]);
   content.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", pointerId: 2 }));
   await button('[data-dock-menu="content"] [data-menu-action="delete"]');
   content.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", pointerId: 2 }));
   content.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
   const closeMenu = await button('[data-dock-menu="content"] [data-menu-action="delete"]');
-  expect(current()).toBe("pol");
+  expect(current()).toBe("demos");
   closeMenu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await vi.waitFor(() => expect(box.querySelector("[data-dock-menu]")).toBeNull());
   content.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
   (await button('[data-menu-action="delete"]')).click();
   (await button('[role="alertdialog"] button[data-variant="danger"]')).click();
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')).toBeNull());
-  expect(current()).toBe("pol");
+  expect(current()).toBe("demos");
 
-  const pol = await button('[data-bot-id="pol"]');
+  const pol = await button('[data-bot-id="demos"]');
   pol.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", pointerId: 1, bubbles: true }));
   const remove = await button('[data-menu-action="delete"]');
   pol.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", pointerId: 1, bubbles: true }));
@@ -223,7 +223,7 @@ test("dock menus keep the current conversation, require confirmation and recover
   (await button('[data-restore-bot="content"]')).click();
   await vi.waitFor(() => expect(current()).toBe("content"));
   await button('[data-bot-id="content"]');
-  expect(model.sources.state.getSnapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol"]);
+  expect(model.sources.state.getSnapshot().deletedBots.map((bot) => bot.id)).toEqual(["demos"]);
   expect(device.records("demos/bot")).toEqual(records);
 });
 
@@ -485,11 +485,11 @@ test("the main star stays unique, moving a Bot creates a collapsible group, sear
   const { model, box, button, device } = await setupDock();
   await model.commands.saveBot.run({ id: "reader", name: "Reader" });
   await model.commands.saveBot.run({ id: "writer", name: "Writer" });
-  await model.commands.configure.run({ bot: "pol", mainBot: "pol", pinnedBots: ["pol", "reader"] });
+  await model.commands.configure.run({ bot: "demos", mainBot: "demos", pinnedBots: ["demos", "reader"] });
   await device.settle();
   await button('[data-bot-id="reader"][data-pinned="true"]');
   expect(box.querySelectorAll("[data-pinned-badge]")).toHaveLength(1);
-  expect(box.querySelector('[data-bot-id="pol"] [data-pinned-badge]')).not.toBeNull();
+  expect(box.querySelector('[data-bot-id="demos"] [data-pinned-badge]')).not.toBeNull();
   const openMenu = async () => {
     (await button('[data-bot-id="writer"]')).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     return button('[data-dock-menu="writer"] [data-menu-action="move"]');
@@ -516,7 +516,7 @@ test("the main star stays unique, moving a Bot creates a collapsible group, sear
   moveAgain.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
   (await button('[data-move-group=""]')).click();
   await vi.waitFor(() => expect(box.querySelector('[data-dock-group="Articles"]')).toBeNull());
-  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
   expect(box.querySelector(".dm-mast .dm-share-pill, .dm-mast .dm-bot-settings")).toBeNull();
   (await button('.dm-dock [aria-label="Search"]')).click();
   await button(".dm-roster-card");
@@ -529,9 +529,9 @@ test("dragging reorders pins and moves a Bot into a group without opening its co
   const { model, box, button, device } = await setupDock();
   for (const id of ["read", "write", "edit"]) await model.commands.saveBot.run({ id, name: id });
   await model.commands.configure.run({
-    bot: "pol",
-    pinnedBots: ["pol", "read"],
-    botOrder: ["pol", "read", "write", "edit"],
+    bot: "demos",
+    pinnedBots: ["demos", "read"],
+    botOrder: ["demos", "read", "write", "edit"],
     botGroup: { bot: "edit", name: "Articles" },
   });
   await device.settle();
@@ -550,11 +550,11 @@ test("dragging reorders pins and moves a Bot into a group without opening its co
     hit.mockRestore();
     tile.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
   };
-  await drag("pol", '[data-bot-id="read"]');
+  await drag("demos", '[data-bot-id="read"]');
   await vi.waitFor(() => expect(box.querySelector(".dm-dock-pins [data-bot-id]")?.getAttribute("data-bot-id")).toBe("read"));
   await drag("write", '[data-dock-group="Articles"]');
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().botGroups?.write).toBe("Articles"));
-  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
   const resize = await button(".dm-dock-resize");
   resize.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
   await vi.waitFor(() => expect(box.querySelector<HTMLElement>(".dm-root")?.style.getPropertyValue("--dm-dock-width")).toBe("240px"));
@@ -595,9 +595,9 @@ test("home keeps the app launcher beside the tools and restores my sidebar acros
 test("the roster keeps the main face, drafts and selected Bot when collapsing and restoring a resized sidebar", async () => {
   const { model, box, button, device } = await setupDock();
   await model.commands.saveBot.run({ id: "writer", name: "Writer", icon: "stylus:teal" });
-  await model.commands.configure.run({ bot: "writer", mainBot: "pol", pinnedBots: ["pol"] });
+  await model.commands.configure.run({ bot: "writer", mainBot: "demos", pinnedBots: ["demos"] });
   await device.settle();
-  const main = await button('.dm-dock-pins [data-bot-id="pol"]');
+  const main = await button('.dm-dock-pins [data-bot-id="demos"]');
   expect(main.querySelector('[data-shape="tholos"] .dm-seal-ground')).not.toBeNull();
   expect(main.querySelector('[data-shape="tholos"] .dm-seal-mark')).not.toBeNull();
   expect(main.querySelector(".dm-face-eye, .dm-face-shape")).toBeNull();
@@ -631,7 +631,7 @@ test("private @ preserves the selected name inline, sends to this Bot only and d
       return {
         job: "review",
         owner: "did:zu:writer",
-        bot: "pol",
+        bot: "demos",
         state: "done",
         text: "Reviewed",
         events: [{ seq: 1, at: Date.now(), kind: "assistant", data: JSON.stringify({ text: "Reviewed" }) }],
@@ -639,9 +639,9 @@ test("private @ preserves the selected name inline, sends to this Bot only and d
     return { jobs: [], bots: [], routines: [], memories: [] };
   });
   await model.commands.saveBot.run({ id: "reviewer", name: "Review Bot" });
-  await model.commands.configure.run({ bot: "pol", refresh: true });
+  await model.commands.configure.run({ bot: "demos", refresh: true });
   await device.settle();
-  const field = () => box.querySelector<HTMLTextAreaElement>('.dm-capsule-input[aria-label="Message Pol…"]');
+  const field = () => box.querySelector<HTMLTextAreaElement>('.dm-capsule-input[aria-label="Message Demos…"]');
   await vi.waitFor(() => expect(field()).toBeTruthy());
   const type = (text: string) => {
     const input = field();
@@ -658,11 +658,11 @@ test("private @ preserves the selected name inline, sends to this Bot only and d
   await vi.waitFor(() => expect(box.querySelector("[data-mention-chip]")?.textContent).toBe("@Review Bot"));
   (await button(".dm-send-btn")).click();
   await vi.waitFor(() => expect(starts).toHaveLength(1));
-  expect(starts[0]).toMatchObject({ bot: "pol", owner: "did:zu:writer", ask: "请@Review Bot Check the title" });
+  expect(starts[0]).toMatchObject({ bot: "demos", owner: "did:zu:writer", ask: "请@Review Bot Check the title" });
   expect(JSON.parse(String(starts[0]?.collaborators))).toEqual([{ id: "reviewer", name: "Review Bot", instructions: expect.any(String) }]);
   expect(starts[0]).not.toHaveProperty("attachments");
   await vi.waitFor(() => expect(field()?.value).toBe(""));
-  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
 });
 
 test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugins and Skills view with 6-item cap and Private Skills", async () => {
@@ -721,7 +721,7 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
   const model = device.model<DemosModel>("demos");
   await model.commands.configure.run({ disabledPlugins: ["garden"] });
   const savedSkill = await model.commands.saveSkill.run({
-    bot: "pol",
+    bot: "demos",
     name: "getting-started",
     steps: "Configure repositories and workflow preferences\nVerify setup",
     checks: "Confirm access",

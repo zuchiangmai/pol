@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Storage as PiStorage } from "@earendil-works/pi-durable";
-import { hashCommandInput, RECAP_BOT, recapDelay, recapSource, studyStateSchema } from "@pol/app-kit";
+import { hashCommandInput, parseAssistantRoster, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
 import type {
   AgentDeliverableKind,
   AgentEventKind,
@@ -538,18 +538,6 @@ const SCHEMA = `
   create table if not exists agent_editorial_managed (city text primary key) strict;
   create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
-
-  create table if not exists agent_studies (
-    city       text not null,
-    owner_did  text not null,
-    bot_id     text not null,
-    revision   text not null,
-    state      text not null,
-    learned    text not null default '[]',
-    pending    integer not null default 0,
-    updated_at integer not null default 0,
-    primary key (city, owner_did, bot_id)
-  ) strict;
 
   create table if not exists agent_bot_heads (
     city               text not null,
@@ -1110,24 +1098,6 @@ export function agentDbPath(root: string): string {
   return join(root, "host.sqlite");
 }
 
-function isValidStudyState(raw: string): boolean {
-  if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > 524_288) return false;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return false;
-  }
-  if (!studyStateSchema.is(parsed)) return false;
-  const { book } = parsed;
-  return (
-    (!book.revision || /^[0-9a-f]{32}$/.test(book.revision)) &&
-    book.areas[0]?.id === "" &&
-    new Set(book.areas.map((a) => a.id)).size === book.areas.length &&
-    book.areas.some((a) => a.id === book.current)
-  );
-}
-
 function readEnvelopesMap(raw: unknown): Record<string, string> | undefined {
   const obj = asObject(raw);
   if (!obj) return undefined;
@@ -1289,52 +1259,6 @@ export class AgentStore {
     return cleared.size;
   }
 
-  studyBots(city: string, owner: string): ReadonlySet<string> {
-    if (!this.db.isOpen) return new Set();
-    const rows = this.db
-      .prepare("select bot_id from agent_studies where city = ? and owner_did = ? order by updated_at desc, bot_id asc")
-      .all(city, owner);
-    return new Set(rows.map((row) => String(row.bot_id)));
-  }
-
-  readStudy({ city, owner, bot }: { readonly city: string; readonly owner: string; readonly bot: string }) {
-    const row = this.db.isOpen
-      ? this.db.prepare("select revision, state from agent_studies where city = ? and owner_did = ? and bot_id = ?").get(city, owner, bot)
-      : undefined;
-    return {
-      revision: String(row?.revision ?? ""),
-      state: String(row?.state ?? ""),
-      learned: "[]",
-      pending: false,
-      conflict: false,
-    };
-  }
-
-  saveStudy(scope: { readonly city: string; readonly owner: string; readonly bot: string }, base: string, state: string, now = Date.now()) {
-    if (typeof base !== "string" || (base && !/^[0-9a-f]{32}$/.test(base)) || !isValidStudyState(state)) {
-      throw new SvcFailure("bad", "Check the project settings and writing preferences.");
-    }
-    return this.transaction(() => {
-      const prior = this.readStudy(scope);
-      if (prior.state === state) return prior;
-      if (prior.revision !== base) return { ...prior, conflict: true };
-      const revision = randomBytes(16).toString("hex");
-      this.db
-        .prepare(
-          `insert into agent_studies (city, owner_did, bot_id, revision, state, learned, pending, updated_at)
-           values (?, ?, ?, ?, ?, '[]', 0, ?)
-           on conflict(city, owner_did, bot_id) do update set
-             revision = excluded.revision,
-             state = excluded.state,
-             learned = '[]',
-             pending = 0,
-             updated_at = excluded.updated_at`,
-        )
-        .run(scope.city, scope.owner, scope.bot, revision, state, Math.trunc(now));
-      return { revision, state, learned: "[]", pending: false, conflict: false };
-    });
-  }
-
   async transcript(job: AgentJobRow, after = 0) {
     const frame = await this.controls.snapshot(job.id, after);
     if (!frame || frame.job.city !== job.city || frame.job.owner !== job.owner) throw new SvcFailure("none", "Conversation unavailable.");
@@ -1413,7 +1337,9 @@ export class AgentStore {
       db.exec("pragma busy_timeout = 5000;");
       db.exec(SCHEMA);
       controls = await JobControls.open(root, db, mode);
-      return new AgentStore(root, db, controls, mode);
+      const store = new AgentStore(root, db, controls, mode);
+      await store.persist();
+      return store;
     } catch (error) {
       await controls?.release();
       db.close();
@@ -1540,12 +1466,266 @@ export class AgentStore {
         drop table if exists agent_shared_memories;
         drop table if exists agent_memory_archives;
         drop index if exists agent_studies_pending;
+        drop table if exists agent_studies;
       `);
     }
 
     this.mail = new MailStore(this.db);
     this.rosters = new RosterStore(this.db, this);
     this.im = new ImStore(this.db, this);
+    this.migratePersonalPrimaryBot();
+  }
+
+  private migratePersonalPrimaryBot(): void {
+    const mailBinding = (
+      city: string,
+      owner: string,
+      state: string | undefined,
+      builtinId: "pol" | "demos",
+      builtinName: "Pol" | "Demos",
+      bot?: string,
+    ): string | undefined => {
+      if (!state) return undefined;
+      const roster = parseAssistantRoster(state);
+      if (!roster?.main) return undefined;
+      const profile = (id: string) => {
+        const entry = roster.bots.find((item) => item.id === id);
+        if (entry?.removed || (!entry && id !== builtinId)) return undefined;
+        return { id, name: entry?.name ?? builtinName, prompt: entry?.prompt ?? "" };
+      };
+      const main = profile(roster.main);
+      const assigned = bot ? profile(bot) : main;
+      return main && assigned ? hashCommandInput({ city, owner, main, assigned }) : undefined;
+    };
+
+    this.transaction(() => {
+      const oldRosterByScope = new Map<string, string>();
+      const newRosterByScope = new Map<string, string>();
+      const rosterRows = this.db
+        .prepare("select city, owner_did, revision, state from agent_rosters where owner_did != city")
+        .all() as Array<{ city: string; owner_did: string; revision: string; state: string }>;
+      const updateRoster = this.db.prepare("update agent_rosters set revision = ?, state = ? where city = ? and owner_did = ?");
+      for (const row of rosterRows) {
+        if (!row.state) continue;
+        const scopeKey = `${row.city}\0${row.owner_did}`;
+        oldRosterByScope.set(scopeKey, row.state);
+        newRosterByScope.set(scopeKey, row.state);
+        const parsed = parseAssistantRoster(row.state);
+        if (!parsed) continue;
+        const polBot = parsed.bots.find((b) => b.id === "pol");
+        const demosBot = parsed.bots.find((b) => b.id === "demos");
+        const hasGroupPol = Object.hasOwn(parsed.groups, "pol");
+        if (!polBot && parsed.main !== "pol" && !hasGroupPol) continue;
+
+        let nextBots = [...parsed.bots];
+        if (polBot && !demosBot) {
+          nextBots = nextBots.map((b) => (b.id === "pol" ? { ...b, id: "demos", name: b.name === "Pol" ? "Demos" : b.name } : b));
+        } else if (polBot && demosBot) {
+          if (demosBot.removed && !polBot.removed) {
+            nextBots = nextBots
+              .filter((b) => b.id !== "pol")
+              .map((b) => (b.id === "demos" ? { ...polBot, id: "demos", name: polBot.name === "Pol" ? "Demos" : polBot.name } : b));
+          } else {
+            nextBots = nextBots.filter((b) => b.id !== "pol");
+          }
+        }
+        const nextGroups = { ...parsed.groups };
+        if (hasGroupPol) {
+          if (!Object.hasOwn(nextGroups, "demos") && nextGroups.pol) {
+            nextGroups.demos = nextGroups.pol;
+          }
+          delete nextGroups.pol;
+        }
+        const nextMain = parsed.main === "pol" ? "demos" : parsed.main;
+        const nextState = JSON.stringify({ bots: nextBots, main: nextMain, groups: nextGroups });
+        if (nextState !== row.state && parseAssistantRoster(nextState)) {
+          updateRoster.run(row.revision, nextState, row.city, row.owner_did);
+          newRosterByScope.set(scopeKey, nextState);
+        }
+      }
+
+      const polHeads = this.db.prepare("select * from agent_bot_heads where owner_did != city and bot_id = 'pol'").all() as Record<
+        string,
+        unknown
+      >[];
+      const findDemosHead = this.db.prepare("select * from agent_bot_heads where city = ? and owner_did = ? and bot_id = 'demos'");
+      const renameHead = this.db.prepare("update agent_bot_heads set bot_id = 'demos' where city = ? and owner_did = ? and bot_id = 'pol'");
+      const mergeHead = this.db.prepare(`
+        update agent_bot_heads set
+          has_head = ?,
+          memory_revision = ?,
+          home_job_id = ?,
+          soul_text = ?,
+          latest_ckpt_job_id = ?,
+          latest_ckpt_seq = ?,
+          latest_ckpt_bytes = ?,
+          unread_count = ?,
+          last_summary = ?,
+          updated_at = ?
+        where city = ? and owner_did = ? and bot_id = 'demos'
+      `);
+      const deletePolHead = this.db.prepare("delete from agent_bot_heads where city = ? and owner_did = ? and bot_id = 'pol'");
+      for (const polHead of polHeads) {
+        const city = String(polHead.city);
+        const owner = String(polHead.owner_did);
+        const demosHead = findDemosHead.get(city, owner) as Record<string, unknown> | undefined;
+        if (!demosHead) {
+          renameHead.run(city, owner);
+          continue;
+        }
+        const preferDemos =
+          Number(demosHead.has_head ?? 0) === 1 &&
+          Number(demosHead.updated_at ?? 0) >= Number(polHead.updated_at ?? 0) &&
+          (demosHead.home_job_id != null || polHead.home_job_id == null);
+        const primary = preferDemos ? demosHead : polHead;
+        const secondary = preferDemos ? polHead : demosHead;
+        mergeHead.run(
+          Math.max(Number(demosHead.has_head ?? 0), Number(polHead.has_head ?? 0)),
+          Math.max(Number(demosHead.memory_revision ?? 0), Number(polHead.memory_revision ?? 0)),
+          (primary.home_job_id ?? secondary.home_job_id ?? null) as string | null,
+          (primary.soul_text ?? secondary.soul_text ?? null) as string | null,
+          (primary.latest_ckpt_job_id ?? secondary.latest_ckpt_job_id ?? null) as string | null,
+          (primary.latest_ckpt_seq ?? secondary.latest_ckpt_seq ?? null) as number | null,
+          (primary.latest_ckpt_bytes ?? secondary.latest_ckpt_bytes ?? null) as number | null,
+          Number(demosHead.unread_count ?? 0) + Number(polHead.unread_count ?? 0),
+          (primary.last_summary ?? secondary.last_summary ?? null) as string | null,
+          Math.max(Number(demosHead.updated_at ?? 0), Number(polHead.updated_at ?? 0)),
+          city,
+          owner,
+        );
+        deletePolHead.run(city, owner);
+      }
+
+      this.db.exec(`
+        delete from agent_memories
+        where owner_did != city and bot_id = 'pol'
+          and exists (
+            select 1 from agent_memories d
+            where d.city = agent_memories.city
+              and d.owner_did = agent_memories.owner_did
+              and d.bot_id = 'demos'
+              and d.id = agent_memories.id
+              and d.updated_at >= agent_memories.updated_at
+          );
+        insert or replace into agent_memories (
+          city, owner_did, bot_id, id, topic, text, ends_on, skill_json, confirmed_in, origin, kind, updated_at
+        )
+        select city, owner_did, 'demos', id, topic, text, ends_on, skill_json, confirmed_in, origin, kind, updated_at
+        from agent_memories
+        where owner_did != city and bot_id = 'pol';
+        delete from agent_memories where owner_did != city and bot_id = 'pol';
+
+        delete from agent_bot_skills
+        where owner_did != city and bot_id = 'pol'
+          and exists (
+            select 1 from agent_bot_skills d
+            where d.city = agent_bot_skills.city
+              and d.owner_did = agent_bot_skills.owner_did
+              and d.bot_id = 'demos'
+              and d.slug = agent_bot_skills.slug
+              and d.updated_at >= agent_bot_skills.updated_at
+          );
+        insert or replace into agent_bot_skills (
+          city, owner_did, bot_id, slug, name, description, content, updated_at, previous
+        )
+        select city, owner_did, 'demos', slug, name, description, content, updated_at, previous
+        from agent_bot_skills
+        where owner_did != city and bot_id = 'pol';
+        delete from agent_bot_skills where owner_did != city and bot_id = 'pol';
+
+        update agent_routines set bot_id = 'demos' where owner_did != city and bot_id = 'pol';
+
+        delete from agent_computer_execution_leases
+        where bot_id = 'pol'
+          and exists (
+            select 1 from agent_computer_execution_leases d
+            where d.computer_key = agent_computer_execution_leases.computer_key and d.bot_id = 'demos'
+          )
+          and not exists (
+            select 1 from agent_computers c
+            where c.computer_key = agent_computer_execution_leases.computer_key and c.owner_did = c.city
+          );
+        update agent_computer_execution_leases set bot_id = 'demos'
+        where bot_id = 'pol'
+          and not exists (
+            select 1 from agent_computers c
+            where c.computer_key = agent_computer_execution_leases.computer_key and c.owner_did = c.city
+          );
+
+        delete from agent_bot_team_seeds
+        where owner_did != city and bot_id = 'pol'
+          and exists (
+            select 1 from agent_bot_team_seeds d
+            where d.city = agent_bot_team_seeds.city and d.owner_did = agent_bot_team_seeds.owner_did and d.bot_id = 'demos'
+          );
+        update agent_bot_team_seeds set bot_id = 'demos' where owner_did != city and bot_id = 'pol';
+      `);
+
+      this.im.migratePersonalPrimaryBot();
+
+      const mailRows = this.db.prepare("select city, id, body from agent_mail").all() as Array<{ city: string; id: string; body: string }>;
+      const updateMail = this.db.prepare("update agent_mail set body = ? where city = ? and id = ?");
+      for (const row of mailRows) {
+        try {
+          const parsed = JSON.parse(row.body) as Record<string, unknown>;
+          if (!parsed || typeof parsed !== "object") continue;
+          const from = typeof parsed.from === "string" ? parsed.from : "";
+          const to = typeof parsed.to === "string" ? parsed.to : "";
+          const rawBot = typeof parsed.bot === "string" ? parsed.bot : "";
+          const nextBot = rawBot === "pol" ? "demos" : rawBot;
+          let nextOrigin = parsed.origin;
+          const fromScope = `${row.city}\0${from}`;
+          if (from && oldRosterByScope.get(fromScope) !== newRosterByScope.get(fromScope)) {
+            const oldOrigin = mailBinding(row.city, from, oldRosterByScope.get(fromScope), "pol", "Pol");
+            if (oldOrigin && parsed.origin === oldOrigin) {
+              nextOrigin = mailBinding(row.city, from, newRosterByScope.get(fromScope), "demos", "Demos") ?? parsed.origin;
+            }
+          }
+          let nextTarget = parsed.target;
+          const toScope = `${row.city}\0${to}`;
+          if (to && (oldRosterByScope.get(toScope) !== newRosterByScope.get(toScope) || rawBot === "pol")) {
+            const oldTarget = mailBinding(row.city, to, oldRosterByScope.get(toScope), "pol", "Pol", rawBot || undefined);
+            if (oldTarget && parsed.target === oldTarget) {
+              nextTarget =
+                mailBinding(row.city, to, newRosterByScope.get(toScope), "demos", "Demos", nextBot || undefined) ?? parsed.target;
+            }
+          }
+          let nextDigest = parsed.digest;
+          if (
+            rawBot === "pol" &&
+            typeof parsed.kind === "string" &&
+            typeof parsed.text === "string" &&
+            parsed.digest === hashCommandInput({ to, kind: parsed.kind, text: parsed.text, bot: "pol" })
+          ) {
+            nextDigest = hashCommandInput({ to, kind: parsed.kind, text: parsed.text, bot: "demos" });
+          }
+          if (nextBot !== rawBot || nextOrigin !== parsed.origin || nextTarget !== parsed.target || nextDigest !== parsed.digest) {
+            updateMail.run(
+              JSON.stringify({ ...parsed, bot: nextBot, origin: nextOrigin, target: nextTarget, digest: nextDigest }),
+              row.city,
+              row.id,
+            );
+          }
+        } catch {}
+      }
+
+      for (const job of this.controls.allJobs()) {
+        if (job.owner !== job.city && job.bot === "pol") {
+          const nextDispatch =
+            job.dispatch?.kind === "evidence" && job.dispatch.agentId === "pol" ? { ...job.dispatch, agentId: "demos" } : job.dispatch;
+          this.controls.edit(job.id).job = {
+            ...job,
+            bot: "demos",
+            ...(nextDispatch ? { dispatch: nextDispatch } : {}),
+          };
+        } else if (job.owner === job.city && job.dispatch?.kind === "evidence" && job.dispatch.replyBot === "pol") {
+          this.controls.edit(job.id).job = {
+            ...job,
+            dispatch: { ...job.dispatch, replyBot: "demos" },
+          };
+        }
+      }
+    });
   }
 
   createJob(input: CreateJobInput): { readonly job: AgentJobRow; readonly created: boolean } {
@@ -3430,7 +3610,9 @@ export class AgentStore {
   }
 
   legacyComputer(city: string, owner: string, bot?: string): AgentComputerRow | undefined {
-    const row = this.getComputer(bot ? `dedicated:${owner}:${bot}` : `team:${owner}`);
+    const row =
+      this.getComputer(bot ? `dedicated:${owner}:${bot}` : `team:${owner}`) ??
+      (bot === "demos" ? this.getComputer(`dedicated:${owner}:pol`) : undefined);
     return row?.city === city && row.owner === owner && row.scope === (bot ? "dedicated" : "team") && row.homeSeq > 0 ? row : undefined;
   }
 

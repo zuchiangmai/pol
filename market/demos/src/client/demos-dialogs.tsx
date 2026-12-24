@@ -267,7 +267,7 @@ export function DemosSettingsDialog({
   ];
   const resolvedMainBot =
     (snap.mainBot && snap.bots.some((b) => b.id === snap.mainBot) ? snap.mainBot : undefined) ??
-    snap.bots.find((b) => b.id === "pol")?.id ??
+    snap.bots.find((b) => b.id === "demos")?.id ??
     snap.bots[0]?.id ??
     "";
 

@@ -4,18 +4,18 @@ import { nextTelegramTurn, telegramNames } from "../src/im-guide.ts";
 import type { AgentImChannelRow } from "../src/im-store.ts";
 
 const base = {
-  bot: "pol",
+  bot: "demos",
   handle: "ada",
-  main: "pol",
+  main: "demos",
   bots: [
-    { id: "pol", name: "Pol" },
+    { id: "demos", name: "Demos" },
     { id: "iris", name: "Iris" },
   ],
   text: "连接 Telegram",
 };
 const context = { owner: "did:zu:ada", taken: [] };
 test("personal setup asks only about an existing token or a new bot, keeping the selected assistant", () => {
-  expect(nextTelegramTurn(base, context)).toEqual({ bot: "pol", step: "mode" });
+  expect(nextTelegramTurn(base, context)).toEqual({ bot: "demos", step: "mode" });
   for (const request of [
     { step: "start", text: "Connect Telegram" },
     { step: "start", text: "连接" },
@@ -237,7 +237,7 @@ test("saved credentials resume pairing or preferences instead of asking for anot
 });
 test("names stay deterministic, unique and valid including the fallback", () => {
   const names = telegramNames(base, context.owner);
-  expect(names.slice(0, 4)).toEqual(["zcm_ada_bot", "zcm_ada_pol_bot", "ada_zcm_bot", "zcm_ada2_bot"]);
+  expect(names.slice(0, 4)).toEqual(["zcm_ada_bot", "zcm_ada_demos_bot", "ada_zcm_bot", "zcm_ada2_bot"]);
   expect(names.at(-1)).toMatch(/^zcm_ada_[a-z0-9]{4}_bot$/);
   expect(telegramNames({ ...base, bot: "iris" }, context.owner).slice(0, 2)).toEqual(["zcm_ada_iris_bot", "ada_iris_bot"]);
   for (const handle of ["", "0".repeat(60), "naïve", "名字"]) {

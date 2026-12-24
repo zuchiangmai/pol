@@ -73,6 +73,31 @@ export class RegistryStore {
       this.close();
       throw new Error("Wrong city for this board.");
     }
+    this.migratePrimaryConsentBots();
+  }
+  private migratePrimaryConsentBots() {
+    const consents = this.db
+      .prepare("SELECT id, body FROM board WHERE kind='consent' AND json_extract(body,'$.bot')='pol'")
+      .all() as Array<{ id: string; body: string }>;
+    const rooms = this.db.prepare("SELECT id, body FROM board WHERE kind='room' AND json_extract(body,'$.bot')='pol'").all() as Array<{
+      id: string;
+      body: string;
+    }>;
+    if (!consents.length && !rooms.length) return;
+    this.atomic(() => {
+      for (const row of consents) {
+        const parsed = JSON.parse(String(row.body)) as Consent;
+        if (parsed.bot === "pol") this.put("consent", row.id, { ...parsed, bot: "demos" });
+      }
+      for (const row of rooms) {
+        const parsed = JSON.parse(String(row.body)) as WorkRoom;
+        if (parsed.bot !== "pol") continue;
+        const messages = Array.isArray(parsed.messages)
+          ? parsed.messages.map((m) => (m.role === "bot" && m.author === "pol" ? { ...m, author: "demos" } : m))
+          : parsed.messages;
+        this.put("room", row.id, { ...parsed, bot: "demos", messages });
+      }
+    });
   }
   bindRoster(roster: CityRoster) {
     if (roster.city !== this.get("receipt", "city")) throw new Error("Wrong city for this roster.");

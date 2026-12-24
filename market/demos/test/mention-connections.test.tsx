@@ -164,20 +164,20 @@ test("selected app IDs stay with the primary Bot on start and say and are checke
   const { model, box, input, type, send, option, turns, apps, requests } = await setup();
   option("events").click();
   await vi.waitFor(() => expect(input.value).toBe("@Events "));
-  type("@Events @Pol");
+  type("@Events @Demos");
   const pol = await vi.waitFor(() => {
-    const node = box.querySelector<HTMLButtonElement>('[data-mention="bot:pol"]');
-    if (!node) throw new Error("Missing Pol");
+    const node = box.querySelector<HTMLButtonElement>('[data-mention="bot:demos"]');
+    if (!node) throw new Error("Missing Demos");
     return node;
   });
   pol.click();
-  await vi.waitFor(() => expect(input.value).toBe("@Events @Pol "));
-  type("@Events @Pol List workshops");
+  await vi.waitFor(() => expect(input.value).toBe("@Events @Demos "));
+  type("@Events @Demos List workshops");
   await vi.waitFor(() => expect(send().disabled).toBe(false));
   send().click();
   await vi.waitFor(() => expect(requests).toEqual(["start"]));
   expect(turns[0]).toMatchObject({ plugins: ["events"], selectedApps: ["events"] });
-  expect(JSON.parse(String(turns[0]?.collaborators))).toEqual([{ id: "pol", name: "Pol", instructions: expect.any(String) }]);
+  expect(JSON.parse(String(turns[0]?.collaborators))).toEqual([{ id: "demos", name: "Demos", instructions: expect.any(String) }]);
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().busy).toBe(false));
   const steer = (selectedApps: string[]) => model.commands.steer.run({ job: "chat", text: "Review the list", selectedApps });
   expect((await steer(["events"])).ok).toBe(true);
