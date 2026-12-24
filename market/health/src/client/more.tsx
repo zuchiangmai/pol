@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import {
+  ArrowUpDown,
   BookOpen,
   ChartColumn,
   DatabaseBackup,
@@ -10,6 +11,7 @@ import {
   HeartPulse,
   History,
   Info,
+  Moon,
   QrCode,
   Scale,
   ShieldCheck,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AiRow } from "./ai/ai-row.tsx";
+import { useBoardOrder } from "./board/board.tsx";
 import { countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { scanDevice } from "./devices/self-device.tsx";
@@ -435,6 +438,8 @@ export function More({
     };
   }, [deps]);
 
+  const [order, swap] = useBoardOrder(deps, stamp, dbReady);
+
   return (
     <div className="h-page h-more">
       <TopBar title={t("More")} />
@@ -459,10 +464,19 @@ export function More({
         {t("Dashboard Cards")}
       </h2>
       <ul className="h-rows" aria-labelledby="h-more-cards">
-        <li>
-          <RowButton icon={<HeartPulse />} label={t("Cardiovascular risk")} onClick={() => deps.shell.go("health/cvd")} />
-        </li>
+        {order.map((k) => (
+          <li key={k}>
+            {k === "sleep" ? (
+              <RowButton icon={<Moon />} label={t("Sleep")} onClick={() => deps.shell.go("health/sleep")} />
+            ) : (
+              <RowButton icon={<HeartPulse />} label={t("Cardiovascular risk")} onClick={() => deps.shell.go("health/cvd")} />
+            )}
+          </li>
+        ))}
       </ul>
+      <Button variant="ghost" className="h-swap" disabled={!dbReady} onClick={swap}>
+        <ArrowUpDown aria-hidden="true" /> {t("Swap Order")}
+      </Button>
 
       <h2 className="h-sect" id="h-more-src">
         {t("Data Sources")}

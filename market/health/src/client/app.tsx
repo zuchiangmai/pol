@@ -4,6 +4,7 @@ import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
 import { BikePage } from "./board/bike-page.tsx";
 import { Board } from "./board/board.tsx";
+import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
 import { CvdPage } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
@@ -234,6 +235,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const bikeSeries = useCallback((r: BikeRide) => deps.db.rpc.bikeSeries({ source_id: r.source_id, start_ms: r.start_ms }), [deps]);
   const device = deviceOf(sub);
   const secaDevice = secaDeviceOf(sub);
+  const guide = guideOf(sub);
   const onSecaPage = secaDevice !== null;
   useEffect(() => {
     if (!ready || onSecaPage) return;
@@ -392,7 +394,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         back={() => go("health/sleep-room/history")}
       />
     );
-  } else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
+  } else if (guide) page = <CheckInGuide deps={deps} kind={guide} back={up} />;
+  else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
   else if (sub === "link") page = <LinkHub deps={deps} back={toMore} />;
   else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} />;
   else if (sub === "link/give") page = <LinkGive deps={deps} back={toLink} />;
@@ -459,7 +462,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     at = "home";
     page = (
       <>
-        <Board deps={deps} go={go} stamp={version} on={ready}>
+        <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
           {(board) => (
             <Home
               view={view}

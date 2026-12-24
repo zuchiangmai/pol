@@ -36,11 +36,11 @@ const mount = (node: React.ReactNode) => {
 
 test("the bike report and its home row name the device, as the seca and ForceDecks reports do", async () => {
   const row = mount(<BikeReportRow ride={ride} go={() => {}} />);
-  expect(row.querySelector(".h-report-t b")?.textContent).toBe("骑行功率");
+  expect(row.querySelector(".h-report-t b")?.textContent).toBe("VO2 Max");
 
   const page = mount(<BikeReport rides={[ride]} series={async () => null} rider={null} go={() => {}} back={() => {}} />);
   await act(async () => {});
-  expect(page.querySelector("h1")?.textContent).toBe("骑行功率");
+  expect(page.querySelector("h1")?.textContent).toBe("VO2 Max");
 });
 
 test("the report shows the ride's VO2 max with what it used, or why there is none and what would help", async () => {

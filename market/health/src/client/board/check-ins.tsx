@@ -1,21 +1,21 @@
 import { domain, fmt } from "@pol/locale/words";
-import { Check, Flame } from "lucide-react";
+import { Flame } from "lucide-react";
 import type { ReactNode } from "react";
 import { daysBetween } from "../count.ts";
 import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
 import { localToday, useToday } from "./sleep-today.ts";
+import { Stamp } from "./stamp.tsx";
 
 const t = domain("health");
 
-type Kind = keyof typeof DEVICE_MODEL;
+export type Kind = keyof typeof DEVICE_MODEL;
 
 const SOON = 2;
 const DOTS = [5, 4, 3, 2, 1, 0];
 
-const STATIONS: { kind: Kind; id: string; period: number; icon: ReactNode }[] = [
+const STATIONS: { kind: Kind; period: number; icon: ReactNode }[] = [
   {
     kind: "seca",
-    id: "seca-mbca-01",
     period: 28,
     icon: (
       <>
@@ -27,7 +27,6 @@ const STATIONS: { kind: Kind; id: string; period: number; icon: ReactNode }[] = 
   },
   {
     kind: "dynamo",
-    id: "dynamo-01",
     period: 28,
     icon: (
       <>
@@ -40,7 +39,6 @@ const STATIONS: { kind: Kind; id: string; period: number; icon: ReactNode }[] = 
   },
   {
     kind: "fd",
-    id: "forcedecks-01",
     period: 14,
     icon: (
       <>
@@ -51,7 +49,6 @@ const STATIONS: { kind: Kind; id: string; period: number; icon: ReactNode }[] = 
   },
   {
     kind: "bike",
-    id: "kickr-01",
     period: 7,
     icon: (
       <>
@@ -65,14 +62,16 @@ const STATIONS: { kind: Kind; id: string; period: number; icon: ReactNode }[] = 
 ];
 
 export function checkIn(days: readonly string[], period: number, today: string) {
-  const last = [...days].sort().at(-1) ?? "";
-  if (!last) return { state: "none" as const, last, left: 0, streak: 0, dots: DOTS.map(() => false) };
+  const newest = [...days].sort().reverse();
+  const last = newest[0];
+  if (!last) return { state: "none" as const, last: "", left: 0, streak: 0, dots: DOTS.map(() => false) };
   const ago = daysBetween(last, today);
   const left = period - ago;
   const missed = Math.max(0, Math.ceil(ago / period) - 1);
   const hit = new Set(days.map((d) => Math.floor(daysBetween(d, last) / period)));
-  let streak = 0;
-  while (left >= 0 && hit.has(streak)) streak++;
+  let first = last;
+  for (const d of newest) if (daysBetween(d, first) <= period) first = d;
+  const streak = left < 0 ? 0 : Math.floor(daysBetween(first, last) / period) + 1;
   const state = left < 0 ? ("late" as const) : left <= SOON ? ("due" as const) : ("done" as const);
   return { state, last, left, streak, dots: DOTS.map((i) => hit.has(i - missed)) };
 }
@@ -100,7 +99,7 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
         <p>{t("This month {n, number} / {total, number}", { n, total: rows.length })}</p>
         <span className="h-ci-bar" aria-hidden="true">
           {rows.map((r, i) => (
-            <i key={r.id} data-on={i < n ? "" : undefined} />
+            <i key={r.kind} data-on={i < n ? "" : undefined} />
           ))}
         </span>
       </header>
@@ -108,8 +107,13 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
         {rows.map((r) => {
           const date = r.last ? fmt.dateTime(new Date(`${r.last}T12:00`), { month: "short", day: "numeric" }) : "";
           return (
-            <li key={r.id}>
-              <button type="button" className="h-ci-c" data-state={r.state} onClick={() => go(`health/s/${r.id}`)}>
+            <li key={r.kind}>
+              <button
+                type="button"
+                className="h-ci-c"
+                data-state={r.state}
+                onClick={() => go(r.state === "done" ? `health/${r.kind}` : `health/check-in/${r.kind}`)}
+              >
                 <svg className="h-ci-i" viewBox="0 0 48 48" aria-hidden="true">
                   {r.icon}
                 </svg>
@@ -117,14 +121,12 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
                   <b>{deviceTitle(r.kind)}</b>
                   <small>{DEVICE_MODEL[r.kind]}</small>
                 </span>
-                <span className="h-ci-s">
-                  {r.state === "done" ? (
-                    <>
-                      <Check aria-hidden="true" />
-                      <small>{t("Checked in", { $ctx: "body check-in" })}</small> <b>{date}</b>
-                    </>
-                  ) : null}
-                </span>
+                {r.state === "done" ? (
+                  <span className="visually-hidden">
+                    {t("Checked in", { $ctx: "body check-in" })} {date}
+                  </span>
+                ) : null}
+                <span className="h-ci-s">{r.state === "done" ? <Stamp day={r.last} /> : null}</span>
                 <span className="h-ci-f">
                   <span className="h-ci-w">{statusText(r, date)}</span>
                   {r.streak > 1 ? (

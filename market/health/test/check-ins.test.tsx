@@ -4,7 +4,19 @@ import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CheckIns, checkIn } from "../src/client/board/check-ins.tsx";
+import type { Deps } from "../src/client/deps.ts";
+
+let scan: (code: string) => void = () => {};
+vi.mock("@pol/qr", () => ({
+  lens: (_: HTMLElement, onHit: (code: string) => void) => {
+    scan = onHit;
+    return () => {};
+  },
+}));
+
+const { CheckIns, checkIn } = await import("../src/client/board/check-ins.tsx");
+const { CheckInGuide, guideOf } = await import("../src/client/board/check-in-guide.tsx");
+const { Board, useBoardOrder } = await import("../src/client/board/board.tsx");
 
 vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
@@ -43,10 +55,24 @@ describe("check-in periods", () => {
     expect(run(7, ...Array.from({ length: 70 }, (_, i) => i))).toEqual(["done", 7, 10, "xxxxxx"]);
   });
 
+  it("breaks the row at a late visit, and an extra visit never shortens it", () => {
+    expect(run(7, 0, 13)[2]).toBe(1);
+    expect(run(7, 0, 8, 15)[2]).toBe(1);
+    expect(run(7, 0, 1, 14)[2]).toBe(1);
+    expect(run(7, 1, 8, 15)[2]).toBe(3);
+    expect(run(7, 0, 1, 8, 15)[2]).toBe(3);
+  });
+
   it("has nothing to show without a visit", () => {
     expect(run(7)).toEqual(["none", 0, 0, "------"]);
   });
 });
+
+function spoken(card?: Element) {
+  const copy = card?.cloneNode(true) as Element | undefined;
+  for (const hidden of copy?.querySelectorAll("[aria-hidden]") ?? []) hidden.remove();
+  return copy?.textContent;
+}
 
 it("titles each station by what it tests, opens it, and counts this month's stations", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
@@ -60,14 +86,16 @@ it("titles each station by what it tests, opens it, and counts this month's stat
   expect(host.querySelector("header")?.textContent).toBe("Body check-insThis month 2 / 4");
   expect(host.querySelectorAll(".h-ci-bar [data-on]")).toHaveLength(2);
   const cards = [...host.querySelectorAll("button")];
-  expect(cards.map((c) => c.textContent)).toEqual([
-    "Body CompositionSECA mBCA ProChecked in Dec 18Next in 22 days",
-    "Strength & MobilityVALD DynaMo PlusNo check-ins yet",
-    "Jump PerformanceVALD ForceDecksDue in 2 days 2 in a row",
-    "Cycling PowerKICKR BIKE SHIFTLast visit Nov 24 · 23 days overdue",
+  expect(cards.map(spoken)).toEqual([
+    "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
+    "Strength & FlexibilityVALD DynaMo PlusNo check-ins yet",
+    "Jump & PowerVALD ForceDecksDue in 2 days 2 in a row",
+    "VO2 MaxKICKR BIKE SHIFTLast visit Nov 24 · 23 days overdue",
   ]);
-  cards[1]?.click();
-  expect(go).toHaveBeenCalledWith("health/s/dynamo-01");
+  const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
+  expect(dates).toEqual(["Dec 18", "Dec 18"]);
+  for (const c of cards) c.click();
+  expect(go.mock.calls.flat()).toEqual(["health/seca", "health/check-in/dynamo", "health/check-in/fd", "health/check-in/bike"]);
 });
 
 it("reads a visit from a fast clock as today, on the stamp and in the month", async () => {
@@ -77,5 +105,79 @@ it("reads a visit from a fast clock as today, on the stamp and in the month", as
   const visits = { seca: [], dynamo: [], fd: [], bike: [new Date(2027, 0, 1, 1).getTime()] };
   await act(async () => createRoot(host).render(<CheckIns go={vi.fn()} visits={visits} />));
   expect(host.querySelector("header")?.textContent).toContain("1 / 4");
-  expect(host.querySelectorAll("button")[3]?.textContent).toContain("Checked in Dec 31Next in 7 days");
+  expect(spoken(host.querySelectorAll("button")[3])).toContain("Checked in Dec 31Next in 7 days");
+});
+
+async function draw(node: React.ReactNode) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => createRoot(host).render(node));
+  return host;
+}
+
+it("guides to the right checkpoint, rejects a stray code and opens the device's code once", async () => {
+  const go = vi.fn();
+  const deps = { devicePrefix: "https://city.test/health/d/", shell: { go }, libLink: { put: vi.fn() } } as unknown as Deps;
+  for (const [i, kind] of (["seca", "dynamo", "fd", "bike"] as const).entries()) {
+    expect(guideOf(`check-in/${kind}`)).toBe(kind);
+    const host = await draw(<CheckInGuide deps={deps} kind={kind} back={() => {}} />);
+    expect(host.textContent).toContain(`Go to checkpoint ${i + 1} `);
+    expect(atob(host.querySelector("img")?.src.split(",")[1] ?? "")).toContain(`<title>Checkpoint ${i + 1}</title>`);
+  }
+  expect(guideOf("check-in/other")).toBeNull();
+  await act(async () => scan("hello"));
+  expect(document.body.textContent).toContain("This code isn’t valid");
+  expect(go).not.toHaveBeenCalled();
+  await act(async () => {
+    scan("https://zuchiangmai.com/health/s/kickr-01");
+    scan("https://zuchiangmai.com/health/s/kickr-01");
+  });
+  expect(go.mock.calls).toEqual([["health/s/kickr-01"]]);
+});
+
+function Order({ deps }: { deps: Deps }) {
+  const [order, swap] = useBoardOrder(deps, 0, true);
+  return (
+    <button type="button" onClick={swap}>
+      {order.join()}
+    </button>
+  );
+}
+
+it("keeps the saved card order and lets it be swapped", async () => {
+  const setSettings = vi.fn(async () => {});
+  const deps = { db: { rpc: { getSettings: async () => ({ "board.order": "cvd,sleep" }), setSettings } } } as unknown as Deps;
+  const button = (await draw(<Order deps={deps} />)).querySelector("button");
+  expect(button?.textContent).toBe("cvd,sleep");
+  await act(async () => button?.click());
+  expect(button?.textContent).toBe("sleep,cvd");
+  expect(setSettings).toHaveBeenCalledWith({ values: { "board.order": "sleep,cvd" } });
+});
+
+it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers another try and keeps the saved order", async (broken) => {
+  const never = () => new Promise(() => {});
+  const rpc = {
+    sleepSummary: never,
+    cvdRecord: never,
+    fitRides: async () => [],
+    getSettings: async () => ({ "board.order": "cvd,sleep" }),
+    [broken]: async () => {
+      throw new Error("read");
+    },
+  };
+  const deps = { db: { rpc }, profile: { get: async () => ({}) } } as unknown as Deps;
+  const reload = vi.fn();
+  let keys = "";
+  const host = await draw(
+    <Board deps={deps} go={vi.fn()} stamp={0} on reload={reload}>
+      {(cards) => {
+        keys = cards?.map((c) => c.key).join() ?? "";
+        return cards?.find((c) => c.key === "unread")?.node;
+      }}
+    </Board>,
+  );
+  expect(keys).toBe("cvd,sleep,unread");
+  expect(host.textContent).toContain("Can’t read the data.");
+  host.querySelector("button")?.click();
+  expect(reload).toHaveBeenCalled();
 });

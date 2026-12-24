@@ -93,7 +93,11 @@ describe("dashboard card", () => {
     const group = await draw(<CvdBoardCard view={viewOf(known, PROFILE, NOW)} go={vi.fn()} />);
     expect(group.textContent).toContain("Higher risk group");
     expect(group.textContent).toContain("Risk scores are for people without heart or blood vessel disease");
-    expect((await draw(<CvdBoardCard view={viewOf(record({ bp: null }), PROFILE, NOW)} go={vi.fn()} />)).textContent).toBe("");
+    const bare = record({ panel: false, bp: null });
+    const warned = await draw(<CvdBoardCard view={viewOf(bare, PROFILE, NOW)} go={vi.fn()} />);
+    expect(warned.textContent).toBe("CardiovascularYour lipoprotein(a) result is in the range guidelines treat as raised.");
+    const seen = { ...bare, dismissed: { ...bare.dismissed, lpa: NOW } };
+    expect((await draw(<CvdBoardCard view={viewOf(seen, PROFILE, NOW)} go={vi.fn()} />)).textContent).toBe("");
   });
 
   const fitRide = (ago: number, power: number) => ({
