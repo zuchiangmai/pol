@@ -86,6 +86,10 @@ describe("LAN sync signalling", () => {
     expect(await inbox.receive([d], await sealed(d, sig("o1", PEER, T, { type: "offer", to: "f".repeat(32), sdp: "" })), ME, T)).toBe(
       "not_for_me",
     );
+    const old = (id: string, from: string, t: number) => sealed(d, sig(id, from, t, { type: "hello", name: "", proto: [1] }));
+    expect(await inbox.receive([d], await old("h4", PEER, T - 121_000), ME, T, true)).toBe("replay");
+    expect(await inbox.receive([d], await old("h5", PEER, T + 121_000), ME, T, true)).toBe("skew");
+    expect(await inbox.receive([d], await old("h6", ME, T - 121_000), ME, T)).toBe("mine");
     const ans = (id: string) => sig(id, PEER, T, { type: "answer", to: ME, re: "o9", sdp: "" });
     expect(await inbox.receive([d], await sealed(d, ans("a1")), ME, T)).toBe("unknown_offer");
     inbox.sentOffer("o9", PEER, T);

@@ -1065,8 +1065,9 @@ test("an empty conversation types example questions into the box's hint, and sto
 });
 
 test("a key that passed verification but couldn't be stored says so and the form is usable again", async () => {
-  const { box, deps } = await open("ai");
-  deps.ai.key = async () => null;
+  const { box, deps } = await open("ai", async (d) => {
+    d.ai.key = async () => null;
+  });
   deps.ai.saveKey = async (_k, onStep) => {
     onStep?.("receipt");
     return { ok: false, step: "save", code: "save", detail: "disk full", checks: [] };
@@ -1552,4 +1553,28 @@ test("a library passage opens formatted in its cite card: tables, lists and bold
   expect(quote?.querySelector("li strong")?.textContent).toBe("High normal");
   expect(quote?.textContent).not.toContain("|---|");
   expect(quote?.querySelector("a, .h-ai-link")).toBeNull();
+});
+
+test("a conversation that can't be read says so and can be tried again, instead of looking new", async () => {
+  let down = true;
+  const { box } = await open(`chat/${SID}`, async (d) => {
+    await d.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "Is my sleep fine?" }]),
+    });
+    const read = d.db.rpc.chatRead;
+    const chatRead: typeof read = async (a) => (down ? Promise.reject(new Error("busy")) : read(a));
+    d.db = { ...d.db, rpc: new Proxy(d.db.rpc, { get: (x, k) => (k === "chatRead" ? chatRead : Reflect.get(x, k)) }) };
+  });
+  expect(box.textContent).toContain("没能载入这段对话");
+  expect(box.querySelector(".h-hello")).toBeNull();
+  expect(box.querySelector("form.h-compose")).toBeNull();
+  down = false;
+  await act(async () => button(box, "重试")?.click());
+  await tick();
+  expect(box.textContent).toContain("Is my sleep fine?");
+  expect(box.textContent).toContain("这个问题还没有得到回答");
+  expect(button(box, "重试")).toBeDefined();
 });

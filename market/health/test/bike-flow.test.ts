@@ -49,7 +49,7 @@ function rig() {
   const gets: string[] = [];
   const answers = new Map<string, Response[]>();
   const ingested: Record<string, unknown>[] = [];
-  const db = { shut: false };
+  const db = { shut: false, refuses: "" };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const bike = createBikeSelf({
@@ -75,6 +75,7 @@ function rig() {
     },
     ingest: async (doc) => {
       if (db.shut) throw new Error("closed");
+      if (doc.id === db.refuses) throw Object.assign(new Error("bad_result: value"), { code: "bad_result" });
       const seen = ingested.some((d) => d.id === doc.id);
       ingested.push(doc);
       return seen ? "seen" : "saved";
@@ -165,6 +166,21 @@ describe("power bike test, against the backend", () => {
     expect(r.ingested).toEqual([]);
     r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "closed", result: "ready" }));
     expect(await r.bike.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 2 });
+  });
+
+  it("steps past a result the database will never take, and saves the ones after it", async () => {
+    const r = rig();
+    await started(r);
+    r.db.refuses = S1;
+    r.answer(
+      `/h/1/bike/${FEED}`,
+      r.feed({ state: "closed", result: "ready" }, [
+        { seq: 1, ct: await sealed(ride(S1)) },
+        { seq: 2, ct: await sealed(ride(S2)) },
+      ]),
+    );
+    expect(await r.bike.check(DEV)).toMatchObject({ ok: true, taken: 1, bad: 1 });
+    expect(r.ingested.map((d) => d.id)).toEqual([S2]);
   });
 
   it("follows while the test is open or its result is being put together, and stops once it is ready or empty", () => {

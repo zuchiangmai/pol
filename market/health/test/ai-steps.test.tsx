@@ -159,3 +159,15 @@ it("once stopped, every row of the log can be read in full", () => {
   expect(log?.hasAttribute("data-stopped")).toBe(true);
   expect(log?.querySelector("li[data-s='pass'] > span")?.getAttribute("title")).toBeTruthy();
 });
+
+it("a node that is refused while others pass doesn't make the whole verification look failed", () => {
+  const { box, feed } = draw();
+  feed([
+    { id: "up-0", status: "fail", detail: "session id", node: "n1" },
+    { id: "up-0", status: "pass", detail: "verifier", node: "n2" },
+  ]);
+  expect(box.querySelector('.h-seal-mark[data-s="fail"]')).toBeNull();
+  expect(box.textContent).not.toContain("Verification failed");
+  feed([{ id: "nodes", status: "fail", detail: "none" }]);
+  expect(box.querySelector('.h-seal-mark[data-s="fail"]')).not.toBeNull();
+});

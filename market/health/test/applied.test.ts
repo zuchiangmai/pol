@@ -160,6 +160,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   bikeSeries: { source_id: 1, start_ms: 0 },
   searchMetrics: { q: "heart", limit: 5 },
   metricsByCode: { codes: ["loinc:8867-4"] },
+  exportCounts: { from: 0 },
   exportRows: { from: 0 },
   roomLatest: { room: "room-1" },
   roomSeries: { room: "room-1", from: T - 6 * HOUR, to: T, size: HOUR },

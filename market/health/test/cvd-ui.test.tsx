@@ -327,7 +327,7 @@ describe("questionnaire", () => {
     await choose(host, "FR");
     await act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")?.click());
     expect(onSave).not.toHaveBeenCalled();
-    expect(host.querySelectorAll("fieldset[aria-invalid=true]").length).toBe(6);
+    expect(host.querySelectorAll('fieldset[aria-describedby$="-e"]').length).toBe(6);
     expect(host.textContent).toContain("Choose an answer. “Not sure” is fine.");
   });
 

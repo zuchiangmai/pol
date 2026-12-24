@@ -309,6 +309,13 @@ describe("names learned from a report", () => {
     const id = h.ingestOcr({ sha: sha("7"), source: "ai", items: named, text: "", at: NOON, tz: 480, dated: true }).importId;
     expect(candidates(h, id)?.items.map((x) => x.code)).toEqual(["loinc:2161-8", "loinc:2161-8", "loinc:2160-0"]);
 
+    const stale = device();
+    for (const alias of ["creatinine", "chemistry/creatinine"])
+      stale.db.exec("INSERT INTO metric_alias (alias, unit, metric_id) SELECT ?, 'mg/dl', id FROM metric WHERE code = 'loinc:2161-8'", [
+        alias,
+      ]);
+    expect(stale.h.aliasCodes({ items })).toEqual(["loinc:2161-8", null, null]);
+
     const other = device();
     learnAliases(other.db, [{ name: "Creatinine", unit: "mg/dL", specimen: "urine", code: "loinc:2161-8" }]);
     expect(other.h.aliasCodes({ items: [{ name: "Creatinine", unit: "mg/dL" }] })).toEqual([null]);

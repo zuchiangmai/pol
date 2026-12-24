@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { MetricHit } from "../src/client/db/handlers.ts";
 import type { OcrCandidates, OcrItem } from "../src/client/lib/health/db/ocr.ts";
 import { allowedUnits } from "../src/client/lib/health/metrics/units.ts";
-import { autoSave } from "../src/client/ocr/ocr-review-form.ts";
+import { parseValue } from "../src/client/lib/health/ocr/rows.ts";
+import { pickUnit } from "../src/client/lib/health/ocr/unit.ts";
+import { autoSave, unitFor } from "../src/client/ocr/ocr-review-form.ts";
 
 const hit = (code: string, unit: string): MetricHit => ({ code, name: code, unit, agg: "instant", units: allowedUnits({ code, unit }) });
 const known = new Map([hit("loinc:14957-5", "ug/mL"), hit("loinc:2161-8", "mg/dL"), hit("loinc:14959-1", "mg/g")].map((m) => [m.code, m]));
@@ -37,6 +39,23 @@ describe("saving a report without the review page", () => {
       ["loinc:14959-1", 19.49],
     ]);
     expect([got?.keep, got?.left]).toEqual([[0, 1, 2], 0]);
+  });
+
+  it("never assumes a unit the report didn't print", () => {
+    const got = autoSave(report([rows[0] as OcrItem, row("Creatinine", 53.61, "", "loinc:2161-8")]), known);
+    expect(got?.rows.map((r) => r.metric)).toEqual(["loinc:14957-5"]);
+    const metric = known.get("loinc:2161-8") as MetricHit;
+    expect(unitFor(metric, { v: 53.61, unit: "" })).toBeNull();
+    expect(unitFor(metric, { v: 53.61, unit: "mg/dL" })).toBe("mg/dL");
+  });
+
+  it("does not file a percentage under a plain ratio", () => {
+    expect(pickUnit(["{ratio}"], "%")).toBeNull();
+    expect(pickUnit(["{ratio}"], "-")).toBe("{ratio}");
+  });
+
+  it("reads decimal commas and typographic minus signs, and keeps thousands separators", () => {
+    expect(["5,6", "\u22123.2", "12,345", "1,234.5", "<0,05"].map((v) => parseValue(v)?.v)).toEqual([5.6, -3.2, 12345, 1234.5, 0.05]);
   });
 
   it("saves the settled rows and leaves only the lexicon's guess to the person", () => {

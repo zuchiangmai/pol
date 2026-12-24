@@ -241,7 +241,7 @@ describe("WHOOP's connection time", () => {
     });
     expect(await w.connection()).toBeNull();
     const url = new URL(await w.begin("id", "secret"));
-    expect(await w.connection()).toEqual({});
+    expect(await w.connection()).toBeNull();
     expect(await w.complete(new URLSearchParams({ code: "c", state: url.searchParams.get("state") ?? "" }))).toEqual({ ok: true });
     expect(await w.connection()).toEqual({ connectedAt: T0 });
   });

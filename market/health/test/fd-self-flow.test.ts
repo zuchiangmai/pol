@@ -212,7 +212,7 @@ describe("starting and results", () => {
     expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 4, unsaved: true });
     expect(r.gets.length).toBe(1);
     r.failIngest(false);
-    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 1, bad: 0, unsaved: false });
+    expect(await r.fd.check(DEV)).toMatchObject({ ok: true, taken: 1, bad: 4, unsaved: false });
     expect(r.gets.at(-1)?.path).toBe(`/h/1/fd/${FEED}?after=4`);
     expect(r.ingested.map((d) => d.id)).toEqual(["e"]);
   });

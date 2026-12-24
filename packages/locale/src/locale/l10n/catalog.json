@@ -8630,12 +8630,6 @@
     "src/apps/health/home.tsx"
    ]
   },
-  "0ymrdsq1xw2": {
-   "s": "Add Health to your Home Screen and back up regularly.",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
   "0x970r0qb1k": {
    "s": "Received {n, number} new results and saved them on this device.",
    "f": [
@@ -8677,12 +8671,6 @@
   },
   "1dgpockf7tk": {
    "s": "Decrypting your data…",
-   "f": [
-    "src/apps/health/home.tsx"
-   ]
-  },
-  "13qb7n35rdj": {
-   "s": "Your health data is stored encrypted on this device. Each time Health opens, the data is decrypted on this device before it appears. This takes a moment.",
    "f": [
     "src/apps/health/home.tsx"
    ]
@@ -9102,15 +9090,6 @@
    "f": [
     "src/apps/health/more.tsx",
     "src/apps/health/privacy.tsx"
-   ]
-  },
-  "04llm73c7ei": {
-   "s": "The browser may clear data on this device. Add Health to your Home Screen and back up regularly.",
-   "prev": [
-    "1vuhy53unik"
-   ],
-   "f": [
-    "src/apps/health/more.tsx"
    ]
   },
   "1ua5m9ughgx": {

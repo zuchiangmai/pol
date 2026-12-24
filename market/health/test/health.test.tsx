@@ -436,7 +436,7 @@ test("a DynaMo test reaches the dashboard as a report card that opens its report
   const home = mount(<App deps={deps} sub="" />);
   await settle(8);
   const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
-    (b) => b.querySelector("b")?.textContent === domain("health")("Grip Strength"),
+    (b) => b.querySelector("b")?.textContent === domain("health")("Shoulder flexion"),
   );
   expect(card).toBeDefined();
   expect(home.textContent).not.toContain(domain("health")("Tested movement"));

@@ -282,6 +282,38 @@ describe("LAN sync between two web devices of one account", () => {
     }
   }, 30_000);
 
+  it("a change made while a session is running is sent by the next one, with nothing else to prompt it", async () => {
+    const r = relay();
+    const rtc = fakeRtc();
+    const a = device(`${"0".repeat(30)}31`, r, rtc);
+    const b = device(`${"0".repeat(30)}32`, r, rtc, undefined, (h) => ({
+      ...h,
+      loadState: async () => {
+        await new Promise((done) => setTimeout(done, 2500));
+        return h.loadState();
+      },
+    }));
+    importRows(a.db, 30);
+    let added = false;
+    a.lan.subscribe((l) => {
+      if (added || !l.peers.some((p) => p.state === "syncing")) return;
+      added = true;
+      setTimeout(() => {
+        importRows(a.db, 3);
+        a.lan.changed();
+      }, 500);
+    });
+    const text = (d: Dev) => JSON.stringify(d.db.all("SELECT uid FROM import ORDER BY 1"));
+    a.lan.start();
+    b.lan.start();
+    try {
+      await until(() => added && text(a) === text(b) && text(a).split("uid").length === 3, 25_000);
+    } finally {
+      a.lan.stop();
+      b.lan.stop();
+    }
+  }, 40_000);
+
   it("waiting longer than a stall for the first-sync answer is no stall: the session goes on once answered", async () => {
     const r = relay();
     const seen = { hellos: 0 };
@@ -373,7 +405,7 @@ describe("LAN sync between two web devices of one account", () => {
     }
   }, 40_000);
 
-  it("a peer silent after a want is waited for 2 minutes, then the channel closes and the devices connect again", async () => {
+  it("a peer silent after a want is waited for, then after 10 minutes the channel closes and the devices connect again", async () => {
     const r = relay();
     const seen: Seen = { hellos: 0, cutAfterWant: true, backOnClose: true };
     const rtc = fakeRtc(seen);

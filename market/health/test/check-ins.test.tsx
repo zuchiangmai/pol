@@ -160,13 +160,12 @@ it("guides to the right checkpoint, rejects a stray code and opens the device's 
   expect(go.mock.calls).toEqual([["health/s/kickr-01"]]);
 });
 
-it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers another try and keeps the saved order", async (broken) => {
+it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers another try", async (broken) => {
   const never = () => new Promise(() => {});
   const rpc = {
     sleepSummary: never,
     cvdRecord: never,
     fitRides: async () => [],
-    getSettings: async () => ({ "board.order": "cvd,sleep" }),
     [broken]: async () => {
       throw new Error("read");
     },
@@ -182,7 +181,7 @@ it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers anoth
       }}
     </Board>,
   );
-  expect(keys).toBe("cvd,sleep,unread");
+  expect(keys).toBe("sleep,cvd,unread");
   expect(host.textContent).toContain("Can’t read the data.");
   host.querySelector("button")?.click();
   expect(reload).toHaveBeenCalled();

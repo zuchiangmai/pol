@@ -377,6 +377,23 @@ describe("merging two devices, again and again", () => {
     for (const x of [a, c, d]) expect(weight(x)).toEqual([]);
   });
 
+  it("R7c: removing one entry on one device keeps the newer value another device gave its sibling", () => {
+    const a = device("a");
+    const b = device("b");
+    const later = (value: number) => ({ ...entry(value), at: { ms: AT + 3_600_000, tz_min: TZ } });
+    a.h.enterManual({ entries: [entry(70), later(71)] });
+    merge(b, a);
+    vi.spyOn(Date, "now").mockReturnValue(NOW + 1_000);
+    b.h.enterManual({ entries: [entry(99)] });
+    a.h.removeManual({ key: { code: WEIGHT, start_ms: AT + 3_600_000 } });
+    merge(a, b);
+    merge(b, a);
+    for (const x of [a, b])
+      expect(x.db.all("SELECT o.value FROM observation o JOIN metric m ON m.id = o.metric_id WHERE m.code = ?", [WEIGHT])).toEqual([
+        { value: 99 },
+      ]);
+  });
+
   it("R9: rows of another source under an import are not taken", () => {
     const a = device("a");
     const b = device("b");

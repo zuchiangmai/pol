@@ -151,9 +151,9 @@ test("after linking, the key is registered, and again on the next poll if that f
 
 test("a spreadsheet export that can't read the data offers to try again instead of showing no data", async () => {
   const { deps } = await openDeps();
-  const read = deps.db.rpc.exportRows;
+  const read = deps.db.rpc.exportCounts;
   let fail = true;
-  withRpc(deps, { exportRows: async (a) => (fail ? Promise.reject(new Error("busy")) : read(a)) });
+  withRpc(deps, { exportCounts: async (a) => (fail ? Promise.reject(new Error("busy")) : read(a)) });
   mount(<Share deps={deps} ready back={() => {}} />);
   await settle();
   expect(document.body.textContent).toContain("Can’t read the data.");

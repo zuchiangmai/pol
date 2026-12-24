@@ -107,16 +107,10 @@ describe("reading a report with the verified AI only, then saving it", () => {
     expect(image).not.toHaveBeenCalled();
   });
 
-  it("stops before sending when the same file was imported before", async () => {
+  it("reads a file imported before again, and marks it seen", async () => {
     const r = rig({ seen: true });
-    expect(await r.run()).toEqual({ ok: false, code: "dup" });
-    expect(r.read).not.toHaveBeenCalled();
-  });
-
-  it("reads a file imported before again when asked to, and marks it seen", async () => {
-    const r = rig({ seen: true });
-    expect(await readReport(r.d, file(), { again: true })).toMatchObject({ ok: true, seen: true, got: GOT });
-    expect(await readReport(rig().d, file(), { again: true })).not.toHaveProperty("seen");
+    expect(await readReport(r.d, file())).toMatchObject({ ok: true, seen: true, got: GOT });
+    expect(await readReport(rig().d, file())).not.toHaveProperty("seen");
     expect(r.ingestCalls).toEqual([]);
   });
 

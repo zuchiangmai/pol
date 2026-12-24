@@ -113,14 +113,25 @@ describe("数据来源", () => {
     expect(keys()).toBe(1);
   });
 
-  it("counts what a batch holds now: a row a newer batch delivered again is the newer batch's", () => {
+  it("keeps one batch when a newer one delivered every row again, and none for a sync with nothing", () => {
     const { h } = rig();
     h.importLink({ connector: "whoop", userId: "w-1", rows: [{ metric: HR, start_ms: AT, tz_min: TZ, value: 60 }] });
     h.importLink({ connector: "whoop", userId: "w-1", rows: [{ metric: HR, start_ms: AT, tz_min: TZ, value: 61 }] });
-    const [newer, older] = h.batches({ connector: "whoop" });
-    expect(h.batch({ importId: older!.importId }).rows).toBe(0);
-    expect(h.batch({ importId: newer!.importId }).rows).toBe(1);
-    expect([older!.metrics, newer!.metrics]).toEqual([0, 1]);
+    h.importLink({ connector: "whoop", userId: "w-1", rows: [] });
+    const left = h.batches({ connector: "whoop" });
+    expect(left.map((b) => b.metrics)).toEqual([1]);
+    expect(h.batch({ importId: left[0]!.importId }).rows).toBe(1);
+  });
+
+  it("keeps records a provider sent without an id, since nothing says they are the same one", () => {
+    const { db, h } = rig();
+    for (const [i, id] of ["undefined", "undefined", "w1", "w1"].entries())
+      h.importLink({
+        connector: "wahoo",
+        userId: "w-1",
+        rows: [{ metric: HR, start_ms: AT + i * HOUR, tz_min: TZ, value: 60 + i, detail: { wahoo: id } }],
+      });
+    expect(db.all<{ value: number }>("SELECT value FROM observation ORDER BY start_ms").map((r) => r.value)).toEqual([60, 61, 63]);
   });
 
   it("reads a UUIDv7's time and nothing from other ids", () => {
