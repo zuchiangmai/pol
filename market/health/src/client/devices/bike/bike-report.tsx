@@ -141,6 +141,7 @@ export function BikeReport({
       {cur && rider ? (
         <ChangeCard
           lines={[{ key: "vo2", label: t("VO2 max"), readings: past }]}
+          latest={at === 0}
           pick="last"
           noise={VO2_NOISE}
           unit="mL/kg/min"

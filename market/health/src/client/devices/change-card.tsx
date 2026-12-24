@@ -38,6 +38,7 @@ function sayOf(c: Change, d: string): string {
 
 export function ChangeCard({
   lines,
+  latest,
   pick,
   noise,
   unit,
@@ -45,6 +46,7 @@ export function ChangeCard({
   note,
 }: {
   lines: readonly Line[];
+  latest: boolean;
   pick: "last" | "best";
   noise: Noise;
   unit: string;
@@ -58,7 +60,10 @@ export function ChangeCard({
     const change = changeOf(days, noise);
     return change ? [{ ...line, days, change }] : [];
   });
-  if (!shown.length) return null;
+  if (!shown.length)
+    return latest && lines.some((line) => line.readings.length) ? (
+      <p className="h-note">{t("Test again on another day and the change will show here.")}</p>
+    ) : null;
 
   const all = shown.flatMap((s) => s.days);
   const from = Math.min(...all.map((r) => r.at));

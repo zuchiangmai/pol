@@ -84,6 +84,7 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
           {cur.test === "cmj" ? (
             <ChangeCard
               lines={[{ key: "cmj", label: t("Jump height"), readings: readingsOf(list, at, KEY.cmj as string) }]}
+              latest={at === 0}
               pick="best"
               noise={JUMP_NOISE}
               unit="cm"

@@ -29,13 +29,16 @@ const mount = async (node: React.ReactNode) => {
 const card = async (...v: number[]) => {
   const readings = v.map((x, i) => ({ v: x, at: T0 + i * 7 * DAY, tz: 0 }));
   const box = await mount(
-    <ChangeCard lines={[{ key: "a", label: "Muscle", readings }]} pick="last" noise={{ fixed: 1 }} unit="kg" digits={1} />,
+    <ChangeCard lines={[{ key: "a", label: "Muscle", readings }]} latest pick="last" noise={{ fixed: 1 }} unit="kg" digits={1} />,
   );
   return { box, said: box.querySelector(".h-chg-l")?.textContent, note: box.querySelector(".h-note")?.textContent };
 };
 
 test("states the change plainly, and is surer the more tests there are", async () => {
-  expect((await card(30)).box.childElementCount).toBe(0);
+  const one = (await card(30)).box;
+  expect(one.textContent).toBe("Test again on another day and the change will show here.");
+  expect(one.querySelector(".h-chg")).toBeNull();
+  expect((await card()).box.childElementCount).toBe(0);
   const two = await card(30, 34);
   expect(two.said).toBe("Muscle34.0 kgAbout 4.0 kg higher than last time.");
   expect(two.note).toBe("A few more tests will make it clearer. Tests compare best at the same time of day and in the same state.");
@@ -137,6 +140,7 @@ test("a station's own name is a heading once, and every report has the same hist
     await act(async () => rows[1]?.click());
     expect(box.querySelector(".h-banner")?.textContent).toContain("Oct 1, 2026");
     expect(box.querySelector(".h-chg")).toBeNull();
+    expect(box.textContent).not.toContain("Test again on another day");
   }
 });
 

@@ -744,6 +744,7 @@ export function SecaReport({
           lines={[
             { key: "smm", label: t("Skeletal muscle mass"), readings: numOf(cur, C.smm) === null ? [] : readingsOf(list, at, C.smm) },
           ]}
+          latest={at === 0}
           pick="last"
           noise={MUSCLE_NOISE}
           unit={U.kg}

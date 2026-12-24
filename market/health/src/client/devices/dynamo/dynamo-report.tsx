@@ -278,7 +278,7 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
             />
           ) : null}
           {g.movement === "grip" && g.mode === "force" ? (
-            <ChangeCard lines={hands(upTo)} pick="best" noise={GRIP_NOISE} unit="N" digits={0} />
+            <ChangeCard lines={hands(upTo)} latest={at === 0} pick="best" noise={GRIP_NOISE} unit="N" digits={0} />
           ) : null}
           <Compare
             mode={g.mode}
