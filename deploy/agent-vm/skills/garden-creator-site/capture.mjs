@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import { transformStaticPageHtml, validateStaticHtml } from "./scripts/baker.mjs";
+import { renderSampleHome } from "./scripts/live.mjs";
 import { previewDocument } from "./scripts/preview.mjs";
 
 const languages = ["en", "zh", "th"];
@@ -27,7 +28,7 @@ async function focusSection(frame, focus, index) {
       let target = matches[0];
       await document.fonts.ready;
       if (!target.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
-        const triggers = document.querySelectorAll("[data-garden-portfolio='events'] [data-open], [data-open]");
+        const triggers = document.querySelectorAll("[data-open]");
         for (const trigger of triggers) {
           if (!(trigger instanceof HTMLElement)) continue;
           trigger.click();
@@ -183,12 +184,13 @@ async function capture(browser, html, width, height, focus) {
 export async function captureGarden(files, focus = "") {
   if (typeof focus !== "string" || (focus && !/^(?:#|\.)[A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(focus)))
     throw Error("Use one simple #id or .class selector for Garden focus.");
-  const home = files.find((file) => file.path === "/index.html");
-  if (!home?.bytes.length) throw Error("Missing index.html");
+  const live = files.find((file) => file.path === "/home.html");
+  const home = live ?? files.find((file) => file.path === "/index.html");
+  if (!home?.bytes.length) throw Error("Missing home.html");
   const { cleanHtml, issues } = validateStaticHtml(new TextDecoder().decode(home.bytes));
   if (issues.length) throw Error("Fix invalid HTML before taking screenshots.");
   const html = previewDocument(
-    transformStaticPageHtml(cleanHtml, {}, { preview: false, subpage: false }),
+    transformStaticPageHtml(live ? renderSampleHome(cleanHtml) : cleanHtml, {}, { preview: false, subpage: false }),
     files.filter((file) => file !== home),
   );
   process.env.PLAYWRIGHT_BROWSERS_PATH ??= "0";

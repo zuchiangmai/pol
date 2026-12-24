@@ -1,6 +1,7 @@
 import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { validateStaticHtml } from "./scripts/baker.mjs";
+import { hasRetiredBlock } from "./scripts/live.mjs";
 
 const out = process.argv[2];
 const restore = out === "--restore";
@@ -10,6 +11,13 @@ const files = [];
 let total = 0;
 
 const THEME_FILES = new Set(["index.html", "home.html", "post.html", "page.html", "tag.html"]);
+let entry = "index.html";
+
+/** With a home.html template the city never reads index.html. */
+function live(names) {
+  if (names.includes("home.html")) entry = "home.html";
+  return (name) => entry === "index.html" || name !== "index.html";
+}
 
 function add(source, name) {
   if (
@@ -28,7 +36,7 @@ function add(source, name) {
     mkdirSync(dirname(path), { recursive: true });
     copyFileSync(source, path, constants.COPYFILE_EXCL);
   }
-  if (name === "index.html") files.unshift({ path });
+  if (name === entry) files.unshift({ path });
   else files.push({ path });
 }
 
@@ -37,34 +45,37 @@ if (restore) {
   if (!lstatSync("inputs").isDirectory() || !lstatSync(manifest).isFile()) throw Error("Select a Garden draft.");
   const entries = JSON.parse(readFileSync(manifest, "utf8"));
   if (!Array.isArray(entries)) throw Error("Invalid Garden manifest");
+  const wanted = live(entries.map(({ path }) => String(path).slice(1)));
   for (const { name, path } of entries) {
+    if (path === "/index.html" && !wanted("index.html")) continue;
     if (
       typeof name !== "string" ||
       !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name) ||
       typeof path !== "string" ||
       !path.startsWith("/") ||
-      (name === "Selected-Garden.html") !== (path === "/index.html")
+      (name === "Selected-Garden.html") !== (path === `/${entry}`)
     )
       throw Error("Invalid Garden file mapping");
     add(join("inputs", name), path.slice(1));
   }
 } else {
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    const path = join(entry.parentPath, entry.name);
-    add(path, relative(root, path));
-  }
+  const found = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((item) => !item.isDirectory())
+    .map((item) => join(item.parentPath, item.name));
+  const wanted = live(found.map((path) => relative(root, path)));
+  for (const path of found) if (wanted(relative(root, path))) add(path, relative(root, path));
 }
 
-const home = join(root, "index.html");
-if (files[0]?.path !== home) throw Error("Missing index.html");
+if (files[0]?.path !== join(root, entry)) throw Error(`Missing ${entry}`);
 if (restore) console.log(root);
 else {
-  for (const entry of files) {
-    const rel = relative(root, entry.path);
+  for (const { path } of files) {
+    const rel = relative(root, path);
     if (!THEME_FILES.has(rel)) continue;
-    const html = readFileSync(entry.path, "utf8");
+    const html = readFileSync(path, "utf8");
     if (!html.trim()) throw Error(`Blank ${rel}`);
+    if (hasRetiredBlock(html))
+      throw Error(`${rel} uses data-garden-portfolio, which stays empty. Move the page to live templates as build.md describes.`);
     const { issues } = validateStaticHtml(html);
     if (issues.length) throw Error(issues.join("\n"));
   }
