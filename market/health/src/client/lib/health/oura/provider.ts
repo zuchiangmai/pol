@@ -1,10 +1,9 @@
 import type { Get, Maybe, Provider } from "../cloud/link.ts";
+import { localDay } from "../score/sleep/clock.ts";
 import { decode } from "./decode.ts";
 
 const DAY = 86_400_000;
 const MAX_PAGES = 40;
-
-const dateOf = (t: number, tz: number): string => new Date(t + tz * 60_000).toISOString().slice(0, 10);
 
 async function all(get: Get | Maybe, path: string, start: string, end: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
@@ -50,9 +49,9 @@ export const OURA: Provider = {
     return typeof id === "string" && /^[0-9A-Za-z-]{1,64}$/.test(id) ? id : null;
   },
   async pull(get, { from, now, tz }, maybe) {
-    const start = dateOf(from, tz);
-    const end = dateOf(now + DAY, tz);
-    const sleeps = await all(get, "v2/usercollection/sleep", dateOf(from - DAY, tz), end);
+    const start = localDay(from, tz);
+    const end = localDay(now + DAY, tz);
+    const sleeps = await all(get, "v2/usercollection/sleep", localDay(from - DAY, tz), end);
     return decode(
       {
         sleeps,

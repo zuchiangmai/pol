@@ -108,5 +108,6 @@ export function score2(p: Score2Input, region: EscRegion): number {
 
 export function score2Band(age: number, pct: number): "lowModerate" | "high" | "veryHigh" {
   const [hi, vhi] = age < 50 ? [2.5, 7.5] : age < 70 ? [5, 10] : [7.5, 15];
-  return pct >= vhi ? "veryHigh" : pct >= hi ? "high" : "lowModerate";
+  const shown = Math.round(pct * 10) / 10;
+  return shown >= vhi ? "veryHigh" : shown >= hi ? "high" : "lowModerate";
 }

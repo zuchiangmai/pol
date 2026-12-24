@@ -75,9 +75,7 @@ async function deriveKey(password: string, salt: Bytes, iter: number): Promise<C
   );
 }
 
-async function aad(headerHash: Bytes, seq: number, last: boolean): Promise<Bytes> {
-  return concat([headerHash, u32(seq), Uint8Array.of(last ? 1 : 0)]);
-}
+const aad = (headerHash: Bytes, seq: number, last: boolean): Bytes => concat([headerHash, u32(seq), Uint8Array.of(last ? 1 : 0)]);
 const ivOf = (prefix: Bytes, seq: number): Bytes => concat([prefix, u32(seq)]);
 
 const T_END = 0;
@@ -153,7 +151,7 @@ export async function* packExport(entries: Source<PackEntry>, password: string, 
   for await (const { data, last } of rechunk(frameStream(entries), chunk)) {
     const ct = new Uint8Array(
       await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv: bs(ivOf(prefix, seq)), additionalData: bs(await aad(headerHash, seq, last)) },
+        { name: "AES-GCM", iv: bs(ivOf(prefix, seq)), additionalData: bs(aad(headerHash, seq, last)) },
         key,
         bs(data),
       ),
@@ -339,18 +337,15 @@ export async function* unpackExport(source: Source<Bytes>, password: string): As
     const ct = await r.exact(len);
     if (!ct) throw new PackError("truncated");
     const last = await r.atEnd();
-    let plain: Bytes;
-    try {
-      plain = new Uint8Array(
-        await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: bs(ivOf(h.prefix, seq)), additionalData: bs(await aad(headerHash, seq, last)) },
-          key,
-          bs(ct),
-        ),
-      );
-    } catch {
-      throw new PackError("auth");
-    }
+    const opened = (asLast: boolean) =>
+      crypto.subtle
+        .decrypt({ name: "AES-GCM", iv: bs(ivOf(h.prefix, seq)), additionalData: bs(aad(headerHash, seq, asLast)) }, key, bs(ct))
+        .then(
+          (b) => new Uint8Array(b),
+          () => null,
+        );
+    const plain = await opened(last);
+    if (!plain) throw new PackError(last && (await opened(false)) ? "truncated" : "auth");
     seq++;
     feed(plain);
     if (last && !ended) throw new PackError("container");

@@ -1,3 +1,4 @@
+import { base32 } from "@pol/health-kit/account";
 import { b64url, unb64url } from "../../sig.ts";
 
 const SALT = new TextEncoder().encode("health-amk-v1");
@@ -6,24 +7,6 @@ const SEEN_MS = 600_000;
 const MAX_CT = 8 * 1024;
 const DAY_MS = 86_400_000;
 const enc = new TextEncoder();
-
-export function base32(b: Uint8Array): string {
-  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let out = "";
-  let acc = 0;
-  let bits = 0;
-  for (const x of b) {
-    acc = (acc << 8) | x;
-    bits += 8;
-    while (bits >= 5) {
-      out += A[(acc >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-    acc &= (1 << bits) - 1;
-  }
-  if (bits > 0) out += A[(acc << (5 - bits)) & 31];
-  return out;
-}
 
 export function utcDay(ms: number): string {
   return new Date(Math.floor(ms / DAY_MS) * DAY_MS).toISOString().slice(0, 10);

@@ -1,21 +1,31 @@
+import { type Row, specimenOf } from "../ocr/loinc.ts";
 import type { Db } from "./engine.ts";
 import { finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, write } from "./write.ts";
 
 const fold = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
-export function addAlias(db: Db, name: string, unit: string, metricCode: string, panel?: string): void {
-  const m = db.all<{ id: number }>("SELECT id FROM metric WHERE code = ?", [metricCode])[0];
-  if (!m) throw new HealthDbError("no_metric", metricCode);
-  const alias = panel ? `${fold(panel)}/${fold(name)}` : fold(name);
-  db.exec("INSERT OR REPLACE INTO metric_alias (alias, unit, metric_id) VALUES (?, ?, ?)", [alias, fold(unit), m.id]);
+export type PrintedName = Pick<Row, "name" | "unit" | "panel" | "specimen">;
+
+function aliasesOf({ name, panel, specimen }: PrintedName): [string, ...string[]] {
+  const bare = fold(name);
+  if (specimenOf({ name })) return panel ? [`${fold(panel)}/${bare}`, bare] : [bare];
+  if (!panel) return [specimen ? `${specimen}/${bare}` : bare];
+  const full = `${fold(panel)}/${bare}`;
+  if (specimenOf({ name, panel })) return [full];
+  return specimen ? [`${specimen}/${full}`] : [full, bare];
 }
 
-export function lookupAlias(db: Db, name: string, unit: string, panel?: string): string | null {
-  const tries = panel ? [`${fold(panel)}/${fold(name)}`, fold(name)] : [fold(name)];
-  for (const alias of tries) {
+export function addAlias(db: Db, row: PrintedName, metricCode: string): void {
+  const m = db.all<{ id: number }>("SELECT id FROM metric WHERE code = ?", [metricCode])[0];
+  if (!m) throw new HealthDbError("no_metric", metricCode);
+  db.exec("INSERT OR REPLACE INTO metric_alias (alias, unit, metric_id) VALUES (?, ?, ?)", [aliasesOf(row)[0], fold(row.unit), m.id]);
+}
+
+export function lookupAlias(db: Db, row: PrintedName): string | null {
+  for (const alias of aliasesOf(row)) {
     const r = db.all<{ code: string }>(
       "SELECT m.code FROM metric_alias a JOIN metric m ON m.id = a.metric_id WHERE a.alias = ? AND a.unit = ?",
-      [alias, fold(unit)],
+      [alias, fold(row.unit)],
     )[0];
     if (r) return r.code;
   }

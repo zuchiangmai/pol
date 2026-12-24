@@ -1,5 +1,6 @@
 import { isPackId } from "../packs.ts";
 import type { Db } from "./engine.ts";
+import { utf8Len } from "./utf8.ts";
 
 export interface LibDoc {
   id: number;
@@ -318,20 +319,6 @@ function lineMap(raw: string, text: string): (off: number) => number {
   };
 }
 
-const utf8Len = (s: string): number => {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
-      n += 4;
-      i++;
-    } else n += 3;
-  }
-  return n;
-};
-
 const FENCE = /^(?:```|~~~)/;
 const HEADING = /^(#{1,6}) +(.+?)(?: +#+)?$/;
 const SENTENCE = /(?<=[.!?;:])\s+|(?<=[\u3002\uff01\uff1f\uff1b])/u;
@@ -483,10 +470,6 @@ export function scanMarkdown(raw: string, base = 0): { secs: Sec[]; parts: Part[
     if (sec) sec.parts++;
   }
   return { secs, parts };
-}
-
-export function splitMarkdown(text: string): Part[] {
-  return scanMarkdown(text).parts;
 }
 
 const FRONT_KEYS: Record<string, "title" | "source" | "date"> = {

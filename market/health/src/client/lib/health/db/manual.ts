@@ -58,7 +58,7 @@ export function enterManual(
     const { importId } = begin(db, MANUAL_SOURCE, "manual", null, opts.uid ? { uid: opts.uid } : {});
     const res = write(db, importId, rows);
     finish(db, importId, opts);
-    for (const id of before) if (id !== importId && rowsOf(db, id) === 0) erase(db, id, opts);
+    for (const id of before) if (id !== importId && !rowsOf(db, id).length) erase(db, id, opts);
     return { ...res, importId };
   });
 }
@@ -68,24 +68,29 @@ export interface ManualKey {
   start_ms: number;
 }
 
-function rowsOf(db: Db, importId: number): number {
+type KeptRow = Omit<ObsRow, "detail"> & { detail: string | null };
+
+function rowsOf(db: Db, importId: number): KeptRow[] {
   const span = parseMeta(db.all<{ meta: string | null }>("SELECT meta FROM import WHERE id = ?", [importId])[0]?.meta).span ?? {};
-  let rows = 0;
-  for (const [id, [from, to]] of Object.entries(span))
-    rows += Number(
-      (
-        db.all<{ n: number }>("SELECT count(*) AS n FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ?", [
-          Number(id),
-          from,
-          to,
-          importId,
-        ])[0] as { n: number }
-      ).n,
-    );
-  return rows;
+  return Object.entries(span).flatMap(([id, [from, to]]) =>
+    db
+      .all<{ code: string; start_ms: number; end_ms: number | null; tz_min: number; value: number | string | null; detail: string | null }>(
+        `SELECT m.code, o.start_ms, o.end_ms, o.tz_min, o.value, o.detail FROM observation o JOIN metric m ON m.id = o.metric_id
+          WHERE o.metric_id = ? AND o.start_ms BETWEEN ? AND ? AND o.import_id = ?`,
+        [Number(id), from, to, importId],
+      )
+      .map((r) => ({
+        metric: r.code,
+        start_ms: Number(r.start_ms),
+        end_ms: r.end_ms === null ? null : Number(r.end_ms),
+        tz_min: Number(r.tz_min),
+        value: r.value,
+        detail: r.detail,
+      })),
+  );
 }
 
-function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
+function ownerOf(db: Db, key: ManualKey): number {
   const row = db.all<{ import_id: number }>(
     `SELECT o.import_id FROM observation o
        JOIN metric m ON m.id = o.metric_id
@@ -94,16 +99,23 @@ function ownerOf(db: Db, key: ManualKey): { importId: number; rows: number } {
     [key.code, key.start_ms, MANUAL_SOURCE.connector, MANUAL_SOURCE.externalId],
   )[0];
   if (!row) throw new HealthDbError("no_row", `${key.code} ${key.start_ms}`);
-  const importId = Number(row.import_id);
-  const rows = rowsOf(db, importId);
-  return { importId, rows };
+  return Number(row.import_id);
 }
 
 export function removeManual(db: Db, key: ManualKey, opts: { now?: number } = {}): void {
   db.tx(() => {
-    const { importId, rows } = ownerOf(db, key);
-    if (rows !== 1) throw new HealthDbError("import_state", `${rows} rows`);
+    const importId = ownerOf(db, key);
+    const others = rowsOf(db, importId).filter((r) => r.metric !== key.code || r.start_ms !== key.start_ms);
     erase(db, importId, opts);
+    if (!others.length) return;
+    const kept = begin(db, MANUAL_SOURCE, "manual").importId;
+    const { rejected } = write(
+      db,
+      kept,
+      others.map((r) => ({ ...r, detail: r.detail === null ? null : JSON.parse(r.detail) })),
+    );
+    if (Object.keys(rejected).length) throw new HealthDbError("rejected", JSON.stringify(rejected));
+    finish(db, kept, opts);
   });
 }
 

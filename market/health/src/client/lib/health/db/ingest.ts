@@ -1,5 +1,5 @@
 import { allowedUnits } from "../metrics/units.ts";
-import { uuidTimeStrict } from "./batches.ts";
+import { uuidTime } from "./batches.ts";
 import type { Db } from "./engine.ts";
 import { MAX_SKEW_MS } from "./merge.ts";
 import { begin, checkRow, finish, HealthDbError, type ObsRow, PLAIN_UID, type RejectReason, write } from "./write.ts";
@@ -39,7 +39,7 @@ export function ingestResult(db: Db, doc: Record<string, unknown>, opts: { now?:
   const tz = doc.tz === undefined ? 0 : doc.tz;
   if (!Number.isSafeInteger(at) || (at as number) < 0 || !Array.isArray(doc.obs)) throw new HealthDbError("bad_result", "at or obs");
   if (!Number.isInteger(tz) || Math.abs(tz as number) > 840) throw new HealthDbError("bad_result", "tz");
-  const idTime = uuidTimeStrict(id);
+  const idTime = uuidTime(id);
   if (idTime !== null && idTime > (opts.now ?? Date.now()) + MAX_SKEW_MS) throw new HealthDbError("bad_result", "id from the future");
   const kind = m[1] as "lab" | "staff" | "room";
   const lines = doc.obs as ResultLine[];

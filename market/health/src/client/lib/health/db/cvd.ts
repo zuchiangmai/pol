@@ -1,4 +1,13 @@
-import { ANSWER_CODES, type Answer, type Answers, type BpWindow, type LabKey, type Measure, type Smoking } from "../score/cvd/facts.ts";
+import {
+  ANSWER_CODES,
+  type Answer,
+  type Answers,
+  type BpWindow,
+  type LabKey,
+  type Measure,
+  MG_PER_MMOL,
+  TG_MG_PER_MMOL,
+} from "../score/cvd/facts.ts";
 import type { Db } from "./engine.ts";
 import { getSettings, type SettingValue, setSetting } from "./setting.ts";
 import { begin, finish, HealthDbError, write } from "./write.ts";
@@ -9,8 +18,6 @@ const YEAR = 365.25 * DAY;
 const ANSWER_MAX_AGE = YEAR;
 const PREGNANCY_MAX_AGE = 300 * DAY;
 const LAB_WINDOW = 5 * YEAR;
-const MG_PER_MMOL = 38.6654;
-const TG_MG_PER_MMOL = 88.57;
 
 const SURVEY_SOURCE = { connector: "survey", externalId: "cvd", name: "survey", priority: 0 } as const;
 
@@ -93,12 +100,12 @@ function printed(r: Row): Pick<Measure, "flag" | "cmp"> {
   }
 }
 
-function recent(db: Db, codes: readonly (readonly [string, number])[], since: number): Measure[] {
+function recent(db: Db, codes: readonly (readonly [string, number])[], since: number, until: number): Measure[] {
   const out: Measure[] = [];
   for (const [code, factor] of codes)
     for (const r of db.all<Row>(
-      `${ROWS} AND o.start_ms >= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms DESC, s.priority`,
-      [code, since],
+      `${ROWS} AND o.start_ms >= ? AND o.start_ms <= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms DESC, s.priority`,
+      [code, since, until],
     )) {
       const m = {
         value: Number(r.value) * factor,
@@ -115,18 +122,21 @@ function recent(db: Db, codes: readonly (readonly [string, number])[], since: nu
 
 function lipidPair(db: Db, now: number): { tc: Measure; hdl: Measure } | null {
   const since = now - LAB_WINDOW;
-  const hdls = recent(db, LABS.hdl, since);
-  for (const tc of recent(db, LABS.tc, since)) {
+  const hdls = recent(db, LABS.hdl, since, now + DAY);
+  for (const tc of recent(db, LABS.tc, since, now + DAY)) {
     const hdl = hdls.find((h) => Math.abs(h.at - tc.at) <= DAY);
     if (hdl) return { tc, hdl };
   }
   return null;
 }
 
-function latest(db: Db, codes: readonly (readonly [string, number])[]): Measure | null {
+function latest(db: Db, codes: readonly (readonly [string, number])[], now: number): Measure | null {
   let best: Measure | null = null;
   for (const [code, factor] of codes) {
-    const r = db.all<Row>(`${ROWS} AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms DESC, s.priority LIMIT 1`, [code])[0];
+    const r = db.all<Row>(
+      `${ROWS} AND o.start_ms <= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms DESC, s.priority LIMIT 1`,
+      [code, now + DAY],
+    )[0];
     if (!r || (best && best.at >= Number(r.start_ms))) continue;
     best = {
       value: Number(r.value) * factor,
@@ -242,7 +252,7 @@ export function cvdRecord(db: Db, now: number): CvdRecord {
   const s = getSettings(db, CVD_SETTINGS);
   const labs: Partial<Record<LabKey, Measure>> = {};
   for (const [k, codes] of Object.entries(LABS) as [LabKey, readonly [string, number][]][]) {
-    const m = latest(db, codes);
+    const m = latest(db, codes, now);
     if (m) labs[k] = m;
   }
   const num = (v: SettingValue) => (typeof v === "number" ? v : null);
@@ -263,12 +273,12 @@ export function cvdRecord(db: Db, now: number): CvdRecord {
     answers: said.answers,
     answeredAt: said.at,
     bp: bpWindow(db, now),
-    waist: latest(db, [["x:waist_circumference", 1]]),
+    waist: latest(db, [["x:waist_circumference", 1]], now),
     labs,
     lipids: lipidPair(db, now),
     restingHr: mean(db, "loinc:40443-4", month, now),
     hrv: mean(db, "x:hrv_rmssd", month, now) ?? mean(db, "x:hrv", month, now),
-    vo2max: latest(db, [["x:vo2_max", 1]]),
+    vo2max: latest(db, [["x:vo2_max", 1]], now),
   };
 }
 

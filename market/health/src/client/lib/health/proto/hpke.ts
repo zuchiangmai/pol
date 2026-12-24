@@ -1,4 +1,4 @@
-const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
+export const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
 
 const te = new TextEncoder();
 const cat = (...p: Uint8Array[]): Uint8Array => {

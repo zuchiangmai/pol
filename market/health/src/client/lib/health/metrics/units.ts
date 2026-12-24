@@ -72,6 +72,8 @@ export const SPECIAL: Record<string, Record<string, Linear>> = {
   "loinc:17856-6": { "mmol/mol": [0.09148, 2.152] },
   "loinc:4548-4": { "mmol/mol": [0.09148, 2.152] },
   "loinc:6768-6": { "U/L": [1, 0] },
+  "loinc:1742-6": { "[IU]/L": [1, 0] },
+  "loinc:1920-8": { "[IU]/L": [1, 0] },
   "loinc:2324-2": { "U/L": [1, 0] },
   "loinc:14804-9": { "U/L": [1, 0] },
   "loinc:2951-2": { "meq/L": [1, 0] },
@@ -146,16 +148,8 @@ export function allowedUnits(m: MetricUnitRef): string[] {
   return out;
 }
 
-export const isMultiUnit = (m: MetricUnitRef): boolean => allowedUnits(m).length > 1;
-
 export function toCanonical(m: MetricUnitRef, value: number, unit: string): number | null {
   const l = linear(m, unit);
   if (!l) return null;
   return l[0] === 1 && l[1] === 0 ? value : value * l[0] + l[1];
-}
-
-export function fromCanonical(m: MetricUnitRef, value: number, unit: string): number | null {
-  const l = linear(m, unit);
-  if (!l) return null;
-  return l[0] === 1 && l[1] === 0 ? value : (value - l[1]) / l[0];
 }

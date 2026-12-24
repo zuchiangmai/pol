@@ -9,6 +9,7 @@ const BACKOFF_MS = 300_000;
 const RETRY_AFTER_MS = 300_000;
 const STALL_MS = 60_000;
 const PEER_WORK_MS = 120_000;
+const HELLO_WAIT_MS = 600_000;
 const MAX_BUFFERED = 1024 * 1024;
 const CHANNEL = "health-sync/1";
 const PROTO = 1;
@@ -119,6 +120,7 @@ export function createLan(d: LanDeps): Lan {
   let tick: ReturnType<typeof setInterval> | null = null;
   const inbox = new Inbox();
   const conns = new Map<string, Conn>();
+  const failed = new Map<string, PeerRow>();
   const backoff = new Map<string, number>();
   const helloTo = new Map<string, number>();
   const subs = new Set<(l: Live) => void>();
@@ -129,9 +131,9 @@ export function createLan(d: LanDeps): Lan {
     try {
       st = await d.state();
     } catch {}
-    const rows = [...conns.values()].map((c) => {
-      const p = st?.peers[c.row.device];
-      return { ...c.row, ...(p?.last_synced !== undefined ? { last_synced: p.last_synced } : {}), name: c.row.name || p?.name || "" };
+    const rows = [...failed.values(), ...[...conns.values()].map((c) => c.row)].map((row) => {
+      const p = st?.peers[row.device];
+      return { ...row, ...(p?.last_synced !== undefined ? { last_synced: p.last_synced } : {}), name: row.name || p?.name || "" };
     });
     const next: Live = { ...(idle ? { idle } : {}), clock_off: skews >= 3, peers: rows };
     if (JSON.stringify(next) === JSON.stringify(current)) return;
@@ -198,7 +200,7 @@ export function createLan(d: LanDeps): Lan {
   };
 
   const startSession = async (c: Conn) => {
-    const s = await Session.start(await d.host(), d.now(), d.name, c.row.device, WEB_LIMITS);
+    const s = await Session.start(await d.host(), d.name, c.row.device, WEB_LIMITS);
     c.session = s;
     c.retryAt = null;
     c.lastProgress = d.now();
@@ -297,6 +299,11 @@ export function createLan(d: LanDeps): Lan {
     buffered: 0,
   });
 
+  const track = (device: string, c: Conn) => {
+    failed.delete(device);
+    conns.set(device, c);
+  };
+
   const item = async (ct: string) => {
     const now = d.now();
     const s = await inbox.receive(days, ct, me, now);
@@ -313,7 +320,7 @@ export function createLan(d: LanDeps): Lan {
         const pc = d.rtc();
         const c = conn(from, pc, null, s.name);
         attach(c, pc.createDataChannel(CHANNEL, { ordered: true }));
-        conns.set(from, c);
+        track(from, c);
         try {
           await pc.setLocalDescription(await pc.createOffer());
           await gathered(pc);
@@ -338,7 +345,7 @@ export function createLan(d: LanDeps): Lan {
       pc.addEventListener("datachannel", (e) => {
         if (e.channel) attach(c, e.channel);
       });
-      conns.set(from, c);
+      track(from, c);
       try {
         await pc.setRemoteDescription({ type: "offer", sdp: hostOnly(s.sdp) });
         await pc.setLocalDescription(await pc.createAnswer());
@@ -408,7 +415,7 @@ export function createLan(d: LanDeps): Lan {
       }
       const open = c.dc?.readyState === "open";
       if (!open && now - c.started > CONNECT_WITHIN_MS) {
-        c.row = { ...c.row, state: "cant_connect" };
+        failed.set(dev, { ...c.row, state: "cant_connect" });
         close(c);
         conns.delete(dev);
         backoff.set(dev, now);
@@ -419,7 +426,16 @@ export function createLan(d: LanDeps): Lan {
       const buffered = c.dc?.bufferedAmount ?? 0;
       if (buffered < c.buffered) c.lastProgress = now;
       c.buffered = buffered;
-      const limit = !s || s.isFinished || c.working ? null : s.transferring ? STALL_MS : s.awaitingPeer ? PEER_WORK_MS : null;
+      const limit =
+        !s || s.isFinished || c.working
+          ? null
+          : s.transferring
+            ? STALL_MS
+            : s.awaitingPeer
+              ? PEER_WORK_MS
+              : s.awaitingHello
+                ? HELLO_WAIT_MS
+                : null;
       if (limit !== null && now - c.lastProgress > limit) {
         c.session = null;
         conns.delete(dev);
@@ -479,6 +495,7 @@ export function createLan(d: LanDeps): Lan {
       tick = null;
       for (const c of conns.values()) close(c);
       conns.clear();
+      failed.clear();
       void publish();
     },
     refresh() {

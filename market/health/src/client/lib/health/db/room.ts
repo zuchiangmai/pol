@@ -1,5 +1,5 @@
 import { BED_CODES, BED_VITALS, holdOf, isNightly, SIDE_PRIORITY } from "../metrics/bed.ts";
-import { localDay } from "./daily.ts";
+import { localDay } from "../score/sleep/clock.ts";
 import type { Db } from "./engine.ts";
 import { erase } from "./erase.ts";
 import { rebuildSleepRange } from "./sleep-night.ts";
@@ -401,7 +401,7 @@ export function roomSeries(
   return out;
 }
 
-const BED_REACH_MS = 3 * 3_600_000;
+export const BED_REACH_MS = 3 * 3_600_000;
 
 export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
   if (!ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");

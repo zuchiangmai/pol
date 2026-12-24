@@ -1,5 +1,5 @@
 import { sameUnit } from "../ocr/unit.ts";
-import { uuidTimeStrict } from "./batches.ts";
+import { uuidTime } from "./batches.ts";
 import { mergeChat } from "./chat.ts";
 import { CORRECTION_WINS } from "./correction.ts";
 import { rebuildDaily, type Scope } from "./daily.ts";
@@ -7,9 +7,12 @@ import type { Db } from "./engine.ts";
 import { erase, referenced } from "./erase.ts";
 import { HLC_SHIFT } from "./hlc.ts";
 import { mergeLibSub } from "./lib-sub.ts";
+import { dropMoved } from "./moved.ts";
 import { SCHEMA_SQL } from "./open.ts";
+import { BED_REACH_MS } from "./room.ts";
 import { mergeSetting } from "./setting.ts";
-import { rebuildAllSleep } from "./sleep-night.ts";
+import { rebuildAllSleep, rebuildSleepRange } from "./sleep-night.ts";
+import { utf8Cmp } from "./utf8.ts";
 import { HealthDbError, MAX_TIME_MS, PLAIN_UID, parseMeta } from "./write.ts";
 
 const NAME = /^[a-z][a-z0-9_]*$/;
@@ -35,15 +38,6 @@ function withFile(meta: string | null, blob: string | null): string | null {
   if (!("file" in m) && blob !== null) m.file = blob;
   if (!had && !("file" in m)) return meta;
   return Object.keys(m).length ? JSON.stringify(m) : null;
-}
-
-const utf8 = new TextEncoder();
-function byteCmp(a: string, b: string): number {
-  const x = utf8.encode(a);
-  const y = utf8.encode(b);
-  const n = Math.min(x.length, y.length);
-  for (let i = 0; i < n; i++) if (x[i] !== y[i]) return (x[i] as number) - (y[i] as number);
-  return x.length - y.length;
 }
 
 const GT = (a: string, b: string) => `((${b} IS NULL AND ${a} IS NOT NULL) OR ${a} > ${b})`;
@@ -267,7 +261,7 @@ function objectsOf(db: Db, schema: string): string {
     db
       .all<{ type: string; name: string; sql: string | null }>(`SELECT type, name, sql FROM ${schema}.sqlite_schema`)
       .map((o) => [o.type, o.name, o.sql === null ? null : definition(o.sql)])
-      .sort((a, b) => byteCmp(JSON.stringify(a), JSON.stringify(b))),
+      .sort((a, b) => utf8Cmp(JSON.stringify(a), JSON.stringify(b))),
   );
 }
 
@@ -353,9 +347,9 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
             ? ra > la
               ? 1
               : -1
-            : byteCmp(setByOf(rm), setByOf(lm)) ||
+            : utf8Cmp(setByOf(rm), setByOf(lm)) ||
               Math.sign(Number(s.priority) - Number(local.priority)) ||
-              byteCmp(String(s.name), String(local.name));
+              utf8Cmp(String(s.name), String(local.name));
         if (cmp > 0 && ra <= BigInt(maxAt)) {
           const next: Record<string, unknown> = { ...lm };
           delete next.set_at;
@@ -412,7 +406,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
     const plausible = (uid: string, sourceId: number): boolean => {
       if (!PLAIN_UID.test(uid)) return false;
       if (known(uid)) return true;
-      const t = uuidTimeStrict(uid);
+      const t = uuidTime(uid);
       if (t !== null) return t <= now + MAX_SKEW_MS && uid.length === 36 && uid === uid.toLowerCase();
       const c = db.all<{ connector: string }>("SELECT connector FROM source WHERE id = ?", [sourceId])[0]?.connector;
       return c === "lab" || c === "staff" || c === "room";
@@ -423,7 +417,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
         self,
       ])[0];
       if (!h) return true;
-      if (h.status === "running" || byteCmp(uid, h.uid) >= 0) return false;
+      if (h.status === "running" || utf8Cmp(uid, h.uid) >= 0) return false;
       db.exec("UPDATE import SET blob = NULL WHERE id = ?", [h.id]);
       return true;
     };
@@ -689,11 +683,19 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
 
     for (const t of touched)
       for (const [k, [from, to]] of Object.entries(t.span)) scopes.push({ metricId: Number(k), sourceId: t.sourceId, from, to });
-    rebuildDaily(db, scopes, opts);
+    rebuildDaily(db, [...scopes, ...dropMoved(db, scopes)], opts);
+    const rooms = new Set(db.all<{ id: number }>("SELECT id FROM source WHERE connector = 'room'").map((r) => num(r.id)));
+    const air = scopes.filter((s) => rooms.has(s.sourceId));
+    if (air.length)
+      rebuildSleepRange(
+        db,
+        air.reduce((at, s) => Math.min(at, s.from), Number.POSITIVE_INFINITY) - BED_REACH_MS,
+        air.reduce((at, s) => Math.max(at, s.to), 0),
+      );
 
-    rep.neededBlobs = [...new Set(rep.neededBlobs)].sort(byteCmp);
+    rep.neededBlobs = [...new Set(rep.neededBlobs)].sort(utf8Cmp);
     rep.orphanBlobs = [...new Set(rep.orphanBlobs)].filter((sha) => !referenced(db, sha));
-    rep.skippedMetrics.sort(byteCmp);
+    rep.skippedMetrics.sort(utf8Cmp);
 
     db.exec("DROP TABLE merge_metric");
     db.exec("DROP TABLE merge_source");

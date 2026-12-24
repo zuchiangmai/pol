@@ -1,5 +1,8 @@
+export const MG_PER_MMOL = 38.6654;
+export const TG_MG_PER_MMOL = 88.57;
+
 export type Answer = "yes" | "no" | "unsure";
-export type Smoking = "current" | "former" | "never" | "unsure";
+type Smoking = "current" | "former" | "never" | "unsure";
 
 export interface Measure {
   value: number;

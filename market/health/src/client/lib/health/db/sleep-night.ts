@@ -166,7 +166,9 @@ export function rebuildAllSleep(db: Db): void {
 }
 
 export function sleepStale(db: Db): boolean {
-  return db.all("SELECT 1 FROM sleep_night WHERE version <> ? LIMIT 1", [SLEEP_VERSION]).length > 0;
+  if (db.all("SELECT 1 FROM sleep_night LIMIT 1").length)
+    return db.all("SELECT 1 FROM sleep_night WHERE version <> ? LIMIT 1", [SLEEP_VERSION]).length > 0;
+  return metricIds(db).some((id) => db.all("SELECT 1 FROM observation WHERE metric_id = ? LIMIT 1", [id]).length > 0);
 }
 
 const parseJson = (s: string | null): unknown => {
@@ -235,7 +237,6 @@ export function sleepSummary(db: Db, today: string, age: number | null): Summary
   const sriFrom = dayMs(addDays(today, -SRI_PAD_DAYS)) - TZ_PAD_MS;
   return summarize({
     candidates: own.nights,
-    preferred: null,
     spare: own.spare,
     today,
     age,
@@ -314,7 +315,7 @@ const VITALS = new Set([
 
 export function nightVitals(db: Db, today: string): Daily[] {
   const own = mine(db, addDays(today, -2), today);
-  const day = pickNights(own.nights, null, own.spare).at(-1)?.day;
+  const day = pickNights(own.nights, own.spare).at(-1)?.day;
   return day
     ? dailyOf(
         db,
@@ -387,7 +388,7 @@ export function roomSleep(db: Db, a: { room: string; from: string; to: string })
   const beds = own.nights.filter(here);
   const owned = new Set(beds.map((n) => n.day));
   return {
-    picks: pickNights(own.nights, null, own.spare).filter((n) => !sources.has(n.sourceId) || here(n)),
+    picks: pickNights(own.nights, own.spare).filter((n) => !sources.has(n.sourceId) || here(n)),
     beds,
     daily: own.bed.map(({ code, day, value, externalId, at }) => ({ code, day, value, room: roomOf(externalId), at })),
     sideOf: (sourceId) => bedSideOf(sources.get(sourceId) ?? ""),
@@ -444,8 +445,8 @@ export function sleepPage(db: Db, today: string, age: number | null, days: numbe
   return {
     summary: sleepSummary(db, today, age),
     sources: sleepSources(db),
-    nights: pickNights(now.nights, null, now.spare),
-    before: pickNights(prev.nights, null, prev.spare),
+    nights: pickNights(now.nights, now.spare),
+    before: pickNights(prev.nights, prev.spare),
     settings,
     daily: dailyOf(db, from, today, now.bed),
     dailyBefore: dailyOf(db, prevFrom, prevTo, prev.bed),

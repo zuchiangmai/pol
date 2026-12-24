@@ -38,5 +38,3 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     ages: [30, 79],
   },
 };
-
-export const RELEASE = { older: true } as const;

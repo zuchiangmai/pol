@@ -86,11 +86,11 @@ export interface SessionHost {
   importStatus(uid: string): Promise<string | null>;
   hasBlob(sha: string): Promise<boolean>;
   loadState(): Promise<SyncState>;
-  saveState(s: SyncState): Promise<void>;
+  updateState<T>(fn: (s: SyncState) => T): Promise<T>;
   settings(): Promise<Settings>;
-  applySettings(s: Settings, now: number): Promise<SettingsApplied>;
+  applySettings(s: Settings): Promise<SettingsApplied>;
   makePack(job: Job, batchRows: number, now: number): Promise<{ bytes: Uint8Array; password: string; next: Cursor | null }>;
-  takePack(bytes: Uint8Array, password: string, check: PackCheck, now: number): Promise<{ merge: MergeReport; restoredBlobs: number }>;
+  takePack(bytes: Uint8Array, password: string, check: PackCheck): Promise<{ merge: MergeReport; restoredBlobs: number }>;
 }
 
 class SyncError extends Error {
@@ -314,14 +314,13 @@ export class Session {
     this.limits = limits;
   }
 
-  static async start(host: SessionHost, now: number, name: string, expect: string | null, limits: Limits = WEB_LIMITS): Promise<Session> {
+  static async start(host: SessionHost, name: string, expect: string | null, limits: Limits = WEB_LIMITS): Promise<Session> {
     const s = new Session(host, name, expect, limits);
     const st = await host.loadState();
     if (!st.enabled) s.end("off");
     else if (st.paused) s.end("paused");
     else if (!st.joined) s.st = { state: "asking", question: { ask: "join", imports: await host.joinable() } };
     else await s.sendHello();
-    void now;
     return s;
   }
 
@@ -336,6 +335,9 @@ export class Session {
   }
   get awaitingPeer(): boolean {
     return (!!this.myWant && !this.peerServed) || (this.doneSent !== null && !this.peerDone);
+  }
+  get awaitingHello(): boolean {
+    return this.helloSent && !this.peerHello;
   }
   get restarted(): boolean {
     return this.st.state === "ended" && this.st.code === "restart";
@@ -397,7 +399,7 @@ export class Session {
       const q = this.st.question;
       if (q.ask === "join") {
         if (!allow) return this.end("declined");
-        await this.updateState((s) => {
+        await this.host.updateState((s) => {
           s.joined = true;
         });
         await this.sendHello();
@@ -408,19 +410,12 @@ export class Session {
         this.st = { state: "syncing", received: 0, wanted: w.imports.length };
         await this.sendWant(w);
       } else {
-        await this.updateState((s) => {
+        await this.host.updateState((s) => {
           s.paused = true;
         });
         this.end("paused");
       }
     });
-  }
-
-  private async updateState<T>(fn: (s: SyncState) => T): Promise<T> {
-    const s = await this.host.loadState();
-    const out = fn(s);
-    await this.host.saveState(s);
-    return out;
   }
 
   poll(now: number): Promise<Uint8Array | null> {
@@ -582,7 +577,7 @@ export class Session {
         if (!okId || m.device === this.host.deviceId || (this.expect !== null && this.expect !== m.device) || this.peerHello)
           throw bad("sync_peer", "an unexpected device");
         const device = m.device;
-        await this.updateState((s) => {
+        await this.host.updateState((s) => {
           const e = peerOf(s, device);
           e.last_seen = now;
           e.name = [...m.name].slice(0, 64).join("");
@@ -616,7 +611,7 @@ export class Session {
         if (!this.myWant?.settings || this.settingsGot || this.peerServed) throw bad("sync_order", "unasked settings");
         this.settingsGot = true;
         const { t: _, ...s } = m;
-        const applied = await this.host.applySettings(s, now);
+        const applied = await this.host.applySettings(s);
         this.settingsRefused ||= applied.refused;
         this.report.settings ||= applied.profile || applied.whoop_stopped;
         this.report.whoop_disconnected ||= applied.whoop_disconnected;
@@ -651,7 +646,7 @@ export class Session {
       this.st = { state: "up_to_date" };
       this.finished = true;
       const peer = this.peerId as string;
-      await this.updateState((s) => {
+      await this.host.updateState((s) => {
         s.skip = s.skip.filter((k) => k.peer !== peer || k.what.startsWith("b "));
         const e = peerOf(s, peer);
         e.last_synced = now;
@@ -674,27 +669,28 @@ export class Session {
     const peer = this.peerId as string;
     const mine = this.mine as Inventory;
     const theirs = this.peerInv as Inventory;
-    const st = await this.host.loadState();
     const keys = new Keys(mine, theirs);
-    st.skip = st.skip.filter((k) => {
-      if (k.until !== undefined && k.until <= now) return false;
-      if (k.peer !== peer) return true;
-      const c = keys.current(mine, theirs, k.what);
-      return !!c && c[0] === k.local && c[1] === k.remote;
+    const skipped = await this.host.updateState((st) => {
+      st.skip = st.skip.filter((k) => {
+        if (k.until !== undefined && k.until <= now) return false;
+        if (k.peer !== peer) return true;
+        const c = keys.current(mine, theirs, k.what);
+        return !!c && c[0] === k.local && c[1] === k.remote;
+      });
+      for (const uid of Object.keys(st.resume)) if (mine.imports.get(uid)?.status !== "done") delete st.resume[uid];
+      while (Object.keys(st.peers).length > MAX_PEERS) {
+        let old = "";
+        let seen = Number.POSITIVE_INFINITY;
+        for (const [id, p] of Object.entries(st.peers).sort((a, b) => (a[0] < b[0] ? -1 : 1)))
+          if (p.last_seen < seen) {
+            seen = p.last_seen;
+            old = id;
+          }
+        delete st.peers[old];
+        st.skip = st.skip.filter((k) => k.peer !== old);
+      }
+      return new Set(st.skip.filter((k) => k.peer === peer).map((k) => k.what));
     });
-    for (const uid of Object.keys(st.resume)) if (mine.imports.get(uid)?.status !== "done") delete st.resume[uid];
-    while (Object.keys(st.peers).length > MAX_PEERS) {
-      let old = "";
-      let seen = Number.POSITIVE_INFINITY;
-      for (const [id, p] of Object.entries(st.peers).sort((a, b) => (a[0] < b[0] ? -1 : 1)))
-        if (p.last_seen < seen) {
-          seen = p.last_seen;
-          old = id;
-        }
-      delete st.peers[old];
-      st.skip = st.skip.filter((k) => k.peer !== old);
-    }
-    const skipped = new Set(st.skip.filter((k) => k.peer === peer).map((k) => k.what));
     const w = wants(mine, theirs, (uid) => skipped.has(`i ${uid}`));
     w.corrections &&= !skipped.has("c");
     w.settings &&= !skipped.has("s");
@@ -702,7 +698,6 @@ export class Session {
     w.chat &&= !skipped.has("h");
     w.blobs = w.blobs.filter((b) => !skipped.has(`b ${b}`));
     if (!(this.limits.files && this.peerFiles)) w.blobs = [];
-    await this.host.saveState(st);
     let total = 0;
     for (const l of mine.imports.values()) if (l.status === "done") total += rowsOf(l.fp);
     let n = 0;
@@ -816,7 +811,7 @@ export class Session {
       part: inc.part?.uid ?? null,
       chat: (this.myWant as Want).chat,
     };
-    const got = await this.host.takePack(bytes, inc.password, check, now);
+    const got = await this.host.takePack(bytes, inc.password, check);
     this.report.packs++;
     this.report.erased += got.merge.erasedImports;
     this.report.imports += got.merge.addedImports + got.merge.confirmedReviews;
@@ -825,7 +820,7 @@ export class Session {
     this.refusedCorrections += got.merge.refusedCorrections;
     const part = inc.part;
     if (part) {
-      await this.updateState((s) => {
+      await this.host.updateState((s) => {
         if (part.next) s.resume[part.uid] = part.next;
         else delete s.resume[part.uid];
       });
@@ -883,7 +878,7 @@ export class Session {
       const [local, remote] = kn.current(cur, theirs, what) as [string, string];
       add.push({ peer, what, local, remote, until: now + SKIP_RETRY_MS });
     }
-    await this.updateState((s) => {
+    await this.host.updateState((s) => {
       for (const uid of clear) delete s.resume[uid];
       const replaced = new Set(add.map((a) => a.what));
       s.skip = s.skip.filter((k) => !(k.peer === peer && replaced.has(k.what)));
@@ -903,7 +898,7 @@ export class Session {
     const peer = this.peerId as string;
     const same = this.doneSent === this.peerDone.digest;
     const equal = same && this.filesSettled(this.myLacksAfter, this.peerDone.lacks);
-    const skipped = await this.updateState((s) => {
+    const skipped = await this.host.updateState((s) => {
       if (same) s.skip = s.skip.filter((k) => k.peer !== peer || k.what.startsWith("b "));
       const e = peerOf(s, peer);
       e.last_synced = now;

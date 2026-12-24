@@ -1,3 +1,4 @@
+import { b64url } from "../../sig.ts";
 import type { ObsRow } from "../db/write.ts";
 
 const DAY = 86_400_000;
@@ -7,7 +8,7 @@ const TIMEOUT_MS = 30_000;
 const timeout = (): { signal?: AbortSignal } =>
   typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? { signal: AbortSignal.timeout(TIMEOUT_MS) } : {};
 
-export type LinkStatus = { state: "none" } | { state: "reauth" } | { state: "connected"; lastSync: number | null };
+export type LinkStatus = { state: "none" | "reauth"; clientId?: string } | { state: "connected"; lastSync: number | null };
 export type LinkCode = "state" | "denied" | "client" | "network" | "server" | "reauth" | "slow" | "forbidden" | "none";
 export type LinkSync = { ok: true; written: number } | { ok: true; skipped: true } | { ok: false; code: LinkCode };
 
@@ -83,11 +84,6 @@ class Stop extends Error {
   }
 }
 
-const b64url = (b: Uint8Array): string =>
-  btoa(String.fromCharCode(...b))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
 const random = (n: number): string => b64url(crypto.getRandomValues(new Uint8Array(n)));
 const challenge = async (verifier: string): Promise<string> =>
   b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
@@ -155,13 +151,17 @@ export function createLink(p: Provider, d: LinkDeps): Link {
 
   const runSync = async (force: boolean): Promise<LinkSync> => {
     const mine = epoch;
-    const keep = async (v: Saved) => {
-      if (epoch !== mine) return;
-      const sealed = await d.box.seal(v);
-      if (epoch === mine) await d.scratch.set(p.key, sealed);
-    };
     const s = await load();
     if (!s || !live(s) || !s.userId) return { ok: false, code: "none" };
+    const { userId, connectedAt } = s;
+    const still = async (): Promise<boolean> => {
+      const cur = await load();
+      return epoch === mine && !!cur && live(cur) && cur.userId === userId && cur.connectedAt === connectedAt;
+    };
+    const keep = async (v: Saved) => {
+      const sealed = await d.box.seal(v);
+      if (await still()) await d.scratch.set(p.key, sealed);
+    };
     if (s.reauth) return { ok: false, code: "reauth" };
     const now = d.now();
     if (!force && s.lastSync && now - s.lastSync < EVERY_MS) return { ok: true, skipped: true };
@@ -225,8 +225,8 @@ export function createLink(p: Provider, d: LinkDeps): Link {
       if (!s.access || (s.expires !== undefined && s.expires - now < SKEW_MS)) await refresh();
       const from = s.lastSync ? Math.max(now - p.gapDays * DAY, Math.min(now, s.lastSync) - p.againDays * DAY) : now - p.firstDays * DAY;
       const rows = await p.pull(authed, { from, now, tz: d.tz() }, maybe);
-      if (epoch !== mine) return { ok: false, code: "none" };
-      const r = await d.importRows(s.userId, rows);
+      if (!(await still())) return { ok: false, code: "none" };
+      const r = await d.importRows(userId, rows);
       s.lastSync = now;
       await keep(s);
       return { ok: true, written: r.written };
@@ -245,25 +245,27 @@ export function createLink(p: Provider, d: LinkDeps): Link {
   const api: Link = {
     async status() {
       const s = await load();
-      if (!s || !live(s)) return { state: "none" };
-      if (s.reauth) return { state: "reauth" };
+      if (!s) return { state: "none" };
+      if (!live(s) || s.reauth) return { state: live(s) ? "reauth" : "none", clientId: s.clientId };
       return { state: "connected", lastSync: s.lastSync ?? null };
     },
 
-    async begin(clientId, clientSecret) {
+    async begin(id, secret) {
       const prev = await load();
+      const clientId = id.trim();
+      const clientSecret = secret.trim() || (prev?.clientId === clientId ? prev.clientSecret : "");
       if (prev) await drop(prev);
       const state = random(9);
       const verifier = p.pkce ? random(48) : undefined;
       await save({
-        clientId: clientId.trim(),
-        clientSecret: clientSecret.trim(),
+        clientId,
+        clientSecret,
         pending: state,
         ...(verifier ? { verifier } : {}),
         ...(prev?.lastSync ? { lastSync: prev.lastSync } : {}),
         ...(prev?.userId ? { userId: prev.userId } : {}),
       });
-      const q = new URLSearchParams({ response_type: "code", client_id: clientId.trim(), redirect_uri: d.redirect, scope: p.scope, state });
+      const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: d.redirect, scope: p.scope, state });
       if (verifier) {
         q.set("code_challenge", await challenge(verifier));
         q.set("code_challenge_method", "S256");
