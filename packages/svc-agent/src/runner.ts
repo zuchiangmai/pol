@@ -873,6 +873,7 @@ export class AgentRunner {
   private readonly transfers?: WorkspaceTransferServer;
   private readonly getPublicGateUrl?: () => string | undefined;
   private readonly getCitySite?: () => string | undefined;
+  private readonly citySigner?: CityRecordSigner;
   private readonly canSign: boolean;
   private readonly isCoordinator: (asker: string) => boolean;
   private readonly canUsePersonal: (asker: string) => boolean;
@@ -933,6 +934,7 @@ export class AgentRunner {
     if (opts.transfers) this.transfers = opts.transfers;
     if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
     if (opts.getCitySite) this.getCitySite = opts.getCitySite;
+    if (opts.citySigner) this.citySigner = opts.citySigner;
     this.canSign = Boolean(opts.citySigner);
     this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
     this.canUsePersonal = opts.canUsePersonal ?? this.isCoordinator;
@@ -1062,6 +1064,62 @@ export class AgentRunner {
       isResume: false,
       evidence,
     });
+  }
+
+  canSignCityRecords(): boolean {
+    return Boolean(this.citySigner);
+  }
+
+  runCityEvidence(spec: {
+    readonly clientId: string;
+    readonly digest: string;
+    readonly slot: AiSlot;
+    readonly ask: string;
+    readonly dispatch: NonNullable<AgentJobRow["dispatch"]>;
+    readonly prompt: string;
+    readonly allowed: () => boolean;
+    readonly finish: (args: {
+      readonly text: string;
+      readonly model: string | undefined;
+      readonly jobId: string;
+      readonly signer: CityRecordSigner;
+      readonly now: () => number;
+    }) => Promise<void> | void;
+  }): { readonly id: string; readonly job: string; readonly created: boolean } | undefined {
+    const signer = this.citySigner;
+    if (this.disposed || this.shuttingDown || !signer || !this.storage || !spec.allowed()) return undefined;
+    this.assertEnabled();
+    this.checkBudget(this.city);
+    const { job, created } = this.store.createJob({
+      city: this.city,
+      owner: this.city,
+      asker: this.city,
+      payer: this.city,
+      clientId: spec.clientId,
+      digest: spec.digest,
+      slot: spec.slot,
+      ask: spec.ask,
+      uses: [],
+      plugins: [],
+      maxSteps: 1,
+      think: false,
+      now: this.now(),
+      dispatch: spec.dispatch,
+    });
+    if (created) {
+      this.submitEvidence(job, {
+        allowed: () => !this.disposed && !this.shuttingDown && Boolean(this.citySigner) && spec.allowed(),
+        prompt: spec.prompt,
+        finish: async (text, model) => {
+          const liveSigner = this.citySigner;
+          if (this.disposed || this.shuttingDown || !liveSigner || !spec.allowed()) {
+            throw new AgentInterruption("materials");
+          }
+          await spec.finish({ text, model, jobId: job.id, signer: liveSigner, now: this.now });
+        },
+      });
+    }
+    return { id: spec.clientId, job: job.id, created };
   }
 
   private recoverApproval(job: AgentJobRow): TurnInput | undefined {
@@ -2710,7 +2768,7 @@ export class AgentRunner {
           activeTurn?.review?.check();
           let request = input;
           if (brief) {
-            if (!evidence || !billing) throw new SvcFailure("deny", "This task is no longer authorized.");
+            if (!evidence || (!billing && !brief.optionalLedger)) throw new SvcFailure("deny", "This task is no longer authorized.");
             this.assertEnabled();
             request = brief.prepare(evidence, input, this.turnWallTime());
           }
@@ -6488,8 +6546,15 @@ export class AgentRunner {
       const text = policy.result(evidence, lastMsg && extractAssistantText(lastMsg));
       if (storedIntr || settled?.status !== "done" || lastMsg?.stopReason !== "stop" || !text?.trim() || this.isTurnStopped(activeTurn))
         throw new SvcFailure("busy", "The assistant could not complete this task.");
-      evidence.finish?.(evidence.answer ?? text);
-      this.store.finishJob(job.id, { state: "done", verified: true, steps: job.stepsUsed, tokens: job.tokensUsed }, this.now(), { text });
+      const currentJob = this.store.getJob(job.id) ?? job;
+      await evidence.finish?.(evidence.answer ?? text, lastMsg?.model ?? currentJob.model);
+      const settledJob = this.store.getJob(job.id) ?? currentJob;
+      this.store.finishJob(
+        job.id,
+        { state: "done", verified: true, steps: settledJob.stepsUsed, tokens: settledJob.tokensUsed },
+        this.now(),
+        { text },
+      );
       return;
     }
     const interruption =
@@ -7075,7 +7140,7 @@ export class AgentRunner {
     const current = this.store.getJob(job.id);
     if (current?.state === "waiting_approval" || current?.state === "stopped") return;
     if (job.dispatch?.kind === "evidence") {
-      if (!item.evidence?.allowed()) return void this.cancelJob(job);
+      if (!item.evidence?.allowed() || (err instanceof AgentInterruption && err.kind === "materials")) return void this.cancelJob(job);
       this.store.finishJob(job.id, { state: "failed", word: "busy", error: "The assistant could not complete this task." }, this.now());
       return;
     }
