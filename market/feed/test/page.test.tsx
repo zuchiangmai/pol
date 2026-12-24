@@ -70,11 +70,35 @@ const ITEMS: readonly FeedRow[] = [
         href: "/archive/b/rooftop-replay-v1",
       },
       {
+        ref: "did:zu:host~video1",
+        kind: "video",
+        title: "Rain Gauge Bench Clip",
+        durationMs: 95_000,
+        creator: "Sara Lin",
+        href: "/archive/b/rain-gauge-vid1",
+      },
+      {
+        ref: "did:zu:host~slides1",
+        kind: "slides",
+        title: "rooftop-lora-sleep-budget.pdf",
+        cover: { cid: "cid-slide-cover", mime: "image/webp" },
+        creator: "Sara Lin",
+        href: "/archive/b/rooftop-slides-s1",
+      },
+      {
         ref: "did:zu:host~file1",
         kind: "file",
         title: "rain-shield-cad-firmware.zip",
         creator: "Sara Lin",
         href: "/archive/b/rain-shield-f1",
+      },
+      {
+        ref: "did:zu:host~photo1",
+        kind: "photo",
+        title: "North Roof Relay Enclosure",
+        cover: { cid: "cid-photo-1", mime: "image/jpeg" },
+        creator: "Sara Lin",
+        href: "/archive/b/north-roof-p1",
       },
     ],
     editions: [{ lang: "en", slug: "rooftop-lora-power-k1" }],
@@ -169,8 +193,12 @@ test("detail view renders single h1, Materials cards with creator-only footer, P
   expect(first.box.querySelector(".fd-act")?.textContent).toBe("复制链接");
   expect(first.box.querySelector(".fd-play")?.textContent).toBe("▶ 29:40");
 
+  const cardKinds = [...first.box.querySelectorAll(".fd-card-kind")].map((el) => el.textContent?.trim());
+  expect(cardKinds).toEqual(["回顾稿", "回放", "视频", "课件", "文件", "图片"]);
+
   const cardFoots = [...first.box.querySelectorAll(".fd-card-foot")].map((el) => el.textContent?.trim());
-  expect(cardFoots).toEqual(["Sara Lin→", "Sara Lin→", "Sara Lin→"]);
+  expect(cardFoots).toEqual(["Sara Lin→", "Sara Lin→", "Sara Lin→", "Sara Lin→", "Sara Lin→", "Sara Lin→"]);
+  expect(first.box.querySelectorAll(".fd-cards > .fd-card")).toHaveLength(6);
 
   const origin1 = first.box.querySelector("a.fd-origin");
   expect(origin1?.getAttribute("href")).toBe("/@sara");

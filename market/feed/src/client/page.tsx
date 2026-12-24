@@ -215,16 +215,50 @@ function CopyLink({ slug, page }: { slug: string; page: Page }): ReactNode {
 
 const KIND_TONE: Readonly<Record<FeedMaterial["kind"], "accent" | "clay" | "muted">> = {
   recap: "accent",
+  article: "accent",
   replay: "clay",
+  audio: "clay",
+  video: "clay",
   slides: "muted",
   file: "muted",
+  post: "muted",
+  link: "muted",
+  transcript: "muted",
+  questions: "muted",
+  text: "muted",
+  photo: "muted",
 };
 
 function KindIcon({ kind }: { kind: FeedMaterial["kind"] }): ReactNode {
-  if (kind === "replay") {
+  if (kind === "replay" || kind === "video") {
     return (
       <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M8 5v14l11-7z" />
+      </svg>
+    );
+  }
+  if (kind === "audio") {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+        <path d="M19 10v1a7 7 0 0 1-14 0v-1" />
+        <path d="M12 18v4" />
+      </svg>
+    );
+  }
+  if (kind === "photo") {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M21 15l-4.5-4.5L6 21" />
+      </svg>
+    );
+  }
+  if (kind === "link") {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" />
+        <path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" />
       </svg>
     );
   }
@@ -233,6 +267,15 @@ function KindIcon({ kind }: { kind: FeedMaterial["kind"] }): ReactNode {
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
         <path d="M14 2v6h6" />
+      </svg>
+    );
+  }
+  if (kind === "transcript" || kind === "questions" || kind === "text" || kind === "post") {
+    return (
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <path d="M4 6h16" />
+        <path d="M4 12h16" />
+        <path d="M4 18h10" />
       </svg>
     );
   }
@@ -272,23 +315,59 @@ function ReplayWaveBackdrop(): ReactNode {
   );
 }
 
+function VideoFrameBackdrop(): ReactNode {
+  return (
+    <svg className="fd-card-wave" viewBox="0 0 480 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="480" height="300" fill="#1b2632" />
+      <circle cx="240" cy="150" r="34" fill="#ffffff" fillOpacity="0.14" />
+      <path d="M230 132v36l28-18z" fill="#e6edf3" />
+    </svg>
+  );
+}
+
 function kindTextOf(kind: FeedMaterial["kind"], t: Page["t"]): string {
-  if (kind === "recap") return t("Recap");
-  if (kind === "replay") return t("Replay");
-  if (kind === "slides") return t("Slides");
-  return t("File");
+  switch (kind) {
+    case "recap":
+      return t("Recap");
+    case "replay":
+      return t("Replay");
+    case "article":
+      return t("Article");
+    case "audio":
+      return t("Audio");
+    case "video":
+      return t("Video");
+    case "slides":
+      return t("Slides");
+    case "post":
+      return t("Post");
+    case "link":
+      return t("Link");
+    case "transcript":
+      return t("Transcript");
+    case "questions":
+      return t("Sign-Up Questions");
+    case "text":
+      return t("Text");
+    case "photo":
+      return t("Photo");
+    default:
+      return t("File");
+  }
 }
 
 function MaterialCard({ m, fallbackCreator, page }: { m: FeedMaterial; fallbackCreator: string; page: Page }): ReactNode {
   const coverSrc = page.useFile(m.cover?.cid ?? "", m.cover?.mime ?? "image/jpeg");
-  const showMedia = m.kind === "replay" || Boolean(m.cover && coverSrc);
+  const hasImage = Boolean(m.cover && coverSrc);
+  const isAudioVisual = m.kind === "replay" || m.kind === "audio" || m.kind === "video";
+  const showMedia = hasImage || isAudioVisual;
   const creatorName = m.creator || fallbackCreator;
   const inner = (
     <>
       {showMedia ? (
         <span className="fd-card-media">
-          {m.cover && coverSrc ? <img src={coverSrc} alt="" loading="lazy" /> : m.kind === "replay" ? <ReplayWaveBackdrop /> : null}
-          {m.kind === "replay" && m.durationMs ? <span className="fd-play">▶ {minutesOf(m.durationMs)}</span> : null}
+          {hasImage ? <img src={coverSrc} alt="" loading="lazy" /> : m.kind === "video" ? <VideoFrameBackdrop /> : <ReplayWaveBackdrop />}
+          {isAudioVisual && m.durationMs ? <span className="fd-play">▶ {minutesOf(m.durationMs)}</span> : null}
         </span>
       ) : null}
       <span className="fd-card-body">
@@ -299,7 +378,7 @@ function MaterialCard({ m, fallbackCreator, page }: { m: FeedMaterial; fallbackC
         <strong className="fd-card-title" dir="auto">
           {m.title}
         </strong>
-        {m.kind === "recap" && m.excerpt ? (
+        {!showMedia && m.excerpt ? (
           <span className="fd-card-excerpt" dir="auto">
             {m.excerpt}
           </span>

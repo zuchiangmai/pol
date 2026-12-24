@@ -1,4 +1,12 @@
-import { type CityView, checkUnit, feedPostKey } from "@pol/app-kit";
+import {
+  ARCHIVE_EVENT_MATERIAL_ORDER,
+  type ArchiveMaterialItem,
+  type CityView,
+  checkUnit,
+  feedPostKey,
+  feedRows,
+  type Happening,
+} from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
@@ -316,4 +324,236 @@ test("feedPostsUnit resolves the latest authorized record per deterministic key 
     [mk(host, now, samplePost(loraEvent, "Unrelated post") as ValueMap, "feed/post")],
   );
   expect(cardsFolded.people.size).toBeGreaterThanOrEqual(0);
+});
+
+test("feed materials sort in Archive event priority order across all kinds, tie-break by newest timestamp then id, and drop paired raw takes", async () => {
+  expect(ARCHIVE_EVENT_MATERIAL_ORDER).toEqual([
+    "recap",
+    "deck",
+    "article",
+    "audio",
+    "video",
+    "file",
+    "post",
+    "link",
+    "transcript",
+    "questions",
+    "text",
+    "image",
+  ]);
+
+  const ev: Happening = {
+    ref: loraEvent,
+    host,
+    key: "lora",
+    at: now - 10_000,
+    standing: "on",
+    why: undefined,
+    joined: [],
+    seen: [],
+    body: { title: "Rooftop Mesh Night", start: now - 7_200_000, end: now - 3_600_000, place: "North Roof", about: "", tz: "UTC" },
+  };
+
+  const mkMat = (id: string, key: string, at: number, overrides: Partial<ArchiveMaterialItem>): ArchiveMaterialItem => ({
+    id,
+    ref: `${host}~${key}`,
+    source: "archive",
+    kind: "text",
+    workKind: "text",
+    title: key,
+    excerpt: `${key} excerpt`,
+    tags: [],
+    at,
+    eventRef: loraEvent,
+    origin: { by: host, key, type: "arc/item", blockRef: `${host}~${key}` },
+    ...overrides,
+  });
+
+  const shuffledMaterials: readonly ArchiveMaterialItem[] = [
+    mkMat("arc:photo-old", "photo-old", 900, {
+      kind: "image",
+      workKind: "photo",
+      cid: "bafy-photo-old",
+      mime: "image/jpeg",
+    }),
+    mkMat("arc:photo-new", "photo-new", 950, {
+      kind: "image",
+      workKind: "photo",
+      cid: "bafy-photo-new",
+      mime: "image/jpeg",
+    }),
+    mkMat("arc:note-text", "note-text", 880, {
+      kind: "text",
+      workKind: "text",
+    }),
+    mkMat("arc:signup-q", "signup-q", 870, {
+      kind: "text",
+      workKind: "text",
+      textKind: "questions",
+    }),
+    mkMat("arc:raw-transcript", "raw-transcript", 860, {
+      kind: "text",
+      workKind: "transcript",
+      textKind: "transcript",
+    }),
+    mkMat("arc:ext-link", "ext-link", 850, {
+      kind: "link",
+      workKind: "link",
+      url: "https://example.org/lora-spec",
+    }),
+    mkMat("arc:social-post", "social-post", 840, {
+      kind: "text",
+      workKind: "text",
+      origin: { by: host, key: "social-post", type: "post/note", blockRef: `${host}~social-post` },
+    }),
+    mkMat("arc:zip-b", "zip-b", 700, {
+      kind: "file",
+      workKind: "file",
+      fileCid: "bafy-zip-b",
+      fileMime: "application/zip",
+    }),
+    mkMat("arc:slides-a", "slides-a", 700, {
+      kind: "file",
+      workKind: "file",
+      fileCid: "bafy-slides-a",
+      fileMime: "application/pdf",
+      cid: "bafy-slides-cover",
+      mime: "image/webp",
+    }),
+    mkMat("arc:demo-video", "demo-video", 600, {
+      kind: "video",
+      workKind: "video",
+      durationMs: 185_000,
+      posterCid: "bafy-video-poster",
+      posterMime: "image/webp",
+    }),
+    mkMat("arc:paired-take", "paired-take", 580, {
+      kind: "audio",
+      workKind: "audio",
+      tapeDurationMs: 1_780_000,
+    }),
+    mkMat("arc:raw-audio", "raw-audio", 550, {
+      kind: "audio",
+      workKind: "audio",
+      durationMs: 420_000,
+    }),
+    mkMat("arc:deep-article", "deep-article", 400, {
+      kind: "text",
+      workKind: "article",
+      article: {
+        workKey: "deep-article",
+        kind: "article",
+        articles: [{ by: host, key: "deep-article", lang: "en", cid: "bafy-art", size: 20, title: "LoRa Link Budget Essay" }],
+        pages: 0,
+      },
+    }),
+    mkMat("arc:replay-deck", "replay-deck", 200, {
+      kind: "file",
+      workKind: "replay",
+      durationMs: 1_780_000,
+      deck: { key: "replay-deck", pages: 14, files: [], takeRef: `${host}~paired-take`, articles: [] },
+    }),
+    mkMat("arc:recap-main", "recap-main", 100, {
+      kind: "text",
+      workKind: "recap",
+      article: {
+        workKey: "recap-main",
+        kind: "recap",
+        articles: [{ by: host, key: "recap-main", lang: "en", cid: "bafy-recap", size: 20, title: "Rooftop Mesh Recap" }],
+        pages: 0,
+      },
+    }),
+  ];
+
+  const rows = feedRows({
+    city,
+    posts: [
+      {
+        key: feedPostKey(loraEvent),
+        at: now,
+        body: {
+          ...samplePost(loraEvent, "Solar mesh duty cycles"),
+          recap: `${host}~recap-main`,
+          from: [`${host}~photo-old`, `${host}~ext-link`, `${host}~recap-main`],
+        },
+      },
+    ],
+    materials: shuffledMaterials,
+    events: [ev],
+    person: () => ({ name: "Mira", handle: "mira", garden: true, bio: "RF hardware." }),
+  });
+
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.materials.map((m) => [m.kind, m.title])).toEqual([
+    ["recap", "Rooftop Mesh Recap"],
+    ["replay", "replay-deck"],
+    ["article", "LoRa Link Budget Essay"],
+    ["audio", "raw-audio"],
+    ["video", "demo-video"],
+    ["slides", "slides-a"],
+    ["file", "zip-b"],
+    ["post", "social-post"],
+    ["link", "ext-link"],
+    ["transcript", "raw-transcript"],
+    ["questions", "signup-q"],
+    ["text", "note-text"],
+    ["photo", "photo-new"],
+    ["photo", "photo-old"],
+  ]);
+
+  const { device, model } = open();
+  device.seed(host, {
+    type: "arc/file",
+    key: "photo-lora",
+    to: city,
+    at: now - 50,
+    body: {
+      kind: "image",
+      title: "Roof Enclosure Photo",
+      event: loraEvent,
+      file: { cid: "bafkreiphotolora1111111111111111111111111111111111111111111", type: "image/jpeg", size: 240 },
+      w: 1200,
+      h: 800,
+    },
+  });
+  device.seed(host, {
+    type: "arc/item",
+    key: "link-lora",
+    to: city,
+    at: now - 60,
+    body: {
+      kind: "link",
+      title: "SX1262 Datasheet",
+      url: "https://example.org/sx1262",
+      event: loraEvent,
+    },
+  });
+  device.seed(host, {
+    type: "arc/deck",
+    key: "replay-lora",
+    to: city,
+    at: now - 400,
+    body: {
+      title: "Rooftop Mesh Replay",
+      pages: 12,
+      files: [{ cid: "bafkreislidecover2222222222222222222222222222222222222222", type: "image/png", size: 100 }],
+      take: `${host}~take-lora`,
+      event: loraEvent,
+    },
+  });
+  await model.commands.publish.run({
+    event: loraEvent,
+    recap: `${host}~recap-lora`,
+    title: "Solar mesh duty cycles",
+    lead: "Three rooftop relays kept batteries above 64%.",
+    body: ["Idle current dropped to 1.4 mA."],
+    speakers: [speaker],
+  });
+  await device.settle();
+
+  const detail = await model.commands.get.run({ id: loraEvent });
+  expect(detail.ok).toBe(true);
+  if (detail.ok) {
+    expect(detail.data.post.materials.map((m) => m.kind)).toEqual(["recap", "replay", "link", "photo"]);
+  }
 });

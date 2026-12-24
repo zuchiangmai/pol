@@ -1,3 +1,4 @@
+import { compareArchiveEventMaterials } from "@pol/app-kit";
 import type { Block, Chan } from "../../model.ts";
 import { type WallKind, wallKindOf } from "../../query.ts";
 import { itemsOf, type Shelf } from "./shelf.ts";
@@ -47,28 +48,15 @@ export function wallOf(w: Shelf, c: Chan): WallCell[] {
   return c.ordered ? cells : cells.sort((x, y) => wallRank(x.role) - wallRank(y.role));
 }
 
-const eventRank: Record<WallKind, number> = {
-  recap: 0,
-  deck: 1,
-  article: 2,
-  audio: 3,
-  video: 4,
-  file: 5,
-  post: 6,
-  link: 7,
-  transcript: 8,
-  questions: 9,
-  text: 10,
-  image: 11,
-};
-
 export function cityWall(blocks: readonly Block[], selected?: Chan): WallCell[] {
   const cells = blocks.map((b) => wallCell(b, selected));
-  return cells.sort(
-    (a, b) =>
-      (selected ? eventRank[a.kind] - eventRank[b.kind] : 0) ||
-      (b.b.addedAt ?? b.b.at) - (a.b.addedAt ?? a.b.at) ||
-      a.b.id.localeCompare(b.b.id),
+  return cells.sort((a, b) =>
+    selected
+      ? compareArchiveEventMaterials(
+          { kind: a.kind, at: a.b.at, addedAt: a.b.addedAt, id: a.b.id },
+          { kind: b.kind, at: b.b.at, addedAt: b.b.addedAt, id: b.b.id },
+        )
+      : (b.b.addedAt ?? b.b.at) - (a.b.addedAt ?? a.b.at) || a.b.id.localeCompare(b.b.id),
   );
 }
 

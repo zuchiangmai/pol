@@ -7,6 +7,7 @@ import {
   detectArticleLang,
   FEED_FROM_MAX,
   FEED_LEAD_MAX,
+  FEED_MATERIAL_KINDS,
   FEED_PARAGRAPH_MAX,
   FEED_PARAGRAPHS_MAX,
   FEED_TITLE_MAX,
@@ -65,7 +66,7 @@ const speakerSchema = s.object({
 
 const materialSchema = s.object({
   ref: s.string(),
-  kind: s.oneOf("recap", "replay", "slides", "file"),
+  kind: s.oneOf(...FEED_MATERIAL_KINDS),
   title: s.string(),
   href: s.optional(s.string()),
   creator: s.optional(s.string()),

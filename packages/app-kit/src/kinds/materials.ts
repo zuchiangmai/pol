@@ -306,6 +306,82 @@ export function materialWorkKind(
   return item.kind;
 }
 
+export const ARCHIVE_EVENT_MATERIAL_ORDER = [
+  "recap",
+  "deck",
+  "article",
+  "audio",
+  "video",
+  "file",
+  "post",
+  "link",
+  "transcript",
+  "questions",
+  "text",
+  "image",
+] as const;
+
+export type ArchiveEventMaterialKind = (typeof ARCHIVE_EVENT_MATERIAL_ORDER)[number];
+
+const ARCHIVE_EVENT_MATERIAL_RANK: Readonly<Record<ArchiveEventMaterialKind, number>> = {
+  recap: 0,
+  deck: 1,
+  article: 2,
+  audio: 3,
+  video: 4,
+  file: 5,
+  post: 6,
+  link: 7,
+  transcript: 8,
+  questions: 9,
+  text: 10,
+  image: 11,
+};
+
+export function archiveEventMaterialRank(kind: ArchiveEventMaterialKind): number {
+  return ARCHIVE_EVENT_MATERIAL_RANK[kind];
+}
+
+export interface ArchiveEventSortable {
+  readonly kind: ArchiveEventMaterialKind;
+  readonly at: number;
+  readonly addedAt?: number | undefined;
+  readonly id: string;
+}
+
+export function compareArchiveEventMaterials(a: ArchiveEventSortable, b: ArchiveEventSortable): number {
+  return (
+    ARCHIVE_EVENT_MATERIAL_RANK[a.kind] - ARCHIVE_EVENT_MATERIAL_RANK[b.kind] ||
+    (b.addedAt ?? b.at) - (a.addedAt ?? a.at) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+export function archiveMaterialEventKind(
+  item: Pick<
+    ArchiveMaterialItem,
+    "kind" | "textKind" | "publication" | "eventRef" | "deck" | "article" | "reelState" | "tapeTextCid" | "origin"
+  > & {
+    readonly workKind?: MaterialWorkKind;
+  },
+): ArchiveEventMaterialKind {
+  const wk = materialWorkKind(item);
+  if (wk === "recap") return "recap";
+  if (wk === "replay" || item.deck !== undefined || (item.kind === "audio" && !item.reelState && Boolean(item.tapeTextCid))) {
+    return "deck";
+  }
+  if (wk === "article") return "article";
+  if (wk === "audio" || item.kind === "audio") return "audio";
+  if (wk === "video" || item.kind === "video") return "video";
+  if (item.origin?.type === "post/note") return "post";
+  if (wk === "file" || item.kind === "file") return "file";
+  if (wk === "link" || item.kind === "link") return "link";
+  if (wk === "transcript" || item.textKind === "transcript") return "transcript";
+  if (item.textKind === "questions") return "questions";
+  if (wk === "photo" || item.kind === "image") return "image";
+  return "text";
+}
+
 /** City-resolved Archive material collections for a specific `CityView`. */
 export interface ArchiveMaterialsResolved {
   readonly channels: readonly MaterialChannel[];
