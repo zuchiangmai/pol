@@ -148,6 +148,20 @@ interface FetchTask {
 
 const { integer: i, string: s, volatile: v } = field;
 
+function sniffBlobMimeType(bytes: Uint8Array, declaredType: string): string {
+  const at = (i: number, ...b: number[]) => bytes.byteLength >= i + b.length && b.every((x, j) => bytes[i + j] === x);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61) || at(0, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61)) return "image/gif";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  if (at(0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf";
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, Math.min(bytes.byteLength, 512))).trimStart();
+  if (head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"))) return "image/svg+xml";
+  const clean = declaredType.trim();
+  if (/^image\/svg\+xml(?:\s*;|$)/i.test(clean)) return "application/octet-stream";
+  return clean || "application/octet-stream";
+}
+
 export class FileService extends Service implements AppFacing, AppFiles {
   static readonly about = {
     title: "Files",
@@ -390,10 +404,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const tier = /^(?:video|audio)\//i.test(type.trim()) ? FETCH_TIER_MEDIA : FETCH_TIER_VISUAL;
     const bytes = await this.readBytes(cid, signal, tier);
     if (!bytes || this.m.stopped || signal?.aborted) return undefined;
-    const key = `${rawCid(cid)?.toString() ?? cid}\u0000${type}`;
+    const effectiveType = sniffBlobMimeType(bytes, type);
+    const key = `${rawCid(cid)?.toString() ?? cid}\u0000${effectiveType}`;
     let shown = this.m.shown.get(key);
     if (!shown) {
-      shown = { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type })), count: 0 };
+      shown = { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: effectiveType })), count: 0 };
       this.m.shown.set(key, shown);
     }
     shown.count += 1;
@@ -1159,7 +1174,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
         const file: StoredFile = {
           cid: id,
           size: bytes.length,
-          type: "application/octet-stream",
+          type: sniffBlobMimeType(bytes, "application/octet-stream"),
           kept: "copy",
           usedAt: deviceClockNow(this.home),
           ...(link.origin !== "" ? { sentOrigins: [link.origin] } : {}),

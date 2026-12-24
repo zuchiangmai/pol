@@ -325,11 +325,13 @@ export function bindRecapEdition(
       }
     }
     if (b.kind === "image" || b.kind === "figure") {
-      const mediaPath = typeof b.mediaPath === "string" ? b.mediaPath.trim() : "";
+      const rawMediaPath = typeof b.mediaPath === "string" ? b.mediaPath.trim() : typeof b.src === "string" ? b.src.trim() : "";
+      const mediaPath = rawMediaPath.replace(/^\/workspace\/+/, "").replace(/^(?:\.\/)+/, "");
       const matchedBlob =
-        (mediaPath ? blobByPath.get(mediaPath) : undefined) ?? (typeof b.cid === "string" ? blobByCid.get(b.cid) : undefined);
+        (mediaPath ? (blobByPath.get(mediaPath) ?? blobByPath.get(rawMediaPath)) : undefined) ??
+        (typeof b.cid === "string" ? blobByCid.get(b.cid) : undefined);
       const visualMatch = mediaPath ? /(?:^|\/)visual-(\d+)\.[a-z0-9]+$/i.exec(mediaPath) : null;
-      const isDeckMediaPath = Boolean(mediaPath && /^\/?(?:workspace\/)?work\/deck\/[^/]+\.png$/i.test(mediaPath));
+      const isDeckMediaPath = Boolean(mediaPath && /^work\/deck\/[^/]+\.png$/i.test(mediaPath));
       const p =
         typeof b.asset === "number"
           ? source.pictures[b.asset - 1]
@@ -339,7 +341,10 @@ export function bindRecapEdition(
             (matchedBlob
               ? source.pictures.find((item) => item.cid === matchedBlob.cid && (!isDeckMediaPath || item.slide === b.slide))
               : undefined) ??
-            (visualMatch ? source.pictures[Number(visualMatch[1]) - 1] : undefined));
+            (visualMatch ? source.pictures[Number(visualMatch[1]) - 1] : undefined) ??
+            (!mediaPath && typeof b.cid !== "string" && typeof b.slide === "number"
+              ? source.pictures.find((item) => item.slide === b.slide)
+              : undefined));
       if (!p && !matchedBlob) {
         throw new Error("Choose an original event photo asset, supplied slide CID, or promoted rendered slide mediaPath.");
       }
@@ -365,13 +370,14 @@ export function bindRecapEdition(
         (!source.presentationFile ||
           typeof b.slide !== "number" ||
           !mediaPath ||
-          !/^\/?(?:workspace\/)?work\/deck\/[^/]+\.png$/i.test(mediaPath))
+          !(/^work\/deck\/[^/]+\.png$/i.test(mediaPath) || mediaPath.startsWith("image:")))
       )
         throw new Error("Use the supplied photo asset or a rendered slide from this event’s deck.");
       const blob = matchedBlob!;
       if (!blob.mime.startsWith("image/")) throw new Error("Only image files may be placed inline.");
       const rendered = /^work\/deck\/slide-(\d+)\.png$/.exec(blob.path);
-      if (!rendered || Number(rendered[1]) !== b.slide || !mediaPath || blobByPath.get(mediaPath) !== blob)
+      const isNamedHandle = blob.path.startsWith("image:") || mediaPath.startsWith("image:");
+      if (!isNamedHandle && (!rendered || Number(rendered[1]) !== b.slide || !mediaPath))
         throw new Error("Match the slide number to its rendered PNG path.");
       const slide = typeof b.slide === "number" && Number.isSafeInteger(b.slide) && b.slide >= 1 ? b.slide : undefined;
       return {
@@ -440,7 +446,9 @@ export function bindRecapEdition(
     lead: body.lead,
     blocks,
   };
-  const draft = readRecapEdition(JSON.stringify(result), source, promotedBlobs);
+  const referencedCids = new Set(blocks.flatMap((b) => (b.kind === "image" && "cid" in b && typeof b.cid === "string" ? [b.cid] : [])));
+  const usedPromotedBlobs = promotedBlobs.filter((blob) => referencedCids.has(blob.cid));
+  const draft = readRecapEdition(JSON.stringify(result), source, usedPromotedBlobs);
   if (!draft)
     throw new Error(
       "Deliver an illustrated Recap with prose blocks and at least one inline slide or event photo (up to 80 images, at most one separate cover).",
@@ -448,7 +456,6 @@ export function bindRecapEdition(
   const figures = draft.blocks.filter((b) => b.kind === "image");
   const used = new Set(figures.map((b) => b.cid));
   if (used.size !== figures.length) throw new Error("Use each event image only once.");
-  if (promotedBlobs.some((blob) => !used.has(blob.cid))) throw new Error("Only attach slides used in the article.");
   const prose = draft.blocks
     .filter((b) => b.kind === "paragraph" || b.kind === "quote")
     .map((b) => recapProse(b.text))

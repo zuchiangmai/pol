@@ -845,10 +845,24 @@ export function parseBodyJson(raw: string): Record<string, unknown> | undefined 
   }
 }
 
+function normalizePreviewBlobPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("image:")) return `image:${trimmed.slice(6).trim()}`;
+  return trimmed.replace(/^\/workspace\/+/, "").replace(/^(?:\.\/)+/, "");
+}
+
 function findBlobRef(raw: Record<string, unknown>, blobs: readonly DemosBlobItem[]): DemosBlobItem | undefined {
   const media = isPlainRecord(raw.media) ? raw.media : undefined;
   const cid = typeof raw.cid === "string" ? raw.cid.trim() : typeof media?.cid === "string" ? media.cid.trim() : "";
-  const path = typeof raw.path === "string" ? raw.path.trim() : "";
+  const rawPath =
+    typeof raw.src === "string" && raw.src.trim() !== ""
+      ? raw.src.trim()
+      : typeof raw.mediaPath === "string" && raw.mediaPath.trim() !== ""
+        ? raw.mediaPath.trim()
+        : typeof raw.path === "string"
+          ? raw.path.trim()
+          : "";
+  const path = rawPath !== "" ? normalizePreviewBlobPath(rawPath) : "";
   if (cid !== "") {
     const matched = blobs.find((b) => b.cid === cid);
     if (matched) return matched;
@@ -858,7 +872,10 @@ function findBlobRef(raw: Record<string, unknown>, blobs: readonly DemosBlobItem
     return { path: path || cid, cid, mime, size, ...(alt ? { alt } : {}) };
   }
   if (path !== "") {
-    return blobs.find((b) => b.path === path || b.path.endsWith(`/${path}`));
+    return blobs.find((b) => {
+      const bNorm = normalizePreviewBlobPath(b.path);
+      return bNorm === path || (!path.startsWith("image:") && bNorm.endsWith(`/${path}`));
+    });
   }
   return undefined;
 }
@@ -1341,6 +1358,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
         }
         if (kind === "image") {
           const blob = findBlobRef(item, d.blobs ?? []);
+          if (!blob) continue;
           const slide = typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? item.slide : undefined;
           const alt = typeof item.alt === "string" ? item.alt.trim().slice(0, 1000) : "";
           const isRoomPhoto = isRecapBody && !slide;
@@ -1350,9 +1368,9 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
               ? item.caption.trim()
               : isRecapBody
                 ? undefined
-                : blob?.alt;
+                : blob.alt;
           const width = item.width === "wide" ? "wide" : "column";
-          if (blob) usedCids.add(blob.cid);
+          usedCids.add(blob.cid);
           blocks.push({
             id: `${d.id}-b-${blocks.length}`,
             kind: "image",
@@ -1361,7 +1379,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             ...(typeof item.cover === "boolean" ? { cover: item.cover } : {}),
             ...(timeLabel ? { timeLabel } : {}),
             ...(caption ? { caption } : {}),
-            ...(blob ? { blob: alt ? { ...blob, alt } : blob } : {}),
+            blob: alt ? { ...blob, alt } : blob,
           });
           continue;
         }
@@ -1405,15 +1423,17 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       blocks.push(...paragraphsToBlocks(d.body));
     }
 
-    for (const blob of d.blobs ?? []) {
-      if (!usedCids.has(blob.cid) && blob.mime.startsWith("image/")) {
-        blocks.push({
-          id: `${d.id}-b-${blocks.length}`,
-          kind: "image",
-          width: "column",
-          blob,
-          ...(blob.alt ? { caption: blob.alt } : {}),
-        });
+    if (!Array.isArray(parsed?.blocks)) {
+      for (const blob of d.blobs ?? []) {
+        if (!usedCids.has(blob.cid) && blob.mime.startsWith("image/")) {
+          blocks.push({
+            id: `${d.id}-b-${blocks.length}`,
+            kind: "image",
+            width: "column",
+            blob,
+            ...(blob.alt ? { caption: blob.alt } : {}),
+          });
+        }
       }
     }
 
