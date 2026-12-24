@@ -114,16 +114,6 @@ export function getStagedAttachmentBlob(
   return { blob: entry.blob, mime: entry.mime, size: entry.size };
 }
 
-export async function readStagedAttachmentBytes(
-  localId: string | undefined,
-): Promise<{ readonly bytes: Uint8Array; readonly mime: string } | undefined> {
-  if (!localId) return undefined;
-  const entry = stagedBlobs.get(localId);
-  if (!entry) return undefined;
-  const bytes = new Uint8Array(await entry.blob.arrayBuffer());
-  return { bytes, mime: entry.mime };
-}
-
 export function releaseStagedAttachment(target: DemosAttachment | string | undefined): void {
   const key = attachmentBlobKey(target);
   if (!key) return;

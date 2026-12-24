@@ -46,7 +46,7 @@ export interface AgentUploadPutResult {
   readonly complete: boolean;
 }
 
-export interface AgentUploadInfo {
+interface AgentUploadInfo {
   readonly uploadId: string;
   readonly owner: string;
   readonly name: string;
