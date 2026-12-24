@@ -12,6 +12,8 @@ import {
   type CardLink,
   type CompiledPersonalStaticSite,
   type CompiledStaticAsset,
+  type EventInitiatorCity,
+  eventInitiatorDids,
   eventSlug,
   GARDEN_REVOKE_TYPE,
   type GardenCreditActor,
@@ -107,6 +109,7 @@ export const inject = ["http", "records", "cities", "did", "quota"];
 export const NAME_TYPE = "garden/name";
 export const NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
 const SITE_TYPE = "site/index";
+const CARD_TYPE = "site/card";
 const LINK_TYPE = "v02/link";
 const STAND_IN = "did:v02:";
 const V02_ID = /^[0-9a-f]{64}$/;
@@ -227,12 +230,20 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     readonly links: Map<string, string>;
     readonly olds: Map<string, string>;
     readonly sites: Map<string, ValueMap>;
+    readonly cards: Map<string, ValueMap>;
     readonly shorts: Map<string, string | null>;
   }
   let reading: Reading | undefined;
   const read = (): Reading => {
     if (reading) return reading;
-    const out: Reading = { names: new Map(), links: new Map(), olds: new Map(), sites: new Map(), shorts: new Map() };
+    const out: Reading = {
+      names: new Map(),
+      links: new Map(),
+      olds: new Map(),
+      sites: new Map(),
+      cards: new Map(),
+      shorts: new Map(),
+    };
     const c = city();
     const store = c === undefined ? undefined : storage.existing(c);
     if (c !== undefined && store) {
@@ -248,7 +259,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       }
       for (const [old, did] of out.links) if (!out.olds.has(did)) out.olds.set(did, old);
       const siteAt = new Map<string, number>();
-      for (const type of [NAME_TYPE, SITE_TYPE]) {
+      const cardAt = new Map<string, number>();
+      for (const type of [NAME_TYPE, SITE_TYPE, CARD_TYPE]) {
         for (const { header } of store.select({ type })) {
           if (header.by !== c || header.to !== c) continue;
           const b = bodyOf(store, header);
@@ -257,11 +269,16 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           const author = v02.by;
           if (type === NAME_TYPE) {
             if (typeof v02.key === "string" && NAME.test(v02.key) && !RESERVED.has(v02.key)) out.names.set(v02.key, author);
-          } else if (v02.key === "site") {
+          } else if (type === SITE_TYPE && v02.key === "site") {
             const at = typeof v02.at === "number" ? v02.at : 0;
             if ((siteAt.get(author) ?? -1) >= at) continue;
             siteAt.set(author, at);
             out.sites.set(author, b);
+          } else if (type === CARD_TYPE && v02.key === "card") {
+            const at = typeof v02.at === "number" ? v02.at : 0;
+            if ((cardAt.get(author) ?? -1) >= at) continue;
+            cardAt.set(author, at);
+            out.cards.set(author, b);
           }
         }
       }
@@ -587,7 +604,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         if (h) ctx.did.handles.set(h, header.by);
       }
     }
-    if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === currentCity) {
+    if (
+      (header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === CARD_TYPE || header.type === LINK_TYPE) &&
+      header.by === currentCity
+    ) {
       reading = undefined;
       allHandlesDirty = true;
     }
@@ -643,6 +663,21 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           }
         }
         if (!hit) allHandlesDirty = true;
+      } else if (header.type === "ev/hosts") {
+        let hit = markHandlesFromSet(handlesByEventRef.get(header.key));
+        const recStore = storage.existing(header.by);
+        const b = recStore ? bodyOf(recStore, header) : undefined;
+        if (b && Array.isArray(b.hosts)) {
+          for (const entry of b.hosts) {
+            if (typeof entry === "string" && entry.startsWith("did:") && markHandlesForDid(entry)) hit = true;
+          }
+        }
+        if (!hit) allHandlesDirty = true;
+      } else if (header.type === "sola/account") {
+        const recStore = storage.existing(header.by);
+        const b = recStore ? bodyOf(recStore, header) : undefined;
+        if (b && typeof b.who === "string") markHandlesForDid(b.who);
+        allHandlesDirty = true;
       } else if (header.type === "arc/order" || header.type === "arc/channel" || header.type === "arc/connect") {
         const recStore = storage.existing(header.by);
         const b = recStore ? bodyOf(recStore, header) : undefined;
@@ -710,10 +745,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         if (got) return got;
       }
     }
-    if (fieldName === "card") return undefined;
     const old = oldIdOf(did);
     if (old === undefined || v02Revoked(old)) return undefined;
-    const v02Body = read().sites.get(old);
+    const v02Body = fieldName === "card" ? read().cards.get(old) : read().sites.get(old);
     if (!v02Body) return undefined;
     const v02At = isMap(v02Body.v02) && typeof v02Body.v02.at === "number" ? v02Body.v02.at : undefined;
     return { body: v02Body, ...(v02At ? { at: v02At } : {}) };
@@ -908,7 +942,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return bestItems;
   };
 
-  const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
+  const resolveGardenSite = (did: string, hasContent?: boolean): GardenSiteRouteInfo | undefined => {
     const canonical = resolvePersonDid(did);
     if (leftAt(canonical) !== undefined) return undefined;
     const h = nameOf(canonical) ?? nameOf(did);
@@ -923,6 +957,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       did: canonical,
       handle: h,
       hasCard: card !== undefined,
+      ...(hasContent !== undefined ? { hasContent } : {}),
       unclaimedSeat,
       index,
       pages: pages?.map((p) => ({
@@ -942,7 +977,79 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     });
   };
 
-  const activeGardens = (): readonly ActiveGardenSummary[] => {
+  const cardAvatarHash = (card: Record<string, unknown> | undefined): string =>
+    isMap(card?.avatar) && isMap(card.avatar.file) && typeof card.avatar.file.hash === "string" ? card.avatar.file.hash.trim() : "";
+
+  const hasSubstantiveCard = (card: Record<string, unknown> | undefined): boolean => {
+    if (!card) return false;
+    const bio = typeof card.bio === "string" ? card.bio.trim() : "";
+    if (bio !== "") return true;
+    const direction = typeof card.direction === "string" ? card.direction.trim() : "";
+    if (direction !== "") return true;
+    if (cardAvatarHash(card) !== "") return true;
+    return parseCardLinks(card.links).length > 0;
+  };
+
+  const cleanDerivedName = (raw: string | undefined): string => {
+    const clean = (raw ?? "").replace(/\s+/g, " ").trim();
+    if (!clean || clean.startsWith("did:") || clean.startsWith("@")) return "";
+    return clean;
+  };
+
+  const initiatorCityOf = (pubIdx?: PublicIndex): EventInitiatorCity => {
+    const currentCity = city();
+    const cityName = ctx.cities.card()?.name.trim() || pubIdx?.cityScope?.label?.trim() || "";
+    return {
+      ...(currentCity ? { did: currentCity } : {}),
+      ...(cityName ? { label: cityName } : {}),
+      ...(pubIdx?.seatDids ? { seatDids: pubIdx.seatDids } : {}),
+    };
+  };
+
+  const matchesOwnerDid = (ownerDids: ReadonlySet<string>, candidate: string | undefined): boolean => {
+    if (!candidate) return false;
+    return ownerDids.has(candidate) || ownerDids.has(resolvePersonDid(candidate));
+  };
+
+  const deriveDisplayNameForDids = (ownerDids: ReadonlySet<string>, pubIdx: PublicIndex | undefined): string => {
+    if (!pubIdx) return "";
+    for (const ev of pubIdx.visibleEvents) {
+      for (const h of ev.body.srcHosts ?? []) {
+        const mapped = h.id ? ev.linkedHosts?.[h.id] : undefined;
+        if (matchesOwnerDid(ownerDids, mapped)) {
+          const found = cleanDerivedName(h.name);
+          if (found) return found;
+        }
+      }
+      for (const part of ev.body.agenda ?? []) {
+        if (matchesOwnerDid(ownerDids, part.by)) {
+          const found = cleanDerivedName(part.who);
+          if (found) return found;
+        }
+      }
+    }
+    for (const block of pubIdx.blocks) {
+      const { item } = block;
+      if (item.workKind !== "article" && item.workKind !== "recap") continue;
+      for (const c of item.creator ?? []) {
+        if (matchesOwnerDid(ownerDids, c.did)) {
+          const found = cleanDerivedName(c.name);
+          if (found) return found;
+        }
+      }
+      for (const ed of item.article?.articles ?? []) {
+        for (const c of ed.creator ?? []) {
+          if (matchesOwnerDid(ownerDids, c.did)) {
+            const found = cleanDerivedName(c.name);
+            if (found) return found;
+          }
+        }
+      }
+    }
+    return "";
+  };
+
+  const activeGardens = (providedIdx?: PublicIndex): readonly ActiveGardenSummary[] => {
     const candidates = new Set<string>();
     for (const row of db.prepare("select name from names").all()) {
       const n = String(row.name).toLowerCase();
@@ -955,11 +1062,45 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const r = read();
     for (const n of r.names.keys()) if (NAME.test(n)) candidates.add(n);
 
+    const pubIdx = providedIdx ?? readPublicIndex();
+    const contentDids = new Set<string>();
+    const addContentDid = (d: string | undefined) => {
+      if (!d?.startsWith("did:")) return;
+      contentDids.add(d);
+      contentDids.add(resolvePersonDid(d));
+    };
+    if (pubIdx) {
+      const initCity = initiatorCityOf(pubIdx);
+      for (const ev of pubIdx.visibleEvents) {
+        for (const d of eventInitiatorDids(ev, initCity)) addContentDid(d);
+        for (const part of ev.body.agenda ?? []) addContentDid(part.by);
+      }
+      for (const block of pubIdx.blocks) {
+        const { item } = block;
+        if ((item.workKind !== "article" && item.workKind !== "recap") || !item.article?.articles.length) continue;
+        const hasValidEdition = item.article.articles.some((ed) => {
+          if (!ed.cid || !(ed.size > 0 && ed.size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
+          try {
+            return pubIdx.hasBlob ? pubIdx.hasBlob(Cid.parse(ed.cid)) : true;
+          } catch {
+            return false;
+          }
+        });
+        if (!hasValidEdition) continue;
+        for (const c of item.creator ?? []) addContentDid(c.did);
+        for (const ed of item.article.articles) {
+          for (const c of ed.creator ?? []) addContentDid(c.did);
+        }
+        if (item.workKind === "article" && !item.creator?.length && !item.creditsCleared && !item.creditText && item.authorDid) {
+          addContentDid(item.authorDid);
+        }
+      }
+    }
+
     const out: ActiveGardenSummary[] = [];
     for (const who of [...candidates].sort()) {
       const did = holder(who);
       if (!did) continue;
-      const unclaimedSeat = seatOfDid(did) !== undefined;
       const siteEntry = siteRecordEntry(did, "site");
       const cardEntry = siteRecordEntry(did, "card");
       const index = siteEntry?.body;
@@ -967,18 +1108,21 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       if (index?.off === true) continue;
       const hasPublishedSite =
         index !== undefined && (index.kind === "static" || index.kind === "garden" || typeof index.root === "string");
-      if (!hasPublishedSite && !card && !unclaimedSeat) continue;
+      const ownerDids = equivalentDidsOf(did);
+      const hasContent = [...ownerDids].some((d) => contentDids.has(d));
+      if (!hasPublishedSite && !hasContent && !hasSubstantiveCard(card)) continue;
       const snap = isMap(index?.coverSnap) ? index.coverSnap : undefined;
       const cardName = typeof card?.name === "string" ? card.name.trim() : "";
       const snapHead = typeof snap?.headline === "string" ? snap.headline.trim() : "";
       const cardBio = typeof card?.bio === "string" ? card.bio.trim() : "";
       const snapSub = typeof snap?.subline === "string" ? snap.subline.trim() : "";
+      const derivedName = cardName || snapHead ? "" : deriveDisplayNameForDids(ownerDids, pubIdx);
       const cached = compiledSites.get(who);
       const lastmod = cached?.lastmod ?? isoDateOf(Math.max(siteEntry?.at ?? 0, cardEntry?.at ?? 0) || undefined);
       out.push({
         handle: who,
         did,
-        name: cardName || snapHead || `@${who}`,
+        name: cardName || snapHead || derivedName || who,
         bio: cardBio || snapSub,
         ...(lastmod ? { lastmod } : {}),
       });
@@ -1006,7 +1150,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       ...(ogImagePath ? { ogImagePath } : {}),
       now: storage.now(),
       resolvePerson,
-      activeGardens,
+      activeGardens: () => activeGardens(pubIdx),
       resolveGardenSite: pubIdx?.resolveGardenSite ?? resolveGardenSite,
     };
   };
@@ -1202,20 +1346,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     }
 
     const hasPublishedSite = index !== undefined && (index.kind === "static" || index.kind === "garden" || typeof index.root === "string");
-    if (!hasPublishedSite && !card && !unclaimedSeat) {
-      evictCompiledHandle(who);
-      return undefined;
-    }
-
+    const hasCard = card !== undefined;
     const ownerDids = equivalentDidsOf(did);
-    for (const d of ownerDids) {
-      let set = handlesByDid.get(d);
-      if (!set) {
-        set = new Set();
-        handlesByDid.set(d, set);
-      }
-      set.add(who);
-    }
 
     const trackedBlobs = new Set<string>();
     const largeStaticBlobs = new Map<string, LargeStaticBlobEntry>();
@@ -1339,11 +1471,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const events: GardenEventInput[] = [];
     const eventByRef = new Map<string, GardenEventInput>();
     if (pubIdx) {
+      const initCity = initiatorCityOf(pubIdx);
       for (const ev of pubIdx.visibleEvents) {
+        const initiators = eventInitiatorDids(ev, initCity);
         const involved =
-          ownerDids.has(ev.host) ||
-          Boolean(ev.hosts?.some((h) => ownerDids.has(h))) ||
-          Boolean(ev.body.agenda?.some((part) => part.by !== undefined && ownerDids.has(part.by)));
+          initiators.some((d) => matchesOwnerDid(ownerDids, d)) ||
+          Boolean(ev.body.agenda?.some((part) => matchesOwnerDid(ownerDids, part.by)));
         if (!involved) continue;
         const slug = eventSlug(ev, pubIdx.eventCodes);
         const end = eventEndOf(ev);
@@ -1605,15 +1738,33 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       ...(staticFiles.size > 0 ? { staticFiles } : {}),
     };
 
+    const accessible = hasPublishedSite || works.length > 0 || events.length > 0 || hasCard || unclaimedSeat;
+    if (!accessible) {
+      evictCompiledHandle(who);
+      return undefined;
+    }
+
+    for (const d of ownerDids) {
+      let set = handlesByDid.get(d);
+      if (!set) {
+        set = new Set();
+        handlesByDid.set(d, set);
+      }
+      set.add(who);
+    }
+
+    const indexable = !unlistedCity && (hasPublishedSite || works.length > 0 || events.length > 0 || hasSubstantiveCard(card));
+    const derivedName = cardName || snapHead || plainStaticSite ? "" : deriveDisplayNameForDids(ownerDids, pubIdx);
+
     const compileInput = {
       handle: who,
       did: canonicalDid,
       siteOrigin,
       ...(cityCtx.cityName ? { cityName: cityCtx.cityName } : {}),
       unclaimedSeat,
-      noindex: unlistedCity,
+      noindex: !indexable,
       profile: {
-        name: cardName || snapHead || (plainStaticSite ? "" : `@${who}`),
+        name: cardName || snapHead || (plainStaticSite ? "" : derivedName || who),
         ...(cardBio || snapSub ? { bio: cardBio || snapSub } : {}),
         ...(cardDirection ? { direction: cardDirection } : {}),
         ...(typeof snap?.kicker === "string" && snap.kicker.trim() ? { kicker: snap.kicker.trim() } : {}),
@@ -1692,6 +1843,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
     let maxModAt = Math.max(siteEntry?.at ?? 0, cardEntry?.at ?? 0);
     for (const w of works) if (w.updatedAt > maxModAt) maxModAt = w.updatedAt;
+    for (const ev of events) if (ev.start > maxModAt) maxModAt = ev.start;
     const lastmod = isoDateOf(maxModAt > 0 ? maxModAt : undefined);
 
     const entry: CachedCompiledHandleSite = {
@@ -1826,7 +1978,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         "x-garden-compile-ms": entry.lastCompileMs.toFixed(2),
         link: `</@${who}/llms.txt>; rel="llms-txt", </@${who}/llms-full.txt>; rel="llms-full-txt"`,
         "x-llms-txt": `/@${who}/llms.txt`,
-        ...(unlisted ? { "x-robots-tag": "noindex" } : {}),
+        ...(unlisted || entry.compiled.noindex ? { "x-robots-tag": "noindex" } : {}),
         ...extra,
       };
     };

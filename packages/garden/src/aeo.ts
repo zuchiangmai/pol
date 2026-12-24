@@ -8,8 +8,10 @@ import {
   eventIso,
   orderEventsForDirectory,
   type PublicIndex,
+  type ResolvedEventActor,
   type ResolvedWorkMeta,
   resolveBlockWorkMeta,
+  resolveEventActors,
   resolveWorkImageSrc,
   workPhotoCids,
   workSlideCids,
@@ -154,7 +156,10 @@ export async function buildCityLlmsTxt(
   if (gardens.length > 0) {
     lines.push("", "## Resident Creators");
     for (const g of gardens) {
-      const label = g.name && g.name !== `@${g.handle}` ? `${g.name} (@${g.handle})` : `@${g.handle}`;
+      const label =
+        g.name && g.name !== `@${g.handle}` && g.name.toLowerCase() !== g.handle.toLowerCase()
+          ? `${g.name} (@${g.handle})`
+          : `@${g.handle}`;
       const bio = cleanLine(g.bio, 160);
       lines.push(
         `- [${escapeMdLabel(label)}](${base}/@${g.handle}.md): ${bio ? `${bio} · ` : ""}[llms.txt](${base}/@${g.handle}/llms.txt)`,
@@ -310,6 +315,12 @@ async function workToFeedItem(
   };
 }
 
+function eventActorToFeedAuthor(actor: ResolvedEventActor, site: string): FeedAuthor {
+  if (actor.kind === "city_official") return { name: actor.name, url: `${site}/` };
+  if (actor.handle) return { name: actor.name, url: `${site}/@${actor.handle}` };
+  return { name: actor.name, ...(actor.url ? { url: actor.url } : {}) };
+}
+
 function eventToFeedItem(ev: Happening, index: PublicIndex, site: string, city: SeoCityContext): RankedFeedItem | undefined {
   if (ev.body.cancelled === true || ev.body.state === "cancelled") return undefined;
   const title = cleanLine(ev.body.title, 200);
@@ -321,11 +332,9 @@ function eventToFeedItem(ev: Happening, index: PublicIndex, site: string, city: 
   const summary = cleanLine(ev.body.about || ev.body.place, 400);
   const htmlParts = [`<p>${escapeHtml(startIso)} – ${escapeHtml(endIso)}${ev.body.place ? ` · ${escapeHtml(ev.body.place)}` : ""}</p>`];
   if (ev.body.about) htmlParts.push(`<p>${escapeHtml(cleanLine(ev.body.about, 1000))}</p>`);
-  const hostPerson = city.resolvePerson(ev.host);
-  const hostName = hostPerson.name || (hostPerson.handle ? `@${hostPerson.handle}` : "");
-  const authors: FeedAuthor[] = hostName
-    ? [{ name: hostName, ...(hostPerson.handle ? { url: `${site}/@${hostPerson.handle}` } : {}) }]
-    : [];
+  const { organizers, performers } = resolveEventActors(ev, index, city);
+  const chosenActors = organizers.length > 0 ? organizers : performers;
+  const authors: FeedAuthor[] = chosenActors.map((a) => eventActorToFeedAuthor(a, site));
   const atMs = ev.at > 0 ? ev.at : ev.body.start;
   const iso = isoDateOf(atMs) ?? EPOCH_ISO;
   return {
@@ -378,7 +387,6 @@ export async function buildCityFeedDocument(
     feedJsonUrl: `${site}/feed.json`,
     ...(city.logoPath ? { iconUrl: `${site}${city.logoPath}` } : {}),
     updated,
-    authors: [{ name: title, url: `${site}/` }],
     items,
   };
 }

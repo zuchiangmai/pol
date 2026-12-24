@@ -208,12 +208,14 @@ test("feed posts appear in sitemap.xml, RSS 2.0 /feed/rss.xml, city /feed.xml, l
   const feedDoc = buildFeedPostsDocument(index, city);
   expect(feedDoc).toBeDefined();
   if (!feedDoc) return;
+  expect(feedDoc.authors).toBeUndefined();
   const rss = rssFeedXml(feedDoc);
   expect(rss).toContain('<rss version="2.0"');
   expect(rss).toContain("https://city.example/feed/rss.xml");
   expect(rss).toContain("<title>Solar mesh duty cycles</title>");
 
   const cityFeed = await buildCityFeedDocument(index, city, noBlob);
+  expect(cityFeed?.authors).toBeUndefined();
   expect(cityFeed?.items.some((i) => i.title === "Solar mesh duty cycles")).toBe(true);
 
   const llms = await buildCityLlmsTxt(index, city, noBlob);

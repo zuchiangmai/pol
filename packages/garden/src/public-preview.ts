@@ -11,6 +11,8 @@ import {
   DeckArticles,
   detectArticleLang,
   EVENT_SPAN_MS,
+  type EventInitiatorCity,
+  eventInitiatorDids,
   eventSlug,
   FEED_POST_TYPE,
   type FeedPostBody,
@@ -35,6 +37,8 @@ import {
   publicationBody,
   type ResolvedPublicArticle,
   ref,
+  resolveEventInitiators,
+  resolveEventPerformers,
   resolveEventSlug,
   resolveGardenWorkBaseSlug,
   resolvePublicOriginalArticle,
@@ -160,6 +164,7 @@ export function isPublicPreviewRecordType(type: string): boolean {
     type === "space/item" ||
     type === "live/report" ||
     type === "sola/auto" ||
+    type === "sola/account" ||
     type === "v02/link" ||
     type === "city/role" ||
     type === "city/invite" ||
@@ -212,6 +217,7 @@ export interface PublicIndex {
   readonly blockByItemId: ReadonlyMap<string, BlockEntry>;
   readonly blockByRef: ReadonlyMap<string, BlockEntry>;
   readonly cityScope?: { readonly did: string; readonly label: string };
+  readonly seatDids?: Readonly<Record<string, string>>;
   readonly resolveDid?: (did: string) => string;
   readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
   readonly hasBlob?: (cid: Cid) => boolean;
@@ -252,6 +258,7 @@ function buildStorageGardenSites(
   view: CityView,
   v02: ReturnType<typeof v02FromHeld>,
   now: number,
+  contentDids?: ReadonlySet<string>,
 ): ReadonlyMap<string, GardenSiteRouteInfo> {
   const office = (did: string, at: number) => heldAt(terms, did, "coordinator", at) || (city !== "" && did === city);
   const seats = seatsOf(siteHeld, city, office);
@@ -329,6 +336,7 @@ function buildStorageGardenSites(
   const v02IndexByDid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
   const ownCardByDid = new Set<string>();
   const seatCardByCid = new Set<string>();
+  const v02CardByDid = new Set<string>();
   const pagesByDid = new Map<
     string,
     Map<string, { readonly key: string; readonly slug?: string; readonly title?: string; readonly at: number }>
@@ -369,6 +377,15 @@ function buildStorageGardenSites(
         if (!prev || at > prev.at) seatIndexByCid.set(s.cid, { body: r.body, at });
       }
     } else if (r.header.type === "site/card") {
+      if (r.header.by === city && isMap(r.body.v02)) {
+        const oldBy = typeof r.body.v02.by === "string" ? r.body.v02.by : "";
+        const oldKey = typeof r.body.v02.key === "string" ? r.body.v02.key : "";
+        if (!/^[0-9a-f]{64}$/.test(oldBy) || oldKey !== "card") continue;
+        const standInDid = `did:v02:${oldBy}`;
+        if ((revoked.get(standInDid) ?? -1) >= 0) continue;
+        v02CardByDid.add(canonicalOf(standInDid));
+        continue;
+      }
       if (r.header.key === "card") {
         const rev = revoked.get(r.header.by);
         if (rev === undefined || at > rev) ownCardByDid.add(r.header.by);
@@ -446,6 +463,7 @@ function buildStorageGardenSites(
         }
       }
       if (!idxBody) idxBody = v02IndexByDid.get(did)?.body;
+      if (!hasCard && v02CardByDid.has(did)) hasCard = true;
     }
     const pages = pagesByDid.get(did)?.values();
     const curations = curationsByDid.get(did)?.values();
@@ -456,6 +474,7 @@ function buildStorageGardenSites(
         did,
         handle,
         hasCard,
+        hasContent: contentDids?.has(did) === true,
         unclaimedSeat: seatCid !== undefined,
         index: idxBody,
         pages,
@@ -536,7 +555,7 @@ export function buildPublicIndex(
   cityState: CityState,
   terms: readonly OfficeTerm[],
   options?: {
-    readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
+    readonly resolveGardenSite?: (did: string, hasContent?: boolean) => GardenSiteRouteInfo | undefined;
     readonly cache?: PublicIndexIncrementalCache | undefined;
   },
 ): PublicIndex {
@@ -674,8 +693,31 @@ export function buildPublicIndex(
   }
   const plazaWorkCodes = recordCodeMap(plazaWorks.map((w) => w.id));
   const siteHeld = entriesOf(sitePaths).map((e) => e.value);
-  const storageSites = buildStorageGardenSites(siteHeld, city, cityState, terms, view, v02, storage.now());
   const resolveDid = (did: string): string => resolveCityDid(view, v02.links.did(did));
+  const contentDids = new Set<string>();
+  const addContentDid = (did: string | undefined) => {
+    if (!did?.startsWith("did:")) return;
+    const canonical = resolveDid(did);
+    if (canonical === city) return;
+    contentDids.add(did);
+    contentDids.add(canonical);
+  };
+  for (const ev of visibleEvents) {
+    for (const did of eventInitiatorDids(ev, view)) addContentDid(did);
+    for (const part of ev.body.agenda ?? []) addContentDid(part.by);
+  }
+  for (const b of blocks) {
+    const { item } = b;
+    if (item.workKind !== "article" && item.workKind !== "recap") continue;
+    for (const c of item.creator ?? []) addContentDid(c.did);
+    for (const ed of item.article?.articles ?? []) {
+      for (const c of ed.creator ?? []) addContentDid(c.did);
+    }
+    if (item.workKind === "article" && !item.creator?.length && !item.creditsCleared && !item.creditText && item.authorDid) {
+      addContentDid(item.authorDid);
+    }
+  }
+  const storageSites = buildStorageGardenSites(siteHeld, city, cityState, terms, view, v02, storage.now(), contentDids);
   const allowedSignersByBlockId = new Map<string, Set<string>>();
   for (const b of blocks) {
     const signers = new Set<string>();
@@ -781,7 +823,8 @@ export function buildPublicIndex(
   const gardenSiteMemo = new Map<string, GardenSiteRouteInfo | undefined>();
   const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
     if (gardenSiteMemo.has(did)) return gardenSiteMemo.get(did);
-    const resolvedSite = rawResolveGardenSite(did);
+    const hasContent = contentDids.has(did) || contentDids.has(resolveDid(did));
+    const resolvedSite = rawResolveGardenSite(did, hasContent);
     gardenSiteMemo.set(did, resolvedSite);
     return resolvedSite;
   };
@@ -833,11 +876,148 @@ export function buildPublicIndex(
     blockByItemId,
     blockByRef,
     cityScope,
+    ...(view.seatDids ? { seatDids: view.seatDids } : {}),
     resolveDid,
     resolveGardenSite,
     hasBlob,
     publicArticles,
     workOrigins,
+  };
+}
+
+const ORG_HOST_NAME =
+  /\b(?:team|dao|labs?|foundation|community|collective|guild|institute|network|protocol|studio|org|organization|club|society|house|hub|commons|space|project|council|alliance|association|school|university|academy|center|centre|village)\b/i;
+
+function validHttpUrl(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  return /^https?:\/\/\S+$/i.test(trimmed) ? trimmed : undefined;
+}
+
+export interface ResolvedEventActor {
+  readonly kind: "account" | "external" | "city_official";
+  readonly entityType: "Person" | "Organization";
+  readonly name: string;
+  readonly handle?: string;
+  readonly url?: string;
+}
+
+function srcHostNameForDid(ev: Happening, did: string, resolveDid?: (did: string) => string): string | undefined {
+  const canonical = resolveDid ? resolveDid(did) : did;
+  for (const h of ev.body.srcHosts ?? []) {
+    const candidate = h.id ? ev.linkedHosts?.[h.id] : undefined;
+    if (!candidate) continue;
+    if (candidate === did || candidate === canonical || (resolveDid && resolveDid(candidate) === canonical)) {
+      const clean = h.name.trim();
+      if (clean && !clean.startsWith("did:") && !clean.startsWith("@")) return clean;
+    }
+  }
+  return undefined;
+}
+
+export function resolveEventActors(
+  ev: Happening,
+  index: PublicIndex,
+  city?: SeoCityContext,
+): {
+  readonly organizers: readonly ResolvedEventActor[];
+  readonly performers: readonly ResolvedEventActor[];
+} {
+  const cityName = city?.cityName.trim() || index.cityScope?.label?.trim() || "";
+  const initiatorCity: EventInitiatorCity = {
+    ...(city?.cityDid || index.cityScope?.did ? { did: city?.cityDid ?? index.cityScope?.did } : {}),
+    ...(cityName ? { label: cityName } : {}),
+    ...(index.seatDids ? { seatDids: index.seatDids } : {}),
+  };
+  const linkedWorks = index.blocks
+    .filter(
+      (b) =>
+        (b.item.sourceEvent === ev.ref || b.item.eventRef === ev.ref) && (b.item.workKind === "recap" || b.item.workKind === "article"),
+    )
+    .map((b) => {
+      if (b.item.creator && b.item.creator.length > 0) return { creator: b.item.creator };
+      const edCreators = (b.item.article?.articles ?? []).flatMap((ed) => (ed.creditsCleared ? [] : (ed.creator ?? [])));
+      return { creator: edCreators };
+    });
+
+  const organizers: ResolvedEventActor[] = [];
+  for (const init of resolveEventInitiators(ev, initiatorCity)) {
+    if (init.kind === "account") {
+      const resolved = city?.resolvePerson(init.did);
+      const handle = resolved?.handle;
+      const displayName = resolved?.name || srcHostNameForDid(ev, init.did, index.resolveDid) || handle || "";
+      if (!displayName) continue;
+      organizers.push({
+        kind: "account",
+        entityType: "Person",
+        name: displayName,
+        ...(handle ? { handle } : {}),
+      });
+    } else if (init.kind === "external") {
+      const extUrl = validHttpUrl(init.url);
+      organizers.push({
+        kind: "external",
+        entityType: ORG_HOST_NAME.test(init.name) ? "Organization" : "Person",
+        name: init.name,
+        ...(extUrl ? { url: extUrl } : {}),
+      });
+    } else {
+      const officialName = cityName || init.name;
+      if (!officialName) continue;
+      organizers.push({
+        kind: "city_official",
+        entityType: "Organization",
+        name: officialName,
+      });
+    }
+  }
+
+  const performers: ResolvedEventActor[] = [];
+  for (const person of resolveEventPerformers(ev, linkedWorks, initiatorCity)) {
+    const resolved = person.did ? city?.resolvePerson(person.did) : undefined;
+    const handle = resolved?.handle;
+    const displayName = person.name?.trim() || resolved?.name || handle || "";
+    if (!displayName) continue;
+    const extUrl = !handle ? validHttpUrl(person.url) : undefined;
+    performers.push({
+      kind: handle ? "account" : "external",
+      entityType: "Person",
+      name: displayName,
+      ...(handle ? { handle } : {}),
+      ...(extUrl ? { url: extUrl } : {}),
+    });
+  }
+
+  return { organizers, performers };
+}
+
+function renderEventActorHtml(actor: ResolvedEventActor): string {
+  if (actor.kind === "city_official") return `<a href="/">${escapeHtml(actor.name)}</a>`;
+  if (actor.handle) return `<a href="/@${escapeHtml(actor.handle)}">${escapeHtml(actor.name)}</a>`;
+  if (actor.url) return `<a href="${escapeHtml(actor.url)}">${escapeHtml(actor.name)}</a>`;
+  return escapeHtml(actor.name);
+}
+
+function renderEventActorMarkdown(actor: ResolvedEventActor, base: string): string {
+  if (actor.kind === "city_official") return `[${escapeMdLabel(actor.name)}](${base}/index.md)`;
+  if (actor.handle) return `[${escapeMdLabel(actor.name)}](${base}/@${actor.handle}.md)`;
+  if (actor.url) return `[${escapeMdLabel(actor.name)}](${actor.url})`;
+  return escapeMdLabel(actor.name);
+}
+
+function eventActorToJsonLd(actor: ResolvedEventActor, site: string): Record<string, unknown> {
+  if (actor.kind === "city_official") {
+    return {
+      "@type": "Organization",
+      "@id": `${site}/#organization`,
+      name: actor.name,
+      url: `${site}/`,
+    };
+  }
+  return {
+    "@type": actor.entityType,
+    ...(actor.handle && actor.entityType === "Person" ? { "@id": `${site}/@${actor.handle}#person` } : {}),
+    name: actor.name,
+    ...(actor.handle ? { url: `${site}/@${actor.handle}` } : actor.url ? { url: actor.url } : {}),
   };
 }
 
@@ -1842,6 +2022,7 @@ export async function publicRoutePreview(
       if (meta.indexed) linkedWorks.push({ primaryPath: meta.primaryPath, title: meta.defaultTitle });
     }
 
+    const { organizers, performers } = resolveEventActors(ev, index, city);
     const htmlParts = [
       renderBreadcrumbsHtml(breadcrumbs),
       `<h1>${escapeHtml(cleanTitle)}</h1>`,
@@ -1851,6 +2032,14 @@ export async function publicRoutePreview(
     if (ev.body.place) {
       htmlParts.push(`<p>${escapeHtml(ev.body.place)}</p>`);
       metaLines.push(`- **Where**: ${ev.body.place.replace(/\s+/g, " ").trim()}`);
+    }
+    if (organizers.length > 0) {
+      htmlParts.push(`<p>Hosted by ${organizers.map(renderEventActorHtml).join(", ")}</p>`);
+      metaLines.push(`- **Hosted by**: ${organizers.map((a) => renderEventActorMarkdown(a, base)).join(", ")}`);
+    }
+    if (performers.length > 0) {
+      htmlParts.push(`<p>Speakers: ${performers.map(renderEventActorHtml).join(", ")}</p>`);
+      metaLines.push(`- **Speakers**: ${performers.map((a) => renderEventActorMarkdown(a, base)).join(", ")}`);
     }
     const mdSections: string[] = [metaLines.join("\n")];
     if (ev.body.about) {
@@ -1906,6 +2095,7 @@ export async function publicRoutePreview(
           title: cleanTitle,
           url: `${base}${canonicalPath}`,
           language: "en",
+          ...(performers.length > 0 ? { speakers: performers.map((p) => p.name) } : {}),
           bodySections: mdSections,
         });
     const jsonLd: Record<string, unknown>[] = [];
@@ -1933,6 +2123,8 @@ export async function publicRoutePreview(
       const eventImage = imagePath
         ? `${site}${imagePath}`
         : (extImageUrl ?? (city?.ogImagePath ? `${site}${city.ogImagePath}` : city?.logoPath ? `${site}${city.logoPath}` : undefined));
+      const organizerNodes = organizers.map((a) => eventActorToJsonLd(a, site));
+      const performerNodes = performers.map((a) => eventActorToJsonLd(a, site));
       jsonLd.push(
         {
           "@type": "Event",
@@ -1946,15 +2138,16 @@ export async function publicRoutePreview(
               ? "https://schema.org/EventCancelled"
               : "https://schema.org/EventScheduled",
           location,
+          isPartOf: { "@id": `${site}/#website` },
           ...(ev.body.about ? { description: ev.body.about } : description ? { description } : {}),
           url: `${site}${canonicalPath}`,
           ...(eventImage ? { image: eventImage } : {}),
-          organizer: {
-            "@type": "Organization",
-            "@id": `${site}/#organization`,
-            ...(cityName ? { name: cityName } : {}),
-            url: `${site}/`,
-          },
+          ...(organizerNodes.length === 1
+            ? { organizer: organizerNodes[0] }
+            : organizerNodes.length > 1
+              ? { organizer: organizerNodes }
+              : {}),
+          ...(performerNodes.length > 0 ? { performer: performerNodes } : {}),
         },
         buildBreadcrumbJsonLd(site, breadcrumbs),
       );

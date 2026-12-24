@@ -216,6 +216,7 @@ export function inspectGardenSiteRoutes(options: {
   readonly did: string;
   readonly handle?: string | undefined;
   readonly hasCard?: boolean | undefined;
+  readonly hasContent?: boolean | undefined;
   readonly unclaimedSeat?: boolean | undefined;
   readonly index?: Readonly<Record<string, unknown>> | undefined;
   readonly pages?:
@@ -244,8 +245,12 @@ export function inspectGardenSiteRoutes(options: {
     validHandle &&
     idx?.off !== true &&
     (idx !== undefined
-      ? idx.kind === "static" || idx.kind === "garden" || typeof idx.root === "string" || options.unclaimedSeat === true
-      : options.hasCard === true || options.unclaimedSeat === true);
+      ? idx.kind === "static" ||
+        idx.kind === "garden" ||
+        typeof idx.root === "string" ||
+        options.unclaimedSeat === true ||
+        options.hasContent === true
+      : options.hasCard === true || options.unclaimedSeat === true || options.hasContent === true);
 
   const reservedSlugs = new Set<string>();
   const hiddenWorks = new Set<string>();
@@ -268,7 +273,7 @@ export function inspectGardenSiteRoutes(options: {
     }
   }
 
-  if (!idx && !options.hasCard && !options.unclaimedSeat) {
+  if (!idx && !options.hasCard && !options.unclaimedSeat && !options.hasContent) {
     return {
       did: options.did,
       handle,

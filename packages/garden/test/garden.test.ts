@@ -1673,13 +1673,24 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
     name: "Epigenetic Reprogramming Symposium",
     eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
     location: { "@type": "Place", name: "Auditorium Hall A", address: "Auditorium Hall A" },
+    isPartOf: { "@id": `${origin}/#website` },
     organizer: {
-      "@type": "Organization",
-      "@id": `${origin}/#organization`,
-      name: "Harbor Commons",
-      url: `${origin}/`,
+      "@type": "Person",
+      "@id": `${origin}/@mira#person`,
+      name: "Dr. Mira Lin",
+      url: `${origin}/@mira`,
     },
+    performer: [
+      {
+        "@type": "Person",
+        "@id": `${origin}/@mira#person`,
+        name: "Dr. Mira Lin",
+        url: `${origin}/@mira`,
+      },
+    ],
   });
+  expect(eventDetailHtml).toContain('Hosted by <a href="/@mira">Dr. Mira Lin</a>');
+  expect(eventDetailHtml).toContain('Speakers: <a href="/@mira">Dr. Mira Lin</a>');
   expect(eventNode?.offers).toBeUndefined();
   expect(typeof eventNode?.image).toBe("string");
   expect(typeof eventNode?.startDate).toBe("string");
@@ -1735,11 +1746,12 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
       { "@type": "VirtualLocation", url: "https://meet.example.org/bio-compute" },
     ],
     image: "https://cdn.example.org/posters/bio-compute.jpg",
+    isPartOf: { "@id": `${origin}/#website` },
     organizer: {
-      "@type": "Organization",
-      "@id": `${origin}/#organization`,
-      name: "Harbor Commons",
-      url: `${origin}/`,
+      "@type": "Person",
+      "@id": `${origin}/@mira#person`,
+      name: "Dr. Mira Lin",
+      url: `${origin}/@mira`,
     },
   });
   expect(hybridNode?.offers).toBeUndefined();
@@ -1766,11 +1778,12 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
     eventAttendanceMode: "https://schema.org/OnlineEventAttendanceMode",
     location: { "@type": "VirtualLocation", url: expect.stringMatching(new RegExp(`^${origin}/events/remote-protocol-seminar-`)) },
     image: expect.stringMatching(new RegExp(`^${origin}/\\.well-known/pol-head/og\\.png\\?v=[0-9a-f]{16}$`)),
+    isPartOf: { "@id": `${origin}/#website` },
     organizer: {
-      "@type": "Organization",
-      "@id": `${origin}/#organization`,
-      name: "Harbor Commons",
-      url: `${origin}/`,
+      "@type": "Person",
+      "@id": `${origin}/@mira#person`,
+      name: "Dr. Mira Lin",
+      url: `${origin}/@mira`,
     },
   });
 
@@ -4317,4 +4330,295 @@ test("site/work taxonomy, #internal tags, site/curation + arc/order Set Series p
   expect(await incRes.text()).toContain("Field Study 101");
   expect(compileMs).toBeLessThan(25);
   expect(elapsedMs).toBeLessThan(200);
+});
+
+test("two-tier /@<handle> profile gate, sola/account & ev/hosts invalidation, V0.2 site/card, Event JSON-LD organizer/performer, and city feed attribution", {
+  timeout: 30_000,
+}, async () => {
+  await start(
+    {},
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Default</title></head><body><main id="app"></main></body></html>',
+  );
+  expect(
+    await host.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, {
+      name: "ZuChiangMai",
+      tagline: "Pop-up city in Northern Thailand",
+      about: "Community calendar, talks, and writings.",
+    }),
+  ).toBe("ok");
+
+  const coord = await person();
+  const solaHost = await person();
+  const speakerNoCard = await person();
+  const stubHolder = await person();
+  const emptyHolder = await person();
+  const cohostResident = await person();
+  for (const p of [coord, solaHost, speakerNoCard, stubHolder, emptyHolder, cohostResident]) {
+    await signIn(p);
+  }
+  await signIn(coord, false);
+  await appoint(coord.did);
+
+  await signIn(solaHost, false);
+  await take("jasonryer");
+  await signIn(speakerNoCard, false);
+  await take("yajas");
+  await signIn(stubHolder, false);
+  await take("p251");
+  await granted(["site/card"], (s) => s.write({ type: "site/card", key: "card", to: city, body: { name: "p251", bio: "", links: [] } }));
+  await signIn(emptyHolder, false);
+  await take("cobot03");
+  await signIn(cohostResident, false);
+  await take("emily26");
+
+  await signIn(coord, false);
+  const vegasSecret = new Uint8Array(32).fill(31);
+  await granted(SEAT_TYPES, (s) =>
+    s.write({
+      type: INVITE_TYPE,
+      key: seatInviteKey("vegas"),
+      to: city,
+      body: { hash: sha256(vegasSecret), seat: seatLock(vegasSecret), until: Date.now() + 9e6 },
+    }),
+  );
+
+  const oldV02 = "a".repeat(64);
+  await asCity([
+    {
+      type: "garden/name",
+      key: toHex(sha256(utf8(`${oldV02}\ngarden/name\noldcard`))),
+      body: { v02: { id: "c".repeat(64), at: 1, by: oldV02, key: "oldcard" } },
+    },
+    {
+      type: "site/card",
+      key: toHex(sha256(utf8(`${oldV02}\nsite/card\ncard`))),
+      body: {
+        name: "Legacy Bio Holder",
+        bio: "Migrated V0.2 resident biography.",
+        links: [],
+        v02: { id: "d".repeat(64), at: 2, by: oldV02, key: "card" },
+      },
+    },
+  ]);
+
+  await granted(["sola/auto"], (s) => s.write({ type: "sola/auto", key: "zcm-group", to: city, body: { on: true, key: city } }));
+
+  const now = Date.now();
+  await asCity([
+    {
+      type: "ev/event",
+      key: "sola-bio-talk",
+      body: {
+        title: "Longevity Biomarkers Workshop",
+        start: now + 86_400_000,
+        end: now + 90_000_000,
+        tz: "UTC",
+        place: "4Seas Hall",
+        about: "Measuring biological age in the field.",
+        scope: "public",
+        src: { from: "sola", id: "sola-101", gid: "zcm-group", url: "https://app.sola.day/event/detail/101" },
+        srcHosts: [
+          { id: "sola-u-jason", name: "Jason Ryer", image: "", url: "" },
+          { id: "sola-u-ext", name: "BioLabs Collective", image: "", url: "https://biolabs.example.org" },
+        ],
+        agenda: [{ at: 0, title: "Opening Keynote", who: "Yajas Verma", by: speakerNoCard.did }],
+      },
+    },
+    {
+      type: "ev/event",
+      key: "sola-external-only",
+      body: {
+        title: "External Partner Meetup",
+        start: now + 172_800_000,
+        end: now + 176_400_000,
+        tz: "UTC",
+        place: "Garden Courtyard",
+        about: "Hosted by an external visiting guest.",
+        scope: "public",
+        src: { from: "sola", id: "sola-102", gid: "zcm-group", url: "https://app.sola.day/event/detail/102" },
+        srcHosts: [{ id: "sola-u-guest", name: "Sora Takahashi", image: "", url: "https://sora.example.org" }],
+      },
+    },
+    {
+      type: "ev/event",
+      key: "official-townhall",
+      body: {
+        title: "ZuChiangMai Town Hall",
+        start: now + 259_200_000,
+        end: now + 262_800_000,
+        tz: "UTC",
+        place: "Main Pavilion",
+        about: "Weekly city-wide town hall.",
+        scope: "public",
+        src: { from: "sola", id: "sola-103", gid: "zcm-group", url: "https://app.sola.day/event/detail/103" },
+        srcHosts: [{ id: "sola-u-zcm", name: "ZuChiangMai", image: "", url: "" }],
+      },
+    },
+    {
+      type: "ev/event",
+      key: "hostless-v02-takeover",
+      body: {
+        title: "Archived V0.2 Gathering",
+        start: now - 86_400_000,
+        end: now - 82_800_000,
+        tz: "UTC",
+        place: "Old Tea House",
+        about: "Imported without any host attribution.",
+        scope: "public",
+      },
+    },
+  ]);
+  await granted(["ev/review"], (s) => s.write({ type: "ev/review", key: `${city}~hostless-v02-takeover`, to: city, body: { ok: true } }));
+
+  const fetchSite = (path: string) => fetch(`${origin}/.well-known/pol-garden/site/${path}`);
+  const fetchHead = (uri: string, ua = "ClaudeBot/1.0") =>
+    fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": uri, "user-agent": ua } });
+  const parseLd = (html: string): Record<string, unknown> => {
+    const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}";
+    return JSON.parse(raw) as Record<string, unknown>;
+  };
+
+  expect((await fetchSite("jasonryer")).status).toBe(404);
+  expect((await fetchSite("cobot03")).status).toBe(404);
+  expect((await fetchHead("/@cobot03")).status).toBe(404);
+
+  const p251Res = await fetchSite("p251");
+  expect(p251Res.status).toBe(200);
+  expect(p251Res.headers.get("x-robots-tag")).toBe("noindex");
+  const p251Html = await p251Res.text();
+  expect(p251Html).toContain('<meta name="robots" content="noindex">');
+  expect(await (await fetchSite("p251/sitemap.xml")).text()).not.toContain("<loc>");
+
+  const vegasRes = await fetchSite("vegas");
+  expect(vegasRes.status).toBe(200);
+  expect(vegasRes.headers.get("x-robots-tag")).toBe("noindex");
+  const vegasHtml = await vegasRes.text();
+  expect(vegasHtml).toContain('<meta name="robots" content="noindex">');
+  expect(vegasHtml).toContain("/passport/claim/@vegas");
+  const vegasLd = parseLd(vegasHtml) as { "@graph": Record<string, unknown>[] };
+  const vegasPerson = vegasLd["@graph"].find((n) => n["@type"] === "Person");
+  expect(vegasPerson?.name).toBe("vegas");
+
+  const yajasRes = await fetchSite("yajas");
+  expect(yajasRes.status).toBe(200);
+  expect(yajasRes.headers.get("x-robots-tag")).toBeNull();
+  const yajasHtml = await yajasRes.text();
+  expect(yajasHtml).not.toContain('<meta name="robots" content="noindex">');
+  expect(yajasHtml).toContain("Longevity Biomarkers Workshop");
+  const yajasLd = parseLd(yajasHtml) as { "@graph": Record<string, unknown>[] };
+  const yajasPerson = yajasLd["@graph"].find((n) => n["@type"] === "Person");
+  expect(yajasPerson?.name).toBe("Yajas Verma");
+
+  const oldCardRes = await fetchSite("oldcard");
+  expect(oldCardRes.status).toBe(200);
+  expect(oldCardRes.headers.get("x-robots-tag")).toBeNull();
+  expect(await oldCardRes.text()).toContain("Migrated V0.2 resident biography.");
+
+  await granted(["sola/account"], (s) =>
+    s.write({ type: "sola/account", key: "sola-u-jason", to: city, body: { from: "sola", who: solaHost.did, on: true } }),
+  );
+
+  const jasonRes = await fetchSite("jasonryer");
+  expect(jasonRes.status).toBe(200);
+  expect(jasonRes.headers.get("x-robots-tag")).toBeNull();
+  const jasonHtml = await jasonRes.text();
+  expect(jasonHtml).not.toContain('<meta name="robots" content="noindex">');
+  expect(jasonHtml).toContain("Longevity Biomarkers Workshop");
+  const jasonLd = parseLd(jasonHtml) as { "@graph": Record<string, unknown>[] };
+  const jasonPerson = jasonLd["@graph"].find((n) => n["@type"] === "Person");
+  expect(jasonPerson?.name).toBe("Jason Ryer");
+
+  const jasonFeedJson = (await (await fetchSite("jasonryer/feed.json")).json()) as {
+    items: Array<{ title: string; tags?: string[] }>;
+  };
+  expect(jasonFeedJson.items.some((i) => i.title === "Longevity Biomarkers Workshop" && i.tags?.includes("event"))).toBe(true);
+  expect(await (await fetchSite("jasonryer/feed.xml")).text()).toContain("Longevity Biomarkers Workshop");
+
+  expect((await fetchSite("emily26")).status).toBe(404);
+  await granted(["ev/hosts"], (s) =>
+    s.write({ type: "ev/hosts", key: `${city}~sola-external-only`, to: city, body: { hosts: [cohostResident.did] } }),
+  );
+  const emilyRes = await fetchSite("emily26");
+  expect(emilyRes.status).toBe(200);
+  expect(emilyRes.headers.get("x-robots-tag")).toBeNull();
+  expect(await emilyRes.text()).toContain("External Partner Meetup");
+
+  const sitemapIndex = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
+  expect(sitemapIndex).toContain(`/@jasonryer/sitemap.xml`);
+  expect(sitemapIndex).toContain(`/@yajas/sitemap.xml`);
+  expect(sitemapIndex).toContain(`/@emily26/sitemap.xml`);
+  expect(sitemapIndex).toContain(`/@oldcard/sitemap.xml`);
+  expect(sitemapIndex).not.toContain(`/@p251/sitemap.xml`);
+  expect(sitemapIndex).not.toContain(`/@vegas/sitemap.xml`);
+  expect(sitemapIndex).not.toContain(`/@cobot03/sitemap.xml`);
+
+  const cityLlms = await (await fetchHead("/llms.txt")).text();
+  expect(cityLlms).toContain(`/@jasonryer.md`);
+  expect(cityLlms).toContain(`/@yajas.md`);
+  expect(cityLlms).not.toContain(`/@p251.md`);
+  expect(cityLlms).not.toContain(`/@vegas.md`);
+  expect(cityLlms).not.toContain(`/@cobot03.md`);
+
+  const solaBioHtml = await (await fetchHead(`/events/${encodeURIComponent(`${city}~sola-bio-talk`)}`)).text();
+  expect(solaBioHtml).toContain(
+    'Hosted by <a href="/@jasonryer">Jason Ryer</a>, <a href="https://biolabs.example.org">BioLabs Collective</a>',
+  );
+  expect(solaBioHtml).toContain('Speakers: <a href="/@yajas">Yajas Verma</a>');
+  const solaBioLd = parseLd(solaBioHtml) as { "@graph": Record<string, unknown>[] };
+  const solaBioEvent = solaBioLd["@graph"].find((n) => n["@type"] === "Event");
+  expect(solaBioEvent).toMatchObject({
+    "@type": "Event",
+    isPartOf: { "@id": `${origin}/#website` },
+    organizer: [
+      { "@type": "Person", "@id": `${origin}/@jasonryer#person`, name: "Jason Ryer", url: `${origin}/@jasonryer` },
+      { "@type": "Organization", name: "BioLabs Collective", url: "https://biolabs.example.org" },
+    ],
+    performer: [{ "@type": "Person", "@id": `${origin}/@yajas#person`, name: "Yajas Verma", url: `${origin}/@yajas` }],
+  });
+
+  const solaBioMd = await (await fetchHead(`/events/${encodeURIComponent(`${city}~sola-bio-talk`)}.md`)).text();
+  expect(solaBioMd).toContain(`- **Hosted by**: [Jason Ryer](${origin}/@jasonryer.md), [BioLabs Collective](https://biolabs.example.org)`);
+  expect(solaBioMd).toContain(`- **Speakers**: [Yajas Verma](${origin}/@yajas.md)`);
+
+  await granted(["ev/hosts"], (s) =>
+    s.write({ type: "ev/hosts", key: `${city}~sola-external-only`, to: city, body: { hosts: ["Sora Takahashi"] } }),
+  );
+  const extHtml = await (await fetchHead(`/events/${encodeURIComponent(`${city}~sola-external-only`)}`)).text();
+  const extEvent = (parseLd(extHtml) as { "@graph": Record<string, unknown>[] })["@graph"].find((n) => n["@type"] === "Event");
+  expect(extEvent?.organizer).toEqual({ "@type": "Person", name: "Sora Takahashi" });
+
+  const officialHtml = await (await fetchHead(`/events/${encodeURIComponent(`${city}~official-townhall`)}`)).text();
+  const officialEvent = (parseLd(officialHtml) as { "@graph": Record<string, unknown>[] })["@graph"].find((n) => n["@type"] === "Event");
+  expect(officialEvent?.organizer).toEqual({
+    "@type": "Organization",
+    "@id": `${origin}/#organization`,
+    name: "ZuChiangMai",
+    url: `${origin}/`,
+  });
+
+  const hostlessHtml = await (await fetchHead(`/events/${encodeURIComponent(`${city}~hostless-v02-takeover`)}`)).text();
+  const hostlessEvent = (parseLd(hostlessHtml) as { "@graph": Record<string, unknown>[] })["@graph"].find((n) => n["@type"] === "Event");
+  expect(hostlessEvent).toBeDefined();
+  expect(hostlessEvent).not.toHaveProperty("organizer");
+  expect(hostlessEvent).not.toHaveProperty("performer");
+
+  const cityFeedJson = (await (await fetchHead("/feed.json")).json()) as {
+    authors?: unknown;
+    items: Array<{ title: string; authors?: Array<{ name: string; url?: string }> }>;
+  };
+  expect(cityFeedJson.authors).toBeUndefined();
+  const solaFeedItem = cityFeedJson.items.find((i) => i.title === "Longevity Biomarkers Workshop");
+  expect(solaFeedItem?.authors).toEqual([
+    { name: "Jason Ryer", url: `${origin}/@jasonryer` },
+    { name: "BioLabs Collective", url: "https://biolabs.example.org" },
+  ]);
+  const officialFeedItem = cityFeedJson.items.find((i) => i.title === "ZuChiangMai Town Hall");
+  expect(officialFeedItem?.authors).toEqual([{ name: "ZuChiangMai", url: `${origin}/` }]);
+  const hostlessFeedItem = cityFeedJson.items.find((i) => i.title === "Archived V0.2 Gathering");
+  expect(hostlessFeedItem).toBeDefined();
+  expect(hostlessFeedItem?.authors).toBeUndefined();
+
+  const cityFeedXml = await (await fetchHead("/feed.xml")).text();
+  const feedHeaderBeforeFirstEntry = cityFeedXml.split("<entry")[0] ?? "";
+  expect(feedHeaderBeforeFirstEntry).not.toContain("<author>");
 });
