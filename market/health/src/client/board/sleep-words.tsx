@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import type { SleepSource } from "../lib/health/db/sleep-night.ts";
+import { sourceName } from "../names.ts";
 import { SourceFold } from "../source-fold.tsx";
-import { sourceName } from "../sources/sources.tsx";
 
 const t = domain("health");
 

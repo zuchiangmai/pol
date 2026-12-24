@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type CsvLabels, csvHead, csvRows, type ExportRow } from "../src/client/export/export-csv.ts";
 import { GROUPS, groupOf } from "../src/client/export-groups.ts";
+import { sourceName } from "../src/client/names.ts";
 
 const m = (code: string, name: string, unit = "") => ({ code, name, unit });
 
@@ -283,4 +284,8 @@ describe("buildCsv, the code and source columns", () => {
     });
     expect(csv).toContain(",'@cmd,'=HYPERLINK(1)\r\n");
   });
+});
+
+it("names every source a person can have in their own words, never by its code", () => {
+  for (const c of ["manual", "ocr", "apple_health", "lab", "staff", "room", "survey", "something_new"]) expect(sourceName(c)).not.toBe(c);
 });

@@ -4,7 +4,7 @@ import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { GROUPS, type GroupKey, groupOf, isSensitive } from "../export-groups.ts";
-import { metricName, resultText } from "../names.ts";
+import { metricName, resultText, sourceName } from "../names.ts";
 import { Confirm, Failed, TopBar, Waiting } from "../parts.tsx";
 import { type CsvLabels, csvHead, csvRows, type ExportCount } from "./export-csv.ts";
 
@@ -39,35 +39,6 @@ const groupLabel = (g: GroupKey): string => {
   }
 };
 
-const sourceLabel = (s: string): string => {
-  switch (s) {
-    case "lab":
-      return t("Testing room");
-    case "staff":
-      return t("Manual entry");
-    case "manual":
-      return t("Manual");
-    case "ocr":
-      return t("Lab report photo");
-    case "whoop":
-      return "WHOOP";
-    case "oura":
-      return "Oura";
-    case "withings":
-      return "Withings";
-    case "polar":
-      return "Polar";
-    case "wahoo":
-      return "Wahoo";
-    case "apple_health":
-      return t("Apple Health");
-    case "room":
-      return t("Sleep Room");
-    default:
-      return t("Other source");
-  }
-};
-
 const labels = (): CsvLabels => ({
   head: [
     t("Date"),
@@ -87,7 +58,7 @@ const labels = (): CsvLabels => ({
   name: metricName,
   unit: (u) => (u === "/min" ? t("/min") : u),
   text: resultText,
-  source: sourceLabel,
+  source: sourceName,
   sex: t("Sex"),
   birth: t("Birth month"),
 });

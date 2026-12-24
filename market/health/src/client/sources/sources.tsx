@@ -6,40 +6,11 @@ import type { Deps } from "../deps.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "../lib/health/db/batches.ts";
 import { NAMED_SOURCES } from "../lib/health/db/batches.ts";
 import { unitLabel } from "../model.ts";
-import { metricName, metricTerm } from "../names.ts";
+import { metricName, metricTerm, sourceName } from "../names.ts";
 import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
 import { cloudOf } from "./cloud.tsx";
 
 const t = domain("health");
-
-export function sourceName(connector: string): string {
-  switch (connector) {
-    case "manual":
-      return t("Manual");
-    case "ocr":
-      return t("Lab report photo");
-    case "apple_health":
-      return t("Apple Health");
-    case "whoop":
-      return "WHOOP";
-    case "oura":
-      return "Oura";
-    case "withings":
-      return "Withings";
-    case "polar":
-      return "Polar";
-    case "wahoo":
-      return "Wahoo";
-    case "lab":
-      return t("Testing room");
-    case "staff":
-      return t("Manual entry");
-    case "room":
-      return t("Sleep Room");
-    default:
-      return connector;
-  }
-}
 
 const when = (ms: number | null): string => (ms === null ? "–" : fmt.dateTime(ms));
 
