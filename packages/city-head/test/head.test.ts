@@ -913,6 +913,9 @@ test("fallback markdown, llms.txt, Atom 1.0, JSON Feed 1.1, and AgentMap v2 form
   expect(offlineLlms).toContain("- [Sitemap](/sitemap.xml): Complete public URL index");
 
   const emptyFeed = emptyCityFeed(card, SITE, "/.well-known/pol-head/logo?v=1234");
+  expect(emptyFeed.authors).toBeUndefined();
+  expect(atomFeedXml(emptyFeed)).not.toContain("<author>");
+  expect(JSON.parse(jsonFeedText(emptyFeed)) as Record<string, unknown>).not.toHaveProperty("authors");
   const populatedFeed = {
     ...emptyFeed,
     updated: "2026-06-10T12:00:00.000Z",
@@ -931,13 +934,19 @@ test("fallback markdown, llms.txt, Atom 1.0, JSON Feed 1.1, and AgentMap v2 form
   };
   const atom = atomFeedXml(populatedFeed);
   expect(atom.startsWith('<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">')).toBe(true);
+  expect(atom.split("<entry")[0]).not.toContain("<author>");
   expect(atom).not.toContain("\u0007");
   expect(atom).toContain("Work 1 &amp; &lt;script&gt;");
   expect(atom.match(/<entry\b/g)?.length).toBe(50);
 
-  const jf = JSON.parse(jsonFeedText(populatedFeed)) as { version: string; items: unknown[] };
+  const jf = JSON.parse(jsonFeedText(populatedFeed)) as { version: string; authors?: unknown; items: unknown[] };
   expect(jf.version).toBe("https://jsonfeed.org/version/1.1");
+  expect(jf.authors).toBeUndefined();
   expect(jf.items).toHaveLength(50);
+
+  const creatorAtom = atomFeedXml({ ...emptyFeed, authors: [{ name: "Dr. Mira Lin", url: `${SITE}/@mira` }] });
+  expect(creatorAtom).toContain(`<author><name>Dr. Mira Lin</name><uri>${SITE}/@mira</uri></author>`);
+  expect(isKnownSpaShellRoute("/@cobot03")).toBe(false);
 
   const agentMap = agentMapOf(card, SITE);
   expect(agentMap).toEqual({

@@ -376,7 +376,6 @@ export function buildFeedPostsDocument(index: PublicIndex, city: SeoCityContext)
     rssXmlUrl: `${site}/feed/rss.xml`,
     ...(city.logoPath ? { iconUrl: `${site}${city.logoPath}` } : {}),
     updated: items[0]?.updated ?? isoDateOf(city.now) ?? EPOCH_ISO,
-    authors: [{ name, url: `${site}/` }],
     items,
   };
 }

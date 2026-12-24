@@ -1390,6 +1390,41 @@ function buildMarkdownTwinText(options: {
   return `${fm.join("\n")}\n\n${body.join("\n\n")}\n`;
 }
 
+function eventFeedHtml(ev: GardenEventInput): string {
+  const startIso = isoDateOf(ev.start) ?? EPOCH_ISO;
+  const endIso = isoDateOf(ev.end) ?? startIso;
+  const parts = [`<p>${escapeHtml(startIso)} – ${escapeHtml(endIso)}${ev.place?.trim() ? ` · ${escapeHtml(ev.place.trim())}` : ""}</p>`];
+  const about = ev.about?.trim();
+  if (about) parts.push(`<p>${escapeHtml(about)}</p>`);
+  return parts.join("");
+}
+
+type CreatorFeedEntry =
+  | { readonly kind: "post"; readonly atMs: number; readonly sortId: string; readonly post: CompiledWorkPostCard }
+  | { readonly kind: "event"; readonly atMs: number; readonly sortId: string; readonly event: GardenEventInput };
+
+function mergeCreatorFeedEntries(
+  posts: readonly CompiledWorkPostCard[],
+  events?: readonly GardenEventInput[],
+): readonly CreatorFeedEntry[] {
+  const merged: CreatorFeedEntry[] = posts.map((post) => ({
+    kind: "post",
+    atMs: post.publishedAt,
+    sortId: post.workRef,
+    post,
+  }));
+  for (const event of events ?? []) {
+    merged.push({
+      kind: "event",
+      atMs: event.start,
+      sortId: event.ref,
+      event,
+    });
+  }
+  merged.sort((a, b) => b.atMs - a.atMs || (a.sortId < b.sortId ? -1 : a.sortId > b.sortId ? 1 : 0));
+  return merged.slice(0, MAX_FEED_ITEMS);
+}
+
 function buildRssFeedXml(options: {
   readonly handle: string;
   readonly origin: string;
@@ -1398,7 +1433,9 @@ function buildRssFeedXml(options: {
   readonly homeUrl: string;
   readonly selfXmlUrl: string;
   readonly updatedMs: number;
+  readonly authorName?: string | undefined;
   readonly posts: readonly CompiledWorkPostCard[];
+  readonly events?: readonly GardenEventInput[] | undefined;
 }): string {
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -1410,29 +1447,53 @@ function buildRssFeedXml(options: {
     `    <atom:link href="${escapeXml(options.selfXmlUrl)}" rel="self" type="application/rss+xml"/>`,
     `    <lastBuildDate>${escapeXml(rfc2822DateOf(options.updatedMs))}</lastBuildDate>`,
   ];
-  for (const post of options.posts.slice(0, MAX_FEED_ITEMS)) {
-    const itemUrl = `${options.origin}${post.href}`;
-    const guid = `urn:pol:work:${options.handle}:${post.workRef}`;
-    const summary = post.summary || post.excerpt50 || post.title;
-    const cdataSafeHtml = post.bodyHtml.replaceAll("]]>", "]]]]><![CDATA[>");
-    lines.push(
-      "    <item>",
-      `      <title>${escapeXml(post.title)}</title>`,
-      `      <description>${escapeXml(summary)}</description>`,
-      `      <link>${escapeXml(itemUrl)}</link>`,
-      `      <guid isPermaLink="false">${escapeXml(guid)}</guid>`,
-    );
-    for (const tag of post.publicTags) {
-      lines.push(`      <category>${escapeXml(tag.name)}</category>`);
+  for (const entry of mergeCreatorFeedEntries(options.posts, options.events)) {
+    if (entry.kind === "post") {
+      const { post } = entry;
+      const itemUrl = `${options.origin}${post.href}`;
+      const guid = `urn:pol:work:${options.handle}:${post.workRef}`;
+      const summary = post.summary || post.excerpt50 || post.title;
+      const cdataSafeHtml = post.bodyHtml.replaceAll("]]>", "]]]]><![CDATA[>");
+      lines.push(
+        "    <item>",
+        `      <title>${escapeXml(post.title)}</title>`,
+        `      <description>${escapeXml(summary)}</description>`,
+        `      <link>${escapeXml(itemUrl)}</link>`,
+        `      <guid isPermaLink="false">${escapeXml(guid)}</guid>`,
+      );
+      for (const tag of post.publicTags) {
+        lines.push(`      <category>${escapeXml(tag.name)}</category>`);
+      }
+      if (post.authorLabel) {
+        lines.push(`      <dc:creator>${escapeXml(post.authorLabel)}</dc:creator>`);
+      }
+      lines.push(
+        `      <pubDate>${escapeXml(rfc2822DateOf(post.publishedAt))}</pubDate>`,
+        `      <content:encoded><![CDATA[${cdataSafeHtml}]]></content:encoded>`,
+        "    </item>",
+      );
+    } else {
+      const { event } = entry;
+      const itemUrl = `${options.origin}${event.path}`;
+      const summary = event.about?.trim() || event.place?.trim() || event.title;
+      const cdataSafeHtml = eventFeedHtml(event).replaceAll("]]>", "]]]]><![CDATA[>");
+      lines.push(
+        "    <item>",
+        `      <title>${escapeXml(event.title)}</title>`,
+        `      <description>${escapeXml(summary)}</description>`,
+        `      <link>${escapeXml(itemUrl)}</link>`,
+        `      <guid isPermaLink="true">${escapeXml(itemUrl)}</guid>`,
+        "      <category>event</category>",
+      );
+      if (options.authorName) {
+        lines.push(`      <dc:creator>${escapeXml(options.authorName)}</dc:creator>`);
+      }
+      lines.push(
+        `      <pubDate>${escapeXml(rfc2822DateOf(event.start))}</pubDate>`,
+        `      <content:encoded><![CDATA[${cdataSafeHtml}]]></content:encoded>`,
+        "    </item>",
+      );
     }
-    if (post.authorLabel) {
-      lines.push(`      <dc:creator>${escapeXml(post.authorLabel)}</dc:creator>`);
-    }
-    lines.push(
-      `      <pubDate>${escapeXml(rfc2822DateOf(post.publishedAt))}</pubDate>`,
-      `      <content:encoded><![CDATA[${cdataSafeHtml}]]></content:encoded>`,
-      "    </item>",
-    );
   }
   lines.push("  </channel>", "</rss>", "");
   return lines.join("\n");
@@ -1446,7 +1507,9 @@ function buildJsonFeed(options: {
   readonly homeUrl: string;
   readonly selfJsonUrl: string;
   readonly avatarUrl?: string | undefined;
+  readonly authorName?: string | undefined;
   readonly posts: readonly CompiledWorkPostCard[];
+  readonly events?: readonly GardenEventInput[] | undefined;
 }): string {
   const doc = {
     version: "https://jsonfeed.org/version/1.1",
@@ -1455,25 +1518,45 @@ function buildJsonFeed(options: {
     feed_url: options.selfJsonUrl,
     ...(options.description ? { description: options.description } : {}),
     ...(options.avatarUrl ? { icon: options.avatarUrl } : {}),
-    items: options.posts.slice(0, MAX_FEED_ITEMS).map((post) => ({
-      id: `urn:pol:work:${options.handle}:${post.workRef}`,
-      url: `${options.origin}${post.href}`,
-      title: post.title,
-      content_html: post.bodyHtml,
-      ...(post.summary || post.excerpt50 ? { summary: post.summary || post.excerpt50 } : {}),
-      date_published: post.publishedIso,
-      date_modified: post.updatedIso,
-      language: post.lang,
-      ...(post.authors.length > 0
-        ? {
-            authors: post.authors.map((a) => ({
-              name: a.name,
-              ...(a.handle ? { url: `${options.origin}/@${a.handle}` } : a.url ? { url: a.url } : {}),
-            })),
-          }
-        : {}),
-      ...(post.publicTags.length > 0 ? { tags: post.publicTags.map((t) => t.name) } : {}),
-    })),
+    items: mergeCreatorFeedEntries(options.posts, options.events).map((entry) => {
+      if (entry.kind === "post") {
+        const { post } = entry;
+        return {
+          id: `urn:pol:work:${options.handle}:${post.workRef}`,
+          url: `${options.origin}${post.href}`,
+          title: post.title,
+          content_html: post.bodyHtml,
+          ...(post.summary || post.excerpt50 ? { summary: post.summary || post.excerpt50 } : {}),
+          date_published: post.publishedIso,
+          date_modified: post.updatedIso,
+          language: post.lang,
+          ...(post.authors.length > 0
+            ? {
+                authors: post.authors.map((a) => ({
+                  name: a.name,
+                  ...(a.handle ? { url: `${options.origin}/@${a.handle}` } : a.url ? { url: a.url } : {}),
+                })),
+              }
+            : {}),
+          ...(post.publicTags.length > 0 ? { tags: post.publicTags.map((t) => t.name) } : {}),
+        };
+      }
+      const { event } = entry;
+      const itemUrl = `${options.origin}${event.path}`;
+      const publishedIso = isoDateOf(event.start) ?? EPOCH_ISO;
+      const summary = event.about?.trim() || event.place?.trim() || undefined;
+      return {
+        id: itemUrl,
+        url: itemUrl,
+        title: event.title,
+        content_html: eventFeedHtml(event),
+        ...(summary ? { summary } : {}),
+        date_published: publishedIso,
+        date_modified: publishedIso,
+        ...(options.authorName ? { authors: [{ name: options.authorName, url: options.homeUrl }] } : {}),
+        tags: ["event"],
+      };
+    }),
   };
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
@@ -1546,7 +1629,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     const inSiteLang = explicitSiteLang ? matchEditionLang(editions, explicitSiteLang, (e) => e.lang) : undefined;
     return inSiteLang ?? editions.find((e) => e.isDefault) ?? first;
   };
-  const siteTitle = input.profile.name.trim() || plainIndexMeta?.title || `@${handle}`;
+  const siteTitle = input.profile.name.trim() || plainIndexMeta?.title || handle;
   const explicitBio = input.profile.bio?.trim() || plainIndexMeta?.description || undefined;
   const resolvedContacts = resolveCardContacts(input.profile.links);
   const openLinks = resolvedContacts
@@ -2968,6 +3051,9 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       return autoRecapSlug && autoRecapSlug !== ev.recapSlug ? { ...ev, recapSlug: autoRecapSlug } : ev;
     })
     .sort((a, b) => b.start - a.start);
+  for (const ev of orderedEvents) {
+    if (ev.start > latestSiteModMs) latestSiteModMs = ev.start;
+  }
   const totalHomePages = Math.max(1, Math.ceil(compiledPostCards.length / postsPerPage));
   const publicTagViews = publicTags.map((t) => ({ name: t.name, slug: t.slug, href: `${basePrefix}/tag/${t.slug}` }));
   const eventViews = orderedEvents.map((ev) => {
@@ -3301,7 +3387,9 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     homeUrl,
     selfXmlUrl: `${homeUrl}/feed.xml`,
     updatedMs: latestSiteModMs,
+    authorName: siteTitle,
     posts: compiledPostCards,
+    events: orderedEvents,
   });
   const mainJson = buildJsonFeed({
     handle,
@@ -3311,7 +3399,9 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     homeUrl,
     selfJsonUrl: `${homeUrl}/feed.json`,
     avatarUrl: homeRealImage ? homeOgImg.url : undefined,
+    authorName: siteTitle,
     posts: compiledPostCards,
+    events: orderedEvents,
   });
   files.set("/feed.xml", makeCompiledAsset("/feed.xml", mainRss, "application/rss+xml; charset=utf-8"));
   files.set("/feed.json", makeCompiledAsset("/feed.json", mainJson, "application/feed+json; charset=utf-8"));

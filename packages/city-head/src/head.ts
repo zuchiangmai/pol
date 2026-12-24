@@ -875,13 +875,12 @@ export function emptyCityFeed(card: Card | undefined, site: string, logoPath?: s
     feedJsonUrl: `${site}/feed.json`,
     ...(logoPath ? { iconUrl: `${site}${logoPath}` } : {}),
     updated: "1970-01-01T00:00:00.000Z",
-    authors: [{ name: title, url: `${site}/` }],
     items: [],
   };
 }
 
 export function atomFeedXml(doc: FeedDocument): string {
-  const authors = doc.authors && doc.authors.length > 0 ? doc.authors : [{ name: doc.title, url: doc.homePageUrl }];
+  const authors = doc.authors ?? [];
   const lines: string[] = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<feed xmlns="http://www.w3.org/2005/Atom">',
