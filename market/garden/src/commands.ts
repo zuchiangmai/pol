@@ -20,6 +20,7 @@ import {
   s,
   shortCodeOfId,
   type TapeQuote,
+  withInteraction,
 } from "@pol/app-kit";
 import { bytesToDataUrl } from "./bytes.ts";
 import { blocksText } from "./draft.ts";
@@ -836,12 +837,30 @@ export function gardenCommands(ops: GardenCommandOps) {
     setCard: cmd({
       doc: "Update the profile card name, bio, or links for your garden or a delegated seat.",
       effect: "write",
-      args: s.object({
-        name: s.optional(s.doc(s.string(40), "Card display name")),
-        bio: s.optional(s.doc(s.string(400), "Short bio")),
-        links: s.optional(s.doc(s.array(CardLinkSchema, 8), "Profile links")),
-        seat: s.optional(s.doc(s.text(128), "Optional delegated seat CID, did:seat:, visa:, or @handle")),
-      }),
+      args: withInteraction(
+        s.object({
+          name: s.optional(s.doc(s.string(40), "Card display name")),
+          bio: s.optional(s.doc(s.string(400), "Short bio")),
+          links: s.optional(s.doc(s.array(CardLinkSchema, 8), "Profile links")),
+          seat: s.optional(s.doc(s.text(128), "Optional delegated seat CID, did:seat:, visa:, or @handle")),
+        }),
+        {
+          action: "save",
+          submitLabel: "Save",
+          bundle: {
+            group: "garden-site",
+            role: "fields",
+            singleton: true,
+            handleFields: ["seat", "handle"],
+          },
+          fields: {
+            name: { control: "text", maxLength: 40, label: "Name", visibility: "primary" },
+            bio: { control: "text", maxLength: 400, label: "Bio", visibility: "primary" },
+            links: { control: "links", maxItems: 8, label: "Link", addLabel: "Add Link", visibility: "addable" },
+            seat: { control: "text", maxLength: 128, label: "Handle", hidden: true },
+          },
+        },
+      ),
       ret: s.object({
         owner: s.string(),
         name: s.string(),
@@ -930,9 +949,25 @@ export function gardenCommands(ops: GardenCommandOps) {
     publish: cmd({
       doc: "Sign and publish the current garden draft or studio site.",
       effect: "write",
-      args: s.object({
-        mode: s.optional(s.doc(s.oneOf("garden", "studio"), "Publish block draft ('garden') or static studio ('studio')")),
-      }),
+      args: withInteraction(
+        s.object({
+          mode: s.optional(s.doc(s.oneOf("garden", "studio"), "Publish block draft ('garden') or static studio ('studio')")),
+        }),
+        {
+          action: "publish",
+          submitLabel: "Deploy",
+          bundle: {
+            group: "garden-site",
+            role: "commit",
+            submitLabel: "Deploy",
+            previewKind: "garden-site",
+            handleFields: ["seat", "handle"],
+          },
+          fields: {
+            mode: { control: "hidden" },
+          },
+        },
+      ),
       ret: s.object({
         status: s.oneOf("done", "partial", "refused"),
         reason: s.optional(s.string()),
@@ -1075,19 +1110,53 @@ export function gardenCommands(ops: GardenCommandOps) {
     import: cmd({
       doc: "Import Markdown, a Garden export, a ZIP archive, or static site files.",
       effect: "write",
-      args: s.object({
-        format: s.optional(s.doc(s.oneOf("markdown", "garden", "static", "zip", "studio"), "Import format")),
-        title: s.optional(s.doc(s.string(200), "Title for Markdown import")),
-        markdown: s.optional(s.doc(s.string(200_000), "Markdown text for markdown format")),
-        bytes: s.optional(s.doc(s.bytes(MAX_BYTES), "Raw bytes of a Garden export, tar, Markdown, or ZIP file")),
-        filename: s.optional(s.doc(s.string(256), "Original filename hint for byte imports")),
-        files: s.optional(s.doc(s.array(siteFileInputSchema, 500), "Static site files (raw bytes or host blob CIDs) to upload or import")),
-        seat: s.optional(s.doc(s.text(128), "Optional delegated seat CID, did:seat:, visa:, or @handle for static upload")),
-        plot: s.optional(s.doc(s.string(64), "Optional plot name for static upload")),
-        publish: s.optional(s.doc(s.boolean(), "Publish immediately after Markdown or Garden import")),
-        expectedRev: s.optional(s.doc(s.int(), "Studio draft revision reviewed by the owner")),
-        expectedOwner: s.optional(s.doc(s.text(512), "Studio draft owner who reviewed the preview")),
-      }),
+      args: withInteraction(
+        s.object({
+          format: s.optional(s.doc(s.oneOf("markdown", "garden", "static", "zip", "studio"), "Import format")),
+          title: s.optional(s.doc(s.string(200), "Title for Markdown import")),
+          markdown: s.optional(s.doc(s.string(200_000), "Markdown text for markdown format")),
+          bytes: s.optional(s.doc(s.bytes(MAX_BYTES), "Raw bytes of a Garden export, tar, Markdown, or ZIP file")),
+          filename: s.optional(s.doc(s.string(256), "Original filename hint for byte imports")),
+          files: s.optional(
+            s.doc(s.array(siteFileInputSchema, 500), "Static site files (raw bytes or host blob CIDs) to upload or import"),
+          ),
+          seat: s.optional(s.doc(s.text(128), "Optional delegated seat CID, did:seat:, visa:, or @handle for static upload")),
+          plot: s.optional(s.doc(s.string(64), "Optional plot name for static upload")),
+          publish: s.optional(s.doc(s.boolean(), "Publish immediately after Markdown or Garden import")),
+          expectedRev: s.optional(s.doc(s.int(), "Studio draft revision reviewed by the owner")),
+          expectedOwner: s.optional(s.doc(s.text(512), "Studio draft owner who reviewed the preview")),
+        }),
+        {
+          action: "publish",
+          submitLabel: "Deploy",
+          bundle: {
+            group: "garden-site",
+            role: "artifact",
+            singleton: true,
+            submitLabel: "Deploy",
+            previewKind: "garden-site",
+            handleFields: ["seat", "handle"],
+            titleField: "title",
+            formatField: "format",
+            formatLabels: { markdown: "Markdown page" },
+            defaultFormatLabel: "Static page",
+            supersedes: { command: "publish", unlessFalseArg: "publish" },
+          },
+          fields: {
+            format: { control: "hidden" },
+            title: { control: "hidden" },
+            markdown: { control: "hidden" },
+            bytes: { control: "hidden" },
+            filename: { control: "hidden" },
+            files: { control: "hidden" },
+            seat: { control: "hidden", label: "Handle" },
+            plot: { control: "hidden" },
+            publish: { control: "hidden" },
+            expectedRev: { control: "hidden" },
+            expectedOwner: { control: "hidden" },
+          },
+        },
+      ),
       ret: importResult,
       errs: {
         forbidden: "Sign in first.",

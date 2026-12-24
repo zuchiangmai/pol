@@ -16,6 +16,7 @@ import {
   type Schema,
   s,
   shortCodeOfId,
+  withInteraction,
 } from "@pol/app-kit";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
 import { deriveEchoFollowup, EMPTY_SENTIMENT } from "./followup.ts";
@@ -1583,10 +1584,17 @@ export function echoCommands(ops: EchoCommandOps) {
     setProviderKey: cmd({
       doc: "Set or clear a third-party search provider API key on the city host (coordinators only).",
       effect: "write",
-      args: s.object({
-        provider: s.doc(s.oneOf(...PROVIDER_IDS), "Provider identifier"),
-        key: s.doc(s.string(512), "Provider API key, or empty string to clear the city override"),
-      }),
+      args: withInteraction(
+        s.object({
+          provider: s.doc(s.oneOf(...PROVIDER_IDS), "Provider identifier"),
+          key: s.doc(s.string(512), "Provider API key, or empty string to clear the city override"),
+        }),
+        {
+          action: "save",
+          secret: { targetField: "key", label: "API Key" },
+          fields: { provider: { control: "text" } },
+        },
+      ),
       ret: s.object({
         provider: s.oneOf(...PROVIDER_IDS),
         cleared: s.boolean(),

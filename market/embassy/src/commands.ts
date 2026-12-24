@@ -15,6 +15,7 @@ import {
   type Schema,
   s,
   shortCodeOfId,
+  withInteraction,
 } from "@pol/app-kit";
 import { CARD_LIMITS } from "@pol/contract/city";
 import type { MapFieldDescription } from "@pol/contract/outcome";
@@ -1488,10 +1489,17 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     setKey: cmd({
       doc: "Set or clear a keyed service API key (coordinators only).",
       effect: "write",
-      args: s.object({
-        kind: s.doc(s.text(64), "Keyed service kind (deepseek, soniox, openrouter)"),
-        value: s.doc(s.string(4096), "API key value, or empty string to clear"),
-      }),
+      args: withInteraction(
+        s.object({
+          kind: s.doc(s.text(64), "Keyed service kind (deepseek, soniox, openrouter)"),
+          value: s.doc(s.string(4096), "API key value, or empty string to clear"),
+        }),
+        {
+          action: "save",
+          secret: { targetField: "value", label: "API Key" },
+          fields: { kind: { control: "text", maxLength: 64 } },
+        },
+      ),
       ret: s.object({
         kind: s.string(),
         updated: s.boolean(),
@@ -1522,10 +1530,25 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     setAppKeys: cmd({
       doc: "Set or clear social platform application credentials (coordinators only).",
       effect: "write",
-      args: s.object({
-        platform: s.doc(s.text(32), "Social platform key (x, ins, fb, threads, farcaster)"),
-        values: s.doc(s.record(s.string(4096)), "Map of credential names to values"),
-      }),
+      args: withInteraction(
+        s.object({
+          platform: s.doc(s.text(32), "Social platform key (x, ins, fb, threads, farcaster)"),
+          values: s.doc(s.record(s.string(4096)), "Map of credential names to values"),
+        }),
+        {
+          action: "save",
+          secret: {
+            targetField: "values",
+            mode: "record",
+            keyArg: "field",
+            keyMapField: "platform",
+            keyMap: { farcaster: "apiKey" },
+            defaultKey: "key",
+            label: "API Key",
+          },
+          fields: { platform: { control: "text", maxLength: 32 } },
+        },
+      ),
       ret: s.object({
         platform: s.string(),
         updated: s.boolean(),
@@ -1539,10 +1562,23 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     setProviderCredentials: cmd({
       doc: "Configure third-party provider credentials in the city configuration hub (coordinators only).",
       effect: "write",
-      args: s.object({
-        provider: s.doc(s.text(64), "Provider ID"),
-        values: s.doc(s.record(s.string(4096)), "Credential field map"),
-      }),
+      args: withInteraction(
+        s.object({
+          provider: s.doc(s.text(64), "Provider ID"),
+          values: s.doc(s.record(s.string(4096)), "Credential field map"),
+        }),
+        {
+          action: "save",
+          secret: {
+            targetField: "values",
+            mode: "record",
+            keyArg: "field",
+            defaultKey: "key",
+            label: "API Key",
+          },
+          fields: { provider: { control: "text", maxLength: 64 } },
+        },
+      ),
       ret: s.object({
         provider: s.string(),
         updated: s.boolean(),
@@ -1603,13 +1639,25 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     saveCustomProvider: cmd({
       doc: "Save a custom OpenAI-compatible provider endpoint (coordinators only).",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(64), "Custom provider ID"),
-        label: s.doc(s.text(80), "Display label"),
-        baseUrl: s.doc(s.text(512), "Endpoint base URL"),
-        models: s.doc(s.array(s.text(160), 64), "Available model names"),
-        key: s.optional(s.doc(s.string(4096), "Optional API key")),
-      }),
+      args: withInteraction(
+        s.object({
+          id: s.doc(s.text(64), "Custom provider ID"),
+          label: s.doc(s.text(80), "Display label"),
+          baseUrl: s.doc(s.text(512), "Endpoint base URL"),
+          models: s.doc(s.array(s.text(160), 64), "Available model names"),
+          key: s.optional(s.doc(s.string(4096), "Optional API key")),
+        }),
+        {
+          action: "save",
+          secret: { targetField: "key", label: "API Key" },
+          fields: {
+            id: { control: "text", maxLength: 64 },
+            label: { control: "text", maxLength: 80 },
+            baseUrl: { control: "text", maxLength: 512 },
+            models: { control: "tags", maxItems: 64, maxLength: 160 },
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         saved: s.boolean(),

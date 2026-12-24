@@ -6,6 +6,7 @@ import { Profiler, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { loadAppSchema } from "../../../packages/bundle-cli/src/catalog.ts";
 import { projectChat } from "../src/chat.ts";
 import { ActionDrafts } from "../src/client/action-drafts.tsx";
 import { actionName, ReviewValue } from "../src/client/action-review.tsx";
@@ -971,6 +972,7 @@ function scheduledCard(
                   req: ["title", "start"],
                   interaction: {
                     action: "publish",
+                    persistDraft: true,
                     fields: {
                       title: { control: "text" },
                       place: cards ? { control: "place", binding: "space", source: "venueOptions" } : { control: "text" },
@@ -1319,9 +1321,13 @@ function eventCard(form: CardBridge["form"], command = "join", extra: Record<str
                 req: ["event"],
                 interaction: {
                   action: editing ? "save" : "signup",
+                  ...(editing ? { waitForLookup: true, editFields: ["scope", "approve"] } : {}),
                   lookup: { field: "event", command: "show", argument: "event", name: "view.event.title" },
                   fields: editing
-                    ? { scope: { control: "slots" }, approve: { control: "boolean", section: "registration" } }
+                    ? {
+                        scope: { control: "slots" },
+                        approve: { control: "boolean", section: "registration", label: "Require approval" },
+                      }
                     : { event: { control: "text" } },
                 },
               },
@@ -1497,4 +1503,503 @@ test("signup rejects unchanged server failures until explicitly refreshed, and f
   button("Retry")?.click();
   await vi.waitFor(() => expect(host.textContent).toContain("1 spots left"));
   expect(run).toHaveBeenCalledOnce();
+});
+
+async function loadRealPlugins(...names: string[]) {
+  const loaded = await Promise.all(names.map((name) => loadAppSchema(name, true)));
+  return loaded.flatMap((entry) =>
+    entry ? [{ app: entry.app, title: entry.title, summary: entry.summary, commands: entry.commands }] : [],
+  );
+}
+
+function fmt(template: string, values?: Readonly<Record<string, unknown>>): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key] ?? ""));
+}
+
+function setDomInput(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, next: string): void {
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : el instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, next);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+test("real events.create, update, saveRules, and join schemas drive sections, labels, clearPlan, cap requirement, and partial receipt route", async () => {
+  const plugins = await loadRealPlugins("events");
+  const startMs = Date.UTC(2060, 4, 10, 14, 0);
+  const createDeliv = {
+    id: "char-ev-create",
+    title: "Create Event",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [
+        {
+          id: "ev-c1",
+          app: "events",
+          command: "create",
+          label: "Publish",
+          args: { title: "Civic Assembly", place: "Courtyard", start: startMs, tz: "UTC", plan: 12 },
+        },
+      ],
+    }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const createPreview = previewDeliverable(createDeliv);
+  if (createPreview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const runCreate = vi.fn().mockResolvedValue({
+    ok: true,
+    data: { executed: true, resultJson: JSON.stringify({ id: "ev-1", code: "ev1", slug: "civic-assembly-ev1", unfinished: ["cover"] }) },
+  });
+  const go = vi.fn();
+  const host = render(
+    <InlinePluginActionsCard
+      job="char-ev"
+      deliverable={createDeliv}
+      preview={createPreview}
+      plugins={plugins}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      go={go}
+      cards={{
+        venues: async () => [],
+        form: vi.fn(),
+        change: vi.fn(),
+        upload: vi.fn(),
+        telegram: vi.fn(),
+      }}
+      runAction={runCreate}
+      t={fmt}
+    />,
+  );
+  const btn = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label);
+  await vi.waitFor(() => expect(btn("Publish Event")).toBeDefined());
+  expect(host.querySelector("[data-section=details] summary")?.textContent).toContain("Event Details");
+  expect(host.querySelector("[data-section=details] summary")?.textContent).toContain("Description, agenda, hosts");
+  expect(host.querySelector("[data-section=registration] summary")?.textContent).toContain("Sign-up rules");
+  expect(host.querySelector("[data-section=registration] summary")?.textContent).toContain("12 planned · No signup limit · Instant signup");
+  expect(host.querySelector("[data-section=features] summary")?.textContent).toContain("Check-in and interaction");
+  expect(host.querySelector("[data-section=features] summary")?.textContent).toContain("Off");
+  expect(host.textContent).toContain("Expected Attendance");
+  expect(host.textContent).toContain("Visibility");
+
+  const linkInput = [...host.querySelectorAll<HTMLInputElement>("[data-section=details] input[type=text]")][0];
+  if (!linkInput) throw new Error("Missing Meeting link input");
+  setDomInput(linkInput, "https://meet.example.org/civic");
+  host.querySelector<HTMLElement>('[aria-label="Require approval"]')?.click();
+  host.querySelector<HTMLElement>('[aria-label="Live interaction"]')?.click();
+  host.querySelector<HTMLInputElement>('input[value="self"]')?.click();
+  await vi.waitFor(() => expect(host.querySelector("[data-section=details] summary")?.textContent).toContain("Meeting link"));
+  expect(host.querySelector("[data-section=registration] summary")?.textContent).toContain("Approval required");
+  expect(host.querySelector("[data-section=features] summary")?.textContent).toContain("Self check-in · Live interaction");
+  await vi.waitFor(() => expect(btn("Publish Event")?.disabled).toBe(false));
+
+  btn("Publish Event")?.click();
+  await vi.waitFor(() => expect(runCreate).toHaveBeenCalledOnce());
+  expect(JSON.parse(runCreate.mock.calls[0]?.[0].argsJson)).toMatchObject({
+    title: "Civic Assembly",
+    place: "Courtyard",
+    plan: 12,
+    link: "https://meet.example.org/civic",
+    approve: true,
+    live: true,
+    checkin: "self",
+    scope: "public",
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain("Event created. Some settings still need attention."));
+  btn("View Event")?.click();
+  expect(go).toHaveBeenCalledWith("/events/civic-assembly-ev1");
+
+  const updateDeliv = {
+    id: "char-ev-update",
+    title: "Update Event",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [{ id: "ev-u1", app: "events", command: "update", label: "Edit", args: { event: "ev1" } }],
+    }),
+    createdAt: 2,
+    blobs: [],
+  };
+  const updatePreview = previewDeliverable(updateDeliv);
+  if (updatePreview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const runUpdate = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  flushSync(() =>
+    root?.render(
+      <InlinePluginActionsCard
+        job="char-ev"
+        deliverable={updateDeliv}
+        preview={updatePreview}
+        plugins={plugins}
+        cards={{
+          form: async () => ({
+            name: "Civic Assembly",
+            detail: "Courtyard",
+            eventSettings: { scope: "polis", approve: false, plan: 15, cap: 30, checkin: "host" },
+          }),
+          change: vi.fn(),
+          upload: vi.fn(),
+          telegram: vi.fn(),
+        }}
+        receipts={[]}
+        cityClosed={false}
+        busy={false}
+        runAction={runUpdate}
+        t={fmt}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Courtyard"));
+  expect(btn("Submit")?.disabled).toBe(true);
+  const steppers = [...host.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+  const planInput = steppers.find((el) => el.value === "15");
+  const capInput = steppers.find((el) => el.value === "30");
+  if (!planInput || !capInput) throw new Error("Missing plan or cap stepper");
+  setDomInput(capInput, "");
+  setDomInput(planInput, "");
+  await vi.waitFor(() => expect(btn("Submit")?.disabled).toBe(true));
+  setDomInput(capInput, "25");
+  await vi.waitFor(() => expect(btn("Submit")?.disabled).toBe(false));
+  btn("Submit")?.click();
+  await vi.waitFor(() => expect(runUpdate).toHaveBeenCalledOnce());
+  expect(JSON.parse(runUpdate.mock.calls[0]?.[0].argsJson)).toEqual({
+    event: "ev1",
+    cap: 25,
+    clearPlan: true,
+  });
+
+  const joinDeliv = {
+    id: "char-ev-join",
+    title: "Join Event",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [{ id: "ev-j1", app: "events", command: "join", label: "Join", args: { event: "ev1" } }],
+    }),
+    createdAt: 3,
+    blobs: [],
+  };
+  const joinPreview = previewDeliverable(joinDeliv);
+  if (joinPreview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const runJoin = vi.fn().mockResolvedValue({
+    ok: true,
+    data: { executed: true, resultJson: JSON.stringify({ id: "ev-1", joined: true, status: "pending" }) },
+  });
+  flushSync(() =>
+    root?.render(
+      <InlinePluginActionsCard
+        job="char-ev"
+        deliverable={joinDeliv}
+        preview={joinPreview}
+        plugins={plugins}
+        cards={{
+          form: async () => ({
+            name: "Civic Assembly",
+            detail: "Courtyard",
+            eventSlug: "civic-assembly-ev1",
+            signup: { state: "open", approval: true, scope: "polis", remaining: 4 },
+          }),
+          change: vi.fn(),
+          upload: vi.fn(),
+          telegram: vi.fn(),
+        }}
+        receipts={[]}
+        cityClosed={false}
+        busy={false}
+        go={go}
+        runAction={runJoin}
+        t={fmt}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(btn("Request to Join")?.disabled).toBe(false));
+  expect(host.textContent).toContain("Residents only · Approval required · 4 spots left");
+  btn("Request to Join")?.click();
+  await vi.waitFor(() => expect(runJoin).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(host.textContent).toContain("Awaiting Approval"));
+});
+
+test("real spaces.book schema renders slot choices, People label, Confirm Booking, and Booking Declined warning", async () => {
+  const plugins = await loadRealPlugins("spaces");
+  const startMs = Date.UTC(2060, 5, 1, 9, 0);
+  const hour = 3_600_000;
+  const deliv = {
+    id: "char-space-book",
+    title: "Book Studio",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [
+        {
+          id: "sp-b1",
+          app: "spaces",
+          command: "book",
+          label: "Choose slot",
+          args: { space: "studio", title: "Design Critique", attendees: 6 },
+          choices: [
+            { id: "slot-1", label: "Morning", args: { start: startMs, end: startMs + hour } },
+            { id: "slot-2", label: "Afternoon", args: { start: startMs + 3 * hour, end: startMs + 4 * hour } },
+          ],
+        },
+      ],
+    }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliv);
+  if (preview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const runBook = vi.fn().mockResolvedValue({
+    ok: true,
+    data: { executed: true, resultJson: JSON.stringify({ standing: "no" }) },
+  });
+  const host = render(
+    <InlinePluginActionsCard
+      job="char-space"
+      deliverable={deliv}
+      preview={preview}
+      plugins={plugins}
+      cards={{
+        form: async () => ({ name: "Main Studio", detail: "Floor 2", id: "studio" }),
+        venues: async () => [{ id: "studio", name: "Main Studio", detail: "Floor 2", capacity: 12, state: "available" }],
+        change: vi.fn(),
+        upload: vi.fn(),
+        telegram: vi.fn(),
+      }}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={runBook}
+      t={fmt}
+    />,
+  );
+  await vi.waitFor(() => expect(host.querySelector("[data-status=available]")).not.toBeNull());
+  expect(host.querySelector("[data-field=slots] input[value=slot-2]")).not.toBeNull();
+  expect(host.textContent).toContain("People");
+  const confirm = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm Booking");
+  await vi.waitFor(() => expect(confirm()?.disabled).toBe(false));
+  host.querySelector<HTMLInputElement>("[data-field=slots] input[value=slot-2]")?.click();
+  await vi.waitFor(() => expect(confirm()?.disabled).toBe(false));
+  confirm()?.click();
+  await vi.waitFor(() => expect(runBook).toHaveBeenCalledOnce());
+  expect(JSON.parse(runBook.mock.calls[0]?.[0].argsJson)).toEqual({
+    space: "studio",
+    title: "Design Critique",
+    attendees: 6,
+    start: startMs + 3 * hour,
+    end: startMs + 4 * hour,
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain("Booking Declined"));
+});
+
+test("real secret commands across box-env, embassy, and echo build exact secret payloads and labels", async () => {
+  const plugins = await loadRealPlugins("embassy", "echo");
+  const cases = [
+    {
+      id: "sec-box",
+      action: { id: "s1", app: "box-env", command: "set", label: "Save Key", args: {} },
+      badgeText: "Environment Secret",
+      inputLabel: "Secret (ANTHROPIC_API_KEY)",
+      expected: { name: "ANTHROPIC_API_KEY", value: "sk-test-123" },
+    },
+    {
+      id: "sec-embassy-key",
+      action: { id: "s2", app: "embassy", command: "setKey", label: "Set Key", args: { kind: "openrouter" } },
+      badgeText: "Embassy",
+      inputLabel: "API Key",
+      expected: { kind: "openrouter", value: "sk-test-123" },
+    },
+    {
+      id: "sec-farcaster",
+      action: { id: "s3", app: "embassy", command: "setAppKeys", label: "Farcaster", args: { platform: "farcaster" } },
+      badgeText: "Embassy",
+      inputLabel: "API Key",
+      expected: { platform: "farcaster", values: { apiKey: "sk-test-123" } },
+    },
+    {
+      id: "sec-app-custom-field",
+      action: { id: "s4", app: "embassy", command: "setAppKeys", label: "X Secret", args: { platform: "x", field: "clientSecret" } },
+      badgeText: "Embassy",
+      inputLabel: "API Key",
+      expected: { platform: "x", values: { clientSecret: "sk-test-123" } },
+    },
+    {
+      id: "sec-provider-creds",
+      action: { id: "s5", app: "embassy", command: "setProviderCredentials", label: "Soniox", args: { provider: "soniox" } },
+      badgeText: "Embassy",
+      inputLabel: "API Key",
+      expected: { provider: "soniox", values: { key: "sk-test-123" } },
+    },
+    {
+      id: "sec-echo",
+      action: { id: "s6", app: "echo", command: "setProviderKey", label: "Bocha", args: { provider: "bocha" } },
+      badgeText: "Echo",
+      inputLabel: "API Key",
+      expected: { provider: "bocha", key: "sk-test-123" },
+    },
+  ] as const;
+
+  const host = render(<div />);
+  for (const item of cases) {
+    const deliv = {
+      id: item.id,
+      title: item.action.label,
+      summary: "",
+      kind: "plugin_actions" as const,
+      body: JSON.stringify({ actions: [item.action] }),
+      createdAt: 1,
+      blobs: [],
+    };
+    const preview = previewDeliverable(deliv);
+    if (preview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+    const run = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+    flushSync(() =>
+      root?.render(
+        <InlinePluginActionsCard
+          job="char-sec"
+          deliverable={deliv}
+          preview={preview}
+          plugins={plugins}
+          receipts={[]}
+          cityClosed={false}
+          busy={false}
+          runAction={run}
+          t={fmt}
+        />,
+      ),
+    );
+    if (item.action.app === "box-env") {
+      const nameField = await vi.waitFor(() => {
+        const el = host.querySelector<HTMLInputElement>('.dm-schema-field input[type="text"]');
+        if (!el) throw new Error("Expected secret name input");
+        return el;
+      });
+      expect(host.querySelector<HTMLButtonElement>("button[data-generated-primary]")?.disabled).toBe(true);
+      setDomInput(nameField, "ANTHROPIC_API_KEY");
+    }
+    const pw = await vi.waitFor(() => {
+      const el = host.querySelector<HTMLInputElement>('[data-card="secret_input"] input[type="password"]');
+      if (!el) throw new Error("Expected password input");
+      return el;
+    });
+    expect(host.querySelector(".dm-action-target")?.textContent).toContain(item.badgeText);
+    expect(pw.getAttribute("aria-label")).toContain(item.inputLabel);
+    pw.value = "sk-test-123";
+    pw.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toEqual(item.expected);
+  }
+});
+
+test("real garden.setCard, import, and publish schemas drive standalone Save, progressive Add Link, and cohesive Markdown/publish-false bundling", async () => {
+  const plugins = await loadRealPlugins("garden");
+  const standaloneDeliv = {
+    id: "char-garden-card",
+    title: "Update Bio",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [{ id: "g-c1", app: "garden", command: "setCard", label: "Update Card", args: { bio: "Civic researcher" } }],
+    }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const standalonePreview = previewDeliverable(standaloneDeliv);
+  if (standalonePreview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const runStandalone = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const host = render(
+    <InlinePluginActionsCard
+      job="char-garden"
+      deliverable={standaloneDeliv}
+      preview={standalonePreview}
+      plugins={plugins}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={runStandalone}
+      t={fmt}
+    />,
+  );
+  await vi.waitFor(() => expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Save")).toBe(true));
+  expect(host.querySelector(".dm-garden-site-row")).toBeNull();
+  expect(host.querySelector('input[aria-label="Name"]')).toBeNull();
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Bio"]')?.value).toBe("Civic researcher");
+  const addLink = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Add Link"));
+  expect(addLink).toBeDefined();
+  addLink?.click();
+  const linkInput = await vi.waitFor(() => {
+    const el = host.querySelector<HTMLInputElement>('input[aria-label="Link"]');
+    if (!el) throw new Error("Expected Link input");
+    return el;
+  });
+  setDomInput(linkInput, "https://www.zuzalu.city/notes");
+  [...host.querySelectorAll("button")].find((b) => b.textContent === "Save")?.click();
+  await vi.waitFor(() => expect(runStandalone).toHaveBeenCalledOnce());
+  expect(JSON.parse(runStandalone.mock.calls[0]?.[0].argsJson)).toEqual({
+    bio: "Civic researcher",
+    links: [{ label: "zuzalu.city", url: "https://www.zuzalu.city/notes" }],
+  });
+
+  const bundleDeliv = {
+    id: "char-garden-md",
+    title: "Deploy @ada",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [
+        {
+          id: "g-i1",
+          app: "garden",
+          command: "import",
+          label: "Import Page",
+          args: {
+            seat: "@ada",
+            format: "markdown",
+            title: "Ada Notes",
+            markdown: "# Welcome",
+            publish: false,
+            expectedRev: 3,
+            expectedOwner: "did:zu:ada",
+          },
+        },
+        { id: "g-p1", app: "garden", command: "publish", label: "Publish", args: { mode: "garden" } },
+        { id: "g-c2", app: "garden", command: "setCard", label: "Update Card", args: { seat: "@ada", name: "Ada" } },
+      ],
+    }),
+    createdAt: 2,
+    blobs: [],
+  };
+  const bundlePreview = previewDeliverable(bundleDeliv);
+  if (bundlePreview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const runBundle = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const openCanvas = vi.fn();
+  flushSync(() =>
+    root?.render(
+      <InlinePluginActionsCard
+        job="char-garden"
+        deliverable={bundleDeliv}
+        preview={bundlePreview}
+        plugins={plugins}
+        receipts={[]}
+        cityClosed={false}
+        busy={false}
+        onOpenCanvas={openCanvas}
+        runAction={runBundle}
+        t={fmt}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("@ada Personal Page"));
+  expect(host.textContent).toContain("Markdown page");
+  expect(host.textContent).not.toMatch(/expectedRev|expectedOwner|# Welcome/);
+  [...host.querySelectorAll("button")].find((b) => b.textContent === "Preview")?.click();
+  expect(openCanvas).toHaveBeenCalledOnce();
+  [...host.querySelectorAll("button")].find((b) => b.textContent === "Deploy")?.click();
+  await vi.waitFor(() => expect(runBundle).toHaveBeenCalledTimes(3));
+  expect(runBundle.mock.calls.map((c) => `${c[0].app}.${c[0].command}`)).toEqual(["garden.import", "garden.publish", "garden.setCard"]);
 });

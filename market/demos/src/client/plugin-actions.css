@@ -43,7 +43,6 @@
     min-height: 44px;
   }
 }
-.dm-visual {padding:0 14px 12px;}
 .dm-paused[data-generated] {flex-direction:row;align-items:center;justify-content:space-between;}
 .dm-paused .dm-pill-btn {min-height:44px;}
 
