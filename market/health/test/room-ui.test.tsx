@@ -3,8 +3,9 @@
 import { cell } from "@pol/app-kit";
 import { applyLanguages, fmt } from "@pol/locale/words";
 import { hookOf } from "@pol/ui/testing";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
 import { roomNightData } from "../src/client/chat/chat-room.ts";
@@ -12,6 +13,7 @@ import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { Live } from "../src/client/face.ts";
+import { Home } from "../src/client/home.tsx";
 import type { RoomReport } from "../src/client/lib/health/db/room-report.ts";
 import type { RoomNight } from "../src/client/lib/health/score/room/report.ts";
 import type { Night } from "../src/client/lib/health/score/sleep/night.ts";
@@ -293,6 +295,14 @@ test("the dashboard card draws the temperature trend only once there are two hou
   const trend = steady.box.querySelector(".h-sroom .h-sroom-trend");
   expect(trend?.querySelector("figure")).toBeTruthy();
   expect(trend?.querySelector("p")?.lastElementChild?.textContent).toBe("22 °C");
+});
+
+test("the sleep room card comes before the sleep and heart cards, during a stay and after it", () => {
+  const props = { view: "ready", rows: [], fresh: 0, dropped: 0, go: () => {}, board: [{ key: "sleep", node: <p>Sleep</p>, full: true }] };
+  for (const room of [{ roomLive: <p>Room</p> }, { roomPast: <p>Room</p> }]) {
+    const html = renderToStaticMarkup(<Home {...({ ...props, ...room } as unknown as ComponentProps<typeof Home>)} />);
+    expect(html).toContain('<div class="h-cards"><p>Room</p><p>Sleep</p></div>');
+  }
 });
 
 test("the stay card waits until the health data has been read, like every other card", async () => {

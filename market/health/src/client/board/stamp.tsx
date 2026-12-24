@@ -41,17 +41,17 @@ export function Stamp({ day }: { day: string }) {
           <circle cx="200" cy="200" r="82" strokeWidth="1.5" strokeDasharray="6 4" strokeOpacity=".8" />
           <path className="h-st-f" d={LARGE_STAR} />
           <path className="h-st-f" d={LARGE_STAR} transform="translate(272)" />
-          <text fontSize="26" letterSpacing="4">
+          <text fontSize="28" letterSpacing="4">
             <textPath href={`#${id}d`} startOffset="50%" textAnchor="middle">
               Checked in
             </textPath>
           </text>
-          <text fontSize="18" letterSpacing="3">
+          <text fontSize="20" letterSpacing="3">
             <textPath href={`#${id}e`} startOffset="50%" textAnchor="middle">
               Body check-in
             </textPath>
           </text>
-          <text className="h-st-d" x="200" y="213" fontSize="37" strokeWidth="10" textAnchor="middle">
+          <text className="h-st-d" x="200" y="215" fontSize="42" strokeWidth="10" textAnchor="middle">
             {date}
           </text>
         </g>

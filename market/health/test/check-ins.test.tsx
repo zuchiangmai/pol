@@ -16,7 +16,7 @@ vi.mock("@pol/qr", () => ({
 
 const { CheckIns, checkIn } = await import("../src/client/board/check-ins.tsx");
 const { CheckInGuide, guideOf } = await import("../src/client/board/check-in-guide.tsx");
-const { Board, useBoardOrder } = await import("../src/client/board/board.tsx");
+const { Board } = await import("../src/client/board/board.tsx");
 
 vi.hoisted(() => {
   globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
@@ -130,25 +130,6 @@ it("guides to the right checkpoint, rejects a stray code and opens the device's 
     scan("https://zuchiangmai.com/health/s/kickr-01");
   });
   expect(go.mock.calls).toEqual([["health/s/kickr-01"]]);
-});
-
-function Order({ deps }: { deps: Deps }) {
-  const [order, swap] = useBoardOrder(deps, 0, true);
-  return (
-    <button type="button" onClick={swap}>
-      {order.join()}
-    </button>
-  );
-}
-
-it("keeps the saved card order and lets it be swapped", async () => {
-  const setSettings = vi.fn(async () => {});
-  const deps = { db: { rpc: { getSettings: async () => ({ "board.order": "cvd,sleep" }), setSettings } } } as unknown as Deps;
-  const button = (await draw(<Order deps={deps} />)).querySelector("button");
-  expect(button?.textContent).toBe("cvd,sleep");
-  await act(async () => button?.click());
-  expect(button?.textContent).toBe("sleep,cvd");
-  expect(setSettings).toHaveBeenCalledWith({ values: { "board.order": "sleep,cvd" } });
 });
 
 it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers another try and keeps the saved order", async (broken) => {

@@ -11,7 +11,7 @@ type BoardCard = { key: Key | "unread"; node: ReactNode; full?: boolean };
 
 const ORDER_KEY = "board.order";
 
-export function useBoardOrder(deps: Pick<Deps, "db">, stamp: number | undefined, on: boolean): [Key[], () => void] {
+function useBoardOrder(deps: Pick<Deps, "db">, stamp: number, on: boolean): Key[] {
   const [order, setOrder] = useState<Key[]>(["sleep", "cvd"]);
   useEffect(() => {
     if (!on) return;
@@ -25,12 +25,7 @@ export function useBoardOrder(deps: Pick<Deps, "db">, stamp: number | undefined,
       live = false;
     };
   }, [deps, stamp, on]);
-  const swap = () => {
-    const next = [...order].reverse();
-    setOrder(next);
-    void deps.db.rpc.setSettings({ values: { [ORDER_KEY]: next.join(",") } }).catch(() => setOrder(order));
-  };
-  return [order, swap];
+  return order;
 }
 
 export function Board({
@@ -50,7 +45,7 @@ export function Board({
 }) {
   const sleep = useSleepBoard(deps, stamp, on);
   const cvd = useCvd(deps, stamp, on);
-  const [order] = useBoardOrder(deps, stamp, on);
+  const order = useBoardOrder(deps, stamp, on);
   if (!on) return children();
   const noSleep = sleep.failed && !sleep.board;
   const cards: Record<Key, BoardCard> = {

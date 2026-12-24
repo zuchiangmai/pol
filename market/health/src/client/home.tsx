@@ -420,8 +420,9 @@ export function Home(p: HomeProps) {
       p.rows &&
       (groups.length || p.roomPast || p.roomLive || sleepFirst || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
         <div className="h-cards" ref={cards}>
-          {p.board?.map((c) => (c.key === "sleep" && !sleepFirst ? null : <Fragment key={c.key}>{c.node}</Fragment>))}
           {p.roomLive}
+          {p.roomPast}
+          {p.board?.map((c) => (c.key === "sleep" && !sleepFirst ? null : <Fragment key={c.key}>{c.node}</Fragment>))}
           {groups.map((g) =>
             g.category === "sleep" && sleepFirst ? null : (
               <CategoryCard
@@ -441,7 +442,6 @@ export function Home(p: HomeProps) {
               />
             ),
           )}
-          {p.roomPast}
         </div>
       ) : null}
     </div>
