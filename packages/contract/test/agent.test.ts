@@ -14,14 +14,15 @@ import {
 } from "../src/svc/agent.ts";
 import { description as workflowDescription } from "../src/svc/workflow.ts";
 
-test("agent service contract omits retired handoff RPC and tainted fields", () => {
+test("agent service contract omits retired handoff and get RPCs and tainted fields", () => {
   expect("handoff" in description.calls).toBe(false);
+  expect("get" in description.calls).toBe(false);
 
   const startFields = (argsOf(description, "start").fields ?? {}) as Record<string, FieldDescription>;
   expect("tainted" in startFields).toBe(false);
 
-  const getFields = (retOf(description, "get").fields ?? {}) as Record<string, FieldDescription>;
-  expect("tainted" in getFields).toBe(false);
+  const viewFields = (retOf(description, "view").fields ?? {}) as Record<string, FieldDescription>;
+  expect("tainted" in viewFields).toBe(false);
 
   const memoryShape = ((retOf(description, "memory-save").fields ?? {}) as Record<string, FieldDescription>).memory;
   expect(memoryShape?.req).toEqual(["id", "bot", "topic", "text", "updatedAt"]);
@@ -50,19 +51,27 @@ test("agent and workflow descriptions remain valid and expose backward-compatibl
   const startFields = (argsOf(description, "start").fields ?? {}) as Record<string, FieldDescription>;
   expect(startFields.id?.type).toBe("string");
 
-  const getEvents = ((retOf(description, "get").fields ?? {}) as Record<string, FieldDescription>).events;
-  const eventShape = getEvents?.items as FieldDescription | undefined;
-  expect(eventShape?.req).toEqual(["seq", "kind", "at", "data"]);
-  expect(((eventShape?.fields ?? {}) as Record<string, FieldDescription>).requestId?.type).toBe("string");
+  const viewEntries = ((retOf(description, "view").fields ?? {}) as Record<string, FieldDescription>).entries;
+  const entryShape = viewEntries?.items as FieldDescription | undefined;
+  expect(entryShape?.req).toEqual(["entryId", "kind", "at"]);
+  expect(((entryShape?.fields ?? {}) as Record<string, FieldDescription>).requestId?.type).toBe("string");
   expect(
-    valueProblem(retOf(description, "get"), {
+    valueProblem(retOf(description, "view"), {
       job: "j1",
-      state: "done",
-      steps: 1,
-      tokens: 10,
-      events: [
-        { seq: 1, kind: "user", at: 100, data: "{}" },
-        { seq: 2, kind: "steer", at: 200, data: "{}", requestId: "req-1" },
+      revision: 1,
+      meta: {
+        state: "done",
+        owner: "did:zu:owner",
+        role: "assistant",
+        steps: 1,
+        tokens: 10,
+        createdAt: 100,
+        updatedAt: 200,
+      },
+      hasMoreBefore: false,
+      entries: [
+        { entryId: 1, kind: "user", at: 100, text: "Hello" },
+        { entryId: 2, kind: "user", at: 200, mode: "steer", text: "Wait", requestId: "req-1" },
       ],
     }),
   ).toBeUndefined();
@@ -76,7 +85,7 @@ test("agent and workflow descriptions remain valid and expose backward-compatibl
       operation: "say",
       job: "j1",
       state: "running",
-      seq: 3,
+      entryId: 3,
       createdAt: 1_000,
     }),
   ).toBeUndefined();
