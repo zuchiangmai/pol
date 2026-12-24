@@ -18,7 +18,14 @@ import {
   ToolTask,
 } from "@earendil-works/pi-durable";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
-import { CITY_NOTE_LIMITS, description, type PolTurnEntry, type QueuedInputItem } from "@pol/contract/svc/agent";
+import {
+  AGENT_ATTACHMENT_MAX_BYTES,
+  AGENT_ATTACHMENT_MAX_COUNT,
+  CITY_NOTE_LIMITS,
+  description,
+  type PolTurnEntry,
+  type QueuedInputItem,
+} from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
@@ -120,6 +127,7 @@ import {
   ToolRegistry,
 } from "./tools.ts";
 import { isRetiredGroupRoundClientId, personalChat, shortTextsEnabled, taskProject } from "./turn-context.ts";
+import type { AgentUploadStore } from "./upload-store.ts";
 import {
   collectToolCallArgs,
   isHiddenRawEntry,
@@ -353,6 +361,7 @@ function parseInputAttachments(raw: unknown): readonly StartAttachmentInput[] | 
       ...(typeof obj.text === "string" ? { text: obj.text } : {}),
       ...(typeof obj.base64 === "string" ? { base64: obj.base64 } : {}),
       ...(typeof obj.cid === "string" ? { cid: obj.cid } : {}),
+      ...(typeof obj.uploadId === "string" ? { uploadId: obj.uploadId } : {}),
       ...(typeof obj.skipModel === "boolean" ? { skipModel: obj.skipModel } : {}),
     });
   }
@@ -382,6 +391,7 @@ export interface AgentProviderOptions {
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
+  readonly uploads?: AgentUploadStore;
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
@@ -512,6 +522,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
     ...(opts.attachments ? { attachments: opts.attachments } : {}),
+    ...(opts.uploads ? { uploads: opts.uploads } : {}),
     ...(opts.transcribeAudio ? { transcribeAudio: opts.transcribeAudio } : {}),
     ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
     ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
@@ -1274,7 +1285,15 @@ export function agentProvider(opts: AgentProviderOptions): {
     {
       ...baseKeyCalls,
       async state(input, ctx) {
-        const direct = { ...(await baseKeyCalls.state(input, ctx)), ...(shortTextsEnabled() ? { shortTexts: true } : {}) };
+        const attachmentLimits = {
+          maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+          maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
+        };
+        const direct = {
+          ...(await baseKeyCalls.state(input, ctx)),
+          ...(shortTextsEnabled() ? { shortTexts: true } : {}),
+          ...attachmentLimits,
+        };
         if (direct.key !== "missing" || !opts.hub) return direct;
         const activeTarget = opts.hub.aiChain("assistant")[0] ?? opts.hub.aiChain("main")[0];
         const fallbackTarget = opts.hub.routes().ai.assistant ?? opts.hub.routes().ai.main;
@@ -1284,6 +1303,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const snap = opts.hub.providerSnapshot(target.provider);
         return {
           ...(shortTextsEnabled() ? { shortTexts: true } : {}),
+          ...attachmentLimits,
           key: snap.status,
           at: snap.at,
           from: snap.from,
@@ -1293,6 +1313,18 @@ export function agentProvider(opts: AgentProviderOptions): {
           provider: snap.label,
           model: target.model,
         };
+      },
+      async upload(input, ctx) {
+        if (!ctx.asker) throw new SvcFailure("deny", "Sign in first.");
+        if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined || ctx.asker === opts.city) {
+          throw new SvcFailure("deny", "Only the owner can access personal assistants.");
+        }
+        return runner.uploadAttachment(ctx.asker, {
+          name: input.name,
+          mime: input.mime,
+          bytes: input.bytes,
+          ...(input.clientNonce !== undefined ? { clientNonce: input.clientNonce } : {}),
+        });
       },
       async start(input, ctx) {
         const asker = requireAsker(ctx.asker);
@@ -1549,6 +1581,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           routineCount,
           ...(head?.latestCkptSeq !== undefined ? { workspaceSeq: head.latestCkptSeq } : {}),
           ...(head?.latestCkptBytes !== undefined ? { workspaceBytes: head.latestCkptBytes } : {}),
+          maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+          maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
           ...(updatedAt !== undefined ? { updatedAt } : {}),
         };
       },

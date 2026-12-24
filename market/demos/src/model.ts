@@ -388,6 +388,21 @@ export interface DemosAttachment {
   readonly text?: string;
   readonly base64?: string;
   readonly cid?: string;
+  readonly localId?: string;
+  readonly uploadId?: string;
+}
+
+export interface UploadAttachmentInput {
+  readonly name: string;
+  readonly mime: string;
+  readonly bytes: Uint8Array;
+  readonly clientNonce?: string;
+}
+
+export interface UploadAttachmentResult {
+  readonly uploadId: string;
+  readonly size: number;
+  readonly mime: string;
 }
 
 export interface DemosPlanStep {
@@ -1625,6 +1640,8 @@ export interface DemosSnapshot {
   readonly routines: readonly DemosRoutineItem[];
   readonly imChannels?: readonly DemosImChannel[];
   readonly managedTelegramBotUsername?: string;
+  readonly maxAttachmentBytes?: number;
+  readonly maxAttachments?: number;
   readonly plugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly pinnedBots: readonly string[];
@@ -1674,6 +1691,7 @@ export interface DemosModel extends Model {
     uiLang?: string,
   ) => Promise<ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;
   readonly dismissSubmission?: (requestId: string) => Promise<ActionOutcome<{ readonly dismissed: boolean }>>;
+  readonly uploadAttachment?: (input: UploadAttachmentInput) => Promise<ActionOutcome<UploadAttachmentResult>>;
   readonly sources: {
     readonly state: Source<DemosSnapshot>;
     readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;

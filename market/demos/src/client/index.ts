@@ -1,7 +1,7 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { cell, isSource, type Source } from "@pol/app-kit/source";
 import { lang } from "@pol/locale/words";
-import { bindCommands, createObjectUrlPool, namesCell, withSaid } from "@pol/ui/helpers";
+import { bindCommands, createObjectUrlPool, namesCell, sentence, withSaid } from "@pol/ui/helpers";
 import { openDeckSlides } from "@pol/ui-kit/deck-slides";
 import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
@@ -211,6 +211,28 @@ export function apply(ctx: Context): void {
         }
       : {}),
     ...(raw.dismissSubmission ? { dismissSubmission: raw.dismissSubmission } : {}),
+    ...(raw.uploadAttachment
+      ? {
+          uploadAttachment: async (input) => {
+            const fn = raw.uploadAttachment;
+            if (!fn) {
+              return {
+                ok: false as const,
+                error: { code: "offline" as const, retryable: true, messageKey: sentence("demos", "Unavailable") },
+              };
+            }
+            const res = await fn(input);
+            if (res.ok) return res;
+            return {
+              ok: false as const,
+              error: {
+                ...res.error,
+                messageKey: sentence("demos", res.error.messageKey, res.error.messageValues),
+              },
+            };
+          },
+        }
+      : {}),
     configure: cmds.configure,
     saveBot: cmds.saveBot,
     open: (job, output) => cmds.open({ job, ...(output !== undefined ? { output } : {}) }),

@@ -266,6 +266,7 @@ export interface CreateJobInput {
   readonly explicitMaxSteps?: boolean;
   readonly plan?: readonly PlanStepItem[];
   readonly deliverables?: readonly DeliverableItem[];
+  readonly initialAttachments?: readonly string[];
   readonly conversationId?: number;
   readonly taskId?: string;
   readonly payer?: string;
@@ -1743,7 +1744,15 @@ export class AgentStore {
       const ownerDid = input.owner?.trim() || input.asker;
       const payerDid = input.payer?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
-      const { digest: _, requestId, now, maxSteps: rawMaxSteps, explicitMaxSteps: rawExplicitMaxSteps, ...fields } = input;
+      const {
+        digest: _,
+        requestId,
+        now,
+        maxSteps: rawMaxSteps,
+        explicitMaxSteps: rawExplicitMaxSteps,
+        initialAttachments,
+        ...fields
+      } = input;
       const validMaxSteps = typeof rawMaxSteps === "number" && rawMaxSteps > 0 ? Math.trunc(rawMaxSteps) : undefined;
       const isExplicitMaxSteps = validMaxSteps !== undefined ? (rawExplicitMaxSteps ?? true) : false;
       const job: AgentJobRow = structuredClone({
@@ -1774,7 +1783,20 @@ export class AgentStore {
       });
       for (const [key, value] of Object.entries(job)) if (value == null) Reflect.deleteProperty(job, key);
       this.controls.edit(id).job = job;
-      this.appendEvent(id, "user", { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot }, now, requestId);
+      this.appendEvent(
+        id,
+        "user",
+        {
+          text: job.ask,
+          owner: job.owner,
+          role: job.role,
+          profile: job.profile,
+          bot: job.bot,
+          ...(initialAttachments && initialAttachments.length > 0 ? { attachments: [...initialAttachments] } : {}),
+        },
+        now,
+        requestId,
+      );
       return { job: structuredClone(job), created: true };
     });
   }

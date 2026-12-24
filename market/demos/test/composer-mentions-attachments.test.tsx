@@ -3,26 +3,30 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
+import { AGENT_ATTACHMENT_MAX_BYTES, AGENT_SERVICE } from "@pol/contract/svc/agent";
 import * as locale from "@pol/locale";
 import { applyLanguages, appWords } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
-import { Cid, RAW, type ValueMap } from "@pol/zu";
+import { argsOf, retOf, type ValueMap, valueProblem } from "@pol/zu";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, onTestFinished, test, vi } from "vitest";
+import { errorMessage } from "../src/bus.ts";
 import {
   AttachmentThumbnail,
   clearStagedAttachments,
   hasStagedAttachmentBlob,
+  prepareImageFile,
   prepareWireAttachments,
   readBrowserFileAttachment,
   releaseStagedAttachment,
   stageBrowserFileAttachment,
+  stageBytesAttachment,
   stagedPreviewUrl,
   useChatAttachments,
 } from "../src/client/attachment-input.tsx";
@@ -35,7 +39,13 @@ import { UserText } from "../src/client/message-actions.tsx";
 import type { DemosFace } from "../src/client/shared.ts";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
-import type { DemosBot, DemosModel, DemosSnapshot } from "../src/model.ts";
+import type { DemosAttachment, DemosBot, DemosModel, DemosSnapshot } from "../src/model.ts";
+
+beforeAll(async () => {
+  await applyLanguages(["en"]);
+  await applyLanguages(["zh-Hans"]);
+  await applyLanguages(["en"]);
+}, 20_000);
 
 afterEach(() => {
   clearStagedAttachments();
@@ -476,12 +486,22 @@ function AttachmentComposerHarness({
   store,
   owner,
   dispatch,
+  steer,
+  uploadAttachment,
+  gardenDraft,
+  gardenSeats,
+  activeForCurrentBot,
   t,
 }: {
   readonly snap: DemosSnapshot;
   readonly store: ReturnType<ReturnType<typeof demosUiStore>["create"]>;
   readonly owner: string;
   readonly dispatch: DemosFace["dispatch"];
+  readonly steer?: DemosFace["steer"];
+  readonly uploadAttachment?: DemosFace["uploadAttachment"];
+  readonly gardenDraft?: DemosFace["gardenDraft"];
+  readonly gardenSeats?: DemosFace["gardenSeats"];
+  readonly activeForCurrentBot?: DemosSnapshot["active"];
   readonly t: ReturnType<typeof appWords>;
 }) {
   const state = store.getSnapshot();
@@ -490,15 +510,19 @@ function AttachmentComposerHarness({
   return (
     <HomeComposer
       attachmentInput={attachmentInput}
+      gardenDraft={gardenDraft}
+      gardenSeats={gardenSeats}
       rows={[]}
       snap={snap}
+      {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
       ui={ui}
       skipQuestion={false}
       uiActions={store.actions}
       configure={vi.fn()}
       dispatch={dispatch}
       answer={vi.fn()}
-      steer={vi.fn()}
+      steer={steer ?? vi.fn()}
+      uploadAttachment={uploadAttachment}
       resume={vi.fn()}
       stop={vi.fn()}
       toast={vi.fn()}
@@ -507,7 +531,7 @@ function AttachmentComposerHarness({
   );
 }
 
-test("zero-Base64 attachment staging computes raw CID, uses blob object URLs for thumbnails, revokes deterministically on remove/send, and preserves retry on offline failure", async () => {
+test("two-step private attachment upload stages localId without CID/Base64, caches uploadId across failed dispatch retries, enforces 10 MiB binary limit, and uploads attachGarden files via uploadId", async () => {
   await applyLanguages(["en"]);
   const tEn = appWords("demos");
   const createdUrls: string[] = [];
@@ -523,29 +547,37 @@ test("zero-Base64 attachment staging computes raw CID, uses blob object URLs for
   });
 
   const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03, 0x04]);
-  const expectedPngCid = Cid.of(RAW, pngBytes).toString();
   const pngFile = new File([pngBytes], "diagram.png", { type: "image/png" });
 
   const stagedPng = await stageBrowserFileAttachment(pngFile);
-  expect(stagedPng).toEqual({
-    ok: true,
-    attachment: {
-      name: "diagram.png",
-      mime: "image/png",
-      cid: expectedPngCid,
-      size: pngBytes.byteLength,
-    },
-  });
+  expect(stagedPng.ok).toBe(true);
   if (!stagedPng.ok) throw new Error("expected png staging to succeed");
+  expect(stagedPng.attachment.name).toBe("diagram.png");
+  expect(stagedPng.attachment.mime).toBe("image/png");
+  expect(stagedPng.attachment.size).toBe(pngBytes.byteLength);
+  expect(stagedPng.attachment.localId).toMatch(/^att_\d+_[a-z0-9]+$/);
+  expect(stagedPng.attachment.cid).toBeUndefined();
   expect(stagedPng.attachment.base64).toBeUndefined();
-  expect(hasStagedAttachmentBlob(expectedPngCid)).toBe(true);
+  expect(hasStagedAttachmentBlob(stagedPng.attachment.localId)).toBe(true);
   expect(createdUrls).toEqual(["blob:pol-test-1"]);
-  expect(stagedPreviewUrl(expectedPngCid)).toBe("blob:pol-test-1");
+  expect(stagedPreviewUrl(stagedPng.attachment.localId)).toBe("blob:pol-test-1");
 
   const { box: thumbBox } = mountDom(<AttachmentThumbnail attachment={stagedPng.attachment} />);
   const img = thumbBox.querySelector<HTMLImageElement>("img.dm-attachment-thumb");
   expect(img?.getAttribute("src")).toBe("blob:pol-test-1");
   expect(img?.getAttribute("src")?.startsWith("data:")).toBe(false);
+
+  const { box: unhostedThumbBox } = mountDom(
+    <AttachmentThumbnail attachment={{ name: "expired.png", mime: "image/png", localId: "att_missing" }} />,
+  );
+  expect(unhostedThumbBox.querySelector("img")).toBeNull();
+
+  const stagedRaw = stageBytesAttachment({ name: "cover.jpg", mime: "image/jpeg", bytes: Uint8Array.of(0xff, 0xd8, 0xff) });
+  expect(stagedRaw.cid).toBeUndefined();
+  expect(stagedRaw.base64).toBeUndefined();
+  expect(stagedRaw.localId).toMatch(/^att_\d+_[a-z0-9]+$/);
+  releaseStagedAttachment(stagedRaw);
+  expect(hasStagedAttachmentBlob(stagedRaw)).toBe(false);
 
   const largeBytes = new Uint8Array(6 * 1024 * 1024);
   largeBytes[0] = 0x50;
@@ -555,21 +587,119 @@ test("zero-Base64 attachment staging computes raw CID, uses blob object URLs for
   expect(largeRes.ok).toBe(true);
   if (!largeRes.ok) throw new Error("expected large deck staging to succeed");
   expect(largeRes.attachment.base64).toBeUndefined();
-  expect(largeRes.attachment.cid).toBe(Cid.of(RAW, largeBytes).toString());
+  expect(largeRes.attachment.cid).toBeUndefined();
+  expect(largeRes.attachment.localId).toMatch(/^att_\d+_[a-z0-9]+$/);
   expect(largeRes.attachment.size).toBe(6 * 1024 * 1024);
-  expect(createdUrls).toHaveLength(1);
   releaseStagedAttachment(largeRes.attachment);
-  expect(hasStagedAttachmentBlob(largeRes.attachment.cid)).toBe(false);
+  expect(hasStagedAttachmentBlob(largeRes.attachment)).toBe(false);
   releaseStagedAttachment(stagedPng.attachment);
-  expect(revokedUrls).toEqual(["blob:pol-test-1"]);
+  expect(revokedUrls).toEqual(["blob:pol-test-2", "blob:pol-test-1"]);
 
-  const snap = makeSnapshot();
+  const oversizeBin = new File([new Uint8Array(AGENT_ATTACHMENT_MAX_BYTES + 1)], "oversize.bin", {
+    type: "application/octet-stream",
+  });
+  const oversizeRes = await stageBrowserFileAttachment(oversizeBin);
+  expect(oversizeRes).toEqual({ ok: false, fileName: "oversize.bin" });
+
+  const apngBytes = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x09, 0x60, 0x00, 0x00,
+    0x09, 0x60, 0x08, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x61, 0x63, 0x54, 0x4c, 0x00, 0x00, 0x00,
+    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x49, 0x44, 0x41, 0x54, 0x00, 0x00, 0x00, 0x00,
+  ]);
+  const apngPrepared = await prepareImageFile(
+    new Blob([apngBytes], { type: "image/png" }),
+    apngBytes,
+    "image/png",
+    AGENT_ATTACHMENT_MAX_BYTES,
+  );
+  expect(apngPrepared.mime).toBe("image/png");
+  expect(apngPrepared.bytes).toBe(apngBytes);
+
+  const staticOversizePng = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x09, 0x60, 0x00, 0x00,
+    0x07, 0x08, 0x08, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x49, 0x44, 0x41, 0x54, 0x00, 0x00, 0x00,
+    0x00,
+  ]);
+  const origCreateImageBitmap = globalThis.createImageBitmap;
+  const drawnSizes: Array<{ readonly w: number; readonly h: number; readonly quality?: number }> = [];
+  (globalThis as { createImageBitmap?: unknown }).createImageBitmap = vi.fn(async () => ({
+    width: 2400,
+    height: 1800,
+    close: vi.fn(),
+  }));
+  const getCtxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () =>
+      ({
+        fillStyle: "",
+        fillRect: vi.fn(),
+        drawImage: vi.fn((_src: unknown, _x: number, _y: number, w: number, h: number) => {
+          drawnSizes.push({ w, h });
+        }),
+      }) as unknown as CanvasRenderingContext2D,
+  );
+  const toBlobSpy = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
+    this: HTMLCanvasElement,
+    cb,
+    type,
+    quality,
+  ) {
+    drawnSizes.push({ w: this.width, h: this.height, ...(typeof quality === "number" ? { quality } : {}) });
+    cb(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)], { type: type || "image/jpeg" }));
+  });
+  try {
+    const downscaled = await prepareImageFile(
+      new Blob([staticOversizePng], { type: "image/png" }),
+      staticOversizePng,
+      "image/png",
+      AGENT_ATTACHMENT_MAX_BYTES,
+    );
+    expect(downscaled.mime).toBe("image/jpeg");
+    expect(downscaled.bytes).toEqual(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9));
+    expect(drawnSizes).toEqual([
+      { w: 1600, h: 1200 },
+      { w: 1600, h: 1200, quality: 0.7 },
+    ]);
+  } finally {
+    getCtxSpy.mockRestore();
+    toBlobSpy.mockRestore();
+    if (origCreateImageBitmap === undefined) {
+      delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+    } else {
+      globalThis.createImageBitmap = origCreateImageBitmap;
+    }
+  }
+
+  const snap = makeSnapshot({
+    bots: [{ ...TEST_BOTS[0]!, plugins: ["garden"] }, ...TEST_BOTS.slice(1)],
+    activeBot: { ...TEST_BOTS[0]!, plugins: ["garden"] },
+    plugins: [
+      { app: "events", title: "Events", summary: "Calendar", commands: {} },
+      { app: "garden", title: "Garden", summary: "Website", commands: {} },
+    ],
+  });
   const store = demosUiStore().create();
   const owner = draftOwner(snap);
   let failOffline = true;
-  const dispatchCalls: unknown[] = [];
-  const dispatch: DemosFace["dispatch"] = vi.fn(async (input) => {
-    dispatchCalls.push(input);
+  let uploadCount = 0;
+  const uploadCalls: Array<{ readonly name: string; readonly mime: string; readonly bytes: Uint8Array; readonly clientNonce?: string }> =
+    [];
+  const uploadAttachment: NonNullable<DemosFace["uploadAttachment"]> = vi.fn(async (input) => {
+    expect(valueProblem(argsOf(AGENT_SERVICE, "upload"), { ...input })).toBeUndefined();
+    uploadCalls.push(input);
+    const id = `upl_${String(++uploadCount).padStart(32, "0")}`;
+    const reply = { uploadId: id, size: input.bytes.byteLength, mime: input.mime };
+    expect(valueProblem(retOf(AGENT_SERVICE, "upload"), reply)).toBeUndefined();
+    return { ok: true as const, data: reply };
+  });
+  const dispatchCalls: Array<{ readonly ask: string; readonly attachments?: readonly Record<string, unknown>[] }> = [];
+  const dispatch: DemosFace["dispatch"] = vi.fn(async (input: Parameters<DemosFace["dispatch"]>[0]) => {
+    expect(
+      valueProblem(argsOf(AGENT_SERVICE, "start"), {
+        ask: input.ask,
+        ...(input.attachments ? { attachments: input.attachments.map((a: DemosAttachment) => ({ ...a })) } : {}),
+      }),
+    ).toBeUndefined();
+    dispatchCalls.push(input as unknown as { readonly ask: string; readonly attachments?: readonly Record<string, unknown>[] });
     if (failOffline) {
       return {
         ok: false as const,
@@ -589,14 +719,45 @@ test("zero-Base64 attachment staging computes raw CID, uses blob object URLs for
       },
     };
   });
+  const gardenDraft: NonNullable<DemosFace["gardenDraft"]> = vi.fn(async () => ({
+    ok: true as const,
+    data: {
+      draft: {
+        owner: snap.me,
+        rev: 3,
+        handle: "alice",
+        files: [
+          { path: "/index.html", type: "text/html", bytes: new TextEncoder().encode("<h1>Alice</h1>") },
+          { path: "/hero.jpg", type: "image/jpeg", bytes: Uint8Array.of(0xff, 0xd8, 0xff, 0xe0) },
+        ],
+      },
+    },
+  }));
 
-  const renderHarness = () => <AttachmentComposerHarness snap={snap} store={store} owner={owner} dispatch={dispatch} t={tEn} />;
+  const renderHarness = () => (
+    <AttachmentComposerHarness
+      snap={snap}
+      store={store}
+      owner={owner}
+      dispatch={dispatch}
+      uploadAttachment={uploadAttachment}
+      gardenDraft={gardenDraft}
+      t={tEn}
+    />
+  );
   const { box, rerender } = mountDom(renderHarness());
   const unsubscribe = store.subscribe(() => rerender(renderHarness()));
   onTestFinished(unsubscribe);
 
   const fileInput = box.querySelector<HTMLInputElement>("input.dm-file-input");
   if (!fileInput) throw new Error("missing file input");
+
+  const dtOversize = new DataTransfer();
+  dtOversize.items.add(oversizeBin);
+  Object.defineProperty(fileInput, "files", { value: dtOversize.files, configurable: true });
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(draftFor(store.getSnapshot(), owner).fileError).toContain("Couldn’t attach oversize.bin"));
+  expect(draftFor(store.getSnapshot(), owner).attachments).toHaveLength(0);
 
   const secondPng = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xaa, 0xbb])], "remove-me.png", { type: "image/png" });
   const keepPng = new File([pngBytes], "keep-me.png", { type: "image/png" });
@@ -608,46 +769,133 @@ test("zero-Base64 attachment staging computes raw CID, uses blob object URLs for
 
   await vi.waitFor(() => expect(draftFor(store.getSnapshot(), owner).attachments).toHaveLength(2));
   const stagedInStore = draftFor(store.getSnapshot(), owner).attachments;
-  expect(stagedInStore.every((att) => att.base64 === undefined && typeof att.cid === "string")).toBe(true);
-  expect(createdUrls).toEqual(["blob:pol-test-1", "blob:pol-test-2", "blob:pol-test-3"]);
+  expect(stagedInStore.every((att) => att.base64 === undefined && att.cid === undefined && typeof att.localId === "string")).toBe(true);
+  expect(createdUrls).toEqual(["blob:pol-test-1", "blob:pol-test-2", "blob:pol-test-3", "blob:pol-test-4"]);
 
   const thumbs = [...box.querySelectorAll<HTMLImageElement>("img.dm-attachment-thumb")];
-  expect(thumbs.map((el) => el.getAttribute("src"))).toEqual(["blob:pol-test-2", "blob:pol-test-3"]);
+  expect(thumbs.map((el) => el.getAttribute("src"))).toEqual(["blob:pol-test-3", "blob:pol-test-4"]);
 
   const removeButtons = box.querySelectorAll<HTMLButtonElement>(".dm-file-chip .dm-file-rm");
   flushSync(() => removeButtons[0]?.click());
   expect(draftFor(store.getSnapshot(), owner).attachments.map((a) => a.name)).toEqual(["keep-me.png"]);
-  expect(revokedUrls).toEqual(["blob:pol-test-1", "blob:pol-test-2"]);
+  expect(revokedUrls).toEqual(["blob:pol-test-2", "blob:pol-test-1", "blob:pol-test-3"]);
 
   const sendBtn = box.querySelector<HTMLButtonElement>("button.dm-send-btn");
   if (!sendBtn) throw new Error("missing send button");
   sendBtn.click();
   await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+  expect(uploadAttachment).toHaveBeenCalledTimes(1);
+  expect(uploadCalls[0]?.name).toBe("keep-me.png");
+  expect(uploadCalls[0]?.mime).toBe("image/png");
+  expect(uploadCalls[0]?.bytes).toEqual(pngBytes);
+  expect(uploadCalls[0]?.clientNonce).toMatch(/^attachment:[a-z0-9]+:att_\d+_[a-z0-9]+$/);
 
   expect(draftFor(store.getSnapshot(), owner).attachments.map((a) => a.name)).toEqual(["keep-me.png"]);
-  expect(revokedUrls).toEqual(["blob:pol-test-1", "blob:pol-test-2"]);
-  expect(box.querySelector<HTMLImageElement>("img.dm-attachment-thumb")?.getAttribute("src")).toBe("blob:pol-test-3");
+  expect(revokedUrls).toEqual(["blob:pol-test-2", "blob:pol-test-1", "blob:pol-test-3"]);
+  expect(box.querySelector<HTMLImageElement>("img.dm-attachment-thumb")?.getAttribute("src")).toBe("blob:pol-test-4");
 
   failOffline = false;
+  flushSync(() => store.actions.setDraft(owner, "Edited caption before retry"));
   sendBtn.click();
   await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(2));
+  expect(uploadAttachment).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(draftFor(store.getSnapshot(), owner).attachments).toHaveLength(0));
-  expect(revokedUrls).toEqual(["blob:pol-test-1", "blob:pol-test-2", "blob:pol-test-3"]);
+  expect(revokedUrls).toEqual(["blob:pol-test-2", "blob:pol-test-1", "blob:pol-test-3", "blob:pol-test-4"]);
 
-  const wirePayload = dispatchCalls[1] as { readonly attachments?: readonly Record<string, unknown>[] };
-  expect(wirePayload.attachments).toHaveLength(1);
-  expect(Object.keys(wirePayload.attachments?.[0] ?? {}).sort()).toEqual(["base64", "cid", "mime", "name"]);
-  expect(wirePayload.attachments?.[0]).toMatchObject({
-    name: "keep-me.png",
-    mime: "image/png",
-    cid: expectedPngCid,
-  });
+  const wirePayload = dispatchCalls[1];
+  expect(wirePayload?.ask).toBe("Edited caption before retry");
+  expect(wirePayload?.attachments).toEqual([
+    {
+      name: "keep-me.png",
+      mime: "image/png",
+      uploadId: `upl_${"1".padStart(32, "0")}`,
+    },
+  ]);
+
+  flushSync(() => store.actions.setPlusOpen(true));
+  const attachGardenBtn = [...box.querySelectorAll<HTMLButtonElement>(".dm-plus-popover button")].find((btn) =>
+    btn.textContent?.includes("Attach Garden"),
+  );
+  if (!attachGardenBtn) throw new Error("missing Attach Garden button");
+  attachGardenBtn.click();
+  await vi.waitFor(() => expect(gardenDraft).toHaveBeenCalledTimes(1));
+  flushSync(() => store.actions.setDraft(owner, "Refine the hero layout."));
+  const form = box.querySelector<HTMLFormElement>("form.dm-composer-wrap");
+  if (!form) throw new Error("missing form");
+  flushSync(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(3));
+  expect(uploadAttachment).toHaveBeenCalledTimes(3);
+  const gardenWire = dispatchCalls[2]?.attachments ?? [];
+  expect(gardenWire).toEqual([
+    { name: "Selected-Garden.html", mime: "text/html", uploadId: `upl_${"2".padStart(32, "0")}` },
+    { name: "hero.jpg", mime: "image/jpeg", uploadId: `upl_${"3".padStart(32, "0")}` },
+    expect.objectContaining({ name: "Selected-Garden.json", mime: "application/json", text: expect.any(String) }),
+  ]);
+  expect(gardenWire.some((att) => "cid" in att || "base64" in att)).toBe(false);
 
   const hostedOnly = await prepareWireAttachments([{ name: "city-blob.pdf", mime: "application/pdf", cid: "bafkreihosted" }]);
   expect(hostedOnly).toEqual([{ name: "city-blob.pdf", mime: "application/pdf", cid: "bafkreihosted" }]);
+
+  const steerCalls: Array<{ readonly job?: string; readonly text: string; readonly attachments?: readonly Record<string, unknown>[] }> = [];
+  const steer: DemosFace["steer"] = vi.fn(async (input: Parameters<DemosFace["steer"]>[0]) => {
+    expect(
+      valueProblem(argsOf(AGENT_SERVICE, "say"), {
+        job: input.job ?? "job-active",
+        text: input.text,
+        ...(input.attachments ? { attachments: input.attachments.map((a: DemosAttachment) => ({ ...a })) } : {}),
+      }),
+    ).toBeUndefined();
+    steerCalls.push(
+      input as unknown as { readonly job?: string; readonly text: string; readonly attachments?: readonly Record<string, unknown>[] },
+    );
+    return { ok: true as const, data: { sent: true, job: input.job ?? "job-active", state: "running" } };
+  });
+  const activeTask = {
+    job: "job-active",
+    bot: "demos",
+    owner: snap.me,
+    scope: "self" as const,
+    role: "general" as const,
+    state: "done",
+    ask: "First turn",
+    steps: 1,
+    tokens: 10,
+    plan: [],
+    checkpoints: [],
+    deliverables: [],
+    events: [{ seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "First turn", inChat: true }) }],
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const steerStore = demosUiStore().create();
+  const renderSteer = () => (
+    <AttachmentComposerHarness
+      snap={{ ...snap, active: activeTask }}
+      activeForCurrentBot={activeTask}
+      store={steerStore}
+      owner={owner}
+      dispatch={dispatch}
+      steer={steer}
+      uploadAttachment={uploadAttachment}
+      t={tEn}
+    />
+  );
+  const { box: steerBox, rerender: rerenderSteer } = mountDom(renderSteer());
+  const unsubSteer = steerStore.subscribe(() => rerenderSteer(renderSteer()));
+  onTestFinished(unsubSteer);
+  const steerFileInput = steerBox.querySelector<HTMLInputElement>("input.dm-file-input");
+  if (!steerFileInput) throw new Error("missing steer file input");
+  const dtSteer = new DataTransfer();
+  dtSteer.items.add(new File([pngBytes], "followup.png", { type: "image/png" }));
+  Object.defineProperty(steerFileInput, "files", { value: dtSteer.files, configurable: true });
+  steerFileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(draftFor(steerStore.getSnapshot(), owner).attachments).toHaveLength(1));
+  steerBox.querySelector<HTMLButtonElement>("button.dm-send-btn")?.click();
+  await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+  expect(steerCalls[0]?.attachments).toEqual([{ name: "followup.png", mime: "image/png", uploadId: `upl_${"4".padStart(32, "0")}` }]);
 });
 
-test("full Cordis client integration loads installed assistant skills from svc.agent into @ menu and revokes attachment URLs on fiber disposal", async () => {
+test("full Cordis client integration uploads binary attachments via agent/upload before agent/start, unwraps semantic attachment errors, and revokes attachment URLs on fiber disposal", async () => {
   await applyLanguages(["en"]);
   const revokedUrls: string[] = [];
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cordis-pooled-1");
@@ -655,14 +903,35 @@ test("full Cordis client integration loads installed assistant skills from svc.a
     revokedUrls.push(String(u));
   });
 
+  expect(
+    errorMessage({
+      service: "agent",
+      call: "upload",
+      word: "big",
+      detail: "agent/upload answered 413: Attachment exceeds the 10 MB limit.",
+    }),
+  ).toBe("Attachment exceeds the 10 MB limit.");
+  expect(
+    errorMessage({
+      service: "agent",
+      call: "start",
+      word: "bad",
+      detail: "agent/start answered 400: Attachment expired. Attach the file again.",
+    }),
+  ).toBe("Attachment expired. Attach the file again.");
+
+  let capturedUpload: ValueMap | undefined;
   let capturedStart: ValueMap | undefined;
+  const issuedUploadId = "upl_abcdef0123456789abcdef0123456789";
   const device = start(demos, {
     me: "did:zu:coord",
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
       agent: async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
+        if (call === "state") {
+          return { key: "ok", provider: "DeepSeek", maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES, maxAttachments: 20 };
+        }
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
         if (call === "routine-list") return { routines: [] };
@@ -684,14 +953,21 @@ test("full Cordis client integration loads installed assistant skills from svc.a
             ],
           };
         }
+        if (call === "upload") {
+          expect(valueProblem(argsOf(AGENT_SERVICE, "upload"), input)).toBeUndefined();
+          capturedUpload = input;
+          const bytes = input.bytes as Uint8Array;
+          return { uploadId: issuedUploadId, size: bytes.byteLength, mime: String(input.mime) };
+        }
         if (call === "start") {
+          expect(valueProblem(argsOf(AGENT_SERVICE, "start"), input)).toBeUndefined();
           capturedStart = input;
-          return { job: "job-skill-1", bot: "demos", owner: "did:zu:coord", role: "general", state: "done" };
+          return { job: "job-skill-1", bot: String(input.bot ?? "demos"), owner: "did:zu:coord", role: "general", state: "done" };
         }
         if (call === "get") {
           return {
             job: "job-skill-1",
-            bot: "demos",
+            bot: String(capturedStart?.bot ?? "demos"),
             owner: "did:zu:coord",
             role: "general",
             state: "done",
@@ -702,7 +978,12 @@ test("full Cordis client integration loads installed assistant skills from svc.a
             checkpoints: [],
             deliverables: [],
             events: [
-              { seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: String(capturedStart?.ask ?? ""), inChat: true }) },
+              {
+                seq: 1,
+                kind: "user",
+                at: 1,
+                data: JSON.stringify({ text: String(capturedStart?.ask ?? ""), attachments: ["slide.png"], inChat: true }),
+              },
               { seq: 2, kind: "done", at: 2, data: JSON.stringify({ text: "Applied @Press Calibration with @all.", verified: true }) },
             ],
           };
@@ -754,13 +1035,51 @@ test("full Cordis client integration loads installed assistant skills from svc.a
 
   const fileInput = frame.box.querySelector<HTMLInputElement>("input.dm-file-input");
   if (!fileInput) throw new Error("missing file input");
+  const slideBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const dt = new DataTransfer();
-  dt.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "slide.png", { type: "image/png" }));
+  dt.items.add(new File([slideBytes], "slide.png", { type: "image/png" }));
   Object.defineProperty(fileInput, "files", { value: dt.files, configurable: true });
   fileInput.dispatchEvent(new Event("change", { bubbles: true }));
 
   await vi.waitFor(() => {
     expect(frame.box.querySelector<HTMLImageElement>("img.dm-attachment-thumb")?.getAttribute("src")).toBe("blob:cordis-pooled-1");
+  });
+
+  const sendBtn = frame.box.querySelector<HTMLButtonElement>("button.dm-send-btn");
+  if (!sendBtn) throw new Error("missing send button");
+  sendBtn.click();
+
+  await vi.waitFor(() => expect(capturedStart).toBeDefined());
+  expect(capturedUpload).toMatchObject({
+    name: "slide.png",
+    mime: "image/png",
+    bytes: slideBytes,
+  });
+  expect(capturedStart?.attachments).toEqual([
+    {
+      name: "slide.png",
+      mime: "image/png",
+      uploadId: issuedUploadId,
+    },
+  ]);
+
+  await vi.waitFor(() => {
+    const chips = [...frame.box.querySelectorAll(".dm-user-chip")].map((el) => el.textContent);
+    expect(chips).toContain("slide.png");
+  });
+
+  await applyLanguages(["zh-Hans"]);
+  const tZh = appWords("demos");
+  expect(tZh("Attachment expired. Attach the file again.")).toBe("附件已过期，请重新添加文件。");
+  expect(tZh("Attachment exceeds the 10 MB limit.")).toBe("附件超过了 10 MB 的上限。");
+  await applyLanguages(["en"]);
+
+  const dt2 = new DataTransfer();
+  dt2.items.add(new File([slideBytes], "unsent.png", { type: "image/png" }));
+  Object.defineProperty(fileInput, "files", { value: dt2.files, configurable: true });
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => {
+    expect(frame.box.querySelector<HTMLImageElement>("img.dm-attachment-thumb")).not.toBeNull();
   });
 
   disposed = true;

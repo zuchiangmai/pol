@@ -43,7 +43,14 @@ function isAnsweredHttpRefusal(err: unknown): boolean {
 
 export function isDefiniteHostRefusal(err: unknown): boolean {
   if (isPreWireOfflineError(err) || isAnsweredHttpRefusal(err)) return true;
-  if (agentLimitMessage(err) !== undefined || agentQueueFullMessage(err) !== undefined || agentImMessage(err) !== undefined) return true;
+  if (
+    agentLimitMessage(err) !== undefined ||
+    agentQueueFullMessage(err) !== undefined ||
+    agentImMessage(err) !== undefined ||
+    agentAttachmentMessage(err) !== undefined
+  ) {
+    return true;
+  }
   const msg = errorMessage(err);
   if (cloudSetupIssue(msg) !== undefined || isMissingAiKeyText(msg)) return true;
   return classifyServiceFailure(err, { dispatched: true }).definiteRejection;
@@ -268,8 +275,30 @@ function agentImMessage(err: unknown): string | undefined {
   if (match?.[1] === err.call && match[2] && imMessages.has(match[2])) return match[2];
 }
 
+const attachmentMessages = new Set([
+  "Attachment is empty.",
+  "Attachment exceeds the 10 MB limit.",
+  "Attachment expired. Attach the file again.",
+  "This host does not hold the attachment.",
+  "Invalid attachment upload.",
+]);
+
+function agentAttachmentMessage(err: unknown): string | undefined {
+  if (!isPlainRecord(err)) return undefined;
+  if (typeof err.detail === "string") {
+    const trimmed = err.detail.trim();
+    if (attachmentMessages.has(trimmed)) return trimmed;
+    const match = /^agent\/([\w-]+) answered \d{3}: (.+)$/.exec(trimmed);
+    if ((!err.call || match?.[1] === err.call) && match?.[2] && attachmentMessages.has(match[2])) return match[2];
+  }
+  if (typeof err.message === "string" && attachmentMessages.has(err.message.trim())) {
+    return err.message.trim();
+  }
+  return undefined;
+}
+
 export function errorMessage(err: unknown): string {
-  const refusal = agentLimitMessage(err) ?? agentQueueFullMessage(err) ?? agentImMessage(err);
+  const refusal = agentLimitMessage(err) ?? agentQueueFullMessage(err) ?? agentImMessage(err) ?? agentAttachmentMessage(err);
   if (refusal) return refusal;
   if (isPlainRecord(err) && err.service === "agent" && err.word === "busy" && typeof err.detail === "string") {
     const reason = err.detail.replace(/^agent\/[\w-]+ answered 503: /, "");

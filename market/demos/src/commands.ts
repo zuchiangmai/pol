@@ -381,6 +381,7 @@ const attachmentSchema = s.object({
   text: s.optional(s.doc(s.string(200_000), "UTF-8 text content for text attachments")),
   base64: s.optional(s.doc(s.string(34_000_000), "Base64 payload for binary attachments")),
   cid: s.optional(s.doc(s.string(200), "Existing city blob CID string")),
+  uploadId: s.optional(s.doc(s.string(120), "Host-staged private upload identifier")),
 });
 
 const planStepSchema = s.object({

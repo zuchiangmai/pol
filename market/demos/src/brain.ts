@@ -1,4 +1,5 @@
 import { type ActionOutcome, draftSchedule, recapDelay } from "@pol/app-kit";
+import { agentAttachmentMaxBytes, agentAttachmentMaxCount } from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
@@ -56,6 +57,8 @@ interface BrainPatch {
   readonly imChannels?: ReadonlyMap<string, DemosImChannel>;
   readonly managedTelegramBotUsername?: string;
   readonly clearManagedTelegramBotUsername?: boolean;
+  readonly maxAttachmentBytes?: number;
+  readonly maxAttachments?: number;
   readonly error?: string;
   readonly clearError?: boolean;
 }
@@ -177,6 +180,14 @@ export function createBrainOperations(deps: {
       let homeJobId: string | undefined;
 
       if (isPlainRecord(homeRes) && homeRes.owner === resolved.owner && homeRes.bot === botId) {
+        const homeMaxBytes =
+          typeof homeRes.maxAttachmentBytes === "number" || typeof homeRes.maxAttachmentBytes === "bigint"
+            ? agentAttachmentMaxBytes({ maxAttachmentBytes: Number(homeRes.maxAttachmentBytes) })
+            : undefined;
+        const homeMaxCount =
+          typeof homeRes.maxAttachments === "number" || typeof homeRes.maxAttachments === "bigint"
+            ? agentAttachmentMaxCount({ maxAttachments: Number(homeRes.maxAttachments) })
+            : undefined;
         const parsedHome = parseBotStatusItem(homeRes);
         if (parsedHome) {
           const statusKey = memoryScope(resolved.owner, botId);
@@ -186,7 +197,16 @@ export function createBrainOperations(deps: {
             owner: parsedHome.owner || resolved.owner,
             ...(markRead ? { unread: 0 } : {}),
           });
-          updateLocal({ botStatuses: nextStatuses });
+          updateLocal({
+            botStatuses: nextStatuses,
+            ...(homeMaxBytes !== undefined ? { maxAttachmentBytes: homeMaxBytes } : {}),
+            ...(homeMaxCount !== undefined ? { maxAttachments: homeMaxCount } : {}),
+          });
+        } else if (homeMaxBytes !== undefined || homeMaxCount !== undefined) {
+          updateLocal({
+            ...(homeMaxBytes !== undefined ? { maxAttachmentBytes: homeMaxBytes } : {}),
+            ...(homeMaxCount !== undefined ? { maxAttachments: homeMaxCount } : {}),
+          });
         }
         if (typeof homeRes.job === "string" && homeRes.job.trim()) {
           homeJobId = homeRes.job.trim();

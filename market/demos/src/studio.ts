@@ -16,6 +16,12 @@ import {
   type ServiceReadinessState,
 } from "@pol/app-kit";
 import type { description as agentDescription } from "@pol/contract/svc/agent";
+import {
+  AGENT_ATTACHMENT_MAX_BYTES,
+  AGENT_ATTACHMENT_MAX_COUNT,
+  agentAttachmentMaxBytes,
+  agentAttachmentMaxCount,
+} from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type Args, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
@@ -102,6 +108,8 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
   stripStandingInstructionsPrefix,
+  type UploadAttachmentInput,
+  type UploadAttachmentResult,
 } from "./model.ts";
 import {
   assertServicePreflight,
@@ -291,6 +299,8 @@ interface LocalDemosState {
   readonly routines: ReadonlyMap<string, DemosRoutineItem>;
   readonly imChannels: ReadonlyMap<string, DemosImChannel>;
   readonly managedTelegramBotUsername?: string;
+  readonly maxAttachmentBytes: number;
+  readonly maxAttachments: number;
   readonly plugins: readonly AppCommandSummary[];
   readonly pendingSends: readonly DemosPendingSend[];
   readonly approvalGrants: readonly ScopedApprovalGrant[];
@@ -336,6 +346,8 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   memories: [],
   routines: [],
   imChannels: [],
+  maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+  maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
   plugins: [],
   disabledPlugins: [],
   pinnedBots: ["demos"],
@@ -376,6 +388,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     memories: new Map(),
     routines: new Map(),
     imChannels: new Map(),
+    maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+    maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
     plugins: [],
     pendingSends: [],
     approvalGrants: [],
@@ -1235,6 +1249,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         routines,
         imChannels,
         ...(local.managedTelegramBotUsername ? { managedTelegramBotUsername: local.managedTelegramBotUsername } : {}),
+        maxAttachmentBytes: local.maxAttachmentBytes,
+        maxAttachments: local.maxAttachments,
         plugins: local.plugins,
         disabledPlugins: local.disabledPlugins,
         pinnedBots: local.pinnedBots,
@@ -1911,6 +1927,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ok: true as const,
         agentKeyState: isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const),
         supportsShortTexts: isPlainRecord(reply) && reply.shortTexts === true,
+        maxAttachmentBytes:
+          isPlainRecord(reply) && (typeof reply.maxAttachmentBytes === "number" || typeof reply.maxAttachmentBytes === "bigint")
+            ? agentAttachmentMaxBytes({ maxAttachmentBytes: Number(reply.maxAttachmentBytes) })
+            : AGENT_ATTACHMENT_MAX_BYTES,
+        maxAttachments:
+          isPlainRecord(reply) && (typeof reply.maxAttachments === "number" || typeof reply.maxAttachments === "bigint")
+            ? agentAttachmentMaxCount({ maxAttachments: Number(reply.maxAttachments) })
+            : AGENT_ATTACHMENT_MAX_COUNT,
       }),
       (err: unknown) => ({ ok: false as const, err }),
     );
@@ -1931,6 +1955,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       updateLocal({
         agentKeyState: outcome.agentKeyState,
         supportsShortTexts: outcome.supportsShortTexts,
+        maxAttachmentBytes: outcome.maxAttachmentBytes,
+        maxAttachments: outcome.maxAttachments,
         syncingHistory: true,
       });
       const sync = syncTasks(agent, owner, auth.cityDid, check).finally(() => {
@@ -2543,6 +2569,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
                 ...(att.text !== undefined ? { text: att.text } : {}),
                 ...(att.base64 !== undefined ? { base64: att.base64 } : {}),
                 ...(att.cid !== undefined ? { cid: att.cid } : {}),
+                ...(att.uploadId !== undefined ? { uploadId: att.uploadId } : {}),
               })),
             }
           : {}),
@@ -3409,6 +3436,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
                 ...(att.text !== undefined ? { text: att.text } : {}),
                 ...(att.base64 !== undefined ? { base64: att.base64 } : {}),
                 ...(att.cid !== undefined ? { cid: att.cid } : {}),
+                ...(att.uploadId !== undefined ? { uploadId: att.uploadId } : {}),
               })),
             }
           : {}),
@@ -3417,7 +3445,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const canonicalSayPayload = {
         job: target.job,
         text: input.text,
-        attachments: allAttachments.map((att) => ({ name: att.name, mime: att.mime, cid: att.cid ?? "" })),
+        attachments: allAttachments.map((att) => ({
+          name: att.name,
+          mime: att.mime,
+          uploadId: att.uploadId ?? "",
+          cid: att.cid ?? "",
+          ...(att.text !== undefined ? { textHash: hashCommandInput({ text: att.text }) } : {}),
+          ...(att.base64 !== undefined ? { base64Hash: hashCommandInput({ base64: att.base64 }) } : {}),
+        })),
       };
       const expectedSayHash = hashCommandInput(canonicalSayPayload);
       const existingByKey = input.idempotencyKey ? outbox.getEntry(jobScope, input.idempotencyKey) : undefined;
@@ -4810,6 +4845,49 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
+  const uploadAttachment = async (input: UploadAttachmentInput): Promise<ActionOutcome<UploadAttachmentResult>> => {
+    await ensureReady();
+    if (containsTelegramToken(input.name)) return blockedToken();
+    const auth = requireMember();
+    if (!auth.ok) return auth.outcome;
+    if (auth.closed) {
+      return {
+        ok: false,
+        error: {
+          code: "forbidden",
+          retryable: false,
+          messageKey: "This city is closed to new records.",
+        },
+      };
+    }
+    const preflightFailure = preflightAgentOutcome(true);
+    if (preflightFailure) return preflightFailure;
+    const agent = ctx["svc.agent"];
+    if (!agent) return preflightAgentOutcome(true)!;
+    try {
+      await assertServicePreflight(ctx, agentClient, "upload");
+      const res = await agent.call("upload", {
+        name: input.name,
+        mime: input.mime,
+        bytes: input.bytes,
+        ...(input.clientNonce ? { clientNonce: input.clientNonce } : {}),
+      });
+      return {
+        ok: true,
+        data: {
+          uploadId: String(res.uploadId),
+          size: Number(res.size),
+          mime: String(res.mime),
+        },
+      };
+    } catch (err) {
+      return serviceActionOutcome(err, {
+        dispatched: !isPreWireOfflineError(err),
+        uncertain: false,
+      });
+    }
+  };
+
   return {
     sources: { state, searchStatus, calendar },
     cards: cardDevice.cards,
@@ -4847,6 +4925,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     },
     retrySubmission,
     dismissSubmission,
+    uploadAttachment,
     commands,
   };
 }
