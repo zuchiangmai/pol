@@ -87,15 +87,18 @@ async function open(sub: string, setup: (d: Deps) => void, rooms = cell<number>(
     useRooms: hookOf(rooms),
   } satisfies Partial<Live> as Live;
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  await act(async () =>
-    root.render(
-      <LiveCtx.Provider value={live}>
-        <HealthApp sub={sub} deps={deps} live={live} take={() => {}} />
-      </LiveCtx.Provider>,
-    ),
-  );
-  await flush();
-  return { box, deps, went, toasts };
+  const show = async (at: string) => {
+    await act(async () =>
+      root.render(
+        <LiveCtx.Provider value={live}>
+          <HealthApp sub={at} deps={deps} live={live} take={() => {}} />
+        </LiveCtx.Provider>,
+      ),
+    );
+    await flush();
+  };
+  await show(sub);
+  return { box, deps, went, toasts, show };
 }
 
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -257,7 +260,7 @@ test("the dashboard shows the stay on top with the room's latest readings, and s
   });
   const card = box.querySelector(".h-sroom");
   expect(card?.textContent).toContain("Sleep Room");
-  expect(card?.textContent).toContain("Checked in · E1 East");
+  expect(card?.textContent).toContain("Checked in E1 East");
   expect(card?.textContent).toContain("Comfortable");
   expect(card?.textContent).toContain("22.5 °C");
   expect(card?.textContent).toContain("48%");
@@ -419,7 +422,7 @@ test("the home card shows a stay that arrives after the page opened, once the ro
   stays.push(stayOf());
   await act(async () => rooms.set(1));
   await flush(300);
-  expect(box.textContent).toContain("Checked in · E1 East");
+  expect(box.textContent).toContain("Checked in E1 East");
 });
 
 test("comfort words follow one table, and an unknown code has none", () => {
@@ -477,7 +480,7 @@ test("a room with one mattress shows its bed temperature once, with no sides to 
     d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomLatest" ? latest : Reflect.get(o, k)) }) };
   };
   const home = await open("", single);
-  expect(home.box.querySelector(".h-sroom")?.textContent).toContain("31.5 °CBed temperature");
+  expect(home.box.querySelector(".h-sroom")?.textContent).toContain("Bed temperature31.5 °C");
   expect(home.box.textContent).not.toContain("each side of the bed");
 
   const page = await open("s/e1-east", (d) => {
@@ -719,22 +722,54 @@ function fakePast(d: Deps, asked: { room?: string; from: number; to: number; siz
   d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(o, k)) }) };
 }
 
-test("after checking out, the home screen shows the last stay in a small card that leads to the stay history", async () => {
+test("after checking out, the home screen shows the last stay in a card that opens that stay", async () => {
   vi.setSystemTime(NOW);
   const { box, went } = await open("", (d) => {
     fakeRoom(d, []);
     fakePast(d);
   });
-  expect(box.querySelector(".h-sroom")).toBeNull();
   const card = box.querySelector('.h-cat[data-cat="room"]');
   expect(card?.textContent).toContain("E2 West");
-  expect(card?.textContent).toContain("3 stays");
+  expect(card?.textContent).toContain("Latest stay");
+  expect(card?.textContent).not.toContain("Checked in");
   expect(card?.textContent).toContain("2 nights");
+  expect(card?.textContent).toContain("Averages for this stay");
   expect(card?.textContent).toContain("22.5 °C");
-  await click(card?.querySelector(".h-report"));
+  expect(card?.querySelectorAll("button")).toHaveLength(1);
+  await click(card?.querySelector("button"));
   expect(went.at(-1)).toBe("health/sleep-room/history/AAAAAAAAAAAAAAAAAAAAAg");
-  await click(button(card ?? box, "All stays"));
+});
+
+test("Back from a past stay goes to the list only when the list opened it, and home otherwise", async () => {
+  vi.setSystemTime(NOW);
+  const stay = "sleep-room/history/AAAAAAAAAAAAAAAAAAAAAg";
+  const { box, went, show } = await open("", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+  });
+  await show(stay);
+  await click(box.querySelector(".h-top .h-back"));
+  expect(went.at(-1)).toBe("health");
+  await click(button(box, "Stay History"));
   expect(went.at(-1)).toBe("health/sleep-room/history");
+  await show("sleep-room/history");
+  await show(stay);
+  await click(box.querySelector(".h-top .h-back"));
+  expect(went.at(-1)).toBe("health/sleep-room/history");
+  await show("");
+  await show(stay);
+  await click(box.querySelector(".h-top .h-back"));
+  expect(went.at(-1)).toBe("health");
+});
+
+test("a past stay opened by its address goes back home", async () => {
+  vi.setSystemTime(NOW);
+  const { box, went } = await open("sleep-room/history/AAAAAAAAAAAAAAAAAAAAAg", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+  });
+  await click(box.querySelector(".h-top .h-back"));
+  expect(went.at(-1)).toBe("health");
 });
 
 test("the stay history lists every past stay, however short, newest first, and opens one", async () => {
@@ -780,21 +815,6 @@ test("nights count the evenings slept, with an arrival after midnight counting f
   expect(of(at(3, 19), at(5, 19))).toBe(2);
 });
 
-test("with only one past stay, the home card still leads to the stay history", async () => {
-  vi.setSystemTime(NOW);
-  const { box, went } = await open("", (d) => {
-    fakeRoom(d, []);
-    fakePast(d);
-    const rpc = d.db.rpc;
-    const one = async () => PAST.slice(0, 1).map((x) => ({ ...x }));
-    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomStays" ? one : Reflect.get(o, k)) }) };
-  });
-  const card = box.querySelector('.h-cat[data-cat="room"]');
-  expect(card?.textContent).toContain("1 stay");
-  await click(button(card ?? box, "All stays"));
-  expect(went.at(-1)).toBe("health/sleep-room/history");
-});
-
 test("the stay in progress isn't shown as a past stay, even by its address", async () => {
   vi.setSystemTime(NOW);
   const { box } = await open("sleep-room/history/AAAAAAAAAAAAAAAAAAAAAQ", (d) => {
@@ -836,11 +856,26 @@ test("while checked in, Back from the stay history returns to the stay", async (
 
 test("an unknown stay says it can't be found", async () => {
   vi.setSystemTime(NOW);
-  const { box } = await open("sleep-room/history/AAAAAAAAAAAAAAAAAAAAAA", (d) => {
+  const { box, went } = await open("sleep-room/history/AAAAAAAAAAAAAAAAAAAAAA", (d) => {
     fakeRoom(d, []);
     fakePast(d);
   });
   expect(box.textContent).toContain("Can’t find this stay");
+  await click(button(box, "Stay History"));
+  expect(went.at(-1)).toBe("health/sleep-room/history");
+});
+
+test("a past stay with no room data still has its card, without averages", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("", (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+    const rpc = d.db.rpc;
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomSeries" ? async () => [] : Reflect.get(o, k)) }) };
+  });
+  const card = box.querySelector('.h-cat[data-cat="room"]');
+  expect(card?.textContent).toContain("E2 West");
+  expect(card?.textContent).not.toContain("Averages for this stay");
 });
 
 test("while checked in, the stay page leads to earlier stays", async () => {
@@ -850,10 +885,17 @@ test("while checked in, the stay page leads to earlier stays", async () => {
     fakeRoom(d, [stayOf()]);
     fakePast(d);
   });
-  const row = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("Stay History"));
-  expect(row?.textContent).toContain("3 stays");
-  await click(row);
+  await click(box.querySelector('.h-top-r [aria-label="Stay History"]'));
   expect(went.at(-1)).toBe("health/sleep-room/history");
+});
+
+test("while checked in for the first time, there is no Stay History button", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("sleep-room/stay", (d) => {
+    fakeRoom(d, [stayOf()]);
+  });
+  expect(box.querySelector("h1")?.textContent).toBe("E1 East");
+  expect(box.querySelector('[aria-label="Stay History"]')).toBeNull();
 });
 
 const MIN = 60_000;
@@ -1289,7 +1331,8 @@ test("the home card sums up the room and the latest night, and opens the stay pa
   const card = box.querySelector(".h-sroom");
   expect(card?.textContent).toContain("The room is comfortable");
   expect(card?.querySelector(".h-sroom-last")?.textContent).toContain("2 things to note");
-  await click(card?.querySelector(".h-sroom-go"));
+  expect(card?.querySelectorAll("button")).toHaveLength(1);
+  await click(card?.querySelector(".h-sl-open"));
   expect(went.at(-1)).toBe("health/sleep-room/stay");
 });
 

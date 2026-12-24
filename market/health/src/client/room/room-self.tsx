@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { BedDouble, ChevronRight, CircleAlert, CircleCheck, Droplets, Haze, History, ScanLine, Thermometer, Wind } from "lucide-react";
+import { BedDouble, CircleAlert, CircleCheck, Droplets, Haze, History, ScanLine, Thermometer, Wind } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
@@ -10,6 +10,7 @@ import { Banner, RowButton, TopBar, useLive } from "../parts.tsx";
 import { useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
+import { RoomCardFrame, RoomScene } from "./room-scene.tsx";
 import { levelsOf, nowText, standing } from "./room-words.ts";
 import { afterStay, LastNight, StayBody } from "./stay-page.tsx";
 
@@ -449,18 +450,23 @@ export const gapText = (s: RoomStay): string | null =>
       })
     : null;
 
-function CardValues({ rows }: { rows: { code: string; value: number }[] }) {
+export function AirRows({ rows }: { rows: readonly { code: string; value: number }[] }) {
   return (
-    <ul className="h-vals h-sroom-vals">
+    <ul className="h-arow">
       {rows.map((r) => (
-        <li key={r.code} className="h-val">
-          <b>
-            {num(r.value)}
-            {unitOf(r.code) ? <small>{unitOf(r.code) === "%" ? "%" : ` ${unitOf(r.code)}`}</small> : null}
-          </b>
-          <span className="h-val-n">{metricName(r.code, r.code)}</span>
+        <li key={r.code}>
+          <span className="h-air-i" aria-hidden="true">
+            {ICONS[r.code]}
+          </span>
+          <span className="h-arow-n">{metricName(r.code, r.code)}</span>
+          <span className="h-arow-v">
+            <b>
+              {num(r.value)}
+              {unitOf(r.code) ? <small>{unitOf(r.code) === "%" ? "%" : ` ${unitOf(r.code)}`}</small> : null}
+            </b>{" "}
+            <Tag code={r.code} value={r.value} />
+          </span>
           <Gauge code={r.code} value={r.value} />
-          <Tag code={r.code} value={r.value} />
         </li>
       ))}
     </ul>
@@ -498,19 +504,9 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
   const lo = tempSum ? withUnit("x:room_temperature", tempSum.min) : "";
   const hi = tempSum ? withUnit("x:room_temperature", tempSum.max) : "";
   const range = lo === hi ? lo : `${lo}–${hi}`;
-  const sub = t("Checked in · {room}", { room: stay.name });
   return (
-    <section className="h-cat h-sroom" data-cat="room" aria-label={t("Sleep Room")}>
-      <header className="h-cat-h">
-        <span className="h-ico" aria-hidden="true">
-          <BedDouble />
-        </span>
-        <div className="h-sroom-t">
-          <h2>{t("Sleep Room")}</h2>
-          <p>{sub}</p>
-        </div>
-        {stay.winTo ? <span className="h-cat-d">{fmt.ago(stay.winTo)}</span> : null}
-      </header>
+    <RoomCardFrame date={stay.winTo ? fmt.ago(stay.winTo) : undefined} open={() => deps.shell.go("health/sleep-room/stay")}>
+      <RoomScene label={t("Checked in")} name={stay.name} />
       {said ? (
         <p className="h-sroom-now" data-tone={said.tone}>
           {said.tone === "ok" ? <CircleCheck aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
@@ -521,7 +517,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
       ) : null}
       <LastNight view={view} />
       <div className="h-sroom-b">
-        {values.length ? <CardValues rows={values} /> : <p className="h-cat-none">{emptyText(stay, room.syncing)}</p>}
+        {values.length ? <AirRows rows={values} /> : <p className="h-cat-none">{emptyText(stay, room.syncing)}</p>}
         {tempSum && trendy ? (
           <div className="h-sroom-trend">
             <p>
@@ -554,12 +550,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
       ) : stale ? (
         <p className="h-warn">{stale}</p>
       ) : null}
-      <button type="button" className="h-sroom-go" onClick={() => deps.shell.go("health/sleep-room/stay")}>
-        <b>{t("View Details")}</b>
-        <small>{t("Night report, timeline and all sensors")}</small>
-        <ChevronRight aria-hidden="true" />
-      </button>
-    </section>
+    </RoomCardFrame>
   );
 }
 

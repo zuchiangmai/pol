@@ -213,6 +213,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const spots = useRef(new Map<string, number>());
   const spot = useRef(sub);
   const up = useCallback(() => shell.go(TAB_PATH[tab.current]), [shell]);
+  const fromHistory = useRef(false);
+  if (sub === "sleep-room/history") fromHistory.current = true;
+  else if (!sub.startsWith("sleep-room/history/")) fromHistory.current = false;
   const toMore = useCallback(() => shell.go("health/more"), [shell]);
   const toLink = useCallback(() => shell.go("health/link"), [shell]);
   const leaveWhoop = useCallback(() => {
@@ -391,7 +394,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       <PastStayPage
         deps={deps}
         stay={pastStays === null ? undefined : (pastStays.find((s) => s.stay === id) ?? null)}
-        back={() => go("health/sleep-room/history")}
+        back={() => go(fromHistory.current ? "health/sleep-room/history" : "health")}
+        history={() => go("health/sleep-room/history")}
       />
     );
   } else if (guide) page = <CheckInGuide deps={deps} kind={guide} back={up} />;

@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { BedDouble, CircleAlert, CircleCheck, History, RefreshCw } from "lucide-react";
+import { BedDouble, CircleAlert, CircleCheck, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { Duration } from "../home.tsx";
@@ -10,11 +10,12 @@ import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { localMinute } from "../lib/health/score/sleep/clock.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
 import { metricName } from "../names.ts";
-import { Banner, Confirm, RowButton, TopBar } from "../parts.tsx";
+import { Banner, Confirm, TopBar } from "../parts.tsx";
 import { Mattress, stateText } from "./mattress.tsx";
 import { NightReport, type ReportView, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomStay } from "./room-flow.ts";
+import { HistoryButton } from "./room-scene.tsx";
 import {
   Beds,
   emptyText,
@@ -236,7 +237,6 @@ export function StayBody({
   useEffect(() => deps.onOnline(() => setOnline(deps.online())), [deps]);
   const current = useMemo(() => standing(room.readings, stay.winTo), [room.readings, stay.winTo]);
   useLivePull(deps, stay.stay, changed);
-  const earlier = (usePastStays(deps, deps.db.status().state === "ready", stay.stay) ?? []).filter((s) => s.stay !== stay.stay);
   const view: ReportView = useRoomReport(deps, stay, room.first.join());
   const tz = offsetIn(stay.tz, now) ?? -new Date(now).getTimezoneOffset();
   const zone = stay.tz ?? zoneOf(tz);
@@ -384,27 +384,15 @@ export function StayBody({
         </section>
       ) : null}
       <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p>
-      {earlier.length ? (
-        <ul className="h-rows">
-          <li>
-            <RowButton
-              icon={<History />}
-              label={t("Stay History")}
-              value={t("{n, plural, one {# stay} other {# stays}}", { n: earlier.length })}
-              onClick={() => deps.shell.go("health/sleep-room/history")}
-            />
-          </li>
-        </ul>
-      ) : null}
     </div>
   );
 }
 
 export const afterStay = (stay: string, kept: boolean): string => (kept ? `health/sleep-room/history/${stay}` : "health");
 
-const Page = ({ title, back, children }: { title: string; back: () => void; children: ReactNode }) => (
+const Page = ({ title, back, right, children }: { title: string; back: () => void; right?: ReactNode; children: ReactNode }) => (
   <div className="h-page h-self h-room-page h-stay-page">
-    <TopBar title={title} back="page" onBack={back} />
+    <TopBar title={title} back="page" onBack={back} right={right} />
     {children}
   </div>
 );
@@ -428,9 +416,11 @@ export function StayPage({
   const stay = room.stays.find((s) => open(s, Date.now())) ?? null;
   if (stay) seen.current = stay;
   const kept = !!usePastStays(deps, deps.db.status().state === "ready", stay?.stay ?? "")?.some((s) => s.stay === seen.current?.stay);
+  const history = () => deps.shell.go("health/sleep-room/history");
+  const right = past ? <HistoryButton open={history} /> : undefined;
   if (stay)
     return (
-      <Page title={stay.name} back={back}>
+      <Page title={stay.name} back={back} right={right}>
         <StayBody deps={deps} room={room} stay={stay} left={(kept) => deps.shell.go(afterStay(stay.stay, kept))} changed={changed} />
       </Page>
     );
@@ -441,9 +431,9 @@ export function StayPage({
       </Page>
     );
   const last = seen.current;
-  if (!last) return <RoomIntro back={back} scan={scan} history={past ? () => deps.shell.go("health/sleep-room/history") : undefined} />;
+  if (!last) return <RoomIntro back={back} scan={scan} history={past ? history : undefined} />;
   return (
-    <Page title={last.name} back={back}>
+    <Page title={last.name} back={back} right={right}>
       <div className="h-notice">
         <p className="h-notice-t">{t("Your stay in {room} has ended", { room: last.name })}</p>
         <p className="h-note">{t("The data from your stay is still on this device.")}</p>

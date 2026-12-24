@@ -9,7 +9,8 @@ import { RowButton, TopBar } from "../parts.tsx";
 import { Mattress } from "./mattress.tsx";
 import { NightReport, StaySummary, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
-import { Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
+import { HistoryButton, RoomCardFrame, RoomScene } from "./room-scene.tsx";
+import { AirRows, Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
 
 const t = domain("health");
 
@@ -128,21 +129,25 @@ function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path
 export function RoomPastCard({ deps, stays, go }: { deps: Deps; stays: RoomPastStay[]; go: (path: string) => void }) {
   const last = stays[0];
   if (!last) return null;
+  return <LastStay deps={deps} stay={last} go={go} />;
+}
+
+function LastStay({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path: string) => void }) {
+  const avg = useAverages(deps, stay);
+  const rows = AIR_CODES.flatMap((code) => {
+    const value = avg?.get(code);
+    return value === undefined ? [] : [{ code, value }];
+  });
   return (
-    <section className="h-cat" data-cat="room" aria-label={t("Sleep Room")}>
-      <header className="h-cat-h">
-        <span className="h-ico" aria-hidden="true">
-          <BedDouble />
-        </span>
-        <h2>{t("Sleep Room")}</h2>
-        <span className="h-cat-d">{t("{n, plural, one {# stay} other {# stays}}", { n: stays.length })}</span>
-      </header>
-      <StayRow deps={deps} stay={last} go={go} />
-      <button type="button" className="h-cat-more" onClick={() => go("health/sleep-room/history")}>
-        {t("All stays")}
-        <ChevronRight aria-hidden="true" />
-      </button>
-    </section>
+    <RoomCardFrame open={() => go(`health/sleep-room/history/${stay.stay}`)}>
+      <RoomScene label={t("Latest stay")} name={stay.name} sub={stayLine(stay)} />
+      {rows.length ? (
+        <div className="h-sroom-b">
+          <h3 className="h-sroom-k">{t("Averages for this stay")}</h3>
+          <AirRows rows={rows} />
+        </div>
+      ) : null}
+    </RoomCardFrame>
   );
 }
 
@@ -197,7 +202,17 @@ export function RoomHistory({
   );
 }
 
-export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastStay | null | undefined; back: () => void }) {
+export function PastStayPage({
+  deps,
+  stay,
+  back,
+  history,
+}: {
+  deps: Deps;
+  stay: RoomPastStay | null | undefined;
+  back: () => void;
+  history: () => void;
+}) {
   const avg = useAverages(deps, stay ?? null);
   const [code, setCode] = useState("x:room_temperature");
   const end = stay?.to ?? 0;
@@ -211,14 +226,14 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
   if (stay === undefined)
     return (
       <div className="h-page h-room-page">
-        <TopBar title={t("Sleep Room")} back="page" onBack={back} />
+        <TopBar title={t("Sleep Room")} back="page" onBack={back} right={<HistoryButton open={history} />} />
         <p className="h-note">{t("Loading…")}</p>
       </div>
     );
   if (stay === null || !span)
     return (
       <div className="h-page h-room-page">
-        <TopBar title={t("Sleep Room")} back="page" onBack={back} />
+        <TopBar title={t("Sleep Room")} back="page" onBack={back} right={<HistoryButton open={history} />} />
         <div className="h-notice">
           <p className="h-notice-t">{t("Can’t find this stay")}</p>
         </div>
@@ -227,7 +242,7 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
   const shown = readings.some((r) => r.code === code) ? code : (readings[0]?.code ?? code);
   return (
     <div className="h-page h-self h-room-page h-stay-page">
-      <TopBar title={stay.name} sub={stayLine(stay)} back="page" onBack={back} />
+      <TopBar title={stay.name} sub={stayLine(stay)} back="page" onBack={back} right={<HistoryButton open={history} />} />
       <div className="h-stay">
         {view.failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
         {view.report?.nights.length ? (
