@@ -2416,7 +2416,9 @@ export class AgentStore {
     if (!job) return;
     const all = this.eventsAfter(jobId, 0);
     const latest = all.slice(all.findLastIndex((event) => event.kind === "routine") + 1);
-    const said = latest.findLast((event) => event.kind === "assistant" && JSON.parse(event.data).verified === true);
+    const said = latest
+      .slice(latest.findLastIndex((event) => event.kind === "user" || event.kind === "steer") + 1)
+      .findLast((event) => event.kind === "assistant" && JSON.parse(event.data).verified === true);
     const rows = [
       ...latest
         .filter((event) => (event.kind === "tool_call" || event.kind === "tool_result") && JSON.parse(event.data).tool === "deliver_draft")
