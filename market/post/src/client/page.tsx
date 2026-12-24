@@ -766,6 +766,16 @@ export function PostPage(props: PostPageProps): ReactNode {
         ? [activeDraft, peer]
         : [peer, activeDraft]
       : undefined;
+  const ADD_LANGUAGE_CHOICES = [
+    { code: "en", label: "English" },
+    { code: "zh-Hans", label: "简体中文" },
+    { code: "zh-Hant", label: "繁體中文" },
+    { code: "ja", label: "日本語" },
+    { code: "ko", label: "한국어" },
+    { code: "th", label: "ไทย" },
+    { code: "es", label: "Español" },
+    { code: "fr", label: "Français" },
+  ] as const;
   const workEditions = useMemo((): readonly PublishEditionOption[] => {
     if (!activeDraft) return [];
     const list: PublishEditionOption[] = [];
@@ -806,18 +816,14 @@ export function PostPage(props: PostPageProps): ReactNode {
         source: sourceItem,
       });
     }
+    const rankOf = (lang: string): number => {
+      if (lang === "und") return 999;
+      const idx = ADD_LANGUAGE_CHOICES.findIndex((c) => c.code === lang);
+      return idx >= 0 ? idx : 100;
+    };
+    list.sort((a, b) => rankOf(a.lang) - rankOf(b.lang) || a.lang.localeCompare(b.lang) || a.id.localeCompare(b.id));
     return list;
   }, [activeDraft, allMaterials, snap.drafts]);
-  const ADD_LANGUAGE_CHOICES = [
-    { code: "en", label: "English" },
-    { code: "zh-Hans", label: "简体中文" },
-    { code: "zh-Hant", label: "繁體中文" },
-    { code: "ja", label: "日本語" },
-    { code: "ko", label: "한국어" },
-    { code: "th", label: "ไทย" },
-    { code: "es", label: "Español" },
-    { code: "fr", label: "Français" },
-  ] as const;
   const materializeWorkEdition = async (
     ed: PublishEditionOption,
     targetsOverride?: readonly DraftTarget[],

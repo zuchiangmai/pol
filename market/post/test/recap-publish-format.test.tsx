@@ -820,11 +820,11 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
       document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')?.click();
     });
 
-    const sourcesToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((btn) =>
-      btn.textContent?.includes("Sources"),
+    const draftToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((btn) =>
+      btn.textContent?.includes("Draft"),
     );
     await act(async () => {
-      sourcesToggle?.click();
+      draftToggle?.click();
     });
     const sourceCardHit = box.querySelector<HTMLButtonElement>(".ps-source-hit");
     expect(sourceCardHit).not.toBeNull();

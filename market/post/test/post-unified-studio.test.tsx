@@ -2088,10 +2088,10 @@ test("Materials separates Replays from standalone Recaps and importing a Chinese
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("Governance Replay Deck");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("中文回顾稿");
 
-    const sourcesBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
-      b.textContent?.includes(t("Sources")),
+    const draftSidebarBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
+      b.textContent?.includes(t("Draft")),
     )!;
-    await act(async () => sourcesBtn.click());
+    await act(async () => draftSidebarBtn.click());
     const recapCard = [...box.querySelectorAll<HTMLElement>(".ps-ed-side .ps-source-row")].find((el) =>
       el.textContent?.includes("中文回顾稿"),
     )!;
@@ -2254,18 +2254,22 @@ test("switching and adding language editions swaps visible title, lead, and body
       expect(studioCell.getSnapshot().drafts.find((d) => d.id === "lang-zh")?.title).toBe("中文标题");
     });
 
+    const tabLabels = () => [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar [role='tab']")].map((b) => b.textContent);
     const getTab = (label: string) =>
       [...box.querySelectorAll<HTMLButtonElement>(".ps-edition-bar [role='tab']")].find((b) => b.textContent === label)!;
+    expect(tabLabels()).toEqual(["English", "简体中文"]);
     await act(async () => getTab("English").click());
     await vi.waitFor(() => {
       expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("English Title");
     });
+    expect(tabLabels()).toEqual(["English", "简体中文"]);
     expect(box.querySelector(".ps-substack-prose")?.textContent).toContain("English Body");
 
     await act(async () => getTab("简体中文").click());
     await vi.waitFor(() => {
       expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("中文标题");
     });
+    expect(tabLabels()).toEqual(["English", "简体中文"]);
     expect(box.querySelector(".ps-substack-prose")?.textContent ?? "").not.toContain("English Body");
   } finally {
     act(() => root.unmount());

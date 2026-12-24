@@ -1191,7 +1191,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
               onClick={onToggleSidebar}
             >
               <PanelLeft size={14} aria-hidden="true" />
-              <span>{t("Sources")}</span>
+              <span>{t("Draft")}</span>
             </button>
           </div>
 
