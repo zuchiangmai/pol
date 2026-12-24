@@ -2310,12 +2310,6 @@
   justify-content: center;
 }
 
-.ps-loupe-frame.reels {
-  aspect-ratio: 9 / 16;
-  max-height: 330px;
-  margin: 0 auto;
-}
-
 .ps-loupe-frame canvas,
 .ps-loupe-frame img,
 .ps-loupe-frame video {
@@ -2379,22 +2373,6 @@
   background: var(--ps-pane);
   box-shadow: 0 -1px 0 var(--ps-edge);
   flex: none;
-}
-
-.ps-sel-pop {
-  position: fixed;
-  z-index: 95;
-  transform: translate(-50%, -110%);
-  padding: 5px 11px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--ps-ink);
-  color: var(--ps-sheet);
-  font-size: 12px;
-  font-weight: 640;
-  box-shadow: var(--ui-shadow-2);
-  cursor: pointer;
-  white-space: nowrap;
 }
 
 .ps-undo-toast {

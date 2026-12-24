@@ -447,7 +447,6 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         setSlotTimes: async () => {},
         attachFile: async () => ({ cid: "c", mime: "video/mp4" }),
         saveCroppedMedia: async () => ({ cid: "c", mime: "image/jpeg" }),
-        makeWaveCard: async () => ({ cid: "c", mime: "image/jpeg" }),
         publishNow: async () => ({ sentCount: 1, errors: [], results: [] }),
         scheduleAt: async () => ({ sentCount: 1, errors: [] }),
         unscheduleDraft: async () => {},
@@ -470,7 +469,6 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         createDraftFromRefs: async () => "d4",
         createEventDraft: async () => "d5",
         backTo: (fb) => fb,
-        splitTextToSegments: async (_, tx) => [tx],
         usePanelInfo: hookOf({
           activePanelId: "post",
           app: "post",

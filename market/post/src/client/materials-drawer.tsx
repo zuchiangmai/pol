@@ -19,7 +19,7 @@ import type { PostTranslate } from "./loupe.tsx";
 import { useManuscript } from "./manuscript.tsx";
 import { formatCreatorSummary, importArticleMaterialLabel } from "./page.tsx";
 
-export type MaterialsDrawerTab = "photos" | "slides" | "videos" | "replays" | "recaps" | "articles" | "audio" | "text";
+export type MaterialsDrawerTab = "photos" | "videos" | "replays" | "recaps" | "articles" | "audio" | "text";
 
 interface MaterialsDrawerProps {
   readonly open: boolean;
@@ -104,7 +104,6 @@ export function MaterialsDrawer(props: MaterialsDrawerProps): ReactNode {
       if (tab === "photos" && (isImportableArticleMaterial(m) || hasSlidePages(m) || wk === "replay" || m.kind !== "image")) {
         return false;
       }
-      if (tab === "slides" && !hasSlidePages(m)) return false;
       if (tab === "replays" && m.deck === undefined && wk !== "replay") return false;
       if (tab === "videos" && m.kind !== "video") return false;
       if (tab === "recaps" && (m.article === undefined || wk !== "recap")) return false;
@@ -139,13 +138,12 @@ export function MaterialsDrawer(props: MaterialsDrawerProps): ReactNode {
 
   const mainTabs = [
     ["photos", t("Photos")],
-    ["replays", t("Replays")],
+    ["recaps", t("Recaps")],
     ["audio", t("Audio")],
   ] as const;
   const otherTabs = [
-    ["recaps", t("Recaps")],
+    ["replays", t("Replays")],
     ["articles", t("Articles")],
-    ["slides", t("Slides")],
     ["videos", t("Videos")],
     ["text", t("Text")],
   ] as const;
@@ -266,7 +264,7 @@ export function MaterialsDrawer(props: MaterialsDrawerProps): ReactNode {
               />
             ))}
           </div>
-        ) : tab === "slides" || tab === "replays" ? (
+        ) : tab === "replays" ? (
           <div className="ps-inline-list">
             {inlineFiltered.slice(0, inlineLimit).map((item) => (
               <InlineDeckPickerRow

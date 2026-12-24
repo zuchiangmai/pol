@@ -762,7 +762,6 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "bafy-crop", mime: "image/jpeg", origin: "local" })}
-          makeWaveCard={async () => ({ cid: "bafy-wave", mime: "image/jpeg", origin: "archive" })}
           publishNow={async () => ({ sentCount: 1, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 1, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -786,7 +785,6 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           createEventDraft={async () => "draft-ev"}
           backTo={(_fallback) => "/"}
           createDraftFromRefs={async () => "draft-imported-recap-1"}
-          splitTextToSegments={async (_, txt) => [txt]}
           loadDeckChapters={async () => [
             {
               index: 0,
@@ -825,15 +823,11 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
     await act(async () => {
       materialsBtn?.click();
     });
-    const moreBtn = box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more");
-    await act(async () => {
-      moreBtn?.click();
-    });
-    const recapsOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((btn) =>
+    const recapsTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((btn) =>
       btn.textContent?.includes("Recaps"),
     );
     await act(async () => {
-      recapsOpt?.click();
+      recapsTab?.click();
     });
     const sourceCardHit = box.querySelector<HTMLButtonElement>(".ps-inline-work-title");
     expect(sourceCardHit).not.toBeNull();

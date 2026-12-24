@@ -23,14 +23,16 @@
   text-align: left;
   padding: 12px;
   border-radius: 10px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-bg);
+  border: 1px solid color-mix(in srgb, var(--ui-ink) 16%, transparent);
+  background: var(--ui-raised);
   color: var(--ui-ink);
+  box-shadow: var(--ui-shadow-1);
   cursor: pointer;
-  transition: border-color 0.16s, background 0.16s;
+  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
 }
 
 .ps-pub-mode:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-line));
   background: var(--ui-hover);
 }
 
@@ -41,7 +43,11 @@
 }
 
 .ps-pub-mode:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
+  background: var(--ui-bg);
+  color: var(--ui-muted);
+  border-color: var(--ui-line);
+  box-shadow: none;
   cursor: not-allowed;
 }
 
@@ -49,6 +55,7 @@
   font-size: 13.5px;
   font-weight: 640;
   line-height: 1.3;
+  color: inherit;
 }
 
 .ps-pub-mode-tag {
@@ -62,6 +69,12 @@
   color: var(--ui-muted);
   font-size: 11px;
   font-weight: 560;
+}
+
+.ps-pub-mode-tag.is-api {
+  border-color: color-mix(in srgb, var(--ui-ok) 35%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-ok) 9%, var(--ui-raised));
+  color: var(--ui-ok);
 }
 
 .ps-pub-section {

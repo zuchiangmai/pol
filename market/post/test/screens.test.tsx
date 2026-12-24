@@ -229,12 +229,6 @@ async function draw(
         setSlotTimes={async () => {}}
         attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
         saveCroppedMedia={async () => ({ cid: "bafy-crop", mime: "image/jpeg", origin: "local" })}
-        makeWaveCard={async (w) => ({
-          cid: "bafy-wave-card",
-          mime: "image/jpeg",
-          origin: "archive",
-          ...(w.fromRef ? { fromRef: w.fromRef } : {}),
-        })}
         publishNow={async (d) => {
           published.push(d.id);
           return { sentCount: d.targets.length, errors: [], results: [] };
@@ -297,7 +291,6 @@ async function draw(
           importedFromRefs.push({ refs, ...(eventRef ? { eventRef } : {}) });
           return "draft-1";
         }}
-        splitTextToSegments={async (_, text) => [text.slice(0, 20), text.slice(20) || "第二段"]}
         loadDeckChapters={async () =>
           opts?.deckChapters ?? [
             {
@@ -517,10 +510,11 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
 
   const { box, root, deckConversions, toasts } = await draw([], snapWithDeck);
   await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
-  const replaysTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((b) =>
+  await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+  const replaysOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
     b.textContent?.includes("回放"),
   )!;
-  await act(async () => replaysTab.click());
+  await act(async () => replaysOpt.click());
   expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("幻灯片回放原件");
   expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("18 页");
   expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("导入回顾稿");
@@ -537,11 +531,10 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   });
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
-  await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
-  const recapsOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+  const recapsTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((b) =>
     b.textContent?.includes("回顾稿"),
   )!;
-  await act(async () => recapsOpt.click());
+  await act(async () => recapsTab.click());
   expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("从公共物品到信息金融");
   expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("导入回顾稿");
 
@@ -571,7 +564,7 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   act(() => root.unmount());
 });
 
-test("Audio & private Note materials open in Source Loupe, generate watermark-free quote card, and clip into draft", async () => {
+test("Audio & private Note materials open in Source Loupe and insert quote or text into draft without Quote Card bloat", async () => {
   const snapWithMaterials: PostSnapshot = {
     ...SAMPLE,
     channels: [{ id: "did:zu:host~ev/2026/open", kind: "event", title: "清迈共居开幕圆桌", at: NOW, tags: ["共居"] }],
@@ -622,9 +615,12 @@ test("Audio & private Note materials open in Source Loupe, generate watermark-fr
   await vi.waitFor(() => expect(box.textContent).toContain("04:12"));
   expect(box.textContent).toContain("公共记忆归城邦，私人草稿归个人 Pod。");
 
-  const quoteCardBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-mat-btn")].find((b) => b.textContent === "金句卡")!;
-  await act(async () => quoteCardBtn.click());
-  expect(savedDrafts.at(-1)?.segments[0]?.media[0]?.cid).toBe("bafy-wave-card");
+  const loupeButtons = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-mask .ps-mat-btn")].map((b) => b.textContent);
+  expect(loupeButtons).not.toContain("金句卡");
+  expect(loupeButtons).not.toContain("+ 摘入");
+  const quoteBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-mask .ps-mat-btn")].find((b) => b.textContent === "引文")!;
+  await act(async () => quoteBtn.click());
+  expect(savedDrafts.at(-1)?.segments.some((s) => s.text.includes("公共记忆归城邦，私人草稿归个人 Pod。"))).toBe(true);
 
   const closeLoupe = box.querySelector<HTMLButtonElement>(".ps-loupe-head .ps-ghost-btn")!;
   await act(async () => closeLoupe.click());
@@ -928,9 +924,7 @@ test("Substack Article Editor inline + Recaps tab imports full Recap manuscript 
   await act(async () => marginPlus.click());
   expect(box.querySelector(".ps-inline-tray")).not.toBeNull();
 
-  const moreBtn = box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!;
-  await act(async () => moreBtn.click());
-  const recapsTabBtn = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+  const recapsTabBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((b) =>
     b.textContent?.includes("回顾稿"),
   )!;
   await act(async () => recapsTabBtn.click());
@@ -1021,10 +1015,11 @@ test("coordinators always see City (zuchiangmai.com) and All Accounts scopes eve
   expect(savedDrafts.at(-1)?.segments[1]?.text).toContain("https://zuchiangmai.com/events/1");
 
   await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
-  const replaysTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((b) =>
+  await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+  const replaysOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
     b.textContent?.includes("回放"),
   )!;
-  await act(async () => replaysTab.click());
+  await act(async () => replaysOpt.click());
   const deckGroup = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) =>
     el.textContent?.includes("Pain, Posture & the Nervous System"),
   )!;
@@ -1221,10 +1216,7 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
       await act(async () => opt.click());
     };
 
-    const replaysBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
-      (b) => b.textContent === "回放",
-    )!;
-    await act(async () => replaysBtn.click());
+    await openMoreTab("回放");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Governance Slides Replay");
 
     await openMoreTab("文章");
@@ -1233,7 +1225,10 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
     await openMoreTab("正文");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Quick Hallway Observation");
 
-    await openMoreTab("回顾稿");
+    const recapsBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
+      (b) => b.textContent === "回顾稿",
+    )!;
+    await act(async () => recapsBtn.click());
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Governance Talk Recap");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("Compiler");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Bob");
@@ -1287,7 +1282,11 @@ test("the PDF stays busy in the preview until the file resolves, even after chap
   };
   try {
     await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')?.click());
-    await act(async () => box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")[1]?.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")?.click());
+    const replaysOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+      b.textContent?.includes("回放"),
+    );
+    await act(async () => replaysOpt?.click());
     const deckRow = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) => el.textContent?.includes("Workshop slides"))!;
     await act(async () => deckRow.querySelector<HTMLButtonElement>(".ps-mat-btn")?.click());
     expect(read).toHaveBeenCalledWith("slow");
@@ -1371,7 +1370,12 @@ test("the article picker inserts a page past 24 and never substitutes a deck cov
     await act(async () => btn?.click());
   };
   await click(".ps-margin-plus");
-  await click(".ps-inline-tray-nav .ps-cat-pill:nth-child(2)");
+  await click(".ps-inline-tray-nav .ps-tray-more");
+  const replaysOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+    b.textContent?.includes("回放"),
+  );
+  expect(replaysOpt).toBeTruthy();
+  await act(async () => replaysOpt?.click());
   await click(".ps-inline-group:nth-child(2) .ps-inline-deck-btn");
   expect(box.querySelector(".ps-inline-slide")).toBeNull();
   await click(".ps-slide-error button");

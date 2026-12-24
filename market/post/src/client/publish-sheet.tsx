@@ -148,7 +148,7 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
   const xApiAccounts = useMemo(() => usableApiAccounts.filter((a) => a.platform === "x"), [usableApiAccounts]);
   const eligibleDirectAccounts = isArticle ? xApiAccounts : usableApiAccounts;
   const canSchedule = !audioDraft && eligibleDirectAccounts.length > 0;
-  const canApiNow = !audioDraft && (isArticle || usableApiAccounts.length > 0);
+  const canApiNow = !audioDraft;
 
   const [mode, setMode] = useState<PublishMode>("browser");
   const [draftOnly, setDraftOnly] = useState(false);
@@ -231,7 +231,15 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
 
   useEffect(() => {
     if (!open) return;
-    setMode("browser");
+    const defaultMode: PublishMode =
+      canApiNow && !installed && directApiOptions.length > 0
+        ? "api"
+        : installed || browserOptions.length > 0
+          ? "browser"
+          : canApiNow
+            ? "api"
+            : "browser";
+    setMode(defaultMode);
     setDraftOnly(false);
     setSchedInput(toLocalDatetimeValue(now + 3_600_000));
     setEditingNoteId("");
@@ -239,14 +247,16 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
     setFormatByOption({});
     setLangByOption({});
     const preselected = new Set<string>();
-    const matchedApi = apiOptions.filter((opt) => opt.target && draft.targets.some((tg) => sameTarget(platforms, tg, opt.target!)));
+    const matchedApi = apiOptions.filter(
+      (opt) => opt.target !== undefined && draft.targets.some((tg) => opt.target !== undefined && sameTarget(platforms, tg, opt.target)),
+    );
     for (const opt of matchedApi.length > 0 ? matchedApi : apiOptions) preselected.add(opt.id);
     if (isArticle && !matchedApi.some((opt) => opt.channelKey === "x")) {
       for (const opt of directApiOptions) preselected.add(opt.id);
     }
     for (const opt of browserOptions) preselected.add(opt.id);
     setSelectedIds(preselected);
-  }, [apiOptions, browserOptions, directApiOptions, draft.targets, isArticle, now, open, platforms]);
+  }, [apiOptions, browserOptions, canApiNow, directApiOptions, draft.targets, installed, isArticle, now, open, platforms]);
 
   const selectedVisible = visibleOptions.filter((opt) => selectedIds.has(opt.id));
   const selectedCount = selectedVisible.length;
@@ -344,28 +354,31 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
           >
             <CalendarClock size={16} aria-hidden="true" />
             <strong>{t("Cloud Schedule")}</strong>
-            {audioDraft ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
+            {audioDraft ? (
+              <span className="ps-pub-mode-tag">{t("Short posts only")}</span>
+            ) : canSchedule ? (
+              <span className="ps-pub-mode-tag is-api">{t("Auto-post")}</span>
+            ) : null}
           </button>
 
           <button type="button" className="ps-pub-mode" aria-pressed={mode === "api"} disabled={!canApiNow} onClick={() => setMode("api")}>
             <Send size={16} aria-hidden="true" />
             <strong>{t("API Now")}</strong>
-            {audioDraft ? <span className="ps-pub-mode-tag">{t("Short posts only")}</span> : null}
+            {audioDraft ? (
+              <span className="ps-pub-mode-tag">{t("Short posts only")}</span>
+            ) : canApiNow ? (
+              <span className="ps-pub-mode-tag is-api">{t("Direct API")}</span>
+            ) : null}
           </button>
         </fieldset>
 
         {mode === "browser" && !installed ? (
           <div className="ps-pub-banner">
             <span>{t("Install ZuPost to connect browser accounts.")}</span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <a className="ps-pub-link" href={ZUPOST_STORE_URL} target="_blank" rel="noopener noreferrer">
-                <span>{t("Install ZuPost")}</span>
-                <ExternalLink size={13} aria-hidden="true" />
-              </a>
-              <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
-                {t("Manage Accounts")}
-              </button>
-            </div>
+            <a className="ps-pub-link" href={ZUPOST_STORE_URL} target="_blank" rel="noopener noreferrer">
+              <span>{t("Install ZuPost")}</span>
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
           </div>
         ) : null}
 
@@ -411,9 +424,11 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
         <div className="ps-pub-section">
           <div className="ps-pub-section-head">
             <strong>{t("Target accounts")}</strong>
-            <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
-              {t("Manage Accounts")}
-            </button>
+            {visibleOptions.length > 0 ? (
+              <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
+                {t("Manage Accounts")}
+              </button>
+            ) : null}
           </div>
           {visibleOptions.length === 0 ? (
             <div className="ps-pub-empty">
@@ -422,7 +437,11 @@ export function PublishSheet(props: PublishSheetProps): ReactNode {
                   ? t("Short posts only.")
                   : isArticle && mode !== "browser"
                     ? t("Connect an X account to publish articles via API.")
-                    : t("No compatible accounts connected.")}
+                    : mode !== "browser"
+                      ? t(
+                          "Connect an API account (X, Bluesky, Threads, Instagram, Facebook, or Farcaster) to publish directly without ZuPost.",
+                        )
+                      : t("No compatible accounts connected.")}
               </span>
               <button type="button" className="ps-pub-link" onClick={onManageAccounts}>
                 {t("Manage Accounts")}

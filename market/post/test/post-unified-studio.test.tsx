@@ -638,7 +638,6 @@ async function mountPostPage(
         }}
         attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
         saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
-        makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
         publishNow={async (d) => {
           opts.onPublish?.(d);
           return { sentCount: d.targets.length, errors: [], results: [] };
@@ -673,7 +672,6 @@ async function mountPostPage(
         createDraftFromRefs={async () => "draft-from-ref"}
         createEventDraft={async () => "draft-from-event"}
         backTo={(fallback) => readSafeFrom(opts.search ?? "", fallback)}
-        splitTextToSegments={async (_title, text) => [text]}
         {...(opts.onPushXDraft ? { pushXArticleDraft: opts.onPushXDraft } : {})}
         t={t}
       />,
@@ -764,7 +762,6 @@ test("PostPage List Batch Dock materializes a source entry and dispatches ZUPOST
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
-          makeWaveCard={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "archive" })}
           publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 0, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -787,7 +784,6 @@ test("PostPage List Batch Dock materializes a source entry and dispatches ZUPOST
           createDraftFromRefs={async () => "draft-from-ref"}
           createEventDraft={async () => "draft-from-event"}
           backTo={(fallback) => fallback}
-          splitTextToSegments={async (_title, text) => [text]}
           t={appWords("post")}
         />,
       ),
@@ -1454,7 +1450,6 @@ test("multilingual editions collapse into one ContentHome row, switch/add inside
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "c1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "c1", mime: "image/jpeg", origin: "local" })}
-          makeWaveCard={async () => ({ cid: "c1", mime: "image/jpeg", origin: "archive" })}
           publishNow={async (d) => {
             publishedDrafts.push(d);
             return { sentCount: 1, errors: [], results: [] };
@@ -1480,7 +1475,6 @@ test("multilingual editions collapse into one ContentHome row, switch/add inside
           createDraftFromRefs={async () => "d-ref"}
           createEventDraft={async () => "d-ev"}
           backTo={(fb) => fb}
-          splitTextToSegments={async (_, text) => [text]}
           t={t}
         />,
       ),
@@ -1637,7 +1631,6 @@ test("URL preserves opened work & language across refresh (including guest) and 
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
           saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
-          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
           publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 0, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -1660,7 +1653,6 @@ test("URL preserves opened work & language across refresh (including guest) and 
           createDraftFromRefs={async () => "r"}
           createEventDraft={async () => "e"}
           backTo={(fb) => fb}
-          splitTextToSegments={async (_, text) => [text]}
           t={appWords("post")}
         />,
       ),
@@ -1836,7 +1828,6 @@ test("standalone sibling short editions group into one shelf row and failed add-
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
           saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
-          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
           publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 0, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -1859,7 +1850,6 @@ test("standalone sibling short editions group into one shelf row and failed add-
           createDraftFromRefs={async () => "r"}
           createEventDraft={async () => "e"}
           backTo={(fb) => fb}
-          splitTextToSegments={async (_, text) => [text]}
           t={t}
         />,
       ),
@@ -1972,7 +1962,6 @@ test("Materials separates Replays from standalone Recaps and importing a Chinese
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
           saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
-          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
           publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 0, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -1995,7 +1984,6 @@ test("Materials separates Replays from standalone Recaps and importing a Chinese
           createDraftFromRefs={async () => "r"}
           createEventDraft={async () => "e"}
           backTo={(fb) => fb}
-          splitTextToSegments={async (_, text) => [text]}
           t={t}
         />,
       ),
@@ -2004,17 +1992,20 @@ test("Materials separates Replays from standalone Recaps and importing a Chinese
     await act(async () => box.querySelector<HTMLButtonElement>(`.ps-ed-corner-dock [aria-label="${t("Materials")}"]`)!.click());
 
     const mainTabLabels = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].map((b) => b.textContent);
-    expect(mainTabLabels).toEqual([t("Photos"), t("Replays"), t("Audio")]);
+    expect(mainTabLabels).toEqual([t("Photos"), t("Recaps"), t("Audio")]);
 
-    await act(async () => box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")[1]!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+    const moreLabels = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].map((b) => b.textContent);
+    expect(moreLabels).toEqual([t("Replays"), t("Articles"), t("Videos"), t("Text")]);
+    expect(moreLabels).not.toContain("Slides");
+    const replaysOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
+      b.textContent?.includes(t("Replays")),
+    )!;
+    await act(async () => replaysOpt.click());
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("Governance Replay Deck");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain(t("Import Recap"));
 
-    await act(async () => box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
-    const recapsOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((b) =>
-      b.textContent?.includes(t("Recaps")),
-    )!;
-    await act(async () => recapsOpt.click());
+    await act(async () => box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")[1]!.click());
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("Governance Replay Deck");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("中文回顾稿");
     expect(box.querySelector(".ps-substack-bar-left")).toBeNull();
@@ -2023,6 +2014,10 @@ test("Materials separates Replays from standalone Recaps and importing a Chinese
       el.textContent?.includes("中文回顾稿"),
     )!;
     await act(async () => recapCard.querySelector<HTMLButtonElement>(".ps-inline-work-title")!.click());
+    const loupe = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
+    const loupeActionLabels = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-reader button")].map((b) => b.textContent);
+    expect(loupeActionLabels).not.toContain(t("Quote"));
+    expect(loupeActionLabels.some((lbl) => lbl?.includes("Clip"))).toBe(false);
     await act(async () => box.querySelector<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")!.click());
 
     await vi.waitFor(() => {
@@ -2124,7 +2119,6 @@ test("switching and adding language editions swaps visible title, lead, and body
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "c", mime: "image/jpeg" })}
           saveCroppedMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
-          makeWaveCard={async () => ({ cid: "c", mime: "image/jpeg" })}
           publishNow={async () => ({ sentCount: 0, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 0, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -2147,7 +2141,6 @@ test("switching and adding language editions swaps visible title, lead, and body
           createDraftFromRefs={async () => "r"}
           createEventDraft={async () => "e"}
           backTo={(fb) => fb}
-          splitTextToSegments={async (_, text) => [text]}
           t={t}
         />,
       ),
@@ -2275,12 +2268,16 @@ test("PublishSheet enables API Now for Article and Recap, filters to X Article a
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${enArticle.id}"]`)!.click());
     await act(async () => mounted.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
     const dialog = document.querySelector('[role="dialog"]')!;
-    const installLink = dialog.querySelector<HTMLAnchorElement>('a[href*="chromewebstore.google.com"]');
-    expect(installLink?.href).toBe("https://chromewebstore.google.com/detail/zupost/mjbnpdpglidodmhpfkealfefkohbkobc");
-
     const modeBtns = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
     expect(modeBtns[1]?.disabled).toBe(false);
     expect(modeBtns[2]?.disabled).toBe(false);
+    expect(modeBtns[2]?.getAttribute("aria-pressed")).toBe("true");
+    expect(dialog.querySelectorAll("button.ps-pub-link")).toHaveLength(1);
+
+    await act(async () => modeBtns[0]!.click());
+    const installLink = dialog.querySelector<HTMLAnchorElement>('a[href*="chromewebstore.google.com"]');
+    expect(installLink?.href).toBe("https://chromewebstore.google.com/detail/zupost/mjbnpdpglidodmhpfkealfefkohbkobc");
+
     await act(async () => modeBtns[2]!.click());
 
     expect(dialog.textContent).toContain("X Article");
@@ -2364,7 +2361,8 @@ test("PublishSheet enables API Now for Article and Recap, filters to X Article a
     const dialog = document.querySelector('[role="dialog"]')!;
     const modeBtns = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
     expect(modeBtns[2]?.disabled).toBe(false);
-    await act(async () => modeBtns[2]!.click());
+    expect(modeBtns[2]?.getAttribute("aria-pressed")).toBe("true");
+    expect(dialog.querySelectorAll("button.ps-pub-link")).toHaveLength(1);
     expect(dialog.textContent).toContain(t("Connect an X account to publish articles via API."));
     expect(dialog.textContent).not.toContain(t("Short posts only"));
     const manageBtn = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-empty .ps-pub-link")].find(
@@ -2675,5 +2673,152 @@ test("Short Post media tiles use frameless overlay controls, support moving and 
     });
   } finally {
     act(() => mounted.root.unmount());
+  }
+});
+
+test("SourceLoupe prunes pseudo-workflow bloat across Recap, Video, Audio, and Note, and PublishSheet defaults to API Now with single Manage Accounts CTA", async () => {
+  const t = appWords("post");
+  const { SourceLoupe } = await import("../src/client/loupe.tsx");
+
+  const recapItem: MaterialItem = {
+    id: "arc:recap:clean",
+    ref: "did:zu:ada~recap-clean",
+    source: "archive",
+    kind: "text",
+    workKind: "recap",
+    title: "Clean Recap Preview",
+    excerpt: "Recap summary",
+    tags: [],
+    at: NOW,
+    article: {
+      workKey: "recap-clean",
+      kind: "recap",
+      pages: 1,
+      articles: [
+        { lang: "en", cid: "cid-en", size: 80 },
+        { lang: "zh-Hans", cid: "cid-zh", size: 80 },
+      ],
+    },
+  };
+  const videoItem: MaterialItem = {
+    id: "arc:vid:clean",
+    ref: "did:zu:ada~vid-clean",
+    source: "archive",
+    kind: "video",
+    workKind: "video",
+    title: "Stage Demo Clip",
+    excerpt: "Short clip caption text",
+    cid: "bafy-vid",
+    mime: "video/mp4",
+    durationMs: 25_000,
+    tags: [],
+    at: NOW,
+  };
+  const audioItem: MaterialItem = {
+    id: "arc:aud:clean",
+    ref: "did:zu:ada~aud-clean",
+    source: "archive",
+    kind: "audio",
+    workKind: "audio",
+    title: "Panel Recording",
+    excerpt: "Audio transcript",
+    tapeDurationMs: 120_000,
+    inlineQuotes: [{ timeMs: 12_000, timeLabel: "00:12", speaker: "Ada", text: "Local first wins.", marked: true }],
+    tags: [],
+    at: NOW,
+  };
+  const longNoteItem: MaterialItem = {
+    id: "priv:note:clean",
+    ref: "did:zu:ada~note-clean",
+    source: "private",
+    kind: "text",
+    workKind: "text",
+    title: "Long Private Note",
+    excerpt: "First paragraph",
+    fullText: `${"Long private field note paragraph with plenty of words to exceed the old thread split threshold. ".repeat(3)}\n\nSecond paragraph.`,
+    tags: [],
+    at: NOW,
+  };
+
+  const baseLoupeProps = {
+    allMaterials: [recapItem, videoItem, audioItem, longNoteItem],
+    allPhotos: [],
+    quotes: [],
+    t,
+    useFile: (cid: string) => (cid ? `blob:${cid}` : undefined),
+    onClose: () => {},
+    onSelectItem: () => {},
+    onLoadQuotes: async () => [],
+    onLoadDeckChapters: async () => [
+      { index: 0, slide: 1, heading: "Opening", paragraphs: ["Clean chapter body."], timeMs: 0, timeLabel: "00:00" },
+    ],
+    onSaveMedia: async () => ({ cid: "bafy-saved", mime: "image/jpeg" }),
+    onInsertText: () => {},
+    onInsertQuote: () => {},
+    onInsertMedia: () => {},
+    onConvertPublication: () => {},
+    onConvertDeck: async () => {},
+    onOpenCrop: () => {},
+  };
+
+  const loupeBox = document.createElement("div");
+  document.body.append(loupeBox);
+  const loupeRoot = createRoot(loupeBox);
+  try {
+    await act(async () => loupeRoot.render(<SourceLoupe {...baseLoupeProps} item={recapItem} />));
+    await vi.waitFor(() => expect(loupeBox.textContent).toContain("Clean chapter body."));
+    const recapButtons = [...loupeBox.querySelectorAll<HTMLButtonElement>("button")].map((b) => b.textContent);
+    expect(recapButtons).not.toContain(t("Quote"));
+    expect(recapButtons.some((lbl) => lbl?.includes("Clip"))).toBe(false);
+    expect(recapButtons).not.toContain(t("To Thread"));
+    expect(recapButtons).toContain(t("Import Recap"));
+    expect(loupeBox.textContent).toContain("English");
+    expect(loupeBox.textContent).toContain("中文");
+
+    await act(async () => loupeRoot.render(<SourceLoupe {...baseLoupeProps} item={videoItem} />));
+    expect(loupeBox.textContent).not.toContain("9:16");
+    expect(loupeBox.textContent).not.toContain("Subtitles");
+    expect(loupeBox.textContent).not.toContain("Clip Caption");
+    expect(loupeBox.querySelector("video")).not.toBeNull();
+    expect(loupeBox.querySelector(".ps-loupe-foot .ps-primary-cta")?.textContent).toBe(t("Insert Video"));
+
+    await act(async () => loupeRoot.render(<SourceLoupe {...baseLoupeProps} item={audioItem} />));
+    expect(loupeBox.querySelector('input[type="search"]')).not.toBeNull();
+    const audioButtons = [...loupeBox.querySelectorAll<HTMLButtonElement>("button")].map((b) => b.textContent);
+    expect(audioButtons).toContain(t("Highlights"));
+    expect(audioButtons).toContain(t("Quote"));
+    expect(audioButtons).not.toContain("Quote Card");
+    expect(audioButtons.some((lbl) => lbl?.includes("Clip"))).toBe(false);
+
+    await act(async () => loupeRoot.render(<SourceLoupe {...baseLoupeProps} item={longNoteItem} />));
+    const noteButtons = [...loupeBox.querySelectorAll<HTMLButtonElement>("button")].map((b) => b.textContent);
+    expect(noteButtons).not.toContain(t("To Thread"));
+    expect(noteButtons.some((lbl) => lbl?.includes("Clip"))).toBe(false);
+    expect(loupeBox.querySelector(".ps-loupe-foot .ps-primary-cta")?.textContent).toBe(t("Insert All"));
+  } finally {
+    act(() => loupeRoot.unmount());
+  }
+
+  const emptyShort = await mountPostPage({ ...EMPTY_SNAP, drafts: [BASE_DRAFT] });
+  try {
+    await act(async () => emptyShort.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${BASE_DRAFT.id}"]`)!.click());
+    await act(async () => emptyShort.box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const modeBtns = [...dialog.querySelectorAll<HTMLButtonElement>(".ps-pub-mode")];
+    expect(modeBtns[2]?.disabled).toBe(false);
+    expect(modeBtns[2]?.getAttribute("aria-pressed")).toBe("true");
+    expect(dialog.textContent).toContain(t("Direct API"));
+    expect(dialog.textContent).toContain(
+      t("Connect an API account (X, Bluesky, Threads, Instagram, Facebook, or Farcaster) to publish directly without ZuPost."),
+    );
+    expect(dialog.querySelectorAll("button.ps-pub-link")).toHaveLength(1);
+    expect(dialog.querySelector('a[href*="chromewebstore.google.com"]')).toBeNull();
+
+    await act(async () => modeBtns[0]!.click());
+    const storeLink = dialog.querySelector<HTMLAnchorElement>('a[href*="chromewebstore.google.com"]');
+    expect(storeLink?.href).toBe("https://chromewebstore.google.com/detail/zupost/mjbnpdpglidodmhpfkealfefkohbkobc");
+    expect(dialog.querySelectorAll("button.ps-pub-link")).toHaveLength(1);
+  } finally {
+    act(() => emptyShort.root.unmount());
   }
 });

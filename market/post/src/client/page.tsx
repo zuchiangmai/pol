@@ -159,16 +159,6 @@ export interface PostFace {
     alt?: string,
     opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string; readonly width?: number; readonly height?: number },
   ) => Promise<MediaAttachment>;
-  readonly makeWaveCard: (opts: {
-    readonly quote: string;
-    readonly speaker: string;
-    readonly timeLabel: string;
-    readonly title: string;
-    readonly footer: string;
-    readonly theme: InsTheme;
-    readonly wave?: string;
-    readonly fromRef?: string;
-  }) => Promise<MediaAttachment>;
   readonly publishNow: (
     draft: PostDraft,
     cityHost: string,
@@ -214,7 +204,6 @@ export interface PostFace {
   readonly createDraftFromRefs: (refs: readonly string[], eventRef?: string) => Promise<string>;
   readonly createEventDraft: (event: string, kind: EventDraftMode, refs: readonly string[]) => Promise<string>;
   readonly backTo: (fallback: InternalRoute) => InternalRoute;
-  readonly splitTextToSegments: (title: string, text: string) => Promise<readonly string[]>;
   readonly loadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly PostDeckChapter[]>;
   readonly createDraftFromDeck?: (input: CreateDeckDraftInput) => Promise<string>;
   readonly stageDraftMedia?: (draftId: string) => Promise<Readonly<Record<string, string>>>;
@@ -476,7 +465,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     setSlotTimes,
     attachFile,
     saveCroppedMedia,
-    makeWaveCard,
     publishNow,
     scheduleAt,
     unscheduleDraft,
@@ -501,7 +489,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     createDraftFromRefs,
     createEventDraft,
     backTo,
-    splitTextToSegments,
     loadDeckChapters,
     createDraftFromDeck,
     readMaterialFile,
@@ -3113,7 +3100,6 @@ export function PostPage(props: PostPageProps): ReactNode {
           allMaterials={allMaterials}
           allPhotos={visiblePhotos}
           quotes={tapeQuotes[loupeItem.id] ?? []}
-          insTheme={activeDraft?.insTheme ?? "paper"}
           t={t}
           useFile={useFile}
           onClose={() => setLoupeItem(null)}
@@ -3148,26 +3134,7 @@ export function PostPage(props: PostPageProps): ReactNode {
               },
             });
           }}
-          onMakeQuoteCard={async (q, mat) => {
-            const card = await makeWaveCard({
-              quote: q.text,
-              speaker: q.speaker,
-              timeLabel: q.timeLabel,
-              title: mat.title,
-              footer: "",
-              theme: activeDraft?.insTheme ?? "paper",
-              ...(mat.tapeWave ? { wave: mat.tapeWave } : {}),
-              fromRef: mat.ref,
-            });
-            insertMediaIntoDraft(card, q.text.slice(0, 60));
-            toast(t("Inserted watermark-free quote card."));
-          }}
           onConvertPublication={(mat) => void handleQuickAddMaterial(mat)}
-          onSplitNoteToThread={async (mat) => {
-            const parts = await splitTextToSegments(mat.title, mat.fullText ?? mat.excerpt);
-            const id = await createDraft(parts, undefined, scopeTargets(scope, views, snap.platforms));
-            uiActions.setSelectedId(id);
-          }}
         />
       ) : null}
 

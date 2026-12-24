@@ -248,67 +248,6 @@ async function renderFramedPhotoJpeg(opts: {
   return canvasToJpeg(canvas);
 }
 
-export async function renderWaveQuoteJpeg(opts: {
-  readonly quote: string;
-  readonly speaker: string;
-  readonly timeLabel: string;
-  readonly title: string;
-  readonly footer: string;
-  readonly theme: InsTheme;
-  readonly wave?: string;
-}): Promise<Uint8Array> {
-  if (typeof document === "undefined") return MINIMAL_JPEG;
-  const canvas = document.createElement("canvas");
-  canvas.width = 1080;
-  canvas.height = 1350;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return MINIMAL_JPEG;
-
-  const palette = INS_PALETTES[opts.theme];
-  drawEditorialChrome(ctx, palette, {
-    insetBorder: opts.theme === "sand" || opts.theme === "paper",
-  });
-
-  if (opts.speaker.trim()) {
-    ctx.fillStyle = palette.muted;
-    ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif';
-    ctx.fillText(opts.speaker.trim(), 92, 154);
-  }
-
-  ctx.fillStyle = palette.accent;
-  ctx.font = '600 28px ui-monospace, "SF Mono", Menlo, monospace';
-  ctx.fillText(`[${opts.timeLabel}] · ${opts.title.slice(0, 26)}`, 92, 224);
-
-  ctx.fillStyle = palette.ink;
-  ctx.font = '500 46px -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif';
-  const lines = wrapParagraphs(ctx, `「${opts.quote.trim()}」`, 896).slice(0, 10);
-  let y = 310;
-  for (const line of lines) {
-    if (line === "") {
-      y += 32;
-      continue;
-    }
-    ctx.fillText(line, 92, y);
-    y += 70;
-  }
-
-  const barCount = 36;
-  const barGap = 25;
-  const waveDigits = opts.wave && opts.wave.length > 0 ? opts.wave : "257489635874269537846258943675248635";
-  const baseY = 1130;
-  ctx.fillStyle = palette.accent;
-  for (let i = 0; i < barCount; i++) {
-    const ch = waveDigits[i % waveDigits.length] ?? "5";
-    const lv = Number.parseInt(ch, 10);
-    const norm = Number.isFinite(lv) ? Math.max(1, Math.min(9, lv)) : 4;
-    const h = 16 + norm * 10;
-    drawRoundedRect(ctx, 92 + i * barGap, baseY - h, 11, h, 5);
-    ctx.fill();
-  }
-
-  return canvasToJpeg(canvas);
-}
-
 export async function renderCarouselPack(opts: {
   readonly segments: readonly ThreadSegment[];
   readonly resolveMediaUrl?: (cid: string, mime: string) => string | undefined;

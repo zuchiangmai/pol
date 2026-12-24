@@ -1,11 +1,9 @@
 import { buildDeckChapters, type DeckChapter, formatMaterialClock } from "@pol/app-kit";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type DeckSlideAttachment,
-  type DraftFormat,
   hasSlidePages,
-  type InsTheme,
   isImportableArticleMaterial,
   type MaterialItem,
   type MediaAttachment,
@@ -35,7 +33,6 @@ interface SourceLoupeProps {
   readonly allMaterials?: readonly MaterialItem[];
   readonly allPhotos: readonly MaterialItem[];
   readonly quotes: readonly TapeQuote[];
-  readonly insTheme: InsTheme;
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onClose: () => void;
@@ -55,21 +52,13 @@ interface SourceLoupeProps {
   readonly onConvertPublication: (item: MaterialItem) => void;
   readonly onConvertDeck: (input: {
     readonly item: MaterialItem;
-    readonly format: DraftFormat;
+    readonly format: "article";
     readonly preferredLang?: string;
     readonly chapters: readonly DeckChapter[];
     readonly slides: readonly DeckSlideAttachment[];
     readonly slideTexts: Readonly<Record<number, string>>;
   }) => Promise<void>;
   readonly onOpenCrop: (item: MaterialItem) => void;
-  readonly onMakeQuoteCard: (quote: TapeQuote, item: MaterialItem) => Promise<void>;
-  readonly onSplitNoteToThread: (item: MaterialItem) => Promise<void>;
-}
-
-interface SelectionPopoverState {
-  readonly text: string;
-  readonly x: number;
-  readonly y: number;
 }
 
 export function SourceLoupe(props: SourceLoupeProps): ReactNode {
@@ -92,8 +81,6 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     onConvertPublication,
     onConvertDeck,
     onOpenCrop,
-    onMakeQuoteCard,
-    onSplitNoteToThread,
   } = props;
 
   const maskRef = useRef<HTMLDivElement>(null);
@@ -121,9 +108,6 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   const [audioQuery, setAudioQuery] = useState("");
   const [highlightsOnly, setHighlightsOnly] = useState(false);
   const [fetchedQuotes, setFetchedQuotes] = useState<readonly TapeQuote[]>([]);
-  const [videoAspect, setVideoAspect] = useState<"16:9" | "9:16">("16:9");
-  const [selPop, setSelPop] = useState<SelectionPopoverState | null>(null);
-  const [showCaptions, setShowCaptions] = useState(true);
 
   const deckSourceFiles = useMemo(
     () => item.deck?.files ?? parentDeck?.deck?.files ?? (item.article?.slides ? [item.article.slides] : []),
@@ -153,7 +137,6 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   if (item.id !== prevItemId) {
     setPrevItemId(item.id);
     setSlidePage(1);
-    setSelPop(null);
     setClippedCount(0);
     setFetchedQuotes([]);
   }
@@ -267,29 +250,11 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     }
   };
 
-  const handleReaderMouseUp = (e: MouseEvent<HTMLDivElement>): void => {
-    if (typeof window === "undefined" || typeof window.getSelection !== "function") return;
-    const sel = window.getSelection();
-    const picked = sel?.toString().trim() ?? "";
-    if (picked.length < 4) {
-      setSelPop(null);
-      return;
-    }
-    const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : undefined;
-    const rect = range?.getBoundingClientRect();
-    setSelPop({
-      text: picked.slice(0, 1200),
-      x: rect && rect.width > 0 ? rect.left + rect.width / 2 : e.clientX,
-      y: rect && rect.height > 0 ? Math.max(48, rect.top) : Math.max(48, e.clientY - 12),
-    });
-  };
-
   const clipText = (txt: string): void => {
     const clean = txt.trim();
     if (!clean) return;
     onInsertText(clean, textRef);
     setClippedCount((c) => c + 1);
-    setSelPop(null);
   };
 
   const clipQuote = (txt: string, cite?: string): void => {
@@ -301,7 +266,6 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       onInsertText(cite ? `「${clean}」 — ${cite}` : `「${clean}」`, textRef);
     }
     setClippedCount((c) => c + 1);
-    setSelPop(null);
   };
 
   const [failedPage, setFailedPage] = useState(0);
@@ -327,13 +291,13 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     }
   };
 
-  const handleDeckConversion = async (format: DraftFormat): Promise<void> => {
+  const handleDeckConversion = async (): Promise<void> => {
     if (!canImportArticle) return;
     setConverting(true);
     try {
       const extracted = await extractDeckAssetsForDraft({
         item,
-        format,
+        format: "article",
         ...(preferredLang !== undefined ? { preferredLang } : {}),
         ...(allMaterials ? { allMaterials } : {}),
         preloadedChapters: chapters,
@@ -344,7 +308,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       });
       await onConvertDeck({
         item,
-        format,
+        format: "article",
         ...(preferredLang !== undefined ? { preferredLang } : {}),
         chapters: extracted.chapters,
         slides: extracted.slides,
@@ -424,27 +388,10 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       aria-label={item.title}
       className="ps-loupe-mask"
       onKeyDown={handleKeyDown}
-      onMouseUp={handleReaderMouseUp}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      {selPop ? (
-        <div
-          className="ps-sel-pop"
-          style={{ left: `${Math.round(selPop.x)}px`, top: `${Math.round(selPop.y)}px`, display: "inline-flex", gap: 6 }}
-        >
-          {onInsertQuote ? (
-            <button type="button" className="ps-mat-btn" onClick={() => clipQuote(selPop.text, item.title)}>
-              {t("Quote")}
-            </button>
-          ) : null}
-          <button type="button" className="ps-mat-btn accent" onClick={() => clipText(selPop.text)}>
-            {t("+ Clip to Draft")}
-          </button>
-        </div>
-      ) : null}
-
       <div
         className={`ps-loupe-box${!hasSlides && (item.kind === "text" || item.kind === "link" || item.kind === "audio") ? " medium" : ""}`}
       >
@@ -556,7 +503,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                       !firstP.startsWith(cleanH.toLowerCase());
                     return (
                       <div key={`${ch.index}-${ch.slide}`} className={`ps-chapter-blk${synced ? " synced" : ""}`}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                           <button
                             type="button"
                             className="ps-mat-btn"
@@ -565,29 +512,6 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                           >
                             P{ch.slide} · {ch.timeLabel}
                           </button>
-                          <div style={{ display: "flex", gap: 4 }}>
-                            {onInsertQuote ? (
-                              <button
-                                type="button"
-                                className="ps-mat-btn"
-                                onClick={() =>
-                                  clipQuote(
-                                    ch.quote || [...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"),
-                                    `${item.title} · P${ch.slide}`,
-                                  )
-                                }
-                              >
-                                {t("Quote")}
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="ps-mat-btn"
-                              onClick={() => clipText([...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"))}
-                            >
-                              + {t("Clip")}
-                            </button>
-                          </div>
                         </div>
                         {showHeading ? <div style={{ fontWeight: 650, fontSize: 14.5, marginBottom: 6 }}>{cleanH}</div> : null}
                         {keyedStrings(ch.paragraphs).map((entry) => (
@@ -631,32 +555,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                     !firstP.startsWith(cleanH.toLowerCase());
                   return (
                     <div key={`${ch.index}-${ch.slide}`} className="ps-chapter-blk">
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
-                        {showHeading ? <div style={{ fontWeight: 650, fontSize: 14.5 }}>{cleanH}</div> : <span />}
-                        <div style={{ display: "flex", gap: 4 }}>
-                          {onInsertQuote ? (
-                            <button
-                              type="button"
-                              className="ps-mat-btn"
-                              onClick={() =>
-                                clipQuote(
-                                  ch.quote || [...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"),
-                                  item.title,
-                                )
-                              }
-                            >
-                              {t("Quote")}
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="ps-mat-btn"
-                            onClick={() => clipText([...(showHeading ? [cleanH] : []), ...ch.paragraphs].filter(Boolean).join("\n\n"))}
-                          >
-                            + {t("Clip")}
-                          </button>
-                        </div>
-                      </div>
+                      {showHeading ? <div style={{ fontWeight: 650, fontSize: 14.5, marginBottom: 6 }}>{cleanH}</div> : null}
                       {keyedStrings(ch.paragraphs).map((entry) => (
                         <p key={entry.key} style={{ margin: "0 0 8px", fontSize: 13.5, lineHeight: 1.62 }}>
                           {entry.text}
@@ -681,58 +580,18 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
               )}
             </div>
           ) : item.kind === "video" ? (
-            <div className="ps-loupe-split">
-              <div className="ps-loupe-stage">
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <div className="ps-mode-group">
-                    <button
-                      type="button"
-                      className={`ps-mode-pill${videoAspect === "16:9" ? " on" : ""}`}
-                      onClick={() => setVideoAspect("16:9")}
-                    >
-                      16:9
-                    </button>
-                    <button
-                      type="button"
-                      className={`ps-mode-pill${videoAspect === "9:16" ? " on" : ""}`}
-                      onClick={() => setVideoAspect("9:16")}
-                    >
-                      9:16 Reels
-                    </button>
-                  </div>
-                  <button type="button" className="ps-ghost-btn" onClick={() => setShowCaptions((v) => !v)}>
-                    {showCaptions ? t("Hide Subtitles") : t("Subtitles")}
-                  </button>
-                </div>
-
-                <div className={`ps-loupe-frame${videoAspect === "9:16" ? " reels" : ""}`}>
-                  {primaryMediaUrl ? (
-                    <video ref={videoRef} src={primaryMediaUrl} poster={coverUrl} controls playsInline>
-                      <track kind="captions" />
-                    </video>
-                  ) : coverUrl ? (
-                    <img src={coverUrl} alt={item.title} />
-                  ) : (
-                    <span>{item.title}</span>
-                  )}
-                  {item.durationMs ? <span className="ps-time-pill">{formatVideoDuration(item.durationMs)}</span> : null}
-                </div>
-                {showCaptions && item.excerpt ? (
-                  <div style={{ fontSize: 12.5, color: "var(--ps-ink-2)", textAlign: "center" }}>{item.excerpt.slice(0, 96)}</div>
-                ) : null}
-              </div>
-
-              <div className="ps-loupe-reader">
-                <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>{item.title}</h3>
-                {item.eventTitle ? (
-                  <div style={{ fontSize: 12.5, color: "var(--ps-ink-2)", marginBottom: 10 }}>{item.eventTitle}</div>
-                ) : null}
-                <p style={{ fontSize: 14, lineHeight: 1.65 }}>{item.fullText || item.excerpt || item.title}</p>
-                {item.excerpt ? (
-                  <button type="button" className="ps-mat-btn" onClick={() => clipText(item.excerpt)}>
-                    + {t("Clip Caption")}
-                  </button>
-                ) : null}
+            <div style={{ padding: 20 }}>
+              <div className="ps-loupe-frame">
+                {primaryMediaUrl ? (
+                  <video ref={videoRef} src={primaryMediaUrl} poster={coverUrl} controls playsInline>
+                    <track kind="captions" />
+                  </video>
+                ) : coverUrl ? (
+                  <img src={coverUrl} alt={item.title} />
+                ) : (
+                  <span>{item.title}</span>
+                )}
+                {item.durationMs ? <span className="ps-time-pill">{formatVideoDuration(item.durationMs)}</span> : null}
               </div>
             </div>
           ) : item.kind === "audio" ? (
@@ -777,16 +636,8 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                         <div style={{ fontSize: 14, lineHeight: 1.58 }}>{q.text}</div>
                       </div>
                       <div style={{ display: "flex", gap: 4 }}>
-                        {onInsertQuote ? (
-                          <button type="button" className="ps-mat-btn" onClick={() => clipQuote(q.text, `${q.speaker} · ${q.timeLabel}`)}>
-                            {t("Quote")}
-                          </button>
-                        ) : null}
-                        <button type="button" className="ps-mat-btn" onClick={() => clipText(`「${q.text}」 — ${q.speaker}`)}>
-                          + {t("Clip")}
-                        </button>
-                        <button type="button" className="ps-mat-btn" onClick={() => void onMakeQuoteCard(q, item)}>
-                          {t("Quote Card")}
+                        <button type="button" className="ps-mat-btn" onClick={() => clipQuote(q.text, `${q.speaker} · ${q.timeLabel}`)}>
+                          {t("Quote")}
                         </button>
                       </div>
                     </div>
@@ -841,16 +692,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
               <h2 style={{ fontFamily: "var(--ps-serif)", margin: "0 0 12px", fontSize: 22 }}>{item.title}</h2>
               {item.url ? <p style={{ fontSize: 13, color: "var(--ps-accent)", wordBreak: "break-all" }}>{item.url}</p> : null}
               {keyedStrings(noteParagraphs).map((entry) => (
-                <div
-                  key={entry.key}
-                  className="ps-chapter-blk"
-                  style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start" }}
-                >
-                  <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.7, flex: 1 }}>{entry.text}</p>
-                  <button type="button" className="ps-mat-btn" onClick={() => clipText(entry.text)}>
-                    + {t("Clip")}
-                  </button>
-                </div>
+                <p key={entry.key} style={{ margin: "0 0 10px", fontSize: 14.5, lineHeight: 1.7 }}>
+                  {entry.text}
+                </p>
               ))}
             </div>
           )}
@@ -873,21 +717,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                 {importArticleMaterialLabel(item, t)}
               </button>
             ) : canImportArticle ? (
-              <>
-                {item.workKind !== "recap" && resolvedMaterialWorkKind(item) !== "recap" ? (
-                  <button
-                    type="button"
-                    className="ps-ghost-btn accent"
-                    disabled={converting}
-                    onClick={() => void handleDeckConversion("short")}
-                  >
-                    {t("To Thread")}
-                  </button>
-                ) : null}
-                <button type="button" className="ps-primary-cta" disabled={converting} onClick={() => void handleDeckConversion("article")}>
-                  {converting ? t("Importing…") : importArticleMaterialLabel(item, t)}
-                </button>
-              </>
+              <button type="button" className="ps-primary-cta" disabled={converting} onClick={() => void handleDeckConversion()}>
+                {converting ? t("Importing…") : importArticleMaterialLabel(item, t)}
+              </button>
             ) : isReplay || item.kind === "audio" ? null : item.kind === "video" ? (
               <button type="button" className="ps-primary-cta" onClick={() => void handleCaptureVideoCover()}>
                 {t("Insert Video")}
@@ -915,30 +747,16 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                 {t("Insert Photo")}
               </button>
             ) : (
-              <>
-                {(item.fullText?.length ?? 0) > 160 && item.workKind !== "recap" && resolvedMaterialWorkKind(item) !== "recap" ? (
-                  <button
-                    type="button"
-                    className="ps-ghost-btn accent"
-                    onClick={() => {
-                      void onSplitNoteToThread(item);
-                      onClose();
-                    }}
-                  >
-                    {t("To Thread")}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="ps-primary-cta"
-                  onClick={() => {
-                    clipText(item.url ? `${item.title}\n${item.url}` : item.fullText || item.excerpt || item.title);
-                    onClose();
-                  }}
-                >
-                  {t("Insert All")}
-                </button>
-              </>
+              <button
+                type="button"
+                className="ps-primary-cta"
+                onClick={() => {
+                  clipText(item.url ? `${item.title}\n${item.url}` : item.fullText || item.excerpt || item.title);
+                  onClose();
+                }}
+              >
+                {t("Insert All")}
+              </button>
             )}
           </div>
         </div>

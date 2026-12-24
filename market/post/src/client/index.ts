@@ -6,7 +6,6 @@ import { articleToThreadSegments } from "../article.ts";
 import { supportsDraft } from "../bridge-pairs.ts";
 import type {
   CreateDeckDraftInput,
-  InsTheme,
   MediaAttachment,
   MediaOrigin,
   PostDraft,
@@ -18,7 +17,7 @@ import type {
 } from "../model.ts";
 import { creditsOf, mediaForPlatform, relationsOf } from "../model.ts";
 import { draftHasVideo } from "../video.ts";
-import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
+import { copyText, readFileBytes, renderCarouselPack } from "./cards.ts";
 import type { ArticlePreviews } from "./content.ts";
 import { type PostEventFace, PostNext, PostPromote } from "./event.tsx";
 import { type PostFace, PostPage, postUiStore } from "./page.tsx";
@@ -209,25 +208,6 @@ export function apply(ctx: Context): void {
         ...(opts?.origin !== undefined ? { origin: opts.origin } : {}),
         ...(opts?.fromRef !== undefined ? { fromRef: opts.fromRef } : {}),
       }),
-    makeWaveCard: async (opts: {
-      readonly quote: string;
-      readonly speaker: string;
-      readonly timeLabel: string;
-      readonly title: string;
-      readonly footer: string;
-      readonly theme: InsTheme;
-      readonly wave?: string;
-      readonly fromRef?: string;
-    }) => {
-      const jpeg = await renderWaveQuoteJpeg(opts);
-      return cmds.uploadMedia({
-        bytes: jpeg,
-        mime: "image/jpeg",
-        alt: opts.quote.slice(0, 60),
-        origin: "archive",
-        ...(opts.fromRef ? { fromRef: opts.fromRef } : {}),
-      });
-    },
     publishNow: async (draft: PostDraft, cityHost: string, resolveUrl?: (cid: string, mime: string) => string | undefined) => {
       const insSlides = await uploadInsSlidesIfNeeded(draft, cityHost, resolveUrl);
       return cmds.publish({ id: draft.id, ...(insSlides ? { insSlides } : {}) });
@@ -319,7 +299,6 @@ export function apply(ctx: Context): void {
         })
       ).id,
     backTo,
-    splitTextToSegments: async (title, text) => (await cmds.splitText({ title, text })).segments,
     loadDeckChapters: async (itemId, preferredLang) =>
       (await cmds.loadDeckChapters({ itemId, ...(preferredLang ? { preferredLang } : {}) })).chapters,
     createDraftFromDeck: async (input: CreateDeckDraftInput) => {
