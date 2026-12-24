@@ -155,8 +155,10 @@ const fits = (share: number): boolean => share >= 0.5 && share <= 0.85;
 
 const oxygen = (power: number, kg: number): number => (10.8 * power) / kg + 7;
 
-function maxHrOf(ride: FitRide, rides: readonly FitRide[], age: number): { hrMax: number; seen: boolean } {
-  const usual = 208 - 0.7 * age;
+const usualMax = (age: number): number => 208 - 0.7 * age;
+
+function maxHrOf(ride: FitRide, rides: readonly FitRide[], age: number): Top {
+  const usual = usualMax(age);
   const peaks = rides
     .filter((r) => r.start_ms <= ride.start_ms && r.start_ms > ride.start_ms - 365 * DAY)
     .map((r) => r.fitness.peak)
@@ -202,7 +204,12 @@ export function zoneOf(ride: FitRide, rides: readonly FitRide[], age: number | n
   return { lo: at(0.5), hi: at(0.85) };
 }
 
-export function vo2Of(ride: FitRide, rides: readonly FitRide[], age: number | null): Vo2Result {
+interface Top {
+  hrMax: number;
+  seen: boolean;
+}
+
+function estimate(ride: FitRide, age: number | null, topAt: (age: number) => Top): Vo2Result {
   const no = (why: Vo2Why): Vo2Result => ({ ok: false, why });
   const { efforts, hasHr, kg, rest } = ride.fitness;
   if (age === null) return no("birth");
@@ -210,12 +217,30 @@ export function vo2Of(ride: FitRide, rides: readonly FitRide[], age: number | nu
   if (!hasHr) return no("hr");
   if (!kg) return no("weight");
   if (!efforts.length) return no("steady");
-  const { hrMax, seen } = maxHrOf(ride, rides, age);
+  const { hrMax, seen } = topAt(age);
   const known = restOf(rest, hrMax);
   const found = known === null ? byMax(efforts, kg.value, hrMax) : byReserve(efforts, kg.value, known, hrMax);
   if (typeof found === "string") return no(found);
   if (!(found.value >= 10 && found.value <= 90)) return no("odd");
   return { ok: true, ...found, method: known === null ? "max" : "reserve", hrMax, seen, kg: kg.value, kgAt: kg.at, rest: known };
+}
+
+export const vo2Of = (ride: FitRide, rides: readonly FitRide[], age: number | null): Vo2Result =>
+  estimate(ride, age, (years) => maxHrOf(ride, rides, years));
+
+export function vo2Upto<R extends FitRide>(
+  ride: R,
+  rides: readonly R[],
+  ageAt: (ms: number) => number | null,
+): { ride: R; value: number }[] {
+  const now = vo2Of(ride, rides, ageAt(ride.start_ms));
+  if (!now.ok) return [];
+  const topAt = (years: number): Top => ({ hrMax: now.seen ? now.hrMax : usualMax(years), seen: now.seen });
+  return rides.flatMap((r) => {
+    if (r.start_ms > ride.start_ms) return [];
+    const v = estimate(r, ageAt(r.start_ms), topAt);
+    return v.ok && v.method === now.method && (now.rough || !v.rough) ? [{ ride: r, value: v.value }] : [];
+  });
 }
 
 export interface Vo2Recent {

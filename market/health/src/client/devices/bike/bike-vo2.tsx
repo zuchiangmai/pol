@@ -1,7 +1,8 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useId } from "react";
-import { type Vo2Result, type Vo2Why, vo2Of } from "../../lib/health/score/fitness/vo2max.ts";
+import type { Reading } from "../../lib/health/score/change.ts";
+import { type Vo2Result, type Vo2Why, vo2Of, vo2Upto } from "../../lib/health/score/fitness/vo2max.ts";
 import { ageOf } from "../../profile.ts";
 import type { BikeRide } from "./bike-model.ts";
 
@@ -18,6 +19,12 @@ export const vo2Text = (v: number): string => fmt.number(v, { maximumFractionDig
 
 export const rideVo2 = (ride: BikeRide, rides: readonly BikeRide[], rider: Rider): Vo2Result =>
   vo2Of(ride, rides, rider.birth ? ageOf(rider.birth, ride.start_ms) : null);
+
+export const vo2Readings = (ride: BikeRide, rides: readonly BikeRide[], rider: Rider): Reading[] => {
+  const { birth } = rider;
+  if (!birth) return [];
+  return vo2Upto(ride, rides, (ms) => ageOf(birth, ms)).map(({ ride: r, value }) => ({ v: value, at: r.start_ms, tz: r.tz_min }));
+};
 
 export const whyText = (why: Vo2Why): string => {
   switch (why) {

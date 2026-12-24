@@ -4,14 +4,16 @@ import { Check, ChevronRight, History } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Flower } from "../../flower/flower.tsx";
 import { TopBar } from "../../parts.tsx";
+import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
-import { type Rider, RideVo2, rideVo2, vo2Text } from "./bike-vo2.tsx";
+import { type Rider, RideVo2, rideVo2, vo2Readings, vo2Text } from "./bike-vo2.tsx";
 import { clockOf } from "./clock.ts";
 
 const t = domain("health");
 
 const GAP_MS = 2_000;
+const VO2_NOISE = { fixed: 2.5 };
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
 const num = (v: number | null | undefined, digits = 0): string =>
   v === null || v === undefined ? "–" : fmt.number(v, { maximumFractionDigits: digits });
@@ -106,6 +108,12 @@ export function BikeReport({
     const v = vo2At(r);
     return v?.ok ? ` · ${t("VO2 max {v}", { v: vo2Text(v.value) })}` : "";
   };
+  const past = useMemo(() => (cur && rider ? vo2Readings(cur, rides ?? [], rider) : []), [cur, rides, rider]);
+  const redone = past.some(({ at: start, v }) => {
+    const own = list.find((r) => r.start_ms === start);
+    const was = own ? vo2At(own) : null;
+    return was?.ok && vo2Text(was.value) !== vo2Text(v);
+  });
   const pick = (n: number) => {
     setAt(n);
     setOpen(false);
@@ -151,6 +159,17 @@ export function BikeReport({
             ))}
           </ul>
         </section>
+      ) : null}
+      {cur && rider ? (
+        <ChangeCard
+          name={t("VO2 max")}
+          lines={[{ key: "vo2", readings: past }]}
+          pick="last"
+          noise={VO2_NOISE}
+          unit="mL/kg/min"
+          digits={0}
+          note={redone ? t("Earlier rides are worked out again with the same max heart rate, so they compare fairly.") : null}
+        />
       ) : null}
       {cur ? (
         <section className="h-card">

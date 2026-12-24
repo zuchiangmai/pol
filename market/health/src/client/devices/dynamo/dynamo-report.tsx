@@ -1,6 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { useEffect, useMemo, useState } from "react";
 import { TopBar } from "../../parts.tsx";
+import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { compareOf, type DynamoMode, type DynamoSide, type DynamoTest, groupsOf } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
@@ -19,6 +20,15 @@ function deltaText(mode: DynamoMode, d: number | null): string | null {
   if (Math.round(d) === 0) return t("Same as last time");
   return t("{value} vs last time", { value: `${d > 0 ? "+" : ""}${withUnit(mode, d)}` });
 }
+
+const GRIP_NOISE = { share: 0.059 };
+
+const hands = (tests: readonly DynamoTest[]) =>
+  (["left", "right"] as const).map((side) => ({
+    key: side,
+    label: sideText(side),
+    readings: tests.flatMap((x) => (x.side === side && x.best !== null ? [{ v: x.best, at: x.start_ms, tz: x.tz_min }] : [])),
+  }));
 
 function verdictText(mode: DynamoMode, stronger: DynamoSide | "even" | null, asym: number | null): string {
   if (stronger === null || asym === null) return t("Test the other side to see the difference.");
@@ -212,6 +222,9 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
             />
           ) : null}
           {groups.length > 1 ? null : <h2 className="h-dyn-head">{movementName(g.movement)}</h2>}
+          {g.movement === "grip" && g.mode === "force" ? (
+            <ChangeCard name={t("Grip strength")} lines={hands(g.tests)} pick="best" noise={GRIP_NOISE} unit="N" digits={0} />
+          ) : null}
           <Compare mode={g.mode} tests={g.tests} />
           <Curves mode={g.mode} shown={shown} series={series} />
           <History mode={g.mode} tests={g.tests} picked={picked} pick={setPicked} />

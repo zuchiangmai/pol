@@ -1161,13 +1161,6 @@
   .h-limb[data-seg="rightArm"] .h-sec-d, .h-limb[data-seg="rightLeg"] .h-sec-d { align-self: flex-end; }
   .h-limb[data-seg="torso"] .h-sec-d { align-self: center; }
   
-  .h-sec-trend { margin: 0; padding-block-start: 12px; border-block-start: 1px solid var(--line); display: grid; gap: 6px; }
-  .h-sec-plot { position: relative; block-size: 56px; color: var(--h-accent); }
-  .h-sec-plot svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
-  .h-sec-area { fill: color-mix(in srgb, var(--h-accent) 10%, transparent); stroke: none; }
-  .h-sec-dot { position: absolute; inline-size: 7px; block-size: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--h-card); border: 1.5px solid currentColor; box-sizing: border-box; }
-  .h-sec-dot[data-now] { inline-size: 9px; block-size: 9px; margin: -4.5px 0 0 -4.5px; background: currentColor; }
-  .h-sec-trend figcaption { display: flex; justify-content: space-between; color: var(--h-muted); font-size: 12px; }
   .h-sec-sub { margin: 0; padding-block-start: 10px; border-block-start: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; }
   .h-sec-sub div { display: grid; gap: 1px; min-inline-size: 0; }
   .h-sec-sub dt { color: var(--muted); font-size: 12px; }
@@ -1265,7 +1258,6 @@
   .h-fd-vals dd { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .h-fd-vals dd small { font-size: 12px; font-weight: 400; color: var(--h-muted); }
   .h-fd-vals > div[data-key] dd { font-size: 22px; }
-  .h-fd-vals .h-sec-trend { grid-column: 1 / -1; }
   .h-fd .h-sec-hi .h-note { margin: 0; }
   
   .h-bike-live { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -1301,6 +1293,26 @@
   .h-dyn-bar[data-top] .h-dyn-bar-t > span { opacity: 1; }
   .h-dyn-bar > b { grid-area: v; min-inline-size: 4.5em; text-align: end; font-size: 20px; font-weight: 600; color: var(--h-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .h-dyn-bar > small { grid-area: s; font-size: 13px; color: var(--h-muted); font-variant-numeric: tabular-nums; }
+  .h-chg { display: grid; gap: 12px; color: var(--h-ink); }
+  .h-chg h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .h-chg [data-side] { --side: var(--h-accent); }
+  .h-chg [data-side="right"] { --side: var(--dyn-r); }
+  .h-chg-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .h-chg-l li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: var(--h-muted); font-size: 14px; }
+  .h-chg-l b { color: var(--h-ink); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .h-chg-k { color: var(--h-ink); }
+  .h-chg-k::before { content: ""; display: inline-block; inline-size: 8px; block-size: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--side); }
+  .h-chg-plot { position: relative; block-size: 120px; direction: ltr; touch-action: pan-y; }
+  .h-chg-plot svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+  .h-chg-plot :is(line, polyline) { fill: none; stroke: var(--side); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .h-chg-plot polyline { stroke-width: 1.5; opacity: .55; }
+  .h-chg-plot .h-chg-from { stroke-width: 1; stroke-dasharray: 3 5; opacity: .6; }
+  .h-chg-plot .h-chg-now { stroke-width: 4; opacity: .3; }
+  .h-chg-plot i { position: absolute; inline-size: 8px; block-size: 8px; margin: -4px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--side); background: var(--h-card); }
+  .h-chg-plot i[data-now] { inline-size: 10px; block-size: 10px; margin: -5px; background: var(--side); }
+  .h-chg-plot small { position: absolute; inset-inline-end: 0; margin-block-start: 3px; color: var(--h-muted); font-size: 12px; line-height: 1.3; }
+  .h-chg-d { margin: 0; display: flex; justify-content: space-between; color: var(--h-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .h-chg-d > :only-child { margin-inline: auto; }
   .h-dyn-curve { margin: 0; display: grid; gap: 10px; }
   .h-dyn-curve figcaption { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--h-muted2); }
   .h-dyn-key { display: inline-flex; align-items: center; gap: 6px; }

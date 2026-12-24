@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Check, ChevronRight, CircleHelp, History } from "lu
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { BodyScan } from "../../db/handlers.ts";
 import { TopBar } from "../../parts.tsx";
+import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import {
   adultAt,
@@ -19,15 +20,13 @@ import {
   levelOf,
   MUSCLE_LEVELS,
   numOf,
+  readingsOf,
   SEGMENTS,
   type Segment,
   SSMM,
   SSMM_BI,
   sideDigits,
-  TREND_MIN,
   textOf,
-  trendOf,
-  trendXY,
   vatBands,
   vatLevel,
   WEIGHT_LEVELS,
@@ -39,6 +38,8 @@ const t = domain("health");
 const n = (v: number, digits: number) => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
 const day = (ms: number) => fmt.date(ms);
+
+const MUSCLE_NOISE = { share: 0.02 };
 
 const U = { kg: "kg", kgm2: "kg/m²", pct: "%", l: "L", ohm: "Ω", deg: "°", cm: "cm", kcal: "kcal/d", pts: "" } as const;
 
@@ -115,43 +116,6 @@ function Delta({
       {d > 0 ? <ArrowUp /> : <ArrowDown />}
       {n(Math.abs(d), digits)}
     </span>
-  );
-}
-
-function Trend({ ctx, code }: { ctx: Ctx; code: string }) {
-  const pts = trendOf(ctx.scans, ctx.i, code);
-  if (pts.length < TREND_MIN) return null;
-  const xy = trendXY(pts.map((p) => p.v));
-  const line = xy.map((p) => `${p.x},${p.y}`).join(" ");
-  const last = xy.length - 1;
-  return (
-    <figure className="h-sec-trend" aria-label={t("Trend over {n, number} measurements", { n: pts.length })}>
-      <div className="h-sec-plot">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <polygon points={`${(xy[0] as { x: number }).x},100 ${line} ${(xy[last] as { x: number }).x},100`} className="h-sec-area" />
-          <polyline
-            points={line}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            vectorEffect="non-scaling-stroke"
-            strokeLinejoin="round"
-          />
-        </svg>
-        {xy.map((p, k) => (
-          <span
-            key={(pts[k] as { at: number }).at}
-            className="h-sec-dot"
-            data-now={k === last ? "" : undefined}
-            style={{ insetInlineStart: `${p.x}%`, insetBlockStart: `${p.y}%` }}
-          />
-        ))}
-      </div>
-      <figcaption>
-        <small>{day((pts[0] as { at: number }).at)}</small>
-        <small>{t("This time")}</small>
-      </figcaption>
-    </figure>
   );
 }
 
@@ -254,7 +218,6 @@ function Card({
           })}
         </dl>
       ) : null}
-      {main && v !== null ? <Trend ctx={ctx} code={main.code} /> : null}
     </section>
   );
 }
@@ -826,6 +789,16 @@ export function SecaReport({
         <a className="h-sec-pdf" href={pdf} target="_blank" rel="noopener noreferrer">
           {t("PDF report")}
         </a>
+      ) : null}
+      {cur ? (
+        <ChangeCard
+          name={t("Skeletal muscle mass")}
+          lines={[{ key: "smm", readings: numOf(cur, C.smm) === null ? [] : readingsOf(list, at, C.smm) }]}
+          pick="last"
+          noise={MUSCLE_NOISE}
+          unit={U.kg}
+          digits={1}
+        />
       ) : null}
       {cur ? <Report ctx={{ scans: list, i: at, birth }} /> : null}
       {cur ? (

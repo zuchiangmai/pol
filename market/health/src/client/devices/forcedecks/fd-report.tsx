@@ -6,11 +6,13 @@ import { FD_BY_TEST } from "../../lib/health/metrics/fd.ts";
 import { digits, unitLabel } from "../../model.ts";
 import { metricName } from "../../names.ts";
 import { TopBar } from "../../parts.tsx";
+import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
-import { TREND_MIN, trendXY } from "../seca/seca-model.ts";
-import { deltaOf, type FdSession, figureOf, KEY, startOf, trendOf } from "./fd-model.ts";
+import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf } from "./fd-model.ts";
 
 const t = domain("health");
+
+const JUMP_NOISE = { share: 0.06 };
 
 const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
 const clock = (ms: number) => fmt.dateTime(ms, { timeStyle: "short" });
@@ -41,43 +43,6 @@ function Delta({ d, unit }: { d: number | null; unit: string }) {
       {d > 0 ? <ArrowUp /> : <ArrowDown />}
       {show(Math.abs(d))}
     </span>
-  );
-}
-
-function Trend({ sessions, i, code }: { sessions: readonly FdSession[]; i: number; code: string }) {
-  const pts = trendOf(sessions, i, code);
-  if (pts.length < TREND_MIN) return null;
-  const xy = trendXY(pts.map((p) => p.v));
-  const line = xy.map((p) => `${p.x},${p.y}`).join(" ");
-  const last = xy.length - 1;
-  return (
-    <figure className="h-sec-trend" aria-label={t("Trend over {n, number} measurements", { n: pts.length })}>
-      <div className="h-sec-plot">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <polygon points={`${(xy[0] as { x: number }).x},100 ${line} ${(xy[last] as { x: number }).x},100`} className="h-sec-area" />
-          <polyline
-            points={line}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            vectorEffect="non-scaling-stroke"
-            strokeLinejoin="round"
-          />
-        </svg>
-        {xy.map((p, k) => (
-          <span
-            key={(pts[k] as { at: number }).at}
-            className="h-sec-dot"
-            data-now={k === last ? "" : undefined}
-            style={{ insetInlineStart: `${p.x}%`, insetBlockStart: `${p.y}%` }}
-          />
-        ))}
-      </div>
-      <figcaption>
-        <small>{fmt.date((pts[0] as { at: number }).at, "short")}</small>
-        <small>{t("This time")}</small>
-      </figcaption>
-    </figure>
   );
 }
 
@@ -148,6 +113,16 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
       ) : null}
       {cur && tr ? (
         <>
+          {cur.test === "cmj" ? (
+            <ChangeCard
+              name={t("Jump height")}
+              lines={[{ key: "cmj", readings: readingsOf(list, at, KEY.cmj as string) }]}
+              pick="best"
+              noise={JUMP_NOISE}
+              unit="cm"
+              digits={1}
+            />
+          ) : null}
           <section className="h-sec" aria-label={testLabel(cur.test)}>
             <header className="h-sec-h">
               <h2>{testLabel(cur.test)}</h2>
@@ -190,7 +165,6 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
                       {v !== null && u ? <small> {u}</small> : null}
                       {onBest ? <Delta d={deltaOf(list, at, code)} unit={u} /> : null}
                     </dd>
-                    {onBest && code === KEY[cur.test] ? <Trend sessions={list} i={at} code={code} /> : null}
                   </div>
                 );
               })}
