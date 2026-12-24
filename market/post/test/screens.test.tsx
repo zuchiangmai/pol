@@ -806,16 +806,18 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
     expect(box.querySelector(".ps-sub-figure.wide")).not.toBeNull();
   }
 
-  const sourcesToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
-    b.textContent?.includes("素材"),
+  expect(box.querySelector(".ps-substack-bar-left")).toBeNull();
+  const materialsBtn = box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!;
+  await act(async () => materialsBtn.click());
+  const audioTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav button")].find((b) =>
+    b.textContent?.includes("音频"),
   )!;
-  await act(async () => sourcesToggle.click());
-  expect(box.querySelector(".ps-ed-side")).not.toBeNull();
+  await act(async () => audioTab.click());
 
-  const audioCard = [...box.querySelectorAll<HTMLButtonElement>(".ps-ed-side .ps-source-hit")].find((b) =>
-    b.textContent?.includes("开幕圆桌全场录音"),
+  const audioGroup = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) =>
+    el.textContent?.includes("开幕圆桌全场录音"),
   )!;
-  await act(async () => audioCard.click());
+  await act(async () => audioGroup.querySelector<HTMLButtonElement>(".ps-inline-group-head .ps-mat-btn")!.click());
   const loupeModal = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
   expect(loupeModal).not.toBeNull();
   await vi.waitFor(() => expect(loupeModal.textContent).toContain("公共记忆归城邦，私人草稿归个人 Pod。"));
@@ -825,13 +827,6 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
   )!;
   await act(async () => modalQuoteBtn.click());
   expect(savedDrafts.at(-1)?.blocks?.some((b) => b.kind === "quote" && b.text?.includes("公共记忆归城邦"))).toBe(true);
-
-  const sideReaderBtn = [...loupeModal.querySelectorAll<HTMLButtonElement>(".ps-loupe-head button")].find((b) =>
-    b.textContent?.includes("侧栏对照"),
-  )!;
-  await act(async () => sideReaderBtn.click());
-  expect(box.querySelector(".ps-loupe-mask")).toBeNull();
-  expect(box.querySelector(".ps-ref-reader")).not.toBeNull();
 
   act(() => root.unmount());
 });
@@ -1234,7 +1229,7 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
   }
 });
 
-test.each(["preview", "sidebar"])("the PDF stays busy in the %s until the file resolves, even after chapters arrive", async (mode) => {
+test("the PDF stays busy in the preview until the file resolves, even after chapters arrive", async () => {
   let finish = () => {};
   const file = new Promise<Uint8Array | undefined>((resolve) => {
     finish = () => resolve(undefined);
@@ -1268,13 +1263,14 @@ test.each(["preview", "sidebar"])("the PDF stays busy in the %s until the file r
     await act(async () => btn?.click());
   };
   try {
-    await click(".ps-substack-bar .ps-ed-tool", "素材");
-    if (mode === "sidebar") await click(".ps-ed-side .ps-cat-pill", domain("post")("Slides"));
-    await click(".ps-ed-side .ps-source-hit", "Workshop slides");
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')?.click());
+    await act(async () => box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")[1]?.click());
+    const deckRow = [...box.querySelectorAll<HTMLElement>(".ps-inline-group")].find((el) =>
+      el.textContent?.includes("Workshop slides"),
+    )!;
+    await act(async () => deckRow.querySelector<HTMLButtonElement>(".ps-mat-btn")?.click());
     expect(read).toHaveBeenCalledWith("slow");
-    const button = box.querySelector<HTMLButtonElement>(
-      mode === "sidebar" ? ".ps-ref-stage-bar .accent" : ".ps-loupe-mask button.accent[aria-busy]",
-    );
+    const button = box.querySelector<HTMLButtonElement>(".ps-loupe-mask button.accent[aria-busy]");
     expect(button?.disabled).toBe(true);
     expect(button?.getAttribute("aria-busy")).toBe("true");
     expect(button?.textContent).toBe(domain("post")("Loading image…"));

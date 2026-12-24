@@ -52,7 +52,6 @@ interface SourceLoupeProps {
   readonly onInsertText: (text: string, fromRef?: string) => void;
   readonly onInsertQuote?: (text: string, cite?: string, fromRef?: string) => void;
   readonly onInsertMedia: (media: MediaAttachment, caption?: string) => void;
-  readonly onPinSideReader?: (item: MaterialItem) => void;
   readonly onConvertPublication: (item: MaterialItem) => void;
   readonly onConvertDeck: (input: {
     readonly item: MaterialItem;
@@ -90,7 +89,6 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     onInsertText,
     onInsertQuote,
     onInsertMedia,
-    onPinSideReader,
     onConvertPublication,
     onConvertDeck,
     onOpenCrop,
@@ -462,18 +460,6 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
             {clippedCount > 0 ? <span className="ps-tag-used">{t("Clipped {n}", { n: clippedCount })}</span> : null}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            {onPinSideReader ? (
-              <button
-                type="button"
-                className="ps-ghost-btn"
-                onClick={() => {
-                  onPinSideReader(item);
-                  onClose();
-                }}
-              >
-                {t("Side Reader")}
-              </button>
-            ) : null}
             <button type="button" className="ps-ghost-btn" onClick={onClose}>
               {t("Done")}
             </button>

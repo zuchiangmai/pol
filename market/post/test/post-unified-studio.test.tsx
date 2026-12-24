@@ -7,7 +7,6 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { ArticleSideArchive } from "../src/client/article-reference.tsx";
 import {
   channelSupportsEntry,
   contentAgenda,
@@ -1676,75 +1675,6 @@ test("URL preserves opened work & language across refresh (including guest) and 
 
   expect(pickMaterialEditionLang(bilingualMat.article!.articles, "zh-Hans")).toBe("zh-Hans");
   expect(pickMaterialEditionLang(enJaMat.article!.articles, "zh-Hans")).toBe("en");
-  const inserted: (string | undefined)[] = [];
-  const sideBox = document.createElement("div");
-  document.body.append(sideBox);
-  const sideRoot = createRoot(sideBox);
-  const previews = new Map([
-    ["cid-en", { lang: "en", title: "English Recap", lead: "EN lead" }],
-    ["cid-zh", { lang: "zh-Hans", title: "中文回顾", lead: "ZH lead" }],
-    ["cid-en2", { lang: "en", title: "English Fallback", lead: "EN fallback" }],
-    ["cid-ja", { lang: "ja", title: "日本語リキャップ", lead: "JA lead" }],
-  ]);
-  try {
-    await act(async () =>
-      sideRoot.render(
-        <ArticleSideArchive
-          shelfPane="sources"
-          sourceCat="all"
-          sourcePool="archive"
-          query=""
-          eventFilter=""
-          topicFilter=""
-          eventChannels={[]}
-          topicChannels={[]}
-          totalMaterialsCount={2}
-          allMaterials={[bilingualMat, enJaMat]}
-          filteredMaterials={[bilingualMat, enJaMat]}
-          unscheduledDrafts={[]}
-          activeDraftId="work-zh"
-          activeLang="zh-Hans"
-          articlePreviews={previews}
-          usedRefs={new Set()}
-          tapeQuotes={{}}
-          focusedItem={null}
-          t={appWords("post")}
-          useFile={() => undefined}
-          onRememberUrl={() => {}}
-          onCloseSidebar={() => {}}
-          onSetShelfPane={() => {}}
-          onSetQuery={() => {}}
-          onSetSourceCat={() => {}}
-          onSetSourcePool={() => {}}
-          onSetEventFilter={() => {}}
-          onSetTopicFilter={() => {}}
-          onSelectDraft={() => {}}
-          onNewDraft={() => {}}
-          onDeleteDraft={() => {}}
-          onTriggerUpload={() => {}}
-          onFocusItem={() => {}}
-          onOpenLoupe={() => {}}
-          onQuickInsertItem={(_item, lang) => inserted.push(lang)}
-          onInsertText={() => {}}
-          onInsertQuote={() => {}}
-          onInsertMedia={() => {}}
-          onOpenCropMaterial={() => {}}
-          onMakeQuoteCard={async () => {}}
-          onLoadQuotes={async () => []}
-          onSaveMedia={async () => ({ cid: "c", mime: "image/jpeg" })}
-          onConvertDeck={async () => {}}
-        />,
-      ),
-    );
-    const cards = [...sideBox.querySelectorAll<HTMLElement>(".ps-source-row")];
-    expect(cards[0]?.textContent).toContain("中文回顾");
-    expect(cards[1]?.textContent).toContain("English Fallback");
-    await act(async () => cards[0]?.querySelector<HTMLButtonElement>(".ps-hover-add")?.click());
-    await act(async () => cards[1]?.querySelector<HTMLButtonElement>(".ps-hover-add")?.click());
-    expect(inserted).toEqual(["zh-Hans", "en"]);
-  } finally {
-    act(() => sideRoot.unmount());
-  }
 });
 
 test("Article editor keeps formatting toolbar visible and moves Details & Materials to bottom-right dock", async () => {
@@ -2087,15 +2017,13 @@ test("Materials separates Replays from standalone Recaps and importing a Chinese
     await act(async () => recapsOpt.click());
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).not.toContain("Governance Replay Deck");
     expect(box.querySelector(".ps-inline-tray-body")?.textContent).toContain("中文回顾稿");
+    expect(box.querySelector(".ps-substack-bar-left")).toBeNull();
 
-    const draftSidebarBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((b) =>
-      b.textContent?.includes(t("Draft")),
-    )!;
-    await act(async () => draftSidebarBtn.click());
-    const recapCard = [...box.querySelectorAll<HTMLElement>(".ps-ed-side .ps-source-row")].find((el) =>
+    const recapCard = [...box.querySelectorAll<HTMLElement>(".ps-inline-tray-body .ps-inline-work")].find((el) =>
       el.textContent?.includes("中文回顾稿"),
     )!;
-    await act(async () => recapCard.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
+    await act(async () => recapCard.querySelector<HTMLButtonElement>(".ps-inline-work-title")!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")!.click());
 
     await vi.waitFor(() => {
       expect(box.querySelector<HTMLTextAreaElement>(".ps-substack-title")?.value).toBe("中文回顾稿正文标题");

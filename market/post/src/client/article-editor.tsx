@@ -33,7 +33,6 @@ import {
   Maximize2,
   Minimize2,
   Minus,
-  PanelLeft,
   Plus,
   Quote,
   Redo2,
@@ -444,7 +443,6 @@ interface SubstackArticleEditorProps {
   readonly now: number;
   readonly aiAvailable: boolean;
   readonly polishing: boolean;
-  readonly sidebarOpen: boolean;
   readonly archiveMaterials: readonly MaterialItem[];
   readonly privateMaterials: readonly MaterialItem[];
   readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
@@ -454,7 +452,6 @@ interface SubstackArticleEditorProps {
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly focused?: boolean;
   readonly onOpenSettings?: () => void;
-  readonly onToggleSidebar: () => void;
   readonly onOpenSourceInSidebar: (item: MaterialItem) => void;
   readonly onChangeDraft: (next: PostDraft, undoLabel?: string) => void;
   readonly onPolishArticle: () => void;
@@ -483,7 +480,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     now,
     aiAvailable,
     polishing,
-    sidebarOpen,
     archiveMaterials,
     privateMaterials,
     tapeQuotes,
@@ -493,7 +489,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     onRememberUrl,
     focused,
     onOpenSettings,
-    onToggleSidebar,
     onOpenSourceInSidebar,
     onChangeDraft,
     onPolishArticle,
@@ -1183,18 +1178,6 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       />
       <div className="ps-substack-main">
         <div className="ps-substack-bar" role="toolbar" aria-label={t("Formatting")}>
-          <div className="ps-substack-bar-left">
-            <button
-              type="button"
-              className={`ps-ed-tool ps-hide-mob${sidebarOpen ? " on" : ""}`}
-              aria-expanded={sidebarOpen}
-              onClick={onToggleSidebar}
-            >
-              <PanelLeft size={14} aria-hidden="true" />
-              <span>{t("Draft")}</span>
-            </button>
-          </div>
-
           <div className="ps-substack-fmt" data-hscroll="true">
             <button
               type="button"

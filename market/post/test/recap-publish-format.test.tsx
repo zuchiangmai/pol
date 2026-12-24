@@ -820,13 +820,22 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
       document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')?.click();
     });
 
-    const draftToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((btn) =>
-      btn.textContent?.includes("Draft"),
+    expect(box.querySelector(".ps-substack-bar-left")).toBeNull();
+    const materialsBtn = box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="Materials"]');
+    await act(async () => {
+      materialsBtn?.click();
+    });
+    const moreBtn = box.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more");
+    await act(async () => {
+      moreBtn?.click();
+    });
+    const recapsOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find((btn) =>
+      btn.textContent?.includes("Recaps"),
     );
     await act(async () => {
-      draftToggle?.click();
+      recapsOpt?.click();
     });
-    const sourceCardHit = box.querySelector<HTMLButtonElement>(".ps-source-hit");
+    const sourceCardHit = box.querySelector<HTMLButtonElement>(".ps-inline-work-title");
     expect(sourceCardHit).not.toBeNull();
     await act(async () => {
       sourceCardHit?.click();

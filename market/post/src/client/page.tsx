@@ -103,7 +103,6 @@ import {
   splitIntoXThread,
 } from "../x-text.ts";
 import { type ArticleEditorHandle, SubstackArticleEditor } from "./article-editor.tsx";
-import { ArticleSideArchive } from "./article-reference.tsx";
 import { type ArticlePreviews, type ContentEntry, resolveMediaTileAttachment } from "./content.ts";
 import { ContentHome, type Shelf } from "./content-home.tsx";
 import { EditionSheet, languageName } from "./edition-sheet.tsx";
@@ -629,8 +628,6 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [undoEntry, setUndoEntry] = useState<{ readonly label: string; readonly prev: PostDraft } | null>(null);
   const [copiedKey, setCopiedKey] = useState("");
   const [polishingArticle, setPolishingArticle] = useState(false);
-  const [articleSidebarOpen, setArticleSidebarOpen] = useState(false);
-  const [focusedRefItem, setFocusedRefItem] = useState<MaterialItem | null>(null);
   const [threadBatchMode, setThreadBatchMode] = useState(false);
   const [threadSelectedIds, setThreadSelectedIds] = useState<readonly string[]>([]);
   const [threadPinnedOnly, setThreadPinnedOnly] = useState(false);
@@ -2084,8 +2081,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (shelf) setOriginPage(module);
     setReturnExternal(false);
     setDetailsOpen(false);
-    setArticleSidebarOpen(false);
-    setFocusedRefItem(null);
     setUndoEntry(null);
     uiActions.setSelectedId(id);
     uiActions.setMobilePane("write");
@@ -2460,110 +2455,8 @@ export function PostPage(props: PostPageProps): ReactNode {
         </div>
       )}
 
-      <div
-        className={`ps-studio-layout${isArticle ? " is-article" : ""}${isArticle && articleSidebarOpen ? " has-side" : ""}`}
-        data-mpane={mobilePane}
-      >
-        {isArticle ? (
-          articleSidebarOpen || mobilePane === "sources" ? (
-            <ArticleSideArchive
-              shelfPane={shelfPane}
-              sourceCat={sourceCat}
-              sourcePool={sourcePool}
-              query={query}
-              eventFilter={eventFilter}
-              topicFilter={topicFilter}
-              eventChannels={eventChannels}
-              topicChannels={topicChannels}
-              totalMaterialsCount={allMaterials.length}
-              allMaterials={allMaterials}
-              filteredMaterials={filteredMaterials}
-              unscheduledDrafts={unscheduledDrafts}
-              activeDraftId={activeDraft?.id ?? ""}
-              {...(activeDraft ? { activeLang: draftLanguage(activeDraft) } : {})}
-              articlePreviews={previews}
-              usedRefs={usedRefs}
-              tapeQuotes={tapeQuotes}
-              focusedItem={focusedRefItem}
-              autoCredit={autoCredit}
-              t={t}
-              useFile={useFile}
-              onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-              onCloseSidebar={() => {
-                setArticleSidebarOpen(false);
-                uiActions.setMobilePane("write");
-                setFocusedRefItem(null);
-              }}
-              onSetShelfPane={(p) => uiActions.setShelfPane(p)}
-              onSetQuery={(q) => uiActions.setQuery(q)}
-              onSetSourceCat={(c) => uiActions.setSourceCat(c)}
-              onSetSourcePool={(p) => uiActions.setSourcePool(p)}
-              onSetEventFilter={(ev) => uiActions.setEventFilter(ev)}
-              onSetTopicFilter={(tp) => uiActions.setTopicFilter(tp)}
-              onToggleAutoCredit={(next) => void updateMaterialPrefs({ autoCredit: next })}
-              onSelectDraft={(id) => uiActions.setSelectedId(id)}
-              onNewDraft={() => {
-                void createDraft("", undefined, scopeTargets(scope, views, snap.platforms)).then((id) => {
-                  uiActions.setSelectedId(id);
-                  uiActions.setShelfPane("drafts");
-                });
-              }}
-              onDeleteDraft={(id) => void deleteDraft(id)}
-              onTogglePinDraft={(id) => void togglePinDraft(id)}
-              onDuplicateDraft={(id) => void handleDuplicateDraft(id)}
-              onCopyDraftLink={(id) => void handleCopyDraftLink(id)}
-              onTriggerUpload={() => fileInputRef.current?.click()}
-              onFocusItem={setFocusedRefItem}
-              onOpenLoupe={(mat) => setLoupeItem(mat)}
-              onQuickInsertItem={(mat, preferredLang) => void handleQuickAddMaterial(mat, preferredLang)}
-              onBatchMergeItems={(items) => void handleBatchMergeMaterials(items)}
-              onBatchSplitItems={(items) => void handleBatchSplitMaterials(items)}
-              onInsertText={insertTextIntoDraft}
-              onInsertQuote={insertQuoteIntoDraft}
-              onInsertMedia={insertMediaIntoDraft}
-              onOpenCropMaterial={(mat) => {
-                const cid = mat.cid ?? mat.fileCid;
-                if (!cid) return;
-                setCropTarget({
-                  kind: "material",
-                  item: mat,
-                  request: {
-                    id: `mat-${mat.id}`,
-                    sourceCid: cid,
-                    sourceMime: mat.mime ?? mat.fileMime ?? "image/jpeg",
-                    currentCid: cid,
-                    currentMime: mat.mime ?? mat.fileMime ?? "image/jpeg",
-                    alt: mat.title,
-                    origin: mat.source === "private" ? "pod" : "archive",
-                    fromRef: mat.ref,
-                    fallbackPlatform: "x",
-                    hasGlobalCrop: false,
-                    hasPlatformCrop: () => false,
-                  },
-                });
-              }}
-              onMakeQuoteCard={async (q, mat) => {
-                const card = await makeWaveCard({
-                  quote: q.text,
-                  speaker: q.speaker,
-                  timeLabel: q.timeLabel,
-                  title: mat.title,
-                  footer: cityName,
-                  theme: activeDraft?.insTheme ?? "paper",
-                  ...(mat.tapeWave ? { wave: mat.tapeWave } : {}),
-                  fromRef: mat.ref,
-                });
-                insertMediaIntoDraft(card, q.text.slice(0, 60));
-                toast(t("Inserted watermark-free quote card."));
-              }}
-              onLoadQuotes={loadTapeQuotes}
-              {...(loadDeckChapters ? { onLoadDeckChapters: loadDeckChapters } : {})}
-              {...(readMaterialFile ? { onReadMaterialFile: readMaterialFile } : {})}
-              onSaveMedia={saveCroppedMedia}
-              onConvertDeck={handleConvertDeckFromLoupe}
-            />
-          ) : null
-        ) : (
+      <div className={`ps-studio-layout${isArticle ? " is-article" : ""}`} data-mpane={mobilePane}>
+        {isArticle ? null : (
           <aside className="ps-left-shelf">
             <div className="ps-shelf-top">
               <div className="ps-shelf-head">
@@ -3203,7 +3096,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                     now={snap.now || Date.now()}
                     aiAvailable={snap.aiAvailable}
                     polishing={polishingArticle}
-                    sidebarOpen={articleSidebarOpen}
                     archiveMaterials={archiveMaterials}
                     privateMaterials={privateMaterials}
                     tapeQuotes={tapeQuotes}
@@ -3211,10 +3103,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                     t={t}
                     useFile={useFile}
                     onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                    onToggleSidebar={() => {
-                      uiActions.setMobilePane("write");
-                      setArticleSidebarOpen((v) => !v);
-                    }}
                     onOpenSourceInSidebar={(item) => setLoupeItem(item)}
                     onChangeDraft={commitDraft}
                     onPolishArticle={() => void handlePolishArticle()}
@@ -3784,15 +3672,6 @@ export function PostPage(props: PostPageProps): ReactNode {
           onInsertText={insertTextIntoDraft}
           onInsertQuote={insertQuoteIntoDraft}
           onInsertMedia={insertMediaIntoDraft}
-          {...(isArticle
-            ? {
-                onPinSideReader: (mat) => {
-                  uiActions.setShelfPane("sources");
-                  setFocusedRefItem(mat);
-                  setArticleSidebarOpen(true);
-                },
-              }
-            : {})}
           onConvertDeck={handleConvertDeckFromLoupe}
           onOpenCrop={(mat) => {
             const cid = mat.cid ?? mat.fileCid;
