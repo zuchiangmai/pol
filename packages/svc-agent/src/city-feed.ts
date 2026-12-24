@@ -194,7 +194,10 @@ export function feedScanVersion(storage: Storage, city: string): string {
 
 export function feedScanCurrent(storage: Storage, city: string, scan: FeedScan, now: number): boolean {
   return (
-    now < scan.until && scan.version === feedScanVersion(storage, city) && ![...scan.missing].some((cid) => hasStoredBlob(storage, cid))
+    now < scan.until &&
+    !storage.catalog.hasMaturedHeldBack(now) &&
+    scan.version === feedScanVersion(storage, city) &&
+    ![...scan.missing].some((cid) => hasStoredBlob(storage, cid))
   );
 }
 

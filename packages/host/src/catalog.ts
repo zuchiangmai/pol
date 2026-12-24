@@ -571,6 +571,9 @@ export class Catalog {
 
   setCurrent(by: string, type: string, key: string, winner: CurrentWinner | undefined): void {
     const bodyCid = winner?.header.body ?? null;
+    const had = this.stmt("select to_did from current where by_did = ? and type = ? and key = ?").get(by, type, key);
+    const to = winner && bodyCid !== null ? (winner.header.to ?? null) : undefined;
+    if (had && had.to_did !== to) this.bump(had.to_did as string | null, type);
     if (!winner || bodyCid === null) {
       this.stmt("delete from current where by_did = ? and type = ? and key = ?").run(by, type, key);
       return;
