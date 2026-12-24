@@ -291,7 +291,7 @@ export class CityAssigningEditor {
                   eventTitle: title.slice(0, 120),
                   eventPath: row.path,
                   name: assignmentName(title, wait),
-                  article: { language: "zh-Hans", subtitleLanguages: [] },
+                  article: { language: "zh-Hans" },
                   ...(input ? { recap: input.source } : { waitingFor: wait }),
                 },
                 incrementUnreadOnDone: true,

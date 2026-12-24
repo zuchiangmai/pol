@@ -1,4 +1,4 @@
-import { detectArticleLang, type RecapSource, readRecapEdition, recapCueHref, recapSlidesHref } from "@pol/app-kit";
+import { detectArticleLang, type RecapSource, recapCueHref, recapSlidesHref } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
@@ -94,63 +94,6 @@ function languageEditionsOf(drafts: readonly DemosDeliverable[]) {
     })
     .filter((item): item is { id: string; lang: string; label: string } => item !== undefined);
   return articles.length > 1 ? articles : undefined;
-}
-
-function Captions({ source, deliverable, t }: { source: RecapSource; deliverable: DemosDeliverable; t: DemosTranslator }) {
-  const edition = useMemo(() => readRecapEdition(deliverable.body, source, deliverable.blobs), [source, deliverable]);
-  const [lang, setLang] = useState("");
-  const [offset, setOffset] = useState(0);
-  if (!edition?.captions?.length) return null;
-  const lines = edition.captionTracks?.find((track) => track.lang === lang)?.lines;
-  const step = 32;
-  return (
-    <details className="dm-article-cues">
-      <summary>
-        {t("Subtitles")} · {edition.captions.length}
-      </summary>
-      {source.replacement ? (
-        <p>
-          {t("Backup recording · {offset} ms offset", {
-            offset: source.replacement.offsetMs,
-          })}
-        </p>
-      ) : null}
-      <div className="dm-acts">
-        {["", ...(edition.captionTracks ?? []).map((track) => track.lang)].map((code) => (
-          <button key={code} type="button" className="dm-seg-btn" aria-pressed={code === lang} onClick={() => setLang(code)}>
-            {code || t("Original")}
-          </button>
-        ))}
-      </div>
-      {edition.captions.slice(offset, offset + step).map((cue, i) => {
-        const seconds = Math.floor(cue.t / 1000);
-        const label = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-        return (
-          <div className="dm-recording-line" key={cue.t}>
-            <time>{source.recording ? <a href={recapCueHref(source.recording, cue.t)}>{label}</a> : label}</time>
-            <p dir="auto" lang={lang || undefined}>
-              {lines?.[offset + i] ?? cue.text}
-            </p>
-          </div>
-        );
-      })}
-      {edition.captions.length > step ? (
-        <div className="dm-acts">
-          <button className="dm-pill-btn" type="button" disabled={!offset} onClick={() => setOffset(offset - step)}>
-            {t("Previous")}
-          </button>
-          <button
-            className="dm-pill-btn"
-            type="button"
-            disabled={offset + step >= edition.captions.length}
-            onClick={() => setOffset(offset + step)}
-          >
-            {t("Next")}
-          </button>
-        </div>
-      ) : null}
-    </details>
-  );
 }
 
 function Transcript({ text, timeLabel }: { readonly text: string; readonly timeLabel?: string | undefined }) {
@@ -367,7 +310,6 @@ export function PaperCanvasPane({
                 <h2 className="dm-article-title" dir="auto">
                   {preview.title}
                 </h2>
-                {source ? <Captions key={deliverable.id} source={source} deliverable={deliverable} t={t} /> : null}
                 {deck && slides ? (
                   <a href={recapSlidesHref(deck)} className="dm-deck-link">
                     {partial ? t("View all {count} slides", { count: slides }) : t("Open Slides")}

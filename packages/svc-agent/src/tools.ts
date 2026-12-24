@@ -10,7 +10,6 @@ import {
   RECAP_SUBTITLE_MAX,
   type RecapSource,
   readTranscript,
-  readTranslation,
   reportActivity,
   requiresSecretInput,
   type TranscriptSeg,
@@ -81,7 +80,7 @@ import {
   type RecapWait,
   recapStillPublic,
 } from "./recap-sources.ts";
-import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
+import { articleRequest, personalArticle } from "./recap-tracks.ts";
 import { blobSize, canReadRecordScope, classifyStoredRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
@@ -850,7 +849,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "event_materials",
     deferred: true,
     description:
-      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. For an additional version or a request to preserve the original, set draft.keepOriginal=true. Keep subtitle languages separate. If draft.waitingFor is set, immediately tell the owner what to add to Archive and end the turn. The same draft resumes automatically. Never poll statusJob. On a later progress request pass statusJob alone once. A queued draft is not a device receipt. Never publish. Use stage=true only to inspect.",
+      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. For an additional version or a request to preserve the original, set draft.keepOriginal=true. If draft.waitingFor is set, immediately tell the owner what to add to Archive and end the turn. The same draft resumes automatically. Never poll statusJob. On a later progress request pass statusJob alone once. A queued draft is not a device receipt. Never publish. Use stage=true only to inspect.",
     needsApproval: false,
     parameters: {
       type: "object",
@@ -875,7 +874,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             },
             brief: { type: "string", maxLength: 3000 },
             language: { type: "string", description: "Single article language code e.g. zh-Hans" },
-            subtitleLanguages: { type: "array", items: { type: "string" }, maxItems: 8 },
           },
         },
       },
@@ -1746,26 +1744,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           callModel: call ? (req) => call(req, "recap-review") : undefined,
         });
         ctx.onActivity?.();
-        parsedBody = request?.subtitleLanguages.length
-          ? {
-              ...bound,
-              captionTracks: await translateCaptions(
-                {
-                  jobId: ctx.jobId,
-                  archived: async (lang) => {
-                    const tr = source.translations?.find((item) => normalizeArticleLang(item.lang) === lang);
-                    const bytes = tr && (await readAuthorizedHostBlob(ctx, tr.file));
-                    return bytes ? readTranslation(bytes) : undefined;
-                  },
-                  attachments: ctx.attachments ?? attachments,
-                  signal: ctx.signal,
-                  ...(ctx.callModel ? { callModel: ctx.callModel } : {}),
-                },
-                bound.captions ?? [],
-                request.subtitleLanguages,
-              ),
-            }
-          : bound;
+        parsedBody = bound;
       } else if (kind === "post_article") {
         ctx.onActivity?.();
         const activeAttachments = ctx.attachments ?? attachments;

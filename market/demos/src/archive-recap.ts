@@ -28,9 +28,7 @@ import {
   manuscriptMarkdown,
   normalizeManuscriptInline,
   type RecapArticleItem,
-  type RecapEdition,
   type RecapSource,
-  readRecapEdition,
   recapArticles,
   recapBlockId,
   recapSource,
@@ -82,57 +80,6 @@ export type ArchiveRecapResult = Infer<typeof archivedRecap>;
 function timestamp(label: string) {
   if (!/^\d{1,3}(?::[0-5]\d){1,2}$/.test(label)) return;
   return label.split(":").reduce((seconds, part) => seconds * 60 + Number(part), 0) * 1000;
-}
-
-function spokenLines(manuscript: RecapEdition) {
-  if (!manuscript.verbatim) return;
-  const times = manuscript.cueTimes;
-  let i = 0;
-  const lines: { t: number; d: number; sp: string; text: string }[] = [];
-  for (const block of manuscript.blocks) {
-    if (block.kind !== "paragraph" || !block.text) continue;
-    for (const row of block.text.split("\n")) {
-      const match = /^\[([0-9:]+)\](?: \(#\d+\))? (?:(.{1,200}?) · )?(.+)$/.exec(row);
-      const last = lines.at(-1);
-      if (!match) {
-        if (!last) return;
-        last.text += row;
-        continue;
-      }
-      const clock = timestamp(match[1] ?? "");
-      const t = times ? times[i++] : clock;
-      const d = times ? times[i++] : 0;
-      if (
-        clock === undefined ||
-        t === undefined ||
-        d === undefined ||
-        d < 0 ||
-        Math.floor(t / 1000) * 1000 !== clock ||
-        (last && t < last.t)
-      )
-        return;
-      const text = match[3]?.trim();
-      if (!text) return;
-      if (last && last.t === t) last.text += ` ${text}`;
-      else lines.push({ t, d, sp: match[2] ?? "", text });
-    }
-  }
-  return lines.length && (!times || i === times.length) ? lines : undefined;
-}
-
-function articleCaptions(articles: readonly RecapArticleItem[], maxMs: number | undefined) {
-  const withCaptions = articles.find((a) => a.captions?.length);
-  if (!withCaptions?.captions?.length) return;
-  let prev = 0;
-  const out: { t: number; d: number; sp: string; text: string }[] = [];
-  for (const line of withCaptions.captions) {
-    if (line.t < prev || (maxMs !== undefined && line.t > maxMs)) return null;
-    const d = line.d ?? 0;
-    if (d < 0 || !line.text.trim()) return null;
-    prev = line.t;
-    out.push({ t: line.t, d, sp: line.sp ?? "", text: line.text.trim() });
-  }
-  return out;
 }
 
 type Section = { title: string; slide: number; t: number; paragraphs: ManuscriptPara[] };
@@ -484,23 +431,6 @@ export async function archiveVerifiedRecap(opts: {
   const compiled = compileRecapArticle(source, { ...matched, title: preview.title, lead: preview.lead }, lang);
   if (!compiled)
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the Recap, slide numbers and recording times." } };
-  const directCaptions = articleCaptions(articles, source.durationMs);
-  if (directCaptions === null)
-    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Check the Recap, slide numbers and recording times." } };
-  let captions = directCaptions;
-  if (!captions) {
-    const legacyVerbatim = items
-      .map((item) => (item.kind === "post_article" ? readRecapEdition(item.body, source, item.blobs) : undefined))
-      .find((ed) => ed?.verbatim);
-    if (legacyVerbatim) {
-      captions = spokenLines(legacyVerbatim);
-      if (!captions)
-        return {
-          ok: false,
-          error: { code: "invalid", retryable: false, messageKey: "Check the Recap, slide numbers and recording times." },
-        };
-    }
-  }
 
   const cityView = ctx.city.source.getSnapshot();
   const [decks, files, existingArticles, happening] = await Promise.all([
@@ -599,7 +529,6 @@ export async function archiveVerifiedRecap(opts: {
     JSON.stringify({
       lang,
       ...compiled.manuscript,
-      ...(captions?.length ? { captions } : {}),
     }),
   );
   const kept = await ctx.files.put(payload, "application/json").catch(() => undefined);

@@ -277,57 +277,38 @@ test("a Bot without Archive cannot publish a Recap to Archive", async () => {
   device.dispose();
 });
 
-test("a verified caption track keeps both sentences spoken in the same second and rejects inconsistent clock data", async () => {
-  for (const valid of [true, false]) {
-    const body = JSON.stringify({
+test("archiving a Recap omits legacy subtitle captions from stored arc/article JSON even when historical deliverables carry captions or a verbatim manuscript", async () => {
+  const legacyManuscript = {
+    ...manuscript,
+    body: JSON.stringify({
       edition: "manuscript",
       verbatim: true,
       slideCount: 5,
-      cueTimes: [2010, 540, valid ? 2650 : 3610, 320],
+      cueTimes: [2010, 540, 3610, 320],
       blocks: [
         { kind: "image", cid: "slide", slide: 3 },
         { kind: "paragraph", timeLabel: "0:02", text: "[0:02] 1 · Good morning.\n[0:02] 2 · Hello." },
       ],
-    });
-    const { device, ops } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
-    expect((await ops.archiveRecap.run(request)).ok).toBe(valid);
-    if (valid) {
-      const rec = device.records("arc/article")[0];
-      const storedJson = await readStoredArticleJson(device, String(rec?.body?.file));
-      expect(storedJson.captions).toEqual([
-        { t: 2010, d: 540, sp: "1", text: "Good morning." },
-        { t: 2650, d: 320, sp: "2", text: "Hello." },
-      ]);
-    } else {
-      expect(device.records("arc/article")).toHaveLength(0);
-    }
-    device.dispose();
-  }
-});
-
-test("verified verbatim captions, including the later recording part, are stored as timed lines", async () => {
-  const body = JSON.stringify({
-    edition: "manuscript",
-    verbatim: true,
-    slideCount: 5,
-    blocks: [
-      { kind: "image", cid: "slide", slide: 3 },
-      {
-        kind: "paragraph",
-        timeLabel: "0:02",
-        text: "[0:02] 1 · Good morning.\n[0:34] (#3) Before the break.\n[1:03] 2 · One final question.",
-      },
-    ],
+    }),
+  };
+  const storyWithLegacyCaptions = {
+    ...story,
+    body: JSON.stringify({
+      ...JSON.parse(story.body),
+      captions: [
+        { t: 2000, d: 500, sp: "1", text: "Good morning." },
+        { t: 34000, d: 500, text: "Before the break." },
+      ],
+    }),
+  };
+  const { ops, device } = await setup(undefined, {
+    ...remote,
+    deliverables: [legacyManuscript, storyWithLegacyCaptions],
   });
-  const { ops, device } = await setup(undefined, { ...remote, deliverables: [{ ...manuscript, body }, story] });
   expect((await ops.archiveRecap.run(request)).ok).toBe(true);
   const rec = device.records("arc/article")[0];
   const storedJson = await readStoredArticleJson(device, String(rec?.body?.file));
-  expect(storedJson.captions).toMatchObject([
-    { t: 2000, sp: "1", text: "Good morning." },
-    { t: 34000, text: "Before the break." },
-    { t: 63000, sp: "2", text: "One final question." },
-  ]);
+  expect(storedJson).not.toHaveProperty("captions");
   device.dispose();
 });
 

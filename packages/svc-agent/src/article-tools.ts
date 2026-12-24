@@ -6,7 +6,7 @@ import { asObject, SvcFailure } from "@pol/svc-kit";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import { type DurableToolStateAccess, PolSessionMetaDoc } from "./pi-extensions.ts";
 import { matchesRecap, RecapWait, recapReferences, recapStillPublic, recapVersion } from "./recap-sources.ts";
-import { personalArticle, trackPath } from "./recap-tracks.ts";
+import { personalArticle } from "./recap-tracks.ts";
 import type { AgentRunner } from "./runner.ts";
 import type { AgentJobRow, AgentStore, DeliverableItem } from "./store.ts";
 import type { ToolRunContext } from "./tools.ts";
@@ -83,15 +83,10 @@ function copyTracks(
   source: RecapSource,
   bot: string,
   target: string,
-  languages: readonly string[],
 ) {
   const prior = history.find((h) => h.from[0] === source.from[0] && h.from[1] === source.from[1] && store.getJob(h.job)?.bot === bot);
   if (!prior) return;
-  const cached = languages.flatMap((lang) => {
-    const path = trackPath(lang);
-    const bytes = attachments.readFile(prior.job, path);
-    return bytes ? [{ path, bytes }] : [];
-  });
+  const cached: { path: string; bytes: Uint8Array }[] = [];
   const previousSource = store.recap(prior.job);
   if (
     previousSource?.audio &&
@@ -274,7 +269,7 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
       );
       if (articleStyles && host.styles) await host.styles.writeStyledArticle(started.job);
       if (!latest) return { job: started.job, state: started.state, ...(waitingFor ? { waitingFor: waitingFor.status } : {}) };
-      copyTracks(host, history, latest.source, bot, started.job, article.subtitleLanguages);
+      copyTracks(host, history, latest.source, bot, started.job);
       return { job: started.job, state: started.state };
     },
   };

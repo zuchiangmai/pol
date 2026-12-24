@@ -141,7 +141,7 @@ export function createJobInputs(host: InputHost) {
         history: [],
         review: !source || source.reviewOnly === true,
         privateDraft: article?.existingArticle === true,
-        articleOnly: !auto && article?.subtitleLanguages.length === 0,
+        articleOnly: !auto && !article?.subtitleLanguages?.length,
         ...(cityRun ? { cityEditorial: true, event: cityEvent, selection: waiting ? undefined : source?.id } : {}),
         ...(auto && typeof payload?.draftFilter === "string" ? { personalRule: payload.draftFilter } : {}),
       },

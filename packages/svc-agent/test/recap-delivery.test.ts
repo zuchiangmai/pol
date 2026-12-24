@@ -2,7 +2,7 @@ import { alignmentOffset, type RecapSource, recapArticles, recordingBreaks, tran
 import { describe, expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { bindRecapEdition, recapCaptions, recapSession, recordingFile } from "../src/recap-delivery.ts";
-import { translateCaptions } from "../src/recap-tracks.ts";
+import { articleRequest, personalArticle } from "../src/recap-tracks.ts";
 
 const source: RecapSource = {
   id: "b1".repeat(16),
@@ -152,41 +152,26 @@ test("recording gaps require unique matching speech on both sides before using a
   ).toBeUndefined();
 });
 
-test("time-aligned private tracks reuse verified cues, including after a single correction", async () => {
-  const attachments = new HostAttachmentStore();
-  let count = 0;
-  const ctx = {
-    attachments,
-    jobId: "example",
-    signal: new AbortController().signal,
-    callModel: async ({ messages }: import("../src/deck-audio.ts").HostModelCallInput) => {
-      const cues = [...String(messages[1]?.content).matchAll(/\[(\d+)\] /gu)];
-      count += cues.length;
-      return {
-        model: "fixture",
-        tokens: 1,
-        text: JSON.stringify({ segs: cues.map((c) => ({ t: Number(c[1]), text: "Translated " + c[1] })) }),
-      };
-    },
-  };
-  const tracks = await translateCaptions(ctx, segs, ["en", "th"]);
-  expect(tracks.map((t) => t.lines.length)).toEqual([4, 4]);
-  expect(count).toBe(8);
-  await translateCaptions(ctx, segs, ["en", "th"]);
-  expect(count).toBe(8);
-  await translateCaptions(
-    ctx,
-    segs.map((s) => (s.t === 39000 ? { ...s, text: "Changed." } : s)),
-    ["en", "th"],
-  );
-  expect(count).toBe(10);
-  await expect(
-    translateCaptions(
-      { ...ctx, callModel: async () => ({ model: "fixture", tokens: 1, text: '{"segs":[{"t":0,"text":"Wrong time"}]}' }) },
-      segs,
-      ["fr"],
-    ),
-  ).rejects.toThrow();
+test("personalArticle and articleRequest parse both historical subtitleLanguages rows and new subtitle-free requests", () => {
+  expect(articleRequest({ brief: "Write recap", language: "zh" })).toEqual({
+    brief: "Write recap",
+    allowTranscriptOnly: false,
+    language: "zh-Hans",
+    subtitleLanguages: [],
+  });
+  expect(articleRequest({ brief: "Write recap", language: "en", subtitleLanguages: ["zh", "th"] })).toEqual({
+    brief: "Write recap",
+    allowTranscriptOnly: false,
+    language: "en",
+    subtitleLanguages: ["zh-Hans", "th"],
+  });
+  expect(personalArticle(JSON.stringify({ manual: true, article: { language: "zh-Hans" } }))).toEqual({
+    language: "zh-Hans",
+  });
+  expect(personalArticle(JSON.stringify({ manual: true, article: { language: "en", subtitleLanguages: ["th"] } }))).toEqual({
+    language: "en",
+    subtitleLanguages: ["th"],
+  });
 });
 
 describe("scheduled event draft evidence", () => {
@@ -412,12 +397,39 @@ describe("scheduled event draft evidence", () => {
     expect(() => submit({ ...story, blocks: [intro, { kind: "image", cid: "unknown" }] })).toThrow(/picture|asset/);
     expect(() => submit({ ...story, blocks: [intro] })).toThrow();
   });
-  test("embeds verified timed captions for raw-audio sessions without requiring a separate manuscript draft", () => {
-    const long = segs.map((s) => ({ ...s, t: s.t * 100 }));
-    const result = bindRecapEdition(source, { ...story, lead: "Library opening details." }, [], long);
-    expect(result.captions).toHaveLength(long.length);
-    expect(result.captions?.[0]).toMatchObject({ t: 120_000, text: "Welcome to" });
-    expect(result.captions?.at(-1)).toMatchObject({ t: 7_000_000, text: "How do I join?" });
+  test("omits timed subtitle captions from delivered Recap JSON while validating quote timestamps against spoken cues", () => {
+    const long = segs.map((s) => ({ ...s, t: s.t * 100, d: s.d * 100 }));
+    const result = bindRecapEdition(
+      source,
+      {
+        ...story,
+        lead: "Library opening details.",
+        blocks: [
+          { kind: "paragraph", text: "A new reading space opens." },
+          { kind: "quote", text: "Welcome to", timeLabel: "2:00" },
+          { kind: "image", asset: 1, caption: "The library" },
+        ],
+      },
+      [],
+      long,
+    );
+    expect(result).not.toHaveProperty("captions");
+    expect(result.captions).toBeUndefined();
+    expect(() =>
+      bindRecapEdition(
+        source,
+        {
+          ...story,
+          lead: "Library opening details.",
+          blocks: [
+            { kind: "quote", text: "Welcome to", timeLabel: "9:59" },
+            { kind: "image", asset: 1, caption: "The library" },
+          ],
+        },
+        [],
+        long,
+      ),
+    ).toThrow(/timestamp|recording/i);
   });
   test("a clean article does not require visible timestamps on headings or paragraphs, while still validating provided timestamps", () => {
     const bound = { ...source, recordingParts: [{ cid: "audio", offset: 0 }], presentation: "slides" };
@@ -516,7 +528,7 @@ describe("scheduled event draft evidence", () => {
   });
 });
 
-test("natural pauses in a stored transcript still prevent bridging quotes across a pause while preserving spoken captions", () => {
+test("natural pauses in a stored transcript still prevent bridging quotes across a pause without embedding spoken captions", () => {
   const draft = { ...source, transcript: "original", reviewOnly: true };
   const bind = (text: string, timeLabel: string) =>
     bindRecapEdition(
@@ -531,5 +543,7 @@ test("natural pauses in a stored transcript still prevent bridging quotes across
       segs,
     );
   expect(() => bind("the neighborhood. The doors open at ten.", "0:03")).toThrow(/exact quotation/);
-  expect(bind("Welcome to", "0:01").captions).toHaveLength(segs.length);
+  const bound = bind("Welcome to", "0:01");
+  expect(bound).not.toHaveProperty("captions");
+  expect(bound.captions).toBeUndefined();
 });

@@ -1345,8 +1345,7 @@ test.each([
     const articles = recapArticles(deliverables, source);
     expect(articles).toHaveLength(1);
     expect(articles?.[0]).toMatchObject({ ...article, title, eventRef: event });
-    expect(articles?.[0]?.captions).toHaveLength(60);
-    expect(articles?.[0]?.captions?.at(-1)).toMatchObject({ t: 59000, text: "Here is a reason for this example 59" });
+    expect(articles?.[0]).not.toHaveProperty("captions");
     const done = events.filter((e) => e?.kind === "done");
     expect(done).toHaveLength(1);
     expect(JSON.parse(String(done[0]?.data ?? "{}"))).toMatchObject({ verified: true });
