@@ -90,6 +90,7 @@ it("titles each station by what it tests and opens it", async () => {
     "Jump & PowerVALD ForceDecksDue in 2 days 2 in a row",
     "VO2 MaxKICKR BIKE SHIFTLast visit Nov 24 · 23 days overdue",
   ]);
+  expect(host.querySelector("a")).toBeNull();
   const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
   expect(dates).toEqual(["Dec 18", "Dec 18"]);
   for (const c of cards) c.click();
@@ -117,7 +118,14 @@ it("points to the testing place instead of four empty cards", async () => {
   expect(host.querySelector("h2")).toBeNull();
   expect(host.querySelectorAll(".h-ci-c")).toHaveLength(4);
   expect(document.activeElement).toBe(host.querySelector(".h-ci-c"));
-  expect((await open()).querySelectorAll(".h-ci-c")).toHaveLength(4);
+  const later = await open();
+  expect(later.querySelectorAll(".h-ci-c")).toHaveLength(4);
+  const icon = later.querySelector("a");
+  expect([icon?.textContent, icon?.getAttribute("aria-label"), icon?.getAttribute("href")]).toEqual([
+    "",
+    "Directions in Google Maps",
+    "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic",
+  ]);
 });
 
 it("reads a visit from a fast clock as today on the stamp", async () => {

@@ -100,7 +100,8 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
     const days = visits[s.kind].map((ms) => localToday(Math.min(ms, now)));
     return { ...s, ...checkIn(days, s.period, today) };
   });
-  if (!seen && rows.every((r) => r.state === "none"))
+  const none = rows.every((r) => r.state === "none");
+  if (none && !seen)
     return (
       <section className="h-start h-ci-go" aria-labelledby="h-ci-go">
         <div className="h-start-h">
@@ -126,6 +127,18 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
     );
   return (
     <div className="h-ci">
+      {none ? (
+        <a
+          className="h-ci-map"
+          href={MAP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t("Directions in Google Maps")}
+          title={t("Directions in Google Maps")}
+        >
+          <Navigation aria-hidden="true" />
+        </a>
+      ) : null}
       <ul className="h-ci-l" ref={list}>
         {rows.map((r) => {
           const date = r.last ? fmt.dateTime(new Date(`${r.last}T12:00`), { month: "short", day: "numeric" }) : "";
