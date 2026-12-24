@@ -1166,7 +1166,7 @@ export function gardenCommands(ops: GardenCommandOps) {
     previewStudio: cmd({
       doc: "Render a Garden homepage for sandboxed preview without saving files, changing the draft or publishing.",
       effect: "read",
-      args: s.object({ files: s.doc(s.array(siteFileSchema, 500), "Site files including a root index.html") }),
+      args: s.object({ files: s.doc(s.array(siteFileSchema, 500), "Site files including a root home.html template or index.html page") }),
       ret: s.object({ owner: s.string(), rev: s.int(), html: s.string(MAX_BYTES) }),
       run: ({ files }) =>
         withSignedIn("previewStudio", "Check the site files and try again.", async () => {
@@ -1337,7 +1337,7 @@ export function gardenCommands(ops: GardenCommandOps) {
               try {
                 list = await readZip(args.bytes);
               } catch (err) {
-                return fail(err, "Pass a valid ZIP archive containing /index.html and retry garden.import.", {
+                return fail(err, "Pass a valid ZIP archive with home.html or index.html at its root and retry garden.import.", {
                   code: "invalid",
                   retryable: false,
                   field: "bytes",
@@ -1354,7 +1354,7 @@ export function gardenCommands(ops: GardenCommandOps) {
                   field: args.files !== undefined ? "files" : "bytes",
                   retryable: false,
                   messageKey: "No site files provided.",
-                  nextStep: "Pass a non-empty files array or ZIP bytes containing /index.html.",
+                  nextStep: "Pass a non-empty files array or ZIP bytes with home.html or index.html at the root.",
                 },
               };
             }

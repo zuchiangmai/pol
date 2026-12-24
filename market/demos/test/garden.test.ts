@@ -157,6 +157,37 @@ test("revisions recheck the original files and read private Studio files only on
   }
 });
 
+test("a delivered four-file site is saved, revised and attached with every template", async () => {
+  const { device, commands, writes, setPaths } = await setup();
+  try {
+    const names = ["home.html", "post.html", "page.html", "tag.html"];
+    const index = blobs[0]!;
+    const pages = names.map((name) => ({ ...index, path: `site/dist/${name}` }));
+    setPaths([...pages, { ...blobs[1]!, path: "site/dist/cover.jpg" }]);
+    await commands.open.run({ job: ref.job });
+    const preview = await commands.previewGarden.run(ref);
+    if (!preview.ok) throw new Error(preview.error.messageKey);
+    const input = { ...ref, expectedRev: preview.data.rev, version: preview.data.version };
+    expect((await commands.saveGarden.run(input)).ok).toBe(true);
+    expect(writes).toMatchObject([{ files: [...names, "cover.jpg"].map((name) => ({ path: `/${name}` })) }]);
+    expect((await commands.steer.run({ job: ref.job, text: "Only the title", draftRef: ref })).ok).toBe(true);
+    const sent = device.calls.find((c) => c.call === "say")?.input.attachments as { name: string }[];
+    expect(sent.map(({ name }) => name)).toEqual([
+      "Selected-Garden.html",
+      "post.html",
+      "page.html",
+      "tag.html",
+      "cover.jpg",
+      "Selected-Garden.json",
+    ]);
+    setPaths([...pages, { ...index, path: "site/dist/draft.html" }]);
+    await commands.open.run({ job: ref.job });
+    expect((await commands.previewGarden.run(ref)).ok).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("preview uses the live connection and retries a missing file without asking the owner", async () => {
   const { device, commands } = await setup();
   try {

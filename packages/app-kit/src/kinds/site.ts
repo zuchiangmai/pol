@@ -177,6 +177,29 @@ export interface GardenWorkTaxonomy {
   readonly hidden?: boolean | undefined;
 }
 
+/** Mustache pages of a Garden website. The city renders them again whenever the owner's events or works change. */
+export const SITE_THEME_PAGES = ["/home.html", "/post.html", "/page.html", "/tag.html"] as const;
+
+const SITE_ASSET = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|css|m?js|mp4|webm|mp3|ogg|wav)$/i;
+
+/** The page visitors open first. A live `/home.html` wins over a plain `/index.html`, the same way the city reads them. */
+export function siteEntryPath(paths: Iterable<string>): "/home.html" | "/index.html" | undefined {
+  const all = new Set(paths);
+  return all.has("/home.html") ? "/home.html" : all.has("/index.html") ? "/index.html" : undefined;
+}
+
+/** Root-relative paths of a delivered website, or `undefined` when a file is private, misplaced or not part of a website. */
+export function siteBundlePaths(paths: readonly string[]): readonly string[] | undefined {
+  if (paths.some((path) => path.length > 512 || /[\\?#%:\p{Cc}]/u.test(path))) return undefined;
+  const list = paths.map((path) => path.replace(/^\//, ""));
+  const prefix = list.map((path) => /^(.*\/)?(?:home|index)\.html$/.exec(path)).find((hit) => hit !== null)?.[1] ?? "";
+  if (list.some((path) => !path.startsWith(prefix) || path.split("/").some((part) => !part || part.startsWith(".")))) return undefined;
+  const bundle = list.map((path) => `/${path.slice(prefix.length)}`);
+  const pages: readonly string[] = siteEntryPath(bundle) === "/home.html" ? ["/index.html", ...SITE_THEME_PAGES] : ["/index.html"];
+  if (siteEntryPath(bundle) === undefined || new Set(bundle).size !== bundle.length) return undefined;
+  return bundle.every((path) => pages.includes(path) || SITE_ASSET.test(path)) ? bundle : undefined;
+}
+
 /** Routing and flat slug reservation snapshot for one person's Garden site (`/@handle`). */
 export interface GardenSiteRouteInfo {
   readonly did: string;
