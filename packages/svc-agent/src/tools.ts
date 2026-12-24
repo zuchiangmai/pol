@@ -10,6 +10,7 @@ import {
   RECAP_SUBTITLE_MAX,
   type RecapSource,
   readTranscript,
+  recapSource,
   reportActivity,
   requiresSecretInput,
   type TranscriptSeg,
@@ -51,6 +52,13 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
+import {
+  DELIVERABLE_IMAGES_MAX,
+  detectDeliverableImageMime,
+  extractCorrectionBlocks,
+  parseDeliverableImageSources,
+  prepareArticleImages,
+} from "./deliverable-images.ts";
 import { completeGardenDelivery, type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
 import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
@@ -81,7 +89,7 @@ import {
   recapStillPublic,
 } from "./recap-sources.ts";
 import { articleRequest, personalArticle } from "./recap-tracks.ts";
-import { blobSize, canReadRecordScope, classifyStoredRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
+import { canReadRecordScope, classifyStoredRecordScope, putStorageAgentBlob, readHostBlob, readStoredBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -324,22 +332,14 @@ export function isPrivateRecordType(type: string | undefined): boolean {
 }
 
 export function detectMediaMime(bytes: Uint8Array, pathHint?: string, explicitMime?: string): string {
-  const at = (i: number, ...b: number[]) => bytes.byteLength >= i + b.length && b.every((x, j) => bytes[i + j] === x);
-  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
-  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
-  if (at(0, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61) || at(0, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61)) return "image/gif";
-  if (at(0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf";
-
-  const headUtf8 = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 512)))
-    .toString("utf8")
-    .trimStart();
-  if (headUtf8.startsWith("<svg") || (headUtf8.startsWith("<?xml") && headUtf8.includes("<svg"))) {
-    return "image/svg+xml";
+  const imageMime = detectDeliverableImageMime(bytes);
+  if (imageMime) return imageMime;
+  if (bytes.byteLength >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) {
+    return "application/pdf";
   }
 
   const cleanMime = explicitMime?.trim().toLowerCase();
-  if (cleanMime && /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(cleanMime)) {
+  if (cleanMime && !cleanMime.startsWith("image/") && /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(cleanMime)) {
     return cleanMime;
   }
 
@@ -647,7 +647,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const charge = (ctx: ToolRunContext, purpose: string): AiBilling | undefined => ctx.billing && { ...ctx.billing, purpose };
   const storageRoot = opts.storage?.root;
   const attachments = opts.attachments ?? new HostAttachmentStore(storageRoot);
-  const mintedBlobSizes = new Map<string, number>();
+  const mintedBlobs = new Map<string, { readonly mime: string; readonly size: number }>();
   const webCallsByRun = new Map<string, number>();
 
   const consumeWebCallBudget = (ctx: ToolRunContext): void => {
@@ -668,7 +668,28 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const readNow = (ctx: ToolRunContext): number =>
     ctx.now ? ctx.now() : opts.now ? opts.now() : opts.storage ? opts.storage.now() : Date.now();
 
-  const stagedRecapsByJob = new Map<string, { readonly source: RecapSource; readonly eventCount: number }>();
+  const STAGED_RECAP_PATH = "inputs/recap-source.json";
+  const writeStagedRecap = (activeAttachments: HostAttachmentStore, jobId: string, source: RecapSource, eventCount: number) => {
+    const payload = new TextEncoder().encode(JSON.stringify({ recap: source, eventCount }));
+    activeAttachments.stageFiles(jobId, [{ path: STAGED_RECAP_PATH, bytes: payload }]);
+  };
+  const readStagedRecap = (
+    activeAttachments: HostAttachmentStore,
+    jobId: string,
+  ): { readonly source: RecapSource; readonly eventCount: number } | undefined => {
+    const raw = activeAttachments.readFile(jobId, STAGED_RECAP_PATH);
+    if (!raw) return undefined;
+    try {
+      const text = new TextDecoder().decode(raw);
+      const source = recapSource(text);
+      if (!source) return undefined;
+      const parsed = asObject(JSON.parse(text));
+      const eventCount = typeof parsed?.eventCount === "number" ? parsed.eventCount : 0;
+      return { source, eventCount };
+    } catch {
+      return undefined;
+    }
+  };
 
   const parseSelectedDraftFrontmatter = (
     bytes: Uint8Array | undefined,
@@ -739,21 +760,23 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const cid = Cid.of(RAW, bytes);
       kept = { cid: cid.toString(), size: bytes.byteLength };
     }
-    mintedBlobSizes.set(kept.cid, kept.size);
+    mintedBlobs.set(kept.cid, { mime, size: kept.size });
     return kept;
   };
 
-  const lookupKnownBlobSize = (rawCid: string): number => {
-    const cached = mintedBlobSizes.get(rawCid);
-    if (cached !== undefined) return cached;
-    if (storageRoot) {
+  const isJobMintedCid = (ctx: ToolRunContext, cid: string): boolean => {
+    if (mintedBlobs.has(cid)) return true;
+    const job = ctx.store?.getJob(ctx.jobId);
+    if (job?.deliverables.some((d) => d.blobs?.some((b) => b.cid === cid))) return true;
+    for (const ev of ctx.store?.eventsAfter(ctx.jobId, 0) ?? []) {
+      if (ev.kind !== "tool_result") continue;
       try {
-        return blobSize(storageRoot, Cid.parse(rawCid.trim())) ?? 0;
-      } catch {
-        return 0;
-      }
+        const data = asObject(JSON.parse(ev.data));
+        const res = asObject(data?.result);
+        if (res?.cid === cid) return true;
+      } catch {}
     }
-    return 0;
+    return false;
   };
 
   const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string) =>
@@ -763,6 +786,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           isCoordinator: (who) => (ctx.is ?? opts.is)?.(who, "coordinator") === true,
         })?.bytes
       : undefined;
+
+  const readDeliverableHostImageBytes = async (ctx: ToolRunContext, rawCid: string): Promise<Uint8Array | undefined> => {
+    if (opts.storage && isJobMintedCid(ctx, rawCid)) {
+      const direct = readStoredBlob(opts.storage, rawCid);
+      if (direct) return direct;
+    }
+    return readAuthorizedHostBlob(ctx, rawCid);
+  };
 
   const workspaceFor = (ctx: ToolRunContext) => {
     const backend = opts.getSandbox();
@@ -889,9 +920,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!opts.storage || (ctx.allowedPlugins && !ctx.allowedPlugins.includes("archive")))
         throw new SvcFailure("deny", "Archive is unavailable.");
       const raw = typeof input.event === "string" ? input.event.trim() : "";
-      const candidate = raw.includes("/") ? raw : raw ? `/archive/e/${raw}` : "";
+      const directEventRef = raw.includes("~") && !raw.includes("/") ? raw : undefined;
+      const candidate = directEventRef ? "" : raw.includes("/") ? raw : raw ? `/archive/e/${raw}` : "";
       const slug = candidate ? /\/archive\/e\/([a-zA-Z0-9_-]+)(?=$|[^a-zA-Z0-9_-])/i.exec(candidate)?.[1] : undefined;
-      if (!slug) throw new SvcFailure("bad", "Provide the Archive event link.");
+      if (!slug && !directEventRef) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
       const request = input.draft === undefined ? undefined : articleRequest(input.draft);
       if (
@@ -902,7 +934,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const { staged, prepare, ...list } = await eventMaterials(
         { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
         {
-          slug,
+          ...(slug ? { slug } : {}),
+          ...(directEventRef ? { event: directEventRef } : {}),
           privateDraft: !!request,
           allowTranscriptOnly: request?.allowTranscriptOnly === true,
           stage: !request && input.stage === true,
@@ -940,7 +973,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         activeAttachments.stageFiles(ctx.jobId, staged.files);
         if (!ctx.store?.recap(ctx.jobId)) {
           const eventCount = ctx.store?.eventsAfter(ctx.jobId, 0).length ?? 0;
-          stagedRecapsByJob.set(ctx.jobId, { source: staged.source, eventCount });
+          writeStagedRecap(activeAttachments, ctx.jobId, staged.source, eventCount);
         }
         if (opts.getSandbox()) {
           for (const file of staged.files) {
@@ -1501,6 +1534,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
                   caption: { type: "string" },
                   alt: { type: "string", maxLength: 1000, description: "Optional image description independent of the visible caption." },
                   cite: { type: "string" },
+                  src: { type: "string", description: 'Logical image reference (such as "image:hero") or workspace relative path.' },
                   mediaPath: { type: "string" },
                   asset: { type: "integer" },
                   cid: { type: "string" },
@@ -1512,6 +1546,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               },
             },
           },
+        },
+        images: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description:
+            'Pictures to keep with the draft, each referenced in blocks or markdown as "image:<name>". Map each name to a host/Archive blob CID or a path in `/workspace`. Later revisions keep images still referenced.',
         },
         files: {
           type: "array",
@@ -1564,13 +1604,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           throw new Error("Provide the full report in body.markdown.");
       }
 
+      const activeAttachments = ctx.attachments ?? attachments;
       const source = ctx.store?.recap(ctx.jobId);
       let recapDeck = ctx.recapDeck;
       if (source?.presentationFile && !recapDeck && opts.getSandbox()) {
         const prepared = await ctx.prepareComputer?.({ readOnly: true });
         recapDeck = prepared?.recapDeck ?? ctx.recapDeck;
       }
-      const stagedEntry = !source && kind === "post_article" ? stagedRecapsByJob.get(ctx.jobId) : undefined;
+      const stagedEntry = !source && kind === "post_article" ? readStagedRecap(activeAttachments, ctx.jobId) : undefined;
       const roomPhotoSource = source ?? stagedEntry?.source;
       const slides: { page: number; image: string }[] = [];
       let remainingBytes = 4 * 1024 * 1024;
@@ -1580,9 +1621,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         remainingBytes -= bytes.byteLength;
         slides.push({ page, image: "data:image/" + mime + ";base64," + Buffer.from(bytes).toString("base64") });
       };
+      const imageSources = parseDeliverableImageSources(input.images);
       const rawFiles = asArray(input.files) ?? [];
-      if ((source || stagedEntry) && rawFiles.length > 80) throw new Error("Use up to 80 rendered slides per article.");
-      const blobs: DeliverableBlobItem[] = [];
+      if ((source || stagedEntry) && rawFiles.length > DELIVERABLE_IMAGES_MAX) {
+        throw new Error(`Use up to ${DELIVERABLE_IMAGES_MAX} rendered slides per article.`);
+      }
+      let blobs: DeliverableBlobItem[] = [];
       const reviewed =
         kind === "report" && asObject(parsedBody)?.garden === true
           ? await reviewGarden(
@@ -1594,8 +1638,82 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             )
           : undefined;
       if (reviewed) ctx.onActivity?.();
-      if (rawFiles.length > 0) {
-        const activeAttachments = ctx.attachments ?? attachments;
+
+      const readWorkspaceBatch = async (requestedPaths: readonly string[]): Promise<ReadonlyMap<string, Uint8Array | string>> => {
+        const results = new Map<string, Uint8Array | string>();
+        const hasLiveSandbox = opts.getSandbox() !== undefined;
+        const resolvedList: Array<{
+          readonly key: string;
+          readonly relPath: string;
+          readonly absPath: string;
+          readonly displayPath: string;
+        }> = [];
+        for (const reqPath of requestedPaths) {
+          let resolved: ReturnType<typeof resolveWorkspacePathForContext>;
+          try {
+            resolved = resolveWorkspacePathForContext(ctx, reqPath, false);
+          } catch (err) {
+            results.set(reqPath, err instanceof Error ? err.message : "invalid workspace path");
+            continue;
+          }
+          if (!hasLiveSandbox) {
+            const stagedBytes =
+              activeAttachments.readFile(ctx.jobId, resolved.displayPath) ?? activeAttachments.readFile(ctx.jobId, resolved.relPath);
+            if (!stagedBytes) {
+              results.set(reqPath, `could not read workspace file "${resolved.displayPath}"`);
+              continue;
+            }
+            if (stagedBytes.byteLength > MAX_PROMOTED_BLOB_BYTES) {
+              results.set(reqPath, `${resolved.absPath} exceeds maximum blob size`);
+              continue;
+            }
+            results.set(reqPath, stagedBytes);
+          } else {
+            resolvedList.push({ key: reqPath, ...resolved });
+          }
+        }
+        if (resolvedList.length > 0) {
+          for (const entry of resolvedList) {
+            try {
+              const readOut = asObject(
+                await runWorkspaceJs(
+                  ctx,
+                  { relPath: entry.relPath, absPath: entry.absPath, maxBytes: MAX_PROMOTED_BLOB_BYTES },
+                  `
+                  const real = resolveExisting(args.relPath);
+                  const st = fs.statSync(real);
+                  if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
+                  if (st.size > args.maxBytes) throw new Error(args.absPath + " exceeds maximum blob size");
+                  const buf = fs.readFileSync(real);
+                  process.stdout.write(JSON.stringify({ b64: buf.toString("base64"), size: buf.byteLength }));
+                  `,
+                  MAX_PROMOTED_OUTPUT_BYTES,
+                  { readOnly: true },
+                ),
+              );
+              const b64 = typeof readOut?.b64 === "string" ? readOut.b64 : "";
+              results.set(entry.key, new Uint8Array(Buffer.from(b64, "base64")));
+            } catch (sandboxErr) {
+              ctx.signal.throwIfAborted();
+              ctx.assertToolAllowed?.("deliver_draft");
+              const stagedFallback =
+                activeAttachments.readFile(ctx.jobId, entry.displayPath) ?? activeAttachments.readFile(ctx.jobId, entry.relPath);
+              if (stagedFallback) {
+                if (stagedFallback.byteLength > MAX_PROMOTED_BLOB_BYTES) {
+                  results.set(entry.key, `${entry.absPath} exceeds maximum blob size`);
+                } else {
+                  results.set(entry.key, stagedFallback);
+                }
+              } else {
+                results.set(entry.key, sandboxErr instanceof Error ? sandboxErr.message : `could not read "${entry.displayPath}"`);
+              }
+            }
+          }
+        }
+        return results;
+      };
+
+      if (kind !== "post_article" && rawFiles.length > 0) {
         const hasLiveSandbox = opts.getSandbox() !== undefined;
         for (const rawFile of rawFiles) {
           const fileObj = asObject(rawFile);
@@ -1645,7 +1763,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             bytes = stagedBytes;
           }
           reviewed?.(relPath, bytes);
-          if (source) addReviewImage(checkSlide(recapDeck, relPath, bytes), bytes, "png");
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
@@ -1699,10 +1816,57 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         return { ...body, title, subtitle, ...(legacyLead ? { lead: summary } : {}) };
       }
 
+      const resolvePostArticleImages = async (
+        targetBody: Record<string, unknown>,
+        activeRecapSource: RecapSource | undefined,
+        workKindHint: "recap" | "article" | undefined,
+      ): Promise<Record<string, unknown>> => {
+        const isRevision = targetBody.revise !== undefined && !Array.isArray(targetBody.blocks);
+        const correctionView = isRevision ? extractCorrectionBlocks(targetBody.corrections) : undefined;
+        const targetBlocks = isRevision ? (correctionView?.blocks ?? []) : (asArray(targetBody.blocks) ?? []);
+        if (!Array.isArray(targetBody.blocks) && (!isRevision || targetBlocks.length === 0)) {
+          return targetBody;
+        }
+        const prepared = await prepareArticleImages({
+          blocks: targetBlocks,
+          imageSources,
+          rawFiles,
+          ...(workKindHint ? { workKind: workKindHint } : {}),
+          recapSource: activeRecapSource,
+          recapAlt,
+          previousDeliverables: ctx.store?.getJob(ctx.jobId)?.deliverables,
+          mintedBlobs,
+          hasStorage: opts.storage !== undefined,
+          isVerifiedDeckSlide: (normPath) => {
+            const slideMatch = /^work\/deck\/slide-(\d+)\.png$/.exec(normPath);
+            return Boolean(slideMatch && recapDeck?.pages[Number(slideMatch[1]) - 1]);
+          },
+          readHostImageBytes: (cid) => readDeliverableHostImageBytes(ctx, cid),
+          readWorkspaceFiles: readWorkspaceBatch,
+          storeImageBlob: async (bytes, mime, normPath) => {
+            if (source) {
+              const { relPath } = resolveWorkspacePathForContext(ctx, normPath, false);
+              addReviewImage(checkSlide(recapDeck, relPath, bytes), bytes, "png");
+            }
+            const kept = await storeBlob(ctx, bytes, mime);
+            ctx.onActivity?.();
+            return kept;
+          },
+        });
+        blobs = prepared.blobs;
+        if (isRevision && correctionView) {
+          return { ...targetBody, corrections: correctionView.applyResolved(prepared.blocks) };
+        }
+        return { ...targetBody, blocks: prepared.blocks };
+      };
+
       if (source) {
         if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
         if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
+        const rawObj = asObject(parsedBody);
+        const preparedInputBody = rawObj ? await resolvePostArticleImages(rawObj, source, "recap") : parsedBody;
+        parsedBody = preparedInputBody;
         const raw = source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const patchBytes = source.transcriptPatches?.length
           ? await Promise.all(source.transcriptPatches.map((cid) => readAuthorizedHostBlob(ctx, cid)))
@@ -1747,7 +1911,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         parsedBody = bound;
       } else if (kind === "post_article") {
         ctx.onActivity?.();
-        const activeAttachments = ctx.attachments ?? attachments;
         const bodyObj = asObject(parsedBody);
         const frontmatter = parseSelectedDraftFrontmatter(
           activeAttachments.readFile(ctx.jobId, "inputs/Selected-draft.md") ?? activeAttachments.readFile(ctx.jobId, "Selected-draft.md"),
@@ -1794,6 +1957,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (useStagedRecap && stagedEntry) {
           if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
           if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
+          const preparedStagedBody = bodyObj ? await resolvePostArticleImages(bodyObj, stagedEntry.source, "recap") : bodyObj;
           let segs = recapCaptions(activeAttachments, ctx.jobId);
           if (!segs?.length && (stagedEntry.source.transcript || stagedEntry.source.transcriptPatches?.length)) {
             const raw = stagedEntry.source.transcript
@@ -1844,7 +2008,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
           const edition = bindRecapEdition(
             effectiveSource,
-            articleBody(speakers && bodyObj ? { ...bodyObj, speakers } : bodyObj, subtitleInput),
+            articleBody(speakers && preparedStagedBody ? { ...preparedStagedBody, speakers } : preparedStagedBody, subtitleInput),
             [],
             segs,
             () => attempts,
@@ -1860,12 +2024,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           };
         } else if (bodyObj) {
           const resolvedWorkKind: "recap" | "article" = explicitWorkKind ?? "article";
-          const { speaker: _speaker, speakers: _speakers, creator: _creator, ...fields } = bodyObj;
+          const preparedStandalone = await resolvePostArticleImages(bodyObj, undefined, resolvedWorkKind);
+          const { speaker: _speaker, speakers: _speakers, creator: _creator, ...fields } = preparedStandalone;
           parsedBody = {
-            ...(recap ? fields : bodyObj),
-            ...(Array.isArray(bodyObj.blocks)
+            ...(recap ? fields : preparedStandalone),
+            ...(Array.isArray(preparedStandalone.blocks)
               ? {
-                  blocks: bodyObj.blocks.map((item) => {
+                  blocks: preparedStandalone.blocks.map((item) => {
                     const block = asObject(item);
                     if (block?.kind !== "paragraph" || typeof block.text !== "string") return item;
                     const { marks: _marks, ...rest } = block;
@@ -1876,7 +2041,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
                 }
               : {}),
             workKind: resolvedWorkKind,
-            ...(resolvedWorkKind === "recap" ? { subtitle: recapSubtitle(subtitleInput, title, bodyObj.lead) } : {}),
+            ...(resolvedWorkKind === "recap" ? { subtitle: recapSubtitle(subtitleInput, title, preparedStandalone.lead) } : {}),
             ...(resolvedWorkKind === "recap" && explicitEventRef ? { eventRef: explicitEventRef } : {}),
             ...(speakers?.length ? { speakers } : {}),
           };
@@ -1912,50 +2077,26 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         }
       }
       if (kind === "post_article" && bodyRecord && Array.isArray(bodyRecord.blocks)) {
-        const byPath = new Map<string, DeliverableBlobItem>();
-        const seenBlobCids = new Set<string>();
-        for (const blob of blobs) {
-          byPath.set(blob.path, blob);
-          byPath.set(`/workspace/${blob.path}`, blob);
-          seenBlobCids.add(blob.cid);
-        }
-        const nextBlocks = bodyRecord.blocks.map((rawBlock, blockIdx) => {
+        const seenCids = new Set(blobs.map((b) => b.cid));
+        for (const [blockIdx, rawBlock] of bodyRecord.blocks.entries()) {
           const block = asObject(rawBlock);
-          if (block?.kind !== "image" && block?.kind !== "figure") return rawBlock;
-          const alt =
-            bodyRecord.workKind === "recap"
-              ? recapAlt(block.alt)
-              : (typeof block.alt === "string" && block.alt.trim()) || (typeof block.caption === "string" && block.caption.trim());
-          const mediaPath = typeof block.mediaPath === "string" ? block.mediaPath.trim() : "";
-          const matched = mediaPath ? byPath.get(mediaPath) : undefined;
-          const explicitCid = typeof block.cid === "string" && block.cid.trim() !== "" ? block.cid.trim() : "";
-          const resolvedCid = explicitCid || (matched?.cid ?? "");
-          const nextBlock = matched && !explicitCid ? { ...block, cid: matched.cid } : rawBlock;
-          if (resolvedCid && !seenBlobCids.has(resolvedCid)) {
-            seenBlobCids.add(resolvedCid);
-            const mime =
-              typeof block.mime === "string" && block.mime.trim() !== "" ? block.mime.trim() : (matched?.mime ?? "image/svg+xml");
-            const slideNum = typeof block.slide === "number" && Number.isFinite(block.slide) ? Math.trunc(block.slide) : undefined;
-            const syntheticPath =
-              mediaPath !== ""
-                ? mediaPath.replace(/^\/workspace\//, "")
-                : slideNum !== undefined && slideNum > 0
-                  ? `slides/slide-${String(slideNum).padStart(2, "0")}.svg`
-                  : `media/image-${blockIdx + 1}`;
-            const rawSize = typeof block.size === "number" && Number.isFinite(block.size) ? Math.max(0, Math.trunc(block.size)) : undefined;
-            const size = rawSize ?? lookupKnownBlobSize(resolvedCid);
-            blobs.push({
-              path: syntheticPath,
-              cid: resolvedCid,
-              mime,
-              size,
-              ...(alt ? { alt } : {}),
-            });
-          }
-          return nextBlock;
-        });
-        const lang = draftLanguage(bodyRecord, nextBlocks);
-        parsedBody = { ...bodyRecord, lang, blocks: nextBlocks };
+          if (block?.kind !== "image") continue;
+          const cid = typeof block.cid === "string" ? block.cid.trim() : "";
+          const mime = typeof block.mime === "string" && block.mime.startsWith("image/") ? block.mime.trim() : "";
+          if (!cid || !mime || seenCids.has(cid)) continue;
+          seenCids.add(cid);
+          const size = typeof block.size === "number" && Number.isFinite(block.size) ? Math.max(0, Math.trunc(block.size)) : 0;
+          const alt = typeof block.alt === "string" && block.alt.trim() ? block.alt.trim() : undefined;
+          blobs.push({
+            path: `media/image-${blockIdx + 1}`,
+            cid,
+            mime,
+            size,
+            ...(alt ? { alt } : {}),
+          });
+        }
+        const lang = draftLanguage(bodyRecord, bodyRecord.blocks);
+        parsedBody = { ...bodyRecord, lang };
       }
 
       const id = `dlv_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -2588,7 +2729,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         }
       }
       const res = await transcribe();
-      if (stagedRecapsByJob.has(ctx.jobId) && res.segments.length > 0) {
+      if (readStagedRecap(activeAttachments, ctx.jobId) && res.segments.length > 0) {
         const segs = res.segments
           .filter((s) => s.text.trim() !== "")
           .map((s) => ({
