@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useCalm } from "../ink/still.ts";
+import { dissolve } from "./dust.ts";
 import flowers from "./flowers.svg";
 import still from "./flowers-still.svg";
 
-const OPEN_MS = 2600;
+const SIZE = 184;
+const OPEN_MS = 2400;
 const FADE_MS = 2400;
 const LATE_MS = 6000;
 const SWAP_MS = 3000;
@@ -22,31 +24,40 @@ export function justArrived(stay: string, now: number): boolean {
 
 export function Bloom({ done }: { done: () => void }) {
   const calm = useCalm();
-  const [phase, setPhase] = useState<"wait" | "open" | "fade">("wait");
+  const [phase, setPhase] = useState<"wait" | "open" | "dust" | "fade">("wait");
+  const dust = useRef<HTMLCanvasElement>(null);
+  const [petals] = useState(() => {
+    const picture = new Image();
+    picture.src = still;
+    return picture;
+  });
   const over = useRef(done);
   over.current = done;
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
 
   useEffect(() => {
-    const [ms, next] =
-      phase === "wait"
-        ? ([LATE_MS, () => over.current()] as const)
-        : phase === "open"
-          ? ([OPEN_MS, () => setPhase("fade")] as const)
-          : ([FADE_MS, () => over.current()] as const);
-    const timer = setTimeout(next, ms);
+    if (phase === "dust") return;
+    const go = () => {
+      if (phase !== "open") return over.current();
+      if (!calm && dust.current) stop.current = dissolve(dust.current, petals, SIZE, () => over.current());
+      setPhase(stop.current ? "dust" : "fade");
+    };
+    const timer = setTimeout(go, phase === "wait" ? LATE_MS : phase === "open" ? OPEN_MS : FADE_MS);
     return () => clearTimeout(timer);
-  }, [phase]);
+  }, [phase, calm, petals]);
 
   return (
-    <div className="h-bloom" data-out={phase === "fade" ? "" : undefined}>
+    <div className="h-bloom" data-out={phase === "dust" || phase === "fade" ? phase : undefined}>
       <img
         src={calm ? still : flowers}
         alt=""
-        width={184}
-        height={184}
+        width={SIZE}
+        height={SIZE}
         onLoad={() => setPhase((p) => (p === "wait" ? "open" : p))}
         onError={() => over.current()}
       />
+      <canvas ref={dust} />
     </div>
   );
 }
