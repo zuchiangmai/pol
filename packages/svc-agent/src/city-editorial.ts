@@ -4,6 +4,8 @@ import type { Storage } from "@pol/host";
 import { SvcFailure, type Who } from "@pol/svc-kit";
 import {
   buildFeedPostRecordBody,
+  type FeedScan,
+  feedScanCurrent,
   feedScanVersion,
   isFeedCandidateStillEligible,
   scanFeedPublishCandidates,
@@ -122,6 +124,7 @@ function stage(job: Assignment) {
 
 export class CityAssigningEditor {
   private latest?: { valid: () => boolean; events: Map<string, EditorialEvent> };
+  private feed?: FeedScan;
   private since?: number;
   private current: () => number;
   private readonly store: AgentStore;
@@ -305,7 +308,10 @@ export class CityAssigningEditor {
       }
     }
     if (active() && runner.canSignCityRecords() && results.length < MAX_DISPATCH) {
-      const feedBatch = await scanFeedPublishCandidates({ storage, city, store, now, is });
+      const kept = this.feed;
+      const feedBatch =
+        kept && feedScanCurrent(storage, city, kept, now) ? kept : await scanFeedPublishCandidates({ storage, city, store, now, is });
+      this.feed = feedBatch;
       if (active() && feedBatch.version === feedScanVersion(storage, city)) {
         for (const candidate of feedBatch.candidates) {
           if (!active() || feedBatch.version !== feedScanVersion(storage, city) || results.length >= MAX_DISPATCH) {
@@ -342,6 +348,7 @@ export class CityAssigningEditor {
                       now: liveNow,
                       is,
                     },
+                    feedBatch,
                     candidate,
                   );
                   if (!eligible || !active()) {

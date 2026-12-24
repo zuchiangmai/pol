@@ -302,17 +302,44 @@ describe("whole again", () => {
 
   test("a version per city and type moves when a record or its body arrives, and only then", async () => {
     const v = () => storage.catalog.version(CITY, "city/role");
-    expect(v()).toBe(0);
+    const all = () => storage.catalog.version(CITY, "city/*");
+    expect([v(), all()]).toEqual([0, 0]);
     const body: ValueMap = { kind: "resident" };
     const h = await signRecord({ by: person(1), to: CITY, type: "city/role", key: "join", at: T, body: bodyCid(body) }, key);
     const store = storage.person(person(1));
     store.put(recordCid(h), encode(h), h);
-    expect(v()).toBe(1);
+    expect([v(), all()]).toEqual([1, 1]);
     await keep(storage, person(1), "ev/join", "x", T);
-    expect(v()).toBe(1);
+    expect([v(), all()]).toEqual([1, 1]);
     store.putBody(h.body as Cid, encode(body));
+    expect([v(), all()]).toEqual([2, 2]);
+    await keep(storage, person(1), "city/invite", "y", T);
     expect(v()).toBe(2);
+    expect(all()).toBeGreaterThan(2);
     expect(storage.holders({ to: CITY, type: "city/role" }).map((s) => s.did)).toEqual([person(1)]);
+  });
+
+  test("a city's version moves when a record it holds is removed or replaced by one that does not name it", async () => {
+    const v = (to: string) => storage.catalog.version(to, "ev/join");
+    const next = async (key_: string, prev: Header, at: number, to?: string, body: ValueMap | null = null) => {
+      const h = await signRecord(
+        { by: person(1), type: "ev/join", key: key_, at, prev: [recordCid(prev)], body: body && bodyCid(body), ...(to ? { to } : {}) },
+        key,
+      );
+      storage.person(person(1)).put(recordCid(h), encode(h), h);
+    };
+    const gone = await keep(storage, person(1), "ev/join", "gone", T);
+    const moved = await keep(storage, person(1), "ev/join", "moved", T);
+    const kept = await keep(storage, person(1), "ev/join", "kept", T, OTHER);
+    let before = v(CITY);
+    await next("gone", gone, T + 10);
+    expect(v(CITY)).toBeGreaterThan(before);
+    before = v(CITY);
+    await next("moved", moved, T + 10, OTHER, { k: "moved" });
+    expect(v(CITY)).toBeGreaterThan(before);
+    before = v(CITY);
+    await next("kept", kept, T + 10, OTHER);
+    expect(v(CITY)).toBe(before);
   });
 
   test("dids() and catalog rebuild ignore stray non-directory files under actors/", async () => {
