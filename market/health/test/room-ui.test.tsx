@@ -18,6 +18,7 @@ import type { RoomReport } from "../src/client/lib/health/db/room-report.ts";
 import type { RoomNight } from "../src/client/lib/health/score/room/report.ts";
 import type { Night } from "../src/client/lib/health/score/sleep/night.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
+import { markLeft } from "../src/client/room/door.tsx";
 import { comfortOf, RoomChart, zoneOf } from "../src/client/room/room-chart.tsx";
 import type { RoomStay } from "../src/client/room/room-flow.ts";
 import { nightsOf } from "../src/client/room/room-history.tsx";
@@ -341,7 +342,7 @@ test("leaving asks first, then checks out and says so", async () => {
   expect(document.body.textContent).toContain("Leave E1 East?");
   await click(button(leaveDialog(), "Leave Room"));
   expect(calls.filter((c) => c.startsWith("out"))).toEqual(["out AAAAAAAAAAAAAAAAAAAAAQ"]);
-  expect(toasts).toContain("Left E1 East");
+  expect(toasts).not.toContain("Left E1 East");
   expect(went.at(-1)).toBe("health/sleep-room/history/AAAAAAAAAAAAAAAAAAAAAQ");
   expect(button(box, "Leave Room")).toBeUndefined();
   expect(box.textContent).toContain("Your stay in E1 East has ended");
@@ -349,10 +350,11 @@ test("leaving asks first, then checks out and says so", async () => {
 
 test("leaving a stay that kept no data goes to the dashboard, not to a page that can't find it", async () => {
   vi.setSystemTime(NOW);
-  const { box, went } = await open("sleep-room/stay", (d) => void fakeRoom(d, [stayOf({ from: NOW - 6 * 3_600_000 })]));
+  const { box, went, toasts } = await open("sleep-room/stay", (d) => void fakeRoom(d, [stayOf({ from: NOW - 6 * 3_600_000 })]));
   await click(button(box, "Leave Room"));
   await click(button(leaveDialog(), "Leave Room"));
   expect(went.at(-1)).toBe("health");
+  expect(toasts).toContain("Left E1 East");
 });
 
 test("a stay ended on another device is told once on the dashboard", async () => {
@@ -1027,6 +1029,9 @@ const clockNight = (day = "2026-12-07"): RoomNight =>
     findings: [{ id: "calm" }],
   });
 
+const breathing = (value: number) =>
+  ({ key: "breath", value, usual: null, nights: 1, delta: null, off: null, worse: false, run: 0 }) as const;
+
 const withReport =
   (
     report: Partial<RoomReport>,
@@ -1359,4 +1364,112 @@ test("a bed-only night explains a dropped connection, and otherwise why its effi
   const dropped = await open("sleep-room/stay", withReport({ nights: [cut] }));
   expect(dropped.box.textContent).toContain("Eight Sleep lost its connection for part of this night.");
   expect(dropped.box.textContent).not.toContain("efficiency can read a little low");
+});
+
+const greet = (box: HTMLElement) => box.querySelector(".h-greet");
+const MORNING = BED_FROM + 9 * H;
+const morningStay = (report: Partial<RoomReport>, o: { stay?: Partial<RoomStay>; first?: string[] } = {}) =>
+  open("sleep-room/stay", withReport(report, { ...o, stay: { from: MORNING - 30 * H, winTo: MORNING - 60_000, ...o.stay } }));
+
+test("the morning card says first what matters most, in the night's own circle", async () => {
+  vi.setSystemTime(MORNING);
+  const calm = await morningStay({ nights: [roomNight({ findings: [{ id: "calm" }], vitals: [breathing(14.2)] })] });
+  expect(greet(calm.box)?.textContent).toContain("Good morning.");
+  expect(greet(calm.box)?.textContent).toContain("You took about 14 breaths a minute last night. The circle moves at that pace.");
+  expect(greet(calm.box)?.querySelectorAll("canvas")).toHaveLength(2);
+  await click(button(calm.box, "Stop"));
+  expect(button(calm.box, "Play last night’s breathing pace")).toBeTruthy();
+  const quiet = await morningStay({ nights: [clockNight()] });
+  expect(greet(quiet.box)?.textContent).toContain("Last night’s report is ready.");
+  expect(greet(quiet.box)?.querySelector("canvas")).toBeNull();
+  const wait = await morningStay({ nights: [] });
+  expect(greet(wait.box)?.textContent).toContain("Last night’s report isn’t here yet.");
+  const side = await morningStay({ nights: [clockNight()], unsure: true });
+  expect(greet(side.box)?.textContent).toContain("Choose yours below.");
+});
+
+test("a room that needs attention now comes before the greeting", async () => {
+  vi.setSystemTime(MORNING);
+  const at = MORNING - 60_000;
+  const stuffy = await open(
+    "sleep-room/stay",
+    withReport(
+      { nights: [clockNight()] },
+      { stay: { from: MORNING - 30 * H, winTo: at }, readings: [{ side: null, code: "x:room_co2", value: 2400, at }] },
+    ),
+  );
+  const live = stuffy.box.querySelector(".h-live");
+  expect(live?.getAttribute("data-tone")).not.toBe("ok");
+  expect(live?.nextElementSibling).toBe(greet(stuffy.box));
+  const fine = await morningStay({ nights: [clockNight()] });
+  expect(greet(fine.box)?.nextElementSibling?.className).toBe("h-stay-cols");
+});
+
+test("someone who just checked in is told there is no rush, and about the bed only where there is one", async () => {
+  vi.setSystemTime(NOW);
+  const bed = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 60_000 } }));
+  expect(greet(bed.box)?.textContent).toContain("There’s no rush.");
+  expect(greet(bed.box)?.textContent).toContain("turn on the Eight Sleep before bed");
+  const none = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 60_000, sides: [] } }));
+  expect(greet(none.box)?.textContent).not.toContain("Eight Sleep");
+});
+
+test("slow breathing opens over the page, ends on its own, and stops when the page is hidden", async () => {
+  const NIGHT = Date.UTC(2026, 11, 7, 15);
+  vi.setSystemTime(NIGHT);
+  const release = vi.fn(async () => {});
+  Object.defineProperty(navigator, "wakeLock", { value: { request: async () => ({ release }) }, configurable: true });
+  const fetched = vi.spyOn(globalThis, "fetch");
+  const { box } = await open(
+    "sleep-room/stay",
+    withReport({ nights: [clockNight()] }, { stay: { from: NIGHT - 5 * H, winTo: NIGHT - 60_000 } }),
+  );
+  expect(greet(box)?.textContent).toContain("That’s enough for today.");
+  await click(button(box, "Start"));
+  const dialog = () => box.querySelector("dialog");
+  expect(dialog()?.open).toBe(true);
+  expect(dialog()?.textContent).toContain("Breathe gently, not deeply.");
+  expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("In");
+  await flush(2_500);
+  expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("Out");
+  await flush(18_000);
+  expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("");
+  await flush(156_000);
+  expect(dialog()?.textContent).toContain("You can put the phone down now. Good night.");
+  expect(release).toHaveBeenCalled();
+  expect(fetched).not.toHaveBeenCalled();
+  await click(button(box, "Back"));
+  expect(dialog()).toBeNull();
+  await click(button(box, "Start"));
+  const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(dialog()).toBeNull();
+  seen.mockRestore();
+  fetched.mockRestore();
+  Reflect.deleteProperty(navigator, "wakeLock");
+});
+
+test("a stay just left says goodbye once, with a circle for each night", async () => {
+  vi.setSystemTime(NOW);
+  const stay = PAST[0] as (typeof PAST)[number];
+  const at = `sleep-room/history/${stay.stay}`;
+  const report = { nights: [roomNight({ day: "2026-12-04" }), clockNight("2026-12-05")], more: false, side: null, unsure: false };
+  const setup = (d: Deps) => {
+    fakeRoom(d, []);
+    fakePast(d);
+    const rpc = d.db.rpc;
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomReport" ? async () => report : Reflect.get(o, k)) }) };
+  };
+  markLeft(stay.stay);
+  const { box, show } = await open(at, setup);
+  const text = greet(box)?.textContent;
+  expect(text).toContain("You stayed 2 nights in E2 West.");
+  expect(text).toContain("1 night has something to note.");
+  expect(text).toContain("A thin line is a night with no sleep record.");
+  expect(text).toContain("Take your time on the way.");
+  expect(greet(box)?.querySelectorAll("li")).toHaveLength(2);
+  expect(box.querySelector(".h-top")?.textContent).toContain("2 nights");
+  await show("");
+  await show(at);
+  expect(greet(box)).toBeNull();
 });

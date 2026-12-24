@@ -85,6 +85,9 @@ export const vitalValue = (k: VitalKey, v: number): string =>
       ? t("{n, number} /min", { n: Math.round(v * 10) / 10 })
       : t("{n, number} bpm", { n: Math.round(v) });
 
+export const shortDay = (day: string): string =>
+  fmt.dateTime(Date.parse(`${day}T12:00:00Z`), { month: "numeric", day: "numeric", timeZone: "UTC" });
+
 export const dayText = (day: string): string =>
   fmt.dateTime(Date.parse(`${day}T12:00:00Z`), { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 

@@ -1286,6 +1286,30 @@
   .h-ink > .h-ink-in { display: grid; place-content: center; text-align: center; }
   .h-ink-b { all: unset; align-self: center; min-block-size: 44px; padding-inline: 12px; display: inline-flex; align-items: center; color: var(--h-muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .h-ink-b:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; border-radius: 6px; }
+  .h-greet { align-items: center; text-align: center; gap: 8px; }
+  .h-greet h2 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 650; text-wrap: balance; }
+  .h-greet p { margin: 0; line-height: 1.5; text-wrap: pretty; }
+  .h-greet .h-greet-m { color: var(--h-muted); }
+  .h-greet > button { margin-block-start: 6px; }
+  .h-bye-l { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 12px; }
+  .h-bye-l li { inline-size: 72px; }
+  .h-bye-l small { display: block; color: var(--h-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: no-preference) {
+    .h-bye-l li { animation: h-fade .6s ease-out both; }
+  }
+  .h-breath { box-sizing: border-box; border: 0; margin: 0; padding: max(16px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom)); inline-size: 100%; block-size: 100dvh; max-inline-size: none; max-block-size: none; background: #000; color: #a39a8c; }
+  .h-breath[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; justify-items: center; gap: 12px; }
+  .h-breath::backdrop { background: #000; }
+  .h-breath button { all: unset; box-sizing: border-box; min-inline-size: 96px; min-block-size: 48px; padding-inline: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; color: #857d70; font-size: 16px; cursor: pointer; }
+  .h-breath button svg { inline-size: 18px; block-size: 18px; }
+  .h-breath button:focus-visible { outline: 2px solid #a39a8c; outline-offset: -2px; }
+  .h-breath .h-breath-b { justify-self: end; border: 1px solid #3a362f; }
+  .h-breath .h-breath-b[aria-pressed="true"] { border-color: #a39a8c; color: #a39a8c; }
+  .h-breath-m { display: grid; place-items: center; }
+  .h-breath-m > * { grid-area: 1 / 1; }
+  .h-breath-m p { margin: 0; font-size: 22px; text-align: center; text-wrap: balance; }
+  .h-breath-o { inline-size: min(56vmin, 260px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #a39a8c55 0, #a39a8c22 55%, #a39a8c00 72%); }
+  .h-breath-t { margin: 0; min-block-size: 3em; color: #857d70; text-align: center; text-wrap: balance; }
   .h-ride { text-align: center; }
   .h-ride > * { align-self: center; }
   .h-ride-n b { display: block; color: var(--h-ink); font-size: 44px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }

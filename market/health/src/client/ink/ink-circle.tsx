@@ -4,6 +4,8 @@ import { useCalm, useTheme } from "./still.ts";
 
 const FADE_MS = 600;
 const SWELL = 1.012;
+const LUNG = 1.05;
+const BREATHS = 5;
 
 function clean(canvas: HTMLCanvasElement | null, size: number): CanvasRenderingContext2D | null {
   if (!canvas) return null;
@@ -22,6 +24,8 @@ export function InkCircle({
   wash = false,
   line = 1,
   beat = null,
+  breath = null,
+  onRested,
   children,
 }: {
   id: string;
@@ -30,12 +34,16 @@ export function InkCircle({
   wash?: boolean;
   line?: number;
   beat?: number | null;
+  breath?: number | null;
+  onRested?: () => void;
   children?: ReactNode;
 }) {
   const now = useRef<HTMLCanvasElement>(null);
   const before = useRef<HTMLCanvasElement>(null);
   const shown = useRef("");
   const pulse = useRef<Animation | null>(null);
+  const rested = useRef(onRested);
+  rested.current = onRested;
   const calm = useCalm();
   const theme = useTheme();
   const brush = useMemo(() => brushOf(id, size), [id, size]);
@@ -82,6 +90,23 @@ export function InkCircle({
   useEffect(() => {
     if (beats && beat) pulse.current?.updatePlaybackRate(beat);
   }, [beats, beat]);
+
+  useEffect(() => {
+    if (!breath) return;
+    const run = now.current?.animate?.(
+      [
+        { transform: "scale(1)", easing: "cubic-bezier(.37, 0, .63, 1)" },
+        { transform: `scale(${LUNG})`, offset: 0.4, easing: "cubic-bezier(.37, 0, .63, 1)" },
+        { transform: "scale(1)" },
+      ],
+      { duration: 60_000 / breath, iterations: BREATHS },
+    );
+    run?.finished?.then(
+      () => rested.current?.(),
+      () => undefined,
+    );
+    return () => run?.cancel();
+  }, [breath]);
 
   return (
     <div className="h-ink" style={{ maxInlineSize: size }}>

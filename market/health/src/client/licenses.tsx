@@ -7,7 +7,7 @@ const t = domain("health");
 type License = "MIT" | "ISC" | "Apache-2.0";
 interface Item {
   name: string;
-  license: License | "Public domain" | "LOINC License" | "UCUM License";
+  license: License | "Public domain" | "CC0 1.0" | "LOINC License" | "UCUM License";
   by: string;
   url?: string;
 }
@@ -64,6 +64,13 @@ const ITEMS: Item[] = [
     license: "MIT",
     by: "Copyright (c) Ze-Zheng Wu & ZXing-C++ Contributors",
     url: "https://github.com/Sec-ant/zxing-wasm",
+  },
+  { name: "Bell, meditation", license: "CC0 1.0", by: "fauxpress, Freesound", url: "https://freesound.org/people/fauxpress/sounds/42095/" },
+  {
+    name: "Singing bowl strike sound",
+    license: "CC0 1.0",
+    by: "inoshirodesign, Freesound",
+    url: "https://freesound.org/people/inoshirodesign/sounds/271370/",
   },
   {
     name: "LOINC",
