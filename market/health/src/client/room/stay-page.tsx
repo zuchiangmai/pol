@@ -13,7 +13,7 @@ import { metricName } from "../names.ts";
 import { Banner, Confirm, TopBar } from "../parts.tsx";
 import { wakeBells } from "./bells.ts";
 import { markLeft } from "./door.tsx";
-import { Greeting } from "./greeting.tsx";
+import { Arrive, Greeting } from "./greeting.tsx";
 import { Mattress, stateText } from "./mattress.tsx";
 import { NightReport, type ReportView, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, withUnit, zoneOf } from "./room-chart.tsx";
@@ -319,6 +319,7 @@ export function StayBody({
   const attention = !!said && said.tone !== "ok";
   return (
     <div className="h-stay">
+      <Arrive stay={stay} now={now} minute={minute} />
       <div className="h-stay-head">
         <span className="h-ico" aria-hidden="true">
           <BedDouble />

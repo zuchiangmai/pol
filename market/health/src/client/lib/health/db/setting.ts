@@ -38,6 +38,10 @@ const KEYS: Record<string, (v: SettingValue) => boolean> = {
   "cvd.nudge.lpa": stamp,
   "cvd.nudge.bp": stamp,
   "cvd.nudge.flag": stamp,
+  "stamp.seca": stamp,
+  "stamp.dynamo": stamp,
+  "stamp.fd": stamp,
+  "stamp.bike": stamp,
 };
 
 export const hasSetting = (db: Db, schema = "main"): boolean =>

@@ -779,7 +779,7 @@ test("a past stay opened by its address goes back home", async () => {
   expect(went.at(-1)).toBe("health");
 });
 
-test("the stay history lists every past stay, however short, newest first, and opens one", async () => {
+test("the stay history lists every past stay it is given, newest first, and opens one", async () => {
   vi.setSystemTime(NOW);
   const { box, went } = await open("sleep-room/history", (d) => {
     fakeRoom(d, []);
@@ -1409,6 +1409,7 @@ test("someone who just checked in is told there is no rush, and about the bed on
   vi.setSystemTime(NOW);
   const bed = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 60_000 } }));
   expect(greet(bed.box)?.textContent).toContain("There’s no rush.");
+  expect(greet(bed.box)?.nextElementSibling?.className).toBe("h-stay-head");
   expect(greet(bed.box)?.textContent).toContain("turn on the Eight Sleep before bed");
   const none = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 60_000, sides: [] } }));
   expect(greet(none.box)?.textContent).not.toContain("Eight Sleep");

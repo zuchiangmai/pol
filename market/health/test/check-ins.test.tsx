@@ -14,7 +14,7 @@ vi.mock("@pol/qr", () => ({
   },
 }));
 
-const { CheckIns, checkIn } = await import("../src/client/board/check-ins.tsx");
+const { CheckIns, checkIn, dueStamps } = await import("../src/client/board/check-ins.tsx");
 const { CheckInGuide, guideOf } = await import("../src/client/board/check-in-guide.tsx");
 const { Board } = await import("../src/client/board/board.tsx");
 
@@ -77,7 +77,7 @@ it("titles each station by what it tests and opens it", async () => {
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days2 visits so far",
     "Grip StrengthVALD DynaMo PlusNo check-ins yet",
     "Jump & PowerVALD ForceDecksNext in 2 days2 visits so far",
-    "VO2 MaxKICKR BIKE SHIFTLast visit Nov 24 · Come back whenever suits you",
+    "VO2 MaxKICKR BIKE SHIFT30 days since your last visit · See you next time",
   ]);
   expect(cards.map((c) => c.querySelector(".h-ci-f")?.childElementCount)).toEqual([2, 1, 2, 1]);
   expect(host.querySelector("a")).toBeNull();
@@ -187,4 +187,78 @@ it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers anoth
   expect(host.textContent).toContain("Can’t read the data.");
   host.querySelector("button")?.click();
   expect(reload).toHaveBeenCalled();
+});
+
+describe("the stamp given after a test", () => {
+  const NOW = new Date(2026, 11, 24, 12).getTime();
+  const at = (n: number, hour = 9) => new Date(2026, 11, 24 - n, hour).getTime();
+  const visits = (o: Partial<Parameters<typeof dueStamps>[0]>) => ({ seca: [], dynamo: [], fd: [], bike: [], ...o });
+
+  it("is due once for each new day of testing, while the card would show a stamp", () => {
+    expect(dueStamps(visits({ bike: [at(0)], seca: [at(3)] }), {}, NOW)).toEqual({ bike: at(0), seca: at(3) });
+    expect(dueStamps(visits({ bike: [at(0)] }), { bike: at(0) }, NOW)).toEqual({});
+    expect(dueStamps(visits({ bike: [at(0), at(0, 11)] }), { bike: at(0) }, NOW)).toEqual({});
+    expect(dueStamps(visits({ bike: [at(0), at(4)] }), { bike: at(4) }, NOW)).toEqual({ bike: at(0) });
+    expect(dueStamps(visits({ bike: [at(6)] }), {}, NOW)).toEqual({});
+  });
+
+  it("isn't given again each day because a device's clock ran ahead", () => {
+    const ahead = at(-5);
+    expect(dueStamps(visits({ bike: [ahead] }), { bike: ahead }, NOW)).toEqual({});
+  });
+
+  const award = (o: object = {}) => ({ due: { bike: at(0) }, hold: false, opened: vi.fn(), landed: vi.fn(), showing: vi.fn(), ...o });
+  const eyes = () => {
+    const see: (() => void)[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(run: (e: { isIntersecting: boolean }[]) => void) {
+          see.push(() => run([{ isIntersecting: true }]));
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    return see;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("waits until the cards are seen, records it when it lands, and leaves the stamp on the card", async () => {
+    vi.useFakeTimers({ now: NOW });
+    const see = eyes();
+    const a = award();
+    const host = await draw(<CheckIns go={vi.fn()} visits={visits({ bike: [at(0), at(20)] })} award={a} />);
+    const card = () => host.querySelectorAll(".h-ci-c")[3];
+    expect(card()?.querySelector(".h-ci-s svg")).toBeNull();
+    expect(host.querySelector("dialog")).toBeNull();
+    await act(async () => see[0]?.());
+    const dialog = host.querySelector("dialog");
+    expect(dialog?.open).toBe(true);
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Well done. This stamp is yours.");
+    expect(spoken(dialog?.querySelector("li") ?? undefined)).toBe("Checked in Dec 24VO2 MaxKICKR BIKE SHIFTStamp 2");
+    expect(a.opened).toHaveBeenCalledWith({ bike: at(0) });
+    expect(a.showing.mock.calls).toEqual([[true]]);
+    expect(a.landed).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(a.landed.mock.calls).toEqual([[{ bike: at(0) }]]);
+    await act(async () => dialog?.querySelector("button")?.click());
+    expect(host.querySelector("dialog")).toBeNull();
+    expect(a.landed).toHaveBeenCalledTimes(1);
+    expect(a.showing).toHaveBeenLastCalledWith(false);
+    expect(document.activeElement).toBe(card());
+  });
+
+  it("holds back while something else is open, and just shows the stamp where the effect can't run", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    const see = eyes();
+    await draw(<CheckIns go={vi.fn()} visits={visits({ bike: [at(0)] })} award={award({ hold: true })} />);
+    expect(see).toHaveLength(0);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const a = award();
+    const host = await draw(<CheckIns go={vi.fn()} visits={visits({ bike: [at(0)] })} award={a} />);
+    expect(a.landed).toHaveBeenCalledWith({ bike: at(0) });
+    expect(host.querySelectorAll(".h-ci-c")[3]?.querySelector(".h-ci-s svg")).toBeTruthy();
+    expect(host.querySelector("dialog")).toBeNull();
+  });
 });

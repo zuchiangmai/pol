@@ -23,11 +23,11 @@ function Card({ title, top, children }: { title: string; top?: ReactNode; childr
   );
 }
 
-function Arrive({ bed }: { bed: boolean }) {
+export function Arrive({ stay, now, minute }: { stay: RoomStay; now: number; minute: number }) {
+  if (greetingOf({ from: stay.from, now, minute }) !== "arrive") return null;
   return (
     <Card title={t("You’re here. Sit for a while. There’s no rush.")}>
-      <p>{t("The room’s data records itself. When you go, remember to tap “Leave Room”.")}</p>
-      {bed ? <p className="h-greet-m">{t("To see your sleep, turn on the Eight Sleep before bed.")}</p> : null}
+      {stay.sides.length ? <p className="h-greet-m">{t("To see your sleep, turn on the Eight Sleep before bed.")}</p> : null}
     </Card>
   );
 }
@@ -116,7 +116,6 @@ export function Greeting({
   breathe: () => void;
 }) {
   const kind = greetingOf({ from: stay.from, now, minute });
-  if (kind === "arrive") return <Arrive bed={stay.sides.length > 0} />;
   if (kind === "evening" || kind === "late") return <NightCard late={kind === "late"} breathe={breathe} />;
   if (kind !== "morning" || !view.report || view.failed) return null;
   const state = morningOf(night, view.report.unsure && asks, now);
