@@ -92,7 +92,7 @@ import {
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
 import { type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
-import { cityAgentReference, type EvidenceTurn, type WorkHost } from "./city-work.ts";
+import type { EvidenceTurn, WorkHost } from "./city-work.ts";
 import {
   cutReplyAtLimitPrompt,
   joinCutReply,
@@ -1109,6 +1109,7 @@ export class AgentRunner {
     readonly ask: string;
     readonly dispatch: NonNullable<AgentJobRow["dispatch"]>;
     readonly prompt: string;
+    readonly reference?: string;
     readonly allowed: () => boolean;
     readonly finish: (args: {
       readonly text: string;
@@ -1139,16 +1140,10 @@ export class AgentRunner {
       dispatch: spec.dispatch,
     });
     if (created) {
-      const store = this.store;
-      const city = this.city;
-      const readNow = this.now;
-      const evidenceAgent = spec.dispatch.kind === "evidence" ? spec.dispatch.agentId : "";
       this.submitEvidence(job, {
         allowed: () => !this.disposed && !this.shuttingDown && Boolean(this.citySigner) && spec.allowed(),
         prompt: spec.prompt,
-        get reference() {
-          return evidenceAgent ? cityAgentReference(store, city, evidenceAgent, readNow(), spec.prompt) : "";
-        },
+        ...(spec.reference !== undefined ? { reference: spec.reference } : {}),
         finish: async (text, model) => {
           const liveSigner = this.citySigner;
           if (this.disposed || this.shuttingDown || !liveSigner || !spec.allowed()) {

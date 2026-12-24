@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { start } from "@pol/app-kit/testing";
-import type { BoardAction, PublicReplay } from "@pol/contract/svc/workflow";
+import { type BoardAction, CITY_REPLAY_AGENT, type PublicReplay } from "@pol/contract/svc/workflow";
 import { Storage } from "@pol/host";
 import {
   type AgentChatRequest,
@@ -175,8 +175,8 @@ test("a public conflict reaches only the designated Demos work chat and a human 
     rule: {
       name: "Check slides",
       methodId: "replay",
-      agentId: "materials",
-      reviewerId: "pairing",
+      agentId: CITY_REPLAY_AGENT,
+      reviewerId: CITY_REPLAY_AGENT,
       coordinator: owner,
       backup,
       time: "09:00",

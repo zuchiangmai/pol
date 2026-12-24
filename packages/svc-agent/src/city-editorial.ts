@@ -131,7 +131,7 @@ function stage(job: Assignment) {
 
 export class CityAssigningEditor {
   private latest?: { valid: () => boolean; events: Map<string, EditorialEvent> };
-  private feed?: { readonly revision: number; readonly scan: FeedScan };
+  private feed: { readonly revision: number; readonly scan: FeedScan } | undefined;
   private since?: number;
   private current: (agentId?: string) => number;
   private readonly store: AgentStore;
@@ -376,6 +376,7 @@ export class CityAssigningEditor {
             const started = store.transaction(() => {
               if (!feedActive() || feedBatch.version !== feedScanVersion(storage, city)) return undefined;
               if (store.findJobByClientId(city, city, candidate.clientId)) return undefined;
+              const feedRef = cityAgentReference(store, city, CITY_FEED_AGENT, now, candidate.prompt);
               return runner.runCityEvidence({
                 clientId: candidate.clientId,
                 digest: hashCommandInput({ key: candidate.postKey, recapCid: candidate.recapCid, from: candidate.from }),
@@ -388,6 +389,7 @@ export class CityAssigningEditor {
                   feed: true,
                 },
                 prompt: candidate.prompt,
+                ...(feedRef ? { reference: feedRef } : {}),
                 allowed: feedActive,
                 finish: async ({ text, model, jobId, signer, now: runnerNow }) => {
                   const draft = validateFeedBriefDraft(text, {

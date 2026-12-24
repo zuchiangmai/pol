@@ -1488,6 +1488,7 @@ test("upgrading from assigning-editor preserves legacy feed/post records and leg
     payer: f.CITY,
     clientId: legacyJobCandidate?.clientId ?? "city-feed-legacy",
     slot: "writing",
+    think: false,
     ask: "Draft a public feed post from the published event Recap.",
     now: f.now(),
     dispatch: {

@@ -2118,7 +2118,7 @@ test("Event pipeline clears stale waiting-material badge once complete materials
   editor.manage(CITY, (agentId = "recap") => revisions[agentId] ?? 0);
   const readProgress = () =>
     editor.progress(CITY, HOST, now() + elapsed, () => [
-      { event, title: "Stale Wait Talk", href: "/archive/e/stale", replay: "missing", updatedAt: end },
+      { event, title: "Stale Wait Talk", href: "/archive/e/stale", replay: "waiting", updatedAt: end },
     ]);
 
   elapsed = 31 * 60_000;
