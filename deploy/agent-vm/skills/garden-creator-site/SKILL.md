@@ -1,6 +1,7 @@
 ---
 name: garden-creator-site
 description: Research, create or revise a creator's personal Garden website (个人主页、个人网站、修改个人页). Deliver a complete, previewable draft.
+version: 1.0.0
 ---
 
 # Garden personal sites

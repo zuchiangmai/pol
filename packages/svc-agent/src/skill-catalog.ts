@@ -2,15 +2,14 @@ import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import type { AgentSkill, description } from "@pol/contract/svc/agent";
 import { asObject, SvcFailure } from "@pol/svc-kit";
 import type { Args } from "@pol/zu";
-import { archiveReading, botSkill } from "./bot-skills.ts";
-import { editorialSkills } from "./editorial-skills.ts";
+import { botSkill, builtinSkillSlugs } from "./bot-skills.ts";
 import { normalizeSkillSlug, parseBotSkillMarkdown, renderBotSkillMarkdown } from "./muse-memory.ts";
 import type { AgentBotSkillRow, AgentStore } from "./store.ts";
 
 type Scope = { city: string; owner: string; bot: string };
 type Change = Args<typeof description, "skill-change">;
 
-export const builtins = new Set([...editorialSkills, archiveReading].map((skill) => normalizeSkillSlug(skill.name)));
+export const builtins: ReadonlySet<string> = builtinSkillSlugs;
 
 export function skillScope(store: AgentStore, personal: Scope, cityBot?: boolean): Scope {
   const { city, owner, bot } = personal;
@@ -76,7 +75,13 @@ export function changeSkill(store: AgentStore, scope: Scope, input: Change, now:
       const content = previous?.content;
       if (typeof content !== "string") throw new SvcFailure("bad", "Missing previous skill.");
       const { skill: parsed } = parseBotSkillMarkdown(content, input.slug);
-      const skill = botSkill({ name: previous?.name, summary: previous?.summary, steps: parsed.steps });
+      const skill = botSkill({
+        name: previous?.name,
+        summary: previous?.summary,
+        steps: parsed.steps,
+        ...(parsed.version ? { version: parsed.version } : {}),
+        ...(parsed.contributor ? { contributor: parsed.contributor } : {}),
+      });
       store.saveMemory({
         ...scope,
         id: current.id,

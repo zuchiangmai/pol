@@ -1,6 +1,7 @@
 ---
 name: community-clerk
 description: Handle community administrative tasks, weekly digests, event briefings, announcements, and grounded city data summaries.
+version: 1.0.0
 ---
 # Community Administrative Clerk Skill
 

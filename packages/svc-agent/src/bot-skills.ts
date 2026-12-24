@@ -1,22 +1,66 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { asArray, asObject } from "@pol/svc-kit";
-import { isValidSkillSlug, normalizeMemoryMarkdown, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
+import { isDid } from "@pol/zu";
+import {
+  isValidSkillSlug,
+  isValidSkillVersion,
+  normalizeMemoryMarkdown,
+  normalizeSkillSlug,
+  type ParsedBotSkillMarkdown,
+  parseBotSkillMarkdown,
+  renderBotSkillMarkdown,
+} from "./muse-memory.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 
 export interface BotSkill {
   readonly name: string;
   readonly summary: string;
   readonly steps: readonly string[];
+  readonly version?: string;
+  readonly contributor?: string;
 }
 
-export const archiveReading: BotSkill = {
-  name: "archive-reading",
-  summary: "Find public Archive sources and read selected passages with verified versions and citations.",
-  steps: [
-    "Discover events with events.list, then archive.materials using the selected event ID. Ask about ambiguous matches, check sync, and use only returned href values. For explicit private Post drafting, use event_materials with that Archive event href and draft {brief,language,subtitleLanguages}. Only report submission; Post confirms receipt on the device.",
-    "Use mcp__pol__archive_index or pol archive index --json --limit 8. Keep the full ref and version. Pass nextCursor as --cursor without changing filters. Check sync before reporting a shortfall.",
-    "Use pol archive readRange --json with --ref, --version, --offset and --limit for selected passages (audio items auto-read --part transcript; Replays (arc/deck) and Recaps/Articles (arc/article) auto-read --part article or --part transcript). Continue at nextOffset. Re-index on conflict. Cite only verified records.",
-  ],
-};
+function resolveBuiltinSkillsDir(): string {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  while (true) {
+    const candidate = join(dir, "deploy", "agent-vm", "skills");
+    if (existsSync(join(candidate, "event-recap", "SKILL.md"))) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const packaged = "/opt/pol-agent/skills";
+  if (existsSync(join(packaged, "event-recap", "SKILL.md"))) return packaged;
+  throw new Error("Built-in agent skills directory not found.");
+}
+
+function loadBuiltinSkillFiles(): ReadonlyMap<string, ParsedBotSkillMarkdown> {
+  const root = resolveBuiltinSkillsDir();
+  const entries = readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  const out = new Map<string, ParsedBotSkillMarkdown>();
+  for (const slug of entries) {
+    const skillPath = join(root, slug, "SKILL.md");
+    if (!existsSync(skillPath)) continue;
+    out.set(slug, parseBotSkillMarkdown(readFileSync(skillPath, "utf8"), slug));
+  }
+  return out;
+}
+
+const builtinSkillFiles: ReadonlyMap<string, ParsedBotSkillMarkdown> = loadBuiltinSkillFiles();
+export const builtinSkillSlugs: ReadonlySet<string> = new Set(builtinSkillFiles.keys());
+
+export function builtinSkill(slug: string): BotSkill {
+  const found = builtinSkillFiles.get(slug);
+  if (!found) throw new Error(`Missing built-in skill "${slug}".`);
+  return found.skill;
+}
+
+export const archiveReading: BotSkill = builtinSkill("archive-reading");
 
 const MAX_STEP_CHARS = 512;
 
@@ -39,7 +83,21 @@ export function botSkill(input: Record<string, unknown>): BotSkill {
   if (!name) throw new Error("Bot skill requires a non-empty name");
   if (!summary) throw new Error("Bot skill requires a non-empty summary");
   if (!steps.length) throw new Error("Bot skill requires at least one step");
-  return { name, summary, steps };
+  const version = typeof input.version === "string" ? input.version.trim() : undefined;
+  if (version !== undefined && version !== "" && !isValidSkillVersion(version)) {
+    throw new Error("Bot skill version must be valid semver");
+  }
+  const contributor = typeof input.contributor === "string" ? input.contributor.trim() : undefined;
+  if (contributor !== undefined && contributor !== "" && !isDid(contributor)) {
+    throw new Error("Bot skill contributor must be a valid DID");
+  }
+  return {
+    name,
+    summary,
+    steps,
+    ...(version ? { version } : {}),
+    ...(contributor ? { contributor } : {}),
+  };
 }
 
 export function skillCard(skill: BotSkill): { topic: string; text: string } {

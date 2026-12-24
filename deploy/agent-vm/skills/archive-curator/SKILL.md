@@ -1,6 +1,7 @@
 ---
 name: archive-curator
 description: Organize raw event transcripts, slide PDFs, photos, recordings, and links into deduplicated, tagged Archive collections and structured batch deliverables.
+version: 1.0.0
 ---
 # Archive Material Curator Skill
 
