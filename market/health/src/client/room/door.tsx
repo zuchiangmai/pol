@@ -28,7 +28,7 @@ function NightCircle({ day, night, at }: { day: string; at: number; night: RoomN
   const mark = useMemo(() => (slept ? nightMark(slept.stages, slept.window, day) : null), [slept, day]);
   return (
     <li style={{ animationDelay: `${at * 0.25}s` }}>
-      <InkCircle id={day} size={72} mark={mark} line={slept ? 0 : 1} />
+      <InkCircle id={day} size={72} mark={mark} />
       <small aria-hidden="true">{shortDay(day)}</small>
       <span className="visually-hidden">
         {slept ? t("{date}, sleep recorded", { date: dayText(day) }) : t("{date}, no sleep record", { date: dayText(day) })}

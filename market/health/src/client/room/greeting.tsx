@@ -1,8 +1,8 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { InkCircle } from "../ink/ink-circle.tsx";
-import { nightMark } from "../ink/night.ts";
+import { Flower } from "../flower/flower.tsx";
+import { restingMoves } from "../flower/frames.ts";
 import { useCalm } from "../ink/still.ts";
 import type { RoomNight } from "../lib/health/score/room/report.ts";
 import { warmBells } from "./bells.ts";
@@ -25,6 +25,7 @@ function Card({ title, top, children }: { title: string; top?: ReactNode; childr
 }
 
 const LEAVE_MS = 1600;
+const BREATHS = 5;
 
 export function Arrive({ stay }: { stay: RoomStay }) {
   const [phase, setPhase] = useState<"here" | "leaving" | "gone">(() => (justArrived(stay.stay, Date.now()) ? "here" : "gone"));
@@ -53,7 +54,7 @@ export function Arrive({ stay }: { stay: RoomStay }) {
 const breathText = (pace: number, still: boolean): string =>
   still
     ? t("You took about {n} breaths a minute last night.", { n: Math.round(pace) })
-    : t("You took about {n} breaths a minute last night. The circle moves at that pace.", { n: Math.round(pace) });
+    : t("You took about {n} breaths a minute last night. The flower opens and closes at that pace.", { n: Math.round(pace) });
 
 function morningText(state: Morning, breath: string | null): [line: string, more: string | null] {
   switch (state) {
@@ -77,21 +78,13 @@ function MorningCard({ state, night }: { state: Morning; night: RoomNight | unde
   const drawn = state === "side" || state === "wait" ? undefined : night;
   const pace = drawn ? paceOf(drawn) : null;
   const [moving, setMoving] = useState(!calm && state !== "note");
-  const mark = useMemo(() => (drawn ? nightMark(drawn.stages, drawn.window, `${drawn.day} ${drawn.stages.length}`) : null), [drawn]);
+  const moves = useMemo(() => (moving && pace !== null ? restingMoves(pace, BREATHS) : null), [moving, pace]);
   const [line, more] = morningText(state, pace === null ? null : breathText(pace, calm && !moving));
   const circle =
-    drawn && mark && pace !== null ? (
+    pace !== null ? (
       <>
-        <InkCircle
-          id={drawn.day}
-          size={200}
-          mark={mark}
-          wash={state === "early"}
-          line={0}
-          breath={moving ? pace : null}
-          onRested={() => setMoving(false)}
-        />
-        <button type="button" className="h-ink-b" onClick={() => setMoving((m) => !m)}>
+        <Flower size={184} moves={moves} dim={state === "early"} onEnd={() => setMoving(false)} />
+        <button type="button" className="h-fl-b" onClick={() => setMoving((m) => !m)}>
           {moving ? t("Stop") : t("Play last night’s breathing pace")}
         </button>
       </>

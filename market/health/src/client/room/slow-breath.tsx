@@ -1,10 +1,12 @@
 import { domain } from "@pol/locale/words";
 import { Bell, BellOff } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { holdScreen, onHidden } from "../devices/bike/room-live.ts";
+import { Flower } from "../flower/flower.tsx";
+import { guidedMoves } from "../flower/frames.ts";
 import { useCalm } from "../ink/still.ts";
 import { bellsOn, hushBells, keepBells, startBells, strike } from "./bells.ts";
-import { type Breath, breathAt, lightFrames, TOTAL_S } from "./breaths.ts";
+import { type Breath, breathAt, glowAt, LENGTHS } from "./breaths.ts";
 
 const t = domain("health");
 
@@ -13,7 +15,6 @@ const TIP_S = 12;
 
 export function SlowBreath({ close }: { close: () => void }) {
   const box = useRef<HTMLDialogElement>(null);
-  const light = useRef<HTMLDivElement>(null);
   const leave = useRef(close);
   leave.current = close;
   const calm = useCalm();
@@ -47,12 +48,7 @@ export function SlowBreath({ close }: { close: () => void }) {
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    const run = light.current?.animate?.(lightFrames(calm), { duration: TOTAL_S * 1000, fill: "forwards" });
-    if (run) run.currentTime = performance.now() - began.current;
-    run?.finished?.catch(() => undefined);
-    return () => run?.cancel();
-  }, [calm]);
+  const moves = useMemo(() => guidedMoves(LENGTHS, calm, glowAt), [calm]);
 
   useEffect(() => (done ? undefined : holdScreen()), [done]);
 
@@ -98,7 +94,11 @@ export function SlowBreath({ close }: { close: () => void }) {
         </button>
       )}
       <div className="h-breath-m" aria-hidden="true">
-        {done ? null : <div className="h-breath-o" ref={light} />}
+        {done ? null : (
+          <div className="h-breath-o">
+            <Flower size="100%" moves={moves} since={began.current} />
+          </div>
+        )}
         <p>{words}</p>
       </div>
       <p className="h-breath-t">

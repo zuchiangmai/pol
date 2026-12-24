@@ -1401,17 +1401,19 @@ const MORNING = BED_FROM + 9 * H;
 const morningStay = (report: Partial<RoomReport>, o: { stay?: Partial<RoomStay>; first?: string[] } = {}) =>
   open("sleep-room/stay", withReport(report, { ...o, stay: { from: MORNING - 30 * H, winTo: MORNING - 60_000, ...o.stay } }));
 
-test("the morning card says first what matters most, in the night's own circle", async () => {
+test("the morning card says first what matters most, with a flower that breathes at last night's pace", async () => {
   vi.setSystemTime(MORNING);
   const calm = await morningStay({ nights: [roomNight({ findings: [{ id: "calm" }], vitals: [breathing(14.2)] })] });
   expect(greet(calm.box)?.textContent).toContain("Good morning.");
-  expect(greet(calm.box)?.textContent).toContain("You took about 14 breaths a minute last night. The circle moves at that pace.");
-  expect(greet(calm.box)?.querySelectorAll("canvas")).toHaveLength(2);
+  expect(greet(calm.box)?.textContent).toContain(
+    "You took about 14 breaths a minute last night. The flower opens and closes at that pace.",
+  );
+  expect(greet(calm.box)?.querySelector(".h-fl")).toBeTruthy();
   await click(button(calm.box, "Stop"));
   expect(button(calm.box, "Play last night’s breathing pace")).toBeTruthy();
   const quiet = await morningStay({ nights: [clockNight()] });
   expect(greet(quiet.box)?.textContent).toContain("Last night’s report is ready.");
-  expect(greet(quiet.box)?.querySelector("canvas")).toBeNull();
+  expect(greet(quiet.box)?.querySelector(".h-fl")).toBeNull();
   const wait = await morningStay({ nights: [] });
   expect(greet(wait.box)?.textContent).toContain("Last night’s report isn’t here yet.");
   const side = await morningStay({ nights: [clockNight()], unsure: true });

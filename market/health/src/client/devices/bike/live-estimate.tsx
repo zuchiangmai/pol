@@ -1,12 +1,11 @@
 import { domain } from "@pol/locale/words";
-import { type ReactNode, useMemo, useState } from "react";
-import { InkCircle } from "../../ink/ink-circle.tsx";
-import { rideMark } from "../../ink/ride.ts";
+import { type ReactNode, useState } from "react";
+import { Flower } from "../../flower/flower.tsx";
 import { useCalm } from "../../ink/still.ts";
 import { HeartNotes, type Rider, vo2Text, whyText } from "./bike-vo2.tsx";
 import { clockOf } from "./clock.ts";
-import { callOf, drawnSpan, pulsing, type Scene, washed } from "./live-scene.ts";
-import { type LiveVo2, STEADY_S, WARM_MS } from "./live-vo2.ts";
+import { callOf, progressOf, pulsing, type Scene, washed } from "./live-scene.ts";
+import { type LiveVo2, STEADY_S } from "./live-vo2.ts";
 
 const t = domain("health");
 
@@ -101,13 +100,6 @@ export function LiveEstimate({
 }) {
   const [still, setStill] = useState(false);
   const calm = useCalm();
-  const span = drawnSpan(live, scene);
-  const from = span?.from ?? null;
-  const to = span?.to ?? null;
-  const mark = useMemo(
-    () => (live && from !== null && to !== null ? rideMark(live.power, live.hr, live.start, { from, to }, String(from)) : null),
-    [live, from, to],
-  );
   const r = live?.result;
   if (scene === "blocked" && r && !r.ok)
     return (
@@ -124,16 +116,9 @@ export function LiveEstimate({
   return (
     <section className="h-card h-vo2 h-ride" data-scene={scene}>
       <h2>{warm ? t("VO2 max") : t("VO2 max, this ride")}</h2>
-      <InkCircle
-        id={String(live?.start ?? 0)}
-        size={SIZE}
-        mark={mark}
-        wash={washed(scene)}
-        line={warm ? Math.min(1, 1 - left / WARM_MS) : 1}
-        beat={beats && !still ? hr : null}
-      >
+      <Flower size={SIZE} dim={washed(scene)} ring={progressOf(scene, live, left)} beat={beats && !still ? hr : null}>
         <Middle scene={scene} live={live} />
-      </InkCircle>
+      </Flower>
       {scene === "done" && r?.ok ? (
         <>
           <p className="h-ride-tags">
@@ -162,7 +147,7 @@ export function LiveEstimate({
         </p>
       ) : null}
       {beats ? (
-        <button type="button" className="h-ink-b" onClick={() => setStill((s) => !s)}>
+        <button type="button" className="h-fl-b" onClick={() => setStill((s) => !s)}>
           {still ? t("Show the pulse") : t("Stop the pulse")}
         </button>
       ) : null}

@@ -3,7 +3,7 @@ const WIDTH = 0.1;
 const START = -118;
 const TILT = 16;
 const CUTS = 60;
-export const SWEEP = 326;
+const SWEEP = 326;
 
 export interface Mark {
   key: string;
@@ -31,7 +31,7 @@ interface Brush {
   hairs: Hair[];
 }
 
-export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 const smooth = (a: number, b: number, x: number): number => {
   const k = clamp((x - a) / (b - a), 0, 1);

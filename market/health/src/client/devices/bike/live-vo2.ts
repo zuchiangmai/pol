@@ -1,6 +1,5 @@
 import {
   BLOCK_S,
-  blockOf,
   effortsOf,
   type FitRide,
   type HrZone,
@@ -23,11 +22,6 @@ const BEFORE_MS = 30_000;
 const SLIP_S = 10;
 const SLIP_SHOWN_MS = 20_000;
 
-interface Span {
-  from: number;
-  to: number;
-}
-
 export interface Trace {
   id: string;
   from: number;
@@ -37,14 +31,13 @@ export interface Trace {
   hr: Map<number, number>;
   held: number;
   slipped: number | null;
-  block: Span | null;
 }
 
 let trace: Trace | null = null;
 
 export function traceFor(id: string, from: number): Trace {
   if (trace?.id !== id) {
-    trace = { id, from, first: null, last: null, power: new Map(), hr: new Map(), held: 0, slipped: null, block: null };
+    trace = { id, from, first: null, last: null, power: new Map(), hr: new Map(), held: 0, slipped: null };
   }
   trace.from = from;
   return trace;
@@ -65,11 +58,6 @@ export interface LiveVo2 {
   steady: Steady;
   zone: HrZone | null;
   rest: boolean;
-  power: Point[];
-  hr: Point[];
-  start: number;
-  block: Span | null;
-  recent: Span;
   slipped: boolean;
 }
 
@@ -90,18 +78,12 @@ export function liveVo2(t: Trace, base: Pick<RideFitness, "kg" | "rest">, rides:
   const steady = steadyNow(power, hr, t.from, end);
   if (t.held - steady.seconds >= SLIP_S) t.slipped = end;
   t.held = steady.seconds;
-  t.block ??= blockOf(power, hr, t.from, end, result);
   return {
     result,
     partial: (t.first ?? t.from) - t.from > LATE_MS,
     steady,
     zone: zoneOf(me, [...rides, me], age),
     rest: base.rest !== null,
-    power,
-    hr,
-    start: t.from,
-    block: t.block,
-    recent: { from: end - steady.seconds * 1000, to: end },
     slipped: t.slipped !== null && end - t.slipped < SLIP_SHOWN_MS,
   };
 }

@@ -1,10 +1,9 @@
 import type { Vo2Why } from "../../lib/health/score/fitness/vo2max.ts";
-import { type LiveVo2, STEADY_S } from "./live-vo2.ts";
+import { type LiveVo2, STEADY_S, WARM_MS } from "./live-vo2.ts";
 
 export type Scene = "blocked" | "done" | "nohr" | "warm" | "wait" | "low" | "rise" | "ease" | "settle" | "back" | "hold";
 
 const BLOCKS: readonly Vo2Why[] = ["birth", "young", "weight"];
-const DRAWN_S = 30;
 
 export function sceneOf(live: LiveVo2 | null, left: number, hrWarn: boolean): Scene {
   const r = live?.result;
@@ -28,10 +27,10 @@ export const washed = (scene: Scene): boolean => WASHED.includes(scene);
 const PULSING: readonly Scene[] = ["warm", "low", "rise", "settle", "back", "hold"];
 export const pulsing = (scene: Scene, hrWarn: boolean): boolean => PULSING.includes(scene) || (scene === "done" && !hrWarn);
 
-export function drawnSpan(live: LiveVo2 | null, scene: Scene): { from: number; to: number } | null {
-  if (!live || scene === "warm" || scene === "low" || scene === "wait" || scene === "blocked") return null;
-  if (scene === "done" && live.block) return live.block;
-  return live.steady.seconds >= DRAWN_S ? live.recent : null;
+export function progressOf(scene: Scene, live: LiveVo2 | null, left: number): number {
+  if (scene === "warm") return Math.max(0, 1 - left / WARM_MS);
+  if (scene === "done" || scene === "settle") return 1;
+  return scene === "low" || scene === "wait" ? 0 : Math.min(1, (live?.steady.seconds ?? 0) / STEADY_S);
 }
 
 const CALLS_S = [30, 60, 120];

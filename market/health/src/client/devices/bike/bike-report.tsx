@@ -2,9 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Check, ChevronRight, History } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { InkCircle } from "../../ink/ink-circle.tsx";
-import { rideMark } from "../../ink/ride.ts";
-import { blockOf, type Vo2Result } from "../../lib/health/score/fitness/vo2max.ts";
+import { Flower } from "../../flower/flower.tsx";
 import { TopBar } from "../../parts.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
@@ -71,14 +69,6 @@ function Curve({ label, unit, points, ride }: { label: string; unit: string; poi
       </div>
     </figure>
   );
-}
-
-function RideCircle({ ride, series, result }: { ride: BikeRide; series: BikeSeries | null; result: Vo2Result }) {
-  const mark = useMemo(() => {
-    const block = series ? blockOf(series.power, series.hr, ride.start_ms, ride.end_ms, result) : null;
-    return series && block ? rideMark(series.power, series.hr, ride.start_ms, block, String(block.from)) : null;
-  }, [ride, series, result]);
-  return <InkCircle id={String(ride.start_ms)} size={120} mark={mark} />;
 }
 
 export function BikeReport({
@@ -183,13 +173,7 @@ export function BikeReport({
         </section>
       ) : null}
       {cur && vo2 && rider ? (
-        <RideVo2
-          result={vo2}
-          rider={rider}
-          recent={Date.now() - cur.start_ms < 90 * 86_400_000}
-          go={go}
-          circle={<RideCircle ride={cur} series={curves} result={vo2} />}
-        />
+        <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} circle={<Flower size={96} />} />
       ) : null}
     </div>
   );

@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { brushOf, paint, SWEEP } from "../src/client/ink/circle.ts";
+import { guidedMoves, restingMoves } from "../src/client/flower/frames.ts";
+import { brushOf, paint } from "../src/client/ink/circle.ts";
 import { nightMark } from "../src/client/ink/night.ts";
-import { rideMark } from "../src/client/ink/ride.ts";
-import type { Point } from "../src/client/lib/health/score/fitness/vo2max.ts";
 import type { Finding, RoomNight } from "../src/client/lib/health/score/room/report.ts";
-import { breathAt, LENGTHS, lightFrames, TOTAL_S } from "../src/client/room/breaths.ts";
+import { breathAt, glowAt, LENGTHS, TOTAL_S } from "../src/client/room/breaths.ts";
 import { markLeft, takeLeft } from "../src/client/room/door.tsx";
 import { greetingOf, morningOf, paceOf } from "../src/client/room/greeting-when.ts";
 
@@ -73,14 +72,26 @@ describe("slow breathing", () => {
       "done 19",
     ]);
   });
-  it("moves the light in step with the words, dimming, and holds its size when motion is off", () => {
-    const frames = lightFrames(false);
-    const offsets = frames.map((f) => Number(f.offset));
+  it("opens and closes the flower in step with the words, dimming, and only changes its light when motion is off", () => {
+    const moves = guidedMoves(LENGTHS, false, glowAt);
+    const offsets = moves.petal.map((f) => Number(f.offset));
     expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
-    expect(offsets.at(-1)).toBe(1);
+    expect([offsets[0], offsets.at(-1), moves.ms]).toEqual([0, 1, TOTAL_S * 1000]);
     expect(breathAt((offsets[1] ?? 0) * TOTAL_S + 0.01).phase).toBe("out");
-    expect(Number(frames.at(-2)?.opacity)).toBeLessThan(Number(frames[1]?.opacity) * 0.6);
-    expect(new Set(lightFrames(true).map((f) => f.transform))).toEqual(new Set(["scale(1)"]));
+    expect(moves.petal[1]?.transform).toContain("scale(1)");
+    expect(Number(moves.glow.at(-2)?.opacity)).toBeLessThan(Number(moves.glow[1]?.opacity) * 0.6);
+    const trail = moves.trail.map((f) => Number(f.offset));
+    expect(trail).toEqual([...trail].sort((a, b) => a - b));
+    const still = guidedMoves(LENGTHS, true, glowAt);
+    expect([still.petal, still.turn, still.trail]).toEqual([[], [], []]);
+    expect(Number(still.glow[0]?.opacity)).toBeLessThan(Number(still.glow[1]?.opacity));
+  });
+  it("plays last night's pace from open to open", () => {
+    const moves = restingMoves(15, 5);
+    expect(moves.ms).toBeCloseTo(20_000);
+    expect(moves.petal).toHaveLength(11);
+    expect(moves.petal[0]?.transform).toBe(moves.petal.at(-1)?.transform);
+    expect(moves.petal[1]?.offset).toBeCloseTo(2.4 / 20);
   });
 });
 
@@ -115,21 +126,6 @@ describe("the brush", () => {
     expect([mark.width(0.2), mark.width(0.8)]).toEqual([0.55, 0.55 + 0.9]);
     const even = nightMark([], window, "a");
     expect(even.width(0.1)).toBe(even.width(0.9));
-  });
-  it("places a ride by its own clock, thicker when pushed, darker as the heart works", () => {
-    const power: Point[] = [];
-    const hr: Point[] = [];
-    for (let s = 60; s < 240; s++) {
-      power.push([s * 1000, s < 180 ? 120 : 150]);
-      hr.push([s * 1000, s < 180 ? 120 : 140]);
-    }
-    const mark = rideMark(power, hr, 0, { from: 60_000, to: 240_000 }, "a");
-    expect([mark.turn, mark.to]).toEqual([0, 1]);
-    expect([mark.width(0.3), mark.width(0.99)]).toEqual([1, 1.35]);
-    expect([mark.ink(0.3), mark.ink(0.99)]).toEqual([0.62, 1]);
-    const later = rideMark(power, hr, 0, { from: 150_000, to: 240_000 }, "b");
-    expect([later.turn, later.to]).toEqual([SWEEP / 2, 0.5]);
-    expect(drawn("x", later).length).toBeLessThan(drawn("x", mark).length);
   });
 });
 

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { drawnSpan, sceneOf } from "../src/client/devices/bike/live-scene.ts";
+import { progressOf, sceneOf } from "../src/client/devices/bike/live-scene.ts";
 import { type LiveVo2, liveVo2, record, traceFor } from "../src/client/devices/bike/live-vo2.ts";
-import { blockOf, effortsOf, type Point, peakOf, vo2Of } from "../src/client/lib/health/score/fitness/vo2max.ts";
+import { effortsOf, type Point, peakOf, vo2Of } from "../src/client/lib/health/score/fitness/vo2max.ts";
 
 const T0 = Date.UTC(2026, 11, 7, 9);
 const KG = 75;
@@ -106,20 +106,6 @@ function follow(id: string, seconds: number, at: (s: number) => [watts: number, 
 }
 const order = (seen: { scene: string }[]) => seen.map((x) => x.scene).filter((x, i, all) => x !== all[i - 1]);
 
-it("draws the three minutes that gave the result, and keeps them when a later sprint changes the result", () => {
-  const seen = follow("block", 420, (s) => (s < 60 ? [60, 95] : s < 300 ? [130, 130] : [330, 190]));
-  const done = seen.filter((x) => x.live.result.ok);
-  expect(done[0]?.sec).toBe(240);
-  for (const { live, scene } of done) {
-    expect(live.block).toEqual({ from: T0 + 60_000, to: T0 + 240_000 });
-    if (scene === "done") expect(drawnSpan(live, "done")).toEqual(live.block);
-  }
-  const { live } = done[0] as (typeof done)[number];
-  expect(blockOf(live.power, live.hr, T0, T0 + 240_000, live.result)).toEqual(live.block);
-  expect(blockOf(live.power, live.hr, T0, T0 + 200_000, live.result)).toBeNull();
-  expect(blockOf(live.power, live.hr, T0, T0 + 240_000, { ok: false, why: "steady" })).toBeNull();
-});
-
 it("walks a rider from warm-up to a result", () => {
   expect(order(follow("ideal", 300, (s) => (s < 60 ? [60, 95] : [130, 130])))).toEqual(["warm", "rise", "hold", "done"]);
 });
@@ -131,7 +117,7 @@ it("says the time moved back after a sprint, for twenty seconds", () => {
   expect(back.length).toBeGreaterThanOrEqual(4);
 });
 
-it("asks for more or less effort, and washes the ink while the heart rate is out of range", () => {
+it("asks for more or less effort, and dims the flower while the heart rate is out of range", () => {
   expect(order(follow("low", 120, () => [30, 100]))).toEqual(["warm", "low"]);
   expect(order(follow("rise", 120, () => [70, 100]))).toEqual(["warm", "rise"]);
   expect(order(follow("ease", 120, () => [200, 172]))).toEqual(["warm", "ease"]);
@@ -146,12 +132,12 @@ it("waits for the heart rate to settle when the pace is already steady", () => {
   expect(order(follow("settle", 260, (s) => [130, Math.round(121 + s * 0.13)]))).toEqual(["warm", "hold", "settle"]);
 });
 
-it("draws nothing before thirty steady seconds, or when there can be no result", () => {
+it("fills the ring with the warm-up, then with the steady time, and shows none when power is too low", () => {
   const seen = follow("short", 90, () => [130, 130]);
-  expect(drawnSpan(seen.find((x) => x.sec === 70)?.live ?? null, "hold")).toBeNull();
+  expect(progressOf("warm", null, 15_000)).toBe(0.75);
   const { live } = seen.at(-1) as (typeof seen)[number];
-  expect(drawnSpan(live, "hold")).toEqual({ from: T0 + 60_000, to: T0 + 90_000 });
-  expect(drawnSpan(live, "low")).toBeNull();
+  expect(progressOf("hold", live, 0)).toBeCloseTo(30 / 180);
+  expect([progressOf("low", live, 0), progressOf("done", live, 0)]).toEqual([0, 1]);
   expect(sceneOf({ ...live, result: { ok: false, why: "weight" } }, 0, true)).toBe("blocked");
   expect(sceneOf(null, 30_000, false)).toBe("warm");
   expect(sceneOf(null, 0, false)).toBe("wait");

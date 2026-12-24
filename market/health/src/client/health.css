@@ -19,9 +19,9 @@
   overflow: hidden; overscroll-behavior: none; touch-action: pan-x pan-y;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .health { --h-stamp: #4cc2b5; --h-brush: #e4e2d9; --h-stamp-lg: #4cc2b5; --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 0 -1px 0 rgb(0 0 0 / .35), 0 1px 2px rgb(0 0 0 / .35), 0 14px 30px -12px rgb(0 0 0 / .65); --h-card-rim: linear-gradient(155deg, rgb(255 255 255 / .28) 0%, rgb(255 255 255 / .06) 28%, rgb(255 255 255 / .17) 52%, rgb(255 255 255 / .03) 78%, rgb(255 255 255 / .11) 100%); --h-card-sheen: linear-gradient(118deg, rgb(255 255 255 / 0) 28%, rgb(255 255 255 / .035) 44%, rgb(255 255 255 / 0) 60%), linear-gradient(180deg, rgb(255 255 255 / .055) 0%, rgb(255 255 255 / 0) 36%, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / .14) 100%); --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
+  :root:not([data-theme="light"]) .health { --h-f1: #1f8f9e; --h-f2: #35b56c; --h-f-mix: screen; --h-stamp: #4cc2b5; --h-brush: #e4e2d9; --h-stamp-lg: #4cc2b5; --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 0 -1px 0 rgb(0 0 0 / .35), 0 1px 2px rgb(0 0 0 / .35), 0 14px 30px -12px rgb(0 0 0 / .65); --h-card-rim: linear-gradient(155deg, rgb(255 255 255 / .28) 0%, rgb(255 255 255 / .06) 28%, rgb(255 255 255 / .17) 52%, rgb(255 255 255 / .03) 78%, rgb(255 255 255 / .11) 100%); --h-card-sheen: linear-gradient(118deg, rgb(255 255 255 / 0) 28%, rgb(255 255 255 / .035) 44%, rgb(255 255 255 / 0) 60%), linear-gradient(180deg, rgb(255 255 255 / .055) 0%, rgb(255 255 255 / 0) 36%, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / .14) 100%); --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
 }
-:root[data-theme="dark"] .health { --h-stamp: #4cc2b5; --h-brush: #e4e2d9; --h-stamp-lg: #4cc2b5; --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 0 -1px 0 rgb(0 0 0 / .35), 0 1px 2px rgb(0 0 0 / .35), 0 14px 30px -12px rgb(0 0 0 / .65); --h-card-rim: linear-gradient(155deg, rgb(255 255 255 / .28) 0%, rgb(255 255 255 / .06) 28%, rgb(255 255 255 / .17) 52%, rgb(255 255 255 / .03) 78%, rgb(255 255 255 / .11) 100%); --h-card-sheen: linear-gradient(118deg, rgb(255 255 255 / 0) 28%, rgb(255 255 255 / .035) 44%, rgb(255 255 255 / 0) 60%), linear-gradient(180deg, rgb(255 255 255 / .055) 0%, rgb(255 255 255 / 0) 36%, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / .14) 100%); --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
+:root[data-theme="dark"] .health { --h-f1: #1f8f9e; --h-f2: #35b56c; --h-f-mix: screen; --h-stamp: #4cc2b5; --h-brush: #e4e2d9; --h-stamp-lg: #4cc2b5; --h-accent: #4cc2b5; --h-soft: #163633; --h-on: #06211e; --h-warn: #e5b15c; --h-warn-soft: #3a2d12; --h-bad: #ef8a7a; --h-bg: #121413; --h-card: #1c1f1e; --h-inset: #252928; --h-ink: #e9ece9; --h-muted: #98a09d; --h-muted2: #b3bab7; --h-line: rgb(255 255 255 / .08); --h-card-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 0 -1px 0 rgb(0 0 0 / .35), 0 1px 2px rgb(0 0 0 / .35), 0 14px 30px -12px rgb(0 0 0 / .65); --h-card-rim: linear-gradient(155deg, rgb(255 255 255 / .28) 0%, rgb(255 255 255 / .06) 28%, rgb(255 255 255 / .17) 52%, rgb(255 255 255 / .03) 78%, rgb(255 255 255 / .11) 100%); --h-card-sheen: linear-gradient(118deg, rgb(255 255 255 / 0) 28%, rgb(255 255 255 / .035) 44%, rgb(255 255 255 / 0) 60%), linear-gradient(180deg, rgb(255 255 255 / .055) 0%, rgb(255 255 255 / 0) 36%, rgb(0 0 0 / 0) 70%, rgb(0 0 0 / .14) 100%); --h-shadow: 0 8px 28px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .06); --h-crystal: radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / .1), transparent 60%), linear-gradient(150deg, rgb(44 48 46 / .58), rgb(18 20 19 / .62) 55%, rgb(18 20 19 / .7)); --h-crystal-edge: inset 0 1px 0 rgb(255 255 255 / .3), inset 1px 0 0 rgb(255 255 255 / .14), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 1px rgb(255 255 255 / .07), 0 0 0 1px rgb(0 0 0 / .3), 0 20px 50px -10px rgb(0 0 0 / .6); }
 
 .health:has(.h-dash) { background: url("./backdrop/meadow-light.webp") center / 100% 100% no-repeat, var(--h-bg); }
 @media (prefers-color-scheme: dark) {
@@ -1333,12 +1333,29 @@
   .h-bike-goal { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; text-wrap: pretty; }
   .h-bike-zone { margin: 0; font-size: 17px; font-weight: 600; color: var(--h-accent); font-variant-numeric: tabular-nums; }
   .h-ink { position: relative; inline-size: 100%; aspect-ratio: 1; margin-inline: auto; color: var(--h-brush); }
-  .h-ink > div, .h-ink :is(svg, canvas) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
-  .h-ink canvas[data-old] { opacity: 0; }
+  .h-ink :is(svg, canvas) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
   .h-ink circle { fill: none; stroke: currentColor; stroke-width: 1.5; opacity: .35; }
-  .h-ink > .h-ink-in { display: grid; place-content: center; text-align: center; }
-  .h-ink-b { all: unset; align-self: center; min-block-size: 44px; padding-inline: 12px; display: inline-flex; align-items: center; color: var(--h-muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-  .h-ink-b:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; border-radius: 6px; }
+  .h-fl { --f1: var(--h-f1, #6fcbd3); --f2: var(--h-f2, #8fe0a8); --f-mix: var(--h-f-mix, multiply); position: relative; flex: none; max-inline-size: 100%; aspect-ratio: 1; margin-inline: auto; }
+  .h-fl-all { position: absolute; inset: 0; isolation: isolate; overflow: clip; overflow-clip-margin: 14px; }
+  .h-fl-all svg { position: absolute; inset: 0; rotate: -90deg; overflow: visible; }
+  .h-fl-all circle { fill: none; stroke: var(--h-line); stroke-width: 1.5; }
+  .h-fl-all circle[data-on] { stroke: var(--h-accent); stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray .6s ease-out; }
+  .h-fl-glow, .h-fl-p { position: absolute; inset: 0; }
+  .h-fl[data-ring] .h-fl-glow { inset: 7%; }
+  .h-fl-glow { transition: opacity .6s ease-out; }
+  .h-fl[data-dim] .h-fl-glow { opacity: .4; }
+  .h-fl i { position: absolute; inset: 25%; mix-blend-mode: var(--f-mix); }
+  .h-fl i::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--p); opacity: .72; transform: translateX(50%); }
+  .h-fl i[data-petal="0"] { rotate: 0deg; --p: color-mix(in oklab, var(--f1), var(--f2) 100%); }
+  .h-fl i[data-petal="1"] { rotate: 60deg; --p: color-mix(in oklab, var(--f1), var(--f2) 75%); }
+  .h-fl i[data-petal="2"] { rotate: 120deg; --p: color-mix(in oklab, var(--f1), var(--f2) 30%); }
+  .h-fl i[data-petal="3"] { rotate: 180deg; --p: color-mix(in oklab, var(--f1), var(--f2) 0%); }
+  .h-fl i[data-petal="4"] { rotate: 240deg; --p: color-mix(in oklab, var(--f1), var(--f2) 25%); }
+  .h-fl i[data-petal="5"] { rotate: 300deg; --p: color-mix(in oklab, var(--f1), var(--f2) 70%); }
+  .h-fl-trail { opacity: 0; filter: blur(6px); }
+  .h-fl-in { position: absolute; inset: 21.5%; display: grid; place-content: center; text-align: center; border-radius: 50%; background: var(--h-card); }
+  .h-fl-b { all: unset; align-self: center; min-block-size: 44px; padding-inline: 12px; display: inline-flex; align-items: center; color: var(--h-muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .h-fl-b:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; border-radius: 6px; }
   .h-greet { align-items: center; text-align: center; gap: 8px; }
   .h-greet h2 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 650; text-wrap: balance; }
   .h-greet p { margin: 0; line-height: 1.5; text-wrap: pretty; }
@@ -1370,10 +1387,10 @@
   .h-breath button:focus-visible { outline: 2px solid #a39a8c; outline-offset: -2px; }
   .h-breath .h-breath-b { justify-self: end; border: 1px solid #3a362f; }
   .h-breath .h-breath-b[aria-pressed="true"] { border-color: #a39a8c; color: #a39a8c; }
-  .h-breath-m { display: grid; place-items: center; }
-  .h-breath-m > * { grid-area: 1 / 1; }
-  .h-breath-m p { margin: 0; font-size: 22px; text-align: center; text-wrap: balance; }
-  .h-breath-o { inline-size: min(56vmin, 260px, 100dvh - 240px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #a39a8c55 0, #a39a8c22 55%, #a39a8c00 72%); }
+  .h-breath-m { display: grid; align-content: center; justify-items: center; gap: 24px; }
+  .h-breath-m p { margin: 0; min-block-size: 1.4em; line-height: 1.4; font-size: 22px; text-align: center; text-wrap: balance; }
+  .h-breath-o { inline-size: max(96px, min(78vmin, 340px, 100dvh - 320px)); aspect-ratio: 1; }
+  .h-breath .h-fl { --f1: #b8743c; --f2: #a8506a; --f-mix: screen; }
   .h-breath-t { margin: 0; min-block-size: 3em; color: #857d70; text-align: center; text-wrap: balance; }
   .h-ride { text-align: center; }
   .h-ride > * { align-self: center; }
@@ -1383,7 +1400,7 @@
   .h-ride-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .h-vo2 .h-bike-figs { align-self: stretch; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
   .h-vo2-top { display: flex; align-items: center; gap: 16px; }
-  .h-vo2-top .h-ink { flex: none; margin-inline: 0; }
+  .h-vo2-top .h-fl { flex: none; margin-inline: 0; }
   .h-vo2-v { color: var(--h-muted); font-size: 14px; }
   .h-vo2-v b { color: var(--h-ink); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-bike-figs { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 16px; }
