@@ -628,7 +628,7 @@ test("ZUPOST_SUGGEST_EDITS combines Archive insert-figure and AI replace-text su
     const fullSuggestions = suggestionsOf(fullMsg);
     expect(fullSuggestions).toHaveLength(4);
     expect(fullSuggestions[0]).toMatchObject({
-      authorLabel: "City Archive",
+      authorLabel: "Archive",
       kind: "insert-figure",
       summary: "Add Archive photo: Cohort glucose chart",
       targetText: paraOne,
@@ -636,7 +636,7 @@ test("ZUPOST_SUGGEST_EDITS combines Archive insert-figure and AI replace-text su
       figureCid: "cid-chart-1",
     });
     expect(fullSuggestions[1]).toMatchObject({
-      authorLabel: "City Archive",
+      authorLabel: "Archive",
       kind: "insert-figure",
       summary: "Add Archive photo: Event photo",
       targetText: paraTwo,
@@ -644,7 +644,7 @@ test("ZUPOST_SUGGEST_EDITS combines Archive insert-figure and AI replace-text su
       figureCid: "cid-hall-2",
     });
     expect(fullSuggestions[2]).toMatchObject({
-      authorLabel: "City Editor",
+      authorLabel: "Suggested edit",
       kind: "replace-text",
       summary: "Tighten paragraph for publication",
       targetText: paraOne,
@@ -652,7 +652,7 @@ test("ZUPOST_SUGGEST_EDITS combines Archive insert-figure and AI replace-text su
         "Across forty residents in the ninety-day metabolic cohort, post-meal glucose recovery predicted outcomes better than fasting baselines.",
     });
     expect(fullSuggestions[3]).toMatchObject({
-      authorLabel: "City Editor",
+      authorLabel: "Suggested edit",
       kind: "replace-text",
       summary: "Tighten paragraph for publication",
       targetText: paraThree,
@@ -759,7 +759,7 @@ test("client wires polishText through post.polish to svc.ai for ZUPOST_SUGGEST_E
       const suggestions = ((out?.data ?? {}) as { readonly suggestions?: readonly ZuPostEditorialSuggestion[] }).suggestions ?? [];
       expect(suggestions).toEqual([
         expect.objectContaining({
-          authorLabel: "City Editor",
+          authorLabel: "Suggested edit",
           kind: "replace-text",
           summary: "Tighten paragraph for publication",
           targetText: rawParagraph,

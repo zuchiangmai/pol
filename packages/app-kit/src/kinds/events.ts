@@ -8,7 +8,15 @@ import type { AppServices } from "../context.ts";
 import { type Item, type RecordType, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { defineTable } from "../table.ts";
-import { contributionFields, pruneAgentCollaborators } from "./creator.ts";
+import {
+  type CityCreditScope,
+  type Creator,
+  classifyCreatorRole,
+  contributionFields,
+  isCitySelfCredit,
+  isCreatorDid,
+  pruneAgentCollaborators,
+} from "./creator.ts";
 import type { SpacePlacesBody } from "./spaces.ts";
 import { NO_LINKS, parseHeld, readV02, type V02Archive, type V02Links, v02FromHeld } from "./v02.ts";
 
@@ -312,10 +320,14 @@ export interface LiveRoomRecords {
  * thoughts can answer it; the room's history (CapabilityProof) is left out, as it only opens rooms of events from
  * before `ev/capability`, which held their thoughts while they ran.
  */
-export function liveRoomOpen(r: LiveRoomRecords, city: Offices): boolean {
+export function liveRoomOpen(
+  r: LiveRoomRecords,
+  city: Offices & { readonly did?: string | undefined },
+  linked?: ReadonlyMap<string, string>,
+): boolean {
   const id = ref(r.event.by, r.event.key);
   const reviewers = reviewersOf(city);
-  const turns = hostsOf(r.event, r.hosts, reviewers, undefined, undefined, city.seatDids);
+  const turns = hostsOf(r.event, r.hosts, reviewers, linked, city.did, city.seatDids);
   const { body } = bodyOf(r.event, r.edits, turns, city);
   if (body.state === "removed" || body.state === "cancelled" || body.cancelled === true) return false;
   if (binnedOf(r.trash, reviewers).has(id)) return false;
@@ -440,10 +452,275 @@ export interface Happening {
   readonly seen: readonly string[];
   /** Who hosts it now, the first host first. */
   readonly hosts?: readonly string[];
+  /** External source host ids mapped to resident DIDs via `sola/account` when no `ev/hosts` override exists. */
+  readonly linkedHosts?: Readonly<Record<string, string>>;
   /** Who took it off every app, when someone did (only with `keepBinned`: otherwise it is not on the calendar). */
   readonly binned?: Binned;
   /** Kept by the city from V0.2 for an author who has not signed it again (kinds/v02.ts): nobody acts on it. */
   readonly archived?: true;
+}
+
+export type EventInitiator =
+  | { readonly kind: "account"; readonly did: string }
+  | {
+      readonly kind: "external";
+      readonly name: string;
+      readonly id?: string;
+      readonly url?: string;
+      readonly image?: string;
+    }
+  | { readonly kind: "city_official"; readonly name: string };
+
+export interface EventInitiatorCity extends Pick<CityView, "seatDids"> {
+  readonly did?: string | undefined;
+  readonly label?: string | undefined;
+}
+
+export interface EventInitiatorSourceHost {
+  readonly id?: string | undefined;
+  readonly name: string;
+  readonly image?: string | undefined;
+  readonly url?: string | undefined;
+  readonly who?: string | undefined;
+}
+
+export interface EventInitiatorInput {
+  readonly host: string;
+  readonly hosts?: readonly string[] | undefined;
+  readonly explicitHosts?: boolean | undefined;
+  readonly linkedHosts?: Readonly<Record<string, string>> | undefined;
+  readonly body?:
+    | {
+        readonly src?: { readonly host?: string; readonly group?: string; readonly url?: string; readonly from?: string } | undefined;
+        readonly srcHosts?: readonly EventInitiatorSourceHost[] | undefined;
+      }
+    | undefined;
+  readonly src?: { readonly host?: string; readonly group?: string; readonly url?: string; readonly from?: string } | null | undefined;
+  readonly srcHosts?: readonly EventInitiatorSourceHost[] | undefined;
+}
+
+function compactHostToken(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_.-]+/g, "");
+}
+
+export function isCityOfficialHostName(name: string, cityLabel?: string): boolean {
+  const token = compactHostToken(name);
+  if (!token) return false;
+  if (token === "zuchiangmai" || token === "zuzaluchiangmai" || token === "4seascommunity") return true;
+  if (!cityLabel) return false;
+  const label = compactHostToken(cityLabel);
+  if (!label) return false;
+  if (token === label) return true;
+  if (label.startsWith("zuzalu") && label.length > 6 && token === `zu${label.slice(6)}`) return true;
+  if (label.startsWith("zu") && !label.startsWith("zuzalu") && label.length > 2 && token === `zuzalu${label.slice(2)}`) return true;
+  return false;
+}
+
+export function resolveEventInitiators(ev: EventInitiatorInput, city?: EventInitiatorCity): readonly EventInitiator[] {
+  const cityDid = city?.did?.trim() || undefined;
+  const cityLabel = city?.label?.trim() || undefined;
+  const src = ev.body?.src ?? ev.src ?? undefined;
+  const srcHosts = ev.body?.srcHosts ?? ev.srcHosts ?? [];
+  const rawHosts = ev.hosts;
+  const out: EventInitiator[] = [];
+  const seenDids = new Set<string>();
+  const seenExternal = new Set<string>();
+  const seenOfficial = new Set<string>();
+
+  const pushOfficial = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const key = compactHostToken(clean);
+    if (seenOfficial.has(key)) return;
+    seenOfficial.add(key);
+    out.push({ kind: "city_official", name: clean });
+  };
+
+  const pushAccount = (rawDid: string) => {
+    const resolved = city ? resolveCityDid(city, rawDid) : rawDid;
+    if (cityDid && resolved === cityDid) {
+      pushOfficial(cityLabel || resolved);
+      return;
+    }
+    if (seenDids.has(resolved)) return;
+    seenDids.add(resolved);
+    out.push({ kind: "account", did: resolved });
+  };
+
+  const pushExternal = (entry: { readonly name: string; readonly id?: string; readonly url?: string; readonly image?: string }) => {
+    const clean = entry.name.trim();
+    if (!clean) return;
+    if (isCityOfficialHostName(clean, cityLabel)) {
+      pushOfficial(clean);
+      return;
+    }
+    const key = compactHostToken(clean);
+    if (seenExternal.has(key)) return;
+    seenExternal.add(key);
+    out.push({
+      kind: "external",
+      name: clean,
+      ...(entry.id ? { id: entry.id } : {}),
+      ...(entry.url ? { url: entry.url } : {}),
+      ...(entry.image ? { image: entry.image } : {}),
+    });
+  };
+
+  if (rawHosts && rawHosts.length > 0) {
+    for (const raw of rawHosts) {
+      const entry = raw.trim();
+      if (!entry) continue;
+      if (isAccountHost(entry)) {
+        pushAccount(entry);
+      } else if (isCityOfficialHostName(entry, cityLabel)) {
+        pushOfficial(entry);
+      } else {
+        pushExternal({ name: entry });
+      }
+    }
+    const preserveUnlinkedCoHosts =
+      Boolean(src && srcHosts.length > 0) &&
+      (ev.explicitHosts === false || (ev.explicitHosts !== true && Boolean(ev.linkedHosts && Object.keys(ev.linkedHosts).length > 0)));
+    if (preserveUnlinkedCoHosts) {
+      for (const h of srcHosts) {
+        const linkedDid = h.who?.trim() || (h.id ? ev.linkedHosts?.[h.id] : undefined);
+        if (linkedDid && seenDids.has(city ? resolveCityDid(city, linkedDid) : linkedDid)) continue;
+        const cleanName = h.name.trim();
+        if (!cleanName) continue;
+        pushExternal({
+          name: cleanName,
+          ...(h.id ? { id: h.id } : {}),
+          ...(h.url ? { url: h.url } : {}),
+          ...(h.image ? { image: h.image } : {}),
+        });
+      }
+    }
+    return out;
+  }
+
+  if (src) {
+    if (srcHosts.length > 0) {
+      for (const h of srcHosts) {
+        const linkedWho = h.who?.trim();
+        if (linkedWho && isAccountHost(linkedWho)) {
+          pushAccount(linkedWho);
+          continue;
+        }
+        const cleanName = h.name.trim();
+        if (!cleanName) continue;
+        pushExternal({
+          name: cleanName,
+          ...(h.id ? { id: h.id } : {}),
+          ...(h.url ? { url: h.url } : {}),
+          ...(h.image ? { image: h.image } : {}),
+        });
+      }
+      return out;
+    }
+    const srcHost = src.host?.trim() ?? "";
+    if (srcHost !== "") {
+      pushExternal({ name: srcHost, ...(src.url ? { url: src.url } : {}) });
+      return out;
+    }
+    const srcGroup = src.group?.trim() ?? "";
+    if (srcGroup !== "") {
+      const isCitySelf = city ? isCitySelfCredit({ name: srcGroup }, city) : false;
+      const isZcm = compactHostToken(srcGroup) === "zuchiangmai" || compactHostToken(srcGroup) === "zuzaluchiangmai";
+      if (!isCitySelf && !isZcm) {
+        pushExternal({ name: srcGroup, ...(src.url ? { url: src.url } : {}) });
+        return out;
+      }
+    }
+    return [];
+  }
+
+  const rawHost = ev.host.trim();
+  if (!rawHost) return [];
+  if (isAccountHost(rawHost)) {
+    const resolved = city ? resolveCityDid(city, rawHost) : rawHost;
+    if (cityDid && resolved === cityDid) return [];
+    return [{ kind: "account", did: resolved }];
+  }
+  if (isCityOfficialHostName(rawHost, cityLabel)) {
+    return [{ kind: "city_official", name: rawHost }];
+  }
+  return [{ kind: "external", name: rawHost }];
+}
+
+export function eventInitiatorDids(ev: EventInitiatorInput, city?: EventInitiatorCity): readonly string[] {
+  return resolveEventInitiators(ev, city)
+    .filter((entry): entry is Extract<EventInitiator, { readonly kind: "account" }> => entry.kind === "account")
+    .map((entry) => entry.did);
+}
+
+export function resolveEventPerformers(
+  ev: { readonly body: { readonly agenda?: readonly Pick<AgendaPart, "at" | "who" | "by">[] | undefined } },
+  linkedWorks?: readonly { readonly creator?: readonly Creator[] | undefined }[],
+  city?: CityCreditScope,
+): readonly Creator[] {
+  const out: Creator[] = [];
+  const indexByDid = new Map<string, number>();
+  const indexByName = new Map<string, number>();
+
+  const push = (person: Creator) => {
+    if (person.type === "Organization") return;
+    const rawDid = person.did?.trim();
+    const did = rawDid && isCreatorDid(rawDid) ? (city ? resolveCityDid(city, rawDid) : rawDid) : undefined;
+    const name = person.name?.trim().replace(/\s+/gu, " ") || undefined;
+    const candidate: Creator = {
+      ...(did ? { did } : {}),
+      ...(name ? { name } : {}),
+      ...(person.url ? { url: person.url } : {}),
+    };
+    if (!candidate.did && !candidate.name) return;
+    if (city && isCitySelfCredit(candidate, city)) return;
+    const normName = name ? name.toLowerCase() : undefined;
+    if (did) {
+      const existingIdx = indexByDid.get(did);
+      if (existingIdx !== undefined) {
+        const existing = out[existingIdx];
+        if (existing && !existing.name && name) {
+          out[existingIdx] = { ...existing, name };
+          if (normName && !indexByName.has(normName)) indexByName.set(normName, existingIdx);
+        }
+        return;
+      }
+      if (normName) {
+        const byNameIdx = indexByName.get(normName);
+        if (byNameIdx !== undefined) {
+          const existing = out[byNameIdx];
+          if (existing && !existing.did) {
+            out[byNameIdx] = { ...existing, did };
+            indexByDid.set(did, byNameIdx);
+            return;
+          }
+        }
+      }
+      const idx = out.length;
+      out.push(candidate);
+      indexByDid.set(did, idx);
+      if (normName && !indexByName.has(normName)) indexByName.set(normName, idx);
+      return;
+    }
+    if (normName && indexByName.has(normName)) return;
+    const idx = out.length;
+    out.push(candidate);
+    if (normName) indexByName.set(normName, idx);
+  };
+
+  for (const part of [...(ev.body.agenda ?? [])].sort((a, b) => a.at - b.at)) {
+    push({ ...(part.by ? { did: part.by } : {}), ...(part.who ? { name: part.who } : {}) });
+  }
+  for (const work of linkedWorks ?? []) {
+    for (const person of work.creator ?? []) {
+      if (classifyCreatorRole(person.roleName, "speaker") !== "speaker") continue;
+      push(person);
+    }
+  }
+  return out;
 }
 
 /** The offices a record about an event is judged by: who holds them now, and who held them when. A CityView gives both. */
@@ -670,7 +947,7 @@ export function bodyOf(
       { agent, ...(contributor ? { contributor } : {}) },
       [
         ...(resolvedAgenda ?? []).flatMap((part) => (part.by ? [{ did: part.by }] : [])),
-        ...(turns.at(-1)?.hosts ?? [event.by]).map((did) => ({ did })),
+        ...(turns.at(-1)?.hosts ?? []).map((did) => ({ did })),
       ],
       city.seatDids,
     ).agent;
@@ -876,6 +1153,14 @@ export function calendar(
           seenSet.add(person);
         }
       }
+      const linkedHosts: Record<string, string> = {};
+      if (body.src && turns.length === 1 && linked.size > 0) {
+        for (const h of body.srcHosts ?? []) {
+          if (!h.id) continue;
+          const did = linked.get(h.id);
+          if (did) linkedHosts[h.id] = did;
+        }
+      }
       return {
         ref: id,
         host: event.by,
@@ -888,7 +1173,8 @@ export function calendar(
         ...(approvedList ? { approved: approvedList } : {}),
         ...(pendingList ? { pending: pendingList } : {}),
         seen: [...seenSet],
-        hosts: turns.at(-1)?.hosts ?? [event.by],
+        hosts: turns.at(-1)?.hosts ?? [],
+        ...(Object.keys(linkedHosts).length > 0 ? { linkedHosts } : {}),
         ...(binned ? { binned } : {}),
         ...(archived ? { archived: true as const } : {}),
       };

@@ -40,7 +40,6 @@ import {
   faceName,
   facesOf,
   LISTED,
-  Mark,
   Poster,
   REVIEW,
   type Run,
@@ -584,9 +583,8 @@ function Card({
           : null;
   const time = (date ? `${dayLabel(w)} ${clock(w)}` : clock(w)) + suffix;
   const speakers = speakersOf(e);
-  const hosts = e.hosts.length ? e.hosts : [e.host];
-  const faces = e.src ? facesOf(e) : [];
-  const by = t("Hosted by {name}", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
+  const faces = facesOf(e, k.city);
+  const by = faces.length ? t("Hosted by {name}", { name: fmt.list(faces.map((f) => faceName(k, f))) }) : "";
   const nh = unheld(e, k.closed);
   const cls = `ev-card${compact ? " compact" : ""}${p === "cancelled" ? " off" : ""}${nh ? " unheld" : ""}${e.id === looking ? " on" : ""}`;
   if (compact)
@@ -595,7 +593,9 @@ function Card({
         <a className={cls} href={go} onClick={open(slug)}>
           <span className="ev-card-t">{time}</span>
           <strong>{e.title || t("No name")}</strong>
-          <span className="ev-card-m">{speakers.length ? <SpeakerLine k={k} people={speakers} links={false} /> : by}</span>
+          {speakers.length || by ? (
+            <span className="ev-card-m">{speakers.length ? <SpeakerLine k={k} people={speakers} links={false} /> : by}</span>
+          ) : null}
           {e.place ? (
             <span className="ev-card-m">
               <Raw>{PIN}</Raw>
@@ -613,18 +613,20 @@ function Card({
         <span className="ev-card-b">
           <span className="ev-card-t">{time}</span>
           <strong>{e.title || t("No name")}</strong>
-          <span className="ev-card-m ev-card-hosts">
-            {speakers.length ? (
-              <SpeakerLine k={k} people={speakers} links={false} />
-            ) : (
-              <>
-                {e.src
-                  ? faces.map((f) => <FaceIcon key={faceKey(f)} f={f} size={18} />)
-                  : hosts.map((h) => <Mark key={h} who={h} size={18} />)}
-                {by}
-              </>
-            )}
-          </span>
+          {speakers.length || faces.length ? (
+            <span className="ev-card-m ev-card-hosts">
+              {speakers.length ? (
+                <SpeakerLine k={k} people={speakers} links={false} />
+              ) : (
+                <>
+                  {faces.map((f) => (
+                    <FaceIcon key={faceKey(f)} f={f} size={18} />
+                  ))}
+                  {by}
+                </>
+              )}
+            </span>
+          ) : null}
           {e.place ? (
             <span className="ev-card-m">
               <Raw>{PIN}</Raw>

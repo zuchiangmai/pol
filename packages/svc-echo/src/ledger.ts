@@ -25,6 +25,7 @@ import {
   type Item,
   isCreditUrl,
   Joins,
+  linkedSourceAccounts,
   type Material,
   Names,
   Pages,
@@ -37,6 +38,7 @@ import {
   resolveCityDid,
   reviewersOf,
   Seen,
+  SourceAccounts,
   s,
   Takes,
   v02FromHeld,
@@ -251,6 +253,7 @@ const Identities = record("echo/identity", IdentitySchema);
 
 const LEDGER_TYPES = [
   "ev/*",
+  "sola/account",
   "arc/*",
   "live/*",
   "id/*",
@@ -870,14 +873,16 @@ export function isTargetAuthorized(
   const realEvents = v02.with(Events, parseHeld(held, Events, city));
   const realHosts = v02.with(HostLists, parseHeld(held, HostLists, city));
   const reviewers = reviewersOf(view);
+  const linkedAccounts = linkedSourceAccounts(view, parseHeld(held, SourceAccounts, city), v02.links);
   const eventItemsByRef = new Map(realEvents.map((x) => [ref(x.by, x.key), x]));
 
   const isEventHost = (eventRef: string): boolean => {
     const h = allCalendar.find((ev) => ev.ref === eventRef);
     if (!h) return false;
     const evItem = eventItemsByRef.get(h.ref);
-    const hostTurns = evItem ? hostsOf(evItem, realHosts, reviewers, undefined, undefined, view.seatDids) : undefined;
-    const evHosts = (hostTurns ? (hostTurns.at(-1)?.hosts ?? [h.host]) : (h.hosts ?? [h.host])).map((d) => resolveCityDid(view, d));
+    const hostTurns = evItem ? hostsOf(evItem, realHosts, reviewers, linkedAccounts, city, view.seatDids) : undefined;
+    const fallbackHosts = h.hosts ?? (h.host === city ? [] : [h.host]);
+    const evHosts = (hostTurns ? (hostTurns.at(-1)?.hosts ?? []) : fallbackHosts).map((d) => resolveCityDid(view, d));
     return evHosts.includes(resolvedAsker);
   };
 
@@ -1207,15 +1212,15 @@ export function computeEchoSnapshot(params: {
     ageDays: number;
   }[] = [];
 
+  const linkedAccounts = linkedSourceAccounts(view, parseHeld(held, SourceAccounts, city), v02.links);
   let hostsAnyEvent = false;
   for (const h of standingOn) {
     const cover = coverOf(h, pictures);
     if (cover) covers.set(h.ref, cover);
     const evItem = eventItemsByRef.get(h.ref);
-    const hostTurns = evItem ? hostsOf(evItem, realHosts, reviewers, undefined, undefined, view.seatDids) : undefined;
-    const evHosts = [
-      ...new Set((hostTurns ? (hostTurns.at(-1)?.hosts ?? [h.host]) : (h.hosts ?? [h.host])).map((d) => resolveCityDid(view, d))),
-    ];
+    const hostTurns = evItem ? hostsOf(evItem, realHosts, reviewers, linkedAccounts, city, view.seatDids) : undefined;
+    const fallbackHosts = h.hosts ?? (h.host === city ? [] : [h.host]);
+    const evHosts = [...new Set((hostTurns ? (hostTurns.at(-1)?.hosts ?? []) : fallbackHosts).map((d) => resolveCityDid(view, d)))];
     evHostsByRef.set(h.ref, evHosts);
     const managers = new Set([...evHosts, ...coordinators]);
     const canManage = me !== undefined && (isSteward || managers.has(me));

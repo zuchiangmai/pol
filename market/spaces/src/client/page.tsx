@@ -911,7 +911,9 @@ function HolderRow({
   readonly onDecision: (id: string, ok: boolean, why?: string) => void;
   readonly t: T;
 }): ReactNode {
-  const who = useName(h.by);
+  const requesterDid = h.requesterDid ?? (!h.eventHold ? h.by : "");
+  const resolvedWho = useName(requesterDid);
+  const who = requesterDid ? resolvedWho : (h.requesterLabel ?? "");
   const fromTag = sourceLabel(h.from, t);
   const [screenOpen, setScreenOpen] = useState(h.from === "podcast");
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -930,7 +932,7 @@ function HolderRow({
           {[
             space?.name ?? "",
             `${fmt.dateTime(h.start, { month: "short", day: "numeric" })} ${hmOf(h.start, zone)}–${hmOf(h.end, zone)}`,
-            `${t("Requested by")} · ${who}`,
+            who ? `${t("Requested by")} · ${who}` : "",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -1401,7 +1403,9 @@ function HoldDetailSheet({
   readonly t: T;
 }): ReactNode {
   const hold = board.holds.find((h) => h.id === holdId);
-  const who = useName(hold?.by ?? "");
+  const requesterDid = hold ? (hold.requesterDid ?? (!hold.eventHold ? hold.by : "")) : "";
+  const resolvedWho = useName(requesterDid);
+  const who = hold ? (requesterDid ? resolvedWho : (hold.requesterLabel ?? "")) : "";
   const [why, setWhy] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1512,10 +1516,12 @@ function HoldDetailSheet({
             )}–${hmOf(hold.end, board.zone)}`}
           </b>
         </div>
-        <div>
-          <span>{t("Requested by")}</span>
-          <b>{who}</b>
-        </div>
+        {who ? (
+          <div>
+            <span>{t("Requested by")}</span>
+            <b>{who}</b>
+          </div>
+        ) : null}
         <div>
           <span>{t("Status")}</span>
           <b>

@@ -6,17 +6,20 @@ import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "
 import { type Infer, s } from "../schema.ts";
 import { type ArticleWorkKind, archiveCreditsOf, DeckArticles } from "./archive.ts";
 import {
+  type CityCreditScope,
   CREATOR_ROLE_LABELS,
   type Creator,
   type CreatorCredits,
   classifyCreatorRole,
   creatorFields,
+  isCitySelfCredit,
   isCreatorDid,
   isCreditUrl,
   pruneAgentCollaborators,
+  sanitizeCreatorCredits,
   validAgentCollaborators,
 } from "./creator.ts";
-import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
+import { calendarFromHeld, type Happening, heldInCidOrder, ref, resolveEventInitiators, SourceAccounts } from "./events.ts";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
@@ -159,25 +162,45 @@ export function workPath(by: string, type: string, key: string): string | undefi
 export function eventCredits(
   agenda: readonly { readonly who: string; readonly by?: string; readonly at: number }[],
   hosts: readonly string[],
+  city?: CityCreditScope,
 ) {
   const seen = new Set<string>();
   const performer: Creator[] = [];
   for (const part of [...agenda].sort((a, b) => a.at - b.at)) {
     const name = part.who.trim();
-    const did = part.by?.startsWith("did:") ? part.by : undefined;
+    const rawDid = part.by?.startsWith("did:") ? part.by : undefined;
+    const did = rawDid ? (city ? resolveCityDid(city, rawDid) : rawDid) : undefined;
+    const candidate: Creator = { ...(did ? { did } : {}), ...(name ? { name } : {}) };
     if ((!did && !name) || (did && seen.has(did))) continue;
+    if (city && isCitySelfCredit(candidate, city)) continue;
     if (did) seen.add(did);
-    performer.push({ ...(did ? { did } : {}), ...(name ? { name } : {}) });
+    performer.push(candidate);
   }
-  const organizer = [...new Set(hosts)].filter((h) => h.trim()).map((h) => (h.startsWith("did:") ? { did: h } : { name: h }));
+  const seenOrg = new Set<string>();
+  const organizer: Creator[] = [];
+  for (const raw of hosts) {
+    const entry = raw.trim();
+    if (!entry) continue;
+    const isDid = entry.startsWith("did:");
+    const did = isDid ? (city ? resolveCityDid(city, entry) : entry) : undefined;
+    const candidate: Creator = did ? { did } : { name: entry };
+    if (city && isCitySelfCredit(candidate, city)) continue;
+    const key = did ?? `n:${entry.toLowerCase()}`;
+    if (seenOrg.has(key)) continue;
+    seenOrg.add(key);
+    organizer.push(candidate);
+  }
   return { ...(performer.length ? { performer } : {}), ...(organizer.length ? { organizer } : {}) };
 }
 
-function eventActors(people: readonly Creator[] | undefined) {
+function eventActors(people: readonly Creator[] | undefined, city?: CityCreditScope) {
   const distinct = new Map<string, Creator>();
-  for (const { did, name } of people ?? []) {
-    const actor = did && isCreatorDid(did) ? { did, ...(name ? { name } : {}) } : name ? { name } : undefined;
-    if (actor) distinct.set(JSON.stringify(actor), actor);
+  for (const { did: rawDid, name } of people ?? []) {
+    const did = rawDid && isCreatorDid(rawDid) ? (city ? resolveCityDid(city, rawDid) : rawDid) : undefined;
+    const actor = did ? { did, ...(name ? { name } : {}) } : name ? { name } : undefined;
+    if (!actor) continue;
+    if (city && isCitySelfCredit(actor, city)) continue;
+    distinct.set(JSON.stringify(actor), actor);
   }
   return [...distinct.values()];
 }
@@ -220,6 +243,7 @@ function catalogue(
         continue;
       }
       const subject = resolveSubject(did);
+      if (subject === city.did) continue;
       people.add(did);
       people.add(subject);
       if (kind === "post" && classifyCreatorRole(roleName, "author") === "speaker") {
@@ -236,7 +260,9 @@ function catalogue(
     const id = workPath(ev.host, "ev/event", ev.key);
     if (!id) continue;
     const { title: name, start: at } = ev.body;
-    const facts = eventCredits(ev.body.agenda ?? [], ev.hosts ?? [ev.host]);
+    const initiators = resolveEventInitiators(ev, city);
+    const orgEntries = initiators.map((init) => (init.kind === "account" ? init.did : init.name));
+    const facts = eventCredits(ev.body.agenda ?? [], orgEntries, city);
     eventIds.set(ev.ref, id);
     const { start, end, tz, allDay, place, about, state } = ev.body;
     sourcesById.set(id, {
@@ -258,7 +284,7 @@ function catalogue(
       ...eventContributions(ev.body, [...(facts.performer ?? []), ...(facts.organizer ?? [])]),
       href: `/events/${recordSlug(ev.ref, name, eventCodes)}`,
     });
-    credit(id, facts.performer);
+    credit(id, [...(facts.performer ?? []), ...(facts.organizer ?? [])]);
   }
 
   const photoByRef = new Map<string, CreatorArticlePhoto>();
@@ -375,7 +401,7 @@ function catalogue(
           resolveSubject(a.by) !== city.did &&
           resolvedAuthorDid !== undefined
             ? ({ creator: [{ did: resolvedAuthorDid, roleName: CREATOR_ROLE_LABELS.author }] } satisfies CreatorCredits)
-            : archiveCreditsOf(a);
+            : sanitizeCreatorCredits(archiveCreditsOf(a), city);
         const editionAbout = a.about?.trim() || workAbout;
         const editionTitle = a.title?.trim() || m.title;
         manuscripts.set(articleId, {
@@ -433,7 +459,7 @@ function catalogue(
         workKind: entryWorkKind,
         name: m.title,
         at: m.at,
-        ...archiveCreditsOf(m),
+        ...sanitizeCreatorCredits(archiveCreditsOf(m), city),
         ...(itemAbout ? { about: itemAbout } : {}),
         ...(itemCoverCid ? { coverCid: itemCoverCid } : {}),
         ...(event ? { event } : {}),
@@ -460,7 +486,7 @@ function catalogue(
         name: postNoteTitle(note.body) || url,
         at: note.at,
         url,
-        ...archiveCreditsOf(note.body),
+        ...sanitizeCreatorCredits(archiveCreditsOf(note.body), city),
         ...(event ? { event } : {}),
         ...(note.body.from ? { from: note.body.from } : {}),
       },
@@ -545,8 +571,8 @@ function catalogue(
       if (!row?.name.trim()) return undefined;
       const { type, name, event, isBasedOn } = row;
       if (type === "Event") {
-        const performer = eventActors(row.performer);
-        const organizer = eventActors(row.organizer);
+        const performer = eventActors(row.performer, city);
+        const organizer = eventActors(row.organizer, city);
         return {
           id,
           type,
@@ -556,7 +582,14 @@ function catalogue(
           ...eventContributions(row, [...performer, ...organizer]),
         };
       }
-      return { id, type, name, ...archiveCreditsOf(row), ...(event ? { event } : {}), ...(isBasedOn ? { isBasedOn } : {}) };
+      return {
+        id,
+        type,
+        name,
+        ...sanitizeCreatorCredits(archiveCreditsOf(row), city),
+        ...(event ? { event } : {}),
+        ...(isBasedOn ? { isBasedOn } : {}),
+      };
     },
     profile(did) {
       const subject = resolveSubject(did);

@@ -39,7 +39,8 @@ interface BylineProps {
 }
 
 export function MaterialByline({ w, value, names, t, edit, contributions }: BylineProps & { edit?: ReactNode; contributions?: ReactNode }) {
-  const creators = resolvedCreators(value.creator, w);
+  const cityScope = { ...(w.seatDids ? { seatDids: w.seatDids } : {}), ...(w.here ? { did: w.here.id, label: w.here.name } : {}) };
+  const creators = resolvedCreators(value.creator, cityScope);
   return (
     <span className="ar-credits">
       <span className="ar-sharer-v">
@@ -246,7 +247,11 @@ export function MaterialCredits({
               setError("");
             }}
             disabled={busy}
-            people={named([...new Set([w.me, b.by, ...(b.inCity ? w.residents : [])].filter(Boolean))], w.me, names)}
+            people={named(
+              [...new Set([w.me, b.by, ...(b.inCity ? w.residents : [])].filter((id) => Boolean(id) && id !== w.here?.id))],
+              w.me,
+              names,
+            )}
           />
           {recap && contributions ? (
             <section>

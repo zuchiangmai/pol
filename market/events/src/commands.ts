@@ -297,7 +297,10 @@ const eventCreditFields = {
 };
 
 function eventByline(e: Ev) {
-  const roles = eventCredits(e.agenda, e.src ? hostFaces(e).map((f) => ("who" in f ? f.who : f.name)) : e.hosts);
+  const roles = eventCredits(
+    e.agenda,
+    hostFaces(e).map((f) => ("who" in f ? f.who : f.name)),
+  );
   const extra = [...(roles.performer ?? []), ...(roles.organizer ?? [])];
   const credits = { ...(e.contributor ? { contributor: e.contributor } : {}), ...(e.agent ? { agent: e.agent } : {}) };
   return { ...roles, ...pruneAgentCollaborators(credits, extra) };

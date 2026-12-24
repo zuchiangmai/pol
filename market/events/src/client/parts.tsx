@@ -73,7 +73,8 @@ export function SpeakerLine({
   );
 }
 
-export const facesOf = (e: Ev): HostFace[] => hostFaces(e);
+export const facesOf = (e: Ev, city?: { readonly id: string; readonly name: string } | null): HostFace[] =>
+  hostFaces(e, city ? { did: city.id, label: city.name } : undefined);
 export const faceName = (k: Kit, f: HostFace): string => ("who" in f ? k.nameOf(f.who) : f.name);
 export const faceKey = (f: HostFace): string => ("who" in f ? f.who : `n:${f.name} ${f.url}`);
 export function FaceIcon({ f, size, ph = false }: { readonly f: HostFace; readonly size: number; readonly ph?: boolean }): ReactNode {

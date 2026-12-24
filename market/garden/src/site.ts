@@ -732,11 +732,12 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const hostedEventsNow = (): HostedEventItem[] => {
     const myDid = me();
+    const cityDid = ctx.city.now().did;
     if (!read || !myDid) return [];
     const out: HostedEventItem[] = [];
     for (const h of read.happenings) {
       if (h.body.cancelled) continue;
-      const isMine = (h.hosts ?? [h.host]).includes(myDid);
+      const isMine = (h.hosts ?? (h.host === cityDid ? [] : [h.host])).includes(myDid);
       if (!isMine) continue;
       const ov = studio.eventOverrides[h.ref];
       const enabled = ov ? ov.enabled : true;
@@ -2094,27 +2095,145 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
+  const detectImageMime = (bytes: Uint8Array): string | undefined => {
+    if (bytes.byteLength >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+    if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+    if (
+      bytes.byteLength >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    )
+      return "image/webp";
+    if (bytes.byteLength >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return "image/gif";
+    return undefined;
+  };
+
+  const decodeDataUrlImage = (raw: string): { readonly bytes: Uint8Array; readonly mime: string } => {
+    const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(raw.trim());
+    if (!match?.[1] || !match[2]) throw refusal("Avatar data URL must be a base64-encoded image.");
+    const mime = match[1].toLowerCase();
+    const cleaned = match[2].replace(/\s+/g, "");
+    const binary = atob(cleaned);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    if (bytes.byteLength === 0 || bytes.byteLength > 5_000_000) throw refusal("Avatar image must be between 1 byte and 5 MB.");
+    return { bytes, mime };
+  };
+
+  type ResolvedCardAvatar =
+    | { readonly kind: "keep" }
+    | { readonly kind: "clear" }
+    | {
+        readonly kind: "set";
+        readonly ref: FileRef;
+        readonly recordAvatar: NonNullable<CardRecord["avatar"]>;
+      };
+
+  const resolveCardAvatar = async (input: {
+    readonly avatar?: Uint8Array;
+    readonly avatarMime?: string;
+    readonly avatarCid?: string;
+    readonly avatarDataUrl?: string;
+    readonly clearAvatar?: boolean;
+  }): Promise<ResolvedCardAvatar> => {
+    if (input.clearAvatar === true) return { kind: "clear" };
+    if (input.avatar !== undefined) {
+      if (input.avatar.byteLength === 0) throw refusal("Avatar image is empty.");
+      const mime = (input.avatarMime?.trim().toLowerCase() || detectImageMime(input.avatar) || "").trim();
+      if (!mime.startsWith("image/")) throw refusal("Avatar must be a PNG, JPEG, WebP, or GIF image.");
+      const ref = remember(await files.keep(input.avatar, mime));
+      const blob = blobs.get(ref.hash);
+      return {
+        kind: "set",
+        ref,
+        recordAvatar: { file: { hash: ref.hash, mime: ref.mime, size: ref.size, ...(blob ? { blob } : {}) } },
+      };
+    }
+    if (input.avatarDataUrl !== undefined && input.avatarDataUrl.trim() !== "") {
+      const { bytes, mime } = decodeDataUrlImage(input.avatarDataUrl);
+      const ref = remember(await files.keep(bytes, mime));
+      const blob = blobs.get(ref.hash);
+      return {
+        kind: "set",
+        ref,
+        recordAvatar: { file: { hash: ref.hash, mime: ref.mime, size: ref.size, ...(blob ? { blob } : {}) } },
+      };
+    }
+    if (input.avatarCid !== undefined && input.avatarCid.trim() !== "") {
+      const cid = input.avatarCid.trim();
+      const bytes = await files.read(cid);
+      if (!bytes || bytes.byteLength === 0) throw refusal("Avatar blob CID was not found.");
+      const knownRef = known.get(cid);
+      const mime = (input.avatarMime?.trim().toLowerCase() || knownRef?.mime || detectImageMime(bytes) || "").trim();
+      if (!mime.startsWith("image/")) throw refusal("Avatar blob must be an image.");
+      const ref = remember(await files.keep(bytes, mime));
+      const blob = blobs.get(ref.hash);
+      return {
+        kind: "set",
+        ref,
+        recordAvatar: { file: { hash: ref.hash, mime: ref.mime, size: ref.size, ...(blob ? { blob } : {}) } },
+      };
+    }
+    return { kind: "keep" };
+  };
+
   const seatCard = async (
     seat: string,
-    patch: { readonly name?: string; readonly bio?: string; readonly links?: readonly CardLink[] },
-  ): Promise<{ readonly owner: string; readonly name: string; readonly bio: string; readonly linksCount: number }> => {
+    patch: {
+      readonly name?: string;
+      readonly bio?: string;
+      readonly links?: readonly CardLink[];
+      readonly avatar?: Uint8Array;
+      readonly avatarMime?: string;
+      readonly avatarCid?: string;
+      readonly avatarDataUrl?: string;
+      readonly clearAvatar?: boolean;
+    },
+  ): Promise<{
+    readonly owner: string;
+    readonly name: string;
+    readonly bio: string;
+    readonly linksCount: number;
+    readonly avatarCid?: string;
+  }> => {
     const cid = resolveSeatCid(seat);
     const owner = seatDid(cid);
     const had = personOf(owner).card?.body;
     const nextName = patch.name !== undefined ? patch.name.trim().slice(0, 40) : (had?.name ?? "");
     const nextBio = patch.bio !== undefined ? patch.bio.trim().slice(0, 400) : (had?.bio ?? "");
     const nextLinks = patch.links !== undefined ? checkedLinks(patch.links) : (had?.links ?? []);
+    const avatarAction = await resolveCardAvatar(patch);
+    const { avatar: prevAvatar, ...hadWithoutAvatar } = had ?? {};
+    const nextAvatar = avatarAction.kind === "set" ? avatarAction.recordAvatar : avatarAction.kind === "clear" ? undefined : prevAvatar;
     try {
       await Cards.put(ctx.store, {
         key: seatKey(cid, "card"),
         to: ctx.city.now().did,
-        body: { ...(had ?? {}), name: nextName, bio: nextBio, links: nextLinks },
+        body: {
+          ...hadWithoutAvatar,
+          name: nextName,
+          bio: nextBio,
+          links: nextLinks,
+          ...(nextAvatar ? { avatar: nextAvatar } : {}),
+        },
       });
     } catch (err) {
       throw passOn(err);
     }
     await load();
-    return { owner, name: nextName, bio: nextBio, linksCount: nextLinks.length };
+    return {
+      owner,
+      name: nextName,
+      bio: nextBio,
+      linksCount: nextLinks.length,
+      ...(avatarAction.kind === "set" ? { avatarCid: avatarAction.ref.hash } : {}),
+    };
   };
 
   const showForm = async (kind: "garden" | "static"): Promise<void> => {
@@ -2172,29 +2291,58 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.bio !== undefined ? { bio: input.bio } : {}),
           ...(input.links !== undefined ? { links: input.links } : {}),
+          ...(input.avatar !== undefined ? { avatar: input.avatar } : {}),
+          ...(input.avatarMime !== undefined ? { avatarMime: input.avatarMime } : {}),
+          ...(input.avatarCid !== undefined ? { avatarCid: input.avatarCid } : {}),
+          ...(input.avatarDataUrl !== undefined ? { avatarDataUrl: input.avatarDataUrl } : {}),
+          ...(input.clearAvatar !== undefined ? { clearAvatar: input.clearAvatar } : {}),
         });
       }
       const links = input.links === undefined ? undefined : checkedLinks(input.links);
-      change((d) => ({
-        ...d,
-        profile: {
-          name: input.name !== undefined ? input.name.trim().slice(0, 40) : d.profile.name,
-          bio: input.bio !== undefined ? input.bio.trim().slice(0, 400) : d.profile.bio,
-        },
-        card: {
-          ...d.card,
-          ...(links !== undefined ? { links } : {}),
-        },
-      }));
+      const avatarAction = await resolveCardAvatar(input);
+      change((d) => {
+        const nextCard = { ...d.card, ...(links !== undefined ? { links } : {}) };
+        if (avatarAction.kind === "set") {
+          nextCard.avatar = { file: { hash: avatarAction.ref.hash, mime: avatarAction.ref.mime, size: avatarAction.ref.size } };
+        } else if (avatarAction.kind === "clear") {
+          delete nextCard.avatar;
+        }
+        return {
+          ...d,
+          profile: {
+            name: input.name !== undefined ? input.name.trim().slice(0, 40) : d.profile.name,
+            bio: input.bio !== undefined ? input.bio.trim().slice(0, 400) : d.profile.bio,
+          },
+          card: nextCard,
+        };
+      });
       await writing;
-      const body = cardBody(input.name, input.bio);
+      const baseBody = cardBody(input.name, input.bio);
+      const { avatar: _cleared, ...bodyWithoutAvatar } = baseBody;
+      const body: CardRecord =
+        avatarAction.kind === "clear"
+          ? bodyWithoutAvatar
+          : avatarAction.kind === "set"
+            ? { ...bodyWithoutAvatar, avatar: avatarAction.recordAvatar }
+            : baseBody;
+      const nextStudioProfile = {
+        ...studio.profile,
+        ...(input.name !== undefined ? { name: body.name } : body.name ? { name: body.name } : {}),
+        ...(input.bio !== undefined ? { tagline: body.bio } : {}),
+      };
+      if (avatarAction.kind === "set") {
+        nextStudioProfile.avatarCid = avatarAction.ref.hash;
+        nextStudioProfile.avatarMime = avatarAction.ref.mime;
+        nextStudioProfile.avatarSize = avatarAction.ref.size;
+      } else if (avatarAction.kind === "clear") {
+        delete nextStudioProfile.avatarPath;
+        delete nextStudioProfile.avatarCid;
+        delete nextStudioProfile.avatarMime;
+        delete nextStudioProfile.avatarSize;
+      }
       studio = {
         ...studio,
-        profile: {
-          ...studio.profile,
-          ...(input.name !== undefined ? { name: body.name } : body.name ? { name: body.name } : {}),
-          ...(input.bio !== undefined ? { tagline: body.bio } : {}),
-        },
+        profile: nextStudioProfile,
         ...(links !== undefined ? { links } : {}),
       };
       await persistStudio();
@@ -2202,7 +2350,13 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         await Cards.put(ctx.store, { key: "card", to: ctx.city.now().did, body });
         await load();
       }
-      return { owner: me(), name: body.name, bio: body.bio, linksCount: body.links.length };
+      return {
+        owner: me(),
+        name: body.name,
+        bio: body.bio,
+        linksCount: body.links.length,
+        ...(avatarAction.kind === "set" ? { avatarCid: avatarAction.ref.hash } : {}),
+      };
     },
     takeName,
     publish: (mode) => (mode === "studio" ? publishStudioSite() : publish()),

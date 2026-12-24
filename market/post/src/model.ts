@@ -1,14 +1,15 @@
 import {
   type ArchiveMaterialItem,
+  type CityCreditScope,
   CreatorCredits,
   type DeckChapter,
   type MaterialChannel,
   type MaterialWorkKind,
   materialWorkKind,
-  normalizeLegacyCompilerRole,
   pruneAgentCollaborators,
   refusal,
   type Source,
+  sanitizeCreatorCredits,
   type TapeQuote,
 } from "@pol/app-kit";
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
@@ -194,30 +195,33 @@ export function hasSlidePages(item: MaterialItem): boolean {
   return item.deck !== undefined || item.article?.slides !== undefined;
 }
 
-export function creditsOf({
-  creator,
-  creditText,
-  agent,
-  contributor,
-  translator,
-}: {
-  readonly agent?: CreatorCredits["agent"] | undefined;
-  readonly contributor?: CreatorCredits["contributor"] | undefined;
-  readonly translator?: CreatorCredits["translator"] | undefined;
-  readonly creator?: CreatorCredits["creator"] | undefined;
-  readonly creditText?: string | undefined;
-}): CreatorCredits {
-  const normalized = creator?.map((person) => {
-    const role = normalizeLegacyCompilerRole(person.roleName);
-    return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
-  });
-  return {
-    ...(normalized ? { creator: normalized } : {}),
-    ...(creditText ? { creditText } : {}),
-    ...(contributor ? { contributor } : {}),
-    ...(translator ? { translator } : {}),
-    ...(agent ? { agent } : {}),
-  };
+export function creditsOf(
+  {
+    creator,
+    creditText,
+    agent,
+    contributor,
+    translator,
+  }: {
+    readonly agent?: CreatorCredits["agent"] | undefined;
+    readonly contributor?: CreatorCredits["contributor"] | undefined;
+    readonly translator?: CreatorCredits["translator"] | undefined;
+    readonly creator?: CreatorCredits["creator"] | undefined;
+    readonly creditText?: string | undefined;
+  },
+  city?: CityCreditScope,
+): CreatorCredits {
+  return sanitizeCreatorCredits(
+    {
+      ...(creator ? { creator } : {}),
+      ...(creditText ? { creditText } : {}),
+      ...(contributor ? { contributor } : {}),
+      ...(translator ? { translator } : {}),
+      ...(agent ? { agent } : {}),
+    },
+    city,
+    { pruneAgents: city !== undefined },
+  );
 }
 
 export function updatedCredits(current: CreatorCredits, patch: CreatorCredits): CreatorCredits {

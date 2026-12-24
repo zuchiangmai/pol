@@ -668,3 +668,104 @@ test("standalone Articles reject unauthorized updates, translation injections, a
   });
   device.dispose();
 });
+
+test("archive strips city self-credits on post/note, arc/channel, catalog byline, and cleanSharer while preserving volunteer roles", async () => {
+  const { readByline } = await import("../src/byline.ts");
+  const { cleanSharer } = await import("../src/fold.ts");
+
+  const bylineText = "Author: ZuChiangMai\nAuthor: Alice";
+  expect(
+    readByline(
+      [
+        { role: "Author", name: "ZuChiangMai", evidence: "Author: ZuChiangMai" },
+        { role: "Author", name: "Alice", evidence: "Author: Alice" },
+      ],
+      bylineText,
+      { did: CITY, label: "ZuChiangMai" },
+    ),
+  ).toEqual([{ name: "Alice", roleName: "Writing" }]);
+
+  expect(cleanSharer({ by: CITY }, { did: CITY, label: "ZuChiangMai" })).toBeNull();
+  expect(cleanSharer({ who: "ZuChiangMai" }, { did: CITY, label: "ZuChiangMai" })).toBeNull();
+  expect(cleanSharer({ who: "Shaka" }, { did: CITY, label: "ZuChiangMai" })).toEqual({ who: "Shaka" });
+
+  const device = start(archive, {
+    me: COORD,
+    city: CITY,
+    label: "ZuChiangMai",
+    residents: [DESK, COORD, WRITER],
+    roles: ["coordinator"],
+    now: NOW,
+    offline: true,
+  });
+  const SHAKA = "did:web:shaka.example";
+  const VALEN = "did:web:valen.example";
+  device.seed(COORD, {
+    type: "arc/channel",
+    key: "chan-bio",
+    to: CITY,
+    at: NOW - 100,
+    body: {
+      title: "Biotech",
+      creator: [
+        { did: CITY, name: "ZuChiangMai" },
+        { did: SHAKA, name: "Shaka", roleName: "Recorder" },
+        { did: VALEN, name: "Valen", roleName: "Photographer" },
+      ],
+    },
+  });
+  device.seed(COORD, {
+    type: "post/note",
+    key: "note-city",
+    to: CITY,
+    at: NOW - 90,
+    body: {
+      segments: ["Thread"],
+      receipts: [{ platform: "x", id: "99", url: "https://x.com/example/status/99" }],
+      creator: [
+        { did: CITY, name: "ZuChiangMai" },
+        { did: WRITER, name: "Writer" },
+      ],
+    },
+  });
+  device.seed(COORD, {
+    type: "arc/item",
+    key: "item-cat",
+    to: CITY,
+    at: NOW - 80,
+    body: {
+      kind: "text",
+      title: "Notes",
+      text: "Body text",
+      sharer: { by: CITY },
+    },
+  });
+  device.seed(COORD, {
+    type: "arc/edit",
+    key: `${COORD}~item-cat`,
+    to: CITY,
+    at: NOW - 70,
+    body: {
+      catalog: {
+        byline: [
+          { name: "ZuChiangMai", roleName: "Author" },
+          { name: "Shaka", roleName: "Recorder" },
+        ],
+        entries: [{ lang: "en", title: "Notes", summary: "Summary", keywords: ["notes"] }],
+      },
+    },
+  });
+  await device.settle();
+  const world = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+  const chan = [...world.chans.values()].find((c) => c.title === "Biotech");
+  expect(chan?.creator).toEqual([
+    { did: SHAKA, name: "Shaka", roleName: "Recorder" },
+    { did: VALEN, name: "Valen", roleName: "Photographer" },
+  ]);
+  const noteBlock = [...world.blocks.values()].find((b) => b.kind === "post" && b.title === "Thread");
+  expect(noteBlock?.creator).toEqual([{ did: WRITER, name: "Writer" }]);
+  const catBlock = [...world.blocks.values()].find((b) => b.title === "Notes");
+  expect(catBlock?.sharer).toBeNull();
+  expect(catBlock?.creator).toEqual([{ name: "Shaka", roleName: "Recorder" }]);
+  device.dispose();
+});

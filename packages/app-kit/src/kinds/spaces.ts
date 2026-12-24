@@ -32,6 +32,7 @@ import {
   fileCid,
   type Happening,
   heldByType,
+  resolveEventInitiators,
   type SyncState,
 } from "./events.ts";
 import { type ResolvedFormDef, resolveSpaceScreenDef, submitFormEntry, validateFormAnswers } from "./forms.ts";
@@ -176,6 +177,8 @@ export interface CityHold {
   readonly title: string;
   readonly note?: string;
   readonly by: string;
+  readonly requesterDid?: string;
+  readonly requesterLabel?: string;
   readonly at: number;
   readonly standing: HoldStanding;
   readonly why: string;
@@ -606,6 +609,8 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
     readonly title: string;
     readonly note: string;
     readonly by: string;
+    readonly requesterDid?: string;
+    readonly requesterLabel?: string;
     readonly at: number;
     readonly baseStanding: HoldStanding;
     readonly priority: number;
@@ -708,6 +713,7 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
       title,
       note: (h.body.note ?? "").trim(),
       by: h.by,
+      requesterDid: h.by,
       at: h.at,
       baseStanding,
       priority,
@@ -751,6 +757,15 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
       baseStanding = "wait";
       priority = 3;
     }
+    const initiators = resolveEventInitiators(ev, city);
+    const firstAccount = initiators.find((x): x is Extract<typeof x, { readonly kind: "account" }> => x.kind === "account");
+    const nonAccountLabels = firstAccount
+      ? []
+      : initiators
+          .filter((x): x is Exclude<typeof x, { readonly kind: "account" }> => x.kind !== "account")
+          .map((x) => x.name.trim())
+          .filter(Boolean);
+    const requesterLabel = nonAccountLabels.length > 0 ? nonAccountLabels.join(", ") : undefined;
     candidates.push({
       id,
       key: ev.key,
@@ -762,6 +777,7 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
       title,
       note: "",
       by: ev.host,
+      ...(firstAccount ? { requesterDid: firstAccount.did } : requesterLabel ? { requesterLabel } : {}),
       at: ev.at,
       baseStanding,
       priority,
@@ -841,6 +857,8 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
         title: c.title,
         ...(c.note ? { note: c.note } : {}),
         by: c.by,
+        ...(c.requesterDid ? { requesterDid: c.requesterDid } : {}),
+        ...(c.requesterLabel ? { requesterLabel: c.requesterLabel } : {}),
         at: c.at,
         standing,
         why: lost ? "" : c.why,

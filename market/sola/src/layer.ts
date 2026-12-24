@@ -13,12 +13,18 @@ import {
   type FoldedSpaces,
   type Happening,
   type Item,
+  isCreatorDid,
   localReady,
   newestByReviewers,
   type PAGE_SERVICES,
   recordSlug,
+  reservedNameOf,
+  resolveCityDid,
+  resolvePersonSlug,
+  SEAT_RELEASE_TYPE,
   type Source,
   sameData,
+  seatDid,
 } from "@pol/app-kit";
 import type { SolaCommandOps } from "./commands.ts";
 import {
@@ -54,6 +60,8 @@ type Ctx = AppContext<(typeof PAGE_SERVICES)[number], (typeof OPTIONAL)[number]>
 type City = Awaited<ReturnType<Ctx["city"]["refresh"]>>;
 
 const SID = /^[\w.:-]{1,80}$/;
+const DID_PATTERN = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/i;
+const isValidLinkDid = (value: string): boolean => isCreatorDid(value) || DID_PATTERN.test(value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HTTPS = /^https:\/\/[^\s]{1,500}$/;
 const HTTP = /^https?:\/\/[^\s]{1,500}$/;
@@ -1059,9 +1067,69 @@ export function layerOf(ctx: Ctx): LayerPart {
       await putAuto(c, f, false);
       await load();
     },
+    async resolveWho(c, raw) {
+      const trimmed = raw.trim();
+      if (trimmed === "") return undefined;
+      const view = ctx.city.source.getSnapshot();
+      if (trimmed.startsWith("did:")) {
+        if (!isValidLinkDid(trimmed)) return undefined;
+        const resolved = resolveCityDid(view, trimmed);
+        return resolved !== c.id && isValidLinkDid(resolved) ? resolved : undefined;
+      }
+      const hasSettledSeats = view.seatDids !== undefined && Object.keys(view.seatDids).length > 0;
+      const [held, invites, releases] = await Promise.all([
+        ctx.store.query({ to: c.id, type: "garden/name" }).catch(() => []),
+        hasSettledSeats ? ctx.store.query({ to: c.id, type: "id/invite" }).catch(() => []) : Promise.resolve([]),
+        hasSettledSeats ? ctx.store.query({ to: c.id, type: SEAT_RELEASE_TYPE }).catch(() => []) : Promise.resolve([]),
+      ]);
+      const handles = new Map<string, string>();
+      const atBy = new Map<string, number>();
+      for (const r of held) {
+        if (r.header.body === null) continue;
+        const by = resolveCityDid(view, r.header.by);
+        const at = Number(r.header.at);
+        const prev = atBy.get(by);
+        if (prev !== undefined && prev >= at) continue;
+        atBy.set(by, at);
+        handles.set(by, r.header.key);
+      }
+      for (const [did, name] of Object.entries(view.openSeats ?? {})) {
+        if (![...handles.values()].includes(name)) handles.set(did, name);
+      }
+      if (hasSettledSeats && view.seatDids) {
+        const released = new Set(releases.map((r) => `${r.header.key}\u0000${r.header.by}`));
+        const sortedInvites = [...invites].sort(
+          (a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.toString().localeCompare(b.cid.toString()),
+        );
+        for (const inv of sortedInvites) {
+          const name = reservedNameOf(inv.header.key);
+          if (!name) continue;
+          const cid = inv.cid.toString();
+          const person = view.seatDids[seatDid(cid)];
+          if (!person || released.has(`${cid}\u0000${person}`)) continue;
+          if (!handles.has(person) && ![...handles.values()].includes(name)) handles.set(person, name);
+        }
+      }
+      const byHandle = new Map<string, string>();
+      for (const [did, h] of handles) {
+        const clean = h.trim().replace(/^@+/, "").toLowerCase();
+        if (clean !== "") byHandle.set(clean, did);
+      }
+      const candidates = new Set<string>([...handles.keys(), ...view.residents]);
+      const slugged = resolvePersonSlug(trimmed, candidates, {
+        handleOf: (did) => handles.get(did),
+        didOfHandle: (h) => byHandle.get(h),
+      });
+      const resolved = slugged ?? byHandle.get(trimmed.replace(/^@+/, "").toLowerCase());
+      if (!resolved) return undefined;
+      const finalDid = resolveCityDid(view, resolved);
+      return finalDid !== c.id && isValidLinkDid(finalDid) ? finalDid : undefined;
+    },
     async linkAccount(c, a, who) {
       mustReview(c);
-      await Accounts.put(ctx.store, { key: a.id, to: c.id, body: { from: FROM, who, on: true } });
+      const trimmed = who.trim();
+      if (!isValidLinkDid(trimmed) || trimmed === c.id) throw new Error("Enter a valid resident DID or @handle.");
+      await Accounts.put(ctx.store, { key: a.id, to: c.id, body: { from: FROM, who: trimmed, on: true } });
       await load();
     },
     async unlinkAccount(c, a) {

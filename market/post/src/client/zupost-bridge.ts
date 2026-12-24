@@ -465,7 +465,7 @@ async function buildEditorialSuggestions(
       const figureLabel = item.title.trim() || "Event photo";
       suggestions.push({
         id: `figure-${figIdx + 1}-${cid}`,
-        authorLabel: "City Archive",
+        authorLabel: "Archive",
         kind: "insert-figure",
         summary: `Add Archive photo: ${figureLabel}`,
         ...(anchor ? { targetText: anchor } : {}),
@@ -488,7 +488,7 @@ async function buildEditorialSuggestions(
         if (proposedText && proposedText !== para) {
           suggestions.push({
             id: `prose-${idx + 1}-${createdAt}`,
-            authorLabel: "City Editor",
+            authorLabel: "Suggested edit",
             kind: "replace-text",
             summary: "Tighten paragraph for publication",
             targetText: para,

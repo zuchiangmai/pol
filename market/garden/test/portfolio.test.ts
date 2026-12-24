@@ -47,7 +47,8 @@ test("a site gets the visitor view of confirmed credits and follows a claimed se
   const portfolio = portfolioOf(index.publicIndex(view), speaker);
   expect(portfolio.events.map((t) => t.title)).toEqual(["open"]);
   expect(portfolioOf(index.publicIndex(view), seat)).toEqual(portfolio);
-  expect(portfolioOf(index.publicIndex(view), desk).events).toEqual([]);
+  expect(portfolioOf(index.publicIndex(view), desk).events.map((t) => t.title)).toEqual(["open"]);
+  expect(portfolioOf(index.publicIndex(view), city).events).toEqual([]);
   expect(JSON.stringify(portfolio)).not.toContain("did:");
   expect(portfolioOf(checkUnit(unit, device.records()).publicIndex(view), speaker).events).toHaveLength(2);
   device.dispose();

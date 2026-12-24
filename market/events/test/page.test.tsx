@@ -1368,3 +1368,42 @@ test("new and edit pages show day schedule for selected fixed space, flag overla
     vi.useRealTimers();
   }
 });
+
+test("hostless city takeover hides Hosts section and explicit ev/hosts on Sola event links the resident handle", async () => {
+  const takeoverId = `${CITY}~v02-takeover`;
+  const takeover = ev(takeoverId, CITY, "城邦接管活动", {
+    hosts: [],
+    polis: CITY,
+  });
+  const solaId = `${CITY}~sola-kitmah`;
+  const sola = ev(solaId, CITY, "Kitmah Sola 活动", {
+    polis: CITY,
+    hosts: [OTHER],
+    hostLog: [
+      { at: Number.NEGATIVE_INFINITY, id: solaId, by: CITY, hosts: [] },
+      { at: Date.now() - HOUR, id: `${ME}~1`, by: ME, hosts: [OTHER] },
+    ],
+    src: {
+      from: "Social Layer",
+      id: "900",
+      url: "https://app.sola.day/event/detail/900",
+      group: "ZuChiangMai",
+      host: "4Seas Community",
+      seen: Date.now(),
+      gid: "g1",
+      series: "",
+    },
+    srcHosts: [{ id: "4s", name: "4Seas Community", image: "", url: "https://app.sola.day/profile/4s", own: true }],
+  });
+
+  const takeoverView = await open(takeoverId, [takeover]);
+  await shown(takeoverView.box, ".ev-page");
+  expect(takeoverView.box.querySelector(".ev-people")).toBeNull();
+  expect(takeoverView.box.textContent).not.toContain("发起人");
+
+  const solaView = await open(solaId, [sola]);
+  await shown(solaView.box, ".ev-page");
+  const hostLink = solaView.box.querySelector(".ev-people a.ev-who-link");
+  expect(hostLink).not.toBeNull();
+  expect(solaView.box.textContent).not.toContain("4Seas Community");
+});

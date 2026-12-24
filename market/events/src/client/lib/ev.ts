@@ -1,6 +1,7 @@
 import { EVENT_SPAN_MS, LIVE_GRACE_MS } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
+import { hostFaces } from "../../helpers.ts";
 import type { Ev, EvCity, Person } from "../../model.ts";
 
 type Say = (src: string, values?: Readonly<Record<string, unknown>>) => string;
@@ -336,9 +337,7 @@ export function findEvents(
       has(e.title) ||
       has(e.place) ||
       e.agenda.some((part) => has(part.who) || (!!part.by && (has(name(part.by)) || has(name.handle?.(part.by) ?? "")))) ||
-      (e.src
-        ? has(e.src.host) || has(e.src.group) || e.srcHosts.some((x) => has(x.name))
-        : (e.hosts.length ? e.hosts : [e.host]).some((id) => has(name(id)) || has(name.handle?.(id) ?? ""))),
+      hostFaces(e).some((f) => ("who" in f ? has(name(f.who)) || has(name.handle?.(f.who) ?? "") : has(f.name))),
   );
 }
 export const pickable = (

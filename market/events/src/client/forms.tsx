@@ -1,12 +1,4 @@
-import {
-  type ContactAnswer,
-  defaultEventFeedbackDef,
-  defaultHostApplyDef,
-  type FoldedFormEntry,
-  isAccountHost,
-  isStandIn,
-} from "@pol/app-kit";
-import { shortName } from "@pol/ui";
+import { type ContactAnswer, defaultEventFeedbackDef, defaultHostApplyDef, type FoldedFormEntry } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import type { ReactNode } from "react";
@@ -36,11 +28,7 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
   const existing = k.me ? k.forms.entries.find((x) => x.scope === "event-feedback" && x.target === e.id && x.by === k.me) : undefined;
 
   const speakers = speakersOf(e);
-  const hostNames = e.src
-    ? facesOf(e).map((f) => ({ name: faceName(k, f) }))
-    : (e.hosts.length ? e.hosts : [e.host]).map((h) => ({
-        name: isAccountHost(h) && !isStandIn(h) ? k.nameOf(h) : shortName(h),
-      }));
+  const hostNames = facesOf(e, k.city).map((f) => ({ name: faceName(k, f) }));
 
   const closedNotice =
     k.closed !== undefined
@@ -58,13 +46,13 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
           <div className="ev-form-meta">
             {speakers.length ? (
               <SpeakerLine k={k} people={speakers} />
-            ) : (
+            ) : hostNames.length > 0 ? (
               <>
                 <span>{t("Hosts")}</span>
                 <span className="ev-form-hosts">{hostNames.map((h) => h.name).join(" · ")}</span>
               </>
-            )}
-            {e.place ? <span> · {e.place}</span> : null}
+            ) : null}
+            {e.place ? <span>{speakers.length > 0 || hostNames.length > 0 ? ` · ${e.place}` : e.place}</span> : null}
           </div>
           {existing ? (
             <div className="ev-form-status">

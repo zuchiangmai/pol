@@ -100,6 +100,7 @@ export const TALK = ev(ANN, "讲座", AT - 10 * DAY, { place: "https://meet.exam
 export const SHOP = ev(BEN, "工作坊", AT - 40 * DAY, { place: "咖啡馆", reviewBy: ME, reviewAt: AT - 41 * DAY });
 export const SOLA = ev(ME, "Demo day", AT + 4 * DAY, {
   image: "https://datastore.sola.day/demo.png",
+  hosts: [],
   src: { from: "Social Layer", id: "101", url: "https://sola.day/event/detail/101", group: "zuzalu", host: "Vitalik", series: "" },
 });
 export const JOG = ev(GUEST, "晨跑", AT + 6 * DAY, {

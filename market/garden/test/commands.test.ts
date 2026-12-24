@@ -64,7 +64,11 @@ test.each([SEAT_CLAIM_TYPE, SEAT_ASSIGN_TYPE])("credits follow a reserved speake
   expect(new Set([first.items[0]?.name, second.items[0]?.name])).toEqual(new Set(["first", "second"]));
   expect(await unwrapOutcome(model.commands.open.run({ name: "@speaker" }))).toEqual({ owner: standIn, site: null });
   expect(await unwrapOutcome(model.commands.resolve.run({ name: "@speaker" }))).toEqual({ kind: "person", id: standIn });
-  expect((await unwrapOutcome(model.commands.credits.run({ target: desk }))).items).toEqual([]);
+  expect((await unwrapOutcome(model.commands.credits.run({ target: desk }))).items.map((row) => row.name).sort()).toEqual([
+    "first",
+    "second",
+  ]);
+  expect((await model.commands.credits.run({ target: CITY })).ok).toBe(false);
   device.seed(type === SEAT_CLAIM_TYPE ? speaker : desk, {
     type,
     key: id,
@@ -1132,5 +1136,35 @@ test("Garden single-article publish enforces site readiness and loss gate, avoid
   } finally {
     gardenDevice.dispose();
     archiveDevice.dispose();
+  }
+});
+
+test("garden.setCard supports avatar bytes, data URL, existing blob CID, and clearAvatar", async () => {
+  const device = start(garden, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"] });
+  try {
+    const model = device.model<GardenModel>("garden");
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+    const fromBytes = await unwrapOutcome(model.commands.setCard.run({ name: "Ada", avatar: pngBytes }));
+    expect(fromBytes.avatarCid).toBeTruthy();
+    const firstCid = fromBytes.avatarCid ?? "";
+    const storedAfterBytes = device.records("site/card").at(-1)?.body as {
+      readonly avatar?: { readonly file?: { readonly hash: string; readonly mime: string } };
+    };
+    expect(storedAfterBytes.avatar?.file?.hash).toBe(firstCid);
+    expect(storedAfterBytes.avatar?.file?.mime).toBe("image/png");
+
+    const fromCid = await unwrapOutcome(model.commands.setCard.run({ name: "Ada", avatarCid: firstCid }));
+    expect(fromCid.avatarCid).toBe(firstCid);
+
+    const base64 = Buffer.from(pngBytes).toString("base64");
+    const fromDataUrl = await unwrapOutcome(model.commands.setCard.run({ name: "Ada", avatarDataUrl: `data:image/png;base64,${base64}` }));
+    expect(fromDataUrl.avatarCid).toBe(firstCid);
+
+    await unwrapOutcome(model.commands.setCard.run({ name: "Ada", clearAvatar: true }));
+    const storedAfterClear = device.records("site/card").at(-1)?.body as { readonly avatar?: unknown };
+    expect(storedAfterClear.avatar).toBeUndefined();
+  } finally {
+    device.dispose();
   }
 });
