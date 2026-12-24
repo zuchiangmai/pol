@@ -626,7 +626,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       try {
         entries = await listEntries(read, a.file.size);
       } catch (e) {
-        if (e instanceof ZipError) throw new HealthDbError("not_apple");
+        if (e instanceof ZipError) {
+          const [p, k, three, four] = await read(0, 4);
+          const zip = p === 0x50 && k === 0x4b && three === 3 && four === 4;
+          throw new HealthDbError(zip ? "damaged" : "not_apple");
+        }
         throw new HealthDbError("import_failed", e instanceof Error ? e.message : String(e));
       }
       const main = mainXml(entries);

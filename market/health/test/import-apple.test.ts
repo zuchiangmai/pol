@@ -476,6 +476,8 @@ describe("importApple（库）复查第四轮", () => {
     eocd.set([0x50, 0x4b, 0x05, 0x06]);
     eocd.set([0xff, 0xff], 10);
     await expect(h.importApple({ file: new Blob([eocd]) })).rejects.toMatchObject({ code: "not_apple" });
+    const whole = zipSync({ "apple_health_export/export.xml": enc.encode("<HealthData/>".repeat(50)) });
+    await expect(h.importApple({ file: new Blob([whole.slice(0, whole.length - 40)]) })).rejects.toMatchObject({ code: "damaged" });
     const unreadable = {
       size: 1000,
       slice: () => ({ arrayBuffer: async () => Promise.reject(new Error("not downloaded")) }),
