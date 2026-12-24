@@ -1,4 +1,5 @@
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
+import { asObject } from "@pol/svc-kit";
 import { type ArticleHost, articleHarnessAccess, articleTools } from "./article-tools.ts";
 import { archiveReading, type BotSkill } from "./bot-skills.ts";
 import { editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
@@ -116,19 +117,37 @@ export function availableTools(store: AgentStore, job: AgentJobRow, tools: ToolR
 }
 
 interface TurnTools extends Omit<ArticleHost, "styles"> {
-  request: string;
   durableState: DurableToolStateAccess | undefined;
   harness: Harness | undefined;
   conversation: ConversationId | undefined;
 }
+
+function ownerRequest(store: AgentStore, job: AgentJobRow): string {
+  let said: string[] = [];
+  let ended = false;
+  for (const { kind, data } of store.eventsAfter(job.id, 0)) {
+    const { text, tool, answer, resumeSeq } = asObject(JSON.parse(data)) ?? {};
+    const words = kind === "user" || kind === "steer" ? text : kind === "approval_res" && tool === "ask_owner" ? answer : undefined;
+    if (kind === "done" || kind === "stopped" || kind === "error") ended = true;
+    else if (resumeSeq !== undefined) ended = false;
+    else if (typeof words === "string" && words.trim()) {
+      said = ended ? [words.trim()] : [...said, words.trim()];
+      ended = false;
+    }
+  }
+  return said.join("\n\n") || job.ask;
+}
+
 export function toolContext(job: AgentJobRow, allowedTools: ReadonlySet<string>, host: TurnTools) {
-  const { request, durableState, harness, conversation } = host;
+  const { store, durableState, harness, conversation } = host;
   const callbacks = articleTools(job, { ...host, styles: durableState ?? articleHarnessAccess(harness, conversation) });
   if (!allowedTools.has("garden_design")) return callbacks;
   return {
     ...callbacks,
     garden: {
-      request,
+      get request() {
+        return ownerRequest(store, job);
+      },
       revision: false,
       ...(durableState ? { read: durableState.readGarden, write: durableState.writeGarden } : gardenHarnessAccess(harness, conversation)),
     },

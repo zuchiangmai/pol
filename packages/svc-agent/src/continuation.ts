@@ -1,5 +1,6 @@
 export const MAX_SELF_RECOVERIES_PER_RUN = 3;
 export const MAX_SILENT_TOOL_CONTINUATIONS = 3;
+export const MAX_REWORK_ROUNDS = 3;
 const AUTOMATED_CONTINUATION_LABEL = "[Automated runtime notice, not from the user]";
 
 const MIN_CONTINUATION_OVERLAP = 4;
@@ -17,6 +18,15 @@ export function isAutomatedContinuationMessage(content: string): boolean {
 export const SILENT_TOOL_CONTINUATION_PROMPT = automatedPrompt(
   "Your last turn ended right after a tool result without a final reply. Continue the original task from the latest tool result without repeating completed tool calls. If you need information or a decision from the user, ask them instead of guessing; otherwise run any remaining tools needed and provide the final concise response.",
 );
+
+export function gardenReworkPrompt(round: number): string {
+  return automatedPrompt(
+    "The website is not delivered, so the owner has not seen your last reply. Finish it now: correct what the latest pol_deliver_draft result names, if there is one, then submit the complete site with pol_deliver_draft. If the review could not see your change, set gardenFocus to the edited element. If only the owner can decide something, call pol_ask_owner. If the owner's latest message asks for something else, do that instead." +
+      (round < MAX_REWORK_ROUNDS
+        ? ""
+        : " This is the last round. The next site you submit becomes the owner's draft, even with open review points. If you cannot submit it, say plainly what is not done."),
+  );
+}
 
 export function cutReplyAtLimitPrompt(cut: string): string {
   const trimmed = cut.trimEnd();

@@ -59,7 +59,7 @@ import {
   parseDeliverableImageSources,
   prepareArticleImages,
 } from "./deliverable-images.ts";
-import { completeGardenDelivery, type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
+import { completeGardenDelivery, type GardenTurn, gardenDesign, reviewGarden, saveDeliveredViews } from "./garden-direction.ts";
 import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
 import { mailTool } from "./mail.ts";
@@ -1762,7 +1762,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             }
             bytes = stagedBytes;
           }
-          reviewed?.(relPath, bytes);
+          reviewed?.verify(relPath, bytes);
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
@@ -2120,6 +2120,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       };
 
       const commitDeliverable = async () => {
+        if (reviewed) saveDeliveredViews(ctx, id, reviewed.views);
         if (ctx.onDeliverableAdded) {
           await ctx.onDeliverableAdded(deliverable);
         } else if (opts.onDeliverableAdded) {
@@ -2134,7 +2135,19 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       } else {
         await commitDeliverable();
       }
-      return { ok: true, deliverable };
+      return {
+        ok: true,
+        deliverable,
+        ...(reviewed?.open
+          ? {
+              review: {
+                passed: false,
+                findings: reviewed.open,
+                next: "The owner now has this version as a draft. Do not submit it again in this reply. Say in plain words what changed and what still needs work. Do not quote the review. Do not suggest publishing it unless the owner asks.",
+              },
+            }
+          : {}),
+      };
     },
   };
 

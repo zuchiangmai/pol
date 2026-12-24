@@ -124,10 +124,10 @@ import {
   collectToolCallArgs,
   isHiddenRawEntry,
   projectEntriesForClient,
-  projectEntryForClient,
   projectLiveState,
   projectQueuedInputs,
   type ToolCallLookupItem,
+  withoutLastReply,
 } from "./view-projection.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
@@ -1021,7 +1021,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     const hasBgOrigin = metaDoc?.hasBackgroundOrigin ?? opts.store.hasBackgroundOrigin(job.id);
     const inChat = Boolean(visibility.direct && job.bot && job.owner === asker && !hasBgOrigin);
     const syncedCalls = metaDoc?.syncedCalls?.length ? new Set(metaDoc.syncedCalls) : undefined;
-    const { entries } = projectEntriesForClient(
+    const projected = projectEntriesForClient(
       rawEntries,
       {
         delegated: visibility.delegated,
@@ -1033,7 +1033,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         fallbackAt: job.updatedAt,
       },
       callMap,
-    );
+    ).entries;
+    const entries = runner.holdsReply(job.id) ? withoutLastReply(projected) : projected;
     if (hasMoreBefore && beforeEntryId === undefined) {
       beforeEntryId = entries[0] !== undefined ? Number(entries[0].entryId) : undefined;
     }
@@ -1050,7 +1051,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       withheld: visibility.withheld,
       ...(job.replyMode ? { replyMode: job.replyMode } : {}),
       ...(cutReplyPrefix !== undefined ? { cutReplyPrefix } : {}),
-      streamEnabled: process.env.POL_AGENT_STREAM !== "0",
+      streamEnabled: process.env.POL_AGENT_STREAM !== "0" && !runner.holdsReply(job.id),
     });
 
     const lastEntry = entries.at(-1);
@@ -2135,7 +2136,7 @@ export function agentProvider(opts: AgentProviderOptions): {
                 withheld: cachedWithheld,
                 ...(job.replyMode ? { replyMode: job.replyMode } : {}),
                 ...(cutReplyPrefix !== undefined ? { cutReplyPrefix } : {}),
-                streamEnabled: process.env.POL_AGENT_STREAM !== "0",
+                streamEnabled: process.env.POL_AGENT_STREAM !== "0" && !runner.holdsReply(job.id),
               });
               if (JSON.stringify(nextLive) === JSON.stringify(lastFrame.live)) {
                 continue;
@@ -2181,20 +2182,11 @@ export function agentProvider(opts: AgentProviderOptions): {
 
                 if (canAppend && prevRawEntries !== undefined) {
                   const deltaRaw = rawView.entries.slice(prevRawEntries.length);
-                  const added: PolTurnEntry[] = [];
-                  for (const rawEntry of deltaRaw) {
-                    const projected = projectEntryForClient(rawEntry, projectOpts, cachedCallMap);
-                    if (projected) added.push(projected);
-                  }
-                  if (added.length > 0) {
-                    let nextEntries = cachedEntries.concat(added);
-                    const maxKept = 2 * limit;
-                    if (nextEntries.length > maxKept) {
-                      nextEntries = nextEntries.slice(nextEntries.length - limit);
-                      cachedHasMoreBefore = true;
-                      cachedBeforeEntryId = nextEntries[0] !== undefined ? Number(nextEntries[0].entryId) : undefined;
-                    }
-                    cachedEntries = nextEntries;
+                  cachedEntries = projectEntriesForClient(deltaRaw, projectOpts, cachedCallMap, cachedEntries).entries;
+                  if (cachedEntries.length > 2 * limit) {
+                    cachedEntries = cachedEntries.slice(-limit);
+                    cachedHasMoreBefore = true;
+                    cachedBeforeEntryId = cachedEntries[0] !== undefined ? Number(cachedEntries[0].entryId) : undefined;
                   }
                 } else {
                   let rawSlice: EntryRecord[] = [...rawView.entries];
@@ -2282,7 +2274,7 @@ export function agentProvider(opts: AgentProviderOptions): {
               withheld: visibility.withheld,
               ...(job.replyMode ? { replyMode: job.replyMode } : {}),
               ...(cutReplyPrefix !== undefined ? { cutReplyPrefix } : {}),
-              streamEnabled: process.env.POL_AGENT_STREAM !== "0",
+              streamEnabled: process.env.POL_AGENT_STREAM !== "0" && !runner.holdsReply(job.id),
             });
 
             revision += 1;
@@ -2290,7 +2282,7 @@ export function agentProvider(opts: AgentProviderOptions): {
               job,
               convId: targetConvId,
               revision,
-              entries: cachedEntries,
+              entries: runner.holdsReply(job.id) ? withoutLastReply(cachedEntries) : cachedEntries,
               beforeEntryId: cachedBeforeEntryId,
               hasMoreBefore: cachedHasMoreBefore,
               live,

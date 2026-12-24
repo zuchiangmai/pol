@@ -4,7 +4,7 @@ import { recapArticles } from "@pol/app-kit";
 import { asObject } from "@pol/svc-kit";
 import type { AgentProviderOptions } from "./agent.ts";
 import { deliveryReceipt, readableDraft } from "./article-tools.ts";
-import { markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
+import { markGardenRevisionIfSelected, reopenGardenReview, returnGardenSite, snapshotGardenDoc } from "./garden-direction.ts";
 import type { createAssignments } from "./job-assignments.ts";
 import { PolGardenDoc, PolRoutineEntry, PolSessionMetaDoc, type PolSessionMetaState } from "./pi-extensions.ts";
 import { checkRecapDelivery } from "./recap-delivery.ts";
@@ -23,16 +23,19 @@ export function createDelivery(
   canUsePersonal: (asker: string) => boolean,
   now: () => number,
 ) {
+  const openReview = async (id: ConversationId, job: AgentJobRow) =>
+    (await snapshotGardenDoc(store.runtime.harness, id, job.plugins))?.pending;
+
   function check(
     targetJob: AgentJobRow,
     candidateText: string,
     pending?: string,
-  ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
-    if (pending) return { ok: false, reason: pending };
+  ): { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly showReply?: boolean } {
     const article = checkRecapDelivery(store, targetJob);
     if (!article.ok) return article;
     const publication = checkPublication(store.requestEvents(targetJob.id));
     if (!publication.ok) return publication;
+    if (pending) return { ok: false, reason: "The website has not passed visual review and was not delivered.", showReply: true };
     if (candidateText.trim().length === 0) {
       return { ok: false, reason: "No final answer was delivered." };
     }
@@ -41,8 +44,7 @@ export function createDelivery(
 
   async function plan(job: AgentJobRow, id: ConversationId, rawFinalText: string) {
     const recap = store.recap(job.id);
-    const gardenSnap = await snapshotGardenDoc(store.runtime.harness, id, job.plugins);
-    const verdict = check(job, rawFinalText, gardenSnap?.pending);
+    const verdict = check(job, rawFinalText, await openReview(id, job));
     const deliveredArticles = recap ? recapArticles(job.deliverables, recap) : undefined;
     const finalText =
       recap && verdict.ok
@@ -95,6 +97,9 @@ export function createDelivery(
     canRead: (child: AgentJobRow) => readableDraft(child, store, storage, city, now, isFn),
     plan,
     selectInputs: markGardenRevisionIfSelected,
+    reopenReview: (id: ConversationId, job: AgentJobRow, resumed: boolean) =>
+      reopenGardenReview(store.runtime.harness, id, job.plugins, resumed),
+    sendBack: (id: ConversationId, job: AgentJobRow) => returnGardenSite(store.runtime.harness, id, job.plugins),
     async isolated(harness: Harness | undefined, job: AgentJobRow | undefined) {
       const doc = await snapshotGardenDoc(harness, job?.conversationId, job?.plugins);
       return !!(doc?.revision || doc?.commission);
@@ -103,9 +108,7 @@ export function createDelivery(
       if (change.record.kind !== PolGardenDoc.definition.kind) return previous;
       return change.kind === "change" && typeof change.value.pending === "string" ? change.value.pending : undefined;
     },
-    async pending(id: ConversationId, job: AgentJobRow) {
-      return (await snapshotGardenDoc(store.runtime.harness, id, job.plugins))?.pending;
-    },
+    pending: openReview,
     markStatus(meta: PolSessionMetaState, payload: { readonly state: "done" | "stopped" | "failed"; readonly verified?: boolean }) {
       if (payload.state === "done" && payload.verified === true && meta.recapProvenance) {
         meta.recapProvenance = { ...meta.recapProvenance, verified: true };
