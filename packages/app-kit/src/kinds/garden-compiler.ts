@@ -710,7 +710,27 @@ function rewriteSiteAssetUrl(rawUrl: string, handle: string): string {
   ) {
     return `/@${handle}${trimmed}`;
   }
-  return trimmed;
+  return /^(?:[/?&%]|[a-z][a-z0-9+.-]*:)/i.test(trimmed) ? trimmed : `/@${handle}/${trimmed}`;
+}
+
+/** A template page opens at `/@alice`, where a browser would look for `assets/a.png` outside the site. */
+function rewriteLocalUrls(node: ElementNode, handle: string): void {
+  const attrs = node.attributes;
+  const name = (node.name ?? "").toLowerCase();
+  for (const key of ["src", "href", "xlink:href", "poster"]) {
+    const raw = attrs[key]?.replaceAll("&#x2F;", "/").trim();
+    if (!raw || (raw.startsWith("/") && (name === "a" || name === "area"))) continue;
+    const next = rewriteSiteAssetUrl(raw, handle);
+    if (next !== raw) attrs[key] = next;
+  }
+  if (attrs.srcset && !attrs.srcset.includes("data:")) {
+    attrs.srcset = attrs.srcset.replace(/(^|,)(\s*)([^\s,]+)/g, (_, comma: string, gap: string, url: string) => {
+      return `${comma}${gap}${rewriteSiteAssetUrl(url.replaceAll("&#x2F;", "/"), handle)}`;
+    });
+  }
+  if (attrs.style?.includes("url(")) attrs.style = rewriteCssAssetUrls(attrs.style, handle);
+  if (name !== "style") return;
+  for (const child of node.children) if (child.type === TEXT_NODE) child.value = rewriteCssAssetUrls(child.value, handle);
 }
 
 function rewriteCssAssetUrls(cssText: string, handle: string): string {
@@ -1049,6 +1069,7 @@ export function buildDefaultGardenThemeTemplates(options?: {
 function injectHeadTagsIntoHtml(
   rawHtml: string,
   options: {
+    readonly handle: string;
     readonly lang: string;
     readonly title: string;
     readonly metaTags: readonly string[];
@@ -1061,11 +1082,13 @@ function injectHeadTagsIntoHtml(
   let htmlEl: ElementNode | undefined;
   let headEl: ElementNode | undefined;
   let bodyEl: ElementNode | undefined;
+  const ownBase = options.baseHref !== undefined || /<base[\s>]/i.test(rawHtml);
 
   walkSync(tree, (node) => {
     if (node.type !== ELEMENT_NODE) return;
     const el = node as ElementNode;
     const name = (el.name ?? "").toLowerCase();
+    if (!ownBase) rewriteLocalUrls(el, options.handle);
     if (name === "html" && !htmlEl) htmlEl = el;
     else if (name === "head" && !headEl) headEl = el;
     else if (name === "body" && !bodyEl) bodyEl = el;
@@ -2380,6 +2403,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       );
 
       const finalHtml = injectHeadTagsIntoHtml(rawRenderedHtml, {
+        handle,
         lang: edLang,
         title: edTitle,
         metaTags,
@@ -2557,6 +2581,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     ];
 
     const finalPageHtml = injectHeadTagsIntoHtml(rawPageHtml, {
+      handle,
       lang: siteLang,
       title: pageTitle,
       metaTags: pageMetaTags,
@@ -2688,6 +2713,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     ];
 
     const finalSetHtml = injectHeadTagsIntoHtml(rawSetHtml, {
+      handle,
       lang: siteLang,
       title: setTitleTag,
       metaTags: setMetaTags,
@@ -2824,6 +2850,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       }
 
       const finalTagHtml = injectHeadTagsIntoHtml(rawTagHtml, {
+        handle,
         lang: siteLang,
         title: tagTitleText,
         metaTags: tagMeta,
@@ -2970,6 +2997,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           pagination: { page: 1, totalPages: 1, hasNavigation: false },
         }),
         {
+          handle,
           lang,
           title,
           metaTags: [
@@ -3255,6 +3283,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     }
 
     const finalHomeHtml = injectHeadTagsIntoHtml(rawHomeHtml, {
+      handle,
       lang: siteLang,
       title: homeTitleText,
       metaTags: homeMeta,

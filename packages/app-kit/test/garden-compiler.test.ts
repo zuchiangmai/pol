@@ -770,6 +770,34 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(compiled.files.has("/style.css")).toBe(true);
   });
 
+  test("pictures and styles that a template names from its own folder open at every page address", async () => {
+    const template = (tag: string) => `<!doctype html><html><head><style>main{background:url(assets/paper.png)}</style>
+<link rel="stylesheet" href="site.css"></head><body><nav><a href="#work">Work</a><a href="/events/night-talk-1">Event</a><a href="{{site.homeHref}}">Home</a></nav>
+<main id="${tag}"><img src="./assets/me.png" srcset="assets/me.png 1x, assets/me.png 2x"><i style="background:url('/assets/paper.png')"></i>
+<img src="data:image/svg+xml,%3Csvg fill='url(%23a)'/%3E"><img src="https://example.com/far.png"></main></body></html>`;
+    const compiled = await compilePersonalStaticSite({
+      handle: "alice",
+      did: "did:zu:alice",
+      siteOrigin: "https://example.com",
+      profile: { name: "Alice" },
+      theme: { homeTemplate: template("home"), postTemplate: template("post"), tagTemplate: template("tag") },
+      works: contractWorks,
+      events: contractEvents,
+    });
+    for (const path of ["/index.html", "/first-essay/index.html", "/tag/essays/index.html"]) {
+      const html = textOf(compiled.files.get(path)?.bytes);
+      expect(html).toContain('src="/@alice/assets/me.png" srcset="/@alice/assets/me.png 1x, /@alice/assets/me.png 2x"');
+      expect(html).toContain("main{background:url(/@alice/assets/paper.png)}");
+      expect(html).toContain("background:url('/@alice/assets/paper.png')");
+      expect(html).toContain('href="/@alice/site.css"');
+      expect(html).toContain('<a href="#work">');
+      expect(html).toContain('<a href="/events/night-talk-1">');
+      expect(html).toContain('<a href="&#x2F;@alice">Home</a>');
+      expect(html).toContain("fill='url(%23a)'");
+      expect(html).toContain('src="https://example.com/far.png"');
+    }
+  });
+
   test("a plain index.html site passes through untouched while its works use the built-in inner templates", async () => {
     const plain = `<!doctype html><html lang="en"><head><title>Kit Mah</title><style>body{background:#0b191e;--lib-accent:#efb673}</style></head><body><header><button type="button" data-garden-portfolio="articles" hidden></button></header><section data-garden-portfolio="events" hidden><div data-output></div></section><img src="assets/me.png"><a href="#about">About</a></body></html>`;
     const compiled = await compilePersonalStaticSite({
