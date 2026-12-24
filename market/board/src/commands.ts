@@ -85,8 +85,8 @@ const rule = s.doc(
   s.object({
     name: s.doc(s.text(140), "Rule name"),
     methodId: s.doc(s.text(200), "ID of the shared method to follow"),
-    agentId: s.doc(s.text(200), "ID of the agent that checks materials"),
-    reviewerId: s.doc(s.text(200), "ID of a different agent that matches slides"),
+    agentId: s.doc(s.text(200), "ID of the Replay agent"),
+    reviewerId: s.doc(s.text(200), "ID of the slide-matching agent (same as agentId for single-agent rules)"),
     coordinator,
     backup: s.doc(s.string(128), "DID of a different coordinator, or an empty string for no backup"),
     trigger: s.doc(s.oneOf("daily", "event", "both"), "Run daily, on material changes, or both"),

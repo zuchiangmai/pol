@@ -1,4 +1,5 @@
 import { automaticArticle, type RecapSource, recapSource } from "@pol/app-kit";
+import { CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import { SvcFailure } from "@pol/svc-kit";
 import type { AgentProviderOptions } from "./agent.ts";
 import { CityAssigningEditor, stillAssigned } from "./city-editorial.ts";
@@ -26,9 +27,28 @@ export function createAssignments(
   editorialEnabled: () => boolean,
 ) {
   const editor = new CityAssigningEditor(city, store, editorialEnabled);
+  function waitingOnly(job: Pick<AgentJobRow, "id">) {
+    if (store.recap(job.id)) return false;
+    const raw = store.recapTrigger(job.id);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { waitingFor?: unknown; recap?: unknown } | null;
+    return parsed?.waitingFor !== undefined && parsed.recap === undefined;
+  }
+  function activeForJob(job: Pick<AgentJobRow, "id">, source?: RecapSource) {
+    if (source || !waitingOnly(job)) return editor.active(CITY_RECAP_AGENT);
+    return editor.active(CITY_REPLAY_AGENT) || editor.active(CITY_RECAP_AGENT);
+  }
   async function assignedToEditor(job: AgentJobRow, event: string, source?: RecapSource, history = false) {
     if (!storage || !job.bot || job.payer !== city || job.owner !== job.asker) return false;
-    return stillAssigned({ is, storage, city, store, enabled: () => editor.active() }, now(), event, job.owner, job.bot, source, history);
+    return stillAssigned(
+      { is, storage, city, store, enabled: () => activeForJob(job, source) },
+      now(),
+      event,
+      job.owner,
+      job.bot,
+      source,
+      history,
+    );
   }
 
   async function verify(job: AgentJobRow | undefined) {
@@ -56,9 +76,10 @@ export function createAssignments(
     ) {
       const sponsored = assignment?.cityEditorial === true;
       if (cleanClientId?.startsWith("city-recap-") && !sponsored) throw new SvcFailure("bad", "Reserved task identifier.");
+      const expectedAgent = assignment?.waitingFor !== undefined ? CITY_REPLAY_AGENT : CITY_RECAP_AGENT;
       if (
         sponsored &&
-        (!editor.issuedBy(assignment?.initiator) ||
+        (!editor.issuedBy(assignment?.initiator, expectedAgent) ||
           !bot ||
           !cleanClientId ||
           input.continueBot ||
@@ -75,12 +96,19 @@ export function createAssignments(
     },
     requester(job: AgentJobRow | undefined, payer: string) {
       if (!isEditorialJob(job) || payer !== city || job.payer !== city || job.owner === city) return payer;
-      if (!editor.active() || primaryEditor(store, city, job.owner) !== job.bot)
+      if (!activeForJob(job) || primaryEditor(store, city, job.owner) !== job.bot)
         throw new SvcFailure("deny", "Event assignment is no longer active.");
       return job.asker;
     },
     paused(job: AgentJobRow) {
-      return job.payer === city && isEditorialJob(job) && editor.paused();
+      if (job.payer !== city || !isEditorialJob(job)) return false;
+      if (waitingOnly(job)) {
+        return (
+          (editor.paused(CITY_REPLAY_AGENT) && !editor.active(CITY_RECAP_AGENT)) ||
+          (editor.paused(CITY_RECAP_AGENT) && !editor.active(CITY_REPLAY_AGENT))
+        );
+      }
+      return editor.paused(CITY_RECAP_AGENT);
     },
     checkInputs(assignment: Record<string, unknown> | undefined, allPublic: boolean) {
       if (assignment && !allPublic) throw new SvcFailure("deny", "Event drafts require public materials.");

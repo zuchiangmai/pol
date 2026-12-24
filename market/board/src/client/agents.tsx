@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AgentProfile } from "./agent-profile.tsx";
-import { ASSIGNING_EDITOR, active, Badge, field, type Panel, sources } from "./shared.tsx";
+import { active, agentDuty, agentLabel, Badge, CITY_FEED_AGENT, CITY_RECAP_AGENT, field, type Panel, sources } from "./shared.tsx";
 
 export function Agents({
   panel,
@@ -74,14 +74,16 @@ export function Agents({
         <div className="cb-agents-layout">
           <ul className="cb-roster">
             {board.agents.map((agent) => {
-              const isEditor = agent.id === ASSIGNING_EDITOR;
-              const name = isEditor ? t("Assigning editor") : agent.name;
-              const duty = isEditor ? t("Assign a private Recap to the host’s main assistant and request missing material.") : agent.duty;
+              const isRecap = agent.id === CITY_RECAP_AGENT;
+              const isFeed = agent.id === CITY_FEED_AGENT;
+              const name = agentLabel(agent, t);
+              const duty = agentDuty(agent, t);
               const wfCount = allSources.filter((r) => r.agentId === agent.id || ("reviewerId" in r && r.reviewerId === agent.id)).length;
               const jobCount = board.tasks.filter((task) => active(task) && task.agentId === agent.id).length;
               const editorialCount = board.editorial.filter((item) =>
                 ["writing", "queued", "needs_recording", "needs_slides", "needs_check", "review"].includes(item.assignment),
               ).length;
+              const publishedCount = board.editorial.filter((item) => item.assignment === "published").length;
               const current = selected?.id === agent.id;
               return (
                 <li key={agent.id}>
@@ -97,7 +99,11 @@ export function Agents({
                     </div>
                     <span className="cb-excerpt">{duty}</span>
                     <small>
-                      {isEditor ? `${editorialCount} ${t("Events")}` : `${wfCount} ${t("Workflows")} · ${jobCount} ${t("Open tasks")}`}
+                      {isRecap
+                        ? `${editorialCount} ${t("Events")}`
+                        : isFeed
+                          ? `${publishedCount} ${t("Published")}`
+                          : `${wfCount} ${t("Workflows")} · ${jobCount} ${t("Open tasks")}`}
                     </small>
                   </button>
                 </li>

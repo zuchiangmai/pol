@@ -272,3 +272,97 @@ test("adding a city note cannot evict a different entry when storage is full", a
   await expect(provider.call("memory-save", { ...target, text: "Over capacity." }, ctx)).rejects.toThrow();
   expect(await provider.call("memory-list", target, ctx)).toEqual(before);
 });
+
+test("migrateBuiltIns converges legacy materials, pairing, and assigning-editor entries to replay, recap, and feed idempotently while preserving custom agents, city MEMORY.md docs, and bot skills", async () => {
+  const { store } = await setup();
+  const managed = store.rosters.forCity(city);
+  managed.initialize([
+    { id: "custom-auditor", name: "Auditor", duty: "Audit transcripts.", status: "paused", revision: 2 },
+    { id: "assigning-editor", name: "Assigning editor", duty: "Legacy duty.", status: "paused", revision: 5 },
+    { id: "pairing", name: "Slides", duty: "Legacy pairing.", status: "revoked", revision: 4 },
+    { id: "materials", name: "Materials", duty: "Legacy materials.", status: "paused", revision: 7 },
+  ]);
+  store.saveMemory({ city, owner: city, bot: "materials", topic: "Terms", text: "Keep speaker names exact.", now: 10 });
+  store.saveMemory({ city, owner: city, bot: "pairing", topic: "Terms", text: "Keep speaker names exact.", now: 11 });
+  store.saveMemory({ city, owner: city, bot: "pairing", topic: "Slides", text: "Check title slides first.", now: 12 });
+  store.saveMemory({ city, owner: city, bot: "assigning-editor", topic: "Style", text: "Keep bilingual headings aligned.", now: 13 });
+  store.saveBotSkill({
+    city,
+    owner: city,
+    bot: "materials",
+    slug: "check-captions",
+    origin: "owner",
+    skill: { name: "Check Captions", summary: "Verify caption timestamps.", steps: ["Read first line."] },
+    now: 14,
+  });
+  store.saveBotSkill({
+    city,
+    owner: city,
+    bot: "materials",
+    slug: "check-captions",
+    origin: "owner",
+    skill: { name: "Check Captions", summary: "Verify caption timestamps.", steps: ["Read first and last line."] },
+    now: 15,
+  });
+  store.saveBotSkill({
+    city,
+    owner: city,
+    bot: "pairing",
+    slug: "deck-order",
+    origin: "agent",
+    skill: { name: "Deck Order", summary: "Compare slide numbering.", steps: ["Match slide titles."] },
+    now: 16,
+  });
+  store.saveBotSkill({
+    city,
+    owner: city,
+    bot: "assigning-editor",
+    slug: "recap-headings",
+    origin: "owner",
+    skill: { name: "Recap Headings", summary: "Keep section headings concise.", steps: ["Use concrete nouns."] },
+    now: 17,
+  });
+
+  const defaults = {
+    replay: { name: "Replay", duty: "Replay duty." },
+    recap: { name: "Recap", duty: "Recap duty." },
+    feed: { name: "Feed", duty: "Feed duty." },
+  };
+  managed.migrateBuiltIns(defaults);
+
+  expect(managed.list()).toEqual([
+    { id: "replay", name: "Replay", duty: "Replay duty.", status: "paused", revision: 7 },
+    { id: "recap", name: "Recap", duty: "Recap duty.", status: "paused", revision: 5 },
+    { id: "feed", name: "Feed", duty: "Feed duty.", status: "active", revision: 1 },
+    { id: "custom-auditor", name: "Auditor", duty: "Audit transcripts.", status: "paused", revision: 2 },
+  ]);
+  expect(
+    store
+      .listMemories(city, city, "replay")
+      .map((row) => [row.topic, row.text])
+      .sort(),
+  ).toEqual([
+    ["Slides", "Check title slides first."],
+    ["Terms", "Keep speaker names exact."],
+  ]);
+  expect(store.getMemoryMarkdown(city, city, "replay")).toContain("Keep speaker names exact.");
+  expect(store.getMemoryMarkdown(city, city, "replay")).toContain("Check title slides first.");
+  expect(store.listMemories(city, city, "recap").map((row) => [row.topic, row.text])).toEqual([
+    ["Style", "Keep bilingual headings aligned."],
+  ]);
+  expect(store.getMemoryMarkdown(city, city, "recap")).toContain("Keep bilingual headings aligned.");
+  expect(store.listBotSkillFiles(city, city, "replay").map((f) => [f.slug, f.origin, Boolean(f.previous)])).toEqual([
+    ["check-captions", "owner", true],
+    ["deck-order", "agent", false],
+  ]);
+  expect(store.listBotSkillFiles(city, city, "recap").map((f) => f.slug)).toEqual(["recap-headings"]);
+  for (const legacy of ["materials", "pairing", "assigning-editor"]) {
+    expect(store.listMemories(city, city, legacy)).toEqual([]);
+    expect(store.getMemoryDoc(city, city, legacy).empty).toBe(true);
+    expect(store.listBotSkillFiles(city, city, legacy)).toEqual([]);
+  }
+
+  const revBeforeRepeat = store.rosters.read({ city, owner: city }).revision;
+  managed.migrateBuiltIns(defaults);
+  expect(store.rosters.read({ city, owner: city }).revision).toBe(revBeforeRepeat);
+});

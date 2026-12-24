@@ -1,8 +1,20 @@
-import type { BoardAction, BoardService, BoardTask, ServiceReceipt, ServiceRequest } from "@pol/contract/svc/workflow";
+import {
+  type BoardAction,
+  type BoardService,
+  type BoardTask,
+  CITY_FEED_AGENT,
+  CITY_RECAP_AGENT,
+  type ServiceReceipt,
+  type ServiceRequest,
+} from "@pol/contract/svc/workflow";
 import type { CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
 import { SvcFailure } from "@pol/svc-kit";
-import { assigningEditor, check, clean, cleanRequestId, hash, parseRequestId, required } from "./rules.ts";
+import { check, clean, cleanRequestId, hash, parseRequestId, required } from "./rules.ts";
 import type { RegistryStore } from "./store.ts";
+
+function isDedicatedEditorialAgent(id: string) {
+  return id === CITY_RECAP_AGENT || id === CITY_FEED_AGENT;
+}
 
 interface Material {
   href: string;
@@ -120,6 +132,7 @@ export class CityServices {
       this.ports.cityOpen?.() !== false &&
       (policy.service.status === "active" || (settling && policy.service.status === "paused")) &&
       this.ports.coordinators().includes(policy.owner) &&
+      !isDedicatedEditorialAgent(policy.service.agentId) &&
       this.ports.roster.get(policy.service.agentId)?.status === "active"
     );
   }
@@ -161,7 +174,7 @@ export class CityServices {
         Number.isSafeInteger(budgetMicros) && budgetMicros > 0 && Number.isSafeInteger(monthlyMicros) && monthlyMicros >= budgetMicros,
         "Check both spending limits.",
       );
-      check(data.agentId !== assigningEditor.id && this.ports.roster.get(data.agentId)?.status === "active", "Choose an active Bot.");
+      check(!isDedicatedEditorialAgent(data.agentId) && this.ports.roster.get(data.agentId)?.status === "active", "Choose an active Bot.");
       Object.assign(s, { agentId: data.agentId, budgetMicros, monthlyMicros, status: "draft" });
     } else if (action === "pauseService") {
       check(s.status === "active");

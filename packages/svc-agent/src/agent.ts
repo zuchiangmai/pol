@@ -661,7 +661,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           recap,
           job.state === "done" ? "history" : "delivery",
         )));
-    const withheld = assigned && (!authorized || !available || !runner.assignments.editor.active());
+    const withheld = assigned && (!authorized || !available);
     return { delegated, direct, assigned, available, withheld };
   }
 
@@ -1218,7 +1218,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           job.state === "done" ? "history" : "delivery",
         )));
     checkDelegation(ctx, job.id);
-    const withheld = assigned && (!authorized || !available || !runner.assignments.editor.active());
+    const withheld = assigned && (!authorized || !available);
     const draftText = withheld ? undefined : runner.getLiveDraft(job.id);
     const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
     return {

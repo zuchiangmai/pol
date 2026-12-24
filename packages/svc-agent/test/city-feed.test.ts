@@ -49,6 +49,7 @@ import type { CityRecordSigner } from "../src/city-pass.ts";
 import { createStorageCityReader, loadFoldedCityView } from "../src/city-reader.ts";
 import { readStoredBlob } from "../src/record-scope.ts";
 import type { AgentChatRequest } from "../src/runner.ts";
+import { changeSkill } from "../src/skill-catalog.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { ToolRegistry } from "../src/tools.ts";
 
@@ -864,7 +865,7 @@ test("end-to-end auto-publish signs city feed/post with speaker-only attribution
 
   const dispatched = await f.current().editorial.tick(f.now());
   expect(dispatched).toHaveLength(1);
-  expect(dispatched[0]).toMatchObject({ triggered: true, bot: "assigning-editor" });
+  expect(dispatched[0]).toMatchObject({ triggered: true, bot: "feed" });
   expect(f.chat).toHaveBeenCalledTimes(1);
   expect(f.getSandbox).not.toHaveBeenCalled();
 
@@ -894,7 +895,7 @@ test("end-to-end auto-publish signs city feed/post with speaker-only attribution
   expect(written.body.creator).toEqual([{ did: f.SPEAKER, name: "Mira", roleName: "Speaker" }]);
   expect(written.body.contributor).toEqual([{ did: f.STAFF, name: "Coordinator Staff", roleName: "Editor" }]);
   expect(written.body.via).toMatchObject({
-    agent: "assigning-editor",
+    agent: "feed",
     bot: "press-writer-v1",
     job: dispatched[0]?.job,
   });
@@ -985,7 +986,7 @@ test("end-to-end auto-publish signs city feed/post with speaker-only attribution
     about: { "@type": "Event", name: "Rooftop Mesh Night", location: { name: "North Roof" } },
     inLanguage: "en",
   });
-  expect(JSON.stringify(newsLd)).not.toMatch(/Coordinator Staff|assigning-editor|press-writer/);
+  expect(JSON.stringify(newsLd)).not.toMatch(/Coordinator Staff|assigning-editor|"feed"|press-writer/);
 
   const ssrHtml = crawlerPage(
     { name: "ZuChiangMai" },
@@ -1297,4 +1298,257 @@ test("a feed scan writes each record into its table once, however many records t
   }
   expect(writes.size).toBe(24);
   expect(Math.max(...writes.values())).toBe(1);
+});
+
+test("feed agent pauses and resumes independently of recap and injects feed city notes and custom skills into the drafting prompt", async () => {
+  const seenPrompts: Array<{ readonly system: string; readonly user: string }> = [];
+  const f = await setupFeedFixture({
+    reply(req) {
+      seenPrompts.push({
+        system: String(req.messages[0]?.content ?? ""),
+        user: String(req.messages[1]?.content ?? ""),
+      });
+      return JSON.stringify({
+        title: "LoRaWAN packet loss under canopy rain",
+        lead: "Three solar LoRaWAN relays maintained 99.4% packet delivery across four days of monsoon rain.",
+        body: ["Reducing duty-cycle wake intervals cut standby draw to 1.4 mA without dropping acknowledgements."],
+      });
+    },
+  });
+
+  const start = f.now() - 10_800_000;
+  const end = start + 3_600_000;
+  const eventRef = `${f.HOST}~canopy`;
+  const tr = writeRawBlob(
+    f.dir,
+    transcriptBytes({ segs: [{ t: 1_000, d: 3_000, sp: "1", text: "LoRaWAN relays held 99.4% delivery at 1.4 mA." }] }),
+    TAPE_FILE_TYPE,
+  );
+  const recapBlob = makeRecapBlob(f.dir, "en", "Canopy Rain Relay Test", "Three solar LoRaWAN relays held 99.4% packet delivery.", [
+    "Standby draw fell to 1.4 mA across the four-day rain test.",
+  ]);
+
+  await f.put(f.HOST, f.hostKey, "ev/event", "canopy", {
+    title: "Canopy Mesh Field Test",
+    place: "North Roof",
+    about: "",
+    start,
+    end,
+    scope: "public",
+  });
+  await f.put(f.HOST, f.hostKey, "tape/take", "take-canopy", {
+    event: eventRef,
+    title: "Canopy Recording",
+    start,
+    end,
+    text: { file: tr.cidStr, size: tr.size, blob: tr.ref },
+  });
+  await f.put(f.HOST, f.hostKey, "arc/article", "recap-canopy", {
+    kind: "recap",
+    event: eventRef,
+    title: "Canopy Rain Relay Test",
+    lang: "en",
+    creator: [{ did: f.SPEAKER, name: "Mira", roleName: "Speaker" }],
+    file: recapBlob.cidStr,
+    size: recapBlob.size,
+    blob: recapBlob.ref,
+  });
+
+  const store = f.current().store;
+  store.saveMemory({
+    city: f.CITY,
+    owner: f.CITY,
+    bot: "feed",
+    topic: "Glossary",
+    text: "Spell LoRaWAN with uppercase L, R, W, A, N.",
+    now: f.now(),
+  });
+  changeSkill(
+    store,
+    { city: f.CITY, owner: f.CITY, bot: "feed" },
+    {
+      bot: "feed",
+      action: "save",
+      slug: "",
+      revision: "",
+      name: "Canopy Metrics",
+      summary: "Check relay packet delivery percentages in canopy tests.",
+      steps: ["Keep measured mA current units explicit."],
+    },
+    f.now(),
+  );
+
+  const revisions: Record<string, number> = { replay: 1, recap: 1, feed: 0 };
+  const editor = f.current().service.runner.assignments.editor;
+  editor.manage(f.CITY, (agentId = "recap") => revisions[agentId] ?? 0);
+
+  expect(editor.active("recap")).toBe(true);
+  expect(editor.active("feed")).toBe(false);
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(f.listCityFeedPosts()).toHaveLength(0);
+  expect(f.chat).not.toHaveBeenCalled();
+
+  revisions.recap = 0;
+  revisions.feed = 2;
+  expect(editor.active("recap")).toBe(false);
+  expect(editor.active("feed")).toBe(true);
+
+  const dispatched = await f.current().editorial.tick(f.now());
+  expect(dispatched).toHaveLength(1);
+  expect(dispatched[0]).toMatchObject({ triggered: true, bot: "feed" });
+  expect(seenPrompts).toHaveLength(1);
+  expect(seenPrompts[0]?.user).toContain("Spell LoRaWAN with uppercase L, R, W, A, N.");
+  expect(seenPrompts[0]?.user).toContain("Keep measured mA current units explicit.");
+
+  const posts = f.listCityFeedPosts();
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.body).toMatchObject({
+    title: "LoRaWAN packet loss under canopy rain",
+    via: { agent: "feed", job: dispatched[0]?.job },
+  });
+});
+
+test("upgrading from assigning-editor preserves legacy feed/post records and legacy city-feed-* jobs without duplicate re-publication", async () => {
+  const f = await setupFeedFixture({
+    reply() {
+      return JSON.stringify({
+        title: "Fresh post after feed agent upgrade",
+        lead: "Packet loss stayed below 0.6% across three solar mesh relays during monsoon rain.",
+        body: ["Measured standby draw dropped to 1.4 mA after duty-cycle tuning."],
+      });
+    },
+  });
+
+  const start = f.now() - 14_400_000;
+  const end = start + 3_600_000;
+  const tr = writeRawBlob(
+    f.dir,
+    transcriptBytes({ segs: [{ t: 1_000, d: 3_000, sp: "1", text: "Packet loss stayed below 0.6% at 1.4 mA." }] }),
+    TAPE_FILE_TYPE,
+  );
+  const recapBlob = makeRecapBlob(
+    f.dir,
+    "en",
+    "Monsoon Relay Measurements",
+    "Packet loss stayed below 0.6% across three solar mesh relays.",
+    ["Measured standby draw dropped to 1.4 mA."],
+  );
+
+  const seedEligibleEvent = async (slug: string, title: string) => {
+    const eventRef = `${f.HOST}~${slug}`;
+    await f.put(f.HOST, f.hostKey, "ev/event", slug, { title, place: "Hall", about: "", start, end, scope: "public" });
+    await f.put(f.HOST, f.hostKey, "tape/take", `take-${slug}`, {
+      event: eventRef,
+      title: `${title} Recording`,
+      start,
+      end,
+      text: { file: tr.cidStr, size: tr.size, blob: tr.ref },
+    });
+    const recapCid = await f.put(f.HOST, f.hostKey, "arc/article", `recap-${slug}`, {
+      kind: "recap",
+      event: eventRef,
+      title: `${title} Recap`,
+      lang: "en",
+      creator: [{ did: f.SPEAKER, name: "Mira", roleName: "Speaker" }],
+      file: recapBlob.cidStr,
+      size: recapBlob.size,
+      blob: recapBlob.ref,
+    });
+    return { eventRef, recapCid };
+  };
+
+  const legacyPublished = await seedEligibleEvent("legacy-published", "Legacy Published Event");
+  await f.put(f.CITY, f.cityKey, FEED_POST_TYPE, feedPostKey(legacyPublished.eventRef, "en"), {
+    event: legacyPublished.eventRef,
+    recap: `${f.HOST}~recap-legacy-published`,
+    from: [`${f.HOST}~recap-legacy-published`, `${f.HOST}~take-legacy-published`],
+    title: "Legacy assigning-editor brief",
+    lead: "Legacy brief published before v0.3.222.",
+    body: ["Preserved verbatim across upgrade."],
+    lang: "en",
+    publishedAt: end + 60_000,
+    creator: [{ did: f.SPEAKER, name: "Mira", roleName: "Speaker" }],
+    via: { agent: "assigning-editor", bot: "press-writer-v0", job: "ag_legacy_feed_1" },
+  });
+
+  const legacyJobEvent = await seedEligibleEvent("legacy-job-row", "Legacy Job Row Event");
+  const preScan = await scanFeedPublishCandidates({
+    storage: f.storage,
+    city: f.CITY,
+    store: f.current().store,
+    now: f.now(),
+    is: f.is,
+  });
+  const legacyJobCandidate = preScan.candidates.find((c) => c.eventRef === legacyJobEvent.eventRef);
+  expect(legacyJobCandidate).toBeDefined();
+  f.current().store.createJob({
+    city: f.CITY,
+    owner: f.CITY,
+    asker: f.CITY,
+    payer: f.CITY,
+    clientId: legacyJobCandidate?.clientId ?? "city-feed-legacy",
+    slot: "writing",
+    ask: "Draft a public feed post from the published event Recap.",
+    now: f.now(),
+    dispatch: {
+      kind: "evidence",
+      agentId: "assigning-editor",
+      room: false,
+      feed: true,
+    },
+  });
+
+  const newEvent = await seedEligibleEvent("fresh-post-upgrade", "Fresh Post Upgrade Event");
+
+  f.current().service.runner.assignments.editor.manage(f.CITY, () => 1);
+  const dispatched = await f.current().editorial.tick(f.now());
+  expect(dispatched).toHaveLength(1);
+  expect(dispatched[0]).toMatchObject({ triggered: true, bot: "feed" });
+  expect(f.chat).toHaveBeenCalledTimes(1);
+
+  const posts = f.listCityFeedPosts();
+  expect(posts).toHaveLength(2);
+  const preserved = posts.find((p) => p.key === feedPostKey(legacyPublished.eventRef, "en"));
+  const fresh = posts.find((p) => p.key === feedPostKey(newEvent.eventRef, "en"));
+  expect(preserved?.body).toMatchObject({
+    title: "Legacy assigning-editor brief",
+    via: { agent: "assigning-editor", job: "ag_legacy_feed_1" },
+  });
+  expect(fresh?.body).toMatchObject({
+    title: "Fresh post after feed agent upgrade",
+    via: { agent: "feed", job: dispatched[0]?.job },
+  });
+
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(f.chat).toHaveBeenCalledTimes(1);
+});
+
+test("pausing and resuming Feed invalidates the cached feed scan immediately", async () => {
+  const f = await setupFeedFixture();
+  const scans = countFeedScans(f);
+  const end = f.now() + 3_600_000;
+  await putRecapEvent(f, "cache-toggle", { end });
+
+  const revisions: Record<string, number> = { replay: 1, recap: 1, feed: 1 };
+  const editor = f.current().service.runner.assignments.editor;
+  editor.manage(f.CITY, (agentId = "recap") => revisions[agentId] ?? 0);
+
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(1);
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(0);
+
+  revisions.feed = 0;
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(0);
+
+  revisions.feed = 2;
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(1);
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(0);
+
+  revisions.feed = 4;
+  expect(await f.current().editorial.tick(f.now())).toEqual([]);
+  expect(scans()).toBe(1);
 });

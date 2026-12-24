@@ -37,7 +37,7 @@ export function Editorial({ panel, open }: { panel: Panel; open: (id: string) =>
                   </dd>
                 </div>
                 <div className="cb-head">
-                  <dt>{t("Assigning editor")}</dt>
+                  <dt>{t("Recap")}</dt>
                   <dd>
                     <Badge t={t} value={item.assignment} />
                   </dd>

@@ -1,7 +1,9 @@
 import { posix } from "node:path";
 import { automaticArticle, cityArticle, groupBy, hashCommandInput, RECAP_TASK_PREFIX, type RecapSource, recapSource } from "@pol/app-kit";
+import { CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import { asObject, SvcFailure, type Who } from "@pol/svc-kit";
+import { cityAgentReference } from "./city-work.ts";
 import { articleReworkPrompt, MAX_REWORK_ROUNDS } from "./continuation.ts";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import { editorialInstructions } from "./editorial-skills.ts";
@@ -116,7 +118,12 @@ export function createJobInputs(host: InputHost) {
         )
           throw new AgentInterruption("aborted");
       }
-      if (cityRun) return host.assignments.editor.active() && primaryEditor(host.store, host.city, job.owner) === job.bot;
+      if (cityRun) {
+        const active = waiting
+          ? host.assignments.editor.active(CITY_REPLAY_AGENT) || host.assignments.editor.active(CITY_RECAP_AGENT)
+          : host.assignments.editor.active(CITY_RECAP_AGENT);
+        return active && primaryEditor(host.store, host.city, job.owner) === job.bot;
+      }
       if (waiting && !auto) {
         const parent = typeof payload?.parentJob === "string" && host.store.getOwnedJob(host.city, job.owner, payload.parentJob);
         if (
@@ -152,6 +159,10 @@ export function createJobInputs(host: InputHost) {
     );
     if (!latest || !authorized()) throw new AgentInterruption("materials");
     if ("status" in latest) throw new WaitingForMaterials(waiting ? undefined : latest);
+    if (cityRun) {
+      if (waiting && host.assignments.editor.paused(CITY_RECAP_AGENT)) throw new WaitingForMaterials();
+      if (!host.assignments.editor.active(CITY_RECAP_AGENT)) throw new AgentInterruption("materials");
+    }
     if (recapVersion(storage, host.city) !== latest.version) throw new AgentInterruption("materials");
     if (waiting && ((!latest.source.recording && !article?.allowTranscriptOnly) || waiting.failedAudio === audioVersion(latest.source)))
       throw new WaitingForMaterials();
@@ -211,18 +222,36 @@ export function createJobInputs(host: InputHost) {
       }
       host.attachments.stageFiles(job.id, stagedFiles);
       const at = host.now();
-      const ask =
+      const baseAsk =
         source && !source.reviewOnly && job.ask.startsWith(`${RECAP_TASK_PREFIX + source.id}]`)
           ? job.ask
               .replace(RECAP_TASK_PREFIX + source.id, RECAP_TASK_PREFIX + next.id)
               .replace(editorialInstructions(Boolean(source.audio)), () => editorialInstructions(Boolean(next.audio)))
           : job.ask;
+      const recapRef =
+        waiting && cityRun
+          ? cityAgentReference(host.store, host.city, CITY_RECAP_AGENT, at, `${baseAsk}\n${String(payload?.eventTitle ?? "")}`)
+          : "";
+      const ask = recapRef ? `${baseAsk}${recapRef}` : baseAsk;
       host.store.appendEvent(
         job.id,
         "routine",
         {
           ...payload,
-          ...(cityRun ? { name: `Prepare Recap · ${String(payload?.eventTitle ?? "")}` } : {}),
+          ...(cityRun
+            ? {
+                name: `Prepare Recap · ${String(payload?.eventTitle ?? "")}`,
+                ...(waiting
+                  ? {
+                      initiator: {
+                        agentId: CITY_RECAP_AGENT,
+                        city: host.city,
+                        revision: host.assignments.editor.revisionOf(CITY_RECAP_AGENT),
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
           waitingFor: undefined,
           recap: next,
         },

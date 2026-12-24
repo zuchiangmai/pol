@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
-  ASSIGNING_EDITOR,
   type BoardAgent,
   type BoardRule,
+  CITY_FEED_AGENT,
+  CITY_RECAP_AGENT,
+  CITY_REPLAY_AGENT,
   type Method,
   type PublicReplay,
   type RuleInput,
@@ -69,11 +71,13 @@ export function ruleInput(raw: RuleInput): RuleInput {
     "Check the work and monthly limits.",
   );
   check(!raw.backup || raw.coordinator !== raw.backup, "Choose a different backup.");
+  const agentId = clean(raw.agentId);
+  const reviewerId = raw.reviewerId?.trim() ? clean(raw.reviewerId) : agentId;
   return {
     name,
     methodId: clean(raw.methodId),
-    agentId: clean(raw.agentId),
-    reviewerId: clean(raw.reviewerId),
+    agentId,
+    reviewerId,
     coordinator: clean(raw.coordinator),
     backup: raw.backup,
     trigger,
@@ -132,29 +136,28 @@ export type Release = {
   versionId: string;
   fingerprint: string;
 };
-export const assigningEditor: BoardAgent = {
-  id: ASSIGNING_EDITOR,
-  name: "Assigning editor",
-  duty: "Start a private Recap for each eligible public event. Ask the host’s primary assistant for missing material and leave publication to the host.",
+export const replayAgent: BoardAgent = {
+  id: CITY_REPLAY_AGENT,
+  name: "Replay",
+  duty: "Check missing recordings or slides and ask the host’s primary assistant for them. Transcribe recordings, match slides and subtitles, and produce complete Replays.",
   status: "active",
   revision: 1,
 };
-export const seedAgents: BoardAgent[] = [
-  {
-    id: "materials",
-    name: "Materials",
-    duty: "Check the public recording, transcript and slides. Report missing sources.",
-    status: "active",
-    revision: 1,
-  },
-  {
-    id: "pairing",
-    name: "Slides",
-    duty: "Compare the recording and slides. Point out differences and cite the evidence.",
-    status: "active",
-    revision: 1,
-  },
-];
+export const recapAgent: BoardAgent = {
+  id: CITY_RECAP_AGENT,
+  name: "Recap",
+  duty: "Start a private Recap for each eligible public event once Replay materials are ready, and leave publication to the host.",
+  status: "active",
+  revision: 1,
+};
+export const feedAgent: BoardAgent = {
+  id: CITY_FEED_AGENT,
+  name: "Feed",
+  duty: "Draft and publish public feed posts once ended public events have published Recaps and complete materials.",
+  status: "active",
+  revision: 1,
+};
+export const seedAgents: BoardAgent[] = [replayAgent, recapAgent, feedAgent];
 export const seedMethod: Method = {
   id: "replay",
   name: "Check Replay",

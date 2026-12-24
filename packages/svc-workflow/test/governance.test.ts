@@ -12,8 +12,8 @@ describe("city authority", () => {
     const input = {
       name: "Review public slides",
       methodId: "replay",
-      agentId: "materials",
-      reviewerId: "pairing",
+      agentId: "replay",
+      reviewerId: "replay",
       coordinator: "lead",
       backup: "",
       time: "09:30",
@@ -26,6 +26,7 @@ describe("city authority", () => {
       autoAttach: true,
     };
     expect(nextAt(ruleInput(input), Date.UTC(2025, 0, 1))).toBe(Date.UTC(2025, 0, 1, 9, 30));
+    expect(ruleInput({ ...input, reviewerId: "" }).reviewerId).toBe("replay");
     expect(() => ruleInput({ ...input, time: "24:60" })).toThrow();
     expect(() => ruleInput({ ...input, budgetMicros: 0 })).toThrow();
     expect(() => ruleInput({ ...input, budgetMicros: 1001 })).toThrow();

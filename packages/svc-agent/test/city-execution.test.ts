@@ -14,7 +14,7 @@ import { ToolRegistry } from "../src/tools.ts";
 const city = "did:zu:cccccccccccccccccccccccc";
 const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const outsider = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
-const work = { requestId: "attempt-1", agentId: "materials", prompt: "Which pages have a chart?", budgetMicros: 40_000 };
+const work = { requestId: "attempt-1", agentId: "replay", prompt: "Which pages have a chart?", budgetMicros: 40_000 };
 
 function delayedReply() {
   let send: (message: string) => void = () => {};
@@ -48,7 +48,7 @@ async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
     const store = await AgentStore.open(agentDbPath(dir));
     store.rosters
       .forCity(city)
-      .initialize([], [{ id: work.agentId, name: "Materials", duty: "Review public evidence", status: "active", revision: 1 }]);
+      .initialize([], [{ id: work.agentId, name: "Replay", duty: "Review public evidence", status: "active", revision: 1 }]);
     const { runner, provider } = agentProvider({
       city,
       store,
@@ -109,9 +109,11 @@ async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
   };
 }
 
-test("the assigning editor cannot be used for an arbitrary city work request", async () => {
+test("dedicated recap and feed editorial agents cannot be used for an arbitrary city work request", async () => {
   const f = await fixture();
-  expect(() => f.service.submit({ ...work, agentId: "assigning-editor" })).toThrow();
+  for (const agentId of ["recap", "feed", "assigning-editor"]) {
+    expect(() => f.service.submit({ ...work, agentId })).toThrow();
+  }
   expect(f.service.get(work.requestId)).toBeUndefined();
   expect(f.chat).not.toHaveBeenCalled();
 });

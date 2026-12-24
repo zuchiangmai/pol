@@ -135,7 +135,7 @@ describe("svc-workflow durable receipts, legacy compatibility, and conflict reje
       action: "saveService",
       id: "translation",
       revision: 0,
-      service: { agentId: "materials", budgetMicros: 500, monthlyMicros: 500 },
+      service: { agentId: "replay", budgetMicros: 500, monthlyMicros: 500 },
     };
     const first = await api.call("act", saveArgs, leadCtx);
     const retried = await api.call("act", saveArgs, leadCtx);
@@ -146,7 +146,7 @@ describe("svc-workflow durable receipts, legacy compatibility, and conflict reje
         "act",
         {
           ...saveArgs,
-          service: { agentId: "pairing", budgetMicros: 500, monthlyMicros: 500 },
+          service: { agentId: "replay", budgetMicros: 600, monthlyMicros: 600 },
         },
         leadCtx,
       ),
@@ -204,7 +204,7 @@ describe("svc-workflow durable receipts, legacy compatibility, and conflict reje
         action: "saveService",
         id: "translation",
         revision: 0,
-        service: { agentId: "materials", budgetMicros: 500, monthlyMicros: 500 },
+        service: { agentId: "replay", budgetMicros: 500, monthlyMicros: 500 },
       },
       leadCtx,
     );
@@ -285,7 +285,7 @@ describe("svc-workflow durable receipts, legacy compatibility, and conflict reje
         action: "saveService",
         id: "translation",
         revision: 0,
-        service: { agentId: "materials", budgetMicros: 500, monthlyMicros: 500 },
+        service: { agentId: "replay", budgetMicros: 500, monthlyMicros: 500 },
       },
       leadCtx,
     );

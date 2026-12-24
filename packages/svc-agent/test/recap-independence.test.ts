@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { recapArticles, recapSource, transcriptBytes } from "@pol/app-kit";
+import { hashCommandInput, recapArticles, recapSource, transcriptBytes } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, staticKeys } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import {
@@ -1225,7 +1225,7 @@ test.each([
       expect(JSON.parse(store.recapTrigger(request) ?? "null")).toMatchObject({
         cityEditorial: true,
         eventTitle: "Talk",
-        initiator: { agentId: "assigning-editor", city: CITY, revision: 1 },
+        initiator: { agentId: "replay", city: CITY, revision: 1 },
         waitingFor: { status: "missing_recording", event },
       });
       expect(store.getBotHead(CITY, HOST, main)?.unread).toBe(1);
@@ -1325,7 +1325,7 @@ test.each([
     expect(JSON.parse(store.recapTrigger(job.id) ?? "null")).toMatchObject({
       cityEditorial: true,
       manual: false,
-      initiator: { agentId: "assigning-editor", city: CITY, revision: delayed ? 1 : 3 },
+      initiator: { agentId: "recap", city: CITY, revision: 3 },
       recap: { event, reviewOnly: true },
     });
     expect(store.getBotHead(CITY, HOST, main)?.homeJobId).toBeUndefined();
@@ -1756,4 +1756,403 @@ test("the chat assistant hears why an article is unfinished and what the writer 
   expect(chatJob && store.recapsForChat(chatJob)).toMatchObject([{ state: "stopped", reason: article }]);
   expect(heard).toHaveLength(1);
   expect(heard[0]).toContain("The recording stops after the greeting.");
+});
+
+test("replay and recap pause and resume independently for missing-material requests versus private Recap drafts", async () => {
+  const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
+  let elapsed = 0;
+  const config = Config({});
+  const vm = createPiVm(join(dir, "editorial-split"));
+  const sandbox = vm.sandbox();
+  const attachments = new HostAttachmentStore(dir);
+  const chat = vi.fn(async () => ({ text: "Ready.", model: "writing", tokens: 5, cut: false }));
+  const service = agentProvider({
+    city: CITY,
+    config,
+    storage,
+    store,
+    is,
+    now: () => now() + elapsed,
+    attachments,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, attachments, getSandbox: () => sandbox, sandboxTimeoutMs: 5000 })),
+    checkpoints: new LocalDiskCheckpointStore(dir),
+    meter: memoryQuota(() => 10000).register(agentMeter(config)).meter,
+    keys: new KeyState("mock"),
+    completer: { provider: "Mock", model: "writing", chat },
+  });
+  vm.attach(service.gate);
+  onTestFinished(() => service.runner.dispose());
+
+  const main = "desk";
+  const bot = { id: main, name: "Desk", icon: "book", prompt: "", removed: false, updatedAt: now() };
+  store.rosters.save({ city: CITY, owner: HOST }, "", JSON.stringify({ bots: [bot], main, groups: {} }));
+  store.saveMemory({
+    city: CITY,
+    owner: CITY,
+    bot: "recap",
+    topic: "Attribution",
+    text: "Keep speaker roles concise.",
+    now: now(),
+  });
+
+  const end = now() + 5;
+  const missingEvent = `${HOST}~missing-talk`;
+  const readyEvent = `${HOST}~ready-talk`;
+  await put(HOST, hostSigner, "ev/event", "missing-talk", {
+    title: "Missing Audio Talk",
+    start: end - 900_000,
+    end,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", missingEvent, { ok: true });
+
+  await put(HOST, hostSigner, "ev/event", "ready-talk", {
+    title: "Ready Audio Talk",
+    start: end - 900_000,
+    end,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", readyEvent, { ok: true });
+  const tr = writeRawBlob(
+    dir,
+    transcriptBytes({
+      segs: Array.from({ length: 12 }, (_, i) => ({ t: i * 1000, d: 1000, sp: "1", text: `Measured sample ${i}` })),
+    }),
+  );
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  await put(CITY, citySigner, "tape/take", "take-ready-talk", {
+    event: readyEvent,
+    title: "Ready Audio Talk",
+    start: end - 60_000,
+    end,
+    text: { file: tr.cid, size: tr.size },
+    parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 60_000, t0: 0, lv: "5" }],
+  });
+
+  const revisions: Record<string, number> = { replay: 0, recap: 1, feed: 1 };
+  service.runner.assignments.editor.manage(CITY, (agentId = "recap") => revisions[agentId] ?? 0);
+
+  elapsed = 31 * 60_000;
+  await service.routines.tick();
+
+  const afterFirstTick = store.listJobsForOwner(CITY, HOST, 10, main);
+  expect(afterFirstTick).toHaveLength(1);
+  const draftJob = afterFirstTick[0];
+  expect(draftJob?.ask).toContain("Keep speaker roles concise.");
+  expect(JSON.parse(store.recapTrigger(draftJob?.id ?? "") ?? "null")).toMatchObject({
+    eventTitle: "Ready Audio Talk",
+    initiator: { agentId: "recap", city: CITY, revision: 1 },
+  });
+
+  revisions.replay = 2;
+  revisions.recap = 0;
+  await service.routines.tick();
+  await vi.waitFor(() => {
+    const jobs = store.listJobsForOwner(CITY, HOST, 10, main);
+    expect(jobs).toHaveLength(2);
+  });
+  const missingJob = store.listJobsForOwner(CITY, HOST, 10, main).find((j) => j.id !== draftJob?.id);
+  expect(missingJob).toBeDefined();
+  expect(JSON.parse(store.recapTrigger(missingJob?.id ?? "") ?? "null")).toMatchObject({
+    eventTitle: "Missing Audio Talk",
+    initiator: { agentId: "replay", city: CITY, revision: 2 },
+    waitingFor: { status: "missing_recording", event: missingEvent },
+  });
+});
+
+test("legacy assigning-editor waiting jobs auto-resume into Recap drafts on material arrival while completed legacy Recaps and personal routines stay intact", async () => {
+  const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
+  let elapsed = 0;
+  const config = Config({});
+  const vm = createPiVm(join(dir, "editorial-upgrade"));
+  const sandbox = vm.sandbox();
+  const attachments = new HostAttachmentStore(dir);
+  const article = {
+    workKind: "recap",
+    lang: "zh-Hans",
+    lead: "录音补齐后自动续写待审回顾稿。",
+    blocks: [{ kind: "paragraph", text: "补齐的公开录音直接唤醒原等待任务并交付草稿。" }],
+  };
+  let deliveredCount = 0;
+  const chat = vi.fn(async (req: AgentChatRequest) => {
+    const base = { model: "writing", tokens: 5, cut: false };
+    if (req.messages[0]?.content.includes("independently for factual support")) {
+      return { ...base, text: JSON.stringify({ verdict: "pass", issues: [] }) };
+    }
+    if (deliveredCount === 0 && req.tools?.some((tool) => tool.function.name === "pol_deliver_draft")) {
+      deliveredCount += 1;
+      return {
+        ...base,
+        text: "",
+        calls: [
+          {
+            id: "deliver-upgraded-recap",
+            type: "function" as const,
+            function: {
+              name: "pol_deliver_draft",
+              arguments: JSON.stringify({ kind: "post_article", title: "补齐录音回顾", summary: "待审摘要。", body: article }),
+            },
+          },
+        ],
+      };
+    }
+    return { ...base, text: "Draft delivered." };
+  });
+
+  const openService = () =>
+    agentProvider({
+      city: CITY,
+      config,
+      storage,
+      store,
+      is,
+      now: () => now() + elapsed,
+      attachments,
+      getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
+      tools: new ToolRegistry(createBuiltinTools({ store, storage, attachments, getSandbox: () => sandbox, sandboxTimeoutMs: 5000 })),
+      checkpoints: new LocalDiskCheckpointStore(dir),
+      meter: memoryQuota(() => 10000).register(agentMeter(config)).meter,
+      keys: new KeyState("mock"),
+      completer: { provider: "Mock", model: "writing", chat },
+    });
+
+  let service = openService();
+  vm.attach(service.gate);
+  onTestFinished(() => service.runner.dispose());
+
+  const main = "desk";
+  store.rosters.save(
+    { city: CITY, owner: HOST },
+    "",
+    JSON.stringify({ bots: [{ id: main, name: "Desk", icon: "book", prompt: "", removed: false, updatedAt: now() }], main, groups: {} }),
+  );
+
+  const end = now() + 5;
+  const waitingEvent = `${HOST}~legacy-wait`;
+  const personalEvent = `${HOST}~personal-covered`;
+  await put(HOST, hostSigner, "ev/event", "legacy-wait", {
+    title: "Legacy Waiting Talk",
+    start: end - 900_000,
+    end,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", waitingEvent, { ok: true });
+
+  await put(HOST, hostSigner, "ev/event", "personal-covered", {
+    title: "Personal Covered Talk",
+    start: end - 900_000,
+    end,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", personalEvent, { ok: true });
+  const slidePdf = writeRawBlob(dir, SAMPLE_SLIDES_PDF_4P);
+  await put(HOST, hostSigner, "arc/deck", "deck-personal", {
+    title: "Personal Slides",
+    pages: 4,
+    event: personalEvent,
+    files: [{ cid: slidePdf.cid, type: "application/pdf", name: "slides.pdf", size: slidePdf.size }],
+  });
+  store.saveRoutine({
+    id: "rt_personal_recap",
+    city: CITY,
+    owner: HOST,
+    asker: HOST,
+    bot: main,
+    role: "editor",
+    name: "Personal Recap",
+    prompt: "Personal Covered",
+    enabled: true,
+    triggerKind: "schedule",
+    schedule: "draft-event:60:zh-Hans:-:1",
+    timezone: "UTC",
+    plugins: ["archive", "post"],
+    lastCursor: "0:init",
+    now: now(),
+  });
+
+  service.runner.assignments.editor.manage(CITY, () => 1);
+  elapsed = 31 * 60_000;
+  const legacyWaitClientId = "city-recap-" + hashCommandInput({ city: CITY, event: waitingEvent, recording: "" });
+  const legacyWaitStarted = service.runner.start(
+    HOST,
+    {
+      id: legacyWaitClientId,
+      owner: HOST,
+      bot: main,
+      continueBot: false,
+      role: "editor",
+      profile: "writing",
+      plugins: [],
+      uses: ["blobs", "vision"],
+      ask: "Prepare a private event Recap for the host. Use only the supplied public materials. Do not publish.",
+    },
+    {
+      kind: "routine",
+      eventPayload: {
+        manual: false,
+        initiator: { agentId: "assigning-editor", city: CITY, revision: 1 },
+        cityEditorial: true,
+        triggerKind: "event",
+        eventType: "tape/take",
+        eventTitle: "Legacy Waiting Talk",
+        name: "Add recording · Legacy Waiting Talk",
+        article: { language: "zh-Hans" },
+        waitingFor: { status: "missing_recording", event: waitingEvent },
+      },
+      incrementUnreadOnDone: true,
+    },
+  );
+  await vi.waitFor(() => expect(store.getJob(legacyWaitStarted.job)?.error).toContain("Archive"));
+  service.runner.dispose();
+
+  const tr = writeRawBlob(
+    dir,
+    transcriptBytes({
+      segs: Array.from({ length: 40 }, (_, i) => ({ t: i * 1000, d: 1000, sp: "1", text: `补齐录音内容第 ${i} 句` })),
+    }),
+  );
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  await put(CITY, citySigner, "tape/take", "take-legacy-wait", {
+    event: waitingEvent,
+    title: "Legacy Waiting Talk",
+    start: end - 60_000,
+    end,
+    text: { file: tr.cid, size: tr.size },
+    parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 60_000, t0: 0, lv: "5" }],
+  });
+  await put(CITY, citySigner, "tape/take", "take-personal-covered", {
+    event: personalEvent,
+    title: "Personal Covered Talk",
+    start: end - 60_000,
+    end,
+    text: { file: tr.cid, size: tr.size },
+    parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 60_000, t0: 0, lv: "5" }],
+  });
+
+  elapsed += 65_000;
+  service = openService();
+  vm.attach(service.gate);
+
+  const revisions: Record<string, number> = { replay: 1, recap: 0, feed: 1 };
+  service.runner.assignments.editor.manage(CITY, (agentId = "recap") => revisions[agentId] ?? 0);
+  await service.runner.drain();
+  expect(store.getJob(legacyWaitStarted.job)?.state).toBe("queued");
+  expect(chat).not.toHaveBeenCalled();
+
+  revisions.recap = 2;
+  elapsed += 65_000;
+  await service.routines.tick();
+  await service.runner.drain();
+
+  const citySponsoredJobs = store.listJobsForOwner(CITY, HOST, 10, main).filter((j) => j.payer === CITY);
+  expect(citySponsoredJobs.map((j) => j.id)).toEqual([legacyWaitStarted.job]);
+  expect(store.getJob(legacyWaitStarted.job)?.state, store.getJob(legacyWaitStarted.job)?.error).toBe("done");
+  expect(store.getJob(legacyWaitStarted.job)?.deliverables).toHaveLength(1);
+  expect(JSON.parse(store.recapTrigger(legacyWaitStarted.job) ?? "null")).toMatchObject({
+    initiator: { agentId: "recap", city: CITY, revision: 2 },
+    recap: { event: waitingEvent, reviewOnly: true },
+  });
+  const view = await service.provider.call("get", { job: legacyWaitStarted.job, after: 0 }, { asker: HOST, to: CITY });
+  expect(view.deliverables).toHaveLength(1);
+});
+
+test("Event pipeline clears stale waiting-material badge once complete materials arrive across Recap paused, Recap revoked, and Replay paused states", async () => {
+  const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
+  let elapsed = 0;
+  const config = Config({});
+  const vm = createPiVm(join(dir, "editorial-progress-stale-wait"));
+  const sandbox = vm.sandbox();
+  const attachments = new HostAttachmentStore(dir);
+  const chat = vi.fn(async () => ({ text: "Ready.", model: "writing", tokens: 5, cut: false }));
+  const service = agentProvider({
+    city: CITY,
+    config,
+    storage,
+    store,
+    is,
+    now: () => now() + elapsed,
+    attachments,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, attachments, getSandbox: () => sandbox, sandboxTimeoutMs: 5000 })),
+    checkpoints: new LocalDiskCheckpointStore(dir),
+    meter: memoryQuota(() => 10000).register(agentMeter(config)).meter,
+    keys: new KeyState("mock"),
+    completer: { provider: "Mock", model: "writing", chat },
+  });
+  vm.attach(service.gate);
+  onTestFinished(() => service.runner.dispose());
+
+  const main = "desk";
+  store.rosters.save(
+    { city: CITY, owner: HOST },
+    "",
+    JSON.stringify({ bots: [{ id: main, name: "Desk", icon: "book", prompt: "", removed: false, updatedAt: now() }], main, groups: {} }),
+  );
+
+  const end = now() + 5;
+  const event = `${HOST}~stale-wait-talk`;
+  await put(HOST, hostSigner, "ev/event", "stale-wait-talk", {
+    title: "Stale Wait Talk",
+    start: end - 900_000,
+    end,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", event, { ok: true });
+
+  const revisions: Record<string, number> = { replay: 1, recap: 1, feed: 1 };
+  const editor = service.runner.assignments.editor;
+  editor.manage(CITY, (agentId = "recap") => revisions[agentId] ?? 0);
+  const readProgress = () =>
+    editor.progress(CITY, HOST, now() + elapsed, () => [
+      { event, title: "Stale Wait Talk", href: "/archive/e/stale", replay: "missing", updatedAt: end },
+    ]);
+
+  elapsed = 31 * 60_000;
+  await service.routines.tick();
+  await vi.waitFor(() => {
+    const job = store.listJobsForOwner(CITY, HOST, 10, main)[0];
+    expect(job?.error).toContain("Archive");
+  });
+  expect(readProgress()[0]).toMatchObject({ event, assignment: "needs_recording", canOpen: true });
+
+  revisions.recap = 0;
+  const tr = writeRawBlob(
+    dir,
+    transcriptBytes({
+      segs: Array.from({ length: 12 }, (_, i) => ({ t: i * 1000, d: 1000, sp: "1", text: `Uploaded segment ${i}` })),
+    }),
+  );
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  await put(CITY, citySigner, "tape/take", "take-stale-wait", {
+    event,
+    title: "Stale Wait Talk",
+    start: end - 60_000,
+    end,
+    text: { file: tr.cid, size: tr.size },
+    parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 60_000, t0: 0, lv: "5" }],
+  });
+
+  await service.routines.tick();
+  expect(readProgress()[0]).toMatchObject({ event, assignment: "paused", canOpen: false });
+
+  revisions.recap = -1;
+  expect(readProgress()[0]).toMatchObject({ event, assignment: "revoked", canOpen: false });
+
+  revisions.replay = 0;
+  revisions.recap = 2;
+  expect(readProgress()[0]).toMatchObject({ event, assignment: "queued", canOpen: true });
 });

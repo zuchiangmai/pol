@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentStore, type CityWorkReceipt, type CityWorkService } from "@pol/svc-agent";
-import { SvcFailure } from "@pol/svc-kit";
-import { expect, onTestFinished, test } from "vitest";
+import { AgentStore, type CityWorkReceipt, type CityWorkService, createCityWork } from "@pol/svc-agent";
+import { memoryLimits, Quota, QuotaLedger, SvcFailure } from "@pol/svc-kit";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { CityBoard } from "../src/board.ts";
 import { workflowProvider } from "../src/index.ts";
 import { openKernel } from "../src/kernel/index.ts";
+import { hash } from "../src/rules.ts";
 import type { ServiceDriver } from "../src/services.ts";
 import { RegistryStore } from "../src/store.ts";
 
@@ -113,10 +114,15 @@ async function setup(batchSpend = 400) {
     action: "saveService",
     id: "translation",
     revision: 0,
-    service: { agentId: "materials", budgetMicros: 500, monthlyMicros: 500 },
+    service: { agentId: "replay", budgetMicros: 500, monthlyMicros: 500 },
   };
   const enable = { action: "enableService", id: "translation", revision: 1, confirmed: true };
   function activate() {
+    for (const forbidden of ["recap", "feed"]) {
+      expect(() => board.act("lead", `reject-${forbidden}`, { ...config, service: { ...config.service, agentId: forbidden } })).toThrow(
+        /Choose an active Bot/,
+      );
+    }
     board.act("lead", "save", config);
     expect(board.services.directory()).toEqual([]);
     expect(() => board.act("lead", "invalid", { ...enable, confirmed: false })).toThrow();
@@ -316,7 +322,7 @@ test("two verified batches share one remaining review budget and a failed review
   expect(reviews).toEqual([]);
   s.finish();
   await s.board.tick();
-  expect(reviews).toMatchObject([{ sourceIds: s.seen, agentId: "materials", budgetMicros: 300 }]);
+  expect(reviews).toMatchObject([{ sourceIds: s.seen, agentId: "replay", budgetMicros: 300 }]);
   const review = reviews[0];
   if (!review) throw Error("Missing review");
   expect(review.authorized()).toBe(true);
@@ -370,3 +376,278 @@ test("direct chunked drivers report incremental progress and spend without submi
   expect(s.board.snapshot("lead").services?.[0]).toMatchObject({ spent: 270, held: 0 });
   expect(s.board.services.progress("a", { id: ticket.id })).toMatchObject([{ status: "completed", href: s.request.href }]);
 });
+
+test("in-flight v0.3.221 serviceWork and resident commission submitted under materials settle seamlessly after v2 upgrade", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "city-service-v2-upgrade-"));
+  const agentStore = await AgentStore.open(":memory:");
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city: "city", roles: () => [], aliases: () => new Map() },
+  });
+  onTestFinished(async () => {
+    await agentStore.close();
+    quota.ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const roster = agentStore.rosters.forCity("city");
+  roster.initialize([
+    { id: "assigning-editor", name: "Assigning editor", duty: "Legacy editor", status: "active", revision: 1 },
+    { id: "pairing", name: "Slides", duty: "Legacy slides", status: "active", revision: 1 },
+    { id: "materials", name: "Materials", duty: "Legacy materials", status: "active", revision: 1 },
+  ]);
+
+  const realWork = createCityWork({
+    store: agentStore,
+    city: "city",
+    ledger: quota.ai,
+    now: () => 500_000_000,
+    isCoordinator: (who) => who === "lead",
+    maxChars: () => 32_000,
+    check: () => {},
+    submit: (job) => {
+      agentStore.updateJob(job.id, { state: "done", text: "translated", tokensUsed: 42, updatedAt: 500_000_010 });
+    },
+    stop: () => {},
+  });
+
+  const item = { href: "/archive/b/demo", lang: "th", title: "Talk", version: "v1", complete: false };
+  const taskId = hash("service", "city", "translation", item.version, item.lang);
+  const attempt0 = hash(taskId, 0);
+  realWork.submit({
+    requestId: attempt0,
+    agentId: "materials",
+    prompt: "Translate one chunk",
+    budgetMicros: 500,
+    practice: "record",
+  });
+
+  const legacyDb = new RegistryStore(join(dir, "board.db"), "city");
+  legacyDb.put("receipt", "agent-roster", "city");
+  legacyDb.put("service", "translation", {
+    owner: "lead",
+    managed: true,
+    service: {
+      id: "translation",
+      name: "Replay subtitles",
+      revision: 2,
+      status: "active",
+      agentId: "materials",
+      budgetMicros: 500,
+      monthlyMicros: 5000,
+      spent: 0,
+      held: 0,
+    },
+  });
+  legacyDb.put("serviceWork", taskId, {
+    item,
+    attempt: attempt0,
+    accepted: 0,
+    chargedMonth: Date.UTC(1985, 10, 1),
+    task: {
+      id: taskId,
+      ruleId: "translation",
+      version: 2,
+      revision: 2,
+      title: "Talk",
+      status: "running",
+      stage: "th",
+      agentId: "materials",
+      owner: "lead",
+      materialId: "v1",
+      summary: "Working on batch 1",
+      href: item.href,
+      roomId: "",
+      createdAt: 500_000_000,
+      updatedAt: 500_000_000,
+      spent: 0,
+      held: 0,
+      pending: 0,
+      charges: [],
+      history: ["Working on batch 1"],
+      canReturn: false,
+      canRetry: false,
+    },
+  });
+  const ticket = hash("receipt", "city", "resident-1", "comm-legacy");
+  legacyDb.put("subscription", ticket, {
+    owner: "resident-1",
+    job: "job-a2a",
+    ticket,
+    task: taskId,
+    fingerprint: hash("translation", item.href, item.lang, "job-a2a"),
+    language: "th",
+    withdrawn: false,
+  });
+  legacyDb.close();
+
+  let complete = false;
+  const driver: ServiceDriver = {
+    id: "translation",
+    name: "Replay subtitles",
+    manage: () => () => {},
+    enable: () => {},
+    async request(href, language) {
+      return href === item.href && language === "th" ? { ...item, complete } : undefined;
+    },
+    async step(_, answers, allowed) {
+      if (!allowed()) return { kind: "blocked" };
+      if (!answers.length) return { kind: "next", prompt: "Translate one chunk" };
+      if (answers[0] !== "translated") return { kind: "blocked" };
+      complete = true;
+      return { kind: "done" };
+    },
+  };
+
+  const board = new CityBoard({
+    city: "city",
+    store: new RegistryStore(join(dir, "board.db"), "city"),
+    kernel: openKernel(join(dir, "workflow.db"), "city"),
+    agents: realWork,
+    roster,
+    services: [driver],
+    replay: {
+      manage: () => () => {},
+      scan: async () => [],
+      attach: async () => {
+        throw new Error("unused");
+      },
+    },
+    coordinators: () => ["lead"],
+    now: () => 500_000_100,
+  });
+  onTestFinished(() => board.close());
+
+  await board.tick();
+  await board.tick();
+
+  expect(board.snapshot("lead").tasks[0]).toMatchObject({
+    id: taskId,
+    agentId: "replay",
+    status: "completed",
+    summary: "Verified delivery",
+  });
+  expect(board.services.progress("resident-1", { id: ticket })).toEqual([
+    {
+      id: ticket,
+      service: "translation",
+      language: "th",
+      job: "job-a2a",
+      status: "completed",
+      href: item.href,
+      updatedAt: 500_000_100,
+    },
+  ]);
+});
+
+test.each(["paused", "revoked"] as const)(
+  "upgrading from v0.3.221 pauses an active City Service when legacy materials was %s even if pairing remained active",
+  async (materialsStatus) => {
+    const dir = mkdtempSync(join(tmpdir(), `city-service-halted-${materialsStatus}-`));
+    const agentStore = await AgentStore.open(":memory:");
+    const quota = new Quota({
+      ledger: new QuotaLedger(":memory:"),
+      limits: memoryLimits(),
+      ai: { city: "city", roles: () => [], aliases: () => new Map() },
+    });
+    onTestFinished(async () => {
+      await agentStore.close();
+      quota.ledger.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    const roster = agentStore.rosters.forCity("city");
+    roster.initialize([
+      { id: "assigning-editor", name: "Assigning editor", duty: "Legacy editor", status: "active", revision: 1 },
+      { id: "pairing", name: "Slides", duty: "Legacy slides", status: "active", revision: 1 },
+      { id: "materials", name: "Materials", duty: "Legacy materials", status: materialsStatus, revision: 2 },
+    ]);
+
+    const submitted: string[] = [];
+    const realWork = createCityWork({
+      store: agentStore,
+      city: "city",
+      ledger: quota.ai,
+      now: () => 500_000_000,
+      isCoordinator: (who) => who === "lead",
+      maxChars: () => 32_000,
+      check: () => {},
+      submit: (job) => {
+        submitted.push(job.id);
+      },
+      stop: () => {},
+    });
+
+    const legacyDb = new RegistryStore(join(dir, "board.db"), "city");
+    legacyDb.put("receipt", "agent-roster", "city");
+    legacyDb.put("service", "translation", {
+      owner: "lead",
+      managed: true,
+      service: {
+        id: "translation",
+        name: "Replay subtitles",
+        revision: 3,
+        status: "active",
+        agentId: "materials",
+        budgetMicros: 500,
+        monthlyMicros: 5000,
+        spent: 0,
+        held: 0,
+      },
+    });
+    legacyDb.close();
+
+    const item = { href: "/archive/b/halted", lang: "th", title: "Halted Talk", version: "v1", complete: false };
+    let offerItem: ((m: typeof item) => boolean) | undefined;
+    const stepCalls = vi.fn(async () => ({ kind: "next" as const, prompt: "Translate one chunk" }));
+    const driver: ServiceDriver = {
+      id: "translation",
+      name: "Replay subtitles",
+      manage: (offer) => {
+        offerItem = offer;
+        return () => {};
+      },
+      enable: () => {},
+      request: async (href, language) => (href === item.href && language === "th" ? item : undefined),
+      step: stepCalls,
+    };
+
+    const board = new CityBoard({
+      city: "city",
+      store: new RegistryStore(join(dir, "board.db"), "city"),
+      kernel: openKernel(join(dir, "workflow.db"), "city"),
+      agents: realWork,
+      roster,
+      services: [driver],
+      replay: {
+        manage: () => () => {},
+        scan: async () => [],
+        attach: async () => {
+          throw new Error("unused");
+        },
+      },
+      coordinators: () => ["lead"],
+      now: () => 500_000_100,
+    });
+    onTestFinished(() => board.close());
+
+    expect(roster.get("replay")?.status).toBe("active");
+    const migratedService = board.snapshot("lead").services?.[0];
+    expect(migratedService).toMatchObject({ id: "translation", agentId: "replay", status: "paused" });
+
+    offerItem?.(item);
+    await board.tick();
+    expect(board.snapshot("lead").tasks).toEqual([]);
+    expect(stepCalls).not.toHaveBeenCalled();
+    expect(submitted).toEqual([]);
+
+    const resumed = board.act("lead", "resume-after-upgrade", {
+      action: "resumeService",
+      id: "translation",
+      revision: migratedService?.revision ?? 0,
+      confirmed: true,
+    });
+    expect(resumed.services?.[0]).toMatchObject({ id: "translation", agentId: "replay", status: "active" });
+  },
+);

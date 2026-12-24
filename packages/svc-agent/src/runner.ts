@@ -92,7 +92,7 @@ import {
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
 import { type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
-import type { EvidenceTurn, WorkHost } from "./city-work.ts";
+import { cityAgentReference, type EvidenceTurn, type WorkHost } from "./city-work.ts";
 import {
   cutReplyAtLimitPrompt,
   joinCutReply,
@@ -1139,9 +1139,16 @@ export class AgentRunner {
       dispatch: spec.dispatch,
     });
     if (created) {
+      const store = this.store;
+      const city = this.city;
+      const readNow = this.now;
+      const evidenceAgent = spec.dispatch.kind === "evidence" ? spec.dispatch.agentId : "";
       this.submitEvidence(job, {
         allowed: () => !this.disposed && !this.shuttingDown && Boolean(this.citySigner) && spec.allowed(),
         prompt: spec.prompt,
+        get reference() {
+          return evidenceAgent ? cityAgentReference(store, city, evidenceAgent, readNow(), spec.prompt) : "";
+        },
         finish: async (text, model) => {
           const liveSigner = this.citySigner;
           if (this.disposed || this.shuttingDown || !liveSigner || !spec.allowed()) {
