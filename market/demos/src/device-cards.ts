@@ -201,6 +201,21 @@ export function deviceCards(
       if (!suggestions.is(result)) throw new Error("Lookup unavailable.");
       return result.items.map(({ label, place }) => ({ label, place }));
     },
+    async readFile(job, app, cid, type) {
+      if (!bus || !cid || cid.length > 256) return;
+      const current = access(job, app);
+      if (!current) return;
+      const desc = await bus.describeApp(app);
+      const cmd = desc?.commands.readFile;
+      if (!cmd || cmd.effect !== "read" || cmd.confirm) return;
+      if (!current()) return;
+      const res = await bus.invoke(app, "readFile", { cid });
+      if (!current() || !res.ok || !isPlainRecord(res.data)) return;
+      const bytes = res.data.bytes;
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) return;
+      const mime = typeof type === "string" && type.startsWith("image/") ? type : "image/png";
+      return { bytes, type: mime };
+    },
     async form(job, app, command, id) {
       if (!bus || !id || id.length > 600) return;
       const current = access(job, app);

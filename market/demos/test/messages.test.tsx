@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { readInteraction } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { standardKit } from "@pol/ui/testing";
 import { Profiler, type ReactNode } from "react";
@@ -1896,7 +1897,7 @@ test("real secret commands across box-env, embassy, and echo build exact secret 
   }
 });
 
-test("real garden.setCard, import, and publish schemas drive standalone Save, progressive Add Link, and cohesive Markdown/publish-false bundling", async () => {
+test("real garden.setCard, import, and publish schemas drive read-only result cards, strip pure read show actions, and collapse to compact receipts", async () => {
   const plugins = await loadRealPlugins("garden");
   const standaloneDeliv = {
     id: "char-garden-card",
@@ -1904,7 +1905,18 @@ test("real garden.setCard, import, and publish schemas drive standalone Save, pr
     summary: "",
     kind: "plugin_actions" as const,
     body: JSON.stringify({
-      actions: [{ id: "g-c1", app: "garden", command: "setCard", label: "Update Card", args: { bio: "Civic researcher" } }],
+      actions: [
+        {
+          id: "g-c1",
+          app: "garden",
+          command: "setCard",
+          label: "Update Card",
+          args: {
+            bio: "Civic researcher",
+            links: [{ label: "Notes", url: "https://www.zuzalu.city/notes" }],
+          },
+        },
+      ],
     }),
     createdAt: 1,
     blobs: [],
@@ -1927,22 +1939,15 @@ test("real garden.setCard, import, and publish schemas drive standalone Save, pr
   );
   await vi.waitFor(() => expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Save")).toBe(true));
   expect(host.querySelector(".dm-garden-site-row")).toBeNull();
-  expect(host.querySelector('input[aria-label="Name"]')).toBeNull();
-  expect(host.querySelector<HTMLInputElement>('input[aria-label="Bio"]')?.value).toBe("Civic researcher");
-  const addLink = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Add Link"));
-  expect(addLink).toBeDefined();
-  addLink?.click();
-  const linkInput = await vi.waitFor(() => {
-    const el = host.querySelector<HTMLInputElement>('input[aria-label="Link"]');
-    if (!el) throw new Error("Expected Link input");
-    return el;
-  });
-  setDomInput(linkInput, "https://www.zuzalu.city/notes");
+  expect(host.querySelectorAll("input, textarea, select")).toHaveLength(0);
+  expect(host.textContent).toContain("Civic researcher");
+  expect(host.textContent).toContain("Notes");
+  expect(host.textContent).not.toContain("Add Link");
   [...host.querySelectorAll("button")].find((b) => b.textContent === "Save")?.click();
   await vi.waitFor(() => expect(runStandalone).toHaveBeenCalledOnce());
   expect(JSON.parse(runStandalone.mock.calls[0]?.[0].argsJson)).toEqual({
     bio: "Civic researcher",
-    links: [{ label: "zuzalu.city", url: "https://www.zuzalu.city/notes" }],
+    links: [{ label: "Notes", url: "https://www.zuzalu.city/notes" }],
   });
 
   const bundleDeliv = {
@@ -1968,6 +1973,7 @@ test("real garden.setCard, import, and publish schemas drive standalone Save, pr
           },
         },
         { id: "g-p1", app: "garden", command: "publish", label: "Publish", args: { mode: "garden" } },
+        { id: "g-s1", app: "garden", command: "show", label: "Show", args: {} },
         { id: "g-c2", app: "garden", command: "setCard", label: "Update Card", args: { seat: "@ada", name: "Ada" } },
       ],
     }),
@@ -1976,8 +1982,9 @@ test("real garden.setCard, import, and publish schemas drive standalone Save, pr
   };
   const bundlePreview = previewDeliverable(bundleDeliv);
   if (bundlePreview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
-  const runBundle = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const runBundle = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: JSON.stringify({ handle: "ada" }) } });
   const openCanvas = vi.fn();
+  const go = vi.fn();
   flushSync(() =>
     root?.render(
       <InlinePluginActionsCard
@@ -1988,6 +1995,7 @@ test("real garden.setCard, import, and publish schemas drive standalone Save, pr
         receipts={[]}
         cityClosed={false}
         busy={false}
+        go={go}
         onOpenCanvas={openCanvas}
         runAction={runBundle}
         t={fmt}
@@ -1996,10 +2004,275 @@ test("real garden.setCard, import, and publish schemas drive standalone Save, pr
   );
   await vi.waitFor(() => expect(host.textContent).toContain("@ada Personal Page"));
   expect(host.textContent).toContain("Markdown page");
-  expect(host.textContent).not.toMatch(/expectedRev|expectedOwner|# Welcome/);
+  expect(host.querySelectorAll("input, textarea, select")).toHaveLength(0);
+  expect(host.textContent).not.toMatch(/expectedRev|expectedOwner|# Welcome|Show|studio|Add Link/);
   [...host.querySelectorAll("button")].find((b) => b.textContent === "Preview")?.click();
   expect(openCanvas).toHaveBeenCalledOnce();
   [...host.querySelectorAll("button")].find((b) => b.textContent === "Deploy")?.click();
   await vi.waitFor(() => expect(runBundle).toHaveBeenCalledTimes(3));
   expect(runBundle.mock.calls.map((c) => `${c[0].app}.${c[0].command}`)).toEqual(["garden.import", "garden.publish", "garden.setCard"]);
+  await vi.waitFor(() => expect(host.querySelector(".dm-receipt-compact")).not.toBeNull());
+  const openPageBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Page");
+  expect(openPageBtn).toBeDefined();
+  openPageBtn?.click();
+  expect(go).toHaveBeenCalledWith("/@ada");
+});
+
+test("real archive.publishArticle renders Editorial Result Preview with resolved figure strip, zero plumbing, and compact reloaded receipts", async () => {
+  const plugins = await loadRealPlugins("archive");
+  const createdUrls: string[] = [];
+  const revokedUrls: string[] = [];
+  const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+    const next = `blob:editorial-${createdUrls.length + 1}`;
+    createdUrls.push(next);
+    return next;
+  });
+  const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
+    revokedUrls.push(String(url));
+  });
+  const readFile = vi
+    .fn()
+    .mockResolvedValueOnce({ bytes: new Uint8Array([137, 80, 78, 71]), type: "image/png" })
+    .mockResolvedValueOnce(undefined);
+
+  const deliv = {
+    id: "editorial-arc-1",
+    title: "Save to Archive",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [
+        {
+          id: "arc-p1",
+          app: "archive",
+          command: "publishArticle",
+          label: "Save to Archive",
+          args: {
+            work: "article-chiangmai-notes",
+            lang: "zh-Hans",
+            title: "清迈漫步笔记",
+            subtitle: "城邦与日常协作的记录",
+            markdown:
+              "# 清迈漫步笔记\n### 城邦与日常协作的记录\n\n这是**加粗**的 `代码` 正文段落。\n\n![DSC07109](cid:bafkreifig111111111111)\n\n第二段记录现场见闻。",
+            figures: [
+              { photo: "DSC07109.JPG", cid: "bafkreifig111111111111", title: "DSC07109", type: "image/png", w: 1600, h: 1200 },
+              { photo: "DSC07110.JPG", cid: "bafkreifig222222222222", title: "DSC07110", type: "image/jpeg", w: 1600, h: 1200 },
+            ],
+            cover: { cid: "bafkreifig111111111111", type: "image/png", w: 1600, h: 1200 },
+          },
+        },
+      ],
+    }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliv);
+  if (preview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const go = vi.fn();
+  const runAction = vi.fn().mockResolvedValue({
+    ok: true,
+    data: { executed: true, resultJson: JSON.stringify({ href: "/archive/b/ab12cd?article=zh-Hans", code: "ab12cd" }) },
+  });
+
+  const host = render(
+    <InlinePluginActionsCard
+      job="job-ed"
+      deliverable={deliv}
+      preview={preview}
+      plugins={plugins}
+      cards={{
+        form: vi.fn(),
+        change: vi.fn(),
+        upload: vi.fn(),
+        telegram: vi.fn(),
+        readFile,
+      }}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      go={go}
+      runAction={runAction}
+      t={fmt}
+    />,
+  );
+
+  await vi.waitFor(() => expect(host.querySelector('[data-preview="editorial"]')).not.toBeNull());
+  await vi.waitFor(() => expect(host.querySelectorAll("img.dm-editorial-thumb")).toHaveLength(1));
+  expect(host.querySelectorAll(".dm-editorial-thumb-placeholder")).toHaveLength(1);
+  expect(host.textContent).toContain("简体中文");
+  expect(host.textContent).toContain("清迈漫步笔记");
+  expect(host.textContent).toContain("城邦与日常协作的记录");
+  expect(host.textContent).toContain("这是加粗的 代码 正文段落。");
+  expect(host.textContent).toContain("2 images");
+  expect(host.querySelectorAll("input, textarea, select")).toHaveLength(0);
+  expect(host.textContent).not.toMatch(/###|\*\*|`|Work|bafkrei|DSC07109|\bCid\b|\b1600\b|\b1200\b/);
+  expect(readFile).toHaveBeenCalledWith("job-ed", "archive", "bafkreifig111111111111", "image/png");
+
+  [...host.querySelectorAll("button")].find((b) => b.textContent === "Save to Archive")?.click();
+  await vi.waitFor(() => expect(host.querySelector(".dm-receipt-compact")).not.toBeNull());
+  expect(createUrlSpy).toHaveBeenCalled();
+  await vi.waitFor(() => expect(revokedUrls).toEqual(createdUrls));
+  const openArticleBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Article");
+  expect(openArticleBtn).toBeDefined();
+  openArticleBtn?.click();
+  expect(go).toHaveBeenCalledWith("/archive/b/ab12cd?article=zh-Hans");
+
+  flushSync(() =>
+    root?.render(
+      <InlinePluginActionsCard
+        job="job-ed-reload"
+        deliverable={deliv}
+        preview={preview}
+        plugins={plugins}
+        receipts={[
+          {
+            key: "rec-ed",
+            cid: "local:rec-ed",
+            by: "owner",
+            at: 2,
+            job: "job-ed-reload",
+            bot: "demos",
+            role: "general",
+            scope: "self",
+            kind: "plugin_actions",
+            target: "plugin_command",
+            title: "archive.publishArticle",
+            targetKeys: ["archive.publishArticle", "arc-p1", "/archive/b/ab12cd?article=zh-Hans"],
+            pending: false,
+            deliverableId: deliv.id,
+          },
+        ]}
+        cityClosed={false}
+        busy={false}
+        go={go}
+        runAction={vi.fn()}
+        t={fmt}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(host.querySelector(".dm-receipt-compact")).not.toBeNull());
+  expect(host.querySelector('[data-preview="editorial"]')).toBeNull();
+  [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Article")?.click();
+  expect(go).toHaveBeenLastCalledWith("/archive/b/ab12cd?article=zh-Hans");
+  revokeUrlSpy.mockRestore();
+});
+
+test("reloaded multi-action garden bundles collapse into compact single-row receipts with working Open Page links", async () => {
+  const plugins = await loadRealPlugins("garden");
+  const deliv = {
+    id: "garden-reload-multi",
+    title: "Deploy @logan",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({
+      actions: [
+        { id: "gi-1", app: "garden", command: "import", label: "Import Page", args: { seat: "@logan", format: "static" } },
+        { id: "gc-1", app: "garden", command: "setCard", label: "Update Card", args: { seat: "@logan", name: "Logan" } },
+      ],
+    }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliv);
+  if (preview.kind !== "plugin_actions") throw new Error("Expected plugin_actions");
+  const go = vi.fn();
+  const host = render(
+    <InlinePluginActionsCard
+      job="job-garden-reload"
+      deliverable={deliv}
+      preview={preview}
+      plugins={plugins}
+      receipts={[
+        {
+          key: "rec-g1",
+          cid: "local:rec-g1",
+          by: "owner",
+          at: 1,
+          job: "job-garden-reload",
+          bot: "demos",
+          role: "general",
+          scope: "self",
+          kind: "plugin_actions",
+          target: "plugin_command",
+          title: "garden.import",
+          targetKeys: ["garden.import", "gi-1", "/@logan"],
+          pending: false,
+          deliverableId: deliv.id,
+        },
+        {
+          key: "rec-g2",
+          cid: "local:rec-g2",
+          by: "owner",
+          at: 2,
+          job: "job-garden-reload",
+          bot: "demos",
+          role: "general",
+          scope: "self",
+          kind: "plugin_actions",
+          target: "plugin_command",
+          title: "garden.setCard",
+          targetKeys: ["garden.setCard", "gc-1"],
+          pending: false,
+          deliverableId: deliv.id,
+        },
+      ]}
+      cityClosed={false}
+      busy={false}
+      go={go}
+      runAction={vi.fn()}
+      t={fmt}
+    />,
+  );
+  await vi.waitFor(() => expect(host.querySelector(".dm-receipt-compact")).not.toBeNull());
+  expect(host.querySelectorAll("input, fieldset")).toHaveLength(0);
+  const openBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Page");
+  expect(openBtn).toBeDefined();
+  openBtn?.click();
+  expect(go).toHaveBeenCalledWith("/@logan");
+});
+
+test("interaction contract holds across archive, garden, bulletin, post, events, spaces, embassy, and echo write commands", async () => {
+  const plugins = await loadRealPlugins("archive", "garden", "bulletin", "post", "events", "spaces", "embassy", "echo");
+  const byApp = new Map(plugins.map((p) => [p.app, p]));
+  const expected: readonly [string, string, string | undefined][] = [
+    ["archive", "publishArticle", "editorial"],
+    ["archive", "saveArticle", "editorial"],
+    ["archive", "composeArticle", "editorial"],
+    ["archive", "saveRecap", "editorial"],
+    ["archive", "createReplay", "summary"],
+    ["archive", "addItem", "summary"],
+    ["archive", "edit", "summary"],
+    ["archive", "newChannel", "summary"],
+    ["archive", "remove", "summary"],
+    ["garden", "publishArticle", "editorial"],
+    ["garden", "unpublishArticle", "summary"],
+    ["garden", "republishArticle", "summary"],
+    ["garden", "setPage", "editorial"],
+    ["garden", "unpublish", "summary"],
+    ["garden", "takeName", "summary"],
+    ["garden", "setCard", undefined],
+    ["garden", "import", undefined],
+    ["garden", "publish", undefined],
+    ["bulletin", "post", "editorial"],
+    ["bulletin", "takeDown", "summary"],
+    ["post", "create", "editorial"],
+    ["post", "update", "editorial"],
+    ["post", "publish", "summary"],
+    ["post", "schedule", "summary"],
+    ["post", "takeDown", "summary"],
+    ["events", "create", undefined],
+    ["spaces", "book", undefined],
+    ["embassy", "setKey", undefined],
+    ["echo", "setProviderKey", undefined],
+  ];
+  for (const [app, command, previewKind] of expected) {
+    const cmd = byApp.get(app)?.commands[command];
+    expect(cmd, `${app}.${command} missing`).toBeDefined();
+    expect(cmd?.effect, `${app}.${command} effect`).toBe("write");
+    const decl = readInteraction(cmd?.args);
+    expect(decl, `${app}.${command} readInteraction`).toBeDefined();
+    if (previewKind !== undefined) {
+      expect(decl?.previewKind, `${app}.${command} previewKind`).toBe(previewKind);
+    }
+  }
 });

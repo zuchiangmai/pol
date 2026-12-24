@@ -16,6 +16,7 @@ import {
   pluginOutcome,
   previewDeliverable,
   resolveBotConnectedPlugins,
+  resolveReceiptRoute,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 import { type DemosOutboxMeta, reviewWrite, submitDeviceWrite, writeConflict } from "./outbox-sync.ts";
@@ -696,6 +697,13 @@ export async function executeGrantedPluginAction(params: {
         action && targetApp === "events" && input.command === "create" && isPlainRecord(outcome.data)
           ? eventReceiptCode(outcome.data.code)
           : undefined;
+      let receiptRoute: string | undefined;
+      if (action && !eventCode) {
+        const desc = bus ? await bus.describeApp(targetApp).catch(() => undefined) : undefined;
+        const decl = readInteraction(desc?.commands[input.command]?.args);
+        receiptRoute = resolveReceiptRoute(decl?.receiptRoute, outcome.data, parsedArgs);
+      }
+      const thirdKey = eventCode ?? receiptRoute;
       receiptKey = await recordPluginActionReceipt({
         outcome: pluginOutcome(targetApp, input.command, outcome.data),
         data: ctx.data,
@@ -707,7 +715,7 @@ export async function executeGrantedPluginAction(params: {
         scope: task?.scope ?? snap.scope,
         deliverableId,
         title: `${targetApp}.${input.command}`,
-        targetKeys: [`${targetApp}.${input.command}`, ...(action ? [action.id] : []), ...(eventCode ? [eventCode] : [])],
+        targetKeys: [`${targetApp}.${input.command}`, ...(action ? [action.id] : []), ...(thirdKey ? [thirdKey] : [])],
         onLocalReceipt,
       });
     }
