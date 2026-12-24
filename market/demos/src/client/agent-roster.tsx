@@ -36,6 +36,7 @@ interface AgentRosterProps {
   readonly tasks: readonly DemosTaskSummary[];
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
+  readonly onPrefetchBot?: ((botId: string) => void) | undefined;
   readonly onSelectWorkRoom?: ((roomId: string) => void) | undefined;
   readonly onDuplicateBot: (bot: DemosBot) => void;
   readonly onCreateBot: (replaceSourceBotId?: string) => void;
@@ -412,6 +413,7 @@ export function AgentRosterDock({
   tasks,
   configure,
   onSelectBot,
+  onPrefetchBot,
   onSelectWorkRoom,
   onDuplicateBot,
   onCreateBot,
@@ -594,6 +596,7 @@ export function AgentRosterDock({
         onMouseEnter={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           setHovered({ botId: bot.id, top: clampPopoverTop(rect.top - 4, 96) });
+          onPrefetchBot?.(bot.id);
         }}
         onMouseLeave={() => {
           setHovered((prev) => (prev?.botId === bot.id ? null : prev));
@@ -601,6 +604,7 @@ export function AgentRosterDock({
         onFocus={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           setHovered({ botId: bot.id, top: clampPopoverTop(rect.top - 4, 96) });
+          onPrefetchBot?.(bot.id);
         }}
         onBlur={() => {
           setHovered((prev) => (prev?.botId === bot.id ? null : prev));

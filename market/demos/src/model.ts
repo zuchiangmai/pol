@@ -1805,6 +1805,7 @@ export interface DemosModel extends Model {
   readonly watchAgent?: (job: string, emit: (event: import("./agent-events.ts").ClientEvent) => void) => () => void;
   readonly wake: () => void;
   readonly loadEarlier?: (job: string) => Promise<boolean>;
+  readonly prefetchBot?: (botId: string) => void;
   readonly setInitialBotHint?: (botId: string | undefined) => void;
   readonly registerLocalStore?: (store: DemosLocalStore) => () => void;
   readonly registerTurnCache?: (cache: TurnCachePort) => () => void;

@@ -97,6 +97,8 @@ function merge(base: AssistantRoster, mine: AssistantRoster, theirs: AssistantRo
   return { bots: [...bots.values()], main: theirs.main === base.main ? mine.main : theirs.main, groups: Object.fromEntries(groups) };
 }
 
+type RosterReply = { readonly revision: string; readonly state: string; readonly conflict?: boolean };
+
 export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | undefined, install: (scope: Scope, next: Local) => void) {
   let base = blank;
   let generation = 0;
@@ -142,12 +144,12 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
     base = parsed ? migratePersonalRoster(parsed) : blank;
   }
 
-  async function exchange(scope: Scope, revision: number) {
+  async function exchange(scope: Scope, revision: number, initialReply?: RosterReply) {
     const agent = ctx["svc.agent"];
     if (!agent) return;
     const current = () => (generation === revision && ctx["svc.agent"] ? read(scope) : undefined);
     if (!current()) return;
-    let reply = await agent.call("roster-read", {});
+    let reply: RosterReply = initialReply ?? (await agent.call("roster-read", {}));
     for (let attempt = 0; attempt < 3; attempt++) {
       const local = current();
       if (!local || typeof reply.revision !== "string" || typeof reply.state !== "string") return;
@@ -230,14 +232,14 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
       })
       .catch(() => {});
   }
-  function sync(scope: Scope): Promise<void> {
+  function sync(scope: Scope, initialReply?: RosterReply): Promise<void> {
     if (!ctx["svc.agent"] || !read(scope)) return Promise.resolve();
     if (busy) {
       again = true;
       return busy;
     }
     const revision = generation;
-    busy = exchange(scope, revision)
+    busy = exchange(scope, revision, initialReply)
       .catch(() => retry(scope, revision))
       .finally(() => {
         if (generation !== revision) return;

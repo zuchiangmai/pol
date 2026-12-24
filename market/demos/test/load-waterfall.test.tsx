@@ -736,6 +736,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.entries?.at(-1)?.entryId).toBe(104), {
           timeout: 2_000,
         });
+        await vi.waitFor(() => expect(rpcLog.some((r) => r.call === "list")).toBe(true), { timeout: 2_000 });
         const viewCall = rpcLog.find((r) => r.call === "view" && r.input.job === "job-active");
         const listCall = rpcLog.find((r) => r.call === "list");
         console.log(

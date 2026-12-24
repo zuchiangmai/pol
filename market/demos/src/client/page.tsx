@@ -826,6 +826,7 @@ function Workspace(props: DemosProps): ReactNode {
               tasks={snap.tasks}
               configure={configure}
               onSelectBot={selectBot}
+              onPrefetchBot={props.prefetchBot}
               onSelectWorkRoom={(id) => openWorkRoom(id)}
               onDuplicateBot={lifecycle.duplicate}
               onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId, snap.bots)}

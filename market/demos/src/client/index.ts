@@ -209,6 +209,7 @@ export function apply(ctx: Context): void {
     requests: { onWake: workWake.subscribe, serviceProgress: cmds.serviceProgress, unfollowService: cmds.unfollowService },
     work: panelCache.work,
     loadEarlier: raw.loadEarlier,
+    prefetchBot: raw.prefetchBot,
     ...(raw.retrySubmission
       ? {
           retrySubmission: (requestId: string) => {

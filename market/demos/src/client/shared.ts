@@ -78,6 +78,7 @@ export interface DemosFace
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: DemosWorkFace;
   readonly loadEarlier?: DemosModel["loadEarlier"];
+  readonly prefetchBot?: DemosModel["prefetchBot"];
   readonly memories?: Commands["memories"];
   readonly retrySubmission?: (
     requestId: string,
