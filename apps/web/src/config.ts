@@ -2,7 +2,7 @@ export const DEV_DIRECTORY = "http://127.0.0.1:4101";
 export const DEV_CITY_INDEX = "http://127.0.0.1:4103/cities";
 export const DEV_CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
 export const DIRECTORY_KEPT = "pol.directory";
-export const DIRECTORY_RELOAD_KEY = "pol.dir-reload";
+export const DIRECTORY_RELOAD_KEPT = "pol.directory-reload";
 
 export interface RuntimePolConfig {
   readonly did?: string;
@@ -100,45 +100,76 @@ export function readCachedDirectory(storage: Pick<Storage, "getItem"> | undefine
 export function readSessionDirectory(session: Pick<Storage, "getItem"> | undefined): string | undefined {
   if (!session) return undefined;
   try {
-    return validDirectoryUrl(session.getItem(DIRECTORY_RELOAD_KEY));
+    return validDirectoryUrl(session.getItem(DIRECTORY_RELOAD_KEPT));
   } catch {
     return undefined;
   }
 }
 
-export function rememberDirectory(storage: Pick<Storage, "setItem"> | undefined, directory: string | undefined): boolean {
+export function rememberDirectory(storage: Pick<Storage, "setItem"> | undefined, directory: string | undefined): void {
   const valid = validDirectoryUrl(directory);
-  if (!storage || !valid) return false;
+  if (!storage || !valid) return;
   try {
     storage.setItem(DIRECTORY_KEPT, valid);
-    return true;
-  } catch {
-    return false;
-  }
+  } catch {}
 }
 
-export interface DirectoryReloadOptions {
+export interface DirectorySyncOptions {
   readonly askedDirectory: unknown;
   readonly activeDirectory: string | undefined;
   readonly hasExplicitEnvDirectory: boolean;
   readonly storage?: Pick<Storage, "setItem"> | undefined;
-  readonly session?: Pick<Storage, "getItem" | "setItem"> | undefined;
+  readonly session?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | undefined;
 }
 
-export function shouldReloadForDirectory(options: DirectoryReloadOptions): boolean {
+export function clearDirectoryReloadGuard(
+  session: Pick<Storage, "getItem" | "removeItem"> | undefined,
+  activeDirectory: string | undefined,
+): void {
+  const valid = validDirectoryUrl(activeDirectory);
+  if (!session || !valid) return;
+  try {
+    if (session.getItem(DIRECTORY_RELOAD_KEPT) === valid) {
+      session.removeItem(DIRECTORY_RELOAD_KEPT);
+    }
+  } catch {}
+}
+
+export function syncAskedDirectory(options: DirectorySyncOptions): boolean {
   const askedDir = validDirectoryUrl(options.askedDirectory);
   if (!askedDir) return false;
+
   rememberDirectory(options.storage, askedDir);
+
   const activeDir = validDirectoryUrl(options.activeDirectory);
-  if (!activeDir || askedDir === activeDir || options.hasExplicitEnvDirectory) return false;
-  if (!options.session) return false;
-  try {
-    if (options.session.getItem(DIRECTORY_RELOAD_KEY) === askedDir) return false;
-    options.session.setItem(DIRECTORY_RELOAD_KEY, askedDir);
-    return options.session.getItem(DIRECTORY_RELOAD_KEY) === askedDir;
-  } catch {
+  if (activeDir === undefined || options.hasExplicitEnvDirectory) {
     return false;
   }
+
+  if (askedDir === activeDir) {
+    clearDirectoryReloadGuard(options.session, askedDir);
+    return false;
+  }
+
+  let previousTarget: string | null = null;
+  if (options.session) {
+    try {
+      previousTarget = options.session.getItem(DIRECTORY_RELOAD_KEPT);
+    } catch {}
+  }
+  if (previousTarget === askedDir) {
+    return false;
+  }
+
+  let guarded = false;
+  if (options.session) {
+    try {
+      options.session.setItem(DIRECTORY_RELOAD_KEPT, askedDir);
+      guarded = options.session.getItem(DIRECTORY_RELOAD_KEPT) === askedDir;
+    } catch {}
+  }
+
+  return guarded;
 }
 
 export function cityIndexFor(directory: string, explicitCityIndex?: string, useDevDefault = false): string {
@@ -156,15 +187,15 @@ export function resolveConfig(source: ConfigSource): ResolvedConfig {
   const envDid = nonEmpty(source.env?.VITE_CITY);
   const envDir = validDirectoryUrl(source.env?.VITE_DIRECTORY);
   const envIndex = validDirectoryUrl(source.env?.VITE_CITY_INDEX);
-  const sessionDir = readSessionDirectory(source.session);
-  const cachedDir = dev ? undefined : readCachedDirectory(source.storage);
+  const cachedDir = readCachedDirectory(source.storage) ?? readSessionDirectory(source.session);
 
   const city = runtimeDid ?? envDid ?? (dev ? DEV_CITY : undefined);
   const explicitCityIndex = runtimeIndex ?? envIndex;
-  const knownDirectory = runtimeDir ?? envDir ?? sessionDir ?? cachedDir;
+  const knownDirectory = runtimeDir ?? envDir ?? cachedDir;
   const usedLocalDefault = knownDirectory === undefined && dev;
   const directory = knownDirectory ?? (usedLocalDefault ? DEV_DIRECTORY : undefined);
-  const cityIndex = directory !== undefined ? cityIndexFor(directory, explicitCityIndex, usedLocalDefault) : explicitCityIndex;
+  const useDevCityIndex = dev && runtimeDir === undefined && envDir === undefined && directory === DEV_DIRECTORY;
+  const cityIndex = directory !== undefined ? cityIndexFor(directory, explicitCityIndex, useDevCityIndex) : explicitCityIndex;
 
   return {
     directory,

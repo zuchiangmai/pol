@@ -80,40 +80,6 @@ export function manual(commit: string, kept: readonly string[], history: History
   return kept.find((name) => name === commit) ?? kept.find((name) => commit.startsWith(name) && history.resolve(name) === commit) ?? null;
 }
 
-export type ArtifactDisposition =
-  | { readonly outcome: "failed-before"; readonly trigger: VerifiedRun }
-  | {
-      readonly outcome: "skipped";
-      readonly trigger: VerifiedRun;
-      readonly picked: VerifiedRun;
-      readonly liveCommit: string | null;
-    }
-  | {
-      readonly outcome: "deployed";
-      readonly trigger: VerifiedRun;
-      readonly picked: VerifiedRun;
-      readonly switchedState: Result["state"] | null;
-      readonly installedOnDisk: boolean;
-    };
-
-export function runsToDiscard(disposition: ArtifactDisposition): VerifiedRun[] {
-  if (disposition.outcome === "failed-before") {
-    return [disposition.trigger];
-  }
-  const discarded: VerifiedRun[] = [];
-  if (disposition.outcome === "skipped") {
-    if (disposition.liveCommit !== disposition.picked.commit) {
-      discarded.push(disposition.picked);
-    }
-  } else if (disposition.switchedState !== "live" && (disposition.switchedState !== null || disposition.installedOnDisk)) {
-    discarded.push(disposition.picked);
-  }
-  if (disposition.picked.id !== disposition.trigger.id) {
-    discarded.push(disposition.trigger);
-  }
-  return discarded;
-}
-
 const RELEASES = "/srv/pol-releases";
 const LIVE = "/srv/pol";
 const RESULT = join(RELEASES, ".last-deploy.json");
@@ -160,15 +126,40 @@ function liveRelease(): string | null {
   }
 }
 
-function checked(live: string, result: Result | null): boolean {
-  if (existsSync(JOURNAL) || result?.live?.name !== live) return false;
+function checked(live: string, result: Result | null, hasPendingSwitch = existsSync(JOURNAL)): boolean {
+  if (hasPendingSwitch || result?.live?.name !== live) return false;
   return (result.state === "live" && result.check.ok) || (result.state === "rolled-back" && result.rollback?.check.ok === true);
 }
 
-interface Artifact {
+export interface Artifact {
   readonly id: number;
   readonly name: string;
   readonly expired: boolean;
+}
+
+export interface PreviewJobDeps {
+  readonly history: History;
+  kept(): readonly string[];
+  liveRelease(): string | null;
+  readResult(): Result | null;
+  clearResult(): void;
+  hasPendingSwitch(): boolean;
+  readFailedReleases(): ReadonlySet<string>;
+  clearFailedRelease(commit: string): boolean;
+  recentRuns(): Promise<readonly VerifiedRun[]>;
+  artifactFor(run: VerifiedRun): Promise<Artifact | undefined>;
+  forget(artifact: Artifact | undefined): Promise<void>;
+  allowed(): boolean;
+  switchRelease(release: string): number;
+  installRelease(commit: string, artifact: Artifact): Promise<{ readonly status: number; readonly installed: boolean }>;
+  backupAge(): string;
+  summarize(lines: string[]): void;
+  readonly env?: {
+    readonly GITHUB_SERVER_URL?: string | undefined;
+    readonly GITHUB_REPOSITORY?: string | undefined;
+    readonly GITHUB_TRIGGERING_ACTOR?: string | undefined;
+    readonly GITHUB_ACTOR?: string | undefined;
+  };
 }
 
 async function api(path: string, method = "GET"): Promise<Response> {
@@ -254,6 +245,151 @@ function backupAge(): string {
   return `${hours > 48 ? "⚠️ " : ""}${Math.floor(Math.max(0, hours))} h${status?.ok ? "" : " (last backup failed)"}`;
 }
 
+function isLiveCommit(commit: string, live: string | null, history: History): boolean {
+  if (live === null) return false;
+  if (live === commit) return true;
+  return history.resolve(live) === commit;
+}
+
+export interface ArtifactRetentionInput {
+  readonly mode: "automatic" | "manual";
+  readonly trigger: VerifiedRun;
+  readonly selected: VerifiedRun | null;
+  readonly installed: boolean;
+  readonly switched: Result | null;
+  readonly live: string | null;
+  readonly failed: ReadonlySet<string>;
+  readonly history: History;
+}
+
+export function artifactsToDiscard(input: ArtifactRetentionInput): VerifiedRun[] {
+  const { mode, trigger, selected, installed, switched, live, failed, history } = input;
+  if (mode === "manual") {
+    return installed && selected !== null ? [selected] : [];
+  }
+  const isFailed = (commit: string): boolean =>
+    failed.has(commit) ||
+    (switched !== null && switched.state !== "live" && (switched.deployed.commit === commit || switched.deployed.name === commit));
+
+  if (selected === null) {
+    return !isLiveCommit(trigger.commit, live, history) ? [trigger] : [];
+  }
+  const out: VerifiedRun[] = [];
+  if (installed && isFailed(selected.commit) && !isLiveCommit(selected.commit, live, history)) {
+    out.push(selected);
+  }
+  if (selected.id !== trigger.id && isFailed(trigger.commit) && !isLiveCommit(trigger.commit, live, history)) {
+    out.push(trigger);
+  }
+  return out;
+}
+
+export async function executePreviewJob(
+  mode: "automatic" | "manual",
+  commit: string,
+  runId: number,
+  deps: PreviewJobDeps,
+): Promise<number> {
+  const trigger = { id: runId, commit };
+  const before = deps.liveRelease();
+  const result = deps.readResult();
+  const pending = deps.hasPendingSwitch();
+  let picked = trigger;
+  let selectedCommit: string | null = trigger.commit;
+  let note: string;
+  let status = 1;
+  let switched: Result | null = null;
+  const warnings: string[] = [];
+  const discard = async (find: () => Promise<Artifact | undefined>) => {
+    try {
+      await deps.forget(await find());
+    } catch (error) {
+      warnings.push(`Artifact cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  try {
+    let selected: VerifiedRun | null = trigger;
+    let installed = false;
+    let pickedArtifact: Artifact | undefined;
+    if (mode === "automatic") {
+      const failed = deps.readFailedReleases();
+      const runs = await deps.recentRuns();
+      selected = latestVerified(trigger, runs, deps.history, failed);
+      const excluded = excludedFailedCommits(trigger, runs, selected, deps.history, failed);
+      if (excluded.length > 0) {
+        warnings.push(`Excluded failed release(s) from automatic selection: ${excluded.join(", ")}`);
+      }
+    } else if (deps.clearFailedRelease(trigger.commit)) {
+      warnings.push(`Cleared failed marker for manual retry of ${trigger.commit}`);
+    }
+    if (selected === null) {
+      selectedCommit = null;
+      note = `Skipped: ${trigger.commit} previously failed and rolled back (dispatch manually to retry)`;
+      status = 0;
+    } else {
+      picked = selected;
+      selectedCommit = picked.commit;
+      const decision =
+        mode === "automatic" ? forward(picked.commit, before, deps.history, before !== null && checked(before, result, pending)) : "deploy";
+      if (decision === "skip") {
+        note = `Skipped: ${before} already contains ${picked.commit}`;
+        if (before && !checked(before, result, pending)) warnings.push("The live release has no successful check on record");
+        status = 0;
+      } else {
+        const release = manual(picked.commit, deps.kept(), deps.history);
+        if (!deps.allowed()) throw new Error("The install sudo policy needs updating");
+        deps.clearResult();
+        if (release !== null) {
+          installed = true;
+          status = deps.switchRelease(release);
+        } else {
+          const artifact = await deps.artifactFor(picked);
+          if (!artifact) throw new Error("No build artifact. If a laptop deploy removed a retained release, dispatch again to build it.");
+          pickedArtifact = artifact;
+          const outcome = await deps.installRelease(picked.commit, artifact);
+          status = outcome.status;
+          installed = outcome.installed;
+        }
+        switched = deps.readResult();
+        if (!switched && status === 0) status = 1;
+        note = switched ? said(switched) : "Stopped before recording a switch";
+      }
+    }
+    const toDiscard = artifactsToDiscard({
+      mode,
+      trigger,
+      selected,
+      installed,
+      switched,
+      live: deps.liveRelease(),
+      failed: mode === "automatic" ? deps.readFailedReleases() : new Set(),
+      history: deps.history,
+    });
+    for (const target of toDiscard) {
+      await discard(target.id === picked.id && pickedArtifact !== undefined ? async () => pickedArtifact : () => deps.artifactFor(target));
+    }
+  } catch (error) {
+    note = error instanceof Error ? error.message : String(error);
+    status = 1;
+  }
+  const env = deps.env ?? {};
+  const link = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${picked.id}`;
+  deps.summarize([
+    `### Preview — ${note}`,
+    "",
+    `- Run: ${mode === "manual" ? `manual by @${env.GITHUB_TRIGGERING_ACTOR ?? env.GITHUB_ACTOR}` : "automatic"} ([source run](${link}))`,
+    `- Selected: ${selectedCommit ?? "none"}`,
+    `- Deployed: ${switched?.deployed.commit ?? switched?.deployed.name ?? "none"}`,
+    `- Replaced: ${switched?.replaced?.commit ?? switched?.replaced?.name ?? "none"}`,
+    `- Live now: ${deps.liveRelease() ?? "none"}`,
+    `- Smoke: ${switched ? (switched.check.ok ? "passed" : `failed at ${switched.check.failed}`) : "not run"}`,
+    `- Rolled back: ${switched?.rolledBack ? "yes" : "no"}`,
+    `- Newest backup: ${deps.backupAge()}`,
+    ...warnings.map((warning) => `- ⚠️ ${warning}`),
+  ]);
+  return status;
+}
+
 async function main(): Promise<number> {
   const [mode, commit, rawRun] = process.argv.slice(2);
   const runId = Number(rawRun);
@@ -271,101 +407,28 @@ async function main(): Promise<number> {
   if ((mode !== "automatic" && mode !== "manual") || !Number.isSafeInteger(runId) || runId < 1) {
     throw new Error("usage: preview-job.ts automatic|manual <commit> <run id> | look <commit>");
   }
-  const trigger = { id: runId, commit };
-  const before = liveRelease();
-  const result = read<Result>(RESULT);
-  let picked = trigger;
-  let selectedCommit: string | null = trigger.commit;
-  let note: string;
-  let status = 1;
-  let switched: Result | null = null;
-  const warnings: string[] = [];
-  const discard = async (find: () => Promise<Artifact | undefined>) => {
-    try {
-      await forget(await find());
-    } catch (error) {
-      warnings.push(`Artifact cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  };
-  try {
-    let selected: VerifiedRun | null = trigger;
-    if (mode === "automatic") {
-      const failed = readFailedReleases(RELEASES);
-      const runs = await recentRuns();
-      selected = latestVerified(trigger, runs, history, failed);
-      const excluded = excludedFailedCommits(trigger, runs, selected, history, failed);
-      if (excluded.length > 0) {
-        warnings.push(`Excluded failed release(s) from automatic selection: ${excluded.join(", ")}`);
-      }
-    } else if (clearFailedRelease(RELEASES, trigger.commit)) {
-      warnings.push(`Cleared failed marker for manual retry of ${trigger.commit}`);
-    }
-    if (selected === null) {
-      selectedCommit = null;
-      note = `Skipped: ${trigger.commit} previously failed and rolled back (dispatch manually to retry)`;
-      for (const runToDrop of runsToDiscard({ outcome: "failed-before", trigger })) {
-        await discard(() => artifactFor(runToDrop));
-      }
-      status = 0;
-    } else {
-      picked = selected;
-      selectedCommit = picked.commit;
-      const decision =
-        mode === "automatic" ? forward(picked.commit, before, history, before !== null && checked(before, result)) : "deploy";
-      if (decision === "skip") {
-        note = `Skipped: ${before} already contains ${picked.commit}`;
-        if (before && !checked(before, result)) warnings.push("The live release has no successful check on record");
-        const liveCommit = before === null ? null : history.resolve(before);
-        for (const runToDrop of runsToDiscard({ outcome: "skipped", trigger, picked, liveCommit })) {
-          await discard(() => artifactFor(runToDrop));
-        }
-        status = 0;
-      } else {
-        const release = manual(picked.commit, kept(), history);
-        if (run("bash", [INSTALL, "allowed"]) !== 0) throw new Error("The install sudo policy needs updating");
-        rmSync(RESULT, { force: true });
-        let fetchedArtifact: Artifact | undefined;
-        if (release !== null) {
-          status = run("bash", [INSTALL, "switch", release]);
-        } else {
-          const artifact = await artifactFor(picked);
-          if (!artifact) throw new Error("No build artifact. If a laptop deploy removed a retained release, dispatch again to build it.");
-          fetchedArtifact = artifact;
-          status = await install(picked.commit, artifact);
-        }
-        switched = read<Result>(RESULT);
-        if (!switched && status === 0) status = 1;
-        note = switched ? said(switched) : "Stopped before recording a switch";
-        for (const runToDrop of runsToDiscard({
-          outcome: "deployed",
-          trigger,
-          picked,
-          switchedState: switched?.state ?? null,
-          installedOnDisk: release !== null || existsSync(join(RELEASES, picked.commit)),
-        })) {
-          await discard(runToDrop.id === picked.id && fetchedArtifact ? async () => fetchedArtifact : () => artifactFor(runToDrop));
-        }
-      }
-    }
-  } catch (error) {
-    note = error instanceof Error ? error.message : String(error);
-    status = 1;
-  }
-  const link = `${actionsEnv.GITHUB_SERVER_URL}/${actionsEnv.GITHUB_REPOSITORY}/actions/runs/${picked.id}`;
-  summarize([
-    `### Preview — ${note}`,
-    "",
-    `- Run: ${mode === "manual" ? `manual by @${actionsEnv.GITHUB_TRIGGERING_ACTOR ?? actionsEnv.GITHUB_ACTOR}` : "automatic"} ([source run](${link}))`,
-    `- Selected: ${selectedCommit ?? "none"}`,
-    `- Deployed: ${switched?.deployed.commit ?? switched?.deployed.name ?? "none"}`,
-    `- Replaced: ${switched?.replaced?.commit ?? switched?.replaced?.name ?? "none"}`,
-    `- Live now: ${liveRelease() ?? "none"}`,
-    `- Smoke: ${switched ? (switched.check.ok ? "passed" : `failed at ${switched.check.failed}`) : "not run"}`,
-    `- Rolled back: ${switched?.rolledBack ? "yes" : "no"}`,
-    `- Newest backup: ${backupAge()}`,
-    ...warnings.map((warning) => `- ⚠️ ${warning}`),
-  ]);
-  return status;
+  return executePreviewJob(mode, commit, runId, {
+    history,
+    kept,
+    liveRelease,
+    readResult: () => read<Result>(RESULT),
+    clearResult: () => rmSync(RESULT, { force: true }),
+    hasPendingSwitch: () => existsSync(JOURNAL),
+    readFailedReleases: () => readFailedReleases(RELEASES),
+    clearFailedRelease: (sha) => clearFailedRelease(RELEASES, sha),
+    recentRuns,
+    artifactFor,
+    forget,
+    allowed: () => run("bash", [INSTALL, "allowed"]) === 0,
+    switchRelease: (release) => run("bash", [INSTALL, "switch", release]),
+    installRelease: async (sha, artifact) => {
+      const status = await install(sha, artifact);
+      return { status, installed: existsSync(join(RELEASES, sha)) };
+    },
+    backupAge,
+    summarize,
+    env: actionsEnv,
+  });
 }
 
 if (import.meta.main) {
