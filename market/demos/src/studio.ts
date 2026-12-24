@@ -275,10 +275,13 @@ function parseApprovalGrants(raw: unknown): {
 
 const PRELOADED_CHATS_ITEMS = 4;
 const PRELOAD_CONCURRENCY_ITEMS = 2;
+const CACHE_HYDRATE_CONCURRENCY_ITEMS = 4;
 const WAKE_SYNC_THROTTLE_MS = 5_000;
 
 interface LocalDemosState {
   readonly syncingHistory: boolean;
+  readonly turnCacheHydrating: boolean;
+  readonly hydratingCacheBots: ReadonlySet<string>;
   readonly searchRevision: number;
   readonly hydrated: boolean;
   readonly agentKeyState: "unknown" | "checking" | "setup" | "ready" | "offline";
@@ -371,6 +374,8 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
 export function demosStudio(ctx: DemosCtx): DemosModel {
   const initialLocal = (): LocalDemosState => ({
     hydrated: false,
+    turnCacheHydrating: false,
+    hydratingCacheBots: new Set(),
     syncingHistory: Boolean(ctx["svc.agent"]),
     searchRevision: 0,
     agentKeyState: ctx["svc.agent"] ? "checking" : "unknown",
@@ -481,11 +486,32 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let pendingWorkFailed = false;
   let localStore: DemosLocalStore | undefined;
   let turnCache: TurnCachePort | undefined;
+  let initialBotHint: string | undefined;
+  let pendingTurnCacheJobs:
+    | { readonly revision: number; readonly cache: TurnCachePort; readonly promise: Promise<readonly CachedJobMeta[]> }
+    | undefined;
   const turnStore = createTurnStore({ ...(ctx.clock.pause ? { pause: ctx.clock.pause } : {}) });
   const inFlightAfterEntryId = new Map<string, number>();
   const fallbackDeletedStore = new Map<string, string>();
 
   const deletedStorageKey = (cityDid: string, me: string): string => `demos.deleted.${hashCommandInput({ cityDid, me })}`;
+  const lastActiveBotStorageKey = (cityDid: string, me: string): string => `demos.active-bot.${hashCommandInput({ cityDid, me })}`;
+
+  const readLastActiveBot = (cityDid: string, me: string): string | undefined => {
+    const raw = localStore?.read(lastActiveBotStorageKey(cityDid, me))?.trim();
+    if (!raw) return undefined;
+    return raw === "pol" ? "demos" : raw;
+  };
+
+  const writeLastActiveBot = (cityDid: string, me: string, botId: string | undefined): void => {
+    const key = lastActiveBotStorageKey(cityDid, me);
+    const clean = botId?.trim();
+    if (!clean) {
+      localStore?.remove(key);
+      return;
+    }
+    localStore?.write(key, clean === "pol" ? "demos" : clean);
+  };
 
   const boundDeletedMap = (entries: Iterable<readonly [string, number]>): Map<string, number> => {
     const sorted = [...entries]
@@ -775,100 +801,197 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     },
   );
 
+  const startTurnCacheJobsLoad = (cache: TurnCachePort, cityDid: string, revision: number): Promise<readonly CachedJobMeta[]> => {
+    if (pendingTurnCacheJobs && pendingTurnCacheJobs.revision === revision && pendingTurnCacheJobs.cache === cache) {
+      return pendingTurnCacheJobs.promise;
+    }
+    const promise = cache.loadJobs(cityDid).catch(() => []);
+    pendingTurnCacheJobs = { revision, cache, promise };
+    return promise;
+  };
+
+  const loadCachedTaskDetail = async (
+    cache: TurnCachePort,
+    cityDid: string,
+    meta: CachedJobMeta,
+    revision: number,
+  ): Promise<DemosTaskDetail | undefined> => {
+    const entries = await cache.loadLatestEntries(cityDid, meta.job, meta.conversationId, 50).catch(() => []);
+    if (disposed || revision !== revisionId) return undefined;
+    const { cityDid: _city, ...rest } = meta;
+    const hasMoreBefore = Boolean(meta.hasMoreBefore);
+    const beforeEntryId = hasMoreBefore ? entries[0]?.entryId : undefined;
+    const detail: DemosTaskDetail = {
+      ...rest,
+      revision: entries.at(-1)?.entryId ?? 0,
+      ...(hasMoreBefore ? { hasMoreBefore: true } : {}),
+      ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
+      entries,
+      events: [],
+    };
+    const syntheticView: RemoteAgentViewPayload = {
+      job: detail.job,
+      ...(detail.conversationId !== undefined ? { conversationId: detail.conversationId } : {}),
+      revision: detail.revision ?? 0,
+      meta: {
+        state: detail.state,
+        owner: detail.owner,
+        role: detail.role,
+        bot: detail.bot,
+        steps: detail.steps,
+        tokens: detail.tokens,
+        createdAt: detail.createdAt,
+        updatedAt: detail.updatedAt,
+        ask: detail.ask,
+        ...(detail.text !== undefined ? { text: detail.text } : {}),
+        ...(detail.stopReason !== undefined ? { stopReason: detail.stopReason } : {}),
+        ...(detail.error !== undefined ? { error: detail.error } : {}),
+        ...(detail.errorKind !== undefined ? { errorKind: detail.errorKind } : {}),
+        ...(detail.unread !== undefined ? { unread: detail.unread } : {}),
+        ...(detail.profile !== undefined ? { profile: detail.profile } : {}),
+        ...(detail.roomId !== undefined ? { roomId: detail.roomId } : {}),
+        ...(detail.replyMode !== undefined ? { replyMode: detail.replyMode } : {}),
+        ...(detail.inChat !== undefined ? { inChat: detail.inChat } : {}),
+        ...(detail.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: detail.hasBackgroundOrigin } : {}),
+        ...(detail.delegatedChildren ? { delegatedChildren: detail.delegatedChildren } : {}),
+      },
+      entries,
+      ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
+      hasMoreBefore,
+      ...(detail.plan.length ? { plan: detail.plan } : {}),
+      ...(detail.checkpoints.length ? { checkpoints: detail.checkpoints } : {}),
+      ...(detail.deliverables.length ? { deliverables: detail.deliverables } : {}),
+      ...(detail.recapProvenance
+        ? { recapProvenance: { ...detail.recapProvenance, verified: Boolean(detail.recapProvenance.verified) } }
+        : {}),
+    };
+    turnStore.applyView({
+      job: detail.job,
+      view: syntheticView,
+      candidate: detail,
+      replaceEntries: true,
+      immediateLive: true,
+    });
+    return detail;
+  };
+
+  const hydrateRemainingCacheJobs = async (
+    cache: TurnCachePort,
+    cityDid: string,
+    me: string,
+    revision: number,
+    remaining: readonly CachedJobMeta[],
+  ): Promise<void> => {
+    try {
+      for (let i = 0; i < remaining.length; i += CACHE_HYDRATE_CONCURRENCY_ITEMS) {
+        if (disposed || revision !== revisionId) return;
+        const batch = remaining.slice(i, i + CACHE_HYDRATE_CONCURRENCY_ITEMS);
+        const loaded = (
+          await Promise.all(
+            batch.map(async (meta) => {
+              if (disposed || revision !== revisionId) return undefined;
+              const cur = localState.getSnapshot();
+              if (cur.deletedJobs.has(meta.job)) return undefined;
+              const existing = cur.byJob.get(meta.job);
+              if (existing && !existing.summaryOnly && (existing.entries?.length ?? 0) > 0) return undefined;
+              return loadCachedTaskDetail(cache, cityDid, meta, revision);
+            }),
+          )
+        ).filter((item): item is DemosTaskDetail => item !== undefined);
+        if (disposed || revision !== revisionId) return;
+        const stillPendingBots = new Set(remaining.slice(i + CACHE_HYDRATE_CONCURRENCY_ITEMS).map((m) => m.bot));
+        const cur = localState.getSnapshot();
+        const nextMap = new Map(cur.byJob);
+        let inserted = false;
+        for (const item of loaded) {
+          if (cur.deletedJobs.has(item.job)) continue;
+          const prev = nextMap.get(item.job);
+          if (prev && !prev.summaryOnly && (prev.entries?.length ?? 0) > 0) continue;
+          nextMap.set(item.job, item);
+          inserted = true;
+        }
+        const preferredBot = cur.activeBotId ?? state.getSnapshot().activeBot.id;
+        const nextActiveJob =
+          inserted && cur.activeJobId === undefined
+            ? [...nextMap.values()]
+                .filter((t) => t.bot === preferredBot && t.owner === me && inChat(t) !== false)
+                .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
+            : undefined;
+        if (inserted || cur.hydratingCacheBots.size !== stillPendingBots.size) {
+          updateLocal({
+            ...(inserted ? { byJob: nextMap } : {}),
+            ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
+            hydratingCacheBots: stillPendingBots,
+          });
+        }
+        for (const item of loaded) {
+          void ensureDeliverablePluginsDescribed(item.deliverables);
+        }
+      }
+    } finally {
+      if (!disposed && revision === revisionId && localState.getSnapshot().hydratingCacheBots.size > 0) {
+        updateLocal({ hydratingCacheBots: new Set() });
+      }
+    }
+  };
+
   const hydrateFromTurnCache = async (cityDid: string, me: string, revision: number): Promise<void> => {
     const cache = turnCache;
     if (!cache || disposed || revision !== revisionId) return;
-    const cachedJobs = await cache.loadJobs(cityDid).catch(() => []);
-    if (disposed || revision !== revisionId || cachedJobs.length === 0) return;
-    const loaded: DemosTaskDetail[] = [];
-    for (const meta of cachedJobs) {
-      if (meta.owner !== me || meta.scope !== "self") continue;
-      if (localState.getSnapshot().deletedJobs.has(meta.job)) continue;
-      const existing = localState.getSnapshot().byJob.get(meta.job);
-      if (existing && !existing.summaryOnly && (existing.entries?.length ?? 0) > 0) continue;
-      const entries = await cache.loadLatestEntries(cityDid, meta.job, meta.conversationId, 50).catch(() => []);
+    updateLocal({ turnCacheHydrating: true });
+    let clearedHydrating = false;
+    try {
+      const cachedJobs = await startTurnCacheJobsLoad(cache, cityDid, revision);
       if (disposed || revision !== revisionId) return;
-      const { cityDid: _city, ...rest } = meta;
-      const detail: DemosTaskDetail = {
-        ...rest,
-        revision: entries.at(-1)?.entryId ?? 0,
-        entries,
-        events: [],
-      };
-      const syntheticView: RemoteAgentViewPayload = {
-        job: detail.job,
-        ...(detail.conversationId !== undefined ? { conversationId: detail.conversationId } : {}),
-        revision: detail.revision ?? 0,
-        meta: {
-          state: detail.state,
-          owner: detail.owner,
-          role: detail.role,
-          bot: detail.bot,
-          steps: detail.steps,
-          tokens: detail.tokens,
-          createdAt: detail.createdAt,
-          updatedAt: detail.updatedAt,
-          ask: detail.ask,
-          ...(detail.text !== undefined ? { text: detail.text } : {}),
-          ...(detail.stopReason !== undefined ? { stopReason: detail.stopReason } : {}),
-          ...(detail.error !== undefined ? { error: detail.error } : {}),
-          ...(detail.errorKind !== undefined ? { errorKind: detail.errorKind } : {}),
-          ...(detail.unread !== undefined ? { unread: detail.unread } : {}),
-          ...(detail.profile !== undefined ? { profile: detail.profile } : {}),
-          ...(detail.roomId !== undefined ? { roomId: detail.roomId } : {}),
-          ...(detail.replyMode !== undefined ? { replyMode: detail.replyMode } : {}),
-          ...(detail.inChat !== undefined ? { inChat: detail.inChat } : {}),
-          ...(detail.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: detail.hasBackgroundOrigin } : {}),
-          ...(detail.delegatedChildren ? { delegatedChildren: detail.delegatedChildren } : {}),
-        },
-        entries,
-        hasMoreBefore: false,
-        ...(detail.plan.length ? { plan: detail.plan } : {}),
-        ...(detail.checkpoints.length ? { checkpoints: detail.checkpoints } : {}),
-        ...(detail.deliverables.length ? { deliverables: detail.deliverables } : {}),
-        ...(detail.recapProvenance
-          ? { recapProvenance: { ...detail.recapProvenance, verified: Boolean(detail.recapProvenance.verified) } }
-          : {}),
-      };
-      turnStore.applyView({
-        job: detail.job,
-        view: syntheticView,
-        candidate: detail,
-        replaceEntries: true,
-        immediateLive: true,
+      const curBefore = localState.getSnapshot();
+      const eligible = cachedJobs.filter((meta) => meta.owner === me && meta.scope === "self" && !curBefore.deletedJobs.has(meta.job));
+      if (eligible.length === 0) {
+        updateLocal({ turnCacheHydrating: false, hydratingCacheBots: new Set() });
+        clearedHydrating = true;
+        return;
+      }
+      const preferredBot = curBefore.activeBotId ?? state.getSnapshot().activeBot.id;
+      const activeMeta = eligible.find((meta) => {
+        if (meta.bot !== preferredBot || meta.inChat === false) return false;
+        const existing = curBefore.byJob.get(meta.job);
+        return !(existing && !existing.summaryOnly && (existing.entries?.length ?? 0) > 0);
       });
-      loaded.push(detail);
-    }
-    if (loaded.length === 0 || disposed || revision !== revisionId) return;
-    const cur = localState.getSnapshot();
-    const nextMap = new Map(cur.byJob);
-    let inserted = false;
-    for (const item of loaded) {
-      if (cur.deletedJobs.has(item.job)) continue;
-      const prev = nextMap.get(item.job);
-      if (prev && !prev.summaryOnly && (prev.entries?.length ?? 0) > 0) continue;
-      nextMap.set(item.job, item);
-      inserted = true;
-    }
-    if (!inserted) return;
-    const snap = state.getSnapshot();
-    const preferredBot = cur.activeBotId ?? snap.activeBot.id;
-    const nextActiveJob =
-      cur.activeJobId === undefined
-        ? [...nextMap.values()]
-            .filter((t) => t.bot === preferredBot && t.owner === me && inChat(t) !== false)
-            .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
-        : undefined;
-    updateLocal({
-      byJob: nextMap,
-      ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
-    });
-    for (const item of loaded) {
-      void ensureDeliverablePluginsDescribed(item.deliverables);
+      const activeDetail = activeMeta ? await loadCachedTaskDetail(cache, cityDid, activeMeta, revision) : undefined;
+      if (disposed || revision !== revisionId) return;
+      const remaining = eligible.filter((meta) => meta.job !== activeMeta?.job);
+      const remainingBots = new Set(remaining.map((meta) => meta.bot));
+      if (activeDetail) remainingBots.delete(preferredBot);
+      const cur = localState.getSnapshot();
+      const nextMap = new Map(cur.byJob);
+      let inserted = false;
+      if (activeDetail && !cur.deletedJobs.has(activeDetail.job)) {
+        const prev = nextMap.get(activeDetail.job);
+        if (!(prev && !prev.summaryOnly && (prev.entries?.length ?? 0) > 0)) {
+          nextMap.set(activeDetail.job, activeDetail);
+          inserted = true;
+        }
+      }
+      const nextActiveJob = cur.activeJobId === undefined && activeDetail && inChat(activeDetail) !== false ? activeDetail.job : undefined;
+      updateLocal({
+        turnCacheHydrating: false,
+        hydratingCacheBots: remainingBots,
+        ...(inserted ? { byJob: nextMap } : {}),
+        ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
+      });
+      clearedHydrating = true;
+      if (activeDetail) void ensureDeliverablePluginsDescribed(activeDetail.deliverables);
+      if (remaining.length > 0) {
+        void hydrateRemainingCacheJobs(cache, cityDid, me, revision, remaining);
+      }
+    } finally {
+      if (!clearedHydrating && !disposed && revision === revisionId && localState.getSnapshot().turnCacheHydrating) {
+        updateLocal({ turnCacheHydrating: false });
+      }
     }
   };
 
   const loadLocalState = async (cityDid: string, me: string, revision: number): Promise<void> => {
+    if (turnCache) void startTurnCacheJobsLoad(turnCache, cityDid, revision);
     const [localReceiptRows, connectorRows, deviceBotRows] = await Promise.all([
       ctx.data.read(LOCAL_RECEIPTS_STORE_TYPE).catch(() => []),
       ctx.data.read(CONNECTORS_STORE_TYPE).catch(() => []),
@@ -1070,8 +1193,65 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || revision !== revisionId) return;
     }
 
+    const removedHereLocal = (id: string) => nextDeviceRemovals.size > 0 && nextDeviceRemovals.has(botRemovalKey(cityDid, me, id));
+    const projectedBots = projectPersonalBotRoster([...(nextPersonalBots.get(scopeKey)?.values() ?? [])], removedHereLocal).bots;
+    const defaultVisibleBot =
+      projectedBots.length > 0
+        ? projectDockSidebarBots({
+            bots: projectedBots,
+            pinnedBots: loadedPinnedBots,
+            hiddenBots: loadedHiddenBots,
+            botOrder: loadedBotOrder,
+            activeBotId: "",
+          }).visible[0]
+        : undefined;
+    const defaultMain = projectedBots.find((bot) => bot.id === loadedMain) ?? defaultVisibleBot ?? projectedBots[0];
+    const normalizedHint = initialBotHint === "pol" ? "demos" : initialBotHint;
+    const storedLastBot = readLastActiveBot(cityDid, me);
+    const explicitBotId =
+      cur.activeBotId !== undefined
+        ? undefined
+        : normalizedHint && projectedBots.some((b) => b.id === normalizedHint)
+          ? normalizedHint
+          : storedLastBot && projectedBots.some((b) => b.id === storedLastBot)
+            ? storedLastBot
+            : undefined;
+    const targetBotId = cur.activeBotId ?? explicitBotId ?? defaultMain?.id ?? FALLBACK_BOT.id;
+
+    let initialActiveJobId: string | undefined;
+    let remainingCacheJobs: CachedJobMeta[] = [];
+    let remainingCacheBots = new Set<string>();
+    const activeCache = turnCache;
+    if (activeCache) {
+      const cachedJobs = await startTurnCacheJobsLoad(activeCache, cityDid, revision);
+      if (disposed || revision !== revisionId) return;
+      const eligible = cachedJobs.filter((meta) => meta.owner === me && meta.scope === "self" && !nextDeleted.has(meta.job));
+      const activeMeta = eligible.find((meta) => meta.bot === targetBotId && meta.inChat !== false);
+      let activeHydrated = false;
+      if (activeMeta) {
+        const existing = nextTasks.get(activeMeta.job);
+        if (existing && !existing.summaryOnly && (existing.entries?.length ?? 0) > 0) {
+          initialActiveJobId = activeMeta.job;
+          activeHydrated = true;
+        } else {
+          const detail = await loadCachedTaskDetail(activeCache, cityDid, activeMeta, revision);
+          if (disposed || revision !== revisionId) return;
+          if (detail) {
+            nextTasks.set(detail.job, detail);
+            if (inChat(detail) !== false) initialActiveJobId = detail.job;
+            activeHydrated = true;
+          }
+        }
+      }
+      remainingCacheJobs = eligible.filter((meta) => meta.job !== activeMeta?.job);
+      remainingCacheBots = new Set(remainingCacheJobs.map((meta) => meta.bot));
+      if (activeHydrated) remainingCacheBots.delete(targetBotId);
+    }
+
     updateLocal({
       hydrated: true,
+      turnCacheHydrating: false,
+      hydratingCacheBots: remainingCacheBots,
       byJob: nextTasks,
       stars,
       reminders,
@@ -1090,11 +1270,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       botOrder: loadedBotOrder,
       approvalGrants: loadedApprovalGrants,
       roster: { main: loadedMain, groups },
+      ...(explicitBotId !== undefined ? { activeBotId: explicitBotId } : {}),
+      ...(cur.activeJobId === undefined && initialActiveJobId !== undefined ? { activeJobId: initialActiveJobId } : {}),
     });
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
     }
-    await hydrateFromTurnCache(cityDid, me, revision);
+    if (activeCache && remainingCacheJobs.length > 0) {
+      void hydrateRemainingCacheJobs(activeCache, cityDid, me, revision, remainingCacheJobs);
+    }
   };
 
   let hydratePromise: Promise<void> | undefined;
@@ -1124,6 +1308,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       cardQueue.clear();
       lastCompletedSyncAt = 0;
       pendingWorkFailed = false;
+      pendingTurnCacheJobs = undefined;
       hydratePromise = undefined;
       const preservedAccess = localState.getSnapshot().personalAccess;
       localState.set({
@@ -1547,6 +1732,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ...(task.delegatedChildren ? { delegatedChildren: task.delegatedChildren } : {}),
     ...(task.inChat !== undefined ? { inChat: task.inChat } : {}),
     ...(task.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: task.hasBackgroundOrigin } : {}),
+    ...(task.hasMoreBefore ? { hasMoreBefore: true } : {}),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   });
@@ -2403,6 +2589,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!removed) {
       updateLocal({ activeBotId: id, clearActiveJob: existing === undefined });
     } else if ((localState.getSnapshot().activeBotId ?? snap.activeBot.id) === id) {
+      writeLastActiveBot(auth.cityDid, auth.me, undefined);
       updateLocal({ clearActiveBot: true, clearActiveJob: true });
     }
     if (!removed && !onlyReplyMode) retryPendingWork();
@@ -4508,6 +4695,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
     });
 
+    if (nextBot) writeLastActiveBot(auth.cityDid, auth.me, nextBot.id);
     const revision = selectionRevision;
     if (
       input.webEnabled !== undefined ||
@@ -5152,11 +5340,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     watchAgent: (job, emit) => watchAgentEvents(state, job, emit, cardDevice.watch, turnStore.liveSource),
     wake,
     loadEarlier,
+    setInitialBotHint(botId) {
+      const clean = botId?.trim();
+      initialBotHint = clean || undefined;
+    },
     registerTurnCache(cache) {
       turnCache = cache;
       const auth = requireMember();
-      if (!disposed && auth.ok && localState.getSnapshot().hydrated && identity === personalBotScopeKey(auth.cityDid, auth.me)) {
-        void hydrateFromTurnCache(auth.cityDid, auth.me, revisionId);
+      if (!disposed && auth.ok && identity === personalBotScopeKey(auth.cityDid, auth.me)) {
+        if (localState.getSnapshot().hydrated) {
+          void hydrateFromTurnCache(auth.cityDid, auth.me, revisionId);
+        } else {
+          void startTurnCacheJobsLoad(cache, auth.cityDid, revisionId);
+        }
       }
       return () => {
         if (turnCache === cache) turnCache = undefined;

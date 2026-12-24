@@ -97,6 +97,11 @@ export function apply(ctx: Context): void {
   }
   const register = raw.registerSlideRenderer;
   if (register) ctx.effect(() => register((bytes) => openDeckSlides(bytes, "application/pdf")), "demos.slides");
+  const initialUrlBot =
+    typeof globalThis.location?.search === "string"
+      ? new URLSearchParams(globalThis.location.search).get("bot")?.trim() || undefined
+      : undefined;
+  if (initialUrlBot) raw.setInitialBotHint?.(initialUrlBot);
   const registerLocalStore = raw.registerLocalStore;
   if (registerLocalStore) {
     ctx.effect(
