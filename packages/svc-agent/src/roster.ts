@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { type Infer, parseAssistantRoster, s } from "@pol/app-kit";
+import { CITY_FEED_AGENT, CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import { type CallContext, SvcFailure } from "@pol/svc-kit";
 import { requirePersonalBotOwner } from "./roles.ts";
 import type { AgentStore } from "./store.ts";
@@ -129,6 +130,98 @@ export class RosterStore {
           for (const agent of cityAgents(defaults)) if (!entries.some((entry) => entry.id === agent.id)) entries.unshift(agent);
         });
       },
+      migrateBuiltIns: (defaults: {
+        replay: Pick<CityAgent, "name" | "duty">;
+        recap: Pick<CityAgent, "name" | "duty">;
+        feed: Pick<CityAgent, "name" | "duty">;
+      }) =>
+        this.store.transaction(() => {
+          change((entries) => {
+            const byId = new Map(entries.map((entry) => [entry.id, entry]));
+            const materials = byId.get("materials");
+            const pairing = byId.get("pairing");
+            const legacyReplay = [materials, pairing].filter((item): item is CityAgent => item !== undefined);
+            const replayStatus: CityAgent["status"] = !legacyReplay.length
+              ? "active"
+              : legacyReplay.some((item) => item.status === "active")
+                ? "active"
+                : legacyReplay.some((item) => item.status === "paused")
+                  ? "paused"
+                  : "revoked";
+            const replay: CityAgent = byId.get(CITY_REPLAY_AGENT) ?? {
+              id: CITY_REPLAY_AGENT,
+              name: defaults.replay.name,
+              duty: defaults.replay.duty,
+              status: replayStatus,
+              revision: Math.max(1, materials?.revision ?? 1, pairing?.revision ?? 1),
+            };
+            const legacyEditor = byId.get("assigning-editor");
+            const recap: CityAgent = byId.get(CITY_RECAP_AGENT) ?? {
+              id: CITY_RECAP_AGENT,
+              name: defaults.recap.name,
+              duty: defaults.recap.duty,
+              status: legacyEditor?.status ?? "active",
+              revision: Math.max(1, legacyEditor?.revision ?? 1),
+            };
+            const feed: CityAgent = byId.get(CITY_FEED_AGENT) ?? {
+              id: CITY_FEED_AGENT,
+              name: defaults.feed.name,
+              duty: defaults.feed.duty,
+              status: "active",
+              revision: 1,
+            };
+            const reserved = new Set([CITY_REPLAY_AGENT, CITY_RECAP_AGENT, CITY_FEED_AGENT, "materials", "pairing", "assigning-editor"]);
+            const custom = entries.filter((entry) => !reserved.has(entry.id));
+            entries.splice(0, entries.length, replay, recap, feed, ...custom);
+          });
+          const legacyMappings: readonly [string, string][] = [
+            ["materials", CITY_REPLAY_AGENT],
+            ["pairing", CITY_REPLAY_AGENT],
+            ["assigning-editor", CITY_RECAP_AGENT],
+          ];
+          const copySkills = this.db.prepare(`
+            insert or ignore into agent_bot_skills (
+              city, owner_did, bot_id, slug, name, description, content, origin, steps_json, updated_at, previous
+            )
+            select city, owner_did, ?, slug, name, description, content, origin, steps_json, updated_at, previous
+            from agent_bot_skills
+            where city = ? and owner_did = ? and bot_id = ?
+          `);
+          const deleteSkills = this.db.prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ?");
+          const deleteEmptyDoc = this.db.prepare(
+            "delete from agent_memory_docs where city = ? and owner_did = ? and scope = 'city' and bot_id = ?",
+          );
+          for (const [legacyBot, targetBot] of legacyMappings) {
+            const targetMemories = this.store.listMemories(city, city, targetBot);
+            const existingIds = new Set(targetMemories.map((row) => row.id));
+            const existingKeys = new Set(targetMemories.map((row) => `${row.topic.toLowerCase()}\0${row.text}`));
+            const legacyRows = [...this.store.listMemories(city, city, legacyBot)].reverse();
+            for (const row of legacyRows) {
+              const contentKey = `${row.topic.toLowerCase()}\0${row.text}`;
+              if (!existingKeys.has(contentKey)) {
+                const saved = this.store.saveMemory({
+                  city,
+                  owner: city,
+                  bot: targetBot,
+                  ...(existingIds.has(row.id) ? {} : { id: row.id }),
+                  topic: row.topic,
+                  text: row.text,
+                  ...(row.endsOn ? { endsOn: row.endsOn } : {}),
+                  ...(row.origin ? { origin: row.origin } : {}),
+                  ...(row.kind ? { kind: row.kind } : {}),
+                  ...(row.confirmedIn ? { confirmedIn: row.confirmedIn } : {}),
+                  now: row.updatedAt,
+                });
+                existingIds.add(saved.id);
+                existingKeys.add(contentKey);
+              }
+              this.store.deleteMemory(city, city, legacyBot, row.id);
+            }
+            deleteEmptyDoc.run(city, city, legacyBot);
+            copySkills.run(targetBot, city, city, legacyBot);
+            deleteSkills.run(city, city, legacyBot);
+          }
+        }),
       add: (agent: Pick<CityAgent, "id" | "name" | "duty">) =>
         change((entries) => entries.unshift({ ...agent, status: "active", revision: 1 })),
       update: (id: string, revision: number, patch: Pick<CityAgent, "name" | "duty">): CityAgent => {

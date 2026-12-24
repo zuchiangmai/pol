@@ -1,13 +1,25 @@
 import type { BoardService } from "@pol/contract/svc/workflow";
 import { useState } from "react";
-import { ASSIGNING_EDITOR, Badge, Confirm, field, money, type Panel, serviceName, target } from "./shared.tsx";
+import {
+  agentLabel,
+  Badge,
+  CITY_REPLAY_AGENT,
+  Confirm,
+  field,
+  isProtectedCityAgent,
+  money,
+  type Panel,
+  serviceName,
+  target,
+} from "./shared.tsx";
 
 type Assignment = { panel: Panel; service: BoardService };
 
 function Editor({ panel, service, close }: Assignment & { close: () => void }) {
   const { t, run, commands, board, busy } = panel;
   const [limit, setLimit] = useState(Number(service.budgetMicros) / 1000000);
-  const agents = board.agents.filter((agent) => agent.status === "active" && agent.id !== ASSIGNING_EDITOR);
+  const agents = board.agents.filter((agent) => agent.status === "active" && !isProtectedCityAgent(agent.id));
+  const defaultAgent = service.agentId || agents.find((agent) => agent.id === CITY_REPLAY_AGENT)?.id || "";
   function checkPrecision(input: HTMLInputElement) {
     const micros = Math.round(input.valueAsNumber * 1000000);
     input.setCustomValidity(
@@ -32,11 +44,11 @@ function Editor({ panel, service, close }: Assignment & { close: () => void }) {
         <div className="cb-grid">
           <label>
             {t("Agent")}
-            <select name="agent" required defaultValue={service.agentId}>
+            <select name="agent" required defaultValue={defaultAgent}>
               <option value="">{t("Choose an agent")}</option>
               {agents.map((agent) => (
                 <option key={agent.id} value={agent.id}>
-                  {agent.name}
+                  {agentLabel(agent, t)}
                 </option>
               ))}
             </select>
@@ -89,14 +101,14 @@ function Settings({ panel, service }: Assignment) {
   const draft = service.status === "draft";
   const paused = service.status === "paused";
   const active = service.status === "active";
-  const ready = agent?.status === "active" && agent.id !== ASSIGNING_EDITOR;
+  const ready = agent?.status === "active" && !isProtectedCityAgent(agent.id);
   const ref = target(service);
   const confirmed = { ...ref, confirmed: true };
   const summary = (
     <div className="cb-grid">
       <div>
         <small>{t("Agent")}</small>
-        <strong>{agent?.name ?? t("Unassigned")}</strong>
+        <strong>{agent ? agentLabel(agent, t) : t("Unassigned")}</strong>
       </div>
       <div>
         <small>{t("Limit per task")}</small>

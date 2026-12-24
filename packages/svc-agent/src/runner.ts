@@ -1109,6 +1109,7 @@ export class AgentRunner {
     readonly ask: string;
     readonly dispatch: NonNullable<AgentJobRow["dispatch"]>;
     readonly prompt: string;
+    readonly reference?: string;
     readonly allowed: () => boolean;
     readonly finish: (args: {
       readonly text: string;
@@ -1142,6 +1143,7 @@ export class AgentRunner {
       this.submitEvidence(job, {
         allowed: () => !this.disposed && !this.shuttingDown && Boolean(this.citySigner) && spec.allowed(),
         prompt: spec.prompt,
+        ...(spec.reference !== undefined ? { reference: spec.reference } : {}),
         finish: async (text, model) => {
           const liveSigner = this.citySigner;
           if (this.disposed || this.shuttingDown || !liveSigner || !spec.allowed()) {

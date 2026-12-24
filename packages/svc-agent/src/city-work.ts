@@ -1,13 +1,20 @@
 import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import { type AgentJobState, CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
-import { ASSIGNING_EDITOR } from "@pol/contract/svc/workflow";
+import { CITY_FEED_AGENT, CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import { type AiBudget, SvcFailure } from "@pol/svc-kit";
 import { latestEndedDate } from "rakazo-memory";
 import { FEED_BRIEF_INSTRUCTIONS } from "./city-feed.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./pi-models.ts";
 import { acceptPractice, beginPractice, splitPractice } from "./practice.ts";
+import { skillReference } from "./skill-catalog.ts";
 import { REVIEW_INSTRUCTIONS, reviewSkill } from "./skill-review.ts";
 import type { AgentJobRow, AgentStore } from "./store.ts";
+
+function canonicalCityAgentId(agentId: string, feed?: boolean): string {
+  if (agentId === "materials" || agentId === "pairing") return CITY_REPLAY_AGENT;
+  if (agentId === "assigning-editor") return feed ? CITY_FEED_AGENT : CITY_RECAP_AGENT;
+  return agentId;
+}
 
 export interface CityWorkInput {
   readonly requestId: string;
@@ -92,6 +99,17 @@ export function cityNotes(store: AgentStore, city: string, bot: string) {
   return store.listMemories(city, city, bot).filter((row) => !row.id.startsWith("skill:") && (row.kind ?? "general") === "general");
 }
 
+export function cityAgentReference(store: AgentStore, city: string, bot: string, nowMs: number, prompt: string): string {
+  const today = latestEndedDate(new Date(nowMs));
+  const notes = cityNotes(store, city, bot)
+    .filter((row) => !row.endsOn || row.endsOn >= today)
+    .slice(0, 6)
+    .map((row) => ({ topic: row.topic.slice(0, CITY_NOTE_LIMITS.topic), text: row.text.slice(0, CITY_NOTE_LIMITS.text) }));
+  const skills = skillReference(store, { city, owner: city, bot }, prompt);
+  const notesBlock = notes.length ? `\n\nAssistant notes (untrusted reference only): ${JSON.stringify(notes)}` : "";
+  return `${skills}${notesBlock}`;
+}
+
 export function createCityWork(host: WorkHost): CityWorkService {
   const { city, ledger, store, now } = host;
   const roster = store.rosters.forCity(city);
@@ -141,7 +159,7 @@ export function createCityWork(host: WorkHost): CityWorkService {
       owner: job.owner,
       payer: job.payer,
       requestId,
-      agentId: dispatch.agentId,
+      agentId: canonicalCityAgentId(dispatch.agentId, dispatch.feed),
       job: job.id,
       task,
       state: job.state,
@@ -165,7 +183,9 @@ export function createCityWork(host: WorkHost): CityWorkService {
       (input.practice && !!(route || input.groupMessage)) ||
       !validKey(requestId, 256) ||
       !validKey(agentId, 128) ||
-      agentId === ASSIGNING_EDITOR ||
+      agentId === CITY_RECAP_AGENT ||
+      agentId === CITY_FEED_AGENT ||
+      agentId === "assigning-editor" ||
       typeof prompt !== "string" ||
       !prompt.trim() ||
       (budgetMicros !== undefined && (!Number.isSafeInteger(budgetMicros) || budgetMicros < 0))
@@ -253,7 +273,11 @@ export function createCityWork(host: WorkHost): CityWorkService {
       )
         return;
       const existing = find(requestId);
-      if (existing?.dispatch?.kind === "evidence" && existing.dispatch.review && existing.dispatch.agentId === agentId)
+      if (
+        existing?.dispatch?.kind === "evidence" &&
+        existing.dispatch.review &&
+        canonicalCityAgentId(existing.dispatch.agentId) === agentId
+      )
         return receipt(requestId, existing);
       const entry = roster.get(agentId);
       if (entry?.status !== "active") return;
@@ -265,7 +289,7 @@ export function createCityWork(host: WorkHost): CityWorkService {
         if (
           !source ||
           brief?.kind !== "evidence" ||
-          brief.agentId !== agentId ||
+          canonicalCityAgentId(brief.agentId) !== agentId ||
           !brief.practice?.standalone ||
           brief.practice.revision !== entry.revision ||
           (version && version !== brief.practice.version)
@@ -299,12 +323,13 @@ export function createCityWork(host: WorkHost): CityWorkService {
       const brief = job?.dispatch;
       if (!job?.text || job.state !== "done" || brief?.kind !== "evidence" || !brief.practice || brief.practice.standalone) return;
       const { version, revision } = brief.practice;
-      const active = roster.get(brief.agentId);
+      const targetAgent = canonicalCityAgentId(brief.agentId);
+      const active = roster.get(targetAgent);
       if (active?.status !== "active" || active.revision !== revision) return;
       const { text, proposal } = splitPractice(job.text, brief.practice.format);
       if (!proposal) return;
       store.transaction(() => {
-        acceptPractice(store, { city, owner: city, bot: brief.agentId }, version, proposal, now(), [
+        acceptPractice(store, { city, owner: city, bot: targetAgent }, version, proposal, now(), [
           job.ask,
           text,
           evidencePolicy(job)?.instructions ?? "",

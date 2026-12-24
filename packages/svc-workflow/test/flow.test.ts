@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoardAction, BoardTask, PublicReplay, RuleInput } from "@pol/contract/svc/workflow";
-import { AgentStore, type CityWorkInput, type CityWorkReceipt, type CityWorkService } from "@pol/svc-agent";
+import { AgentStore, type CityWorkInput, type CityWorkReceipt, type CityWorkService, createCityWork } from "@pol/svc-agent";
+import { memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { CityBoard } from "../src/board.ts";
 import { openKernel } from "../src/kernel/index.ts";
-import { required } from "../src/rules.ts";
+import { hash, required } from "../src/rules.ts";
 import { RegistryStore } from "../src/store.ts";
 
 let service: AgentStore;
@@ -23,8 +24,8 @@ const city = "city",
 const rule: RuleInput = {
   name: "Slides",
   methodId: "replay",
-  agentId: "materials",
-  reviewerId: "pairing",
+  agentId: "replay",
+  reviewerId: "replay",
   coordinator: me,
   backup,
   time: "09:00",
@@ -96,7 +97,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     },
     manage: () => () => {},
   };
-  let editor = () => 0;
+  let editor: (agentId?: string) => number = () => 0;
   const open = () =>
     new CityBoard({
       city,
@@ -156,7 +157,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     start,
     current,
     snapshot: (who: string) => board.snapshot(who),
-    editor: () => editor(),
+    editor: (agentId?: string) => editor(agentId),
     task,
     tick,
     decide,
@@ -187,8 +188,8 @@ test("the same paid action occurs once across a daily trigger, repeated event an
   h.update();
   await h.tick(4);
   expect(h.current().tasks).toHaveLength(1);
-  expect(h.task()).toMatchObject({ status: "completed", spent: 1000, href: "/archive/b/replay" });
-  expect(h.jobs.size).toBe(2);
+  expect(h.task()).toMatchObject({ status: "completed", spent: 500, href: "/archive/b/replay" });
+  expect(h.jobs.size).toBe(1);
   expect(h.writes).toEqual(["tape"]);
 });
 function groupReplies(h: ReturnType<typeof scenario>, reply: (turn: number) => string) {
@@ -247,8 +248,8 @@ test("a repeated reply stops paid follow-ups and keeps the original message and 
   h.restart();
   await h.tick(4);
   expect(h.current().rooms[0]?.messages.map((m) => m.role)).toEqual(["agent", "bot"]);
-  expect(h.task()).toMatchObject({ status: "waiting_review", spent: 2000, held: 0, pending: 0 });
-  expect(h.jobs.size).toBe(4);
+  expect(h.task()).toMatchObject({ status: "waiting_review", spent: 1500, held: 0, pending: 0 });
+  expect(h.jobs.size).toBe(3);
   expect(h.writes).toEqual([]);
 });
 test("a work group is created without a client, persisted, private, and can only resume once", async () => {
@@ -288,7 +289,7 @@ test("explicit review returns one stage and stops on revocation", async () => {
   expect(t.status).toBe("waiting_review");
   h.decide("return");
   await h.tick(2);
-  expect(h.jobs.size).toBe(3);
+  expect(h.jobs.size).toBe(2);
   expect(() => h.decide("approve", t)).toThrow();
   h.change("pause");
   expect(() => h.decide("approve")).toThrow();
@@ -339,7 +340,7 @@ test.each([
 });
 
 test("the monthly total tracks each billable call, even for a task opened in the previous month", async () => {
-  const h = scenario();
+  const h = scenario({}, true);
   const shift = Date.UTC(2026, 0, 31, 23, 59, 50) - Date.UTC(2026, 0, 2, 8, 59, 50);
   h.advance(shift);
   h.source.at += shift;
@@ -373,7 +374,7 @@ test.each([true, false])(
     };
     await h.start();
     if (reply) {
-      await h.tick(3);
+      await h.tick(2);
       expect(h.task().status).toBe("consulting");
     }
     h.agents.submit = enqueue;
@@ -400,20 +401,20 @@ test.each([true, false])(
     await h.tick(2);
     expect(h.current().tasks.find((t) => t.id === first.id)).toMatchObject({
       status: "terminated",
-      spent: reply ? 1600 : 600,
+      spent: reply ? 1100 : 600,
       held: 0,
       pending: 0,
     });
-    expect(h.current().rules[0]).toMatchObject({ spent: reply ? 1600 : 600, held: 0 });
+    expect(h.current().rules[0]).toMatchObject({ spent: reply ? 1100 : 600, held: 0 });
     expect(submitted).toHaveLength(2);
-    expect(submitted[1]?.budgetMicros).toBe(reply ? 900 : 1900);
+    expect(submitted[1]?.budgetMicros).toBe(reply ? 1400 : 1900);
   },
 );
 
 test("a work reply awaiting billing verification cannot choose a deck or resume the task", async () => {
   const h = scenario({}, false, "Ask which source to use.");
   await h.start();
-  await h.tick(3);
+  await h.tick(2);
   const submit = h.agents.submit;
   h.agents.submit = (input) => {
     const pending = { ...submit(input), text: `MATCH: ${quote}`, spent: 0, pending: 250, unresolved: 1 };
@@ -463,7 +464,7 @@ test("a new coordinator can take over after the first coordinator leaves and old
   const h = scenario({}, true);
   await h.start();
   h.act({ action: "consent", enabled: true, id: "backup-bot" }, backup);
-  await h.tick(4);
+  await h.tick(3);
   const before = h.task();
   h.people.shift();
   await h.tick(6);
@@ -514,11 +515,13 @@ test("an old board imports every managed assistant once, preserving roles and in
   const roster = host.rosters.forCity(city);
   expect(() => board.bindRoster(host.rosters.forCity("wrong"))).toThrow();
   board.bindRoster(roster);
-  expect(roster.get("assigning-editor")?.status).toBe("active");
+  expect(roster.get("recap")?.status).toBe("active");
+  expect(roster.get("feed")?.status).toBe("active");
   expect(roster.get(revoked.id)).toEqual(revoked);
-  expect(roster.get(agent.id)).toEqual(agent);
+  expect(roster.get("replay")).toMatchObject({ id: "replay", name: "Replay", status: "paused", revision: 4 });
+  expect(roster.get("materials")).toBeUndefined();
   expect(board.db.prepare("SELECT 1 FROM board WHERE kind='agent'").get()).toBeUndefined();
-  roster.setStatus(agent.id, agent.revision, "active");
+  roster.setStatus("replay", 4, "active");
   board.close();
   await host.close();
   const reopened = await AgentStore.open(db);
@@ -530,7 +533,7 @@ test("an old board imports every managed assistant once, preserving roles and in
   expect(() => resumed.bindRoster(service.rosters.forCity(city))).toThrow();
   resumed.bindRoster(reopened.rosters.forCity(city));
   expect(reopened.rosters.forCity(city).get(revoked.id)).toEqual(revoked);
-  expect(reopened.rosters.forCity(city).get(agent.id)).toEqual({ ...agent, status: "active", revision: 5 });
+  expect(reopened.rosters.forCity(city).get("replay")).toMatchObject({ id: "replay", status: "active", revision: 5 });
 });
 
 test("the board reads and edits the city-owned roster with revision, confirmation and membership checks", () => {
@@ -555,40 +558,48 @@ test("the board reads and edits the city-owned roster with revision, confirmatio
   expect(h.snapshot(backup).agents).toEqual(roster.list());
 });
 
-test("the city assigning editor has separate controls and never acts as the slide matcher", () => {
+test("recap and feed have independent controls and never act as Replay slide matchers", () => {
   const h = scenario();
-  const id = "assigning-editor";
-  const actor = () => required(h.current().agents.find((a) => a.id === id));
-  const change = (action: string) => h.act({ action, id, confirmed: true, revision: actor().revision });
-  expect(actor().name).toBe("Assigning editor");
-  expect(h.editor()).toBe(1);
-  expect(() => h.act({ action: "save", rule: { ...rule, agentId: id } })).toThrow();
-  expect(() => h.act({ action: "save", rule: { ...rule, reviewerId: id } })).toThrow();
-  change("pauseAgent");
-  expect(h.editor()).toBe(0);
-  h.restart();
-  expect(h.editor()).toBe(0);
-  change("resumeAgent");
-  expect(h.editor()).toBe(3);
-  change("revokeAgent");
-  h.restart();
-  expect(h.editor()).toBe(-1);
-  expect(() => change("resumeAgent")).toThrow();
+  for (const id of ["recap", "feed"] as const) {
+    const actor = () => required(h.current().agents.find((a) => a.id === id));
+    const change = (action: string) => h.act({ action, id, confirmed: true, revision: actor().revision });
+    expect(actor().name).toBe(id === "recap" ? "Recap" : "Feed");
+    expect(h.editor(id)).toBe(1);
+    expect(() => h.act({ action: "save", rule: { ...rule, agentId: id } })).toThrow(/Choose a Replay agent/);
+    expect(() => h.act({ action: "save", rule: { ...rule, reviewerId: id } })).toThrow(/Choose a Replay agent/);
+    change("pauseAgent");
+    expect(h.editor(id)).toBe(0);
+    expect(h.editor("replay")).toBe(1);
+    h.restart();
+    expect(h.editor(id)).toBe(0);
+    change("resumeAgent");
+    expect(h.editor(id)).toBe(3);
+    change("revokeAgent");
+    h.restart();
+    expect(h.editor(id)).toBe(-1);
+    expect(() => change("resumeAgent")).toThrow();
+  }
+  expect(h.editor("replay")).toBe(1);
+  h.act({ action: "pauseAgent", id: "replay", revision: 1 });
+  expect(h.editor("replay")).toBe(0);
   expect(h.jobs.size).toBe(0);
 });
 
 test("pausing a roster member blocks further work and revocation ends the existing task", async () => {
-  const h = scenario();
+  const h = scenario({ requireReview: true });
   await h.start();
-  await h.tick();
+  await h.tick(2);
   expect(h.jobs.size).toBe(1);
-  h.act({ action: "pauseAgent", id: "pairing", revision: 1 });
+  expect(h.task().status).toBe("waiting_review");
+  h.act({ action: "pauseAgent", id: "replay", revision: 1 });
+  h.sources.push({ ...h.source, id: "tape-2" });
+  h.update();
   h.restart();
   await h.tick(3);
   expect(h.jobs.size).toBe(1);
-  h.act({ action: "revokeAgent", id: "pairing", revision: 2, confirmed: true });
+  h.act({ action: "revokeAgent", id: "replay", revision: 2, confirmed: true });
   await h.tick(3);
-  expect(h.task().status).toBe("terminated");
+  expect(h.current().tasks.every((t) => t.status === "terminated")).toBe(true);
   expect(h.writes).toEqual([]);
 });
 
@@ -604,7 +615,8 @@ test("a failed board migration leaves the old rows recoverable and repeated bind
   expect(roster.get(old.id)).toEqual(old);
   board.db.exec("DROP TRIGGER interrupted");
   board.bindRoster(roster);
-  expect(roster.list().filter((a) => a.id === old.id)).toEqual([old]);
+  expect(roster.get("replay")).toMatchObject({ id: "replay", status: "revoked", revision: 3 });
+  expect(roster.get(old.id)).toBeUndefined();
   expect(board.db.prepare("SELECT id FROM board WHERE kind='agent'").get()).toBeUndefined();
 });
 
@@ -625,7 +637,7 @@ test("contradictory agent records fail closed without replacing the registry or 
 test.each([false, true])("billing waits for durable acceptance and cannot overwrite a concurrent stop (room %s)", async (room) => {
   const h = scenario({}, room);
   await h.start();
-  if (room) await h.tick(3);
+  if (room) await h.tick(2);
   function gate() {
     let resolve = () => {};
     const promise = new Promise<void>((done) => {
@@ -643,7 +655,7 @@ test.each([false, true])("billing waits for durable acceptance and cannot overwr
   await saving.promise;
   try {
     const before = h.task();
-    expect(before.charges).toHaveLength(room ? 2 : 0);
+    expect(before.charges).toHaveLength(room ? 1 : 0);
     h.decide("stop", before);
   } finally {
     resume.resolve();
@@ -654,30 +666,29 @@ test.each([false, true])("billing waits for durable acceptance and cannot overwr
   expect(h.task().status).toBe("terminated");
 });
 
-test("updateAgent updates a public agent name and duty with revision checks and protects assigning-editor", () => {
+test("updateAgent updates replay or custom agent name and duty with revision checks while protecting recap and feed", () => {
   const h = scenario();
   const updated = h.act({
     action: "updateAgent",
-    id: "materials",
+    id: "replay",
     revision: 1,
-    name: "Materials Curator",
+    name: "Replay Producer",
     duty: "Check public recordings, transcripts, and slides.",
   });
-  const agent = updated.agents.find((a) => a.id === "materials");
+  const agent = updated.agents.find((a) => a.id === "replay");
   expect(agent).toEqual({
-    id: "materials",
-    name: "Materials Curator",
+    id: "replay",
+    name: "Replay Producer",
     duty: "Check public recordings, transcripts, and slides.",
     status: "active",
     revision: 2,
   });
-  expect(() => h.act({ action: "updateAgent", id: "materials", revision: 1, name: "Stale", duty: "Stale duty." })).toThrow();
-  expect(() =>
-    h.act({ action: "updateAgent", id: "assigning-editor", revision: 1, name: "Renamed Editor", duty: "Changed duty." }),
-  ).toThrow();
-  expect(() => h.act({ action: "updateAgent", id: "materials", revision: 2, name: "   ", duty: "Valid duty." })).toThrow();
-  h.act({ action: "revokeAgent", id: "materials", revision: 2, confirmed: true });
-  expect(() => h.act({ action: "updateAgent", id: "materials", revision: 3, name: "Revoked", duty: "Cannot update." })).toThrow();
+  expect(() => h.act({ action: "updateAgent", id: "replay", revision: 1, name: "Stale", duty: "Stale duty." })).toThrow();
+  expect(() => h.act({ action: "updateAgent", id: "recap", revision: 1, name: "Renamed Recap", duty: "Changed duty." })).toThrow();
+  expect(() => h.act({ action: "updateAgent", id: "feed", revision: 1, name: "Renamed Feed", duty: "Changed duty." })).toThrow();
+  expect(() => h.act({ action: "updateAgent", id: "replay", revision: 2, name: "   ", duty: "Valid duty." })).toThrow();
+  h.act({ action: "revokeAgent", id: "replay", revision: 2, confirmed: true });
+  expect(() => h.act({ action: "updateAgent", id: "replay", revision: 3, name: "Revoked", duty: "Cannot update." })).toThrow();
 });
 
 test("reopening RegistryStore losslessly migrates legacy pol primary consent and consulting rooms to demos", () => {
@@ -716,3 +727,677 @@ test("reopening RegistryStore losslessly migrates legacy pol primary consent and
     ],
   });
 });
+
+test("upgrading a v0.3.221 SQLite board and roster migrates materials, pairing, and assigning-editor rows atomically and idempotently", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-board-v2-migrate-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const boardPath = join(dir, "board.sqlite");
+  const agentPath = join(dir, "agent.sqlite");
+
+  const agentStore = await AgentStore.open(agentPath);
+  onTestFinished(() => agentStore.close());
+  const roster = agentStore.rosters.forCity(city);
+  roster.initialize([
+    { id: "custom-checker", name: "Custom Checker", duty: "Audit bilingual cues.", status: "active", revision: 2 },
+    { id: "assigning-editor", name: "Assigning editor", duty: "Legacy recap duty.", status: "paused", revision: 3 },
+    { id: "pairing", name: "Slides", duty: "Legacy slides duty.", status: "paused", revision: 5 },
+    { id: "materials", name: "Materials", duty: "Legacy materials duty.", status: "active", revision: 2 },
+  ]);
+
+  const legacyStore = new RegistryStore(boardPath, city);
+  legacyStore.put("receipt", "agent-roster", city);
+  legacyStore.put("service", "translation", {
+    owner: me,
+    managed: true,
+    service: {
+      id: "translation",
+      name: "Replay subtitles",
+      revision: 2,
+      status: "active",
+      agentId: "materials",
+      budgetMicros: 500,
+      monthlyMicros: 5000,
+      spent: 100,
+      held: 0,
+    },
+  });
+  const sampleTask: BoardTask = {
+    id: "task-legacy",
+    ruleId: "rule-legacy",
+    version: 1,
+    revision: 2,
+    title: "Legacy Replay",
+    status: "waiting_review",
+    stage: "Slides",
+    agentId: "pairing",
+    owner: me,
+    materialId: "tape-1",
+    summary: "Check slide 2",
+    href: "/archive/b/tape-1",
+    roomId: "room-legacy",
+    createdAt: 1000,
+    updatedAt: 2000,
+    spent: 1000,
+    held: 0,
+    pending: 0,
+    charges: [
+      { agentId: "materials", job: "j1", spent: 500, held: 0, pending: 0, tokens: 10 },
+      { agentId: "pairing", job: "j2", spent: 500, held: 0, pending: 0, tokens: 12 },
+    ],
+    history: ["Materials · materials", "Slides · pairing"],
+    canReturn: true,
+    canRetry: false,
+  };
+  const legacyRelease = {
+    workflowId: "wf-1",
+    versionId: "ver-1",
+    fingerprint: "fp-1",
+    rule: {
+      ...rule,
+      id: "rule-legacy",
+      revision: 3,
+      version: 1,
+      status: "active",
+      liveVersion: 1,
+      liveStatus: "active",
+      grantRequired: false,
+      rollbackGrantRequired: false,
+      liveSummary: "",
+      rollbackSummary: "",
+      creator: me,
+      preview: "",
+      nextAt: 0,
+      spent: 1000,
+      held: 0,
+      approvedBy: me,
+      agentId: "materials",
+      reviewerId: "pairing",
+    },
+  };
+  legacyStore.put("rule", "rule-legacy", legacyRelease);
+  legacyStore.put("live", "rule-legacy", legacyRelease);
+  legacyStore.put("history", "rule-legacy", legacyRelease);
+  legacyStore.put("serviceWork", "sw-legacy", {
+    task: { ...sampleTask, id: "sw-legacy", ruleId: "translation", agentId: "materials" },
+    item: { href: "/archive/b/tape-1", lang: "th", title: "Legacy Replay", version: "v1", complete: false },
+    accepted: 1,
+    chargedMonth: 0,
+  });
+  legacyStore.put("work", "task-legacy", {
+    key: "k-1",
+    task: sampleTask,
+    release: legacyRelease,
+    source: "v1",
+    selected: "",
+    question: "Which deck?",
+    rounds: 1,
+    binding: "rev-1",
+    pendingReply: "",
+    pendingBill: { requestId: "req-bill", job: "j2", agentId: "pairing" },
+    reviews: [
+      { agentId: "materials", sourceIds: ["a1"] },
+      { agentId: "pairing", sourceIds: ["a2"] },
+    ],
+    pausedByHuman: false,
+    reviewed: false,
+    revoked: false,
+    completedWrite: false,
+  });
+  legacyStore.put("room", "room-legacy", {
+    id: "room-legacy",
+    taskId: "task-legacy",
+    owner: me,
+    bot: "demos",
+    state: "open",
+    deadline: 999999,
+    messages: [
+      { author: "materials", role: "agent", text: "Opening question", at: 10 },
+      { author: "demos", role: "bot", text: "Coordinator answer", at: 20 },
+      { author: "pairing", role: "agent", text: "Follow-up", at: 30 },
+    ],
+  });
+  legacyStore.close();
+
+  const upgraded = new RegistryStore(boardPath, city);
+  onTestFinished(() => upgraded.close());
+  upgraded.bindRoster(roster);
+
+  expect(upgraded.get("receipt", "agent-roster-v2")).toBe(city);
+  expect(roster.list().map((a) => [a.id, a.status, a.revision])).toEqual([
+    ["replay", "active", 5],
+    ["recap", "paused", 3],
+    ["feed", "active", 1],
+    ["custom-checker", "active", 2],
+  ]);
+  expect(upgraded.get("service", "translation")?.service.agentId).toBe("replay");
+  expect(upgraded.get("serviceWork", "sw-legacy")?.task.agentId).toBe("replay");
+  expect(upgraded.get("serviceWork", "sw-legacy")?.task.charges.map((c) => c.agentId)).toEqual(["replay", "replay"]);
+  for (const kind of ["rule", "live", "history"] as const) {
+    expect(upgraded.get(kind, "rule-legacy")?.rule).toMatchObject({ agentId: "replay", reviewerId: "replay" });
+  }
+  const migratedWork = upgraded.get("work", "task-legacy");
+  expect(migratedWork?.task.agentId).toBe("replay");
+  expect(migratedWork?.task.charges.map((c) => c.agentId)).toEqual(["replay", "replay"]);
+  expect(migratedWork?.release.rule).toMatchObject({ agentId: "replay", reviewerId: "replay" });
+  expect(migratedWork?.pendingBill?.agentId).toBe("replay");
+  expect(migratedWork?.reviews).toEqual([{ agentId: "replay", sourceIds: ["a1", "a2"] }]);
+  expect(upgraded.get("room", "room-legacy")?.messages).toEqual([
+    { author: "replay", role: "agent", text: "Opening question", at: 10 },
+    { author: "demos", role: "bot", text: "Coordinator answer", at: 20 },
+    { author: "replay", role: "agent", text: "Follow-up", at: 30 },
+  ]);
+
+  upgraded.bindRoster(roster);
+  expect(roster.list().map((a) => a.id)).toEqual(["replay", "recap", "feed", "custom-checker"]);
+});
+
+test("explicit two-agent rules with a custom reviewer still execute both agent stages", async () => {
+  const h = scenario();
+  const created = h.act({ action: "addAgent", name: "Second Reviewer", duty: "Cross-check slide quotes." });
+  const custom = required(created.agents.find((a) => a.name === "Second Reviewer"));
+  await h.tick();
+  h.act({ action: "save", rule: { ...rule, agentId: "replay", reviewerId: custom.id } });
+  h.change("preview");
+  h.change("grant");
+  h.change("enable");
+  await h.tick(3);
+  expect(h.task()).toMatchObject({ status: "completed", spent: 1000 });
+  expect(h.jobs.size).toBe(2);
+  expect(h.task().charges.map((c) => c.agentId)).toEqual(["replay", custom.id]);
+});
+
+test("in-flight v0.3.221 two-stage kernel tasks, unsettled pendingBills, and open consulting rooms complete cleanly after v2 upgrade", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-board-inflight-v2-"));
+  const agentStore = await AgentStore.open(":memory:");
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city, roles: () => [], aliases: () => new Map() },
+  });
+  onTestFinished(async () => {
+    await agentStore.close();
+    quota.ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const clock = Date.UTC(2026, 0, 2, 9, 0, 0);
+  const roster = agentStore.rosters.forCity(city);
+  roster.initialize([
+    { id: "assigning-editor", name: "Assigning editor", duty: "Legacy editor", status: "active", revision: 1 },
+    { id: "pairing", name: "Slides", duty: "Legacy slides", status: "active", revision: 1 },
+    { id: "materials", name: "Materials", duty: "Legacy materials", status: "active", revision: 1 },
+  ]);
+  agentStore.rosters.save(
+    { city, owner: me },
+    "",
+    JSON.stringify({
+      main: "demos",
+      groups: {},
+      bots: [{ id: "demos", name: "Demos", icon: "bird", prompt: "", removed: false, updatedAt: 1 }],
+    }),
+  );
+  const binding = agentStore.rosters.read({ city, owner: me }).revision;
+
+  const realWork = createCityWork({
+    store: agentStore,
+    city,
+    ledger: quota.ai,
+    now: () => clock,
+    isCoordinator: (who) => who === me,
+    maxChars: () => 32_000,
+    check: () => {},
+    submit: (job) => {
+      const text =
+        job.dispatch?.kind === "evidence" && job.dispatch.practice ? JSON.stringify({ report: `MATCH: ${quote}` }) : `MATCH: ${quote}`;
+      agentStore.updateJob(job.id, { state: "done", text, tokensUsed: 25, updatedAt: clock });
+    },
+    stop: () => {},
+  });
+
+  const kernelPath = join(dir, "workflow.db");
+  const boardPath = join(dir, "board.db");
+  const preKernel = openKernel(kernelPath, city);
+  const published = preKernel.publish({
+    actor: me,
+    name: "Legacy Two Stage",
+    requestId: "pub-legacy",
+    stages: [
+      { kind: "agent", id: "materials", title: "Materials", prompt: "Check sources." },
+      { kind: "agent", id: "match", title: "Slides", prompt: "Match slides." },
+      { kind: "agent", id: "deliver", title: "Delivery", prompt: "Verify the public result." },
+    ],
+  });
+
+  const kTask2 = preKernel.create({
+    workflowId: published.workflowId,
+    versionId: published.versionId,
+    requestId: "work-legacy-2",
+    title: "In-flight Consulting Room",
+    input: "tape-room",
+    config: { ruleId: "rule-legacy", version: 1, agentId: "materials", reviewerId: "pairing", methodId: "replay", source: "1" },
+  });
+  const a2m = preKernel.prepare(kTask2.id, kTask2.revision, "Stage 1");
+  const after2m = preKernel.finish({ taskId: kTask2.id, attemptId: a2m.id, jobId: a2m.jobId, outcome: "succeeded", output: "Need source" });
+  const a2p = preKernel.prepare(kTask2.id, after2m.revision, "Stage 2");
+  preKernel.finish({ taskId: kTask2.id, attemptId: a2p.id, jobId: a2p.jobId, outcome: "succeeded", output: "Ask room" });
+
+  const kTask1 = preKernel.create({
+    workflowId: published.workflowId,
+    versionId: published.versionId,
+    requestId: "work-legacy-1",
+    title: "In-flight Stage 1",
+    input: "tape-stage1",
+    config: { ruleId: "rule-legacy", version: 1, agentId: "materials", reviewerId: "pairing", methodId: "replay", source: "1" },
+  });
+  const attempt1 = preKernel.prepare(kTask1.id, kTask1.revision, "Stage 1 prompt");
+  const receipt1 = realWork.submit({
+    requestId: attempt1.jobId,
+    agentId: "materials",
+    practice: "report",
+    prompt: "Stage 1 prompt",
+    budgetMicros: 5000,
+  });
+  preKernel.close();
+
+  const roomReplyReq = hash("room-inflight", 0);
+  realWork.submit({
+    requestId: roomReplyReq,
+    agentId: "pairing",
+    prompt: "Room question",
+    budgetMicros: 5000,
+    groupMessage: true,
+    replyTo: { coordinator: me, bot: "demos", revision: binding },
+  });
+
+  const legacyRelease = {
+    workflowId: published.workflowId,
+    versionId: published.versionId,
+    fingerprint: "fp-legacy",
+    rule: {
+      ...rule,
+      id: "rule-legacy",
+      revision: 2,
+      version: 1,
+      status: "active",
+      liveVersion: 1,
+      liveStatus: "active",
+      grantRequired: false,
+      rollbackGrantRequired: false,
+      liveSummary: "",
+      rollbackSummary: "",
+      creator: me,
+      approvedBy: me,
+      preview: "",
+      nextAt: 0,
+      spent: 0,
+      held: 0,
+      agentId: "materials",
+      reviewerId: "pairing",
+    },
+  };
+
+  const preStore = new RegistryStore(boardPath, city);
+  preStore.put("receipt", "agent-roster", city);
+  preStore.put("consent", me, { bot: "demos", revision: binding });
+  preStore.put("rule", "rule-legacy", legacyRelease);
+  preStore.put("live", "rule-legacy", legacyRelease);
+  preStore.put("dispatch", hash(city, "replay", "tape-stage1", "1", true), kTask1.id);
+  preStore.put("dispatch", hash(city, "replay", "tape-room", "1", true), kTask2.id);
+  preStore.put("work", kTask1.id, {
+    key: "k-stage1",
+    release: legacyRelease,
+    source: "1",
+    selected: "",
+    question: "",
+    rounds: 0,
+    binding: "",
+    pendingReply: "",
+    pendingBill: { requestId: attempt1.jobId, job: receipt1.job, agentId: "materials" },
+    pausedByHuman: false,
+    reviewed: false,
+    revoked: false,
+    completedWrite: false,
+    task: {
+      id: kTask1.id,
+      ruleId: "rule-legacy",
+      version: 1,
+      revision: 2,
+      title: "In-flight Stage 1",
+      status: "running",
+      stage: "Materials",
+      agentId: "materials",
+      owner: me,
+      materialId: "tape-stage1",
+      summary: "",
+      href: "/archive/b/stage1",
+      roomId: "",
+      createdAt: clock - 1000,
+      updatedAt: clock - 500,
+      spent: 0,
+      held: 100,
+      pending: 0,
+      charges: [{ agentId: "materials", job: receipt1.job, spent: 0, held: 100, pending: 0, tokens: 0 }],
+      history: ["Materials · materials"],
+      canReturn: false,
+      canRetry: false,
+    },
+  });
+  preStore.put("room", "room-inflight", {
+    id: "room-inflight",
+    taskId: kTask2.id,
+    owner: me,
+    bot: "demos",
+    state: "open",
+    deadline: clock + 900_000,
+    messages: [{ author: "pairing", role: "agent", text: "Can you verify the slide quote?", at: clock - 400 }],
+  });
+  preStore.put("work", kTask2.id, {
+    key: "k-room",
+    release: legacyRelease,
+    source: "1",
+    selected: "",
+    question: "Can you verify the slide quote?",
+    rounds: 0,
+    binding,
+    pendingReply: roomReplyReq,
+    pausedByHuman: false,
+    reviewed: false,
+    revoked: false,
+    completedWrite: false,
+    task: {
+      id: kTask2.id,
+      ruleId: "rule-legacy",
+      version: 1,
+      revision: 3,
+      title: "In-flight Consulting Room",
+      status: "consulting",
+      stage: "Delivery",
+      agentId: "pairing",
+      owner: me,
+      materialId: "tape-room",
+      summary: "Asked for evidence",
+      href: "/archive/b/room",
+      roomId: "room-inflight",
+      createdAt: clock - 1000,
+      updatedAt: clock - 400,
+      spent: 0,
+      held: 0,
+      pending: 0,
+      charges: [],
+      history: ["Asked for evidence"],
+      canReturn: false,
+      canRetry: false,
+    },
+  });
+  preStore.close();
+
+  const attached: string[] = [];
+  const materials: PublicReplay[] = [
+    {
+      id: "tape-stage1",
+      at: clock - 2000,
+      href: "/archive/b/stage1",
+      title: "In-flight Stage 1",
+      version: "1",
+      slides: ["Deck 1"],
+      evidence: JSON.stringify({ transcript: [{ text: quote }], candidates: [{ pages: [{ text: quote }] }] }),
+      state: "ready",
+    },
+    {
+      id: "tape-room",
+      at: clock - 2000,
+      href: "/archive/b/room",
+      title: "In-flight Consulting Room",
+      version: "1",
+      slides: ["Deck 2"],
+      evidence: JSON.stringify({ transcript: [{ text: quote }], candidates: [{ pages: [{ text: quote }] }] }),
+      state: "ready",
+    },
+  ];
+
+  const board = new CityBoard({
+    city,
+    store: new RegistryStore(boardPath, city),
+    kernel: openKernel(kernelPath, city),
+    agents: realWork,
+    roster,
+    replay: {
+      scan: async () => materials,
+      attach: async (id) => {
+        attached.push(id);
+        return { href: `/archive/b/${id}-attached`, evidence: quote };
+      },
+      manage: () => () => {},
+    },
+    coordinators: () => [me],
+    now: () => clock,
+  });
+  onTestFinished(() => board.close());
+
+  for (let i = 0; i < 6; i++) await board.tick();
+
+  const snap = board.snapshot(me);
+  const done1 = snap.tasks.find((t) => t.id === kTask1.id);
+  const done2 = snap.tasks.find((t) => t.id === kTask2.id);
+  expect(done1).toMatchObject({ status: "completed", agentId: "replay", href: "/archive/b/tape-stage1-attached" });
+  expect(done2).toMatchObject({ status: "completed", agentId: "replay", href: "/archive/b/tape-room-attached" });
+  expect(attached.sort()).toEqual(["tape-room", "tape-stage1"]);
+  expect(snap.rooms.find((r) => r.id === "room-inflight")?.state).toBe("closed");
+});
+
+test.each(["paused", "revoked"] as const)(
+  "upgrading from v0.3.221 pauses an active 2-agent Replay rule and holds its queued task when legacy pairing was %s",
+  async (pairingStatus) => {
+    const dir = mkdtempSync(join(tmpdir(), `board-halted-rule-${pairingStatus}-`));
+    const agentStore = await AgentStore.open(":memory:");
+    const quota = new Quota({
+      ledger: new QuotaLedger(":memory:"),
+      limits: memoryLimits(),
+      ai: { city, roles: () => [], aliases: () => new Map() },
+    });
+    onTestFinished(async () => {
+      await agentStore.close();
+      quota.ledger.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    const clock = Date.UTC(2026, 0, 2, 9, 0, 0);
+    const roster = agentStore.rosters.forCity(city);
+    roster.initialize([
+      { id: "assigning-editor", name: "Assigning editor", duty: "Legacy editor", status: "active", revision: 1 },
+      { id: "pairing", name: "Slides", duty: "Legacy slides", status: pairingStatus, revision: 2 },
+      { id: "materials", name: "Materials", duty: "Legacy materials", status: "active", revision: 1 },
+    ]);
+
+    const submitted: string[] = [];
+    const realWork = createCityWork({
+      store: agentStore,
+      city,
+      ledger: quota.ai,
+      now: () => clock,
+      isCoordinator: (who) => who === me,
+      maxChars: () => 32_000,
+      check: () => {},
+      submit: (job) => {
+        submitted.push(job.id);
+        agentStore.updateJob(job.id, {
+          state: "done",
+          text: JSON.stringify({ report: `MATCH: ${quote}` }),
+          tokensUsed: 25,
+          updatedAt: clock,
+        });
+      },
+      stop: () => {},
+    });
+
+    const kernelPath = join(dir, "workflow.db");
+    const boardPath = join(dir, "board.db");
+    const preKernel = openKernel(kernelPath, city);
+    const published = preKernel.publish({
+      actor: me,
+      name: "Halted Two Stage",
+      requestId: "pub-halted",
+      stages: [
+        { kind: "agent", id: "materials", title: "Materials", prompt: "Check sources." },
+        { kind: "agent", id: "match", title: "Slides", prompt: "Match slides." },
+        { kind: "agent", id: "deliver", title: "Delivery", prompt: "Verify the public result." },
+      ],
+    });
+    const heldTask = preKernel.create({
+      workflowId: published.workflowId,
+      versionId: published.versionId,
+      requestId: "work-held",
+      title: "Held Recording",
+      input: "tape-held",
+      config: { ruleId: "rule-halted", version: 1, agentId: "materials", reviewerId: "pairing", methodId: "replay", source: "1" },
+    });
+    preKernel.close();
+
+    const legacyRelease = {
+      workflowId: published.workflowId,
+      versionId: published.versionId,
+      fingerprint: "fp-halted",
+      rule: {
+        ...rule,
+        id: "rule-halted",
+        revision: 3,
+        version: 1,
+        status: "active",
+        liveVersion: 1,
+        liveStatus: "active",
+        grantRequired: false,
+        rollbackGrantRequired: false,
+        liveSummary: "",
+        rollbackSummary: "",
+        creator: me,
+        coordinator: me,
+        backup: "",
+        approvedBy: me,
+        preview: "",
+        nextAt: clock + 60_000,
+        spent: 0,
+        held: 0,
+        agentId: "materials",
+        reviewerId: "pairing",
+      },
+    };
+
+    const preStore = new RegistryStore(boardPath, city);
+    preStore.put("receipt", "agent-roster", city);
+    preStore.put("rule", "rule-halted", legacyRelease);
+    preStore.put("live", "rule-halted", legacyRelease);
+    preStore.put("dispatch", hash(city, "replay", "tape-held", "1", true), heldTask.id);
+    preStore.put("work", heldTask.id, {
+      key: "k-held",
+      release: legacyRelease,
+      source: "1",
+      selected: "",
+      question: "",
+      rounds: 0,
+      binding: "",
+      pendingReply: "",
+      pausedByHuman: false,
+      reviewed: false,
+      revoked: false,
+      completedWrite: false,
+      task: {
+        id: heldTask.id,
+        ruleId: "rule-halted",
+        version: 1,
+        revision: 1,
+        title: "Held Recording",
+        status: "queued",
+        stage: "Materials",
+        agentId: "materials",
+        owner: me,
+        materialId: "tape-held",
+        summary: "",
+        href: "/archive/b/held",
+        roomId: "",
+        createdAt: clock - 1000,
+        updatedAt: clock - 500,
+        spent: 0,
+        held: 0,
+        pending: 0,
+        charges: [],
+        history: ["Held before upgrade"],
+        canReturn: false,
+        canRetry: false,
+      },
+    });
+    preStore.close();
+
+    const attached: string[] = [];
+    const materials: PublicReplay[] = [
+      {
+        id: "tape-held",
+        at: clock - 2000,
+        href: "/archive/b/held",
+        title: "Held Recording",
+        version: "1",
+        slides: ["Deck 1"],
+        evidence: JSON.stringify({ transcript: [{ text: quote }], candidates: [{ pages: [{ text: quote }] }] }),
+        state: "ready",
+      },
+      {
+        id: "tape-new",
+        at: clock - 1500,
+        href: "/archive/b/new",
+        title: "New Recording",
+        version: "1",
+        slides: ["Deck 2"],
+        evidence: JSON.stringify({ transcript: [{ text: quote }], candidates: [{ pages: [{ text: quote }] }] }),
+        state: "ready",
+      },
+    ];
+
+    const board = new CityBoard({
+      city,
+      store: new RegistryStore(boardPath, city),
+      kernel: openKernel(kernelPath, city),
+      agents: realWork,
+      roster,
+      replay: {
+        scan: async () => materials,
+        attach: async (id) => {
+          attached.push(id);
+          return { href: `/archive/b/${id}-attached`, evidence: quote };
+        },
+        manage: () => () => {},
+      },
+      coordinators: () => [me],
+      now: () => clock,
+    });
+    onTestFinished(() => board.close());
+
+    expect(roster.get("replay")?.status).toBe("active");
+    const migratedRule = board.snapshot(me).rules.find((r) => r.id === "rule-halted");
+    expect(migratedRule).toMatchObject({
+      agentId: "replay",
+      reviewerId: "replay",
+      status: "paused",
+      liveStatus: "paused",
+      nextAt: 0,
+    });
+
+    await board.tick();
+    await board.tick();
+
+    expect(submitted).toEqual([]);
+    expect(attached).toEqual([]);
+    expect(board.snapshot(me).tasks.map((t) => [t.id, t.status, t.agentId])).toEqual([[heldTask.id, "queued", "replay"]]);
+
+    const resumed = board.act(me, "resume-halted-rule", {
+      action: "resume",
+      id: "rule-halted",
+      revision: migratedRule?.revision ?? 0,
+      confirmed: true,
+    });
+    expect(resumed.rules.find((r) => r.id === "rule-halted")).toMatchObject({ status: "active", liveStatus: "active" });
+
+    board.changed();
+    for (let i = 0; i < 10; i++) await board.tick();
+    expect(submitted.length).toBeGreaterThan(0);
+    expect(attached.sort()).toEqual(["tape-held", "tape-new"]);
+  },
+);

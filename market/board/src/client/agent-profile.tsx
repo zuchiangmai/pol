@@ -2,7 +2,22 @@ import { CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
 import type { BoardAgent } from "@pol/contract/svc/workflow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CityMemory, CityPass, CitySkill } from "../commands.ts";
-import { ASSIGNING_EDITOR, active, at, Badge, Confirm, type Panel, sources, target, titleOf } from "./shared.tsx";
+import {
+  active,
+  agentDuty,
+  agentLabel,
+  at,
+  Badge,
+  CITY_FEED_AGENT,
+  CITY_RECAP_AGENT,
+  Confirm,
+  Evidence,
+  isProtectedCityAgent,
+  type Panel,
+  sources,
+  target,
+  titleOf,
+} from "./shared.tsx";
 
 type SubTab = "overview" | "knowledge" | "capabilities";
 
@@ -41,16 +56,17 @@ function OverviewSection({
   openTask: (id: string) => void;
   openWorkflows: (view: "tasks" | "orchestration") => void;
 }) {
-  const { board, t, commands, run, readOnly, busy } = panel;
-  const isEditor = agent.id === ASSIGNING_EDITOR;
-  const displayName = isEditor ? t("Assigning editor") : agent.name;
+  const { board, t, commands, run, readOnly, busy, go } = panel;
+  const isRecap = agent.id === CITY_RECAP_AGENT;
+  const isFeed = agent.id === CITY_FEED_AGENT;
+  const displayName = agentLabel(agent, t);
   const assignedSources = sources(board, t).filter((r) => r.agentId === agent.id || ("reviewerId" in r && r.reviewerId === agent.id));
   const openTasks = board.tasks.filter((task) => active(task) && task.agentId === agent.id);
   const ref = target(agent);
   const [name, setName] = useState(agent.name);
   const [duty, setDuty] = useState(agent.duty);
   const dirty = name.trim() !== agent.name || duty.trim() !== agent.duty;
-  const canEdit = !readOnly && !isEditor && agent.status !== "revoked";
+  const canEdit = !readOnly && !isProtectedCityAgent(agent.id) && agent.status !== "revoked";
 
   const countEditorial = (...states: string[]) => board.editorial.filter((item) => states.includes(item.assignment)).length;
   const editorialTotals: [string, number][] = [
@@ -99,7 +115,7 @@ function OverviewSection({
             </fieldset>
           </form>
         ) : (
-          <p>{isEditor ? t("Assign a private Recap to the host’s main assistant and request missing material.") : agent.duty}</p>
+          <p>{agentDuty(agent, t)}</p>
         )}
       </section>
 
@@ -129,7 +145,7 @@ function OverviewSection({
         </section>
       ) : null}
 
-      {isEditor ? (
+      {isRecap ? (
         <section className="cb-section">
           <div className="cb-head">
             <h4>{t("Event pipeline")}</h4>
@@ -144,6 +160,15 @@ function OverviewSection({
                 <strong>{value}</strong>
               </div>
             ))}
+          </div>
+        </section>
+      ) : isFeed ? (
+        <section className="cb-section">
+          <div className="cb-head">
+            <h4>{t("Feed")}</h4>
+            <Evidence go={go} href="/feed">
+              {t("Open Feed")}
+            </Evidence>
           </div>
         </section>
       ) : (
@@ -362,64 +387,90 @@ function KnowledgeSection({ agent, panel }: { agent: BoardAgent; panel: Panel })
         </div>
 
         {skillDraft ? (
-          <fieldset disabled={busy} className="cb-form-stack">
-            <label>
-              {t("Name")}
-              <input maxLength={80} value={skillDraft.name} onChange={(e) => setSkillDraft({ ...skillDraft, name: e.target.value })} />
-            </label>
-            <label>
-              {t("When to use it")}
-              <textarea
-                maxLength={240}
-                value={skillDraft.summary}
-                onChange={(e) => setSkillDraft({ ...skillDraft, summary: e.target.value })}
-              />
-            </label>
-            <label>
-              {t("Steps, one per line (up to 8)")}
-              <textarea rows={4} value={skillSteps} onChange={(e) => setSkillSteps(e.target.value)} />
-            </label>
-            <div className="cb-row">
-              {validSkill ? (
-                <Confirm
-                  title={t("Save")}
-                  detail={<p>{t("Manual edits are protected from automatic changes.")}</p>}
-                  cancel={t("Cancel")}
-                  action={() => void saveSkill("save", skillDraft)}
-                />
-              ) : (
-                <button type="button" className="cb-cta" disabled>
-                  {t("Save")}
+          readOnly || (Boolean(skillDraft.slug) && skillDraft.revision === "") ? (
+            <div className="cb-form-stack">
+              <div className="cb-head">
+                <strong>{skillDraft.name}</strong>
+                <span className="cb-badge">{skillDraft.learned ? t("Learned") : t("Protected")}</span>
+              </div>
+              <p>{skillDraft.summary}</p>
+              <ol className="cb-history">
+                {skillDraft.steps.map((step, index) => (
+                  <li key={`${skillDraft.slug}-${String(index)}`}>{step}</li>
+                ))}
+              </ol>
+              <div className="cb-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkillDraft(undefined);
+                    setSkillSteps("");
+                  }}
+                >
+                  {t("Back")}
                 </button>
-              )}
-              {skillDraft.canRestore ? (
-                <Confirm
-                  title={t("Revert")}
-                  detail={<p>{t("Replace this skill with its previous version?")}</p>}
-                  cancel={t("Cancel")}
-                  action={() => void saveSkill("restore", skillDraft)}
-                />
-              ) : null}
-              {skillDraft.slug ? (
-                <Confirm
-                  warning
-                  title={t("Delete")}
-                  detail={<p>{t("Remove this skill from this assistant?")}</p>}
-                  cancel={t("Cancel")}
-                  action={() => void saveSkill("delete", skillDraft)}
-                />
-              ) : null}
-              <button
-                type="button"
-                onClick={() => {
-                  setSkillDraft(undefined);
-                  setSkillSteps("");
-                }}
-              >
-                {t("Cancel")}
-              </button>
+              </div>
             </div>
-          </fieldset>
+          ) : (
+            <fieldset disabled={busy} className="cb-form-stack">
+              <label>
+                {t("Name")}
+                <input maxLength={80} value={skillDraft.name} onChange={(e) => setSkillDraft({ ...skillDraft, name: e.target.value })} />
+              </label>
+              <label>
+                {t("When to use it")}
+                <textarea
+                  maxLength={240}
+                  value={skillDraft.summary}
+                  onChange={(e) => setSkillDraft({ ...skillDraft, summary: e.target.value })}
+                />
+              </label>
+              <label>
+                {t("Steps, one per line (up to 8)")}
+                <textarea rows={4} value={skillSteps} onChange={(e) => setSkillSteps(e.target.value)} />
+              </label>
+              <div className="cb-row">
+                {validSkill ? (
+                  <Confirm
+                    title={t("Save")}
+                    detail={<p>{t("Manual edits are protected from automatic changes.")}</p>}
+                    cancel={t("Cancel")}
+                    action={() => void saveSkill("save", skillDraft)}
+                  />
+                ) : (
+                  <button type="button" className="cb-cta" disabled>
+                    {t("Save")}
+                  </button>
+                )}
+                {skillDraft.canRestore ? (
+                  <Confirm
+                    title={t("Revert")}
+                    detail={<p>{t("Replace this skill with its previous version?")}</p>}
+                    cancel={t("Cancel")}
+                    action={() => void saveSkill("restore", skillDraft)}
+                  />
+                ) : null}
+                {skillDraft.slug ? (
+                  <Confirm
+                    warning
+                    title={t("Delete")}
+                    detail={<p>{t("Remove this skill from this assistant?")}</p>}
+                    cancel={t("Cancel")}
+                    action={() => void saveSkill("delete", skillDraft)}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkillDraft(undefined);
+                    setSkillSteps("");
+                  }}
+                >
+                  {t("Cancel")}
+                </button>
+              </div>
+            </fieldset>
+          )
         ) : skills === undefined ? (
           <small>{t("Loading…")}</small>
         ) : skills.length === 0 ? (
@@ -441,7 +492,7 @@ function KnowledgeSection({ agent, panel }: { agent: BoardAgent; panel: Panel })
                 </button>
                 <div className="cb-row">
                   <span className="cb-badge">{skill.learned ? t("Learned") : t("Protected")}</span>
-                  {!readOnly && skill.canRestore ? (
+                  {!readOnly && skill.revision !== "" && skill.canRestore ? (
                     <button type="button" disabled={busy} onClick={() => void saveSkill("restore", skill)}>
                       {t("Revert")}
                     </button>
@@ -714,10 +765,8 @@ export function AgentProfile({
   openWorkflows: (view: "tasks" | "orchestration") => void;
 }) {
   const { t } = panel;
-  const isEditor = agent.id === ASSIGNING_EDITOR;
-  const displayName = isEditor ? t("Assigning editor") : agent.name;
+  const displayName = agentLabel(agent, t);
   const [subTab, setSubTab] = useState<SubTab>("overview");
-  const activeTab: SubTab = isEditor && subTab === "knowledge" ? "overview" : subTab;
 
   return (
     <article className="cb-panel cb-profile">
@@ -726,21 +775,19 @@ export function AgentProfile({
         <Badge t={t} value={agent.status} />
       </div>
       <div className="cb-subnav" role="tablist">
-        <button type="button" role="tab" aria-selected={activeTab === "overview"} onClick={() => setSubTab("overview")}>
+        <button type="button" role="tab" aria-selected={subTab === "overview"} onClick={() => setSubTab("overview")}>
           {t("Overview")}
         </button>
-        {!isEditor ? (
-          <button type="button" role="tab" aria-selected={activeTab === "knowledge"} onClick={() => setSubTab("knowledge")}>
-            {t("Skills & Memory")}
-          </button>
-        ) : null}
-        <button type="button" role="tab" aria-selected={activeTab === "capabilities"} onClick={() => setSubTab("capabilities")}>
+        <button type="button" role="tab" aria-selected={subTab === "knowledge"} onClick={() => setSubTab("knowledge")}>
+          {t("Skills & Memory")}
+        </button>
+        <button type="button" role="tab" aria-selected={subTab === "capabilities"} onClick={() => setSubTab("capabilities")}>
           {t("Capabilities & Work")}
         </button>
       </div>
-      {activeTab === "knowledge" && !isEditor ? (
+      {subTab === "knowledge" ? (
         <KnowledgeSection key={`${agent.id}-${agent.status}`} agent={agent} panel={panel} />
-      ) : activeTab === "capabilities" ? (
+      ) : subTab === "capabilities" ? (
         <CapabilitiesSection key={`${agent.id}-${agent.status}`} agent={agent} panel={panel} openTask={openTask} />
       ) : (
         <OverviewSection

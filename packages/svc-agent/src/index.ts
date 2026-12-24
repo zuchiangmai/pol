@@ -4,7 +4,7 @@ export { type CityAssigningEditor, CityEditorial } from "./city-editorial.ts";
 export * from "./city-feed.ts";
 export * from "./city-pass.ts";
 export * from "./city-reader.ts";
-export type { CityWorkInput, CityWorkReceipt, CityWorkService } from "./city-work.ts";
+export { type CityWorkInput, type CityWorkReceipt, type CityWorkService, createCityWork } from "./city-work.ts";
 export * from "./deck-audio.ts";
 export * from "./im-connector.ts";
 export * from "./im-store.ts";

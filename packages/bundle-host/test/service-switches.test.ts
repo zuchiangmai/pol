@@ -292,7 +292,7 @@ test("the city board uses the host agent and venue, survives restart and restric
     about: "",
     scope: "polis",
   });
-  const pause = { action: "pauseAgent", id: "assigning-editor", revision: 1, requestId: "pause-editor" };
+  const pause = { action: "pauseAgent", id: "recap", revision: 1, requestId: "pause-editor" };
   const paused = { id: pause.id, status: "paused", revision: 2 };
   await expect(call(lead, "workflow", "act", pause)).resolves.toMatchObject({
     board: {

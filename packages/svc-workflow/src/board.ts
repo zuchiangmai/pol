@@ -1,21 +1,22 @@
-import type {
-  BoardAction,
-  BoardAgent,
-  BoardRule,
-  BoardSnapshot,
-  BoardTask,
-  PublicReplay,
-  ReplayWork,
-  RuleInput,
-  WorkRoom,
+import {
+  type BoardAction,
+  type BoardAgent,
+  type BoardRule,
+  type BoardSnapshot,
+  type BoardTask,
+  CITY_FEED_AGENT,
+  CITY_RECAP_AGENT,
+  type PublicReplay,
+  type ReplayWork,
+  type RuleInput,
+  replaySourceQuestion,
+  type WorkRoom,
 } from "@pol/contract/svc/workflow";
-import { replaySourceQuestion } from "@pol/contract/svc/workflow";
 import type { CityAssigningEditor, CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import type { Kernel, KernelTask, Stage } from "./kernel/index.ts";
 import {
   approve,
-  assigningEditor,
   candidates,
   check,
   clean,
@@ -99,11 +100,17 @@ function expands(next: BoardRule, current?: BoardRule) {
         (next.autoAttach && current.requireReview && !next.requireReview)))
   );
 }
+function dedicatedEditorialAgent(id: string) {
+  return id === CITY_RECAP_AGENT || id === CITY_FEED_AGENT;
+}
 function publishSteps(rule: BoardRule, source: BoardAgent, pair: BoardAgent): Stage[] {
-  const stages: Stage[] = [
-    { kind: "agent", id: "materials", title: source.name, prompt: source.duty },
-    { kind: "agent", id: "match", title: pair.name, prompt: pair.duty },
-  ];
+  const stages: Stage[] =
+    source.id === pair.id
+      ? [{ kind: "agent", id: "match", title: source.name, prompt: source.duty }]
+      : [
+          { kind: "agent", id: "materials", title: source.name, prompt: source.duty },
+          { kind: "agent", id: "match", title: pair.name, prompt: pair.duty },
+        ];
   if (rule.requireReview) stages.push({ kind: "review", id: "review", title: "Review", returnStageId: "match" });
   stages.push({ kind: "agent", id: "deliver", title: "Delivery", prompt: "Verify the public result." });
   return stages;
@@ -133,9 +140,9 @@ export class CityBoard {
     this.now = ports.now;
     this.started = this.now();
     const releaseReplay = ports.replay.manage((id) => this.active && this.owns(id));
-    const releaseEditor = ports.assigningEditor?.manage(ports.city, () => {
+    const releaseEditor = ports.assigningEditor?.manage(ports.city, (agentId = CITY_RECAP_AGENT) => {
       if (!this.active || ports.cityOpen?.() === false) return 0;
-      const actor = this.ports.roster.get(assigningEditor.id);
+      const actor = this.ports.roster.get(agentId);
       return actor?.status === "active" ? Number(actor.revision) : actor?.status === "revoked" ? -1 : 0;
     });
     this.detach = () => {
@@ -284,7 +291,7 @@ export class CityBoard {
       return;
     }
     if (action === "updateAgent") {
-      check(id !== assigningEditor.id);
+      check(!dedicatedEditorialAgent(id));
       this.ports.roster.update(id, Number(input.revision), { name: clean(input.name), duty: clean(input.duty, 1500) });
       return;
     }
@@ -334,9 +341,8 @@ export class CityBoard {
     check(this.authorized(r.coordinator) && (!r.backup || this.authorized(r.backup)), "Choose an active coordinator.");
     const source = required(this.ports.roster.get(r.agentId)),
       pair = required(this.ports.roster.get(r.reviewerId));
-    check(source.id !== assigningEditor.id && pair.id !== assigningEditor.id, "Choose a Replay agent.");
+    check(!dedicatedEditorialAgent(source.id) && !dedicatedEditorialAgent(pair.id), "Choose a Replay agent.");
     check(source.status === "active" && pair.status === "active", "Choose active agents.");
-    check(source.id !== pair.id, "Choose two different agents.");
     return { source, pair, method: required(this.db.get("method", r.methodId)) };
   }
   private manageRule(me: string, key: string, id: string, input: BoardAction) {

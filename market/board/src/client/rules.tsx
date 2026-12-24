@@ -1,11 +1,30 @@
 import type { BoardRule, BoardSnapshot, RuleInput } from "@pol/contract/svc/workflow";
 import { useState } from "react";
-import { ASSIGNING_EDITOR, agentName, Badge, Confirm, field, money, next, owner, type Panel, type T, target } from "./shared.tsx";
+import {
+  agentLabel,
+  agentName,
+  Badge,
+  CITY_REPLAY_AGENT,
+  Confirm,
+  field,
+  isProtectedCityAgent,
+  money,
+  next,
+  owner,
+  type Panel,
+  type T,
+  target,
+} from "./shared.tsx";
 
 function Stages({ board, rule, t }: { board: BoardSnapshot; rule: RuleInput; t: T }) {
+  const single = !rule.reviewerId || rule.reviewerId === rule.agentId;
   const stages = [
-    { id: "materials", text: agentName(board, rule.agentId) },
-    { id: "match", text: agentName(board, rule.reviewerId) },
+    ...(single
+      ? [{ id: "match", text: agentName(board, rule.agentId, t) }]
+      : [
+          { id: "materials", text: agentName(board, rule.agentId, t) },
+          { id: "match", text: agentName(board, rule.reviewerId, t) },
+        ]),
     ...(rule.requireReview ? [{ id: "review", text: t("Review") }] : []),
     { id: "deliver", text: rule.autoAttach ? t("Attach Slides") : t("Suggestion") },
   ];
@@ -21,12 +40,13 @@ function Stages({ board, rule, t }: { board: BoardSnapshot; rule: RuleInput; t: 
   );
 }
 function draft(board: BoardSnapshot): RuleInput {
-  const agents = board.agents.filter((a) => a.status === "active" && a.id !== ASSIGNING_EDITOR);
+  const agents = board.agents.filter((a) => a.status === "active" && !isProtectedCityAgent(a.id));
+  const defaultAgent = agents.find((a) => a.id === CITY_REPLAY_AGENT)?.id ?? agents[0]?.id ?? "";
   return {
     name: "Check Replay",
     methodId: board.methods.find((m) => m.id === "replay")?.id ?? board.methods[0]?.id ?? "",
-    agentId: agents.find((a) => a.id === "materials")?.id ?? agents[0]?.id ?? "",
-    reviewerId: agents.find((a) => a.id === "pairing")?.id ?? agents[1]?.id ?? "",
+    agentId: defaultAgent,
+    reviewerId: defaultAgent,
     coordinator: board.me,
     backup: "",
     trigger: "both",
@@ -48,24 +68,10 @@ function RuleEditor({ panel, rule, close }: { panel: Panel; rule?: BoardRule; cl
   const [trigger, setTrigger] = useState(initial.trigger);
   const [auto, setAuto] = useState(initial.autoAttach);
   const [review, setReview] = useState(initial.requireReview);
-  const [agents, setAgents] = useState([initial.agentId, initial.reviewerId]);
+  const [agentId, setAgentId] = useState(initial.agentId);
   const [contact, setContact] = useState(initial.coordinator);
   const method = board.methods.find((m) => m.id === methodId);
-  const stagePicker = (index: number) => (
-    <label>
-      {index === 0 ? t("Materials agent") : t("Matching agent")}
-      <select required value={agents[index] ?? ""} onChange={(e) => setAgents(agents.map((v, i) => (i === index ? e.target.value : v)))}>
-        <option value="">{t("Choose an agent")}</option>
-        {board.agents
-          .filter((a) => a.status === "active" && a.id !== ASSIGNING_EDITOR)
-          .map((a) => (
-            <option key={a.id} value={a.id} disabled={a.id === agents[1 - index]}>
-              {a.name}
-            </option>
-          ))}
-      </select>
-    </label>
-  );
+  const eligibleAgents = board.agents.filter((a) => a.status === "active" && !isProtectedCityAgent(a.id));
   return (
     <form
       className="cb-panel cb-editor"
@@ -75,8 +81,8 @@ function RuleEditor({ panel, rule, close }: { panel: Panel; rule?: BoardRule; cl
         const input = {
           name: field(f, "name"),
           methodId,
-          agentId: agents[0] ?? "",
-          reviewerId: agents[1] ?? "",
+          agentId,
+          reviewerId: agentId,
           coordinator: contact,
           backup: field(f, "backup"),
           trigger: (trigger === "daily" || trigger === "event" ? trigger : "both") as "daily" | "event" | "both",
@@ -115,10 +121,17 @@ function RuleEditor({ panel, rule, close }: { panel: Panel; rule?: BoardRule; cl
           <small>{owner(board, method.contributor, t)}</small>
         </details>
       ) : null}
-      <div className="cb-grid">
-        {stagePicker(0)}
-        {stagePicker(1)}
-      </div>
+      <label>
+        {t("Agent")}
+        <select required value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+          <option value="">{t("Choose an agent")}</option>
+          {eligibleAgents.map((a) => (
+            <option key={a.id} value={a.id}>
+              {agentLabel(a, t)}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="cb-grid">
         <label>
           {t("When")}
@@ -169,25 +182,11 @@ function RuleEditor({ panel, rule, close }: { panel: Panel; rule?: BoardRule; cl
         </label>
         <label>
           {t("Limit per run (USD)")}
-          <input
-            type="number"
-            min="0.000001"
-            step="0.000001"
-            name="budget"
-            required
-            defaultValue={Number(initial.budgetMicros) / 1000000}
-          />
+          <input type="number" min="0.000001" step="any" name="budget" required defaultValue={Number(initial.budgetMicros) / 1000000} />
         </label>
         <label>
           {t("Monthly limit (USD)")}
-          <input
-            type="number"
-            min="0.000001"
-            step="0.000001"
-            name="monthly"
-            required
-            defaultValue={Number(initial.monthlyMicros) / 1000000}
-          />
+          <input type="number" min="0.000001" step="any" name="monthly" required defaultValue={Number(initial.monthlyMicros) / 1000000} />
         </label>
       </div>
       <label className="cb-switch">
@@ -198,11 +197,7 @@ function RuleEditor({ panel, rule, close }: { panel: Panel; rule?: BoardRule; cl
         <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} />
         {t("Review each result")}
       </label>
-      <Stages
-        board={board}
-        rule={{ ...initial, agentId: agents[0] ?? "", reviewerId: agents[1] ?? "", requireReview: review, autoAttach: auto }}
-        t={t}
-      />
+      <Stages board={board} rule={{ ...initial, agentId, reviewerId: agentId, requireReview: review, autoAttach: auto }} t={t} />
       <div className="cb-row">
         <button type="button" onClick={close}>
           {t("Cancel")}

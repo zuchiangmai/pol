@@ -189,3 +189,63 @@ test("a single-step assistant can read every step of a matching method", async (
   changeSkill(store, scope, { ...initial, steps }, 1);
   expect(skillReference(store, scope, "Check headers")).toContain(steps[3]);
 });
+
+test("built-in city agents expose read-only SKILL.md skills with empty revisions ahead of custom skills and reject mutations on built-in slugs", async () => {
+  const store = await setup();
+  const replayScope = { city, owner: city, bot: "replay" };
+  const recapScope = { city, owner: city, bot: "recap" };
+  const feedScope = { city, owner: city, bot: "feed" };
+
+  expect(skillCatalog(store, replayScope).skills.map((s) => [s.slug, s.revision, s.learned, s.canRestore])).toEqual([
+    ["recording-materials", "", false, false],
+    ["careful-translation", "", false, false],
+  ]);
+  expect(skillCatalog(store, recapScope).skills.map((s) => s.slug)).toEqual([
+    "event-recap",
+    "press",
+    "writing",
+    "editorial-review",
+    "post-distribution",
+  ]);
+  expect(skillCatalog(store, feedScope).skills.map((s) => [s.slug, s.revision])).toEqual([
+    ["event-feed", ""],
+    ["press", ""],
+  ]);
+
+  for (const action of ["save", "restore", "delete"] as const) {
+    expect(() =>
+      changeSkill(
+        store,
+        feedScope,
+        {
+          bot: "feed",
+          action,
+          slug: "event-feed",
+          revision: "",
+          name: "event-feed",
+          summary: "Overwrite attempt",
+          steps: ["Step 1"],
+        },
+        1,
+      ),
+    ).toThrow(/Choose a different skill name/);
+  }
+
+  const afterCustom = changeSkill(
+    store,
+    feedScope,
+    {
+      bot: "feed",
+      action: "save",
+      slug: "",
+      revision: "",
+      name: "Acronym Check",
+      summary: "Keep hardware acronyms uppercase in feed leads.",
+      steps: ["Preserve LoRaWAN casing verbatim."],
+    },
+    2,
+  );
+  expect(afterCustom.skills.map((s) => s.slug)).toEqual(["event-feed", "press", "acronym-check"]);
+  expect(afterCustom.skills[2]?.revision).not.toBe("");
+  expect(skillReference(store, feedScope, "Check hardware acronyms in feed leads")).toContain("Preserve LoRaWAN casing verbatim.");
+});

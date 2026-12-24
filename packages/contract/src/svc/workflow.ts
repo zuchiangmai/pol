@@ -1,6 +1,8 @@
 import { type Args, type FieldShape, type FieldValue, service } from "@pol/zu";
 
-export const ASSIGNING_EDITOR = "assigning-editor";
+export const CITY_REPLAY_AGENT = "replay";
+export const CITY_RECAP_AGENT = "recap";
+export const CITY_FEED_AGENT = "feed";
 
 const str = { type: "string" } as const;
 const int = { type: "integer" } as const;

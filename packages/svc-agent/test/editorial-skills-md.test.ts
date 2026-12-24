@@ -1,11 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { archiveReading, BOT_SKILL_DIR, botSkill, buildBotMemoryFiles } from "../src/bot-skills.ts";
+import { archiveReading, BOT_SKILL_DIR, botSkill, buildBotMemoryFiles, builtinSkill } from "../src/bot-skills.ts";
+import { FEED_BRIEF_INSTRUCTIONS } from "../src/city-feed.ts";
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "../src/editorial-skills.ts";
 import { recapBrief } from "../src/job-instructions.ts";
 import { parseBotSkillMarkdown, renderBotSkillMarkdown } from "../src/muse-memory.ts";
-import { changeSkill, builtins as skillBuiltins } from "../src/skill-catalog.ts";
+import { CITY_AGENT_BUILTIN_SKILLS, changeSkill, builtins as skillBuiltins } from "../src/skill-catalog.ts";
 import { AgentStore } from "../src/store.ts";
 
 const SKILLS_DIR = resolve(import.meta.dirname, "../../../deploy/agent-vm/skills");
@@ -94,7 +95,7 @@ describe("characterization: versioned editorial SKILL.md files and 0209/0212/021
       .map((entry) => entry.name)
       .sort();
 
-    for (const required of [...REQUIRED_EDITORIAL_SLUGS, "archive-reading", "careful-translation", "post-and-zupost"]) {
+    for (const required of [...REQUIRED_EDITORIAL_SLUGS, "archive-reading", "careful-translation", "event-feed", "post-and-zupost"]) {
       expect(slugs).toContain(required);
     }
 
@@ -202,5 +203,23 @@ describe("characterization: versioned editorial SKILL.md files and 0209/0212/021
     }
     expect(translationDoc).not.toMatch(/@MM:SS|#N\b|\[MM:SS\]|slide:(?:N|\d+)/);
     expect(translationDoc).toContain("pol_deliver_draft");
+  });
+
+  test("0225: event-feed SKILL.md drives FEED_BRIEF_INSTRUCTIONS and built-in city agent skill mappings cover replay, recap, and feed", () => {
+    const eventFeed = builtinSkill("event-feed");
+    expect(eventFeed.name).toBe("event-feed");
+    expect(eventFeed.version).toBe("1.0.0");
+    expect(eventFeed.steps.length).toBeGreaterThan(0);
+    expect(eventFeed.steps.length).toBeLessThanOrEqual(8);
+    expect(FEED_BRIEF_INSTRUCTIONS).toContain(eventFeed.summary);
+    for (const step of eventFeed.steps) {
+      expect(step.length).toBeLessThanOrEqual(512);
+      expect(FEED_BRIEF_INSTRUCTIONS).toContain(step);
+    }
+    expect(CITY_AGENT_BUILTIN_SKILLS).toEqual({
+      replay: ["recording-materials", "careful-translation"],
+      recap: ["event-recap", "press", "writing", "editorial-review", "post-distribution"],
+      feed: ["event-feed", "press"],
+    });
   });
 });

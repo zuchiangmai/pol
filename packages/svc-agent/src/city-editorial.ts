@@ -1,5 +1,11 @@
 import { draftSchedule, FEED_POST_TYPE, hashCommandInput, type RecapSource } from "@pol/app-kit";
-import { ASSIGNING_EDITOR, type BoardEditorial, type EditorialReplay } from "@pol/contract/svc/workflow";
+import {
+  type BoardEditorial,
+  CITY_FEED_AGENT,
+  CITY_RECAP_AGENT,
+  CITY_REPLAY_AGENT,
+  type EditorialReplay,
+} from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import { SvcFailure, type Who } from "@pol/svc-kit";
 import {
@@ -12,6 +18,7 @@ import {
   toFeedPostValueMap,
   validateFeedBriefDraft,
 } from "./city-feed.ts";
+import { cityAgentReference } from "./city-work.ts";
 import { type EditorialEvent, type EventEntry, editorialBatch, editorialEvents, primaryEditor } from "./event-editors.ts";
 import { AgentInterruption } from "./interruption.ts";
 import { pendingMaterials, type RecapWait, recapVersion } from "./recap-sources.ts";
@@ -124,9 +131,9 @@ function stage(job: Assignment) {
 
 export class CityAssigningEditor {
   private latest?: { valid: () => boolean; events: Map<string, EditorialEvent> };
-  private feed?: FeedScan;
+  private feed: { readonly revision: number; readonly scan: FeedScan } | undefined;
   private since?: number;
-  private current: () => number;
+  private current: (agentId?: string) => number;
   private readonly store: AgentStore;
   private readonly city: string;
   private readonly enabled: () => boolean;
@@ -142,30 +149,42 @@ export class CityAssigningEditor {
     this.since = since;
   }
 
-  manage(city: string, revision: () => number) {
+  manage(city: string, revision: (agentId?: string) => number) {
     if (city !== this.city) throw new Error("Wrong city for the assigning editor.");
     this.store.manageEditorial(city);
     this.current = revision;
+    this.feed = undefined;
     return () => {
-      if (this.current === revision) this.current = () => 0;
+      if (this.current === revision) {
+        this.current = () => 0;
+        this.feed = undefined;
+      }
     };
   }
 
-  paused() {
-    return this.current() === 0;
+  revisionOf(agentId: string = CITY_RECAP_AGENT) {
+    return this.current(agentId);
   }
 
-  active() {
-    return this.enabled() && this.current() > 0;
+  paused(agentId: string = CITY_RECAP_AGENT) {
+    return this.current(agentId) === 0;
+  }
+
+  active(agentId: string = CITY_RECAP_AGENT) {
+    return this.enabled() && this.current(agentId) > 0;
   }
 
   progress(city: string, me: string, now: number, read: (since: number) => EditorialReplay[]): BoardEditorial[] {
     if (city !== this.city || this.since === undefined) return [];
     const since = Math.max(this.since, now - MAX_LOOKBACK_MS);
     const events = this.latest?.valid() ? this.latest.events : undefined;
-    const revision = this.current();
-    const blocked = revision < 0 ? "revoked" : revision === 0 || !this.enabled() ? "paused" : "";
-    const jobs = events && !blocked ? this.store.editorialAssignments(city, since) : [];
+    const blockOf = (agentId: string) => {
+      const revision = this.revisionOf(agentId);
+      return revision < 0 ? "revoked" : revision === 0 || !this.enabled() ? "paused" : "";
+    };
+    const recapBlocked = blockOf(CITY_RECAP_AGENT);
+    const replayBlocked = blockOf(CITY_REPLAY_AGENT);
+    const jobs = events && (!recapBlocked || !replayBlocked) ? this.store.editorialAssignments(city, since) : [];
     return read(since)
       .map(({ event, title, href, replay, updatedAt }) => {
         const entry = events?.get(event);
@@ -180,9 +199,22 @@ export class CityAssigningEditor {
         );
         const job = current.sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || b.updatedAt - a.updatedAt)[0];
         const published = entry?.items.length && entry.items.every((row) => row.article === "published");
+        const readyToDraft = !!entry?.items.some((r) => r.ready && !r.reviewOnly && r.article === "missing");
+        const waitingMaterial =
+          !readyToDraft &&
+          (!!job?.wait ||
+            (!!entry &&
+              entry.items.length === 1 &&
+              now - entry.end >= REMIND_AFTER_MS &&
+              !!entry.items[0] &&
+              !entry.items[0].ready &&
+              !!pendingMaterials(entry.items[0])));
+        const blocked = waitingMaterial ? replayBlocked : recapBlocked;
+        const activeJob = blocked ? undefined : job;
+        const shownJob = activeJob && readyToDraft && activeJob.wait ? { ...activeJob, wait: undefined } : activeJob;
         const assignment = published
           ? "published"
-          : blocked || (!events ? "checking" : job ? stage(job) : entry && !bot ? "unassigned" : "waiting");
+          : blocked || (!events ? "checking" : shownJob ? stage(shownJob) : entry && !bot ? "unassigned" : "waiting");
         return {
           event,
           title,
@@ -190,138 +222,161 @@ export class CityAssigningEditor {
           owner,
           replay,
           assignment,
-          updatedAt: Math.max(updatedAt, job?.updatedAt ?? 0),
-          canOpen: !!job && !published && me === owner,
+          updatedAt: Math.max(updatedAt, activeJob?.updatedAt ?? job?.updatedAt ?? 0),
+          canOpen: !!activeJob && !published && me === owner,
         };
       })
       .sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt) || a.event.localeCompare(b.event));
   }
 
-  issuedBy(value: unknown) {
-    return (
-      this.active() &&
-      typeof value === "object" &&
-      value !== null &&
-      "agentId" in value &&
-      value.agentId === ASSIGNING_EDITOR &&
-      "city" in value &&
-      value.city === this.city &&
-      "revision" in value &&
-      value.revision === this.current()
-    );
+  issuedBy(value: unknown, expectedAgent?: string) {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("agentId" in value) ||
+      typeof value.agentId !== "string" ||
+      !("city" in value) ||
+      value.city !== this.city ||
+      !("revision" in value)
+    )
+      return false;
+    const canonical = value.agentId === "assigning-editor" ? (expectedAgent ?? CITY_RECAP_AGENT) : value.agentId;
+    if (canonical !== CITY_RECAP_AGENT && canonical !== CITY_REPLAY_AGENT) return false;
+    if (expectedAgent && canonical !== expectedAgent) return false;
+    return this.active(canonical) && value.revision === this.revisionOf(canonical);
   }
 
   async dispatch(scope: Scope, runner: AgentRunner, since: number, now: number, running: () => boolean) {
     const { city, store, storage, is, enabled } = scope;
-    if (city !== this.city || !this.active() || !enabled()) return [];
-    const revision = this.current();
-    const active = () => running() && enabled() && this.active() && this.current() === revision;
-    const scan = { storage, city, is, now, since: Math.max(since, now - MAX_LOOKBACK_MS) };
-    const version = recapVersion(storage, city);
-    const batch = await editorialBatch(scan);
-    const events = batch?.events ?? [];
-    if (!active() || version !== recapVersion(storage, city)) return [];
-    this.latest = {
-      valid: () => running() && version === recapVersion(storage, city),
-      events: new Map(events.map((entry) => [entry.event, entry])),
-    };
+    if (city !== this.city || !enabled()) {
+      this.feed = undefined;
+      return [];
+    }
+    const anyEditorialActive = () => running() && enabled() && (this.active(CITY_REPLAY_AGENT) || this.active(CITY_RECAP_AGENT));
+    const feedRevision = this.revisionOf(CITY_FEED_AGENT);
+    const feedActive = () => running() && enabled() && this.active(CITY_FEED_AGENT) && this.revisionOf(CITY_FEED_AGENT) === feedRevision;
+    if (!feedActive()) this.feed = undefined;
+    if (!anyEditorialActive() && !feedActive()) return [];
     const results = [];
-    const histories = new Map<string, ReturnType<AgentStore["recapHistory"]>>();
-    for (const entry of events) {
-      const { event, owner, title } = entry;
-      if (!owner || !is(owner, "coordinator")) continue;
-      const bot = primaryEditor(store, city, owner);
-      if (!bot) continue;
-      const personal = store
-        .listRoutines(city, owner)
-        .some(
-          (r) =>
-            r.enabled &&
-            r.plugins?.includes("archive") &&
-            r.plugins.includes("post") &&
-            draftSchedule(r.schedule) &&
-            Number(r.lastCursor?.split(":")[0]) < entry.end &&
-            (r.prompt === "*" || title.toLowerCase().includes(r.prompt.toLowerCase())),
-        );
-      for (const row of entry.items) {
-        if (personal && row.decks > 0 && row.deckRef !== row.recordingRef) continue;
-        if (!active() || version !== recapVersion(storage, city) || results.length >= MAX_DISPATCH) return results;
-        const plan = target(row, entry, now);
-        if (!plan) continue;
-        const id = "city-recap-" + hashCommandInput({ city, event, recording: entry.items.length > 1 ? row.recordingRef : "" });
-        const assigned = () =>
-          store.findJobByClientId(city, owner, id) || store.hasWaitingRecap(city, owner, event, row.recordingRef, row.originalRecordingRef);
-        if (assigned()) continue;
-        const history = histories.get(owner) ?? store.recapHistory(city, owner);
-        histories.set(owner, history);
-        if (history.some((h) => h.id === row.session)) continue;
-        try {
-          const input = plan.kind === "draft" ? await batch?.prepare(event, plan.session, history) : undefined;
-          if (plan.kind === "draft" && (!input || input.version !== version)) continue;
-          const wait = plan.kind === "request" ? plan.wait : undefined;
-          const job = store.transaction(() => {
-            if (
-              !active() ||
-              version !== recapVersion(storage, city) ||
-              !is(owner, "coordinator") ||
-              primaryEditor(store, city, owner) !== bot ||
-              assigned() ||
-              store.recapHistory(city, owner).some((h) => h.id === row.session)
-            )
-              return;
-            return runner.start(
-              owner,
-              {
-                id,
-                owner,
-                bot,
-                continueBot: false,
-                role: "editor",
-                profile: "writing",
-                plugins: [],
-                uses: ["blobs", "vision"],
-                ask: "Prepare a private event Recap for the host. Use only the supplied public materials. Do not publish.",
-                ...(input ? { attachments: input.attachments } : {}),
-              },
-              {
-                kind: "routine",
-                eventPayload: {
-                  manual: false,
-                  initiator: { agentId: ASSIGNING_EDITOR, city, revision },
-                  cityEditorial: true,
-                  triggerKind: "event",
-                  eventType: "tape/take",
-                  eventTitle: title.slice(0, 120),
-                  eventPath: row.path,
-                  name: assignmentName(title, wait),
-                  article: { language: "zh-Hans" },
-                  ...(input ? { recap: input.source } : { waitingFor: wait }),
-                },
-                incrementUnreadOnDone: true,
-              },
+    if (anyEditorialActive()) {
+      const scan = { storage, city, is, now, since: Math.max(since, now - MAX_LOOKBACK_MS) };
+      const version = recapVersion(storage, city);
+      const batch = await editorialBatch(scan);
+      const events = batch?.events ?? [];
+      if (anyEditorialActive() && version === recapVersion(storage, city)) {
+        this.latest = {
+          valid: () => running() && version === recapVersion(storage, city),
+          events: new Map(events.map((entry) => [entry.event, entry])),
+        };
+        const histories = new Map<string, ReturnType<AgentStore["recapHistory"]>>();
+        for (const entry of events) {
+          const { event, owner, title } = entry;
+          if (!owner || !is(owner, "coordinator")) continue;
+          const bot = primaryEditor(store, city, owner);
+          if (!bot) continue;
+          const personal = store
+            .listRoutines(city, owner)
+            .some(
+              (r) =>
+                r.enabled &&
+                r.plugins?.includes("archive") &&
+                r.plugins.includes("post") &&
+                draftSchedule(r.schedule) &&
+                Number(r.lastCursor?.split(":")[0]) < entry.end &&
+                (r.prompt === "*" || title.toLowerCase().includes(r.prompt.toLowerCase())),
             );
-          });
-          if (job) results.push({ id, bot, triggered: true, job: job.job, status: wait ? "waiting" : "running" });
-        } catch {
-          results.push({ id, bot, triggered: false, status: "unavailable" });
+          for (const row of entry.items) {
+            if (personal && row.decks > 0 && row.deckRef !== row.recordingRef) continue;
+            if (!anyEditorialActive() || version !== recapVersion(storage, city) || results.length >= MAX_DISPATCH) break;
+            const plan = target(row, entry, now);
+            if (!plan) continue;
+            const agentId = plan.kind === "request" ? CITY_REPLAY_AGENT : CITY_RECAP_AGENT;
+            const revision = this.revisionOf(agentId);
+            const planActive = () => running() && enabled() && this.active(agentId) && this.revisionOf(agentId) === revision;
+            if (!planActive()) continue;
+            const id = "city-recap-" + hashCommandInput({ city, event, recording: entry.items.length > 1 ? row.recordingRef : "" });
+            const assigned = () =>
+              store.findJobByClientId(city, owner, id) ||
+              store.hasWaitingRecap(city, owner, event, row.recordingRef, row.originalRecordingRef);
+            if (assigned()) continue;
+            const history = histories.get(owner) ?? store.recapHistory(city, owner);
+            histories.set(owner, history);
+            if (history.some((h) => h.id === row.session)) continue;
+            try {
+              const input = plan.kind === "draft" ? await batch?.prepare(event, plan.session, history) : undefined;
+              if (plan.kind === "draft" && (!input || input.version !== version)) continue;
+              const wait = plan.kind === "request" ? plan.wait : undefined;
+              const baseAsk = "Prepare a private event Recap for the host. Use only the supplied public materials. Do not publish.";
+              const recapRef = input ? cityAgentReference(store, city, CITY_RECAP_AGENT, now, `${baseAsk}\n${title}`) : "";
+              const job = store.transaction(() => {
+                if (
+                  !planActive() ||
+                  version !== recapVersion(storage, city) ||
+                  !is(owner, "coordinator") ||
+                  primaryEditor(store, city, owner) !== bot ||
+                  assigned() ||
+                  store.recapHistory(city, owner).some((h) => h.id === row.session)
+                )
+                  return;
+                return runner.start(
+                  owner,
+                  {
+                    id,
+                    owner,
+                    bot,
+                    continueBot: false,
+                    role: "editor",
+                    profile: "writing",
+                    plugins: [],
+                    uses: ["blobs", "vision"],
+                    ask: recapRef ? `${baseAsk}${recapRef}` : baseAsk,
+                    ...(input ? { attachments: input.attachments } : {}),
+                  },
+                  {
+                    kind: "routine",
+                    eventPayload: {
+                      manual: false,
+                      initiator: { agentId, city, revision },
+                      cityEditorial: true,
+                      triggerKind: "event",
+                      eventType: "tape/take",
+                      eventTitle: title.slice(0, 120),
+                      eventPath: row.path,
+                      name: assignmentName(title, wait),
+                      article: { language: "zh-Hans" },
+                      ...(input ? { recap: input.source } : { waitingFor: wait }),
+                    },
+                    incrementUnreadOnDone: true,
+                  },
+                );
+              });
+              if (job) results.push({ id, bot, triggered: true, job: job.job, status: wait ? "waiting" : "running" });
+            } catch {
+              results.push({ id, bot, triggered: false, status: "unavailable" });
+            }
+          }
+          if (results.length >= MAX_DISPATCH) break;
         }
       }
     }
-    if (active() && runner.canSignCityRecords() && results.length < MAX_DISPATCH) {
-      const kept = this.feed;
+    if (!feedActive()) {
+      this.feed = undefined;
+    } else if (runner.canSignCityRecords() && results.length < MAX_DISPATCH) {
+      const kept = this.feed?.revision === feedRevision ? this.feed.scan : undefined;
       const feedBatch =
         kept && feedScanCurrent(storage, city, kept, now) ? kept : await scanFeedPublishCandidates({ storage, city, store, now, is });
-      this.feed = feedBatch;
-      if (active() && feedBatch.version === feedScanVersion(storage, city)) {
+      this.feed = { revision: feedRevision, scan: feedBatch };
+      if (feedActive() && feedBatch.version === feedScanVersion(storage, city)) {
         for (const candidate of feedBatch.candidates) {
-          if (!active() || feedBatch.version !== feedScanVersion(storage, city) || results.length >= MAX_DISPATCH) {
+          if (!feedActive() || feedBatch.version !== feedScanVersion(storage, city) || results.length >= MAX_DISPATCH) {
             return results;
           }
           if (store.findJobByClientId(city, city, candidate.clientId)) continue;
           try {
             const started = store.transaction(() => {
-              if (!active() || feedBatch.version !== feedScanVersion(storage, city)) return undefined;
+              if (!feedActive() || feedBatch.version !== feedScanVersion(storage, city)) return undefined;
               if (store.findJobByClientId(city, city, candidate.clientId)) return undefined;
+              const feedRef = cityAgentReference(store, city, CITY_FEED_AGENT, now, candidate.prompt);
               return runner.runCityEvidence({
                 clientId: candidate.clientId,
                 digest: hashCommandInput({ key: candidate.postKey, recapCid: candidate.recapCid, from: candidate.from }),
@@ -329,12 +384,13 @@ export class CityAssigningEditor {
                 ask: "Draft a public feed post from the published event Recap.",
                 dispatch: {
                   kind: "evidence",
-                  agentId: ASSIGNING_EDITOR,
+                  agentId: CITY_FEED_AGENT,
                   room: false,
                   feed: true,
                 },
                 prompt: candidate.prompt,
-                allowed: active,
+                ...(feedRef ? { reference: feedRef } : {}),
+                allowed: feedActive,
                 finish: async ({ text, model, jobId, signer, now: runnerNow }) => {
                   const draft = validateFeedBriefDraft(text, {
                     eventTitle: candidate.eventTitle,
@@ -351,7 +407,7 @@ export class CityAssigningEditor {
                     feedBatch,
                     candidate,
                   );
-                  if (!eligible || !active()) {
+                  if (!eligible || !feedActive()) {
                     throw new AgentInterruption("materials");
                   }
                   const postBody = buildFeedPostRecordBody(candidate, draft, {
@@ -369,14 +425,14 @@ export class CityAssigningEditor {
             if (started?.created) {
               results.push({
                 id: candidate.clientId,
-                bot: ASSIGNING_EDITOR,
+                bot: CITY_FEED_AGENT,
                 triggered: true,
                 job: started.job,
                 status: "running",
               });
             }
           } catch {
-            results.push({ id: candidate.clientId, bot: ASSIGNING_EDITOR, triggered: false, status: "unavailable" });
+            results.push({ id: candidate.clientId, bot: CITY_FEED_AGENT, triggered: false, status: "unavailable" });
           }
         }
       }

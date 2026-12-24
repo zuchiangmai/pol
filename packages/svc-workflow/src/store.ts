@@ -1,8 +1,43 @@
 import { DatabaseSync } from "node:sqlite";
-import type { BoardRule, BoardTask, Method, WorkRoom } from "@pol/contract/svc/workflow";
+import {
+  type BoardRule,
+  type BoardTask,
+  CITY_FEED_AGENT,
+  CITY_RECAP_AGENT,
+  CITY_REPLAY_AGENT,
+  type Method,
+  type WorkRoom,
+} from "@pol/contract/svc/workflow";
 import type { CityRoster } from "@pol/svc-agent";
-import { assigningEditor, type Release, seedAgents, seedMethod } from "./rules.ts";
+import { feedAgent, type Release, recapAgent, replayAgent, seedMethod } from "./rules.ts";
 import type { Policy, ServiceWork, Subscription } from "./services.ts";
+
+function migrateLegacyAgentId(id: string): string {
+  if (id === "materials" || id === "pairing") return CITY_REPLAY_AGENT;
+  if (id === "assigning-editor") return CITY_RECAP_AGENT;
+  return id;
+}
+
+function migrateTaskAgents(task: BoardTask): BoardTask {
+  return {
+    ...task,
+    agentId: migrateLegacyAgentId(task.agentId),
+    charges: Array.isArray(task.charges)
+      ? task.charges.map((charge) => ({ ...charge, agentId: migrateLegacyAgentId(charge.agentId) }))
+      : task.charges,
+  };
+}
+
+function migrateReleaseAgents(release: Release): Release {
+  return {
+    ...release,
+    rule: {
+      ...release.rule,
+      agentId: migrateLegacyAgentId(release.rule.agentId),
+      reviewerId: migrateLegacyAgentId(release.rule.reviewerId),
+    },
+  };
+}
 
 type Consent = { bot: string; revision: string };
 interface BoardReceiptRecord {
@@ -99,26 +134,137 @@ export class RegistryStore {
       }
     });
   }
+  private migrateBoardAgentReferences(legacyStatus: ReadonlyMap<string, string>) {
+    const halted = (id: string) => {
+      const status = legacyStatus.get(id);
+      return status === "paused" || status === "revoked";
+    };
+    const rows = this.db
+      .prepare("SELECT kind, id, body FROM board WHERE kind IN ('service','serviceWork','rule','live','history','work','room')")
+      .all() as Array<{ kind: string; id: string; body: string }>;
+    const haltedLiveIds = new Set<string>();
+    for (const row of rows) {
+      if (row.kind !== "live") continue;
+      const parsed = JSON.parse(String(row.body)) as Release;
+      if (parsed.rule.status === "active" && (halted(parsed.rule.agentId) || halted(parsed.rule.reviewerId))) {
+        haltedLiveIds.add(row.id);
+      }
+    }
+    for (const row of rows) {
+      const raw = String(row.body);
+      if (row.kind === "service") {
+        const parsed = JSON.parse(raw) as Policy;
+        const nextAgent = migrateLegacyAgentId(parsed.service.agentId);
+        const shouldPause = parsed.service.status === "active" && halted(parsed.service.agentId);
+        if (nextAgent !== parsed.service.agentId || shouldPause) {
+          this.put("service", row.id, {
+            ...parsed,
+            service: {
+              ...parsed.service,
+              agentId: nextAgent,
+              ...(shouldPause ? { status: "paused" } : {}),
+            },
+          });
+        }
+      } else if (row.kind === "serviceWork") {
+        const parsed = JSON.parse(raw) as ServiceWork;
+        const nextTask = migrateTaskAgents(parsed.task);
+        if (JSON.stringify(nextTask) !== JSON.stringify(parsed.task)) {
+          this.put("serviceWork", row.id, { ...parsed, task: nextTask });
+        }
+      } else if (row.kind === "rule" || row.kind === "live" || row.kind === "history") {
+        const parsed = JSON.parse(raw) as Release;
+        const migrated = migrateReleaseAgents(parsed);
+        const shouldPause =
+          (row.kind === "live" || row.kind === "rule") &&
+          migrated.rule.status === "active" &&
+          (haltedLiveIds.has(row.id) || halted(parsed.rule.agentId) || halted(parsed.rule.reviewerId));
+        const next: Release = shouldPause ? { ...migrated, rule: { ...migrated.rule, status: "paused", nextAt: 0 } } : migrated;
+        if (JSON.stringify(next) !== JSON.stringify(parsed)) {
+          this.put(row.kind, row.id, next);
+        }
+      } else if (row.kind === "work") {
+        const parsed = JSON.parse(raw) as Work;
+        const nextTask = migrateTaskAgents(parsed.task);
+        const nextRelease = migrateReleaseAgents(parsed.release);
+        const nextBill = parsed.pendingBill
+          ? { ...parsed.pendingBill, agentId: migrateLegacyAgentId(parsed.pendingBill.agentId) }
+          : undefined;
+        let nextReviews = parsed.reviews;
+        if (Array.isArray(parsed.reviews)) {
+          const merged = new Map<string, string[]>();
+          for (const item of parsed.reviews) {
+            const targetId = migrateLegacyAgentId(item.agentId);
+            const list = merged.get(targetId) ?? [];
+            for (const src of item.sourceIds) if (!list.includes(src)) list.push(src);
+            merged.set(targetId, list);
+          }
+          nextReviews = Array.from(merged, ([agentId, sourceIds]) => ({ agentId, sourceIds }));
+        }
+        const next: Work = {
+          ...parsed,
+          task: nextTask,
+          release: nextRelease,
+          ...(nextBill ? { pendingBill: nextBill } : {}),
+          ...(nextReviews !== undefined ? { reviews: nextReviews } : {}),
+        };
+        if (JSON.stringify(next) !== JSON.stringify(parsed)) {
+          this.put("work", row.id, next);
+        }
+      } else if (row.kind === "room") {
+        const parsed = JSON.parse(raw) as WorkRoom;
+        const messages = Array.isArray(parsed.messages)
+          ? parsed.messages.map((m) => (m.role === "agent" ? { ...m, author: migrateLegacyAgentId(m.author) } : m))
+          : parsed.messages;
+        if (JSON.stringify(messages) !== JSON.stringify(parsed.messages)) {
+          this.put("room", row.id, { ...parsed, messages });
+        }
+      }
+    }
+  }
   bindRoster(roster: CityRoster) {
     if (roster.city !== this.get("receipt", "city")) throw new Error("Wrong city for this roster.");
-    if (this.get("receipt", "agent-roster")) {
-      if (!roster.get(assigningEditor.id)) throw new Error("Restore the city's agent roster before starting the board.");
+    const hadV1 = Boolean(this.get("receipt", "agent-roster"));
+    const hadV2 = Boolean(this.get("receipt", "agent-roster-v2"));
+    if (hadV2) {
+      if (!roster.get(CITY_REPLAY_AGENT) || !roster.get(CITY_RECAP_AGENT) || !roster.get(CITY_FEED_AGENT)) {
+        throw new Error("Restore the city's agent roster before starting the board.");
+      }
       return;
     }
+    if (hadV1 && !roster.list().length) {
+      throw new Error("Restore the city's agent roster before starting the board.");
+    }
+    if (!hadV1) {
+      this.atomic(() => {
+        const old = this.db.prepare("SELECT id, body FROM board WHERE kind='agent' ORDER BY rowid DESC").all();
+        if (old.length) {
+          roster.initialize(
+            old.map((row) => {
+              const agent: unknown = JSON.parse(String(row.body));
+              if (!agent || typeof agent !== "object" || !("id" in agent) || agent.id !== row.id)
+                throw new Error("Check the stored city agent ID.");
+              return agent;
+            }),
+          );
+          this.db.exec("DELETE FROM board WHERE kind='agent'");
+        }
+        this.put("receipt", "agent-roster", roster.city);
+      });
+    }
     this.atomic(() => {
-      const old = this.db.prepare("SELECT id, body FROM board WHERE kind='agent' ORDER BY rowid DESC").all();
-      roster.initialize(
-        old.map((row) => {
-          const agent: unknown = JSON.parse(String(row.body));
-          if (!agent || typeof agent !== "object" || !("id" in agent) || agent.id !== row.id)
-            throw new Error("Check the stored city agent ID.");
-          return agent;
-        }),
-        [...seedAgents, assigningEditor],
-      );
-      this.db.exec("DELETE FROM board WHERE kind='agent'");
-      this.put("receipt", "agent-roster", roster.city);
+      const legacyStatus = new Map<string, string>();
+      for (const id of ["materials", "pairing"]) {
+        const status = roster.get(id)?.status;
+        if (status) legacyStatus.set(id, status);
+      }
+      roster.migrateBuiltIns({ replay: replayAgent, recap: recapAgent, feed: feedAgent });
+      this.migrateBoardAgentReferences(legacyStatus);
+      this.put("receipt", "agent-roster-v2", roster.city);
     });
+    if (!roster.get(CITY_REPLAY_AGENT) || !roster.get(CITY_RECAP_AGENT) || !roster.get(CITY_FEED_AGENT)) {
+      throw new Error("Restore the city's agent roster before starting the board.");
+    }
   }
   atomic<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");

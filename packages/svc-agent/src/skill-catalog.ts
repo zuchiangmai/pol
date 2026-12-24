@@ -1,8 +1,9 @@
 import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import type { AgentSkill, description } from "@pol/contract/svc/agent";
+import { CITY_FEED_AGENT, CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import { asObject, SvcFailure } from "@pol/svc-kit";
 import type { Args } from "@pol/zu";
-import { botSkill, builtinSkillSlugs } from "./bot-skills.ts";
+import { botSkill, builtinSkill, builtinSkillSlugs } from "./bot-skills.ts";
 import { normalizeSkillSlug, parseBotSkillMarkdown, renderBotSkillMarkdown } from "./muse-memory.ts";
 import type { AgentBotSkillRow, AgentStore } from "./store.ts";
 
@@ -10,6 +11,30 @@ type Scope = { city: string; owner: string; bot: string };
 type Change = Args<typeof description, "skill-change">;
 
 export const builtins: ReadonlySet<string> = builtinSkillSlugs;
+
+export const CITY_AGENT_BUILTIN_SKILLS: Readonly<Record<string, readonly string[]>> = {
+  [CITY_REPLAY_AGENT]: ["recording-materials", "careful-translation"],
+  [CITY_RECAP_AGENT]: ["event-recap", "press", "writing", "editorial-review", "post-distribution"],
+  [CITY_FEED_AGENT]: ["event-feed", "press"],
+};
+
+function cityBuiltinSkills(scope: Scope): AgentSkill[] {
+  if (scope.owner !== scope.city) return [];
+  const slugs = CITY_AGENT_BUILTIN_SKILLS[scope.bot];
+  if (!slugs?.length) return [];
+  return slugs.map((slug) => {
+    const skill = builtinSkill(slug);
+    return {
+      slug,
+      name: skill.name,
+      summary: skill.summary,
+      steps: [...skill.steps],
+      learned: false,
+      revision: "",
+      canRestore: false,
+    };
+  });
+}
 
 export function skillScope(store: AgentStore, personal: Scope, cityBot?: boolean): Scope {
   const { city, owner, bot } = personal;
@@ -40,7 +65,12 @@ function entries(store: AgentStore, scope: Scope) {
 }
 
 export function skillCatalog(store: AgentStore, scope: Scope) {
-  return { skills: entries(store, scope).map(({ item }) => item) };
+  const mapped = cityBuiltinSkills(scope);
+  const mappedSlugs = new Set(mapped.map((item) => item.slug));
+  const custom = entries(store, scope)
+    .map(({ item }) => item)
+    .filter((item) => !mappedSlugs.has(item.slug));
+  return { skills: [...mapped, ...custom] };
 }
 
 function manualSkill(input: Change) {
@@ -60,6 +90,9 @@ function manualSkill(input: Change) {
 
 export function changeSkill(store: AgentStore, scope: Scope, input: Change, now: number) {
   return store.transaction(() => {
+    if (input.slug && builtins.has(input.slug)) {
+      throw new SvcFailure("conflict", "Choose a different skill name.");
+    }
     const { city, owner, bot } = scope;
     const rows = entries(store, scope);
     const current = rows.find(({ item }) => item.slug === input.slug);

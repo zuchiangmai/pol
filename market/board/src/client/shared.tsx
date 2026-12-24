@@ -1,12 +1,31 @@
 import { type ActionOutcome, cityWorkStatus } from "@pol/app-kit";
-import type { BoardAgent, BoardRule, BoardService, BoardSnapshot, BoardTask } from "@pol/contract/svc/workflow";
+import {
+  type BoardAgent,
+  type BoardRule,
+  type BoardService,
+  type BoardSnapshot,
+  type BoardTask,
+  CITY_FEED_AGENT,
+  CITY_RECAP_AGENT,
+  CITY_REPLAY_AGENT,
+} from "@pol/contract/svc/workflow";
 import type { BoundCommands } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { BoardCommands } from "../commands.ts";
 import type { BoardProps } from "./page.tsx";
 import { workflowScheduleTime } from "./presentation.ts";
 
-export { ASSIGNING_EDITOR } from "@pol/contract/svc/workflow";
+export { CITY_FEED_AGENT, CITY_RECAP_AGENT, CITY_REPLAY_AGENT };
+
+const REPLAY_DEFAULT_DUTY =
+  "Check missing recordings or slides and ask the host’s primary assistant for them. Transcribe recordings, match slides and subtitles, and produce complete Replays.";
+const RECAP_DEFAULT_DUTY =
+  "Start a private Recap for each eligible public event once Replay materials are ready, and leave publication to the host.";
+const FEED_DEFAULT_DUTY = "Draft and publish public feed posts once ended public events have published Recaps and complete materials.";
+
+export function isProtectedCityAgent(id: string) {
+  return id === CITY_RECAP_AGENT || id === CITY_FEED_AGENT;
+}
 
 export type T = BoardProps["t"];
 export type Commands = BoundCommands<BoardCommands>;
@@ -42,9 +61,25 @@ export function next(rule: BoardRule) {
 export function target(item: BoardAgent | BoardTask | BoardRule | BoardService) {
   return { id: item.id, revision: Number(item.revision) };
 }
+export function agentLabel(agent: Pick<BoardAgent, "id" | "name">, t?: T) {
+  if (agent.id === CITY_RECAP_AGENT) return t ? t("Recap") : "Recap";
+  if (agent.id === CITY_FEED_AGENT) return t ? t("Feed") : "Feed";
+  if (agent.id === CITY_REPLAY_AGENT && agent.name === "Replay") return t ? t("Replay") : "Replay";
+  return agent.name;
+}
+export function agentDuty(agent: Pick<BoardAgent, "id" | "duty">, t: T) {
+  if (agent.id === CITY_RECAP_AGENT) return t(RECAP_DEFAULT_DUTY);
+  if (agent.id === CITY_FEED_AGENT) return t(FEED_DEFAULT_DUTY);
+  if (agent.id === CITY_REPLAY_AGENT && agent.duty === REPLAY_DEFAULT_DUTY) return t(REPLAY_DEFAULT_DUTY);
+  return agent.duty;
+}
 export function agentName(b: BoardSnapshot, id: string, t?: T) {
-  if (id === "assigning-editor" && t) return t("Assigning editor");
-  return b.agents.find((a) => a.id === id)?.name ?? id;
+  const found = b.agents.find((a) => a.id === id);
+  if (found) return agentLabel(found, t);
+  if (id === CITY_RECAP_AGENT) return t ? t("Recap") : "Recap";
+  if (id === CITY_FEED_AGENT) return t ? t("Feed") : "Feed";
+  if (id === CITY_REPLAY_AGENT) return t ? t("Replay") : "Replay";
+  return id;
 }
 export function serviceName(service: BoardService, t: T) {
   if (service.name === "Replay subtitles") return t("Replay subtitles");
