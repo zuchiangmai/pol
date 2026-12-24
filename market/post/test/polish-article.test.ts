@@ -95,10 +95,12 @@ test("buildDeckChapters strips repeated slide running headers and pre-talk mic-c
 
 test("post.polishArticle dispatches svc.agent with writing profile and synthesizes publication-ready rich blocks and hook tweet", async () => {
   let capturedStartArgs: Record<string, unknown> | undefined;
-  const capturedGetArgs: unknown[] = [];
+  const capturedViewArgs: unknown[] = [];
+  const calledOps: string[] = [];
   let clarification: unknown;
 
   const agentSvc: FakeService = async (call, args) => {
+    calledOps.push(call);
     if (call === "start") {
       capturedStartArgs = args as Record<string, unknown>;
       return {
@@ -113,20 +115,42 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
       clarification = args;
       return {};
     }
-    if (call === "get") {
-      capturedGetArgs.push(args);
+    if (call === "view") {
+      capturedViewArgs.push(args);
       if (!clarification)
-        return { job: "ag_write_1", state: "waiting_approval", events: [], pending: { tool: "ask_owner", callId: "form" } };
+        return {
+          job: "ag_write_1",
+          revision: 1,
+          meta: {
+            owner: ADA,
+            role: "editor",
+            profile: "writing",
+            state: "waiting_approval",
+            steps: 1,
+            tokens: 1200,
+            createdAt: NOW,
+            updatedAt: NOW + 500,
+          },
+          entries: [],
+          hasMoreBefore: false,
+          pending: { tool: "ask_owner", callId: "form", input: "{}" },
+        };
       return {
         job: "ag_write_1",
-        owner: ADA,
-        role: "editor",
-        profile: "writing",
-        state: "done",
-        steps: 2,
-        tokens: 6800,
-        model: "anthropic/claude-opus-4.6",
-        events: [],
+        revision: 2,
+        meta: {
+          owner: ADA,
+          role: "editor",
+          profile: "writing",
+          state: "done",
+          steps: 2,
+          tokens: 6800,
+          model: "anthropic/claude-opus-4.6",
+          createdAt: NOW,
+          updatedAt: NOW + 1000,
+        },
+        entries: [],
+        hasMoreBefore: false,
         deliverables: [
           {
             id: "dlv_sleep_1",
@@ -233,7 +257,11 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
     uses: ["records", "blobs", "vision"],
     plugins: ["events", "archive", "who", "post"],
   });
-  expect(capturedGetArgs).toEqual([{ job: "ag_write_1" }, { job: "ag_write_1" }]);
+  expect(capturedViewArgs).toEqual([
+    { job: "ag_write_1", limit: 1 },
+    { job: "ag_write_1", limit: 1 },
+  ]);
+  expect(calledOps).not.toContain("get");
 
   const polished = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
   expect(polished.title).toBe("Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind");
@@ -400,4 +428,62 @@ test("post.polishArticle uses an already chosen personal AI source after the cit
   const res = await model.polishArticle(draftId);
   expect(aiCalls).toBe(1);
   expect(res.title).toBe("Personal Key Recap");
+});
+
+test("post.polishSegment polls svc.agent via view with limit 1 and reads meta.text", async () => {
+  const calls: Array<{ call: string; args: unknown }> = [];
+  let pollCount = 0;
+  const agentSvc: FakeService = async (call, args) => {
+    calls.push({ call, args });
+    if (call === "start") return { job: "ag_seg_1", state: "queued" };
+    if (call === "view") {
+      pollCount += 1;
+      if (pollCount === 1) {
+        return {
+          job: "ag_seg_1",
+          revision: 1,
+          meta: {
+            state: "running",
+            owner: ADA,
+            role: "assistant",
+            steps: 1,
+            tokens: 40,
+            createdAt: NOW,
+            updatedAt: NOW + 100,
+          },
+          entries: [],
+          hasMoreBefore: false,
+        };
+      }
+      return {
+        job: "ag_seg_1",
+        revision: 2,
+        meta: {
+          state: "done",
+          owner: ADA,
+          role: "assistant",
+          steps: 1,
+          tokens: 120,
+          text: "  Tightened post copy.  ",
+          createdAt: NOW,
+          updatedAt: NOW + 200,
+        },
+        entries: [],
+        hasMoreBefore: false,
+      };
+    }
+    return {};
+  };
+
+  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc } });
+  const model = drivePost(device.model<PostModel>("post"));
+  await device.settle();
+  calls.length = 0;
+
+  await expect(model.polishSegment("Rough draft post text.", "polish")).resolves.toBe("Tightened post copy.");
+  expect(calls.map((c) => c.call)).toEqual(["start", "view", "view"]);
+  expect(calls.filter((c) => c.call === "view").map((c) => c.args)).toEqual([
+    { job: "ag_seg_1", limit: 1 },
+    { job: "ag_seg_1", limit: 1 },
+  ]);
 });

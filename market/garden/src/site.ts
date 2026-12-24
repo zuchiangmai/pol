@@ -1368,11 +1368,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const started = await agent.call("start", { ask: combined, slot: "main", maxSteps: 3 });
     const job = started.job;
     for (let attempt = 0; attempt < 240; attempt++) {
-      const snap = await agent.call("get", { job });
-      if (snap.state === "done") return snap.text ?? "";
-      if (snap.state === "failed") throw new Error(snap.error ?? "agent job failed");
-      if (snap.state === "stopped") throw new Error("agent job stopped");
-      if (snap.state === "waiting_approval") {
+      const view = await agent.call("view", { job, limit: 1 });
+      if (view.meta.state === "done") return view.meta.text ?? "";
+      if (view.meta.state === "failed") throw new Error(view.meta.error ?? "agent job failed");
+      if (view.meta.state === "stopped") throw new Error("agent job stopped");
+      if (view.meta.state === "waiting_approval") {
         await agent.call("stop", { job }).catch(() => {});
         throw new Error("garden design generation cannot wait for interactive approval");
       }

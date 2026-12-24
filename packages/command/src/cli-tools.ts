@@ -1,5 +1,5 @@
 import { type CommandMap, commandDescriptorsOf } from "@pol/contract/outcome";
-import type { streamAgentGet } from "@pol/device/agent-watch";
+import type { streamAgentView } from "@pol/device/agent-watch";
 import { type Context, Service } from "cordis";
 import { createHostAgentCommands, runAgentCli } from "./agent.ts";
 import { buildToolSchemas } from "./args.ts";
@@ -55,7 +55,7 @@ export function cliToolSchemaOf(entry: CliToolEntry): AppSchemaEntry | undefined
   };
 }
 
-function buildBuiltinCliToolEntries(ctx?: Context, stream?: typeof streamAgentGet): readonly CliToolEntry[] {
+function buildBuiltinCliToolEntries(ctx?: Context, stream?: typeof streamAgentView): readonly CliToolEntry[] {
   const getCliIo = (): CliToolIo | undefined => (ctx ? (ctx.get("cliIo", false) as CliToolIo | undefined) : undefined);
   const getDataDir = (): string | undefined => ctx?.get("commands", false)?.dataDir;
   const getCity = (): string | undefined => {
@@ -171,7 +171,7 @@ export class CliToolsService extends Service {
 
   private readonly entries = new Map<string, CliToolEntry>();
 
-  constructor(ctx: Context, stream?: typeof streamAgentGet) {
+  constructor(ctx: Context, stream?: typeof streamAgentView) {
     super(ctx, "cliTools");
     for (const entry of buildBuiltinCliToolEntries(ctx, stream)) {
       this.register(entry);

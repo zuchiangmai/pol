@@ -42,10 +42,10 @@ export function buildCliModules(marketDistDir?: string): ModuleTable {
     "@pol/command/cli-runner": async () => (await import("@pol/command/cli-runner")).CliRunnerService,
     "@pol/command/cli-tools": async () => {
       const { CliToolsService } = await import("@pol/command/cli-tools");
-      const { streamAgentGet } = await import("@pol/device/agent-watch");
+      const { streamAgentView } = await import("@pol/device/agent-watch");
       return class extends CliToolsService {
         constructor(ctx: Context) {
-          super(ctx, streamAgentGet);
+          super(ctx, streamAgentView);
         }
       };
     },

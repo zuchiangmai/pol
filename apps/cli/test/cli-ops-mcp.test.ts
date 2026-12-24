@@ -507,6 +507,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
   };
 
   const watchResponses: string[] = [];
+  const agentPaths: string[] = [];
   const server = createServer(async (req, res) => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${req.url ?? "/"}`;
     const chunks: Buffer[] = [];
@@ -517,13 +518,16 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
       ...(req.method !== "GET" && req.method !== "HEAD" ? { body: Buffer.concat(chunks) } : {}),
     });
     const path = new URL(url).pathname.replace(/^\/\.well-known\//, "");
+    if (path.startsWith("zu-svc/agent/")) agentPaths.push(path);
     const response =
       path === "zu-svc"
         ? await svcList.handle(webReq, "", { services, keys, nonces })
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
-    if (path === "zu-svc/agent/get") watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
+    if (path === "zu-svc/agent/view" && webReq.headers.get("accept") === "text/event-stream") {
+      watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
+    }
     res.statusCode = response.status;
     response.headers.forEach((v, k) => {
       res.setHeader(k, v);
@@ -606,7 +610,14 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
       arguments: { host, keyFile, job: job1, intervalMs: 50 },
     });
     expect(watched1.result?.isError).toBe(false);
-    expect(dataOf<{ state: string }>(watched1).state).toBe("waiting_approval");
+    const watched1Data = dataOf<{ state: string; pending?: { callId: string }; entries: Array<{ entryId: number; kind: string }> }>(
+      watched1,
+    );
+    expect(watched1Data.state).toBe("waiting_approval");
+    expect(watched1Data.pending?.callId).toBe("call_mcp_1");
+    expect(watched1Data.entries.length).toBeGreaterThan(0);
+    const cursorBeforeApproval = watched1Data.entries.at(-1)?.entryId ?? 0;
+    expect(cursorBeforeApproval).toBeGreaterThan(0);
 
     const approved1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.approve",
@@ -616,10 +627,38 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
 
     const watchedDone = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.watch",
-      arguments: { host, keyFile, job: job1, intervalMs: 50 },
+      arguments: { host, keyFile, job: job1, after: cursorBeforeApproval, intervalMs: 50 },
     });
     expect(watchedDone.result?.isError).toBe(false);
-    expect(dataOf<{ state: string; text: string }>(watchedDone).state).toBe("done");
+    const watchedDoneData = dataOf<{ state: string; text: string; entries: Array<{ entryId: number; kind: string }> }>(watchedDone);
+    expect(watchedDoneData.state).toBe("done");
+    expect(watchedDoneData.text).toBe("Completed job.");
+    expect(watchedDoneData.entries.length).toBeGreaterThan(0);
+    expect(watchedDoneData.entries[0]?.entryId).toBeGreaterThan(cursorBeforeApproval);
+
+    const getPage1 = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "host-agent.get",
+      arguments: { host, keyFile, job: job1, limit: 2 },
+    });
+    expect(getPage1.result?.isError).toBe(false);
+    const getPage1Data = dataOf<{
+      state: string;
+      text: string;
+      entries: Array<{ entryId: number }>;
+      nextCursor?: string;
+    }>(getPage1);
+    expect(getPage1Data.state).toBe("done");
+    expect(getPage1Data.entries).toHaveLength(2);
+    expect(typeof getPage1Data.nextCursor).toBe("string");
+
+    const getPage2 = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "host-agent.get",
+      arguments: { host, keyFile, job: job1, limit: 2, cursor: getPage1Data.nextCursor },
+    });
+    expect(getPage2.result?.isError).toBe(false);
+    const getPage2Data = dataOf<{ entries: Array<{ entryId: number }> }>(getPage2);
+    expect(getPage2Data.entries.length).toBeGreaterThan(0);
+    expect(getPage2Data.entries[0]?.entryId).toBeGreaterThan(getPage1Data.entries.at(-1)?.entryId ?? 0);
 
     const job2Start = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.start",
@@ -635,6 +674,8 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     expect(watched2.result?.isError).toBe(false);
 
     expect(watchResponses).toEqual(["text/event-stream", "text/event-stream", "text/event-stream"]);
+    expect(agentPaths.includes("zu-svc/agent/entries")).toBe(true);
+    expect(agentPaths.includes("zu-svc/agent/get")).toBe(false);
 
     const listPage1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.list",

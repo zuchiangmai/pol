@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createHostAgentCommands, runAgentCli } from "@pol/command/agent";
-import { streamAgentGet } from "@pol/device/agent-watch";
+import { streamAgentView } from "@pol/device/agent-watch";
 import { Services, svcCall, svcList } from "@pol/host";
 import { AgentStore, agentDbPath, agentMeter, agentProvider, Config, createBuiltinTools, ToolRegistry } from "@pol/svc-agent";
 import { createPiVm } from "@pol/svc-agent/testing";
@@ -83,6 +83,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
   };
 
   const watchResponses: string[] = [];
+  const calledPaths: string[] = [];
   const server = createServer(async (req, res) => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${req.url ?? "/"}`;
     const chunks: Buffer[] = [];
@@ -93,13 +94,16 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
       ...(req.method !== "GET" && req.method !== "HEAD" ? { body: Buffer.concat(chunks) } : {}),
     });
     const path = new URL(url).pathname.replace(/^\/\.well-known\//, "");
+    calledPaths.push(path);
     const response =
       path === "zu-svc"
         ? await svcList.handle(webReq, "", { services, keys, nonces })
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
-    if (path === "zu-svc/agent/get") watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
+    if (path === "zu-svc/agent/view" && webReq.headers.get("accept") === "text/event-stream") {
+      watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
+    }
     res.statusCode = response.status;
     response.headers.forEach((v, k) => {
       res.setHeader(k, v);
@@ -122,7 +126,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
         stdout: (line) => out.push(line),
         stderr: (line) => err.push(line),
       },
-      streamAgentGet,
+      streamAgentView,
     );
     return { code, out, err };
   };
@@ -137,6 +141,16 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     expect(watched1.code, watched1.err.join("\n")).toBe(0);
     expect(watched1.out.join("\n")).toContain("state=waiting_approval");
     expect(watched1.out.join("\n")).toContain("call=call_1");
+    const entryIdsBeforeApproval = watched1.out
+      .map((line) => /^\[#(\d+)\s+/.exec(line)?.[1])
+      .filter((id): id is string => id !== undefined)
+      .map((id) => Number.parseInt(id, 10));
+    expect(entryIdsBeforeApproval.length).toBeGreaterThan(0);
+    for (let i = 1; i < entryIdsBeforeApproval.length; i++) {
+      expect(entryIdsBeforeApproval[i]).toBeGreaterThan(entryIdsBeforeApproval[i - 1] ?? 0);
+    }
+    const lastEntryBeforeApproval = entryIdsBeforeApproval.at(-1) ?? 0;
+    expect(lastEntryBeforeApproval).toBeGreaterThan(0);
 
     const approved = await capture([
       "approve",
@@ -153,12 +167,73 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     ]);
     expect(approved.code, approved.err.join("\n")).toBe(0);
 
-    const watched2 = await capture(["watch", "--host", host, "--key-file", keyFile, "--job", job, "--interval", "50"]);
+    const watched2 = await capture([
+      "watch",
+      "--host",
+      host,
+      "--key-file",
+      keyFile,
+      "--job",
+      job,
+      "--after",
+      String(lastEntryBeforeApproval),
+      "--interval",
+      "50",
+    ]);
     expect(watched2.code, watched2.err.join("\n")).toBe(0);
     expect(watched2.out.join("\n")).toContain("state=done");
     expect(watched2.out.join("\n")).toContain("All done via CLI.");
+    const entryIdsAfterApproval = watched2.out
+      .map((line) => /^\[#(\d+)\s+/.exec(line)?.[1])
+      .filter((id): id is string => id !== undefined)
+      .map((id) => Number.parseInt(id, 10));
+    expect(entryIdsAfterApproval.length).toBeGreaterThan(0);
+    expect(entryIdsAfterApproval[0]).toBeGreaterThan(lastEntryBeforeApproval);
 
     expect(watchResponses).toEqual(["text/event-stream", "text/event-stream"]);
+
+    const fetched = await capture(["get", "--host", host, "--key-file", keyFile, "--job", job, "--json"]);
+    expect(fetched.code, fetched.err.join("\n")).toBe(0);
+    const parsedGet = JSON.parse(fetched.out[0] ?? "{}") as {
+      job: string;
+      state: string;
+      text: string;
+      entries: Array<{ entryId: number; kind: string }>;
+    };
+    expect(parsedGet).toMatchObject({ job, state: "done", text: "All done via CLI." });
+    expect(parsedGet.entries.length).toBeGreaterThanOrEqual(4);
+
+    const page1 = await capture(["get", "--host", host, "--key-file", keyFile, "--job", job, "--limit", "2", "--json"]);
+    expect(page1.code, page1.err.join("\n")).toBe(0);
+    const parsedPage1 = JSON.parse(page1.out[0] ?? "{}") as {
+      entries: Array<{ entryId: number }>;
+      nextCursor?: string;
+    };
+    expect(parsedPage1.entries).toHaveLength(2);
+    expect(typeof parsedPage1.nextCursor).toBe("string");
+
+    const page2 = await capture([
+      "get",
+      "--host",
+      host,
+      "--key-file",
+      keyFile,
+      "--job",
+      job,
+      "--limit",
+      "2",
+      "--cursor",
+      parsedPage1.nextCursor ?? "",
+      "--json",
+    ]);
+    expect(page2.code, page2.err.join("\n")).toBe(0);
+    const parsedPage2 = JSON.parse(page2.out[0] ?? "{}") as {
+      entries: Array<{ entryId: number }>;
+    };
+    expect(parsedPage2.entries.length).toBeGreaterThan(0);
+    expect(parsedPage2.entries[0]?.entryId).toBeGreaterThan(parsedPage1.entries.at(-1)?.entryId ?? 0);
+    expect(calledPaths.includes("zu-svc/agent/entries")).toBe(true);
+    expect(calledPaths.includes("zu-svc/agent/get")).toBe(false);
 
     const listed = await capture(["list", "--host", host, "--key-file", keyFile, "--json"]);
     expect(listed.code).toBe(0);
@@ -180,12 +255,12 @@ function testAccount() {
   return { dir, keyFile, host: "https://test.invalid" };
 }
 
-test.each(["CBOR", "404", "406"])("signed watch resumes a legacy %s host at the last emitted event", async (mode) => {
+test.each(["CBOR", "406"])("signed watch resumes a non-streaming agent/view (%s) host at the last emitted entry", async (mode) => {
   const { dir, keyFile, host } = testAccount();
   const out: string[] = [];
   const requests: unknown[] = [];
-  const event = { seq: 3, kind: "user", at: 0, data: "{}" };
-  const end = { seq: 4, kind: "done", at: 1, data: "{}" };
+  const entry1 = { entryId: 3, kind: "user", at: 0, text: "hello" };
+  const entry2 = { entryId: 4, kind: "assistant", at: 1, text: "world" };
   const target = ["--host", host, "--city", CITY, "--dir", dir, "--key-file", keyFile];
   const result = await runAgentCli(
     ["watch", ...target, "--job", "j", "--after", "2", "--interval", "50", "--json"],
@@ -194,26 +269,158 @@ test.each(["CBOR", "404", "406"])("signed watch resumes a legacy %s host at the 
       stderr: (line) => out.push(line),
       fetch: async (input, init) => {
         const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
         expect(request.headers.has("authorization")).toBe(true);
         expect(new URL(request.url).searchParams.get("to")).toBe(CITY);
-        requests.push([request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
-        if (mode !== "CBOR" && requests.length === 1) return new Response(null, { status: Number(mode) });
-        const current =
-          requests.length === (mode === "CBOR" ? 1 : 2) ? { state: "running", events: [event] } : { state: "done", events: [event, end] };
+        requests.push([path, request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
+        if (mode === "406" && requests.length === 1) return new Response(null, { status: 406 });
+        const firstPoll = requests.length === (mode === "CBOR" ? 1 : 2);
+        const state = firstPoll ? "running" : "done";
+        const entries = firstPoll ? [entry1] : [entry1, entry2];
+        return new Response(
+          encode({
+            job: "j",
+            revision: firstPoll ? 1 : 2,
+            meta: {
+              state,
+              owner: ALICE,
+              role: "general",
+              steps: 1,
+              tokens: 2,
+              createdAt: 0,
+              updatedAt: 1,
+            },
+            entries,
+            hasMoreBefore: true,
+          }).slice(),
+          { headers: { "content-type": "application/cbor" } },
+        );
+      },
+    },
+    streamAgentView,
+  );
+  expect(result, out.join("\n")).toBe(0);
+  expect(requests).toEqual([
+    ["/.well-known/zu-svc/agent/view", "text/event-stream", { job: "j", fromEntryId: 3 }],
+    ...(mode === "CBOR" ? [] : [["/.well-known/zu-svc/agent/view", null, { job: "j", fromEntryId: 3 }]]),
+    ["/.well-known/zu-svc/agent/view", null, { job: "j", fromEntryId: 4 }],
+  ]);
+  expect(out.map((line) => JSON.parse(line))).toEqual([
+    entry1,
+    entry2,
+    { job: "j", state: "done", steps: 1, tokens: 2, entries: [], hasMoreBefore: true },
+  ]);
+});
+
+test.each(["x-zu-svc-missing", "406"])("signed watch falls back to legacy agent/get on older host (%s)", async (mode) => {
+  const { dir, keyFile, host } = testAccount();
+  const out: string[] = [];
+  const requests: unknown[] = [];
+  const legacy1 = { seq: 3, kind: "user", at: 0, data: "{}" };
+  const legacy2 = { seq: 4, kind: "done", at: 1, data: "{}" };
+  const target = ["--host", host, "--city", CITY, "--dir", dir, "--key-file", keyFile];
+  const result = await runAgentCli(
+    ["watch", ...target, "--job", "j", "--after", "2", "--interval", "50", "--json"],
+    {
+      stdout: (line) => out.push(line),
+      stderr: (line) => out.push(line),
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        requests.push([path, request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
+        if (path.endsWith("/agent/view")) {
+          if (mode === "406") return new Response(null, { status: 406 });
+          return new Response(encode({ err: "none" }).slice(), {
+            status: 404,
+            headers: { "content-type": "application/cbor", "x-zu-svc-missing": "1" },
+          });
+        }
+        const getCalls = requests.filter((r) => (r as string[])[0] === "/.well-known/zu-svc/agent/get").length;
+        const current = getCalls === 1 ? { state: "running", events: [legacy1] } : { state: "done", events: [legacy1, legacy2] };
         return new Response(encode({ job: "j", steps: 1, tokens: 2, ...current }).slice(), {
           headers: { "content-type": "application/cbor" },
         });
       },
     },
-    streamAgentGet,
+    streamAgentView,
   );
   expect(result, out.join("\n")).toBe(0);
   expect(requests).toEqual([
-    ["text/event-stream", { job: "j", after: 2 }],
-    ...(mode === "CBOR" ? [] : [[null, { job: "j", after: 2 }]]),
-    [null, { job: "j", after: 3 }],
+    ["/.well-known/zu-svc/agent/view", "text/event-stream", { job: "j", fromEntryId: 3 }],
+    ...(mode === "406" ? [["/.well-known/zu-svc/agent/view", null, { job: "j", fromEntryId: 3 }]] : []),
+    ["/.well-known/zu-svc/agent/get", null, { job: "j", after: 2 }],
+    ["/.well-known/zu-svc/agent/get", null, { job: "j", after: 3 }],
   ]);
-  expect(out.map((line) => JSON.parse(line))).toEqual([event, end, { job: "j", state: "done", steps: 1, tokens: 2, events: [] }]);
+  expect(out.map((line) => JSON.parse(line))).toEqual([
+    { entryId: 3, kind: "user", at: 0, data: "{}" },
+    { entryId: 4, kind: "done", at: 1, data: "{}" },
+    { job: "j", state: "done", steps: 1, tokens: 2, entries: [] },
+  ]);
+});
+
+test("host-agent get falls back to legacy agent/get on x-zu-svc-missing but does not mask real 404 job-not-found", async () => {
+  const { dir, keyFile, host } = testAccount();
+  const fallbackOut: string[] = [];
+  const fallbackPaths: string[] = [];
+  const fallbackCode = await runAgentCli(
+    ["get", "--host", host, "--dir", dir, "--key-file", keyFile, "--job", "j", "--after", "1", "--json"],
+    {
+      stdout: (line) => fallbackOut.push(line),
+      stderr: (line) => fallbackOut.push(line),
+      fetch: async (input) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        fallbackPaths.push(path);
+        if (path.endsWith("/agent/view")) {
+          return new Response(encode({ err: "none" }).slice(), {
+            status: 404,
+            headers: { "content-type": "application/cbor", "x-zu-svc-missing": "1" },
+          });
+        }
+        return new Response(
+          encode({
+            job: "j",
+            state: "done",
+            steps: 1,
+            tokens: 5,
+            text: "Legacy ok",
+            events: [{ seq: 2, kind: "assistant", at: 1, data: "{}" }],
+          }).slice(),
+          { headers: { "content-type": "application/cbor" } },
+        );
+      },
+    },
+    streamAgentView,
+  );
+  expect(fallbackCode, fallbackOut.join("\n")).toBe(0);
+  expect(fallbackPaths).toEqual(["/.well-known/zu-svc/agent/view", "/.well-known/zu-svc/agent/get"]);
+  expect(JSON.parse(fallbackOut[0] ?? "{}")).toMatchObject({
+    job: "j",
+    state: "done",
+    text: "Legacy ok",
+    entries: [{ entryId: 2, kind: "assistant", at: 1, data: "{}" }],
+  });
+
+  const notFoundOut: string[] = [];
+  const notFoundPaths: string[] = [];
+  const notFoundCode = await runAgentCli(
+    ["get", "--host", host, "--dir", dir, "--key-file", keyFile, "--job", "missing", "--json"],
+    {
+      stdout: (line) => notFoundOut.push(line),
+      stderr: (line) => notFoundOut.push(line),
+      fetch: async (input) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        notFoundPaths.push(path);
+        return new Response(encode({ err: "none", text: "no such job" }).slice(), {
+          status: 404,
+          headers: { "content-type": "application/cbor" },
+        });
+      },
+    },
+    streamAgentView,
+  );
+  expect(notFoundCode).toBe(1);
+  expect(notFoundPaths).toEqual(["/.well-known/zu-svc/agent/view"]);
+  expect(JSON.parse(notFoundOut[0] ?? "{}")).toMatchObject({ ok: false, error: { code: "not_found" } });
 });
 
 test.each(["cancel", "deny"])("MCP watch does not poll after %s", async (mode) => {
@@ -228,7 +435,7 @@ test.each(["cancel", "deny"])("MCP watch does not poll after %s", async (mode) =
     init?.signal?.throwIfAborted();
     throw new Error("Missing cancellation signal");
   };
-  const commands = createHostAgentCommands({ stream: streamAgentGet, getFetch: () => mock, getDataDir: () => dir });
+  const commands = createHostAgentCommands({ stream: streamAgentView, getFetch: () => mock, getDataDir: () => dir });
   const outcome = await commands.watch?.run({ host, keyFile, job: "j" }, { signal: controller.signal });
   expect(signals).toHaveLength(1);
   expect(signals[0]?.aborted).toBe(mode === "cancel");
