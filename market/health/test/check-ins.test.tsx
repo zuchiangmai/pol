@@ -213,8 +213,8 @@ describe("the stamp given after a test", () => {
     vi.stubGlobal(
       "IntersectionObserver",
       class {
-        constructor(run: (e: { isIntersecting: boolean }[]) => void) {
-          see.push(() => run([{ isIntersecting: true }]));
+        constructor(run: (e: { intersectionRatio: number }[]) => void) {
+          see.push(() => run([{ intersectionRatio: 0.6 }]));
         }
         observe() {}
         disconnect() {}

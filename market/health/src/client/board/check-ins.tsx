@@ -136,7 +136,7 @@ export function CheckIns({ visits, go, award }: { visits: Visits; go(path: strin
     };
     if (!canAward()) return start();
     if (!list.current) return;
-    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && start(), { threshold: 0.5 });
+    const seen = new IntersectionObserver((e) => e.some((x) => x.intersectionRatio >= 0.5) && start(), { threshold: 0.5 });
     seen.observe(list.current);
     return () => seen.disconnect();
   }, [waiting]);

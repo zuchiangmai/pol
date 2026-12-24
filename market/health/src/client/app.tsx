@@ -81,6 +81,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [stamped, setStamped] = useState<Stamped | null>(null);
   const [played, setPlayed] = useState<Stamped>({});
   const [awarding, setAwarding] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [fresh, setFresh] = useState(0);
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
@@ -513,7 +514,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               board={board}
               award={{
                 due,
-                hold: !!scanAsk || !!shown || appleSheet || !!editing,
+                hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
                 opened: (d) => setPlayed((p) => ({ ...p, ...d })),
                 landed: (d) => keepStamped(deps, d),
                 showing: setAwarding,
@@ -572,7 +573,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
           <BackupAsk
             deps={deps}
-            ready={ready && at === "home" && !scanAsk && !awarding && !Object.keys(due).length}
+            ready={ready && at === "home" && !scanAsk && !awarding && (asking || !Object.keys(due).length)}
+            onOpen={setAsking}
             toBackup={() => {
               setFlash((n) => n + 1);
               toMore();
