@@ -3448,9 +3448,18 @@ test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pag
         });
   const botHeaders = { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" };
 
-  const legacyDirRedirect = await askHead("/@lin/articles");
-  expect(legacyDirRedirect.status).toBe(301);
-  expect(legacyDirRedirect.headers.get("location")).toBe("/@lin/tag/article");
+  const articlesRes = await askHead("/@lin/articles");
+  expect(articlesRes.status).toBe(200);
+  const articlesHtml = await articlesRes.text();
+  expect(articlesHtml).toContain("<title>Articles - Lin</title>");
+  expect(articlesHtml).toContain('href="/@lin/walking-home"');
+  expect(articlesHtml).toContain("Salon Recap");
+  expect(articlesHtml).not.toContain("Withdrawn Essay");
+  for (const query of ["article=zh-Hans", "garden-lang=zh"]) {
+    const zh = await (await askHead(`/@lin/articles?${query}`)).text();
+    expect(zh, query).toContain("<title>文章 - Lin</title>");
+    expect(zh, query).toContain('href="/@lin/walking-home?article=zh-Hans"');
+  }
 
   const legacySlugRedirect = await askHead(`/@lin/articles/${walkLegacySlug}`);
   expect(legacySlugRedirect.status).toBe(301);
@@ -3767,9 +3776,9 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   expect(linHomeHtml).toContain(`<link rel="alternate" type="application/rss+xml" title="Lin Studio" href="${origin}/@lin/feed.xml">`);
   expect(linHomeHtml).toContain(`<link rel="alternate" type="application/feed+json" title="Lin Studio" href="${origin}/@lin/feed.json">`);
 
-  const linArticlesRedir = await askHead("/@lin/articles");
-  expect(linArticlesRedir.status).toBe(301);
-  expect(linArticlesRedir.headers.get("location")).toBe("/@lin/tag/article");
+  const linArticles = await askHead("/@lin/articles");
+  expect(linArticles.status).toBe(200);
+  expect(await linArticles.text()).toContain(`<link rel="canonical" href="${origin}/@lin/articles">`);
 
   const archiveConsolidationHtml = await (await askHead(`/archive/b/${walkInitialSlug}`)).text();
   expect(archiveConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/walking-home">`);
