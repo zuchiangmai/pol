@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test } from "vitest";
 import { readChatMemories } from "../src/chat-memory.ts";
-import { renderBotSkillMarkdown } from "../src/muse-memory.ts";
+import { parseBotSkillMarkdown, renderBotSkillMarkdown } from "../src/muse-memory.ts";
 import { acceptPractice, beginPractice } from "../src/practice.ts";
 import { changeSkill, skillCatalog, skillReference } from "../src/skill-catalog.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -248,4 +248,52 @@ test("built-in city agents expose read-only SKILL.md skills with empty revisions
   expect(afterCustom.skills.map((s) => s.slug)).toEqual(["event-feed", "press", "acronym-check"]);
   expect(afterCustom.skills[2]?.revision).not.toBe("");
   expect(skillReference(store, feedScope, "Check hardware acronyms in feed leads")).toContain("Preserve LoRaWAN casing verbatim.");
+});
+
+test("0214: changeSkill save preserves existing version and contributor DID frontmatter across owner edits", async () => {
+  const store = await setup();
+  const contributor = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const slug = "adopted-recap-method";
+  const adopted = {
+    name: "Adopted Recap Method",
+    summary: "Check speaker attributions.",
+    steps: ["Verify speaker names before publishing."],
+    version: "1.0.0",
+    contributor,
+  };
+  store.saveBotSkill({ ...scope, slug, origin: "owner", skill: adopted, now: 1 });
+  const before = skillCatalog(store, scope).skills.find((item) => item.slug === slug);
+  if (!before) throw new Error("Missing adopted skill.");
+
+  const edited = changeSkill(
+    store,
+    scope,
+    {
+      bot,
+      action: "save",
+      slug: before.slug,
+      revision: before.revision,
+      name: "Adopted Recap Method v2",
+      summary: "Check speaker attributions and captions.",
+      steps: ["Verify speaker names.", "Check slide captions."],
+    },
+    2,
+  ).skills.find((item) => item.slug === slug);
+  if (!edited) throw new Error("Missing edited skill.");
+
+  const savedFile = store.readBotSkill(city, owner, bot, slug);
+  if (!savedFile) throw new Error("Missing saved skill file.");
+  const parsed = parseBotSkillMarkdown(savedFile.content, slug);
+  expect(parsed.version).toBe("1.0.0");
+  expect(parsed.contributor).toBe(contributor);
+  expect(parsed.skill.steps).toEqual(["Verify speaker names.", "Check slide captions."]);
+
+  const restored = changeSkill(store, scope, { bot, action: "restore", slug, revision: edited.revision }, 3).skills.find(
+    (item) => item.slug === slug,
+  );
+  if (!restored) throw new Error("Missing restored skill.");
+  const restoredFile = store.readBotSkill(city, owner, bot, slug);
+  const reparsed = parseBotSkillMarkdown(restoredFile?.content ?? "", slug);
+  expect(reparsed.version).toBe("1.0.0");
+  expect(reparsed.contributor).toBe(contributor);
 });

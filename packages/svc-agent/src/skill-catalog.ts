@@ -73,7 +73,7 @@ export function skillCatalog(store: AgentStore, scope: Scope) {
   return { skills: [...mapped, ...custom] };
 }
 
-function manualSkill(input: Change) {
+function manualSkill(input: Change, meta?: { readonly version?: string; readonly contributor?: string }) {
   const { name, summary, steps } = input;
   if (
     !name?.trim() ||
@@ -85,7 +85,13 @@ function manualSkill(input: Change) {
     steps.some((step) => !step.trim() || step.length > 512)
   )
     throw new SvcFailure("bad", "Check the skill name, summary and steps.");
-  return botSkill({ name, summary, steps });
+  return botSkill({
+    name,
+    summary,
+    steps,
+    ...(meta?.version ? { version: meta.version } : {}),
+    ...(meta?.contributor ? { contributor: meta.contributor } : {}),
+  });
 }
 
 export function changeSkill(store: AgentStore, scope: Scope, input: Change, now: number) {
@@ -130,7 +136,17 @@ export function changeSkill(store: AgentStore, scope: Scope, input: Change, now:
         now,
       });
     } else if (input.action === "save") {
-      const skill = manualSkill(input);
+      let existingMeta: { readonly version?: string; readonly contributor?: string } = {};
+      if (current) {
+        try {
+          const parsed = parseBotSkillMarkdown(current.file.content, current.file.slug);
+          existingMeta = {
+            ...(parsed.version ? { version: parsed.version } : {}),
+            ...(parsed.contributor ? { contributor: parsed.contributor } : {}),
+          };
+        } catch {}
+      }
+      const skill = manualSkill(input, existingMeta);
       const slug = current?.item.slug ?? normalizeSkillSlug(skill.name);
       if (
         builtins.has(slug) ||

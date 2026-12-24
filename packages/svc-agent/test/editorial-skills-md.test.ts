@@ -78,6 +78,25 @@ describe("characterization: versioned editorial SKILL.md files and 0209/0212/021
         "sneaky",
       ),
     ).toThrow(/disable-model-invocation/i);
+    expect(() =>
+      parseBotSkillMarkdown(
+        "---\nname: sneaky\ndescription: Test\ndisable_model_invocation: true\nversion: 1.0.0\n---\n\n1. Step\n",
+        "sneaky",
+      ),
+    ).toThrow(/disable-model-invocation/i);
+
+    const directiveDid = "did:web:disable-model-invocation";
+    const didSkill = botSkill({
+      name: "did-roundtrip",
+      summary: "Verify DID values with directive substrings.",
+      steps: ["Preserve contributor DID."],
+      version: "1.0.0",
+      contributor: directiveDid,
+    });
+    const renderedDid = renderBotSkillMarkdown("did-roundtrip", didSkill);
+    const parsedDid = parseBotSkillMarkdown(renderedDid, "did-roundtrip");
+    expect(parsedDid.contributor).toBe(directiveDid);
+    expect(parsedDid.skill).toEqual(didSkill);
 
     const tenSteps = Array.from({ length: 10 }, (_, idx) => `${idx + 1}. ${"S".repeat(600)}`).join("\n");
     const bounded = parseBotSkillMarkdown(`---\nname: bounded\ndescription: Bounds check\nversion: 1.2.3\n---\n\n${tenSteps}\n`, "bounded");
@@ -186,6 +205,9 @@ describe("characterization: versioned editorial SKILL.md files and 0209/0212/021
     expect(withAudio).toContain("pol_transcribe_audio");
     expect(withAudio).toContain("/workspace/inputs/recording.txt");
     expect(withAudio).toContain("bilingual editions (en and zh-Hans)");
+    expect(withAudio).toContain("timeLabel (m:ss)");
+    expect(withAudio).toMatch(/kind:"quote"|verbatim quotes/i);
+    expect(editorialInstructions(false)).toContain("timeLabel (m:ss)");
     expect(withAudio.split("/opt/pol-agent/skills/press/SKILL.md")).toHaveLength(2);
     expect(withAudio).not.toContain("../");
     expect(withAudio).not.toContain("pol_event_materials");

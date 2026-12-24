@@ -382,7 +382,7 @@ export function parseBotSkillMarkdown(rawMarkdown: string, expectedSlug?: string
   let contributor: string | undefined;
   if (fields.has("contributor")) {
     const rawContributor = fields.get("contributor")?.trim() ?? "";
-    if (!isDid(rawContributor) || /disable[-_]model[-_]invocation/i.test(rawContributor)) {
+    if (!isDid(rawContributor)) {
       throw new Error("SKILL.md frontmatter contributor must be a valid DID.");
     }
     contributor = rawContributor;
