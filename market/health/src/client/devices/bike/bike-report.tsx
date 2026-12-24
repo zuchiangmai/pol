@@ -1,12 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
-import { Button } from "@pol/ui-kit/button";
-import { Check, ChevronRight, History } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Flower } from "../../flower/flower.tsx";
-import { TopBar } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
-import { ReportWait } from "../report-wait.tsx";
+import { deviceTitle } from "../device-names.ts";
+import { ReportPage } from "../report-page.tsx";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
 import { type Rider, RideVo2, rideVo2, vo2Readings, vo2Text } from "./bike-vo2.tsx";
 import { clockOf } from "./clock.ts";
@@ -88,10 +86,10 @@ export function BikeReport({
   back: () => void;
 }) {
   const list = rides ?? [];
-  const [at, setAt] = useState(0);
-  const [open, setOpen] = useState(false);
+  const [picked, setAt] = useState(0);
+  const at = Math.min(picked, Math.max(0, list.length - 1));
   const [curves, setCurves] = useState<BikeSeries | null>(null);
-  const cur = list[at] ?? list[0];
+  const cur = list[at];
   useEffect(() => {
     if (!cur) return;
     let live = true;
@@ -115,56 +113,34 @@ export function BikeReport({
     const was = own ? vo2At(own) : null;
     return was?.ok && vo2Text(was.value) !== vo2Text(v);
   });
-  const pick = (n: number) => {
-    setAt(n);
-    setOpen(false);
-  };
+  const result =
+    cur && vo2 && rider ? (
+      <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} circle={<Flower size={96} />} />
+    ) : null;
   return (
-    <div className="h-page h-seca h-bike">
-      <TopBar
-        title={deviceTitle("bike")}
-        sub={cur ? `${DEVICE_MODEL.bike} · ${when(cur.start_ms)}` : DEVICE_MODEL.bike}
-        back="page"
-        onBack={back}
-        right={
-          list.length ? (
-            <Button variant={open ? "secondary" : "ghost"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              <History /> {t("History")}
-            </Button>
-          ) : null
-        }
-      />
-      {rides === null ? <ReportWait kind="bike" /> : null}
-      {rides && !list.length ? (
-        <div className="h-notice">
-          <p className="h-notice-t">{t("No rides yet")}</p>
-          <p className="h-note">{t("Rides on the testing room’s power bike show up here.")}</p>
-        </div>
-      ) : null}
-      {open && list.length ? (
-        <section className="h-sec-hist" aria-label={t("Rides")}>
-          <p className="h-note">{t("{n, plural, one {# ride} other {# rides}}", { n: list.length })}</p>
-          <ul>
-            {list.map((r, n) => (
-              <li key={`${r.source_id}|${r.start_ms}`}>
-                <Button variant="ghost" className="h-sec-hi" aria-current={n === at ? "true" : undefined} onClick={() => pick(n)}>
-                  <span>{when(r.start_ms)}</span>
-                  <span className="h-note">
-                    {clockOf(r.end_ms - r.start_ms)} · {withW(r.values["x:bike/power_avg"], 1)}
-                    {inList(r)}
-                  </span>
-                  {n === 0 ? <span className="h-tag">{t("Latest")}</span> : null}
-                  {n === at ? <Check /> : null}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+    <ReportPage
+      kind="bike"
+      className="h-bike"
+      past={
+        rides &&
+        list.map((r) => ({
+          key: `${r.source_id}|${r.start_ms}`,
+          at: r.start_ms,
+          title: when(r.start_ms),
+          note: `${clockOf(r.end_ms - r.start_ms)} · ${withW(r.values["x:bike/power_avg"], 1)}${inList(r)}`,
+        }))
+      }
+      shown={at}
+      pick={setAt}
+      listName={t("Rides")}
+      count={(n) => t("{n, plural, one {# ride} other {# rides}}", { n })}
+      viewing={(date) => t("Viewing the ride from {date}", { date })}
+      empty={{ title: t("No rides yet"), body: t("Rides on the testing room’s power bike show up here.") }}
+      back={back}
+    >
       {cur && rider ? (
         <ChangeCard
-          name={t("VO2 max")}
-          lines={[{ key: "vo2", readings: past }]}
+          lines={[{ key: "vo2", label: t("VO2 max"), readings: past }]}
           pick="last"
           noise={VO2_NOISE}
           unit="mL/kg/min"
@@ -172,8 +148,12 @@ export function BikeReport({
           note={redone ? t("Earlier rides are worked out again with the same max heart rate, so they compare fairly.") : null}
         />
       ) : null}
+      {vo2?.ok ? result : null}
       {cur ? (
-        <section className="h-card">
+        <section className="h-sec">
+          <header className="h-sec-h">
+            <h2>{t("Ride details")}</h2>
+          </header>
           <dl className="h-bike-figs">
             {figures(cur).map(([label, v, unit]) => (
               <div key={label}>
@@ -192,10 +172,8 @@ export function BikeReport({
           ) : null}
         </section>
       ) : null}
-      {cur && vo2 && rider ? (
-        <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} circle={<Flower size={96} />} />
-      ) : null}
-    </div>
+      {vo2?.ok ? null : result}
+    </ReportPage>
   );
 }
 

@@ -34,14 +34,20 @@ function First({ kind }: { kind: ReportKind }) {
     );
   if (kind === "bike")
     return (
-      <div className="h-card h-rw-grid">
-        {["a", "b", "c", "d"].map((k) => (
-          <span key={k}>
-            <Bar w="50%" h={12} />
-            <Bar w="70%" h={20} />
-          </span>
-        ))}
-      </div>
+      <>
+        <div className="h-card">
+          <Bar w="38%" />
+          <Bar w="46%" h={34} />
+        </div>
+        <div className="h-card h-rw-grid">
+          {["a", "b", "c", "d"].map((k) => (
+            <span key={k}>
+              <Bar w="50%" h={12} />
+              <Bar w="70%" h={20} />
+            </span>
+          ))}
+        </div>
+      </>
     );
   if (kind === "fd")
     return (

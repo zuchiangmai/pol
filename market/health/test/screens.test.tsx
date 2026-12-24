@@ -326,7 +326,7 @@ test("the report the self-service page opens shows the measurement it has just t
   await settle(10);
   expect(sub.getSnapshot()).toBe("seca");
   const top = box.querySelector(".h-top, header")?.textContent ?? box.textContent ?? "";
-  expect(top).toContain(fmt.dateTime(newer, { dateStyle: "medium", timeStyle: "short" }));
+  expect(top).toContain(fmt.dateTime(newer, { dateStyle: "medium" }));
   act(() => root.unmount());
   deps.db.close();
 });

@@ -102,8 +102,10 @@ export function RideVo2({
   const tip = r.ok || rider.careful ? null : tipText(r.why);
   const num = (v: number, d = 0) => fmt.number(v, { maximumFractionDigits: d });
   return (
-    <section className="h-card h-vo2" aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>{t("VO2 max")}</h2>
+    <section className="h-sec h-vo2" aria-labelledby={`${id}-h`}>
+      <header className="h-sec-h">
+        <h2 id={`${id}-h`}>{t("This ride’s result")}</h2>
+      </header>
       {r.ok ? (
         <>
           <div className="h-vo2-top">

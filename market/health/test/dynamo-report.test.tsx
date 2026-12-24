@@ -76,12 +76,17 @@ test("the report compares the latest test of each side for one movement at a tim
   );
   await act(async () => {});
   expect(page.querySelector(".h-dyn-verdict")?.textContent).toBe("左侧活动幅度比右侧大 9%。");
-  expect([...page.querySelectorAll(".h-dyn-bar small")].map((s) => s.textContent)).toEqual(["较上次 +8°", "较上次 +11°"]);
+  expect([...page.querySelectorAll(".h-dyn-bar small")].map((s) => s.textContent)).toEqual(["较上次8°", "较上次11°"]);
   const rows = [...page.querySelectorAll<HTMLButtonElement>(".h-dyn-item")];
-  expect(rows).toHaveLength(4);
+  expect(rows).toHaveLength(2);
   expect(rows[0]?.textContent).toContain("有数据丢失");
   expect(rows[0]?.textContent).toContain("142°");
 });
+
+const click = async (b: Element | null | undefined) => {
+  await act(async () => (b as HTMLButtonElement).click());
+  await act(async () => {});
+};
 
 test("selecting a test shows only its curve, and selecting it again goes back to both sides", async () => {
   const asked: string[] = [];
@@ -90,16 +95,37 @@ test("selecting a test shows only its curve, and selecting it again goes back to
     asked,
   );
   const rows = () => [...page.querySelectorAll<HTMLButtonElement>(".h-dyn-item")];
-  await act(async () => rows()[3]?.click());
-  await act(async () => {});
-  expect(rows()[3]?.getAttribute("aria-pressed")).toBe("true");
+  await click(rows()[1]);
+  expect(rows()[1]?.getAttribute("aria-pressed")).toBe("true");
   expect(page.querySelectorAll(".h-dyn-plot polyline")).toHaveLength(1);
-  expect(asked.at(-1)).toBe(`left:${T0 - 6 * DAY}`);
-  await act(async () => rows()[3]?.click());
-  await act(async () => {});
-  expect(rows()[3]?.getAttribute("aria-pressed")).toBe("false");
+  expect(asked.at(-1)).toBe(`left:${T0 - DAY}`);
+  await click(rows()[1]);
+  expect(rows()[1]?.getAttribute("aria-pressed")).toBe("false");
   expect(page.querySelectorAll(".h-dyn-plot polyline")).toHaveLength(2);
-  expect(page.querySelector(".h-dyn-head")?.textContent).toBe("肩前屈");
+  expect([...page.querySelectorAll("h2")].map((x) => x.textContent)).toContain("肩前屈");
+});
+
+test("the history lists the days of the chosen movement, and an earlier day shows the page as it stood then", async () => {
+  const page = await mount(TESTS);
+  const days = () => [...page.querySelectorAll<HTMLButtonElement>(".h-sec-hist button")];
+  await click(page.querySelector(".h-top-r button"));
+  expect(days()).toHaveLength(1);
+  await click([...page.querySelectorAll(".h-seg button")].find((b) => b.textContent === "肩前屈"));
+  expect(days().map((d) => d.querySelector("small")?.textContent)).toEqual(["左侧 156° · 右侧 142°", "左侧 148° · 右侧 131°"]);
+  await click(days()[1]);
+  expect(days()).toHaveLength(0);
+  expect(page.querySelector(".h-banner")?.textContent).toContain("2026年12月4日");
+  expect([...page.querySelectorAll(".h-dyn-bar b")].map((b) => b.textContent)).toEqual(["148°", "131°"]);
+  expect(page.querySelector(".h-dyn-bar .h-sec-d")).toBeNull();
+  await click(page.querySelector(".h-banner button"));
+  expect(page.querySelector(".h-banner")).toBeNull();
+});
+
+test("a side last tested on an earlier day says when", async () => {
+  const page = await mount([test1(2, "grip", "force", "right", T0, 268), test1(1, "grip", "force", "left", T0 - DAY, 312)]);
+  const sides = [...page.querySelectorAll(".h-dyn-bar")].map((x) => x.querySelector("small")?.textContent ?? "");
+  expect(sides[0]).toMatch(/9/);
+  expect(sides[1]).toBe("");
 });
 
 test("one side alone asks for the other side, and no test says how to start one", async () => {

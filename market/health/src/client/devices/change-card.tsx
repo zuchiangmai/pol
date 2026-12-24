@@ -9,7 +9,7 @@ const EDGE = 3;
 
 interface Line {
   key: string;
-  label?: string;
+  label: string;
   readings: readonly Reading[];
 }
 
@@ -37,7 +37,6 @@ function sayOf(c: Change, d: string): string {
 }
 
 export function ChangeCard({
-  name,
   lines,
   pick,
   noise,
@@ -45,7 +44,6 @@ export function ChangeCard({
   digits,
   note,
 }: {
-  name: string;
   lines: readonly Line[];
   pick: "last" | "best";
   noise: Noise;
@@ -95,14 +93,16 @@ export function ChangeCard({
   ].filter((h) => h !== null);
 
   return (
-    <section className="h-card h-chg" aria-labelledby={id}>
-      <h2 id={id}>{t("{name} over time", { name })}</h2>
+    <section className="h-sec h-chg" aria-labelledby={id}>
+      <header className="h-sec-h">
+        <h2 id={id}>{t("Over time")}</h2>
+      </header>
       <ul className="h-chg-l">
         {shown.map(({ key, label, days, change }) => {
           const r = dayOf ? days.find((d) => dateOf(d) === dayOf) : days.at(-1);
           return (
             <li key={key} data-side={key}>
-              {label ? <span className="h-chg-k">{label}</span> : null}
+              <span className="h-chg-k">{label}</span>
               <b>{r ? show(r.v) : "–"}</b>
               <span>{sayOf(change, show(change.by))}</span>
             </li>
@@ -154,8 +154,7 @@ export function ChangeCard({
         {shown.flatMap(({ key, label, days }) =>
           days.map((r) => (
             <li key={`${key}${r.at}`}>
-              {label ? `${label} ` : ""}
-              {dateOf(r)} {show(r.v)}
+              {label} {dateOf(r)} {show(r.v)}
             </li>
           )),
         )}
