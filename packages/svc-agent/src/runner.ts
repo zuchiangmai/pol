@@ -30,10 +30,9 @@ import {
   ToolTask,
   type Tx,
 } from "@earendil-works/pi-durable";
-import { FEED_POST_TYPE, hashCommandInput, readQuestionSteps } from "@pol/app-kit";
+import { hashCommandInput, readQuestionSteps } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
-import { ASSIGNING_EDITOR } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import {
   AI_CAPABILITY_PROFILES,
@@ -91,13 +90,6 @@ import {
   LocalDiskCheckpointStore,
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
-import {
-  buildFeedPostRecordBody,
-  type FeedPublishCandidate,
-  isFeedCandidateStillEligible,
-  toFeedPostValueMap,
-  validateFeedBriefDraft,
-} from "./city-feed.ts";
 import { type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import type { EvidenceTurn, WorkHost } from "./city-work.ts";
 import {
@@ -1078,12 +1070,24 @@ export class AgentRunner {
     return Boolean(this.citySigner);
   }
 
-  dispatchFeedBrief(
-    candidate: FeedPublishCandidate,
-    active: () => boolean,
-  ): { readonly id: string; readonly job: string; readonly created: boolean } | undefined {
+  runCityEvidence(spec: {
+    readonly clientId: string;
+    readonly digest: string;
+    readonly slot: AiSlot;
+    readonly ask: string;
+    readonly dispatch: NonNullable<AgentJobRow["dispatch"]>;
+    readonly prompt: string;
+    readonly allowed: () => boolean;
+    readonly finish: (args: {
+      readonly text: string;
+      readonly model: string | undefined;
+      readonly jobId: string;
+      readonly signer: CityRecordSigner;
+      readonly now: () => number;
+    }) => Promise<void> | void;
+  }): { readonly id: string; readonly job: string; readonly created: boolean } | undefined {
     const signer = this.citySigner;
-    if (this.disposed || this.shuttingDown || !signer || !this.storage || !active()) return undefined;
+    if (this.disposed || this.shuttingDown || !signer || !this.storage || !spec.allowed()) return undefined;
     this.assertEnabled();
     this.checkBudget(this.city);
     const { job, created } = this.store.createJob({
@@ -1091,60 +1095,31 @@ export class AgentRunner {
       owner: this.city,
       asker: this.city,
       payer: this.city,
-      clientId: candidate.clientId,
-      digest: hashCommandInput({ key: candidate.postKey, recapCid: candidate.recapCid, from: candidate.from }),
-      slot: "writing",
-      ask: "Draft a public feed post from the published event Recap.",
+      clientId: spec.clientId,
+      digest: spec.digest,
+      slot: spec.slot,
+      ask: spec.ask,
       uses: [],
       plugins: [],
       maxSteps: 1,
       think: false,
       now: this.now(),
-      dispatch: {
-        kind: "evidence",
-        agentId: ASSIGNING_EDITOR,
-        room: false,
-        feed: true,
-      },
+      dispatch: spec.dispatch,
     });
     if (created) {
-      const storage = this.storage;
       this.submitEvidence(job, {
-        allowed: () => !this.disposed && !this.shuttingDown && Boolean(this.citySigner) && active(),
-        prompt: candidate.prompt,
+        allowed: () => !this.disposed && !this.shuttingDown && Boolean(this.citySigner) && spec.allowed(),
+        prompt: spec.prompt,
         finish: async (text, model) => {
-          if (this.disposed || this.shuttingDown || !active() || !this.citySigner) {
+          const liveSigner = this.citySigner;
+          if (this.disposed || this.shuttingDown || !liveSigner || !spec.allowed()) {
             throw new AgentInterruption("materials");
           }
-          const draft = validateFeedBriefDraft(text, {
-            eventTitle: candidate.eventTitle,
-            speakers: candidate.creator,
-          });
-          const eligible = await isFeedCandidateStillEligible(
-            {
-              storage,
-              city: this.city,
-              now: this.now(),
-              ...(this.isFn ? { is: this.isFn } : {}),
-            },
-            candidate,
-          );
-          if (!eligible || !active()) {
-            throw new AgentInterruption("materials");
-          }
-          const postBody = buildFeedPostRecordBody(candidate, draft, {
-            jobId: job.id,
-            ...(model ? { model } : {}),
-            publishedAt: Math.trunc(this.now()),
-          });
-          const written = await signer.putRecord(FEED_POST_TYPE, candidate.postKey, toFeedPostValueMap(postBody));
-          if (written.stat !== "ok" && written.stat !== "have") {
-            throw new SvcFailure("busy", "Could not publish feed post.");
-          }
+          await spec.finish({ text, model, jobId: job.id, signer: liveSigner, now: this.now });
         },
       });
     }
-    return { id: candidate.clientId, job: job.id, created };
+    return { id: spec.clientId, job: job.id, created };
   }
 
   private recoverApproval(job: AgentJobRow): TurnInput | undefined {
