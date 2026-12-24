@@ -24,7 +24,7 @@ interface Hair {
   drop: number[];
 }
 
-export interface Brush {
+interface Brush {
   size: number;
   start: number;
   wobble: readonly [number, number];

@@ -8,7 +8,7 @@ const NOON = 12 * 60;
 const EVENING = 21 * 60;
 const PACE: readonly [number, number] = [6, 30];
 
-export type GreetingKind = "arrive" | "morning" | "evening" | "late" | null;
+type GreetingKind = "arrive" | "morning" | "evening" | "late" | null;
 
 export function greetingOf({ from, now, minute }: { from: number; now: number; minute: number }): GreetingKind {
   if (now - from < ARRIVED_MS) return "arrive";

@@ -20,7 +20,7 @@ const MINUTE = 60_000;
 
 const endOf = (to: number): number => Math.floor((to + MINUTE) / MINUTE) * MINUTE;
 
-export function stayNights(s: RoomPastStay, report: RoomReport | null): string[] {
+function stayNights(s: RoomPastStay, report: RoomReport | null): string[] {
   const days = new Set(clockNights({ from: s.from, to: endOf(s.to), ended: true }, () => s.tz_min).map((n) => n.day));
   for (const n of report?.nights ?? []) if (n.kind === "night") days.add(n.day);
   return [...days].sort();

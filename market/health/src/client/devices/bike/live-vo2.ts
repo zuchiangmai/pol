@@ -23,7 +23,7 @@ const BEFORE_MS = 30_000;
 const SLIP_S = 10;
 const SLIP_SHOWN_MS = 20_000;
 
-export interface Span {
+interface Span {
   from: number;
   to: number;
 }
