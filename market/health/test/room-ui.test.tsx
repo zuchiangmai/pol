@@ -225,8 +225,8 @@ test("flowers open once on the arrival card right after check-in, then go for go
   await act(async () => vi.advanceTimersByTime(2500));
   expect(box.querySelector(".h-greet img")).toBe(flower);
   await act(async () => vi.advanceTimersByTime(100));
-  expect(box.querySelector(".h-bloom")?.getAttribute("data-out")).toBe("fade");
-  await act(async () => vi.advanceTimersByTime(400));
+  expect(box.querySelector(".h-bloom")?.hasAttribute("data-out")).toBe(true);
+  await act(async () => vi.advanceTimersByTime(2400));
   expect(box.querySelector(".h-greet img")).toBeNull();
   expect(box.querySelector(".h-greet")?.textContent).toContain("There’s no rush.");
   vi.setSystemTime(NOW + 10_000);

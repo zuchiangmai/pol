@@ -1346,10 +1346,10 @@
   .h-greet > button { margin-block-start: 6px; }
   .h-bloom { block-size: 184px; }
   .h-bloom img { display: block; inline-size: 184px; block-size: 184px; }
-  .h-bloom[data-out="fade"] img { opacity: 0; transition: opacity .4s ease-out; }
-  .h-bloom[data-out="stars"] { block-size: 0; margin-block-end: -8px; transition: block-size .5s cubic-bezier(.2, 0, 0, 1) .35s, margin-block-end .5s cubic-bezier(.2, 0, 0, 1) .35s; }
-  .h-bloom[data-out="stars"] img { visibility: hidden; }
-  .h-stars { position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; border: 0; padding: 0; overflow: hidden; background: none; pointer-events: none; }
+  .h-bloom[data-out] img { opacity: 0; transition: opacity 2s ease-in-out; }
+  @media (prefers-reduced-motion: no-preference) {
+    .h-bloom[data-out] { block-size: 0; margin-block-end: -8px; transition: block-size .45s cubic-bezier(.2, 0, 0, 1) 1.95s, margin-block-end .45s cubic-bezier(.2, 0, 0, 1) 1.95s; }
+  }
   .h-bye-l { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 12px; }
   .h-bye-l li { inline-size: 72px; }
   .h-bye-l small { display: block; color: var(--h-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
