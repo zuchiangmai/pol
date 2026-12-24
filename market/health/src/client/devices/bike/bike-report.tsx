@@ -1,12 +1,15 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Check, ChevronRight, History } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { InkCircle } from "../../ink/ink-circle.tsx";
+import { rideMark } from "../../ink/ride.ts";
+import { blockOf, type Vo2Result } from "../../lib/health/score/fitness/vo2max.ts";
 import { TopBar } from "../../parts.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
-import { clockOf } from "./bike-self.tsx";
 import { type Rider, RideVo2, rideVo2, vo2Text } from "./bike-vo2.tsx";
+import { clockOf } from "./clock.ts";
 
 const t = domain("health");
 
@@ -70,6 +73,14 @@ function Curve({ label, unit, points, ride }: { label: string; unit: string; poi
   );
 }
 
+function RideCircle({ ride, series, result }: { ride: BikeRide; series: BikeSeries | null; result: Vo2Result }) {
+  const mark = useMemo(() => {
+    const block = series ? blockOf(series.power, series.hr, ride.start_ms, ride.end_ms, result) : null;
+    return series && block ? rideMark(series.power, series.hr, ride.start_ms, block, String(block.from)) : null;
+  }, [ride, series, result]);
+  return <InkCircle id={String(ride.start_ms)} size={120} mark={mark} />;
+}
+
 export function BikeReport({
   rides,
   series,
@@ -100,7 +111,7 @@ export function BikeReport({
     };
   }, [cur, series]);
   const vo2At = (r: BikeRide) => (rider ? rideVo2(r, list, rider) : null);
-  const vo2 = cur ? vo2At(cur) : null;
+  const vo2 = useMemo(() => (cur && rider ? rideVo2(cur, rides ?? [], rider) : null), [cur, rides, rider]);
   const inList = (r: BikeRide): string => {
     const v = vo2At(r);
     return v?.ok ? ` · ${t("VO2 max {v}", { v: vo2Text(v.value) })}` : "";
@@ -171,7 +182,15 @@ export function BikeReport({
           ) : null}
         </section>
       ) : null}
-      {cur && vo2 && rider ? <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} /> : null}
+      {cur && vo2 && rider ? (
+        <RideVo2
+          result={vo2}
+          rider={rider}
+          recent={Date.now() - cur.start_ms < 90 * 86_400_000}
+          go={go}
+          circle={<RideCircle ride={cur} series={curves} result={vo2} />}
+        />
+      ) : null}
     </div>
   );
 }

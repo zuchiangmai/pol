@@ -66,7 +66,7 @@ function grid(points: readonly Point[], start: number, seconds: number, least: n
 const held = (xs: readonly (number | null)[], from: number, to: number): number[] =>
   xs.slice(from, to).filter((v): v is number => v !== null);
 
-const roomOf = (level: number): number => Math.max(15, level * 0.12);
+export const roomOf = (level: number): number => Math.max(15, level * 0.12);
 
 function steadyPower(power: readonly (number | null)[], s: number, end: number): number | null {
   const watts = held(power, s, end);
@@ -148,6 +148,30 @@ export function peakOf(hr: readonly Point[], start: number, end: number): number
   return best;
 }
 
+const shareOf = (hr: number, hrMax: number, rest: number | null): number =>
+  rest === null ? (hr / hrMax - 0.37182) / 0.6463 : (hr - rest) / (hrMax - rest);
+
+const fits = (share: number): boolean => share >= 0.5 && share <= 0.85;
+
+export function blockOf(
+  power: readonly Point[],
+  hr: readonly Point[],
+  start: number,
+  end: number,
+  result: Vo2Result,
+): { from: number; to: number } | null {
+  if (!result.ok) return null;
+  const seconds = Math.max(0, Math.ceil((end - start) / 1000));
+  const p = grid(power, start, seconds, 0);
+  const h = grid(hr, start, seconds, 30);
+  for (let s = WARM_S; s + BLOCK_S <= seconds; ) {
+    const e = blockAt(p, h, s);
+    if (e && fits(shareOf(e.hr, result.hrMax, result.rest))) return { from: start + s * 1000, to: start + (s + BLOCK_S) * 1000 };
+    s += e ? BLOCK_S : SLIDE_S;
+  }
+  return null;
+}
+
 const oxygen = (power: number, kg: number): number => (10.8 * power) / kg + 7;
 
 function maxHrOf(ride: FitRide, rides: readonly FitRide[], age: number): { hrMax: number; seen: boolean } {
@@ -162,8 +186,8 @@ function maxHrOf(ride: FitRide, rides: readonly FitRide[], age: number): { hrMax
 type Found = { value: number; rough: boolean } | Vo2Why;
 
 function byReserve(efforts: readonly Effort[], kg: number, rest: number, hrMax: number): Found {
-  const shares = efforts.map((e) => ({ ...e, share: (e.hr - rest) / (hrMax - rest) }));
-  const fit = shares.filter((e) => e.share >= 0.5 && e.share <= 0.85);
+  const shares = efforts.map((e) => ({ ...e, share: shareOf(e.hr, hrMax, rest) }));
+  const fit = shares.filter((e) => fits(e.share));
   if (!fit.length) return shares.every((e) => e.share > 0.85) ? "hard" : "easy";
   const early = fit.filter((e) => !e.late);
   const used = early.length ? early : fit;
@@ -174,8 +198,8 @@ function byReserve(efforts: readonly Effort[], kg: number, rest: number, hrMax: 
 }
 
 function byMax(efforts: readonly Effort[], kg: number, hrMax: number): Found {
-  const shares = efforts.map((e) => ({ ...e, share: (e.hr / hrMax - 0.37182) / 0.6463 }));
-  const fit = shares.filter((e) => e.share >= 0.5 && e.share <= 0.85);
+  const shares = efforts.map((e) => ({ ...e, share: shareOf(e.hr, hrMax, null) }));
+  const fit = shares.filter((e) => fits(e.share));
   if (!fit.length) return shares.every((e) => e.share > 0.85) ? "hard" : "easy";
   const early = fit.filter((e) => !e.late);
   const used = early.length ? early : fit;

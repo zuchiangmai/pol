@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { type Vo2Result, type Vo2Why, vo2Of } from "../../lib/health/score/fitness/vo2max.ts";
 import { ageOf } from "../../profile.ts";
 import type { BikeRide } from "./bike-model.ts";
@@ -77,7 +77,19 @@ export function HeartNotes({ bpMed, pregnant }: { bpMed: boolean; pregnant: bool
   );
 }
 
-export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; rider: Rider; recent: boolean; go: (path: string) => void }) {
+export function RideVo2({
+  result,
+  rider,
+  recent,
+  go,
+  circle,
+}: {
+  result: Vo2Result;
+  rider: Rider;
+  recent: boolean;
+  go: (path: string) => void;
+  circle: ReactNode;
+}) {
   const id = useId();
   const r = result;
   const tip = r.ok || rider.careful ? null : tipText(r.why);
@@ -88,6 +100,7 @@ export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; ride
       <span className="h-tag">{t("For reference only")}</span>
       {r.ok ? (
         <>
+          {circle}
           <p className="h-vo2-v">
             <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
           </p>

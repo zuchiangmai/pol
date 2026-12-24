@@ -1,5 +1,6 @@
 import {
   BLOCK_S,
+  blockOf,
   effortsOf,
   type FitRide,
   type HrZone,
@@ -19,6 +20,13 @@ export const WARM_MS = WARM_S * 1000;
 export const STEADY_S = BLOCK_S;
 const LATE_MS = 30_000;
 const BEFORE_MS = 30_000;
+const SLIP_S = 10;
+const SLIP_SHOWN_MS = 20_000;
+
+export interface Span {
+  from: number;
+  to: number;
+}
 
 export interface Trace {
   id: string;
@@ -27,12 +35,17 @@ export interface Trace {
   last: number | null;
   power: Map<number, number>;
   hr: Map<number, number>;
+  held: number;
+  slipped: number | null;
+  block: Span | null;
 }
 
 let trace: Trace | null = null;
 
 export function traceFor(id: string, from: number): Trace {
-  if (trace?.id !== id) trace = { id, from, first: null, last: null, power: new Map(), hr: new Map() };
+  if (trace?.id !== id) {
+    trace = { id, from, first: null, last: null, power: new Map(), hr: new Map(), held: 0, slipped: null, block: null };
+  }
   trace.from = from;
   return trace;
 }
@@ -52,6 +65,12 @@ export interface LiveVo2 {
   steady: Steady;
   zone: HrZone | null;
   rest: boolean;
+  power: Point[];
+  hr: Point[];
+  start: number;
+  block: Span | null;
+  recent: Span;
+  slipped: boolean;
 }
 
 const points = (m: ReadonlyMap<number, number>): Point[] => [...m].sort((a, b) => a[0] - b[0]);
@@ -67,11 +86,22 @@ export function liveVo2(t: Trace, base: Pick<RideFitness, "kg" | "rest">, rides:
     ...base,
   };
   const me = { start_ms: t.from, fitness };
+  const result = vo2Of(me, [...rides, me], age);
+  const steady = steadyNow(power, hr, t.from, end);
+  if (t.held - steady.seconds >= SLIP_S) t.slipped = end;
+  t.held = steady.seconds;
+  t.block ??= blockOf(power, hr, t.from, end, result);
   return {
-    result: vo2Of(me, [...rides, me], age),
+    result,
     partial: (t.first ?? t.from) - t.from > LATE_MS,
-    steady: steadyNow(power, hr, t.from, end),
+    steady,
     zone: zoneOf(me, [...rides, me], age),
     rest: base.rest !== null,
+    power,
+    hr,
+    start: t.from,
+    block: t.block,
+    recent: { from: end - steady.seconds * 1000, to: end },
+    slipped: t.slipped !== null && end - t.slipped < SLIP_SHOWN_MS,
   };
 }
