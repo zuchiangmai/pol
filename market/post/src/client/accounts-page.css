@@ -38,78 +38,34 @@
 .ps-accounts-body {
   width: min(100%, 1040px);
   margin: 0 auto;
-  padding: 28px 24px 64px;
+  padding: 24px 24px 64px;
   display: grid;
-  gap: 32px;
+  gap: 28px;
 }
 
 .ps-accounts-section {
   display: grid;
-  gap: 14px;
+  gap: 12px;
+}
+
+.ps-section-head {
+  display: grid;
+  gap: 4px;
 }
 
 .ps-accounts-section h2 {
   margin: 0;
   font-size: 14px;
   font-weight: 640;
+  color: var(--ui-ink);
+  letter-spacing: -0.01em;
+}
+
+.ps-section-hint {
+  margin: 0;
+  font-size: 13px;
   color: var(--ui-muted);
-  letter-spacing: 0.01em;
-}
-
-.ps-setup-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 16px 18px;
-  border-radius: 12px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  box-shadow: var(--ui-shadow-1);
-}
-
-.ps-setup-card:focus {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-
-.ps-setup-card-main {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.ps-setup-card-main strong {
-  font-size: 16px;
-  font-weight: 650;
-}
-
-.ps-setup-status {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-soft);
-  color: var(--ui-muted);
-  font-size: 12px;
-  font-weight: 560;
-  font-variant-numeric: tabular-nums;
-}
-
-.ps-setup-status.is-ok {
-  border-color: color-mix(in srgb, var(--ui-ok) 45%, var(--ui-line));
-  background: color-mix(in srgb, var(--ui-ok) 12%, var(--ui-raised));
-  color: var(--ui-ok);
-}
-
-.ps-setup-status.is-active {
-  border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-line));
-  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-raised));
-  color: var(--ui-soft-ink);
+  line-height: 1.45;
 }
 
 .ps-scope-row {
@@ -149,17 +105,115 @@
   font-weight: 630;
 }
 
-.ps-platform-grid {
+.ps-account-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 14px;
 }
 
-.ps-platform-card {
+.ps-account-card {
   display: grid;
   align-content: start;
   gap: 10px;
   padding: 15px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-1);
+}
+
+.ps-account-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ps-account-card-platform {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ui-muted);
+  letter-spacing: 0.01em;
+}
+
+.ps-account-card-id {
+  display: grid;
+  gap: 2px;
+}
+
+.ps-acct-handle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 640;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-acct-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-acct-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ps-acct-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.ps-acct-pill.is-shared {
+  border-color: color-mix(in srgb, var(--ui-accent) 40%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-raised));
+  color: var(--ui-soft-ink);
+}
+
+.ps-acct-pill.is-danger {
+  border-color: color-mix(in srgb, var(--ui-danger) 40%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-raised));
+  color: var(--ui-danger);
+}
+
+.ps-acct-empty-box {
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px dashed var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-muted);
+  font-size: 13.5px;
+}
+
+.ps-platform-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.ps-platform-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px 16px;
   border-radius: 12px;
   border: 1px solid var(--ui-line);
   background: var(--ui-raised);
@@ -172,22 +226,57 @@
   gap: 8px;
 }
 
+.ps-platform-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
 .ps-platform-head strong {
   font-size: 15px;
   font-weight: 640;
 }
 
+.ps-platform-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-raised));
+  color: var(--ui-soft-ink);
+  font-size: 11.5px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-platform-cap {
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.ps-platform-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .ps-add-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 30px;
+  gap: 5px;
+  min-height: 31px;
   padding: 0 11px;
   border: 1px solid var(--ui-line);
   border-radius: 8px;
   background: var(--ui-bg);
   color: var(--ui-ink);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 560;
   cursor: pointer;
   white-space: nowrap;
@@ -198,72 +287,24 @@
   border-color: var(--ui-accent);
 }
 
-.ps-add-menu {
-  z-index: 100;
-  display: grid;
-  min-width: 196px;
-  padding: 5px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  box-shadow: var(--ui-shadow-2);
+.ps-add-btn.is-api {
+  border-color: color-mix(in srgb, var(--ui-ok) 35%, var(--ui-line));
 }
 
-.ps-add-menu button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 36px;
-  padding: 7px 11px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--ui-ink);
-  font-size: 13.5px;
-  font-weight: 540;
-  text-align: left;
-  cursor: pointer;
+.ps-add-btn.is-api:hover {
+  border-color: var(--ui-ok);
+  background: color-mix(in srgb, var(--ui-ok) 10%, var(--ui-raised));
 }
 
-.ps-add-menu button:hover {
-  background: var(--ui-hover);
-}
-
-.ps-acct-list {
-  display: grid;
-}
-
-.ps-acct-row {
-  display: grid;
-  gap: 8px;
-  padding: 10px 0;
-  border-top: 1px solid var(--ui-line);
-}
-
-.ps-acct-row-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ps-acct-handle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ps-acct-sub {
-  font-size: 12px;
-  font-weight: 500;
+.ps-add-btn.is-unconfigured {
+  border-color: var(--ui-line);
   color: var(--ui-muted);
+  background: var(--ui-soft);
+}
+
+.ps-add-btn.is-unconfigured:hover {
+  border-color: var(--ui-line);
+  background: var(--ui-hover);
 }
 
 .ps-source-tag {
@@ -298,6 +339,13 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.ps-setup-card .ps-acct-actions {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .ps-acct-chip-btn {
@@ -333,11 +381,6 @@
 .ps-acct-chip-btn.is-danger:hover {
   border-color: color-mix(in srgb, var(--ui-danger) 45%, var(--ui-line));
   background: color-mix(in srgb, var(--ui-danger) 9%, var(--ui-raised));
-}
-
-.ps-acct-empty {
-  color: var(--ui-muted);
-  font-size: 13px;
 }
 
 .ps-acct-drawer {
@@ -394,6 +437,13 @@
   background: var(--ui-raised);
 }
 
+.ps-acct-cred-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .ps-acct-cred-card strong {
   font-size: 15px;
   font-weight: 640;
@@ -421,6 +471,61 @@
   border-radius: 999px;
   background: var(--ui-danger);
   flex: none;
+}
+
+.ps-setup-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+}
+
+.ps-setup-card:focus {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.ps-setup-card-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ps-setup-card-main strong {
+  font-size: 15px;
+  font-weight: 640;
+}
+
+.ps-setup-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-setup-status.is-ok {
+  border-color: color-mix(in srgb, var(--ui-ok) 45%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-ok) 12%, var(--ui-raised));
+  color: var(--ui-ok);
+}
+
+.ps-setup-status.is-active {
+  border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-raised));
+  color: var(--ui-soft-ink);
 }
 
 .ps-accounts-cta {
@@ -477,9 +582,10 @@
     padding: 8px 14px;
   }
   .ps-accounts-body {
-    padding: 20px 14px 48px;
-    gap: 24px;
+    padding: 18px 14px 48px;
+    gap: 22px;
   }
+  .ps-account-card-grid,
   .ps-platform-grid {
     grid-template-columns: 1fr;
   }

@@ -709,7 +709,10 @@ test("Studio Prepare Drafts dispatches directly to ZuPost when browser channels 
         expect(batchCalls[0]?.[0]?.draftIds).toEqual([draft.id]);
         expect(document.querySelector('[role="dialog"]')).toBeNull();
       } finally {
-        act(() => root.unmount());
+        act(() => {
+          emitExtensionState({ channels: [], runs: [] });
+          root.unmount();
+        });
       }
     }
   } finally {
@@ -875,14 +878,28 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(page.querySelector(".ps-setup-card")?.textContent).toContain(t("Check Again"));
     expect(page.querySelector(".ps-setup-card a")?.textContent).toContain(t("Install"));
     expect(page.querySelectorAll(".ps-platform-card")).toHaveLength(10);
+    expect(page.querySelectorAll(".ps-account-card")).toHaveLength(1);
+    expect(page.querySelector('[data-platform="fb"] [data-mode="api"]')).not.toBeNull();
+    expect(page.querySelector('[data-platform="fb"] [data-mode="browser"]')).toBeNull();
+    expect(page.querySelector('[data-platform="substack"] [data-mode="api"]')).toBeNull();
+    expect(page.querySelector('[data-platform="substack"] [data-mode="browser"]')).not.toBeNull();
+    expect(page.querySelector('[data-platform="x"] [data-mode="api"]')).not.toBeNull();
+    expect(page.querySelector('[data-platform="x"] [data-mode="browser"]')).not.toBeNull();
+    expect(page.textContent).not.toContain("Step 1 · ZuPost");
     expect(page.textContent).not.toContain("Not available yet");
     expect(page.textContent).not.toContain("Unavailable");
     expect(page.textContent).not.toContain("Share with city team");
     expect(page.querySelectorAll('[data-source="api"] .ps-source-tag')[0]?.textContent).toBe(t("API"));
     expect(page.textContent).toContain(t("Permissions…"));
 
+    const bskyApiBtn = page.querySelector<HTMLButtonElement>('[data-platform="bsky"] [data-mode="api"]')!;
+    await act(async () => bskyApiBtn.click());
+    expect(page.querySelector(".ps-acct-cred-card")).not.toBeNull();
+    expect(mounted.toasts.filter((msg) => msg.includes("ZuPost"))).toHaveLength(0);
+    await act(async () => page.querySelector<HTMLButtonElement>(".ps-acct-cred-actions .ps-accounts-secondary")!.click());
+
     spy.mockClear();
-    const subAddBeforeInstall = page.querySelector<HTMLButtonElement>('[data-platform="substack"] .ps-add-btn')!;
+    const subAddBeforeInstall = page.querySelector<HTMLButtonElement>('[data-platform="substack"] [data-mode="browser"]')!;
     await act(async () => subAddBeforeInstall.click());
     expect(spy.mock.calls.filter(([data]) => data?.type === "ZUPOST_OPEN_SIDEPANEL")).toHaveLength(0);
     expect(mounted.toasts.at(-1)).toBe(t("Install ZuPost to connect browser accounts."));
@@ -894,16 +911,21 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
       emitExtensionState({
         version: "0.4.2",
         workspaceMode: true,
-        channels: [{ id: "sub-1", channel: "substack", handle: "@zcm_sub", source: "browser" }],
+        channels: [
+          { id: "x-b-1", channel: "x", handle: "@zcm_x_browser", source: "browser" },
+          { id: "sub-1", channel: "substack", handle: "@zcm_sub", source: "browser" },
+        ],
         runs: [{ runId: "r-1", draftId: "draft-1", title: "Run", targets: [{ id: "t1", channel: "substack", state: "queued" }] }],
       });
     });
     expect(page.querySelector(".ps-setup-card")?.textContent).toContain("v0.4.2");
     expect(page.querySelector(".ps-setup-card")?.textContent).toContain(t("{n} active", { n: 1 }));
+    expect(page.querySelectorAll(".ps-account-card")).toHaveLength(3);
+    expect(page.querySelectorAll('.ps-account-card[data-platform="x"]')).toHaveLength(2);
     expect(page.querySelectorAll('[data-source="browser"] .ps-source-tag')[0]?.textContent).toBe(t("Browser"));
 
     spy.mockClear();
-    const subAdd = page.querySelector<HTMLButtonElement>('[data-platform="substack"] .ps-add-btn')!;
+    const subAdd = page.querySelector<HTMLButtonElement>('[data-platform="substack"] [data-mode="browser"]')!;
     await act(async () => subAdd.click());
     expect(spy).toHaveBeenLastCalledWith(
       {

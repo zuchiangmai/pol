@@ -656,9 +656,7 @@ test("dedicated AccountsPage supports permissions drawer, Bluesky app-password, 
   ]);
 
   const bskyCard = [...page.querySelectorAll<HTMLElement>(".ps-platform-card")].find((c) => c.dataset.platform === "bsky")!;
-  await act(async () => bskyCard.querySelector<HTMLButtonElement>(".ps-add-btn")!.click());
-  const apiOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-add-menu button")].find((b) => b.textContent?.includes("API"))!;
-  await act(async () => apiOpt.click());
+  await act(async () => bskyCard.querySelector<HTMLButtonElement>('[data-mode="api"]')!.click());
   expect(page.querySelector('input[type="password"]')).not.toBeNull();
 
   const embassyBtn = [...page.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("大使馆"))!;
