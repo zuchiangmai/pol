@@ -251,6 +251,7 @@ export function apply(ctx: Context): void {
     saveRoutine: cmds.saveRoutine,
     deleteRoutine: cmds.deleteRoutine,
     runRoutine: cmds.runRoutine,
+    memories: cmds.memories,
     saveMemory: cmds.saveMemory,
     deleteMemory: cmds.deleteMemory,
     channels: panelCache.channels,

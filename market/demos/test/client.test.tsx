@@ -3515,12 +3515,25 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
   device.dispose();
 });
 
-test("composer supersedes pending tool approval naturally on Enter, edits Bot instructions and keeps all memory management out of the drawer and settings", async () => {
+test("composer supersedes pending tool approval naturally on Enter, keeps drawer and global settings memory-free, and manages Bot Knowledge", async () => {
   await applyLanguages(["en"]);
   const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
   const sayPayloads: Array<Readonly<Record<string, unknown>>> = [];
+  const deletePayloads: Array<Readonly<Record<string, unknown>>> = [];
   let memories: Array<{ id: string; bot: string; topic?: string; text: string; updatedAt: number }> = [
     { id: "mem_note_1", bot: "demos", topic: "Notes", text: "Private draft note", updatedAt: NOW - 5 },
+    { id: "mem_shared_1", bot: "shared", topic: "Communication", text: "Prefers concise English replies.", updatedAt: NOW - 4 },
+  ];
+  const skills = [
+    {
+      slug: "weekly-recap",
+      name: "Weekly Recap",
+      summary: "Draft a concise weekly summary from recent notes.",
+      steps: ["Read recent notes", "Write a 3-bullet summary"],
+      revision: "rev_1",
+      learned: false,
+      canRestore: false,
+    },
   ];
   let phase: "pending_tool" | "done" = "pending_tool";
 
@@ -3535,7 +3548,8 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "routine-list") return { routines: [] };
-        if (call === "memory-list") return { memories };
+        if (call === "skill-list") return { skills };
+        if (call === "memory-list") return { memories: memories.filter((item) => item.bot === String(input.bot)) };
         if (call === "memory-save") {
           const item = {
             id: `mem_${memories.length + 1}`,
@@ -3549,7 +3563,8 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
           return { memory: item };
         }
         if (call === "memory-delete") {
-          memories = memories.filter((item) => item.id !== String(input.id));
+          deletePayloads.push(input);
+          memories = memories.filter((item) => !(item.id === String(input.id) && item.bot === String(input.bot)));
           return { deleted: true };
         }
         if (call === "list") {
@@ -3657,6 +3672,17 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   expect(sayPayloads[0]).toMatchObject({ job: "dm_wait_1", text: "Skip the command and summarize" });
   await vi.waitFor(() => expect(box.textContent).toContain("Summarized without running the command."));
 
+  (box.querySelector(".dm-roster-toggle") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('.dm-palette-backdrop [data-palette-setting="settings-general"]')).not.toBeNull());
+  (box.querySelector('.dm-palette-backdrop [data-palette-setting="settings-general"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-settings-sheet")).not.toBeNull());
+  const settingsTabLabels = [...box.querySelectorAll(".dm-settings-sheet [data-settings-tab]")].map((el) => el.textContent?.trim());
+  expect(settingsTabLabels).toEqual(["General", "Account", "Usage"]);
+  expect(box.querySelector(".dm-settings-sheet")?.textContent).not.toMatch(/Memories|Knowledge|Private draft note/);
+  expect(box.querySelector(".dm-settings-sheet [data-memory-id]")).toBeNull();
+  (box.querySelector('.dm-settings-sheet button[aria-label="Close"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-settings-sheet")).toBeNull());
+
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Knowledge|Private draft note/);
@@ -3667,18 +3693,43 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   expect(saved.ok).toBe(true);
   const opening = await model.commands.saveMemory.run({ bot: "demos", kind: "article", text: "Open with a question." });
   expect(opening).toMatchObject({ ok: true, data: { memory: { origin: "owner", kind: "article", text: "Open with a question." } } });
-  expect((await model.commands.deleteMemory.run({ id: "mem_note_1", bot: "demos" })).ok).toBe(true);
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Keep replies|Open with a question/);
 
   expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
   (box.querySelector(".dm-bot-settings") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector(".dm-manage-view")).not.toBeNull());
-  expect(box.querySelector(".dm-manage-tabs")).toBeNull();
+  const manageTabs = [...box.querySelectorAll<HTMLButtonElement>('.dm-manage-tabs [role="tab"]')];
+  expect(manageTabs.map((el) => el.textContent?.trim())).toEqual(["Settings", "Knowledge"]);
+  expect(manageTabs[0]?.getAttribute("aria-selected")).toBe("true");
+  expect(manageTabs[1]?.getAttribute("aria-selected")).toBe("false");
   expect(box.querySelector(".dm-bot-knowledge")).toBeNull();
-  expect(box.querySelector(".dm-manage-view")?.textContent).not.toMatch(
-    /Memories|Learning|Knowledge|Projects|Private draft note|Keep replies|Open with a question/,
-  );
-  (box.querySelector(".dm-manage-cover button:last-child") as HTMLButtonElement).click();
+
+  manageTabs[1]?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-bot-knowledge")).not.toBeNull());
+  const knowledge = box.querySelector(".dm-bot-knowledge") as HTMLElement;
+  expect(knowledge.querySelectorAll("textarea")).toHaveLength(0);
+  expect(knowledge.querySelectorAll("input")).toHaveLength(0);
+  expect(knowledge.textContent).not.toMatch(/Add Memory|Add Rule|Edit Memory/);
+
+  await vi.waitFor(() => {
+    expect(knowledge.querySelector('[data-knowledge-section="skills"]')?.textContent).toContain("Weekly Recap");
+    expect(knowledge.querySelector('[data-knowledge-section="rules"]')?.textContent).toContain("Keep replies under 3 bullets.");
+    expect(knowledge.querySelector('[data-knowledge-section="about-you"]')?.textContent).toContain("Prefers concise English replies.");
+  });
+
+  const manageSkillsBtn = knowledge.querySelector('[data-knowledge-section="skills"] .dm-manage-head button') as HTMLButtonElement;
+  expect(manageSkillsBtn.textContent?.trim()).toBe("Manage");
+  manageSkillsBtn.click();
+  await vi.waitFor(() => expect(document.body.querySelector(".dm-work-sheet")).not.toBeNull());
+  expect((box.querySelector(".dm-manage-view") as HTMLElement).inert).toBe(true);
+  (document.body.querySelector('.dm-work-sheet button[aria-label="Close"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(document.body.querySelector(".dm-work-sheet")).toBeNull());
+  expect(box.querySelector(".dm-manage-view")).not.toBeNull();
+  expect((box.querySelector(".dm-manage-view") as HTMLElement).inert).toBe(false);
+
+  const profileBtn = knowledge.querySelector(".dm-knowledge-profile") as HTMLButtonElement;
+  expect(profileBtn.textContent).toContain("No instructions yet.");
+  profileBtn.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-creator-sheet")).not.toBeNull());
   expect(box.querySelector(".dm-creator-sheet .dm-seg-bar")).toBeNull();
   const promptArea = box.querySelector('[role="dialog"][aria-label="Edit"] textarea[aria-label="Instructions"]') as HTMLTextAreaElement;
@@ -3686,12 +3737,32 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   promptArea.dispatchEvent(new Event("input", { bubbles: true }));
   (box.querySelector(".dm-creator-submit") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.prompt).toBe("Reply concisely in haiku."));
+  await vi.waitFor(() => expect(box.querySelector(".dm-knowledge-profile")?.textContent).toContain("Reply concisely in haiku."));
+
+  const botRuleRow = box.querySelector('[data-memory-id="mem_note_1"][data-memory-bot="demos"]') as HTMLElement;
+  expect(botRuleRow).not.toBeNull();
+  (botRuleRow.querySelector(".dm-knowledge-remove") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(botRuleRow.querySelector(".dm-knowledge-confirm-btn")).not.toBeNull());
+  (botRuleRow.querySelector(".dm-knowledge-confirm-btn") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_note_1"]')).toBeNull());
+
+  const sharedRow = box.querySelector('[data-memory-id="mem_shared_1"][data-memory-bot="shared"]') as HTMLElement;
+  expect(sharedRow).not.toBeNull();
+  (sharedRow.querySelector(".dm-knowledge-remove") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(sharedRow.querySelector(".dm-knowledge-confirm-btn")).not.toBeNull());
+  (sharedRow.querySelector(".dm-knowledge-confirm-btn") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="mem_shared_1"]')).toBeNull());
+  expect(box.querySelector('[data-knowledge-section="about-you"]')?.textContent).toContain("Nothing shared yet.");
+  expect(deletePayloads).toEqual([
+    { bot: "demos", owner: "did:zu:bob", id: "mem_note_1" },
+    { bot: "shared", owner: "did:zu:bob", id: "mem_shared_1" },
+  ]);
 
   await app.dispose();
   device.dispose();
 });
 
-test("offline notes remain accessible by command and stay out of the personal drawer", async () => {
+test("offline notes remain accessible in Knowledge and stay out of the personal drawer", async () => {
   await applyLanguages(["en"]);
   const device = start(demosApp, {
     me: "did:zu:resident_offline",
@@ -3726,9 +3797,166 @@ test("offline notes remain accessible by command and stay out of the personal dr
   if (!saved.ok) throw new Error("Expected offline memory");
   expect(saved.data.memory.text).toBe("Save drafts locally first.");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Save drafts locally first/);
-  expect(box.querySelector("[data-memory-id]")).toBeNull();
+  expect(box.querySelector(".dm-drawer [data-memory-id]")).toBeNull();
+
+  (box.querySelector(".dm-bot-settings") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-manage-view")).not.toBeNull());
+  (box.querySelector('[data-manage-tab="knowledge"]') as HTMLButtonElement).click();
+  await vi.waitFor(() =>
+    expect(box.querySelector('[data-knowledge-section="rules"]')?.textContent).toContain("Save drafts locally first."),
+  );
+
   expect((await model.commands.deleteMemory.run({ id: saved.data.memory.id, bot: "demos" })).ok).toBe(true);
   expect(await model.commands.memories.run({ bot: "demos" })).toMatchObject({ ok: true, data: { total: 0 } });
+
+  await app.dispose();
+  device.dispose();
+});
+
+test("approving a personal_memory card in chat refreshes Knowledge cards automatically", async () => {
+  await applyLanguages(["en"]);
+  let sharedMemories: Array<{ id: string; bot: string; topic: string; text: string; updatedAt: number }> = [];
+  let approved = false;
+
+  const device = start(demosApp, {
+    me: "did:zu:bob",
+    city: "did:zu:city",
+    residents: ["did:zu:bob"],
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "routine-list") return { routines: [] };
+        if (call === "skill-list") return { skills: [] };
+        if (call === "memory-list") return { memories: input.bot === "shared" ? sharedMemories : [] };
+        if (call === "list") {
+          return {
+            jobs: [
+              {
+                job: "dm_mem_approve_1",
+                bot: "demos",
+                owner: "did:zu:bob",
+                role: "general",
+                state: approved ? "done" : "waiting_approval",
+                ask: "Remember I prefer concise replies",
+                updatedAt: NOW,
+              },
+            ],
+          };
+        }
+        if (call === "get") {
+          if (!approved) {
+            return {
+              job: "dm_mem_approve_1",
+              bot: "demos",
+              owner: "did:zu:bob",
+              role: "general",
+              state: "waiting_approval",
+              ask: "Remember I prefer concise replies",
+              steps: 1,
+              tokens: 30,
+              plan: [],
+              checkpoints: [],
+              deliverables: [],
+              pending: {
+                callId: "call_mem_1",
+                tool: "personal_memory",
+                input: JSON.stringify({
+                  kind: "profile",
+                  action: "save",
+                  id: "mem_shared_live",
+                  version: "doc:1",
+                  topic: "Communication",
+                  text: "Prefers concise replies.",
+                  shared: true,
+                }),
+              },
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Remember I prefer concise replies"}' },
+                { seq: 2, kind: "approval_req", at: NOW + 1, data: '{"callId":"call_mem_1","tool":"personal_memory"}' },
+              ],
+            };
+          }
+          return {
+            job: "dm_mem_approve_1",
+            bot: "demos",
+            owner: "did:zu:bob",
+            role: "general",
+            state: "done",
+            ask: "Remember I prefer concise replies",
+            steps: 2,
+            tokens: 50,
+            text: "Saved to your shared profile.",
+            plan: [],
+            checkpoints: [],
+            deliverables: [],
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Remember I prefer concise replies"}' },
+              {
+                seq: 2,
+                kind: "tool_result",
+                at: NOW + 2,
+                data: '{"callId":"call_mem_1","tool":"personal_memory","memorySynced":true,"result":{"saved":true}}',
+              },
+              { seq: 3, kind: "assistant", at: NOW + 3, data: '{"text":"Saved to your shared profile."}' },
+            ],
+          };
+        }
+        if (call === "approve") {
+          approved = true;
+          sharedMemories = [
+            {
+              id: "mem_shared_live",
+              bot: "shared",
+              topic: "Communication",
+              text: "Prefers concise replies.",
+              updatedAt: NOW + 2,
+            },
+          ];
+          return { job: "dm_mem_approve_1", state: "done" };
+        }
+        return {};
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+
+  await vi.waitFor(() => expect(box.querySelector('[data-control="permission"]')).not.toBeNull());
+  const saveBtn = [...box.querySelectorAll<HTMLButtonElement>('[data-control="permission"] button')].find(
+    (b) => b.textContent?.trim() === "Save",
+  );
+  expect(saveBtn).toBeDefined();
+  saveBtn?.click();
+
+  await vi.waitFor(() =>
+    expect(model.sources.state.getSnapshot().sharedMemories?.map((m) => m.text)).toEqual(["Prefers concise replies."]),
+  );
+
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+  (box.querySelector(".dm-bot-settings") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-manage-view")).not.toBeNull());
+  (box.querySelector('[data-manage-tab="knowledge"]') as HTMLButtonElement).click();
+  await vi.waitFor(() =>
+    expect(box.querySelector('[data-knowledge-section="about-you"]')?.textContent).toContain("Prefers concise replies."),
+  );
 
   await app.dispose();
   device.dispose();

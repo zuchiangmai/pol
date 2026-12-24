@@ -849,6 +849,11 @@ function Workspace(props: DemosProps): ReactNode {
                 saving={lifecycle.saving}
                 duplicate={lifecycle.duplicate}
                 adopt={adopt}
+                deleteMemory={props.deleteMemory}
+                memories={props.memories}
+                work={props.work}
+                botSkillsOpen={work.panelOpen}
+                onOpenBotSkills={work.showManageBotSkills}
                 go={go}
                 toast={toast}
                 t={t}

@@ -34,6 +34,7 @@ import {
   type DemosTaskDetail,
   isAdoptTarget,
   MEMORY_KINDS,
+  SHARED_MEMORY_BOT,
 } from "./model.ts";
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
@@ -956,7 +957,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         if (denied && !denied.ok) return denied;
         const targetBot = args.bot?.trim() || ops.snapshot().activeBot.id;
         await ops.syncMemories(targetBot);
-        const list = ops.snapshot().memories.filter((m) => m.bot === targetBot);
+        const snap = ops.snapshot();
+        const list = targetBot === SHARED_MEMORY_BOT ? (snap.sharedMemories ?? []) : snap.memories.filter((m) => m.bot === targetBot);
         const page = paginateByKey(list, (m) => m.id, args.limit, args.cursor);
         return {
           ok: true,

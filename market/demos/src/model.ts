@@ -174,6 +174,8 @@ export interface DemosBotStatus {
   readonly updatedAt: number;
 }
 
+export const SHARED_MEMORY_BOT = "shared";
+
 export const MEMORY_KINDS = ["general", "profile", "project", "article"] as const;
 export type DemosMemoryKind = (typeof MEMORY_KINDS)[number];
 
@@ -1698,6 +1700,7 @@ export interface DemosSnapshot {
   readonly managedBotIds: readonly string[];
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly memories: readonly DemosMemoryItem[];
+  readonly sharedMemories?: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
   readonly imChannels?: readonly DemosImChannel[];
   readonly managedTelegramBotUsername?: string;
