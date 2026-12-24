@@ -533,13 +533,13 @@ test("coordinator opens one illustrated article without a fabricated second edit
                       room: { type: "string" },
                       hours: { type: "integer" },
                     },
-                  },
-                  interaction: {
-                    action: "book",
-                    submitLabel: "Confirm Booking",
-                    fields: {
-                      room: { control: "text" },
-                      hours: { control: "stepper" },
+                    interaction: {
+                      action: "book",
+                      submitLabel: "Confirm Booking",
+                      fields: {
+                        room: { control: "text" },
+                        hours: { control: "stepper" },
+                      },
                     },
                   },
                 },
