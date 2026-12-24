@@ -26,6 +26,7 @@ import { expiredReply } from "./city-work.ts";
 import { draftEvidence, draftProgress } from "./draft-evidence.ts";
 import { ImStore } from "./im-store.ts";
 import { MailStore } from "./mail-store.ts";
+import { collectDurableThreadsMigration, PI_THREADS_MIGRATION_V1, syncMigratedSessionEnvelopes } from "./migrate-threads.ts";
 import {
   allocateSkillSlug,
   deterministicMemoryId,
@@ -326,7 +327,7 @@ export interface ActiveDelegationRecord {
   readonly at: number;
 }
 
-interface ThreadMeta {
+export interface ThreadMeta {
   uses?: readonly AiSubCapability[];
   soul?: string;
   plugins?: readonly string[];
@@ -375,7 +376,7 @@ interface ThreadMeta {
   mintedCids?: string[];
 }
 
-interface ThreadRowExtras {
+export interface ThreadRowExtras {
   parentJobId?: string;
   errorKind?: string;
   hasBackgroundOrigin: boolean;
@@ -385,7 +386,7 @@ interface ThreadRowExtras {
   stoppedByUserAt?: number;
 }
 
-interface LoadedThread {
+export interface LoadedThread {
   job: AgentJobRow;
   extras: ThreadRowExtras;
   meta: ThreadMeta;
@@ -760,6 +761,7 @@ export interface UpsertCityPassInput {
 }
 
 const SCHEMA = `
+  create table if not exists agent_migrations (name text primary key, completed_at integer not null) strict;
   create table if not exists agent_editorial_managed (city text primary key) strict;
   create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
@@ -2117,6 +2119,8 @@ export class AgentStore {
     };
   }
 
+  private static readonly inFlightMigrations = new Map<string, Promise<void>>();
+
   static async open(dbPath: string): Promise<AgentStore> {
     const root = dbPath === ":memory:" ? undefined : dirname(dbPath);
     if (root) mkdirSync(root, { recursive: true });
@@ -2129,6 +2133,7 @@ export class AgentStore {
       const opened = await PiRuntime.open(root);
       pool = opened.pool;
       const store = new AgentStore(root, db, pool);
+      await store.ensureDurableThreadsMigrated(dbPath);
       if (opened.freshlyOpened) {
         const activeRows = db
           .prepare(
@@ -2309,6 +2314,69 @@ export class AgentStore {
     this.im = new ImStore(this.db, this);
     this.migratePersonalPrimaryBot();
     this.migrateLegacyMemories();
+  }
+
+  private hasMigration(name: string): boolean {
+    if (!this.db.isOpen) return false;
+    return Boolean(this.db.prepare("select 1 from agent_migrations where name = ?").get(name));
+  }
+
+  private async ensureDurableThreadsMigrated(migrationKey: string): Promise<void> {
+    if (!this.root || this.hasMigration(PI_THREADS_MIGRATION_V1)) return;
+    const inflight = AgentStore.inFlightMigrations.get(migrationKey);
+    if (inflight) {
+      await inflight;
+      return;
+    }
+    const task = this.runDurableThreadsMigration();
+    AgentStore.inFlightMigrations.set(migrationKey, task);
+    try {
+      await task;
+    } finally {
+      if (AgentStore.inFlightMigrations.get(migrationKey) === task) {
+        AgentStore.inFlightMigrations.delete(migrationKey);
+      }
+    }
+  }
+
+  private async runDurableThreadsMigration(): Promise<void> {
+    if (this.hasMigration(PI_THREADS_MIGRATION_V1)) return;
+    const existingRows = this.db.prepare("select id from agent_threads").all() as Array<{ id?: unknown }>;
+    const existingIds = new Set<string>(existingRows.map((row) => String(row.id ?? "")).filter(Boolean));
+    const batch = await collectDurableThreadsMigration(this.pi.storage, existingIds);
+    await syncMigratedSessionEnvelopes(this.pi.runtime.harness, batch.threads);
+    if (batch.hasLegacyJobDocs && !batch.threads.some((t) => t.envelopes && t.loaded.job.conversationId !== undefined)) {
+      for (const { record } of (await this.pi.runtime.harness.inspect(BACKGROUND_CONTEXT)).tasks) {
+        if (record.kind === "pol.city-work") {
+          await this.pi.runtime.harness.abortTask(record.id, BACKGROUND_CONTEXT).catch(() => undefined);
+        }
+      }
+    }
+    if (!this.db.isOpen || this.hasMigration(PI_THREADS_MIGRATION_V1)) return;
+    const now = Date.now();
+    this.transaction(() => {
+      if (this.hasMigration(PI_THREADS_MIGRATION_V1)) return;
+      const checkThread = this.db.prepare("select 1 from agent_threads where id = ?");
+      const insertClient = this.db.prepare(
+        `insert or ignore into agent_thread_clients (city, asker_did, holder, cap, client_id, job_id, digest, created_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const insertReset = this.db.prepare("insert or ignore into agent_history_reset (city, exclude_event_decks) values (?, 0)");
+      for (const item of batch.threads) {
+        if (checkThread.get(item.loaded.job.id)) continue;
+        this.saveThread(item.loaded);
+        for (const alias of item.clients) {
+          insertClient.run(alias.city, alias.asker, alias.holder, alias.cap, alias.clientId, alias.jobId, alias.digest, alias.createdAt);
+        }
+        if (item.markHistoryResetCity) {
+          insertReset.run(item.markHistoryResetCity);
+        }
+      }
+      if (batch.threads.length > 0) {
+        this.migratePersonalPrimaryBot();
+      }
+      this.db.prepare("insert or ignore into agent_migrations (name, completed_at) values (?, ?)").run(PI_THREADS_MIGRATION_V1, now);
+    });
   }
 
   private migratePersonalPrimaryBot(): void {
