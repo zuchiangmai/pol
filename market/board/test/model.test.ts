@@ -146,7 +146,12 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
       };
     }
     if (method === "memory-list") {
-      return { memories: [{ id: "m1", bot: String(params.bot), topic: "Style", text: "Cite page numbers.", updatedAt: 10 }] };
+      return {
+        memories: [
+          { id: "m1", bot: String(params.bot), topic: "Style", text: "Cite page numbers.", updatedAt: 10 },
+          { id: "m2", bot: String(params.bot), topic: "Tone", text: "Keep it short.", updatedAt: 11 },
+        ],
+      };
     }
     if (method === "memory-save") {
       return { memory: { id: "m1", bot: String(params.bot), topic: "Style", text: String(params.text), updatedAt: 20 } };
@@ -249,6 +254,13 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
 
   expect((await commands.listMemories.run({ bot: "materials" })).ok).toBe(true);
   expect(agentCall).toHaveBeenLastCalledWith("memory-list", { bot: "materials", cityBot: true, notesOnly: true });
+  const firstPage = await commands.listMemories.run({ bot: "materials", limit: 1 });
+  expect(firstPage.ok && firstPage.data.memories.map((m) => m.id)).toEqual(["m1"]);
+  const cursor = firstPage.ok ? (firstPage.data.nextCursor ?? "") : "";
+  expect(cursor).not.toBe("");
+  const lastPage = await commands.listMemories.run({ bot: "materials", limit: 1, cursor });
+  expect(lastPage.ok && lastPage.data.memories.map((m) => m.id)).toEqual(["m2"]);
+  expect(lastPage.ok && lastPage.data.nextCursor).toBeUndefined();
 
   expect((await commands.saveMemory.run({ bot: "materials", topic: "Style", text: "Cite page numbers." })).ok).toBe(true);
   expect(agentCall).toHaveBeenLastCalledWith("memory-save", {

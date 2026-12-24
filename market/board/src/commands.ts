@@ -1,7 +1,16 @@
-import { type ActionOutcome, type CommandRunContext, defineCommands, type IdempotencyStore, refused, type Schema, s } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  type CommandRunContext,
+  defineCommands,
+  type IdempotencyStore,
+  paginateEventItems,
+  refused,
+  type Schema,
+  s,
+} from "@pol/app-kit";
 import { description as agentDescription, CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
 import { type BoardAction, type BoardSnapshot, description } from "@pol/contract/svc/workflow";
-import { type Ret, retOf } from "@pol/zu";
+import { type FieldDescription, type Ret, retOf } from "@pol/zu";
 
 type Result = { board: BoardSnapshot };
 export type CitySkillListResult = Ret<typeof agentDescription, "skill-list">;
@@ -92,11 +101,46 @@ const rule = s.doc(
   "Draft rule including agents, schedule, spending limits and review requirements",
 );
 const ret = { ...retOf(description, "snapshot"), type: "map" as const };
+const paged = (call: string) => {
+  const base = retOf(agentDescription, call);
+  const fields = base.fields as Readonly<Record<string, FieldDescription>> | undefined;
+  return {
+    ...base,
+    type: "map" as const,
+    fields: { ...fields, nextCursor: { type: "string" as const, doc: "Pass as cursor to read the next page" } },
+  };
+};
+const pageArgs = {
+  limit: s.optional(s.doc(s.int(), "Maximum number of entries to return")),
+  cursor: s.optional(s.doc(s.string(256), "Exact nextCursor from the previous page")),
+};
+interface PageArgs {
+  readonly limit?: number | undefined;
+  readonly cursor?: string | undefined;
+}
+type Paged<R> = R & { readonly nextCursor?: string };
+
+async function pageOf<K extends string, T, R extends { readonly [P in K]: readonly T[] }>(
+  pending: Promise<ActionOutcome<R>>,
+  field: K,
+  keyOf: (item: T) => string,
+  { limit, cursor }: PageArgs,
+): Promise<ActionOutcome<Paged<R>>> {
+  const res = await pending;
+  if (!res.ok) return res;
+  const page = paginateEventItems(res.data[field], limit, cursor, keyOf);
+  return {
+    ok: true,
+    data: { ...res.data, [field]: page.items, ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}) },
+  };
+}
+
 const skillListRet = { ...retOf(agentDescription, "skill-list"), type: "map" as const };
-const memoryListRet = { ...retOf(agentDescription, "memory-list"), type: "map" as const };
+const skillPageRet = paged("skill-list");
+const memoryPageRet = paged("memory-list");
+const passPageRet = paged("pass-list");
 const memorySaveRet = { ...retOf(agentDescription, "memory-save"), type: "map" as const };
 const memoryDeleteRet = { ...retOf(agentDescription, "memory-delete"), type: "map" as const };
-const passListRet = { ...retOf(agentDescription, "pass-list"), type: "map" as const };
 const passGrantRet = { ...retOf(agentDescription, "pass-grant"), type: "map" as const };
 const passRevokeRet = { ...retOf(agentDescription, "pass-revoke"), type: "map" as const };
 const unavailableAgent = () => Promise.resolve(refused("unavailable", "Agent service is unavailable."));
@@ -224,9 +268,10 @@ export function boardCommands(ops: BoardOps) {
     listSkills: {
       doc: "List saved and learned skills of an active city agent.",
       effect: "read" as const,
-      args: s.object({ bot: s.doc(s.text(64), "City agent ID") }),
-      ret: skillListRet,
-      run: ({ bot }: { bot: string }): Promise<ActionOutcome<CitySkillListResult>> => ops.agent?.listSkills(bot) ?? unavailableAgent(),
+      args: s.object({ bot: s.doc(s.text(64), "City agent ID"), ...pageArgs }),
+      ret: skillPageRet,
+      run: ({ bot, ...page }: { bot: string } & PageArgs): Promise<ActionOutcome<Paged<CitySkillListResult>>> =>
+        pageOf(ops.agent?.listSkills(bot) ?? unavailableAgent(), "skills", (skill: CitySkill) => skill.slug, page),
     },
     changeSkill: {
       doc: "Save, restore or delete a skill on a city agent.",
@@ -270,9 +315,10 @@ export function boardCommands(ops: BoardOps) {
     listMemories: {
       doc: "List reference notes for an active city agent.",
       effect: "read" as const,
-      args: s.object({ bot: s.doc(s.text(64), "City agent ID") }),
-      ret: memoryListRet,
-      run: ({ bot }: { bot: string }): Promise<ActionOutcome<CityMemoryListResult>> => ops.agent?.listMemories(bot) ?? unavailableAgent(),
+      args: s.object({ bot: s.doc(s.text(64), "City agent ID"), ...pageArgs }),
+      ret: memoryPageRet,
+      run: ({ bot, ...page }: { bot: string } & PageArgs): Promise<ActionOutcome<Paged<CityMemoryListResult>>> =>
+        pageOf(ops.agent?.listMemories(bot) ?? unavailableAgent(), "memories", (memory: CityMemory) => memory.id, page),
     },
     saveMemory: {
       doc: "Create or update a reference note for a city agent.",
@@ -332,10 +378,15 @@ export function boardCommands(ops: BoardOps) {
       args: s.object({
         cityId: s.doc(s.text(128), "DID of the current city"),
         bot: s.optional(s.doc(s.text(64), "Optional city agent ID filter")),
+        ...pageArgs,
       }),
-      ret: passListRet,
-      run: ({ cityId, bot }: { cityId: string; bot?: string | undefined }): Promise<ActionOutcome<CityPassListResult>> =>
-        ops.agent?.listPasses(cityId, bot) ?? unavailableAgent(),
+      ret: passPageRet,
+      run: ({
+        cityId,
+        bot,
+        ...page
+      }: { cityId: string; bot?: string | undefined } & PageArgs): Promise<ActionOutcome<Paged<CityPassListResult>>> =>
+        pageOf(ops.agent?.listPasses(cityId, bot) ?? unavailableAgent(), "passes", (pass: CityPass) => pass.key, page),
     },
     grantPass: {
       doc: "Grant or update a city-signed capability pass for a city agent.",
