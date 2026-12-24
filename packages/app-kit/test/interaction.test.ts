@@ -202,3 +202,73 @@ test("declarative sections, clearFlag, requireWhenSet, choicesStyle, receiptRout
     values: { clientSecret: "x-sec" },
   });
 });
+
+test("previewKind, editorial field mappings, and receiptRoute templates validate strictly", () => {
+  const articleSchema = s.object({
+    work: s.text(120),
+    title: s.optional(s.string(200)),
+    subtitle: s.optional(s.string(160)),
+    markdown: s.optional(s.string(400_000)),
+    lang: s.optional(s.string(35)),
+    figures: s.optional(s.array(s.object({ cid: s.optional(s.string(200)) }), 60)),
+    cover: s.optional(s.object({ cid: s.optional(s.string(200)) })),
+  });
+  const editorialDecl = {
+    action: "publish",
+    previewKind: "editorial",
+    submitLabel: "Save to Archive",
+    receiptRoute: "{href}",
+    receiptLinkLabel: "Open Article",
+    editorial: {
+      titleField: "title",
+      subtitleField: "subtitle",
+      bodyField: "markdown",
+      langField: "lang",
+      figuresField: "figures",
+      coverField: "cover",
+    },
+    fields: {
+      work: { control: "hidden" },
+      title: { control: "text", maxLength: 200 },
+      subtitle: { control: "text", maxLength: 160 },
+      markdown: { control: "textarea" },
+      lang: { control: "text", maxLength: 35 },
+      figures: { control: "hidden" },
+      cover: { control: "hidden" },
+    },
+  } as const;
+  const declared = withInteraction(articleSchema, editorialDecl);
+  expect(readInteraction(declared.field)).toEqual(editorialDecl);
+
+  const summaryDecl = withInteraction(s.object({ name: s.text(32) }), {
+    action: "save",
+    previewKind: "summary",
+    submitLabel: "Claim Name",
+    receiptRoute: "/@{handle}",
+    receiptLinkLabel: "Open Page",
+    fields: { name: { control: "text", maxLength: 32 } },
+  });
+  expect(readInteraction(summaryDecl.field)?.previewKind).toBe("summary");
+  expect(readInteraction(summaryDecl.field)?.receiptRoute).toBe("/@{handle}");
+
+  const queryRoute = withInteraction(s.object({ text: s.text(500) }), {
+    action: "save",
+    previewKind: "editorial",
+    receiptRoute: "/post?draft={id}",
+    editorial: { bodyField: "text" },
+    fields: { text: { control: "textarea", maxLength: 500 } },
+  });
+  expect(readInteraction(queryRoute.field)?.receiptRoute).toBe("/post?draft={id}");
+
+  for (const invalid of [
+    { ...editorialDecl, previewKind: "unknown" },
+    { ...editorialDecl, previewKind: "summary" },
+    { ...editorialDecl, editorial: { titleField: "missingField" } },
+    { ...editorialDecl, editorial: { bodyField: "constructor" } },
+    { ...editorialDecl, editorial: { titleField: "title", extra: "bad" } },
+    { ...editorialDecl, receiptRoute: "https://evil.example/a" },
+    { ...editorialDecl, receiptRoute: "/a/../b" },
+  ]) {
+    expect(readInteraction({ ...articleSchema.field, interaction: invalid })).toBeUndefined();
+  }
+});

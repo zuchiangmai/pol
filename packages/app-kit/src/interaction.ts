@@ -114,12 +114,23 @@ const bundleSchema = s.object({
   defaultFormatLabel: s.optional(safeLabel(80)),
 });
 
+const editorialSchema = s.object({
+  titleField: s.optional(s.text(64)),
+  subtitleField: s.optional(s.text(64)),
+  bodyField: s.optional(s.text(64)),
+  langField: s.optional(s.text(64)),
+  figuresField: s.optional(s.text(64)),
+  coverField: s.optional(s.text(64)),
+});
+
 const interaction = s.object({
   lookup: s.optional(lookupSchema),
   action: s.oneOf("publish", "signup", "book", "upload", "save", "cancel"),
   fields: s.record(interactionField),
   selfOnly: s.optional(s.boolean()),
   choicesStyle: s.optional(s.oneOf("slots", "cards")),
+  previewKind: s.optional(s.oneOf("garden-site", "editorial", "summary")),
+  editorial: s.optional(editorialSchema),
   submitLabel: s.optional(safeLabel(80)),
   approvalSubmitLabel: s.optional(safeLabel(80)),
   declineLabel: s.optional(safeLabel(80)),
@@ -139,6 +150,7 @@ export type InteractionField = Infer<typeof interactionField>;
 export type InteractionSection = Infer<typeof sectionSchema>;
 export type SecretInteraction = Infer<typeof secretSchema>;
 export type BundleInteraction = Infer<typeof bundleSchema>;
+export type EditorialInteraction = Infer<typeof editorialSchema>;
 export type CommandInteraction = Infer<typeof interaction>;
 
 const COMMON_FIELD_KEYS: ReadonlySet<string> = new Set([
@@ -207,7 +219,19 @@ export function readInteraction(args: unknown): CommandInteraction | undefined {
     }
   }
   if (declaration.receiptRoute !== undefined) {
-    if (!/^\/[A-Za-z0-9_./{}-]{1,159}$/.test(declaration.receiptRoute) || /\/\/|\.\./.test(declaration.receiptRoute)) return;
+    if (
+      declaration.receiptRoute !== "{href}" &&
+      (!/^\/[A-Za-z0-9_./@{}=?-]{1,159}$/.test(declaration.receiptRoute) || /\/\/|\.\./.test(declaration.receiptRoute))
+    )
+      return;
+  }
+  if (declaration.editorial) {
+    const ed = declaration.editorial;
+    if (!onlyShape(ed, editorialSchema.shape)) return;
+    if (declaration.previewKind && declaration.previewKind !== "editorial") return;
+    for (const ref of [ed.titleField, ed.subtitleField, ed.bodyField, ed.langField, ed.figuresField, ed.coverField]) {
+      if (ref !== undefined && !fieldOf(ref)) return;
+    }
   }
   if (declaration.waitForLookup && !declaration.lookup) return;
   if (declaration.editFields) {

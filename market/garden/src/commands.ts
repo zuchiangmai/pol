@@ -890,9 +890,21 @@ export function gardenCommands(ops: GardenCommandOps) {
     takeName: cmd({
       doc: "Claim a lowercase @handle for your personal garden.",
       effect: "write",
-      args: s.object({
-        name: s.doc(s.text(32), "Lowercase handle (letters, numbers, hyphens)"),
-      }),
+      args: withInteraction(
+        s.object({
+          name: s.doc(s.text(32), "Lowercase handle (letters, numbers, hyphens)"),
+        }),
+        {
+          action: "save",
+          previewKind: "summary",
+          submitLabel: "Claim Name",
+          receiptRoute: "/@{handle}",
+          receiptLinkLabel: "Open Page",
+          fields: {
+            name: { control: "text", maxLength: 32, label: "Handle" },
+          },
+        },
+      ),
       ret: s.object({
         handle: s.string(),
       }),
@@ -922,11 +934,27 @@ export function gardenCommands(ops: GardenCommandOps) {
     setPage: cmd({
       doc: "Author or replace a garden draft page from Markdown text.",
       effect: "write",
-      args: s.object({
-        pageId: s.optional(s.doc(s.string(16), "Existing page ID (defaults to root page)")),
-        title: s.optional(s.doc(s.string(200), "Page title")),
-        markdown: s.doc(s.string(80_000), "Markdown body converted into Garden blocks"),
-      }),
+      args: withInteraction(
+        s.object({
+          pageId: s.optional(s.doc(s.string(16), "Existing page ID (defaults to root page)")),
+          title: s.optional(s.doc(s.string(200), "Page title")),
+          markdown: s.doc(s.string(80_000), "Markdown body converted into Garden blocks"),
+        }),
+        {
+          action: "save",
+          previewKind: "editorial",
+          submitLabel: "Save Page",
+          editorial: {
+            titleField: "title",
+            bodyField: "markdown",
+          },
+          fields: {
+            title: { control: "text", maxLength: 200, label: "Title" },
+            markdown: { control: "textarea", maxLength: 80_000, label: "Content" },
+            pageId: { control: "hidden" },
+          },
+        },
+      ),
       ret: s.object({
         pageId: s.string(),
         title: s.string(),
@@ -956,6 +984,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         {
           action: "publish",
           submitLabel: "Deploy",
+          receiptRoute: "/@{handle}",
+          receiptLinkLabel: "Open Page",
           bundle: {
             group: "garden-site",
             role: "commit",
@@ -996,9 +1026,19 @@ export function gardenCommands(ops: GardenCommandOps) {
     unpublish: cmd({
       doc: "Take the current published garden offline.",
       effect: "write",
-      args: s.object({
-        plot: s.optional(s.doc(s.string(64), "Optional plot name (empty for root site)")),
-      }),
+      args: withInteraction(
+        s.object({
+          plot: s.optional(s.doc(s.string(64), "Optional plot name (empty for root site)")),
+        }),
+        {
+          action: "cancel",
+          previewKind: "summary",
+          submitLabel: "Unpublish",
+          fields: {
+            plot: { control: "text", maxLength: 64, label: "Page" },
+          },
+        },
+      ),
       ret: s.object({
         unpublished: s.boolean(),
       }),
@@ -1129,6 +1169,8 @@ export function gardenCommands(ops: GardenCommandOps) {
         {
           action: "publish",
           submitLabel: "Deploy",
+          receiptRoute: "/@{handle}",
+          receiptLinkLabel: "Open Page",
           bundle: {
             group: "garden-site",
             role: "artifact",
@@ -1583,16 +1625,42 @@ export function gardenCommands(ops: GardenCommandOps) {
     publishArticle: cmd({
       doc: "Publish or update a standalone original Article language edition on your active Garden site without republishing site/index.",
       effect: "write",
-      args: s.object({
-        articleId: s.optional(s.doc(s.string(120), "Local Studio article draft ID")),
-        work: s.optional(s.doc(s.string(120), "Explicit standalone work ID (for example article-civic-notes)")),
-        lang: s.optional(s.doc(s.string(35), "BCP 47 language tag (defaults to the draft language or en)")),
-        title: s.optional(s.doc(s.string(500), "Article title")),
-        subtitle: s.optional(s.doc(s.string(300), "Optional article subtitle")),
-        summary: s.optional(s.doc(s.string(6000), "Optional lead summary")),
-        html: s.optional(s.doc(s.string(400_000), "Article body HTML")),
-        coverPath: s.optional(s.doc(s.string(240), "Optional Studio media cover path")),
-      }),
+      args: withInteraction(
+        s.object({
+          articleId: s.optional(s.doc(s.string(120), "Local Studio article draft ID")),
+          work: s.optional(s.doc(s.string(120), "Explicit standalone work ID (for example article-civic-notes)")),
+          lang: s.optional(s.doc(s.string(35), "BCP 47 language tag (defaults to the draft language or en)")),
+          title: s.optional(s.doc(s.string(500), "Article title")),
+          subtitle: s.optional(s.doc(s.string(300), "Optional article subtitle")),
+          summary: s.optional(s.doc(s.string(6000), "Optional lead summary")),
+          html: s.optional(s.doc(s.string(400_000), "Article body HTML")),
+          coverPath: s.optional(s.doc(s.string(240), "Optional Studio media cover path")),
+        }),
+        {
+          action: "publish",
+          previewKind: "editorial",
+          submitLabel: "Publish Article",
+          receiptRoute: "{href}",
+          receiptLinkLabel: "Open Article",
+          editorial: {
+            titleField: "title",
+            subtitleField: "subtitle",
+            bodyField: "html",
+            langField: "lang",
+            coverField: "coverPath",
+          },
+          fields: {
+            title: { control: "text", maxLength: 500, label: "Title" },
+            subtitle: { control: "text", maxLength: 300, label: "Subtitle" },
+            summary: { control: "textarea", maxLength: 6000, label: "Summary" },
+            lang: { control: "text", maxLength: 35, label: "Language" },
+            html: { control: "hidden" },
+            articleId: { control: "hidden" },
+            work: { control: "hidden" },
+            coverPath: { control: "hidden" },
+          },
+        },
+      ),
       ret: s.object({
         workId: s.string(),
         articleId: s.optional(s.string()),
@@ -1635,9 +1703,19 @@ export function gardenCommands(ops: GardenCommandOps) {
     unpublishArticle: cmd({
       doc: "Hide a standalone Article across all public entrypoints and feeds while keeping it recoverable for the author.",
       effect: "write",
-      args: s.object({
-        work: s.doc(s.text(120), "Standalone article work ID (for example article-civic-notes)"),
-      }),
+      args: withInteraction(
+        s.object({
+          work: s.doc(s.text(120), "Standalone article work ID (for example article-civic-notes)"),
+        }),
+        {
+          action: "cancel",
+          previewKind: "summary",
+          submitLabel: "Unpublish",
+          fields: {
+            work: { control: "text", maxLength: 120, label: "Article" },
+          },
+        },
+      ),
       ret: s.object({
         workId: s.string(),
         hidden: s.boolean(),
@@ -1666,9 +1744,21 @@ export function gardenCommands(ops: GardenCommandOps) {
     republishArticle: cmd({
       doc: "Restore an unpublished standalone Article across all public entrypoints and feeds.",
       effect: "write",
-      args: s.object({
-        work: s.doc(s.text(120), "Standalone article work ID (for example article-civic-notes)"),
-      }),
+      args: withInteraction(
+        s.object({
+          work: s.doc(s.text(120), "Standalone article work ID (for example article-civic-notes)"),
+        }),
+        {
+          action: "publish",
+          previewKind: "summary",
+          submitLabel: "Publish Article",
+          receiptRoute: "{href}",
+          receiptLinkLabel: "Open Article",
+          fields: {
+            work: { control: "text", maxLength: 120, label: "Article" },
+          },
+        },
+      ),
       ret: s.object({
         workId: s.string(),
         hidden: s.boolean(),

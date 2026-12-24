@@ -9,6 +9,7 @@ import {
   type Schema,
   s,
   shortCodeOfId,
+  withInteraction,
 } from "@pol/app-kit";
 import type { Board, BoardNotice } from "./model.ts";
 import { canWithdraw, NOTICE_MAX } from "./model.ts";
@@ -251,11 +252,29 @@ export function bulletinCommands(ops: BulletinCommandOps) {
     post: cmd({
       doc: "Post a new notice to the city bulletin board (coordinators only).",
       effect: "write",
-      args: s.object({
-        text: s.doc(s.string(NOTICE_MAX), "Notice body text"),
-        title: s.optional(s.doc(s.text(80), "Optional notice title")),
-        pinned: s.optional(s.doc(s.boolean(), "Pin notice on the board")),
-      }),
+      args: withInteraction(
+        s.object({
+          text: s.doc(s.string(NOTICE_MAX), "Notice body text"),
+          title: s.optional(s.doc(s.text(80), "Optional notice title")),
+          pinned: s.optional(s.doc(s.boolean(), "Pin notice on the board")),
+        }),
+        {
+          action: "publish",
+          previewKind: "editorial",
+          submitLabel: "Post Notice",
+          receiptRoute: "/bulletin",
+          receiptLinkLabel: "Open Notices",
+          editorial: {
+            titleField: "title",
+            bodyField: "text",
+          },
+          fields: {
+            title: { control: "text", maxLength: 80, label: "Title" },
+            text: { control: "textarea", maxLength: NOTICE_MAX, label: "Notice" },
+            pinned: { control: "boolean", label: "Pinned" },
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -311,9 +330,19 @@ export function bulletinCommands(ops: BulletinCommandOps) {
     takeDown: cmd({
       doc: "Withdraw your own active notice by short code or full record ID (coordinators only).",
       effect: "write",
-      args: s.object({
-        id: s.doc(s.text(256), "Notice short code, record key, or full did~key ID"),
-      }),
+      args: withInteraction(
+        s.object({
+          id: s.doc(s.text(256), "Notice short code, record key, or full did~key ID"),
+        }),
+        {
+          action: "cancel",
+          previewKind: "summary",
+          submitLabel: "Withdraw Notice",
+          fields: {
+            id: { control: "text", maxLength: 256, label: "Notice" },
+          },
+        },
+      ),
       ret: s.object({
         removed: s.boolean(),
         id: s.string(),
