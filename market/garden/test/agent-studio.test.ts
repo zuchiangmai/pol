@@ -14,8 +14,8 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   expect(model.sources.garden.getSnapshot().aiAvailable).toBe(false);
 
   const agentCalls: string[] = [];
-  const getInputs: unknown[] = [];
-  let getCount = 0;
+  const viewInputs: unknown[] = [];
+  let viewCount = 0;
   const studioJson = JSON.stringify({
     styleLabel: "Cloud Editorial",
     styleDna: "Warm serif editorial layout",
@@ -30,19 +30,41 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   device.serve("agent", async (call, input) => {
     agentCalls.push(call);
     if (call === "start") return { job: "ag_garden_1", state: "queued" };
-    if (call === "get") {
-      getInputs.push(input);
-      getCount++;
-      if (getCount === 1) {
-        return { job: "ag_garden_1", state: "running", steps: 1, tokens: 50, events: [] };
+    if (call === "view") {
+      viewInputs.push(input);
+      viewCount++;
+      if (viewCount === 1) {
+        return {
+          job: "ag_garden_1",
+          revision: 1,
+          meta: {
+            state: "running",
+            owner: "did:zu:ada",
+            role: "assistant",
+            steps: 1,
+            tokens: 50,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+          entries: [],
+          hasMoreBefore: false,
+        };
       }
       return {
         job: "ag_garden_1",
-        state: "done",
-        steps: 2,
-        tokens: 200,
-        text: studioJson,
-        events: [],
+        revision: 2,
+        meta: {
+          state: "done",
+          owner: "did:zu:ada",
+          role: "assistant",
+          steps: 2,
+          tokens: 200,
+          text: studioJson,
+          createdAt: 1,
+          updatedAt: 3,
+        },
+        entries: [],
+        hasMoreBefore: false,
       };
     }
     return {};
@@ -56,8 +78,12 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   await settle();
 
   expect(agentCalls[0]).toBe("start");
-  expect(agentCalls.filter((c) => c === "get").length).toBeGreaterThanOrEqual(2);
-  expect(getInputs).toEqual([{ job: "ag_garden_1" }, { job: "ag_garden_1" }]);
+  expect(agentCalls.filter((c) => c === "view").length).toBeGreaterThanOrEqual(2);
+  expect(agentCalls).not.toContain("get");
+  expect(viewInputs).toEqual([
+    { job: "ag_garden_1", limit: 1 },
+    { job: "ag_garden_1", limit: 1 },
+  ]);
   const studio = model.sources.studio.getSnapshot();
   expect(studio.styleLabel).toBe("Cloud Editorial");
   expect(studio.turns.at(-1)?.text).toBe("Generated via async cloud agent.");
@@ -72,11 +98,26 @@ test("template generation uses the previous home and preserves local edits when 
       requests.push(JSON.stringify(input));
       return { job: "style", state: "queued" };
     }
-    if (call === "get") {
+    if (call === "view") {
       if (requests.length === 2) await model.changeStudio((cur) => ({ ...cur, styleLabel: "Edited locally" }));
       const text =
         requests.length === 3 ? "Incomplete" : JSON.stringify({ homeTemplate: "<html><body><h1>First design</h1></body></html>" });
-      return { job: "style", state: "done", steps: 1, tokens: 20, text, events: [] };
+      return {
+        job: "style",
+        revision: requests.length,
+        meta: {
+          state: "done",
+          owner: "did:zu:owner",
+          role: "assistant",
+          steps: 1,
+          tokens: 20,
+          text,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        entries: [],
+        hasMoreBefore: false,
+      };
     }
     return {};
   });
