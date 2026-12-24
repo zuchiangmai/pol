@@ -35,7 +35,7 @@ import {
 
 export const PI_THREADS_MIGRATION_V1 = "pi_threads_v1";
 
-export interface MigratedClientAlias {
+interface MigratedClientAlias {
   readonly city: string;
   readonly asker: string;
   readonly holder: string;
@@ -46,14 +46,14 @@ export interface MigratedClientAlias {
   readonly createdAt: number;
 }
 
-export interface MigratedDurableThread {
+interface MigratedDurableThread {
   readonly loaded: LoadedThread;
   readonly clients: readonly MigratedClientAlias[];
   readonly envelopes?: Readonly<Record<string, string>>;
   readonly markHistoryResetCity?: string;
 }
 
-export interface DurableThreadsMigrationBatch {
+interface DurableThreadsMigrationBatch {
   readonly threads: readonly MigratedDurableThread[];
   readonly hasLegacyJobDocs: boolean;
 }
@@ -212,14 +212,13 @@ function parseDispatch(raw: unknown): AgentJobRow["dispatch"] {
   }
   if (obj.kind === "evidence" && typeof obj.agentId === "string" && typeof obj.room === "boolean") {
     const rawPractice = asObject(obj.practice);
+    const practiceFormat: "record" | "report" | undefined =
+      rawPractice?.format === "record" ? "record" : rawPractice?.format === "report" ? "report" : undefined;
     const practice =
-      rawPractice &&
-      (rawPractice.format === "record" || rawPractice.format === "report") &&
-      typeof rawPractice.revision === "number" &&
-      typeof rawPractice.version === "string"
+      rawPractice && practiceFormat !== undefined && typeof rawPractice.revision === "number" && typeof rawPractice.version === "string"
         ? {
             ...(typeof rawPractice.standalone === "boolean" ? { standalone: rawPractice.standalone } : {}),
-            format: rawPractice.format,
+            format: practiceFormat,
             revision: Math.trunc(rawPractice.revision),
             version: rawPractice.version,
           }
@@ -359,10 +358,9 @@ async function decodeAndReconstruct(storage: PiStorage, docSpec: RawDurableThrea
       if (val !== undefined) target.error = val;
     }
     if (typeof target.stopReason === "number") {
-      const val =
-        target.state === "failed"
-          ? readRef(target.stopReason, "error", "error")
-          : readRef(target.stopReason, "stopped", "reason");
+      const refKind = target.state === "failed" ? "error" : "stopped";
+      const refField = target.state === "failed" ? "error" : "reason";
+      const val = readRef(target.stopReason, refKind, refField);
       if (val !== undefined) target.stopReason = val;
     }
     if (Array.isArray(target.deliverables)) {
@@ -616,12 +614,11 @@ async function decodeAndReconstruct(storage: PiStorage, docSpec: RawDurableThrea
           if (tool === "deliver_draft" || tool === "pol_deliver_draft") {
             draftAttemptSeq += 1;
             const args = asObject(payload.input) ?? asObject(payload.args);
-            const durableConv =
-              typeof payload.durableConversation === "number" ? Math.trunc(payload.durableConversation) : undefined;
+            const conv = typeof payload.durableConversation === "number" ? Math.trunc(payload.durableConversation) : undefined;
             const rec: DraftAttemptRecord = {
               seq: draftAttemptSeq,
               callId,
-              ...(durableConv !== undefined ? { durableConversation: durableConv } : {}),
+              ...(conv !== undefined ? { durableConversation: conv } : {}),
               ...(typeof payload.entryId === "number" ? { callEntryId: Math.trunc(payload.entryId) } : {}),
               ...(typeof args?.kind === "string" ? { inputKind: args.kind } : {}),
               ...(typeof args?.title === "string" ? { title: args.title } : {}),
@@ -648,11 +645,10 @@ async function decodeAndReconstruct(storage: PiStorage, docSpec: RawDurableThrea
               const prev = draftAttempts[idx];
               if (prev) {
                 const resObj = asObject(payload.result);
-                const durableConv =
-                  typeof payload.durableConversation === "number" ? Math.trunc(payload.durableConversation) : undefined;
+                const conv = typeof payload.durableConversation === "number" ? Math.trunc(payload.durableConversation) : undefined;
                 draftAttempts[idx] = {
                   ...prev,
-                  ...(durableConv !== undefined ? { durableConversation: durableConv } : {}),
+                  ...(conv !== undefined ? { durableConversation: conv } : {}),
                   ...(typeof payload.entryId === "number" ? { resultEntryId: Math.trunc(payload.entryId) } : {}),
                   ...(typeof payload.isError === "boolean" ? { isError: payload.isError } : {}),
                   ...(typeof resObj?.error === "string" ? { resultError: resObj.error } : {}),
@@ -694,12 +690,10 @@ async function decodeAndReconstruct(storage: PiStorage, docSpec: RawDurableThrea
       }
       case "approval_res": {
         const callId = typeof payload.callId === "string" ? payload.callId : "";
-        const tool =
-          typeof payload.tool === "string"
-            ? payload.tool
-            : lastApprovalPending?.callId === callId
-              ? lastApprovalPending.tool
-              : undefined;
+        let tool = typeof payload.tool === "string" ? payload.tool : undefined;
+        if (tool === undefined && lastApprovalPending?.callId === callId) {
+          tool = lastApprovalPending.tool;
+        }
         if (callId) {
           const allow = payload.allow === true;
           const skipped = payload.skipped === true;

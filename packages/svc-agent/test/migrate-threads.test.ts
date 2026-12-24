@@ -229,7 +229,9 @@ test("migrates v0.3.228 pol.thread with compacted pol.display references so view
         textRef: { conversationId: convNum, entryId: assistantEntryNum },
         plan: Number(ev2.id),
         deliverables: [Number(ev3.id)],
-        checkpoints: [diskCkpt],
+        checkpoints: [
+          { seq: diskCkpt.seq, label: diskCkpt.label, createdAt: diskCkpt.createdAt, bytes: diskCkpt.bytes, sha256: diskCkpt.sha256 },
+        ],
         createdAt: 1_000,
         updatedAt: 1_300,
       },
