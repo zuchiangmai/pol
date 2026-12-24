@@ -26,8 +26,18 @@ function optionalUntil(value: unknown): string | undefined {
   return normalizeMemoryEndDate(trimmed);
 }
 
-function notes(store: AgentStore, scope: Scope) {
-  return store.listMemories(scope.city, scope.owner, scope.bot).filter((row) => !row.skill);
+function optionalShared(value: unknown): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") throw new SvcFailure("bad", "Choose whether this memory is shared.");
+  return value;
+}
+
+function targetBotFor(scope: Scope, shared: boolean): string {
+  return shared ? "shared" : scope.bot;
+}
+
+function notes(store: AgentStore, scope: Scope, shared = false) {
+  return store.listMemories(scope.city, scope.owner, targetBotFor(scope, shared));
 }
 
 function renderedBytes(rows: readonly { readonly topic: string; readonly text: string }[]): number {
@@ -58,6 +68,20 @@ function source(row: AgentMemoryRow, job: string) {
   return "unknown";
 }
 
+function formatRecallRow(row: AgentMemoryRow, shared: boolean, job: string) {
+  return {
+    id: row.id,
+    shared,
+    kind: row.kind ?? "general",
+    topic: row.topic,
+    text: row.text,
+    ...(row.endsOn ? { endsOn: row.endsOn } : {}),
+    origin: row.origin ?? "unknown",
+    source: source(row, job),
+    updatedAt: row.updatedAt,
+  };
+}
+
 export function readChatMemories(store: AgentStore, scope: Scope, input: Record<string, unknown>, job: string) {
   if (input.skill !== undefined) {
     const file =
@@ -66,29 +90,32 @@ export function readChatMemories(store: AgentStore, scope: Scope, input: Record<
         : undefined;
     return { memories: [], ...(file ? { skill: { slug: file.slug, content: file.content } } : { unavailable: true }) };
   }
+  const sharedFilter = optionalShared(input.shared);
   const kind = category(input.kind);
-  const rows = notes(store, scope);
-  const selected = rows.filter((row) => (!kind || (row.kind ?? "general") === kind) && (input.id === undefined || row.id === input.id));
-  return {
-    memories: selected.map((row) => ({
-      id: row.id,
-      kind: row.kind ?? "general",
-      topic: row.topic,
-      text: row.text,
-      ...(row.endsOn ? { endsOn: row.endsOn } : {}),
-      origin: row.origin ?? "unknown",
-      source: source(row, job),
-      updatedAt: row.updatedAt,
-    })),
-  };
+  const matches = (row: AgentMemoryRow) => (!kind || (row.kind ?? "general") === kind) && (input.id === undefined || row.id === input.id);
+  const combined = [
+    ...(sharedFilter === true
+      ? []
+      : notes(store, scope, false)
+          .filter(matches)
+          .map((row) => formatRecallRow(row, false, job))),
+    ...(sharedFilter === false
+      ? []
+      : notes(store, scope, true)
+          .filter(matches)
+          .map((row) => formatRecallRow(row, true, job))),
+  ];
+  return { memories: combined };
 }
 
 export function prepareMemoryChange(store: AgentStore, scope: Scope, input: Record<string, unknown>, now = Date.now()) {
   const { action, id } = input;
   if (action !== "save" && action !== "forget") throw new SvcFailure("bad", "Choose a memory action.");
+  const shared = optionalShared(input.shared) === true;
+  const targetBot = targetBotFor(scope, shared);
   const until = action === "save" ? optionalUntil(input.until) : undefined;
   const kind = category(input.kind);
-  const rows = notes(store, scope);
+  const rows = notes(store, scope, shared);
   const current =
     id !== undefined ? rows.find((row) => row.id === id) : kind === "article" ? rows.find((row) => row.kind === "article") : undefined;
   if (!current && (action === "forget" || id !== undefined)) throw new SvcFailure("none", "Recall the saved memory first.");
@@ -121,19 +148,22 @@ export function prepareMemoryChange(store: AgentStore, scope: Scope, input: Reco
   if (action === "save") assertWithinHotBudget(rows, targetId, topic, text);
   return {
     action,
+    ...(shared ? { shared: true } : {}),
     kind: use,
     topic,
     text,
     ...(until ? { endsOn: until } : {}),
     id: targetId,
-    version: current ? hashCommandInput({ current }) : store.memoryRevision(scope.city, scope.owner, scope.bot),
+    version: current ? hashCommandInput({ current }) : store.memoryRevision(scope.city, scope.owner, targetBot),
     ...(action === "save" && current && { previous: current.text }),
   };
 }
 
 export function applyMemoryChange(store: AgentStore, scope: Scope, input: Record<string, unknown>, job: string, now: number) {
+  const shared = optionalShared(input.shared) === true;
+  const targetBot = targetBotFor(scope, shared);
   store.transaction(() => {
-    const before = store.listMemories(scope.city, scope.owner, scope.bot);
+    const before = store.listMemories(scope.city, scope.owner, targetBot);
     const { id, text, topic, action } = input;
     const endsOn = typeof input.endsOn === "string" && input.endsOn ? normalizeMemoryEndDate(input.endsOn) : undefined;
     const kind = category(input.kind);
@@ -141,17 +171,18 @@ export function applyMemoryChange(store: AgentStore, scope: Scope, input: Record
       throw new SvcFailure("bad", "Invalid memory change.");
     const current = before.find((row) => row.id === id);
     const changed = current
-      ? current.skill || hashCommandInput({ current }) !== input.version
-      : input.version !== store.memoryRevision(scope.city, scope.owner, scope.bot);
+      ? hashCommandInput({ current }) !== input.version
+      : input.version !== store.memoryRevision(scope.city, scope.owner, targetBot);
     if (changed || (!current && (action === "forget" || (kind === "article" && before.some((row) => row.kind === "article")))))
       throw new SvcFailure("conflict", "This memory changed. Ask again to review the latest version.");
     if (action === "forget") {
-      store.deleteMemory(scope.city, scope.owner, scope.bot, id);
+      store.deleteMemory(scope.city, scope.owner, targetBot, id);
     } else if (action === "save") {
-      const factRows = before.filter((row) => !row.skill);
-      assertWithinHotBudget(factRows, id, topic, text);
+      assertWithinHotBudget(before, id, topic, text);
       store.saveMemory({
-        ...scope,
+        city: scope.city,
+        owner: scope.owner,
+        bot: targetBot,
         id,
         topic,
         text,
@@ -162,7 +193,7 @@ export function applyMemoryChange(store: AgentStore, scope: Scope, input: Record
         now,
       });
     } else throw new SvcFailure("bad", "Invalid memory action.");
-    const after = store.listMemories(scope.city, scope.owner, scope.bot);
+    const after = store.listMemories(scope.city, scope.owner, targetBot);
     if (
       before.some((row) => row.id !== id && !after.some((next) => next.id === row.id && next.text === row.text && next.topic === row.topic))
     )
@@ -174,13 +205,17 @@ export const personalMemoryTool: AgentTool = {
   name: "personal_memory",
   requiresBot: true,
   description:
-    "Recall active memories or propose saving/forgetting durable facts (`save`/`forget`). Pass `until` (YYYY-MM-DD) for temporary facts. Only propose manual changes when explicitly requested. To edit or forget, recall its id first. For the default article opening, use kind article without id. Never infer authorship from the save channel.",
+    "Recall active memories or propose saving/forgetting durable facts (`save`/`forget`) in Your memory: MEMORY.md (this Bot's work, `shared: false`/omitted) or Shared memory: MEMORY.md (`shared: true`, facts and preferences about the owner shared across all their Bots). Pass `until` (YYYY-MM-DD) for temporary facts. Only propose manual changes when explicitly requested. To edit or forget, recall its id first. For the default article opening, use kind article without id. Never infer authorship from the save channel.",
   parameters: {
     type: "object",
     additionalProperties: false,
     required: ["action"],
     properties: {
       action: { type: "string", enum: ["recall", "save", "forget"] },
+      shared: {
+        type: "boolean",
+        description: "Set true for Shared memory: MEMORY.md across all the owner's Bots; false or omit for this Bot's MEMORY.md.",
+      },
       kind: { type: "string", enum: [...kinds] },
       skill: { type: "string", description: "For recall, load one Skill by its listed slug." },
       id: { type: "string", description: "From recall. Omit for new memories." },
@@ -206,8 +241,10 @@ export const personalMemoryTool: AgentTool = {
     )
       throw new Error("Use your own assistant in a direct chat.");
     if (input.action === "recall" && publication.kind === "foreground" && ctx.allowedTools?.has("personal_memory") && ctx.onRecall) {
+      const shared = optionalShared(input.shared);
       ctx.onRecall({
         action: "recall",
+        ...(shared !== undefined ? { shared } : {}),
         skill: input.skill,
         kind: category(input.kind),
         id: input.id,

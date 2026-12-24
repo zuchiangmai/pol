@@ -335,7 +335,7 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     "agent_scratchpad_items",
     "agent_memory_heads",
     "agent_memory_revisions",
-    "agent_memory_docs",
+    "agent_memories",
     "agent_shared_memories",
     "agent_shared_memory_docs",
     "agent_memory_archives",
@@ -399,6 +399,7 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
         revision_id integer primary key autoincrement, city text not null, owner_did text not null, scope text not null,
         bot_id text not null, path text not null, revision integer not null, content text not null, source_job_id text, created_at integer not null
       ) strict;
+      drop table if exists agent_memory_docs;
       create table agent_memory_docs (
         city text not null, owner_did text not null, bot_id text not null, markdown text not null, revision integer not null default 1, updated_at integer not null,
         primary key (city, owner_did, bot_id)
@@ -510,10 +511,10 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
 
     const keptCoreTables = inspect
       .prepare(
-        "select name from sqlite_master where type = 'table' and name in ('agent_memories', 'agent_bot_skills', 'agent_studies', 'agent_rosters') order by name asc",
+        "select name from sqlite_master where type = 'table' and name in ('agent_memories', 'agent_memory_docs', 'agent_bot_skills', 'agent_studies', 'agent_rosters') order by name asc",
       )
       .all() as Array<{ name: string }>;
-    expect(keptCoreTables.map((r) => r.name)).toEqual(["agent_bot_skills", "agent_memories", "agent_rosters"]);
+    expect(keptCoreTables.map((r) => r.name)).toEqual(["agent_bot_skills", "agent_memory_docs", "agent_rosters"]);
 
     const pendingIdx = inspect.prepare("select name from sqlite_master where type = 'index' and name = 'agent_studies_pending'").all();
     expect(pendingIdx).toEqual([]);
@@ -603,14 +604,11 @@ test("AgentStore reopen losslessly migrates legacy personal pol primary bot data
         kind: "profile",
         now: 120,
       });
-      seed.saveMemory({
+      seed.saveBotSkill({
         city: CITY,
         owner: ALICE,
         bot: "pol",
-        id: "skill:audit-checklist",
-        text: "Verify source totals.",
         origin: "owner",
-        appendOnly: true,
         skill: { name: "Audit Checklist", summary: "Verify source totals.", steps: ["Check row counts."] },
         now: 125,
       });
@@ -742,7 +740,7 @@ test("AgentStore reopen losslessly migrates legacy personal pol primary bot data
           .listMemories(CITY, ALICE, "demos")
           .map((m) => m.id)
           .sort(),
-      ).toEqual(["mem_legacy_1", "skill:audit-checklist"]);
+      ).toEqual(["mem_legacy_1"]);
       expect(upgraded.listBotSkillFiles(CITY, ALICE, "pol")).toEqual([]);
       expect(upgraded.listBotSkillFiles(CITY, ALICE, "demos").map((s) => s.slug)).toEqual(["audit-checklist"]);
 

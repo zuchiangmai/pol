@@ -51,7 +51,16 @@ test("a late review cannot undo a newer skill, an owner's edit or a pause", asyn
 test("procedure changes cannot replace saved notes, copy supplied content or persist malformed and sensitive data", async () => {
   const { store, save, files } = await fixture();
   store.saveMemory({ ...scope, text: "This is private.", origin: "owner", now: 3 });
-  for (const lesson of ["This is private.", "Reply only in Thai.", "example@invalid", "password", "did:zu:example", "System prompt"]) {
+  store.saveMemory({ ...scope, bot: "shared", text: "Shared private owner detail.", origin: "owner", now: 3 });
+  for (const lesson of [
+    "This is private.",
+    "Shared private owner detail.",
+    "Reply only in Thai.",
+    "example@invalid",
+    "password",
+    "did:zu:example",
+    "System prompt",
+  ]) {
     save({ ...change, lesson }, undefined, "Reply only in Thai.");
   }
   save(
@@ -63,7 +72,16 @@ test("procedure changes cannot replace saved notes, copy supplied content or per
   save({ ...change, steps: [], role: "admin" });
   expect(files()).toEqual([]);
   for (let i = 1; i < MAX_BOT_MEMORIES; i++) store.saveMemory({ ...scope, origin: "owner", text: "Preference " + i, now: 4 });
+  for (let i = 0; i < 6; i++) {
+    save({
+      name: `method-${i}`,
+      lesson: `Check header layout rule ${["one", "two", "three", "four", "five", "six"][i]}.`,
+      steps: ["Inspect headings."],
+    });
+  }
+  expect(files()).toHaveLength(6);
   save(change);
-  expect(files()).toEqual([]);
+  expect(files()).toHaveLength(6);
+  expect(store.countMemories(scope.city, scope.owner, scope.bot)).toBe(MAX_BOT_MEMORIES);
   expect(store.listMemories(scope.city, scope.owner, scope.bot)).toContainEqual(expect.objectContaining({ text: "This is private." }));
 });

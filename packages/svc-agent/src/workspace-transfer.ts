@@ -26,6 +26,9 @@ export function transferTimeout(bytes: number, timeoutMs: number): number {
 
 export function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
   const clean = rel.replace(/^(?:\.\/)+/, "");
+  if (clean === "MEMORY.md" || clean === "shared/MEMORY.md" || /^bots\/[^/]+\/MEMORY\.md$/.test(clean)) return true;
+  if (clean === ".pol/MEMORY.md" || clean.endsWith("/.pol/MEMORY.md")) return true;
+  if (clean === ".pol/SHARED_MEMORY.md" || clean.endsWith("/.pol/SHARED_MEMORY.md")) return true;
   if (clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json")) return true;
   if (clean === CID_MANIFEST_REL_PATH || clean.endsWith(`/${CID_MANIFEST_REL_PATH}`)) return true;
   if (clean.split("/").some((seg) => EXTRA_EXCLUDED_SEGMENT_SET.has(seg) || TRANSFER_STAGING_SEGMENT.test(seg))) return true;
@@ -131,6 +134,7 @@ export function normalizeWorkspaceRelPath(rawPath: string, paths: path.PlatformP
 }
 
 function isExternalizableWorkspacePath(relPath: string): boolean {
+  if (relPath === "MEMORY.md" || relPath === "shared/MEMORY.md" || /^bots\/[^/]+\/MEMORY\.md$/.test(relPath)) return false;
   return !/^(?:bots\/[^/]+\/)?\.(?:pi|pol)(?:\/|$)/.test(relPath);
 }
 
@@ -1212,7 +1216,7 @@ export function executeWorkspacePush(
   });
 }
 
-const VM_SKIP_FILE_EXPR = `((extra, staging) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean === ".pol/cid-files.json" || clean.endsWith("/.pol/cid-files.json") || clean.split("/").some((seg) => extra.has(seg) || staging.test(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}), new RegExp(${JSON.stringify(TRANSFER_STAGING_SEGMENT.source)}))`;
+const VM_SKIP_FILE_EXPR = `((extra, staging) => (rel, isDir) => { const clean = rel.replace(/^(?:\\.\\/)+/, ""); return clean === "MEMORY.md" || clean === "shared/MEMORY.md" || /^bots\\/[^/]+\\/MEMORY\\.md$/.test(clean) || clean === ".pol/MEMORY.md" || clean.endsWith("/.pol/MEMORY.md") || clean === ".pol/SHARED_MEMORY.md" || clean.endsWith("/.pol/SHARED_MEMORY.md") || clean === ".pol/plugins.json" || clean.endsWith("/.pol/plugins.json") || clean === ".pol/cid-files.json" || clean.endsWith("/.pol/cid-files.json") || clean.split("/").some((seg) => extra.has(seg) || staging.test(seg)) || shouldSkipPortableWorkspaceFile(clean, isDir); })(new Set(${JSON.stringify(EXTRA_EXCLUDED_SEGMENTS)}), new RegExp(${JSON.stringify(TRANSFER_STAGING_SEGMENT.source)}))`;
 
 function buildVmExportStageScript(): string {
   return [

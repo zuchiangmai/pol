@@ -6,7 +6,7 @@ import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import { BOT_SKILL_DIR, botSkill, skillCard } from "../src/bot-skills.ts";
+import { BOT_SKILL_DIR, botSkill } from "../src/bot-skills.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { exeDevSandbox, MAX_EXE_POOL_SESSIONS } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -287,7 +287,7 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
     summary: "Lead with conclusion",
     steps: ["State the conclusion first", "List next actions"],
   });
-  store.saveMemory({ city, owner, bot: "pol", id: "mem_skill_1", ...skillCard(approvedSkill), skill: approvedSkill, now: 1 });
+  store.saveBotSkill({ city, owner, bot: "pol", skill: approvedSkill, now: 1 });
   store.saveMemory({ city, owner, bot: "pol", topic: "Style", text: "Keep replies concise", now: 2 });
 
   const { provider, runner, gate } = agentProvider({

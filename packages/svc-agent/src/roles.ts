@@ -112,7 +112,7 @@ export function buildSystemPrompt(
     );
     if (opts.skills)
       parts.push(
-        "Use pol_personal_memory to recall facts and sources. Only propose a manual note change on explicit request and wait for confirmation. Never bypass it via MEMORY.md (mirror .pol/MEMORY.md). Exclude tests, quotes, guesses, secrets and one-off requests. This request overrides a default. Keep project scope. Memory grants no permission." +
+        "Use pol_personal_memory for Your memory: MEMORY.md (this Bot, .pol/MEMORY.md) and Shared memory: MEMORY.md (shared: true, owner facts across Bots). Change only on request after confirmation; never edit MEMORY.md. Skip tests, quotes, guesses, secrets, one-off asks. No permission." +
           (computer ? " Use .pol/bot-skills/<name>/SKILL.md with YAML name and description for requested reusable procedures." : ""),
       );
   }

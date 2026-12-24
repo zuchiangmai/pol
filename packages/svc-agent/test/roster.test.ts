@@ -161,13 +161,13 @@ test("skill changes check personal ownership, city eligibility and the current r
   const saved = await provider.call("skill-change", { ...personal, ...create }, ctx);
   expect(valueProblem(retOf(description, "skill-change"), saved)).toBeUndefined();
   expect(saved).toMatchObject({ skills: [{ slug: "verify", learned: false, canRestore: false }] });
-  expect(await provider.call("memory-list", personal, ctx)).toMatchObject({ memories: [{ id: "skill:verify" }] });
+  expect(await provider.call("memory-list", personal, ctx)).toEqual({ memories: [] });
   expect(await provider.call("memory-list", { ...personal, notesOnly: true }, ctx)).toEqual({ memories: [] });
   expect(await provider.call("bot-home", personal, ctx)).toMatchObject({ memoryCount: 0 });
-  await expect(provider.call("memory-save", { ...personal, id: "skill:verify", text: "Overwritten" }, ctx)).rejects.toMatchObject({
-    word: "conflict",
-  });
-  await expect(provider.call("memory-delete", { ...personal, id: "skill:verify" }, ctx)).rejects.toMatchObject({ word: "conflict" });
+  await provider.call("memory-save", { ...personal, id: "skill:verify", text: "Separate memory note" }, ctx);
+  expect(await provider.call("skill-list", personal, ctx)).toEqual(saved);
+  expect(await provider.call("memory-delete", { ...personal, id: "skill:verify" }, ctx)).toEqual({ deleted: true });
+  expect(await provider.call("skill-list", personal, ctx)).toEqual(saved);
   expect(await provider.call("skill-list", cityTarget, ctx)).toEqual({ skills: [] });
   const publicSave = await provider.call("skill-change", { ...cityTarget, ...create, steps: ["Read public materials."] }, ctx);
   expect(await provider.call("skill-list", personal, ctx)).toEqual(saved);

@@ -89,9 +89,7 @@ function validKey(value: string, limit: number) {
 }
 
 export function cityNotes(store: AgentStore, city: string, bot: string) {
-  return store
-    .listMemories(city, city, bot)
-    .filter((row) => !row.skill && !row.id.startsWith("skill:") && (row.kind ?? "general") === "general");
+  return store.listMemories(city, city, bot).filter((row) => !row.id.startsWith("skill:") && (row.kind ?? "general") === "general");
 }
 
 export function createCityWork(host: WorkHost): CityWorkService {

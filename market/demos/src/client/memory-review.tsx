@@ -34,7 +34,8 @@ function nonempty(value: unknown): value is string {
 export function memoryReview(input: Record<string, unknown> | undefined, t: DemosTranslator) {
   if (!input) return;
   const kind = MEMORY_KINDS.find((value) => value === input.kind);
-  const { action, text, topic, previous, id, version } = input;
+  const { action, text, topic, previous, id, version, shared } = input;
+  if (shared !== undefined && typeof shared !== "boolean") return;
   if (!kind || (action !== "save" && action !== "forget") || !nonempty(id) || !nonempty(version) || !nonempty(topic)) return;
   const valid = (value: unknown): value is string =>
     nonempty(value) && (kind !== "article" || ARTICLE_OPENINGS.some((opening) => opening === value));
@@ -42,10 +43,11 @@ export function memoryReview(input: Record<string, unknown> | undefined, t: Demo
   const remove = action === "forget";
   const display = (value: string) => (kind === "article" ? openingLabel(value, t) : value);
   const changed = previous !== undefined && previous !== text;
+  const kindBadge = memoryKindLabel(kind, t);
   return {
     remove,
     title: remove ? t("Remove Memory") : previous ? t("Update Memory") : t("Save Memory"),
-    badge: memoryKindLabel(kind, t),
+    badge: shared === true ? `${t("Shared")} · ${kindBadge}` : kindBadge,
     content: (
       <dl className="dm-review-fields">
         {kind !== "article" && topic !== "General" ? (

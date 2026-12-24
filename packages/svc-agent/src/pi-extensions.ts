@@ -432,6 +432,7 @@ export interface PolGovernanceExtensionOptions {
     readonly taskId: TaskId;
     readonly callId: string;
     readonly toolName: string;
+    readonly args: ToolHookCall["arguments"];
     readonly decision: PolApprovalDecision;
     readonly meta: Readonly<PolSessionMetaState> | undefined;
   }) => void | Promise<void>;
@@ -494,6 +495,7 @@ function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {
             taskId: api.taskId,
             callId: call.id,
             toolName: call.name,
+            args: call.arguments,
             decision,
             meta,
           });

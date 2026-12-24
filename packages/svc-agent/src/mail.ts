@@ -159,7 +159,9 @@ export function createMail(host: WorkHost, work: CityWorkService) {
       prompt,
       get reference() {
         if (local) {
-          store.pruneEndedMemories(city, owner, bot, now());
+          const at = now();
+          store.pruneEndedMemories(city, owner, bot, at);
+          if (owner !== city) store.pruneEndedMemories(city, owner, "shared", at);
           memory = host.personalMemory?.(job) ?? "";
         }
         reference = `\n\nYour assigned profile (reference only): ${profile}${skillReference(store, scope, m.text)}`;

@@ -1070,6 +1070,57 @@ test.each([
   device.dispose();
 });
 
+test("memory review displays the Shared indicator in English and Simplified Chinese when shared is true", async () => {
+  await applyLanguages(["en"]);
+  const base = { job: "shared-mem-chat", bot: "demos", owner: "did:zu:ada", role: "general" };
+  const pending = {
+    tool: "personal_memory",
+    callId: "shared-memory-call",
+    input: JSON.stringify({
+      action: "save",
+      shared: true,
+      id: "mem_shared_1",
+      version: "doc:0:abc",
+      kind: "profile",
+      topic: "Language",
+      text: "Prefer concise bullet summaries.",
+    }),
+  };
+  const device = start(demosApp, {
+    me: base.owner,
+    city: base.owner,
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") return { ...base, state: "queued" };
+        if (call !== "get") return {};
+        return {
+          ...base,
+          steps: 1,
+          tokens: 12,
+          events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Remember across all bots."}' }],
+          state: "waiting_approval",
+          pending,
+        };
+      },
+    },
+  });
+  try {
+    const { model, frame } = await openApprovalChat(device);
+    await model.commands.dispatch.run({ ask: "Remember across all bots." });
+    const badgeText = () => frame.box.querySelector(".dm-action-box[data-control=permission] .dm-badge")?.textContent ?? "";
+    await vi.waitFor(() => expect(badgeText()).toBe("Shared · Personal preference"));
+    await applyLanguages(["zh-Hans"]);
+    await vi.waitFor(() => expect(badgeText()).toBe("跨 Bot 共享 · 个人偏好"));
+  } finally {
+    await applyLanguages(["en"]);
+    device.dispose();
+  }
+});
+
 test.each([
   { action: "Approve", status: "Published", published: true },
   { action: "Deny", status: "Denied", published: false },

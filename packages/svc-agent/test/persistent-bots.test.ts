@@ -1692,11 +1692,12 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
 
     const memoriesRes = await harness.provider.call("memory-list", { bot: "pol", owner: ALICE }, { asker: ALICE, to: CITY });
     const memories = asArray(memoriesRes.memories) ?? [];
-    expect(memories).toHaveLength(1);
-    expect(asObject(memories[0])?.topic).toBe("Skill: talk-to-illustrated-essay");
-    expect(String(asObject(memories[0])?.text)).toContain("Align timestamped speech with slides");
-    expect(store.listBotSkillFiles(CITY, ALICE, "pol")).toMatchObject([{ slug: "talk-to-illustrated-essay" }]);
-    expect(store.listMemories(CITY, ALICE, "pol")[0]?.skill?.steps).toHaveLength(3);
+    expect(memories).toEqual([]);
+    const skillFiles = store.listBotSkillFiles(CITY, ALICE, "pol");
+    expect(skillFiles).toMatchObject([
+      { slug: "talk-to-illustrated-essay", description: "Align timestamped speech with slides and strip filler." },
+    ]);
+    expect(skillFiles[0]?.steps).toHaveLength(3);
     expect(store.listMemories(CITY, CITY, "pol")).toHaveLength(0);
     expect(store.listMemories(CITY, ALICE, "other")).toHaveLength(0);
 
