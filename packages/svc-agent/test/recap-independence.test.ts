@@ -791,7 +791,7 @@ async function setupPrivateWorkshop(missingTail = false) {
     };
   });
   const chat = vi.fn<AgentCompleter["chat"]>();
-  const { runner, gate } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     city: CITY,
     config,
     storage,
@@ -810,7 +810,25 @@ async function setupPrivateWorkshop(missingTail = false) {
   });
   vm.attach(gate);
   onTestFinished(() => runner.dispose());
-  return { dir, now, store, CITY, HOST, hostSigner, put, event, opts, tr, vm, sandbox, runner, chat, attachments, transcribeAudio };
+  return {
+    dir,
+    now,
+    store,
+    CITY,
+    HOST,
+    hostSigner,
+    put,
+    event,
+    opts,
+    tr,
+    vm,
+    sandbox,
+    provider,
+    runner,
+    chat,
+    attachments,
+    transcribeAudio,
+  };
 }
 
 test("an image-only title page supports the same fact review without appearing in the article", async () => {
@@ -1482,7 +1500,7 @@ test.each([false, true])("a Recap refreshes only its own files once and stops on
   await runner.drain();
   if (twice) expect(store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringContaining("event source changed") });
   expect(rendered).toEqual([Buffer.from(SAMPLE_SLIDES_PDF_4P), updated]);
-  expect(chat).toHaveBeenCalledTimes(3);
+  expect(chat).toHaveBeenCalledTimes(twice ? 3 : 6);
   expect(vm.createdVms).toHaveLength(1);
   expect(vm.removedVms).toHaveLength(0);
   expect(readFileSync(join(workspace(), "bots/peer/note"), "utf8")).toBe("Peer notes");
@@ -1532,4 +1550,193 @@ test("a personal Recap waiting for a recording leaves the owner's idle computer 
   expect(store.getJob(job)).toMatchObject({ state: "queued", queuedRoutine: true });
   expect(vm.createdVms).toHaveLength(1);
   expect(vm.removedVms).toEqual([]);
+});
+
+type WriterReply = Partial<Awaited<ReturnType<AgentCompleter["chat"]>>>;
+const article = "The article is unfinished and was not delivered.";
+const pass = JSON.stringify({ verdict: "pass", issues: [] });
+const revise = JSON.stringify({ verdict: "revise", issues: [{ block: 1, reason: "unsupported" }] });
+const isNotice = (text: string) => text.startsWith("[Automated runtime notice");
+const say = (text: string): WriterReply => ({ text });
+let submissions = 0;
+const submit = (text = "The speaker explained each choice with its own example."): WriterReply => ({
+  text: "",
+  calls: [
+    {
+      id: `submit_${++submissions}`,
+      type: "function",
+      function: {
+        name: "pol_deliver_draft",
+        arguments: JSON.stringify({
+          kind: "post_article",
+          title: "Reasons behind each choice",
+          summary: "Examples from the workshop.",
+          body: {
+            workKind: "recap",
+            lang: "en",
+            lead: "The workshop starts from one example and explains the choice behind it.",
+            blocks: [
+              { kind: "paragraph", text },
+              { kind: "image", asset: 1 },
+            ],
+          },
+        }),
+      },
+    },
+  ],
+});
+
+async function writersDesk(steps: WriterReply[], checks: string[] = []) {
+  const workshop = await setupPrivateWorkshop();
+  const { dir, HOST, CITY, hostSigner, put, event, opts, sandbox, provider, runner, chat, store } = workshop;
+  await put(HOST, hostSigner, "arc/file", "photo", {
+    event,
+    kind: "image",
+    title: "Workshop photo",
+    w: 64,
+    h: 64,
+    file: { ...writeRawBlob(dir, SAMPLE_PNG), blob: blobRef(SAMPLE_PNG, "image/png"), type: "image/png", name: "photo.png" },
+  });
+  vi.spyOn(sandbox, "exec").mockImplementation(async (request) => {
+    if (!request.code.includes("pol-media-prep")) throw new Error("Unexpected command");
+    return { exitCode: 0, stderr: "", stdout: JSON.stringify({ source: "0", pages: [] }) };
+  });
+  const asked: string[] = [];
+  const requests: AgentChatRequest[] = [];
+  chat.mockImplementation(async (req) => {
+    const base = { model: "writing", tokens: 5, cut: false, text: "" };
+    if (req.messages[0]?.content.includes("independently for factual support")) return { ...base, text: checks.shift() ?? pass };
+    requests.push(req);
+    asked.push(req.messages.findLast((m) => m.role === "user")?.content ?? "");
+    return { ...base, ...(steps.shift() ?? say(`Unscripted reply ${asked.length}.`)) };
+  });
+  const me = { asker: HOST, to: CITY };
+  const replies = new Map<unknown, unknown>();
+  let job = "";
+  const settle = async () => {
+    const follow = async () => {
+      for await (const frame of provider.watch?.("view", { job }, me, new AbortController().signal) ?? []) {
+        for (const view of [frame, await provider.call("view", { job }, me), await provider.call("entries", { job }, me)]) {
+          for (const entry of asArray(view.entries) ?? []) {
+            const { entryId, kind, text } = asObject(entry) ?? {};
+            if (kind === "assistant") replies.set(entryId, text);
+          }
+        }
+      }
+    };
+    const followed = follow();
+    await runner.drain();
+    await followed;
+    return store.getJob(job);
+  };
+  return {
+    ...workshop,
+    asked,
+    requests,
+    replies: () => [...replies.values()],
+    async start(more: { maxSteps?: number } = {}) {
+      const first = await nextRecap(opts);
+      if (!first) throw new Error("Missing workshop");
+      job = runner.start(
+        HOST,
+        {
+          bot: "pol",
+          profile: "writing",
+          ask: "Write one event article.",
+          uses: ["blobs", "vision"],
+          attachments: first.attachments,
+          ...more,
+        },
+        { kind: "routine", eventPayload: { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: first.source } },
+      ).job;
+      return settle();
+    },
+    async resume() {
+      store.updateJob(job, { maxSteps: 40, updatedAt: Date.now() });
+      runner.say(HOST, job, `/resume ${store.maxEventSeq(job)}`);
+      return settle();
+    },
+    shown: async () =>
+      (await runner.get(HOST, job)).events
+        .filter((event) => event.kind === "assistant")
+        .map((event) => JSON.parse(event.data))
+        .filter((data) => data.verified === true)
+        .map((data) => data.text),
+    kinds: () => store.eventsAfter(job, 0).map((event) => event.kind),
+  };
+}
+
+test("an unfinished article goes back to the writer within the same request until it is delivered", async () => {
+  const desk = await writersDesk([say("I have read the transcript."), submit(), say("The article is ready.")]);
+  expect(await desk.start()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
+  expect(desk.asked.map(isNotice)).toEqual([false, true, true]);
+  expect(desk.kinds()).not.toContain("stopped");
+  expect(desk.replies()).toEqual(["The article is ready."]);
+});
+
+test("a writer that gives up on a rejected article corrects it and submits again", async () => {
+  const desk = await writersDesk(
+    [submit("Everyone changed their mind."), say("The check still objects."), submit(), say("The article is ready.")],
+    [revise, pass],
+  );
+  expect(await desk.start()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
+  expect(await desk.shown()).toEqual(["The article draft is ready for review."]);
+  expect(desk.replies()).toEqual(["The article is ready."]);
+});
+
+test("after three reminders the request ends with a plain reason and keeps the writer's own words", async () => {
+  const desk = await writersDesk([1, 2, 3, 4].map((n) => say(`Attempt ${n}: the recording has no usable speech.`)));
+  expect(await desk.start()).toMatchObject({ state: "stopped", stopReason: article, deliverables: [] });
+  expect(desk.asked.map(isNotice)).toEqual([false, true, true, true]);
+  expect(desk.asked.map((text) => text.includes("last round"))).toEqual([false, false, false, true]);
+  expect(await desk.shown()).toEqual(["Attempt 4: the recording has no usable speech."]);
+  expect(desk.replies()).toEqual(["Attempt 4: the recording has no usable speech."]);
+});
+
+test("resuming an unfinished article gives the writer three more rounds", async () => {
+  const desk = await writersDesk([...[1, 2, 3, 4, 5, 6].map((n) => say(`Attempt ${n}.`)), submit(), say("The article is ready.")]);
+  expect(await desk.start()).toMatchObject({ state: "stopped" });
+  expect(await desk.resume()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
+  expect(desk.asked.slice(4).map(isNotice)).toEqual([false, true, true, true]);
+});
+
+test("an unfinished article that runs out of steps stays resumable instead of being called undeliverable", async () => {
+  const desk = await writersDesk([say("Attempt 1."), say("Attempt 2."), submit(), say("The article is ready.")]);
+  expect(await desk.start({ maxSteps: 2 })).toMatchObject({ state: "stopped", stopReason: "step limit reached" });
+  expect(await desk.resume()).toMatchObject({ state: "done", deliverables: [{ kind: "post_article" }] });
+});
+
+test("the chat assistant hears why an article is unfinished and what the writer said", async () => {
+  const call = (name: string, args: object): WriterReply => ({
+    text: "",
+    calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }],
+  });
+  const desk = await writersDesk([]);
+  const { HOST, event, runner, store, chat } = desk;
+  const href = `/archive/e/${createHash("sha256").update(event).digest("hex")}`;
+  const heard: string[] = [];
+  const parentSteps = [
+    call("tool_search", { query: "event_materials" }),
+    call("event_materials", { event: href, draft: { brief: "Write a Recap.", language: "en" } }),
+  ];
+  chat.mockImplementation(async (req) => {
+    const base = { model: "writing", tokens: 5, cut: false, text: "" };
+    const all = req.messages.map((m) => m.content).join("\n");
+    if (req.tools?.some((tool) => tool.function.name === "pol_deliver_draft") && all.includes("These drafts are for human review."))
+      return { ...base, ...say("The recording stops after the greeting.") };
+    if (all.includes(article)) heard.push(all);
+    return { ...base, ...(parentSteps.shift() ?? say("I will tell you when it is ready.")) };
+  });
+  const parent = runner.start(HOST, {
+    bot: "pol",
+    ask: "Write an article about the workshop.",
+    plugins: ["archive", "post"],
+    uses: ["records", "blobs", "vision"],
+  });
+  await runner.drain();
+  await runner.drain();
+  const chatJob = store.getJob(parent.job);
+  expect(chatJob && store.recapsForChat(chatJob)).toMatchObject([{ state: "stopped", reason: article }]);
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toContain("The recording stops after the greeting.");
 });

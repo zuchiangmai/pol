@@ -170,7 +170,7 @@ async function studio(script: { readonly assistant: Step[]; readonly reviews?: s
   const replies = new Map<unknown, unknown>();
   const follow = async () => {
     for await (const frame of provider.watch?.("view", { job }, ME, closing.signal) ?? []) {
-      for (const view of [frame, await call("view")]) {
+      for (const view of [frame, await call("view"), await call("entries")]) {
         live.add(asObject(view.live)?.text);
         for (const entry of asArray(view.entries) ?? []) {
           const { entryId, kind, text } = asObject(entry) ?? {};
