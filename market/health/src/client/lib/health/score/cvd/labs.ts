@@ -1,5 +1,5 @@
-import { LAB_MAX_AGE, LAB_STALE, MG_PER_MMOL } from "./assess.ts";
-import type { Facts, LabKey, Measure } from "./facts.ts";
+import { EGFR_UNIT, egfrOf, LAB_MAX_AGE, LAB_STALE } from "./assess.ts";
+import { type Facts, type LabKey, type Measure, MG_PER_MMOL, TG_MG_PER_MMOL } from "./facts.ts";
 import { ESC_REGION } from "./regions.ts";
 
 type Guide = "cn" | "esc" | "other";
@@ -17,9 +17,8 @@ export interface LabRow {
   line: { value: number; unit: string; below?: boolean } | null;
   stale: boolean;
   cmp?: string;
+  derived?: true;
 }
-
-const TG_MG_PER_MMOL = 88.57;
 
 export const guideOf = (region: string | null): Guide => (region === "CN" ? "cn" : region && ESC_REGION.has(region) ? "esc" : "other");
 
@@ -58,7 +57,11 @@ export function labRows(f: Facts, now: number): { rows: LabRow[]; missing: Tile[
   const L = f.labs;
   const rows: LabRow[] = [];
   const missing: Tile[] = [];
-  const push = (tile: Tile, m: Measure, r: { value: number; unit: string; level: Level | null; line: LabRow["line"] }) =>
+  const push = (
+    tile: Tile,
+    m: Measure & { derived?: true },
+    r: { value: number; unit: string; level: Level | null; line: LabRow["line"] },
+  ) =>
     rows.push({
       tile,
       ...r,
@@ -67,6 +70,7 @@ export function labRows(f: Facts, now: number): { rows: LabRow[]; missing: Tile[
       connector: m.connector,
       stale: now - m.at > LAB_STALE,
       ...(m.cmp ? { cmp: m.cmp, level: null } : {}),
+      ...(m.derived ? { derived: true } : {}),
     });
 
   const ldl = recent(L.ldl, now);
@@ -118,13 +122,13 @@ export function labRows(f: Facts, now: number): { rows: LabRow[]; missing: Tile[
     });
   else missing.push("hba1c");
 
-  const egfr = recent(L.egfr, now);
+  const egfr = egfrOf(f, now, true);
   if (egfr)
     push("egfr", egfr, {
       value: egfr.value,
-      unit: "mL/min/{1.73_m2}",
+      unit: EGFR_UNIT,
       level: egfr.value < 60 ? "over" : "ok",
-      line: { value: 60, unit: "mL/min/{1.73_m2}", below: true },
+      line: { value: 60, unit: EGFR_UNIT, below: true },
     });
   else missing.push("egfr");
 

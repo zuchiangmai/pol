@@ -14,10 +14,11 @@ const PAD_MS = 2 * DAY_MS;
 const TZ_PAD_MS = 14 * 3_600_000;
 
 const INPUTS: readonly string[] = [...SLEEP_METRICS, ...BED_SLEEP_METRICS];
+const NIGHT_INPUTS = INPUTS.filter((code) => code !== "x:sleep_nap");
 const BED_INPUT = new Set(BED_SLEEP_METRICS);
 
-const metricIds = (db: Db): number[] =>
-  db.all<{ id: number }>(`SELECT id FROM metric WHERE code IN (${INPUTS.map(() => "?").join(", ")})`, [...INPUTS]).map((r) => Number(r.id));
+const metricIds = (db: Db, codes: readonly string[] = INPUTS): number[] =>
+  db.all<{ id: number }>(`SELECT id FROM metric WHERE code IN (${codes.map(() => "?").join(", ")})`, [...codes]).map((r) => Number(r.id));
 
 const hasSleepNight = (db: Db): boolean => db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sleep_night'").length > 0;
 
@@ -166,7 +167,9 @@ export function rebuildAllSleep(db: Db): void {
 }
 
 export function sleepStale(db: Db): boolean {
-  return db.all("SELECT 1 FROM sleep_night WHERE version <> ? LIMIT 1", [SLEEP_VERSION]).length > 0;
+  if (db.all("SELECT 1 FROM sleep_night LIMIT 1").length)
+    return db.all("SELECT 1 FROM sleep_night WHERE version <> ? LIMIT 1", [SLEEP_VERSION]).length > 0;
+  return metricIds(db, NIGHT_INPUTS).some((id) => db.all("SELECT 1 FROM observation WHERE metric_id = ? LIMIT 1", [id]).length > 0);
 }
 
 const parseJson = (s: string | null): unknown => {
@@ -235,7 +238,6 @@ export function sleepSummary(db: Db, today: string, age: number | null): Summary
   const sriFrom = dayMs(addDays(today, -SRI_PAD_DAYS)) - TZ_PAD_MS;
   return summarize({
     candidates: own.nights,
-    preferred: null,
     spare: own.spare,
     today,
     age,
@@ -314,7 +316,7 @@ const VITALS = new Set([
 
 export function nightVitals(db: Db, today: string): Daily[] {
   const own = mine(db, addDays(today, -2), today);
-  const day = pickNights(own.nights, null, own.spare).at(-1)?.day;
+  const day = pickNights(own.nights, own.spare).at(-1)?.day;
   return day
     ? dailyOf(
         db,
@@ -387,7 +389,7 @@ export function roomSleep(db: Db, a: { room: string; from: string; to: string })
   const beds = own.nights.filter(here);
   const owned = new Set(beds.map((n) => n.day));
   return {
-    picks: pickNights(own.nights, null, own.spare).filter((n) => !sources.has(n.sourceId) || here(n)),
+    picks: pickNights(own.nights, own.spare).filter((n) => !sources.has(n.sourceId) || here(n)),
     beds,
     daily: own.bed.map(({ code, day, value, externalId, at }) => ({ code, day, value, room: roomOf(externalId), at })),
     sideOf: (sourceId) => bedSideOf(sources.get(sourceId) ?? ""),
@@ -444,8 +446,8 @@ export function sleepPage(db: Db, today: string, age: number | null, days: numbe
   return {
     summary: sleepSummary(db, today, age),
     sources: sleepSources(db),
-    nights: pickNights(now.nights, null, now.spare),
-    before: pickNights(prev.nights, null, prev.spare),
+    nights: pickNights(now.nights, now.spare),
+    before: pickNights(prev.nights, prev.spare),
     settings,
     daily: dailyOf(db, from, today, now.bed),
     dailyBefore: dailyOf(db, prevFrom, prevTo, prev.bed),

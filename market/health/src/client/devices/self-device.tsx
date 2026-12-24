@@ -1,9 +1,8 @@
 import { domain } from "@pol/locale/words";
-import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { packLink } from "../library/library-view.ts";
-import { TopBar } from "../parts.tsx";
+import { Failed, TopBar, Waiting } from "../parts.tsx";
 import { RoomSelf } from "../room/room-self.tsx";
 import { BikeSelf } from "./bike/bike-self.tsx";
 import { DynamoSelf } from "./dynamo/dynamo-self.tsx";
@@ -11,6 +10,7 @@ import { FdSelf } from "./forcedecks/fd-self.tsx";
 import type { DeviceKind } from "./forcedecks/fd-self-flow.ts";
 import { SecaSelf } from "./seca/seca-self.tsx";
 import { scanTarget } from "./self-flow.ts";
+import { failText } from "./station-parts.tsx";
 
 const t = domain("health");
 
@@ -36,7 +36,7 @@ export function scanDevice(deps: ScanDeps & Pick<Deps, "scan">): void {
 export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
   const [kind, setKind] = useState<DeviceKind | null>(null);
   const [round, setRound] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` is what 重试 changes, to ask again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` is what Try Again changes, to ask again
   useEffect(() => {
     let live = true;
     setKind(null);
@@ -57,16 +57,10 @@ export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device
   return (
     <div className="h-page h-self">
       <TopBar title={t("Self-Service Test")} back="page" onBack={back} />
-      {kind === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {kind === null ? <Waiting soon title={t("Opening…")} /> : null}
       {kind?.ok && kind.kind === "lab" ? <p className="h-notice-t">{t("This device doesn’t support self-service tests.")}</p> : null}
-      {kind && !kind.ok && kind.code === "gone" ? <p className="h-notice-t">{t("Can’t find this device.")}</p> : null}
-      {kind && !kind.ok && kind.code !== "gone" ? (
-        <div className="h-notice">
-          <p className="h-notice-t">
-            {kind.code === "network" ? t("Can’t reach the server. Check your connection.") : t("Something went wrong. Try again.")}
-          </p>
-          <Button onClick={() => setRound((n) => n + 1)}>{t("Try Again")}</Button>
-        </div>
+      {kind && !kind.ok ? (
+        <Failed title={failText(kind.code)} {...(kind.code === "gone" ? {} : { retry: () => setRound((n) => n + 1) })} />
       ) : null}
     </div>
   );

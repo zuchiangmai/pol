@@ -1,6 +1,6 @@
 import { type BikeRide, type BikeSeries, normalizedPower } from "../devices/bike/bike-model.ts";
 import { type DynamoMode, type DynamoSide, type DynamoTest, repsOf, secondsOf } from "../devices/dynamo/dynamo-model.ts";
-import type { ExportRow } from "../export/export-csv.ts";
+import type { ExportCount, ExportRow } from "../export/export-csv.ts";
 import {
   findMetrics,
   listReports,
@@ -24,8 +24,9 @@ import {
   writeKey,
 } from "../lib/health/db/chat.ts";
 import { type CvdRecord, cvdRecord, enterSurvey, type SurveyAnswers } from "../lib/health/db/cvd.ts";
+import { rebuildDaily, scopesOfImport } from "../lib/health/db/daily.ts";
 import type { Db } from "../lib/health/db/engine.ts";
-import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
+import { erase, eraseReplaced, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
 import { type LibSub, listSubs, setSub } from "../lib/health/db/lib-sub.ts";
 import {
@@ -56,6 +57,7 @@ import {
 } from "../lib/health/db/library.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
+import { dropMoved, LINKS, type LinkConnector } from "../lib/health/db/moved.ts";
 import {
   besideOthers,
   createMetrics,
@@ -70,7 +72,7 @@ import {
   userMetrics,
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
-import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
+import { confirmReview, lookupAlias, type PrintedName } from "../lib/health/db/review.ts";
 import { fitBase, fitRides, rideFitness } from "../lib/health/db/ride-fitness.ts";
 import {
   eraseRoomStay,
@@ -113,8 +115,10 @@ import type { FitRide, RideFitness } from "../lib/health/score/fitness/vo2max.ts
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
 
+export const PLAIN_NAMES = ["export-plain.db", "import-plain.db", "sync-plain.db", "sync-in.db"] as const;
+
 export interface PlainFiles {
-  path(name: string): string;
+  path(name: (typeof PLAIN_NAMES)[number]): string;
   prepare?(): void | Promise<void>;
   write(path: string, bytes: Uint8Array): void | Promise<void>;
   read(path: string): Uint8Array | Promise<Uint8Array>;
@@ -244,14 +248,6 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
   if (sleepStale(db)) db.tx(() => rebuildAllSleep(db));
   return recoverCrashed(db, env);
 }
-
-export type LinkConnector = "oura" | "withings" | "polar" | "wahoo";
-const LINKS: Record<string, { name: string; parser: string }> = {
-  oura: { name: "Oura", parser: "oura-v2" },
-  withings: { name: "Withings", parser: "withings-v2" },
-  polar: { name: "Polar", parser: "polar-v3" },
-  wahoo: { name: "Wahoo", parser: "wahoo-v1" },
-};
 
 const num = (v: unknown): number => Number(v);
 
@@ -552,17 +548,17 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     enterManual(a: { entries: ManualEntry[] }) {
-      const r = enterManual(db, a.entries, { now: now() });
+      const r = withoutKeyChecks(db, () => enterManual(db, a.entries, { now: now() }));
       return { written: r.written, rejected: r.rejected };
     },
 
     editManual(a: { key: ManualKey; entry: ManualEntry }) {
-      const r = editManual(db, a.key, a.entry, { now: now() });
+      const r = withoutKeyChecks(db, () => editManual(db, a.key, a.entry, { now: now() }));
       return { written: r.written };
     },
 
     removeManual(a: { key: ManualKey }) {
-      removeManual(db, a.key, { now: now() });
+      withoutKeyChecks(db, () => removeManual(db, a.key, { now: now() }));
       return {};
     },
 
@@ -570,16 +566,30 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return ingestResult(db, a.doc, { now: now() });
     },
 
-    exportRows(a: { from: number }): ExportRow[] {
+    exportCounts(a: { from: number }): ExportCount[] {
+      return db
+        .all<{ code: string; name: string; unit: string; n: number; first: number; last: number }>(
+          `SELECT m.code, m.name, m.unit, count(*) AS n, min(o.start_ms) AS first, max(o.start_ms) AS last
+             FROM v_observation o
+             JOIN metric m ON m.id = o.metric_id
+             JOIN import i ON i.id = o.import_id
+            WHERE i.status = 'done' AND o.start_ms >= ?
+            GROUP BY m.id ORDER BY m.code`,
+          [a.from],
+        )
+        .map((r) => ({ ...r, n: num(r.n), first: num(r.first), last: num(r.last) }));
+    },
+
+    exportRows(a: { from: number; to?: number }): ExportRow[] {
       const rows = db.all<Record<string, any>>(
         `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected, s.connector, o.detail
            FROM v_observation o
            JOIN metric m ON m.id = o.metric_id
            JOIN source s ON s.id = o.source_id
            JOIN import i ON i.id = o.import_id
-          WHERE i.status = 'done' AND o.start_ms >= ?
+          WHERE i.status = 'done' AND o.start_ms >= ? AND o.start_ms < ?
           ORDER BY o.start_ms, m.code`,
-        [a.from],
+        [a.from, a.to ?? Number.MAX_SAFE_INTEGER],
       );
       return rows.map((r) => {
         let d: { comparator?: unknown; precision?: unknown; printed?: { ref?: unknown; flag?: unknown } } = {};
@@ -616,7 +626,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       try {
         entries = await listEntries(read, a.file.size);
       } catch (e) {
-        if (e instanceof ZipError) throw new HealthDbError("not_apple");
+        if (e instanceof ZipError) {
+          const [p, k, three, four] = await read(0, 4);
+          const zip = p === 0x50 && k === 0x4b && three === 3 && four === 4;
+          throw new HealthDbError(zip ? "damaged" : "not_apple");
+        }
         throw new HealthDbError("import_failed", e instanceof Error ? e.message : String(e));
       }
       const main = mainXml(entries);
@@ -659,7 +673,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         if (e instanceof HealthDbError) throw e;
         if (e instanceof AppleFormatError) throw new HealthDbError("not_apple");
         throw new HealthDbError(
-          e instanceof ZipError && e.code === "not_zip" ? "not_apple" : "import_failed",
+          e instanceof ZipError ? (e.code === "not_zip" ? "not_apple" : "damaged") : "import_failed",
           e instanceof Error ? e.message : String(e),
         );
       }
@@ -672,20 +686,12 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return result;
     },
 
-    importWhoop(a: { userId: string; rows: ObsRow[] }) {
-      if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
-      const { importId } = begin(db, { connector: "whoop", externalId: a.userId, name: "WHOOP" }, "whoop-v2");
-      const r = write(db, importId, a.rows);
-      finish(db, importId, { now: now() });
-      return { written: r.written, rejected: r.rejected };
-    },
-
     importRoom(a: RoomImport) {
       return importRoom(db, a, now());
     },
 
     eraseRoomStay(a: { stay: string }) {
-      return eraseRoomStay(db, a.stay);
+      return withoutKeyChecks(db, () => eraseRoomStay(db, a.stay));
     },
 
     roomStays() {
@@ -720,10 +726,18 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       const kind = Object.hasOwn(LINKS, a.connector) ? LINKS[a.connector] : undefined;
       if (!kind) throw new HealthDbError("bad_args", "connector");
       if (!/^[0-9A-Za-z-]{1,64}$/.test(a.userId)) throw new HealthDbError("bad_args", "userId");
-      const { importId } = begin(db, { connector: a.connector, externalId: a.userId, name: kind.name }, kind.parser);
-      const r = write(db, importId, a.rows);
-      finish(db, importId, { now: now() });
-      return { written: r.written, rejected: r.rejected };
+      if (!a.rows.length) return { written: 0, rejected: {} };
+      return withoutKeyChecks(db, () =>
+        db.tx(() => {
+          const { importId } = begin(db, { connector: a.connector, externalId: a.userId, name: kind.name }, kind.parser);
+          const r = write(db, importId, a.rows);
+          const moved = dropMoved(db, scopesOfImport(db, importId));
+          finish(db, importId, { now: now() });
+          rebuildDaily(db, moved, { now: now() });
+          eraseReplaced(db, importId, { now: now() });
+          return { written: r.written, rejected: r.rejected };
+        }),
+      );
     },
 
     reviews(): ReviewItem[] {
@@ -754,8 +768,8 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return db.all("SELECT 1 FROM import WHERE blob = ?", [a.sha]).length > 0;
     },
 
-    aliasCodes(a: { items: { name: string; unit: string; panel?: string }[] }): (string | null)[] {
-      return a.items.map((it) => lookupAlias(db, it.name, it.unit, it.panel));
+    aliasCodes(a: { items: PrintedName[] }): (string | null)[] {
+      return a.items.map((it) => lookupAlias(db, it));
     },
 
     blobKept(a: { sha: string }): boolean {
@@ -783,7 +797,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       importId: number;
       rows: ObsRow[];
       text?: string;
-      aliases?: { name: string; unit: string; panel?: string; code: string }[];
+      aliases?: (PrintedName & { code: string })[];
       newMetrics?: NewMetric[];
       strict?: boolean;
       noOverwrite?: boolean;
@@ -801,7 +815,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           const kept = a.noOverwrite ? besideOthers(db, a.importId, rows) : rows;
           const res = confirmReview(db, a.importId, kept, a.text, { now: now() });
           if (a.strict && Object.keys(res.rejected).length) throw new HealthDbError("rejected", JSON.stringify(res.rejected));
-          if (a.aliases?.length) learnAliases(db, a.aliases);
+          if (a.aliases?.length) learnAliases(db, a.aliases, nextAt(db, now()));
           if (rows.length && !res.written) erase(db, res.importId, { now: now() });
           return { importId: res.importId, written: res.written, rest };
         }),

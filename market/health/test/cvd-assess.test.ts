@@ -4,7 +4,6 @@ import type { Facts, Measure } from "../src/client/lib/health/score/cvd/facts.ts
 import { guideOf, labRows, nudges } from "../src/client/lib/health/score/cvd/labs.ts";
 
 const NOW = Date.UTC(2026, 11, 13);
-const R = { older: true };
 const DAY = 86_400_000;
 const m = (value: number, unit: string, ago = 30, extra: Partial<Measure> = {}): Measure => ({
   value,
@@ -62,7 +61,7 @@ describe("model choice", () => {
 
 describe("assess", () => {
   it("reproduces SCORE2 for a moderate-risk country", () => {
-    const r = assess(facts(), NOW, R);
+    const r = assess(facts(), NOW);
     expect(r.kind).toBe("risk");
     if (r.kind !== "risk") return;
     expect(r.model).toBe("score2");
@@ -83,14 +82,14 @@ describe("assess", () => {
       family: null,
       pregnant: null,
     };
-    expect(assess(facts({ answers: blank }), NOW, R)).toMatchObject({
+    expect(assess(facts({ answers: blank }), NOW)).toMatchObject({
       kind: "none",
       why: "unanswered",
       questions: ["known", "fh", "smoking", "diabetes", "lipidMed", "ckd"],
     });
-    expect(assess(facts({ region: null }), NOW, R)).toMatchObject({ why: "unanswered", questions: ["region"] });
-    expect(assess(facts({ region: "XX" }), NOW, R)).toMatchObject({ why: "unsure", questions: ["region"] });
-    expect(assess(facts({ region: "CN" }), NOW, R)).toMatchObject({ why: "unanswered", questions: ["chinese"] });
+    expect(assess(facts({ region: null }), NOW)).toMatchObject({ why: "unanswered", questions: ["region"] });
+    expect(assess(facts({ region: "XX" }), NOW)).toMatchObject({ why: "unsure", questions: ["region"] });
+    expect(assess(facts({ region: "CN" }), NOW)).toMatchObject({ why: "unanswered", questions: ["chinese"] });
     const cnWoman = facts({
       sex: "female",
       region: "CN",
@@ -99,35 +98,35 @@ describe("assess", () => {
       urban: "unsure",
       answers: { ...facts().answers, family: "unsure", pregnant: "no" },
     });
-    expect(assess(cnWoman, NOW, R)).toMatchObject({ kind: "risk", model: "chinaPar" });
-    expect(assess(facts({ sex: null }), NOW, R)).toMatchObject({ kind: "none", why: "profile" });
+    expect(assess(cnWoman, NOW)).toMatchObject({ kind: "risk", model: "chinaPar" });
+    expect(assess(facts({ sex: null }), NOW)).toMatchObject({ kind: "none", why: "profile" });
   });
 
   it("puts known disease, FH and pregnancy outside the scores", () => {
     const a = facts().answers;
-    expect(assess(facts({ answers: { ...a, known: "yes" } }), NOW, R)).toEqual({ kind: "group", why: "known" });
-    expect(assess(facts({ answers: { ...a, fh: "yes" } }), NOW, R)).toEqual({ kind: "group", why: "fh" });
-    expect(assess(facts({ sex: "female", answers: { ...a, pregnant: "yes" } }), NOW, R)).toEqual({ kind: "group", why: "pregnant" });
+    expect(assess(facts({ answers: { ...a, known: "yes" } }), NOW)).toEqual({ kind: "group", why: "known" });
+    expect(assess(facts({ answers: { ...a, fh: "yes" } }), NOW)).toEqual({ kind: "group", why: "fh" });
+    expect(assess(facts({ sex: "female", answers: { ...a, pregnant: "yes" } }), NOW)).toEqual({ kind: "group", why: "pregnant" });
   });
 
   it("gives no number when a needed answer is not sure", () => {
     const a = facts().answers;
-    const r = assess(facts({ answers: { ...a, smoking: "unsure", lipidMed: "unsure" } }), NOW, R);
+    const r = assess(facts({ answers: { ...a, smoking: "unsure", lipidMed: "unsure" } }), NOW);
     expect(r).toMatchObject({ kind: "none", why: "unsure", questions: ["smoking"] });
     const us = facts({ region: "US", answers: { ...a, lipidMed: "unsure" }, labs: { ...facts().labs, egfr: m(90, "") } });
-    expect(assess(us, NOW, R)).toMatchObject({ kind: "none", why: "unsure", questions: ["lipidMed"] });
-    expect(assess(facts({ sex: "female", answers: { ...a, pregnant: null } }), NOW, R)).toMatchObject({
+    expect(assess(us, NOW)).toMatchObject({ kind: "none", why: "unsure", questions: ["lipidMed"] });
+    expect(assess(facts({ sex: "female", answers: { ...a, pregnant: null } }), NOW)).toMatchObject({
       why: "unanswered",
       questions: ["pregnant"],
     });
-    expect(assess(facts({ region: "CN", chinese: "unsure" }), NOW, R)).toMatchObject({ why: "unsure", questions: ["chinese"] });
+    expect(assess(facts({ region: "CN", chinese: "unsure" }), NOW)).toMatchObject({ why: "unsure", questions: ["chinese"] });
   });
 
   it("routes high LDL, CKD and diabetes as guidelines do", () => {
     const a = facts().answers;
-    expect(assess(facts({ labs: { ...facts().labs, ldl: m(190, "mg/dL") } }), NOW, R)).toEqual({ kind: "group", why: "ldl" });
-    expect(assess(facts({ labs: { ...facts().labs, ldl: m(4.9 * 38.6654, "mg/dL") } }), NOW, R)).toEqual({ kind: "group", why: "ldl" });
-    expect(assess(facts({ labs: { ...facts().labs, ldl: m(4.8 * 38.6654, "mg/dL") } }), NOW, R).kind).toBe("risk");
+    expect(assess(facts({ labs: { ...facts().labs, ldl: m(190, "mg/dL") } }), NOW)).toEqual({ kind: "group", why: "ldl" });
+    expect(assess(facts({ labs: { ...facts().labs, ldl: m(4.9 * 38.6654, "mg/dL") } }), NOW)).toEqual({ kind: "group", why: "ldl" });
+    expect(assess(facts({ labs: { ...facts().labs, ldl: m(4.8 * 38.6654, "mg/dL") } }), NOW).kind).toBe("risk");
     const cnTc = facts({
       region: "CN",
       chinese: "yes",
@@ -135,72 +134,66 @@ describe("assess", () => {
       urban: "urban",
       labs: { tc: m(7.2 * 38.6654, "mg/dL"), hdl: m(50, "mg/dL") },
     });
-    expect(assess(cnTc, NOW, R)).toEqual({ kind: "group", why: "tc" });
-    expect(assess(facts({ labs: { tc: m(8.1 * 38.6654, "mg/dL"), hdl: m(50, "mg/dL") } }), NOW, R)).toEqual({ kind: "group", why: "tc" });
-    expect(assess(facts({ answers: { ...a, ckd: "yes" } }), NOW, R)).toEqual({ kind: "group", why: "ckd" });
-    expect(assess(facts({ labs: { ...facts().labs, egfr: m(55, "mL/min/{1.73_m2}") } }), NOW, R)).toEqual({ kind: "group", why: "egfr" });
-    expect(assess(facts({ answers: { ...a, diabetes: "yes" } }), NOW, R)).toMatchObject({ kind: "none", why: "scoreDiabetes" });
+    expect(assess(cnTc, NOW)).toEqual({ kind: "group", why: "tc" });
+    expect(assess(facts({ labs: { tc: m(8.1 * 38.6654, "mg/dL"), hdl: m(50, "mg/dL") } }), NOW)).toEqual({ kind: "group", why: "tc" });
+    expect(assess(facts({ answers: { ...a, ckd: "yes" } }), NOW)).toEqual({ kind: "group", why: "ckd" });
+    expect(assess(facts({ labs: { ...facts().labs, egfr: m(55, "mL/min/{1.73_m2}") } }), NOW)).toEqual({ kind: "group", why: "egfr" });
+    expect(assess(facts({ answers: { ...a, diabetes: "yes" } }), NOW)).toMatchObject({ kind: "none", why: "scoreDiabetes" });
     const cn = facts({ region: "CN", chinese: "yes", north: "north", urban: "urban", answers: { ...a, diabetes: "yes" } });
-    expect(assess(cn, NOW, R)).toEqual({ kind: "group", why: "cnDiabetes" });
+    expect(assess(cn, NOW)).toEqual({ kind: "group", why: "cnDiabetes" });
     const us = assess(
       facts({ region: "US", answers: { ...a, ckd: "yes" }, labs: { ...facts().labs, egfr: m(55, "mL/min/{1.73_m2}") } }),
       NOW,
-      R,
     );
     expect(us.kind).toBe("risk");
   });
 
   it("keeps each model inside its age range", () => {
-    expect(assess(facts({ age: 39 }), NOW, R)).toMatchObject({ kind: "none", why: "age", min: 40, max: 89 });
-    expect(assess(facts({ age: 90 }), NOW, R)).toMatchObject({ kind: "none", why: "age" });
+    expect(assess(facts({ age: 39 }), NOW)).toMatchObject({ kind: "none", why: "age", min: 40, max: 89 });
+    expect(assess(facts({ age: 90 }), NOW)).toMatchObject({ kind: "none", why: "age" });
     const cn = { region: "CN", chinese: "yes" as const, north: "north" as const, urban: "urban" as const };
-    expect(assess(facts({ ...cn, age: 34 }), NOW, R)).toMatchObject({ why: "age", min: 35, max: 74 });
-    expect(assess(facts({ region: "US", age: 80, labs: { ...facts().labs, egfr: m(90, "") } }), NOW, R)).toMatchObject({
+    expect(assess(facts({ ...cn, age: 34 }), NOW)).toMatchObject({ why: "age", min: 35, max: 74 });
+    expect(assess(facts({ region: "US", age: 80, labs: { ...facts().labs, egfr: m(90, "") } }), NOW)).toMatchObject({
       why: "age",
       min: 30,
       max: 79,
     });
   });
 
-  it("holds SCORE2-OP until it is released", () => {
-    expect(assess(facts({ age: 75 }), NOW, { older: false })).toMatchObject({ kind: "none", model: "score2op", why: "older" });
-    expect(assess(facts({ age: 75 }), NOW, R)).toMatchObject({ kind: "risk", model: "score2op" });
-  });
-
   it("ignores values printed with a comparator and HDL from another test", () => {
     const cmp = facts({ region: "US", labs: { ...facts().labs, egfr: m(90, "", 30, { cmp: ">" }) } });
-    expect(assess(cmp, NOW, R)).toMatchObject({ why: "missing", inputs: ["egfr"] });
+    expect(assess(cmp, NOW)).toMatchObject({ why: "missing", inputs: ["egfr"] });
     const split = facts({ labs: { tc: m(240, "mg/dL", 30), hdl: m(54, "mg/dL", 60) } });
-    expect(assess(split, NOW, R)).toMatchObject({ why: "missing", inputs: ["hdl"] });
+    expect(assess(split, NOW)).toMatchObject({ why: "missing", inputs: ["hdl"] });
   });
 
   it("routes out on bounded results that are past a guideline line", () => {
     const ldl = facts({ region: "US", labs: { ...facts().labs, ldl: m(250, "mg/dL", 30, { cmp: ">" }), egfr: m(90, "") } });
-    expect(assess(ldl, NOW, R)).toEqual({ kind: "group", why: "ldl" });
+    expect(assess(ldl, NOW)).toEqual({ kind: "group", why: "ldl" });
     const low = facts({ labs: { ...facts().labs, egfr: m(60, "", 30, { cmp: "<" }) } });
-    expect(assess(low, NOW, R)).toEqual({ kind: "group", why: "egfr" });
+    expect(assess(low, NOW)).toEqual({ kind: "group", why: "egfr" });
     const notLow = facts({ labs: { ...facts().labs, egfr: m(90, "", 30, { cmp: ">" }) } });
-    expect(assess(notLow, NOW, R).kind).toBe("risk");
+    expect(assess(notLow, NOW).kind).toBe("risk");
   });
 
   it("puts a higher-risk group ahead of unsure answers, and doesn't ask PREVENT about kidney disease", () => {
     const unsure = { ...facts().answers, smoking: "unsure" as const };
-    expect(assess(facts({ answers: unsure, labs: { ...facts().labs, ldl: m(200, "mg/dL") } }), NOW, R)).toEqual({
+    expect(assess(facts({ answers: unsure, labs: { ...facts().labs, ldl: m(200, "mg/dL") } }), NOW)).toEqual({
       kind: "group",
       why: "ldl",
     });
-    expect(assess(facts({ answers: { ...unsure, ckd: "yes" } }), NOW, R)).toEqual({ kind: "group", why: "ckd" });
+    expect(assess(facts({ answers: { ...unsure, ckd: "yes" } }), NOW)).toEqual({ kind: "group", why: "ckd" });
     const us = facts({ region: "US", answers: { ...facts().answers, ckd: "unsure" }, labs: { ...facts().labs, egfr: m(90, "") } });
-    expect(assess(us, NOW, R).kind).toBe("risk");
+    expect(assess(us, NOW).kind).toBe("risk");
   });
 
   it("lists missing or stale measurements", () => {
-    expect(assess(facts({ bp: null, labs: {} }), NOW, R)).toMatchObject({ kind: "none", why: "missing", inputs: ["sbp", "tc", "hdl"] });
+    expect(assess(facts({ bp: null, labs: {} }), NOW)).toMatchObject({ kind: "none", why: "missing", inputs: ["sbp", "tc", "hdl"] });
     const old = facts({ bp: { ...m(140, "mm[Hg]", 400), dbp: 85, n: 3, days: 2, from: NOW - 402 * DAY } });
-    expect(assess(old, NOW, R)).toMatchObject({ why: "missing", inputs: ["sbp"] });
+    expect(assess(old, NOW)).toMatchObject({ why: "missing", inputs: ["sbp"] });
     const cn = facts({ region: "CN", chinese: "yes", north: "north", urban: "urban", waist: null });
-    expect(assess(cn, NOW, R)).toMatchObject({ why: "missing", inputs: ["waist"] });
-    expect(assess(facts({ region: "US" }), NOW, R)).toMatchObject({ why: "missing", inputs: ["egfr"] });
+    expect(assess(cn, NOW)).toMatchObject({ why: "missing", inputs: ["waist"] });
+    expect(assess(facts({ region: "US" }), NOW)).toMatchObject({ why: "missing", inputs: ["egfr"] });
   });
 
   it("refuses inputs outside the model range", () => {
@@ -211,7 +204,6 @@ describe("assess", () => {
         labs: { ...facts().labs, egfr: m(90, "") },
       }),
       NOW,
-      R,
     );
     expect(r).toMatchObject({ kind: "none", why: "range", input: "sbp", min: 90, max: 200 });
   });
@@ -232,30 +224,42 @@ describe("assess", () => {
         labs: { tc: m(5.2 / 0.0259, "mg/dL"), hdl: m(1.3 / 0.0259, "mg/dL") },
       }),
       NOW,
-      R,
     );
     expect(r).toMatchObject({ kind: "risk", model: "chinaPar", band: "low" });
     if (r.kind === "risk") expect(r.pct).toBeCloseTo(4.717, 2);
   });
 
   it("computes PREVENT with eGFR from creatinine and flags it outside the US", () => {
-    const r = assess(facts({ region: "JP", labs: { ...facts().labs, creatinine: m(1.0, "mg/dL") } }), NOW, R);
+    const r = assess(facts({ region: "JP", labs: { ...facts().labs, creatinine: m(1.0, "mg/dL") } }), NOW);
     expect(r).toMatchObject({ kind: "risk", model: "prevent", band: null, flags: ["notValidatedHere"] });
     if (r.kind === "risk") expect(r.used.find((u) => u.key === "egfr")).toMatchObject({ derived: true });
-    const us = assess(facts({ region: "US", labs: { ...facts().labs, egfr: m(90, "") } }), NOW, R);
+    const us = assess(facts({ region: "US", labs: { ...facts().labs, egfr: m(90, "") } }), NOW);
     expect(us).toMatchObject({ kind: "risk", flags: [] });
+  });
+
+  it("shows an eGFR worked out from creatinine with the lab results, unless a later one was printed", () => {
+    const egfr = (labs: Facts["labs"], over: Partial<Facts> = {}) =>
+      labRows(facts({ labs, ...over }), NOW).rows.find((r) => r.tile === "egfr");
+    expect(egfr({ creatinine: m(1.0, "mg/dL") })).toMatchObject({ derived: true, level: "ok" });
+    expect(egfr({ creatinine: m(1.0, "mg/dL", 60), egfr: m(75, "") })?.derived).toBeUndefined();
+    expect(egfr({ creatinine: m(1.0, "mg/dL", 60), egfr: m(90, "", 30, { cmp: ">" }) })).toMatchObject({
+      value: 90,
+      cmp: ">",
+      level: null,
+    });
+    expect(egfr({ creatinine: m(1.0, "mg/dL"), egfr: m(75, "", 60) }, { sex: null })).toMatchObject({ value: 75 });
   });
 
   it("flags cholesterol medicine for SCORE2 and the NICE tool in the UK", () => {
     const a = facts().answers;
-    const r = assess(facts({ region: "GB", answers: { ...a, lipidMed: "yes" } }), NOW, R);
+    const r = assess(facts({ region: "GB", answers: { ...a, lipidMed: "yes" } }), NOW);
     expect(r).toMatchObject({ kind: "risk", flags: ["nice", "lipidMed"] });
-    const u = assess(facts({ region: "GB", answers: { ...a, lipidMed: "unsure" } }), NOW, R);
+    const u = assess(facts({ region: "GB", answers: { ...a, lipidMed: "unsure" } }), NOW);
     expect(u).toMatchObject({ kind: "risk", flags: ["nice", "lipidMedUnsure"] });
   });
 
   it("marks inputs older than a year", () => {
-    const r = assess(facts({ labs: { tc: m(240, "mg/dL", 500), hdl: m(54, "mg/dL", 500) } }), NOW, R);
+    const r = assess(facts({ labs: { tc: m(240, "mg/dL", 500), hdl: m(54, "mg/dL", 500) } }), NOW);
     if (r.kind !== "risk") throw new Error(r.kind);
     expect(r.used.find((u) => u.key === "tc")?.stale).toBe(true);
     expect(r.used.find((u) => u.key === "sbp")?.stale).toBeUndefined();

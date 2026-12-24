@@ -2,10 +2,12 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../../deps.ts";
-import { TopBar } from "../../parts.tsx";
+import { TopBar, Waiting } from "../../parts.tsx";
 import { clockOf } from "../bike/clock.ts";
+import { holdScreen, keepLive } from "../bike/room-live.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
+import { Choice, failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import {
   type DynamoCheck,
   type DynamoSample,
@@ -75,56 +77,6 @@ const reasonText = (r: string | null): string => {
   }
 };
 
-const failText = (code: string): string => {
-  switch (code) {
-    case "network":
-      return t("Can’t reach the server. Check your connection.");
-    case "slow":
-      return t("Too many requests. Try again later.");
-    case "clock":
-      return t("This device’s clock is off. Correct it and try again.");
-    case "gone":
-      return t("Can’t find this device.");
-    case "denied":
-      return t("Sign in first.");
-    default:
-      return t("Something went wrong. Try again.");
-  }
-};
-
-export function Choice<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  text,
-  disabled,
-}: {
-  label: string;
-  options: readonly T[];
-  value: T;
-  onChange: (v: T) => void;
-  text: (v: T) => string;
-  disabled: boolean;
-}) {
-  return (
-    <fieldset className="h-seg">
-      <legend>{label}</legend>
-      {options.map((o) => (
-        <Button
-          key={o}
-          variant={value === o ? "primary" : "secondary"}
-          aria-pressed={value === o}
-          disabled={disabled}
-          onClick={() => onChange(o)}
-        >
-          {text(o)}
-        </Button>
-      ))}
-    </fieldset>
-  );
-}
-
 type Bests = Record<string, number>;
 const keyOf = (movement: string, mode: DynamoMode, side: DynamoSide) => `${movement}:${mode}:${side}`;
 
@@ -147,22 +99,23 @@ export function DynamoSelf({
   const [mine, setMine] = useState<DynamoSession | null>(null);
   const [samples, setSamples] = useState<DynamoSample[]>([]);
   const [bests, setBests] = useState<Bests>({});
-  const [movement, setMovement] = useState<string>((MOVEMENTS.find((m) => m.id === "grip") ?? MOVEMENTS[0])?.id ?? "");
-  const [mode, setMode] = useState<DynamoMode>("force");
+  const [movement, setMovement] = useState("grip");
   const [side, setSide] = useState<DynamoSide>("left");
   const [refused, setRefused] = useState<"busy" | "not_ready" | null>(null);
   const [unsaved, setUnsaved] = useState(false);
+  const [bad, setBad] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [watch, setWatch] = useState(0);
   const [now, setNow] = useState(() => deps.now());
-  const [pending, setPending] = useState(false);
+  const [pending, once] = useOnce();
+  const [stale, setStale] = useState<string | null>(null);
   const alive = useRef(true);
   const mineRef = useRef<DynamoSession | null>(null);
   mineRef.current = mine;
 
   useEffect(
     () =>
-      deps.dynamoLive(device, {
+      keepLive<DynamoState, DynamoSample>((on) => deps.dynamoLive(device, on), {
         state: (s) => {
           setState(s);
           setConnected(true);
@@ -180,7 +133,17 @@ export function DynamoSelf({
 
   const onResult = useCallback(
     (r: DynamoCheck) => {
-      if (!alive.current || !r.ok) return;
+      if (!alive.current) return;
+      if (!r.ok) {
+        if (r.code === "none") setMine(null);
+        return setStale(r.code === "none" ? null : r.code);
+      }
+      setStale(null);
+      if (r.session.state === "open") {
+        setMovement(r.session.movement);
+        setSide(r.session.side);
+      }
+      setBad(r.bad > 0);
       setMine((m) => (m && m.id === r.session.id ? { ...r.session, from: Math.min(m.from, r.session.from) } : r.session));
       setUnsaved(r.unsaved);
       if (r.taken > 0) changed();
@@ -190,16 +153,14 @@ export function DynamoSelf({
 
   useEffect(() => {
     alive.current = true;
-    void (async () => {
-      if (!(await deps.dynamo.saved(device))) return;
-      const r = await deps.dynamo.check(device);
-      onResult(r);
-      if (r.ok && (r.unsaved || r.older > 0 || deps.dynamo.following(r.session))) setWatch((n) => n + 1);
-    })();
+    void deps.dynamo.saved(device).then(
+      (kept) => alive.current && kept && setWatch((n) => n + 1),
+      () => {},
+    );
     return () => {
       alive.current = false;
     };
-  }, [deps, device, onResult]);
+  }, [deps, device]);
 
   useEffect(() => {
     if (watch === 0) return;
@@ -212,6 +173,7 @@ export function DynamoSelf({
     const id = setInterval(() => setNow(deps.now()), 1000);
     return () => clearInterval(id);
   }, [open, deps]);
+  useEffect(() => (open ? holdScreen() : undefined), [open]);
 
   const take = mine ? repsOf(mine.mode, samples) : null;
   const best = take?.best ?? null;
@@ -229,6 +191,7 @@ export function DynamoSelf({
       battery: last?.battery ?? null,
       refused,
       unsaved,
+      bad,
       now: open ? now : deps.now(),
     },
     LOW_BATTERY,
@@ -237,16 +200,11 @@ export function DynamoSelf({
   const testing = pending || page.phase === "prep" || page.phase === "measuring" || page.phase === "sorting" || page.phase === "unsaved";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
 
-  const act = async (f: () => Promise<void>) => {
-    if (pending) return;
-    setPending(true);
-    setErr(null);
-    try {
+  const act = (f: () => Promise<void>) =>
+    once(async () => {
+      setErr(null);
       await f();
-    } finally {
-      if (alive.current) setPending(false);
-    }
-  };
+    });
   const begin = (pick: { mode: DynamoMode; side: DynamoSide; movement: string }) =>
     act(async () => {
       setRefused(null);
@@ -259,8 +217,8 @@ export function DynamoSelf({
       const at = deps.now();
       setNow(at);
       setSamples([]);
+      setBad(false);
       setMine({ id: r.session, state: "open", from: at, to: null, result: null, reason: null, ...pick });
-      setMode(pick.mode);
       setSide(pick.side);
       setMovement(pick.movement);
       setWatch((n) => n + 1);
@@ -274,8 +232,7 @@ export function DynamoSelf({
     });
 
   const mv = MOVEMENTS.find((m) => m.id === movement);
-  const modes = mv?.modes ?? (["force", "rom"] as const);
-  const picked: DynamoMode = modes.includes(mode) ? mode : (modes[0] as DynamoMode);
+  const picked: DynamoMode = mv?.mode ?? "force";
   const shownMode = mine && open ? mine.mode : picked;
   const left = bests[keyOf(movement, shownMode, "left")] ?? null;
   const right = bests[keyOf(movement, shownMode, "right")] ?? null;
@@ -290,7 +247,7 @@ export function DynamoSelf({
       {name === DEVICE_MODEL.dynamo ? null : <p className="h-dev">{name}</p>}
       {measuring ? null : <DevicePhoto kind="dynamo" mark={page.hint === "no_device" ? "power" : undefined} />}
       {measuring && mine ? (
-        <section className="h-card h-dyn-run" aria-live="polite">
+        <section className="h-card h-dyn-run">
           <p className="h-dyn-what">
             {movementName(mine.movement)} · {modeText(mine.mode)} · {sideText(mine.side)}
           </p>
@@ -312,12 +269,28 @@ export function DynamoSelf({
               <dd role="timer">{clockOf(page.elapsed)}</dd>
             </div>
           </dl>
-          <p className="h-notice-t">{page.prep ? prepText(page.prep) : goText(mine.mode)}</p>
+          <p className="h-notice-t" role="status">
+            {page.prep ? prepText(page.prep) : goText(mine.mode)}
+          </p>
           {movementPose(mine.movement) ? <p className="h-note">{movementPose(mine.movement)}</p> : null}
           {mine.mode === "rom" ? <p className="h-note">{t("The device screen doesn’t show angles. Watch this page.")}</p> : null}
           {take && take.bad > 0 ? (
             <p className="h-notice-t" role="alert">
               {t("Some data was lost this time. Please test this side again.")}
+            </p>
+          ) : null}
+          {!connected ? (
+            <p className="h-notice-t" role="alert">
+              {t("This phone lost its connection. The device keeps recording your test.")}
+            </p>
+          ) : null}
+          {err ? (
+            <p className="h-notice-t" role="alert">
+              {failText(err)}
+            </p>
+          ) : refused ? (
+            <p className="h-notice-t" role="alert">
+              {hintText(refused)}
             </p>
           ) : null}
           {page.lowBattery ? (
@@ -332,30 +305,23 @@ export function DynamoSelf({
               {other === "left" ? t("Switch to left side") : t("Switch to right side")}
             </Button>
             <Button variant="primary" disabled={pending} onClick={() => void end()}>
-              {pending ? t("Ending…") : t("End test")}
+              {pending ? t("Ending…") : t("End Test")}
             </Button>
           </div>
         </section>
       ) : (
         <section className="h-card h-dyn-pick">
-          {MOVEMENTS.length > 1 ? (
-            <label className="h-field">
-              <span>{t("Movement")}</span>
-              <select value={movement} disabled={pending} onChange={(e) => setMovement(e.currentTarget.value)}>
-                {MOVEMENTS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name()}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <p className="h-dyn-what">{movementName(movement)}</p>
-          )}
+          <label className="h-field">
+            <span>{t("Movement")}</span>
+            <select value={movement} disabled={pending} onChange={(e) => setMovement(e.currentTarget.value)}>
+              {MOVEMENTS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name()}
+                </option>
+              ))}
+            </select>
+          </label>
           {mv ? <p className="h-note">{mv.pose()}</p> : null}
-          {modes.length > 1 ? (
-            <Choice label={t("Test")} options={modes} value={picked} onChange={setMode} text={modeText} disabled={pending} />
-          ) : null}
           <Choice
             label={t("Side")}
             options={["left", "right"] as const}
@@ -370,7 +336,7 @@ export function DynamoSelf({
             <p className="h-note">{t("The device battery is low. Please ask the staff to charge it after this test.")}</p>
           ) : null}
           <Button variant="primary" disabled={pending || !page.canStart} onClick={() => void begin({ mode: picked, side, movement })}>
-            {pending ? t("Starting…") : t("Start test")}
+            {pending ? t("Starting…") : t("Start Test")}
           </Button>
         </section>
       )}
@@ -394,19 +360,10 @@ export function DynamoSelf({
         </section>
       ) : null}
       {page.phase === "sorting" ? (
-        <div className="h-notice h-wait" role="status">
-          <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("Putting your data together…")}</p>
-          <p className="h-note">{reasonText(page.reason)}</p>
-        </div>
+        <Waiting title={t("Putting your data together…")} note={stale ? failText(stale) : reasonText(page.reason)} />
       ) : null}
-      {page.phase === "unsaved" ? (
-        <div className="h-notice h-wait" role="status">
-          <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("Results received, not saved on this device yet. Trying again…")}</p>
-          <p className="h-note">{t("Keep this page open")}</p>
-        </div>
-      ) : null}
+      {page.phase === "unsaved" ? <NotSaved /> : null}
+      {page.phase === "unread" ? <Unreadable /> : null}
       {page.phase === "saved" ? (
         <div className="h-notice" role="status">
           <p className="h-notice-t">{t("This test is saved on this device.")}</p>

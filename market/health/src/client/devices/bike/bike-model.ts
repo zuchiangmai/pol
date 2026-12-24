@@ -37,7 +37,7 @@ export const cardRow = (code: string): boolean => !code.startsWith("x:bike/") ||
 
 export const ENDED_SHOWN_MS = 30 * 60_000;
 
-type BikePhase = "idle" | "riding" | "sorting" | "unsaved" | "saved" | "empty";
+type BikePhase = "idle" | "riding" | "sorting" | "unsaved" | "saved" | "unread" | "empty";
 
 interface BikePageIn {
   readiness: "ready" | "no_hr" | "no_bike" | "down" | "waiting" | "releasing" | "in_use";
@@ -51,6 +51,8 @@ interface BikePageIn {
   lastHr: number | null;
   refused: boolean;
   unsaved: boolean;
+  bad: boolean;
+  connected: boolean;
   now: number;
 }
 
@@ -63,10 +65,12 @@ interface BikePage {
   reason: string | null;
 }
 
+export const recentRide = (m: { state: "open" | "closed"; from: number; to: number | null }, now: number): boolean =>
+  m.state === "open" || now - (m.to ?? m.from) < ENDED_SHOWN_MS;
+
 export function bikePage(p: BikePageIn, hrWarnMs: number): BikePage {
   const m = p.mine;
-  const ended = m && m.state === "closed" ? (m.to ?? m.from) : null;
-  const shown = m && (m.state === "open" || (ended !== null && p.now - ended < ENDED_SHOWN_MS)) ? m : null;
+  const shown = m && recentRide(m, p.now) ? m : null;
   const phase: BikePhase =
     m?.state === "closed" && p.unsaved
       ? "unsaved"
@@ -75,7 +79,9 @@ export function bikePage(p: BikePageIn, hrWarnMs: number): BikePage {
         : shown.state === "open"
           ? "riding"
           : shown.result === "ready"
-            ? "saved"
+            ? p.bad
+              ? "unread"
+              : "saved"
             : shown.result === "empty"
               ? "empty"
               : "sorting";
@@ -86,7 +92,7 @@ export function bikePage(p: BikePageIn, hrWarnMs: number): BikePage {
     phase,
     canStart: before && phase !== "unsaved" && p.readiness === "ready",
     hint,
-    hrWarn: phase === "riding" && p.now - Math.max(p.lastHr ?? 0, shown?.from ?? 0) >= hrWarnMs,
+    hrWarn: phase === "riding" && p.connected && p.now - Math.max(p.lastHr ?? 0, shown?.from ?? 0) >= hrWarnMs,
     elapsed: shown ? Math.max(0, (shown.state === "open" ? p.now : (shown.to ?? p.now)) - shown.from) : 0,
     reason: shown && shown.state === "closed" ? shown.reason : null,
   };

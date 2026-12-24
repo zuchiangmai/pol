@@ -54,8 +54,8 @@ async function open(sub: string, setup: (d: Deps) => void) {
   );
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
-  deps.fd.catchUp = async () => ({ taken: 0, following: false });
-  deps.bike.catchUp = async () => ({ taken: 0, following: false });
+  deps.fd.catchUp = async () => ({ taken: 0, following: false, failed: false });
+  deps.bike.catchUp = async () => ({ taken: 0, following: false, failed: false });
   deps.whoop.sync = async () => ({ ok: true, written: 0 }) as Awaited<ReturnType<Deps["whoop"]["sync"]>>;
   setup(deps);
   const db = cell<DbStatus>(deps.db.status());
@@ -110,7 +110,7 @@ test("away from the test page, the app keeps asking for a measurement in progres
     d.seca.pending = async () => null;
     d.fd.catchUp = async () => {
       asked++;
-      return asked < 3 ? { taken: 0, following: true } : { taken: 1, following: false };
+      return asked < 3 ? { taken: 0, following: true, failed: false } : { taken: 1, following: false, failed: false };
     };
   });
   expect(asked).toBe(1);

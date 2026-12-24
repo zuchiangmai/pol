@@ -1,18 +1,25 @@
-import { domain, fmt } from "@pol/locale/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Check, History } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { TopBar } from "../parts.tsx";
 import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
 import { type ReportKind, ReportWait } from "./report-wait.tsx";
+import { tested } from "./station-time.ts";
 
 const t = domain("health");
 
 interface PastReport {
   key: string;
   at: number;
+  tz: number;
   title: string;
   note?: string;
+}
+
+export function usePicked(keys: readonly string[]): [number, (n: number) => void] {
+  const [key, setKey] = useState<string | null>(null);
+  return [key === null ? 0 : Math.max(0, keys.indexOf(key)), (n) => setKey(n === 0 ? null : (keys[n] ?? null))];
 }
 
 export function ReportPage({
@@ -47,7 +54,7 @@ export function ReportPage({
     <div className={`h-page h-seca h-rp ${className}`}>
       <TopBar
         title={deviceTitle(kind)}
-        sub={cur ? `${model} · ${fmt.dateTime(cur.at, { dateStyle: "medium" })}` : model}
+        sub={cur ? `${model} · ${tested(cur.at, cur.tz)}` : model}
         back="page"
         onBack={back}
         right={

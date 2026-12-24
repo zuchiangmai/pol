@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../src/client/lib/health/metrics/catalog.data.ts";
 import { LAB_METRICS } from "../src/client/lib/health/metrics/lab.ts";
-import {
-  ABSOLUTE_TEMPERATURE,
-  allowedUnits,
-  fromCanonical,
-  isMultiUnit,
-  MOLAR_MASS,
-  SPECIAL,
-  toCanonical,
-} from "../src/client/lib/health/metrics/units.ts";
+import { ABSOLUTE_TEMPERATURE, allowedUnits, MOLAR_MASS, SPECIAL, toCanonical } from "../src/client/lib/health/metrics/units.ts";
 
 const metrics = [...CATALOG, ...LAB_METRICS].map(([code, name, unit]) => ({ code, name, unit }));
 const by = (code: string) => {
@@ -36,36 +28,37 @@ describe("unit conversion", () => {
     expect(toCanonical(by("loinc:2951-2"), 140, "meq/L")).toBe(140);
   });
 
+  it("takes AST and ALT printed as IU/L", () => {
+    for (const code of ["loinc:1742-6", "loinc:1920-8"]) expect(toCanonical(by(code), 32, "[IU]/L"), code).toBe(32);
+  });
+
   it("rejects an unknown unit", () => {
     expect(toCanonical(by("loinc:2339-0"), 5, "furlongs")).toBeNull();
     expect(toCanonical(by("loinc:2339-0"), 5, "kg")).toBeNull();
     expect(toCanonical(by("loinc:2339-0"), 5, "")).toBeNull();
-    expect(fromCanonical(by("loinc:2339-0"), 5, "kg")).toBeNull();
   });
 
-  it("round-trips every unit of every multi-unit metric", () => {
-    const multi = metrics.filter(isMultiUnit);
+  it("converts every unit of every multi-unit metric by a straight line that rises", () => {
+    const multi = metrics.filter((m) => allowedUnits(m).length > 1);
     expect(multi.length).toBeGreaterThan(300);
     for (const m of multi) {
       const units = allowedUnits(m);
       expect(units[0], m.code).toBe(m.unit);
       expect(new Set(units).size, m.code).toBe(units.length);
-      for (const u of units)
-        for (const v of [0.001, 1, 5.3, 98.6, 12345.678]) {
-          const c = toCanonical(m, v, u);
-          expect(c, `${m.code} ${u}`).not.toBeNull();
-          const back = fromCanonical(m, c as number, u) as number;
-          expect(Math.abs(back - v), `${m.code} ${u} ${v}`).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(v)));
-        }
+      for (const u of units) {
+        const [a, b, c] = [0, 1, 2].map((v) => toCanonical(m, v, u)) as [number, number, number];
+        expect(b - a, `${m.code} ${u}`).toBeGreaterThan(0);
+        expect(Math.abs(c - b - (b - a)), `${m.code} ${u}`).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(c)));
+      }
     }
   });
 
   it("lists the canonical unit first and reports single-unit metrics as such", () => {
     expect(allowedUnits(by("loinc:2339-0"))[0]).toBe("mg/dL");
     expect(allowedUnits(by("loinc:2339-0"))).toContain("mmol/L");
-    expect(isMultiUnit(by("loinc:8867-4"))).toBe(false);
+    expect(allowedUnits(by("loinc:8867-4"))).toEqual(["/min"]);
     expect(toCanonical(by("loinc:8867-4"), 60, "bpm")).toBe(60);
-    expect(isMultiUnit(by("x:bia_resistance"))).toBe(false);
+    expect(allowedUnits(by("x:bia_resistance"))).toHaveLength(1);
   });
 
   it("does not offer Fahrenheit for a temperature difference", () => {

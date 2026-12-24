@@ -34,7 +34,7 @@ import { withoutScans } from "./devices/seca/seca-model.ts";
 import { placeCards } from "./masonry.ts";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm, resultText } from "./names.ts";
-import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
+import { Banner, Failed, MetricName, RowButton, TopBar } from "./parts.tsx";
 import { ROOM_CODES } from "./room/room-chart.tsx";
 import { SourceFold } from "./source-fold.tsx";
 
@@ -83,14 +83,11 @@ export function Duration({ ms }: { ms: number }) {
   const h = Math.floor(total / 60);
   const parts = (n: number, unit: "hour" | "minute") =>
     new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "short" }).formatToParts(n).map((p, i) =>
-      p.type === "unit" ? (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 同一个数的各段，顺序固定
-        <small key={i}>{p.value}</small>
-      ) : p.type === "literal" ? (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 同上
+      p.type === "unit" || p.type === "literal" ? (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one number, always in the same order
         <small key={i}>{p.value}</small>
       ) : (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 同上
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one number, always in the same order
         <span key={i}>{p.value}</span>
       ),
     );
@@ -112,7 +109,7 @@ function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
       return (
         <>
           {s.cmp ? `${s.cmp === "<=" ? "≤" : s.cmp === ">=" ? "≥" : s.cmp} ` : ""}
-          {fmt.number(s.value, digits(s.value, lab))}
+          {fmt.number(s.value, digits(s.value, lab || s.unit === "cm"))}
           {s.unit ? <small> {unitText(s.unit)}</small> : null}
         </>
       );
@@ -217,6 +214,7 @@ interface HomeProps {
   first: boolean;
   onDismissFirst(): void;
   onDismissFresh(): void;
+  onDismissDropped(): void;
   onRetry(): void;
   onClear?: (() => void) | undefined;
   trying?: boolean | undefined;
@@ -246,7 +244,7 @@ export const visitsOf = (p: Pick<HomeProps, "scans" | "dynamo" | "fd" | "rides">
 });
 
 function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNode; upload?(file: File): void }) {
-  const fileIn = useRef<HTMLInputElement>(null);
+  const { input, pick } = useUpload(upload);
   return (
     <>
       <section className="h-start" aria-labelledby="h-start-t">
@@ -256,22 +254,12 @@ function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNod
         </div>
         <ul className="h-rows">
           <li>
-            <input
-              ref={fileIn}
-              type="file"
-              accept="image/*,application/pdf"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) upload?.(file);
-              }}
-            />
+            {input}
             <RowButton
               icon={<ScanText />}
               label={t("Upload a lab report")}
               value={t("Recognizes every item automatically")}
-              onClick={() => fileIn.current?.click()}
+              onClick={pick}
             />
           </li>
           <li>
@@ -369,7 +357,7 @@ export function Home(p: HomeProps) {
             </Button>
           }
         >
-          {t("Add Health to your Home Screen and back up regularly.")}
+          {t("Add PhysiMind to your Home Screen and back up regularly.")}
         </Banner>
       ) : null}
       {view === "ready" && p.rows && p.fresh > 0 ? (
@@ -385,7 +373,16 @@ export function Home(p: HomeProps) {
         </Banner>
       ) : null}
       {view === "ready" && p.rows && p.dropped > 0 ? (
-        <Banner tone="warn">{t("Couldn’t verify {n, number} results, so they were discarded.", { n: p.dropped })}</Banner>
+        <Banner
+          tone="warn"
+          action={
+            <Button variant="ghost" onClick={p.onDismissDropped}>
+              {t("Close")}
+            </Button>
+          }
+        >
+          {t("Couldn’t verify {n, number} results, so they were discarded.", { n: p.dropped })}
+        </Banner>
       ) : null}
       {view === "ready" && p.rows && p.counts && p.counts.reviews > 0 ? (
         <Banner tone="warn" onClick={() => p.go("health/review")}>
@@ -406,7 +403,9 @@ export function Home(p: HomeProps) {
           {t("Couldn’t refresh. Showing the data from the last update.")}
         </Banner>
       ) : null}
-      {view === "ready" && !p.rows && p.readFailed ? <ReadFailed onReload={p.onReload} /> : null}
+      {view === "ready" && !p.rows && p.readFailed ? (
+        <Failed title={t("Can’t read the data.")} {...(p.onReload ? { retry: p.onReload } : {})} />
+      ) : null}
       {view !== "ready" && view !== "opening" ? (
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
@@ -494,22 +493,32 @@ function useMasonry() {
   return setBox;
 }
 
-function UploadLab({ upload }: { upload: (file: File) => void }) {
-  const fileIn = useRef<HTMLInputElement>(null);
-  return (
-    <>
+function useUpload(upload: ((file: File) => void) | undefined): { input: ReactNode; pick(): void } {
+  const box = useRef<HTMLInputElement>(null);
+  return {
+    pick: () => box.current?.click(),
+    input: (
       <input
-        ref={fileIn}
+        ref={box}
         type="file"
         accept="image/*,application/pdf"
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) upload(file);
+          if (file) upload?.(file);
         }}
       />
-      <button type="button" className="h-up" onClick={() => fileIn.current?.click()}>
+    ),
+  };
+}
+
+function UploadLab({ upload }: { upload: (file: File) => void }) {
+  const { input, pick } = useUpload(upload);
+  return (
+    <>
+      {input}
+      <button type="button" className="h-up" onClick={pick}>
         <ArrowUpFromLine aria-hidden="true" />
         <span className="h-up-w">{t("Upload a lab report")}</span>
         <span className="h-up-n">{t("Take a photo or upload a lab report")}</span>
@@ -664,7 +673,7 @@ function Wait() {
       <p className="h-hold-t">{t("Decrypting your data…")}</p>
       <p className="h-hold-b">
         {t(
-          "Your health data is stored encrypted on this device. Each time Health opens, the data is decrypted on this device before it appears. This takes a moment.",
+          "Your health data is stored encrypted on this device. Each time PhysiMind opens, the data is decrypted on this device before it appears. This takes a moment.",
         )}
       </p>
       <div className="h-skel" aria-hidden="true">
@@ -691,7 +700,7 @@ function Busy() {
   const { state } = useContext(TakeCtx);
   const body =
     state === "waiting"
-      ? t("Another tab is working on your data. When it finishes, it releases Health, and this tab continues automatically.")
+      ? t("Another tab is working on your data. When it finishes, it releases PhysiMind, and this tab continues automatically.")
       : state === "silent"
         ? t("Find it and close it, then wait a few seconds. This page tries again every few seconds, so there’s no need to keep trying.")
         : t("PhysiMind can be used in only one tab at a time. Choose Use Here, and the other tab will release it.");
@@ -815,27 +824,7 @@ export function DbNotice({
   );
 }
 
-export function ReadFailed({ onReload }: { readonly onReload: (() => void) | undefined }) {
-  return (
-    <Notice
-      title={t("Can’t read the data.")}
-      body={t("Try again. If it still doesn’t work, refresh the page.")}
-      action={<Button onClick={onReload}>{t("Try Again")}</Button>}
-    />
-  );
-}
-
-export function Notice({
-  title,
-  body,
-  detail,
-  action,
-}: {
-  title: string;
-  body?: string;
-  detail?: string | undefined;
-  action?: React.ReactNode;
-}) {
+function Notice({ title, body, detail, action }: { title: string; body?: string; detail?: string | undefined; action?: React.ReactNode }) {
   return (
     <div className="h-notice">
       <p className="h-notice-t">{title}</p>

@@ -217,8 +217,7 @@ describe("nights", () => {
       row("loinc:103213-5", 2, at("2026-03-01", "23:00"), wake),
       row("x:daily_total_sleep_time", 2, wake, null, 7 * HOUR),
     ]);
-    expect(pickNights(n, null)[0]?.sourceId).toBe(1);
-    expect(pickNights(n, 2)[0]?.sourceId).toBe(2);
+    expect(pickNights(n)[0]?.sourceId).toBe(1);
   });
 
   it("adds up two back-to-back sessions from one source instead of keeping only the last", () => {
@@ -321,7 +320,6 @@ describe("summary", () => {
     const on = (today: string) =>
       summarize({
         candidates: buildNights(rows),
-        preferred: null,
         today,
         age: 40,
         goal: { min: null, max: null },
@@ -336,7 +334,6 @@ describe("summary", () => {
     const rows = staged(40, "2026-03-31");
     const s = summarize({
       candidates: buildNights(rows),
-      preferred: null,
       today: "2026-03-31",
       age: 40,
       goal: { min: null, max: null },
@@ -357,7 +354,6 @@ describe("summary", () => {
     });
     const s = summarize({
       candidates: buildNights(rows),
-      preferred: null,
       today: "2026-03-31",
       age: 40,
       goal: { min: null, max: null },
@@ -374,7 +370,6 @@ describe("summary", () => {
     const rows = staged(4, "2026-03-31");
     const s = summarize({
       candidates: buildNights(rows),
-      preferred: null,
       today: "2026-03-31",
       age: 40,
       goal: { min: null, max: null },
@@ -392,7 +387,6 @@ describe("summary", () => {
     });
     const s = summarize({
       candidates: buildNights(rows),
-      preferred: null,
       today: "2026-03-31",
       age: 40,
       goal: { min: null, max: null },

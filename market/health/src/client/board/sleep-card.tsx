@@ -6,6 +6,7 @@ import { Duration } from "../home.tsx";
 import type { SleepPage, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { addDays } from "../lib/health/score/sleep/clock.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
+import { Waiting } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { type Pointer, SleepSpark } from "./sleep-chart.tsx";
 import { NIGHT_TRENDS } from "./sleep-page.tsx";
@@ -72,6 +73,7 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
         <span className="h-cat-d">{last ? fmt.date(new Date(`${last}T12:00:00`), "short") : ""}</span>
         <ChevronRight className="h-sl-go" aria-hidden="true" />
       </header>
+      {board === null ? <Waiting title={t("Loading…")} soon /> : null}
       {empty ? (
         <p className="h-cat-none">
           {t("{n, plural, one {Needs # more night of data} other {Needs # more nights of data}}", {

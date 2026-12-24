@@ -1,7 +1,7 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Check, LoaderCircle, Minus, ShieldCheck, ShieldX, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { addStep, type StepRow } from "../chat/chat-run.ts";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { StepRow } from "../chat/chat-run.ts";
 import type { Step } from "../lib/ai/protocol.ts";
 import { checkLabel } from "./ai-trust.tsx";
 
@@ -66,7 +66,7 @@ function stageLabel(s: StepRow): string {
     case "custody":
       return t("Check the gateway key's custody and on-chain authorization");
     case "cached":
-      return t("Reuse the verification this device completed at {time}", { time: s.detail ? new Date(s.detail).toLocaleTimeString() : "" });
+      return t("Reuse the verification this device completed at {time}", { time: s.detail ? fmt.time(Date.parse(s.detail)) : "" });
     case "nodes":
       return t("Pin the model nodes that pass every check");
     case "seal":
@@ -84,17 +84,6 @@ function stageLabel(s: StepRow): string {
 
 const worst = (list: readonly Step["status"][]): Step["status"] =>
   list.includes("fail") ? "fail" : list.includes("run") ? "run" : list.includes("skip") ? "skip" : "pass";
-
-export function useSteps(): { steps: StepRow[]; push: (s: Step) => void; reset: () => void; started: number } {
-  const [steps, setSteps] = useState<StepRow[]>([]);
-  const [started, setStarted] = useState(() => Date.now());
-  const push = useCallback((s: Step) => setSteps((list) => addStep(list, s)), []);
-  const reset = useCallback(() => {
-    setSteps([]);
-    setStarted(Date.now());
-  }, []);
-  return { steps, push, reset, started };
-}
 
 function Icon({ status }: { status: Step["status"] }) {
   if (status === "run") return <LoaderCircle aria-hidden="true" />;
@@ -177,23 +166,42 @@ function StepLog({ steps, stopped }: { steps: readonly StepRow[]; stopped: boole
   );
 }
 
-export function AiSteps({ steps, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
+function settled(steps: readonly StepRow[]): readonly StepRow[] {
+  if (steps.some((s) => s.status === "fail" && !s.byNode)) return steps;
+  return steps.map((s) =>
+    s.byNode && s.status === "fail"
+      ? { ...s, status: Object.values(s.byNode).includes("pass") ? ("pass" as const) : ("skip" as const) }
+      : s,
+  );
+}
+
+export function AiSteps({ steps: told, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
+  const steps = settled(told);
   const running = steps.some((s) => s.status === "run");
   const failed = steps.some((s) => s.status === "fail");
   const now = useClock(running && !failed);
   const [ended, setEnded] = useState<number | null>(null);
   useEffect(() => setEnded(running && !failed ? null : (e) => e ?? Date.now()), [running, failed]);
   const passed = steps.filter((s) => s.status === "pass").length;
+  const unchecked = steps.filter((s) => s.status === "skip").length;
   const secs = (Math.max(0, (ended ?? now) - started) / 1000).toFixed(1);
   const rows = (g: Group) => steps.filter((s) => groupOf(s.id) === g);
   const current = [...GROUPS].reverse().find((g) => rows(g).length) ?? "gateway";
-  const title = failed ? t("Verification failed, stopped") : running ? groupDoing(current) : t("{n} checks passed", { n: passed });
+  const title = failed
+    ? t("Verification failed, stopped")
+    : running
+      ? groupDoing(current)
+      : unchecked
+        ? t("{n} checks passed, {k} not checked", { n: passed, k: unchecked })
+        : t("{n} checks passed", { n: passed });
   const head = (
     <>
       <span className="h-seal-mark" data-s={failed ? "fail" : running ? "run" : "pass"}>
         {failed ? <ShieldX aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
       </span>
-      <span className="h-seal-t">{title}</span>
+      <span className="h-seal-t" aria-live={folded ? undefined : "polite"}>
+        {title}
+      </span>
       <span className="h-seal-time">{t("{secs} s", { secs })}</span>
     </>
   );
@@ -223,7 +231,7 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
       </details>
     );
   return (
-    <section className="h-seal" aria-label={t("Verification")} aria-live="polite" aria-busy={running}>
+    <section className="h-seal" aria-label={t("Verification")} aria-busy={running}>
       <p className="h-seal-h">{head}</p>
       <ol className="h-seal-bar">
         {GROUPS.map((g) => {

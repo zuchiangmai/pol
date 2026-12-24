@@ -89,8 +89,11 @@ function host(d: Device) {
     db: d.h,
     kept: {
       state: async () => structuredClone(d.state),
-      save: async (s) => {
-        d.state = structuredClone(s);
+      update: async <T>(fn: (s: SyncState) => T): Promise<T> => {
+        const s = structuredClone(d.state);
+        const out = fn(s);
+        d.state = s;
+        return out;
       },
       settings: async () => {
         const { whoop: _, ...s } = d.kept;
@@ -105,7 +108,7 @@ function host(d: Device) {
   });
 }
 
-const session = (d: Device, now: number, limits: Limits = SMALL) => Session.start(host(d), now, d.name, null, limits);
+const session = (d: Device, limits: Limits = SMALL) => Session.start(host(d), d.name, null, limits);
 
 function importRows(db: NodeDb, t0: number, n: number, now: number, value = (i: number) => 50 + (i % 30)): { id: number; uid: string } {
   const { importId, uid } = begin(db, { connector: "whoop", externalId: "u1", name: "WHOOP" }, "t", null, {
@@ -145,7 +148,7 @@ async function pump(a: Session, b: Session, now: number, r: Rng, cut?: number): 
 }
 
 async function syncPair(a: Device, b: Device, now: number, r: Rng): Promise<[Status, Status]> {
-  const [sa, sb] = [await session(a, now), await session(b, now)];
+  const [sa, sb] = [await session(a), await session(b)];
   await pump(sa, sb, now, r);
   expect(sa.isFinished && sb.isFinished, `a session didn't end: ${JSON.stringify([sa.status, sb.status])}`).toBe(true);
   return [sa.status, sb.status];
@@ -182,7 +185,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const [a, b] = [device(), device(false)];
     importRows(a.db, T0 - DAY, 10, T0);
     const r = new Rng(3);
-    let [sa, sb] = [await session(a, T0), await session(b, T0)];
+    let [sa, sb] = [await session(a), await session(b)];
     expect(sb.status).toEqual({ state: "asking", question: { ask: "join", imports: 0 } });
     await pump(sa, sb, T0, r);
     expect(sa.isFinished).toBe(false);
@@ -190,7 +193,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     await pump(sa, sb, T0, r);
     expect(sa.status).toEqual({ state: "ended", code: "declined" });
     expect(b.state.joined).toBe(false);
-    [sa, sb] = [await session(a, T0), await session(b, T0)];
+    [sa, sb] = [await session(a), await session(b)];
     await pump(sa, sb, T0, r);
     await sb.answer(T0, true);
     await pump(sa, sb, T0, r);
@@ -205,16 +208,16 @@ describe("LAN sync sessions between devices that keep no files", () => {
     importRows(a.db, T0 - 5 * DAY, 90, T0);
     await syncPair(a, b, T0 + 1, r);
     for (const id of ids.slice(0, 22)) erase(a.db, id, { now: T0 + 2 });
-    let [sa, sb] = [await session(a, T0 + 3), await session(b, T0 + 3)];
+    let [sa, sb] = [await session(a), await session(b)];
     await pump(sa, sb, T0 + 3, r);
     expect(sb.status).toEqual({ state: "asking", question: { ask: "erase", imports: 22, rows: 44 } });
     await sb.answer(T0 + 3, false);
     await pump(sa, sb, T0 + 3, r);
     expect(sa.status).toEqual({ state: "ended", code: "paused" });
     expect(b.state.paused).toBe(true);
-    expect((await session(b, T0 + 4)).status).toEqual({ state: "ended", code: "paused" });
+    expect((await session(b)).status).toEqual({ state: "ended", code: "paused" });
     b.state.paused = false;
-    [sa, sb] = [await session(a, T0 + 5), await session(b, T0 + 5)];
+    [sa, sb] = [await session(a), await session(b)];
     await pump(sa, sb, T0 + 5, r);
     await sb.answer(T0 + 5, true);
     await pump(sa, sb, T0 + 5, r);
@@ -227,12 +230,12 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const [a, b] = [device(), device()];
     const r = new Rng(5);
     importRows(a.db, T0 - 3 * DAY, 450, T0);
-    const [sa, sb] = [await session(a, T0), await session(b, T0)];
+    const [sa, sb] = [await session(a), await session(b)];
     for (let tries = 0; !Object.keys(b.state.resume).length; tries++) {
       expect(tries).toBeLessThan(10_000);
       await pump(sa, sb, T0, r, 1);
     }
-    const [sa2, sb2] = [await session(a, T0 + 1), await session(b, T0 + 1)];
+    const [sa2, sb2] = [await session(a), await session(b)];
     await pump(sa2, sb2, T0 + 1, r);
     expect([sa2.status, sb2.status]).toEqual([UP, UP]);
     expect(sb2.report.packs).toBeLessThan(5);
@@ -264,12 +267,25 @@ describe("LAN sync sessions between devices that keep no files", () => {
       { state: "partly", skipped: 2 },
       { state: "partly", skipped: 2 },
     ]);
-    const [sa, sb] = [await session(a, T0 + 3), await session(b, T0 + 3)];
+    const [sa, sb] = [await session(a), await session(b)];
     await pump(sa, sb, T0 + 3, r);
     expect([sa.report.packs, sb.report.packs]).toEqual([0, 0]);
     expect(sa.status).toEqual({ state: "partly", skipped: 2 });
     b.db.exec("UPDATE metric SET unit = 'mg' WHERE code = ?", [code]);
     expect((await syncPair(a, b, T0 + 4, r))[0]).toEqual({ state: "partly", skipped: 2 });
+    expect(await syncPair(a, b, T0 + DAY + 10, r)).toEqual([UP, UP]);
+  });
+
+  it("an import the other device lists but never sends is left alone for a day instead of asked for every time", async () => {
+    const [a, b] = [device(), device()];
+    const r = new Rng(9);
+    const { uid } = importRows(a.db, T0 - DAY, 5, T0);
+    const real = host(b);
+    const empty = async () =>
+      ({ merge: { refusedImports: 0, refusedCorrections: 0 }, restoredBlobs: 0 }) as Awaited<ReturnType<typeof real.takePack>>;
+    const sb = await Session.start({ ...real, takePack: empty }, b.name, null, SMALL);
+    await pump(await session(a), sb, T0 + 1, r);
+    expect(b.state.skip.map((k) => [k.what, k.until])).toContainEqual([`i ${uid}`, T0 + 1 + DAY]);
     expect(await syncPair(a, b, T0 + DAY + 10, r)).toEqual([UP, UP]);
   });
 
@@ -281,7 +297,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
       profile: { set_at: (BigInt(T0) << HLC_SHIFT).toString(), set_by: a.id, birth: "1985-04", gender: "Male" },
       whoop_stopped: { at: T0, set_at: ((BigInt(T0) << HLC_SHIFT) + 1n).toString(), set_by: a.id },
     };
-    const [sa, sb] = [await session(a, T0 + 1), await session(b, T0 + 1)];
+    const [sa, sb] = [await session(a), await session(b)];
     await pump(sa, sb, T0 + 1, new Rng(8));
     expect([sa.status, sb.status]).toEqual([UP, UP]);
     expect(sb.report.whoop_disconnected).toBe(true);
@@ -293,13 +309,13 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const p = device();
     const f = (kind: string, last: number, body: Uint8Array) => Uint8Array.from([kind.charCodeAt(0), last, ...body]);
     const code = (s: Session) => (s.status.state === "ended" ? s.status.code : JSON.stringify(s.status));
-    let s = await session(p, T0, { ...WEB_LIMITS, control: 1000 });
+    let s = await session(p, { ...WEB_LIMITS, control: 1000 });
     await s.onFrame(T0, f("c", 0, new Uint8Array(900).fill(32)));
     await expect(s.onFrame(T0, f("c", 1, new Uint8Array(200).fill(32)))).rejects.toMatchObject({ code: "sync_large" });
     expect(code(s)).toBe("sync_large");
-    s = await session(p, T0);
+    s = await session(p);
     await expect(s.onFrame(T0, f("x", 1, new Uint8Array()))).rejects.toMatchObject({ code: "sync_frame" });
-    s = await session(p, T0);
+    s = await session(p);
     await expect(s.onFrame(T0, new Uint8Array(16 * 1024 + 1).fill(0x63))).rejects.toMatchObject({ code: "sync_frame" });
     const json = (m: unknown) => new TextEncoder().encode(JSON.stringify(m));
     for (const m of [
@@ -307,10 +323,10 @@ describe("LAN sync sessions between devices that keep no files", () => {
       { t: "served" },
       { t: "want", imports: [], after: {}, corrections: false, settings: false, aliases: false, chat: false, blobs: [] },
     ]) {
-      s = await session(p, T0);
+      s = await session(p);
       await expect(s.onFrame(T0, f("c", 1, json(m)))).rejects.toMatchObject({ code: "sync_order" });
     }
-    s = await session(p, T0);
+    s = await session(p);
     const hello = { t: "hello", proto: 2, device: p.id, name: "", digest: "", lacks: 0, max_pack: 1 << 30, files: true };
     await expect(s.onFrame(T0, f("c", 1, json(hello)))).rejects.toMatchObject({ code: "sync_peer" });
     const out: Uint8Array[] = [];
@@ -325,7 +341,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     importRows(a.db, T0 - 5 * DAY, 90, T0);
     await syncPair(a, b, T0, r);
     a.db.exec("UPDATE observation SET value = 77 WHERE import_id = ?", [id]);
-    const [sa, sb] = [await session(a, T0 + 1), await session(b, T0 + 1)];
+    const [sa, sb] = [await session(a), await session(b)];
     await pumpUntil(sa, sb, T0 + 1, r, () => wanting(sb));
     erase(a.db, id, { now: T0 + 1 });
     await pump(sa, sb, T0 + 1, r);
@@ -338,7 +354,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const [a, b] = [device(), device()];
     const r = new Rng(11);
     const { id, uid } = importRows(a.db, T0 - DAY, 3, T0);
-    const [sa, sb] = [await session(a, T0), await session(b, T0)];
+    const [sa, sb] = [await session(a), await session(b)];
     await pumpUntil(sa, sb, T0, r, () => wanting(sb));
     erase(a.db, id, { now: T0 });
     await pump(sa, sb, T0, r);
@@ -354,7 +370,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     ] as const) {
       const [a, b] = [device(), device()];
       importRows(a.db, T0 - DAY, 3, T0);
-      const [sa, sb] = [await session(a, T0), await session(b, T0)];
+      const [sa, sb] = [await session(a), await session(b)];
       await pumpUntil(sa, sb, T0, new Rng(10), () => wanting(sb));
       await sb.onFrame(T0, Uint8Array.from([0x63, 1, ...new TextEncoder().encode(JSON.stringify(msg))])).catch(() => {});
       if (body) await sb.onFrame(T0, Uint8Array.from([0x70, 1, ...new Uint8Array(body)])).catch(() => {});
@@ -372,7 +388,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
       await syncPair(a, b, T0 + 1, r);
       const { id: y } = importRows(a.db, t, 1, T0 + 2);
       a.db.exec("UPDATE observation SET value = 99 WHERE import_id = ?", [y]);
-      const [sa, sb] = [await session(a, T0 + 3), await session(b, T0 + 3)];
+      const [sa, sb] = [await session(a), await session(b)];
       const cached = () => a.state.skip.some((k) => k.what === `i ${x}`);
       await pumpUntil(sa, sb, T0 + 3, r, cached);
       const bHasY = Number(b.db.all<{ n: number }>("SELECT count(*) AS n FROM observation WHERE value = 99")[0]?.n);
@@ -390,13 +406,13 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const [a, b] = [device(), device()];
     const r = new Rng(14);
     const { id } = importRows(a.db, T0 - 3 * DAY, 450, T0);
-    const [sa, sb] = [await session(a, T0), await session(b, T0)];
+    const [sa, sb] = [await session(a), await session(b)];
     for (let tries = 0; !Object.keys(b.state.resume).length; tries++) {
       expect(tries).toBeLessThan(10_000);
       await pump(sa, sb, T0, r, 1);
     }
     erase(a.db, id, { now: T0 + 1 });
-    const [sa2, sb2] = [await session(a, T0 + 2), await session(b, T0 + 2)];
+    const [sa2, sb2] = [await session(a), await session(b)];
     await pump(sa2, sb2, T0 + 2, r);
     if (sb2.status.state === "asking") {
       await sb2.answer(T0 + 2, true);
@@ -411,7 +427,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const r = new Rng(12);
     for (let i = 0; i < 2; i++) importRows(a.db, T0 - (40 + 20 * i) * DAY, 20_000, T0, (k) => 1000 + k);
     const wide: Limits = { ...WEB_LIMITS, batchRows: 50_000 };
-    const [sa, sb] = [await session(a, T0, wide), await session(b, T0, { ...wide, pack: 1024 * 1024 })];
+    const [sa, sb] = [await session(a, wide), await session(b, { ...wide, pack: 1024 * 1024 })];
     await pump(sa, sb, T0, r);
     expect(sa.isFinished && sb.isFinished).toBe(true);
     expect(sb.status.state).not.toBe("ended");
@@ -423,14 +439,14 @@ describe("LAN sync sessions between devices that keep no files", () => {
     const [a, b] = [device(), device()];
     const r = new Rng(16);
     importRows(a.db, T0 - DAY, 300, T0);
-    let [sa, sb] = [await session(a, T0), await session(b, T0)];
+    let [sa, sb] = [await session(a), await session(b)];
     await pumpUntil(sa, sb, T0, r, () => wanting(sb) && sa.transferring);
-    sa = await session(a, T0);
+    sa = await session(a);
     const hello = (await sa.poll(T0)) as Uint8Array;
     await sb.onFrame(T0, hello);
     expect(sb.restarted && sb.isFinished, JSON.stringify(sb.status)).toBe(true);
     expect(await sb.poll(T0), "no bye: the peer's new session goes on").toBeNull();
-    sb = await session(b, T0);
+    sb = await session(b);
     await sb.onFrame(T0, hello);
     await pump(sa, sb, T0, r);
     expect([sa.status, sb.status]).toEqual([UP, UP]);
@@ -440,7 +456,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
   it("a hello from another device in a session is still refused", async () => {
     const [a, b, c] = [device(), device(), device()];
     importRows(a.db, T0 - DAY, 3, T0);
-    const [sa, sb, sc] = [await session(a, T0), await session(b, T0), await session(c, T0)];
+    const [sa, sb, sc] = [await session(a), await session(b), await session(c)];
     await sb.onFrame(T0, (await sa.poll(T0)) as Uint8Array);
     await expect(sb.onFrame(T0, (await sc.poll(T0)) as Uint8Array)).rejects.toThrow();
     expect(sb.status).toEqual({ state: "ended", code: "sync_peer" });
@@ -448,7 +464,7 @@ describe("LAN sync sessions between devices that keep no files", () => {
 
   it("waiting on a person isn't transferring", async () => {
     const [a, b] = [device(false), device()];
-    const [sa, sb] = [await session(a, T0), await session(b, T0)];
+    const [sa, sb] = [await session(a), await session(b)];
     await pump(sa, sb, T0, new Rng(17));
     expect(sa.status.state).toBe("asking");
     expect(sa.transferring || sb.transferring).toBe(false);

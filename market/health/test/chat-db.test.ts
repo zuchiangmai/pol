@@ -213,6 +213,29 @@ describe("patch 001: conversations and model keys", () => {
     expect(messages(b).map((m) => m.role)).toEqual(["user"]);
   });
 
+  it("removing one entry keeps the answers that cite the others saved with it", () => {
+    const a = device();
+    const W = "loinc:29463-7";
+    const at = (h: number) => T - h * 3_600_000;
+    const add = (h: number, value: number) => ({ metric: W, value, unit: "kg", at: { ms: at(h), tz_min: 480 } });
+    const { importId } = enterManual(a, [add(1, 70), add(2, 71)], { now: T });
+    const uid = String(a.all<{ uid: string }>("SELECT uid FROM import WHERE id = ?", [importId])[0]?.uid);
+    const sid = uuidv7();
+    ask(a, sid, text("q"));
+    const cites = [
+      { type: "text", text: "70 kg [r1]" },
+      {
+        type: "cites",
+        map: { r1: { kind: "obs", import: uid, code: W, name: "Weight", at: at(1), value: "70", unit: "kg", source: "Manual" } },
+      },
+    ];
+    addMessage(a, { session_uid: sid, uid: uuidv7(), role: "assistant", blocks: JSON.stringify(cites) });
+    removeManual(a, { code: W, start_ms: at(2) }, { now: T });
+    expect(messages(a).map((m) => m.role)).toEqual(["user", "assistant"]);
+    removeManual(a, { code: W, start_ms: at(1) }, { now: T });
+    expect(messages(a).map((m) => m.role)).toEqual(["user"]);
+  });
+
   it("an answer only the other device has survives a merge that brings the changed entry and the old one's tombstone together", () => {
     const a = device();
     const b = device();

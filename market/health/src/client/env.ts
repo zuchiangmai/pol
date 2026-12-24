@@ -57,9 +57,11 @@ export function isFramed(win: { readonly self: unknown; readonly top: unknown } 
   }
 }
 
-export function envOf(ua: string, at: { standalone: boolean; search: string; framed?: boolean }): Env {
+const viaEscape = (search: string): boolean => new URLSearchParams(search).get("via") === "escape";
+
+export function envOf(ua: string, at: { standalone: boolean; search: string; escaped?: boolean; framed?: boolean }): Env {
   if (at.framed) return { kind: "framed" };
-  if (at.standalone || new URLSearchParams(at.search).get("via") === "escape") return { kind: "ok" };
+  if (at.standalone || at.escaped || viaEscape(at.search)) return { kind: "ok" };
   const os = osOf(ua);
   for (const [app, re, menu] of APPS) if (re.test(ua)) return { kind: "inapp", app, os, menu };
   if (os === "android" && /;\s*wv\)/.test(ua)) return { kind: "inapp", app: null, os, menu: false };
@@ -80,3 +82,30 @@ export function escapeUrls(href: string): { page: string; android: string; ios: 
     copy: href,
   };
 }
+
+export const isStandalone = (): boolean =>
+  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
+
+const ESCAPED = "health:escaped";
+
+function escaped(search: string): boolean {
+  const now = viaEscape(search);
+  try {
+    if (now) sessionStorage.setItem(ESCAPED, "1");
+    return now || sessionStorage.getItem(ESCAPED) === "1";
+  } catch {
+    return now;
+  }
+}
+
+export const envHere = (): Env =>
+  envOf(typeof navigator === "undefined" ? "" : navigator.userAgent, {
+    standalone: isStandalone(),
+    search: location.search,
+    escaped: escaped(location.search),
+    framed: isFramed(),
+  });
+
+export const privacyControl = (): boolean =>
+  typeof navigator !== "undefined" && (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true;

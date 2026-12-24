@@ -39,9 +39,11 @@ function unitKey(u: string): string {
 export const sameUnit = (a: string, b: string): boolean => unitKey(a) === unitKey(b);
 export const unitFits = (printed: string, units: readonly string[]): boolean => !printed.trim() || units.some((u) => sameUnit(printed, u));
 
+export const unitless = (u: string): boolean => /^(-|1|ratio|比值)?$/i.test(u.trim());
+
 export function pickUnit(units: readonly string[], printed: string | undefined): string | null {
   const p = (printed ?? "").trim();
   if (!p) return units.length === 1 ? (units[0] ?? null) : null;
-  if (units.length === 1 && units[0] === "{ratio}") return "{ratio}";
+  if (units.length === 1 && units[0] === "{ratio}") return unitless(p) ? "{ratio}" : null;
   return units.find((u) => u === p) ?? units.find((u) => sameUnit(p, u)) ?? null;
 }

@@ -58,6 +58,7 @@ export function sessionsOf(trials: readonly FdTrial[], gap = GAP_MS): FdSession[
 }
 
 export const startOf = (s: FdSession): number => (s.trials[0] as FdTrial).start_ms;
+export const zoneOf = (s: FdSession): number => (s.trials[0] as FdTrial).tz_min;
 const bestTrial = (s: FdSession): FdTrial => s.trials[s.best] as FdTrial;
 
 function previousOf(sessions: readonly FdSession[], i: number): FdSession | undefined {

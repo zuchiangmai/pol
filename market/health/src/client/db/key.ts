@@ -56,5 +56,3 @@ export async function opfsHasDb(dir: string): Promise<boolean> {
   } catch {}
   return false;
 }
-
-export const hasDbKey = async (os: Pick<HealthOs, "scratch">): Promise<boolean> => typeof (await os.scratch.get(K_DBKEY)) === "string";

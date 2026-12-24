@@ -15,8 +15,6 @@ export interface BatchRow {
   source: string;
   status: string;
   metrics: number;
-  from: number | null;
-  to: number | null;
 }
 
 interface BatchItem {
@@ -35,7 +33,7 @@ export interface BatchPreview {
 
 const LISTED = "('done','review')";
 
-export function uuidTimeStrict(uid: string): number | null {
+export function uuidTime(uid: string): number | null {
   const H = "[0-9a-fA-F]";
   const g = `(${H}{8})-(${H}{4})-(${H}{4})-(${H}{4})-(${H}{12})`;
   const m =
@@ -46,12 +44,6 @@ export function uuidTimeStrict(uid: string): number | null {
   if (!m) return null;
   const hex = m.slice(1).join("");
   return hex[12] === "7" ? Number.parseInt(hex.slice(0, 12), 16) : null;
-}
-
-export function uuidTime(uid: string): number | null {
-  const hex = uid.replace(/-/g, "");
-  if (!/^[0-9a-f]{32}$/i.test(hex) || hex[12] !== "7") return null;
-  return Number.parseInt(hex.slice(0, 12), 16);
 }
 
 const spanOf = (meta: string | null): Record<string, [number, number]> => parseMeta(meta).span ?? {};
@@ -81,25 +73,38 @@ function whenOf(uid: string, meta: string | null): number | null {
   return starts.length ? Math.min(...starts) : null;
 }
 
+export const NAMED_SOURCES: ReadonlySet<string> = new Set(["apple_health", "lab", "room"]);
+
 export function batchesOf(db: Db, connector: string): BatchRow[] {
   const rows = db.all<{ id: number; uid: string; name: string; status: string; meta: string | null }>(
     `SELECT i.id, i.uid, s.name, i.status, i.meta FROM import i JOIN source s ON s.id = i.source_id
       WHERE s.connector = ? AND i.status IN ${LISTED}`,
     [connector],
   );
+  const spans = new Map<number, [number, number]>();
+  for (const r of rows)
+    for (const [id, [from, to]] of Object.entries(spanOf(r.meta))) {
+      const had = spans.get(Number(id));
+      spans.set(Number(id), had ? [Math.min(had[0], from), Math.max(had[1], to)] : [from, to]);
+    }
+  const metrics = new Map<number, number>();
+  for (const [id, [from, to]] of NAMED_SOURCES.has(connector) ? [] : spans)
+    for (const o of db.all<{ import_id: number }>(
+      `SELECT DISTINCT import_id FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ?
+        AND source_id IN (SELECT id FROM source WHERE connector = ?)`,
+      [id, from, to, connector],
+    ))
+      metrics.set(Number(o.import_id), (metrics.get(Number(o.import_id)) ?? 0) + 1);
   return rows
-    .map((r): BatchRow => {
-      const span = Object.values(spanOf(r.meta));
-      return {
+    .map(
+      (r): BatchRow => ({
         importId: Number(r.id),
         at: whenOf(r.uid, r.meta),
         source: r.name,
         status: r.status,
-        metrics: span.length,
-        from: span.length ? Math.min(...span.map(([a]) => a)) : null,
-        to: span.length ? Math.max(...span.map(([, b]) => b)) : null,
-      };
-    })
+        metrics: metrics.get(Number(r.id)) ?? 0,
+      }),
+    )
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || b.importId - a.importId);
 }
 

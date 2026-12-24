@@ -1,8 +1,9 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { allowedUnits } from "../metrics/units.ts";
 import { codeFor } from "../ocr/codes.ts";
-import { unitFits } from "../ocr/unit.ts";
+import { unitFits, unitless } from "../ocr/unit.ts";
 import type { Db } from "./engine.ts";
-import { addAlias, lookupAlias } from "./review.ts";
+import { addAlias, lookupAlias, type PrintedName } from "./review.ts";
 import { begin, checkRow, HealthDbError, newUid, type ObsRow, parseMeta } from "./write.ts";
 
 export interface OcrItem {
@@ -61,12 +62,12 @@ const fits = (db: Db, code: string | null | undefined, it: Omit<OcrItem, "code">
   if (!m) return undefined;
   const text = m.agg === "none";
   if (text !== (typeof it.v === "string")) return undefined;
-  if (!text && m.unit !== "{ratio}" && !unitFits(it.unit, allowedUnits(m))) return undefined;
+  if (!text && !(m.unit === "{ratio}" ? unitless(it.unit) : unitFits(it.unit, allowedUnits(m)))) return undefined;
   return m.code;
 };
 
 const codeItem = (db: Db, it: Omit<OcrItem, "code" | "guess">, named?: string, pre?: string): OcrItem => {
-  const sure = lookupAlias(db, it.name, it.unit, it.panel) ?? fits(db, named, it);
+  const sure = lookupAlias(db, it) ?? fits(db, named, it);
   const code = sure ?? fits(db, pre, it) ?? fits(db, codeFor(it), it);
   return code ? { ...it, code, ...(sure ? {} : { guess: true as const }) } : { ...it };
 };
@@ -79,7 +80,7 @@ export function ingestOcr(db: Db, a: OcrInput): { importId: number; matched: num
   return db.tx(() => {
     let matched = 0;
     const items: OcrItem[] = a.items.map(({ pre, named, ...it }) => {
-      if (lookupAlias(db, it.name, it.unit, it.panel)) matched++;
+      if (lookupAlias(db, it)) matched++;
       return codeItem(db, it, named, pre);
     });
     const cand: OcrCandidates = {
@@ -207,11 +208,11 @@ export function besideOthers(db: Db, importId: number, rows: readonly ObsRow[]):
   });
 }
 
-export function learnAliases(db: Db, list: readonly { name: string; unit: string; panel?: string; code: string }[]): number {
+export function learnAliases(db: Db, list: readonly (PrintedName & { code: string })[], at: bigint): number {
   let n = 0;
   for (const x of list) {
     try {
-      addAlias(db, x.name, x.unit, x.code, x.panel);
+      addAlias(db, x, x.code, at);
       n++;
     } catch (e) {
       if (!(e instanceof HealthDbError && e.code === "no_metric")) throw e;
@@ -235,16 +236,31 @@ const slug = (s: string): string =>
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^a-z0-9\u3400-\u9fff]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
+    .replace(/^-+|-+$/g, "");
+
+const SLUG_MAX = 60;
+const LOST = /[^\p{P}\p{C}\s a-z0-9\u3400-\u9fff]|[a-z0-9\u3400-\u9fff]-+(?![-a-z0-9\u3400-\u9fff])/u;
+
+function nameSlug(name: string): string {
+  const s = slug(name);
+  const said = name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (s && s.length <= SLUG_MAX && !LOST.test(said.replace(/[%‰μ]/g, "u"))) return s;
+  const mark = Array.from(sha256(new TextEncoder().encode(said)).subarray(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${(s || "item").slice(0, SLUG_MAX - mark.length - 1)}-${mark}`;
+}
 
 export function newMetricOf(it: Pick<OcrItem, "name" | "unit" | "v">): NewMetric {
   const text = typeof it.v === "string";
   const unit = text ? "" : it.unit.normalize("NFKC").replace(/\s+/g, "").replace(/μ/g, "µ").slice(0, 24);
-  const us = unit ? slug(unit) : "";
+  const us = slug(unit).slice(0, SLUG_MAX);
   const u = us ? `.${us}` : "";
   return {
-    code: `x:ocr/${slug(it.name) || "item"}${u}`,
+    code: `x:ocr/${nameSlug(it.name)}${u}`,
     name: it.name.normalize("NFKC").trim().slice(0, 80),
     unit,
     agg: text ? "none" : "instant",

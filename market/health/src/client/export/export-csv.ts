@@ -29,6 +29,15 @@ export interface CsvLabels {
   birth: string;
 }
 
+export interface ExportCount {
+  code: string;
+  name: string;
+  unit: string;
+  n: number;
+  first: number;
+  last: number;
+}
+
 interface CsvOptions {
   dateOnly: boolean;
   labels: CsvLabels;
@@ -66,13 +75,21 @@ function cellValue(r: ExportRow, l: CsvLabels): { value: string; unit: string } 
   return { value: `${cmp}${clean(r.value)}`, unit: defuse(l.unit(unitLabel(r.unit))) };
 }
 
-export function buildCsv(rows: readonly ExportRow[], o: CsvOptions): string {
+const joined = (lines: readonly string[][]): string => lines.map((cols) => `${cols.map(cell).join(",")}\r\n`).join("");
+
+export function csvHead(o: CsvOptions): string {
   const l = o.labels;
   const lines: string[][] = [[...l.head]];
   if (o.basic) {
     lines.push(["", "", "", "", "", l.sex, defuse(o.basic.sex), "", "", "", "", ""]);
     lines.push(["", "", "", "", "", l.birth, defuse(o.basic.birth), "", "", "", "", ""]);
   }
+  return `﻿${joined(lines)}`;
+}
+
+export function csvRows(rows: readonly ExportRow[], o: CsvOptions): string {
+  const l = o.labels;
+  const lines: string[][] = [];
   const sorted = [...rows].sort((a, b) => a.start_ms - b.start_ms || a.code.localeCompare(b.code));
   for (const r of sorted) {
     const at = local(r.start_ms, r.tz_min);
@@ -93,5 +110,5 @@ export function buildCsv(rows: readonly ExportRow[], o: CsvOptions): string {
       defuse(r.code),
     ]);
   }
-  return `﻿${lines.map((cols) => cols.map(cell).join(",")).join("\r\n")}\r\n`;
+  return joined(lines);
 }

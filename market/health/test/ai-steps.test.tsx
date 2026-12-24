@@ -1,19 +1,26 @@
 // @vitest-environment happy-dom
 
-import { act, useEffect } from "react";
-import { createRoot } from "react-dom/client";
+import { act, useEffect, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { createAiClient } from "../src/client/ai/ai-client.ts";
-import { AiSteps, useSteps } from "../src/client/ai/ai-steps.tsx";
+import { AiSteps } from "../src/client/ai/ai-steps.tsx";
+import { addStep, type StepRow } from "../src/client/chat/chat-run.ts";
 import type { AiRequest, Step } from "../src/client/lib/ai/protocol.ts";
 
+const roots: Root[] = [];
+
 afterEach(() => {
+  act(() => {
+    for (const r of roots.splice(0)) r.unmount();
+  });
   document.body.innerHTML = "";
 });
 
 function Harness({ feed, folded = false }: { feed: (push: (s: Step) => void) => void; folded?: boolean }) {
-  const { steps, push, started } = useSteps();
-  useEffect(() => feed(push), [feed, push]);
+  const [steps, setSteps] = useState<StepRow[]>([]);
+  const [started] = useState(() => Date.now());
+  useEffect(() => feed((s) => setSteps((list) => addStep(list, s))), [feed]);
   return <AiSteps steps={steps} started={started} folded={folded} />;
 }
 
@@ -21,8 +28,10 @@ function draw(folded = false) {
   let push: (s: Step) => void = () => {};
   const box = document.createElement("div");
   document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
   act(() =>
-    createRoot(box).render(
+    root.render(
       <Harness
         folded={folded}
         feed={(p) => {
@@ -65,8 +74,16 @@ it("fills four stages as their checks pass and keeps every check in a log under 
     "回执 Ed25519 · JCS · SHA-256",
   ]);
   feed([{ id: "receipt", status: "pass" }]);
-  expect(box.querySelector(".h-seal-t")?.textContent).toBe("已通过 4 项验证");
+  expect(box.querySelector(".h-seal-t")?.textContent).toBe("已通过 4 项验证，1 项未检查");
   expect(log()).toEqual(["info", "pass", "pass", "info", "skip", "info", "pass", "info", "pass"]);
+});
+
+it("only the stage is announced, not the running clock", () => {
+  const { box, feed } = draw();
+  feed(STEPS);
+  const live = [...box.querySelectorAll("[aria-live]")];
+  expect(live.map((e) => e.className)).toEqual(["h-seal-t"]);
+  expect(live[0]?.querySelector(".h-seal-time")).toBeNull();
 });
 
 it("folded, it is one line that opens to every check, a model node check counted once per node", () => {
@@ -148,4 +165,16 @@ it("once stopped, every row of the log can be read in full", () => {
   const log = box.querySelector(".h-seal-log");
   expect(log?.hasAttribute("data-stopped")).toBe(true);
   expect(log?.querySelector("li[data-s='pass'] > span")?.getAttribute("title")).toBeTruthy();
+});
+
+it("a node that is refused while others pass doesn't make the whole verification look failed", () => {
+  const { box, feed } = draw();
+  feed([
+    { id: "up-0", status: "fail", detail: "session id", node: "n1" },
+    { id: "up-0", status: "pass", detail: "verifier", node: "n2" },
+  ]);
+  expect(box.querySelector('.h-seal-mark[data-s="fail"]')).toBeNull();
+  expect(box.textContent).not.toContain("Verification failed");
+  feed([{ id: "nodes", status: "fail", detail: "none" }]);
+  expect(box.querySelector('.h-seal-mark[data-s="fail"]')).not.toBeNull();
 });

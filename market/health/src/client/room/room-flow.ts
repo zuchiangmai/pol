@@ -183,19 +183,16 @@ function readKept(v: unknown): Kept {
 
 export function createRoomSelf(d: RoomDeps): RoomSelf {
   let chain: Promise<unknown> = Promise.resolve();
-  const load = async (): Promise<Kept> => {
+  const kept = async (unreadable: (e: unknown) => unknown): Promise<Kept> => {
     const raw = await d.scratch.get(K);
-    if (raw === undefined || raw === null) return readKept(null);
-    try {
-      return readKept(await d.box.open(raw));
-    } catch {
-      return readKept(null);
-    }
+    return readKept(raw === undefined || raw === null ? null : await d.box.open(raw).catch(unreadable));
   };
+  const opened = () => kept((e) => Promise.reject(e));
+  const load = () => kept(() => null);
   const listeners = new Set<() => void>();
-  const update = <T>(fn: (k: Kept) => T): Promise<T> => {
+  const update = <T>(fn: (k: Kept) => T, from = opened): Promise<T> => {
     const change = async () => {
-      const k = await load();
+      const k = await from();
       const out = fn(k);
       await d.scratch.set(K, await d.box.seal(k));
       return out;
@@ -211,8 +208,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
     chain = run.catch(() => {});
     return run;
   };
-  const read = (): Promise<Kept> => {
-    const run = chain.then(load);
+  const read = (from = load): Promise<Kept> => {
+    const run = chain.then(from);
     chain = run.catch(() => {});
     return run;
   };
@@ -327,7 +324,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
 
     async checkIn(room, place) {
       if (!ROOM.test(room)) return { ok: false, code: "gone" };
-      const gen = (await read()).gen;
+      const gen = (await read(opened)).gen;
       const r = await post({ op: "in", room });
       if (!r.ok) return r;
       const stay = str(r.body.stay);
@@ -613,7 +610,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       await update((k) => {
         k.gen += 1;
         k.stays = {};
-      });
+      }, load);
     },
   };
   return self;

@@ -21,7 +21,8 @@ import { LiveCtx } from "../src/client/parts.tsx";
 import { markLeft } from "../src/client/room/door.tsx";
 import { comfortOf, RoomChart, zoneOf } from "../src/client/room/room-chart.tsx";
 import type { RoomStay } from "../src/client/room/room-flow.ts";
-import { nightsOf } from "../src/client/room/room-history.tsx";
+import { nightsOf, RoomHistory } from "../src/client/room/room-history.tsx";
+import { useStayList } from "../src/client/room/room-self.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { AppleState } from "../src/client/sources/apple-state.ts";
 import type { HealthModel } from "../src/model.ts";
@@ -69,8 +70,8 @@ async function open(sub: string, setup: (d: Deps) => void, rooms = cell<number>(
   );
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
-  deps.fd.catchUp = async () => ({ taken: 0, following: false });
-  deps.bike.catchUp = async () => ({ taken: 0, following: false });
+  deps.fd.catchUp = async () => ({ taken: 0, following: false, failed: false });
+  deps.bike.catchUp = async () => ({ taken: 0, following: false, failed: false });
   deps.whoop.sync = async () => ({ ok: true, written: 0 }) as Awaited<ReturnType<Deps["whoop"]["sync"]>>;
   setup(deps);
   const db = cell<DbStatus>(deps.db.status());
@@ -1496,4 +1497,127 @@ test("a stay just left says goodbye once, warmly, however many nights it was", a
   await show("");
   await show(at);
   expect(greet(box)).toBeNull();
+});
+
+const rpcWith = (d: Deps, fake: Record<string, unknown>) => {
+  const rpc = d.db.rpc;
+  d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(o, k)) }) };
+};
+const broken = async () => {
+  throw new Error("read failed");
+};
+
+test("the dashboard card leaves out a sensor that stopped long ago, like the stay page", async () => {
+  vi.setSystemTime(NOW);
+  const old = { ...air("x:room_co2", 1834), at: NOW - 10 * H };
+  const { box } = await open("", withReport({}, { readings: [old, air("x:room_temperature", 22)] }));
+  const card = box.querySelector(".h-sroom")?.textContent;
+  expect(card).toContain("22 °C");
+  expect(card).not.toContain("1,834");
+});
+
+test("a stay never updated since check-in counts the days from check-in", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("", (d) => void fakeRoom(d, [stayOf({ from: NOW - 21 * 24 * H, pulled: null, winTo: null })]));
+  expect(box.querySelector(".h-sroom .h-warn")?.textContent).toContain("Not updated for 21 days.");
+});
+
+test("stay times are told in the room's zone, not the device's", async () => {
+  vi.setSystemTime(NOW);
+  const at = Date.UTC(2026, 11, 7, 1, 5);
+  const { box } = await open("sleep-room/stay", (d) => {
+    fakeRoom(d, [stayOf({ from: at, winTo: at + H, gap: [at, at + 2 * H] })]);
+  });
+  expect(box.querySelector(".h-stay-s")?.textContent).toContain("8:05");
+  const banners = [...box.querySelectorAll(".h-banner")].map((b) => b.textContent).join(" ");
+  expect(banners).toContain("9:05");
+  expect(banners).toContain("10:05");
+  expect(banners).not.toContain("1:05 AM");
+});
+
+test("a report that can't be read again keeps the night already shown, and says so", async () => {
+  vi.setSystemTime(NOW);
+  let fail = false;
+  const { box } = await open("sleep-room/stay", (d) => {
+    withReport({ nights: [roomNight()] })(d);
+    const { roomReport } = d.db.rpc;
+    rpcWith(d, { roomReport: (a: Parameters<typeof roomReport>[0]) => (fail ? broken() : roomReport(a)) });
+  });
+  expect(box.querySelector(".h-nr")).toBeTruthy();
+  expect(box.textContent).not.toContain("Can’t read the data.");
+  fail = true;
+  await flush(31 * 60_000);
+  expect(box.querySelector(".h-nr")).toBeTruthy();
+  expect(box.textContent).toContain("Can’t read the data.");
+});
+
+test("a past stay whose averages can't be read says so instead of having no data", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open(`sleep-room/history/${PAST[0]?.stay}`, (d) => {
+    fakeRoom(d, []);
+    fakePast(d);
+    rpcWith(d, { roomSeries: broken });
+  });
+  expect(box.textContent).toContain("Can’t read the data.");
+  expect(box.textContent).not.toContain("No data in this period yet.");
+});
+
+function StayList({ deps }: { deps: Deps }) {
+  const past = useStayList(deps, true, "");
+  return (
+    <RoomHistory deps={deps} stays={past.stays} current={null} back={() => {}} go={() => {}} retry={past.failed ? past.retry : undefined} />
+  );
+}
+
+test("a list of stays that can't be read offers to try again, and never claims there are none", async () => {
+  let fail = true;
+  const { deps } = await open("licenses", (d) => rpcWith(d, { roomStays: async () => (fail ? broken() : []) }));
+  const box = document.createElement("div");
+  document.body.append(box);
+  await act(async () => createRoot(box).render(<StayList deps={deps} />));
+  expect(box.textContent).toContain("Can’t read the data.");
+  expect(box.textContent).not.toContain("No past stays on this device");
+  fail = false;
+  await click(button(box, "Try Again"));
+  expect(box.textContent).toContain("No past stays on this device");
+});
+
+test("asking about a past stay becomes possible once the connection is back", async () => {
+  vi.setSystemTime(NOW);
+  let online = false;
+  const tell = new Set<() => void>();
+  const { box } = await open(`sleep-room/history/${PAST[0]?.stay}`, (d) => {
+    withReport({ nights: [roomNight()] })(d);
+    fakeRoom(d, []);
+    fakePast(d);
+    d.online = () => online;
+    d.onOnline = (fn) => {
+      tell.add(fn);
+      return () => void tell.delete(fn);
+    };
+  });
+  expect(button(box, "Ask the Health Assistant about this")?.disabled).toBe(true);
+  online = true;
+  await act(async () => {
+    for (const fn of tell) fn();
+  });
+  expect(button(box, "Ask the Health Assistant about this")?.disabled).toBe(false);
+});
+
+test("a check-out that fails says why, and only blames the connection when it was that", async () => {
+  vi.setSystemTime(NOW);
+  const say = async (leave: Deps["room"]["leave"]) => {
+    const { box } = await open("sleep-room/stay", (d) => {
+      fakeRoom(d, [stayOf()]);
+      d.room.leave = leave;
+    });
+    await click(button(box, "Leave Room"));
+    await click(button(leaveDialog(), "Leave Room"));
+    const text = box.querySelector(".h-stay-msg")?.textContent;
+    document.body.replaceChildren();
+    return text;
+  };
+  expect(await say(async () => ({ ok: false, code: "network" }))).toBe("Couldn’t check out. Connect to the internet and try again.");
+  expect(await say(async () => ({ ok: false, code: "none" }))).toBe("Can’t find this stay");
+  expect(await say(broken)).toBe("Something went wrong. Try again.");
 });

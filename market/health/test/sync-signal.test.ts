@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type Body,
-  base32,
   dayOf,
   daysAt,
   hostOnly,
@@ -62,15 +61,6 @@ describe("LAN sync signalling", () => {
     const [a, b] = [await dayOf(AMK, "2026-11-18"), await dayOf(AMK, "2026-11-19")];
     expect(a.rid).toMatch(/^[a-z2-7]{26}$/);
     expect(a.rid).not.toBe(b.rid);
-    expect(["", "f", "fo", "foo", "foob", "fooba", "foobar"].map((s) => base32(enc.encode(s)))).toEqual([
-      "",
-      "MY",
-      "MZXQ",
-      "MZXW6",
-      "MZXW6YQ",
-      "MZXW6YTB",
-      "MZXW6YTBOI",
-    ]);
   });
 
   it("only the same account and day opens a message", async () => {
@@ -96,6 +86,10 @@ describe("LAN sync signalling", () => {
     expect(await inbox.receive([d], await sealed(d, sig("o1", PEER, T, { type: "offer", to: "f".repeat(32), sdp: "" })), ME, T)).toBe(
       "not_for_me",
     );
+    const old = (id: string, from: string, t: number) => sealed(d, sig(id, from, t, { type: "hello", name: "", proto: [1] }));
+    expect(await inbox.receive([d], await old("h4", PEER, T - 121_000), ME, T, true)).toBe("replay");
+    expect(await inbox.receive([d], await old("h5", PEER, T + 121_000), ME, T, true)).toBe("skew");
+    expect(await inbox.receive([d], await old("h6", ME, T - 121_000), ME, T)).toBe("mine");
     const ans = (id: string) => sig(id, PEER, T, { type: "answer", to: ME, re: "o9", sdp: "" });
     expect(await inbox.receive([d], await sealed(d, ans("a1")), ME, T)).toBe("unknown_offer");
     inbox.sentOffer("o9", PEER, T);

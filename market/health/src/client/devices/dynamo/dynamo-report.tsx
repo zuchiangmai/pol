@@ -1,19 +1,22 @@
 import { domain, fmt } from "@pol/locale/words";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { localDay } from "../../lib/health/score/sleep/clock.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../device-names.ts";
-import { ReportPage } from "../report-page.tsx";
+import { ReportPage, usePicked } from "../report-page.tsx";
+import { Choice } from "../station-parts.tsx";
+import { tested } from "../station-time.ts";
 import { compareOf, type DynamoMode, type DynamoSide, type DynamoTest, groupsOf } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
-import { Choice, sideText, withUnit } from "./dynamo-self.tsx";
+import { sideText, withUnit } from "./dynamo-self.tsx";
 
 const t = domain("health");
 
 type Series = (test: DynamoTest & { mode: DynamoMode }) => Promise<[number, number][]>;
 
-const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
+const when = (x: DynamoTest) => tested(x.start_ms, x.tz_min, "minute");
 const keyOf = (x: DynamoTest) => `${x.source_id}:${x.start_ms}`;
 const metricText = (mode: DynamoMode) => (mode === "force" ? t("Peak force") : t("Max angle"));
 
@@ -24,13 +27,20 @@ function changeOf(mode: DynamoMode, d: number | null) {
 
 const dayOf = (x: DynamoTest) => localDay(x.start_ms, x.tz_min);
 
-function daysOf(tests: readonly DynamoTest[]): { day: string; at: number; tests: DynamoTest[] }[] {
-  const out = new Map<string, { day: string; at: number; tests: DynamoTest[] }>();
+interface Day {
+  day: string;
+  at: number;
+  tz: number;
+  tests: DynamoTest[];
+}
+
+function daysOf(tests: readonly DynamoTest[]): Day[] {
+  const out = new Map<string, Day>();
   for (const x of tests) {
     const day = dayOf(x);
     const had = out.get(day);
     if (had) had.tests.push(x);
-    else out.set(day, { day, at: x.start_ms, tests: [x] });
+    else out.set(day, { day, at: x.start_ms, tz: x.tz_min, tests: [x] });
   }
   return [...out.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
 }
@@ -78,7 +88,7 @@ function Compare({ mode, tests, day, title }: { mode: DynamoMode; tests: DynamoT
           const v = c[side];
           const best = v?.test.best ?? null;
           const change = changeOf(mode, v?.delta ?? null);
-          const older = v && dayOf(v.test) !== day ? fmt.date(v.test.start_ms, "short") : null;
+          const older = v && dayOf(v.test) !== day ? tested(v.test.start_ms, v.test.tz_min) : null;
           return (
             <div key={side} className="h-dyn-bar" data-side={side} data-top={c.stronger === side ? "" : undefined}>
               <span className="h-dyn-bar-l">{sideText(side)}</span>
@@ -129,7 +139,7 @@ function Curves({ mode, shown, series }: { mode: DynamoMode; shown: DynamoTest[]
       <figcaption>
         {data.map((d) => (
           <span key={keyOf(d.test)} className="h-dyn-key" data-side={d.test.side ?? undefined}>
-            {d.test.side ? sideText(d.test.side) : "–"} · {when(d.test.start_ms)}
+            {d.test.side ? sideText(d.test.side) : "–"} · {when(d.test)}
           </span>
         ))}
       </figcaption>
@@ -183,7 +193,7 @@ function DayTests({
                   {x.side ? sideText(x.side) : "–"}
                 </span>
                 <span className="h-dyn-item-t">
-                  <span>{when(x.start_ms)}</span>
+                  <span>{when(x)}</span>
                   <small>
                     {t("{n, plural, one {# rep} other {# reps}}", { n: x.reps })}
                     {x.bad_s > 0 ? <span className="h-dyn-lost"> · {t("Some data was lost")}</span> : null}
@@ -204,9 +214,9 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
   return (
     <button type="button" className="h-report" onClick={() => go("health/dynamo")}>
       <span className="h-report-t">
-        <b>{deviceTitle("dynamo")}</b>
+        <b>{test.movement === "grip" ? deviceTitle("dynamo") : movementName(test.movement)}</b>
         <small>
-          {fmt.date(test.start_ms, "short")} · {movementName(test.movement)} · {test.side ? sideText(test.side) : "–"}
+          {tested(test.start_ms, test.tz_min)} · {test.side ? sideText(test.side) : "–"}
         </small>
       </span>
       <span className="h-report-v">
@@ -215,6 +225,7 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
           <b>{withUnit(test.mode, test.best)}</b>
         </span>
       </span>
+      <ChevronRight aria-hidden="true" className="h-report-go" />
     </button>
   );
 }
@@ -222,11 +233,10 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
 export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | null; series: Series; back: () => void }) {
   const groups = groupsOf(tests ?? []);
   const [key, setKey] = useState<string | null>(null);
-  const [n, setN] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const g = groups.find((x) => x.key === key) ?? groups[0];
   const days = g ? daysOf(g.tests) : [];
-  const at = Math.min(n, Math.max(0, days.length - 1));
+  const [at, setN] = usePicked(days.map((d) => d.day));
   const cur = days[at];
   const upTo = g && cur ? g.tests.filter((x) => dayOf(x) <= cur.day) : [];
   const one = picked ? cur?.tests.find((x) => keyOf(x) === picked) : undefined;
@@ -247,7 +257,8 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
         days.map((d) => ({
           key: d.day,
           at: d.at,
-          title: fmt.dateTime(d.at, { dateStyle: "medium" }),
+          tz: d.tz,
+          title: tested(d.at, d.tz),
           note: sidesText(g?.mode ?? "force", d.tests),
         }))
       }
@@ -274,7 +285,6 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
                 pick(0);
               }}
               text={(k) => movementName(groups.find((x) => x.key === k)?.movement ?? null)}
-              disabled={false}
             />
           ) : null}
           {g.movement === "grip" && g.mode === "force" ? (

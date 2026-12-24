@@ -6,13 +6,15 @@ import { useState } from "react";
 import type { MetricHit, ReviewItem } from "../db/handlers.ts";
 import type { Deps } from "../deps.ts";
 import type { OcrCandidates, OcrItem } from "../lib/health/db/ocr.ts";
+import { newMetricOf } from "../lib/health/db/ocr.ts";
+import { dimensionless } from "../lib/health/ocr/loinc.ts";
 import { unitLabel } from "../model.ts";
 import { metricName } from "../names.ts";
 import { Confirm, MetricPicker, UnitChoice } from "../parts.tsx";
+import { isNumeric } from "../review-form.ts";
 import {
   dayToMs,
   duplicateTargets,
-  freshFor,
   initOcr,
   lineReady,
   msToDay,
@@ -28,7 +30,7 @@ const t = domain("health");
 
 function rejectedText(e: unknown): string | null {
   const code = (e as { code?: unknown } | null)?.code;
-  if (code === "conflict") return t("This report already saved a result to one of these indicators; pick another or skip it");
+  if (code === "conflict") return t("This report already saved a result to one of these metrics; pick another or skip it");
   if (code !== "rejected") return null;
   const msg = e instanceof Error ? e.message : "";
   let by: Record<string, unknown> = {};
@@ -39,14 +41,14 @@ function rejectedText(e: unknown): string | null {
     return t("Some results couldn't be saved; check their units and values");
   }
   const why: Record<string, string> = {
-    metric: t("indicator not found"),
+    metric: t("metric not found"),
     unit: t("unit can't be converted"),
     value: t("value out of range"),
     time: t("test date is invalid"),
   };
   const parts = Object.entries(by).flatMap(([k, n]) => (typeof n === "number" && why[k] ? [t("{why}: {n}", { why: why[k], n })] : []));
   return parts.length
-    ? t("Couldn't save: {why}", { why: parts.join("、") })
+    ? t("Couldn't save: {why}", { why: fmt.list(parts, "unit") })
     : t("Some results couldn't be saved; check their units and values");
 }
 
@@ -62,7 +64,8 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   const [showAuto, setShowAuto] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (i: number, patch: Partial<OcrLineState>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
-  const at = dayToMs(day);
+  const today = msToDay(deps.now());
+  const at = day > today ? null : dayToMs(day);
   const save = ocrSave(c, lines);
   const dup = duplicateTargets(c, save.states);
   const confirm = async () => {
@@ -112,7 +115,7 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
   return (
     <article className="h-card h-ocr">
       <h2>{t("Lab Report")}</h2>
-      <Input label={t("Test date")} type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+      <Input label={t("Test date")} type="date" max={today} value={day} onChange={(e) => setDay(e.target.value)} />
       <p className="h-help">
         {todo.length
           ? t("{n, plural, one {# item} other {# items}}, {k, number} matched automatically", { n: c.items.length, k: auto.length })
@@ -138,10 +141,12 @@ export function OcrCard({ deps, item, known, done }: { deps: Deps; item: ReviewI
         </section>
       ) : null}
 
-      {at === null ? <p className="h-warn">{t("Enter the test date first.")}</p> : null}
+      {at === null ? (
+        <p className="h-warn">{day > today ? t("The test date can’t be after today.") : t("Enter the test date first.")}</p>
+      ) : null}
       {dup.length ? (
         <p className="h-warn">
-          {t("{names} match the same metric. Choose a different metric or skip one of them.", { names: [...new Set(dup)].join("、") })}
+          {t("{names} match the same metric. Choose a different metric or skip one of them.", { names: fmt.list([...new Set(dup)]) })}
         </p>
       ) : null}
 
@@ -189,16 +194,13 @@ function OcrLine(p: {
   const { it, s } = p;
   const ready = lineReady(it, s);
   const target = s.fresh ? s.fresh.name : s.metric ? metricName(s.metric.code, s.metric.name) : null;
-  const status = s.skip ? t("Skipped") : ready && target ? target : t("To Do");
+  const chosen = s.fresh ? s.fresh.unit : s.metric && isNumeric(s.metric) ? s.unit : null;
+  const assumed = chosen && !it.unit.trim() && !dimensionless(chosen) ? unitLabel(chosen) : null;
+  const status = s.skip ? t("Skipped") : ready && target ? (assumed ? `${target} · ${assumed}` : target) : t("To Do");
   const unitsOf = s.metric?.units ?? [];
-  const needUnit =
-    !s.skip &&
-    !!s.metric &&
-    s.metric.agg !== "none" &&
-    s.metric.agg !== "interval" &&
-    (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null));
+  const needUnit = !s.skip && !!s.metric && isNumeric(s.metric) && (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null));
   const pick = (m: MetricHit) => {
-    const unit = unitFor(m, it.unit);
+    const unit = unitFor(m, it);
     p.set({ metric: m, unit, fresh: null, skip: false });
     if (unit !== null || m.units.length === 0 || m.agg === "none") p.close();
   };
@@ -238,7 +240,7 @@ function OcrLine(p: {
               it={it}
               known={p.known}
               pick={pick}
-              fresh={() => (p.set({ fresh: freshFor(it), metric: null, unit: null }), p.close())}
+              fresh={() => (p.set({ fresh: newMetricOf(it), metric: null, unit: null }), p.close())}
             />
           ) : null}
           {needUnit && s.metric ? (

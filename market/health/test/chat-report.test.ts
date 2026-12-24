@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
-import { afterEach, describe, expect, it } from "vitest";
-import { cardRows, reportPrompt } from "../src/client/chat/chat-report.ts";
+import { describe, expect, it } from "vitest";
+import { cardRows, reportData } from "../src/client/chat/chat-report.ts";
 import type { Extracted } from "../src/client/lib/ai/extract.ts";
 import { readReport, saveReport } from "../src/client/ocr/ocr-flow.ts";
 
@@ -19,7 +19,7 @@ const GOT: Extracted = {
 
 describe("a report uploaded in the assistant", () => {
   it("asks for an explanation with every row as printed, as data, comparator and flag included", () => {
-    const q = reportPrompt("报告.jpg", GOT, true);
+    const q = reportData("报告.jpg", GOT, true);
     expect(q).toContain('<report name="报告.jpg" date="2026-03-23" read_from="photo or scan">');
     expect(q).toContain("| 尿酸 | 512.54 | umol/L | 208~428 | H | |");
     expect(q).toContain("| CRP | <0.5 | mg/L | <5 |  | |");
@@ -52,7 +52,6 @@ describe("a report uploaded in the assistant", () => {
         decoders: { image: async () => img, pdf: async () => ({ pages: [], total: 0 }) },
       },
       file,
-      () => {},
     );
     expect(r.ok).toBe(true);
     expect(ingest).toEqual([]);
@@ -65,10 +64,9 @@ describe("a report uploaded in the assistant", () => {
         decoders: { image: async () => img, pdf: async () => ({ pages: [], total: 0 }) },
       },
       file,
-      () => {},
     );
     expect(offline).toMatchObject({ ok: false, code: "ai_failed" });
-    const saved = await saveReport({ db, now: () => 0 }, { sha: r.input.sha, scan: true }, r.got);
+    const saved = await saveReport({ db, now: () => Date.UTC(2026, 3, 1) }, { sha: r.input.sha, scan: true }, r.got);
     expect(saved).toEqual({ ok: true, importId: 9, items: 4, matched: 2 });
     expect(ingest[0]).toMatchObject({ sha: r.input.sha, source: "ai", dated: true });
   });

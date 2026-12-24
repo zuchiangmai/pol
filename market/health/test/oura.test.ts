@@ -294,7 +294,7 @@ describe("Oura link", () => {
     );
     await connect(r.link);
     expect(await r.link.sync({ force: true })).toEqual({ ok: false, code: "reauth" });
-    expect(await r.link.status()).toEqual({ state: "reauth" });
+    expect(await r.link.status()).toMatchObject({ state: "reauth" });
     await r.link.disconnect();
     expect(await r.link.status()).toEqual({ state: "none" });
     expect(r.store.size).toBe(0);

@@ -15,7 +15,6 @@ import {
   removeDoc,
   scanMarkdown,
   searchLibrary,
-  splitMarkdown,
   staleDocs,
   wasCleared,
 } from "../src/client/lib/health/db/library.ts";
@@ -40,6 +39,8 @@ const HIT = {
 };
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const NOW = Date.UTC(2026, 11, 8, 4);
+
+const splitMarkdown = (text: string) => scanMarkdown(text).parts;
 
 const lib = () => {
   const db = nodeDb();

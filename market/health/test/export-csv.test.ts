@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildCsv, type ExportRow } from "../src/client/export/export-csv.ts";
+import { type CsvLabels, csvHead, csvRows, type ExportRow } from "../src/client/export/export-csv.ts";
 import { GROUPS, groupOf } from "../src/client/export-groups.ts";
+import { sourceName } from "../src/client/names.ts";
 
 const m = (code: string, name: string, unit = "") => ({ code, name, unit });
 
@@ -57,6 +58,9 @@ const labels = {
   birth: "出生年月",
 };
 const parse = (csv: string) => csv.replace(/^﻿/, "").trimEnd().split("\r\n");
+
+const buildCsv = (rows: ExportRow[], o: { dateOnly: boolean; labels: CsvLabels; basic?: { sex: string; birth: string } }) =>
+  csvHead(o) + csvRows(rows, o);
 
 describe("buildCsv", () => {
   it("starts with a BOM, uses the interface-language header, local date, time and offset, and sorts by time", () => {
@@ -280,4 +284,8 @@ describe("buildCsv, the code and source columns", () => {
     });
     expect(csv).toContain(",'@cmd,'=HYPERLINK(1)\r\n");
   });
+});
+
+it("names every source a person can have in their own words, never by its code", () => {
+  for (const c of ["manual", "ocr", "apple_health", "lab", "staff", "room", "survey", "something_new"]) expect(sourceName(c)).not.toBe(c);
 });

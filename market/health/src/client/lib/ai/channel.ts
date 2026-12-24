@@ -11,6 +11,7 @@ import { custody } from "./custody.ts";
 import type { Step } from "./protocol.ts";
 import { type Check, PHALA, reviewed } from "./trust.ts";
 import { CHAIN_DOWN, type SessionRecord, verifyUpstream } from "./upstream.ts";
+import { msg, within } from "./wait.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -49,8 +50,8 @@ export interface Channel {
 const MAX_NODES = 3;
 const MIN_LEFT_MS = 5 * 60_000;
 const LAST_LEFT_MS = 30_000;
+const ESTABLISH_MS = 90_000;
 const UNREACHED = /failed to fetch\b.*: 5\d\d\b|failed to fetch$|fetch failed|timed out|networkerror|load failed|network request failed/i;
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function nonceHex(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -197,9 +198,22 @@ export async function firstModel(
 
 export const servedModel = (model: string): string => PHALA.servedBy.get(model) ?? model;
 
-export async function establish(
-  o: { fetch?: Fetch; now?: () => number; models?: readonly string[]; onStep?: (s: Step) => void } = {},
-): Promise<Channel> {
+interface EstablishOptions {
+  fetch?: Fetch;
+  now?: () => number;
+  models?: readonly string[];
+  onStep?: (s: Step) => void;
+}
+
+export function establish(o: EstablishOptions = {}): Promise<Channel> {
+  return within(
+    verified(o),
+    ESTABLISH_MS,
+    () => new ChannelError("network", `the AI service was not verified within ${ESTABLISH_MS / 1000} s`),
+  );
+}
+
+async function verified(o: EstablishOptions): Promise<Channel> {
   const fetchImpl: Fetch = o.fetch ?? ((u, i) => fetch(u, i));
   const step = o.onStep ?? (() => {});
   const tell = (cs: readonly Check[], node?: string) => {

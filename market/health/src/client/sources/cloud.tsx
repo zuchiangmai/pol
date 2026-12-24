@@ -2,11 +2,11 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { Bike, Circle, HeartPulse, Weight } from "lucide-react";
+import { Activity, Bike, Circle, HeartPulse, Weight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { Link, LinkCode, LinkStatus, LinkSync } from "../lib/health/cloud/link.ts";
-import { RowButton, TopBar, useSheetHost } from "../parts.tsx";
+import { RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
 
 const t = domain("health");
 
@@ -81,7 +81,12 @@ export function CloudRow({
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
-  const ready = !!id.trim() && (cloud.open || !!secret.trim());
+  const saved = status && status.state !== "connected" ? status.clientId : undefined;
+  useEffect(() => {
+    if (saved) setId((now) => now || saved);
+  }, [saved]);
+  const keepsSecret = !cloud.open && !!saved && id.trim() === saved;
+  const ready = !!id.trim() && (cloud.open || keepsSecret || !!secret.trim());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const live = useRef(true);
@@ -99,7 +104,7 @@ export function CloudRow({
       live.current = false;
     };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stamp 一变就重读
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again whenever stamp changes
   useEffect(() => reload(), [reload, stamp]);
 
   const leaving = useRef(false);
@@ -182,9 +187,9 @@ export function CloudRow({
           !status ? null : on ? (
             <>
               <Button variant="primary" disabled={busy || !dbReady} onClick={() => void sync()}>
-                {t("Sync Now")}
+                {busy ? t("Syncing…") : t("Sync Now")}
               </Button>
-              <Button variant="ghost" onClick={() => void disconnect()}>
+              <Button variant="ghost" disabled={busy || !dbReady} onClick={() => void disconnect()}>
                 {t("Disconnect")}
               </Button>
             </>
@@ -242,6 +247,7 @@ export function CloudRow({
                     onChange={(e) => setSecret(e.target.value)}
                     autoComplete="off"
                   />
+                  {keepsSecret ? <p className="h-m">{t("Leave Client Secret empty to use the one saved on this device.")}</p> : null}
                 </li>
               )}
             </ol>
@@ -312,10 +318,18 @@ export function CloudReturn({
   return (
     <div className="h-page">
       <TopBar title={name} back="page" onBack={leave} />
-      <p className="h-note">{t("Connecting to {name}…", { name })}</p>
+      <Waiting title={t("Connecting to {name}…", { name })} />
     </div>
   );
 }
+
+export const whoopCloud = (deps: Deps): Cloud => ({
+  name: "WHOOP",
+  link: deps.whoop,
+  redirect: deps.whoopRedirect,
+  portal: "https://developer-dashboard.whoop.com/",
+  icon: <Activity />,
+});
 
 export const ouraCloud = (deps: Deps): Cloud => ({
   name: "Oura",
@@ -350,6 +364,12 @@ export const wahooCloud = (deps: Deps): Cloud => ({
   open: true,
 });
 
-const CLOUDS: Record<string, (deps: Deps) => Cloud> = { oura: ouraCloud, withings: withingsCloud, polar: polarCloud, wahoo: wahooCloud };
+const CLOUDS: Record<string, (deps: Deps) => Cloud> = {
+  whoop: whoopCloud,
+  oura: ouraCloud,
+  withings: withingsCloud,
+  polar: polarCloud,
+  wahoo: wahooCloud,
+};
 
 export const cloudOf = (deps: Deps, sub: string): Cloud | null => (Object.hasOwn(CLOUDS, sub) ? (CLOUDS[sub]?.(deps) ?? null) : null);

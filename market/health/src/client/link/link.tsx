@@ -2,12 +2,14 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
-import { Banner, QrBox, TopBar } from "../parts.tsx";
-import type { Fail, Join, Received } from "./link-flow.ts";
+import { Banner, QrBox, TopBar, Waiting } from "../parts.tsx";
+import type { Fail, Received } from "./link-flow.ts";
 
 const t = domain("health");
 
-const failText = (code: Fail["code"]): string => {
+type FailCode = Fail["code"] | "failed";
+
+const failText = (code: FailCode): string => {
   switch (code) {
     case "network":
       return t("Can’t reach the service desk. Check your network and try again.");
@@ -19,6 +21,8 @@ const failText = (code: Fail["code"]): string => {
       return t("What was received isn’t valid. Start again.");
     case "slow":
       return t("Too many requests. Try again later.");
+    case "failed":
+      return t("Couldn’t finish. Try again.");
     default:
       return t("Couldn’t connect. Start again.");
   }
@@ -69,41 +73,60 @@ type JoinState =
   | { s: "starting" }
   | { s: "showing"; svg: string; text: string }
   | { s: "check"; got: Received; replaces: boolean }
+  | { s: "saving" }
   | { s: "done" }
-  | { s: "fail"; code: Fail["code"] };
+  | { s: "fail"; code: FailCode };
+
+async function fetchLast(deps: Deps): Promise<void> {
+  const seca = async () => {
+    if ((await deps.seca.pending()) !== null) await deps.seca.poll();
+  };
+  for (const take of [() => deps.inbox.pollOnce(), () => deps.fd.catchUp(), () => deps.bike.catchUp(), () => deps.dynamo.catchUp(), seca])
+    await take().catch(() => undefined);
+}
 
 export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   const [st, setSt] = useState<JoinState>({ s: "starting" });
   const [round, setRound] = useState(0);
-  const join = useRef<Join | null>(null);
+  const left = useRef(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` is what 重新开始 changes, to start a new link
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` is what Start Over changes, to start a new link
   useEffect(() => {
     let stopped = false;
     void (async () => {
       const j = await deps.link.join();
-      join.current = j;
       if (stopped) return;
       setSt({ s: "showing", svg: await deps.qr(j.text), text: j.text });
       const r = await deps.link.wait(j, () => stopped);
       if (stopped) return;
       if (!r.ok) return setSt({ s: "fail", code: r.code });
       const mine = await deps.account.get(false);
-      setSt({ s: "check", got: r.got, replaces: !!mine && mine.id !== r.got.account });
-    })();
+      if (!stopped) setSt({ s: "check", got: r.got, replaces: !!mine && mine.id !== r.got.account });
+    })().catch(() => {
+      if (!stopped) setSt({ s: "fail", code: "failed" });
+    });
     return () => {
       stopped = true;
     };
   }, [deps, round]);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
 
   const confirm = async (got: Received, replaces: boolean) => {
-    if (replaces) {
-      await deps.inbox.pollOnce().catch(() => undefined);
-      await deps.fd.catchUp().catch(() => 0);
+    setSt({ s: "saving" });
+    try {
+      if (replaces) await fetchLast(deps);
+      if (left.current) return;
+      await deps.link.adopt(got);
+      await deps.forgetAccount();
+      if (!left.current) setSt({ s: "done" });
+    } catch {
+      if (!left.current) setSt({ s: "fail", code: "failed" });
     }
-    await deps.link.adopt(got);
-    await deps.forgetAccount();
-    setSt({ s: "done" });
   };
 
   const copy = async (text: string) =>
@@ -112,7 +135,7 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   return (
     <div className="h-page h-id">
       <TopBar title={t("Show Connection Code")} back="page" onBack={back} />
-      {st.s === "starting" ? <p className="h-note">{t("Preparing…")}</p> : null}
+      {st.s === "starting" ? <Waiting title={t("Preparing…")} soon /> : null}
       {st.s === "showing" ? (
         <>
           <QrBox svg={st.svg} label={t("Connection code")} />
@@ -150,6 +173,14 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
           </Button>
         </section>
       ) : null}
+      {st.s === "saving" ? (
+        <>
+          <Waiting title={t("Connecting…")} />
+          <Button variant="ghost" onClick={back}>
+            {t("Cancel")}
+          </Button>
+        </>
+      ) : null}
       {st.s === "done" ? (
         <>
           <Banner tone="ok">{t("Connected. Both devices now use the same identity code.")}</Banner>
@@ -162,11 +193,13 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
           <Button onClick={() => setRound((n) => n + 1)}>{t("Start Again")}</Button>
         </div>
       ) : null}
-      <p className="h-note">
-        {t(
-          "Scan this code with your earlier device to connect this new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices.",
-        )}
-      </p>
+      {st.s === "starting" || st.s === "showing" ? (
+        <p className="h-note">
+          {t(
+            "Scan this code with your earlier device to connect this new device. After it’s connected, data can move between the devices with Local Network Sync on the same network, or with Backup and Switching Devices.",
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -176,7 +209,7 @@ type GiveState =
   | { s: "confirm"; link: { channel: string; pk: Uint8Array } }
   | { s: "sending" }
   | { s: "sent"; check: string }
-  | { s: "fail"; code: Fail["code"] };
+  | { s: "fail"; code: FailCode };
 
 export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
   const [st, setSt] = useState<GiveState>({ s: "idle" });
@@ -193,7 +226,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
     );
   const give = async (link: { channel: string; pk: Uint8Array }) => {
     setSt({ s: "sending" });
-    const r = await deps.link.give(link);
+    const r = await deps.link.give(link).catch(() => ({ ok: false as const, code: "failed" as const }));
     setSt(r.ok ? { s: "sent", check: r.check } : { s: "fail", code: r.code });
   };
 
@@ -225,7 +258,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
           </Button>
         </section>
       ) : null}
-      {st.s === "sending" ? <p className="h-note">{t("Sending…")}</p> : null}
+      {st.s === "sending" ? <Waiting title={t("Sending…")} /> : null}
       {st.s === "sent" ? (
         <section className="h-card">
           <h2>{t("Verification code")}</h2>

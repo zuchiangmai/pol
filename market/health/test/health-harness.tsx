@@ -118,8 +118,7 @@ export function mount(node: ReactNode): HTMLElement {
   return container;
 }
 
-export async function openDeps(): Promise<{ deps: Deps; went: string[] }> {
-  const { api } = standInApi();
+export async function openDeps(api: Parameters<typeof wired>[1] = standInApi().api): Promise<{ deps: Deps; went: string[] }> {
   const went: string[] = [];
   const shell = { me: () => ({ id: ME, name: "" }), go: (path: string) => void went.push(path), toast: () => {} };
   const deps = await wired(shell, api, quietBackend());

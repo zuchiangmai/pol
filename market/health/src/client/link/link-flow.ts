@@ -1,6 +1,6 @@
 import { accountOf, b64u, base32, LINK_PREFIX, linkCheck, linkCode, readLinkCode, unb64u } from "@pol/health-kit/account";
 import type { HealthAccount } from "../lib/account.ts";
-import { hpkeOpen, hpkeSeal } from "../lib/health/proto/hpke.ts";
+import { curve, hpkeOpen, hpkeSeal } from "../lib/health/proto/hpke.ts";
 import { type Code, type Net, readReply } from "../lib/health/proto/request.ts";
 import type { LinkLog } from "./link-log.ts";
 
@@ -8,8 +8,6 @@ const enc = new TextEncoder();
 const INFO = enc.encode("health-link-1");
 const LINK_MS = 10 * 60_000;
 const POLL_MS = 2000;
-
-const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
 
 export interface LinkDeps {
   account: HealthAccount;
@@ -20,7 +18,7 @@ export interface LinkDeps {
   now?: () => number;
 }
 
-export interface Join {
+interface Join {
   readonly text: string;
   readonly channel: string;
   readonly pk: Uint8Array;

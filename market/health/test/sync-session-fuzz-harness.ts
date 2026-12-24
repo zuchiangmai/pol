@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect } from "vitest";
 import { createHandlers, type PlainFiles } from "../src/client/db/handlers.ts";
-import { rebuildAllDaily } from "../src/client/lib/health/db/daily.ts";
 import { erase } from "../src/client/lib/health/db/erase.ts";
 import {
   applySettings,
@@ -19,6 +18,7 @@ import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { createSessionHost } from "../src/client/lib/health/sync/host.ts";
 import { type Limits, Session, WEB_LIMITS } from "../src/client/lib/health/sync/session.ts";
 import { uuidv7 } from "../src/client/lib/health/uuidv7.ts";
+import { rebuildAllDaily } from "./rebuild-daily.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
 export const T0 = Math.floor(Date.now() / 1000) * 1000;
@@ -85,8 +85,11 @@ export function host(d: Device): ReturnType<typeof createSessionHost> {
     db: d.h,
     kept: {
       state: async () => structuredClone(d.state),
-      save: async (s) => {
-        d.state = structuredClone(s);
+      update: async <T>(fn: (s: SyncState) => T): Promise<T> => {
+        const s = structuredClone(d.state);
+        const out = fn(s);
+        d.state = s;
+        return out;
       },
       settings: async () => {
         const { whoop: _, ...s } = d.kept;
@@ -146,7 +149,7 @@ export async function runConvergenceSeed(makeDevice: (joined?: boolean) => Devic
   const limits: Limits = { ...WEB_LIMITS, batchRows: 3 };
   const once = async (x: number, y: number, cut?: number, mid?: number): Promise<void> => {
     const [dx, dy] = [devs[x] as Device, devs[y] as Device];
-    const [sx, sy] = [await Session.start(host(dx), now, "x", null, limits), await Session.start(host(dy), now, "y", null, limits)];
+    const [sx, sy] = [await Session.start(host(dx), "x", null, limits), await Session.start(host(dy), "y", null, limits)];
     let moved = 0;
     for (;;) {
       let idle = true;

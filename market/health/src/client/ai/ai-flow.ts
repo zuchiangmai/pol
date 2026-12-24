@@ -4,6 +4,7 @@ import { type CheckAsk, checkRequest, type MapAsk, mapRequest, readChecks, readP
 import type { AiFailCode, ChannelInfo, Step } from "../lib/ai/protocol.ts";
 import { type Check, PHALA } from "../lib/ai/trust.ts";
 import { turnImg } from "../lib/ai/turn.ts";
+import { msg } from "../lib/ai/wait.ts";
 import type { Img } from "../lib/health/ocr/types.ts";
 import { type AiClient, AiError } from "./ai-client.ts";
 
@@ -34,7 +35,7 @@ export interface AiService {
     req: CallRequest,
     o?: { onDelta?: (d: Delta) => void; onStep?: (s: Step) => void; signal?: AbortSignal },
   ): Promise<{ turn: Turn; receipt: Receipt }>;
-  read(pages: readonly ReadPage[], o?: { signal?: AbortSignal; onSending?: () => void; onStep?: (s: Step) => void }): Promise<Extracted>;
+  read(pages: readonly ReadPage[], o?: { signal?: AbortSignal; onStep?: (s: Step) => void }): Promise<Extracted>;
   map(asks: readonly MapAsk[], report: readonly string[], o?: { signal?: AbortSignal }): Promise<(string | null)[]>;
   check(asks: readonly CheckAsk[], o?: { signal?: AbortSignal }): Promise<boolean[]>;
   usage(): Promise<AiUsage>;
@@ -60,9 +61,10 @@ const MAP_TIMEOUT_MS = 90_000;
 const MAP_BATCH = 25;
 const CUT_OFF = "the answer was cut off at its length limit";
 
-const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
-const detailOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
+const monthOf = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
 const PROBE: CallRequest = {
   messages: [{ role: "user", content: "Call the ping tool once with ok set to true." }],
   tools: [
@@ -151,15 +153,14 @@ export function createAiService(d: AiDeps): AiService {
     async saveKey(raw, onStep) {
       const k = raw.trim();
       onStep?.("channel");
-      let info: ChannelInfo;
       try {
-        info = await d.client.channel(true);
+        await d.client.channel(true);
       } catch (e) {
         return {
           ok: false,
           step: "channel",
           code: e instanceof AiError ? e.code : "crash",
-          detail: detailOf(e),
+          detail: msg(e),
           checks: e instanceof AiError ? e.checks : [],
         };
       }
@@ -172,7 +173,7 @@ export function createAiService(d: AiDeps): AiService {
           ok: false,
           step: "call",
           code: e instanceof AiError ? e.code : "crash",
-          detail: detailOf(e),
+          detail: msg(e),
           checks: e instanceof AiError ? e.checks : [],
         };
       }
@@ -181,7 +182,7 @@ export function createAiService(d: AiDeps): AiService {
       try {
         await d.db.aiSetKey({ vendor: VENDOR, key: k, model: PHALA.model });
       } catch (e) {
-        return { ok: false, step: "save", code: "save", detail: detailOf(e), checks: [] };
+        return { ok: false, step: "save", code: "save", detail: msg(e), checks: [] };
       }
       return { ok: true, info: r.info };
     },
@@ -212,10 +213,9 @@ export function createAiService(d: AiDeps): AiService {
         try {
           return readExtract(r.turn.content, fallback);
         } catch (e) {
-          throw new AiError("http", `unreadable answer: ${detailOf(e)}`);
+          throw new AiError("http", `unreadable answer: ${msg(e)}`);
         }
       };
-      o.onSending?.();
       const cutOff = (e: unknown) => e instanceof AiError && e.message === `http: ${CUT_OFF}`;
       const halves = async (list: readonly ReadPage[], first: number): Promise<Extracted[]> => {
         const half = Math.ceil(list.length / 2);

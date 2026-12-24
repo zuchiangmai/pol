@@ -1,6 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { type PointerEvent, useId, useState } from "react";
 import { type Change, changeOf, dailyOf, errorOf, type Noise, type Reading } from "../lib/health/score/change.ts";
+import { tested } from "./station-time.ts";
 
 const t = domain("health");
 
@@ -13,8 +14,7 @@ interface Line {
   readings: readonly Reading[];
 }
 
-const dateOf = (r: Reading): string =>
-  fmt.dateTime(new Date(r.at + r.tz * 60_000), { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+const dateOf = (r: Reading): string => tested(r.at, r.tz);
 
 function sayOf(c: Change, d: string): string {
   if (c.days === 2)

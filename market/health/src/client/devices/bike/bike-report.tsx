@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Flower } from "../../flower/flower.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { deviceTitle } from "../device-names.ts";
-import { ReportPage } from "../report-page.tsx";
+import { ReportPage, usePicked } from "../report-page.tsx";
+import { tested } from "../station-time.ts";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
 import { type Rider, RideVo2, rideVo2, vo2Readings, vo2Text } from "./bike-vo2.tsx";
 import { clockOf } from "./clock.ts";
@@ -13,7 +14,7 @@ const t = domain("health");
 
 const GAP_MS = 2_000;
 const VO2_NOISE = { fixed: 2.5 };
-const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
+const keyOf = (r: BikeRide): string => `${r.source_id}|${r.start_ms}`;
 const num = (v: number | null | undefined, digits = 0): string =>
   v === null || v === undefined ? "–" : fmt.number(v, { maximumFractionDigits: digits });
 const withW = (v: number | null | undefined, digits = 0): string => (v === null || v === undefined ? "–" : `${num(v, digits)} W`);
@@ -86,8 +87,7 @@ export function BikeReport({
   back: () => void;
 }) {
   const list = rides ?? [];
-  const [picked, setAt] = useState(0);
-  const at = Math.min(picked, Math.max(0, list.length - 1));
+  const [at, setAt] = usePicked(list.map(keyOf));
   const [curves, setCurves] = useState<BikeSeries | null>(null);
   const cur = list[at];
   useEffect(() => {
@@ -124,9 +124,10 @@ export function BikeReport({
       past={
         rides &&
         list.map((r) => ({
-          key: `${r.source_id}|${r.start_ms}`,
+          key: keyOf(r),
           at: r.start_ms,
-          title: when(r.start_ms),
+          tz: r.tz_min,
+          title: tested(r.start_ms, r.tz_min, "minute"),
           note: `${clockOf(r.end_ms - r.start_ms)} · ${withW(r.values["x:bike/power_avg"], 1)}${inList(r)}`,
         }))
       }
@@ -184,7 +185,7 @@ export function BikeReportRow({ ride, go }: { ride: BikeRide; go: (path: string)
       <span className="h-report-t">
         <b>{deviceTitle("bike")}</b>
         <small>
-          {fmt.date(ride.start_ms, "short")} · {clockOf(ride.end_ms - ride.start_ms)}
+          {tested(ride.start_ms, ride.tz_min)} · {clockOf(ride.end_ms - ride.start_ms)}
         </small>
       </span>
       <span className="h-report-v">

@@ -6,20 +6,22 @@ import { useCallback, useEffect, useId, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { PeerRow } from "./lib/health/sync/lan.ts";
 import { peerKind } from "./lib/health/sync/names.ts";
-import { RowButton, TopBar, useLive } from "./parts.tsx";
+import { Failed, RowButton, TopBar, useLive } from "./parts.tsx";
 
 const t = domain("health");
 
 function useSyncState(deps: Deps) {
   const [st, setSt] = useState<{ enabled: boolean; paused: boolean } | null>(null);
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     const s = await deps.sync.state().catch(() => null);
+    setFailed(!s);
     setSt(s ? { enabled: s.enabled, paused: s.paused } : null);
   }, [deps]);
   useEffect(() => {
     void load();
   }, [load]);
-  return { st, load };
+  return { st, failed, load };
 }
 
 export function SyncRow({ deps }: { deps: Deps }) {
@@ -52,21 +54,31 @@ function stateText(p: PeerRow): string {
     case "up_to_date":
       return t("Up to date");
     case "partly":
-      return p.skipped ? t("Partly synced: {n} items couldn’t be merged yet", { n: fmt.number(p.skipped) }) : t("Partly synced");
+      return p.skipped
+        ? t("Partly synced: {n, plural, one {# item} other {# items}} couldn’t be merged yet", { n: p.skipped })
+        : t("Partly synced");
     case "asking":
       return t("Waiting for your confirmation");
     case "cant_connect":
       return t("Can’t connect");
     case "ended":
-      return p.code === "paused" ? t("Paused") : p.code === "declined" ? t("Not synced") : t("Stopped ({code})", { code: p.code ?? "" });
+      return p.code === "paused"
+        ? t("Paused")
+        : p.code === "declined"
+          ? t("Not synced")
+          : t("Sync stopped. It will try again automatically.");
   }
 }
 
-function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
+function Peer({ deps, p, answered }: { deps: Deps; p: PeerRow; answered: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const answer = (allow: boolean) => {
     setBusy(true);
-    void deps.lan.answer(p.device, allow).finally(() => setBusy(false));
+    void deps.lan
+      .answer(p.device, allow)
+      .catch(() => {})
+      .then(answered)
+      .finally(() => setBusy(false));
   };
   const q = p.state === "asking" ? p.asking : undefined;
   return (
@@ -96,10 +108,10 @@ function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
       {q?.ask === "erase" ? (
         <div className="h-sync-ask">
           <p>
-            {t("The other device deleted {imports} imports, {rows} records in all. Syncing deletes them on this device too.", {
-              imports: fmt.number(q.imports),
-              rows: fmt.number(q.rows),
-            })}
+            {t(
+              "The other device deleted {imports, plural, one {# import} other {# imports}}, {rows, plural, one {# record} other {# records}} in all. Syncing deletes them on this device too.",
+              { imports: q.imports, rows: q.rows },
+            )}
           </p>
           <div className="h-actions">
             <Button disabled={busy} onClick={() => answer(true)}>
@@ -119,15 +131,20 @@ function idleText(why: string | undefined): string | undefined {
   if (why === "no_account")
     return t("This device doesn’t have a PhysiMind identity yet. To sync, connect your earlier device in More → Connect Another Device.");
   if (why === "other_tab") return t("Another tab is syncing");
+  if (why === "locked") return t("Available once the database on this device is open.");
   return undefined;
 }
 
 export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
   const live = useLive().useLan((x) => x);
-  const { st, load } = useSyncState(deps);
+  const { st, failed, load } = useSyncState(deps);
   const id = useId();
   const set = async (fn: (s: { enabled: boolean; paused: boolean }) => void) => {
-    await deps.sync.update(fn);
+    try {
+      await deps.sync.update(fn);
+    } catch {
+      deps.shell.toast(t("Couldn’t save. Try again."), true);
+    }
     await load();
     deps.lan.refresh();
   };
@@ -148,6 +165,7 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
           }
         />
       </div>
+      {failed ? <Failed title={t("Can’t read the data.")} retry={() => void load()} /> : null}
       {st?.paused ? (
         <div className="h-sync-ask">
           <p>{t("Sync is paused. Last time, another device deleted a lot of data, and you chose not to sync for now.")}</p>
@@ -169,10 +187,10 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
         </p>
       ) : null}
       {st?.enabled && !st.paused ? (
-        <ul className="h-rows" aria-label={t("Other Devices")}>
+        <ul className="h-rows" aria-label={t("Other Devices")} aria-live="polite">
           {live.peers.map((p) => (
             <li key={p.device}>
-              <Peer deps={deps} p={p} />
+              <Peer deps={deps} p={p} answered={load} />
             </li>
           ))}
         </ul>

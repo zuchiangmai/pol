@@ -1,5 +1,6 @@
 import type { Choice } from "../health/ocr/resolve.ts";
 import type { CallRequest } from "./call.ts";
+import { jsonOf } from "./extract.ts";
 
 export interface MapAsk {
   name: string;
@@ -73,9 +74,7 @@ export function mapRequest(asks: readonly MapAsk[], report: readonly string[]): 
 }
 
 export function readPicks(content: string, asks: readonly MapAsk[]): (string | null)[] {
-  const s = content.trim();
-  const body = s.startsWith("```") ? s.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "") : s;
-  const raw: unknown = JSON.parse(body);
+  const raw = jsonOf(content);
   const picks = raw && typeof raw === "object" && "picks" in raw && Array.isArray(raw.picks) ? raw.picks : [];
   const out: (string | null)[] = asks.map(() => null);
   for (const p of picks) {
@@ -155,9 +154,7 @@ export function checkRequest(asks: readonly CheckAsk[]): CallRequest {
 }
 
 export function readChecks(content: string, asks: readonly CheckAsk[]): boolean[] {
-  const s = content.trim();
-  const body = s.startsWith("```") ? s.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "") : s;
-  const raw: unknown = JSON.parse(body);
+  const raw = jsonOf(content);
   const checks = raw && typeof raw === "object" && "checks" in raw && Array.isArray(raw.checks) ? raw.checks : [];
   const out = asks.map(() => false);
   for (const c of checks) {

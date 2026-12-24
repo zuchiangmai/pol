@@ -1,5 +1,6 @@
 import { BED_CODES, BED_VITALS, holdOf, isNightly, SIDE_PRIORITY } from "../metrics/bed.ts";
-import { localDay } from "./daily.ts";
+import { localDay } from "../score/sleep/clock.ts";
+import { bedSideOf } from "./bed-night.ts";
 import type { Db } from "./engine.ts";
 import { erase } from "./erase.ts";
 import { rebuildSleepRange } from "./sleep-night.ts";
@@ -37,11 +38,6 @@ const sourcesOf = (room: string): string[] => [
   `${room}/bed-left`,
   `${room}/bed-right`,
 ];
-const sideOf = (externalId: string): Side | null => {
-  const end = externalId.split("/")[1]?.replace(/^bed-/, "");
-  return end === "left" || end === "right" ? end : null;
-};
-
 const roomPriority = (externalId: string): number => (externalId.includes("/") ? SIDE_PRIORITY : ROOM_PRIORITY);
 
 function changes(db: Db, sid: number, rows: readonly ObsRow[]): boolean {
@@ -185,7 +181,7 @@ export function roomLatest(db: Db, room: string, before = Number.MAX_SAFE_INTEGE
   );
   try {
     for (const s of sources) {
-      const side = sideOf(s.external_id);
+      const side = bedSideOf(s.external_id);
       for (const m of metrics) {
         const r = stmt.all<{ start_ms: number; value: number | null }>([m.id, s.id, before])[0];
         if (r) out.push({ side, code: m.code, value: r.value === null ? null : Number(r.value), at: Number(r.start_ms) });
@@ -333,7 +329,7 @@ export function roomSeries(
   try {
     for (const s of sources) {
       const [room] = s.external_id.split("/");
-      const side = sideOf(s.external_id);
+      const side = bedSideOf(s.external_id);
       for (const m of metrics) {
         if (m.source_id !== s.id || (a.codes && !a.codes.includes(m.code))) continue;
         const first = inside.all<Row>([m.id, s.id, a.from, a.to]);
@@ -401,7 +397,7 @@ export function roomSeries(
   return out;
 }
 
-const BED_REACH_MS = 3 * 3_600_000;
+export const BED_REACH_MS = 3 * 3_600_000;
 
 export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
   if (!ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");

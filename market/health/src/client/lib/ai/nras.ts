@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { type Check, PHALA } from "./trust.ts";
+import { msg } from "./wait.ts";
 import { chainHolds, parseCert, verifyRawEcdsa } from "./x509.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -16,7 +17,7 @@ async function jwks(fetchImpl: Fetch): Promise<{ kid?: string; x5c?: string[] }[
   try {
     r = await fetchImpl(PHALA.nrasJwks);
   } catch (e) {
-    throw new Unavailable(`JWKS: ${e instanceof Error ? e.message : String(e)}`);
+    throw new Unavailable(`JWKS: ${msg(e)}`);
   }
   if (!r.ok) throw new Unavailable(`JWKS HTTP ${r.status}`);
   const j = (await r.json()) as { keys?: { kid?: string; x5c?: string[] }[] };
@@ -40,7 +41,7 @@ async function verifyJwt(jwt: string, keys: readonly { kid?: string; x5c?: strin
   if (!ok) throw new Error("JWT signature does not verify");
   const claims = json(b64url(p));
   if (claims.iss !== PHALA.nrasIssuer) throw new Error("JWT issuer");
-  if (typeof claims.exp === "number" && claims.exp * 1000 < now) throw new Error("JWT expired");
+  if (typeof claims.exp !== "number" || claims.exp * 1000 < now) throw new Error("JWT expired");
   return claims;
 }
 
@@ -77,7 +78,7 @@ export async function verifyGpu(nvidiaPayload: string, nonce: string, fetchImpl:
     try {
       r = await fetchImpl(PHALA.nrasProxy, { method: "POST", headers: { "content-type": "application/json" }, body: nvidiaPayload });
     } catch (e) {
-      throw new Unavailable(e instanceof Error ? e.message : String(e));
+      throw new Unavailable(msg(e));
     }
     if (r.status === 502 || r.status === 429 || r.status === 503) throw new Unavailable(`proxy HTTP ${r.status}`);
     if (!r.ok) throw new Error(`NRAS HTTP ${r.status}: ${(await r.text()).slice(0, 160)}`);
@@ -89,7 +90,7 @@ export async function verifyGpu(nvidiaPayload: string, nonce: string, fetchImpl:
     out.push(...gpuVerdict(plat, gpus, nonce));
   } catch (e) {
     if (e instanceof Unavailable) return [...out, { id: "up-5", status: "skip", detail: `GPU verification unavailable: ${e.message}` }];
-    add(false, e instanceof Error ? e.message : String(e));
+    add(false, msg(e));
   }
   return out;
 }

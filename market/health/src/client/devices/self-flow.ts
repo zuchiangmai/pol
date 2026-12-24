@@ -1,4 +1,5 @@
 import type { KeyStore } from "../lib/health/store/keys.ts";
+import { publicKey } from "./station-flow.ts";
 
 export const DEVICE = /^[a-z0-9-]{1,64}$/;
 
@@ -35,13 +36,14 @@ type SelfCode = { ok: true; code: string; until: number } | { ok: false; code: s
 
 export async function requestSelfCode(keys: Pick<KeyStore, "registeredPk" | "register" | "post">, device: string): Promise<SelfCode> {
   if (!DEVICE.test(device)) return { ok: false, code: "gone" };
-  let pk = await keys.registeredPk();
-  if (!pk) {
-    const r = await keys.register();
-    if (!r.ok) return r;
-    pk = r.pk;
-  }
-  const r = await keys.post<{ code?: unknown; until?: unknown }>("/h/1/self", "health/self", { device, pk }, { retryOn: ["unknown"] });
+  const pk = await publicKey(keys);
+  if (!pk.ok) return pk;
+  const r = await keys.post<{ code?: unknown; until?: unknown }>(
+    "/h/1/self",
+    "health/self",
+    { device, pk: pk.pk },
+    { retryOn: ["unknown"] },
+  );
   if (!r.ok) return r;
   const { code, until } = r.body;
   if (typeof code !== "string" || !/^\d{6}$/.test(code) || typeof until !== "number") return { ok: false, code: "server" };

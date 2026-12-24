@@ -6,10 +6,10 @@ import type { Deps } from "../deps.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { metricName } from "../names.ts";
-import { Banner, RowButton, TopBar, useLive } from "../parts.tsx";
+import { Banner, Failed, RowButton, TopBar, useLive, Waiting } from "../parts.tsx";
 import { markArrived } from "./bloom.tsx";
 import { useRoomReport } from "./night-report.tsx";
-import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
+import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, stampIn, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
 import { RoomCardFrame, RoomScene } from "./room-scene.tsx";
 import { levelsOf, nowText, standing } from "./room-words.ts";
@@ -84,14 +84,13 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
     const all = await deps.room.stays().catch((): RoomStay[] => []);
     const moved = await deps.room.moves().catch((): RoomStay[] => []);
     const cur = lastStay(all);
-    const got = cur && ready ? await deps.db.rpc.roomLatest({ room: cur.room }).catch((): RoomReading[] => []) : [];
-    const rs = got.filter((r) => r.at >= (cur?.from ?? 0));
+    const got = cur && ready ? await deps.db.rpc.roomLatest({ room: cur.room }).catch(() => null) : [];
     const fs = cur && ready ? await deps.db.rpc.roomFirst({ room: cur.room }).catch((): Side[] => []) : [];
     if (!live.current) return;
     setStays(all);
     setMoves(moved);
     setLoaded(true);
-    setReadings(rs);
+    setReadings((kept) => (got ?? kept).filter((r) => r.at >= (cur?.from ?? 0)));
     setFirstSides(fs);
   }, [deps, ready]);
   const sync = useCallback(async () => {
@@ -150,25 +149,31 @@ export function useSeries(
   size: number,
   key: unknown,
   heard?: number | null,
-): RoomSeries[] | null {
+): { series: RoomSeries[] | null; failed: boolean } {
+  const [failed, setFailed] = useState(false);
   const [got, setGot] = useState<{ room: string; from: number; size: number; series: RoomSeries[] } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when new readings arrive, to ask again
   useEffect(() => {
+    setFailed(false);
     if (!room || to <= from || deps.db.status().state !== "ready") {
       setGot(null);
       return;
     }
     let live = true;
     void deps.db.rpc.roomSeries({ room, from, to, size, ...(heard == null ? {} : { heard: { [room]: heard } }) }).then(
-      (r) => live && setGot({ room, from, size, series: r }),
-      () => live && setGot({ room, from, size, series: [] }),
+      (r) => {
+        if (!live) return;
+        setGot({ room, from, size, series: r });
+        setFailed(false);
+      },
+      () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
   }, [deps, room, from, to, size, key, heard]);
   const same = got && got.room === room && got.size === size && Math.abs(got.from - from) <= size;
-  return same ? got.series : null;
+  return { series: same ? got.series : null, failed };
 }
 
 export const sizeFor = (span: number): number =>
@@ -287,7 +292,7 @@ export function Trend({
   const from = past || (whole && long) ? stay.from : Math.max(stay.from, end - DAY_MS);
   const size = sizeFor(end - from);
   const id = useId();
-  const series = useSeries(deps, stay.room, from, end, size, readings, stay.winTo);
+  const { series, failed } = useSeries(deps, stay.room, from, end, size, readings, stay.winTo);
   const buckets = bucketsOf(series, code, side);
   const s = summaryOf(buckets);
   return (
@@ -345,8 +350,12 @@ export function Trend({
             ) : null}
           </p>
         </>
+      ) : series ? (
+        <p className="h-help">{t("No data in this period yet.")}</p>
+      ) : failed ? (
+        <Failed title={t("Can’t read the data.")} />
       ) : (
-        <p className="h-help">{series === null ? t("Loading…") : t("No data in this period yet.")}</p>
+        <Waiting title={t("Loading…")} soon />
       )}
     </section>
   );
@@ -370,7 +379,7 @@ export function Beds({
   const end = quantize(stay.to ?? Date.now());
   const from = past ? stay.from : Math.max(stay.from, end - DAY_MS);
   const size = sizeFor(end - from);
-  const series = useSeries(deps, stay.room, from, end, size, readings, stay.winTo);
+  const { series } = useSeries(deps, stay.room, from, end, size, readings, stay.winTo);
   const sides = ([null, "left", "right"] as const).filter((side) =>
     past
       ? bucketsOf(series, "x:bed_temperature", side).length > 0
@@ -404,7 +413,7 @@ export function Beds({
                   <span className="h-air-none">{t("No reading from the sensor")}</span>
                 )}
               </p>
-              <p className="h-bed-k">{past ? t("Stay average") : t("Last 24 hours")}</p>
+              {past ? <p className="h-bed-k">{t("Stay average")}</p> : null}
               <RoomChart
                 name={nameOf(side)}
                 code="x:bed_temperature"
@@ -415,6 +424,7 @@ export function Beds({
                 zone={zoneFor(stay, series)}
                 compact
               />
+              {past ? null : <p className="h-bed-k">{t("Last 24 hours")}</p>}
               {setFirst && side !== null ? (
                 <Button variant={on ? "ghost" : "secondary"} className="h-bed-b" onClick={() => setFirst(side, !on)}>
                   {on ? t("Priority · Undo") : t("Set as Priority")}
@@ -434,20 +444,24 @@ export function Beds({
 }
 
 export const staleText = (s: RoomStay, now: number): string | null =>
-  s.winTo !== null && now - s.winTo > STALE_MS ? t("Room sensors haven’t uploaded since {time}", { time: fmt.stamp(s.winTo) }) : null;
+  s.winTo !== null && now - s.winTo > STALE_MS ? t("Room sensors haven’t uploaded since {time}", { time: stampIn(s.winTo, s.tz) }) : null;
 
-export const emptyText = (s: RoomStay, syncing: boolean): string =>
-  s.pulled !== null
-    ? t("This room’s sensors aren’t sending data right now.")
-    : syncing
-      ? t("Loading…")
-      : t("Couldn’t load this room’s data. Connect to the internet and try again.");
+export const emptyNote = (s: RoomStay, syncing: boolean, className: string): ReactNode =>
+  s.pulled === null && syncing ? (
+    <Waiting title={t("Loading…")} soon />
+  ) : (
+    <p className={className}>
+      {s.pulled === null
+        ? t("Couldn’t load this room’s data. Connect to the internet and try again.")
+        : t("This room’s sensors aren’t sending data right now.")}
+    </p>
+  );
 
 export const gapText = (s: RoomStay): string | null =>
   s.gap
     ? t("Readings from {from} to {to} were past the 30-day limit and couldn’t be saved.", {
-        from: fmt.stamp(s.gap[0]),
-        to: fmt.stamp(s.gap[1]),
+        from: stampIn(s.gap[0], s.tz),
+        to: stampIn(s.gap[1], s.tz),
       })
     : null;
 
@@ -486,16 +500,17 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
   const end = quantize(stay?.to ?? now);
   const from = stay ? Math.max(stay.from, end - DAY_MS) : end;
   const size = sizeFor(end - from);
-  const series = useSeries(deps, stay?.room ?? null, from, end, size, room.readings, stay?.winTo);
-  const values = room.readings
+  const { series } = useSeries(deps, stay?.room ?? null, from, end, size, room.readings, stay?.winTo);
+  const current = standing(room.readings, stay?.winTo ?? null);
+  const values = current
     .filter((r) => r.side === null && r.value !== null)
     .map((r) => ({ code: r.code, value: Number(r.value) }))
     .filter((r) => CARD_CODES.includes(r.code))
     .sort((a, b) => CARD_CODES.indexOf(a.code) - CARD_CODES.indexOf(b.code));
   const view = useRoomReport(deps, stay, room.first.join(), CARD_NIGHTS);
   if (!stay) return null;
-  const said = now - (stay.winTo ?? stay.from) <= STALE_MS ? nowText(levelsOf(standing(room.readings, stay.winTo), {})) : null;
-  const quiet = now - (stay.pulled ?? stay.from) > QUIET_MS;
+  const said = now - (stay.winTo ?? stay.from) <= STALE_MS ? nowText(levelsOf(current, {})) : null;
+  const idle = now - (stay.pulled ?? stay.from);
   const stale = staleText(stay, now);
   const temp = bucketsOf(series, "x:room_temperature");
   const tempSum = summaryOf(temp);
@@ -518,7 +533,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
       ) : null}
       <LastNight view={view} />
       <div className="h-sroom-b">
-        {values.length ? <AirRows rows={values} /> : <p className="h-cat-none">{emptyText(stay, room.syncing)}</p>}
+        {values.length ? <AirRows rows={values} /> : emptyNote(stay, room.syncing, "h-cat-none")}
         {tempSum && trendy ? (
           <div className="h-sroom-trend">
             <p>
@@ -542,10 +557,10 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
           </div>
         ) : null}
       </div>
-      {quiet ? (
+      {idle > QUIET_MS ? (
         <p className="h-warn">
           {t("Not updated for {n, number} days. Older readings will expire soon.", {
-            n: Math.floor((now - (stay?.pulled ?? now)) / DAY_MS),
+            n: Math.floor(idle / DAY_MS),
           })}
         </p>
       ) : stale ? (
@@ -574,7 +589,7 @@ export function RoomNotices({ deps, room }: { deps: Deps; room: RoomView }) {
   const ended = [...room.moves, ...room.stays.filter((s) => s.to !== null && !s.endShown)];
   const next = room.stays.find((s) => open(s, Date.now()))?.name;
   const gaps = room.stays.filter((s) => s.gap && !s.gapShown && s.to !== null);
-  const dismiss = (s: RoomStay, what: "gap" | "end") => void deps.room.ack(s.stay, what).then(room.reload);
+  const dismiss = (s: RoomStay, what: "gap" | "end") => void deps.room.ack(s.stay, what).then(room.reload, () => {});
   return (
     <>
       {ended.map((s) => (
@@ -646,6 +661,8 @@ export function RoomSelf({
       await deps.room.pull(r.stay.stay).catch(() => null);
       await room.reload();
       changed();
+    } catch {
+      setMsg(failText("server"));
     } finally {
       setBusy(false);
     }
@@ -738,22 +755,31 @@ export function liveStayOf(stays: readonly RoomStay[], now: number): RoomStay | 
   return stays.find((x) => open(x, now)) ?? null;
 }
 
-export function usePastStays(deps: Deps, ready: boolean, key: string): RoomPastStay[] | null {
-  const [all, setAll] = useState<RoomPastStay[] | null>(null);
+export function useStayList(deps: Deps, ready: boolean, key: string): { stays: RoomPastStay[] | null; failed: boolean; retry: () => void } {
+  const [stays, setStays] = useState<RoomPastStay[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+  const retry = useCallback(() => setTick((n) => n + 1), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when room data arrives, to ask again
   useEffect(() => {
     if (!ready) return;
     let live = true;
     void deps.db.rpc.roomStays().then(
-      (r) => live && setAll(r),
-      () => live && setAll([]),
+      (r) => {
+        if (!live) return;
+        setStays(r);
+        setFailed(false);
+      },
+      () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
-  }, [deps, ready, key]);
-  return all;
+  }, [deps, ready, key, tick]);
+  return { stays, failed, retry };
 }
+
+export const usePastStays = (deps: Deps, ready: boolean, key: string): RoomPastStay[] | null => useStayList(deps, ready, key).stays;
 
 export function RoomIntro({
   back,

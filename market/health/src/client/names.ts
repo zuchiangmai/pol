@@ -370,3 +370,34 @@ export function resultText(text: string): string {
 export function lineCode(code: string): string | null {
   return code.startsWith("loinc:") ? null : code;
 }
+
+export function sourceName(connector: string): string {
+  switch (connector) {
+    case "manual":
+      return t("Manual");
+    case "ocr":
+      return t("Lab report photo");
+    case "apple_health":
+      return t("Apple Health");
+    case "whoop":
+      return "WHOOP";
+    case "oura":
+      return "Oura";
+    case "withings":
+      return "Withings";
+    case "polar":
+      return "Polar";
+    case "wahoo":
+      return "Wahoo";
+    case "lab":
+      return t("Testing room");
+    case "staff":
+      return t("Manual entry");
+    case "room":
+      return t("Sleep Room");
+    case "survey":
+      return t("Self-reported");
+    default:
+      return t("Other source");
+  }
+}

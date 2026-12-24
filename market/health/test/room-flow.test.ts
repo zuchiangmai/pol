@@ -169,9 +169,16 @@ function scripted(replies: Record<string, unknown>[], start = 1796688000000, o: 
   const store = new Map<string, unknown>();
   const sent: Record<string, unknown>[] = [];
   let eraseBroken = false;
+  let locked = false;
   const room = createRoomSelf({
     scratch: { get: async (k) => store.get(k), set: async (k, v) => store.set(k, v) },
-    box: { seal: async (v) => JSON.stringify(v), open: async (b) => JSON.parse(String(b)) },
+    box: {
+      seal: async (v) => JSON.stringify(v),
+      open: async (b) => {
+        if (locked) throw new Error("no key");
+        return JSON.parse(String(b));
+      },
+    },
     keys: {
       registeredPk: async () => (o.registered === false ? null : "pk"),
       async post<T>(_path: string, _type: string, body: Record<string, unknown>) {
@@ -191,7 +198,15 @@ function scripted(replies: Record<string, unknown>[], start = 1796688000000, o: 
     now: () => clock,
     tz: () => 0,
   });
-  return { db, h, room, sent, at: (t: number) => (clock = t), breakErase: (on: boolean) => (eraseBroken = on) };
+  return {
+    db,
+    h,
+    room,
+    sent,
+    at: (t: number) => (clock = t),
+    breakErase: (on: boolean) => (eraseBroken = on),
+    lock: (on: boolean) => (locked = on),
+  };
 }
 const S1 = "AAAAAAAAAAAAAAAAAAAAAQ";
 const IN = { stay: S1, room: "e1-east", name: "E1 East", from: 1796688000000, until: 1796688000000 + 30 * 86_400_000 };
@@ -206,6 +221,22 @@ describe("room flow", () => {
     expect((await room.stays())[0]).toMatchObject({ gap: [IN.from, IN.from + 86_400_000], gapShown: false, doneTo: IN.from + 3_600_000 });
     await room.ack(S1, "gap");
     expect((await room.stays())[0]?.gapShown).toBe(true);
+  });
+
+  it("never writes over stays it couldn't open, and asks the server for nothing at check-in then", async () => {
+    const { room, sent, lock } = scripted([IN]);
+    await room.checkIn("e1-east", PLACE);
+    lock(true);
+    expect(await room.stays()).toEqual([]);
+    await expect(room.ack(S1, "end")).rejects.toThrow("no key");
+    await expect(room.checkIn("e2-west", PLACE)).rejects.toThrow("no key");
+    expect(sent).toHaveLength(1);
+    lock(false);
+    expect(await room.stays()).toMatchObject([{ stay: S1, endShown: false }]);
+    lock(true);
+    await room.forget();
+    lock(false);
+    expect(await room.stays()).toEqual([]);
   });
 
   it("keeps paging while the server has more, and stops after twenty pages", async () => {

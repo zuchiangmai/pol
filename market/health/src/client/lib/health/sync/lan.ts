@@ -8,7 +8,8 @@ const CONNECT_WITHIN_MS = 15_000;
 const BACKOFF_MS = 300_000;
 const RETRY_AFTER_MS = 300_000;
 const STALL_MS = 60_000;
-const PEER_WORK_MS = 120_000;
+const PEER_ANSWER_MS = 600_000;
+const FAILED_SHOWN_MS = 600_000;
 const MAX_BUFFERED = 1024 * 1024;
 const CHANNEL = "health-sync/1";
 const PROTO = 1;
@@ -78,6 +79,7 @@ interface Conn {
   row: PeerRow;
   retryAt: number | null;
   reported: boolean;
+  dirty: boolean;
   incoming: Promise<void>;
   pumping: boolean;
   working: number;
@@ -114,11 +116,11 @@ export function createLan(d: LanDeps): Lan {
   let days: Day[] = [];
   let lastHello = 0;
   let skews = 0;
-  let dirty = false;
   let idle: string | undefined;
   let tick: ReturnType<typeof setInterval> | null = null;
   const inbox = new Inbox();
   const conns = new Map<string, Conn>();
+  const failed = new Map<string, PeerRow>();
   const backoff = new Map<string, number>();
   const helloTo = new Map<string, number>();
   const subs = new Set<(l: Live) => void>();
@@ -129,9 +131,9 @@ export function createLan(d: LanDeps): Lan {
     try {
       st = await d.state();
     } catch {}
-    const rows = [...conns.values()].map((c) => {
-      const p = st?.peers[c.row.device];
-      return { ...c.row, ...(p?.last_synced !== undefined ? { last_synced: p.last_synced } : {}), name: c.row.name || p?.name || "" };
+    const rows = [...failed.values(), ...[...conns.values()].map((c) => c.row)].map((row) => {
+      const p = st?.peers[row.device];
+      return { ...row, ...(p?.last_synced !== undefined ? { last_synced: p.last_synced } : {}), name: row.name || p?.name || "" };
     });
     const next: Live = { ...(idle ? { idle } : {}), clock_off: skews >= 3, peers: rows };
     if (JSON.stringify(next) === JSON.stringify(current)) return;
@@ -164,7 +166,14 @@ export function createLan(d: LanDeps): Lan {
       });
     });
 
+  const announce = (c: Conn) => {
+    if (c.reported || !c.session) return;
+    c.reported = true;
+    if (c.session.report.packs > 0 || c.session.report.settings) d.synced();
+  };
+
   const close = (c: Conn) => {
+    announce(c);
     try {
       c.dc?.close();
     } catch {}
@@ -198,7 +207,8 @@ export function createLan(d: LanDeps): Lan {
   };
 
   const startSession = async (c: Conn) => {
-    const s = await Session.start(await d.host(), d.now(), d.name, c.row.device, WEB_LIMITS);
+    c.dirty = false;
+    const s = await Session.start(await d.host(), d.name, c.row.device, WEB_LIMITS);
     c.session = s;
     c.retryAt = null;
     c.lastProgress = d.now();
@@ -227,9 +237,8 @@ export function createLan(d: LanDeps): Lan {
     updateRow(c);
     const s = c.session;
     if (s?.isFinished && !c.reported) {
-      c.reported = true;
+      announce(c);
       if (s.status.state !== "up_to_date") c.retryAt = d.now() + RETRY_AFTER_MS;
-      if (s.report.packs > 0 || s.report.settings) d.synced();
     }
     void publish();
   };
@@ -256,6 +265,7 @@ export function createLan(d: LanDeps): Lan {
     dc.addEventListener("close", () => {
       if (conns.get(c.row.device) === c) {
         conns.delete(c.row.device);
+        close(c);
         lastHello = 0;
       }
       void publish();
@@ -291,15 +301,21 @@ export function createLan(d: LanDeps): Lan {
     row: { device, name: [...name].slice(0, 64).join(""), state: "connecting" },
     retryAt: null,
     reported: false,
+    dirty: false,
     incoming: Promise.resolve(),
     pumping: false,
     working: 0,
     buffered: 0,
   });
 
-  const item = async (ct: string) => {
+  const track = (device: string, c: Conn) => {
+    failed.delete(device);
+    conns.set(device, c);
+  };
+
+  const item = async (ct: string, replayed: boolean) => {
     const now = d.now();
-    const s = await inbox.receive(days, ct, me, now);
+    const s = await inbox.receive(days, ct, me, now, replayed);
     if (typeof s === "string") {
       if (s === "skew") skews++;
       return;
@@ -313,7 +329,7 @@ export function createLan(d: LanDeps): Lan {
         const pc = d.rtc();
         const c = conn(from, pc, null, s.name);
         attach(c, pc.createDataChannel(CHANNEL, { ordered: true }));
-        conns.set(from, c);
+        track(from, c);
         try {
           await pc.setLocalDescription(await pc.createOffer());
           await gathered(pc);
@@ -338,7 +354,7 @@ export function createLan(d: LanDeps): Lan {
       pc.addEventListener("datachannel", (e) => {
         if (e.channel) attach(c, e.channel);
       });
-      conns.set(from, c);
+      track(from, c);
       try {
         await pc.setRemoteDescription({ type: "offer", sdp: hostOnly(s.sdp) });
         await pc.setLocalDescription(await pc.createAnswer());
@@ -364,6 +380,7 @@ export function createLan(d: LanDeps): Lan {
 
   const pollLoop = async (g: number, signal: AbortSignal) => {
     const after = new Map<string, number>();
+    const polled = new Set<string>();
     while (running && g === gen) {
       const rids = days.map((x) => x.rid);
       for (const k of after.keys()) if (!rids.includes(k)) after.delete(k);
@@ -373,8 +390,9 @@ export function createLan(d: LanDeps): Lan {
         try {
           for (const it of await d.relay.poll(rid, a, wait, signal)) {
             after.set(rid, Math.max(it.seq, after.get(rid) ?? a));
-            await item(it.ct);
+            await item(it.ct, !polled.has(rid));
           }
+          polled.add(rid);
         } catch {
           if (signal.aborted) return;
           await new Promise((r) => setTimeout(r, 10_000));
@@ -397,8 +415,7 @@ export function createLan(d: LanDeps): Lan {
       lastHello = now;
       await hello();
     }
-    const wasDirty = dirty;
-    dirty = false;
+    for (const dev of failed.keys()) if (now - (backoff.get(dev) ?? 0) > FAILED_SHOWN_MS) failed.delete(dev);
     for (const [dev, c] of conns) {
       if (c.dc && (c.dc.readyState === "closing" || c.dc.readyState === "closed")) {
         conns.delete(dev);
@@ -408,7 +425,7 @@ export function createLan(d: LanDeps): Lan {
       }
       const open = c.dc?.readyState === "open";
       if (!open && now - c.started > CONNECT_WITHIN_MS) {
-        c.row = { ...c.row, state: "cant_connect" };
+        failed.set(dev, { ...c.row, state: "cant_connect" });
         close(c);
         conns.delete(dev);
         backoff.set(dev, now);
@@ -419,17 +436,18 @@ export function createLan(d: LanDeps): Lan {
       const buffered = c.dc?.bufferedAmount ?? 0;
       if (buffered < c.buffered) c.lastProgress = now;
       c.buffered = buffered;
-      const limit = !s || s.isFinished || c.working ? null : s.transferring ? STALL_MS : s.awaitingPeer ? PEER_WORK_MS : null;
+      const limit =
+        !s || s.isFinished || c.working ? null : s.transferring ? STALL_MS : s.awaitingPeer || s.awaitingHello ? PEER_ANSWER_MS : null;
       if (limit !== null && now - c.lastProgress > limit) {
-        c.session = null;
         conns.delete(dev);
         close(c);
+        c.session = null;
         lastHello = 0;
         continue;
       }
       const idleNow = !c.session || c.session.isFinished;
       const due = c.retryAt !== null && now >= c.retryAt;
-      if (idleNow && (wasDirty || due))
+      if (idleNow && (c.dirty || due))
         void serially(c, async () => {
           if (c.session && !c.session.isFinished) return;
           await startSession(c);
@@ -465,6 +483,7 @@ export function createLan(d: LanDeps): Lan {
       wanted = true;
       idle = undefined;
       running = true;
+      skews = 0;
       const g = ++gen;
       void begin(g).catch(() => {});
     },
@@ -479,13 +498,14 @@ export function createLan(d: LanDeps): Lan {
       tick = null;
       for (const c of conns.values()) close(c);
       conns.clear();
+      failed.clear();
       void publish();
     },
     refresh() {
       if (wanted || running) this.start();
     },
     changed() {
-      dirty = true;
+      for (const c of conns.values()) c.dirty = true;
     },
     async answer(device, allow) {
       const c = conns.get(device);

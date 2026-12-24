@@ -45,6 +45,7 @@ import type { AiFailCode } from "../lib/ai/protocol.ts";
 import { type Inline, type LinkGate, linkGate, type Node, render } from "../lib/ai/render.ts";
 import { splitStable, tailView } from "../lib/ai/stream-md.ts";
 import type { Cite } from "../lib/ai/tools.ts";
+import { msg } from "../lib/ai/wait.ts";
 import type { ReportLines } from "../lib/health/db/ai-query.ts";
 import { type ChatSession, keptOnly } from "../lib/health/db/chat.ts";
 import type { OcrCandidates } from "../lib/health/db/ocr.ts";
@@ -57,11 +58,12 @@ import { type MetricTerm, metricName } from "../names.ts";
 import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
 import { failText, unnamedText } from "../ocr/ocr-import.tsx";
 import { autoSave } from "../ocr/ocr-review-form.ts";
-import { Confirm, copier, MetricName, TopBar, useLive, useSheetHost } from "../parts.tsx";
+import { Confirm, copier, Failed, MetricName, TopBar, useLive, useSheetHost, Waiting } from "../parts.tsx";
+import { isOcr } from "../review-form.ts";
 import { heardOf } from "../room/room-flow.ts";
 import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
-import { cardRows, reportPrompt } from "./chat-report.ts";
+import { cardRows, reportData } from "./chat-report.ts";
 import type { ReportTerms } from "./report-terms.ts";
 
 const t = domain("health");
@@ -83,7 +85,7 @@ const parse = (s: string): Block[] => {
 
 const toolName = (n: string) =>
   n === "query_health_indicators"
-    ? t("Look up indicators")
+    ? t("Look up metrics")
     : n === "search_reports"
       ? t("Search reports")
       : n === "read_report"
@@ -402,7 +404,13 @@ function Answer({
             );
           default: {
             const items = keyed(n.items).map(([key, it]) => <li key={key}>{il(it)}</li>);
-            return n.k === "ol" ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>;
+            return n.k === "ol" ? (
+              <ol key={k} start={n.start}>
+                {items}
+              </ol>
+            ) : (
+              <ul key={k}>{items}</ul>
+            );
           }
         }
       })}
@@ -442,12 +450,16 @@ function activity(blocks: readonly Block[]): string {
 
 function DoneSeal({ blocks }: { blocks: readonly Block[] }) {
   const verify = find(blocks, "verify");
-  if (verify?.status !== "ok") return null;
+  if (verify?.status !== "ok" || !verify.receipts.length) return null;
   const did = activity(blocks);
   return (
     <p className="h-seal-done">
       <ShieldCheck aria-hidden="true" />
-      <span>{t("Verified, {n} encrypted calls", { n: verify.receipts.length })}</span>
+      <span>
+        {verify.gpuUnchecked
+          ? t("Verified except the GPU, {n} encrypted calls", { n: verify.receipts.length })
+          : t("Verified, {n} encrypted calls", { n: verify.receipts.length })}
+      </span>
       {did ? <small>{did}</small> : null}
     </p>
   );
@@ -575,7 +587,7 @@ function ReportCard({ block, names, copy }: { block: Of<"report">; names: Report
           <strong>{block.name}</strong>
           <small>
             {d ? fmt.date(new Date(d.y, d.m - 1, d.d).getTime(), "long") : t("No date found")}
-            {"，"}
+            {" · "}
             {t("{n} results", { n: count })}
           </small>
         </span>
@@ -795,6 +807,9 @@ function AssistantMsg({
           ) : null}
         </div>
       ) : null}
+      {end?.cut ? (
+        <p className="h-said">{t("This answer was too long and was cut off. Ask it to go on, or ask something narrower.")}</p>
+      ) : null}
       {end?.reason === "budget" ? <p className="h-said">{t("This turn reached its call limit; try a more specific question")}</p> : null}
       {end?.reason === "cancelled" ? <p className="h-said">{t("Stopped")}</p> : null}
       {tail}
@@ -878,15 +893,30 @@ function useHint(on: boolean): string {
   return text;
 }
 
-function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: string | null) => void }) {
-  const [list, setList] = useState<ChatSession[] | null>(null);
+function SessionList({
+  deps,
+  db,
+  go,
+  erased,
+}: {
+  deps: Deps;
+  db: boolean;
+  go: (sid: string | null) => void;
+  erased: (sessions: readonly string[]) => void;
+}) {
+  const [list, setList] = useState<ChatSession[] | "failed" | null>(null);
   const [drop, setDrop] = useState<ChatSession | null>(null);
   const [wipe, setWipe] = useState(0);
-  const load = useCallback(() => void deps.db.rpc.chatSessions().then(setList, () => setList([])), [deps]);
+  const load = useCallback(() => void deps.db.rpc.chatSessions().then(setList, () => setList("failed")), [deps]);
   useEffect(() => {
     if (db) load();
   }, [db, load]);
-  if (!list) return <p className="h-note">{t("Opening…")}</p>;
+  const undeleted = () => {
+    deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
+    load();
+  };
+  if (!list) return <Waiting soon title={t("Opening…")} />;
+  if (list === "failed") return <Failed title={t("Couldn’t open. Try again, and reload the page if it keeps failing.")} retry={load} />;
   return (
     <>
       {list.length ? (
@@ -936,12 +966,10 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
               deps.chat.stop();
               for (const s of now) deps.chat.drop(s.session_uid);
               await deps.db.rpc.chatEraseAll();
+              erased(now.map((s) => s.session_uid));
               load();
             })
-            .catch(() => {
-              deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
-              load();
-            });
+            .catch(undeleted);
         }}
       />
       <Confirm
@@ -957,7 +985,10 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
           setDrop(null);
           if (!s) return;
           deps.chat.drop(s.session_uid);
-          void deps.db.rpc.chatErase({ session: s.session_uid }).then(load);
+          void deps.db.rpc.chatErase({ session: s.session_uid }).then(() => {
+            erased([s.session_uid]);
+            load();
+          }, undeleted);
         }}
       />
     </>
@@ -972,8 +1003,6 @@ const askedText = (m: Msg): string => {
 
 const quiet = (m: Msg): boolean => m.blocks.length > 0 && m.blocks.every((b) => b.type === "report_done" || b.type === "records_done");
 
-const isOcr = (c: ReviewItem["candidates"] | undefined): c is OcrCandidates => c?.kind === "ocr";
-
 const offeredNext = new Set<string>();
 const NEAR = 24;
 
@@ -981,7 +1010,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const route = sub.startsWith("chat/") ? sub.slice(5) : "";
   const listing = route === "list";
   const [done, setDone] = useState<string | null>(null);
-  const opening = !listing && done !== route;
+  const [lost, setLost] = useState(false);
+  const [reads, setReads] = useState(0);
+  const opening = !listing && !lost && done !== route;
   const [ready, setReady] = useState<boolean | null>(null);
   const [sid, setSid] = useState<string | null>(route && !listing && route !== "new" ? route : null);
   const [stored, setMsgs] = useState<Msg[]>([]);
@@ -1029,8 +1060,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return m?.role === "user" ? textOf(m) : "";
   };
   const said = live ? t("Answering…") : arrived ? t("The answer is ready.") : "";
-  const empty = !opening && !shown.length && !live;
-  const composing = !!ready && !(opening && !shown.length && !live);
+  const empty = !opening && !lost && !shown.length && !live;
+  const composing = !!ready && !lost && !(opening && !shown.length && !live);
   const hinting = empty && !touched && !draft;
   const hint = useHint(hinting);
   const scroller = useCallback((): Element | null => page.current?.closest(".h-shell") ?? document.scrollingElement, []);
@@ -1066,6 +1097,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   }, [deps, db]);
   useEffect(() => {
     latest.current = route;
+    void reads;
     if (!db || listing) return;
     const n = ++asked.current;
     const want = route === "new" ? null : route || deps.chatOpen.session;
@@ -1081,6 +1113,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       setDecidedHere(new Set());
       setFresh(null);
       setMsgs([]);
+      setLost(false);
       pin(true);
       if (!want) {
         loading.current = null;
@@ -1091,9 +1124,14 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       const settle = (rows: Msg[] | null) => {
         if (mine.current !== want) return;
         loading.current = null;
-        if (rows) setMsgs(rows);
+        if (!rows) {
+          mine.current = null;
+          return setLost(true);
+        }
+        if (rows.length) setMsgs(rows);
         else {
           mine.current = null;
+          setSid(null);
           if (deps.chatOpen.session === want) deps.chatOpen.session = null;
         }
         setDone(latest.current);
@@ -1103,7 +1141,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         () => settle(null),
       );
     });
-  }, [deps, db, route, listing, pin]);
+  }, [deps, db, route, listing, pin, reads]);
   useEffect(() => {
     const mark = end.current;
     const shell = scroller();
@@ -1143,20 +1181,44 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     }
   }, [live, arrived, sid]);
 
+  const erased = (sessions: readonly string[]) => {
+    const open = deps.chatOpen.session;
+    if (open && sessions.includes(open)) deps.chatOpen.session = null;
+    if (!sid || !sessions.includes(sid)) return;
+    mine.current = null;
+    loading.current = null;
+    setSid(null);
+    setMsgs([]);
+  };
+  const sending = useRef(false);
   const begin = async (user: Msg): Promise<{ session: string; before: Msg[] } | null> => {
-    const session = sid ?? uuidv7();
+    if (sending.current) return null;
+    sending.current = true;
     const from = latest.current;
-    try {
+    const add = async (session: string) => {
       await deps.db.rpc.chatAdd({ session_uid: session, uid: user.uid, role: "user", blocks: JSON.stringify(user.blocks) });
+      return session;
+    };
+    let session: string;
+    let before = msgs;
+    try {
+      session = await add(sid ?? uuidv7()).catch((e: unknown) => {
+        if (!sid || (e as { code?: unknown } | null)?.code !== "chat_erased") throw e;
+        before = [];
+        return add(uuidv7());
+      });
     } catch {
       deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
       return null;
+    } finally {
+      sending.current = false;
     }
-    const before = msgs;
+    if (sid && session !== sid)
+      deps.shell.toast(t("This conversation was deleted on another device or tab, so your message started a new one."));
     if (!alive.current || latest.current !== from) return { session, before };
     pin(true);
     setMsgs([...before, user]);
-    if (!sid) {
+    if (session !== sid) {
       mine.current = session;
       deps.chatOpen.session = session;
       setSid(session);
@@ -1186,21 +1248,30 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     now: deps.now,
     lang: lang(),
   });
+  const answered = async (session: string, ctl: AbortController, turn: () => Promise<Block[]>) => {
+    const crashed = (e: unknown): Block[] => [
+      { type: "error", code: "crash", detail: msg(e).slice(0, 2000) },
+      { type: "end", reason: "failed" },
+    ];
+    await reply(session, await turn().catch(crashed), ctl);
+  };
   const ask = async (session: string, before: Msg[], q: string) => {
     const ctl = deps.chat.start(session);
     if (!ctl) return;
-    const blocks = await runTurn(
-      turnDeps(),
-      historyOf(before),
-      q,
-      (l) => deps.chat.live(ctl, l),
-      ctl.signal,
-      (s) => deps.chat.step(ctl, s),
+    await answered(session, ctl, () =>
+      runTurn(
+        turnDeps(),
+        historyOf(before),
+        q,
+        (l) => deps.chat.live(ctl, l),
+        ctl.signal,
+        (s) => deps.chat.step(ctl, s),
+      ),
     );
-    await reply(session, blocks, ctl);
   };
 
   const [libAsk, setLibAsk] = useState(false);
+  const [held, setHeld] = useState<string | null>(null);
   const send = async () => {
     const q = draft.trim();
     if (!q || run?.live || opening) return;
@@ -1253,8 +1324,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     setDraft(suggested);
   }, [suggested, nextOf, draft]);
   const question = msgs.findLast((m) => m.role === "user");
+  const unanswered = last?.role === "user" || !!(last && find(last.blocks, "error"));
   const retry =
-    sid && !run?.live && last?.role === "assistant" && find(last.blocks, "error") && question && !find(question.blocks, "file")
+    sid && !run?.live && unanswered && question && !find(question.blocks, "file")
       ? () => void ask(sid, msgs.slice(0, msgs.indexOf(question)), askedText(question))
       : undefined;
 
@@ -1271,6 +1343,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (!at) return;
     const ctl = deps.chat.start(at.session);
     if (!ctl) return;
+    await answered(at.session, ctl, () => explain(file, at.before, ctl));
+  };
+  const explain = async (file: File, asked: Msg[], ctl: AbortController): Promise<Block[]> => {
     const usable = !!(await deps.ai.usable().catch(() => null));
     const r = await readReport(
       {
@@ -1282,12 +1357,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         onStep: (s) => deps.chat.step(ctl, s),
       },
       file,
-      () => {},
-      { again: true },
     );
     if (!r.ok) {
       const why = r.code === "empty" ? t("No test results were found in this file.") : failText(r.code, r.ai) || t("Stopped");
-      return reply(at.session, [{ type: "notice", text: why, failed: true }], ctl);
+      return [{ type: "notice", text: why, failed: true }];
     }
     const scan = r.input.pages.some((p) => "img" in p);
     const card: Block = { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
@@ -1297,8 +1370,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     deps.chat.again(ctl, [card, ...before]);
     const blocks = await runTurn(
       turnDeps(),
-      historyOf(at.before),
-      reportPrompt(file.name, r.got, scan),
+      historyOf(asked),
+      reportData(file.name, r.got, scan),
       (l) => deps.chat.live(ctl, { ...l, blocks: [card, ...before, ...l.blocks] }),
       ctl.signal,
       (s) => deps.chat.step(ctl, s),
@@ -1316,7 +1389,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             },
           ]
         : [];
-    await reply(at.session, [card, ...before, ...cut, ...blocks], ctl);
+    return [card, ...before, ...cut, ...blocks];
   };
   const takes = (e: DragEvent) => composing && e.dataTransfer.types.includes("Files");
   const over = (e: DragEvent) => {
@@ -1342,9 +1415,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   useEffect(() => {
     if (route !== "new" || opening || !db || ready !== true) return;
     const file = deps.report.take();
-    if (!file) return;
-    if (run?.live) deps.shell.toast(t("Wait for this answer to finish, then upload the next one"), true);
-    else void attach(file);
+    const wait = !!run?.live || sending.current;
+    if (file && wait) deps.report.put(file);
+    else if (file) void attach(file);
+    setHeld(file && wait ? file.name : null);
   });
   const picked = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -1520,12 +1594,12 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             listed={!!s.confirmed || !!s.earlier}
             text={
               s.confirmed && s.pending
-                ? t("Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm.", {
+                ? t("Saved the {n} results that matched a metric to your records; the other {m} are in review for you to confirm.", {
                     n: s.confirmed,
                     m: s.pending,
                   })
                 : s.confirmed
-                  ? t("Every result matched an indicator; saved {n} to your records.", { n: s.confirmed })
+                  ? t("Every result matched a metric; saved {n} to your records.", { n: s.confirmed })
                   : s.earlier
                     ? t("This report is already in your records from an earlier save.")
                     : t("Saved for review. Results join your records once you confirm each one.")
@@ -1541,7 +1615,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           <Decide
             key="rep-d"
             ask={t(
-              "Save this report's {n} results to your records? Results that match an indicator are saved right away; the rest go to review for you to confirm.",
+              "Save this report's {n} results to your records? Results that match a metric are saved right away; the rest go to review for you to confirm.",
               {
                 n: rep.got.items.length,
               },
@@ -1584,7 +1658,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return (
       <div className="h-page h-chat">
         <TopBar title={t("Past conversations")} back="page" onBack={() => deps.shell.go(sid ? `health/chat/${sid}` : "health/chat/new")} />
-        <SessionList deps={deps} db={db} go={(s) => deps.shell.go(s ? `health/chat/${s}` : "health/chat/new")} />
+        <SessionList deps={deps} db={db} go={(s) => deps.shell.go(s ? `health/chat/${s}` : "health/chat/new")} erased={erased} />
       </div>
     );
 
@@ -1627,6 +1701,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           {db ? null : <small>{t("The more data, the longer it takes to open")}</small>}
         </div>
       ) : null}
+      {ready && lost ? <Failed title={t("Couldn’t load this conversation.")} retry={() => setReads((n) => n + 1)} /> : null}
       {ready && empty ? <Empty deps={deps} fill={fill} pick={pick} trust={trust} /> : null}
       <p className="visually-hidden" role="status">
         {said}
@@ -1668,6 +1743,12 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             />
           ),
         )}
+        {last?.role === "user" && retry ? (
+          <div className="h-notice">
+            <p className="h-notice-t">{t("This question wasn’t answered.")}</p>
+            <Button onClick={retry}>{t("Try Again")}</Button>
+          </div>
+        ) : null}
         {live ? (
           <AssistantMsg
             asked={askedAt(shown.length - 1)}
@@ -1712,6 +1793,22 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               </button>
             </p>
           ) : null}
+          {held && route === "new" ? (
+            <p className="h-att h-compose-att">
+              <FileText aria-hidden="true" />
+              <span>{t("“{name}” will be read when the current answer is finished", { name: held })}</span>
+              <button
+                type="button"
+                aria-label={t("Remove the waiting report")}
+                onClick={() => {
+                  deps.report.take();
+                  setHeld(null);
+                }}
+              >
+                <X aria-hidden="true" />
+              </button>
+            </p>
+          ) : null}
           {attached ? (
             <p className="h-att h-compose-att">
               <ChartColumn aria-hidden="true" />
@@ -1727,7 +1824,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               type="button"
               className="h-tool h-tool-up"
               title={t("Upload a report or image, or take a photo")}
-              disabled={!!run?.live}
+              disabled={!!run?.live || opening}
               onClick={pick}
             >
               <ArrowUpFromLine aria-hidden="true" />

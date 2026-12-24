@@ -65,6 +65,25 @@ export function erase(db: Db, importId: number, opts: { now?: number; later?: bo
   });
 }
 
+export function eraseReplaced(db: Db, by: number, opts: { now?: number } = {}): void {
+  const others = db.all<{ id: number; meta: string | null }>(
+    "SELECT id, meta FROM import WHERE status = 'done' AND id <> ? AND source_id = (SELECT source_id FROM import WHERE id = ?)",
+    [by, by],
+  );
+  for (const o of others) {
+    const held = Object.entries(parseMeta(o.meta).span ?? {}).some(
+      ([id, [from, to]]) =>
+        db.all("SELECT 1 FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ? LIMIT 1", [
+          Number(id),
+          from,
+          to,
+          o.id,
+        ]).length > 0,
+    );
+    if (!held) erase(db, Number(o.id), { ...opts, later: true });
+  }
+}
+
 export function withoutKeyChecks<T>(db: Db, fn: () => T): T {
   db.exec("PRAGMA foreign_keys = OFF");
   try {

@@ -58,8 +58,6 @@ export function sleepTile(board: SleepBoard | null | undefined, failed = false):
   if (s?.score) {
     const word = scoreBand(s.score.total);
     const tone = s.score.total >= 80 ? "ok" : s.score.total >= 60 ? "warn" : "bad";
-    const latest = s.trend?.at(-1) ?? null;
-    const mins = latest ? (latest.asleep ?? latest.bed) : null;
     return {
       ...base,
       main: (
@@ -67,7 +65,7 @@ export function sleepTile(board: SleepBoard | null | undefined, failed = false):
           <Ring value={s.score.total} tone={tone} word={word} />
         </span>
       ),
-      sub: mins !== null ? <Duration ms={mins * 60_000} /> : null,
+      sub: <Duration ms={s.score.asleep * 60_000} />,
       cta: null,
     };
   }
@@ -78,7 +76,21 @@ export function sleepTile(board: SleepBoard | null | undefined, failed = false):
       sub: t("{n, plural, one {Needs # more night} other {Needs # more nights}}", { n: NEED - s.recent }),
       cta: null,
     };
-  return { ...base, main: icon, sub: t("No recent nights"), cta: t("Connect a device") };
+  if (s?.duration) {
+    const { asleep, bed } = s.duration;
+    return {
+      ...base,
+      main: icon,
+      sub: (
+        <>
+          {asleep === null ? t("Average in bed") : t("Average asleep")} <Duration ms={(asleep ?? bed) * 60_000} />
+        </>
+      ),
+      cta: null,
+    };
+  }
+  if (s?.recent) return { ...base, main: icon, sub: t("Not enough data to judge"), cta: null };
+  return { ...base, to: "health/more", main: icon, sub: t("No recent nights"), cta: t("Connect a device") };
 }
 
 function heartTile(view: CvdView | null, failed: boolean): TileModel {

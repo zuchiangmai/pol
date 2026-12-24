@@ -17,7 +17,7 @@ interface SyncDb {
 
 interface SyncKept {
   state(): Promise<SyncState>;
-  save(s: SyncState): Promise<void>;
+  update<T>(fn: (s: SyncState) => T): Promise<T>;
   settings(): Promise<Settings>;
   apply(incoming: Settings): Promise<SettingsApplied>;
 }
@@ -34,7 +34,7 @@ export function createSessionHost(d: { deviceId: string; db: SyncDb; kept: SyncK
     importStatus: async (uid) => d.db.syncImportStatus({ uid }),
     hasBlob: async () => false,
     loadState: () => d.kept.state(),
-    saveState: (s) => d.kept.save(s),
+    updateState: (fn) => d.kept.update(fn),
     settings: () => d.kept.settings(),
     applySettings: (s) => d.kept.apply(s),
     async makePack(job, batchRows, now) {
@@ -44,7 +44,7 @@ export function createSessionHost(d: { deviceId: string; db: SyncDb; kept: SyncK
       const parts: Uint8Array[] = [];
       for await (const c of packExport(
         [
-          { name: "db.sqlite", data: bytes, store: true },
+          { name: "db.sqlite", data: bytes },
           { name: "manifest.json", data: manifest },
         ],
         password,

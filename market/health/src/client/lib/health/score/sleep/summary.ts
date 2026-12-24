@@ -16,7 +16,6 @@ const SCORE_FRESH_DAYS = 2;
 
 interface SummaryInput {
   candidates: readonly Night[];
-  preferred: number | null;
   spare?: ReadonlySet<number>;
   today: string;
   age: number | null;
@@ -51,7 +50,7 @@ function regularityOf(input: SummaryInput): Regularity | null {
   const count = new Map<number, Night[]>();
   for (const n of recent) count.set(n.sourceId, [...(count.get(n.sourceId) ?? []), n]);
   const ranked = [...count.entries()].sort(([, a], [, b]) => b.length - a.length || better(a[0] as Night, b[0] as Night));
-  const chosen = (input.preferred !== null && count.get(input.preferred)) || (ranked[0]?.[1] as Night[]);
+  const chosen = ranked[0]?.[1] as Night[];
   const sourceId = (chosen[0] as Night).sourceId;
   if (chosen.some((n) => n.kind === "staged")) {
     const tz = (chosen.at(-1) as Night).tz;
@@ -65,7 +64,7 @@ function regularityOf(input: SummaryInput): Regularity | null {
 const freshScore = (s: NightScore | null, today: string): NightScore | null => (s && s.day >= addDays(today, -SCORE_FRESH_DAYS) ? s : null);
 
 export function summarize(input: SummaryInput): Summary {
-  const nights = pickNights(input.candidates, input.preferred, input.spare);
+  const nights = pickNights(input.candidates, input.spare);
   const week = nights.filter((n) => inRange(n, addDays(input.today, -(CARD_NIGHTS - 1)), input.today));
   const bedOnly = week.length > 0 && week.every((n) => n.asleepMs === null);
   const weekVals = week.map((n) => measure(n, bedOnly)).filter((v): v is number => v !== null);

@@ -111,6 +111,22 @@ describe("cvd record", () => {
     expect(r.labs.lpaMass).toBeUndefined();
   });
 
+  it("skips a result dated in the future, keeping the latest real one", () => {
+    const db = device();
+    const row = (metric: string, at: number, value: number, unit: string): ObsRow => ({ metric, start_ms: at, tz_min: 0, value, unit });
+    put(db, LAB, [
+      row("loinc:2093-3", T - 30 * DAY, 200, "mg/dL"),
+      row("loinc:2085-9", T - 30 * DAY, 50, "mg/dL"),
+      row("loinc:2093-3", T + 400 * DAY, 300, "mg/dL"),
+      row("loinc:2085-9", T + 400 * DAY, 90, "mg/dL"),
+      row("loinc:18262-6", T + 6 * 3_600_000, 120, "mg/dL"),
+    ]);
+    const r = cvdRecord(db, T);
+    expect(r.labs.tc?.value).toBe(200);
+    expect(r.lipids).toMatchObject({ tc: { value: 200 }, hdl: { value: 50 } });
+    expect(r.labs.ldl?.value).toBe(120);
+  });
+
   it("averages blood pressure over the 7 days that end at the latest reading", () => {
     const db = device();
     const rows: ObsRow[] = [];

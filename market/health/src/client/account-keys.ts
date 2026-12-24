@@ -1,5 +1,6 @@
 import type { HealthAccount } from "./lib/account.ts";
 import type { HealthOs } from "./lib/health/os.ts";
+import { curve } from "./lib/health/proto/hpke.ts";
 import { encodeIdentity } from "./lib/health/proto/qr.ts";
 import { type Failure, type Net, post, send } from "./lib/health/proto/request.ts";
 import type { KeyStore } from "./lib/health/store/keys.ts";
@@ -8,8 +9,6 @@ import { b64url, unb64url } from "./lib/sig.ts";
 const K_REGISTERED = "registered";
 const kCursor = (pk: string) => `cursor:${pk}`;
 const kDrops = (pk: string) => `drops:${pk}`;
-
-const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
 
 interface Pair {
   sk: Uint8Array;

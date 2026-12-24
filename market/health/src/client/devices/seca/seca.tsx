@@ -5,7 +5,8 @@ import type { BodyScan } from "../../db/handlers.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../device-names.ts";
-import { ReportPage } from "../report-page.tsx";
+import { ReportPage, usePicked } from "../report-page.tsx";
+import { tested } from "../station-time.ts";
 import {
   adultAt,
   arcPoint,
@@ -35,9 +36,9 @@ import {
 
 const t = domain("health");
 
+const keyOf = (x: BodyScan): string => `${x.device}|${x.start_ms}`;
+
 const n = (v: number, digits: number) => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
-const day = (ms: number) => fmt.date(ms);
 
 const MUSCLE_NOISE = { share: 0.02 };
 
@@ -696,9 +697,8 @@ export function SecaReport({
   pdfFor?: (device: string, at: number) => Promise<string | null>;
   profile?: { get(): Promise<{ birth?: string }> };
 }) {
-  const [i, setI] = useState(0);
   const list = scans ?? [];
-  const at = Math.min(i, Math.max(0, list.length - 1));
+  const [at, setI] = usePicked(list.map(keyOf));
   const cur = list[at];
   const [pdf, setPdf] = useState<string | null>(null);
   const [birth, setBirth] = useState<string | null>(null);
@@ -722,7 +722,7 @@ export function SecaReport({
   return (
     <ReportPage
       kind="seca"
-      past={scans && list.map((x) => ({ key: `${x.device}|${x.start_ms}`, at: x.start_ms, title: when(x.start_ms) }))}
+      past={scans && list.map((x) => ({ key: keyOf(x), at: x.start_ms, tz: x.tz_min, title: tested(x.start_ms, x.tz_min, "minute") }))}
       shown={at}
       pick={setI}
       listName={t("Measurements")}
@@ -772,7 +772,7 @@ export function SecaReportRow({ scan, go }: { scan: BodyScan; go: (path: string)
     <button type="button" className="h-report" onClick={() => go("health/seca")}>
       <span className="h-report-t">
         <b>{deviceTitle("seca")}</b>
-        <small>{fmt.date(scan.start_ms, "short")}</small>
+        <small>{tested(scan.start_ms, scan.tz_min)}</small>
       </span>
       <span className="h-report-v">
         <span>

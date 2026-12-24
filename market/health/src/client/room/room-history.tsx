@@ -6,7 +6,7 @@ import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/roo
 import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { clockNights } from "../lib/health/score/room/report.ts";
 import { metricName } from "../names.ts";
-import { RowButton, TopBar } from "../parts.tsx";
+import { Failed, RowButton, TopBar, Waiting } from "../parts.tsx";
 import { Farewell, takeLeft } from "./door.tsx";
 import { Mattress } from "./mattress.tsx";
 import { NightReport, StaySummary, useRoomReport } from "./night-report.tsx";
@@ -51,8 +51,8 @@ function stayLine(s: RoomPastStay, n = nightsOf(s)): string {
     : `${datesOf(s)} · ${stayedFor(s.to - s.from)}`;
 }
 
-function useAverages(deps: Deps, s: RoomPastStay | null): Map<string, number> | null {
-  const [got, setGot] = useState<{ stay: string; avg: Map<string, number> } | null>(null);
+function useAverages(deps: Deps, s: RoomPastStay | null): { avg: Map<string, number> | null; failed: boolean } {
+  const [got, setGot] = useState<{ stay: string; avg: Map<string, number> | null } | null>(null);
   const stay = s?.stay;
   const room = s?.room;
   const from = s?.from;
@@ -73,26 +73,27 @@ function useAverages(deps: Deps, s: RoomPastStay | null): Map<string, number> | 
           }
           return avg;
         },
-        () => new Map<string, number>(),
+        () => null,
       )
       .then((avg) => live && setGot({ stay, avg }));
     return () => {
       live = false;
     };
   }, [deps, stay, room, from, until]);
-  return got && stay !== undefined && got.stay === stay ? got.avg : null;
+  const here = got && got.stay === stay ? got : null;
+  return { avg: here?.avg ?? null, failed: here?.avg === null };
 }
 
-function useNights(deps: Deps, s: RoomPastStay | null): RoomReading[] {
-  const [got, setGot] = useState<RoomReading[]>([]);
+function useNights(deps: Deps, s: RoomPastStay | null): { nights: RoomReading[]; failed: boolean } {
+  const [got, setGot] = useState<{ nights: RoomReading[]; failed: boolean }>({ nights: [], failed: false });
   const room = s?.room;
   const to = s?.to;
   useEffect(() => {
     if (room === undefined || to === undefined) return;
     let live = true;
     void deps.db.rpc.roomLatest({ room, before: endOf(to) }).then(
-      (r) => live && setGot(r),
-      () => live && setGot([]),
+      (r) => live && setGot({ nights: r, failed: false }),
+      () => live && setGot({ nights: [], failed: true }),
     );
     return () => {
       live = false;
@@ -120,7 +121,7 @@ function Averages({ avg }: { avg: Map<string, number> }) {
 }
 
 function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path: string) => void }) {
-  const avg = useAverages(deps, stay);
+  const { avg } = useAverages(deps, stay);
   return (
     <button type="button" className="h-report" onClick={() => go(`health/sleep-room/history/${stay.stay}`)}>
       <span className="h-report-t">
@@ -140,7 +141,7 @@ export function RoomPastCard({ deps, stays, go }: { deps: Deps; stays: RoomPastS
 }
 
 function LastStay({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path: string) => void }) {
-  const avg = useAverages(deps, stay);
+  const { avg } = useAverages(deps, stay);
   const rows = AIR_CODES.flatMap((code) => {
     const value = avg?.get(code);
     return value === undefined ? [] : [{ code, value }];
@@ -164,12 +165,14 @@ export function RoomHistory({
   current,
   back,
   go,
+  retry,
 }: {
   deps: Deps;
   stays: RoomPastStay[] | null;
   current: { room: string; name: string } | null;
   back: () => void;
   go: (path: string) => void;
+  retry?: (() => void) | undefined;
 }) {
   return (
     <div className="h-page h-room-hist">
@@ -186,7 +189,7 @@ export function RoomHistory({
           </li>
         </ul>
       ) : null}
-      {stays === null ? <p className="h-note">{t("Loading…")}</p> : null}
+      {stays ? null : retry ? <Failed title={t("Can’t read the data.")} retry={retry} /> : <Waiting title={t("Loading…")} soon />}
       {stays && !stays.length ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("No past stays on this device")}</p>
@@ -214,16 +217,18 @@ export function PastStayPage({
   stay,
   back,
   history,
+  retry,
 }: {
   deps: Deps;
   stay: RoomPastStay | null | undefined;
   back: () => void;
   history: () => void;
+  retry?: (() => void) | undefined;
 }) {
-  const avg = useAverages(deps, stay ?? null);
+  const { avg, failed: noAverages } = useAverages(deps, stay ?? null);
   const [code, setCode] = useState("x:room_temperature");
   const end = stay?.to ?? 0;
-  const nights = useNights(deps, stay ?? null);
+  const { nights, failed: noNights } = useNights(deps, stay ?? null);
   const span = useMemo(() => (stay ? spanOf(stay) : null), [stay]);
   const view = useRoomReport(deps, span, "");
   const [justLeft, setJustLeft] = useState<string | null>(null);
@@ -239,7 +244,7 @@ export function PastStayPage({
     return (
       <div className="h-page h-room-page">
         <TopBar title={t("Sleep Room")} back="page" onBack={back} right={<HistoryButton open={history} />} />
-        <p className="h-note">{t("Loading…")}</p>
+        {retry ? <Failed title={t("Can’t read the data.")} retry={retry} /> : <Waiting title={t("Loading…")} soon />}
       </div>
     );
   if (stay === null || !span)
@@ -257,10 +262,10 @@ export function PastStayPage({
     <div className="h-page h-self h-room-page h-stay-page">
       <TopBar title={stay.name} sub={stayLine(stay, days.length)} back="page" onBack={back} right={<HistoryButton open={history} />} />
       <div className="h-stay">
-        {justLeft === stay.stay && view.report ? (
-          <Farewell name={stay.name} nights={days.length} report={view.failed ? null : view.report} time={stayedFor(stay.to - stay.from)} />
+        {justLeft === stay.stay && (view.report || view.failed) ? (
+          <Farewell name={stay.name} nights={days.length} report={view.report} time={stayedFor(stay.to - stay.from)} />
         ) : null}
-        {view.failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
+        {view.failed || noAverages || noNights ? <Failed title={t("Can’t read the data.")} /> : null}
         {view.report?.nights.length ? (
           <>
             <StaySummary report={view.report} nights={days.length} ms={stay.to - stay.from} />
@@ -274,8 +279,8 @@ export function PastStayPage({
           </section>
         ) : avg && !stay.bed ? (
           <p className="h-help">{t("No data in this period yet.")}</p>
-        ) : avg ? null : (
-          <p className="h-note">{t("Loading…")}</p>
+        ) : avg || noAverages ? null : (
+          <Waiting title={t("Loading…")} soon />
         )}
         {readings.length ? <Trend key={stay.stay} deps={deps} stay={span} code={shown} readings={readings} past /> : null}
         {stay.bed ? <Beds deps={deps} stay={span} readings={readings} first={[]} setFirst={null} past /> : null}

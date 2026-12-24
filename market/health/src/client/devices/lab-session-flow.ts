@@ -1,10 +1,21 @@
-import { hpkeOpen } from "../lib/health/proto/hpke.ts";
 import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
-import type { KeyStore } from "../lib/health/store/keys.ts";
-import { BACKOFF_MS, bytesOf, KEEP_MS, POLL_MS } from "./forcedecks/fd-self-flow.ts";
 import { DEVICE } from "./self-flow.ts";
+import {
+  type CaughtUp,
+  FEED,
+  int,
+  isObj,
+  KEEP_MS,
+  keepAsking,
+  keptIn,
+  oneOf,
+  publicKey,
+  type StationDeps,
+  str,
+  takePage,
+  type Watching,
+} from "./station-flow.ts";
 
-const FEED = /^[A-Za-z0-9_-]{43}$/;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RESULTS = ["pending", "ready", "empty"] as const;
 
@@ -15,12 +26,6 @@ export interface LabSession {
   to: number | null;
   result: (typeof RESULTS)[number] | null;
 }
-
-export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-export const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-export const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) ? v : null);
-export const reading = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-export const oneOf = <T extends string>(all: readonly T[], v: unknown): T | null => (all.find((x) => x === v) ?? null) as T | null;
 
 export function readLabSession(v: unknown): LabSession | null {
   if (!isObj(v)) return null;
@@ -85,6 +90,7 @@ interface Entry {
   feed: string;
   cursor: number;
   gen: number;
+  bad: number;
   last: number;
   older: Older[];
 }
@@ -92,6 +98,7 @@ interface Older {
   session: string;
   feed: string;
   cursor: number;
+  bad: number;
 }
 const OLDER_MAX = 8;
 interface Kept {
@@ -117,94 +124,40 @@ function readKept(v: unknown): Kept {
           if (!isObj(o)) continue;
           const os = str(o.session);
           const of = str(o.feed);
-          if (os && SESSION.test(os) && of && FEED.test(of)) older.push({ session: os, feed: of, cursor: int(o.cursor) ?? 0 });
+          if (os && SESSION.test(os) && of && FEED.test(of))
+            older.push({ session: os, feed: of, cursor: int(o.cursor) ?? 0, bad: int(o.bad) ?? 0 });
         }
-      devices[device] = { session, feed, cursor: int(e.cursor) ?? 0, gen: g, last, older: older.slice(-OLDER_MAX) };
+      devices[device] = { session, feed, cursor: int(e.cursor) ?? 0, bad: int(e.bad) ?? 0, gen: g, last, older: older.slice(-OLDER_MAX) };
     }
   return { gen, devices };
-}
-
-export interface LabDeps {
-  scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
-  keys: Pick<KeyStore, "registeredPk" | "register" | "secret" | "post">;
-  net: Pick<Net, "fetch" | "base">;
-  ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
-  me(): string | Promise<string>;
-  now(): number;
 }
 
 export type LabCheck<S> =
   | { ok: true; session: S; taken: number; bad: number; unsaved: boolean; older: number }
   | { ok: false; code: "none" | "network" | "server" | "slow" | "gone" | "unknown" };
 
-export interface LabFollow<S> {
-  visible(): boolean;
-  onVisible(fn: () => void): () => void;
+interface LabFollow<S> extends Watching {
   onResult(r: LabCheck<S>): void;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (id: unknown) => void;
 }
 
-interface LabSelf<S extends LabSession> {
+export interface LabSelf<S extends LabSession> {
   saved(device: string): Promise<{ session: string; feed: string } | null>;
-  start(device: string, extra: Record<string, string>): Promise<{ ok: true; session: string; body: Record<string, unknown> } | Failure>;
+  start(device: string, extra: Record<string, string>): Promise<{ ok: true; session: string } | Failure>;
   stop(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "none" }>;
   check(device: string): Promise<LabCheck<S>>;
   following(s: S): boolean;
   follow(device: string, o: LabFollow<S>): () => void;
-  catchUp(): Promise<{ taken: number; following: boolean }>;
+  catchUp(): Promise<CaughtUp>;
   forget(): Promise<void>;
 }
 
 export function createLabSelf<S extends LabSession>(
   kind: { key: string; info: Uint8Array; readSession(v: unknown): S | null },
-  d: LabDeps,
+  d: StationDeps,
 ): LabSelf<S> {
-  let chain: Promise<unknown> = Promise.resolve();
-  const update = <T>(fn: (k: Kept) => T): Promise<T> => {
-    const run = chain.then(async () => {
-      const k = readKept(await d.scratch.get(kind.key));
-      const out = fn(k);
-      await d.scratch.set(kind.key, k);
-      return out;
-    });
-    chain = run.catch(() => {});
-    return run;
-  };
-  const read = async () => readKept(await d.scratch.get(kind.key));
+  const { read, update } = keptIn(d, kind.key, readKept);
   const path = `/h/1/${kind.key}`;
   const typ = `health/${kind.key}`;
-
-  const pkOf = async (): Promise<{ ok: true; pk: string } | Failure> => {
-    const pk = await d.keys.registeredPk();
-    if (pk) return { ok: true, pk };
-    return d.keys.register();
-  };
-
-  const take = async (device: string, ct: string): Promise<"taken" | "seen" | "bad" | "later"> => {
-    const sk = await d.keys.secret();
-    if (!sk) return "later";
-    const bytes = bytesOf(ct);
-    if (!bytes || bytes.length <= 32) return "bad";
-    let p: unknown;
-    try {
-      const plain = await hpkeOpen(sk, bytes.subarray(0, 32), bytes.subarray(32), { info: kind.info });
-      if (!plain) return "bad";
-      p = JSON.parse(new TextDecoder().decode(plain));
-    } catch {
-      return "bad";
-    }
-    if (!isObj(p)) return "bad";
-    const { id, at, tz, obs } = p;
-    if (p.v !== 1 || p.device !== device || typeof id !== "string" || int(at) === null || int(tz) === null || !Array.isArray(obs))
-      return "bad";
-    try {
-      const out = await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${device}`, at, tz, obs });
-      return out === "seen" ? "seen" : "taken";
-    } catch {
-      return "later";
-    }
-  };
 
   const drain = async (
     device: string,
@@ -213,15 +166,13 @@ export function createLabSelf<S extends LabSession>(
     | { ok: true; session: S; taken: number; bad: number; stuck: boolean }
     | { ok: false; code: "network" | "server" | "slow" | "gone" | "unknown" }
   > => {
-    const cursorOf = (k: Kept): number => {
+    const placeIn = (k: Kept): { cursor: number; bad: number } | undefined => {
       const e = k.devices[device];
-      if (!e) return 0;
-      return e.feed === feed ? e.cursor : (e.older.find((o) => o.feed === feed)?.cursor ?? 0);
+      return e?.feed === feed ? e : e?.older.find((o) => o.feed === feed);
     };
     let taken = 0;
-    let bad = 0;
     for (let page = 0; page < 50; page++) {
-      const cursor = cursorOf(await read());
+      const cursor = placeIn(await read())?.cursor ?? 0;
       let r: Awaited<ReturnType<typeof readReply<Record<string, unknown>>>>;
       try {
         r = await readReply<Record<string, unknown>>(await d.net.fetch(`${d.net.base}${path}/${feed}?after=${cursor}`));
@@ -231,30 +182,18 @@ export function createLabSelf<S extends LabSession>(
       if (!r.ok) return { ok: false, code: r.code === "slow" || r.code === "gone" || r.code === "unknown" ? r.code : "server" };
       const session = kind.readSession(r.body.session);
       if (!session) return { ok: false, code: "server" };
-      const items = Array.isArray(r.body.items) ? r.body.items : [];
-      let next = cursor;
-      let stuck = false;
-      for (const it of items) {
-        if (!isObj(it)) continue;
-        const seq = int(it.seq);
-        const ct = str(it.ct);
-        if (seq === null || seq <= next) continue;
-        const got = ct ? await take(device, ct) : "bad";
-        if (got === "later") {
-          stuck = true;
-          break;
+      const got = await takePage(d, kind.info, device, cursor, r.body.items);
+      taken += got.taken;
+      const bad = await update((k) => {
+        const at = placeIn(k);
+        if (!at) return got.bad;
+        if (got.next > at.cursor) {
+          at.cursor = got.next;
+          at.bad += got.bad;
         }
-        if (got === "taken") taken++;
-        else if (got === "bad") bad++;
-        next = seq;
-      }
-      await update((k) => {
-        const e = k.devices[device];
-        if (!e) return;
-        const at = e.feed === feed ? e : e.older.find((o) => o.feed === feed);
-        if (at && next > at.cursor) at.cursor = next;
+        return at.bad;
       });
-      if (stuck || r.body.more !== true) return { ok: true, session, taken, bad, stuck };
+      if (got.stuck || r.body.more !== true) return { ok: true, session, taken, bad, stuck: got.stuck };
     }
     return { ok: false, code: "server" };
   };
@@ -269,7 +208,7 @@ export function createLabSelf<S extends LabSession>(
     async start(device, extra) {
       if (!DEVICE.test(device)) return { ok: false, code: "gone" };
       const gen = (await read()).gen;
-      const pk = await pkOf();
+      const pk = await publicKey(d.keys);
       if (!pk.ok) return pk;
       const r = await d.keys.post<Record<string, unknown>>(
         path,
@@ -286,18 +225,19 @@ export function createLabSelf<S extends LabSession>(
         if (k.gen !== gen) return false;
         const old = k.devices[device];
         const older = old ? old.older.filter((o) => o.session !== session) : [];
-        if (old && old.session !== session) older.push({ session: old.session, feed: old.feed, cursor: old.cursor });
+        if (old && old.session !== session) older.push({ session: old.session, feed: old.feed, cursor: old.cursor, bad: old.bad });
         k.devices[device] = {
           session,
           feed,
           cursor: old && old.feed === feed ? old.cursor : 0,
+          bad: old && old.feed === feed ? old.bad : 0,
           gen,
           last: now,
           older: older.slice(-OLDER_MAX),
         };
         return true;
       });
-      return kept ? { ok: true, session, body: r.body } : { ok: false, code: "server" };
+      return kept ? { ok: true, session } : { ok: false, code: "server" };
     },
 
     async stop(device) {
@@ -347,50 +287,16 @@ export function createLabSelf<S extends LabSession>(
     },
 
     follow(device, o) {
-      const setTimer = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-      const clearTimer = o.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
-      let stopped = false;
-      let running = false;
-      let timer: unknown = null;
-      let errors = 0;
-      const schedule = (ms: number) => {
-        if (stopped) return;
-        if (timer !== null) clearTimer(timer);
-        timer = setTimer(() => {
-          timer = null;
-          void tick();
-        }, ms);
-      };
-      const tick = async () => {
-        if (stopped || running || !o.visible()) return;
-        running = true;
-        const r = await self.check(device).catch((): LabCheck<S> => ({ ok: false, code: "network" }));
-        running = false;
-        if (stopped) return;
-        o.onResult(r);
-        if (!r.ok) {
-          if (r.code === "none") return;
-          const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
-          errors++;
-          return schedule(ms);
-        }
-        if (r.unsaved) {
-          const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
-          errors++;
-          return schedule(ms);
-        }
-        errors = 0;
-        if (self.following(r.session) || r.older > 0) schedule(POLL_MS);
-      };
-      const off = o.onVisible(() => {
-        if (!stopped && timer === null && !running) void tick();
-      });
-      void tick();
-      return () => {
-        stopped = true;
-        off();
-        if (timer !== null) clearTimer(timer);
-      };
+      return keepAsking(
+        () => self.check(device).catch((): LabCheck<S> => ({ ok: false, code: "network" })),
+        (r) => {
+          o.onResult(r);
+          if (!r.ok) return r.code === "none" ? "stop" : "later";
+          if (r.unsaved) return "later";
+          return self.following(r.session) || r.older > 0 ? "again" : "stop";
+        },
+        o,
+      );
     },
 
     async catchUp() {
@@ -398,14 +304,18 @@ export function createLabSelf<S extends LabSession>(
       const now = d.now();
       let taken = 0;
       let following = false;
+      let failed = false;
       for (const [device, e] of Object.entries(k.devices)) {
         if (e.gen !== k.gen || now - e.last > KEEP_MS) continue;
         const r = await self.check(device);
-        if (!r.ok) continue;
+        if (!r.ok) {
+          failed ||= r.code === "network" || r.code === "server" || r.code === "slow";
+          continue;
+        }
         taken += r.taken;
         following ||= r.unsaved || r.older > 0 || self.following(r.session);
       }
-      return { taken, following };
+      return { taken, following, failed };
     },
 
     async forget() {

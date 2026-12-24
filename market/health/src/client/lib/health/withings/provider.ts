@@ -1,4 +1,5 @@
 import type { Get, Provider } from "../cloud/link.ts";
+import { localDay } from "../score/sleep/clock.ts";
 import { decode, MEAS_TYPES } from "./decode.ts";
 
 const MAX_PAGES = 40;
@@ -6,8 +7,6 @@ const DAY = 86_400_000;
 const SLEEP_FIELDS =
   "total_sleep_time,lightsleepduration,remsleepduration,deepsleepduration,sleep_efficiency,sleep_latency,wakeupduration,wakeupcount,hr_average,hr_min,rr_average,apnea_hypopnea_index,sleep_score";
 const ACTIVITY_FIELDS = "steps,distance,elevation,calories,totalcalories";
-
-const dateOf = (t: number, tz: number): string => new Date(t + tz * 60_000).toISOString().slice(0, 10);
 
 async function pages(
   get: Get,
@@ -91,12 +90,12 @@ export const WITHINGS: Provider = {
       "measuregrps",
     );
     const sleeps: Record<string, unknown>[] = [];
-    for (let at = from; at <= now; at += 7 * DAY) {
+    for (let at = from; localDay(at, tz) <= localDay(now, tz); at += 7 * DAY) {
       const to = Math.min(at + 6 * DAY, now);
       const p = await pages(
         get,
         "v2/sleep",
-        { action: "getsummary", startdateymd: dateOf(at, tz), enddateymd: dateOf(to, tz), data_fields: SLEEP_FIELDS },
+        { action: "getsummary", startdateymd: localDay(at, tz), enddateymd: localDay(to, tz), data_fields: SLEEP_FIELDS },
         "series",
       );
       sleeps.push(...p.rows);
@@ -104,7 +103,7 @@ export const WITHINGS: Provider = {
     const acts = await pages(
       get,
       "v2/measure",
-      { action: "getactivity", startdateymd: dateOf(from, tz), enddateymd: dateOf(now, tz), data_fields: ACTIVITY_FIELDS },
+      { action: "getactivity", startdateymd: localDay(from, tz), enddateymd: localDay(now, tz), data_fields: ACTIVITY_FIELDS },
       "activities",
     );
     return decode(

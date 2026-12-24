@@ -1,11 +1,11 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { HealthApp } from "./app.tsx";
 import { type LiveHandlers, openLive } from "./devices/bike/bike-flow.ts";
 import { BikeRoom, RoomGuard } from "./devices/bike/bike-room.tsx";
-import { envOf, isFramed, osOf } from "./env.ts";
+import { envHere, osOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
-import { appPageOf, latestApk, sentToApp, stayOnWeb, staysOnWeb, webPageOf } from "./get-app.ts";
+import { latestApk, webPageOf } from "./get-app.ts";
 import { GetApp } from "./get-app-page.tsx";
 import "./health.css";
 import { keepLive, keepScreen, restartSoon } from "./devices/bike/room-live.ts";
@@ -13,28 +13,20 @@ import { savedSpeed, saveSpeed, speedUnitOf } from "./devices/bike/speed.ts";
 import { DEVICE, roomDeviceOf } from "./devices/self-flow.ts";
 import { writeClip } from "./lib/clip.ts";
 import { net } from "./lib/net.ts";
-import { HealthLoadFailed, HealthOpeningFallback } from "./opening.tsx";
+import { citySwitcher, HealthLoadFailed, HealthOpeningFallback } from "./opening.tsx";
 import { LiveCtx } from "./parts.tsx";
 
 const roomLive = (device: string, on: LiveHandlers): (() => void) => keepLive((h) => openLive(net, device, h), on);
 
-const standalone = (): boolean =>
-  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
-  (navigator as { standalone?: boolean }).standalone === true;
-
 export function HealthPage(p: HealthProps): ReactNode {
-  const env = useMemo(() => envOf(navigator.userAgent, { standalone: standalone(), search: location.search, framed: isFramed() }), []);
+  const [env] = useState(envHere);
   const sub = p.sub ?? "";
-  const toApp = sentToApp(sub, location.search, navigator.userAgent, staysOnWeb());
-  useEffect(() => {
-    if (toApp) location.replace(appPageOf(location.pathname, toApp));
-  }, [toApp]);
   const from = sub === "app" ? new URLSearchParams(location.search).get("from") : null;
-  const backToWeb = from && DEVICE.test(from) && !toApp ? webPageOf(location.pathname, from) : null;
+  const backToWeb = from && DEVICE.test(from) ? webPageOf(location.pathname, from) : null;
   useEffect(() => {
     if (backToWeb) location.replace(backToWeb);
   }, [backToWeb]);
-  if (toApp || backToWeb) return null;
+  if (backToWeb) return null;
   const room = roomDeviceOf(sub);
   if (room)
     return (
@@ -53,17 +45,11 @@ export function HealthPage(p: HealthProps): ReactNode {
   if (sub === "app") {
     return (
       <div className="ui-root v02">
-        <GetApp
-          os={osOf(navigator.userAgent)}
-          web={null}
-          apk={() => latestApk(fetch)}
-          open={(url) => location.assign(url)}
-          stay={stayOnWeb}
-        />
+        <GetApp os={osOf(navigator.userAgent)} apk={() => latestApk(fetch)} open={(url) => location.assign(url)} />
       </div>
     );
   }
-  if (env.kind === "inapp" || env.kind === "framed")
+  if (env.kind !== "ok")
     return (
       <div className="ui-root v02">
         <InAppGate env={env} href={location.href} leave={(url) => location.assign(url)} copy={writeClip} />
@@ -81,28 +67,18 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     u.searchParams.delete("via");
     history.replaceState(history.state, "", u.pathname + u.search + u.hash);
   }, []);
-  const showSwitcher = !p.standalone && !standalone();
-  const switcher = showSwitcher
-    ? p.renderFactorySlot("city.switcher", {
-        title: p.t("PhysiMind"),
-        picture: { app: { icon: "p-health", color: "rose" } },
-        named: false,
-      })
-    : undefined;
-  const live: Live = useMemo(
-    () => ({
-      useDb: p.useDb,
-      useInbox: p.useInbox,
-      useScan: p.useScan,
-      useTake: p.useTake,
-      useApple: p.useApple,
-      useLan: p.useLan,
-      useChat: p.useChat,
-      useRooms: p.useRooms,
-      switcher,
-    }),
-    [p.useDb, p.useInbox, p.useScan, p.useTake, p.useApple, p.useLan, p.useChat, p.useRooms, switcher],
-  );
+  const switcher = citySwitcher(p);
+  const live: Live = {
+    useDb: p.useDb,
+    useInbox: p.useInbox,
+    useScan: p.useScan,
+    useTake: p.useTake,
+    useApple: p.useApple,
+    useLan: p.useLan,
+    useChat: p.useChat,
+    useRooms: p.useRooms,
+    switcher,
+  };
   const retry = () => {
     if (tried) location.reload();
     else {

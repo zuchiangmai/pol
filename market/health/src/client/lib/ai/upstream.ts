@@ -2,9 +2,10 @@ import { sha256, sha384 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import { getCollateralAndVerify } from "@phala/dcap-qvl";
 import { computeSessionId } from "aci-verifier";
-import { ethCall, Unreachable } from "./chain.ts";
+import { appContract, strip, Unreachable } from "./chain.ts";
 import { verifyGpu } from "./nras.ts";
 import { type Check, PHALA } from "./trust.ts";
+import { msg } from "./wait.ts";
 import { chainHolds, parseCert, pemCerts } from "./x509.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -31,9 +32,7 @@ interface NodeEvidence {
 
 const RTMR3_AT = 520;
 export const CHAIN_DOWN = "Ethereum RPC unreachable";
-const strip = (h: string) => h.replace(/^0x/i, "").toLowerCase();
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const RUNTIME_EVENT = 0x08000001;
 const HEX = /^(?:[0-9a-f]{2})*$/;
@@ -79,15 +78,10 @@ export async function allowedOnChain(appIds: readonly string[], compose: string,
   }
   const pinnedApp: Check = { id: "up-c0", status: "pass", detail: app };
   try {
-    const [allowed, ownerWord] = await Promise.all([
-      ethCall(PHALA.upstreamRpcs, app, "allowedComposeHashes(bytes32)", strip(compose), fetchImpl),
-      ethCall(PHALA.upstreamRpcs, app, "owner()", "", fetchImpl),
-    ]);
-    const owner = `0x${ownerWord.slice(26)}`;
-    if (allowed.length !== 66 || ownerWord.length !== 66) throw new Error(`no app contract at ${app}`);
+    const { allowed, owner } = await appContract(PHALA.upstreamRpcs, app, compose, fetchImpl);
     return [
       pinnedApp,
-      { id: "up-c1", status: BigInt(allowed) === 1n ? "pass" : "fail", detail: `compose-hash ${compose} at ${app}` },
+      { id: "up-c1", status: allowed ? "pass" : "fail", detail: `compose-hash ${compose} at ${app}` },
       { id: "up-c2", status: owner === PHALA.upstreamOwner ? "pass" : "fail", detail: owner },
     ];
   } catch (e) {
@@ -100,6 +94,9 @@ function dataUrlBytes(data: string): Uint8Array {
   const b64 = data.slice(data.indexOf(",") + 1);
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
+
+export const tcbNote = (status: string): Check[] =>
+  status.startsWith("OutOfDate") ? [{ id: "up-1t", status: "info", detail: `TCB ${status}` }] : [];
 
 export async function verifyUpstream(
   record: SessionRecord,
@@ -131,6 +128,7 @@ export async function verifyUpstream(
       td = v.report.asTd10();
       const debug = td ? ((td.tdAttributes[0] ?? 1) & 1) === 1 : true;
       add("up-1", !!td && !debug, `TCB ${v.status}`);
+      out.push(...tcbNote(v.status));
     } catch (e) {
       add("up-1", false, msg(e));
     }

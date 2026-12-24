@@ -1,3 +1,4 @@
+import { localDay } from "../score/sleep/clock.ts";
 import type { Db } from "./engine.ts";
 import { rebuildSleepScopes } from "./sleep-night.ts";
 
@@ -14,7 +15,6 @@ const DAY = 86_400_000;
 const TZ_PAD = 14 * HOUR;
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-export const localDay = (ms: number, tz: number): string => isoDay(ms + tz * MIN);
 const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 
 const NOT_CENSORED = "(detail IS NULL OR NOT json_valid(detail) OR json_extract(detail, '$.comparator') IS NULL)";
@@ -26,35 +26,28 @@ export function scopesOfImport(db: Db, importId: number): Scope[] {
   return Object.entries(span).map(([id, [from, to]]) => ({ metricId: Number(id), sourceId: Number(imp.source_id), from, to }));
 }
 
-export function rebuildDaily(db: Db, scopes: readonly Scope[], opts: { now?: number } = {}): void {
-  if (!scopes.length) return;
+export function joinScopes(scopes: readonly Scope[]): Scope[] {
   const merged = new Map<string, Scope>();
   for (const s of scopes) {
     const key = `${s.metricId}:${s.sourceId}`;
     const cur = merged.get(key);
     merged.set(key, cur ? { ...cur, from: Math.min(cur.from, s.from), to: Math.max(cur.to, s.to) } : { ...s });
   }
+  return [...merged.values()];
+}
+
+export function rebuildDaily(db: Db, scopes: readonly Scope[], opts: { now?: number } = {}): void {
+  if (!scopes.length) return;
+  const merged = joinScopes(scopes);
   db.tx(() => {
-    for (const s of merged.values()) {
+    for (const s of merged) {
       const agg = db.all<{ agg: string }>("SELECT agg FROM metric WHERE id = ?", [s.metricId])[0]?.agg;
       if (agg === "instant" || agg === "cumulative") rebuildWindow(db, s);
       else if (agg === "interval") rebuildIntervals(db, s);
       else if (agg === "level") rebuildLevel(db, s, opts.now ?? Date.now());
     }
-    rebuildSleepScopes(db, [...merged.values()]);
+    rebuildSleepScopes(db, merged);
   });
-}
-
-export function rebuildAllDaily(db: Db, opts: { now?: number } = {}): void {
-  db.exec("DELETE FROM daily");
-  const pairs = db.all<{ metric_id: number; source_id: number; lo: number; hi: number }>(
-    "SELECT metric_id, source_id, min(start_ms) AS lo, max(start_ms) AS hi FROM observation GROUP BY metric_id, source_id",
-  );
-  rebuildDaily(
-    db,
-    pairs.map((p) => ({ metricId: Number(p.metric_id), sourceId: Number(p.source_id), from: Number(p.lo), to: Number(p.hi) })),
-    opts,
-  );
 }
 
 function rebuildWindow(db: Db, s: Scope): void {

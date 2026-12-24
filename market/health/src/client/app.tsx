@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
 import { BikePage } from "./board/bike-page.tsx";
@@ -28,7 +28,7 @@ import { watchTests } from "./devices/self-watch.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { CategoryCard, DbNotice, DbPage, Home, ReadFailed, TakeCtx, visitsOf } from "./home.tsx";
+import { CategoryCard, DbNotice, DbPage, Home, TakeCtx, visitsOf } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
@@ -37,7 +37,7 @@ import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
 import { type DbShut, dbView, groupLatest } from "./model.ts";
 import { More } from "./more.tsx";
-import { copier, SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
+import { copier, Failed, SheetHost, SideNav, Tabs, TopBar, Waiting } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
@@ -46,19 +46,21 @@ import { EditRecord } from "./record.tsx";
 import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
 import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
-import { liveStayOf, RoomCard, RoomIntro, RoomNotices, usePastStays, useRoom } from "./room/room-self.tsx";
+import { liveStayOf, RoomCard, RoomIntro, RoomNotices, useRoom, useStayList } from "./room/room-self.tsx";
 import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { AppleRow } from "./sources/apple-import.tsx";
 import { CloudReturn, cloudAbandoned, cloudOf } from "./sources/cloud.tsx";
 import { SourcePage, SourcesPage } from "./sources/sources.tsx";
-import { abandonedText, WhoopReturn } from "./sources/whoop.tsx";
 import { StatsPage } from "./stats-page.tsx";
 import { SyncPage } from "./sync-page.tsx";
 
 const t = domain("health");
 
 type Tab = "home" | "chat" | "more";
+const CLOUD_PULL_MS = 15 * 60_000;
+const NEEDS_DB =
+  /^(?:ai|ai\/library|chat|chat\/.*|cvd|cvd\/survey|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
@@ -153,8 +155,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   useEffect(() => deps.db.onChanged(() => setVersion((n) => n + 1)), [deps]);
   const room = useRoom(deps, ready, refresh);
   const liveStay = liveStayOf(room.stays, Date.now());
-  const allStays = usePastStays(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);
-  const pastStays = allStays?.filter((s) => s.stay !== liveStay?.stay) ?? null;
+  const stayList = useStayList(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);
+  const stayRetry = stayList.failed ? stayList.retry : undefined;
+  const pastStays = stayList.stays?.filter((s) => s.stay !== liveStay?.stay) ?? null;
   const navRoom = liveStay ? { room: liveStay.room, name: liveStay.name } : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is how a refresh asks for a new reading
   useEffect(() => {
@@ -228,12 +231,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (!sub.startsWith("sleep-room/history/")) fromHistory.current = false;
   const toMore = useCallback(() => shell.go("health/more"), [shell]);
   const toLink = useCallback(() => shell.go("health/link"), [shell]);
-  const leaveWhoop = useCallback(() => {
-    const msg = abandonedText(deps.takeQuery());
-    if (msg) shell.toast(msg.text, msg.bad);
-    shell.go("health/more");
-  }, [deps, shell]);
-  const cloud = cloudOf(deps, sub);
+  const cloud = useMemo(() => cloudOf(deps, sub), [deps, sub]);
   const leaveCloud = useCallback(() => {
     const msg = cloud ? cloudAbandoned(cloud.name, deps.takeQuery()) : null;
     if (msg) shell.toast(msg.text, msg.bad);
@@ -258,23 +256,30 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       shell.toast(t("New test result received and saved on this device"));
     });
   }, [ready, onSecaPage, deps, refresh, shell]);
-  const onWhoopPage = sub === "whoop";
   const onCloudPage = cloud !== null;
   useEffect(() => {
-    if (!ready || onWhoopPage || onCloudPage) return;
+    if (!ready || onCloudPage) return;
     let live = true;
-    for (const link of [deps.whoop, deps.oura, deps.withings, deps.polar, deps.wahoo])
-      void link
-        .sync()
-        .then((r) => {
-          if (live && r.ok && "written" in r && r.written) refresh();
-        })
-        .catch(() => {});
+    const pull = () => {
+      if (!deps.visible()) return;
+      for (const link of [deps.whoop, deps.oura, deps.withings, deps.polar, deps.wahoo])
+        void link
+          .sync()
+          .then((r) => {
+            if (live && r.ok && "written" in r && r.written) refresh();
+          })
+          .catch(() => {});
+    };
+    pull();
+    const timer = setInterval(pull, CLOUD_PULL_MS);
+    const off = deps.onVisible(pull);
     return () => {
       live = false;
+      clearInterval(timer);
+      off();
     };
-  }, [ready, onWhoopPage, onCloudPage, deps, refresh]);
-  const whoopDone = useCallback(
+  }, [ready, onCloudPage, deps, refresh]);
+  const cloudDone = useCallback(
     (msg: { bad: boolean; text: string } | null, here: boolean) => {
       if (msg) shell.toast(msg.text, msg.bad);
       refresh();
@@ -291,29 +296,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const report = reportOf(sub);
   let page: React.ReactNode;
   let at: Tab | null = null;
-  const needsDb =
-    sub === "review" ||
-    sub === "more" ||
-    report !== null ||
-    sub === "whoop" ||
-    onCloudPage ||
-    sub === "share" ||
-    sub === "profile" ||
-    sub === "sources" ||
-    sub === "sync" ||
-    sub === "ai" ||
-    sub === "ai/library" ||
-    sub === "lib" ||
-    sub === "chat" ||
-    sub.startsWith("chat/") ||
-    sub.startsWith("sources/") ||
-    sub.startsWith("sleep-room/history") ||
-    sub === "sleep-room/stay" ||
-    sub === "sleep" ||
-    sub === "cvd" ||
-    sub === "cvd/survey" ||
-    device !== null ||
-    secaDevice !== null;
+  const needsDb = NEEDS_DB.test(sub) || report !== null || onCloudPage || device !== null || secaDevice !== null;
+  const inRoom = navRoom !== null && secaDevice === navRoom.room;
   if (needsDb && view !== "opening" && view !== "ready") {
     if (sub === "more" || sub === "chat") at = sub;
     if (sub === "more")
@@ -338,24 +322,24 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onClear={clearDamaged}
           {...(at
             ? { title: at === "chat" ? t("Health Assistant") : t("More") }
-            : { back: onWhoopPage ? leaveWhoop : onCloudPage ? leaveCloud : up, ...(report ? { title: deviceTitle(report) } : {}) })}
+            : { back: onCloudPage ? leaveCloud : up, ...(report ? { title: deviceTitle(report) } : {}) })}
         />
       );
   } else if ((device || secaDevice) && !ready)
     page = (
       <div className="h-page">
         <TopBar title={t("PhysiMind")} back="page" onBack={up} />
-        <p className="h-note">{t("Opening…")}</p>
+        <Waiting title={t("Opening…")} soon />
       </div>
     );
-  else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
-  else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={whoopDone} back={toMore} />;
+  else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={cloudDone} back={toMore} />;
   else if (sub === "sleep") {
     const sleepRows = groupLatest(rows ?? []).find((g) => g.category === "sleep")?.rows ?? [];
     page = (
       <>
         <SleepDetail
           deps={deps}
+          stamp={version}
           back={up}
           go={go}
           metrics={
@@ -388,7 +372,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         }}
       />
     );
-  else if (sub === "sleep-room/stay" || (navRoom !== null && secaDevice === navRoom.room))
+  else if (sub === "sleep-room/stay" || inRoom)
     page = (
       <StayPage
         deps={deps}
@@ -401,12 +385,22 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     );
   else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
   else if (sub === "sleep-room/history")
-    page = <RoomHistory deps={deps} stays={pastStays} current={navRoom} back={navRoom ? () => go("health/sleep-room/stay") : up} go={go} />;
+    page = (
+      <RoomHistory
+        deps={deps}
+        stays={pastStays}
+        retry={stayRetry}
+        current={navRoom}
+        back={navRoom ? () => go("health/sleep-room/stay") : up}
+        go={go}
+      />
+    );
   else if (sub.startsWith("sleep-room/history/")) {
     const id = sub.slice("sleep-room/history/".length);
     page = (
       <PastStayPage
         deps={deps}
+        retry={stayRetry}
         stay={pastStays === null ? undefined : (pastStays.find((s) => s.stay === id) ?? null)}
         back={() => go(fromHistory.current ? "health/sleep-room/history" : "health")}
         history={() => go("health/sleep-room/history")}
@@ -465,7 +459,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     page = (
       <div className="h-page">
         <TopBar title={report ? deviceTitle(report) : t("PhysiMind")} back="page" onBack={up} />
-        <ReadFailed onReload={refresh} />
+        <Failed title={t("Can’t read the data.")} retry={refresh} />
       </div>
     );
   else if (sub === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
@@ -495,6 +489,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               first={first}
               onDismissFirst={() => setTip(false)}
               onDismissFresh={() => setFresh(0)}
+              onDismissDropped={() => setDropped(0)}
               onRetry={retryNow}
               onClear={clearDamaged}
               trying={trying}
@@ -552,17 +547,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
                 at ??
                 (sub === "seca" || sub === "fd" || sub === "bike" || sub === "dynamo"
                   ? sub
-                  : (navRoom !== null && secaDevice === navRoom.room) ||
-                      sub === "sleep-room" ||
-                      sub === "sleep-room/stay" ||
-                      sub.startsWith("sleep-room/history")
+                  : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/")
                     ? "room"
                     : null)
               }
               go={go}
               room={navRoom}
               roomPast={!!pastStays?.length}
-              roomKnown={room.loaded && (pastStays !== null || (!ready && view !== "opening"))}
+              roomKnown={room.loaded && (pastStays !== null || stayList.failed || (!ready && view !== "opening"))}
               reports={{
                 seca: ready && !!scans?.length,
                 fd: ready && !!fd?.length,
@@ -573,7 +565,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             <div className="h-body">{page}</div>
           </div>
           {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}
-          {at && (ready || at !== "home") ? <Tabs at={at} go={go} /> : null}
+          {at && (view !== "opening" || at !== "home") ? <Tabs at={at} go={go} /> : null}
           {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
           <BackupAsk
             deps={deps}

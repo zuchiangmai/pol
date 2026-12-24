@@ -3,9 +3,8 @@ import type { Context } from "cordis";
 import type { ChatRun } from "./chat/chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
-import { envOf, isFramed } from "./env.ts";
+import { envHere } from "./env.ts";
 import type { HealthFace, Wiring } from "./face.ts";
-import { appPageOf, sentToApp, staysOnWeb } from "./get-app.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import { HealthSlotPage } from "./opening.tsx";
@@ -30,21 +29,14 @@ function starting<T>(c: Source<T>, start: () => void): Source<T> {
 
 const isHealthPath = (pathname: string): boolean => /^\/health(?:\/|$)/.test(pathname);
 const isStaticHealthPath = (pathname: string): boolean => /^\/health\/(?:licenses|privacy|references)(?:\/|$)/.test(pathname);
-const isStandaloneDisplay = (): boolean =>
-  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
-  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
+const isPublicSub = (sub: string): boolean => /^(?:app|room\/[^/]+)\/?$/.test(sub);
+const subHere = (): string => location.pathname.replace(/^\/health\/?/, "");
 
-const canPrewarmHealth = (): boolean => {
-  if (typeof location === "undefined" || !isHealthPath(location.pathname)) return false;
-  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  return envOf(ua, { standalone: isStandaloneDisplay(), search: location.search, framed: isFramed() }).kind === "ok";
-};
+const canPrewarmHealth = (): boolean => typeof location !== "undefined" && isHealthPath(location.pathname) && envHere().kind === "ok";
 
 function prewarmHealthModules(): void {
   if (typeof location === "undefined" || !isHealthPath(location.pathname)) return;
-  const sub = location.pathname.replace(/^\/health\/?/, "");
-  if (typeof navigator !== "undefined" && sentToApp(sub, location.search, navigator.userAgent, staysOnWeb())) return;
-  const publicSub = /^(?:app|room\/[^/]+)\/?$/.test(sub);
+  const publicSub = isPublicSub(subHere());
   if (!publicSub && !canPrewarmHealth()) return;
   void loadHealthPage().catch(() => undefined);
   if (publicSub) return;
@@ -54,7 +46,6 @@ function prewarmHealthModules(): void {
 prewarmHealthModules();
 
 export function apply(ctx: Context): void {
-  const model = ctx.get("model.health");
   const layout = ctx.layout;
   const standaloneProfile = ctx.get("apps") === undefined;
   if (standaloneProfile) {
@@ -93,7 +84,7 @@ export function apply(ctx: Context): void {
     const mine = ++round;
     wiring.set({ k: "opening" });
     import("./wire.ts")
-      .then((m) => m.wire({ ...(model ? { model } : {}), shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }))
+      .then((m) => m.wire({ shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }))
       .then(
         (w) => {
           if (mine !== round) return w.stop();
@@ -113,15 +104,10 @@ export function apply(ctx: Context): void {
   ctx.effect(() => unwire, "health.wiring");
 
   if (typeof location !== "undefined" && isHealthPath(location.pathname)) {
-    const sub = location.pathname.replace(/^\/health\/?/, "");
-    const toApp = sentToApp(sub, location.search, navigator.userAgent, staysOnWeb());
-    const publicSub = /^(?:app|room\/[^/]+)\/?$/.test(sub);
-    if (toApp) location.replace(appPageOf(location.pathname, toApp));
-    else if (publicSub) void loadHealthPage().catch(() => undefined);
-    else if (canPrewarmHealth()) {
-      void loadHealthPage().catch(() => undefined);
-      wire();
-    }
+    const open = isPublicSub(subHere());
+    const warm = !open && canPrewarmHealth();
+    if (open || warm) void loadHealthPage().catch(() => undefined);
+    if (warm) wire();
   }
 
   const face: HealthFace = {

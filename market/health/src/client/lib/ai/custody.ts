@@ -1,8 +1,9 @@
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
-import { ethCall, Unreachable } from "./chain.ts";
+import { appContract, strip, Unreachable } from "./chain.ts";
 import { type Check, PHALA } from "./trust.ts";
+import { msg } from "./wait.ts";
 
 interface Event {
   imr: number;
@@ -16,8 +17,6 @@ interface CustodyKey {
   kms_public_key: string;
   signature_chain: string[];
 }
-
-const strip = (h: string) => h.replace(/^0x/i, "").toLowerCase();
 
 function recover(msg: Uint8Array, sigHex: string): string {
   const sig = hexToBytes(strip(sigHex));
@@ -63,7 +62,7 @@ export async function custody(
       const root = recover(concatBytes(utf8ToBytes("dstack-kms-issued:"), hexToBytes(appId), hexToBytes(appPub)), kmsSig);
       add("id-5b", attestation.evidence.key_custody.provider === "dstack-kms" && root === PHALA.kmsK256, k.role);
     } catch (e) {
-      add("id-5b", false, `${k.role}: ${e instanceof Error ? e.message : String(e)}`);
+      add("id-5b", false, `${k.role}: ${msg(e)}`);
     }
     const linked = k.role !== "e2ee-secp256k1" || compressed(k.public_key) === strip(k.kms_public_key);
     add("id-5c", listed.has(strip(k.public_key)) && linked, k.role);
@@ -76,17 +75,12 @@ export async function custody(
 
   try {
     const app = `0x${appId}`;
-    const [allowed, ownerWord] = await Promise.all([
-      ethCall(PHALA.rpcs, app, "allowedComposeHashes(bytes32)", strip(composeHash), fetchImpl),
-      ethCall(PHALA.rpcs, app, "owner()", "", fetchImpl),
-    ]);
-    if (allowed.length !== 66 || ownerWord.length !== 66) throw new Error(`no app contract at ${app}`);
-    add("id-5d", BigInt(allowed) === 1n, composeHash);
-    const owner = `0x${ownerWord.slice(26)}`;
+    const { allowed, owner } = await appContract(PHALA.rpcs, app, composeHash, fetchImpl);
+    add("id-5d", allowed, composeHash);
     add("id-5e", owner === PHALA.appOwner, owner);
   } catch (e) {
     if (e instanceof Unreachable) out.push({ id: "id-5d", status: "skip", detail: `Ethereum RPC unreachable: ${e.message}` });
-    else add("id-5d", false, e instanceof Error ? e.message : String(e));
+    else add("id-5d", false, msg(e));
   }
   return out;
 }

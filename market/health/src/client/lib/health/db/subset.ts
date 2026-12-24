@@ -1,7 +1,7 @@
 import type { Db } from "./engine.ts";
 import { metaObj, plainSchema } from "./merge.ts";
 import { hasSetting } from "./setting.ts";
-import { utf8Cmp } from "./sync.ts";
+import { utf8Cmp } from "./utf8.ts";
 
 export interface Cursor {
   code: string;

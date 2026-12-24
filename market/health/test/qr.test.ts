@@ -1,5 +1,6 @@
+import { unbase32 } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
-import { decodeIdentity, encodeIdentity } from "../src/client/lib/health/proto/qr.ts";
+import { encodeIdentity } from "../src/client/lib/health/proto/qr.ts";
 
 const uid = `${"0123456789abcdef".repeat(4)}`;
 const pk = Uint8Array.from({ length: 32 }, (_, i) => i * 7 + 1);
@@ -11,25 +12,10 @@ describe("identity QR text SBH1 (protocol 1)", () => {
     expect(s).toMatch(/^SBH1:[0-9A-F]{64}:[A-Z2-7]{52}$/);
   });
 
-  it("round-trips, giving the uid back in lowercase", () => {
-    expect(decodeIdentity(encodeIdentity(uid, pk))).toEqual({ uid, pk });
-  });
-
-  it("rejects what is not exactly the format", () => {
-    const good = encodeIdentity(uid, pk);
-    const bad = [
-      good.replace("SBH1", "SBH2"),
-      good.slice(0, -1),
-      `${good}A`,
-      ` ${good}`,
-      `${good}\n`,
-      `${good}=`,
-      good.slice(0, -1) + "1",
-      good.slice(0, 6) + good.slice(6, 70).toLowerCase() + good.slice(70),
-      good.slice(0, -1) + "B",
-      "",
-    ];
-    for (const s of bad) expect(decodeIdentity(s), s).toBeNull();
+  it("carries the uid in upper case and the key in base32", () => {
+    const [, id, key] = encodeIdentity(uid, pk).split(":");
+    expect(id).toBe(uid.toUpperCase());
+    expect(unbase32(key ?? "", 32)).toEqual(pk);
   });
 
   it("refuses to encode a bad uid or key", () => {

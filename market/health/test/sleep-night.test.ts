@@ -8,7 +8,7 @@ import { erase } from "../src/client/lib/health/db/erase.ts";
 import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
 import { exportPlain, mergeFrom, upgradeForMerge } from "../src/client/lib/health/db/merge.ts";
 import { getSettings, setSetting } from "../src/client/lib/health/db/setting.ts";
-import { rebuildAllSleep } from "../src/client/lib/health/db/sleep-night.ts";
+import { rebuildAllSleep, sleepStale } from "../src/client/lib/health/db/sleep-night.ts";
 import { exportSubset } from "../src/client/lib/health/db/subset.ts";
 import { inventory, nextAt, parseInventory, wants, wire } from "../src/client/lib/health/db/sync.ts";
 import { begin, finish, type ObsRow, write } from "../src/client/lib/health/db/write.ts";
@@ -67,6 +67,17 @@ const sync = (from: NodeDb, to: NodeDb) => {
 };
 
 describe("sleep_night", () => {
+  it("isn't rebuilt on every open for someone who only has naps", () => {
+    const db = device();
+    const start = iso(dayOf(1), "13:00");
+    put(db, OURA, [{ metric: "x:sleep_nap", start_ms: start, end_ms: start + HOUR, tz_min: 0, value: null }]);
+    expect(table(db)).toEqual([]);
+    expect(sleepStale(db)).toBe(false);
+    put(db, APPLE, stagedNight(1));
+    db.exec("DELETE FROM sleep_night");
+    expect(sleepStale(db)).toBe(true);
+  });
+
   it("is filled when sleep is imported, one row per source per night", () => {
     const db = device();
     put(
@@ -136,6 +147,58 @@ describe("sleep_night", () => {
     db.exec("UPDATE sleep_night SET version = 0, asleep_ms = 1");
     openPrepared(db, { now: T });
     expect(db.all<{ asleep_ms: number }>("SELECT asleep_ms FROM sleep_night").map((r) => Number(r.asleep_ms))).toEqual([8 * HOUR]);
+  });
+
+  it("is calculated on open when sleep is on file and an older calculation made no night of it", () => {
+    const db = device();
+    put(db, APPLE, stagedNight(1));
+    db.exec("DELETE FROM sleep_night");
+    openPrepared(db, { now: T });
+    expect(db.all<{ day: string }>("SELECT day FROM sleep_night").map((r) => r.day)).toEqual([dayOf(1)]);
+  });
+
+  it("joins a night across an outage on a second device that gets the bed first and the room's air later", () => {
+    const from = freshDb(file("from"));
+    seedMetrics(from);
+    upgradeForMerge(from, T);
+    const start = iso(dayOf(1), "15:00");
+    const row = (metric: string, h: number, value: number | null, side?: "left") => ({
+      metric,
+      start_ms: start + h * HOUR,
+      tz_min: 420,
+      value,
+      detail: value === null ? { cut: 1 } : null,
+      side,
+    });
+    createHandlers(from, { now: () => T }).importRoom({
+      room: "r1",
+      name: "R1",
+      stay: "A".repeat(22),
+      upTo: start + 20 * HOUR,
+      rows: [
+        row("x:bed_occupied", 0, 1, "left"),
+        row("x:bed_occupied", 1, null, "left"),
+        row("x:bed_occupied", 8, 1, "left"),
+        row("x:bed_occupied", 9, 0, "left"),
+        row("x:room_co2", 0, 600),
+        row("x:room_co2", 1, null),
+        row("x:room_co2", 1.5, 700),
+      ],
+    });
+    const nights = (db: NodeDb) => db.all("SELECT day, kind, start_ms, end_ms FROM sleep_night ORDER BY start_ms");
+    expect(nights(from)).toHaveLength(1);
+    const uids = (bed: boolean) =>
+      from
+        .all<{ uid: string; e: string }>("SELECT i.uid, s.external_id AS e FROM import i JOIN source s ON s.id = i.source_id")
+        .filter((u) => u.e.includes("/") === bed)
+        .map((u) => u.uid);
+    const to = device();
+    for (const bed of [true, false]) {
+      const path = file("pack");
+      exportSubset(from, uids(bed), false, path);
+      mergeFrom(to, path, { now: T });
+    }
+    expect(nights(to)).toEqual(nights(from));
   });
 
   it("is not carried in backups, and is rebuilt from the observations that are", () => {

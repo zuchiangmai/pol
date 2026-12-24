@@ -1,13 +1,10 @@
 import { createPdfWorker } from "@pol/ui-kit/pdf-worker";
 import { imageShare, type TextRun, textLines, usable } from "../lib/health/ocr/pdf-text.ts";
 import type { Img, OcrLine } from "../lib/health/ocr/types.ts";
+import { sha256Hex } from "../lib/health/packs.ts";
 
 const MAX_SIDE = 3200;
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
-  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
-}
 const MAX_PAGES = 12;
 const IMAGE_SHARE = 0.2;
 const MAX_BYTES = 40 * 1024 * 1024;

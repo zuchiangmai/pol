@@ -15,6 +15,10 @@ const failText = (code: string): string => {
   switch (code) {
     case "not_apple":
       return t("This isn’t an Apple Health export.");
+    case "damaged":
+      return t("This file is incomplete or damaged. Export it from the Health app again.");
+    case "db":
+      return t("Available once the database on this device is open.");
     default:
       return t("Couldn’t import. Try again.");
   }
@@ -57,6 +61,7 @@ export function AppleRow({
     e.target.value = "";
     if (!file || deps.apple.getSnapshot().s === "running") return;
     setState({ s: "running", pct: 0 });
+    const release = deps.keepOpen();
     const off = deps.db.onProgress((p) => {
       if (p.op === "apple" && p.total > 0) setState({ s: "running", pct: Math.min(99, Math.floor((p.done / p.total) * 100)) });
     });
@@ -70,6 +75,7 @@ export function AppleRow({
       setState({ s: "fail", code: String((err as { code?: unknown })?.code ?? "") });
     } finally {
       off();
+      release();
     }
   };
 

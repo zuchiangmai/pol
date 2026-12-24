@@ -1,17 +1,10 @@
 import type { BoxApi } from "./os-types.ts";
+import { b64url, unb64url } from "./sig.ts";
 
 const enc = new TextEncoder();
 const SALT = enc.encode("sibian-box-1");
 
 const PURPOSE = "app:health";
-
-const b64url = (bytes: Uint8Array): string => {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-const unb64url = (s: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 
 const info = (s: string) => ({ name: "HKDF", hash: "SHA-256", salt: SALT, info: enc.encode(s) });
 

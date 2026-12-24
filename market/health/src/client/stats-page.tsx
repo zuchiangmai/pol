@@ -4,14 +4,12 @@ import { ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { type CountState, countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
+import { privacyControl } from "./env.ts";
 import { RowButton, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
-const gpcOf = (): boolean =>
-  typeof navigator !== "undefined" && (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
-
-export function StatsPage({ deps, back, gpc = gpcOf() }: { deps: Deps; back: () => void; gpc?: boolean }) {
+export function StatsPage({ deps, back, gpc = privacyControl() }: { deps: Deps; back: () => void; gpc?: boolean }) {
   const id = useId();
   const [st, setSt] = useState<CountState | null>(null);
   const load = useCallback(async () => setSt(await deps.count.state()), [deps]);
@@ -30,7 +28,11 @@ export function StatsPage({ deps, back, gpc = gpcOf() }: { deps: Deps; back: () 
           disabled={!st}
           onCheckedChange={(v) =>
             void (async () => {
-              await deps.count.setEnabled(v);
+              try {
+                await deps.count.setEnabled(v);
+              } catch {
+                deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
+              }
               await load();
             })()
           }

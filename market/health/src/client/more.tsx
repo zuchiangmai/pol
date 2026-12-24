@@ -21,18 +21,18 @@ import { Assessments } from "./board/assessments.tsx";
 import { countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { scanDevice } from "./devices/self-device.tsx";
+import { privacyControl } from "./env.ts";
 import { tallyOf } from "./export/backup-reminder.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export/export-flow.ts";
 import { LinkRecordsRow } from "./link/link-records.tsx";
-import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
+import { RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
 import { RoomRow } from "./room/room-self.tsx";
 import { AppleRow } from "./sources/apple-import.tsx";
-import { CloudRow, ouraCloud, polarCloud, wahooCloud, withingsCloud } from "./sources/cloud.tsx";
-import { WhoopRow } from "./sources/whoop.tsx";
+import { CloudRow, ouraCloud, polarCloud, wahooCloud, whoopCloud, withingsCloud } from "./sources/cloud.tsx";
 import { SyncRow } from "./sync-page.tsx";
 import { VERSION } from "./version.ts";
-import { WIPE_WORDS, wipeConfirmed } from "./wipe.ts";
+import { WIPE_WORDS, type WipeResult, wipeConfirmed } from "./wipe.ts";
 
 const t = domain("health");
 
@@ -40,6 +40,8 @@ const backupFail = (code: string): string => {
   switch (code) {
     case "auth":
       return t("The password is incorrect, or the file is damaged.");
+    case "truncated":
+      return t("This backup file is incomplete. Copy or download it again.");
     case "merge":
       return t("Couldn’t merge. Your data wasn’t changed.");
     default:
@@ -130,7 +132,7 @@ function BackupRow({
     setMsg(null);
     try {
       const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
-      const { blob, left } = await makeBackup(deps.db, pw, deps.now());
+      const { blob, left, missed } = await makeBackup(deps.db, pw, deps.now());
       deps.save(backupName(deps.now()), blob);
       const at = deps.now();
       void (kept ? Promise.resolve(kept) : deps.db.rpc.sources().then(tallyOf))
@@ -139,10 +141,12 @@ function BackupRow({
       close();
       const done = t("Exported. Keep the file and password safe.");
       setMsg({
-        bad: false,
-        text: left
-          ? `${done} ${t("{n, number} imported library files were too big to fit in the backup. Keep the original files.", { n: left })}`
-          : done,
+        bad: missed,
+        text: missed
+          ? `${done} ${t("Your imported library files couldn’t be read, so they aren’t in the backup. Keep the original files.")}`
+          : left
+            ? `${done} ${t("{n, number} imported library files were too big to fit in the backup. Keep the original files.", { n: left })}`
+            : done,
       });
     } catch {
       setMsg({ bad: true, text: t("Couldn’t export the backup. Try again, and reload the page if it keeps failing.") });
@@ -182,7 +186,7 @@ function BackupRow({
     if (!confirmed || busy) return;
     setBusy(true);
     setMsg(null);
-    const r = await deps.wipe();
+    const r = await deps.wipe().catch((): WipeResult => ({ ok: false, code: "failed" }));
     if (r.ok) {
       setMsg({ bad: false, text: t("Cleared. Reloading…") });
       deps.reload();
@@ -290,16 +294,16 @@ function BackupRow({
         {dbReady || form === "wipe" ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
         <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("Choose Backup File")} />
         {working ? (
-          <div className="h-notice h-wait" role="status">
-            <span className="h-spin" aria-hidden="true" />
-            <p className="h-notice-t">{form === "export" ? t("Exporting the backup…") : t("Importing the backup…")}</p>
-            <p className="h-note">
-              {form === "export"
+          <Waiting
+            title={form === "export" ? t("Exporting the backup…") : t("Importing the backup…")}
+            note={
+              form === "export"
                 ? t("This can take a minute. Keep this page open and don’t reload it, or the export stops.")
-                : t("This can take a minute. Keep this page open and don’t reload it, or the import stops.")}
-            </p>
+                : t("This can take a minute. Keep this page open and don’t reload it, or the import stops.")
+            }
+          >
             <p className="h-m">{t("{n, number} s so far", { n: elapsed })}</p>
-          </div>
+          </Waiting>
         ) : null}
         {form === "export" && !working ? (
           <div className="h-form-in">
@@ -370,8 +374,7 @@ function CountRow({ deps }: { deps: Deps }) {
   const [on, setOn] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
-    const gpc = typeof navigator !== "undefined" && (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
-    void deps.count.state().then((s) => live && setOn(countOn(s, gpc)));
+    void deps.count.state().then((s) => live && setOn(countOn(s, privacyControl())));
     return () => {
       live = false;
     };
@@ -407,10 +410,7 @@ export function More({
   flash?: number;
   onFlashed?: () => void;
 }) {
-  const oura = useMemo(() => ouraCloud(deps), [deps]);
-  const withings = useMemo(() => withingsCloud(deps), [deps]);
-  const polar = useMemo(() => polarCloud(deps), [deps]);
-  const wahoo = useMemo(() => wahooCloud(deps), [deps]);
+  const clouds = useMemo(() => [whoopCloud, ouraCloud, withingsCloud, polarCloud, wahooCloud].map((of) => of(deps)), [deps]);
   const [assess, setAssess] = useState(false);
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
@@ -480,21 +480,11 @@ export function More({
         <li>
           <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
         </li>
-        <li>
-          <WhoopRow deps={deps} changed={changed} stamp={stamp} dbReady={dbReady} />
-        </li>
-        <li>
-          <CloudRow deps={deps} cloud={oura} changed={changed} stamp={stamp} dbReady={dbReady} />
-        </li>
-        <li>
-          <CloudRow deps={deps} cloud={withings} changed={changed} stamp={stamp} dbReady={dbReady} />
-        </li>
-        <li>
-          <CloudRow deps={deps} cloud={polar} changed={changed} stamp={stamp} dbReady={dbReady} />
-        </li>
-        <li>
-          <CloudRow deps={deps} cloud={wahoo} changed={changed} stamp={stamp} dbReady={dbReady} />
-        </li>
+        {clouds.map((cloud) => (
+          <li key={cloud.name}>
+            <CloudRow deps={deps} cloud={cloud} changed={changed} stamp={stamp} dbReady={dbReady} />
+          </li>
+        ))}
         <li>
           <RowButton
             icon={<QrCode />}
@@ -566,7 +556,7 @@ export function More({
       </ul>
 
       {past > 0 ? <p className="h-note">{t("Couldn’t verify {n, number} results, so they were discarded.", { n: past })}</p> : null}
-      <p className="h-note">{t("The browser may clear data on this device. Add Health to your Home Screen and back up regularly.")}</p>
+      <p className="h-note">{t("The browser may clear data on this device. Add PhysiMind to your Home Screen and back up regularly.")}</p>
     </div>
   );
 }

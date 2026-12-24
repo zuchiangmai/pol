@@ -5,8 +5,8 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { useId, useState } from "react";
 import { srcName } from "../home.tsx";
 import type { ManualEntry } from "../lib/health/db/manual.ts";
-import { MG_PER_MMOL, type ModelId } from "../lib/health/score/cvd/assess.ts";
-import type { Measure } from "../lib/health/score/cvd/facts.ts";
+import { EGFR_UNIT, egfrOf, type ModelId } from "../lib/health/score/cvd/assess.ts";
+import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
 import { guideOf } from "../lib/health/score/cvd/labs.ts";
 import { localInput, parseLocal, parseNumber } from "../manual-form.ts";
 import { unitLabel } from "../model.ts";
@@ -23,8 +23,6 @@ type Sex = "male" | "female" | null;
 
 const MMOL = "mmol/L";
 const MGDL = "mg/dL";
-const EGFR_UNIT = "mL/min/{1.73_m2}";
-const DAY_MS = 86_400_000;
 
 const num = (v: number, d = 1) => fmt.number(v, { maximumFractionDigits: d });
 const day = (ms: number) => fmt.date(ms, "medium");
@@ -100,7 +98,7 @@ const LIMITS: Record<Key, { mmol?: [number, number]; mg?: [number, number]; any?
   dbp: { any: [30, 160] },
   tc: { mmol: [1, 20], mg: [40, 770] },
   hdl: { mmol: [0.1, 5], mg: [4, 190] },
-  waist: { any: [40, 200] },
+  waist: { any: [50, 200] },
   egfr: { any: [1, 200] },
 };
 
@@ -110,11 +108,17 @@ const limitOf = (k: Key, unit: string): [number, number] =>
 const unitOf = (k: Key, lipidUnit: string): string =>
   k === "sbp" || k === "dbp" ? "mm[Hg]" : k === "waist" ? "cm" : k === "egfr" ? EGFR_UNIT : lipidUnit;
 
-const shown = (m: Measure, g: Guide): string =>
-  g === "other" ? `${num(m.value, 0)} ${unitLabel(MGDL)}` : `${num(m.value / MG_PER_MMOL, 2)} ${unitLabel(MMOL)}`;
+export const lipidText = (mg: number, g: Guide): string =>
+  g === "other" ? withUnit(num(mg, 0), MGDL) : withUnit(num(mg / MG_PER_MMOL, 2), MMOL);
 
-function meta(m: Measure): string {
-  return [day(m.at), m.connector ? srcName({ connector: m.connector, sourceName: m.source }) : m.source].join(" · ");
+const shown = (m: Measure, g: Guide): string => `${m.cmp ?? ""}${lipidText(m.value, g)}`;
+
+function meta(m: Measure & { derived?: true }): string {
+  return [
+    ...(m.derived ? [t("Calculated from creatinine")] : []),
+    day(m.at),
+    m.connector ? srcName({ connector: m.connector, sourceName: m.source }) : m.source,
+  ].join(" · ");
 }
 
 interface Row {
@@ -147,11 +151,11 @@ function rowsOf(view: CvdView, group: Group): Row[] {
     }
     case "waist": {
       const w = facts.waist;
-      return [{ key: "waist", value: w ? `${num(w.value * (w.unit === "m" ? 100 : 1))} cm` : null, meta: w ? meta(w) : null }];
+      return [{ key: "waist", value: w ? `${num(w.value * 100)} cm` : null, meta: w ? meta(w) : null }];
     }
     default: {
-      const e = facts.labs.egfr ?? null;
-      return [{ key: "egfr", value: e ? `${num(e.value, 0)} ${unitLabel(EGFR_UNIT)}` : null, meta: e ? meta(e) : null }];
+      const e = egfrOf(facts, view.now) ?? facts.labs.egfr ?? null;
+      return [{ key: "egfr", value: e ? `${e.cmp ?? ""}${num(e.value, 0)} ${unitLabel(EGFR_UNIT)}` : null, meta: e ? meta(e) : null }];
     }
   }
 }
@@ -284,7 +288,7 @@ function InputSheet({
   const on = group === "bp" ? null : dateOf(when);
   const whenMs = at?.ms ?? (on ? new Date(`${on.date}T00:00`).getTime() : null);
   if (whenMs === null) bad.set("when", t("Enter a time first."));
-  else if (whenMs > now + (group === "bp" ? 60_000 : DAY_MS)) bad.set("when", t("Enter a time that isn’t in the future."));
+  else if (whenMs > now + (group === "bp" ? 60_000 : 0)) bad.set("when", t("Enter a time that isn’t in the future."));
 
   const save = async () => {
     setTried(true);

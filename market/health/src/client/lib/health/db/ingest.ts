@@ -1,5 +1,5 @@
-import { allowedUnits } from "../metrics/units.ts";
-import { uuidTimeStrict } from "./batches.ts";
+import { allowedUnits, sameInEveryUnit } from "../metrics/units.ts";
+import { uuidTime } from "./batches.ts";
 import type { Db } from "./engine.ts";
 import { MAX_SKEW_MS } from "./merge.ts";
 import { begin, checkRow, finish, HealthDbError, type ObsRow, PLAIN_UID, type RejectReason, write } from "./write.ts";
@@ -39,7 +39,7 @@ export function ingestResult(db: Db, doc: Record<string, unknown>, opts: { now?:
   const tz = doc.tz === undefined ? 0 : doc.tz;
   if (!Number.isSafeInteger(at) || (at as number) < 0 || !Array.isArray(doc.obs)) throw new HealthDbError("bad_result", "at or obs");
   if (!Number.isInteger(tz) || Math.abs(tz as number) > 840) throw new HealthDbError("bad_result", "tz");
-  const idTime = uuidTimeStrict(id);
+  const idTime = uuidTime(id);
   if (idTime !== null && idTime > (opts.now ?? Date.now()) + MAX_SKEW_MS) throw new HealthDbError("bad_result", "id from the future");
   const kind = m[1] as "lab" | "staff" | "room";
   const lines = doc.obs as ResultLine[];
@@ -72,14 +72,19 @@ export function ingestResult(db: Db, doc: Record<string, unknown>, opts: { now?:
       const numeric = met.agg !== "none" && met.agg !== "interval";
       if (!numeric) return false;
       const units = allowedUnits(met);
-      if (units.length > 1 && (typeof l.u !== "string" || l.u === "")) return true;
+      if (units.length > 1 && (typeof l.u !== "string" || l.u === "") && !sameInEveryUnit(met)) return true;
       return typeof l.u === "string" && l.u !== "" && !units.includes(l.u);
     });
     const wouldReject = (l: ResultLine) => {
       const met = metricOf(l.code) as { code: string; unit: string; agg: string };
       return "reject" in checkRow({ id: 0, ...met } as Parameters<typeof checkRow>[0], rowOf(l));
     };
-    const unknownOrBad = unknown || lines.some(wouldReject);
+    const taken = new Set<string>();
+    const twoAtOnce = lines.some((l) => {
+      const point = JSON.stringify([l.code, l.t ?? at]);
+      return taken.size === taken.add(point).size;
+    });
+    const unknownOrBad = unknown || twoAtOnce || lines.some(wouldReject);
 
     const source = { connector: kind, externalId: m[2] as string, name: m[2] as string };
     const meta: Record<string, unknown> = { src: doc.src, at };

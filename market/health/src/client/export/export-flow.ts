@@ -24,24 +24,29 @@ export function passwordProblem(a: string, b: string): "short" | "mismatch" | nu
 
 type BackupFail = "auth" | "format" | "truncated" | "container" | "nodb" | "merge";
 
-export async function makeBackup(db: Db, password: string, now: number, opts: PackOptions = {}): Promise<{ blob: Blob; left: number }> {
+export async function makeBackup(
+  db: Db,
+  password: string,
+  now: number,
+  opts: PackOptions = {},
+): Promise<{ blob: Blob; left: number; missed: boolean }> {
   return db.longOp(async () => {
     const { bytes } = await db.rpc.exportPlain();
-    const mine = await db.rpc.libMine({ cap: MINE_CAP }).catch(() => ({ files: [], left: 0 }));
-    const lib = mine.files.map((f) => ({ sha: f.sha, name: f.name, added: f.added }));
+    const mine = await db.rpc.libMine({ cap: MINE_CAP }).catch(() => null);
+    const lib = (mine?.files ?? []).map((f) => ({ sha: f.sha, name: f.name, added: f.added }));
     const manifest = new TextEncoder().encode(JSON.stringify({ fmt: "zu-health-backup", v: 1, at: now, lib }));
     const parts: Uint8Array<ArrayBuffer>[] = [];
     for await (const c of packExport(
       [
-        { name: "db.sqlite", data: bytes, store: true },
+        { name: "db.sqlite", data: bytes },
         { name: "manifest.json", data: manifest },
-        ...mine.files.map((f) => ({ name: `lib/${f.sha}.md`, data: f.raw })),
+        ...(mine?.files ?? []).map((f) => ({ name: `lib/${f.sha}.md`, data: f.raw })),
       ],
       password,
       opts,
     ))
       parts.push(c as Uint8Array<ArrayBuffer>);
-    return { blob: new Blob(parts, { type: "application/octet-stream" }), left: mine.left };
+    return { blob: new Blob(parts, { type: "application/octet-stream" }), left: mine?.left ?? 0, missed: !mine };
   });
 }
 

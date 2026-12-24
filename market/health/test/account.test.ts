@@ -104,4 +104,21 @@ describe("health account", () => {
     await b.adopt((await a.amk()) as Uint8Array);
     expect((await b.get(false))?.id).toBe(x?.id);
   });
+
+  it("two tabs follow the identity that is stored now, and say when it changes", async () => {
+    const kept = new Map<string, unknown>();
+    const scratch = { get: async (k: string) => kept.get(k), set: async (k: string, v: unknown) => void kept.set(k, v) };
+    const box = { seal: async (v: unknown) => JSON.stringify(v), open: async (s: string) => JSON.parse(s) };
+    let changed = 0;
+    const one = createAccount({ scratch, box, changed: () => void changed++ });
+    const two = createAccount({ scratch, box });
+    const before = await one.get(true);
+    expect((await two.get(false))?.id).toBe(before?.id);
+    expect(changed).toBe(1);
+    await one.adopt(new Uint8Array(32).fill(4));
+    expect(changed).toBe(2);
+    const after = await two.get(false);
+    expect(after?.id).not.toBe(before?.id);
+    expect(after?.id).toBe((await one.get(false))?.id);
+  });
 });

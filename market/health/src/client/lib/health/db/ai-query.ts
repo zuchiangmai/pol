@@ -1,4 +1,5 @@
 import type { Db } from "./engine.ts";
+import { parseMeta } from "./write.ts";
 
 export interface ObsHit {
   code: string;
@@ -120,7 +121,15 @@ export function observations(db: Db, codes: readonly string[], from: number, to:
 }
 
 function reportAt(db: Db, importId: number): number {
-  return num(db.all<{ t: number | null }>("SELECT min(start_ms) AS t FROM observation WHERE import_id = ?", [importId])[0]?.t ?? 0);
+  const span = parseMeta(db.all<{ meta: string | null }>("SELECT meta FROM import WHERE id = ?", [importId])[0]?.meta).span ?? {};
+  const starts = Object.entries(span).flatMap(
+    ([id, [from, to]]) =>
+      db.all<{ t: number | null }>(
+        "SELECT min(start_ms) AS t FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ?",
+        [Number(id), from, to, importId],
+      )[0]?.t ?? [],
+  );
+  return starts.length ? Math.min(...starts.map(num)) : 0;
 }
 
 export function searchReports(db: Db, phrase: string, limit = 8): ReportHit[] {

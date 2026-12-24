@@ -102,7 +102,7 @@ export function extractRequest(pages: readonly AiPage[], withText: boolean, firs
   };
 }
 
-function jsonOf(content: string): unknown {
+export function jsonOf(content: string): unknown {
   const s = content.trim();
   const body = s.startsWith("```") ? s.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "") : s;
   return JSON.parse(body);

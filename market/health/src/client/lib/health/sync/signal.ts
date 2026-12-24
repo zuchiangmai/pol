@@ -1,3 +1,4 @@
+import { base32 } from "@pol/health-kit/account";
 import { b64url, unb64url } from "../../sig.ts";
 
 const SALT = new TextEncoder().encode("health-amk-v1");
@@ -6,24 +7,6 @@ const SEEN_MS = 600_000;
 const MAX_CT = 8 * 1024;
 const DAY_MS = 86_400_000;
 const enc = new TextEncoder();
-
-export function base32(b: Uint8Array): string {
-  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let out = "";
-  let acc = 0;
-  let bits = 0;
-  for (const x of b) {
-    acc = (acc << 8) | x;
-    bits += 8;
-    while (bits >= 5) {
-      out += A[(acc >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-    acc &= (1 << bits) - 1;
-  }
-  if (bits > 0) out += A[(acc << (5 - bits)) & 31];
-  return out;
-}
 
 export function utcDay(ms: number): string {
   return new Date(Math.floor(ms / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
@@ -124,7 +107,7 @@ export class Inbox {
     this.offers.set(id, { to, at: now });
   }
 
-  async receive(days: readonly Day[], ct: string, me: string, now: number): Promise<Signal | Ignored> {
+  async receive(days: readonly Day[], ct: string, me: string, now: number, replayed = false): Promise<Signal | Ignored> {
     for (const [k, t] of this.seen) if (now - t >= SEEN_MS) this.seen.delete(k);
     for (const [k, o] of this.offers) if (now - o.at >= SEEN_MS) this.offers.delete(k);
     let plain: Uint8Array | null = null;
@@ -135,9 +118,9 @@ export class Inbox {
     if (!plain) return "undecryptable";
     const s = readSignal(plain);
     if (!s || s.v !== 1 || !DEVICE.test(s.from) || !s.id || s.id.length > 64) return "malformed";
-    if (Math.abs(now - s.t) > MAX_AGE_MS) return "skew";
-    if (this.seen.has(s.id)) return "replay";
     if (s.from === me) return "mine";
+    if (Math.abs(now - s.t) > MAX_AGE_MS) return replayed && s.t < now ? "replay" : "skew";
+    if (this.seen.has(s.id)) return "replay";
     if ((s.type === "offer" || s.type === "answer") && s.to !== me) return "not_for_me";
     if (s.type === "answer" && this.offers.get(s.re)?.to !== s.from) return "unknown_offer";
     this.seen.set(s.id, now);

@@ -249,13 +249,18 @@ export function createDbClient(deps: DbDeps): DbClient {
       heavy,
     };
     own.set(m.id, s);
-    if (role === "leader") {
-      if (serving) toWorker(s);
-      return;
+    try {
+      if (role === "leader") {
+        if (serving) toWorker(s);
+        return;
+      }
+      if (heavy) return claim();
+      send(s);
+      ensureQueue();
+    } catch (e) {
+      own.delete(m.id);
+      throw e;
     }
-    if (heavy) return claim();
-    send(s);
-    ensureQueue();
   });
 
   const changedHere = () => {

@@ -5,23 +5,15 @@ import { type ReactNode, useEffect } from "react";
 import type { Deps } from "../deps.ts";
 import { HeartNotes, Vo2About } from "../devices/bike/bike-vo2.tsx";
 import { srcName } from "../home.tsx";
-import {
-  type Assessment,
-  type Flag,
-  type InputKey,
-  MG_PER_MMOL,
-  type ModelId,
-  type Question,
-  type Used,
-} from "../lib/health/score/cvd/assess.ts";
-import type { Measure } from "../lib/health/score/cvd/facts.ts";
+import type { Assessment, Flag, InputKey, ModelId, Question, Used } from "../lib/health/score/cvd/assess.ts";
+import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
 import { guideOf, type LabRow } from "../lib/health/score/cvd/labs.ts";
 import { MODELS } from "../lib/health/score/cvd/registry.ts";
 import { unitLabel } from "../model.ts";
-import { TopBar } from "../parts.tsx";
-import { pctText, RiskLine } from "./cvd-card.tsx";
+import { Failed, TopBar, Waiting } from "../parts.tsx";
+import { RiskLine, RiskNumber } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
-import { CvdInputs, type Enter } from "./cvd-inputs.tsx";
+import { CvdInputs, type Enter, lipidText } from "./cvd-inputs.tsx";
 import {
   bandLabel,
   bandLines,
@@ -72,7 +64,7 @@ function usedValue(u: Used, region: string | null): string {
   if (u.key === "sbp") return `${num(u.value, 0)} ${unitLabel(u.unit)}`;
   if (u.key === "waist") return `${num(u.value)} cm`;
   if (u.key === "egfr") return `${num(u.value, 0)} ${unitLabel(u.unit)}`;
-  return guideOf(region) === "other" ? `${num(u.value, 0)} mg/dL` : `${num(u.value / MG_PER_MMOL, 2)} ${unitLabel("mmol/L")}`;
+  return lipidText(u.value, guideOf(region));
 }
 
 function usedMeta(u: Used): string {
@@ -212,6 +204,8 @@ function Everyday({ view, go }: { view: CvdView; go: (path: string) => void }) {
   );
 }
 
+const SURVEY_FIXES: ReadonlySet<string> = new Set(["unanswered", "unsure", "profile"]);
+
 const QUESTION_ORDER: readonly Question[] = ["known", "fh", "pregnant", "diabetes", "ckd", "bpMed", "lipidMed", "smoking", "family"];
 
 export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: string) => void; enter?: Enter }) {
@@ -254,6 +248,11 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
       <Section title={t("Your estimate")}>
         <RiskLine result={result} />
         <Reminders view={view} />
+        {result.kind === "none" && SURVEY_FIXES.has(result.why) ? (
+          <Button variant="primary" onClick={() => go("health/cvd/survey")}>
+            {result.why === "unsure" ? t("Edit answers") : t("Continue")}
+          </Button>
+        ) : null}
         {risk ? <p className="h-help">{outcomeLabel(risk.model)}</p> : null}
         {risk?.band ? <p className="h-note">{bandNote(risk.model)}</p> : null}
         {(risk?.flags ?? []).map((f) => (
@@ -300,7 +299,11 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
                   <span className="h-cvd-l">{tileLabel(r.tile)}</span>
                   <span className="h-cvd-v">{labValue(r)}</span>
                   <span className="h-cvd-m">
-                    {[day(r.at), srcName({ connector: r.connector, sourceName: r.source })].join(" · ")}
+                    {[
+                      ...(r.derived ? [t("Calculated from creatinine")] : []),
+                      day(r.at),
+                      srcName({ connector: r.connector, sourceName: r.source }),
+                    ].join(" · ")}
                     {r.stale ? <span className="h-tag">{t("Over a year old")}</span> : null}
                   </span>
                   {ln || lv ? (
@@ -349,7 +352,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
 const MODEL_INPUTS: Record<ModelId, readonly (InputKey | Question | "sex")[]> = {
   chinaPar: ["age", "sex", "sbp", "bpMed", "tc", "hdl", "waist", "smoking", "diabetes", "north", "urban", "family"],
   score2: ["age", "sex", "smoking", "sbp", "tc", "hdl"],
-  score2op: ["age", "sex", "smoking", "diabetes", "sbp", "tc", "hdl"],
+  score2op: ["age", "sex", "smoking", "sbp", "tc", "hdl"],
   prevent: ["age", "sex", "tc", "hdl", "sbp", "bpMed", "lipidMed", "diabetes", "smoking", "egfr"],
 };
 
@@ -440,7 +443,6 @@ export function CvdPage({
   return (
     <div className="h-page h-cvd-page">
       <TopBar title={t("Cardiovascular risk")} back="page" onBack={back} />
-      {failed && !view ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
       {view ? (
         <CvdPageView
           view={view}
@@ -448,17 +450,21 @@ export function CvdPage({
           enter={async (entries) => {
             try {
               const r = await deps.db.rpc.enterManual({ entries });
-              if (r.rejected) return "rejected";
+              reload();
+              changed();
+              if (Object.keys(r.rejected).length) return "rejected";
             } catch {
               return "failed";
             }
             deps.shell.toast(t("Saved"));
-            reload();
-            changed();
             return "ok";
           }}
         />
-      ) : null}
+      ) : failed ? (
+        <Failed title={t("Can’t read the data.")} retry={reload} />
+      ) : (
+        <Waiting title={t("Loading…")} soon />
+      )}
     </div>
   );
 }
@@ -524,17 +530,7 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
       </header>
       {risk ? (
         <div className="h-cvd-risk">
-          <p className="h-cvd-num">
-            <b>
-              {pctText(risk.pct)}
-              <small>%</small>
-            </b>
-            {risk.band ? (
-              <span className="h-cvd-band" data-tone={bandTone(risk.model, risk.band)}>
-                {bandLabel(risk.band)}
-              </span>
-            ) : null}
-          </p>
+          <RiskNumber risk={risk} />
           <p className="h-cvd-sub">{t("10-year estimate, not a diagnosis")}</p>
           {facts.age !== null ? <Scale model={risk.model} age={facts.age} pct={risk.pct} /> : null}
         </div>

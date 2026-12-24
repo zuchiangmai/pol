@@ -57,4 +57,19 @@ describe("a signed result's id", () => {
     expect(ingestResult(db(), doc(v7(NOW + MAX_SKEW_MS)), { now: NOW }).outcome).toBe("saved");
     expect(ingestResult(db(), doc("result-0001"), { now: NOW }).outcome).toBe("saved");
   });
+
+  const of = (obs: object[]) => ({ ...doc("result-0002"), obs });
+
+  it("asks first when two sides of one reading share a code and a time, since only one could be kept", () => {
+    const two = of([
+      { code: "loinc:29463-7", v: 70, u: "kg", s: "left" },
+      { code: "loinc:29463-7", v: 71, u: "kg", s: "right" },
+    ]);
+    expect(ingestResult(db(), two, { now: NOW }).outcome).toBe("review");
+  });
+
+  it("needs no unit when every unit it could be gives the same number", () => {
+    expect(ingestResult(db(), of([{ code: "loinc:1742-6", v: 30 }]), { now: NOW }).outcome).toBe("saved");
+    expect(ingestResult(db(), of([{ code: "loinc:29463-7", v: 70 }]), { now: NOW }).outcome).toBe("review");
+  });
 });

@@ -183,12 +183,12 @@ async function openDeps() {
   return { deps, went };
 }
 
-test("身份码 with no identity on the device asks the person to sign in, and offers no 去授权 (health asks pol to sign nothing)", async () => {
+test("身份码 with no identity on the device says it can't be confirmed, and offers no 去授权 (health asks pol to sign nothing)", async () => {
   const { deps } = await openDeps();
   deps.keys = { ...deps.keys, identityCode: async () => ({ ok: false, code: "denied" }) };
   const page = mount(<App deps={deps} sub="id" />);
   await settle(8);
-  expect(page.textContent).toContain("请先登录你的身份");
+  expect(page.textContent).toContain("无法确认这台设备的身份");
   expect([...page.querySelectorAll("button")].some((b) => b.textContent === "去授权")).toBe(false);
 });
 
@@ -436,7 +436,7 @@ test("a DynaMo test reaches the dashboard as a report card that opens its report
   const home = mount(<App deps={deps} sub="" />);
   await settle(8);
   const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
-    (b) => b.querySelector("b")?.textContent === domain("health")("Grip Strength"),
+    (b) => b.querySelector("b")?.textContent === domain("health")("Shoulder flexion"),
   );
   expect(card).toBeDefined();
   expect(home.textContent).not.toContain(domain("health")("Tested movement"));
@@ -593,7 +593,8 @@ test("a value entered by hand opens from the board, and is changed or deleted; a
   await deps.db.rpc.enterManual({
     entries: [{ metric: "loinc:29463-7", value: 111, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
   });
-  await deps.db.rpc.importWhoop({
+  await deps.db.rpc.importLink({
+    connector: "whoop",
     userId: "w-1",
     rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
   });
@@ -699,7 +700,8 @@ test("数据来源: each time data came in is listed under its source, opens wit
   await deps.db.rpc.enterManual({
     entries: [{ metric: "loinc:29463-7", value: 71, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
   });
-  await deps.db.rpc.importWhoop({
+  await deps.db.rpc.importLink({
+    connector: "whoop",
     userId: "w-1",
     rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
   });
@@ -788,7 +790,8 @@ test("deleting one batch with real taps keeps its sheet open until the delete ru
 
 test("数据来源: WHOOP has no delete for one sync, and deleting it all disconnects it", async () => {
   const { deps, went } = await openDeps();
-  await deps.db.rpc.importWhoop({
+  await deps.db.rpc.importLink({
+    connector: "whoop",
     userId: "w-1",
     rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
   });

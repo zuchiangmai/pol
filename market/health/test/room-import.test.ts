@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { rebuildAllDaily } from "../src/client/lib/health/db/daily.ts";
 import type { RoomRow } from "../src/client/lib/health/db/room.ts";
 import { begin, finish, write } from "../src/client/lib/health/db/write.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
+import { rebuildAllDaily } from "./rebuild-daily.ts";
 import { freshDb } from "./sqlite.ts";
 
 const DAY0 = Date.UTC(2026, 11, 6);

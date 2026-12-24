@@ -1,11 +1,8 @@
-import { hpkeOpen } from "../../lib/health/proto/hpke.ts";
-import { type Failure, type Net, readReply } from "../../lib/health/proto/request.ts";
-import type { KeyStore } from "../../lib/health/store/keys.ts";
-import { unb64url } from "../../lib/sig.ts";
+import type { Ethnicity } from "../../lib/health/profile-values.ts";
+import { type Failure, readReply } from "../../lib/health/proto/request.ts";
+import { KEEP_MS, publicKey, type StationDeps, takeSealed } from "../station-flow.ts";
 
 export const SECA_INFO = new TextEncoder().encode("sibian-health-seca-1");
-
-import type { Ethnicity } from "../../lib/health/profile-values.ts";
 
 export { ETHNICITIES, type Ethnicity } from "../../lib/health/profile-values.ts";
 export interface Profile {
@@ -17,23 +14,14 @@ export interface Profile {
 const RECENT_MS = 60_000;
 export const WAIT_MS = 10 * 60_000;
 export const POLL_MS = 5_000;
-const KEEP_MS = 7 * 86_400_000;
 
 const K_IDP = "seca-idp";
 const K_TICKET = "seca-ticket";
 const K_GEN = "seca-gen";
 const kPdf = (device: string, at: number) => `seca-pdf:${device}|${at}`;
 const IDP = /^[A-Za-z0-9-]{8,64}$/;
+const PDF = /^\/h\/1\/seca\/pdf\/[A-Za-z0-9_-]{43}$/;
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
-
-interface SecaSelfDeps {
-  scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
-  keys: Pick<KeyStore, "registeredPk" | "register" | "secret" | "post">;
-  net: Pick<Net, "fetch" | "base">;
-  ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
-  me(): string | Promise<string>;
-  now(): number;
-}
 
 type PollState =
   | { state: "none" | "waiting" | "timeout" | "replaced" | "cancelled" | "failed" | "error" | "unsaved" }
@@ -60,7 +48,7 @@ interface Ticket {
   at: number;
 }
 
-export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
+export function createSecaSelf(d: StationDeps): SecaSelf {
   const getJson = async <T>(path: string): Promise<T | null> => {
     try {
       const r = await readReply<T>(await d.net.fetch(`${d.net.base}${path}`));
@@ -75,34 +63,8 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
       ? t
       : null;
   };
-  const clear = () => d.scratch.set(K_TICKET, undefined);
-
-  const take = async (t: Ticket, ct: string): Promise<number | null> => {
-    const sk = await d.keys.secret();
-    if (!sk) return null;
-    let p: Record<string, unknown>;
-    try {
-      const bytes = unb64url(ct);
-      const plain = await hpkeOpen(sk, bytes.subarray(0, 32), bytes.subarray(32), { info: SECA_INFO });
-      if (!plain) return null;
-      p = JSON.parse(new TextDecoder().decode(plain)) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-    const { id, at, tz, obs, pdf, pdfUntil } = p;
-    if (
-      p.v !== 1 ||
-      p.device !== t.device ||
-      typeof id !== "string" ||
-      typeof at !== "number" ||
-      typeof tz !== "number" ||
-      !Array.isArray(obs)
-    )
-      return null;
-    await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${t.device}`, at, tz, obs });
-    if (typeof pdf === "string" && /^\/h\/1\/seca\/pdf\/[A-Za-z0-9_-]{43}$/.test(pdf) && typeof pdfUntil === "number")
-      await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
-    return at;
+  const clear = async (t: Ticket) => {
+    if ((await ticketOf())?.ticket === t.ticket) await d.scratch.set(K_TICKET, undefined);
   };
 
   return {
@@ -134,16 +96,12 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
     async start(device) {
       const idp = await this.idp();
       if (!idp) return { ok: false, code: "noprofile" };
-      let pk = await d.keys.registeredPk();
-      if (!pk) {
-        const r = await d.keys.register();
-        if (!r.ok) return r;
-        pk = r.pk;
-      }
+      const pk = await publicKey(d.keys);
+      if (!pk.ok) return pk;
       const r = await d.keys.post<{ ticket?: unknown }>(
         "/h/1/seca",
         "health/seca",
-        { op: "start", idp, pk, vatRange: true },
+        { op: "start", idp, pk: pk.pk, vatRange: true },
         { retryOn: ["unknown"] },
       );
       if (!r.ok) return r;
@@ -155,7 +113,7 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
     async cancel() {
       const t = await ticketOf();
       if (!t) return;
-      await clear();
+      await clear(t);
       await d.keys.post("/h/1/seca", "health/seca", { op: "cancel", ticket: t.ticket });
     },
     pending: async () => (await ticketOf())?.at ?? null,
@@ -163,23 +121,27 @@ export function createSecaSelf(d: SecaSelfDeps): SecaSelf {
       const t = await ticketOf();
       if (!t) return { state: "none" };
       if (d.now() - t.at > KEEP_MS) {
-        await clear();
+        await clear(t);
         return { state: "none" };
       }
       const r = await getJson<{ state?: unknown; ct?: unknown }>(`/h/1/seca/result/${t.ticket}`);
       if (!r || typeof r.state !== "string") return { state: "error" };
       if (r.state === "waiting") return { state: "waiting" };
       if (r.state === "ready" && typeof r.ct === "string") {
-        let at: number | null;
-        try {
-          at = await take(t, r.ct);
-        } catch {
-          return { state: "unsaved" };
+        const res = await takeSealed(d, SECA_INFO, t.device, r.ct);
+        if (res.got === "later") return { state: "unsaved" };
+        if (res.got === "bad") {
+          await clear(t);
+          return { state: "failed" };
         }
-        await clear();
-        return at === null ? { state: "failed" } : { state: "ready", at };
+        const { at, rest } = res;
+        const { pdf, pdfUntil } = rest;
+        if (typeof pdf === "string" && PDF.test(pdf) && typeof pdfUntil === "number")
+          await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
+        await clear(t);
+        return { state: "ready", at };
       }
-      await clear();
+      await clear(t);
       return r.state === "timeout" || r.state === "replaced" || r.state === "cancelled" ? { state: r.state } : { state: "failed" };
     },
     async pdfFor(device, at) {

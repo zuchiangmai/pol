@@ -1,7 +1,7 @@
 import init from "@aztec/sqlite3mc-wasm";
 import { type Dbs, dispatchOnce, prepareApplied } from "./db/applied.ts";
 import { type CheckGate, checkGate } from "./db/check-gate.ts";
-import { createHandlers, openPrepared, type PlainFiles, quickCheck } from "./db/handlers.ts";
+import { createHandlers, openPrepared, PLAIN_NAMES, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
 import { type LockApi, trackReservedLock } from "./db/reserved-lock.ts";
 import { type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
@@ -100,6 +100,10 @@ async function start(uid: string, hexkey: string, check: boolean) {
       clearOnInit: false,
     });
     openPool = pool;
+    for (const name of PLAIN_NAMES)
+      try {
+        pool.unlink(`/${name}`);
+      } catch {}
     trackReservedLock(sqlite3, "health", (n) => pool.unlink(n));
     lap("storage");
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
@@ -124,7 +128,6 @@ async function start(uid: string, hexkey: string, check: boolean) {
         } catch {}
       },
     };
-    for (const name of ["export-plain.db", "import-plain.db"]) files.remove(files.path(name));
     let library: ReturnType<typeof openWasm> | undefined;
     for (const fresh of [false, true]) {
       try {

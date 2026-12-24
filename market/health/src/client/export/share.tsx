@@ -1,15 +1,16 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { GROUPS, type GroupKey, groupOf, isSensitive } from "../export-groups.ts";
-import { metricName, resultText } from "../names.ts";
-import { Confirm, TopBar } from "../parts.tsx";
-import { buildCsv, type CsvLabels, type ExportRow } from "./export-csv.ts";
+import { metricName, resultText, sourceName } from "../names.ts";
+import { Confirm, Failed, TopBar, Waiting } from "../parts.tsx";
+import { type CsvLabels, csvHead, csvRows, type ExportCount } from "./export-csv.ts";
 
 const t = domain("health");
 const DAY = 86_400_000;
+const PART_MS = 30 * DAY;
 
 const groupLabel = (g: GroupKey): string => {
   switch (g) {
@@ -38,35 +39,6 @@ const groupLabel = (g: GroupKey): string => {
   }
 };
 
-const sourceLabel = (s: string): string => {
-  switch (s) {
-    case "lab":
-      return t("Testing room");
-    case "staff":
-      return t("Manual entry");
-    case "manual":
-      return t("Manual");
-    case "ocr":
-      return t("Lab report photo");
-    case "whoop":
-      return "WHOOP";
-    case "oura":
-      return "Oura";
-    case "withings":
-      return "Withings";
-    case "polar":
-      return "Polar";
-    case "wahoo":
-      return "Wahoo";
-    case "apple_health":
-      return t("Apple Health");
-    case "room":
-      return t("Sleep Room");
-    default:
-      return t("Other source");
-  }
-};
-
 const labels = (): CsvLabels => ({
   head: [
     t("Date"),
@@ -86,7 +58,7 @@ const labels = (): CsvLabels => ({
   name: metricName,
   unit: (u) => (u === "/min" ? t("/min") : u),
   text: resultText,
-  source: sourceLabel,
+  source: sourceName,
   sex: t("Sex"),
   birth: t("Birth month"),
 });
@@ -102,7 +74,10 @@ const csvName = (now: number): string => {
 };
 
 export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boolean; back: () => void }) {
-  const [all, setAll] = useState<ExportRow[] | null>(null);
+  const [all, setAll] = useState<ExportCount[] | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   const [range, setRange] = useState<Range>(90);
   const [picked, setPicked] = useState<Set<GroupKey>>(() => new Set(GROUPS.filter((g) => !g.sensitive).map((g) => g.key)));
   const [basic, setBasic] = useState(false);
@@ -126,28 +101,28 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     if (!dbReady) return;
     let live = true;
     setAll(null);
+    setFailed(false);
+    void tries;
     deps.db.rpc
-      .exportRows({ from: range === 0 ? 0 : deps.now() - range * DAY })
+      .exportCounts({ from: range === 0 ? 0 : deps.now() - range * DAY })
       .then((r) => live && setAll(r))
-      .catch(() => live && setAll([]));
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [deps, dbReady, range]);
+  }, [deps, dbReady, range, tries]);
 
-  const inRange = useMemo(() => {
-    const from = range === 0 ? 0 : deps.now() - range * DAY;
-    return (all ?? []).filter((r) => r.start_ms >= from).map((r) => ({ r, g: groupOf(r) }));
-  }, [all, range, deps]);
+  const inRange = useMemo(() => (all ?? []).map((r) => ({ r, g: groupOf(r) })), [all]);
   const counts = useMemo(() => {
     const c = new Map<GroupKey, number>();
-    for (const x of inRange) c.set(x.g, (c.get(x.g) ?? 0) + 1);
+    for (const x of inRange) c.set(x.g, (c.get(x.g) ?? 0) + x.r.n);
     return c;
   }, [inRange]);
-  const rows = inRange.filter((x) => picked.has(x.g)).map((x) => x.r);
+  const chosen = inRange.filter((x) => picked.has(x.g)).map((x) => x.r);
+  const total = chosen.reduce((n, r) => n + r.n, 0);
   const sensitiveOn = [...picked].filter((g) => isSensitive(g) && (counts.get(g) ?? 0) > 0);
   const basicReady = !basic || (sex !== "" && /^\d{4}-\d{2}$/.test(birth));
-  const ready = rows.length > 0 && basicReady;
+  const ready = total > 0 && basicReady && !writing;
 
   const toggle = (g: GroupKey) =>
     setPicked((p) => {
@@ -156,15 +131,31 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
       return n;
     });
 
-  const doExport = () => {
-    const csv = buildCsv(rows, { dateOnly, labels: labels(), ...(basic ? { basic: { sex, birth } } : {}) });
-    const name = csvName(deps.now());
-    void deps.shareFile(new File([csv], name, { type: "text/csv" })).then((r) => {
+  const doExport = async () => {
+    setWriting(true);
+    try {
+      const o = { dateOnly, labels: labels(), ...(basic ? { basic: { sex, birth } } : {}) };
+      const codes = new Set(chosen.map((r) => r.code));
+      const parts = [csvHead(o)];
+      const last = Math.max(...chosen.map((r) => r.last));
+      for (let at = Math.min(...chosen.map((r) => r.first)); at <= last; at += PART_MS)
+        parts.push(
+          csvRows(
+            (await deps.db.rpc.exportRows({ from: at, to: Math.min(at + PART_MS, last + 1) })).filter((r) => codes.has(r.code)),
+            o,
+          ),
+        );
+      const name = csvName(deps.now());
+      const r = await deps.shareFile(new File(parts, name, { type: "text/csv" }));
       if (r === "unsupported" || r === "failed") {
-        deps.save(name, new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        deps.save(name, new Blob(parts, { type: "text/csv;charset=utf-8" }));
         deps.shell.toast(t("Downloaded"));
       }
-    });
+    } catch {
+      deps.shell.toast(t("Couldn’t export. Try again."), true);
+    } finally {
+      setWriting(false);
+    }
   };
 
   const group = (g: GroupKey) => {
@@ -179,11 +170,10 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     );
   };
 
-  const warn = [t("The file isn’t encrypted. Anyone who gets it can read the data.")];
-  if (sensitiveOn.length || basic)
-    warn.push(
-      t("Includes sensitive data: {names}", { names: [...sensitiveOn.map(groupLabel), ...(basic ? [t("Basic Info")] : [])].join("、") }),
-    );
+  const names = [...sensitiveOn.map(groupLabel), ...(basic ? [t("Basic Info")] : [])];
+  const warn = names.length
+    ? t("The file isn’t encrypted. Anyone who gets it can read the data. It includes sensitive data: {names}.", { names: fmt.list(names) })
+    : t("The file isn’t encrypted. Anyone who gets it can read the data.");
 
   return (
     <div className="h-page h-share">
@@ -201,7 +191,11 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
         </div>
       </fieldset>
 
-      {all === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {failed ? (
+        <Failed title={t("Can’t read the data.")} retry={() => setTries((n) => n + 1)} />
+      ) : all === null ? (
+        <Waiting title={t("Opening…")} soon />
+      ) : null}
       {all !== null && !inRange.length ? <p className="h-note">{t("No data in this period")}</p> : null}
 
       {inRange.length ? (
@@ -237,18 +231,19 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
             <input type="checkbox" checked={dateOnly} onChange={() => setDateOnly(!dateOnly)} />
             <span>{t("Keep dates only, without times")}</span>
           </label>
-          {rows.length > 0 && !basicReady ? <p className="h-m">{t("Choose sex and birth month to export.")}</p> : null}
+          {!total ? <p className="h-m">{t("Choose at least one category that has records.")}</p> : null}
+          {total > 0 && !basicReady ? <p className="h-m">{t("Choose sex and birth month to export.")}</p> : null}
           <Confirm
             trigger={
               <Button variant="primary" disabled={!ready}>
-                {t("Export {n, plural, one {# Record} other {# Records}}", { n: rows.length })}
+                {t("Export {n, plural, one {# Record} other {# Records}}", { n: total })}
               </Button>
             }
             title={t("Export an unencrypted file?")}
-            description={warn.join("；")}
+            description={warn}
             cancelLabel={t("Cancel")}
             actionLabel={t("Export")}
-            onAction={doExport}
+            onAction={() => void doExport()}
           />
         </>
       ) : null}

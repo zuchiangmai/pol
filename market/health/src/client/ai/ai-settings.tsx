@@ -4,7 +4,7 @@ import { Input } from "@pol/ui-kit/input";
 import { BookOpen, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
-import { Confirm, RowButton, TopBar } from "../parts.tsx";
+import { Confirm, Failed, RowButton, TopBar, Waiting } from "../parts.tsx";
 import type { AiUsage, VerifyResult, VerifyStep } from "./ai-flow.ts";
 import { checkLabel, failLabel } from "./ai-trust.tsx";
 
@@ -34,6 +34,7 @@ export const aiPrivacy = (): string[] => [
 
 export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: () => void }) {
   const [has, setHas] = useState<{ model: string } | null | undefined>(undefined);
+  const [lost, setLost] = useState(false);
   const [shared, setShared] = useState(false);
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [lib, setLib] = useState<{ docs: number; packs: number } | null>(null);
@@ -42,10 +43,11 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
   const [step, setStep] = useState<VerifyStep | null>(null);
   const [failed, setFailed] = useState<Extract<VerifyResult, { ok: false }> | null>(null);
   const load = useCallback(async () => {
-    const k = await deps.ai.key().catch(() => null);
-    setHas(k ? { model: k.model } : null);
+    const k = await deps.ai.key().catch(() => undefined);
+    setLost(k === undefined);
+    setHas(k === undefined ? undefined : k ? { model: k.model } : null);
     setShared(await deps.ai.hasShared().catch(() => false));
-    setUsage(await deps.ai.usage());
+    setUsage(await deps.ai.usage().catch(() => null));
     setLib(
       await Promise.all([deps.db.rpc.libList(), deps.db.rpc.libSubs()]).then(
         ([l, subs]) => ({ docs: l.length, packs: subs.filter((x) => x.picked !== null).length }),
@@ -68,8 +70,12 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
   };
   const [asking, setAsking] = useState(false);
   const remove = async () => {
-    await deps.ai.removeKey();
-    deps.shell.toast(t("Key removed"));
+    try {
+      await deps.ai.removeKey();
+      deps.shell.toast(t("Key removed"));
+    } catch {
+      deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
+    }
     await load();
   };
   const busy = step !== null;
@@ -83,9 +89,15 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
         open={asking}
         onOpenChange={setAsking}
         title={t("Delete the Phala API key?")}
-        description={t(
-          "Private AI needs a key again after this. The key itself stays in your Phala account; disable it in the Phala console if you no longer use it.",
-        )}
+        description={
+          shared
+            ? t(
+                "The Health Assistant goes back to the free quota PhysiMind provides. The key itself stays in your Phala account; disable it in the Phala console if you no longer use it.",
+              )
+            : t(
+                "The Health Assistant needs a key again after this. The key itself stays in your Phala account; disable it in the Phala console if you no longer use it.",
+              )
+        }
         cancelLabel={t("Cancel")}
         actionLabel={t("Delete")}
         danger
@@ -106,7 +118,11 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
             {t("Set ✓ · Phala")}
           </p>
         ) : null}
-        {showForm ? (
+        {lost ? (
+          <Failed title={t("Can’t read the data.")} retry={() => void load()} />
+        ) : has === undefined ? (
+          <Waiting soon title={t("Opening…")} />
+        ) : showForm ? (
           <>
             <details className="h-ai-how" open={!has}>
               <summary>{t("How to get a Phala API key")}</summary>
@@ -216,7 +232,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
           {t("This month on this device: {calls} calls, {tokens} tokens, about ${cost}", {
             calls: fmt.number(usage.calls),
             tokens: fmt.number(usage.prompt + usage.completion),
-            cost: usage.cost.toFixed(3),
+            cost: fmt.number(usage.cost, { minimumFractionDigits: 3, maximumFractionDigits: 3 }),
           })}
         </p>
       ) : null}

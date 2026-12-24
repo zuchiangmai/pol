@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { mergeFrom } from "../src/client/lib/health/db/merge.ts";
 import { type Cursor, exportPart, exportSubset } from "../src/client/lib/health/db/subset.ts";
-import { digest, inventory, parseInventory, type Settings, settingLines, utf8Cmp, wants, wire } from "../src/client/lib/health/db/sync.ts";
+import { digest, inventory, parseInventory, type Settings, settingLines, wants, wire } from "../src/client/lib/health/db/sync.ts";
+import { utf8Cmp } from "../src/client/lib/health/db/utf8.ts";
 import { freshDb, nodeDb } from "./sqlite.ts";
 
 const HERE = join(import.meta.dirname, "fixtures", "sync");

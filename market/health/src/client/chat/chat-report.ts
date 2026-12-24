@@ -21,10 +21,6 @@ export function reportData(name: string, got: Extracted, scan: boolean): string 
   ].join("\n");
 }
 
-export function reportPrompt(name: string, got: Extracted, scan: boolean): string {
-  return reportData(name, got, scan);
-}
-
 export function cardRows(got: Extracted): Extracted["items"] {
   const rank = (it: Extracted["items"][number]) => (it.unverified ? 2 : 0) + (it.flag ? 1 : 0);
   return [...got.items].sort((a, b) => rank(b) - rank(a));

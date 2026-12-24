@@ -1,32 +1,15 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { domain } from "@pol/locale/words";
+import type { ReactNode } from "react";
 import type { Deps } from "../deps.ts";
-import { ReadFailed } from "../home.tsx";
+import { Failed } from "../parts.tsx";
 import { useCvd } from "./cvd-data.ts";
 import { CvdBoardCard, hasBoardCard } from "./cvd-page.tsx";
 import { SleepCardView, useSleepBoard } from "./sleep-card.tsx";
 import { localToday } from "./sleep-today.ts";
 
-type Key = "sleep" | "cvd";
-type BoardCard = { key: Key | "unread"; node: ReactNode; full?: boolean };
+const t = domain("health");
 
-const ORDER_KEY = "board.order";
-
-function useBoardOrder(deps: Pick<Deps, "db">, stamp: number, on: boolean): Key[] {
-  const [order, setOrder] = useState<Key[]>(["sleep", "cvd"]);
-  useEffect(() => {
-    if (!on) return;
-    let live = true;
-    void stamp;
-    void deps.db.rpc.getSettings({ keys: [ORDER_KEY] }).then(
-      (s) => live && setOrder(String(s[ORDER_KEY]).startsWith("cvd") ? ["cvd", "sleep"] : ["sleep", "cvd"]),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [deps, stamp, on]);
-  return order;
-}
+type BoardCard = { key: "sleep" | "cvd" | "unread"; node: ReactNode; full?: boolean };
 
 export function Board({
   deps,
@@ -45,17 +28,18 @@ export function Board({
 }) {
   const sleep = useSleepBoard(deps, stamp, on);
   const cvd = useCvd(deps, stamp, on);
-  const order = useBoardOrder(deps, stamp, on);
   if (!on) return children();
   const noSleep = sleep.failed && !sleep.board;
-  const cards: Record<Key, BoardCard> = {
-    sleep: {
+  return children([
+    {
       key: "sleep",
       node: noSleep ? null : <SleepCardView board={sleep.board ?? null} today={localToday(sleep.now)} go={go} />,
       full: !!sleep.board?.sources.length,
     },
-    cvd: { key: "cvd", node: cvd.view && hasBoardCard(cvd.view) ? <CvdBoardCard view={cvd.view} go={go} /> : null },
-  };
-  const unread = noSleep || (cvd.failed && !cvd.view) ? <ReadFailed onReload={reload} /> : null;
-  return children([...order.map((k) => cards[k]), { key: "unread", node: unread }]);
+    { key: "cvd", node: cvd.view && hasBoardCard(cvd.view) ? <CvdBoardCard view={cvd.view} go={go} /> : null },
+    {
+      key: "unread",
+      node: noSleep || (cvd.failed && !cvd.view) ? <Failed title={t("Can’t read the data.")} retry={reload} /> : null,
+    },
+  ]);
 }

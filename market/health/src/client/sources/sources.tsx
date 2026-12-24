@@ -4,43 +4,13 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "../lib/health/db/batches.ts";
+import { NAMED_SOURCES } from "../lib/health/db/batches.ts";
 import { unitLabel } from "../model.ts";
-import { metricName, metricTerm } from "../names.ts";
-import { Confirm, copier, MetricName, RowButton, TopBar, useSheetHost } from "../parts.tsx";
+import { metricName, metricTerm, sourceName } from "../names.ts";
+import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
+import { cloudOf } from "./cloud.tsx";
 
 const t = domain("health");
-
-export function sourceName(connector: string): string {
-  switch (connector) {
-    case "manual":
-      return t("Manual");
-    case "ocr":
-      return t("Lab report photo");
-    case "apple_health":
-      return t("Apple Health");
-    case "whoop":
-      return "WHOOP";
-    case "oura":
-      return "Oura";
-    case "withings":
-      return "Withings";
-    case "polar":
-      return "Polar";
-    case "wahoo":
-      return "Wahoo";
-    case "lab":
-      return t("Testing room");
-    case "staff":
-      return t("Manual entry");
-    case "room":
-      return t("Sleep Room");
-    default:
-      return connector;
-  }
-}
-
-const NAMED = new Set(["apple_health", "lab", "room"]);
-const WHOLE_ONLY = new Set(["whoop", "oura", "withings", "polar", "wahoo"]);
 
 const when = (ms: number | null): string => (ms === null ? "–" : fmt.dateTime(ms));
 
@@ -107,10 +77,12 @@ function TwiceConfirm({
 export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: boolean; back: () => void; stamp?: number }) {
   const [list, setList] = useState<SourceSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     if (!ready) return;
     let live = true;
     void stamp;
+    void round;
     setFailed(false);
     deps.db.rpc.sources().then(
       (s) => live && setList(s),
@@ -119,11 +91,12 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
     return () => {
       live = false;
     };
-  }, [deps, ready, stamp]);
+  }, [deps, ready, stamp, round]);
   return (
     <div className="h-page h-more">
       <TopBar title={t("Manage Data")} back="page" onBack={back} />
-      {failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
+      {failed ? <Failed title={t("Can’t read the data.")} retry={() => setRound((n) => n + 1)} /> : null}
+      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
@@ -170,7 +143,7 @@ export function SourcePage({
   const [err, setErr] = useState<string | undefined>(undefined);
   const focused = useRef(false);
   const name = sourceName(connector);
-  const wholeOnly = WHOLE_ONLY.has(connector);
+  const wholeOnly = cloudOf(deps, connector) !== null;
 
   const load = useCallback(() => {
     if (!ready) return;
@@ -228,12 +201,8 @@ export function SourcePage({
   const eraseAll = async () => {
     setBusy(true);
     try {
-      if (connector === "oura") await deps.oura.disconnect();
-      if (connector === "withings") await deps.withings.disconnect();
-      if (connector === "polar") await deps.polar.disconnect();
-      if (connector === "wahoo") await deps.wahoo.disconnect();
+      await cloudOf(deps, connector)?.link.disconnect();
       await deps.db.rpc.eraseSource({ connector });
-      if (connector === "whoop") await deps.whoop.disconnect();
       deps.shell.toast(t("Deleted"));
       changed();
       back();
@@ -251,7 +220,8 @@ export function SourcePage({
   return (
     <div className="h-page h-more h-src">
       <TopBar title={name} back="page" onBack={back} />
-      {failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
+      {failed ? <Failed title={t("Can’t read the data.")} retry={() => void load()} /> : null}
+      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
@@ -263,7 +233,7 @@ export function SourcePage({
                   value={
                     b.status === "review"
                       ? t("To Confirm")
-                      : NAMED.has(connector)
+                      : NAMED_SOURCES.has(connector)
                         ? b.source
                         : t("{n, plural, one {# metric} other {# metrics}}", { n: b.metrics })
                   }
@@ -274,7 +244,9 @@ export function SourcePage({
             ))}
           </ul>
           {wholeOnly ? (
-            <p className="h-note">{t("Each WHOOP sync fetches the last few days again, so WHOOP data can only be deleted all at once.")}</p>
+            <p className="h-note">
+              {t("Each {name} sync fetches the last few days again, so {name} data can only be deleted all at once.", { name })}
+            </p>
           ) : null}
           <Button variant="danger" disabled={busy} onClick={() => setAsk("all")}>
             {wholeOnly ? t("Delete All and Disconnect") : t("Delete All")}
@@ -308,7 +280,7 @@ export function SourcePage({
           )
         }
       >
-        {open && NAMED.has(connector) ? <p className="h-m">{open.source}</p> : null}
+        {open && NAMED_SOURCES.has(connector) ? <p className="h-m">{open.source}</p> : null}
         {preview ? (
           <>
             <p className="h-m">{t("{n, plural, one {# record} other {# records}}", { $ctx: "import preview total", n: preview.rows })}</p>
@@ -337,7 +309,10 @@ export function SourcePage({
         title={t("Delete all data from {name}?", { name })}
         description={
           wholeOnly
-            ? t("Data from {n, plural, one {# sync} other {# syncs}} will be deleted, and WHOOP disconnected.", { n: list?.length ?? 0 })
+            ? t("Data from {n, plural, one {# sync} other {# syncs}} will be deleted, and {name} disconnected.", {
+                n: list?.length ?? 0,
+                name,
+              })
             : t("Data from {n, plural, one {# batch} other {# batches}} will be deleted.", { n: list?.length ?? 0 })
         }
         onCancel={() => setAsk(null)}

@@ -292,7 +292,7 @@ export function better(a: Night, b: Night): number {
 
 const NONE: ReadonlySet<number> = new Set();
 
-export function pickNights(candidates: readonly Night[], preferred: number | null, spare: ReadonlySet<number> = NONE): Night[] {
+export function pickNights(candidates: readonly Night[], spare: ReadonlySet<number> = NONE): Night[] {
   const standIn = (n: Night) => spare.has(n.sourceId);
   const wins = (n: Night, cur: Night): boolean => {
     if (standIn(n) === standIn(cur)) return better(n, cur) < 0;
@@ -303,7 +303,7 @@ export function pickNights(candidates: readonly Night[], preferred: number | nul
   for (const n of candidates) {
     const cur = byDay.get(n.day);
     if (!cur) byDay.set(n.day, n);
-    else if (cur.sourceId !== preferred && (n.sourceId === preferred || wins(n, cur))) byDay.set(n.day, n);
+    else if (wins(n, cur)) byDay.set(n.day, n);
   }
   return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
 }

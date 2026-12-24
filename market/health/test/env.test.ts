@@ -20,6 +20,13 @@ describe("envOf", () => {
     expect(envOf(`${IOS} Mobile/15E148 MicroMessenger/8.0.49`, { standalone: true, search: "" })).toEqual({ kind: "ok" });
   });
 
+  it("remembers that the page was opened from an in-app browser after the address has lost its mark", () => {
+    const ua = `${IOS} Mobile/15E148 MicroMessenger/8.0.49`;
+    expect(envOf(ua, { ...ok, search: "?via=escape" })).toEqual({ kind: "ok" });
+    expect(envOf(ua, { ...ok, escaped: true })).toEqual({ kind: "ok" });
+    expect(envOf(ua, { ...ok, escaped: false })).toMatchObject({ kind: "inapp" });
+  });
+
   it("names the Chinese apps whose menu has 「在浏览器打开」", () => {
     const cases: [string, string][] = [
       [`${IOS} Mobile/15E148 MicroMessenger/8.0.49(0x18003137) NetType/WIFI Language/zh_CN`, "wechat"],

@@ -1,6 +1,7 @@
 import { CallError, complete } from "../lib/ai/call.ts";
 import { type Channel, ChannelError, establish } from "../lib/ai/channel.ts";
 import type { AiEvent, AiFailCode, AiRequest, ChannelInfo, Step } from "../lib/ai/protocol.ts";
+import { msg } from "../lib/ai/wait.ts";
 
 const scope: { postMessage(m: unknown): void } = self;
 const post = (m: AiEvent) => scope.postMessage(m);
@@ -46,7 +47,7 @@ async function channel(fresh = false, onStep?: (s: Step) => void): Promise<Chann
 }
 
 function fail(id: number, e: unknown) {
-  const detail = e instanceof Error ? e.message : String(e);
+  const detail = msg(e);
   if (e instanceof ChannelError) return post({ id, evt: "error", code: e.code, detail, checks: e.checks });
   if (e instanceof CallError) return post({ id, evt: "error", code: e.code, detail });
   post({ id, evt: "error", code: "crash" satisfies AiFailCode, detail });

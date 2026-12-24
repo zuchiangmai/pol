@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import type { OcrCandidates } from "../src/client/lib/health/db/ocr.ts";
+import { listReports } from "../src/client/lib/health/db/ai-query.ts";
+import { learnAliases, newMetricOf, type OcrCandidates } from "../src/client/lib/health/db/ocr.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { renamePending, saveReport } from "../src/client/ocr/ocr-flow.ts";
 import { freshDb } from "./sqlite.ts";
@@ -291,4 +292,81 @@ describe("what the second review found", () => {
     );
     expect(candidates(h, id)?.items.map((x) => x.code)).toEqual(before);
   });
+});
+
+describe("names learned from a report", () => {
+  const items = [
+    { name: "Creatinine", v: 120, unit: "mg/dL", panel: "Chemistry", specimen: "urine" as const, text: "" },
+    { name: "Creatinine", v: 121, unit: "mg/dL", panel: "Urine chemistry", text: "" },
+    { name: "Creatinine", v: 1.1, unit: "mg/dL", panel: "Chemistry", text: "" },
+  ];
+
+  it("in blood never file a urine row, and the other way round", () => {
+    const { db, h } = device();
+    learnAliases(db, [{ name: "Creatinine", unit: "mg/dL", code: "loinc:2160-0" }], 1n);
+    expect(h.aliasCodes({ items })).toEqual([null, null, "loinc:2160-0"]);
+    const named = items.map((x, i) => ({ ...x, named: i < 2 ? "loinc:2161-8" : "loinc:2160-0" }));
+    const id = h.ingestOcr({ sha: sha("7"), source: "ai", items: named, text: "", at: NOON, tz: 480, dated: true }).importId;
+    expect(candidates(h, id)?.items.map((x) => x.code)).toEqual(["loinc:2161-8", "loinc:2161-8", "loinc:2160-0"]);
+
+    const stale = device();
+    for (const alias of ["creatinine", "chemistry/creatinine"])
+      stale.db.exec("INSERT INTO metric_alias (alias, unit, metric_id) SELECT ?, 'mg/dl', id FROM metric WHERE code = 'loinc:2161-8'", [
+        alias,
+      ]);
+    expect(stale.h.aliasCodes({ items })).toEqual(["loinc:2161-8", null, null]);
+
+    const other = device();
+    learnAliases(other.db, [{ name: "Creatinine", unit: "mg/dL", specimen: "urine", code: "loinc:2161-8" }], 1n);
+    expect(other.h.aliasCodes({ items: [{ name: "Creatinine", unit: "mg/dL" }] })).toEqual([null]);
+    expect(other.h.aliasCodes({ items: [{ name: "Creatinine", unit: "mg/dL", specimen: "urine" }] })).toEqual(["loinc:2161-8"]);
+  });
+});
+
+describe("the code of a test the catalogue does not have", () => {
+  const code = (name: string, unit = "%") => newMetricOf({ name, unit, v: 1 }).code;
+
+  it("differs when the names differ by a letter, mark or sign the code cannot hold", () => {
+    const names = [
+      "Globulin",
+      "\u03b11-Globulin",
+      "\u03b2-Globulin",
+      "\u03b3-Globulin",
+      "CD4",
+      "CD4+",
+      "CD4-",
+      "\u0e19\u0e49\u0e33\u0e15\u0e32\u0e25",
+      "\u0e01\u0e23\u0e14\u0e22\u0e39\u0e23\u0e34\u0e01",
+      `${"long ".repeat(15)}a`,
+      `${"long ".repeat(15)}b`,
+    ];
+    const codes = names.map((n) => code(n));
+    expect(new Set(codes).size).toBe(names.length);
+    for (const c of codes) expect(c).toMatch(/^x:ocr\/[a-z0-9-]{1,60}\.pct$/);
+    expect(code("CD4\u2212")).toBe(code("CD4-"));
+    const { h } = device();
+    expect(() =>
+      h.confirmReview({
+        importId: ingest(h, sha("8"), [{ name: "x", v: 1, unit: "%" }]),
+        rows: [],
+        newMetrics: names.map((name) => newMetricOf({ name, unit: "%", v: 1 })),
+      }),
+    ).not.toThrow();
+  });
+
+  it("stays as it was for a name that folds without loss", () => {
+    expect(code("RDW-SD", "fL")).toBe("x:ocr/rdw-sd.fl");
+    expect(code("Hb A1c (NGSP)")).toBe("x:ocr/hb-a1c-ngsp.pct");
+    expect(code("NEUT%", "")).toBe("x:ocr/neutpct");
+    expect(code("Platelets*", "10^9/L")).toBe("x:ocr/platelets.10-9-l");
+    expect(code("\u8840\u7cd6\uff08\u7a7a\u8179\uff09", "mmol/L")).toBe("x:ocr/\u8840\u7cd6-\u7a7a\u8179.mmol-l");
+  });
+});
+
+it("a report's date for the assistant is its first reading", () => {
+  const { db, h } = device();
+  const importId = ingest(h, sha("9"), [{ name: "x", v: 1, unit: "%" }]);
+  const row = (metric: string, start_ms: number) => ({ metric, start_ms, tz_min: 0, value: 5 });
+  h.confirmReview({ importId, rows: [row("loinc:2345-7", NOON + 60_000), row("loinc:2093-3", NOON)], text: "report" });
+  expect(listReports(db).map((r) => r.at)).toEqual([NOON]);
 });

@@ -1,7 +1,7 @@
 import type { ObsRow } from "../db/write.ts";
 
 type Rec = Record<string, any>;
-export interface WhoopData {
+interface WhoopData {
   cycles?: Rec[];
   sleeps?: Rec[];
   recoveries?: Rec[];

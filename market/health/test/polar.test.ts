@@ -149,7 +149,7 @@ describe("Polar link", () => {
   it("refuses to connect when Polar won't register a user who hasn't accepted its consents", async () => {
     const r = rig((c) => (c.url.endsWith("/token") ? token() : json({}, 403)));
     expect((await connect(r.link)).done).toEqual({ ok: false, code: "forbidden" });
-    expect(await r.link.status()).toEqual({ state: "none" });
+    expect(await r.link.status()).toEqual({ state: "none", clientId: "id-1" });
   });
 
   it("pulls sleep, recharge, activity and exercises, taking 204 as nothing new, with from before to", async () => {
@@ -178,7 +178,7 @@ describe("Polar link", () => {
     const r = rig((c) => (c.url.endsWith("/token") ? token() : path(c) === "v3/users" ? json({}, 200) : json({}, 401)));
     await connect(r.link);
     expect(await r.link.sync({ force: true })).toEqual({ ok: false, code: "reauth" });
-    expect(await r.link.status()).toEqual({ state: "reauth" });
+    expect(await r.link.status()).toEqual({ state: "reauth", clientId: "id-1" });
     expect(r.calls.filter((c) => c.url.endsWith("/token"))).toHaveLength(1);
   });
 });

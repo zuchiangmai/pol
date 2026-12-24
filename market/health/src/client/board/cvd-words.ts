@@ -1,5 +1,6 @@
 import { domain, fmt, lang } from "@pol/locale/words";
 import type { Assessment, GroupWhy, InputKey, ModelId, Question } from "../lib/health/score/cvd/assess.ts";
+import { MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
 import type { Nudge, Tile } from "../lib/health/score/cvd/labs.ts";
 import { MODELS } from "../lib/health/score/cvd/registry.ts";
 
@@ -133,23 +134,24 @@ export function noneText(a: Extract<Assessment, { kind: "none" }>): string {
     case "age":
       return t("{model} is for ages {min} to {max}, so it doesn't give an estimate for your age.", {
         model: modelName(a.model),
-        min: a.min,
-        max: a.max,
+        min: MODELS[a.model].ages[0],
+        max: MODELS[a.model].ages[1],
       });
     case "missing":
       return t("Needs {list} to give an estimate.", { list: fmt.list(a.inputs.map(missingLabel)) });
-    case "range":
+    case "range": {
+      const mmol = a.model === "chinaPar" && a.unit === "mg/dL";
+      const at = (v: number) => (mmol ? fmt.number(v / MG_PER_MMOL, { maximumFractionDigits: 1 }) : v);
       return t("{input} is outside the range {model} was built on ({min}–{max} {unit}), so there's no estimate.", {
         input: inputLabel(a.input),
         model: modelName(a.model),
-        min: a.min,
-        max: a.max,
-        unit: a.unit,
+        min: at(a.min),
+        max: at(a.max),
+        unit: mmol ? "mmol/L" : a.unit,
       });
-    case "scoreDiabetes":
-      return t("SCORE2 doesn't apply to people with diabetes. The version for diabetes isn't available here yet.");
+    }
     default:
-      return t("For ages 70 and over, whether to use SCORE2-OP is for a doctor to decide, so there's no estimate here.");
+      return t("SCORE2 doesn't apply to people with diabetes. The version for diabetes isn't available here yet.");
   }
 }
 

@@ -129,7 +129,7 @@ export function groupsOf(tests: readonly DynamoTest[]): { key: string; movement:
   return [...out.values()];
 }
 
-type DynamoPhase = "idle" | "prep" | "measuring" | "sorting" | "unsaved" | "saved" | "empty";
+type DynamoPhase = "idle" | "prep" | "measuring" | "sorting" | "unsaved" | "saved" | "unread" | "empty";
 
 interface DynamoPageIn {
   gate: "ready" | "busy" | "no_device" | "low_battery" | "down" | "waiting";
@@ -145,6 +145,7 @@ interface DynamoPageIn {
   battery: number | null;
   refused: "busy" | "not_ready" | null;
   unsaved: boolean;
+  bad: boolean;
   now: number;
 }
 
@@ -174,7 +175,9 @@ export function dynamoPage(p: DynamoPageIn, lowBattery: number, remindMs: number
             ? "prep"
             : "measuring"
           : shown.result === "ready"
-            ? "saved"
+            ? p.bad
+              ? "unread"
+              : "saved"
             : shown.result === "empty"
               ? "empty"
               : "sorting";

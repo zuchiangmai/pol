@@ -121,13 +121,9 @@ export async function installPack(
   const held = await rpc.libPackMembers({ pack: p.id });
   const key = (topic: string, sha: string) => `${topic}\n${sha}`;
   const had = new Set(held.map((x) => key(x.topic, x.sha)));
-  try {
-    for (const [i, f] of keep.entries()) {
-      if (!had.has(key(f.topic, f.sha256))) await rpc.libPackFile({ pack: p.id, topic: f.topic, sha: f.sha256, name: f.path, raw: f.raw });
-      progress(i + 1, keep.length);
-    }
-  } catch {
-    return { ok: false, why: "save" };
+  for (const [i, f] of keep.entries()) {
+    if (!had.has(key(f.topic, f.sha256))) await rpc.libPackFile({ pack: p.id, topic: f.topic, sha: f.sha256, name: f.path, raw: f.raw });
+    progress(i + 1, keep.length);
   }
   const live = new Set(keep.map((f) => key(f.topic, f.sha256)));
   const members = held.filter((x) => !live.has(key(x.topic, x.sha)));
@@ -183,8 +179,12 @@ export async function syncLibrary(
   const held = await rpc.libPacks();
   for (const h of held) {
     if (subs.get(h.id) != null) continue;
-    await rpc.libPackRemove({ id: h.id });
-    report.removed.push(h.id);
+    try {
+      await rpc.libPackRemove({ id: h.id });
+      report.removed.push(h.id);
+    } catch {
+      report.failed.push({ id: h.id, why: "save" });
+    }
   }
   if (!catalog) return report;
   const byId = new Map(held.map((h) => [h.id, h]));
@@ -194,12 +194,16 @@ export async function syncLibrary(
     const h = byId.get(p.id);
     if (h?.state === "withdrawn" || opts.hold?.has(p.id)) continue;
     const pin = h?.state === "active" && opts.autoOff?.has(p.id) ? h : undefined;
-    const stale =
-      !h || h.state === "installing" || (!pin && p.version > h.version) || !(await pickedHeld(rpc, h, picked, p.withdrawnFiles));
-    if (!stale) continue;
-    const r = await installPack(rpc, net, p, picked, undefined, pin);
-    if (r.ok) report.installed.push(p.id);
-    else report.failed.push({ id: p.id, why: r.why });
+    try {
+      const stale =
+        !h || h.state === "installing" || (!pin && p.version > h.version) || !(await pickedHeld(rpc, h, picked, p.withdrawnFiles));
+      if (!stale) continue;
+      const r = await installPack(rpc, net, p, picked, undefined, pin);
+      if (r.ok) report.installed.push(p.id);
+      else report.failed.push({ id: p.id, why: r.why });
+    } catch {
+      report.failed.push({ id: p.id, why: "save" });
+    }
   }
   return report;
 }
@@ -209,8 +213,22 @@ export function withdrawnLookup(
   now: () => number,
 ): (sha: string) => Promise<string | null> {
   let held: { at: number; map: Promise<Record<string, string>> } | null = null;
+  let known: Record<string, string> = {};
   return (sha) => {
-    if (!held || now() - held.at > 300_000) held = { at: now(), map: rpc.libWithdrawn().catch(() => ({})) };
+    if (!held || now() - held.at > 300_000)
+      held = {
+        at: now(),
+        map: rpc.libWithdrawn().then(
+          (m) => {
+            known = m;
+            return m;
+          },
+          () => {
+            held = null;
+            return known;
+          },
+        ),
+      };
     return held.map.then((m) => (sha in m ? (m[sha] ?? "") : null));
   };
 }

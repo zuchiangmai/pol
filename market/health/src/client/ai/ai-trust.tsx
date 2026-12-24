@@ -1,4 +1,4 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
@@ -35,6 +35,8 @@ export function checkLabel(id: string): string {
       return t("The model node's evidence is complete and not expired");
     case "up-1":
       return t("The model node is confirmed to run on TDX hardware with debug mode off");
+    case "up-1t":
+      return t("Intel says the model node’s security updates are out of date");
     case "up-2":
       return t("The model node's signing address and TLS key are bound into its attestation");
     case "up-3":
@@ -89,7 +91,7 @@ export function failLabel(code: AiFailCode | "receipt"): string {
         "Requests went over this key's rate limit. Try again in a minute; if it keeps happening, raise the limit in the Phala console",
       );
     case "shared":
-      return t("The free quota is unavailable for now; try again later, or add your own Phala API key under Private AI");
+      return t("The free quota is unavailable for now; try again later, or add your own Phala API key in the Health Assistant settings");
     case "session":
       return t("The pinned model node expired, please retry");
     case "e2ee":
@@ -126,7 +128,7 @@ function Checks({ list }: { list: Check[] }) {
   );
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString();
+const when = (ms: number) => fmt.dateTime(ms);
 
 export function AiTrust({ deps, back }: { deps: Deps; back: () => void }) {
   const [info, setInfo] = useState<ChannelInfo | null>(deps.ai.client.last());

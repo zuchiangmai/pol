@@ -103,7 +103,7 @@ describe("handheld dynamometer test, against the backend", () => {
   it("starts with mode, side and movement in the signed request and keeps the session and feed", async () => {
     const r = rig();
     r.replies.push({ ok: true, body: { session: S1, mode: "force", side: "left", movement: "shoulder_flexion", feed: FEED1 } });
-    expect(await r.dynamo.start(DEV, PICK)).toEqual({ ok: true, session: S1, closed: null });
+    expect(await r.dynamo.start(DEV, PICK)).toEqual({ ok: true, session: S1 });
     expect(r.posts).toEqual([
       {
         path: "/h/1/dynamo",
@@ -132,7 +132,7 @@ describe("handheld dynamometer test, against the backend", () => {
     r.replies.push({ ok: true, body: { session: S1, feed: FEED1 } });
     await r.dynamo.start(DEV, PICK);
     r.replies.push({ ok: true, body: { session: S2, feed: FEED2, closed: S1 } });
-    expect(await r.dynamo.start(DEV, { ...PICK, side: "right" })).toEqual({ ok: true, session: S2, closed: S1 });
+    expect(await r.dynamo.start(DEV, { ...PICK, side: "right" })).toEqual({ ok: true, session: S2 });
     r.answer(FEED1, {
       session: r.session(S1, "left", { state: "closed", to: T0 + 5000, reason: "switch", result: "pending" }),
       items: [],
@@ -166,7 +166,7 @@ describe("handheld dynamometer test, against the backend", () => {
     r.raw(FEED2, unknown());
     expect(await r.dynamo.check(DEV)).toEqual({ ok: false, code: "none" });
     expect(await r.dynamo.saved(DEV)).toBeNull();
-    expect(await r.dynamo.catchUp()).toEqual({ taken: 0, following: false });
+    expect(await r.dynamo.catchUp()).toEqual({ taken: 0, following: false, failed: false });
   });
 
   it("only opens results sealed for the dynamometer", async () => {
@@ -238,7 +238,7 @@ describe("handheld dynamometer live stream", () => {
 
 describe("handheld dynamometer page", () => {
   const open = { mode: "rom" as const, state: "open" as const, from: T0, to: null, reason: null, result: null };
-  const base = { gate: "ready" as const, mine: null, firstAt: null, battery: null, refused: null, unsaved: false, now: T0 };
+  const base = { gate: "ready" as const, mine: null, firstAt: null, battery: null, refused: null, unsaved: false, bad: false, now: T0 };
   const page = (p: Partial<Parameters<typeof dynamoPage>[0]>) => dynamoPage({ ...base, ...p }, LOW_BATTERY, STILL_REMIND_MS);
 
   it("asks to hold still before the first angle sample, again after 20 seconds, then measures", () => {
@@ -268,10 +268,8 @@ describe("handheld dynamometer page", () => {
 });
 
 describe("movement list", () => {
-  it("shows all seven movements in production too, grip first, each with one mode and a pose", async () => {
-    const { movementsFor } = await import("../src/client/devices/dynamo/dynamo-movements.ts");
-    const all = movementsFor(false);
-    expect(movementsFor(true).map((m) => m.id)).toEqual(all.map((m) => m.id));
+  it("shows all seven movements grip first, each with one mode and a pose", async () => {
+    const { MOVEMENTS: all } = await import("../src/client/devices/dynamo/dynamo-movements.ts");
     expect(all.map((m) => m.id)).toEqual([
       "grip",
       "shoulder_flexion",
@@ -282,10 +280,9 @@ describe("movement list", () => {
       "elbow_flexion",
     ]);
     for (const m of all) {
-      expect(m.modes).toHaveLength(1);
       expect(/^[a-z][a-z0-9_]{1,39}$/.test(m.id)).toBe(true);
       expect(m.pose().length).toBeGreaterThan(0);
     }
-    expect(all.find((m) => m.id === "grip")?.modes).toEqual(["force"]);
+    expect(all.map((m) => m.mode)).toEqual(["force", "rom", "rom", "rom", "rom", "rom", "rom"]);
   });
 });

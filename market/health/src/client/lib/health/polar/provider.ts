@@ -1,10 +1,10 @@
 import type { Provider } from "../cloud/link.ts";
+import { localDay } from "../score/sleep/clock.ts";
 import { decode } from "./decode.ts";
 
 const DAY = 86_400_000;
 const WINDOW_DAYS = 27;
 
-const dateOf = (t: number, tz: number): string => new Date(t + tz * 60_000).toISOString().slice(0, 10);
 const listOf = (j: Record<string, unknown> | null, key: string): Record<string, unknown>[] => {
   const v = Array.isArray(j) ? j : j?.[key];
   return Array.isArray(v) ? v.filter((r): r is Record<string, unknown> => !!r && typeof r === "object") : [];
@@ -66,8 +66,8 @@ export const POLAR: Provider = {
   async pull(get, { from, now, tz }, maybe) {
     const start = Math.max(from, now - WINDOW_DAYS * DAY);
     const q = new URLSearchParams();
-    q.set("from", dateOf(start, tz));
-    q.set("to", dateOf(now, tz));
+    q.set("from", localDay(start, tz));
+    q.set("to", localDay(now, tz));
     return decode(
       {
         sleeps: listOf(await maybe("v3/users/sleep"), "nights"),
