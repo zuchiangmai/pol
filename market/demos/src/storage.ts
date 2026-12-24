@@ -1,5 +1,5 @@
-import { hashCommandInput, normalizeStreamEvents } from "@pol/app-kit";
-import { isValueMap, type ValueMap } from "@pol/zu";
+import { hashCommandInput } from "@pol/app-kit";
+import type { ValueMap } from "@pol/zu";
 import { cleanPluginsList, inferBotIdForTask } from "./bots.ts";
 import {
   type AgentRoleId,
@@ -8,7 +8,6 @@ import {
   type DemosBotStatus,
   type DemosCheckpoint,
   type DemosDeliverable,
-  type DemosEventItem,
   type DemosImChannel,
   type DemosImPlatformId,
   type DemosMemoryItem,
@@ -20,6 +19,7 @@ import {
   type DemosScope,
   type DemosTaskDetail,
   type DemosTaskSummary,
+  type DemosTurnEntry,
   isAgentRole,
   isDeliverableKind,
   isImChannelStatus,
@@ -28,10 +28,8 @@ import {
   isRoutineTriggerKind,
   MEMORY_KINDS,
   normalizePersistentRoomId,
-  parseBodyJson,
-  stripStandingInstructionsPrefix,
 } from "./model.ts";
-import { messageTurnStart, parseEventJson, visibleMessage } from "./turns.ts";
+import { isMessageTool, messageTurnStart, parseEventJson } from "./turns.ts";
 
 export const HISTORY_VERSION = 1;
 export const LOCAL_RECEIPTS_STORE_TYPE = "demos/local-receipts";
@@ -42,7 +40,6 @@ export function currentHistory(value: ValueMap, cityDid: string): boolean {
 
 export const MAX_CACHED_TASKS_ITEMS = 50;
 export const MAX_DELETED_TASKS_ITEMS = 200;
-const MAX_STORED_EVENTS_ITEMS = 120;
 
 const CACHED_READ_PAUSE_MS = 40;
 const CACHED_READ_PAUSE_STEPS = 3;
@@ -64,31 +61,24 @@ export async function raceClockPause<T>(
   return Promise.race([work.then((value) => ({ ok: true as const, value })), timer]);
 }
 
-export function eventCursor(events?: readonly { readonly seq: number | bigint }[]): number {
-  return Number(events?.at(-1)?.seq ?? 0);
-}
-
-export function eventBatch<T extends { readonly seq: number | bigint }>(events: readonly T[], after: number): readonly T[] {
-  return normalizeStreamEvents(events, after).events;
+export function entryCursor(task?: Pick<DemosTaskDetail, "entries">): number {
+  return Number(task?.entries?.at(-1)?.entryId ?? 0);
 }
 
 export function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
-  if (task.eventsTruncated && task.events.length <= MAX_STORED_EVENTS_ITEMS && eventCursor(task.events) > task.events.length) {
-    return true;
-  }
   if (task.state === "done" || task.state === "stopped") {
     if (remoteDeliverableCount !== undefined && remoteDeliverableCount > task.deliverables.length) return true;
     if (remoteCheckpointCount !== undefined && remoteCheckpointCount > task.checkpoints.length) return true;
   }
   if (task.state === "done") {
     if (task.text !== undefined || task.deliverables.length > 0) return false;
-    return !task.events.some((ev) => ev.kind === "tool_result" && Boolean(visibleMessage(parseEventJson(ev.data))));
+    return !task.entries?.some((e) => e.kind === "assistant" && e.mode === "interim" && isMessageTool(e.tool) && Boolean(e.text?.trim()));
   }
   if (task.state === "failed") {
     return !task.error;
   }
   if (task.state === "stopped") {
-    return !task.stopReason && !task.events.some((ev) => ev.kind === "stopped");
+    return !task.stopReason && !task.entries?.some((e) => e.kind === "status" && e.mode === "stopped");
   }
   if (task.state === "waiting_approval") {
     return task.question === undefined && task.pending === undefined;
@@ -187,34 +177,27 @@ function parsePending(raw: unknown): DemosPending | undefined {
   return { callId, tool, input: typeof raw.input === "string" ? raw.input : "{}" };
 }
 
-export function taskEvents(raw: unknown, existing: readonly DemosEventItem[] = []): readonly DemosEventItem[] {
-  if (!Array.isArray(raw) || !raw.length) return existing;
-  const events: DemosEventItem[] = [];
-  for (const item of raw) {
-    if (!isPlainRecord(item) || typeof item.kind !== "string" || !item.kind) continue;
-    const reqId = typeof item.requestId === "string" && item.requestId.trim() ? item.requestId.trim() : undefined;
-    events.push({
-      seq: Number(item.seq),
-      kind: item.kind,
-      at: Number(item.at ?? 0),
-      data: typeof item.data === "string" ? item.data : "{}",
-      ...(reqId ? { requestId: reqId } : {}),
-    });
-  }
-  const added = normalizeStreamEvents(events, eventCursor(existing)).events;
-  return added.length ? existing.concat(added) : existing;
-}
-
-export function taskContent(input: Readonly<Record<string, unknown>>, events: readonly DemosEventItem[]) {
+export function taskContent(input: Readonly<Record<string, unknown>>, entries?: readonly DemosTurnEntry[]) {
   const stopReason = typeof input.stopReason === "string" && input.stopReason.trim();
-  const start = typeof input.text === "string" ? messageTurnStart(events) : undefined;
+  const start = typeof input.text === "string" ? messageTurnStart(entries) : undefined;
   const confirmed =
     start === undefined ||
-    events.some((event) => {
-      if (event.seq <= start || (event.kind !== "assistant" && event.kind !== "done")) return false;
-      const payload = parseEventJson(event.data);
-      return payload?.verified === true && !payload.awaitingVerification && !payload.calls && payload.text === input.text;
-    });
+    Boolean(
+      entries?.some((entry) => {
+        if (entry.entryId <= start) return false;
+        if (entry.kind === "assistant" && entry.mode === "final") {
+          const payload = entry.data ? parseEventJson(entry.data) : undefined;
+          if (payload?.awaitingVerification) return false;
+          return (payload?.verified === true || payload?.legacy !== true) && entry.text === input.text;
+        }
+        if (entry.kind === "status" && entry.mode === "done") {
+          const payload = entry.data ? parseEventJson(entry.data) : undefined;
+          const settled = entry.text ?? (typeof payload?.stitchedText === "string" ? payload.stitchedText : payload?.text);
+          return payload?.verified === true && settled === input.text;
+        }
+        return false;
+      }),
+    );
   return {
     ...(confirmed && typeof input.text === "string" ? { text: input.text } : {}),
     ...(stopReason ? { stopReason } : {}),
@@ -250,125 +233,6 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
     ...(pending ? { pending } : {}),
     ...(question && (!pending || (pending.tool === "ask_owner" && pending.callId === question.callId)) ? { question } : {}),
   };
-}
-
-export function parseStoredTask(key: string, value: ValueMap, cityDid: string): DemosTaskDetail | undefined {
-  const job = typeof value.job === "string" && value.job.trim() ? value.job.trim() : key;
-  const rawAsk = typeof value.ask === "string" ? value.ask : "";
-  const ask = stripStandingInstructionsPrefix(rawAsk);
-  if (!job || !ask) return undefined;
-  const fields = taskFields(value, cityDid);
-  const events = taskEvents(value.events);
-  const summaryOnly =
-    value.summaryOnly === true ||
-    (!events.length &&
-      !value.text &&
-      !value.error &&
-      !value.stopReason &&
-      !fields.pending &&
-      !fields.question &&
-      ![value.deliverables, value.plan, value.checkpoints].some((items) => Array.isArray(items) && items.length > 0));
-  return {
-    job,
-    ...fields,
-    ask,
-    ...(typeof value.postDraftId === "string" ? { postDraftId: value.postDraftId } : {}),
-    ...taskContent(value, events),
-    ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
-    events,
-    ...(value.eventsTruncated === true && events.length <= MAX_STORED_EVENTS_ITEMS ? { eventsTruncated: true as const } : {}),
-    ...(summaryOnly ? { summaryOnly: true as const } : {}),
-    createdAt: Number(value.createdAt ?? 0),
-    updatedAt: Number(value.updatedAt ?? 0),
-  };
-}
-
-function retainHandoffs(events: readonly DemosEventItem[], retained: Set<DemosEventItem>) {
-  type Handoff = { call: DemosEventItem; queued: DemosEventItem; end?: DemosEventItem };
-  const calls = new Map<string, DemosEventItem>();
-  const links = new Map<string, DemosEventItem>();
-  const tasks = new Map<string, Handoff>();
-  const pending = new Set<Handoff>();
-  for (const event of events) {
-    if (event.kind === "stopped" && parseEventJson(event.data)?.reason === "stopped by user") {
-      for (const task of pending) task.end = event;
-      pending.clear();
-      continue;
-    }
-    if (event.kind === "delegation") {
-      const data = parseEventJson(event.data);
-      if (typeof data?.child === "string") links.set(data.child, event);
-      const ref = data?.delegation;
-      const task = isPlainRecord(ref) && typeof ref.job === "string" && typeof ref.seq === "number" ? tasks.get(ref.job) : undefined;
-      if (task && pending.delete(task)) task.end = event;
-      continue;
-    }
-    if ((event.kind !== "tool_call" && event.kind !== "tool_result") || !event.data.includes('"subagents"')) continue;
-    const data = parseEventJson(event.data);
-    if (data?.tool !== "subagents" || typeof data.callId !== "string") continue;
-    if (event.kind === "tool_call") {
-      const input = data.input ?? data.args;
-      if (isPlainRecord(input) && input.background === true) calls.set(data.callId, event);
-      else calls.delete(data.callId);
-      continue;
-    }
-    const call = calls.get(data.callId);
-    const raw = data.result ?? data.output;
-    const result = typeof raw === "string" ? parseEventJson(raw) : raw;
-    if (call && isPlainRecord(result) && result.queued === true && typeof result.job === "string" && !tasks.has(result.job)) {
-      const task = { call, queued: event };
-      tasks.set(result.job, task);
-      pending.add(task);
-    }
-  }
-  const recent = [...tasks].reverse().sort((a, b) => Number(!!a[1].end) - Number(!!b[1].end));
-  for (const [job, { call, queued, end }] of recent) {
-    const group = [call, links.get(job), queued, end].filter((e): e is DemosEventItem => !!e && !retained.has(e));
-    if (retained.size + group.length <= MAX_STORED_EVENTS_ITEMS) for (const event of group) retained.add(event);
-  }
-}
-
-function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventItem[] {
-  if (events.length <= MAX_STORED_EVENTS_ITEMS) return events;
-  const retained = new Set(events.slice(-40));
-  const user = events.findLast((event) => {
-    if (event.kind !== "user" && event.kind !== "steer") return false;
-    return !parseBodyJson(event.data)?.resumeSeq;
-  });
-  if (user) retained.add(user);
-  const routine = events.findLast((event) => event.kind === "routine");
-  if (routine) retained.add(routine);
-  if (events.some((event) => event.kind === "delegation")) retainHandoffs(events, retained);
-  for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
-    const event = events[i];
-    if (!event || event.kind === "tool_call" || event.kind === "checkpoint") continue;
-    if (
-      event.kind !== "tool_result" ||
-      event.data.includes('archive_translate"') ||
-      event.data.includes('archive_transcribe"') ||
-      (event.data.includes('"visibleMessage"') && visibleMessage(parseEventJson(event.data)))
-    )
-      retained.add(event);
-  }
-  for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
-    const event = events[i];
-    if (event) retained.add(event);
-  }
-  return events.filter((event) => retained.has(event));
-}
-
-export function serializeTask(task: DemosTaskDetail): ValueMap {
-  const { timing, draftText, unread, accessError, eventsTruncated, ...saved } = task;
-  const events = recentEvents(task.events);
-  const truncated = eventsTruncated === true || events.length < task.events.length;
-  const record = {
-    ...saved,
-    historyVersion: HISTORY_VERSION,
-    events,
-    ...(truncated ? { eventsTruncated: true } : {}),
-  };
-  if (!isValueMap(record)) throw new Error("Couldn’t save changes. Try again.");
-  return record;
 }
 
 export function toSummary(detail: DemosTaskDetail): DemosTaskSummary {

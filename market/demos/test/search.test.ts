@@ -5,6 +5,7 @@ import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { HISTORY_VERSION } from "../src/storage.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:reader";
@@ -57,12 +58,12 @@ test("search returns small excerpts of visible messages with the same anchors as
     me,
     roles: ["coordinator"],
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [one] };
         if (call === "get") return one;
         return {};
-      },
+      }),
     },
   });
   try {
@@ -140,7 +141,7 @@ test("search respects the current city, account, coordinator access, private his
     me,
     roles: [],
     services: {
-      agent: async (call, args) => {
+      agent: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") {
           const who = String(args.owner ?? "");
@@ -148,7 +149,7 @@ test("search respects the current city, account, coordinator access, private his
         }
         if (call === "get") return records[String(args.job)] ?? {};
         return {};
-      },
+      }),
     },
   });
   try {
@@ -162,8 +163,8 @@ test("search respects the current city, account, coordinator access, private his
     await remove.run({ job: "deleted" });
     await open.run({ job: "another" });
     await open.run({ job: "mine" });
-    const mine = { key: "mine:user-1-0", bot: "demos", botName: "Demos", sender: "user", at: 101, text: "Find me" };
-    const another = { ...mine, key: "another:user-1-0", bot: "review", botName: "Review" };
+    const mine = { key: "mine:user-1", bot: "demos", botName: "Demos", sender: "user", at: 101, text: "Find me" };
+    const another = { ...mine, key: "another:user-1", bot: "review", botName: "Review" };
     const personal = { ok: true, data: { items: [mine], nextCursor: null } };
     expect(await find()).toEqual(personal);
     const { searchStatus } = model.sources;
@@ -184,7 +185,7 @@ test("search respects the current city, account, coordinator access, private his
     expect(await find()).toEqual(personal);
     device.as(other, ["coordinator"]);
     await device.settle();
-    expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "theirs:user-1-0" }] } });
+    expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "theirs:user-1" }] } });
     device.as(other, []);
     expect(await find()).toMatchObject({ ok: false, error: { code: "forbidden" } });
     device.as("", []);
@@ -213,12 +214,12 @@ test("search uses the selected personal chat, keeps visible older messages, and 
     me,
     roles: ["coordinator"],
     services: {
-      agent: async (call, args) => {
+      agent: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: Object.values(records) };
         if (call === "get") return records[String(args.job)] ?? {};
         return {};
-      },
+      }),
     },
   });
   try {
@@ -226,9 +227,9 @@ test("search uses the selected personal chat, keeps visible older messages, and 
     const model = device.model<DemosModel>("demos");
     const { open, search } = model.commands;
     const find = () => search.run({ query: "find" });
-    expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "marked:user-1-0" }, { key: "new:user-1-0" }] } });
+    expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "marked:user-1" }, { key: "new:user-1" }] } });
     expect((await open.run({ job: "old" })).ok).toBe(true);
-    expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "marked:user-1-0" }, { key: "old:user-1-0" }] } });
+    expect(await find()).toMatchObject({ ok: true, data: { items: [{ key: "marked:user-1" }, { key: "old:user-1" }] } });
     const pending = find();
     device.as(other, ["coordinator"]);
     expect(await pending).toMatchObject({ ok: false, error: { code: "forbidden" } });
@@ -259,7 +260,7 @@ function delayedHistory(count: number) {
     me,
     roles: ["coordinator"],
     services: {
-      agent: async (call, args) => {
+      agent: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs };
         if (call === "get") {
@@ -268,7 +269,7 @@ function delayedHistory(count: number) {
           return { ...jobs[Number(job)], text: "Reply", events: [event(1, "user", { text: `Needle ${job}`, inChat: true })] };
         }
         return { bots: [], passes: [], routines: [], memories: [] };
-      },
+      }),
     },
   });
   const model = device.model<DemosModel>("demos");
@@ -287,7 +288,7 @@ test("delayed history preloads top 4 chats with bounded concurrency 2 and hydrat
     const initial = searchStatus.getSnapshot();
     expect(initial.syncing).toBe(true);
     expect(model.sources.state.getSnapshot().syncingHistory).toBe(true);
-    const getCount = () => device.calls.filter(({ call }) => call === "get").length;
+    const getCount = () => device.calls.filter(({ call }) => call === "view").length;
     expect(getCount()).toBeGreaterThan(0);
     expect(getCount()).toBeLessThanOrEqual(2);
     const changes: number[] = [];
@@ -314,7 +315,7 @@ test("a late response cannot add messages after switching to a different account
   const { device, model, release, search } = delayedHistory(1);
   try {
     await device.settle();
-    expect(device.calls.some(({ call }) => call === "get")).toBe(true);
+    expect(device.calls.some(({ call }) => call === "view")).toBe(true);
     device.as(other, ["coordinator"]);
     await device.settle();
     release();

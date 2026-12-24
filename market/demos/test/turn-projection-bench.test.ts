@@ -1,69 +1,68 @@
+import type { AgentViewSnapshot, PolTurnEntry } from "@pol/contract/svc/agent";
 import { expect, test } from "vitest";
-import type { DemosEventItem, DemosTaskDetail } from "../src/model.ts";
-import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
-import { projectHomeTurns } from "../src/turns.ts";
+import { mergeRemoteViewSnapshot } from "../src/remote.ts";
+import { createTurnStore } from "../src/turn-store.ts";
 
-const EVENT_COUNT = 200;
+const ENTRY_COUNT = 200;
 const FRAME_COUNT = 100;
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const OWNER = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const JOB_ID = "ag_bench_projection_200";
 const BASE_NOW = 1_700_000_000_000;
 
-function buildSeedEvents(count: number): readonly DemosEventItem[] {
-  const events: DemosEventItem[] = [];
-  for (let seq = 1; seq <= count; seq++) {
-    const at = BASE_NOW + seq * 1_000;
-    const pos = (seq - 1) % 4;
+function buildSeedEntries(count: number): readonly PolTurnEntry[] {
+  const entries: PolTurnEntry[] = [];
+  for (let entryId = 1; entryId <= count; entryId++) {
+    const at = BASE_NOW + entryId * 1_000;
+    const pos = (entryId - 1) % 4;
     if (pos === 0) {
-      events.push({
-        seq,
+      entries.push({
+        entryId,
         kind: "user",
         at,
-        data: JSON.stringify({ text: `Question round ${Math.ceil(seq / 4)}: compare findings.` }),
+        text: `Question round ${Math.ceil(entryId / 4)}: compare findings.`,
+        data: JSON.stringify({ inChat: true }),
       });
     } else if (pos === 1) {
-      events.push({
-        seq,
+      entries.push({
+        entryId,
         kind: "tool_call",
         at,
-        data: JSON.stringify({
-          callId: `call_${seq}`,
-          tool: "web_search",
-          input: { query: `zuzalu research round ${seq}` },
-        }),
+        callId: `call_${entryId}`,
+        tool: "web_search",
+        data: JSON.stringify({ query: `zuzalu research round ${entryId}` }),
       });
     } else if (pos === 2) {
-      events.push({
-        seq,
+      entries.push({
+        entryId,
         kind: "tool_result",
         at,
+        callId: `call_${entryId - 1}`,
+        tool: "web_search",
         data: JSON.stringify({
-          callId: `call_${seq - 1}`,
-          tool: "web_search",
-          result: {
-            results: [
-              {
-                url: `https://example.org/round-${seq}`,
-                title: `Round ${seq} Notes`,
-                snippet: `Summary evidence collected in step ${seq}.`,
-              },
-            ],
-          },
+          citations: [
+            {
+              url: `https://example.org/round-${entryId}`,
+              title: `Round ${entryId} Notes`,
+              snippet: `Summary evidence collected in step ${entryId}.`,
+            },
+          ],
         }),
       });
-    } else if (seq < count) {
-      events.push({
-        seq,
+    } else if (entryId < count) {
+      entries.push({
+        entryId,
         kind: "assistant",
         at,
-        data: JSON.stringify({ text: `Completed synthesis for round ${seq / 4}.` }),
+        mode: "final",
+        text: `Completed synthesis for round ${entryId / 4}.`,
       });
     } else {
-      events.push({
-        seq,
-        kind: "plan",
+      entries.push({
+        entryId,
+        kind: "status",
         at,
+        mode: "plan",
         data: JSON.stringify({
           steps: [
             { title: "Collect references", status: "done" },
@@ -73,86 +72,150 @@ function buildSeedEvents(count: number): readonly DemosEventItem[] {
       });
     }
   }
-  return events;
+  return entries;
 }
 
-test("trunk baseline: 100 draftText mergeRemoteTaskSnapshot + projectHomeTurns frames on a 200-event task", () => {
-  const events = buildSeedEvents(EVENT_COUNT);
-  expect(events).toHaveLength(EVENT_COUNT);
+test("incremental turn store: 100 live frames over 200 committed PolTurnEntry items causes 0 committedTurns reallocations", () => {
+  const entries = buildSeedEntries(ENTRY_COUNT);
+  expect(entries).toHaveLength(ENTRY_COUNT);
 
-  let detail: DemosTaskDetail = {
+  const plan = [
+    { title: "Collect references", status: "done" as const },
+    { title: "Stream final answer", status: "in_progress" as const },
+  ];
+  const store = createTurnStore();
+  const initialView: AgentViewSnapshot = {
     job: JOB_ID,
-    bot: "demos",
-    owner: OWNER,
-    scope: "self",
-    role: "general",
-    state: "running",
-    ask: "Question round 1: compare findings.",
-    steps: 50,
-    tokens: 24_000,
-    plan: [
-      { title: "Collect references", status: "done" },
-      { title: "Stream final answer", status: "in_progress" },
-    ],
-    checkpoints: [],
-    deliverables: [],
-    events,
-    createdAt: BASE_NOW,
-    updatedAt: BASE_NOW + EVENT_COUNT * 1_000,
+    conversationId: 7,
+    revision: ENTRY_COUNT,
+    meta: {
+      state: "running",
+      owner: OWNER,
+      bot: "demos",
+      role: "general",
+      ask: "Question round 1: compare findings.",
+      steps: 50,
+      tokens: 24_000,
+      createdAt: BASE_NOW,
+      updatedAt: BASE_NOW + ENTRY_COUNT * 1_000,
+    },
+    entries: [...entries],
+    hasMoreBefore: false,
+    plan,
+    live: { phase: "thinking" },
   };
+  const initialDetail = mergeRemoteViewSnapshot({
+    jobId: JOB_ID,
+    view: initialView,
+    cityDid: CITY,
+    now: BASE_NOW + ENTRY_COUNT * 1_000,
+    replaceEntries: true,
+  });
+  const seeded = store.applyView({
+    job: JOB_ID,
+    view: initialView,
+    candidate: initialDetail,
+    replaceEntries: true,
+    immediateLive: true,
+  });
+  const baselineCommitted = seeded.committedTurns;
+  expect(baselineCommitted).toHaveLength(99);
 
   let settledPrefix = "";
   let prevStreamingLen = 0;
+  let committedArrayReallocations = 0;
   let totalProjectionMs = 0;
-  let lastTurnCount = 0;
+  let liveStreamKey: string | undefined;
 
   for (let frame = 1; frame <= FRAME_COUNT; frame++) {
     settledPrefix = settledPrefix ? `${settledPrefix}\n\nParagraph ${frame}.` : `Paragraph ${frame}.`;
-    const draftText = `${settledPrefix}\n\ntoken_${frame}`;
-    const started = performance.now();
-    detail = mergeRemoteTaskSnapshot({
-      jobId: JOB_ID,
-      remote: {
-        job: JOB_ID,
-        owner: OWNER,
-        bot: "demos",
-        role: "general",
-        state: "running",
-        steps: 50,
+    const liveText = `${settledPrefix}\n\ntoken_${frame}`;
+    const view: AgentViewSnapshot = {
+      job: JOB_ID,
+      conversationId: 7,
+      revision: ENTRY_COUNT + frame,
+      meta: {
+        ...initialView.meta,
         tokens: 24_000 + frame,
-        draftText,
-        plan: detail.plan,
-        events: [],
+        updatedAt: BASE_NOW + (ENTRY_COUNT + frame) * 1_000,
       },
-      existing: detail,
+      entries: [],
+      hasMoreBefore: false,
+      plan,
+      live: { phase: "streaming", text: liveText },
+    };
+    const started = performance.now();
+    const candidate = mergeRemoteViewSnapshot({
+      jobId: JOB_ID,
+      view,
+      existing: initialDetail,
+      committedEntries: store.getCommitted(JOB_ID)?.entries,
       cityDid: CITY,
-      now: BASE_NOW + (EVENT_COUNT + frame) * 1_000,
-      appendEvents: true,
+      now: BASE_NOW + (ENTRY_COUNT + frame) * 1_000,
     });
-    const turns = projectHomeTurns(detail);
+    const res = store.applyView({
+      job: JOB_ID,
+      view,
+      candidate,
+      existing: initialDetail,
+      immediateLive: true,
+    });
     totalProjectionMs += performance.now() - started;
 
-    lastTurnCount = turns.length;
-    expect(detail.draftText).toBe(draftText);
-    const streamingTurn = turns.at(-1);
-    expect(streamingTurn?.kind).toBe("assistant");
-    if (streamingTurn?.kind === "assistant") {
-      expect(streamingTurn.streaming).toBe(true);
-      expect(streamingTurn.text).toContain(`Paragraph ${frame}.`);
-      expect(streamingTurn.text.length).toBeGreaterThan(prevStreamingLen);
-      prevStreamingLen = streamingTurn.text.length;
+    if (res.committedTurns !== baselineCommitted) committedArrayReallocations += 1;
+    expect(res.committedChanged).toBe(false);
+    expect(res.coarseChanged).toBe(false);
+    const liveTurn = res.live.liveTurn;
+    expect(liveTurn?.kind).toBe("assistant");
+    if (liveTurn) {
+      if (liveStreamKey === undefined) liveStreamKey = liveTurn.id;
+      expect(liveTurn.id).toBe(liveStreamKey);
+      expect(liveTurn.streaming).toBe(true);
+      expect(liveTurn.text).toContain(`Paragraph ${frame}.`);
+      expect(liveTurn.text).not.toContain(`token_${frame}`);
+      expect(liveTurn.text.length).toBeGreaterThan(prevStreamingLen);
+      prevStreamingLen = liveTurn.text.length;
     }
   }
 
+  const finalView: AgentViewSnapshot = {
+    ...initialView,
+    revision: ENTRY_COUNT + FRAME_COUNT + 1,
+    meta: { ...initialView.meta, state: "done", text: settledPrefix },
+    entries: [
+      {
+        entryId: ENTRY_COUNT + 1,
+        kind: "assistant",
+        at: BASE_NOW + (ENTRY_COUNT + FRAME_COUNT + 1) * 1_000,
+        mode: "final",
+        text: settledPrefix,
+      },
+    ],
+  };
+  const finalCandidate = mergeRemoteViewSnapshot({
+    jobId: JOB_ID,
+    view: finalView,
+    existing: initialDetail,
+    cityDid: CITY,
+    now: BASE_NOW + (ENTRY_COUNT + FRAME_COUNT + 1) * 1_000,
+  });
+  const settled = store.applyView({
+    job: JOB_ID,
+    view: finalView,
+    candidate: finalCandidate,
+    existing: initialDetail,
+    immediateLive: true,
+  });
+  expect(settled.committedTurns.at(-1)?.id).toBe(liveStreamKey);
+
   const metrics = {
-    events: detail.events.length,
+    entries: ENTRY_COUNT,
     frames: FRAME_COUNT,
+    committedArrayReallocations,
     totalProjectionMs: Number(totalProjectionMs.toFixed(2)),
   };
   console.log(JSON.stringify({ bench: "demos:turn-projection", ...metrics }));
 
-  expect(metrics.events).toBe(EVENT_COUNT);
-  expect(metrics.frames).toBe(FRAME_COUNT);
-  expect(lastTurnCount).toBe(100);
+  expect(committedArrayReallocations).toBe(0);
   expect(Number.isFinite(metrics.totalProjectionMs) && metrics.totalProjectionMs >= 0).toBe(true);
 });

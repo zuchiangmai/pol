@@ -16,6 +16,7 @@ import { onDraftReview } from "./review-events.ts";
 import type { EventMaterials } from "./shared.ts";
 import { bindDemosShortcuts, checkForAppUpdates, isApplePlatform } from "./shortcuts.ts";
 import { demosUiStore } from "./store.ts";
+import { createTurnCache } from "./turn-cache.ts";
 
 export const inject = ["slots", "model.demos"];
 
@@ -123,6 +124,10 @@ export function apply(ctx: Context): void {
     );
   }
   const model: DemosModel = withSaid(raw, "demos");
+  const registerTurnCache = raw.registerTurnCache;
+  if (registerTurnCache) {
+    ctx.effect(() => registerTurnCache(createTurnCache(() => model.sources.state.getSnapshot().me)), "demos.turn-cache");
+  }
   const cmds = bindCommands(raw.commands, "demos");
   const panelCache = createPanelSwrCache(cmds, () => model.sources.state.getSnapshot(), workWake.subscribe);
   const attachmentUrls = createObjectUrlPool(ctx, "demos.attachments");
@@ -198,6 +203,8 @@ export function apply(ctx: Context): void {
     readDeck: raw.readDeck,
     requests: { onWake: workWake.subscribe, serviceProgress: cmds.serviceProgress, unfollowService: cmds.unfollowService },
     work: panelCache.work,
+    liveSource: model.sources.live,
+    loadEarlier: raw.loadEarlier,
     ...(raw.retrySubmission
       ? {
           retrySubmission: (requestId: string) => {

@@ -17,8 +17,10 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { legacyGetToView, type RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { projectHomeTurns } from "../src/turns.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 type AgentSnapshot = Ret<typeof description, "get">;
 
@@ -102,7 +104,7 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === parentJob) {
@@ -123,7 +125,7 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
           return { job: parentJob, bot: "demos", owner: ME, role: "general", state: "done", steps: 4, tokens: 50, events: parentEvents };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
     },
   });
   await device.settle();
@@ -218,7 +220,7 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === parentJob) {
@@ -239,7 +241,7 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
           return { job: parentJob, bot: "demos", owner: ME, role: "general", state: "done", steps: 3, tokens: 40, events: parentEvents };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
     },
   });
   await device.settle();
@@ -398,7 +400,7 @@ test.each(["running", "queued"] as const)("subagent rounds fold into readTurns a
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === job) {
@@ -411,7 +413,7 @@ test.each(["running", "queued"] as const)("subagent rounds fold into readTurns a
           return { job, bot: "demos", owner: ME, role: "general", state: "running" };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
     },
   });
   await device.settle();
@@ -511,10 +513,11 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
         ...ctx,
         "svc.agent": {
           ...agent,
-          watch(...args) {
-            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
-            const [, input, next] = args;
-            const stream = { job: input.job, after: Number(input.after), next, closed: false };
+          watch(_method, input, next, _end) {
+            const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
+            const push = (frame: Parameters<typeof legacyGetToView>[1]) =>
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), frame));
+            const stream = { job: input.job, after, next: push, closed: false };
             watches.push(stream);
             return () => {
               stream.closed = true;
@@ -530,7 +533,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === parentJob) {
@@ -582,7 +585,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
           return { job: "steered-followup", bot: "demos", owner: ME, role: "general", state: "running", steps: 1, tokens: 5, events: [] };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
     },
   });
   await device.settle();
@@ -667,11 +670,11 @@ test("unassigned open city tasks (owner === '') never render Waiting on banners 
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: async (call): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
       workflow: async (method, input): Promise<ValueMap> => {
         if (method === "act") {
           acts.push(input);
@@ -834,11 +837,11 @@ test("assigned city tasks (owner === PEER_COORD) in a 3-coordinator city resolve
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: async (call): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
       workflow: async (method, input): Promise<ValueMap> => {
         if (method === "act") {
           acts.push(input);

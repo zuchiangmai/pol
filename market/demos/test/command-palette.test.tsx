@@ -13,6 +13,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 async function setupDemos(includeWorkRoom = false) {
   await applyLanguages(["en"]);
@@ -21,7 +22,7 @@ async function setupDemos(includeWorkRoom = false) {
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -41,7 +42,7 @@ async function setupDemos(includeWorkRoom = false) {
           };
         }
         return {};
-      },
+      }),
       workflow: async () => ({
         board: {
           city: "did:zu:city",
@@ -185,13 +186,16 @@ test("omni-search queries chat messages via demos.search while filtering bots, a
       { seq: 2, at: 502, kind: "assistant", data: JSON.stringify({ text: "Filed the **Mercury tax** summary.", entryId: "a1" }) },
     ],
   };
-  device.serve("agent", async (call) => {
-    if (call === "state") return { key: "ok" };
-    if (call === "list") return { jobs: [invJob] };
-    if (call === "get") return invJob;
-    if (call === "bots-status") return { bots: [] };
-    return {};
-  });
+  device.serve(
+    "agent",
+    adaptAgentView(async (call) => {
+      if (call === "state") return { key: "ok" };
+      if (call === "list") return { jobs: [invJob] };
+      if (call === "get") return invJob;
+      if (call === "bots-status") return { bots: [] };
+      return {};
+    }),
+  );
   await model.commands.configure.run({ refresh: true });
   await device.settle();
 

@@ -5,7 +5,9 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { legacyGetToView, type RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 type Snapshot = Ret<typeof description, "get">;
 const owner = "did:zu:member";
@@ -49,10 +51,11 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
         },
         "svc.agent": {
           ...agent,
-          watch(...args) {
-            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
-            const [, input, next] = args;
-            const stream = { job: input.job, after: Number(input.after), next, closed: false };
+          watch(_method, input, next, _end) {
+            const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
+            const push = (frame: Snapshot) =>
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), frame));
+            const stream = { job: input.job, after, next: push, closed: false };
             watches.push(stream);
             return () => {
               stream.closed = true;
@@ -67,7 +70,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      async agent(call, input): Promise<ValueMap> {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { ...parent, state: "running" };
         if (call === "get") reads.push(input.job);
@@ -75,7 +78,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
         if (call === "get" && input.job === worker) return { ...parent, job: worker, state: "running", events: [firstEvent] };
         if (call === "get" && input.job === "another") return { ...parent, job: "another", state: "done", events: request.slice(0, 1) };
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
     },
   });
   onTestFinished(() => device.dispose());
@@ -160,7 +163,7 @@ test("a delegated result arriving while the parent saves its last reply resumes 
   let deliveredChild = false;
   const unsub = model.sources.state.subscribe(() => {
     const parentTask = snapshot().libraryTasks.find((t) => t.job === parent.job);
-    if (!deliveredChild && parentTask && parentTask.events.some((e) => e.seq === 5)) {
+    if (!deliveredChild && parentTask && parentTask.entries?.some((e) => e.entryId === 5)) {
       deliveredChild = true;
       void writer.next({ ...child, state: "done", events: [event(4, "done", { verified: true })] });
     }
@@ -217,14 +220,14 @@ test("a device without a watch reads the parent's new events once and keeps the 
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      async agent(call, input): Promise<ValueMap> {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call !== "get") return { jobs: [], bots: [], memories: [], routines: [] };
         reads.push([input.job, input.after]);
         if (input.job === child.job)
           return { ...child, state: "done", events: [brief, event(2, "routine", trigger), event(3, "done", { verified: true })] };
         return { ...parent, state: "done", events: input.after ? report : request };
-      },
+      }),
     },
   });
   onTestFinished(() => device.dispose());
@@ -237,7 +240,7 @@ test("a device without a watch reads the parent's new events once and keeps the 
     [child.job, 0],
     [parent.job, 3],
   ]);
-  expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(5);
+  expect(model.sources.state.getSnapshot().active?.entries?.at(-1)?.entryId).toBe(5);
 });
 
 test("a background Bot follows its link and wakes the original chat without a refresh or an open child chat", async () => {
@@ -317,10 +320,11 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
         ...ctx,
         "svc.agent": {
           ...agent,
-          watch(...args) {
-            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
-            const [, input, next, end] = args;
-            const stream = { job: input.job, after: Number(input.after), next, end, closed: false };
+          watch(_method, input, next, end) {
+            const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
+            const push = (frame: Snapshot) =>
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), frame));
+            const stream = { job: input.job, after, next: push, end, closed: false };
             watches.push(stream);
             return () => {
               stream.closed = true;
@@ -335,7 +339,7 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      async agent(call, input): Promise<ValueMap> {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "get" && input.job === childJob) {
           return { ...parent, job: childJob, state: "queued", events: [brief] };
@@ -344,7 +348,7 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
           return { ...parent, state: "done", text: "Queued.", events: parentEvents };
         }
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
     },
   });
   onTestFinished(() => device.dispose());

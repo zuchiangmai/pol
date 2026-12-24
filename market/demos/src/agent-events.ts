@@ -1,5 +1,6 @@
-import { readActivity, reportActivity } from "@pol/app-kit";
+import { readActivity, reportActivity, type Source } from "@pol/app-kit";
 import type { DemosTaskDetail } from "./model.ts";
+import type { LiveTurnSnapshot } from "./turn-store.ts";
 import { isMessageTool, messageTurnStart, parseEventJson, projectHomeTurns } from "./turns.ts";
 
 type Run = { threadId: string; runId: string };
@@ -50,16 +51,21 @@ function interruptOf(task: DemosTaskDetail): Interrupt | undefined {
   };
 }
 
-export function projectAgentEvents(task: DemosTaskDetail, previous?: AgentCursor): { cursor: AgentCursor; events: AgentEvent[] } {
+export function projectAgentEvents(
+  task: DemosTaskDetail,
+  previous?: AgentCursor,
+  live?: LiveTurnSnapshot,
+): { cursor: AgentCursor; events: AgentEvent[] } {
   const { job: threadId, state, steps, owner, bot } = task;
   const last = previous?.threadId === threadId && previous.owner === owner && previous.bot === bot ? previous : undefined;
   const active = !task.accessError && (state === "running" || state === "queued");
   const cancelled = state === "stopped" && (!task.stopReason || task.stopReason === "stopped by user");
   const interrupt = interruptOf(task);
-  const start = task.accessError ? undefined : messageTurnStart(task.events);
-  const messageSeq = start === undefined ? undefined : task.events.at(-1)?.seq;
-  const text =
-    task.accessError || start !== undefined ? "" : state === "running" ? (task.draftText ?? "") : state === "done" ? (task.text ?? "") : "";
+  const start = task.accessError ? undefined : messageTurnStart(task.entries);
+  const entries = task.accessError ? [] : (task.entries ?? []);
+  const messageSeq = start === undefined ? undefined : entries.at(-1)?.entryId;
+  const liveRawText = live ? live.rawText : (task.live?.text ?? task.draftText ?? "");
+  const text = task.accessError || start !== undefined ? "" : state === "running" ? liveRawText : state === "done" ? (task.text ?? "") : "";
   if (
     !task.accessError &&
     last?.closed &&
@@ -192,6 +198,7 @@ export function watchAgentEvents(
   job: string,
   emit: (event: ClientEvent) => void,
   watch?: (job: string, cb: (event: import("@pol/app-kit").CardFeedback) => void) => () => void,
+  liveSource?: Source<ReadonlyMap<string, LiveTurnSnapshot>>,
 ) {
   const initial = source.getSnapshot();
   const owner = initial.me,
@@ -222,38 +229,36 @@ export function watchAgentEvents(
       if (previous && !previous.closed) emit({ type: "RUN_ERROR", message: "Session ended." });
       return;
     }
-    const { cursor, events } = projectAgentEvents(task, previous);
+    const live = liveSource?.getSnapshot().get(job);
+    const { cursor, events } = projectAgentEvents(task, previous, live);
     if (!events.length && previous?.closed) return;
     previous = cursor;
     const end = events.at(-1);
     if (end?.type === "RUN_FINISHED" || end?.type === "RUN_ERROR") events.pop();
     const batch: ClientEvent[] = [...events];
     if (!task.accessError) {
-      for (const event of task.events) {
-        if (event.seq <= seq) continue;
-        seq = event.seq;
-        if (cursor.messageSeq !== undefined || (event.kind !== "tool_call" && event.kind !== "tool_result")) continue;
-        const data = parseEventJson(event.data);
-        if (!data || typeof data.callId !== "string" || !data.callId || data.callId.length > 256) continue;
-        if (isMessageTool(data.tool)) continue;
-        const toolCallId = data.callId;
-        if (
-          event.kind === "tool_call" &&
-          typeof data.tool === "string" &&
-          /^[a-z0-9_.-]{1,96}$/i.test(data.tool) &&
-          !calls.has(toolCallId)
-        ) {
+      const entries = task.entries ?? [];
+      for (const entry of entries) {
+        if (entry.entryId <= seq) continue;
+        seq = entry.entryId;
+        if (cursor.messageSeq !== undefined || (entry.kind !== "tool_call" && entry.kind !== "tool_result")) continue;
+        const data = entry.data ? parseEventJson(entry.data) : undefined;
+        if (entry.kind === "tool_call" && data?.narrationOnly === true) continue;
+        const toolCallId = entry.callId?.trim() ?? "";
+        const toolName = entry.tool?.trim() ?? "";
+        if (!toolCallId || toolCallId.length > 256 || isMessageTool(toolName)) continue;
+        if (entry.kind === "tool_call" && /^[a-z0-9_.-]{1,96}$/i.test(toolName) && !calls.has(toolCallId)) {
           calls.add(toolCallId);
           batch.push(
-            { type: "TOOL_CALL_START", toolCallId, toolCallName: data.tool },
+            { type: "TOOL_CALL_START", toolCallId, toolCallName: toolName },
             { type: "TOOL_CALL_ARGS", toolCallId, delta: '{"redacted":true}' },
             { type: "TOOL_CALL_END", toolCallId },
           );
-        } else if (event.kind === "tool_result" && calls.delete(toolCallId)) {
+        } else if (entry.kind === "tool_result" && calls.delete(toolCallId)) {
           batch.push({
             type: "TOOL_CALL_RESULT",
             toolCallId,
-            messageId: job + ":tool:" + event.seq,
+            messageId: job + ":tool:" + entry.entryId,
             role: "tool",
             content: '{"redacted":true}',
           });
@@ -283,11 +288,13 @@ export function watchAgentEvents(
     if (!stopped) emit({ type: "CUSTOM", name: "pol.card", value });
   });
   const off = source.subscribe(sync);
+  const offLive = liveSource?.subscribe(sync);
   function stop() {
     if (stopped) return;
     stopped = true;
     unsubscribe?.();
     off();
+    offLive?.();
   }
   sync();
   return stop;

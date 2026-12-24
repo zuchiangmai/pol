@@ -75,6 +75,8 @@ export interface DemosFace
   readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: DemosWorkFace;
+  readonly liveSource?: DemosModel["sources"]["live"];
+  readonly loadEarlier?: DemosModel["loadEarlier"];
   readonly retrySubmission?: (
     requestId: string,
   ) => Promise<import("@pol/app-kit").ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;
@@ -245,8 +247,11 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
 
 export function recapSourceFor(task: DemosTaskDetail | undefined, deliverable?: Pick<DemosDeliverable, "kind" | "body">) {
   if (task?.state === "done") {
-    const trigger = task.events.findLast((event) => event.kind === "routine");
-    const routineSource = trigger && recapSource(trigger.data);
+    const rawTrigger =
+      task.recapProvenance?.triggerJson ??
+      task.entries?.findLast((entry) => entry.kind === "routine")?.data ??
+      task.events.findLast((event) => event.kind === "routine")?.data;
+    const routineSource = rawTrigger ? recapSource(rawTrigger) : undefined;
     if (routineSource) return routineSource;
   }
   if (deliverable?.kind === "post_article" && parseEventJson(deliverable.body)?.workKind !== "article") {

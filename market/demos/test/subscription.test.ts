@@ -4,8 +4,10 @@ import type { Ret, ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { projectHomeTurns } from "../src/turns.ts";
+import { adaptAgentView, viewFromGet } from "./test-entries.ts";
 
 const owner = "did:zu:owner";
 const city = "did:zu:city";
@@ -46,10 +48,16 @@ async function setup() {
         "svc.agent": {
           ...agent,
           watch(...args) {
-            expect(args[0]).toBe("get");
-            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            expect(args[0]).toBe("view");
+            if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
             const [, input, next, end] = args;
-            const channel = { after: Number(input.after), job: input.job, next, end, closed: false };
+            const channel: Stream = {
+              after: Number(input.fromEntryId ?? 0),
+              job: input.job,
+              next: (snap) => (next as (view: RemoteAgentViewPayload) => Promise<void> | void)(viewFromGet(input.job, snap)),
+              end,
+              closed: false,
+            };
             streams.push(channel);
             return () => {
               channel.closed = true;
@@ -64,7 +72,7 @@ async function setup() {
     city,
     roles: ["coordinator"],
     services: {
-      async agent(call, input): Promise<ValueMap> {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
         if (call === "say") return say(String(input.job));
@@ -73,7 +81,7 @@ async function setup() {
         if (call === "get") return get();
         if (call === "list") return list();
         return { jobs: [], bots: [], memories: [], routines: [] };
-      },
+      }),
     },
   });
   onTestFinished(() => device.dispose());
@@ -139,19 +147,19 @@ test("a gap keeps the accepted view and reopens from its cursor before showing a
   await first.next({ ...frame, state: "failed", error: "Older response", events: [reply] });
   await resumed.next({ ...frame, state: "waiting_approval", pending, events: [review, reply, reply, user] });
   expect(active()?.pending).toEqual(pending);
-  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
+  expect(active()?.entries?.map((e) => e.entryId)).toEqual([1, 2, 3]);
   expect(active()?.draftText).toBeUndefined();
   expect(resumed.closed).toBe(false);
   const decision = { seq: 4, at: 4, kind: "approval_res", data: JSON.stringify({ callId: "review", allow: true }) };
   await resumed.next({ ...frame, state: "queued", events: [decision] });
   expect(active()?.pending).toBeUndefined();
-  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+  expect(active()?.entries?.map((e) => e.entryId)).toEqual([1, 2, 3, 4]);
   await resumed.next({ ...frame, state: "done", text: "Done", events: [{ seq: 5, at: 5, kind: "done", data: "{}" }] });
   expect(active()?.state).toBe("done");
   expect(resumed.closed).toBe(true);
   expect(streams).toHaveLength(2);
   expect(delays).toEqual([]);
-  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+  expect(device.calls.filter((c) => c.call === "view" || c.call === "get")).toHaveLength(0);
 });
 
 test("a late approval receipt does not reopen an already completed stream", async () => {
@@ -228,7 +236,7 @@ test("read checkpoints from the active stream and drop withdrawn content on the 
   });
   expect(active()?.deliverables).toHaveLength(1);
   expect(await model.commands.checkpoints.run({})).toMatchObject({ ok: true, data: { checkpoints } });
-  expect(device.calls.filter((c) => c.call === "get" || c.call === "checkpoints")).toHaveLength(0);
+  expect(device.calls.filter((c) => c.call === "view" || c.call === "get" || c.call === "checkpoints")).toHaveLength(0);
   await first.next({ ...frame, events: [reply], state: "done" });
   expect(active()?.text).toBeUndefined();
   expect(active()?.draftText).toBeUndefined();
@@ -243,11 +251,11 @@ test("one job stream carries drafts, resumes from the accepted cursor and detach
   const first = await stream(0);
   expect(first.after).toBe(0);
   await first.next({ ...frame, events: [user], draftText: "Re" });
-  const events = active()?.events;
+  const entries = active()?.entries;
   await first.next({ ...frame, draftText: "Rea" });
   expect(device.kept.get("demos/tasks\u00001")).toBeUndefined();
-  expect(active()?.events).toBe(events);
-  expect(active()?.draftText).toBe("Rea");
+  expect(active()?.entries).toBe(entries);
+  expect(model.sources.live?.getSnapshot().get("1")?.rawText).toBe("Rea");
   model.wake?.();
   expect(streams).toHaveLength(1);
   expect(delays).toHaveLength(0);
@@ -262,9 +270,9 @@ test("one job stream carries drafts, resumes from the accepted cursor and detach
   await next.next({ ...frame, events: [user, reply], state: "done", text: "Ready" });
   next.end();
   await vi.waitFor(() => expect(next.closed).toBe(true));
-  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2]);
+  expect(active()?.entries?.map((e) => e.entryId)).toEqual([1, 2]);
   expect(active()?.text).toBe("Ready");
-  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+  expect(device.calls.filter((c) => c.call === "view" || c.call === "get")).toHaveLength(0);
 });
 
 test.each(["wake", "refresh"])("a single response from an older host stays idle until %s resumes its cursor", async (action) => {
@@ -302,7 +310,7 @@ test.each(["get", "watch"])("a newer completion from %s wins when opening a runn
   await model.commands.open.run({ job: "1" });
   await vi.waitFor(() => expect(active()?.state).toBe("done"));
   expect(active()?.text).toBe("Ready");
-  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2]);
+  expect(active()?.entries?.map((entry) => entry.entryId)).toEqual([1, 2]);
   expect(first.closed).toBe(true);
 });
 
@@ -327,7 +335,7 @@ test("opening a waiting approval accepts a newer completion without restarting o
   await model.commands.open.run({ job: "1" });
   expect(active()).toMatchObject({ state: "done", text: "Ready" });
   expect(active()?.pending).toBeUndefined();
-  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+  expect(active()?.entries?.map((entry) => entry.entryId)).toEqual([1, 2, 3, 4]);
   expect(first.closed).toBe(true);
   expect(streams).toHaveLength(1);
 });
@@ -340,7 +348,7 @@ test("a one-shot read cannot move a live stream past a missing event", async () 
   get.mockResolvedValueOnce({ ...frame, events: [user, { ...reply, seq: 3 }], text: "Incomplete", state: "done" });
   await model.commands.open.run({ job: "1" });
   expect(active()?.draftText).toBe("Reading");
-  expect(active()?.events).toHaveLength(1);
+  expect(active()?.entries).toHaveLength(1);
   expect(first.closed).toBe(false);
   await first.next({ ...frame, events: [reply], state: "done", text: "Ready" });
   expect(active()?.text).toBe("Ready");
@@ -352,15 +360,15 @@ test("opening a live chat fetches just the missing entries and keeps its stream"
   await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
   await first.next({ ...frame, events: [user] });
-  const earlier = active()?.events[0];
+  const earlier = active()?.entries?.[0];
   get.mockResolvedValueOnce({ ...frame, events: [reply] });
   await model.commands.open.run({ job: "1" });
-  expect(device.calls.findLast((call) => call.call === "get")?.input.after).toBe(1);
-  expect(active()?.events[0]).toBe(earlier);
-  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2]);
+  expect(device.calls.findLast((call) => call.call === "view")?.input.fromEntryId).toBe(1);
+  expect(active()?.entries?.[0]).toBe(earlier);
+  expect(active()?.entries?.map((entry) => entry.entryId)).toEqual([1, 2]);
   expect(first.closed).toBe(false);
   await first.next({ ...frame, state: "done", text: "Ready", events: [reply, { seq: 3, at: 3, kind: "done", data: "{}" }] });
-  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3]);
+  expect(active()?.entries?.map((entry) => entry.entryId)).toEqual([1, 2, 3]);
   expect(active()?.state).toBe("done");
   expect(streams).toHaveLength(1);
 });
@@ -373,7 +381,7 @@ test("opening a routine still revalidates the complete record", async () => {
   await first.next({ ...frame, events: [user, routine] });
   get.mockResolvedValueOnce({ ...frame, events: [user, routine] });
   await model.commands.open.run({ job: "1" });
-  expect(device.calls.findLast((call) => call.call === "get")?.input.after).toBe(0);
+  expect(device.calls.findLast((call) => call.call === "view")?.input.fromEntryId).toBeUndefined();
   expect(first.closed).toBe(false);
 });
 
@@ -394,13 +402,13 @@ test.each(["steer", "done"])("a queued follow-up survives %s arriving on the pre
     const next = await stream(1);
     await next.next({ ...frame, events: [{ ...user, seq: 3 }] });
     await next.next({ ...frame, state: "done", text: "New reply", events: [{ ...reply, data: '{"text":"New reply"}', seq: 4 }] });
-    expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+    expect(active()?.entries?.map((entry) => entry.entryId)).toEqual([1, 2, 3, 4]);
     expect(active()?.text).toBe("New reply");
     expect(streams).toHaveLength(2);
   } else {
     await first.next({ ...frame, events: [{ ...user, seq: 2, kind: "steer" }] });
     await first.next({ ...frame, state: "done", text: "Ready", events: [{ ...reply, seq: 3 }] });
-    expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3]);
+    expect(active()?.entries?.map((entry) => entry.entryId)).toEqual([1, 2, 3]);
     expect(streams).toHaveLength(1);
   }
 });
@@ -437,7 +445,7 @@ test("stopping a private job rejects late drafts and accepts the confirmed stop 
   expect(active()?.state).toBe("stopped");
   expect(active()?.draftText).toBeUndefined();
   await final.next({ ...frame, state: "stopped", stopReason: "stopped by user", events: [{ seq: 2, kind: "stopped", at: 2, data: "{}" }] });
-  expect(active()?.events.at(-1)?.kind).toBe("stopped");
+  expect(active()?.entries?.at(-1)).toMatchObject({ kind: "status", mode: "stopped" });
   expect(final.closed).toBe(true);
 });
 
@@ -467,33 +475,33 @@ test.each(["account change", "role revocation"])("%s discards in-flight snapshot
 
 test("identical messages share one live stream and reconnect from the last confirmation", async () => {
   const { device, model, active, stream, streams } = await setup();
-  const inMemoryEvents = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === "1")?.events;
+  const inMemoryEntries = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === "1")?.entries;
   await model.commands.dispatch.run({ ask: "Read this", bot: "demos" });
   const first = await stream(0);
-  expect(active()?.events).toEqual([]);
-  expect(inMemoryEvents() ?? []).toEqual([]);
+  expect(active()?.entries ?? []).toEqual([]);
+  expect(inMemoryEntries() ?? []).toEqual([]);
   expect(device.kept.get("demos/tasks\u00001")).toBeUndefined();
   await first.next({ ...frame, events: [user] });
   for (const seq of [2, 3]) {
-    const previous = active()?.events;
+    const previous = active()?.entries;
     expect((await model.commands.steer.run({ job: "1", text: "Read this" })).ok).toBe(true);
     expect(streams).toHaveLength(1);
     expect(first.closed).toBe(false);
-    expect(active()?.events).toEqual(previous);
-    expect(inMemoryEvents()).toEqual(previous);
+    expect(active()?.entries).toEqual(previous);
+    expect(inMemoryEntries()).toEqual(previous);
     const steer = { ...user, seq, kind: "steer" };
     await first.next({ ...frame, events: [steer, steer] });
-    expect(active()?.events).toHaveLength(seq);
+    expect(active()?.entries).toHaveLength(seq);
   }
-  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
-  expect(inMemoryEvents()).toEqual(active()?.events);
+  expect(active()?.entries?.map((e) => e.entryId)).toEqual([1, 2, 3]);
+  expect(inMemoryEntries()).toEqual(active()?.entries);
   first.end(failure("offline"));
   model.wake?.();
   const resumed = await stream(1);
   expect(resumed.after).toBe(3);
   await resumed.next({ ...frame, state: "done", events: [{ ...reply, seq: 4 }] });
-  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
-  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+  expect(active()?.entries?.map((e) => e.entryId)).toEqual([1, 2, 3, 4]);
+  expect(device.calls.filter((c) => c.call === "view" || c.call === "get")).toHaveLength(0);
 });
 
 test("a completed conversation receives a late delegated answer off screen and retries a failed read without switching chats", async () => {
@@ -527,7 +535,7 @@ test("a completed conversation receives a late delegated answer off screen and r
   model.wake?.();
   await device.settle();
   expect(get).toHaveBeenCalledTimes(2);
-  expect(saved()?.events).toHaveLength(3);
+  expect(saved()?.entries).toHaveLength(3);
   expect(active()?.job).toBe("2");
-  expect(device.calls.filter((c) => c.call === "get").map((c) => c.input.job)).toEqual(["1", "1"]);
+  expect(device.calls.filter((c) => c.call === "view").map((c) => c.input.job)).toEqual(["1", "1"]);
 });

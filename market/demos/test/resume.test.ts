@@ -6,6 +6,7 @@ import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:ari";
@@ -40,13 +41,13 @@ async function session(agent: FakeService, now = NOW, commandBus?: AppServices["
     roles: ["coordinator"],
     now,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
         if (call === "pass-list") return { passes: [] };
         return agent(call, input);
-      },
+      }),
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });

@@ -5,6 +5,7 @@ import { Markdown } from "../src/client/markdown.tsx";
 import { recapPath } from "../src/client/shared.ts";
 import type { DemosTaskDetail } from "../src/model.ts";
 import { projectHomeTurns } from "../src/turns.ts";
+import { eventsToEntries, withEntries } from "./test-entries.ts";
 
 const owner = "did:zu:host";
 const event = "did:zu:city~talk";
@@ -22,7 +23,7 @@ const trigger = {
 const row = (seq: number, kind: string, data: object) => ({ seq, at: 1_000 + seq, kind, data: JSON.stringify(data) });
 const first = row(1, "user", { text: ask, owner, bot: "demos", role: "editor", profile: "writing" });
 const wait = row(2, "routine", { ...trigger, waitingFor: { event, status: "missing_recording" } });
-const task: DemosTaskDetail = {
+const task: DemosTaskDetail = withEntries({
   job: "recap",
   owner,
   scope: "self",
@@ -38,7 +39,7 @@ const task: DemosTaskDetail = {
   deliverables: [],
   createdAt: 1_000,
   updatedAt: 1_002,
-};
+});
 
 test.each([
   ["missing_recording", "recording"],
@@ -47,7 +48,7 @@ test.each([
   ["missing_files", "files"],
 ])("an event with %s prompts its host once with the Archive link", (status, need) => {
   const latest = row(3, "routine", { ...trigger, waitingFor: { event, status } });
-  const turns = projectHomeTurns({ ...task, events: [first, wait, latest], text: ask });
+  const turns = projectHomeTurns({ ...task, events: [first, wait, latest], entries: eventsToEntries([first, wait, latest]), text: ask });
   expect(turns).toHaveLength(1);
   const reminder = turns[0];
   if (reminder?.kind !== "assistant") throw new Error("Missing reminder");
@@ -66,7 +67,7 @@ test("untrusted event labels cannot add destinations, and real replies survive",
     waitingFor: { event, status: "missing_recording" },
   });
   const reply = row(3, "user", { text: "Check again." });
-  const turns = projectHomeTurns({ ...task, events: [first, malformed, reply] });
+  const turns = projectHomeTurns({ ...task, events: [first, malformed, reply], entries: eventsToEntries([first, malformed, reply]) });
   expect(turns.map((turn) => turn.kind)).toEqual(["assistant", "user"]);
   const notice = turns[0];
   if (notice?.kind !== "assistant") throw new Error("Missing reminder");
@@ -100,14 +101,18 @@ test("the latest verified delivery replaces the request with a private article c
     row(4, "assistant", { text: "Published." }),
     row(5, "deliverable", { id: draft.id }),
   ];
-  const running = { ...task, state: "running", events, deliverables: [draft], draftText: "Published." };
+  const running = { ...task, state: "running", events, entries: eventsToEntries(events), deliverables: [draft], draftText: "Published." };
   expect(projectHomeTurns(running)).toMatchObject([{ kind: "routine", recapEventTitle: trigger.eventTitle }]);
-  const delivery = (verified: boolean) => ({
-    ...running,
-    state: "done",
-    text: "Published.",
-    events: [...events, row(6, "done", { verified, text: "Published." })],
-  });
+  const delivery = (verified: boolean) => {
+    const nextEvents = [...events, row(6, "done", { verified, text: "Published." })];
+    return {
+      ...running,
+      state: "done",
+      text: "Published.",
+      events: nextEvents,
+      entries: eventsToEntries(nextEvents),
+    };
+  };
   expect(projectHomeTurns(delivery(false)).some((turn) => turn.kind === "deliverable")).toBe(false);
   const other = { ...draft, kind: "plugin_actions" as const, id: "extra", body: "{}" };
   const verified = { ...delivery(true), deliverables: [draft, other] };
@@ -145,12 +150,16 @@ test("city work links to the existing assignment of this host's primary assistan
 });
 
 test("an older assignment is reachable by exact event before applying the recent conversations limit", () => {
-  const newer = Array.from({ length: 15 }, (_, i) => ({
-    ...task,
-    job: "later" + i,
-    updatedAt: 3000 + i,
-    events: [first, row(2, "routine", { ...trigger, waitingFor: { event: "new" + i, status: "missing_recording" } })],
-  }));
+  const newer = Array.from({ length: 15 }, (_, i) => {
+    const evs = [first, row(2, "routine", { ...trigger, waitingFor: { event: "new" + i, status: "missing_recording" } })];
+    return {
+      ...task,
+      job: "later" + i,
+      updatedAt: 3000 + i,
+      events: evs,
+      entries: eventsToEntries(evs),
+    };
+  });
   const tasks = [...newer, task, { ...task, owner: "else", job: "private", updatedAt: 8000 }];
   expect(assignedRecaps(tasks, owner, "demos")).toHaveLength(12);
   expect(assignedRecaps(tasks, owner, "demos", event)).toEqual(assignedRecaps([task], owner, "demos"));

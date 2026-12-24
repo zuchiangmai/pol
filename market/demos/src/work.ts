@@ -163,6 +163,14 @@ function originBotForMailId(snap: Pick<DemosSnapshot, "active" | "libraryTasks" 
   const candidates = [...(snap.active ? [snap.active] : []), ...snap.libraryTasks];
   for (const task of candidates) {
     if (task.scope !== "self" || !selfIds.has(task.bot)) continue;
+    if (task.entries?.length) {
+      for (const entry of task.entries) {
+        if (entry.kind !== "tool_result" || !isMailTool(entry.tool) || !entry.data) continue;
+        const parsed = parseEventJson(entry.data);
+        if (parsed && "id" in parsed && parsed.id === mailId) return task.bot;
+      }
+      continue;
+    }
     for (const ev of task.events) {
       if (ev.kind !== "tool_result") continue;
       const payload = parseEventJson(ev.data);
@@ -296,6 +304,8 @@ export function methodExamples(
           !t.accessError &&
           !t.summaryOnly &&
           (!jobs || jobs.includes(t.job)) &&
+          !t.recapProvenance &&
+          !(t.entries?.some((e) => e.kind === "routine" || e.kind === "delegation") ?? false) &&
           !t.events.some((e) => e.kind === "routine" || e.kind === "handoff"),
       )
       .map((t) => [t.job, t]),

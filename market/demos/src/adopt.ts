@@ -316,11 +316,11 @@ export async function adoptDeliverable(input: {
       },
     };
   }
-  if (
-    target === "archive_item" &&
-    deliverable.kind === "post_article" &&
-    task.events.some((e) => e.kind === "routine" && !!parseBodyJson(e.data)?.recap)
-  ) {
+  const hasRoutineRecap =
+    Boolean(task.recapProvenance?.triggerJson && parseBodyJson(task.recapProvenance.triggerJson)?.recap) ||
+    (task.entries?.some((e) => e.kind === "routine" && !!parseBodyJson(e.data ?? "")?.recap) ?? false) ||
+    task.events.some((e) => e.kind === "routine" && !!parseBodyJson(e.data)?.recap);
+  if (target === "archive_item" && deliverable.kind === "post_article" && hasRoutineRecap) {
     return {
       ok: false,
       error: {
@@ -418,8 +418,11 @@ export async function adoptDeliverable(input: {
 
       let keys: string[] = [];
       if (target === "post_draft") {
-        const routineTrigger = task.events.findLast((e) => e.kind === "routine");
-        const parsedRoutine = routineTrigger ? recapSource(routineTrigger.data) : undefined;
+        const routineData =
+          task.recapProvenance?.triggerJson ??
+          task.entries?.findLast((e) => e.kind === "routine")?.data ??
+          task.events.findLast((e) => e.kind === "routine")?.data;
+        const parsedRoutine = routineData ? recapSource(routineData) : undefined;
         const adopted = await bus!.invoke("post", "adoptDeliverable", {
           target: "post_draft",
           job: task.job,

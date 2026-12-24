@@ -41,7 +41,7 @@ export function searchMessages(snap: DemosSnapshot, tasks: readonly DemosTaskDet
     const history = tasks.filter((task) => task.bot === id);
     const active = snap.active?.bot === id ? snap.active : history.find((task) => inChat(task) !== false);
     for (const { key, turn, task } of projectChat(active, history.slice(0, MAX_CACHED_TASKS_ITEMS)).rows) {
-      if (!task.events.length) continue;
+      if (!task.entries?.length && !task.events.length) continue;
       if (turn.kind !== "user" && turn.kind !== "assistant") continue;
       for (const part of visibleParts(turn)) {
         const text = part.replace(/\s+/g, " ");

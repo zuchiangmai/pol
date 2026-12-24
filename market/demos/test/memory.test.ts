@@ -5,6 +5,7 @@ import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { seedContent } from "./legacy-bot.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -43,7 +44,7 @@ async function setup(service?: FakeService, owner = city) {
     me,
     city: owner,
     roles: ["coordinator"],
-    ...(service && { services: { agent: service } }),
+    ...(service && { services: { agent: adaptAgentView(service) } }),
   });
   await device.settle();
   await seedContent(device);
@@ -146,10 +147,7 @@ test("in-session local-only offline memory survives the first successful sync an
   await app.commands.saveMemory.run({ bot: "demos", id: "mem_0123456789", text: "Offline note" });
   expect(app.texts()).toEqual(["Offline note"]);
   expect(await app.rows()).toEqual([]);
-  app.device.serve(
-    "agent",
-    agent(async () => ({ memories: [] })),
-  );
+  app.device.serve("agent", adaptAgentView(agent(async () => ({ memories: [] }))));
   await app.device.settle();
   await app.commands.memories.run({});
   expect(app.texts()).toEqual(["Offline note"]);
@@ -165,11 +163,13 @@ test("remote deletion clears synced memory in session, while failed reads and lo
   let remote: ValueMap[] | undefined = [memory("demos", "Updated note", "old")];
   app.device.serve(
     "agent",
-    agent(async (call) => {
-      if (call !== "memory-list") return {};
-      if (!remote) throw new Error("Offline");
-      return { memories: remote };
-    }),
+    adaptAgentView(
+      agent(async (call) => {
+        if (call !== "memory-list") return {};
+        if (!remote) throw new Error("Offline");
+        return { memories: remote };
+      }),
+    ),
   );
   await app.device.settle();
   await app.commands.configure.run({ refresh: true });

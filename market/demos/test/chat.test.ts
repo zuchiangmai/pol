@@ -1,14 +1,47 @@
 import { expect, test } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import { draftActions } from "../src/client/shared.ts";
+import { createTurnCache } from "../src/client/turn-cache.ts";
 import type { DemosEventItem, DemosTaskDetail } from "../src/model.ts";
-import { parseStoredTask, serializeTask } from "../src/storage.ts";
+import { eventsToEntries, withEntries } from "./test-entries.ts";
 
 function message(seq: number, at: number, kind: string, payload: object): DemosEventItem {
   return { seq, at, kind, data: JSON.stringify(payload) };
 }
 
+function withEv(base: DemosTaskDetail, events: readonly DemosEventItem[]): DemosTaskDetail {
+  return { ...base, events, entries: eventsToEntries(events) };
+}
+
+async function roundtripCache(task: DemosTaskDetail, cityDid = "city", limit = 5_000): Promise<DemosTaskDetail> {
+  const cache = createTurnCache(() => task.owner || "owner");
+  const {
+    events: _ev,
+    entries: _en,
+    live: _l,
+    queued: _q,
+    draftText: _d,
+    timing: _t,
+    accessError: _a,
+    eventsTruncated: _et,
+    summaryOnly: _s,
+    beforeEntryId: _b,
+    hasMoreBefore: _h,
+    revision: _r,
+    ...meta
+  } = task;
+  const entries = task.entries ?? eventsToEntries(task.events);
+  await cache.putJob({ ...meta, cityDid });
+  await cache.appendEntries(cityDid, task.job, task.conversationId, entries);
+  const loadedMeta = (await cache.loadJobs(cityDid)).find((j) => j.job === task.job);
+  const loadedEntries = await cache.loadLatestEntries(cityDid, task.job, task.conversationId, limit);
+  if (!loadedMeta) throw new Error("Missing cached job");
+  const { cityDid: _c, ...rest } = loadedMeta;
+  return { ...rest, entries: loadedEntries, events: [] };
+}
+
 function chat(job: string, at: number, inChat?: boolean): DemosTaskDetail {
+  const events = [message(1, at, "user", { text: job, inChat }), message(2, at + 10, "done", { verified: true, text: `Answer ${job}` })];
   return {
     job,
     bot: "demos",
@@ -24,17 +57,15 @@ function chat(job: string, at: number, inChat?: boolean): DemosTaskDetail {
     checkpoints: [],
     createdAt: at,
     updatedAt: at + 10,
-    events: [message(1, at, "user", { text: job, inChat }), message(2, at + 10, "done", { verified: true, text: `Answer ${job}` })],
+    events,
+    entries: eventsToEntries(events),
   };
 }
 
 test("one Bot transcript includes only my own messages and keeps a late delivery in order", () => {
   const now = chat("new", 30, true);
   const earlier = chat("old", 10, true);
-  const withLaterReply = {
-    ...earlier,
-    events: [...earlier.events, message(3, 50, "assistant", { text: "Late reply" })],
-  };
+  const withLaterReply = withEv(earlier, [...earlier.events, message(3, 50, "assistant", { text: "Late reply" })]);
   const rows = projectChat(now, [
     now,
     withLaterReply,
@@ -54,7 +85,7 @@ test("one Bot transcript includes only my own messages and keeps a late delivery
   expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
 });
 
-test("a private child reports a stop and a delivery without echoing its brief or replaying resume actions as chat", () => {
+test("a private child reports a stop and a delivery without echoing its brief or replaying resume actions as chat", async () => {
   const parent = { ...chat("Please write and review", 1, true), scope: "self" as const, owner: "me" };
   const recap = { id: "ab".repeat(16), from: ["city~audio"], event: "city~event", reviewOnly: true, audio: "audio", pictures: [] };
   const events = [
@@ -66,7 +97,7 @@ test("a private child reports a stop and a delivery without echoing its brief or
     message(6, 8, "steer", { text: "Keep the images" }),
     message(7, 9, "stopped", { reason: "Review incomplete" }),
   ];
-  const child = { ...parent, job: "child", ask: "Internal brief", events, state: "stopped" };
+  const child = withEv({ ...parent, job: "child", ask: "Internal brief", state: "stopped" }, events);
   const { rows } = projectChat(parent, [child]);
   expect(rows.filter(({ turn }) => turn.kind === "user").map(({ turn }) => turn)).toMatchObject([
     { text: parent.job },
@@ -75,18 +106,13 @@ test("a private child reports a stop and a delivery without echoing its brief or
   ]);
   expect(rows.filter(({ turn }) => turn.kind === "status").map(({ turn }) => turn)).toMatchObject([{ message: "Review incomplete" }]);
   const draft = { id: "d", kind: "post_article" as const, title: "Recap", body: "{}", summary: "", blobs: [], createdAt: 13 };
-  const completed = {
-    ...child,
-    state: "done",
-    deliverables: [draft],
-    events: [
-      ...events,
-      message(8, 12, "user", { text: "Resume", resumeSeq: 7 }),
-      message(9, 13, "deliverable", { id: draft.id }),
-      message(10, 14, "done", { verified: true }),
-    ],
-  };
-  const restored = parseStoredTask(child.job, serializeTask(completed), "city");
+  const completed = withEv({ ...child, state: "done", deliverables: [draft] }, [
+    ...events,
+    message(8, 12, "user", { text: "Resume", resumeSeq: 7 }),
+    message(9, 13, "deliverable", { id: draft.id }),
+    message(10, 14, "done", { verified: true }),
+  ]);
+  const restored = await roundtripCache(completed);
   expect(projectChat(restored, []).turns.map((t) => t.kind)).toEqual(["routine", "user", "user", "deliverable"]);
 });
 
@@ -94,15 +120,15 @@ test("only linked private tasks hide internal prompts, leaving the user's own wo
   const base = { ...chat("Standalone", 1, true), scope: "self" as const, owner: "me" };
   const first = message(1, 2, "user", { text: "Draft my article", inChat: true });
   const events = [first, message(2, 3, "routine", { manual: true, recap: {} }), message(3, 4, "user", { text: "Resume", resumeSeq: 2 })];
-  expect(projectChat({ ...base, events }, []).turns.map((t) => t.kind)).toEqual(["user", "routine", "user"]);
+  expect(projectChat(withEv(base, events), []).turns.map((t) => t.kind)).toEqual(["user", "routine", "user"]);
   const wait = message(2, 3, "routine", { manual: true, parentJob: "parent", waitingFor: { status: "missing_slides" } });
-  expect(projectChat({ ...base, events: [first, wait] }, []).turns.map((t) => t.kind)).toEqual(["routine"]);
+  expect(projectChat(withEv(base, [first, wait]), []).turns.map((t) => t.kind)).toEqual(["routine"]);
 });
 
 test("a private delegation report is not a user message even during recovery, but its answer and approvals are shown", () => {
   const parent = { ...chat("Review when ready", 1, true), scope: "self" as const, owner: "me" };
   const report = message(3, 12, "delegation", { text: "Private review context", delegation: { job: "child", seq: 20 } });
-  const started = { ...parent, ask: "Private review context", state: "running", events: [report] };
+  const started = withEv({ ...parent, ask: "Private review context", state: "running" }, [report]);
   expect(projectChat(started, []).turns).toEqual([]);
   const events = [
     ...parent.events,
@@ -112,7 +138,7 @@ test("a private delegation report is not a user message even during recovery, bu
     message(6, 15, "done", { text: "Here's my review.", verified: true }),
     message(7, 16, "user", { text: "delegation", delegated: true }),
   ];
-  expect(projectChat({ ...parent, events }, []).turns).toMatchObject([
+  expect(projectChat(withEv(parent, events), []).turns).toMatchObject([
     { kind: "user", text: parent.job },
     { kind: "assistant", text: "Answer Review when ready" },
     { kind: "permission_card", status: "denied" },
@@ -121,23 +147,18 @@ test("a private delegation report is not a user message even during recovery, bu
   ]);
 });
 
-test("restoring a long conversation keeps a previous article ahead of the latest recap request", () => {
+test("restoring a long conversation keeps a previous article ahead of the latest recap request", async () => {
   const base = chat("source", 1, true);
   const article = { id: "old", kind: "post_article" as const, createdAt: 12, title: "Old draft", summary: "", body: "{}", blobs: [] };
-  const task = {
-    ...base,
-    updatedAt: 164,
-    deliverables: [article],
-    events: [
-      ...base.events,
-      message(3, 12, "deliverable", { id: article.id }),
-      ...Array.from({ length: 130 }, (_, i) => message(i + 4, i + 13, "assistant", { text: String(i) })),
-      message(134, 150, "user", { text: "New recap", inChat: true }),
-      message(135, 164, "done", { verified: true, text: "Queued" }),
-    ],
-  };
-  const restored = parseStoredTask(task.job, serializeTask(task), "city");
-  expect(restored?.events.some((ev) => ev.kind === "deliverable")).toBe(false);
+  const task = withEv({ ...base, updatedAt: 164, deliverables: [article] }, [
+    ...base.events,
+    message(3, 12, "deliverable", { id: article.id }),
+    ...Array.from({ length: 130 }, (_, i) => message(i + 4, i + 13, "assistant", { text: String(i) })),
+    message(134, 150, "user", { text: "New recap", inChat: true }),
+    message(135, 164, "done", { verified: true, text: "Queued" }),
+  ]);
+  const restored = await roundtripCache(task, "city", 50);
+  expect(restored.entries?.some((e) => e.kind === "deliverable")).toBe(false);
   for (const detail of [task, restored]) {
     const { rows } = projectChat(detail, []);
     expect(rows.filter((row) => row.turn.kind === "deliverable").map((row) => row.order)).toEqual([12]);
@@ -151,7 +172,7 @@ test("old installations still open one Bot without attaching unverified historie
   expect(projectChat(chat("foreign", 40, false), [old]).rows).toEqual([]);
 });
 
-test("the offline window retains the latest prompt during a long tool run", () => {
+test("the offline window retains committed entries during a long tool run", async () => {
   const first = chat("source", 1, true);
   const events = [
     ...first.events,
@@ -159,13 +180,12 @@ test("the offline window retains the latest prompt during a long tool run", () =
     ...Array.from({ length: 175 }, (_, i) => message(i + 5, i + 17, "tool_call", { tool: "read" })),
     message(180, 201, "stopped", { reason: "stopped by user" }),
   ];
-  const saved = parseStoredTask(first.job, serializeTask({ ...first, state: "stopped", events }), "city");
-  expect(saved?.events.length).toBeLessThanOrEqual(120);
-  expect(saved?.events.some((ev) => ev.seq === 4)).toBe(true);
-  expect(saved?.events.at(-1)?.seq).toBe(180);
+  const saved = await roundtripCache(withEv({ ...first, state: "stopped" }, events));
+  expect(saved.entries?.some((e) => e.entryId === 4)).toBe(true);
+  expect(saved.entries?.at(-1)?.entryId).toBe(180);
 });
 
-test("the offline window keeps the last human prompt even when a delegation wakes a long run", () => {
+test("the offline window keeps the last human prompt even when a delegation wakes a long run", async () => {
   const parent = { ...chat("Original task", 1, true), scope: "self" as const, owner: "me" };
   const events = [
     ...parent.events,
@@ -173,28 +193,27 @@ test("the offline window keeps the last human prompt even when a delegation wake
     message(4, 14, "delegation", { delegation: { job: "child", seq: 7 }, text: "Private report" }),
     ...Array.from({ length: 155 }, (_, i) => message(i + 5, i + 15, "assistant", { text: "Thinking", calls: 1 })),
   ];
-  const cached = parseStoredTask(parent.job, serializeTask({ ...parent, state: "running", events }), "city");
-  expect(cached?.events.length).toBeLessThanOrEqual(120);
-  expect(projectChat(cached, []).turns).toMatchObject([{ kind: "user", text: "Check the details when ready" }]);
-  const child = {
-    ...parent,
-    job: "child",
-    state: "running",
-    events: [
-      message(1, 3, "user", { text: "Internal brief" }),
-      message(2, 4, "routine", { manual: true, followUp: true, parentJob: parent.job }),
-      ...events.slice(4),
-    ],
-  };
-  const restored = parseStoredTask(child.job, serializeTask(child), "city");
+  const cached = await roundtripCache(withEv({ ...parent, state: "running" }, events));
+  expect(projectChat(cached, []).turns.at(-1)).toMatchObject({ kind: "user", text: "Check the details when ready" });
+  const child = withEv({ ...parent, job: "child", state: "running" }, [
+    message(1, 3, "user", { text: "Internal brief" }),
+    message(2, 4, "routine", { manual: true, followUp: true, parentJob: parent.job }),
+    ...events.slice(4),
+  ]);
+  const restored = await roundtripCache(child);
   expect(projectChat(restored, []).turns.map((t) => t.kind)).toEqual(["routine"]);
 });
 
 test("a cached shared list entry does not synthesize the current person's chat on cold start", () => {
-  const summary = { ...chat("unverified", 10), events: [], ask: "A shared entry", state: "stopped" };
-  const restored = parseStoredTask(summary.job, serializeTask(summary), "city");
-  expect(restored).toBeDefined();
-  expect(projectChat(restored, []).rows).toEqual([]);
+  const summary: DemosTaskDetail = {
+    ...chat("unverified", 10),
+    events: [],
+    entries: [],
+    ask: "A shared entry",
+    state: "stopped",
+    summaryOnly: true,
+  };
+  expect(projectChat(summary, []).rows).toEqual([]);
 });
 
 test("reusable steps are never shown as a file in chat", () => {
@@ -202,7 +221,7 @@ test("reusable steps are never shown as a file in chat", () => {
   const visible = (bot: string) => {
     const skill = { id: "skill", bot, name: "Brief", steps: ["List events"] };
     const event = message(3, 50, "tool_result", { tool: "skill_save", result: { ok: true, skill } });
-    const { turns } = projectChat({ ...base, events: [...base.events, event] }, []);
+    const { turns } = projectChat(withEv({ ...base, bot }, [...base.events, event]), []);
     return JSON.stringify(turns).includes("List events");
   };
   expect(visible("demos")).toBe(false);
@@ -239,7 +258,7 @@ test("the menu follows the selected edition and job, defaulting to the edited ar
     [story, original],
     [original, story],
   ]) {
-    const task = { ...chat(job, 1, true), events: [message(1, 1, "routine", { recap })], deliverables };
+    const task = withEv({ ...chat(job, 1, true), deliverables }, [message(1, 1, "routine", { recap })]);
     expect(draftActions(task)).toMatchObject({ job, deliverable: story, post: "/post/recap/garden/story" });
     expect(draftActions(task, "original")).toMatchObject({ job, deliverable: original, post: "/post/recap/garden/manuscript" });
     expect(draftActions(task, "article")).toMatchObject({ job, deliverable: story, post: "/post/recap/garden/story" });
@@ -255,7 +274,7 @@ test("a replaced schedule never displays as a rejection, but an actual refusal i
     message(4, 3, "tool_result", { tool: "routine_save", callId, result: { denied: true } }),
   ];
   for (const revised of [true, false]) {
-    const item = { ...task, events: [...task.events.slice(0, 1), ...approval("save", revised)] };
+    const item = withEv(task, [...task.events.slice(0, 1), ...approval("save", revised)]);
     const kinds = projectChat(item, []).turns.map((t) => t.kind);
     expect(kinds.filter((kind) => kind === "user")).toHaveLength(2);
     expect(kinds.includes("permission_card")).toBe(!revised);
@@ -270,7 +289,7 @@ test("a declined memory change keeps its status without repeating private text o
     message(2, 2, "tool_call", { ...call, input: { action: "save", text: "Private note", title: "Internal title" } }),
     message(3, 3, "tool_result", { ...call, result: { denied: true } }),
   ];
-  const { turns } = projectChat({ ...task, events }, []);
+  const { turns } = projectChat(withEv(task, events), []);
   expect(turns.at(-1)).toMatchObject({ kind: "permission_card", status: "denied", summary: "", title: "" });
 });
 
@@ -280,37 +299,50 @@ test("a verified connection shares one receipt with its tool result and never mi
   const signalCallId = "connect";
   const input = { prompt: "Connect apps", options: [], waitForApps: ["archive", "post"] };
   const ready = { apps: input.waitForApps, files: [] };
-  const ask = (callId: string, answer: string, extra: object = {}) => [
-    message(2, 2, "tool_call", { tool, callId: signalCallId, input }),
-    message(3, 3, "approval_req", { tool, callId, signalCallId, question: { callId, prompt: input.prompt }, input: JSON.stringify(input) }),
-    message(4, 4, "approval_res", { tool, callId, allow: true, answer, ...extra }),
-    message(5, 5, "tool_result", { tool, callId: signalCallId, result: { answered: true, answer } }),
+  const ask = (callId: string, answer: string, extra: object = {}, baseSeq = 2) => [
+    message(baseSeq, baseSeq, "tool_call", { tool, callId: signalCallId, input }),
+    message(baseSeq + 1, baseSeq + 1, "approval_req", {
+      tool,
+      callId,
+      signalCallId,
+      question: { callId, prompt: input.prompt },
+      input: JSON.stringify(input),
+    }),
+    message(baseSeq + 2, baseSeq + 2, "approval_res", { tool, callId, allow: true, answer, ...extra }),
+    message(baseSeq + 3, baseSeq + 3, "tool_result", { tool, callId: signalCallId, result: { answered: true, answer } }),
   ];
   const events = [
     ...task.events.slice(0, 1),
-    ...ask("inputs-1", "Connected apps: archive, post. No action was approved."),
-    ...ask("inputs-2", "Use the local file instead"),
-    ...ask("inputs-3", "Access restored", { ready }),
+    ...ask("inputs-1", "Connected apps: archive, post. No action was approved.", {}, 2),
+    ...ask("inputs-2", "Use the local file instead", {}, 6),
+    ...ask("inputs-3", "Access restored", { ready }, 10),
   ];
-  expect(projectChat({ ...task, events }, []).turns).toMatchObject([
+  expect(projectChat(withEv(task, events), []).turns).toMatchObject([
     { kind: "user" },
     { kind: "ask_card", callId: "inputs-1", ready },
     { kind: "ask_card", callId: "inputs-2", answer: "Use the local file instead" },
     { kind: "ask_card", callId: "inputs-3", ready },
   ]);
-  expect(projectChat({ ...task, events }, []).turns[2]).not.toHaveProperty("ready");
-  const blocked = (app: string) =>
-    message(1, 1, "tool_result", {
+  expect(projectChat(withEv(task, events), []).turns[2]).not.toHaveProperty("ready");
+  const blocked = (seq: number, app: string) =>
+    message(seq, seq, "tool_result", {
       callId: app,
       tool: "propose_actions",
       result: { error: `plugin ${app} is not granted to this Demos bot` },
     });
-  const mixed = [...events.slice(0, 1), blocked("archive"), blocked("spaces"), ...events.slice(1)];
-  const connectors = projectChat({ ...task, events: mixed }, []).rows.filter(({ turn }) => turn.kind === "permission_card");
+  const mixed = [
+    ...events.slice(0, 1),
+    blocked(2, "archive"),
+    blocked(3, "spaces"),
+    ...ask("inputs-1", "Connected apps: archive, post. No action was approved.", {}, 4),
+    ...ask("inputs-2", "Use the local file instead", {}, 8),
+    ...ask("inputs-3", "Access restored", { ready }, 12),
+  ];
+  const connectors = projectChat(withEv(task, mixed), []).rows.filter(({ turn }) => turn.kind === "permission_card");
   expect(connectors.map((row) => row.turn)).toMatchObject([{ app: "spaces" }]);
 });
 
-test("cached access requests show one receipt for verified files and apps, and none when skipped", () => {
+test("cached access requests show one receipt for verified files and apps, and none when skipped", async () => {
   const task: DemosTaskDetail = { ...chat("transcribe", 1, true), scope: "self", owner: "did:zu:owner" };
   const tool = "ask_owner";
   const callId = "inputs-transcribe";
@@ -319,16 +351,16 @@ test("cached access requests show one receipt for verified files and apps, and n
   const ready = { apps: ["archive"], files: ["Notes.txt"] };
   const input = JSON.stringify({ prompt: question.prompt, options: [], waitForApps: ready.apps, waitForFiles: ready.files, uploads: {} });
   const request = message(2, 2, "approval_req", { tool, callId, signalCallId, question, input });
-  const replay = (...results: DemosEventItem[]) => {
+  const replay = async (...results: DemosEventItem[]) => {
     const events = [...task.events.slice(0, 1), request, ...results];
-    const stored = parseStoredTask(task.job, serializeTask({ ...task, events }), "did:zu:city");
+    const stored = await roundtripCache(withEv(task, events), "did:zu:city");
     return projectChat(stored, []).turns;
   };
   const answer = 'Connected apps: archive. "Notes.txt" is available at /workspace/uploads/Notes.txt. No action was approved.';
   const decision = message(3, 3, "approval_res", { tool, callId, approver: task.owner, allow: true, answer, ready });
   const result = message(4, 4, "tool_result", { tool, callId: signalCallId, result: { answered: true, answer } });
-  expect(replay(decision, result)).toMatchObject([{ kind: "user" }, { kind: "ask_card", callId, ready }]);
-  const skipped = replay(message(3, 3, "approval_res", { tool, callId, allow: false, skipped: true }));
+  expect(await replay(decision, result)).toMatchObject([{ kind: "user" }, { kind: "ask_card", callId, ready }]);
+  const skipped = await replay(message(3, 3, "approval_res", { tool, callId, allow: false, skipped: true }));
   expect(skipped).toMatchObject([{ kind: "user" }, { kind: "ask_card", callId, skipped: true }]);
   expect(skipped[1]).not.toHaveProperty("ready");
 });
@@ -343,7 +375,7 @@ test("only a confirmed city write replaces its approval with a published receipt
     message(2, 2, "tool_call", { ...call, input }),
     message(3, 3, "approval_res", { ...call, allow: true }),
   ];
-  const approved = projectChat({ ...task, state: "running", events }, []).turns;
+  const approved = projectChat(withEv({ ...task, state: "running" }, events), []).turns;
   expect(approved.at(-1)).toMatchObject({ kind: "permission_card", status: "approved" });
   expect(approved.at(-1)).not.toHaveProperty("record");
   const text = "Published.";
@@ -354,7 +386,7 @@ test("only a confirmed city write replaces its approval with a published receipt
     message(6, 6, "assistant", { text, verified: true }),
     message(7, 7, "done", { verified: true }),
   ];
-  expect(projectChat({ ...task, events: written, text }, []).turns).toMatchObject([
+  expect(projectChat(withEv({ ...task, text }, written), []).turns).toMatchObject([
     { kind: "user" },
     { kind: "permission_card", status: "published", title: input.title, summary: input.text, record },
   ]);
@@ -372,7 +404,7 @@ test("a refused publication has no contradictory warning and never masks an actu
       message(4, 4, "tool_result", { ...call, result: { published: false, denied: true } }),
       message(5, 5, "stopped", { reason }),
     ];
-    return projectChat({ ...task, state: "stopped", events, stopReason: reason }, []).turns;
+    return projectChat(withEv({ ...task, state: "stopped", stopReason: reason }, events), []).turns;
   };
   expect(project(false)).toMatchObject([{ kind: "user" }, { kind: "permission_card", status: "denied", summary: "Agenda" }]);
   expect(project(false, "Publication declined.")).toMatchObject(project(false));
@@ -392,21 +424,22 @@ test("a completed memory edit only exposes its result and recall stays silent", 
       ];
     }),
   ];
-  expect(projectChat({ ...task, events }, []).turns).toMatchObject([
+  expect(projectChat(withEv(task, events), []).turns).toMatchObject([
     { kind: "user" },
     { kind: "permission_card", status: "saved", summary: "", title: "" },
     { kind: "permission_card", status: "removed", summary: "", title: "" },
   ]);
 });
 
-test("offline history discards legacy provisional turns and deduplicates by positive sequence only", () => {
+test("offline history discards non-positive entryIds and deduplicates by positive sequence only", async () => {
   const task = chat("saved", 10, true);
-  const user = message(4, 20, "user", { text: "saved", inChat: true });
-  const row = serializeTask(task);
-  row.events = [user, message(-1, 12, "user", { text: "not accepted" }), ...task.events, user].map((item) => ({ ...item }));
-  const restored = parseStoredTask(task.job, row, "city");
-  expect(restored?.events.map((event) => event.seq)).toEqual([1, 2, 4]);
-  expect(projectChat(restored, []).rows.filter(({ turn }) => turn.kind === "user")).toHaveLength(2);
+  const user = { entryId: 4, kind: "user", at: 20, text: "saved", data: JSON.stringify({ text: "saved", inChat: true }) };
+  const invalid = { entryId: -1, kind: "user", at: 12, text: "not accepted", data: JSON.stringify({ text: "not accepted" }) };
+  const cache = createTurnCache(() => task.owner);
+  await cache.appendEntries("city", task.job, 1, [user, invalid, ...(task.entries ?? []), user]);
+  const loaded = await cache.loadLatestEntries("city", task.job, 1, 50);
+  expect(loaded.map((e) => e.entryId)).toEqual([1, 2, 4]);
+  expect(projectChat({ ...task, entries: loaded }, []).rows.filter(({ turn }) => turn.kind === "user")).toHaveLength(2);
 });
 
 test("only confirmed personal collaborators appear once, without duplicating child messages or links", () => {
@@ -422,27 +455,22 @@ test("only confirmed personal collaborators appear once, without duplicating chi
       ],
     },
   };
-  const current = {
-    ...base,
-    scope: "self" as const,
-    owner: "me",
-    events: [
-      message(1, 10, "user", { text: "@Reader", inChat: true }),
-      message(2, 11, "tool_call", {
-        tool: "subagents",
-        callId: "a",
-        input: { botIds: ["reader", "reviewer", "editor"], mode: "chain", tasks: ["Read", "Review {previous}", "Edit"] },
-      }),
-      message(3, 12, "tool_result", reply),
-      message(4, 13, "tool_result", reply),
-      message(5, 14, "tool_result", {
-        tool: "subagents",
-        callId: "b",
-        result: { results: [{ status: "completed", result: "anonymous" }] },
-      }),
-      message(6, 15, "done", { verified: true, text: "One summary." }),
-    ],
-  };
+  const current = withEv({ ...base, scope: "self" as const, owner: "me" }, [
+    message(1, 10, "user", { text: "@Reader", inChat: true }),
+    message(2, 11, "tool_call", {
+      tool: "subagents",
+      callId: "a",
+      input: { botIds: ["reader", "reviewer", "editor"], mode: "chain", tasks: ["Read", "Review {previous}", "Edit"] },
+    }),
+    message(3, 12, "tool_result", reply),
+    message(4, 13, "tool_result", reply),
+    message(5, 14, "tool_result", {
+      tool: "subagents",
+      callId: "b",
+      result: { results: [{ status: "completed", result: "anonymous" }] },
+    }),
+    message(6, 15, "done", { verified: true, text: "One summary." }),
+  ]);
   const { turns } = projectChat(current, []);
   expect(turns.map((t) => t.kind)).toEqual(["user", "collaboration", "assistant"]);
   expect(turns[1]).toMatchObject({
@@ -458,20 +486,17 @@ test("only confirmed personal collaborators appear once, without duplicating chi
   const viewer = { owner: "me", bot: "demos" };
   const replay = (ids: string[], isError = false) =>
     projectChat(
-      {
-        ...current,
-        events: [
-          message(1, 10, "user", { text: "@Reader", inChat: true }),
-          ...[2, 4].flatMap((seq) => [
-            message(seq, 10 + seq, "tool_call", {
-              tool: "subagents",
-              callId: "a",
-              input: { botIds: ids, mode: "chain", tasks: ["Read", "Review", "Edit"] },
-            }),
-            message(seq + 1, 11 + seq, "tool_result", { ...reply, isError }),
-          ]),
-        ],
-      },
+      withEv(current, [
+        message(1, 10, "user", { text: "@Reader", inChat: true }),
+        ...[2, 4].flatMap((seq) => [
+          message(seq, 10 + seq, "tool_call", {
+            tool: "subagents",
+            callId: "a",
+            input: { botIds: ids, mode: "chain", tasks: ["Read", "Review", "Edit"] },
+          }),
+          message(seq + 1, 11 + seq, "tool_result", { ...reply, isError }),
+        ]),
+      ]),
       [],
     ).turns.filter((item) => item.kind === "collaboration");
   const ids = ["reader", "reviewer", "editor"];
@@ -499,16 +524,13 @@ test("a grouped question replays edited answers once and keeps a free-text reply
   const question = { callId, prompt: "Reading club", options: [] };
   const replay = (answer: string) =>
     projectChat(
-      {
-        ...task,
-        events: [
-          ...task.events.slice(0, 1),
-          message(2, 2, "approval_req", { tool, callId, question, input }),
-          message(3, 3, "question", question),
-          message(4, 4, "approval_res", { tool, callId, allow: true, answer }),
-          message(5, 5, "tool_result", { tool, callId, result: { answer } }),
-        ],
-      },
+      withEv(task, [
+        ...task.events.slice(0, 1),
+        message(2, 2, "approval_req", { tool, callId, question, input }),
+        message(3, 3, "question", question),
+        message(4, 4, "approval_res", { tool, callId, allow: true, answer }),
+        message(5, 5, "tool_result", { tool, callId, result: { answer } }),
+      ]),
       [],
     ).turns;
   expect(replay("When? Sun\nWhere? Window seat")).toMatchObject([
@@ -556,7 +578,7 @@ test("a failed summary leaves the bound reply readable without promoting unrelat
     message(6, 6, "error", { text: "Model unavailable" }),
   ];
   const display = (items: DemosEventItem[]) =>
-    projectChat({ ...chat("parent", 1, true), scope: "self", owner: "me", state: "failed", events: items }, []).turns.find(
+    projectChat(withEv({ ...chat("parent", 1, true), scope: "self", owner: "me", state: "failed" }, items), []).turns.find(
       (turn) => turn.kind === "collaboration",
     );
   const failed = display(events);
@@ -579,11 +601,11 @@ test("a stopped chat clears its old handoff while a new request can reuse the sa
       peers: { callId: "shared-call", mode: "parallel", results: [{ bot: "reader", name: "Reader", status: "completed", result: "Old" }] },
     }),
   ];
-  const visible = projectChat({ ...active, events }, []).turns.filter((turn) => turn.kind === "collaboration");
+  const visible = projectChat(withEv(active, events), []).turns.filter((turn) => turn.kind === "collaboration");
   expect(visible.map((turn) => turn.child)).toEqual(["next"]);
 });
 
-test("offline history keeps a cancelled handoff closed without hiding its replacement in the same tick", () => {
+test("offline history keeps a cancelled handoff closed without hiding its replacement in the same tick", async () => {
   const parent = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
   const request = (seq: number, child: string) => {
     const [call, queued] = handoff(seq + 1, child, "reader", "Reader");
@@ -604,12 +626,13 @@ test("offline history keeps a cancelled handoff closed without hiding its replac
       message(12 + 2 * i, 2 + i, "done", { text: "Ready.", verified: true }),
     ]).flat(),
   ];
-  const restored = parseStoredTask(parent.job, serializeTask({ ...parent, events }), "city");
+  const full = withEv(parent, events);
+  const restored = await roundtripCache(full);
   const jobs = (task: DemosTaskDetail | undefined) =>
     projectChat(task, [])
       .turns.filter((turn) => turn.kind === "collaboration")
       .map((turn) => turn.child);
-  expect(jobs({ ...parent, events })).toEqual(["new"]);
+  expect(jobs(full)).toEqual(["new"]);
   expect(jobs(restored)).toEqual(["new"]);
 });
 
@@ -630,7 +653,7 @@ test("concurrent background work follows each job across new turns and replies o
       peers: { callId: "shared-call", mode: "parallel", results: [{ bot, name, status: "completed", result: `Notes by ${name}` }] },
     });
   const viewer = { owner: "me", bot: "demos" };
-  const display = (events: DemosEventItem[]) => projectChat({ ...active, events }, []).turns;
+  const display = (events: DemosEventItem[]) => projectChat(withEv(active, events), []).turns;
   const waiting = display(work).filter((t) => t.kind === "collaboration");
   expect(waiting.map((t) => t.participants[0])).toMatchObject([
     { name: "Reader", status: "working" },
@@ -645,7 +668,7 @@ test("concurrent background work follows each job across new turns and replies o
 
   const failed = [...work, finish(9, "child-b", "reviewer", "Reviewer"), message(10, 10, "error", { word: "busy" })];
   const receipts = (events: DemosEventItem[]) =>
-    projectChat({ ...active, state: "failed", events }, []).turns.filter((turn) => turn.kind === "collaboration");
+    projectChat(withEv({ ...active, state: "failed" }, events), []).turns.filter((turn) => turn.kind === "collaboration");
   expect(receipts(failed).filter((turn) => turn.unsummarized)).toHaveLength(1);
   expect(
     receipts(failed)
@@ -694,7 +717,7 @@ test("only the matching personal background handoff can reveal details, and a ba
   const report = { text: "Internal", delegation: { job: "child", seq: 10 } };
   const result = { bot: "reader", name: "Reader", status: "completed", result: "Private" };
   const peers = { callId: "shared-call", mode: "parallel", results: [result] };
-  const receipts = (events: DemosEventItem[]) => projectChat({ ...active, events }, []).turns.filter((t) => t.kind === "collaboration");
+  const receipts = (events: DemosEventItem[]) => projectChat(withEv(active, events), []).turns.filter((t) => t.kind === "collaboration");
   for (const data of [
     report,
     { ...report, peers: { ...peers, callId: "other" } },
@@ -702,10 +725,10 @@ test("only the matching personal background handoff can reveal details, and a ba
   ])
     expect(receipts([...work, message(4, 4, "delegation", data)])).toEqual([]);
   expect(receipts([message(1, 1, "delegation", { ...report, peers })])).toEqual([]);
-  expect(projectChat({ ...active, scope: "city", events: work }, []).turns.some((t) => t.kind === "collaboration")).toBe(false);
+  expect(projectChat(withEv({ ...active, scope: "city" }, work), []).turns.some((t) => t.kind === "collaboration")).toBe(false);
 });
 
-test("offline history preserves an active chain, its child link, and the report without replaying the internal job", () => {
+test("offline history preserves an active chain, its child link, and the report without replaying the internal job", async () => {
   const parent = { ...chat("parent", 1, true), owner: "me", scope: "self" as const };
   const participants = [
     { bot: "reader", name: "Reader" },
@@ -721,71 +744,68 @@ test("offline history preserves an active chain, its child link, and the report 
     message(3, 3, "delegation", { child: job }),
     message(4, 4, "tool_result", { tool, callId, result: { queued: true, job, participants } }),
   ];
-  const offline = (end: DemosEventItem[]) => {
+  const offline = async (end: DemosEventItem[]) => {
     const events = [
       ...work,
       ...end,
       ...Array.from({ length: 155 }, (_, i) => message(i + 7, i + 7, "assistant", { text: "Thinking", calls: 1 })),
     ];
-    const cached = parseStoredTask(parent.job, serializeTask({ ...parent, events }), "city");
-    expect(cached?.events.length).toBeLessThanOrEqual(120);
-    expect(cached?.events.some((e) => e.seq === 3)).toBe(true);
+    const cached = await roundtripCache(withEv(parent, events));
+    expect(cached.entries?.some((e) => e.entryId === 3)).toBe(true);
     const turns = projectChat(cached, []).turns.filter((t) => t.kind === "collaboration");
     expect(turns).toHaveLength(1);
     return turns[0];
   };
   const viewer = { owner: "me", bot: "demos" };
-  const pending = offline([]);
+  const pending = await offline([]);
   expect(pending?.participants.map((p) => p.status)).toEqual(["working", "waiting"]);
   expect(pending?.read("editor", viewer)).toEqual({ request: "Edit", answer: "" });
   const results = participants.map((item) => ({ ...item, status: "completed", result: item.name }));
-  const complete = offline([message(5, 5, "delegation", { delegation: { job, seq: 3 }, peers: { callId, mode: "chain", results } })]);
+  const complete = await offline([message(5, 5, "delegation", { delegation: { job, seq: 3 }, peers: { callId, mode: "chain", results } })]);
   expect(complete?.id).toBe(pending?.id);
   expect(complete?.read("editor", viewer)).toEqual({ request: "Edit Reader", answer: "Editor" });
   const internal = [
     message(1, 1, "routine", { manual: true, followUp: true, parentJob: parent.job, peerWork: input }),
     message(2, 2, "done", { text: "Internal report", verified: true }),
   ];
-  expect(projectChat({ ...parent, job, events: internal }, []).turns).toEqual([]);
+  expect(projectChat(withEv({ ...parent, job }, internal), []).turns).toEqual([]);
 });
 
-test("a confirmed city commission survives a long transcript without trusting a cached result link", () => {
+test("a confirmed city commission survives a long transcript without trusting a cached result link", async () => {
   const id = "ad".repeat(32);
   const personal = { ...chat("job", 1, true), scope: "self" as const, owner: "me" };
   const receipt = { id, job: "job", service: "translation", language: "th", status: "completed", href: "//invalid", updatedAt: 2 };
   const result = (seq: number, tool: string, data: object) =>
     message(seq, seq, "tool_result", { tool, callId: "call", result: { receipt: data } });
-  const task = {
-    ...personal,
-    events: [
-      ...personal.events,
-      result(3, "archive_translate", receipt),
-      result(4, "pol_archive_translate", receipt),
-      result(5, "other", { ...receipt, id: "bc".repeat(32) }),
-      result(6, "archive_translate", { ...receipt, id: "cd".repeat(32), job: "other" }),
-      ...Array.from({ length: 900 }, (_, i) => message(i + 7, i + 7, "tool_result", { tool: "unrelated" })),
-    ],
-  };
-  const restored = parseStoredTask(task.job, serializeTask(task), "city");
+  const task = withEv(personal, [
+    ...personal.events,
+    result(3, "archive_translate", receipt),
+    result(4, "pol_archive_translate", receipt),
+    result(5, "other", { ...receipt, id: "bc".repeat(32) }),
+    result(6, "archive_translate", { ...receipt, id: "cd".repeat(32), job: "other" }),
+    ...Array.from({ length: 900 }, (_, i) => message(i + 7, i + 7, "tool_result", { tool: "unrelated" })),
+  ]);
+  const restored = await roundtripCache(task);
   const receipts = (t: DemosTaskDetail | undefined) => projectChat(t, []).turns.filter((r) => r.kind === "service");
   expect(receipts(restored)).toEqual([{ id: `receipt-${id}`, kind: "service", ticket: id, at: 3, seq: 3 }]);
   expect(receipts({ ...task, scope: "city" })).toEqual([]);
   expect(receipts({ ...task, accessError: true })).toEqual([]);
-  expect(receipts({ ...task, events: task.events.slice(1) })).toEqual([]);
-  expect(receipts({ ...task, events: [message(1, 1, "user", { text: "No", inChat: false }), ...task.events.slice(1)] })).toEqual([]);
-  expect(receipts({ ...task, events: [message(1, 1, "routine", { manual: true, parentJob: "parent" }), ...task.events] })).toEqual([]);
+  expect(receipts(withEv(task, task.events.slice(1)))).toEqual([]);
+  expect(receipts(withEv(task, [message(1, 1, "user", { text: "No", inChat: false }), ...task.events.slice(1)]))).toEqual([]);
+  expect(
+    receipts(
+      withEv(task, [message(1, 1, "routine", { manual: true, parentJob: "parent" }), ...task.events.map((e, i) => ({ ...e, seq: i + 2 }))]),
+    ),
+  ).toEqual([]);
 
   const trId = "ef".repeat(32);
   const trReceipt = { id: trId, job: "job", service: "transcription", language: "auto", status: "queued", href: "", updatedAt: 3 };
-  const trTask = {
-    ...personal,
-    events: [
-      ...personal.events,
-      result(3, "archive_transcribe", trReceipt),
-      result(4, "pol_archive_transcribe", trReceipt),
-      ...Array.from({ length: 900 }, (_, i) => message(i + 5, i + 5, "tool_result", { tool: "unrelated" })),
-    ],
-  };
-  const restoredTr = parseStoredTask(trTask.job, serializeTask(trTask), "city");
+  const trTask = withEv(personal, [
+    ...personal.events,
+    result(3, "archive_transcribe", trReceipt),
+    result(4, "pol_archive_transcribe", trReceipt),
+    ...Array.from({ length: 900 }, (_, i) => message(i + 5, i + 5, "tool_result", { tool: "unrelated" })),
+  ]);
+  const restoredTr = await roundtripCache(trTask);
   expect(receipts(restoredTr)).toEqual([{ id: `receipt-${trId}`, kind: "service", ticket: trId, at: 3, seq: 3 }]);
 });

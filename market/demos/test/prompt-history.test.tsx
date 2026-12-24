@@ -14,6 +14,7 @@ import * as demos from "../src/index.ts";
 import type { DemosDeliverable, DemosModel, DemosReceipt, DemosTaskDetail } from "../src/model.ts";
 import { actionReceiptKey } from "../src/units.ts";
 import { testNames } from "./names.ts";
+import { withEntries } from "./test-entries.ts";
 
 const action = { id: "publish", app: "events", command: "create" };
 const card: DemosDeliverable = {
@@ -64,7 +65,7 @@ function conversation(text = "Please confirm to publish.", deliverables = [card]
       { seq: 4, kind: "done", at: 4, data: JSON.stringify({ text, verified: true }) },
     ],
   };
-  return promptsBeforeActions(projectChat(task, []).rows);
+  return promptsBeforeActions(projectChat(withEntries(task), []).rows);
 }
 
 test("a published event moves only its obsolete reminder into receipt history", () => {

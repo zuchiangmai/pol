@@ -1,22 +1,39 @@
 import { expect, test, vi } from "vitest";
 import type { DemosCtx } from "../src/bus.ts";
-import type { RemoteAgentGetPayload } from "../src/remote.ts";
+import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import { taskSubscriptions } from "../src/watch.ts";
 
 const me = "did:zu:me";
-const frame = (fields: Partial<RemoteAgentGetPayload>): RemoteAgentGetPayload => ({
+let rev = 0;
+const frame = (
+  fields: Partial<{
+    readonly state: string;
+    readonly text: string;
+    readonly draftText: string;
+    readonly entries: RemoteAgentViewPayload["entries"];
+  }>,
+): RemoteAgentViewPayload => ({
   job: "chat",
-  owner: me,
-  state: "running",
-  steps: 1,
-  tokens: 1,
-  events: [],
-  ...fields,
+  revision: ++rev,
+  meta: {
+    owner: me,
+    bot: "pol",
+    role: "general",
+    state: fields.state ?? "running",
+    steps: 1,
+    tokens: 1,
+    createdAt: 0,
+    updatedAt: 0,
+    ...(fields.text !== undefined ? { text: fields.text } : {}),
+  },
+  entries: fields.entries ?? [],
+  hasMoreBefore: false,
+  ...(fields.draftText !== undefined ? { live: { phase: "streaming", text: fields.draftText } } : {}),
 });
-const reply = { seq: 1, kind: "assistant", at: 1, data: '{"text":"abc"}' };
+const reply = { entryId: 1, kind: "assistant", at: 1, text: "abc", mode: "final" };
 
 function follow() {
-  let send: ((snapshot: RemoteAgentGetPayload) => unknown) | undefined;
+  let send: ((snapshot: RemoteAgentViewPayload) => unknown) | undefined;
   let cursor = 0;
   const pauses: (() => void)[] = [];
   const seen: string[] = [];
@@ -36,15 +53,15 @@ function follow() {
     "chat",
     () => cursor,
     (snapshot) => {
-      cursor = Number(snapshot.events.at(-1)?.seq ?? cursor);
-      seen.push(snapshot.draftText ?? snapshot.state);
+      cursor = Number(snapshot.entries.at(-1)?.entryId ?? cursor);
+      seen.push(snapshot.live?.text ?? snapshot.meta.state);
     },
   );
   return {
     seen,
     finished,
     subscriptions,
-    send: (fields: Partial<RemoteAgentGetPayload>) => send?.(frame(fields)),
+    send: (fields: Parameters<typeof frame>[0]) => send?.(frame(fields)),
     rest: async () => {
       pauses.shift()?.();
       await new Promise((resolve) => setTimeout(resolve));
@@ -67,13 +84,13 @@ test("events and the end of a reply never wait, and held text cannot return afte
   const { seen, send, rest, finished } = follow();
   await send({ draftText: "a" });
   await send({ draftText: "ab" });
-  await send({ events: [reply] });
+  await send({ entries: [reply] });
   expect(seen).toEqual(["a", "running"]);
   await rest();
   expect(seen).toEqual(["a", "running"]);
-  await send({ state: "done", events: [{ ...reply, seq: 2, kind: "done" }] });
+  await send({ state: "done", entries: [{ entryId: 2, kind: "status", at: 2, mode: "done", data: "{}" }] });
   expect(seen.at(-1)).toBe("done");
-  await expect(finished).resolves.toMatchObject({ state: "done" });
+  await expect(finished).resolves.toMatchObject({ meta: { state: "done" } });
 });
 
 test("held text is dropped when the conversation is closed", async () => {

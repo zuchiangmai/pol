@@ -4,8 +4,10 @@ import type { ValueMap } from "@pol/zu";
 import { describe, expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import type { RemoteAgentGetPayload, RemoteAgentViewPayload } from "../src/remote.ts";
 import { needsRemoteHydration } from "../src/storage.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { adaptAgentView, viewFromGet } from "./test-entries.ts";
 
 const CITY = "did:zu:city";
 const CITY_B = "did:zu:city-b";
@@ -37,7 +39,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
@@ -90,7 +92,7 @@ describe("demos communication reliability and stream recovery", () => {
             return { job: String(input.job), state: "queued" };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinator(device);
@@ -255,7 +257,7 @@ describe("demos communication reliability and stream recovery", () => {
       city: CITY,
       roles: ["coordinator"],
       now: NOW,
-      services: { agent: agentService },
+      services: { agent: adaptAgentView(agentService) },
     });
     seedCoordinator(device1);
 
@@ -280,7 +282,7 @@ describe("demos communication reliability and stream recovery", () => {
         city: CITY,
         roles: ["coordinator"],
         now: NOW + 3_000,
-        services: { agent: agentService },
+        services: { agent: adaptAgentView(agentService) },
       });
       seedCoordinator(device2);
       for (const [compositeKey, value] of savedLocal) {
@@ -300,8 +302,10 @@ describe("demos communication reliability and stream recovery", () => {
         expect(snap.mode).toBe("agent");
         expect(snap.error).toBeUndefined();
         expect(turn2Executions).toBe(1);
-        const followUps = (snap.active?.events ?? []).filter(
-          (ev) => ev.kind === "user" && ev.data.includes("Include backup generator fuel"),
+        const followUps = (snap.active?.entries ?? []).filter(
+          (ev) =>
+            ev.kind === "user" &&
+            (ev.text?.includes("Include backup generator fuel") || ev.data?.includes("Include backup generator fuel")),
         );
         expect(followUps).toHaveLength(1);
       } finally {
@@ -346,16 +350,18 @@ describe("demos communication reliability and stream recovery", () => {
                 "svc.agent": {
                   ...baseAgent,
                   watch(...args) {
-                    if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+                    if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
                     const [, input, onUpdate, onEnd] = args;
+                    const push = (snap: RemoteAgentGetPayload) =>
+                      (onUpdate as (v: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(job, snap));
                     watchConnections += 1;
                     const connIndex = watchConnections;
                     let cancelled = false;
-                    const after = Number(input.after ?? 0);
+                    const after = Number(input.fromEntryId ?? 0);
                     queueMicrotask(async () => {
                       if (cancelled) return;
                       if (connIndex === 1) {
-                        await onUpdate({
+                        await push({
                           job,
                           bot: "demos",
                           owner: ADA,
@@ -365,11 +371,11 @@ describe("demos communication reliability and stream recovery", () => {
                           tokens: 15,
                           events: [ev2, ev1, ev2],
                         });
-                        if (!cancelled) onEnd(failure("offline", "SSE stream dropped mid-run", "agent", "get"));
+                        if (!cancelled) onEnd(failure("offline", "SSE stream dropped mid-run", "agent", "view"));
                         return;
                       }
                       if (connIndex === 2) {
-                        await onUpdate({
+                        await push({
                           job,
                           bot: "demos",
                           owner: ADA,
@@ -384,7 +390,7 @@ describe("demos communication reliability and stream recovery", () => {
                         if (!cancelled) onEnd();
                         return;
                       }
-                      await onUpdate({
+                      await push({
                         job,
                         bot: "demos",
                         owner: ADA,
@@ -416,7 +422,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") return { bots: [] };
@@ -442,7 +448,7 @@ describe("demos communication reliability and stream recovery", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinator(device);
@@ -458,7 +464,7 @@ describe("demos communication reliability and stream recovery", () => {
       expect(snap.error).toBeUndefined();
       expect(snap.active?.text).toBe("Recovered across sequence gap.");
       expect(snap.active?.deliverables).toHaveLength(1);
-      expect(snap.active?.events.map((e) => e.seq)).toEqual([1, 2, 5, 6]);
+      expect(snap.active?.entries?.map((e) => e.entryId)).toEqual([1, 2, 5, 6]);
     } finally {
       device.dispose();
     }
@@ -497,7 +503,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") return { bots: [] };
@@ -549,7 +555,7 @@ describe("demos communication reliability and stream recovery", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinator(device);
@@ -769,7 +775,7 @@ describe("demos communication reliability and stream recovery", () => {
         city: CITY,
         roles: ["coordinator"],
         now: at,
-        services: { agent: agentService },
+        services: { agent: adaptAgentView(agentService) },
       });
       seedCoordinator(dev);
       await dev.settle();
@@ -817,7 +823,7 @@ describe("demos communication reliability and stream recovery", () => {
           expect(turn2Executions).toBe(1);
           expect(snap3.tasks).toHaveLength(1);
           expect(snap3.pendingSubmissions?.filter((s) => s.delivery === "unknown") ?? []).toHaveLength(0);
-          const userTurns = (snap3.active?.events ?? []).filter((e) => e.kind === "user");
+          const userTurns = (snap3.active?.entries ?? []).filter((e) => e.kind === "user");
           expect(userTurns).toHaveLength(2);
         } finally {
           page3.dev.dispose();
@@ -867,7 +873,13 @@ describe("demos communication reliability and stream recovery", () => {
                 "svc.agent": {
                   ...baseAgent,
                   watch(_call, _input, onUpdate, onEnd) {
-                    const session = { onUpdate: onUpdate as (snap: ValueMap) => void | Promise<void>, onEnd };
+                    const session = {
+                      onUpdate: (snap: ValueMap) =>
+                        (onUpdate as (v: RemoteAgentViewPayload) => void | Promise<void>)(
+                          viewFromGet(job, snap as unknown as RemoteAgentGetPayload),
+                        ),
+                      onEnd,
+                    };
                     watchSessions.push(session);
                     queueMicrotask(async () => {
                       if (streamFinished) {
@@ -940,7 +952,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
@@ -1003,7 +1015,7 @@ describe("demos communication reliability and stream recovery", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinator(device);
@@ -1016,7 +1028,7 @@ describe("demos communication reliability and stream recovery", () => {
       const started = await model.commands.dispatch.run({ ask: "Monitor substation", bot: "demos" });
       expect(started.ok).toBe(true);
       await vi.waitFor(() => expect(watchSessions.length).toBeGreaterThanOrEqual(1));
-      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events).toHaveLength(1));
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.entries).toHaveLength(1));
 
       const lostBeforeSleep = await model.commands.steer.run({ job, text: "Run health check again" });
       expect(lostBeforeSleep.ok).toBe(false);
@@ -1051,8 +1063,8 @@ describe("demos communication reliability and stream recovery", () => {
       expect(seenSayIds[0]).not.toBe(seenSayIds[1]);
 
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.text).toBe("Completed 3 turns."));
-      const repeatedUserTurns = (model.sources.state.getSnapshot().active?.events ?? []).filter(
-        (ev) => ev.kind === "user" && ev.data.includes("Run health check again"),
+      const repeatedUserTurns = (model.sources.state.getSnapshot().active?.entries ?? []).filter(
+        (ev) => ev.kind === "user" && (ev.text?.includes("Run health check again") || ev.data?.includes("Run health check again")),
       );
       expect(repeatedUserTurns).toHaveLength(2);
     } finally {
@@ -1130,7 +1142,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           const activeMe = cityCell.getSnapshot().me;
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
@@ -1228,7 +1240,7 @@ describe("demos communication reliability and stream recovery", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinator(device);
@@ -1374,22 +1386,24 @@ describe("demos communication reliability and stream recovery", () => {
                 "svc.agent": {
                   ...baseAgent,
                   watch(...args) {
-                    if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+                    if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
                     const [, input, onUpdate] = args;
                     watchConnections += 1;
-                    const after = Number(input.after ?? 0);
+                    const after = Number(input.fromEntryId ?? 0);
                     queueMicrotask(async () => {
                       const initialEvents = [ev1, ev2, ev5].filter((e) => e.seq > after);
-                      await onUpdate({
-                        job,
-                        bot: "demos",
-                        owner: ADA,
-                        role: "general",
-                        state: "running",
-                        steps: 1,
-                        tokens: 20,
-                        events: initialEvents,
-                      });
+                      await (onUpdate as (v: RemoteAgentViewPayload) => void | Promise<void>)(
+                        viewFromGet(job, {
+                          job,
+                          bot: "demos",
+                          owner: ADA,
+                          role: "general",
+                          state: "running",
+                          steps: 1,
+                          tokens: 20,
+                          events: initialEvents,
+                        }),
+                      );
                     });
                     return () => {};
                   },
@@ -1407,7 +1421,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok", shortTexts: true };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
@@ -1465,7 +1479,7 @@ describe("demos communication reliability and stream recovery", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinator(device);
@@ -1477,7 +1491,7 @@ describe("demos communication reliability and stream recovery", () => {
 
       const started = await model.commands.dispatch.run({ ask: "Summarize harbor levels", bot: "demos" });
       expect(started.ok).toBe(true);
-      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events.map((e) => e.seq)).toEqual([1, 2, 5]));
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.entries?.map((e) => e.entryId)).toEqual([1, 2, 5]));
       expect(watchConnections).toBe(1);
       expect(getCalls).toBe(0);
 
@@ -1487,7 +1501,7 @@ describe("demos communication reliability and stream recovery", () => {
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
       const activeDone = model.sources.state.getSnapshot().active;
       expect(activeDone?.text).toBe("Harbor levels nominal.");
-      expect(activeDone?.events.map((e) => e.seq)).toEqual([1, 2, 5, 6]);
+      expect(activeDone?.entries?.map((e) => e.entryId)).toEqual([1, 2, 5, 6]);
       if (!activeDone) throw new Error("Expected active completed task");
       expect(needsRemoteHydration(activeDone)).toBe(false);
 
@@ -1520,7 +1534,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
@@ -1595,7 +1609,7 @@ describe("demos communication reliability and stream recovery", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinator(device);

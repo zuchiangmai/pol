@@ -911,6 +911,8 @@ function Workspace(props: DemosProps): ReactNode {
                 composerInputRef={lifecycle.composerInputRef}
                 useFile={useFile}
                 snap={snap}
+                liveSource={props.liveSource}
+                loadEarlier={props.loadEarlier}
                 shellApps={allShellApps}
                 {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
                 ui={ui}

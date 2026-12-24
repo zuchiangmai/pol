@@ -5,7 +5,10 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import type { RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { LIVE_THROTTLE_MS } from "../src/turn-store.ts";
+import { viewFromGet } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const owner = "did:zu:owner";
@@ -66,10 +69,16 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
         "svc.agent": {
           ...agent,
           watch(...args) {
-            expect(args[0]).toBe("get");
-            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            expect(args[0]).toBe("view");
+            if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
             const [, input, next, end] = args;
-            const channel: WatchStream = { after: Number(input.after), job: input.job, next, end, closed: false };
+            const channel: WatchStream = {
+              after: Number(input.fromEntryId ?? 0),
+              job: input.job,
+              next: (snap) => (next as (view: RemoteAgentViewPayload) => Promise<void> | void)(viewFromGet(input.job, snap)),
+              end,
+              closed: false,
+            };
             streams.push(channel);
             return () => {
               channel.closed = true;
@@ -127,11 +136,13 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   };
 
   const firstDispatch = model.commands.dispatch.run({ ask: "First prompt", bot: "demos" });
-  await flushMicrotasks();
+  await vi.waitFor(() =>
+    expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
+      { bot: "demos", text: "First prompt", delivery: "sending" },
+    ]),
+  );
   expect(firstStartResolved).toBe(false);
-  const snapBeforeFirstResolve = model.sources.state.getSnapshot();
-  expect(snapBeforeFirstResolve.busy).toBe(false);
-  expect(snapBeforeFirstResolve.pendingSends).toMatchObject([{ botId: "demos", text: "First prompt", afterSeq: 0 }]);
+  expect(model.sources.state.getSnapshot().busy).toBe(false);
 
   firstStart.resolve({ job: "chat-1", bot: "demos", owner, role: "general", state: "running" });
   expect((await firstDispatch).ok).toBe(true);
@@ -149,24 +160,27 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
       { seq: 2, at: 2, kind: "done", data: '{"text":"First answer","verified":true}' },
     ],
   });
-  expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
+  expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
 
   const continuedStart = deferred<ValueMap>();
   startHandler = () => continuedStart.promise;
 
   const secondDispatch = model.commands.dispatch.run({ ask: "Continued prompt", bot: "demos" });
-  await flushMicrotasks();
+  await vi.waitFor(() =>
+    expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
+      { bot: "demos", text: "Continued prompt", delivery: "sending" },
+    ]),
+  );
   const snapBeforeSecondResolve = model.sources.state.getSnapshot();
   expect(snapBeforeSecondResolve.busy).toBe(false);
-  expect(snapBeforeSecondResolve.pendingSends).toMatchObject([{ botId: "demos", text: "Continued prompt", afterSeq: 0 }]);
-  expect(snapBeforeSecondResolve.pendingSends?.[0]?.job).toBeUndefined();
+  expect(snapBeforeSecondResolve.pendingSubmissions?.[0]?.job).toBeUndefined();
 
   continuedStart.resolve({ job: "chat-1", bot: "demos", owner, role: "general", state: "running" });
   expect((await secondDispatch).ok).toBe(true);
 
   const snapAfterJobBound = model.sources.state.getSnapshot();
   expect(snapAfterJobBound.busy).toBe(false);
-  expect(snapAfterJobBound.pendingSends).toMatchObject([{ botId: "demos", job: "chat-1", afterSeq: 2, text: "Continued prompt" }]);
+  expect(snapAfterJobBound.pendingSubmissions).toMatchObject([{ bot: "demos", job: "chat-1", afterSeq: 2, text: "Continued prompt" }]);
 
   await vi.waitFor(() => expect(streams.length).toBe(2));
   await streams[1]?.next({
@@ -180,7 +194,7 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   });
 
   const snapAfterCommittedUser = model.sources.state.getSnapshot();
-  expect(snapAfterCommittedUser.pendingSends).toBeUndefined();
+  expect(snapAfterCommittedUser.pendingSubmissions).toBeUndefined();
   const projected = projectChat(snapAfterCommittedUser.active, snapAfterCommittedUser.libraryTasks, { owner, bot: "demos" });
   expect(projected.rows.some((row) => row.turn.kind === "user" && row.turn.text === "Continued prompt")).toBe(true);
 
@@ -198,14 +212,15 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   const steerGate = deferred<ValueMap>();
   sayHandler = () => steerGate.promise;
   const steerCall = model.commands.steer.run({ job: "chat-1", text: "Follow-up question" });
-  await flushMicrotasks();
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([
-    { botId: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
-  ]);
+  await vi.waitFor(() =>
+    expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
+      { bot: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
+    ]),
+  );
   steerGate.resolve({ job: "chat-1", state: "running" });
   expect((await steerCall).ok).toBe(true);
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([
-    { botId: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
+  expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
+    { bot: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
   ]);
   await vi.waitFor(() => expect(streams.length).toBe(3));
   await streams[2]?.next({
@@ -221,45 +236,46 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
       { seq: 6, at: 6, kind: "done", data: '{"text":"Third answer","verified":true}' },
     ],
   });
-  expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
+  expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
 
   const refusedStart = deferred<ValueMap>();
   startHandler = () => refusedStart.promise;
   const failedDispatch = model.commands.dispatch.run({ ask: "Will fail start", bot: "demos", continueBot: false });
-  await flushMicrotasks();
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "demos", text: "Will fail start" }]);
+  await vi.waitFor(() =>
+    expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([{ bot: "demos", text: "Will fail start" }]),
+  );
   refusedStart.reject(failure("invalid", "agent/start answered 400: Invalid request", "agent", "start"));
   expect((await failedDispatch).ok).toBe(false);
-  expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
   expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
 
   const refusedSay = deferred<ValueMap>();
   sayHandler = () => refusedSay.promise;
   const failedSteer = model.commands.steer.run({ job: "chat-1", text: "Will fail say" });
-  await flushMicrotasks();
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "demos", job: "chat-1", text: "Will fail say" }]);
+  await vi.waitFor(() =>
+    expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([{ bot: "demos", job: "chat-1", text: "Will fail say" }]),
+  );
   refusedSay.reject(failure("invalid", "agent/say answered 400: Invalid request", "agent", "say"));
   expect((await failedSteer).ok).toBe(false);
-  expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
   expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
 
   const lostReceiptSay = deferred<ValueMap>();
   sayHandler = () => lostReceiptSay.promise;
   const uncertainSteer = model.commands.steer.run({ job: "chat-1", text: "Lost receipt turn" });
-  await flushMicrotasks();
-  expect(model.sources.state.getSnapshot().pendingSends).toMatchObject([{ botId: "demos", job: "chat-1", text: "Lost receipt turn" }]);
+  await vi.waitFor(() =>
+    expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
+      { bot: "demos", job: "chat-1", text: "Lost receipt turn" },
+    ]),
+  );
   lostReceiptSay.reject(failure("timeout", "agent/say: lost HTTP response", "agent", "say"));
   const uncertainOut = await uncertainSteer;
   expect(uncertainOut.ok).toBe(false);
   if (!uncertainOut.ok) expect(uncertainOut.error.code).toBe("outcome_unknown");
-  expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
   expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
     { operation: "agent.say", delivery: "unknown", text: "Lost receipt turn" },
   ]);
 
   apps.length = 0;
   expect((await model.commands.steer.run({ job: "chat-1", text: "Use revoked app", selectedApps: ["events"] })).ok).toBe(false);
-  expect(model.sources.state.getSnapshot().pendingSends).toBeUndefined();
   expect(sawBusy).toBe(false);
 });
 
@@ -399,7 +415,7 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
         clock: {
           ...ctx.clock,
           pause: (ms = 0) => {
-            if (ms === 100) {
+            if (ms === LIVE_THROTTLE_MS) {
               return new Promise<void>((resolve) => {
                 batchWindows.push(resolve);
               });
@@ -410,10 +426,16 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
         "svc.agent": {
           ...agent,
           watch(...args) {
-            expect(args[0]).toBe("get");
-            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
+            expect(args[0]).toBe("view");
+            if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
             const [, input, next, end] = args;
-            const channel: WatchStream = { after: Number(input.after), job: input.job, next, end, closed: false };
+            const channel: WatchStream = {
+              after: Number(input.fromEntryId ?? 0),
+              job: input.job,
+              next: (snap) => (next as (view: RemoteAgentViewPayload) => Promise<void> | void)(viewFromGet(input.job, snap)),
+              end,
+              closed: false,
+            };
             streams.push(channel);
             return () => {
               channel.closed = true;
@@ -471,42 +493,54 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   });
   onTestFinished(unsub);
 
+  const liveSource = model.sources.live;
+  if (!liveSource) throw new Error("Missing live source");
+  let liveTransitions = 0;
+  const unsubLive = liveSource.subscribe(() => {
+    liveTransitions += 1;
+  });
+  onTestFinished(unsubLive);
+
   await channel.next({ ...baseFrame, draftText: "Token 1" });
-  expect(model.sources.state.getSnapshot().active?.draftText).toBe("Token 1");
-  expect(activeTransitions).toBe(1);
+  expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Token 1");
+  expect(liveTransitions).toBe(1);
+  expect(activeTransitions).toBe(0);
   expect(batchWindows.length).toBe(1);
 
   await channel.next({ ...baseFrame, draftText: "Token 1 Token 2" });
   await channel.next({ ...baseFrame, draftText: "Token 1 Token 2 Token 3" });
   await channel.next({ ...baseFrame, draftText: "Token 1 Token 2 Token 3 Token 4" });
-  expect(activeTransitions).toBe(1);
-  expect(model.sources.state.getSnapshot().active?.draftText).toBe("Token 1");
+  expect(liveTransitions).toBe(1);
+  expect(activeTransitions).toBe(0);
+  expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Token 1");
 
   batchWindows.shift()?.();
-  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.draftText).toBe("Token 1 Token 2 Token 3 Token 4"));
-  expect(activeTransitions).toBe(2);
+  await vi.waitFor(() => expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Token 1 Token 2 Token 3 Token 4"));
+  expect(liveTransitions).toBe(2);
+  expect(activeTransitions).toBe(0);
   expect(batchWindows.length).toBe(1);
 
   await channel.next({ ...baseFrame, draftText: "Token 1 Token 2 Token 3 Token 4 Token 5" });
-  expect(activeTransitions).toBe(2);
+  expect(liveTransitions).toBe(2);
 
   await channel.next({
     ...baseFrame,
     draftText: "Token 1 Token 2 Token 3 Token 4 Token 5",
     events: [{ seq: 2, at: 2, kind: "tool_call", data: '{"callId":"c1","tool":"web_search","input":{"query":"zuzalu"}}' }],
   });
-  expect(activeTransitions).toBe(3);
-  expect(model.sources.state.getSnapshot().active?.events.map((e) => e.seq)).toEqual([1, 2]);
-  expect(model.sources.state.getSnapshot().active?.draftText).toBe("Token 1 Token 2 Token 3 Token 4 Token 5");
+  expect(activeTransitions).toBe(1);
+  expect(model.sources.state.getSnapshot().active?.entries?.map((e) => e.entryId)).toEqual([1, 2]);
+  expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Token 1 Token 2 Token 3 Token 4 Token 5");
 
   batchWindows.shift()?.();
   await flushMicrotasks();
-  expect(activeTransitions).toBe(3);
+  expect(activeTransitions).toBe(1);
 
   await channel.next({ ...baseFrame, draftText: "Post-tool token 1" });
-  expect(activeTransitions).toBe(4);
+  expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Post-tool token 1");
   await channel.next({ ...baseFrame, draftText: "Post-tool token 1 + 2" });
-  expect(activeTransitions).toBe(4);
+  expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Post-tool token 1");
+  expect(activeTransitions).toBe(1);
 
   await channel.next({
     ...baseFrame,
@@ -514,10 +548,11 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
     text: "Final committed answer",
     events: [{ seq: 3, at: 3, kind: "done", data: '{"text":"Final committed answer","verified":true}' }],
   });
-  expect(activeTransitions).toBe(5);
+  expect(activeTransitions).toBe(2);
   expect(model.sources.state.getSnapshot().active?.state).toBe("done");
   expect(model.sources.state.getSnapshot().active?.text).toBe("Final committed answer");
   expect(model.sources.state.getSnapshot().active?.draftText).toBeUndefined();
+  expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("");
 
   while (batchWindows.length > 0) {
     batchWindows.shift()?.();

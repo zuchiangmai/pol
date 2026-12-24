@@ -4,6 +4,7 @@ import type { DemosCtx } from "../src/bus.ts";
 import { gardenActions, hasGardenPreview } from "../src/garden.ts";
 import * as demos from "../src/index.ts";
 import { CORE_CITY_MCP_PLUGINS, type DemosModel, resolveBotConnectedPlugins } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const me = "did:zu:creator";
 const ref = { job: "website", deliverableId: "edition" };
@@ -26,7 +27,7 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
     residents: [me],
     roles: ["coordinator"],
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -54,7 +55,7 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
             ],
           };
         return {};
-      },
+      }),
     },
     commandBus: {
       async listApps() {

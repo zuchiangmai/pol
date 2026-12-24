@@ -20,6 +20,7 @@ import { buildZuPostVerifyInput, selectZuPostDraftStatus, type ZuPostVerifyInput
 import * as demosApp from "../src/index.ts";
 import type { DemosDeliverable, DemosModel } from "../src/model.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const t: DemosTranslator = (key) => key;
 
@@ -506,7 +507,7 @@ test("post_article adopt derives a stable (job, lang) demos-* draft key, overwri
       },
     }),
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "get") {
@@ -526,7 +527,7 @@ test("post_article adopt derives a stable (job, lang) demos-* draft key, overwri
           };
         }
         return {};
-      },
+      }),
     },
   });
   device.seed("did:zu:city", {
@@ -638,7 +639,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
     now: NOW,
     commandBus: createPeerCommandBus(() => livePeer!),
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "memory-list") return { memories: [] };
@@ -719,7 +720,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
           }
         }
         return {};
-      },
+      }),
     },
   });
   device.seed("did:zu:city", {

@@ -7,6 +7,7 @@ import type { DemosModel } from "../src/model.ts";
 import { personalBotKey } from "../src/roster-sync.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { seedContent } from "./legacy-bot.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const me = "did:zu:writer";
 const other = "did:zu:editor";
@@ -96,7 +97,7 @@ test("a local deletion survives device reload and restoration returns to the sam
       city,
       roles: ["coordinator"],
       services: {
-        agent: async (call, args) => {
+        agent: adaptAgentView(async (call, args) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") {
             return {
@@ -131,7 +132,7 @@ test("a local deletion survives device reload and restoration returns to the sam
             };
           }
           return {};
-        },
+        }),
       },
     },
   );
@@ -218,11 +219,14 @@ test("disconnecting Archive or Post and removing the Bot also check for rules en
     updatedAt: 1,
     enabled: false,
   };
-  dev.serve("agent", async (call) => {
-    if (call === "routine-list") return { routines: [{ ...rule }] };
-    if (call === "list") return { jobs: [] };
-    return {};
-  });
+  dev.serve(
+    "agent",
+    adaptAgentView(async (call) => {
+      if (call === "routine-list") return { routines: [{ ...rule }] };
+      if (call === "list") return { jobs: [] };
+      return {};
+    }),
+  );
   await dev.settle();
   const model = dev.model<DemosModel>("demos");
   const { saveBot, configure } = model.commands;
@@ -242,7 +246,7 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
     city,
     roles: ["coordinator"],
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") {
           return {
@@ -263,7 +267,7 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
           };
         }
         return {};
-      },
+      }),
     },
   });
   const model = dev.model<DemosModel>("demos");
@@ -277,14 +281,17 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
 test("stale requests never start a job for a deleted Bot or silently fall back to another Bot", async () => {
   const dev = start(demos, { me, city, roles: ["coordinator"] });
   const starts: string[] = [];
-  dev.serve("agent", async (call, input) => {
-    if (call === "start") {
-      starts.push(String(input.bot));
-      throw new Error("Unexpected dispatch");
-    }
-    if (call === "list") return { jobs: [] };
-    return {};
-  });
+  dev.serve(
+    "agent",
+    adaptAgentView(async (call, input) => {
+      if (call === "start") {
+        starts.push(String(input.bot));
+        throw new Error("Unexpected dispatch");
+      }
+      if (call === "list") return { jobs: [] };
+      return {};
+    }),
+  );
   try {
     await dev.settle();
     const model = dev.model<DemosModel>("demos");
@@ -450,7 +457,7 @@ test("legacy device personalBotKey(pol), sidebar prefs, stars, short-texts, and 
       city,
       roles: ["coordinator"],
       services: {
-        agent: async (method) => {
+        agent: adaptAgentView(async (method) => {
           if (method === "state") return { key: "ok", shortTexts: true };
           if (method === "roster-read") {
             return {
@@ -465,7 +472,7 @@ test("legacy device personalBotKey(pol), sidebar prefs, stars, short-texts, and 
           if (method === "routine-list") return { routines: [] };
           if (method === "memory-list") return { memories: [] };
           return {};
-        },
+        }),
       },
     },
   );

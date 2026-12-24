@@ -316,7 +316,8 @@ test("a signed device can review three sourced articles offline, then sign each 
   expect(prompts.join("\n")).toContain(revision);
   expect(task).toMatchObject({ state: "done" });
   expect(task?.deliverables).toHaveLength(3);
-  const completion = task?.events.find((event) => event.kind === "done");
+  const completion =
+    task?.entries?.find((entry) => entry.kind === "status" && entry.mode === "done") ?? task?.events.find((event) => event.kind === "done");
   expect(JSON.parse(completion?.data ?? "null")).toMatchObject({ verified: true });
   expect(await first.ctx.store.localQuery({ type: "post/note" })).toHaveLength(0);
   for (const item of task?.deliverables ?? []) {

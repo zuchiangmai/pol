@@ -32,6 +32,7 @@ import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import { editedBindings } from "../src/mention-bindings.ts";
 import { type DemosBot, type DemosModel, type DemosSnapshot, previewDeliverable } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 function mountDom(node: ReactNode): HTMLElement {
   const box = document.createElement("div");
@@ -509,7 +510,7 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
       invoke: async () => ({ ok: true as const, data: {} }),
     },
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") {
           return {
@@ -607,7 +608,7 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
         if (call === "memory-list") return { memories: [] };
         if (call === "im-list") return { channels: [] };
         return {};
-      },
+      }),
     },
   });
   const root = new Context();

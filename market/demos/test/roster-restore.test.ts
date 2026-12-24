@@ -30,7 +30,7 @@ test.each([0, 30])("restores %i unused assistants without reading any conversati
     await model.commands.bots.run({});
     const restored = model.sources.state.getSnapshot().bots.filter((bot) => bot.name === "Reader");
     expect(new Set(restored.map((bot) => bot.id)).size).toBe(count);
-    expect(fresh.calls.filter((c) => ["get", "start", "say", "routine-save"].includes(c.call))).toEqual([]);
+    expect(fresh.calls.filter((c) => ["get", "view", "start", "say", "routine-save"].includes(c.call))).toEqual([]);
     expect(fresh.records("demos/bot")).toEqual([]);
   } finally {
     fresh.dispose();

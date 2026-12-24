@@ -16,8 +16,10 @@ import { projectChat } from "../src/chat.ts";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { legacyGetToView, type RemoteAgentViewPayload } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { projectHomeTurns } from "../src/turns.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const CITY = "did:zu:cityaaaaaaaaaaaaaaaaaaaa";
 const ADA = "did:zu:adaaaaaaaaaaaaaaaaaaaaaa";
@@ -86,14 +88,14 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
         ...ctx,
         "svc.agent": {
           ...baseAgent,
-          watch(...args) {
-            if (args[0] !== "get") throw new Error(`Unexpected watch call ${args[0]}`);
-            const [, input, next, end] = args;
-            const after = Number(input.after ?? 0);
+          watch(_call, input, next, end) {
+            const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
+            const push = (snap: AgentSnapshot) =>
+              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(legacyGetToView(String(input.job), snap));
             const ch: WatchChannel = {
               job: String(input.job),
               after,
-              next,
+              next: push,
               end,
               closed: false,
             };
@@ -103,7 +105,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
               if (catchup.length > 0) {
                 queueMicrotask(() => {
                   if (ch.closed) return;
-                  void next({
+                  void push({
                     job: String(input.job),
                     bot: "demos",
                     owner: ADA,
@@ -148,7 +150,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
           rooms: [],
         },
       }),
-      agent: async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
@@ -221,7 +223,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
           return sayGate.promise;
         }
         return {};
-      },
+      }),
     },
   });
 
@@ -479,7 +481,7 @@ test("double-clicking inline cross-owner Send or concurrently invoking teamActio
           rooms: [],
         },
       }),
-      agent: async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home")
@@ -548,7 +550,7 @@ test("double-clicking inline cross-owner Send or concurrently invoking teamActio
           throw failure("invalid", "Unsupported mail-act", "agent", "mail-act");
         }
         return {};
-      },
+      }),
     },
   });
 

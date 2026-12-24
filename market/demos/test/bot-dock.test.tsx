@@ -15,6 +15,7 @@ import { pickNewBotIcon } from "../src/bots.ts";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import { DEMOS_AGENT_TONES, DEMOS_BOT_SHAPES, type DemosModel, parseBotIconSpec, resolveBotConnectedPlugins } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 async function setupDock() {
   await applyLanguages(["en"]);
@@ -54,11 +55,14 @@ test("only supporting hosts offer short texts and the editor saves or discards t
   edit.click();
   await button(".dm-creator-submit");
   expect(box.querySelector(selector)).toBeNull();
-  device.serve("agent", async (call) => {
-    if (call === "state") return { key: "ok", shortTexts: true };
-    if (call === "list") return { jobs: [] };
-    return {};
-  });
+  device.serve(
+    "agent",
+    adaptAgentView(async (call) => {
+      if (call === "state") return { key: "ok", shortTexts: true };
+      if (call === "list") return { jobs: [] };
+      return {};
+    }),
+  );
   await device.settle();
   const toggle = await button(selector);
   expect(toggle.textContent).toBe("Short texts on this device");
@@ -251,16 +255,19 @@ test("duplicate opens a clean conversation immediately and leaves the original B
     ).ok,
   ).toBe(true);
   const granted: string[] = [];
-  device.serve("agent", async (call, input) => {
-    if (call === "state") return { key: "ok" };
-    if (call === "list") return { jobs: [] };
-    if (call === "bots-status") return { bots: [] };
-    if (call === "pass-grant") {
-      granted.push(String(input.bot));
-      return { pass: { ...input, who: "did:zu:reader", key: "reader", cap: "fixture", active: true, createdAt: 1, updatedAt: 1 } };
-    }
-    return {};
-  });
+  device.serve(
+    "agent",
+    adaptAgentView(async (call, input) => {
+      if (call === "state") return { key: "ok" };
+      if (call === "list") return { jobs: [] };
+      if (call === "bots-status") return { bots: [] };
+      if (call === "pass-grant") {
+        granted.push(String(input.bot));
+        return { pass: { ...input, who: "did:zu:reader", key: "reader", cap: "fixture", active: true, createdAt: 1, updatedAt: 1 } };
+      }
+      return {};
+    }),
+  );
   await device.settle();
   expect(model.commands).not.toHaveProperty("grantPass");
   const active = () => model.sources.state.getSnapshot().activeBot;
@@ -380,12 +387,15 @@ async function eventChat(muted = false) {
       ),
     ),
   );
-  device.serve("agent", async (call) => {
-    if (call === "state") return { key: "ok" };
-    if (call === "list") return { jobs: [] };
-    if (call === "bots-status") return { bots: [] };
-    return {};
-  });
+  device.serve(
+    "agent",
+    adaptAgentView(async (call) => {
+      if (call === "state") return { key: "ok" };
+      if (call === "list") return { jobs: [] };
+      if (call === "bots-status") return { bots: [] };
+      return {};
+    }),
+  );
   device.seed(me, {
     type: "ev/event",
     key: "talk",
@@ -624,20 +634,23 @@ test("the roster keeps the main face, drafts and selected Bot when collapsing an
 test("private @ preserves the selected name inline, sends to this Bot only and does not create a group", async () => {
   const { model, device, button, box } = await eventChat(true);
   const starts: Record<string, unknown>[] = [];
-  device.serve("agent", async (method, input) => {
-    if (method === "state") return { key: "ok" };
-    if (method === "start") starts.push(input);
-    if (method === "start" || method === "get")
-      return {
-        job: "review",
-        owner: "did:zu:writer",
-        bot: "demos",
-        state: "done",
-        text: "Reviewed",
-        events: [{ seq: 1, at: Date.now(), kind: "assistant", data: JSON.stringify({ text: "Reviewed" }) }],
-      };
-    return { jobs: [], bots: [], routines: [], memories: [] };
-  });
+  device.serve(
+    "agent",
+    adaptAgentView(async (method, input) => {
+      if (method === "state") return { key: "ok" };
+      if (method === "start") starts.push(input);
+      if (method === "start" || method === "get")
+        return {
+          job: "review",
+          owner: "did:zu:writer",
+          bot: "demos",
+          state: "done",
+          text: "Reviewed",
+          events: [{ seq: 1, at: Date.now(), kind: "assistant", data: JSON.stringify({ text: "Reviewed" }) }],
+        };
+      return { jobs: [], bots: [], routines: [], memories: [] };
+    }),
+  );
   await model.commands.saveBot.run({ id: "reviewer", name: "Review Bot" });
   await model.commands.configure.run({ bot: "demos", refresh: true });
   await device.settle();
@@ -693,7 +706,7 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
       },
     },
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -714,7 +727,7 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
           };
         }
         return {};
-      },
+      }),
     },
   });
   await device.settle();

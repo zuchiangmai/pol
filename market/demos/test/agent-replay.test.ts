@@ -5,6 +5,7 @@ import { errorMessage } from "../src/bus.ts";
 import * as app from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -41,17 +42,20 @@ async function device(store: Map<string, Map<string, ValueMap>>, starts: string[
   const dev = start(withDisk, { city, me, now, roles: ["coordinator"] });
   dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
   await seedContent(dev);
-  dev.serve("agent", async (call, input) => {
-    if (call === "state") return { key: "ok", shortTexts: true };
-    if (call === "start") {
-      starts.push(String(input.id));
-      if (disconnect) throw new Error("Connection lost after acceptance");
-      return { job: "job", bot: "content", role: "editor", owner: me, state: "done" };
-    }
-    if (call === "get") return { job: "job", owner: me, bot: "content", role: "editor", state: "done", events: [], tokens: 1, steps: 1 };
-    if (call === "list") return { jobs: [] };
-    return {};
-  });
+  dev.serve(
+    "agent",
+    adaptAgentView(async (call, input) => {
+      if (call === "state") return { key: "ok", shortTexts: true };
+      if (call === "start") {
+        starts.push(String(input.id));
+        if (disconnect) throw new Error("Connection lost after acceptance");
+        return { job: "job", bot: "content", role: "editor", owner: me, state: "done" };
+      }
+      if (call === "get") return { job: "job", owner: me, bot: "content", role: "editor", state: "done", events: [], tokens: 1, steps: 1 };
+      if (call === "list") return { jobs: [] };
+      return {};
+    }),
+  );
   return dev;
 }
 
@@ -132,14 +136,17 @@ test.each([
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
   const blocked = await device(rows, starts);
-  blocked.serve("agent", async (call, input) => {
-    if (call === "start") {
-      starts.push(String(input.id));
-      throw failure(word, `agent/start answered ${status}: ${messageKey}`, "agent", "start");
-    }
-    if (call === "list") return { jobs: [] };
-    return {};
-  });
+  blocked.serve(
+    "agent",
+    adaptAgentView(async (call, input) => {
+      if (call === "start") {
+        starts.push(String(input.id));
+        throw failure(word, `agent/start answered ${status}: ${messageKey}`, "agent", "start");
+      }
+      if (call === "list") return { jobs: [] };
+      return {};
+    }),
+  );
   await blocked.settle();
   const dispatch = blocked.model<DemosModel>("demos").commands.dispatch;
   expect(await dispatch.run({ ask: "A", bot: "content" })).toMatchObject({ ok: false, error: { messageKey, retryable } });
@@ -170,14 +177,17 @@ test.each([
   await disconnected.model<DemosModel>("demos").commands.dispatch.run(request);
   disconnected.dispose();
   const retry = await device(rows, starts);
-  retry.serve("agent", async (call, input) => {
-    if (call === "start") {
-      starts.push(String(input.id));
-      throw failure(word, detail, "agent", "start");
-    }
-    if (call === "list") return { jobs: [] };
-    return {};
-  });
+  retry.serve(
+    "agent",
+    adaptAgentView(async (call, input) => {
+      if (call === "start") {
+        starts.push(String(input.id));
+        throw failure(word, detail, "agent", "start");
+      }
+      if (call === "list") return { jobs: [] };
+      return {};
+    }),
+  );
   await retry.settle();
   await retry.model<DemosModel>("demos").commands.dispatch.run(request);
   retry.dispose();

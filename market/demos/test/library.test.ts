@@ -15,6 +15,7 @@ import * as client from "../src/client/index.ts";
 import * as demosApp from "../src/index.ts";
 import { libraryItems } from "../src/library.ts";
 import type { DemosModel } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
 const CITY = "did:zu:city";
@@ -79,12 +80,12 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, args) => {
+      agent: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: seeded };
         if (call === "get") return seeded.find((item) => item.job === args.job) ?? {};
         return {};
-      },
+      }),
     },
   });
   device.seed(CITY, {
