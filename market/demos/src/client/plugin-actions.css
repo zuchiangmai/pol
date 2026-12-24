@@ -318,7 +318,8 @@
   min-width: 0;
   padding: 10px 12px;
   border-radius: var(--ui-radius-md);
-  background: color-mix(in srgb, var(--ui-soft) 72%, var(--ui-raised));
+  background: color-mix(in srgb, var(--ui-ink) 4%, var(--ui-raised));
+  border: 1px solid color-mix(in srgb, var(--ui-line) 75%, transparent);
 }
 
 .dm-site-mini {
@@ -552,5 +553,8 @@
   .dm-receipt-aside {
     width: 100%;
     justify-content: flex-end;
+  }
+  .dm-receipt-open {
+    min-height: 44px;
   }
 }
