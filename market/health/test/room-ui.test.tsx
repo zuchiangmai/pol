@@ -1405,9 +1405,7 @@ test("the morning card says first what matters most, with a flower that breathes
   vi.setSystemTime(MORNING);
   const calm = await morningStay({ nights: [roomNight({ findings: [{ id: "calm" }], vitals: [breathing(14.2)] })] });
   expect(greet(calm.box)?.textContent).toContain("Good morning.");
-  expect(greet(calm.box)?.textContent).toContain(
-    "You took about 14 breaths a minute last night. The flower opens and closes at that pace.",
-  );
+  expect(greet(calm.box)?.textContent).toContain("You took about 14 breaths a minute last night. The flower keeps that rhythm.");
   expect(greet(calm.box)?.querySelector(".h-fl")).toBeTruthy();
   await click(button(calm.box, "Stop"));
   expect(button(calm.box, "Play last night’s breathing pace")).toBeTruthy();
@@ -1453,7 +1451,7 @@ test("slow breathing opens over the page, ends on its own, and stops when the pa
   await click(button(box, "Start"));
   const dialog = () => box.querySelector("dialog");
   expect(dialog()?.open).toBe(true);
-  expect(dialog()?.textContent).toContain("Breathe gently, not deeply.");
+  expect(dialog()?.textContent).toContain("Breathe gently, just as you always do.");
   expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("In");
   await flush(2_500);
   expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("Out");
@@ -1476,7 +1474,7 @@ test("slow breathing opens over the page, ends on its own, and stops when the pa
   Reflect.deleteProperty(navigator, "wakeLock");
 });
 
-test("a stay just left says goodbye once, with a circle for each night", async () => {
+test("a stay just left says goodbye once, warmly, however many nights it was", async () => {
   vi.setSystemTime(NOW);
   const stay = PAST[0] as (typeof PAST)[number];
   const at = `sleep-room/history/${stay.stay}`;
@@ -1490,11 +1488,10 @@ test("a stay just left says goodbye once, with a circle for each night", async (
   markLeft(stay.stay);
   const { box, show } = await open(at, setup);
   const text = greet(box)?.textContent;
-  expect(text).toContain("You stayed 2 nights in E2 West.");
+  expect(text).toContain("We spent 2 nights together.");
   expect(text).toContain("1 night has something to note.");
-  expect(text).toContain("A thin line is a night with no sleep record.");
-  expect(text).toContain("Take your time on the way.");
-  expect(greet(box)?.querySelectorAll("li")).toHaveLength(2);
+  expect(text).toContain("I’ll be here, looking forward to seeing you again.");
+  expect(greet(box)?.querySelector("canvas, svg, li")).toBeNull();
   expect(box.querySelector(".h-top")?.textContent).toContain("2 nights");
   await show("");
   await show(at);

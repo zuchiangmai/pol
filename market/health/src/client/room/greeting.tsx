@@ -3,8 +3,8 @@ import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Flower } from "../flower/flower.tsx";
 import { restingMoves } from "../flower/frames.ts";
-import { useCalm } from "../ink/still.ts";
 import type { RoomNight } from "../lib/health/score/room/report.ts";
+import { useCalm } from "../still.ts";
 import { warmBells } from "./bells.ts";
 import { Bloom, justArrived } from "./bloom.tsx";
 import { greetingOf, type Morning, morningOf, paceOf } from "./greeting-when.ts";
@@ -54,7 +54,7 @@ export function Arrive({ stay }: { stay: RoomStay }) {
 const breathText = (pace: number, still: boolean): string =>
   still
     ? t("You took about {n} breaths a minute last night.", { n: Math.round(pace) })
-    : t("You took about {n} breaths a minute last night. The flower opens and closes at that pace.", { n: Math.round(pace) });
+    : t("You took about {n} breaths a minute last night. The flower keeps that rhythm.", { n: Math.round(pace) });
 
 function morningText(state: Morning, breath: string | null): [line: string, more: string | null] {
   switch (state) {
@@ -69,7 +69,7 @@ function morningText(state: Morning, breath: string | null): [line: string, more
     case "air":
       return [t("Something in the room needs attention. It’s written below."), breath];
     case "calm":
-      return [breath ?? t("Last night’s report is ready."), t("Notice how your body feels today, then look at the numbers.")];
+      return [breath ?? t("Last night’s report is ready."), t("Notice how your body feels today.")];
   }
 }
 

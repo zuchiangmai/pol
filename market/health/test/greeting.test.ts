@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { guidedMoves, restingMoves } from "../src/client/flower/frames.ts";
-import { brushOf, paint } from "../src/client/ink/circle.ts";
-import { nightMark } from "../src/client/ink/night.ts";
 import type { Finding, RoomNight } from "../src/client/lib/health/score/room/report.ts";
 import { breathAt, glowAt, LENGTHS, TOTAL_S } from "../src/client/room/breaths.ts";
 import { markLeft, takeLeft } from "../src/client/room/door.tsx";
@@ -92,40 +90,6 @@ describe("slow breathing", () => {
     expect(moves.petal).toHaveLength(11);
     expect(moves.petal[0]?.transform).toBe(moves.petal.at(-1)?.transform);
     expect(moves.petal[1]?.offset).toBeCloseTo(2.4 / 20);
-  });
-});
-
-function drawn(id: string, mark: Parameters<typeof paint>[2]) {
-  const lines: string[] = [];
-  const ctx = {
-    beginPath() {},
-    moveTo: (x: number, y: number) => lines.push(`${x.toFixed(2)},${y.toFixed(2)}`),
-    lineTo() {},
-    stroke() {},
-  } as Partial<CanvasRenderingContext2D> as CanvasRenderingContext2D;
-  paint(ctx, brushOf(id, 72), mark, "#000");
-  return lines;
-}
-
-describe("the brush", () => {
-  const window = { start: 0, end: 8 * H };
-  it("draws the same night the same way, and another night differently", () => {
-    const mark = nightMark([], window, "a");
-    expect(drawn("2026-12-06", mark)).toEqual(drawn("2026-12-06", mark));
-    expect(drawn("2026-12-06", mark)).not.toEqual(drawn("2026-12-07", mark));
-  });
-  it("is thicker where sleep was deeper, and even without stages", () => {
-    const mark = nightMark(
-      [
-        { start: 0, end: 4 * H, stage: "awake" },
-        { start: 4 * H, end: 8 * H, stage: "deep" },
-      ],
-      window,
-      "a",
-    );
-    expect([mark.width(0.2), mark.width(0.8)]).toEqual([0.55, 0.55 + 0.9]);
-    const even = nightMark([], window, "a");
-    expect(even.width(0.1)).toBe(even.width(0.9));
   });
 });
 

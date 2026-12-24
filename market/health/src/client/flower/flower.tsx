@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { useCalm } from "../ink/still.ts";
+import { useCalm } from "../still.ts";
 import type { Moves } from "./frames.ts";
 
 const PETALS = [0, 1, 2, 3, 4, 5];

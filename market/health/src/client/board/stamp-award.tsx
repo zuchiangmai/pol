@@ -2,7 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useRef, useState } from "react";
 import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
-import { useCalm } from "../ink/still.ts";
+import { useCalm } from "../still.ts";
 import type { Kind, Row } from "./check-ins.tsx";
 import { Stamp } from "./stamp.tsx";
 

@@ -20,22 +20,3 @@ export function useCalm(): boolean {
   }, []);
   return calm;
 }
-
-const DARK = "(prefers-color-scheme: dark)";
-const themeNow = (): string => `${document.documentElement.dataset.theme ?? ""} ${query(DARK)?.matches ?? false}`;
-
-export function useTheme(): string {
-  const [theme, setTheme] = useState(themeNow);
-  useEffect(() => {
-    const changed = () => setTheme(themeNow());
-    changed();
-    const stop = watch(DARK, changed);
-    const seen = new MutationObserver(changed);
-    seen.observe(document.documentElement, { attributeFilter: ["data-theme"] });
-    return () => {
-      stop();
-      seen.disconnect();
-    };
-  }, []);
-  return theme;
-}

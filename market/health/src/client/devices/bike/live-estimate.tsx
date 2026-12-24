@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { type ReactNode, useState } from "react";
 import { Flower } from "../../flower/flower.tsx";
-import { useCalm } from "../../ink/still.ts";
+import { useCalm } from "../../still.ts";
 import { HeartNotes, type Rider, vo2Text, whyText } from "./bike-vo2.tsx";
 import { clockOf } from "./clock.ts";
 import { callOf, progressOf, pulsing, type Scene, washed } from "./live-scene.ts";

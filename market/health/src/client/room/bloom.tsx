@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useCalm } from "../ink/still.ts";
+import { useCalm } from "../still.ts";
 import { dissolve } from "./dust.ts";
 import flowers from "./flowers.svg";
 import still from "./flowers-still.svg";

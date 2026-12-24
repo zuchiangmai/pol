@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { holdScreen, onHidden } from "../devices/bike/room-live.ts";
 import { Flower } from "../flower/flower.tsx";
 import { guidedMoves } from "../flower/frames.ts";
-import { useCalm } from "../ink/still.ts";
+import { useCalm } from "../still.ts";
 import { bellsOn, hushBells, keepBells, startBells, strike } from "./bells.ts";
 import { type Breath, breathAt, glowAt, LENGTHS } from "./breaths.ts";
 
@@ -101,9 +101,7 @@ export function SlowBreath({ close }: { close: () => void }) {
         )}
         <p>{words}</p>
       </div>
-      <p className="h-breath-t">
-        {tip && !done ? t("Breathe gently, not deeply. If it feels uncomfortable, stop and breathe as usual.") : ""}
-      </p>
+      <p className="h-breath-t">{tip && !done ? t("Breathe gently, just as you always do.") : ""}</p>
       <button type="button" className="h-breath-e" onClick={shut}>
         {done ? t("Back") : t("End")}
       </button>

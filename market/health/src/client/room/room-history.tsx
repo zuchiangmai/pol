@@ -258,7 +258,7 @@ export function PastStayPage({
       <TopBar title={stay.name} sub={stayLine(stay, days.length)} back="page" onBack={back} right={<HistoryButton open={history} />} />
       <div className="h-stay">
         {justLeft === stay.stay && view.report ? (
-          <Farewell name={stay.name} days={days} report={view.failed ? null : view.report} time={stayedFor(stay.to - stay.from)} />
+          <Farewell name={stay.name} nights={days.length} report={view.failed ? null : view.report} time={stayedFor(stay.to - stay.from)} />
         ) : null}
         {view.failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
         {view.report?.nights.length ? (
