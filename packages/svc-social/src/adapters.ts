@@ -894,7 +894,7 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
 
   const richBlocksForXArticle = (
     html: string,
-    defaultType: "unstyled" | "header-two" | "blockquote",
+    defaultType: "unstyled" | "header-two" | "header-three" | "blockquote",
     entities: Record<string, unknown>[],
   ): Record<string, unknown>[] => {
     const trimmedHtml = html.trim();
@@ -1017,7 +1017,8 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
       const rawText = (b.text ?? "").trim();
       if (!rawText) continue;
       if (b.html?.trim()) {
-        const blockType = b.kind === "heading" ? "header-two" : b.kind === "quote" ? "blockquote" : "unstyled";
+        const isH3 = b.kind === "heading" && /^<h3\b/i.test(b.html.trim());
+        const blockType = b.kind === "heading" ? (isH3 ? "header-three" : "header-two") : b.kind === "quote" ? "blockquote" : "unstyled";
         const convertedRich = richBlocksForXArticle(b.html, blockType, entities);
         if (convertedRich.length > 0) {
           draftBlocks.push(...convertedRich);
@@ -1170,7 +1171,14 @@ export function xAdapter(env: AdapterEnv): SocialAdapter {
           if (article.draftOnly) return [{ id: articleId, url: "https://x.com/compose/articles" }];
           const pubRes = asObject(await callX("POST", `/2/articles/${encodeURIComponent(articleId)}/publish`, active.token));
           const pubData = asObject(pubRes?.data);
-          const postId = str(pubData?.post_id) || str(pubData?.id) || articleId;
+          const pubErrors = asArray(pubRes?.errors);
+          const resolvedPostId = str(pubData?.post_id) || str(pubData?.id);
+          if (pubErrors?.length && !resolvedPostId) {
+            const firstErr = asObject(pubErrors[0]);
+            const why = str(firstErr?.detail) || str(firstErr?.message) || `X did not confirm publishing article ${articleId}.`;
+            throw new SvcFailure("refused", why);
+          }
+          const postId = resolvedPostId || articleId;
           return [{ id: postId, url: `https://x.com/${active.account.handle}/status/${postId}` }];
         }
         const out: PublishedOut[] = [];

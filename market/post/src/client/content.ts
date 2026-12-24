@@ -1,5 +1,5 @@
 import type { DeckArticleContent } from "@pol/app-kit";
-import { isRecapDraft } from "../bridge-pairs.ts";
+import { isRecapDraft, recapEdition } from "../bridge-pairs.ts";
 import { draftLanguage } from "../edition-lock.ts";
 import {
   editionCredits,
@@ -13,11 +13,16 @@ import {
   type PublishedNote,
   resolvedMaterialWorkKind,
 } from "../model.ts";
-import type { ZuPostExtensionLiveState } from "./zupost-bridge.ts";
+import type { ZuPostExtensionLiveState, ZuPostExtensionRunSummary } from "./zupost-bridge.ts";
 
 export type ArticlePreviews = ReadonlyMap<string, Pick<DeckArticleContent, "lang" | "title" | "lead">>;
 
-export type ContentKind = "recap" | "short" | "video" | "article" | "podcast";
+export type ContentKind = "recap" | "short" | "video" | "article";
+interface ContentEdition {
+  readonly lang: string;
+  readonly draft?: PostDraft | undefined;
+  readonly source?: MaterialItem | undefined;
+}
 export interface ContentEntry {
   id: string;
   kind: ContentKind;
@@ -26,6 +31,8 @@ export interface ContentEntry {
   subtitle: string;
   excerpt: string;
   lang: string;
+  languages?: readonly string[] | undefined;
+  editions?: readonly ContentEdition[] | undefined;
   cover?: { cid: string; type: string } | undefined;
   duration?: number | undefined;
   draft?: PostDraft | undefined;
@@ -39,15 +46,57 @@ function image(item?: MaterialItem) {
   return;
 }
 
-function mediaKind(type?: string) {
-  return type?.startsWith("video/") ? "video" : type?.startsWith("audio/") ? "podcast" : "short";
+function mediaKind(type?: string): "video" | "short" {
+  return type?.startsWith("video/") ? "video" : "short";
+}
+
+function dedupeSubtitle(title: string, subtitle: string): string {
+  const cleanTitle = title.trim();
+  const cleanSubtitle = subtitle.trim();
+  if (!cleanSubtitle || cleanSubtitle === cleanTitle) return "";
+  return cleanSubtitle;
 }
 
 function editionId(source: MaterialItem, lang: string) {
   return JSON.stringify([source.ref, materialEvent(source), lang]);
 }
 
-export function shelfEntries(drafts: readonly PostDraft[], materials: readonly MaterialItem[], previews?: ArticlePreviews): ContentEntry[] {
+function workGroupKey(row: ContentEntry, byRef: ReadonlyMap<string, MaterialItem>): string {
+  if (row.source && (row.kind === "article" || row.kind === "recap")) {
+    return JSON.stringify(["src", row.source.ref, materialEvent(row.source) ?? row.draft?.event ?? ""]);
+  }
+  if (row.draft) {
+    const editionInfo = recapEdition(row.draft);
+    if (!editionInfo.edition) {
+      if (row.draft.editionSource) return JSON.stringify(["ed", row.draft.editionSource, row.draft.event ?? ""]);
+      if (row.draft.format === "article") {
+        if (row.draft.from?.length) {
+          const matchedSources = row.draft.from
+            .map((r) => byRef.get(r))
+            .filter(
+              (m): m is MaterialItem =>
+                m !== undefined &&
+                materialEvent(m) === row.draft?.event &&
+                (resolvedMaterialWorkKind(m) === "recap" || resolvedMaterialWorkKind(m) === "article"),
+            );
+          if (matchedSources.length === 1) {
+            return JSON.stringify(["src", matchedSources[0]!.ref, materialEvent(matchedSources[0]) ?? row.draft.event ?? ""]);
+          }
+        }
+        const prefix = /^(recap-[0-9a-fA-F]+)-[A-Za-z][A-Za-z0-9-]*$/.exec(row.draft.id)?.[1];
+        if (prefix && row.draft.event && row.draft.from?.[0]) return JSON.stringify(["recap", prefix, row.draft.event, row.draft.from[0]]);
+      }
+    }
+  }
+  return row.id;
+}
+
+export function shelfEntries(
+  drafts: readonly PostDraft[],
+  materials: readonly MaterialItem[],
+  previews?: ArticlePreviews,
+  preferredLang?: string,
+): ContentEntry[] {
   const rows: ContentEntry[] = [];
   const used = new Set<string>();
   const byRef = new Map(materials.map((item) => [item.ref, item]));
@@ -87,8 +136,17 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
     const figure = draft.blocks?.find((b) => b.cover && b.media)?.media ?? draft.blocks?.find((b) => b.media)?.media ?? lead?.media[0];
     const kind = recap ? "recap" : draft.format === "article" ? "article" : mediaKind(figure?.mime);
     if (linked && draft.format === "article") used.add(editionId(linked, lang));
-    if (linked && (kind === "video" || kind === "podcast")) used.add(editionId(linked, "und"));
+    if (linked && kind === "video") used.add(editionId(linked, "und"));
     const title = draft.title?.trim() || lead?.text.trim() || draft.caption || figure?.alt || "";
+    const rawSubtitle = [
+      draft.creator
+        ?.map((c) => c.name)
+        .filter(Boolean)
+        .join(", "),
+      linked?.eventTitle || draft.tag,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     rows.push({
       id: "draft:" + draft.id,
       kind,
@@ -98,15 +156,7 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
       lang,
       at: linked?.eventStart ?? draft.updatedAt,
       excerpt: draft.lead || draft.blocks?.find((b) => b.text)?.text || lead?.text || "",
-      subtitle: [
-        draft.creator
-          ?.map((c) => c.name)
-          .filter(Boolean)
-          .join(", "),
-        linked?.eventTitle || draft.tag,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      subtitle: dedupeSubtitle(title, rawSubtitle),
       duration: figure?.durationMs,
       cover: figure?.posterCid
         ? { cid: figure.posterCid, type: figure.posterMime ?? "image/jpeg" }
@@ -118,8 +168,8 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
   rows.sort((a, b) => (b.draft?.updatedAt ?? 0) - (a.draft?.updatedAt ?? 0));
   for (const item of materials) {
     const work = resolvedMaterialWorkKind(item);
-    const kind = work === "video" ? "video" : work === "audio" ? "podcast" : work;
-    if (kind !== "video" && kind !== "podcast" && kind !== "article" && kind !== "recap") continue;
+    const kind = work === "video" ? "video" : work;
+    if (kind !== "video" && kind !== "article" && kind !== "recap") continue;
     if ((kind === "article" || kind === "recap") && !isImportableArticleMaterial(item)) continue;
     const editions = item.article?.articles ?? item.deck?.articles ?? [];
     const languages = editions.length ? editions.map((a) => a.lang || "und") : ["und"];
@@ -134,21 +184,64 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
         ?.map((p) => p.name)
         .filter(Boolean)
         .join(", ");
+      const title = preview?.title?.trim() || item.title;
+      const rawSubtitle = [speakers, item.eventTitle].filter(Boolean).join(" · ");
       rows.push({
         id: "source:" + id,
         kind,
         lang,
         source: item,
         at: item.eventStart ?? item.at,
-        title: preview?.title?.trim() || item.title,
-        subtitle: [speakers, item.eventTitle].filter(Boolean).join(" · "),
+        title,
+        subtitle: dedupeSubtitle(title, rawSubtitle),
         excerpt: preview ? preview.lead || "" : item.excerpt,
         cover: image(item),
         duration: item.durationMs,
       });
     }
   }
-  return rows;
+  const grouped = new Map<string, ContentEntry[]>();
+  for (const row of rows) {
+    const key = workGroupKey(row, byRef);
+    const list = grouped.get(key);
+    if (list) list.push(row);
+    else grouped.set(key, [row]);
+  }
+  const pref = preferredLang?.trim() ?? "";
+  const prefBase = pref.split("-")[0];
+  const pickPrimary = (group: readonly ContentEntry[]): ContentEntry => {
+    if (group.length === 1) return group[0]!;
+    const nonEmpty = group.filter((r) => Boolean(r.title.trim() || r.excerpt.trim()));
+    const pool = nonEmpty.length > 0 ? nonEmpty : group;
+    if (pref) {
+      const exact = pool.find((r) => r.lang === pref);
+      if (exact) return exact;
+      const base = pool.find((r) => r.lang.split("-")[0] === prefBase);
+      if (base) return base;
+    }
+    const drafted = pool.find((r) => r.draft);
+    if (drafted) return drafted;
+    const english = pool.find((r) => r.lang === "en");
+    return english ?? pool[0]!;
+  };
+  const out: ContentEntry[] = [];
+  for (const group of grouped.values()) {
+    const primary = pickPrimary(group);
+    const languages = [...new Set(group.map((r) => r.lang).filter((l) => l !== "und"))];
+    const editions: ContentEdition[] = group.map((r) => ({
+      lang: r.lang,
+      ...(r.draft ? { draft: r.draft } : {}),
+      ...(r.source ? { source: r.source } : {}),
+    }));
+    const cover = primary.cover ?? group.find((r) => r.cover)?.cover;
+    out.push({
+      ...primary,
+      ...(cover ? { cover } : {}),
+      ...(languages.length > 0 ? { languages } : {}),
+      ...(editions.length > 0 ? { editions } : {}),
+    });
+  }
+  return out;
 }
 
 export function dayKey(ms: number, offset: number) {
@@ -165,25 +258,148 @@ export function moveMonth(month: string, amount: number) {
   anchor.setUTCMonth(anchor.getUTCMonth() + amount);
   return anchor.toISOString().slice(0, 7);
 }
-interface AgendaItem {
-  label: string;
-  kind: "event" | "plan" | "sent";
-  row?: ContentEntry;
-  note?: PublishedNote;
+export function weekCells(day: string): readonly string[] {
+  const date = new Date(`${day}T00:00:00Z`);
+  const shift = (date.getUTCDay() + 6) % 7;
+  const monday = date.getTime() - shift * 86_400_000;
+  return Array.from({ length: 7 }, (_, i) => dayKey(monday + i * 86_400_000, 0));
 }
-export function contentAgenda(rows: readonly ContentEntry[], notes: readonly PublishedNote[], offset: number) {
-  const map = new Map<string, AgendaItem[]>();
-  const add = (time: number, item: AgendaItem) => {
-    const key = dayKey(time, offset);
+export function moveDay(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  return dayKey(date.getTime() + days * 86_400_000, 0);
+}
+export type PublishTaskStatus = "scheduled" | "running" | "published" | "failed" | "cancelled" | "unverified";
+export interface CalendarTask {
+  readonly id: string;
+  readonly status: PublishTaskStatus;
+  readonly at: number;
+  readonly label: string;
+  readonly platforms: readonly string[];
+  readonly row?: ContentEntry;
+  readonly note?: PublishedNote;
+  readonly run?: ZuPostExtensionRunSummary;
+}
+function classifyRunTaskStatus(run: ZuPostExtensionRunSummary): PublishTaskStatus {
+  if (run.targets.length === 0) return "running";
+  const states = run.targets.map((tg) => tg.state.trim().toLowerCase());
+  if (run.targets.some((tg, i) => Boolean(tg.error) || states[i] === "error" || states[i] === "failed")) return "failed";
+  if (states.some((s) => s === "queued" || s === "filling" || s === "active" || s === "running" || s === "sending" || s === "in-progress"))
+    return "running";
+  if (states.every((s) => s === "skipped" || s === "cancelled" || s === "canceled")) return "cancelled";
+  if (states.some((s) => s === "draft-ready" || s === "ready")) return "unverified";
+  if (
+    run.targets.every(
+      (tg, i) =>
+        Boolean(tg.publishedUrl) || states[i] === "published" || states[i] === "sent" || states[i] === "done" || states[i] === "succeeded",
+    )
+  )
+    return "published";
+  return "unverified";
+}
+function classifyDraftTaskStatus(draft: PostDraft): PublishTaskStatus | undefined {
+  if (draft.withdrawn && (draft.scheduledAt !== undefined || (draft.outcomes?.length ?? 0) > 0)) return "cancelled";
+  if (draft.outcomes?.some((o) => o.state === "failed" || o.state === "partial" || Boolean(o.error))) return "failed";
+  if (draft.outcomes?.some((o) => o.state === "undelivered" || o.state === "missed")) return "unverified";
+  if (draft.scheduledAt !== undefined && !draft.withdrawn && !draft.submitted) return "scheduled";
+  return undefined;
+}
+export function contentAgenda(
+  rows: readonly ContentEntry[],
+  notes: readonly PublishedNote[],
+  offset: number,
+  extensionState?: ZuPostExtensionLiveState,
+  now?: number,
+  extraDrafts?: readonly PostDraft[],
+): Map<string, CalendarTask[]> {
+  const map = new Map<string, CalendarTask[]>();
+  const add = (item: CalendarTask) => {
+    const key = dayKey(item.at, offset);
     const list = map.get(key) ?? [];
     list.push(item);
     map.set(key, list);
   };
+  const draftRowMap = new Map<string, ContentEntry>();
+  const seenDraftIds = new Set<string>();
+  const runsByDraft = new Map<string, ZuPostExtensionRunSummary>();
+  const runsByNote = new Map<string, ZuPostExtensionRunSummary>();
+  const unmatchedRuns: ZuPostExtensionRunSummary[] = [];
+  const noteKeys = new Set(notes.map((n) => n.key));
+
   for (const row of rows) {
-    if (row.source?.eventStart || row.kind === "recap") add(row.at, { row, label: row.source?.eventTitle || row.title, kind: "event" });
-    if (row.draft?.scheduledAt) add(row.draft.scheduledAt, { row, label: row.title, kind: "plan" });
+    if (row.draft) draftRowMap.set(row.draft.id, row);
   }
-  for (const note of notes) add(note.at, { note, label: note.text || note.segments[0] || "", kind: "sent" });
+  for (const run of extensionState?.runs ?? []) {
+    if (run.draftId && (draftRowMap.has(run.draftId) || extraDrafts?.some((d) => d.id === run.draftId))) {
+      runsByDraft.set(run.draftId, run);
+    } else if (run.noteKey && noteKeys.has(run.noteKey)) {
+      runsByNote.set(run.noteKey, run);
+    } else {
+      unmatchedRuns.push(run);
+    }
+  }
+
+  const pushDraft = (draft: PostDraft, row?: ContentEntry) => {
+    if (seenDraftIds.has(draft.id)) return;
+    seenDraftIds.add(draft.id);
+    const matchedRun = runsByDraft.get(draft.id);
+    const draftStatus = classifyDraftTaskStatus(draft);
+    const status = matchedRun ? classifyRunTaskStatus(matchedRun) : draftStatus;
+    if (!status) return;
+    const at = matchedRun?.at ?? draft.scheduledAt ?? draft.updatedAt;
+    const platforms = [
+      ...new Set([
+        ...draft.targets.map((tg) => normalizeTriageChannel(tg.platform)),
+        ...(matchedRun?.targets.map((tg) => normalizeTriageChannel(tg.channel)) ?? []),
+      ]),
+    ];
+    add({
+      id: matchedRun ? `run:${matchedRun.runId}` : `draft:${draft.id}`,
+      status,
+      at,
+      label: matchedRun?.title || row?.title || draft.title?.trim() || draft.segments[0]?.text.trim() || "",
+      platforms,
+      ...(row ? { row } : {}),
+      ...(matchedRun ? { run: matchedRun } : {}),
+    });
+  };
+
+  for (const row of rows) {
+    if (row.draft) pushDraft(row.draft, row);
+  }
+  for (const draft of extraDrafts ?? []) {
+    pushDraft(draft, draftRowMap.get(draft.id));
+  }
+  for (const note of notes) {
+    const matchedRun = runsByNote.get(note.key);
+    const status: PublishTaskStatus = matchedRun ? classifyRunTaskStatus(matchedRun) : note.pending ? "unverified" : "published";
+    const platforms = [
+      ...new Set([
+        ...note.receipts.map((r) => normalizeTriageChannel(r.platform)),
+        ...(matchedRun?.targets.map((tg) => normalizeTriageChannel(tg.channel)) ?? []),
+      ]),
+    ];
+    add({
+      id: matchedRun ? `run:${matchedRun.runId}` : `note:${note.by}:${note.key}`,
+      status,
+      at: matchedRun?.at ?? note.at,
+      label: note.text || note.segments[0] || matchedRun?.title || "",
+      platforms,
+      note,
+      ...(matchedRun ? { run: matchedRun } : {}),
+    });
+  }
+  for (const run of unmatchedRuns) {
+    const at = run.at ?? now;
+    if (at === undefined) continue;
+    add({
+      id: `run:${run.runId}`,
+      status: classifyRunTaskStatus(run),
+      at,
+      label: run.title,
+      platforms: [...new Set(run.targets.map((tg) => normalizeTriageChannel(tg.channel)))],
+      run,
+    });
+  }
   return map;
 }
 

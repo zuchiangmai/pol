@@ -2108,3 +2108,177 @@ test("a delayed media completion cannot replace the remote draft ID saved by ano
   await expect(draft()("110", "same-source", article, async () => save())).resolves.toBe("1");
   expect(creates).toBe(1);
 });
+
+test("X Article API live publish preserves cover, H2/H3 headings, lists, links, and bold/italic emphasis, protects scheduled media, and refuses publish errors", async () => {
+  const root = makeRoot();
+  const clock = 1_764_100_000_000;
+  const media = fileSocialMedia(root, CITY);
+  const coverCid = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0xaa]), "image/jpeg", clock);
+  const figCid = media.put(new Uint8Array([0xff, 0xd8, 0xff, 0xbb]), "image/png", clock);
+  let uploadSeq = 0;
+  let publishErrorsOnly = false;
+  const draftBodies: Record<string, unknown>[] = [];
+  const publishedPaths: string[] = [];
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const u = new URL(String(input));
+    if (u.pathname === "/2/users/me") {
+      return jsonResponse({ data: { id: "x-art-1", username: "zcm_art", name: "ZCM Art" } });
+    }
+    if (u.pathname === "/2/media/upload/initialize") {
+      uploadSeq += 1;
+      return jsonResponse({ data: { id: `77000${uploadSeq}` } });
+    }
+    if (u.pathname.endsWith("/append")) return jsonResponse({});
+    if (u.pathname.endsWith("/finalize")) return jsonResponse({ data: { id: "done" } });
+    if (u.pathname === "/2/articles/draft") {
+      draftBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return jsonResponse({ data: { id: `289000000000000000${draftBodies.length}` } }, 201);
+    }
+    if (/^\/2\/articles\/[0-9]+\/publish$/.test(u.pathname)) {
+      publishedPaths.push(u.pathname);
+      if (publishErrorsOnly) {
+        return jsonResponse({ errors: [{ message: "Article publish denied" }] });
+      }
+      return jsonResponse({ data: { post_id: `291900000000000000${publishedPaths.length}` } });
+    }
+    throw new Error(`unexpected X fetch ${u.pathname}`);
+  };
+
+  const creds = fileAccountCreds(root, CITY);
+  const queue = fileQueueStore(root, CITY);
+  const adapter = xAdapter({
+    fetcher: fakeFetch,
+    timeoutMs: 5_000,
+    pollDelayMs: 0,
+    publicOrigin: "https://zuchiangmai.com",
+    readBlob: (cid) => media.read(cid),
+    pending: new PendingAuthTable(() => clock),
+    now: () => clock,
+    bskyDefaultPds: "https://bsky.social",
+    farcasterHub: "https://api.neynar.com",
+  });
+  const meter = dayMeter(
+    memoryQuota(() => clock),
+    20,
+    200,
+  );
+  const xProv = socialPlatformProvider({
+    city: CITY,
+    description: descriptions.x,
+    adapter,
+    creds,
+    queue,
+    media,
+    meter,
+    running: new Running(4),
+    is: (asker) => asker === ADA,
+    who: "resident",
+    now: () => clock,
+  });
+
+  await xProv.call("login", { kind: "password", handle: "zcm_art", secret: "x-tok" }, { asker: ADA, to: CITY });
+
+  const articlePayload = {
+    title: "Chiang Mai Field Notes",
+    lead: "Empirical summary",
+    cover: { cid: coverCid, mime: "image/jpeg", alt: "Hero cover" },
+    blocks: [
+      { kind: "heading", text: "Overview" },
+      { kind: "heading", text: "Subtopic", html: "<h3>Subtopic</h3>" },
+      {
+        kind: "paragraph",
+        text: "Bold and italic with link.",
+        html: '<strong>Bold</strong> and <em>italic</em> with <a href="https://zuchiangmai.com/notes">link</a>.',
+      },
+      { kind: "image", media: { cid: figCid, mime: "image/png" }, caption: "Figure 1" },
+      { kind: "quote", text: "Verify before shipping." },
+      { kind: "paragraph", text: "1. First\n2. Second", html: "<ol><li>First</li><li>Second</li></ol>" },
+    ],
+  };
+
+  const live = await xProv.call(
+    "publish",
+    {
+      posts: [{ text: "Chiang Mai Field Notes" }],
+      article: articlePayload,
+    },
+    { asker: ADA, to: CITY },
+  );
+  expect(live.items).toEqual([{ id: "2919000000000000001", url: "https://x.com/zcm_art/status/2919000000000000001" }]);
+  expect(publishedPaths).toEqual(["/2/articles/2890000000000000001/publish"]);
+  expect(draftBodies[0]).toEqual({
+    title: "Chiang Mai Field Notes",
+    cover_media: { media_category: "tweet_image", media_id: "770001" },
+    content_state: {
+      blocks: [
+        {
+          text: "Empirical summary",
+          type: "unstyled",
+          inline_style_ranges: [{ offset: 0, length: "Empirical summary".length, style: "italic" }],
+        },
+        { text: "Overview", type: "header-two" },
+        { text: "Subtopic", type: "header-three" },
+        {
+          text: "Bold and italic with link.",
+          type: "unstyled",
+          inline_style_ranges: [
+            { offset: 0, length: 4, style: "bold" },
+            { offset: 9, length: 6, style: "italic" },
+          ],
+          entity_ranges: [{ key: 0, offset: 21, length: 4 }],
+        },
+        { text: " ", type: "atomic", entity_ranges: [{ key: 1, offset: 0, length: 1 }] },
+        { text: "Verify before shipping.", type: "blockquote" },
+        { text: "First", type: "ordered-list-item" },
+        { text: "Second", type: "ordered-list-item" },
+      ],
+      entities: [
+        {
+          key: "0",
+          value: { type: "link", mutability: "mutable", data: { url: "https://zuchiangmai.com/notes" } },
+        },
+        {
+          key: "1",
+          value: {
+            type: "image",
+            mutability: "immutable",
+            data: {
+              media_items: [{ media_category: "tweet_image", media_id: "770002" }],
+              caption: "Figure 1",
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  await xProv.call(
+    "schedule",
+    {
+      id: "sched-cover-keep",
+      runAt: clock + 120_000,
+      posts: [{ text: "Scheduled preview without media" }],
+      article: articlePayload,
+    },
+    { asker: ADA, to: CITY },
+  );
+  const refs = queue.referencedMedia();
+  expect(refs.has(coverCid)).toBe(true);
+  expect(refs.has(figCid)).toBe(true);
+  media.sweep(refs, clock + 7_200_000);
+  expect(media.read(coverCid)).toBeDefined();
+  expect(media.read(figCid)).toBeDefined();
+
+  publishErrorsOnly = true;
+  await expect(
+    xProv.call(
+      "publish",
+      {
+        posts: [{ text: "Should not silently succeed" }],
+        article: articlePayload,
+      },
+      { asker: ADA, to: CITY },
+    ),
+  ).rejects.toThrow("Article publish denied");
+});

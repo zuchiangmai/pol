@@ -139,6 +139,21 @@ test("post interface plugin registers into main when model arrives and unregiste
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
   expect(frame.box.querySelector(".v2bar")).toBeNull();
+  expect(frame.box.querySelector(".ps-topbar")).toBeNull();
+  expect(frame.box.querySelector(".ps-nav-btn")).toBeNull();
+  const repliesNav = frame.box.querySelector<HTMLButtonElement>('[data-section="replies"]')!;
+  repliesNav.click();
+  await vi.waitFor(() => expect(replyCalls.length).toBe(2));
+  expect(replyCalls[1]).toEqual({ force: false });
+  expect(frame.box.querySelector(".ps-home-actions .ps-home-new")).toBeNull();
+  const refreshBtn = [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-home-actions button")].find((b) =>
+    b.textContent?.includes("Refresh"),
+  )!;
+  refreshBtn.click();
+  await vi.waitFor(() => expect(replyCalls.length).toBe(3));
+  expect(replyCalls[2]).toEqual({ force: true });
+  frame.box.querySelector<HTMLButtonElement>('[data-section="content"]')!.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-home-card")).not.toBeNull());
   const switcher = frame.box.querySelector<HTMLButtonElement>(".ps-home-rail .city-switch");
   expect(switcher?.getAttribute("title")).toBe("Switch App");
   expect(switcher?.textContent).toContain("Post");
@@ -148,46 +163,14 @@ test("post interface plugin registers into main when model arrives and unregiste
   await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).toBeNull());
   expect(frame.box.querySelector("[data-home]")).toBeNull();
   expect(frame.box.querySelector(".ps-home")).not.toBeNull();
+  frame.box.querySelector<HTMLButtonElement>(".ps-home-foot .ps-rail-accounts")!.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-accounts-page")).not.toBeNull());
+  frame.box.querySelector<HTMLButtonElement>(".ps-accounts-head button")!.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-home")).not.toBeNull());
   frame.box.querySelector<HTMLButtonElement>(".ps-home-card")!.click();
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-writing-head")).not.toBeNull());
   frame.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click();
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-home")).not.toBeNull());
-  const openStudio = async () => {
-    frame.box.querySelector<HTMLButtonElement>('.ps-home-foot [aria-label="Settings"]')!.click();
-    await vi.waitFor(() => expect(document.querySelector(".ps-home-menu")).not.toBeNull());
-    const studio = [...document.querySelectorAll<HTMLButtonElement>(".ps-home-menu button")].find((b) => b.textContent === "Studio");
-    studio!.click();
-  };
-  await openStudio();
-  await vi.waitFor(() => expect(frame.box.textContent).toContain("Sources"));
-  expect(frame.box.textContent).toContain("Drafts");
-  expect(frame.box.textContent).toContain("Studio");
-
-  const replyNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Inbox")) as HTMLButtonElement;
-  replyNav.click();
-  await vi.waitFor(() => expect(replyCalls.length).toBe(2));
-  expect(replyCalls[1]).toEqual({ force: false });
-
-  const refreshBtn = [...frame.box.querySelectorAll(".ps-slot-pill")].find((b) => b.textContent === "Refresh") as HTMLButtonElement;
-  refreshBtn.click();
-  await vi.waitFor(() => expect(replyCalls.length).toBe(3));
-  expect(replyCalls[2]).toEqual({ force: true });
-
-  const writeNav = [...frame.box.querySelectorAll(".ps-nav-btn")].find((b) => b.textContent?.includes("Studio")) as HTMLButtonElement;
-  writeNav.click();
-  await vi.waitFor(() => expect(frame.box.querySelector(".ps-seg-btn")).not.toBeNull());
-
-  const draftsTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent?.startsWith("Drafts")) as HTMLButtonElement;
-  draftsTab.click();
-  await vi.waitFor(() => expect(draftsTab.getAttribute("aria-selected")).toBe("true"));
-  frame.open("other");
-  await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
-  frame.open("post");
-  await vi.waitFor(() =>
-    expect(
-      [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent?.startsWith("Drafts"))?.getAttribute("aria-selected"),
-    ).toBe("true"),
-  );
 
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
@@ -221,19 +204,14 @@ test("post interface plugin registers into main when model arrives and unregiste
   expect(cue?.getAttribute("contenteditable")).toBe("false");
   expect(sheet()?.querySelector("figure")?.textContent).toContain("story cover");
   expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).not.toContain("story cover");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-substack-bar")).not.toBeNull());
   expect(frame.box.querySelector(".ps-substack-bar")?.textContent).not.toContain("Thread");
   partner()?.click();
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Recap"));
   await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("manuscript paragraph 131"));
   expect(sheet()?.querySelector("figure")?.textContent).toContain("manuscript cover");
-  const distribute = frame.box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
-  distribute?.click();
-  await vi.waitFor(() =>
-    expect([...frame.box.querySelectorAll(".ps-comp-tab")].map((tab) => tab.textContent)).toEqual(["X Articles", "Substack"]),
-  );
-  expect(frame.box.querySelector(".ps-article-proof")?.textContent).toContain("manuscript paragraph 131");
-  expect(frame.box.querySelector(".ps-article-proof")?.textContent?.match(/manuscript cover/g)).toHaveLength(1);
-  expect(frame.box.querySelector(".ps-article-proof")?.textContent).toContain("Opening scene");
+  expect(frame.box.querySelector(".ps-ed-distribute")).toBeNull();
+  expect(frame.box.querySelector(".ps-right-stage.is-article-drawer")).toBeNull();
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   const cards = pair.map((d) =>
@@ -298,16 +276,8 @@ test("post interface plugin registers into main when model arrives and unregiste
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-home")).not.toBeNull());
-  await openStudio();
-  await vi.waitFor(() => expect(frame.box.querySelector(".ps-seg-btn")).not.toBeNull());
-  const sourcesTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent?.startsWith("Sources")) as HTMLButtonElement;
-  sourcesTab.click();
-  await vi.waitFor(() => expect(frame.box.querySelector(".ui-mp-card")).not.toBeNull());
-  const cardText = frame.box.querySelector(".ui-mp-card")?.textContent ?? "";
-  expect(cardText).not.toContain("现场录音");
-  expect(cardText).not.toContain("时长");
-  expect(cardText).not.toContain("可展开读取逐句转写");
-  expect(cardText).toContain("02:05");
+  expect(frame.box.querySelectorAll(".ps-home-card")).toHaveLength(1);
+  expect(frame.box.querySelector('[data-kind="podcast"]')).toBeNull();
   await appAudio.dispose();
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(false));
 });

@@ -735,7 +735,20 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
             }),
             useFile: (cid) => (cid ? `blob:${cid}` : undefined),
           })}
-          sub="write"
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: "?draft=draft-imported-recap-1",
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
           useStudio={hookOf(studioCell)}
           useArticlePreviews={hookOf(new Map())}
           useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
@@ -749,7 +762,6 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           setSlotTimes={async () => {}}
           attachFile={async () => ({ cid: "bafy1", mime: "image/jpeg", origin: "local" })}
           saveCroppedMedia={async () => ({ cid: "bafy-crop", mime: "image/jpeg", origin: "local" })}
-          makeWaveCard={async () => ({ cid: "bafy-wave", mime: "image/jpeg", origin: "archive" })}
           publishNow={async () => ({ sentCount: 1, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 1, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -773,7 +785,6 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           createEventDraft={async () => "draft-ev"}
           backTo={(_fallback) => "/"}
           createDraftFromRefs={async () => "draft-imported-recap-1"}
-          splitTextToSegments={async (_, txt) => [txt]}
           loadDeckChapters={async () => [
             {
               index: 0,
@@ -794,28 +805,31 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
     });
 
     expect(box.querySelector(".ps-substack-bar .ps-mode-group")).toBeNull();
-
-    const distributeBtn = box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
-    expect(distributeBtn).not.toBeNull();
+    expect(box.querySelector(".ps-ed-distribute")).toBeNull();
+    const publishBtn = box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta");
+    expect(publishBtn).not.toBeNull();
     await act(async () => {
-      distributeBtn?.click();
+      publishBtn?.click();
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).not.toContain("Bluesky");
+    expect(dialog?.textContent).toContain("@ada_zu");
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')?.click();
     });
 
-    const tabButtons = [...box.querySelectorAll<HTMLButtonElement>(".ps-stage-tabs .ps-comp-tab")];
-    expect(tabButtons.map((btn) => btn.textContent)).toEqual(["X Articles", "Substack"]);
-    expect(tabButtons[0]?.getAttribute("aria-selected")).toBe("true");
-
-    const destPills = [...box.querySelectorAll<HTMLButtonElement>(".ps-dist-head .ps-dest-pill")];
-    expect(destPills.some((btn) => btn.textContent?.includes("Bluesky"))).toBe(false);
-    expect(destPills.some((btn) => btn.textContent?.includes("@ada_zu"))).toBe(true);
-
-    const sourcesToggle = [...box.querySelectorAll<HTMLButtonElement>(".ps-substack-bar .ps-ed-tool")].find((btn) =>
-      btn.textContent?.includes("Sources"),
+    expect(box.querySelector(".ps-substack-bar-left")).toBeNull();
+    const materialsBtn = box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="Materials"]');
+    await act(async () => {
+      materialsBtn?.click();
+    });
+    const recapsTab = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find((btn) =>
+      btn.textContent?.includes("Recaps"),
     );
     await act(async () => {
-      sourcesToggle?.click();
+      recapsTab?.click();
     });
-    const sourceCardHit = box.querySelector<HTMLButtonElement>(".ps-source-hit");
+    const sourceCardHit = box.querySelector<HTMLButtonElement>(".ps-inline-work-title");
     expect(sourceCardHit).not.toBeNull();
     await act(async () => {
       sourceCardHit?.click();

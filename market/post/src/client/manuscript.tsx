@@ -12,19 +12,50 @@ function languageOptionLabel(code: string, t: PostTranslate): string {
   return fmt.language(code);
 }
 
-export function useManuscript(item: MaterialItem, t: PostTranslate) {
+export function pickMaterialEditionLang(
+  editions: readonly { readonly lang: string }[],
+  activeLang?: string,
+  manualOverride?: string,
+): string | undefined {
+  const languages = [...new Set(editions.map((a) => a.lang))];
+  if (languages.length === 0) return undefined;
+  if (manualOverride !== undefined && languages.includes(manualOverride)) return manualOverride;
+  const target = activeLang?.trim();
+  if (target && target !== "und") {
+    const exact = languages.find((l) => l === target);
+    if (exact !== undefined) return exact;
+    const base = target.split("-")[0]?.toLowerCase();
+    if (base) {
+      const prefix = languages.find((l) => l.split("-")[0]?.toLowerCase() === base);
+      if (prefix !== undefined) return prefix;
+    }
+  }
+  const en = languages.find((l) => l === "en" || l.split("-")[0]?.toLowerCase() === "en");
+  if (en !== undefined) return en;
+  if (languages.includes("")) return "";
+  return languages[0];
+}
+
+export function useManuscript(item: MaterialItem, t: PostTranslate, activeLang?: string) {
   const [open, setOpen] = useState(false);
-  const [choice, setChoice] = useState<{ itemId: string; lang: string }>();
+  const [choice, setChoice] = useState<{ itemId: string; activeLang: string; lang: string }>();
   const articles = item.article?.articles ?? item.deck?.articles ?? [];
   const languages = [...new Set(articles.map((a) => a.lang))];
-  const preferredLang =
-    choice?.itemId === item.id && languages.includes(choice.lang) ? choice.lang : languages.includes("") ? "" : languages[0];
+  const normActive = activeLang?.trim() ?? "";
+  const manual = choice?.itemId === item.id && choice.activeLang === normActive ? choice.lang : undefined;
+  const preferredLang = pickMaterialEditionLang(articles, normActive, manual);
+  const resolvedEdition = preferredLang !== undefined ? articles.find((a) => a.lang === preferredLang) : undefined;
   const kindLabel = resolvedMaterialWorkKind(item) === "article" ? t("Article") : t("Recap");
   const selector =
     languages.length === 2 ? (
       <fieldset aria-label={kindLabel} className="ps-lang-pair">
         {languages.map((lang) => (
-          <button type="button" key={lang} aria-pressed={preferredLang === lang} onClick={() => setChoice({ itemId: item.id, lang })}>
+          <button
+            type="button"
+            key={lang}
+            aria-pressed={preferredLang === lang}
+            onClick={() => setChoice({ itemId: item.id, activeLang: normActive, lang })}
+          >
             <span lang={lang || undefined}>{languageOptionLabel(lang, t)}</span>
           </button>
         ))}
@@ -44,7 +75,7 @@ export function useManuscript(item: MaterialItem, t: PostTranslate) {
               key={lang}
               aria-pressed={preferredLang === lang}
               onClick={() => {
-                setChoice({ itemId: item.id, lang });
+                setChoice({ itemId: item.id, activeLang: normActive, lang });
                 setOpen(false);
               }}
             >
@@ -55,5 +86,5 @@ export function useManuscript(item: MaterialItem, t: PostTranslate) {
         </PopoverContent>
       </Popover>
     ) : null;
-  return { preferredLang, selector };
+  return { preferredLang, resolvedEdition, selector };
 }

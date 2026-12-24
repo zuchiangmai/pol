@@ -383,7 +383,20 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
             useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
             useFile: (cid) => (cid ? `blob:${cid}` : undefined),
           })}
-          sub="write"
+          usePanelInfo={hookOf({
+            activePanelId: "post",
+            app: "post",
+            rest: "",
+            missing: null,
+            path: "/post",
+            search: "?draft=draft-crop",
+            hash: "",
+            from: undefined,
+            move: 0,
+            moved: false,
+            y: 0,
+          })}
+          sub=""
           useStudio={hookOf(studioCell)}
           useArticlePreviews={hookOf(new Map())}
           useNames={hookOf(cell({ of: (d: string) => d.slice(-4) }))}
@@ -412,7 +425,6 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
               ...(opts?.fromRef ? { fromRef: opts.fromRef } : {}),
             };
           }}
-          makeWaveCard={async () => ({ cid: "bafy-wave", mime: "image/jpeg" })}
           publishNow={async () => ({ sentCount: 1, errors: [], results: [] })}
           scheduleAt={async () => ({ sentCount: 1, errors: [] })}
           unscheduleDraft={async () => {}}
@@ -435,13 +447,14 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
           createDraftFromRefs={async () => "draft-crop"}
           createEventDraft={async () => "draft-event"}
           backTo={(fallback) => fallback}
-          splitTextToSegments={async (_, text) => [text]}
           t={(s, v) => t(s, v)}
         />,
       ),
     );
 
-    expect(box.querySelector(".ps-media-crop")?.textContent).toBe("裁切");
+    expect(box.querySelector(".ps-media-crop")?.getAttribute("aria-label")).toBe("裁切");
+
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="预览"]')!.click());
 
     const igTab = [...box.querySelectorAll(".ps-comp-tab")].find((b) => b.textContent === "Instagram") as HTMLButtonElement;
     await act(async () => igTab.click());
@@ -478,9 +491,9 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
     expect(document.body.querySelector('.ps-crop-preset[aria-selected="true"]')?.textContent).toBe("1.91:1 FB");
     await act(async () => (document.body.querySelector(".ui-sheet-close") as HTMLButtonElement).click());
 
-    expect(box.querySelector(".ps-source-row .ps-mat-btn")).toBeNull();
-    const quickAddBtn = box.querySelector<HTMLButtonElement>(".ps-source-row .ps-hover-add")!;
-    await act(async () => quickAddBtn.click());
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+    const photoBtn = box.querySelector<HTMLButtonElement>(".ps-inline-photo")!;
+    await act(async () => photoBtn.click());
 
     const cropThumbs = [...box.querySelectorAll<HTMLButtonElement>(".ps-media-crop")];
     expect(cropThumbs).toHaveLength(2);

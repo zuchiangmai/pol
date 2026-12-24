@@ -46,7 +46,8 @@ test.each([
   }
   const post = appWords("post");
   expect(post("Import Recap")).toBe(importVerb + recap);
-  expect(post("Search replays, recaps, quotes…")).toContain(`回放、${recap}`);
+  expect(post("Recaps")).toBe(recap);
+  expect(post("Replays")).toBe("回放");
   const demos = appWords("demos");
   expect(demos("Generate Recap")).toBe(`生成${recap}`);
   expect(demos("Create Replay")).toContain("回放");

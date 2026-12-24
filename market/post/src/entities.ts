@@ -36,15 +36,6 @@ export function cityAccounts(platforms: readonly PlatformStatus[]): readonly Soc
   return platforms.flatMap((p) => p.accounts.filter((a) => a.owner === "city"));
 }
 
-export function cityWaiting(platforms: readonly PlatformStatus[], drafts: readonly PostDraft[], replies: readonly ReplyEntry[]): number {
-  const accounts = cityAccounts(platforms);
-  const unanswered = replies.filter((r) => replyWaiting(r) && (accounts.length === 0 ? r.owner === "city" : replyIn(accounts, r))).length;
-  const stopped = drafts.filter((d) =>
-    (d.outcomes ?? []).some((o) => (accounts.length === 0 ? o.owner === "city" : targetIn(platforms, accounts, o))),
-  ).length;
-  return unanswered + stopped;
-}
-
 export function entityViews(
   entities: readonly PostEntity[] | undefined,
   platforms: readonly PlatformStatus[],

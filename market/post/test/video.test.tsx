@@ -447,7 +447,6 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         setSlotTimes: async () => {},
         attachFile: async () => ({ cid: "c", mime: "video/mp4" }),
         saveCroppedMedia: async () => ({ cid: "c", mime: "image/jpeg" }),
-        makeWaveCard: async () => ({ cid: "c", mime: "image/jpeg" }),
         publishNow: async () => ({ sentCount: 1, errors: [], results: [] }),
         scheduleAt: async () => ({ sentCount: 1, errors: [] }),
         unscheduleDraft: async () => {},
@@ -470,8 +469,20 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         createDraftFromRefs: async () => "d4",
         createEventDraft: async () => "d5",
         backTo: (fb) => fb,
-        splitTextToSegments: async (_, tx) => [tx],
-        sub: "write",
+        usePanelInfo: hookOf({
+          activePanelId: "post",
+          app: "post",
+          rest: "",
+          missing: null,
+          path: "/post",
+          search: "?draft=d1",
+          hash: "",
+          from: undefined,
+          move: 0,
+          moved: false,
+          y: 0,
+        }),
+        sub: "",
         t: appWords("post"),
       }),
     );
@@ -481,11 +492,13 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
   expect(container.textContent).toContain("Bluesky");
   expect(container.textContent).toContain("暂不支持原生短视频直发");
 
-  const videoChip = [...container.querySelectorAll<HTMLButtonElement>(".ps-cat-pill")].find(
+  await act(async () => container.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="素材库"]')!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(".ps-inline-tray-nav .ps-tray-more")!.click());
+  const videoOpt = [...document.querySelectorAll<HTMLButtonElement>(".ps-insert-options button")].find(
     (b) => b.textContent === "视频" || b.textContent === "Videos",
   );
-  expect(videoChip).toBeDefined();
-  await act(async () => videoChip?.click());
+  expect(videoOpt).toBeDefined();
+  await act(async () => videoOpt?.click());
   expect(container.textContent).toContain("篝火晚会短视频");
   expect(savedDraft).toBeUndefined();
 

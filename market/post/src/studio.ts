@@ -45,7 +45,6 @@ import {
   articleToPlatformPosts,
   articleToThreadSegments,
   articleToXArticlePayload,
-  articleToXFallbackPosts,
   buildItemSlidesMap,
   buildMaterialPhotosMap,
   deckChaptersToArticle,
@@ -53,7 +52,6 @@ import {
   EDITORIAL_ARTICLE_PROMPT_RUBRIC,
   type EditorialCandidateMedia,
   editionLead,
-  isXLongPostTierRejection,
   manuscriptToArticle,
   normalizePolishedArticleDeliverable,
   paragraphMarkdown,
@@ -289,6 +287,15 @@ function ownerFrom(raw: string | undefined): AccountOwner {
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function serviceDetailMessage(err: unknown): string {
+  const trouble = troubleOf(err);
+  const detail = err && typeof err === "object" && "detail" in err && typeof err.detail === "string" ? err.detail.trim() : "";
+  if (detail && (trouble === "refused" || trouble === "bad" || trouble === "auth")) {
+    return detail.replace(/^[a-z0-9_.-]+\/[a-z0-9_.-]+\s+answered\s+\d+\s*:\s*/i, "");
+  }
+  return messageOf(err);
 }
 
 function sharedEvent(materials: readonly MaterialItem[]): string | undefined {
@@ -1721,9 +1728,9 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       return { id: remote.id, url: `https://x.com/compose/articles/edit/${remote.id}`, handle: account.handle, account: account.id };
     } catch (err) {
       const trouble = troubleOf(err);
-      const detail = err && typeof err === "object" && "detail" in err && typeof err.detail === "string" ? err.detail.trim() : "";
-      if (detail && (trouble === "refused" || trouble === "bad" || trouble === "auth")) {
-        throw refusal(detail.replace(/^[a-z0-9_.-]+\/[a-z0-9_.-]+\s+answered\s+\d+\s*:\s*/i, ""));
+      const detail = serviceDetailMessage(err);
+      if (detail !== messageOf(err) && (trouble === "refused" || trouble === "bad" || trouble === "auth")) {
+        throw refusal(detail);
       }
       throw err;
     }
@@ -1939,63 +1946,19 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           }
           const replyToId = prev?.state === "partial" && prev.lastId ? prev.lastId : undefined;
           const extras = extrasFor(draft, target.platform);
-          let activePosts = posts;
-          let activeAllLength = all.length;
-          const sendBatch = (batch: SocialPost[], includeArticle: boolean) => {
-            const id = publishIdempotencyKey(
-              draft.id,
-              target,
-              skip,
-              replyToId,
-              extras,
-              batch,
-              includeArticle && xArticle ? xArticle.article : undefined,
-            );
-            return askSameSendAgainWhenLate(
-              () =>
-                svc.call("publish", {
-                  id,
-                  posts: batch,
-                  ...(includeArticle && xArticle ? { article: xArticle.article } : {}),
-                  ...(replyToId ? { replyToId } : {}),
-                  ...extras,
-                  ...accountArgs(target, account),
-                }),
-              includeArticle && xArticle ? X_DRAFT_LATE_ASKS : LATE_ASKS,
-            );
-          };
-          let res: Awaited<ReturnType<typeof sendBatch>>;
-          try {
-            res = await sendBatch(activePosts, Boolean(xArticle));
-          } catch (firstErr) {
-            const firstText = activePosts[0]?.text ?? "";
-            const errDetail =
-              typeof firstErr === "object" && firstErr !== null && "detail" in firstErr && typeof firstErr.detail === "string"
-                ? firstErr.detail
-                : "";
-            const combinedErrText = `${messageOf(firstErr)} ${errDetail}`.trim();
-            const canFallbackThread =
-              draft.format === "article" &&
-              !recap &&
-              !recapEdition(draft).edition &&
-              !recapEdition(draft).lang &&
-              target.platform === "x" &&
-              skip === 0 &&
-              activePosts.length === 1 &&
-              (Boolean(xArticle) || measureXPost(firstText).over) &&
-              isXLongPostTierRejection(combinedErrText);
-            if (!canFallbackThread) throw firstErr;
-            const fallbackPosts = articleToXFallbackPosts(draft, now, (texts) => formatXPosts({ texts, numbered: draft.xNumbered })).map(
-              (p) => ({
-                text: p.text,
-                ...(p.media ? { media: p.media.map((m) => ({ cid: m.cid, mime: m.mime, ...(m.alt ? { alt: m.alt } : {}) })) } : {}),
+          const id = publishIdempotencyKey(draft.id, target, skip, replyToId, extras, posts, xArticle?.article);
+          const res = await askSameSendAgainWhenLate(
+            () =>
+              svc.call("publish", {
+                id,
+                posts,
+                ...(xArticle ? { article: xArticle.article } : {}),
+                ...(replyToId ? { replyToId } : {}),
+                ...extras,
+                ...accountArgs(target, account),
               }),
-            );
-            await stagePostsMedia(svc, target.platform, fallbackPosts, staged);
-            activePosts = fallbackPosts;
-            activeAllLength = fallbackPosts.length;
-            res = await sendBatch(fallbackPosts, false);
-          }
+            xArticle ? X_DRAFT_LATE_ASKS : LATE_ASKS,
+          );
           const first = res.items[0];
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;
           if (first) {
@@ -2026,7 +1989,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
               account: target.account,
               state: "partial",
               sent: skip + res.items.length,
-              total: activeAllLength,
+              total: all.length,
               ...(lastSentId ? { lastId: lastSentId } : {}),
               error: res.error.slice(0, 500),
             });
@@ -2036,7 +1999,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             outcomes.delete(key);
           }
         } catch (err) {
-          const msg = messageOf(err);
+          const msg = serviceDetailMessage(err);
           const trouble = troubleOf(err);
           const errorVal = trouble === "offline" || trouble === "timeout" ? trouble : msg.slice(0, 500);
           const targetHolder = target.owner === "delegated" ? (target.holder ?? account?.holder) : undefined;

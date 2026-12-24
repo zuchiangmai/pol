@@ -2,12 +2,15 @@ import { lang } from "@pol/locale/words";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import {
+  AlertCircle,
   ArrowRight,
   CalendarDays,
   Check,
-  ChevronDown,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Circle,
+  Clock,
   Clock3,
   FileText,
   History,
@@ -15,22 +18,36 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Loader2,
   MessageCircle,
+  Mic,
   Moon,
   Play,
   Plus,
-  Podcast,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Sun,
   Table2,
+  Trash2,
   Video,
   X,
+  XCircle,
 } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { hasSlidePages, type MaterialItem, materialEvent, type PlatformStatus, type PostDraft, type PublishedNote } from "../model.ts";
+import {
+  hasSlidePages,
+  type MaterialItem,
+  materialEvent,
+  type PlatformStatus,
+  type PostDraft,
+  type PublishedNote,
+  type ReplyEntry,
+  replyWaiting,
+} from "../model.ts";
 import {
   type ArticlePreviews,
+  type CalendarTask,
   type ContentEntry,
   type ContentKind,
   contentAgenda,
@@ -40,15 +57,19 @@ import {
   mediaContactGroups,
   mergeTriageChannels,
   monthCells,
+  moveDay,
   moveMonth,
+  type PublishTaskStatus,
   shelfEntries,
+  weekCells,
 } from "./content.ts";
 import { languageName } from "./edition-sheet.tsx";
 import type { PostTranslate } from "./loupe.tsx";
+import { RepliesShelf, ScheduleQueue } from "./shelves.tsx";
 import type { ZuPostExtensionLiveState } from "./zupost-bridge.ts";
 import "./content-home.css";
 
-export type Shelf = "content" | "calendar" | "history";
+export type Shelf = "content" | "calendar" | "history" | "replies";
 type ContentLayout = "covers" | "list" | "matrix" | "media";
 interface HomeProps {
   appSwitcher: ReactNode;
@@ -58,36 +79,48 @@ interface HomeProps {
   addingFile: boolean;
   change: (section: Shelf) => void;
   closed: boolean;
-  linked: boolean;
   installed: boolean;
   platforms?: readonly PlatformStatus[];
   extensionState?: ZuPostExtensionLiveState;
+  accountCount?: number;
   scope: string;
   scopes: readonly { key: string; title: string }[];
   chooseScope: (key: string) => void;
   settings: () => void;
-  onOpenZuPost?: () => void;
-  studio: () => void;
-  inbox: () => void;
-  plans: () => void;
   items: readonly MaterialItem[];
   previews: ArticlePreviews;
   drafts: readonly PostDraft[];
   notes: readonly PublishedNote[];
+  replies?: readonly ReplyEntry[];
+  loadingReplies?: boolean;
+  activeReplyUid?: string;
+  replyErrors?: Readonly<Record<string, string>>;
+  aiAvailable?: boolean;
+  slotTimes?: readonly string[];
   now: number;
   zone: number;
   useFile: (cid: string, type: string) => string | undefined;
   onOpen: (entry: ContentEntry) => Promise<void>;
-  onNew: (kind: Exclude<ContentKind, "recap">) => Promise<void>;
+  onDeleteDraft?: (draftId: string) => Promise<void>;
+  onNew: (kind: Exclude<ContentKind, "recap"> | "audio") => Promise<void>;
   onQueueBatch?: (entries: readonly ContentEntry[], opts?: { readonly eventId?: string }) => Promise<void>;
   onComposeFromMedia?: (items: readonly MaterialItem[], format: "short" | "article") => Promise<void>;
+  onSelectReply?: (uid: string) => void;
+  onRefreshReplies?: () => void;
+  onSendReply?: (entry: ReplyEntry, text: string) => Promise<void>;
+  onDraftReply?: (commentText: string) => Promise<string>;
+  onReschedule?: (draft: PostDraft, runAt: number) => Promise<void>;
+  onWithdrawSchedule?: (draftId: string) => Promise<void>;
+  onResumePartial?: (draft: PostDraft) => void;
+  onSaveSlotTimes?: (times: readonly string[]) => Promise<void>;
   onSent: (note: PublishedNote) => void;
   t: PostTranslate;
   toast: (text: string) => void;
 }
 
-const formats = ["short", "video", "article", "podcast"] as const;
-const glyphs = { recap: FileText, short: MessageCircle, video: Video, article: FileText, podcast: Podcast };
+const formats = ["short", "video", "article"] as const;
+const newFormats = ["short", "video", "audio", "article"] as const;
+const glyphs = { recap: FileText, short: MessageCircle, video: Video, audio: Mic, article: FileText };
 
 function MediaTile({
   item,
@@ -183,9 +216,9 @@ function Artwork({ row, useFile }: { row: ContentEntry; useFile: HomeProps["useF
           <span>{row.excerpt || row.title}</span>
         </span>
       )}
-      {row.kind === "video" || row.kind === "podcast" ? (
+      {row.kind === "video" ? (
         <span className="ps-runtime">
-          {row.kind === "video" ? <Play size={12} fill="currentColor" /> : <Podcast size={13} />}
+          <Play size={12} fill="currentColor" />
           {seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : null}
         </span>
       ) : null}
@@ -198,18 +231,19 @@ export function ContentHome(p: HomeProps) {
   const today = dayKey(p.now, zone);
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [day, setDay] = useState("");
+  const [calView, setCalView] = useState<"month" | "week">("month");
+  const [selectedTaskId, setSelectedTaskId] = useState("");
   const [recent, setRecent] = useState(false);
-  const [onlyPosts, setOnlyPosts] = useState(false);
   const [kind, setKind] = useState<"all" | ContentKind>("all");
   const [layout, setLayout] = useState<ContentLayout>("covers");
   const [query, setQuery] = useState("");
-  const [language, setLanguage] = useState("");
   const [eventScope, setEventScope] = useState("all");
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedMediaRefs, setSelectedMediaRefs] = useState<ReadonlySet<string>>(() => new Set());
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [limit, setLimit] = useState(12);
   const [busy, setBusy] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const [dark, setDark] = useState(
     () =>
       typeof document !== "undefined" &&
@@ -227,19 +261,17 @@ export function ContentHome(p: HomeProps) {
     card?.focus({ preventScroll: true });
     lastPosition.current = undefined;
   }, [p.visible]);
-  const rows = useMemo(() => shelfEntries(p.drafts, p.items, p.previews), [p.drafts, p.items, p.previews]);
-  const languages = useMemo(() => [...new Set(rows.map((row) => row.lang).filter((l) => l !== "und"))], [rows]);
   const locale = lang();
-  const picked = languages.includes(language)
-    ? language
-    : (languages.find((l) => l === locale) ?? languages.find((l) => l.split("-")[0] === locale.split("-")[0]) ?? languages[0] ?? "und");
-  const versionRows = useMemo(() => rows.filter((row) => row.lang === picked || row.lang === "und"), [rows, picked]);
-  const agenda = useMemo(() => contentAgenda(versionRows, p.notes, zone), [versionRows, p.notes, zone]);
+  const rows = useMemo(() => shelfEntries(p.drafts, p.items, p.previews, locale), [p.drafts, p.items, p.previews, locale]);
+  const agenda = useMemo(
+    () => contentAgenda(rows, p.notes, zone, p.extensionState, p.now, p.drafts),
+    [p.drafts, p.extensionState, p.notes, p.now, rows, zone],
+  );
   const triageChannels = useMemo(() => mergeTriageChannels(p.platforms, p.extensionState), [p.platforms, p.extensionState]);
   const listQuery = query.toLocaleLowerCase().trim();
   const filtered = useMemo(
     () =>
-      versionRows.filter(
+      rows.filter(
         (row) =>
           (!recent || row.draft) &&
           (kind === "all" || row.kind === kind) &&
@@ -257,7 +289,7 @@ export function ContentHome(p: HomeProps) {
               .toLocaleLowerCase()
               .includes(listQuery)),
       ),
-    [day, kind, listQuery, recent, versionRows, zone],
+    [day, kind, listQuery, recent, rows, zone],
   );
   const matrixGroups = useMemo(() => groupEntriesByEvent(filtered), [filtered]);
   const visibleMatrixGroups = useMemo(
@@ -309,11 +341,12 @@ export function ContentHome(p: HomeProps) {
     recap: t("Recap"),
     short: t("Photo & Text"),
     video: t("Video"),
+    audio: t("Audio"),
     article: t("Article"),
-    podcast: t("Podcast"),
   };
-  const pages = { content: t("Content"), calendar: t("Calendar"), history: t("Publishing History") };
-  const navIcons = { content: LayoutGrid, calendar: CalendarDays, history: History };
+  const pages = { content: t("Content"), calendar: t("Calendar"), replies: t("Replies"), history: t("History") };
+  const navIcons = { content: LayoutGrid, calendar: CalendarDays, replies: MessageCircle, history: History };
+  const unreadRepliesCount = (p.replies ?? []).filter(replyWaiting).length;
   const history = p.notes.filter(
     (n) => !listQuery || [n.text, ...n.segments, ...n.receipts.map((r) => r.handle)].join(" ").toLocaleLowerCase().includes(listQuery),
   );
@@ -323,7 +356,10 @@ export function ContentHome(p: HomeProps) {
       return !tg.publishedUrl && s !== "published" && s !== "sent" && s !== "done" && s !== "succeeded";
     }),
   ).length;
-  const bridgeBadge = activeRunCount > 0 ? activeRunCount : (p.extensionState?.channels.length ?? 0);
+  const connectedAccountCount =
+    p.accountCount ??
+    (p.platforms ?? []).reduce((sum, pl) => sum + pl.accounts.length, 0) +
+      (p.extensionState?.channels ?? []).filter((ch) => ch.source !== "city").length;
   const selectedEntries = filtered.filter((row) => selectedIds.has(row.id));
   const selectedMediaItems = p.items.filter((item) => selectedMediaRefs.has(item.ref));
   const toggleSelected = (id: string) => {
@@ -378,9 +414,6 @@ export function ContentHome(p: HomeProps) {
   };
   const settings = [
     { key: "accounts", label: t("Channel Accounts") },
-    { key: "studio", label: t("Studio") },
-    { key: "plans", label: t("Schedule") },
-    { key: "inbox", label: t("Inbox") },
     { key: "theme", label: t("Theme") },
   ];
   const changeTheme = () => {
@@ -395,44 +428,42 @@ export function ContentHome(p: HomeProps) {
       choices={settings}
       onChoice={(key) => {
         if (key === "accounts") p.settings();
-        else if (key === "plans") p.plans();
-        else if (key === "inbox") p.inbox();
         else if (key === "theme") changeTheme();
-        else p.studio();
       }}
     />
   );
-  const versions = languages.length ? (
-    <div className="ps-language">
-      <span>{t("Draft Language")}</span>
-      <Choice
-        title={t("Draft Language") + " · " + languageTitle(picked)}
-        style="ps-white"
-        label={
-          <>
-            {languageTitle(picked)}
-            <ChevronDown size={15} />
-          </>
-        }
-        value={picked}
-        choices={languages.map((code) => ({ key: code, label: languageTitle(code) }))}
-        onChoice={(value) => {
-          setLanguage(value);
-          setLimit(12);
-        }}
-      />
-    </div>
-  ) : null;
+  const compactLangTag = (code: string) =>
+    code === "zh-Hans" || code === "zh" ? "中文" : code === "zh-Hant" ? "繁體" : code.split("-")[0]!.toUpperCase();
   const currentScope = p.scopes.find((s) => s.key === p.scope) ?? p.scopes[0] ?? { key: "me", title: t("Personal") };
+  const statusMeta = {
+    scheduled: { label: t("Scheduled"), Icon: Clock },
+    running: { label: t("Running"), Icon: Loader2 },
+    published: { label: t("Published"), Icon: CheckCircle2 },
+    failed: { label: t("Failed"), Icon: XCircle },
+    cancelled: { label: t("Cancelled"), Icon: Circle },
+    unverified: { label: t("Unverified"), Icon: AlertCircle },
+  } as const satisfies Record<PublishTaskStatus, { readonly label: string; readonly Icon: typeof Clock }>;
+  const statusOrder: readonly PublishTaskStatus[] = ["scheduled", "running", "published", "failed", "cancelled", "unverified"];
+  const visibleWeek = weekCells(selected);
+  const rangeTitle =
+    !section || section !== "calendar" || calView === "month"
+      ? clock(`${month}-01`, true)
+      : `${clock(visibleWeek[0] ?? selected)} – ${clock(visibleWeek[6] ?? selected)}`;
   const bar = (mini: boolean) => (
     <div className="ps-home-month">
       <button type="button" onClick={() => p.change("calendar")}>
-        {clock(month + "-01", true)}
+        {mini ? clock(`${month}-01`, true) : rangeTitle}
       </button>
       <button
         type="button"
-        aria-label={t("Previous Month")}
+        aria-label={!mini && calView === "week" ? t("Previous Week") : t("Previous Month")}
         onClick={() => {
+          if (!mini && calView === "week") {
+            const next = moveDay(selected, -7);
+            setDay(next);
+            setMonth(next.slice(0, 7));
+            return;
+          }
           setMonth(moveMonth(month, -1));
           setDay("");
         }}
@@ -441,8 +472,14 @@ export function ContentHome(p: HomeProps) {
       </button>
       <button
         type="button"
-        aria-label={t("Next Month")}
+        aria-label={!mini && calView === "week" ? t("Next Week") : t("Next Month")}
         onClick={() => {
+          if (!mini && calView === "week") {
+            const next = moveDay(selected, 7);
+            setDay(next);
+            setMonth(next.slice(0, 7));
+            return;
+          }
           setMonth(moveMonth(month, 1));
           setDay("");
         }}
@@ -463,52 +500,161 @@ export function ContentHome(p: HomeProps) {
       ) : null}
     </div>
   );
-  const entries = (date: string) => (agenda.get(date) ?? []).filter((e) => section !== "calendar" || !onlyPosts || e.kind !== "event");
-  const grid = (mini: boolean) => (
-    <div className={mini ? "ps-mini-grid" : "ps-month-grid"}>
-      {[1, 2, 3, 4, 5, 6, 7].map((date) => (
-        <small key={date}>
-          {new Intl.DateTimeFormat(locale, { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, date)))}
-        </small>
-      ))}
-      {monthCells(month).map((d) => {
-        const items = entries(d);
-        return (
+  const entries = (date: string): readonly CalendarTask[] => agenda.get(date) ?? [];
+  const grid = (mini: boolean) => {
+    const cells = !mini && calView === "week" ? visibleWeek : monthCells(month);
+    const maxChips = calView === "week" ? 8 : 3;
+    return (
+      <div className={mini ? "ps-mini-grid" : calView === "week" ? "ps-month-grid is-week" : "ps-month-grid"}>
+        {[1, 2, 3, 4, 5, 6, 7].map((date) => (
+          <small key={date}>
+            {new Intl.DateTimeFormat(locale, { weekday: mini ? "narrow" : "short", timeZone: "UTC" }).format(
+              new Date(Date.UTC(2024, 0, date)),
+            )}
+          </small>
+        ))}
+        {cells.map((d) => {
+          const items = entries(d);
+          if (mini) {
+            return (
+              <button
+                key={d}
+                type="button"
+                data-day={d}
+                aria-label={`${d} · ${items.length}`}
+                aria-pressed={day === d}
+                aria-current={today === d ? "date" : undefined}
+                className={d.startsWith(month) ? "" : "ps-other-month"}
+                onClick={() => {
+                  setMonth(d.slice(0, 7));
+                  setDay(day === d ? "" : d);
+                  p.change("content");
+                  setLimit(12);
+                }}
+              >
+                <span>{Number(d.slice(-2))}</span>
+                {items.slice(0, 1).map((item) => (
+                  <span key={item.id} className={`ps-calendar-line is-${item.status}`}>
+                    <i />
+                  </span>
+                ))}
+              </button>
+            );
+          }
+          const extra = items.length - maxChips;
+          return (
+            <div
+              key={d}
+              data-day={d}
+              aria-current={today === d ? "date" : undefined}
+              data-selected={selected === d ? "true" : undefined}
+              className={d.startsWith(month) || calView === "week" ? "ps-cal-cell" : "ps-cal-cell ps-other-month"}
+            >
+              <button
+                type="button"
+                className="ps-cal-day-btn"
+                aria-label={`${d} · ${items.length}`}
+                aria-pressed={selected === d}
+                onClick={() => {
+                  setMonth(d.slice(0, 7));
+                  setDay(d);
+                  setSelectedTaskId("");
+                  setLimit(12);
+                }}
+              >
+                <span>{Number(d.slice(-2))}</span>
+                {extra > 0 ? <small>+{extra}</small> : null}
+              </button>
+              <div className="ps-cal-chips">
+                {items.slice(0, maxChips).map((task) => {
+                  const { Icon, label: statusLabel } = statusMeta[task.status];
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      className={`ps-task-chip is-${task.status}`}
+                      data-status={task.status}
+                      aria-pressed={selectedTaskId === task.id}
+                      title={`${statusLabel} · ${task.label || t("Untitled Draft")}`}
+                      onClick={() => {
+                        setMonth(d.slice(0, 7));
+                        setDay(d);
+                        setSelectedTaskId(task.id);
+                      }}
+                    >
+                      <Icon size={12} aria-hidden="true" />
+                      <span>{task.label || t("Untitled Draft")}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+  const deleteDraftAction = (row: ContentEntry, className: string) => {
+    const draftId = !p.closed && p.onDeleteDraft ? row.draft?.id : undefined;
+    if (!draftId) return null;
+    const confirming = confirmDeleteId === draftId;
+    return (
+      <div className={confirming ? `${className} is-confirming` : className}>
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              className="ps-row-del-cancel"
+              disabled={busy === `del:${draftId}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmDeleteId("");
+              }}
+            >
+              {t("Cancel")}
+            </button>
+            <button
+              type="button"
+              className="ps-row-del-confirm"
+              disabled={busy === `del:${draftId}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void run(`del:${draftId}`, async () => {
+                  await p.onDeleteDraft!(draftId);
+                  setConfirmDeleteId("");
+                  setSelectedIds((prev) => {
+                    if (!prev.has(row.id)) return prev;
+                    const next = new Set(prev);
+                    next.delete(row.id);
+                    return next;
+                  });
+                });
+              }}
+            >
+              {t("Confirm Delete")}
+            </button>
+          </>
+        ) : (
           <button
-            key={d}
             type="button"
-            data-day={d}
-            aria-label={d + " · " + items.length}
-            aria-pressed={(mini ? day : selected) === d}
-            aria-current={today === d ? "date" : undefined}
-            className={d.startsWith(month) ? "" : "ps-other-month"}
-            onClick={() => {
-              setMonth(d.slice(0, 7));
-              setDay(day === d && mini ? "" : d);
-              if (mini) p.change("content");
-              setLimit(12);
+            className="ps-row-del-btn"
+            aria-label={t("Delete")}
+            title={t("Delete")}
+            disabled={Boolean(busy) || p.addingFile}
+            onClick={(e) => {
+              e.stopPropagation();
+              setConfirmDeleteId(draftId);
             }}
           >
-            <span>
-              {Number(d.slice(-2))}
-              {!mini && items.length > 2 ? <small>+{items.length - 2}</small> : null}
-            </span>
-            {items.slice(0, mini ? 1 : 2).map((item) => (
-              <span
-                key={JSON.stringify([item.kind, item.row?.id, item.note?.by, item.note?.key])}
-                className={"ps-calendar-line " + item.kind}
-              >
-                <i />
-                {mini ? null : <span>{item.label}</span>}
-              </span>
-            ))}
+            <Trash2 size={15} aria-hidden="true" />
           </button>
-        );
-      })}
-    </div>
-  );
+        )}
+      </div>
+    );
+  };
   const tile = (row: ContentEntry, idx?: number, withTriage = false) => {
     const label = row.title || t("No name");
+    const draftDelete = !p.closed && p.onDeleteDraft && row.draft ? row.draft.id : undefined;
     const card = (
       <button
         type="button"
@@ -525,10 +671,17 @@ export function ContentHome(p: HomeProps) {
           <span className="ps-card-meta">
             <b>{kinds[row.kind]}</b>
             <time>{clock(dayKey(row.at, zone))}</time>
+            {(row.languages?.length ?? 0) > 1 ? (
+              <span className="ps-lang-pills" data-langs={row.languages?.join(",")}>
+                {row.languages?.map((code) => compactLangTag(code)).join(" · ")}
+              </span>
+            ) : null}
             {busy === row.id ? <em>{t("Opening…")}</em> : row.draft?.scheduledAt ? <em>{t("Scheduled")}</em> : null}
           </span>
           <strong lang={row.lang}>{label}</strong>
-          <small>{row.subtitle || languageTitle(row.lang)}</small>
+          <small>
+            {row.subtitle && row.subtitle !== label ? row.subtitle : (row.languages?.length ?? 0) > 1 ? "" : languageTitle(row.lang)}
+          </small>
           {withTriage ? (
             <span className="ps-channel-pills">
               {entryChannelStates(row, triageChannels, p.notes, p.extensionState)
@@ -549,7 +702,15 @@ export function ContentHome(p: HomeProps) {
         </span>
       </button>
     );
-    if (!withTriage) return card;
+    if (!withTriage) {
+      if (!draftDelete) return card;
+      return (
+        <div className="ps-cover-tile" key={row.id} data-draft-tile={draftDelete}>
+          {card}
+          {deleteDraftAction(row, "ps-tile-delete")}
+        </div>
+      );
+    }
     return (
       <div className="ps-list-row" key={row.id} data-focused={idx === focusedIndex ? "true" : undefined}>
         <input
@@ -561,6 +722,7 @@ export function ContentHome(p: HomeProps) {
           onChange={() => toggleSelected(row.id)}
         />
         {card}
+        {deleteDraftAction(row, "ps-row-delete")}
       </div>
     );
   };
@@ -599,6 +761,21 @@ export function ContentHome(p: HomeProps) {
   };
   const scopeTitle = currentScope.title;
   const agendaRows = entries(selected);
+  const schedulableChoices = [
+    ...rows
+      .filter((r) => !r.draft?.scheduledAt && !r.draft?.withdrawn)
+      .slice(0, 5)
+      .map((r) => ({ key: `entry:${r.id}`, label: r.title || t("Untitled Draft"), icon: <Clock size={16} /> })),
+    { key: "new:short", label: t("Photo & Text"), icon: <Plus size={16} /> },
+    { key: "new:article", label: t("Article"), icon: <FileText size={16} /> },
+  ];
+  const openTaskRow = (task: CalendarTask): void => {
+    if (task.row) {
+      void run(task.row.id, () => p.onOpen(task.row!));
+      return;
+    }
+    if (task.note) p.onSent(task.note);
+  };
   return (
     <div ref={home} className="ps-home">
       <div className="ps-home-shell">
@@ -624,7 +801,7 @@ export function ContentHome(p: HomeProps) {
           )}
           <div className="ps-small-settings">{menu}</div>
           <div className="ps-home-nav">
-            {(["content", "calendar", "history"] as const).map((key) => {
+            {(["content", "calendar", "replies", "history"] as const).map((key) => {
               const Icon = navIcons[key];
               return (
                 <button
@@ -635,7 +812,8 @@ export function ContentHome(p: HomeProps) {
                   aria-current={key === section ? "page" : undefined}
                 >
                   <Icon size={18} />
-                  {pages[key]}
+                  <span>{pages[key]}</span>
+                  {key === "replies" && unreadRepliesCount > 0 ? <small>{unreadRepliesCount}</small> : null}
                   {key === "history" && p.notes.length > 0 ? <small>{p.notes.length}</small> : null}
                 </button>
               );
@@ -644,18 +822,15 @@ export function ContentHome(p: HomeProps) {
           <div className="ps-home-mini">
             {section === "calendar" ? (
               <div className="ps-legend">
-                <span className="ps-calendar-line event">
-                  <i />
-                  {t("Event")}
-                </span>
-                <span className="ps-calendar-line plan">
-                  <i />
-                  {t("Scheduled")}
-                </span>
-                <span className="ps-calendar-line sent">
-                  <i />
-                  {t("Published")}
-                </span>
+                {statusOrder.map((st) => {
+                  const { Icon, label } = statusMeta[st];
+                  return (
+                    <span key={st} className={`ps-legend-item is-${st}`}>
+                      <Icon size={13} aria-hidden="true" />
+                      <span>{label}</span>
+                    </span>
+                  );
+                })}
               </div>
             ) : (
               <>
@@ -665,14 +840,22 @@ export function ContentHome(p: HomeProps) {
             )}
           </div>
           <div className="ps-home-foot">
-            <button type="button" onClick={p.settings}>
+            <button type="button" className="ps-rail-accounts" title={t("Channel Accounts")} onClick={p.settings}>
               <Link2 size={16} />
-              {t("Channel Accounts")}
+              <span>{t("Accounts")}</span>
+              {connectedAccountCount > 0 ? <span className="ps-rail-count">{connectedAccountCount}</span> : null}
+              {p.installed ? (
+                <span
+                  className={activeRunCount > 0 ? "ps-rail-live is-active" : "ps-rail-live"}
+                  title={activeRunCount > 0 ? t("{n} active", { n: activeRunCount }) : t("Connected")}
+                >
+                  {activeRunCount > 0 ? activeRunCount : null}
+                </span>
+              ) : null}
             </button>
-            <button type="button" aria-label={t("Theme")} onClick={changeTheme}>
+            <button type="button" className="ps-rail-theme" aria-label={t("Theme")} onClick={changeTheme}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </button>
-            {menu}
           </div>
         </nav>
         <main className="ps-home-body" tabIndex={-1} onKeyDown={onShelfKeyDown}>
@@ -697,32 +880,33 @@ export function ContentHome(p: HomeProps) {
             </div>
             {section === "content" ? search : null}
             <div className="ps-home-actions">
-              {p.installed ? (
-                <>
-                  <button
-                    type="button"
-                    className="ps-bind"
-                    onClick={() => {
-                      if (p.onOpenZuPost) p.onOpenZuPost();
-                      else p.settings();
-                    }}
-                  >
-                    <Link2 size={16} />
-                    <span>ZuPost</span>
-                    {bridgeBadge > 0 ? <span className="ps-bind-count">{bridgeBadge}</span> : null}
-                  </button>
-                  <button type="button" className="ps-accounts-btn" onClick={p.settings}>
-                    {t("Accounts")}
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="ps-bind" onClick={p.settings}>
-                  <Link2 size={16} />
-                  {t("Link Account")}
-                </button>
-              )}
               {p.addingFile ? (
                 <span role="status">{t("Saving…")}</span>
+              ) : section === "replies" ? (
+                <button type="button" className="ps-white" disabled={Boolean(p.loadingReplies)} onClick={() => p.onRefreshReplies?.()}>
+                  <RefreshCw size={15} className={p.loadingReplies ? "is-spinning" : undefined} aria-hidden="true" />
+                  <span>{p.loadingReplies ? t("Refreshing…") : t("Refresh")}</span>
+                </button>
+              ) : !p.closed && section === "calendar" ? (
+                <Choice
+                  title={t("Schedule")}
+                  style="ps-home-new"
+                  label={
+                    <>
+                      <Plus size={17} />
+                      {t("Schedule")}
+                    </>
+                  }
+                  choices={schedulableChoices}
+                  onChoice={(key) => {
+                    if (key === "new:short") void run("new", () => p.onNew("short"));
+                    else if (key === "new:article") void run("new", () => p.onNew("article"));
+                    else if (key.startsWith("entry:")) {
+                      const entry = rows.find((r) => `entry:${r.id}` === key);
+                      if (entry) void run(entry.id, () => p.onOpen(entry));
+                    }
+                  }}
+                />
               ) : !p.closed ? (
                 <Choice
                   title={t("New")}
@@ -733,12 +917,12 @@ export function ContentHome(p: HomeProps) {
                       {t("New")}
                     </>
                   }
-                  choices={formats.map((key) => {
+                  choices={newFormats.map((key) => {
                     const Icon = glyphs[key];
                     return { key, label: kinds[key], icon: <Icon size={18} /> };
                   })}
                   onChoice={(key) => {
-                    const format = formats.find((f) => f === key);
+                    const format = newFormats.find((f) => f === key);
                     if (format) void run("new", () => p.onNew(format));
                   }}
                 />
@@ -750,28 +934,125 @@ export function ContentHome(p: HomeProps) {
             <>
               <div className="ps-calendar-bar">
                 {bar(false)}
-                <div className="ps-switch-layout">
-                  <button type="button" aria-pressed={!onlyPosts} onClick={() => setOnlyPosts(false)}>
-                    {t("Events & Posts")}
+                <fieldset className="ps-switch-layout" aria-label={t("Calendar")}>
+                  <button type="button" aria-pressed={calView === "month"} onClick={() => setCalView("month")}>
+                    {t("Month")}
                   </button>
-                  <button type="button" aria-pressed={onlyPosts} onClick={() => setOnlyPosts(true)}>
-                    {t("Posts Only")}
+                  <button type="button" aria-pressed={calView === "week"} onClick={() => setCalView("week")}>
+                    {t("Week")}
                   </button>
-                </div>
+                </fieldset>
               </div>
               {grid(false)}
+              <section className="ps-cal-legend" aria-label={t("Status")}>
+                {statusOrder.map((st) => {
+                  const { Icon, label } = statusMeta[st];
+                  return (
+                    <span key={st} className={`ps-legend-item is-${st}`} data-legend={st}>
+                      <Icon size={13} aria-hidden="true" />
+                      <span>{label}</span>
+                    </span>
+                  );
+                })}
+              </section>
               <div className="ps-calendar-bar">
                 <h2>{clock(selected)}</h2>
-                {versions}
               </div>
-              <div className="ps-row-list">
+              <div className="ps-cal-day-list">
                 {agendaRows.length ? (
-                  agendaRows.map((item) => (item.row ? tile(item.row) : item.note ? note(item.note) : null))
+                  agendaRows.map((task) => {
+                    const { Icon, label: statusLabel } = statusMeta[task.status];
+                    const draft = task.row?.draft;
+                    const viewUrl = task.run?.targets.find((tg) => tg.publishedUrl)?.publishedUrl;
+                    return (
+                      <div
+                        key={task.id}
+                        className={`ps-cal-task-card is-${task.status}`}
+                        data-task-id={task.id}
+                        data-status={task.status}
+                        data-focused={selectedTaskId === task.id ? "true" : undefined}
+                      >
+                        <div className="ps-cal-task-main">
+                          <span className={`ps-task-badge is-${task.status}`}>
+                            <Icon size={12} aria-hidden="true" />
+                            {statusLabel}
+                          </span>
+                          <strong>{task.label || t("Untitled Draft")}</strong>
+                          {task.platforms.length > 0 ? <small>{task.platforms.join(" · ")}</small> : null}
+                        </div>
+                        <div className="ps-cal-task-actions">
+                          {task.status === "failed" && draft && !p.closed && p.onResumePartial ? (
+                            <button type="button" className="ps-white" onClick={() => p.onResumePartial?.(draft)}>
+                              {t("Retry")}
+                            </button>
+                          ) : null}
+                          {task.status === "scheduled" && draft && !p.closed && p.onWithdrawSchedule ? (
+                            <button type="button" className="ps-white" onClick={() => void p.onWithdrawSchedule?.(draft.id)}>
+                              {t("Cancel")}
+                            </button>
+                          ) : null}
+                          {viewUrl ? (
+                            <a className="ps-white ps-cal-link" href={viewUrl} target="_blank" rel="noopener noreferrer">
+                              {t("View")}
+                            </a>
+                          ) : null}
+                          {task.row || task.note ? (
+                            <button type="button" className="ps-white" onClick={() => openTaskRow(task)}>
+                              {task.note ? t("View") : t("Open")}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })
                 ) : (
                   <p>{t("Nothing on this day.")}</p>
                 )}
               </div>
+              {p.onReschedule && p.onWithdrawSchedule && p.onResumePartial && p.onSaveSlotTimes ? (
+                <ScheduleQueue
+                  now={p.now}
+                  slotTimes={p.slotTimes ?? []}
+                  drafts={p.drafts}
+                  closed={p.closed}
+                  t={t}
+                  onOpenDraft={(draftId) => {
+                    const target = p.drafts.find((d) => d.id === draftId);
+                    if (target) {
+                      const row = rows.find((r) => r.draft?.id === draftId) ?? {
+                        id: `draft:${target.id}`,
+                        kind: target.format === "article" ? "article" : "short",
+                        at: target.updatedAt,
+                        title: target.title || target.segments[0]?.text || "",
+                        subtitle: "",
+                        excerpt: "",
+                        lang: "und",
+                        draft: target,
+                      };
+                      void run(row.id, () => p.onOpen(row));
+                    }
+                  }}
+                  onReschedule={p.onReschedule}
+                  onWithdraw={p.onWithdrawSchedule}
+                  onResumePartial={p.onResumePartial}
+                  onSaveSlotTimes={p.onSaveSlotTimes}
+                />
+              ) : null}
             </>
+          ) : section === "replies" ? (
+            <RepliesShelf
+              replies={p.replies ?? []}
+              posted={p.notes}
+              activeReplyUid={p.activeReplyUid ?? ""}
+              {...(p.replyErrors ? { replyErrors: p.replyErrors } : {})}
+              {...(p.aiAvailable !== undefined ? { aiAvailable: p.aiAvailable } : {})}
+              t={t}
+              onSelectReply={(uid) => p.onSelectReply?.(uid)}
+              onSendReply={async (entry, text) => {
+                if (p.onSendReply) await p.onSendReply(entry, text);
+              }}
+              {...(p.onDraftReply ? { onDraftReply: p.onDraftReply } : {})}
+            />
           ) : section === "history" ? (
             <>
               {search}
@@ -797,7 +1078,6 @@ export function ContentHome(p: HomeProps) {
                     </button>
                   ))}
                 </div>
-                {versions}
                 <div className="ps-switch-layout">
                   {(
                     [
@@ -967,10 +1247,7 @@ export function ContentHome(p: HomeProps) {
                                             <button
                                               type="button"
                                               className={"ps-pill is-" + pill.state}
-                                              onClick={() => {
-                                                if (p.onOpenZuPost) p.onOpenZuPost();
-                                                else void run(row.id, () => p.onOpen(row));
-                                              }}
+                                              onClick={() => void run(row.id, () => p.onOpen(row))}
                                             >
                                               {pillText(pill.state)}
                                             </button>

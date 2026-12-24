@@ -211,6 +211,7 @@ function normalizeArticle(
     | {
         readonly title: string;
         readonly lead?: string;
+        readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string };
         readonly blocks: readonly {
           readonly kind: string;
           readonly text?: string;
@@ -225,6 +226,15 @@ function normalizeArticle(
   if (!raw) return undefined;
   const title = raw.title.trim().slice(0, 500) || "Untitled";
   const lead = raw.lead?.trim().slice(0, 2_000);
+  const coverCid = raw.cover?.cid.trim();
+  const cover =
+    raw.cover && coverCid
+      ? {
+          cid: coverCid,
+          mime: raw.cover.mime.trim(),
+          ...(raw.cover.alt ? { alt: raw.cover.alt.slice(0, 1000) } : {}),
+        }
+      : undefined;
   if (raw.blocks.length > 500) throw new SvcFailure("big", "article exceeds 500 blocks");
   const blocks: SocialArticleBlockIn[] = [];
   let totalChars = 0;
@@ -254,6 +264,7 @@ function normalizeArticle(
   return {
     title,
     ...(lead ? { lead } : {}),
+    ...(cover ? { cover } : {}),
     blocks,
     ...(raw.draftOnly ? { draftOnly: true } : {}),
   };
