@@ -11029,12 +11029,6 @@
     "src/apps/health/share.tsx"
    ]
   },
-  "1z6prgqawlz": {
-   "s": "Includes sensitive data: {names}",
-   "f": [
-    "src/apps/health/share.tsx"
-   ]
-  },
   "1tj45gn3vnk": {
    "s": "Export as a spreadsheet (CSV) for other people or AI to analyze.",
    "f": [
@@ -11119,24 +11113,6 @@
     "src/apps/health/whoop.tsx"
    ]
   },
-  "0ydfeob4trd": {
-   "s": "Too many requests to WHOOP. Try again later.",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0kwyfvwzwz9": {
-   "s": "WHOOP authorization has expired. Connect again.",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "03jqrsvk19b": {
-   "s": "WHOOP authorization was canceled",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
   "1456iswxuos": {
    "s": "Authorization didn’t finish. Connect again.",
    "f": [
@@ -11148,24 +11124,6 @@
    "prev": [
     "1bun1h9ja7t"
    ],
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "21exerwtedi": {
-   "s": "WHOOP isn’t connected",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1z4fxt5zf09": {
-   "s": "WHOOP returned an unexpected response. Try again later.",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1btl1g9hl0h": {
-   "s": "Synced {n, number} {n, plural, one {record} other {records}} from WHOOP",
    "f": [
     "src/apps/health/whoop.tsx"
    ]
@@ -11200,12 +11158,6 @@
     "src/apps/health/whoop.tsx"
    ]
   },
-  "08gve6978cf": {
-   "s": "Connect WHOOP",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
   "0ph55lmabd6": {
    "s": "Last synced {at}",
    "f": [
@@ -11214,24 +11166,6 @@
   },
   "1qmq85k61nf": {
    "s": "Not synced yet",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "283euw9vp0c": {
-   "s": "Connect with your own WHOOP developer app. You only need to set this up once.",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "2atr5cqgn6d": {
-   "s": "Create an app in the WHOOP developer dashboard.",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1z4h6egk0d6": {
-   "s": "Open WHOOP Developer Dashboard",
    "f": [
     "src/apps/health/whoop.tsx"
    ]
@@ -11256,18 +11190,6 @@
   "12fd9cpp8td": {
    "s": "Data passes through this app’s server and isn’t stored. After you switch devices or restore a backup, connect again.",
    "key": true,
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "1gdjgxta0g8": {
-   "s": "WHOOP connected",
-   "f": [
-    "src/apps/health/whoop.tsx"
-   ]
-  },
-  "0l9nxg05a8q": {
-   "s": "Connecting to WHOOP…",
    "f": [
     "src/apps/health/whoop.tsx"
    ]

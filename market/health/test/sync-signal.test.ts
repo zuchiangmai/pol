@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type Body,
-  base32,
   dayOf,
   daysAt,
   hostOnly,
@@ -62,15 +61,6 @@ describe("LAN sync signalling", () => {
     const [a, b] = [await dayOf(AMK, "2026-11-18"), await dayOf(AMK, "2026-11-19")];
     expect(a.rid).toMatch(/^[a-z2-7]{26}$/);
     expect(a.rid).not.toBe(b.rid);
-    expect(["", "f", "fo", "foo", "foob", "fooba", "foobar"].map((s) => base32(enc.encode(s)))).toEqual([
-      "",
-      "MY",
-      "MZXQ",
-      "MZXW6",
-      "MZXW6YQ",
-      "MZXW6YTB",
-      "MZXW6YTBOI",
-    ]);
   });
 
   it("only the same account and day opens a message", async () => {

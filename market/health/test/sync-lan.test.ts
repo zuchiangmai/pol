@@ -190,8 +190,11 @@ function device(
   };
   const kept = {
     state: async () => structuredClone(dev.state),
-    save: async (s: SyncState) => {
-      dev.state = structuredClone(s);
+    update: async <T>(fn: (s: SyncState) => T): Promise<T> => {
+      const s = structuredClone(dev.state);
+      const out = fn(s);
+      dev.state = s;
+      return out;
     },
     settings: async () => {
       const { whoop: _, ...s } = dev.kept;
@@ -437,4 +440,50 @@ describe("LAN sync between two web devices of one account", () => {
     await until(() => d.lan.live().idle === "other_tab");
     expect(r.posted).toBe(0);
   });
+
+  it("a device that can't be reached stays listed as such until the next attempt", async () => {
+    const r = relay();
+    const clock = { skew: 0 };
+    const dead = () => Object.assign(fakeRtc()(), { setRemoteDescription: async () => {} });
+    const a = device(`${"0".repeat(30)}51`, r, dead, clock);
+    const b = device(`${"0".repeat(30)}52`, r, dead, clock);
+    a.lan.start();
+    b.lan.start();
+    const states = () => a.lan.live().peers.map((p) => [p.device, p.state]);
+    try {
+      await until(() => states()[0]?.[1] === "connecting");
+      clock.skew = 16_000;
+      await until(() => states()[0]?.[1] === "cant_connect");
+      await new Promise((done) => setTimeout(done, 2200));
+      expect(states()).toEqual([[`${"0".repeat(30)}52`, "cant_connect"]]);
+      a.lan.stop();
+      await until(() => !a.lan.live().peers.length);
+    } finally {
+      a.lan.stop();
+      b.lan.stop();
+    }
+  }, 30_000);
+
+  it("a hello nobody answers for 10 minutes ends the connection instead of waiting for good", async () => {
+    const r = relay();
+    const seen: Seen = { hellos: 0 };
+    const rtc = fakeRtc(seen);
+    const clock = { skew: 0 };
+    const a = device(`${"0".repeat(30)}61`, r, rtc, clock);
+    const b = device(`${"0".repeat(30)}62`, r, rtc, clock);
+    b.state.joined = false;
+    a.lan.start();
+    b.lan.start();
+    try {
+      await until(() => b.lan.live().peers[0]?.state === "asking");
+      clock.skew = 599_000 - 5_000;
+      await new Promise((done) => setTimeout(done, 1500));
+      expect(seen.closed ?? 0).toBe(0);
+      clock.skew = 601_000;
+      await until(() => (seen.closed ?? 0) > 0);
+    } finally {
+      a.lan.stop();
+      b.lan.stop();
+    }
+  }, 30_000);
 });

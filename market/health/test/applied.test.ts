@@ -98,7 +98,7 @@ const STEPS: ((c: Ctx) => Step)[] = [
       },
     },
   }),
-  () => ({ op: "importWhoop", args: { userId: "u-1", rows: [hr(3 * HOUR, 61), hr(2 * HOUR, 64)] } }),
+  () => ({ op: "importLink", args: { connector: "whoop", userId: "u-1", rows: [hr(3 * HOUR, 61), hr(2 * HOUR, 64)] } }),
   () => ({ op: "importLink", args: { connector: "oura", userId: "u-2", rows: [hr(5 * HOUR, 58)] } }),
   () => ({
     op: "importRoom",
@@ -377,4 +377,38 @@ describe("the record of writes from other tabs", () => {
   it("is not part of a backup or of what is sent to another device", () => {
     expect(plainSchema()).not.toMatch(/rpc_applied/);
   });
+});
+
+it("deletes with key checks off, so no deletion reads every value on file once per import, and turns them on again", async () => {
+  const { main, lib, handlers } = world();
+  const stay = "A".repeat(22);
+  const weight = (value: number, ms = T - HOUR) => ({ metric: "loinc:29463-7", value, unit: "kg", at: { ms, tz_min: TZ } });
+  const key = { code: "loinc:29463-7", start_ms: T - HOUR };
+  const during: number[] = [];
+  const keys = () => Number(main.all<{ foreign_keys: number }>("PRAGMA foreign_keys")[0]?.foreign_keys);
+  const exec = main.exec;
+  main.exec = (sql, params) => {
+    if (sql.startsWith("UPDATE import SET status = 'erased'")) during.push(keys());
+    exec(sql, params);
+  };
+  const steps: Step[] = [
+    { op: "enterManual", args: { entries: [weight(70)] } },
+    { op: "enterManual", args: { entries: [weight(71)] } },
+    { op: "editManual", args: { key, entry: weight(72, T - 2 * HOUR) } },
+    { op: "removeManual", args: { key: { ...key, start_ms: T - 2 * HOUR } } },
+    {
+      op: "importRoom",
+      args: { room: "r1", name: "R1", stay, rows: [{ metric: "x:room_co2", start_ms: T - HOUR, tz_min: TZ, value: 600 }] },
+    },
+    { op: "eraseRoomStay", args: { stay } },
+  ];
+  for (const forwarded of [false, true]) {
+    for (const [i, { op, args }] of steps.entries()) {
+      const msg: Wire = { id: i + 1, op, args, ...(forwarded ? { from: { tab: TAB, seq: i + 1, at: T } } : {}) };
+      expect(await dispatchOnce(handlers, msg, { main, lib }, T), op).toMatchObject({ ok: true });
+    }
+    expect(during.splice(0)).toEqual([0, 0, 0, 0]);
+    expect(keys()).toBe(1);
+  }
+  expect(main.all("PRAGMA foreign_key_check")).toEqual([]);
 });

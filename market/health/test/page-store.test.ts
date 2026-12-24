@@ -9,12 +9,11 @@ import { getDbKey } from "../src/client/db/key.ts";
 import { boxOf } from "../src/client/lib/box.ts";
 import type { InboxState } from "../src/client/lib/health/inbox.ts";
 import type { Live as LanLive } from "../src/client/lib/health/sync/lan.ts";
-import { createPageStore, type Kv, mapKv } from "../src/client/page-store.ts";
+import { createPageStore, idbKv, type Kv, mapKv } from "../src/client/page-store.ts";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import { spaceScratch } from "../src/client/scratch.ts";
 import type { AppleState } from "../src/client/sources/apple-state.ts";
 import { type Sinks, wire } from "../src/client/wire.ts";
-import type { HealthModel } from "../src/model.ts";
 
 function oneLockManager() {
   const tails = new Map<string, Promise<unknown>>();
@@ -43,7 +42,66 @@ function slowKv(): Kv & { raw: Map<string, unknown> } {
   };
 }
 
+function fakeIdb() {
+  const rows = new Map<string, unknown>();
+  const opened: { db: Record<string, unknown>; open: boolean }[] = [];
+  const later = (r: Record<string, unknown>, key: string) => setTimeout(() => (r[key] as (() => void) | undefined)?.(), 0);
+  const request = (result: unknown) => ({ result });
+  const factory = {
+    open() {
+      const it = { open: true, db: {} as Record<string, unknown> };
+      it.db = {
+        close: () => {
+          it.open = false;
+        },
+        transaction: () => {
+          if (!it.open) throw new DOMException("The database connection is closing.", "InvalidStateError");
+          const t: Record<string, unknown> = {
+            objectStore: () => ({
+              get: (k: string) => request(rows.get(k)),
+              put: (v: unknown, k: string) => request(rows.set(k, v) && k),
+            }),
+          };
+          later(t, "oncomplete");
+          return t;
+        },
+      };
+      opened.push(it);
+      const r = { result: it.db };
+      later(r, "onsuccess");
+      return r;
+    },
+  };
+  const fire = (it: (typeof opened)[number] | undefined, on: string) => {
+    const f = it?.db[on];
+    if (typeof f !== "function") throw new Error(`no ${on}`);
+    f();
+  };
+  return { idb: factory as object as IDBFactory, opened, fire };
+}
+
 describe("the page's own store", () => {
+  it("opens the browser's database again after the browser closed it or another page needs it", async () => {
+    const { idb, opened, fire } = fakeIdb();
+    const kv = idbKv(idb);
+    await kv.put("a", 1);
+    expect(await kv.get("a")).toBe(1);
+    expect(opened).toHaveLength(1);
+
+    (opened[0] as { open: boolean }).open = false;
+    expect(await Promise.all([kv.get("a"), kv.get("a")])).toEqual([1, 1]);
+    expect(opened).toHaveLength(2);
+
+    fire(opened[1], "onclose");
+    expect(await kv.get("a")).toBe(1);
+    expect(opened).toHaveLength(3);
+
+    fire(opened[2], "onversionchange");
+    expect(opened[2]?.open).toBe(false);
+    expect(await kv.get("a")).toBe(1);
+    expect(opened).toHaveLength(4);
+  });
+
   it("keeps the secret and the scratch across page loads, sealed: the plain value is nowhere in what is kept", async () => {
     const kv = mapKv();
     const a = createPageStore({ kv });
@@ -110,24 +168,9 @@ describe("wiring Health to its own store", () => {
   it("clears what the old storage left only when the store is new, once", async () => {
     const kv = mapKv();
     let cleared = 0;
-    const model: HealthModel = {
-      sources: {},
-      secret: async () => {
-        throw new Error("pol's data space must not be read");
-      },
-      scratch: {
-        get: async () => {
-          throw new Error("pol's data space must not be read");
-        },
-        set: async () => {
-          throw new Error("pol's data space must not be read");
-        },
-      },
-    };
     const shell = { go: () => {}, toast: () => {} };
     for (let i = 0; i < 2; i++) {
       const w = await wire({
-        model,
         shell,
         sinks: sinks(),
         store: createPageStore({ kv }),
@@ -141,7 +184,6 @@ describe("wiring Health to its own store", () => {
 
   it("stopping lets the AI worker go too", async () => {
     const w = await wire({
-      model: { sources: {}, secret: async () => new Uint8Array(32), scratch: { get: async () => undefined, set: async () => {} } },
       shell: { go: () => {}, toast: () => {} },
       sinks: sinks(),
       store: createPageStore({ kv: mapKv() }),
@@ -159,7 +201,6 @@ describe("wiring Health to its own store", () => {
     if (typeof BroadcastChannel === "undefined") return;
     let reloaded = 0;
     const w = await wire({
-      model: { sources: {}, secret: async () => new Uint8Array(32), scratch: { get: async () => undefined, set: async () => {} } },
       shell: { go: () => {}, toast: () => {} },
       sinks: sinks(),
       store: createPageStore({ kv: mapKv() }),

@@ -83,7 +83,7 @@ describe("an entry made by hand", () => {
     expect(() => h.editManual({ key: key(), entry: { ...entry(1), value: 2 ** 60 } })).toThrow(/rejected/);
     expect(weights(db)).toEqual([[AT, 111]]);
 
-    h.importWhoop({ userId: "w-1", rows: [{ metric: WEIGHT, start_ms: AT - HOUR, tz_min: TZ, value: 80, unit: "kg" }] });
+    h.importLink({ connector: "whoop", userId: "w-1", rows: [{ metric: WEIGHT, start_ms: AT - HOUR, tz_min: TZ, value: 80, unit: "kg" }] });
     expect(() => h.removeManual({ key: key(AT - HOUR) })).toThrow(/no_row/);
     expect(() => h.editManual({ key: key(AT - HOUR), entry: entry(81, AT - HOUR) })).toThrow(/no_row/);
     expect(weights(db)).toEqual([
@@ -92,13 +92,29 @@ describe("an entry made by hand", () => {
     ]);
   });
 
-  it("whose import holds other rows too is not deleted, so nothing else goes", () => {
-    const { db, h } = rig();
-    h.enterManual({ entries: [entry(111), entry(70, AT - HOUR)] });
-    expect(() => h.removeManual({ key: key() })).toThrow(/import_state/);
-    expect(weights(db)).toEqual([
-      [AT - HOUR, 70],
-      [AT, 111],
-    ]);
+  it("is deleted or moved on its own when it was saved together with others, and a backup does not bring it back", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-health-"));
+    dirs.push(dir);
+    const { db, h } = rig(join(dir, "device.db"));
+    h.enterManual({ entries: [entry(150, AT, "[lb_av]"), entry(70, AT - HOUR), entry(71, AT - 2 * HOUR)] });
+    const detail = () => db.all<{ detail: string }>("SELECT detail FROM observation WHERE start_ms = ?", [AT])[0]?.detail;
+    const typed = detail();
+    const backup = join(dir, "backup.db");
+    db.exec("VACUUM INTO ?", [backup]);
+
+    h.removeManual({ key: key(AT - HOUR) });
+    h.editManual({ key: key(AT - 2 * HOUR), entry: entry(72, AT - 3 * HOUR) });
+    db.exec("ATTACH DATABASE ? AS plain", [backup]);
+    try {
+      mergeAttached(db, "plain", { now: Date.now() });
+    } finally {
+      db.exec("DETACH DATABASE plain");
+    }
+    const left = weights(db);
+    expect(left.map(([at]) => at)).toEqual([AT - 3 * HOUR, AT]);
+    expect(left[1]?.[1]).toBeCloseTo(68.0389, 3);
+    expect(detail()).toBe(typed);
+    expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
+    db.close();
   });
 });

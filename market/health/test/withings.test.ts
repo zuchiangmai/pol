@@ -204,4 +204,17 @@ describe("Withings link", () => {
     const { done } = await connect(r.link);
     expect(done).toEqual({ ok: false, code: "client" });
   });
+
+  it("asks for sleep up to and including today, even when a week starts part-way through the last day", async () => {
+    const spans: (string | null)[][] = [];
+    const get = async (path: string, q?: URLSearchParams) => {
+      if (path === "v2/sleep") spans.push([q?.get("startdateymd") ?? null, q?.get("enddateymd") ?? null]);
+      return {};
+    };
+    await WITHINGS.pull(get, { from: NOW - 13.5 * 86_400_000, now: NOW, tz: 480 }, get);
+    expect(spans).toEqual([
+      ["2026-11-24", "2026-11-30"],
+      ["2026-12-01", "2026-12-07"],
+    ]);
+  });
 });

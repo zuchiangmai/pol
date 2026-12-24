@@ -11,7 +11,7 @@ import {
   readSession,
 } from "../src/client/devices/bike/bike-flow.ts";
 import { bikePage, ENDED_SHOWN_MS, normalizedPower } from "../src/client/devices/bike/bike-model.ts";
-import { KEEP_MS } from "../src/client/devices/forcedecks/fd-self-flow.ts";
+import { KEEP_MS } from "../src/client/devices/station-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 import type { Failure } from "../src/client/lib/health/proto/request.ts";
 
@@ -163,6 +163,8 @@ describe("power bike test, against the backend", () => {
     );
     expect(await r.bike.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 2 });
     expect(r.ingested).toEqual([]);
+    r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "closed", result: "ready" }));
+    expect(await r.bike.check(DEV)).toMatchObject({ ok: true, taken: 0, bad: 2 });
   });
 
   it("follows while the test is open or its result is being put together, and stops once it is ready or empty", () => {
@@ -270,9 +272,9 @@ describe("power bike test, against the backend", () => {
     const r = rig();
     await started(r);
     r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "closed", result: "ready" }, [{ seq: 1, ct: await sealed(ride(S1)) }]));
-    expect(await r.bike.catchUp()).toEqual({ taken: 1, following: false });
+    expect(await r.bike.catchUp()).toEqual({ taken: 1, following: false, failed: false });
     r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "open", result: null }, []));
-    expect(await r.bike.catchUp()).toEqual({ taken: 0, following: true });
+    expect(await r.bike.catchUp()).toEqual({ taken: 0, following: true, failed: false });
     r.tick(KEEP_MS + 1);
     const asked = r.gets.length;
     expect((await r.bike.catchUp()).taken).toBe(0);
@@ -286,6 +288,7 @@ describe("power bike test, against the backend", () => {
     await started(r);
     expect(await r.bike.check(DEV)).toEqual({ ok: false, code: "network" });
     expect(await r.bike.saved(DEV)).toEqual({ session: S1, feed: FEED });
+    expect(await r.bike.catchUp()).toEqual({ taken: 0, following: false, failed: true });
   });
 });
 
@@ -348,7 +351,10 @@ describe("the bike's public stream", () => {
 describe("power bike page", () => {
   const open = { state: "open" as const, from: T0, to: null, reason: null, result: null };
   const at = (o: Partial<Parameters<typeof bikePage>[0]>) =>
-    bikePage({ readiness: "ready", mine: null, lastHr: null, refused: false, unsaved: false, now: T0, ...o }, HR_WARN_MS);
+    bikePage(
+      { readiness: "ready", mine: null, lastHr: null, refused: false, unsaved: false, bad: false, connected: true, now: T0, ...o },
+      HR_WARN_MS,
+    );
 
   it("lets a test start only when both are ready, and says why not otherwise", () => {
     expect(at({})).toMatchObject({ phase: "idle", canStart: true, hint: null });

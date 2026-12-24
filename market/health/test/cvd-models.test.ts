@@ -55,12 +55,13 @@ describe("SCORE2", () => {
   });
 
   it("bands by age as in ESC 2021 Table 5", () => {
-    expect(score2Band(45, 2.49)).toBe("lowModerate");
+    expect(score2Band(45, 2.44)).toBe("lowModerate");
     expect(score2Band(45, 2.5)).toBe("high");
     expect(score2Band(49, 7.5)).toBe("veryHigh");
-    expect(score2Band(50, 4.99)).toBe("lowModerate");
+    expect(score2Band(50, 4.94)).toBe("lowModerate");
+    expect(score2Band(50, 4.96)).toBe("high");
     expect(score2Band(69, 10)).toBe("veryHigh");
-    expect(score2Band(70, 7.49)).toBe("lowModerate");
+    expect(score2Band(70, 7.44)).toBe("lowModerate");
     expect(score2Band(70, 15)).toBe("veryHigh");
   });
 

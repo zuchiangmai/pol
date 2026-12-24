@@ -822,6 +822,122 @@ test("a report picked on the 看板 is read once the assistant opens, and only o
   expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
 });
 
+const pressDelete = async () => {
+  await act(async () =>
+    [...document.body.querySelectorAll("button")]
+      .filter((b) => b.textContent === "删除")
+      .at(-1)
+      ?.click(),
+  );
+  await tick();
+};
+const oneChat = (text: string) => (deps: Deps) =>
+  deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text }]) }).then(() => {});
+
+test("deleting the open conversation closes it, and the next message starts a new one", async () => {
+  const { box, deps, went, draw } = await open(`chat/${SID}`, oneChat("Old question"));
+  deps.ai.call = async () => answer("Fine");
+  expect(box.textContent).toContain("Old question");
+  await draw("chat/list");
+  await tick();
+  await act(async () => box.querySelector<HTMLButtonElement>(".h-chat-list button.ui-button")?.click());
+  await pressDelete();
+  expect(deps.chatOpen.session).toBeNull();
+  await draw(`chat/${SID}`);
+  await tick();
+  expect(box.textContent).not.toContain("Old question");
+  await type(box, "New question");
+  await submit(box);
+  const [now, ...more] = await deps.db.rpc.chatSessions();
+  expect(more).toEqual([]);
+  expect(now?.session_uid).not.toBe(SID);
+  expect(went.at(-1)).toBe(`health/chat/${now?.session_uid}`);
+});
+
+test("a message to a conversation deleted elsewhere starts a new one with nothing from the old one", async () => {
+  const { box, deps } = await open(`chat/${SID}`, oneChat("Old question"));
+  const asked: string[] = [];
+  deps.ai.call = async (req) => (asked.push(JSON.stringify(req.messages)), answer("Fine"));
+  await deps.db.rpc.chatErase({ session: SID });
+  await type(box, "New question");
+  await submit(box);
+  expect((await deps.db.rpc.chatSessions()).map((s) => s.count)).toEqual([2]);
+  expect(box.textContent).not.toContain("Old question");
+  expect(asked[0]).toContain("New question");
+  expect(asked[0]).not.toContain("Old question");
+});
+
+test("a delete that fails says so, and a list that can't be read offers to try again instead of looking empty", async () => {
+  const { box, deps, draw } = await open("chat/new", oneChat("Old question"));
+  const said: string[] = [];
+  deps.shell.toast = (x: string) => void said.push(x);
+  const rpc = deps.db.rpc;
+  const down = new Set<string | symbol>(["chatErase", "chatSessions"]);
+  Object.defineProperty(deps.db, "rpc", {
+    value: new Proxy(rpc, {
+      get: (t, k) => (down.has(k) ? () => Promise.reject(new Error("busy")) : Reflect.get(t, k)),
+    }),
+  });
+  await draw("chat/list");
+  await tick();
+  expect(box.querySelector('[role="alert"] button')).not.toBeNull();
+  expect(box.textContent).not.toContain("还没有对话");
+  down.delete("chatSessions");
+  await act(async () => box.querySelector<HTMLButtonElement>('[role="alert"] button')?.click());
+  await tick();
+  await act(async () => box.querySelector<HTMLButtonElement>(".h-chat-list button.ui-button")?.click());
+  await pressDelete();
+  expect(said).toHaveLength(1);
+  expect(box.textContent).toContain("Old question");
+});
+
+test("pressing send twice at once sends one message", async () => {
+  const { box, deps } = await open("chat/new");
+  let calls = 0;
+  deps.ai.call = async () => (calls++, answer("Fine"));
+  await type(box, "Hello");
+  await act(async () => {
+    const form = box.querySelector("form.h-compose") as HTMLFormElement;
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  await tick();
+  expect((await deps.db.rpc.chatSessions()).map((s) => s.count)).toEqual([2]);
+  expect(calls).toBe(1);
+});
+
+test("an answer stopped before any call shows no verified line", async () => {
+  const { box, deps } = await open("chat/new");
+  deps.ai.call = (_req, o) => new Promise((_ok, no) => o?.signal?.addEventListener("abort", () => no(new AiError("cancelled", "stopped"))));
+  await type(box, "Hello");
+  await submit(box);
+  await act(async () => box.querySelector<HTMLButtonElement>(".h-send[data-stop]")?.click());
+  await tick();
+  expect(box.querySelector(".h-said")).not.toBeNull();
+  expect(box.querySelector(".h-seal-done")).toBeNull();
+});
+
+test("a report picked while another answer runs waits for it, then is read", async () => {
+  const { box, deps, went, draw } = await open("chat/new");
+  let finish: (() => void) | undefined;
+  deps.ai.call = () => new Promise((ok) => (finish = () => ok(answer("Fine"))));
+  await type(box, "Hello");
+  await submit(box);
+  await until(() => !!finish);
+  await draw((went.at(-1) ?? "").replace("health/", ""));
+  await tick();
+  deps.report.put(new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }));
+  await draw("chat/new");
+  await tick();
+  expect(box.querySelector(".h-compose-att")?.textContent).toContain("report.pdf");
+  expect(await deps.db.rpc.chatSessions()).toHaveLength(1);
+  await act(async () => finish?.());
+  await until(() => box.querySelector(".h-file")?.textContent?.includes("report.pdf") === true);
+  expect(box.querySelector(".h-compose-att")).toBeNull();
+  expect(deps.report.take()).toBeNull();
+  expect(await deps.db.rpc.chatSessions()).toHaveLength(2);
+});
+
 test("the history page deletes every conversation after one confirm, stopping an answer that still runs", async () => {
   const OTHER = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00";
   const seed = async (deps: Deps) => {
@@ -965,6 +1081,28 @@ test("a key that passed verification but couldn't be stored says so and the form
   await tick();
   expect(box.querySelector('[role="alert"] .h-warn')?.textContent).toBe("key 已通过验证，但没能存进这台设备：disk full");
   expect(box.querySelector('[role="status"]')).toBeNull();
+});
+
+test("AI settings wait for the key before offering to change it, and a removal that fails says so", async () => {
+  let give: ((k: { key: string; model: string }) => void) | undefined;
+  const said: string[] = [];
+  const { box, deps } = await open("ai", async (d) => {
+    d.ai.key = () =>
+      new Promise((ok) => {
+        give = ok;
+      });
+    d.ai.removeKey = () => Promise.reject(new Error("busy"));
+    d.shell.toast = (x: string) => void said.push(x);
+  });
+  expect(box.querySelector(".h-card .h-wait")).not.toBeNull();
+  expect(box.querySelector(".h-card .h-actions")).toBeNull();
+  deps.ai.key = async () => ({ key: "k", model: "m" });
+  await act(async () => give?.({ key: "k", model: "m" }));
+  await tick();
+  expect(box.querySelector(".h-card .h-wait")).toBeNull();
+  await act(async () => [...box.querySelectorAll<HTMLButtonElement>(".h-card .h-actions button")].at(-1)?.click());
+  await pressDelete();
+  expect(said).toEqual(["没能删除，请重试；仍失败时请刷新页面"]);
 });
 
 test("More lists the data sources as Manage Data, Apple Health, WHOOP, Oura, Withings, Polar, Wahoo and the testing room", async () => {

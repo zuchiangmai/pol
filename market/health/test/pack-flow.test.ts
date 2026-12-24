@@ -14,7 +14,15 @@ import {
   searchLibrary,
 } from "../src/client/lib/health/db/library.ts";
 import { sha256Hex } from "../src/client/lib/health/packs.ts";
-import { applyCatalog, fetchCatalog, installPack, LIB_PATH, type PackRpc, syncLibrary } from "../src/client/library/pack-flow.ts";
+import {
+  applyCatalog,
+  fetchCatalog,
+  installPack,
+  LIB_PATH,
+  type PackRpc,
+  syncLibrary,
+  withdrawnLookup,
+} from "../src/client/library/pack-flow.ts";
 import { nodeDb } from "./sqlite.ts";
 
 const NOW = Date.UTC(2026, 11, 9, 4);
@@ -225,6 +233,41 @@ describe("keeping the library in step with the person's subscriptions", () => {
     const again = await syncLibrary(rpc, gone.net, clock.now, { force: true });
     expect(again.installed).toEqual([]);
     expect(gone.seen.filter((x) => x.includes("/b/"))).toEqual([]);
+  });
+
+  it("a storage error on one library is reported and the rest of the sync goes on", async () => {
+    const { db, rpc } = setup([
+      { pack: "public.en", picked: "all" },
+      { pack: "public.old", picked: null },
+    ]);
+    packBegin(db, { id: "public.old", kind: "public", version: 1, manifest: "{}", now: NOW });
+    const broken: PackRpc = { ...rpc, libPackDone: () => Promise.reject(new Error("disk full")) };
+    expect(await syncLibrary(broken, (await server(1, [GOUT])).net, NOW)).toEqual({
+      fetched: true,
+      installed: [],
+      removed: ["public.old"],
+      failed: [{ id: "public.en", why: "save" }],
+    });
+  });
+
+  it("a failed look at the withdrawn files keeps the last answer and looks again next time", async () => {
+    let clock = NOW;
+    let up = true;
+    let asked = 0;
+    const gone = withdrawnLookup(
+      { libWithdrawn: () => (asked++, up ? Promise.resolve({ a: "Gout" }) : Promise.reject(new Error("busy"))) },
+      () => clock,
+    );
+    expect(await gone("a")).toBe("Gout");
+    up = false;
+    clock += 300_001;
+    expect(await gone("a")).toBe("Gout");
+    expect(await gone("a")).toBe("Gout");
+    expect(asked).toBe(3);
+    up = true;
+    expect(await gone("b")).toBeNull();
+    expect(await gone("b")).toBeNull();
+    expect(asked).toBe(4);
   });
 
   it("removes a library once it is unsubscribed, even offline, and keeps the person's own files", async () => {

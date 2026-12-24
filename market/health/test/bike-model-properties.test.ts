@@ -30,6 +30,8 @@ const arbPage = (mine: fc.Arbitrary<PageIn["mine"]>, unsaved: fc.Arbitrary<boole
     lastHr: fc.option(fc.integer({ min: NOW - 3_600_000, max: NOW }), { nil: null }),
     refused: fc.boolean(),
     unsaved,
+    bad: fc.boolean(),
+    connected: fc.boolean(),
     now: fc.constant(NOW),
   });
 
@@ -68,7 +70,7 @@ describe("the ride page, over generated states", () => {
 
 describe("a bike someone else is riding", () => {
   const T = 1_800_000_000_000;
-  const base = { lastHr: null, refused: false, unsaved: false, now: T };
+  const base = { lastHr: null, refused: false, unsaved: false, bad: false, connected: true, now: T };
   it("asks before a ride and stays quiet over the rider's own finished ride", () => {
     expect(bikePage({ ...base, readiness: "in_use", mine: null }, 15_000)).toMatchObject({
       phase: "idle",

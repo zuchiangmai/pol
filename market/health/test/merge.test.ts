@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { uuidTimeStrict } from "../src/client/lib/health/db/batches.ts";
+import { uuidTime } from "../src/client/lib/health/db/batches.ts";
 import { rebuildDaily, type Scope } from "../src/client/lib/health/db/daily.ts";
 import { erase } from "../src/client/lib/health/db/erase.ts";
 import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
@@ -130,7 +130,7 @@ describe("merging two devices, again and again", () => {
   it("R8: a done import on both keeps this side's span, so erasing it here still finds its rows", () => {
     const a = device("a");
     const b = device("b", 3);
-    b.h.importWhoop({ userId: "w-1", rows: [{ metric: WEIGHT, start_ms: AT, tz_min: TZ, value: 80, unit: "kg" }] });
+    b.h.importLink({ connector: "whoop", userId: "w-1", rows: [{ metric: WEIGHT, start_ms: AT, tz_min: TZ, value: 80, unit: "kg" }] });
     merge(a, b);
     merge(a, b);
     const id = Number((a.db.all<{ id: number }>("SELECT id FROM import WHERE status = 'done'")[0] as { id: number }).id);
@@ -316,8 +316,8 @@ describe("merging two devices, again and again", () => {
   it("G3: one printed name mapped to two measures on two devices goes to the smaller code on both", () => {
     const a = device("a");
     const b = device("b");
-    addAlias(a.db, "体重", "kg", WEIGHT);
-    addAlias(b.db, "体重", "kg", HEIGHT);
+    addAlias(a.db, { name: "体重", unit: "kg" }, WEIGHT);
+    addAlias(b.db, { name: "体重", unit: "kg" }, HEIGHT);
     const s = converge(a, b);
     expect(s.alias.map((r) => (JSON.parse(r) as { code: string }).code)).toEqual([[HEIGHT, WEIGHT].sort()[0]]);
   });
@@ -355,9 +355,9 @@ describe("merging two devices, again and again", () => {
   it("reads a UUIDv7's time in the forms the desktop's parser takes, and nothing else", () => {
     const u = "0190e2a0-1234-7abc-8def-0123456789ab";
     const t = 0x0190e2a01234;
-    for (const s of [u, u.toUpperCase(), `{${u}}`, `urn:uuid:${u}`, u.replace(/-/g, "")]) expect(uuidTimeStrict(s)).toBe(t);
+    for (const s of [u, u.toUpperCase(), `{${u}}`, `urn:uuid:${u}`, u.replace(/-/g, "")]) expect(uuidTime(s)).toBe(t);
     for (const s of [`URN:UUID:${u}`, u.replace("-7abc", "-4abc"), `${u}0`, "0190e2a01-234-7abc-8def-0123456789ab"])
-      expect(uuidTimeStrict(s)).toBeNull();
+      expect(uuidTime(s)).toBeNull();
   });
 
   it("R7b: a manual entry superseded by another device's and then removed there does not come back from a third", () => {

@@ -1,10 +1,9 @@
-import { signerOf } from "@pol/health-kit/account";
+import { b64u, signerOf, unbase32 } from "@pol/health-kit/account";
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
 import { createDbClient, type WorkerLike } from "../src/client/db/client.ts";
 import { createAccount, partitioned } from "../src/client/lib/account.ts";
 import { boxOf } from "../src/client/lib/box.ts";
-import { decodeIdentity } from "../src/client/lib/health/proto/qr.ts";
 import { spaceScratch } from "../src/client/scratch.ts";
 import type { HealthModel } from "../src/model.ts";
 
@@ -226,9 +225,7 @@ describe("the key for results", () => {
     expect(uid).toMatch(/^[0-9a-f]{64}$/);
     expect(a.text).toMatch(/^SBH1:[0-9A-F]{64}:[A-Z2-7]{52}$/);
     expect(a.text.slice(5, 69)).toBe(uid.toUpperCase());
-    const decoded = decodeIdentity(a.text);
-    expect(decoded?.uid).toBe(uid);
-    expect(Buffer.from(decoded?.pk ?? []).toString("base64url")).toBe(a.pk);
+    expect(b64u(unbase32(a.text.slice(70), 32) ?? new Uint8Array())).toBe(a.pk);
     expect(await keys.registeredPk()).toBe(a.pk);
     expect((await keys.secret())?.length).toBe(32);
     expect([...kept.keys()].filter((k) => k.endsWith(":amk"))).toEqual([`p:${ME}:amk`]);

@@ -186,6 +186,18 @@ describe("measuring", () => {
     expect(r.scratch.has("seca-ticket")).toBe(false);
   });
 
+  it("a late answer for a replaced ticket leaves the new ticket in place", async () => {
+    const r = rig();
+    const N = "N".repeat(43);
+    r.scratch.set("seca-ticket", { ticket: T, device: "seca-mbca-01", at: T0 });
+    r.gets[`/h/1/seca/result/${T}`] = () => {
+      r.scratch.set("seca-ticket", { ticket: N, device: "seca-mbca-01", at: T0 });
+      return { state: "replaced" };
+    };
+    expect(await r.s.poll()).toEqual({ state: "replaced" });
+    expect(r.scratch.get("seca-ticket")).toMatchObject({ ticket: N });
+  });
+
   it("needs the profile first", async () => {
     const r = rig();
     expect(await r.s.start("seca-mbca-01")).toEqual({ ok: false, code: "noprofile" });

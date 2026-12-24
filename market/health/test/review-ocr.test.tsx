@@ -36,7 +36,7 @@ test("offline: a matched row whose value was not found in the PDF's text is list
     externalId: "photo",
     candidates: c,
   };
-  const deps = {} as Deps;
+  const deps = { now: () => Date.UTC(2026, 10, 2, 4) } as Deps;
   const el = document.createElement("div");
   document.body.append(el);
   const root = createRoot(el);
@@ -61,4 +61,16 @@ test("offline: a matched row whose value was not found in the PDF's text is list
   expect(todo?.textContent).not.toContain("葡萄糖");
   expect(todo?.querySelector(".h-warn")?.textContent).toBe("原文里没找到这个结果，请对照原件核对");
   expect(el.textContent).toContain("保存 2 项");
+  const date = el.querySelector('input[type="date"]') as HTMLInputElement;
+  const save = () => el.querySelector(".h-ocr-go button") as HTMLButtonElement;
+  const set = (day: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(date, day);
+      date.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  expect(save().disabled).toBe(false);
+  set("2027-11-01");
+  expect(save().disabled).toBe(true);
+  set("2026-10-30");
+  expect(save().disabled).toBe(false);
 });

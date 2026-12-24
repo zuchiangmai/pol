@@ -8,9 +8,10 @@ import { Assessments, sleepTile, Tiles } from "../src/client/board/assessments.t
 import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
 import { riderOf, viewOf } from "../src/client/board/cvd-data.ts";
 import type { Enter } from "../src/client/board/cvd-inputs.tsx";
-import { CvdBoardCard, CvdPageView } from "../src/client/board/cvd-page.tsx";
+import { CvdBoardCard, CvdPage, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
 import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
+import { localToday } from "../src/client/board/sleep-today.ts";
 import type { Deps } from "../src/client/deps.ts";
 import type { CvdRecord } from "../src/client/lib/health/db/cvd.ts";
 import type { Profile } from "../src/client/profile.ts";
@@ -126,8 +127,17 @@ describe("health assessments", () => {
     const few = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 2 } };
     expect(tileText(sleepTile(few))).toBe("SleepNeeds 3 more nights");
     expect(tileText(sleepTile(null))).toBe("SleepNo recent nightsConnect a device");
-    const stale = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 6 } };
-    expect(tileText(sleepTile(stale))).toBe("SleepNo recent nightsConnect a device");
+    const unscored = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 6 } };
+    expect(tileText(sleepTile(unscored))).toBe("SleepAverage asleep 7 hr 20 min");
+    const bedOnly = { asleep: null, bed: 480, nap: null, n: 7, bedOnly: true };
+    expect(tileText(sleepTile({ ...unscored, summary: { ...unscored.summary, duration: bedOnly } }))).toBe(
+      "SleepAverage in bed 8 hr 0 min",
+    );
+    expect(tileText(sleepTile({ ...unscored, summary: { ...unscored.summary, duration: null } }))).toBe("SleepNot enough data to judge");
+    const old = { ...SLEEP, summary: { ...SLEEP.summary, score: null, duration: null, recent: 0 } };
+    expect(tileText(sleepTile(old))).toBe("SleepNo recent nightsConnect a device");
+    const week = { ...SLEEP, summary: { ...SLEEP.summary, trend: null } };
+    expect(tileText(sleepTile(week))).toBe("SleepGood7 hr 37 min");
     expect(tileText(sleepTile(undefined, true))).toBe("SleepCan’t read the data.");
   });
 
@@ -465,6 +475,48 @@ describe("detail page", () => {
       { metric: "loinc:2085-9", value: 1.3, unit: "mmol/L", at },
     ]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("shows the eGFR the estimate uses, worked out from creatinine, and a result printed with a limit as printed", async () => {
+    const labs = { creatinine: lab(1.0), tc: { ...lab(500), cmp: ">" }, hdl: lab(50) };
+    const view = viewOf(record({ region: "US", labs, lipids: null }), PROFILE, NOW);
+    const host = await draw(<CvdPageView view={view} go={vi.fn()} enter={vi.fn<Enter>(async () => "ok")} />);
+    const text = host.textContent ?? "";
+    expect(text).toMatch(/eGFR \(kidney function\)\d+ mL.*?Calculated from creatinine · /);
+    expect(text).not.toContain("eGFR (kidney function)Not on file");
+    expect(text).toContain("Total cholesterol>500 mg/dL");
+  });
+
+  it("offers to read the page again after a failed read", async () => {
+    const cvdRecord = vi.fn(async () => {
+      throw new Error("read");
+    });
+    const rpc = { cvdRecord, fitRides: cvdRecord };
+    const deps = { db: { rpc }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
+    const host = await draw(<CvdPage deps={deps} stamp={0} on back={vi.fn()} go={vi.fn()} changed={vi.fn()} />);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Can’t read the data.");
+    const before = cvdRecord.mock.calls.length;
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Try Again")?.click());
+    expect(cvdRecord.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("refuses a lab date of tomorrow", async () => {
+    const view = viewOf(record(), PROFILE, NOW);
+    const host = await draw(<CvdPageView view={view} go={vi.fn()} enter={vi.fn<Enter>(async () => "ok")} />);
+    await act(async () => (host.querySelector('button[aria-label="Add data: Blood lipids"]') as HTMLButtonElement).click());
+    const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+    const input = sheet.querySelector('input[type="date"]') as HTMLInputElement;
+    const pick = async (ms: number) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, localToday(ms));
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const save = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Save");
+    await act(async () => save?.click());
+    await pick(Date.now());
+    expect(sheet.textContent).not.toContain("Enter a time that isn’t in the future.");
+    await pick(Date.now() + DAY);
+    expect(sheet.textContent).toContain("Enter a time that isn’t in the future.");
   });
 
   it("does not save a blood pressure reading whose lower number is not below the upper one", async () => {

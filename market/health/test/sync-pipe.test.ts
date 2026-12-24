@@ -53,8 +53,11 @@ function webDevice() {
   const d = { state: { ...defaultSyncState(), joined: true } as SyncState, kept: { whoop: null } as SettingsHere };
   const kept = {
     state: async () => structuredClone(d.state),
-    save: async (s: SyncState) => {
-      d.state = structuredClone(s);
+    update: async <T>(fn: (s: SyncState) => T): Promise<T> => {
+      const s = structuredClone(d.state);
+      const out = fn(s);
+      d.state = s;
+      return out;
     },
     settings: async () => {
       const { whoop: _, ...s } = d.kept;
@@ -105,7 +108,7 @@ async function viaPipe(env: NodeJS.ProcessEnv, host: Parameters<typeof Session.s
   child.stdin.on("error", (e: NodeJS.ErrnoException) => {
     if (e.code !== "EPIPE") broken = e;
   });
-  const s = await Session.start(host, Date.now(), "web", null, { ...WEB_LIMITS, batchRows: 3 });
+  const s = await Session.start(host, "web", null, { ...WEB_LIMITS, batchRows: 3 });
   const t0 = Date.now();
   for (;;) {
     for (let f = await s.poll(Date.now()); f; f = await s.poll(Date.now())) {

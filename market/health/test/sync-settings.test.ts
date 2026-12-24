@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createLink } from "../src/client/lib/health/cloud/link.ts";
 import { HLC_SHIFT } from "../src/client/lib/health/db/hlc.ts";
 import {
   applySettings,
@@ -11,7 +12,7 @@ import {
   type SettingsHere,
   settingLines,
 } from "../src/client/lib/health/db/sync.ts";
-import { createWhoop } from "../src/client/lib/health/whoop/sync.ts";
+import { WHOOP } from "../src/client/lib/health/whoop/provider.ts";
 import { createProfile } from "../src/client/profile.ts";
 import { createSyncStore } from "../src/client/sync-store.ts";
 import { freshDb } from "./sqlite.ts";
@@ -180,11 +181,50 @@ describe("what this device keeps for sync", () => {
   });
 });
 
+describe("sync state shared by two tabs", () => {
+  it("keeps both tabs' changes", async () => {
+    const own = new Map<string, unknown>();
+    const slow = () => new Promise((done) => setTimeout(done, 5));
+    const box = { seal: async (v: unknown) => JSON.stringify(v), open: async (b: unknown) => JSON.parse(String(b)) };
+    const kept = {
+      get: async (k: string) => {
+        await slow();
+        return own.get(k);
+      },
+      set: async (k: string, v: unknown) => {
+        await slow();
+        own.set(k, v);
+      },
+    };
+    let chain: Promise<unknown> = Promise.resolve();
+    const lock = <T>(_: string, fn: () => Promise<T>): Promise<T> => {
+      const run = chain.then(fn);
+      chain = run.catch(() => {});
+      return run;
+    };
+    const tab = () =>
+      createSyncStore({
+        scratch: kept,
+        own: kept,
+        box,
+        profile: { synced: async () => undefined, take: async () => {} },
+        whoop: { connection: async () => null, disconnect: async () => {} },
+        nextAt: async () => "1",
+        now: () => T0,
+        lock,
+      });
+    const [one, two] = [tab(), tab()];
+    await Promise.all([one.update((s) => Object.assign(s, { enabled: false })), two.update((s) => Object.assign(s, { joined: true }))]);
+    const s = await one.state();
+    expect([s.enabled, s.joined]).toEqual([false, true]);
+  });
+});
+
 describe("WHOOP's connection time", () => {
   it("is kept when the sign-in completes, and a pending sign-in has none", async () => {
     const m = new Map<string, unknown>();
     const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "content-type": "application/json" } });
-    const w = createWhoop({
+    const w = createLink(WHOOP, {
       scratch: { get: async (k) => m.get(k), set: async (k, v) => void (v === undefined ? m.delete(k) : m.set(k, v)) },
       box: { seal: async (v) => v, open: async (b) => b },
       net: {

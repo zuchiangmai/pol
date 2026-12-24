@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { type SleepBoard, SleepCardView } from "../src/client/board/sleep-card.tsx";
 import { SleepSpark } from "../src/client/board/sleep-chart.tsx";
-import { SleepPageView } from "../src/client/board/sleep-page.tsx";
+import { SleepDetail, SleepPageView } from "../src/client/board/sleep-page.tsx";
 import { sleepData } from "../src/client/chat/chat-sleep.ts";
 import type { SleepPage } from "../src/client/lib/health/db/sleep-night.ts";
 import { addDays } from "../src/client/lib/health/score/sleep/clock.ts";
@@ -519,4 +519,37 @@ test("a workday pick that could not be saved goes back to the saved days", async
   });
   expect(onSetting).toHaveBeenCalledTimes(1);
   expect(sat()?.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("a period that can't be read leaves the numbers under the period they belong to, and new data is read in while the page is open", async () => {
+  const sleepPage = vi.fn(async (a: { days: number }) => {
+    if (a.days === 365) throw new Error("read failed");
+    return page;
+  });
+  const put = vi.fn();
+  const deps = { db: { rpc: { sleepPage } }, profile: { get: async () => ({}) }, draft: { put } } as unknown as Parameters<
+    typeof SleepDetail
+  >[0]["deps"];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const show = (stamp: number) => act(async () => root.render(<SleepDetail deps={deps} back={() => {}} go={() => {}} stamp={stamp} />));
+  const pressed = () => host.querySelector('.h-segctl [aria-pressed="true"]')?.textContent;
+  await show(0);
+  await act(async () => ([...host.querySelectorAll(".h-segctl button")].at(-1) as HTMLElement).click());
+  expect(host.textContent).toContain("Can’t read the data.");
+  expect(pressed()).toBe("30 days");
+  await act(async () => host.querySelector<HTMLElement>(".h-slp-ask")?.click());
+  expect(put.mock.calls[0]?.[0].data.label).toBe("Sleep summary · 30 days");
+  await act(async () => ([...host.querySelectorAll(".h-segctl button")][0] as HTMLElement).click());
+  expect(pressed()).toBe("7 days");
+  expect(host.textContent).not.toContain("Can’t read the data.");
+  const before = sleepPage.mock.calls.length;
+  await show(1);
+  expect(sleepPage.mock.calls).toHaveLength(before + 1);
+});
+
+test("the card says it is loading until the summary has been read", async () => {
+  const { host } = await draw(null);
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("Loading…");
 });

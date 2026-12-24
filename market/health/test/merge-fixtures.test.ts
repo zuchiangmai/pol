@@ -2,10 +2,10 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { rebuildAllDaily } from "../src/client/lib/health/db/daily.ts";
 import { mergeAttached } from "../src/client/lib/health/db/merge.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { sameUnit } from "../src/client/lib/health/ocr/unit.ts";
+import { rebuildAllDaily } from "./rebuild-daily.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
 const NOW = 1_795_176_000_000;

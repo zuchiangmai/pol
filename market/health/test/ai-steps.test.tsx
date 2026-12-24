@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
-import { act, useEffect } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { createAiClient } from "../src/client/ai/ai-client.ts";
-import { AiSteps, useSteps } from "../src/client/ai/ai-steps.tsx";
+import { AiSteps } from "../src/client/ai/ai-steps.tsx";
+import { addStep, type StepRow } from "../src/client/chat/chat-run.ts";
 import type { AiRequest, Step } from "../src/client/lib/ai/protocol.ts";
 
 afterEach(() => {
@@ -12,8 +13,9 @@ afterEach(() => {
 });
 
 function Harness({ feed, folded = false }: { feed: (push: (s: Step) => void) => void; folded?: boolean }) {
-  const { steps, push, started } = useSteps();
-  useEffect(() => feed(push), [feed, push]);
+  const [steps, setSteps] = useState<StepRow[]>([]);
+  const [started] = useState(() => Date.now());
+  useEffect(() => feed((s) => setSteps((list) => addStep(list, s))), [feed]);
   return <AiSteps steps={steps} started={started} folded={folded} />;
 }
 
@@ -67,6 +69,14 @@ it("fills four stages as their checks pass and keeps every check in a log under 
   feed([{ id: "receipt", status: "pass" }]);
   expect(box.querySelector(".h-seal-t")?.textContent).toBe("已通过 4 项验证");
   expect(log()).toEqual(["info", "pass", "pass", "info", "skip", "info", "pass", "info", "pass"]);
+});
+
+it("only the stage is announced, not the running clock", () => {
+  const { box, feed } = draw();
+  feed(STEPS);
+  const live = [...box.querySelectorAll("[aria-live]")];
+  expect(live.map((e) => e.className)).toEqual(["h-seal-t"]);
+  expect(live[0]?.querySelector(".h-seal-time")).toBeNull();
 });
 
 it("folded, it is one line that opens to every check, a model node check counted once per node", () => {

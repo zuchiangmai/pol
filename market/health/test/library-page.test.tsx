@@ -49,14 +49,14 @@ const held = (id: string): LibPack => ({
   bytes: 9,
 });
 
-function rig(subs: LibSub[] = [], packs: LibPack[] = [], o: { failed?: string[]; refuse?: boolean } = {}) {
+function rig(subs: LibSub[] = [], packs: LibPack[] = [], o: { failed?: string[]; refuse?: boolean; arrives?: boolean } = {}) {
   const set: LibSub[] = [];
   const flags: unknown[] = [];
   let syncs = 0;
   const rpc = {
     libCatalog: async () => ({ body: CATALOG, fetched: Date.now() }),
     libPacks: async () => packs,
-    libSubs: async () => subs,
+    libSubs: async () => [...subs, ...set],
     libFlags: async () => ({ asked: false, autoOff: [] }),
     libSubSet: async (a: LibSub) => {
       if (o.refuse) throw new Error("full");
@@ -70,7 +70,11 @@ function rig(subs: LibSub[] = [], packs: LibPack[] = [], o: { failed?: string[];
   const deps = {
     db: { rpc },
     library: {
-      sync: async () => (syncs++, { fetched: true, failed: [] }),
+      sync: async () => {
+        syncs++;
+        if (o.arrives) for (const s of set) packs.push(held(s.pack));
+        return { fetched: true, failed: [] };
+      },
       last: () => ({ failed: (o.failed ?? []).map((id) => ({ id })) }),
     },
     now: () => Date.now(),
@@ -108,6 +112,27 @@ test("a library is one card for every language, and Download takes all of it, wi
     { pack: "public.en", picked: "all" },
   ]);
   expect(r.flags).toContainEqual({ asked: true });
+});
+
+test("Download says Downloaded only when every language arrived, and says it failed otherwise", async () => {
+  const good = rig([], [], { arrives: true });
+  const box = await mount(<LibraryPage deps={good.deps} db={true} first={false} back={() => {}} />);
+  await press(box, h("Download"));
+  expect(box.textContent).toContain(h("Downloaded “{name}”", { name: "Common conditions" }));
+  expect(good.toasts).toEqual([]);
+  const bad = rig([], [], { failed: ["public.en"] });
+  const other = await mount(<LibraryPage deps={bad.deps} db={true} first={false} back={() => {}} />);
+  await press(other, h("Download"));
+  expect(other.textContent).not.toContain(h("Downloaded “{name}”", { name: "Common conditions" }));
+  expect(other.querySelector(".h-lib-state")?.textContent).toBe(h("Download failed"));
+  expect(bad.toasts).toEqual([h("Download failed")]);
+});
+
+test("the chat's ask says when the download it started failed", async () => {
+  const r = rig([], [], { failed: ["public.en"] });
+  const box = await mount(<ChatLibraryAsk deps={r.deps} />);
+  await press(box, h("Download"));
+  expect(r.toasts).toEqual([h("Downloading the library. The Health Assistant uses it once it's ready."), h("Download failed")]);
 });
 
 test("a library only partly on this device says so and offers to download all of it", async () => {

@@ -5,7 +5,7 @@ import type { Extracted } from "../src/client/lib/ai/extract.ts";
 import type { CheckAsk, MapAsk } from "../src/client/lib/ai/map.ts";
 import type { OcrInput } from "../src/client/lib/health/db/ocr.ts";
 import type { Img, OcrLine } from "../src/client/lib/health/ocr/types.ts";
-import { importReport, pageText, readReport, type Stage, saveReport } from "../src/client/ocr/ocr-flow.ts";
+import { pageText, readReport, saveReport } from "../src/client/ocr/ocr-flow.ts";
 
 const line = (text: string, x: number, y: number): OcrLine => ({ text, box: { x, y, w: 90, h: 26 }, score: 1 });
 const LINES: OcrLine[] = [
@@ -30,12 +30,10 @@ const GOT: Extracted = {
 };
 
 function rig(over: { seen?: boolean; got?: Extracted; read?: () => Promise<Extracted>; ingest?: () => unknown } = {}) {
-  const stages: Stage[] = [];
   const ingestCalls: unknown[] = [];
   const asked: { pages: readonly ReadPage[] }[] = [];
-  const read = vi.fn(async (p: readonly ReadPage[], o?: { onSending?: () => void }) => {
+  const read = vi.fn(async (p: readonly ReadPage[]) => {
     asked.push({ pages: p });
-    o?.onSending?.();
     return over.read ? over.read() : (over.got ?? GOT);
   });
   const db = {
@@ -51,10 +49,15 @@ function rig(over: { seen?: boolean; got?: Extracted; read?: () => Promise<Extra
     },
   } as never;
   const d = { db, now: () => Date.UTC(2026, 0, 1), decoders: pages([{ img }]), ai: { read, map: async () => [], check: async () => [] } };
-  return { d, read, asked, stages, ingestCalls, run: (f = file()) => importReport(d, f, (s) => stages.push(s)) };
+  return { d, read, asked, ingestCalls, run: (f = file()) => readAndSave(d, f) };
 }
 
-describe("importReport (recognition by the verified AI only)", () => {
+async function readAndSave(d: Parameters<typeof readReport>[0], f: File) {
+  const r = await readReport(d, f);
+  return r.ok ? saveReport(d, { sha: r.input.sha, scan: r.input.pages.some((p) => "img" in p) }, r.got) : r;
+}
+
+describe("reading a report with the verified AI only, then saving it", () => {
   it("sends the pages, and files the rows for review preselected by the LOINC lexicon", async () => {
     const r = rig();
     expect(await r.run()).toEqual({ ok: true, importId: 7, items: 1, matched: 0 });
@@ -74,7 +77,6 @@ describe("importReport (recognition by the verified AI only)", () => {
     expect(a.text).toBe("全文");
     expect(new Date(a.at).getFullYear()).toBe(2021);
     expect(a.dated).toBe(true);
-    expect(r.stages).toEqual(["reading", "verifying", "sending", "saving"]);
   });
 
   it("tells the review page whether the date was recognised", async () => {
@@ -84,12 +86,21 @@ describe("importReport (recognition by the verified AI only)", () => {
     expect((r.ingestCalls[0] as { at: number }).at).toBe(Date.UTC(2026, 0, 1));
   });
 
+  it("a printed day after today is not taken as the date: the report waits for the person", async () => {
+    const now = Date.UTC(2026, 0, 1);
+    const r = rig({ got: { ...GOT, day: { y: 2027, m: 1, d: 5 } } });
+    await r.run();
+    expect(r.ingestCalls[0]).toMatchObject({ dated: false, at: now });
+    const today = new Date(now);
+    const same = rig({ got: { ...GOT, day: { y: today.getFullYear(), m: today.getMonth() + 1, d: today.getDate() } } });
+    await same.run();
+    expect(same.ingestCalls[0]).toMatchObject({ dated: true });
+  });
+
   it("refuses to read anything without private AI turned on, and does not read the file", async () => {
     const r = rig();
     const image = vi.fn(async () => img);
-    expect(
-      await importReport({ ...r.d, ai: null, decoders: { image, pdf: async () => ({ pages: [], total: 0 }) } }, file(), () => {}),
-    ).toEqual({
+    expect(await readReport({ ...r.d, ai: null, decoders: { image, pdf: async () => ({ pages: [], total: 0 }) } }, file())).toEqual({
       ok: false,
       code: "unconfigured",
     });
@@ -104,8 +115,8 @@ describe("importReport (recognition by the verified AI only)", () => {
 
   it("reads a file imported before again when asked to, and marks it seen", async () => {
     const r = rig({ seen: true });
-    expect(await readReport(r.d, file(), () => {}, { again: true })).toMatchObject({ ok: true, seen: true, got: GOT });
-    expect(await readReport(rig().d, file(), () => {}, { again: true })).not.toHaveProperty("seen");
+    expect(await readReport(r.d, file(), { again: true })).toMatchObject({ ok: true, seen: true, got: GOT });
+    expect(await readReport(rig().d, file(), { again: true })).not.toHaveProperty("seen");
     expect(r.ingestCalls).toEqual([]);
   });
 
@@ -117,7 +128,7 @@ describe("importReport (recognition by the verified AI only)", () => {
         throw new AiError("cancelled");
       },
     });
-    expect(await importReport({ ...r.d, cancelled: () => cancelled }, file(), () => {})).toEqual({ ok: false, code: "cancelled" });
+    expect(await readReport({ ...r.d, cancelled: () => cancelled }, file())).toEqual({ ok: false, code: "cancelled" });
     expect(r.ingestCalls).toEqual([]);
   });
 
@@ -151,11 +162,11 @@ describe("importReport (recognition by the verified AI only)", () => {
 
   it("sends a PDF's text layer as text, and its scanned pages as images", async () => {
     const text = rig();
-    await importReport({ ...text.d, decoders: pages([{ lines: LINES }]) }, file("a.pdf", "application/pdf"), () => {});
+    await readAndSave({ ...text.d, decoders: pages([{ lines: LINES }]) }, file("a.pdf", "application/pdf"));
     expect(text.asked[0]?.pages).toEqual([{ text: pageText(LINES) }]);
     expect((text.ingestCalls[0] as { source: string }).source).toBe("ai-text");
     const mixed = rig();
-    await importReport({ ...mixed.d, decoders: pages([{ lines: LINES }, { img }]) }, file("a.pdf", "application/pdf"), () => {});
+    await readAndSave({ ...mixed.d, decoders: pages([{ lines: LINES }, { img }]) }, file("a.pdf", "application/pdf"));
     expect(mixed.asked[0]?.pages).toEqual([{ text: pageText(LINES) }, { img }]);
     expect((mixed.ingestCalls[0] as { source: string }).source).toBe("ai");
   });

@@ -81,6 +81,11 @@ describe("display", () => {
       ms: 7_200_000,
     });
     expect(shownOf({ agg: "none", value: "abc", unit: "", start_ms: 0, end_ms: null })).toEqual({ kind: "text", text: "abc" });
+    const m = (value: number, code?: string) =>
+      shownOf({ agg: "instant", value, unit: "m", start_ms: 0, end_ms: null, ...(code ? { code } : {}) });
+    expect(m(1.75, "loinc:8302-2")).toEqual({ kind: "num", value: 175, unit: "cm" });
+    expect(m(4322)).toEqual({ kind: "num", value: 4.322, unit: "km" });
+    expect(m(820)).toEqual({ kind: "num", value: 820, unit: "m" });
     expect(shownOf({ agg: "level", value: null, unit: "ppm", start_ms: 0, end_ms: null })).toEqual({ kind: "none" });
   });
   it("shows long durations kept in ms or min as hours and minutes, but a short one (HRV) as a number", () => {
@@ -110,7 +115,7 @@ describe("display", () => {
       { maximumFractionDigits: 0 },
       { maximumFractionDigits: 3 },
     ]);
-    expect(digits(1.025, true)).toEqual({ maximumFractionDigits: 6 });
+    expect([1.025, 54.13156, 189.46046, 1234.5].map((v) => fmt.number(v, digits(v, true)))).toEqual(["1.025", "54.13", "189.5", "1,234.5"]);
     expect([0.809169, 0.0012, -0.45678].map((v) => fmt.number(v, digits(v, true)))).toEqual(["0.809", "0.0012", "-0.457"]);
   });
   it("puts recovery and strain with the heart and activity cards, skin temperature with the body, and orders key values first", () => {
