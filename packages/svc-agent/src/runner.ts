@@ -4575,6 +4575,30 @@ export class AgentRunner {
         allPublic = false;
       } else if (typeof att.text === "string") {
         bytes = new Uint8Array(Buffer.from(att.text, "utf8"));
+      } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
+        const resolved = this.storage
+          ? readHostBlob(this.storage, att.cid, reader, {
+              city: this.city,
+              isCoordinator: this.isCoordinator,
+            })
+          : undefined;
+        if (resolved) {
+          bytes = resolved.bytes;
+          if (!resolved.isPublic) allPublic = false;
+        } else if (typeof att.base64 === "string") {
+          try {
+            bytes = decodeAttachmentBase64(att.base64, AGENT_ATTACHMENT_MAX_BYTES);
+          } catch (err) {
+            if (err instanceof AttachmentValidationError) {
+              throw new SvcFailure(/exceeds the .* limit/i.test(err.message) ? "big" : "bad", err.message);
+            }
+            throw err;
+          }
+        } else if (!this.storage) {
+          throw new SvcFailure("bad", "Host blob storage is not available.");
+        } else {
+          throw new SvcFailure("bad", "This host does not hold the attachment.");
+        }
       } else if (typeof att.base64 === "string") {
         try {
           bytes = decodeAttachmentBase64(att.base64, AGENT_ATTACHMENT_MAX_BYTES);
@@ -4584,15 +4608,6 @@ export class AgentRunner {
           }
           throw err;
         }
-      } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
-        if (!this.storage) throw new SvcFailure("bad", "Host blob storage is not available.");
-        const resolved = readHostBlob(this.storage, att.cid, reader, {
-          city: this.city,
-          isCoordinator: this.isCoordinator,
-        });
-        if (!resolved) throw new SvcFailure("bad", "This host does not hold the attachment.");
-        bytes = resolved.bytes;
-        if (!resolved.isPublic) allPublic = false;
       } else {
         throw new SvcFailure("bad", `attachment "${att.name}" must supply uploadId, text, base64, or cid`);
       }
@@ -5175,7 +5190,7 @@ export class AgentRunner {
           bot,
           !directOwnerTurn || Boolean(bgTrigger),
           reqId,
-          eventAttachmentNames(input.attachments),
+          bgTrigger ? undefined : eventAttachmentNames(input.attachments),
         );
         const response = {
           job: homeJob.id,
@@ -5225,7 +5240,7 @@ export class AgentRunner {
       if (bgTrigger) {
         this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
       }
-      const startAttNames = eventAttachmentNames(input.attachments);
+      const startAttNames = bgTrigger ? undefined : eventAttachmentNames(input.attachments);
       const userEv = this.store.appendEvent(
         homeJob.id,
         "user",
@@ -5279,7 +5294,7 @@ export class AgentRunner {
 
     this.assertCapacity(payer);
     const createdAt = this.now();
-    const initialAttachments = eventAttachmentNames(input.attachments);
+    const initialAttachments = bgTrigger ? undefined : eventAttachmentNames(input.attachments);
     const { job, created } = this.store.createJob({
       city: this.city,
       asker,

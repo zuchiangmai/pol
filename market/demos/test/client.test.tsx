@@ -196,7 +196,7 @@ test("the composer recognizes presentation shortcuts and rejects unrelated key f
   expect(await readBrowserFileAttachment(legacy)).toMatchObject({ ok: true, attachment: { mime: "application/vnd.ms-powerpoint" } });
 });
 
-test("converts browser File objects including .srt/.vtt transcripts, .m4a audio, and .pptx decks up to 24 MB and rejects oversized files", async () => {
+test("converts browser File objects including .srt/.vtt transcripts, .m4a audio, and .pptx decks up to 10 MB and rejects oversized files", async () => {
   const mdFile = new File(["# Agenda\n\n1. Opening"], "agenda.md", { type: "text/markdown" });
   const mdRes = await readBrowserFileAttachment(mdFile);
   expect(mdRes.ok).toBe(true);
@@ -222,7 +222,8 @@ test("converts browser File objects including .srt/.vtt transcripts, .m4a audio,
   if (m4aRes.ok) {
     expect(m4aRes.attachment.mime).toBe("audio/mp4");
     expect(m4aRes.attachment.base64).toBeUndefined();
-    expect(m4aRes.attachment.cid).toMatch(/^b[a-z2-7]+$/);
+    expect(m4aRes.attachment.cid).toBeUndefined();
+    expect(m4aRes.attachment.localId).toMatch(/^att_\d+_[a-z0-9]+$/);
     expect(m4aRes.attachment.size).toBe(8);
   }
 
@@ -235,7 +236,8 @@ test("converts browser File objects including .srt/.vtt transcripts, .m4a audio,
   if (pptxRes.ok) {
     expect(pptxRes.attachment.mime).toBe("application/vnd.openxmlformats-officedocument.presentationml.presentation");
     expect(pptxRes.attachment.base64).toBeUndefined();
-    expect(pptxRes.attachment.cid).toMatch(/^b[a-z2-7]+$/);
+    expect(pptxRes.attachment.cid).toBeUndefined();
+    expect(pptxRes.attachment.localId).toMatch(/^att_\d+_[a-z0-9]+$/);
     expect(pptxRes.attachment.size).toBe(2 * 1024 * 1024);
   }
 
@@ -3710,6 +3712,13 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
       agent: async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
+        if (call === "upload") {
+          return {
+            uploadId: "upl_00000000000000000000000000000001",
+            size: (input.bytes as Uint8Array).byteLength,
+            mime: String(input.mime),
+          };
+        }
         if (call === "start") {
           starts.push(input);
           throw new Error("Offline");
@@ -3768,8 +3777,8 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     ).toBe(true);
     await vi.waitFor(() => expect(alert()).toContain("20 files"));
     const big = new File(["data"], "large.bin");
-    Object.defineProperty(big, "size", { value: 17 * 1024 * 1024 });
-    expect(transfer("drop", [big, big])).toBe(true);
+    Object.defineProperty(big, "size", { value: 9 * 1024 * 1024 });
+    expect(transfer("drop", [big, big, big, big])).toBe(true);
     await vi.waitFor(() => expect(alert()).toContain("32 MB"));
     expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(0);
     expect(transfer("paste", [image(1)])).toBe(true);
@@ -3796,7 +3805,7 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
         {
           ask: expect.stringMatching(/\S/),
           attachments: [
-            { name: "image (2).png", mime: "image/png", base64: "Ag==" },
+            { name: "image (2).png", mime: "image/png", uploadId: "upl_00000000000000000000000000000001" },
             { name: "note.txt", text: "hello" },
           ],
         },
