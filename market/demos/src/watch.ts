@@ -1,12 +1,13 @@
-import { classifyServiceFailure, normalizeStreamEvents } from "@pol/app-kit";
+import { classifyServiceFailure } from "@pol/app-kit";
 import { hasOpenTask } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
-import type { RemoteAgentGetPayload } from "./remote.ts";
+import { callAgentView, type RemoteAgentViewPayload } from "./remote.ts";
+import { LIVE_THROTTLE_MS, type WireTurnEntryLike } from "./turn-store.ts";
 
 const MAX_RETRY_AFTER_MS = 5 * 60_000;
 const WATCH_BACKOFF_BASE_MS = 400;
 const WATCH_BACKOFF_MAX_MS = 10_000;
-const DRAFT_INTERVAL_MS = 100;
+const VIEW_WINDOW_LIMIT = 50;
 
 export function isRetryableError(error: unknown): boolean {
   if (typeof error === "object" && error !== null && "word" in error && error.word === "full") return false;
@@ -38,16 +39,26 @@ interface Subscription {
 }
 
 interface TaskSubscriptionsOptions {
-  readonly onEcho?:
-    | ((snapshot: RemoteAgentGetPayload, events: readonly RemoteAgentGetPayload["events"][number][]) => void | Promise<void>)
-    | undefined;
+  readonly onEcho?: ((snapshot: RemoteAgentViewPayload, newEntries: readonly WireTurnEntryLike[]) => void | Promise<void>) | undefined;
 }
 
-function readPollDelayMs(snapshot: RemoteAgentGetPayload): number | undefined {
-  const raw = snapshot.pollMs;
+function readPollDelayMs(snapshot: RemoteAgentViewPayload): number | undefined {
+  const raw = snapshot.meta.pollMs;
   if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return Math.max(10, Math.trunc(raw));
   if (typeof raw === "bigint" && raw > 0n) return Math.max(10, Math.trunc(Number(raw)));
   return undefined;
+}
+
+function sameToolsSig(
+  tools: readonly { readonly callId: string; readonly name: string; readonly status: string; readonly app?: string }[] | undefined,
+): string {
+  if (!tools || tools.length === 0) return "";
+  return tools.map((t) => `${t.callId}:${t.name}:${t.status}:${t.app ?? ""}`).join("|");
+}
+
+function sameQueuedSig(queued: RemoteAgentViewPayload["queued"]): string {
+  if (!queued || queued.length === 0) return "";
+  return queued.map((q) => `${q.submissionId}:${q.mode}:${q.requestId ?? ""}`).join("|");
 }
 
 export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "random" | "city">, options?: TaskSubscriptionsOptions) {
@@ -59,8 +70,8 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
   function follow(
     job: string,
     cursor: () => number,
-    apply: (snap: RemoteAgentGetPayload, cursor: number) => void | Promise<void>,
-  ): Promise<RemoteAgentGetPayload | undefined> {
+    apply: (snap: RemoteAgentViewPayload, cursor: number, replaceEntries: boolean) => void | Promise<void>,
+  ): Promise<RemoteAgentViewPayload | undefined> {
     cancel(job);
     const { me, did } = ctx.city.source.getSnapshot();
     return new Promise((resolve, reject) => {
@@ -69,7 +80,13 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
       let detach: (() => void) | undefined;
       let waiting = false;
       let refresh: "resume" | "queued" | undefined;
-      let healedGapAt: number | undefined;
+      let lastConvId: number | undefined;
+      let lastState: string | undefined;
+      let lastToolsSig = "";
+      let lastQueuedSig = "";
+      let lastHasPending = false;
+      let lastHasQuestion = false;
+      let gapAttemptedKey = "";
 
       const validSnapshotOwner = (owner: string | undefined): boolean => {
         if (!owner) return false;
@@ -85,7 +102,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
         detach = undefined;
         close?.();
       };
-      const finish = (snapshot?: RemoteAgentGetPayload, error?: unknown) => {
+      const finish = (snapshot?: RemoteAgentViewPayload, error?: unknown) => {
         active.delete(job);
         release();
         if (error !== undefined) reject(error);
@@ -101,12 +118,12 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           waiting = true;
           return;
         }
-        const after = cursor();
+        const fromEntryId = cursor();
         let watchQueue: Promise<void> = Promise.resolve();
         let inFlightUpdates = 0;
-        let held: RemoteAgentGetPayload | undefined;
+        let held: RemoteAgentViewPayload | undefined;
         let resting = false;
-        const enqueueWatchUpdate = (snapshot: RemoteAgentGetPayload): Promise<void> => {
+        const enqueueWatchUpdate = (snapshot: RemoteAgentViewPayload): Promise<void> => {
           inFlightUpdates += 1;
           watchQueue = watchQueue.then(async () => {
             try {
@@ -126,111 +143,133 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
             held = undefined;
             if (latest && generation === attempt) void enqueueWatchUpdate(latest);
           };
-          void ctx.clock.pause(DRAFT_INTERVAL_MS).then(wake, wake);
+          void ctx.clock.pause(LIVE_THROTTLE_MS).then(wake, wake);
         };
-        const receive = async (incoming: RemoteAgentGetPayload): Promise<boolean> => {
+        const receive = async (incoming: RemoteAgentViewPayload): Promise<boolean> => {
           if (generation !== attempt) return false;
           const city = ctx.city.source.getSnapshot();
-          if (!me || city.me !== me || city.did !== did || !validSnapshotOwner(incoming.owner) || incoming.job !== job) {
+          if (
+            !me ||
+            city.me !== me ||
+            city.did !== did ||
+            !incoming ||
+            !incoming.meta ||
+            !validSnapshotOwner(incoming.meta.owner) ||
+            incoming.job !== job
+          ) {
             finish(undefined, unavailableError());
             return false;
           }
-          const draftOnly = !!agent.watch && incoming.state === "running" && !!incoming.draftText && !incoming.events.length;
-          held = draftOnly && resting ? incoming : undefined;
+
+          const accepted = cursor();
+          const convId = incoming.conversationId !== undefined ? Number(incoming.conversationId) : undefined;
+          const convChanged = convId !== undefined && lastConvId !== undefined && convId !== lastConvId;
+          let minInEntryId: number | undefined;
+          let maxInEntryId = 0;
+          for (const entry of incoming.entries) {
+            const id = Number(entry.entryId);
+            if (!Number.isFinite(id)) continue;
+            if (minInEntryId === undefined || id < minInEntryId) minInEntryId = id;
+            if (id > maxInEntryId) maxInEntryId = id;
+          }
+          const hasNewEntries = convChanged || maxInEntryId > accepted;
+          const toolsSig = sameToolsSig(incoming.live?.tools);
+          const queuedSig = sameQueuedSig(incoming.queued);
+          const hasPending = incoming.pending !== undefined;
+          const hasQuestion = incoming.question !== undefined;
+
+          if (!convChanged && incoming.entries.length > 0 && maxInEntryId < accepted && incoming.meta.state === "done") {
+            return true;
+          }
+
+          const liveOnly =
+            !!agent.watch &&
+            !hasNewEntries &&
+            !convChanged &&
+            incoming.meta.state === "running" &&
+            (lastState === undefined || lastState === "running") &&
+            Boolean(incoming.live?.text) &&
+            toolsSig === lastToolsSig &&
+            queuedSig === lastQueuedSig &&
+            hasPending === lastHasPending &&
+            hasQuestion === lastHasQuestion;
+
+          held = liveOnly && resting ? incoming : undefined;
           if (held) return true;
-          if (draftOnly) rest();
+          if (liveOnly) rest();
 
           let snapshot = incoming;
-          const accepted = cursor();
-          let applyAfter = accepted;
-          let activeAttempt = attempt;
+          const applyCursor = convChanged ? 0 : accepted;
+          const activeAttempt = attempt;
 
-          if (snapshot.events.length > 0) {
-            const batch = normalizeStreamEvents(snapshot.events, accepted);
-            if (agent.watch) {
-              if (batch.events.length === 0) return true;
-              if (batch.hasGap && accepted > 0) {
-                if (healedGapAt !== accepted) {
-                  healedGapAt = accepted;
-                  connect();
-                  return false;
-                }
-                release();
-                const healAttempt = generation;
-                activeAttempt = healAttempt;
-                try {
-                  const full = await agent.call("get", { job, after: 0 });
-                  if (generation !== healAttempt) return false;
-                  const latestCity = ctx.city.source.getSnapshot();
-                  if (!me || latestCity.me !== me || latestCity.did !== did || !validSnapshotOwner(full.owner) || full.job !== job) {
-                    finish(undefined, unavailableError());
-                    return false;
-                  }
-                  const fullBatch = normalizeStreamEvents(full.events, 0);
-                  snapshot = { ...full, events: [...fullBatch.events] };
-                  applyAfter = 0;
-                  healedGapAt = undefined;
-                } catch (healErr) {
-                  if (generation === healAttempt) scheduleBackoff(healErr, healAttempt);
-                  return false;
+          const gapKey = minInEntryId !== undefined ? `${accepted}:${minInEntryId}` : "";
+          if (
+            !convChanged &&
+            accepted > 0 &&
+            minInEntryId !== undefined &&
+            minInEntryId > accepted + 1 &&
+            agent.watch &&
+            gapKey !== gapAttemptedKey
+          ) {
+            gapAttemptedKey = gapKey;
+            try {
+              const bridge = await agent.call("entries", {
+                job,
+                afterEntryId: accepted,
+                beforeEntryId: minInEntryId,
+                limit: 200,
+              });
+              if (generation !== activeAttempt) return false;
+              if (Array.isArray(bridge?.entries)) {
+                if (bridge.entries.length > 0) {
+                  snapshot = {
+                    ...snapshot,
+                    entries: [...bridge.entries, ...snapshot.entries],
+                    hasMoreBefore: bridge.hasMoreBefore,
+                    ...(bridge.beforeEntryId !== undefined ? { beforeEntryId: bridge.beforeEntryId } : {}),
+                  };
                 }
               } else {
-                healedGapAt = undefined;
-                if (batch.events.length !== snapshot.events.length || batch.events.some((ev, i) => ev !== snapshot.events[i])) {
-                  snapshot = { ...snapshot, events: [...batch.events] };
-                }
-              }
-            } else if (batch.hasGap && accepted > 0) {
-              release();
-              const healAttempt = generation;
-              activeAttempt = healAttempt;
-              try {
-                const full = await agent.call("get", { job, after: 0 });
-                if (generation !== healAttempt) return false;
-                const latestCity = ctx.city.source.getSnapshot();
-                if (!me || latestCity.me !== me || latestCity.did !== did || !validSnapshotOwner(full.owner) || full.job !== job) {
-                  finish(undefined, unavailableError());
-                  return false;
-                }
-                const fullBatch = normalizeStreamEvents(full.events, 0);
-                snapshot = { ...full, events: [...fullBatch.events] };
-                applyAfter = 0;
-              } catch (healErr) {
-                if (generation === healAttempt) scheduleBackoff(healErr, healAttempt);
+                connect();
                 return false;
               }
-            } else if (batch.events.length > 0) {
-              snapshot = { ...snapshot, events: [...batch.events] };
+            } catch {
+              if (generation === activeAttempt) connect();
+              return false;
             }
           }
 
-          if (
-            refresh === "queued" &&
-            snapshot.events.some((e) => Number(e.seq) > applyAfter && (e.kind === "user" || e.kind === "steer"))
-          ) {
+          const newEntries = convChanged ? snapshot.entries : snapshot.entries.filter((e) => Number(e.entryId) > applyCursor);
+
+          if (refresh === "queued" && (newEntries.some((e) => e.kind === "user") || (snapshot.queued?.length ?? 0) > 0)) {
             refresh = "resume";
           }
+
           try {
-            await apply(snapshot, applyAfter);
-            if (options?.onEcho && snapshot.events.length > 0) {
-              await options.onEcho(snapshot, snapshot.events);
+            await apply(snapshot, applyCursor, convChanged);
+            if (options?.onEcho && (newEntries.length > 0 || (snapshot.queued?.length ?? 0) > 0)) {
+              await options.onEcho(snapshot, newEntries);
             }
           } catch (error) {
             if (generation === activeAttempt) finish(undefined, error);
             return false;
           }
+
           if (generation !== activeAttempt) return false;
+          if (snapshot.conversationId !== undefined) lastConvId = Number(snapshot.conversationId);
+          lastState = snapshot.meta.state;
+          lastToolsSig = toolsSig;
+          lastQueuedSig = queuedSig;
+          lastHasPending = hasPending;
+          lastHasQuestion = hasQuestion;
           failures = 0;
-          if (!needsWatch(snapshot)) {
+
+          if (!needsWatch(snapshot.meta)) {
             if (refresh === "queued") {
               connect();
             } else {
               finish(snapshot);
             }
-            return false;
-          }
-          if (activeAttempt !== attempt && agent.watch) {
-            connect();
             return false;
           }
           return true;
@@ -268,7 +307,11 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           if (!agent.watch) {
             void (async () => {
               try {
-                const snapshot = await agent.call("get", { job, after });
+                const { view: snapshot } = await callAgentView(agent, {
+                  job,
+                  ...(fromEntryId > 0 ? { fromEntryId } : {}),
+                  limit: VIEW_WINDOW_LIMIT,
+                });
                 const keepWatching = await receive(snapshot);
                 if (!keepWatching || generation !== attempt) return;
                 if (refresh) {
@@ -297,7 +340,12 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
               end(error);
             });
           };
-          const close = agent.watch("get", { job, after }, enqueueWatchUpdate, onWatchEnd);
+          const close = agent.watch(
+            "view",
+            { job, ...(fromEntryId > 0 ? { fromEntryId } : {}), limit: VIEW_WINDOW_LIMIT },
+            enqueueWatchUpdate,
+            onWatchEnd,
+          );
           if (attempt === generation) detach = close;
           else close();
         } catch (error) {

@@ -12,23 +12,29 @@ import {
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 import { childDrafts } from "./recap-delivery.ts";
+import { committedTurnsForTask } from "./turn-store.ts";
 import { type DemosHomeTurn, parseEventJson, projectHomeTurns } from "./turns.ts";
 
-interface ChatRow {
+export interface ChatRow {
   readonly key: string;
   readonly task: DemosTaskDetail;
   readonly turn: DemosHomeTurn;
   readonly order: number;
 }
 
+function latestRoutineData(task: DemosTaskDetail): string | undefined {
+  if (task.recapProvenance?.triggerJson) return task.recapProvenance.triggerJson;
+  return task.entries?.findLast((e) => e.kind === "routine")?.data;
+}
+
 export function editorialEvent(task: DemosTaskDetail) {
   if (task.scope !== "self" || task.summaryOnly) return;
-  const trigger = task.events.findLast((e) => e.kind === "routine");
-  if (!trigger) return;
-  const data = parseBodyJson(trigger.data);
+  const raw = latestRoutineData(task);
+  if (!raw) return;
+  const data = parseBodyJson(raw);
   if (data?.cityEditorial !== true || data.manual !== false) return;
   if (isPlainRecord(data.waitingFor) && typeof data.waitingFor.event === "string") return data.waitingFor.event;
-  return cityArticle(trigger.data)?.event;
+  return cityArticle(raw)?.event;
 }
 
 export function assignedRecaps(tasks: readonly DemosTaskDetail[], owner: string, bot: string, eventRef = "") {
@@ -40,8 +46,8 @@ export function assignedRecaps(tasks: readonly DemosTaskDetail[], owner: string,
     if (!event || (eventRef && eventRef !== event)) continue;
     const key = eventRef ? task.job : event;
     if ((latest.get(key)?.updated ?? -1) >= task.updatedAt) continue;
-    const item = task.events.findLast((e) => e.kind === "routine");
-    const title = item && parseBodyJson(item.data)?.eventTitle;
+    const raw = latestRoutineData(task);
+    const title = task.recapProvenance?.eventTitle ?? (raw ? parseBodyJson(raw)?.eventTitle : undefined);
     if (typeof title !== "string" || !title.trim()) continue;
     const row = projectChat(task, [task]).rows.at(-1);
     if (!row) continue;
@@ -59,21 +65,27 @@ export function assignedRecaps(tasks: readonly DemosTaskDetail[], owner: string,
 export function delegatedJobs(task: DemosTaskDetail) {
   const children = new Set(childDrafts(task));
   if (task.scope !== "self" || !task.owner) return children;
-  for (const event of task.events) {
-    if (event.kind !== "delegation") continue;
-    const child = parseBodyJson(event.data)?.child;
+  if (task.delegatedChildren) {
+    for (const child of task.delegatedChildren) {
+      if (child && child !== task.job) children.add(child);
+    }
+  }
+  for (const entry of task.entries ?? []) {
+    if (entry.kind !== "delegation" || !entry.data) continue;
+    const child = parseBodyJson(entry.data)?.child;
     if (typeof child === "string" && child && child !== task.job) children.add(child);
   }
   return children;
 }
 
 interface CachedInChat {
-  readonly eventsRef: DemosTaskDetail["events"];
-  readonly eventsLen: number;
+  readonly entriesRef: DemosTaskDetail["entries"];
+  readonly entriesLen: number;
   readonly summaryOnly: boolean | undefined;
   readonly scope: DemosTaskDetail["scope"];
   readonly owner: string;
   readonly deliverablesLen: number;
+  readonly inChatMeta: boolean | undefined;
   readonly value: boolean | undefined;
 }
 
@@ -82,18 +94,25 @@ const inChatCache = new WeakMap<DemosTaskDetail, CachedInChat>();
 function computeInChat(task: DemosTaskDetail): boolean | undefined {
   if (task.summaryOnly) return false;
   if (editorialEvent(task)) return true;
-  for (const event of task.events) {
+  if (task.recapProvenance) {
+    const raw = task.recapProvenance.triggerJson;
+    if (task.scope === "self" && (parseBodyJson(raw)?.manual === true || automaticArticle(raw)) && recapSource(raw)) return true;
+  }
+  const entries = task.entries ?? [];
+  for (const entry of entries) {
     if (
-      event.kind === "routine" &&
+      entry.kind === "routine" &&
       task.scope === "self" &&
-      (parseBodyJson(event.data)?.manual === true || automaticArticle(event.data)) &&
-      recapSource(event.data)
+      entry.data &&
+      (parseBodyJson(entry.data)?.manual === true || automaticArticle(entry.data)) &&
+      recapSource(entry.data)
     )
       return true;
-    if (event.kind !== "user") continue;
-    const mine = parseBodyJson(event.data)?.inChat;
+    if (entry.kind !== "user") continue;
+    const mine = entry.data ? parseBodyJson(entry.data)?.inChat : undefined;
     if (typeof mine === "boolean") return mine;
   }
+  if (typeof task.inChat === "boolean") return task.inChat;
   if (task.scope === "self" && task.owner && delegatedJobs(task).size > 0) return true;
 }
 
@@ -101,23 +120,25 @@ export function inChat(task: DemosTaskDetail): boolean | undefined {
   const cached = inChatCache.get(task);
   if (
     cached &&
-    cached.eventsRef === task.events &&
-    cached.eventsLen === task.events.length &&
+    cached.entriesRef === task.entries &&
+    cached.entriesLen === (task.entries?.length ?? 0) &&
     cached.summaryOnly === task.summaryOnly &&
     cached.scope === task.scope &&
     cached.owner === task.owner &&
-    cached.deliverablesLen === task.deliverables.length
+    cached.deliverablesLen === task.deliverables.length &&
+    cached.inChatMeta === task.inChat
   ) {
     return cached.value;
   }
   const value = computeInChat(task);
   inChatCache.set(task, {
-    eventsRef: task.events,
-    eventsLen: task.events.length,
+    entriesRef: task.entries,
+    entriesLen: task.entries?.length ?? 0,
     summaryOnly: task.summaryOnly,
     scope: task.scope,
     owner: task.owner,
     deliverablesLen: task.deliverables.length,
+    inChatMeta: task.inChat,
     value,
   });
   return value;
@@ -125,11 +146,15 @@ export function inChat(task: DemosTaskDetail): boolean | undefined {
 
 export function directChat(task: DemosTaskDetail) {
   if (inChat(task) === false) return false;
-  const origin = task.events.find((event) => !["user", "steer", "checkpoint"].includes(event.kind));
+  if (task.hasBackgroundOrigin === true) return false;
+  const entries = task.entries ?? [];
+  const origin = entries.find((entry) => entry.kind !== "user" && entry.kind !== "checkpoint");
   if (origin?.kind === "routine") return false;
   if (!hasOpenTask(task.state)) return true;
-  const last = task.events.findLast((event) => ["done", "stopped", "error"].includes(event.kind));
-  return !task.events.some((event) => event.kind === "routine" && event.seq > (last?.seq ?? 0));
+  const last = entries.findLast(
+    (entry) => entry.kind === "status" && (entry.mode === "done" || entry.mode === "stopped" || entry.mode === "failed"),
+  );
+  return !entries.some((entry) => entry.kind === "routine" && entry.entryId > (last?.entryId ?? 0));
 }
 
 export function pendingInputs(task: DemosTaskDetail | undefined) {
@@ -197,10 +222,10 @@ interface CachedTaskRows {
   readonly rows: readonly ChatRow[];
 }
 
-const taskRowsCache = new WeakMap<DemosTaskDetail, CachedTaskRows>();
+const taskRowsCache = new WeakMap<readonly DemosHomeTurn[], CachedTaskRows>();
 
 function projectTaskRows(task: DemosTaskDetail, entries: readonly DemosHomeTurn[]): readonly ChatRow[] {
-  const cached = taskRowsCache.get(task);
+  const cached = taskRowsCache.get(entries);
   if (cached && cached.turnsRef === entries && cached.createdAt === task.createdAt) {
     return cached.rows;
   }
@@ -219,15 +244,44 @@ function projectTaskRows(task: DemosTaskDetail, entries: readonly DemosHomeTurn[
     order = Math.max(order, turn.at || task.createdAt);
     out.push({ key: `${task.job}:${turn.id}`, task, turn, order });
   }
-  taskRowsCache.set(task, { turnsRef: entries, createdAt: task.createdAt, rows: out });
+  taskRowsCache.set(entries, { turnsRef: entries, createdAt: task.createdAt, rows: out });
   return out;
+}
+
+export function projectCommittedChat(
+  current: DemosTaskDetail | undefined,
+  tasks: readonly DemosTaskDetail[],
+  viewer?: { owner: string; bot: string },
+): { readonly turns: readonly DemosHomeTurn[]; readonly rows: readonly ChatRow[] } {
+  const active = current ?? tasks.find((task) => viewer && task.bot === viewer.bot && task.owner === viewer.owner && editorialEvent(task));
+  if (!active || inChat(active) === false) return { turns: [], rows: [] };
+  const turns = committedTurnsForTask(active);
+  const history = tasks.filter(
+    (task) =>
+      task.job !== active.job &&
+      task.bot === active.bot &&
+      task.scope === active.scope &&
+      task.owner === active.owner &&
+      inChat(task) === true,
+  );
+  if (history.length === 0) {
+    return { turns, rows: projectTaskRows(active, turns) };
+  }
+  const rows: ChatRow[] = [];
+  const ordered = [...history, active].sort((a, b) => a.createdAt - b.createdAt);
+  for (const task of ordered) {
+    const entries = task === active ? turns : committedTurnsForTask(task);
+    for (const row of projectTaskRows(task, entries)) rows.push(row);
+  }
+  rows.sort((a, b) => a.order - b.order);
+  return { turns, rows };
 }
 
 export function projectChat(
   current: DemosTaskDetail | undefined,
   tasks: readonly DemosTaskDetail[],
   viewer?: { owner: string; bot: string },
-) {
+): { readonly turns: readonly DemosHomeTurn[]; readonly rows: readonly ChatRow[] } {
   const active = current ?? tasks.find((task) => viewer && task.bot === viewer.bot && task.owner === viewer.owner && editorialEvent(task));
   const rows: ChatRow[] = [];
   if (!active || inChat(active) === false) return { turns: [], rows };

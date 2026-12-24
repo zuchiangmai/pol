@@ -13,6 +13,7 @@ import {
   type DemosTaskDetail,
   isRecapPostArticle,
 } from "../model.ts";
+import type { LiveTurnSnapshot } from "../turn-store.ts";
 import { parseEventJson } from "../turns.ts";
 import type { DemosWorkFace } from "./panel-cache.ts";
 import type { onDraftReview } from "./review-events.ts";
@@ -62,6 +63,7 @@ export interface DemosFace
     readonly calendar: Source<readonly CalendarEntry[] | null>;
     readonly minute: Source<number>;
     readonly materials: Source<EventMaterials>;
+    readonly live: Source<ReadonlyMap<string, LiveTurnSnapshot>>;
   };
   onChatFind(root: Element, open: () => void): () => void;
   readonly onPreviewEscape?: ((frame: () => Window | null, close: () => void) => () => void) | undefined;
@@ -75,6 +77,7 @@ export interface DemosFace
   readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: DemosWorkFace;
+  readonly loadEarlier?: DemosModel["loadEarlier"];
   readonly retrySubmission?: (
     requestId: string,
   ) => Promise<import("@pol/app-kit").ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;
@@ -245,8 +248,11 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
 
 export function recapSourceFor(task: DemosTaskDetail | undefined, deliverable?: Pick<DemosDeliverable, "kind" | "body">) {
   if (task?.state === "done") {
-    const trigger = task.events.findLast((event) => event.kind === "routine");
-    const routineSource = trigger && recapSource(trigger.data);
+    const rawTrigger =
+      task.recapProvenance?.triggerJson ??
+      task.entries?.findLast((entry) => entry.kind === "routine")?.data ??
+      task.events.findLast((event) => event.kind === "routine")?.data;
+    const routineSource = rawTrigger ? recapSource(rawTrigger) : undefined;
     if (routineSource) return routineSource;
   }
   if (deliverable?.kind === "post_article" && parseEventJson(deliverable.body)?.workKind !== "article") {

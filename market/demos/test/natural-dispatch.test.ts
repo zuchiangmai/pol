@@ -3,6 +3,7 @@ import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const owner = "did:zu:member";
 const other = "did:zu:other";
@@ -32,7 +33,7 @@ async function setup() {
       invoke,
     },
     services: {
-      async agent(call): Promise<ValueMap> {
+      agent: adaptAgentView(async (call): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "start" || call === "say") return chat;
         if (call === "get") {
@@ -47,7 +48,7 @@ async function setup() {
           };
         }
         return { jobs: [], bots: [], memories: [], routines: [], channels: [] };
-      },
+      }),
     },
   });
   onTestFinished(() => device.dispose());

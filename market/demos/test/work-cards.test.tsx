@@ -18,6 +18,7 @@ import type { DemosModel } from "../src/model.ts";
 import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { projectHomeTurns, resolveLiveActivityStatus } from "../src/turns.ts";
 import { projectWorkLogs } from "../src/work-log.ts";
+import { eventsToEntries } from "./test-entries.ts";
 
 const me = "did:zu:holder";
 const city = "did:zu:city";
@@ -412,39 +413,41 @@ test("pol_assistant_mail tool calls fold quietly into work logs and specialist p
     participants: ["review"],
   });
 
+  const finishedEvents = [
+    ...events,
+    {
+      seq: 5,
+      at: 4000,
+      kind: "tool_result",
+      data: JSON.stringify({
+        callId: "c2",
+        tool: "pol_assistant_mail",
+        result: { id: "m1", bot: "review", state: "replied", reply: "Terminology verified." },
+      }),
+    },
+    {
+      seq: 6,
+      at: 5000,
+      kind: "tool_call",
+      data: JSON.stringify({
+        callId: "c3",
+        tool: "pol_assistant_mail",
+        input: { action: "draft", kind: "ask", to: "did:zu:peer", text: "External question" },
+      }),
+    },
+    {
+      seq: 7,
+      at: 5500,
+      kind: "tool_result",
+      data: JSON.stringify({ callId: "c3", tool: "pol_assistant_mail", result: { id: "m2", state: "draft" } }),
+    },
+    { seq: 8, at: 6000, kind: "done", data: JSON.stringify({ verified: true, text: "All set." }) },
+  ];
   const finishedTask = {
     ...runningTask,
     state: "done" as const,
-    events: [
-      ...events,
-      {
-        seq: 5,
-        at: 4000,
-        kind: "tool_result",
-        data: JSON.stringify({
-          callId: "c2",
-          tool: "pol_assistant_mail",
-          result: { id: "m1", bot: "review", state: "replied", reply: "Terminology verified." },
-        }),
-      },
-      {
-        seq: 6,
-        at: 5000,
-        kind: "tool_call",
-        data: JSON.stringify({
-          callId: "c3",
-          tool: "pol_assistant_mail",
-          input: { action: "draft", kind: "ask", to: "did:zu:peer", text: "External question" },
-        }),
-      },
-      {
-        seq: 7,
-        at: 5500,
-        kind: "tool_result",
-        data: JSON.stringify({ callId: "c3", tool: "pol_assistant_mail", result: { id: "m2", state: "draft" } }),
-      },
-      { seq: 8, at: 6000, kind: "done", data: JSON.stringify({ verified: true, text: "All set." }) },
-    ],
+    events: finishedEvents,
+    entries: eventsToEntries(finishedEvents),
   };
   const turns = projectHomeTurns(finishedTask);
   expect(turns.map((t) => t.kind)).toEqual(["user", "collaboration", "assistant"]);

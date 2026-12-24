@@ -14,7 +14,7 @@ import {
 } from "@pol/app-kit";
 import { isValueMap, type ValueMap } from "@pol/zu";
 import type { DemosCtx } from "./bus.ts";
-import type { RemoteAgentGetPayload } from "./remote.ts";
+import { callAgentView, type RemoteAgentViewPayload } from "./remote.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
 
@@ -235,6 +235,7 @@ export async function probeAgentReceipt(
       readonly job?: string;
       readonly state?: string;
       readonly seq?: number;
+      readonly entryId?: number;
       readonly restoredSeq?: number;
       readonly item?: ValueMap;
     }
@@ -263,6 +264,7 @@ export async function probeAgentReceipt(
       ...(typeof res.job === "string" && res.job ? { job: res.job } : {}),
       ...(typeof res.state === "string" && res.state ? { state: res.state } : {}),
       ...(typeof res.seq === "number" || typeof res.seq === "bigint" ? { seq: Number(res.seq) } : {}),
+      ...(typeof res.entryId === "number" || typeof res.entryId === "bigint" ? { entryId: Number(res.entryId) } : {}),
       ...(typeof res.restoredSeq === "number" || typeof res.restoredSeq === "bigint" ? { restoredSeq: Number(res.restoredSeq) } : {}),
       ...(isValueMap(res.item) ? { item: res.item } : {}),
     };
@@ -278,30 +280,27 @@ export async function probeAgentReceipt(
   }
 }
 
-function eventHasRequestId(ev: RemoteAgentGetPayload["events"][number], requestId: string): boolean {
-  return typeof ev.requestId === "string" && ev.requestId === requestId;
-}
-
 export async function lookupAgentJobMutationReceipt(params: {
   readonly agent: NonNullable<DemosCtx["svc.agent"]>;
   readonly entry: OutboxEntry<DemosOutboxMeta>;
-  readonly onSnapshot?: ((jobId: string, remote: RemoteAgentGetPayload, appendEvents: boolean) => Promise<void>) | undefined;
+  readonly onView?: ((jobId: string, view: RemoteAgentViewPayload, replaceEntries: boolean) => Promise<void>) | undefined;
 }): Promise<OutboxReceiptLookupResult<ValueMap>> {
-  const { agent, entry, onSnapshot } = params;
+  const { agent, entry, onView } = params;
   const probe = await probeAgentReceipt(agent, entry.requestId);
   if (probe.supported) {
     if (!probe.found) return { found: false };
     const job = probe.job ?? (typeof entry.meta.job === "string" ? entry.meta.job : undefined);
     const state = probe.state ?? "done";
-    if (job && onSnapshot) {
-      const remote = await agent.call("get", { job, after: 0 }).catch(() => undefined);
-      if (remote && remote.job === job) {
-        await onSnapshot(job, remote, false);
+    if (job && onView) {
+      const fetched = await callAgentView(agent, { job, limit: 50 }).catch(() => undefined);
+      if (fetched && fetched.view.job === job) {
+        await onView(job, fetched.view, true);
       }
     }
     const receiptValue: ValueMap = {
       ...(job ? { job } : {}),
       state,
+      ...(probe.entryId !== undefined ? { entryId: probe.entryId } : {}),
       ...(probe.restoredSeq !== undefined ? { restoredSeq: probe.restoredSeq } : {}),
     };
     return {
@@ -317,59 +316,65 @@ export async function lookupAgentJobMutationReceipt(params: {
   const afterSeq = typeof entry.meta.afterSeq === "number" ? Math.max(0, Math.trunc(entry.meta.afterSeq)) : 0;
 
   if (entry.operation === "agent.stop") {
-    const remote = await agent.call("get", { job: jobId, after: 0 });
-    if (remote.state === "stopped" || remote.events.some((ev) => eventHasRequestId(ev, entry.requestId))) {
-      if (onSnapshot) await onSnapshot(jobId, remote, false);
-      const val: ValueMap = { job: remote.job, state: remote.state };
+    const { view } = await callAgentView(agent, { job: jobId, limit: 50 });
+    if (view.meta.state === "stopped" || view.entries.some((ev) => ev.requestId === entry.requestId)) {
+      if (onView) await onView(jobId, view, true);
+      const val: ValueMap = { job: view.job, state: view.meta.state };
       return { found: true, receipt: val, value: val, execution: "completed" };
     }
     return { found: false };
   }
 
-  const remote = await agent.call("get", { job: jobId, after: afterSeq });
+  const { view } = await callAgentView(agent, { job: jobId, ...(afterSeq > 0 ? { fromEntryId: afterSeq } : {}), limit: 100 });
   const expectedText = typeof entry.meta.text === "string" ? entry.meta.text : undefined;
   const expectedCallId = typeof entry.meta.callId === "string" ? entry.meta.callId : undefined;
   const expectedAllow = typeof entry.meta.allow === "boolean" ? entry.meta.allow : undefined;
   const expectedSeq = typeof entry.meta.seq === "number" ? entry.meta.seq : undefined;
 
-  const matched = remote.events.some((ev) => {
-    if (eventHasRequestId(ev, entry.requestId)) return true;
-    const seq = Number(ev.seq);
-    if (seq <= afterSeq) return false;
-    if (entry.operation === "agent.say") {
-      if (ev.kind !== "user" && ev.kind !== "steer") return false;
-      const parsed = parseEventJson(ev.data);
-      if (expectedText !== undefined && parsed?.text === expectedText) return true;
-      if (expectedText?.startsWith("/resume ")) {
-        const resumeSeq = Number(expectedText.slice(8).trim());
-        if (Number.isFinite(resumeSeq) && parsed?.resumeSeq === resumeSeq) return true;
+  const queuedMatch = view.queued?.some((q) => q.requestId === entry.requestId) === true;
+  const matched =
+    queuedMatch ||
+    view.entries.some((ev) => {
+      if (ev.requestId === entry.requestId) return true;
+      const seq = Number(ev.entryId);
+      if (seq <= afterSeq) return false;
+      if (entry.operation === "agent.say") {
+        if (ev.kind !== "user") return false;
+        const parsed = ev.data ? parseEventJson(ev.data) : undefined;
+        const text = ev.text ?? (typeof parsed?.text === "string" ? parsed.text : undefined);
+        if (expectedText !== undefined && text === expectedText) return true;
+        if (expectedText?.startsWith("/resume ")) {
+          const resumeSeq = Number(expectedText.slice(8).trim());
+          if (Number.isFinite(resumeSeq) && parsed?.resumeSeq === resumeSeq) return true;
+        }
+        return false;
+      }
+      if (entry.operation === "agent.approve") {
+        if (ev.kind !== "approval") return false;
+        const parsed = ev.data ? parseEventJson(ev.data) : undefined;
+        if (parsed?.phase === "req") return false;
+        const cid = ev.callId ?? (typeof parsed?.callId === "string" ? parsed.callId : undefined);
+        return cid === expectedCallId && (expectedAllow === undefined || parsed?.allow === expectedAllow);
+      }
+      if (entry.operation === "agent.restore") {
+        if (ev.kind !== "checkpoint") return false;
+        const parsed = ev.data ? parseEventJson(ev.data) : undefined;
+        return expectedSeq !== undefined && parsed?.restoredSeq === expectedSeq;
       }
       return false;
-    }
-    if (entry.operation === "agent.approve") {
-      if (ev.kind !== "approval_res") return false;
-      const parsed = parseEventJson(ev.data);
-      return parsed?.callId === expectedCallId && (expectedAllow === undefined || parsed?.allow === expectedAllow);
-    }
-    if (entry.operation === "agent.restore") {
-      if (ev.kind !== "checkpoint") return false;
-      const parsed = parseEventJson(ev.data);
-      return expectedSeq !== undefined && parsed?.restoredSeq === expectedSeq;
-    }
-    return false;
-  });
+    });
 
   if (!matched) return { found: false };
-  if (onSnapshot) await onSnapshot(jobId, remote, afterSeq > 0);
+  if (onView) await onView(jobId, view, afterSeq === 0);
   const val: ValueMap = {
-    job: remote.job,
-    state: remote.state,
+    job: view.job,
+    state: view.meta.state,
     ...(expectedSeq !== undefined ? { restoredSeq: expectedSeq } : {}),
   };
   return {
     found: true,
     receipt: val,
     value: val,
-    execution: executionForJobState(remote.state),
+    execution: executionForJobState(view.meta.state),
   };
 }

@@ -273,6 +273,7 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
             useMinute={hookOf(100)}
             useCalendar={hookOf(null)}
             useMaterials={hookOf(new Map())}
+            useLive={hookOf(new Map())}
             renderSlot={() => null}
             t={(key) => key}
             configure={send}

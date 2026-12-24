@@ -128,8 +128,11 @@ function projectPeekTasks(input: {
     )
       continue;
 
-    const latestRoutine = task.events.findLast((ev) => ev.kind === "routine");
-    const trigger = latestRoutine ? parseEventJson(latestRoutine.data) : undefined;
+    const rawTrigger =
+      task.recapProvenance?.triggerJson ??
+      task.entries?.findLast((e) => e.kind === "routine")?.data ??
+      task.events.findLast((ev) => ev.kind === "routine")?.data;
+    const trigger = rawTrigger ? parseEventJson(rawTrigger) : undefined;
     const waitingForMaterials = task.state === "queued" && isPlainRecord(trigger?.waitingFor);
     const state = normalizeTaskState(task.state);
     const active = (state === "queued" || state === "running" || state === "waiting_approval") && !waitingForMaterials;

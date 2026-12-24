@@ -78,6 +78,14 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
 }
 
 function countMailToolResults(snap: DemosSnapshot): number {
+  const entries = snap.active?.entries;
+  if (entries?.length) {
+    let count = 0;
+    for (const entry of entries) {
+      if (entry.kind === "tool_result" && isMailTool(entry.tool)) count += 1;
+    }
+    return count;
+  }
   const events = snap.active?.events;
   if (!events?.length) return 0;
   let count = 0;

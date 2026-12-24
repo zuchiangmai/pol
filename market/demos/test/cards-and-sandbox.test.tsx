@@ -23,6 +23,7 @@ import { BLOCKED_PREVIEW_TAGS, injectPreviewSandbox, isPreviewEscapeMessage, PRE
 import { resolveTaskRoomId } from "../src/studio.ts";
 import { testNames } from "./names.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 let root: Root | undefined;
 
@@ -361,7 +362,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       now: 1_700_000_000_000,
       commandBus: createPeerCommandBus(() => peer!),
       services: {
-        agent: async (method, args): Promise<ValueMap> => {
+        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "get") {
@@ -378,7 +379,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
     peer = device.ctx;
@@ -471,7 +472,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: async (method, args): Promise<ValueMap> => {
+        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "approve") {
@@ -496,7 +497,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
 
@@ -673,7 +674,7 @@ describe("Scoped Approvals", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: async (method, args): Promise<ValueMap> => {
+        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "approve") {
@@ -689,7 +690,7 @@ describe("Scoped Approvals", () => {
             return jobs.get(String(args.job)) ?? {};
           }
           return {};
-        },
+        }),
       },
     });
 
@@ -856,7 +857,7 @@ describe("Scoped Approvals", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: async (method, args): Promise<ValueMap> => {
+        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "approve") {
@@ -870,7 +871,7 @@ describe("Scoped Approvals", () => {
           }
           if (method === "get") return jobs.get(String(args.job)) ?? {};
           return {};
-        },
+        }),
       },
     });
 
@@ -1050,7 +1051,7 @@ describe("Scoped Approvals", () => {
       city: "did:zu:city",
       roles: ["coordinator"],
       now: 1_700_000_000_000,
-      services: { agent: async () => ({ key: "ok", jobs: [] }) },
+      services: { agent: adaptAgentView(async () => ({ key: "ok", jobs: [] })) },
     });
     try {
       await device.settle();
@@ -1132,7 +1133,7 @@ describe("Zero-Plaintext Secret Card", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: async (method, args) => {
+        agent: adaptAgentView(async (method, args) => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "get") {
@@ -1149,7 +1150,7 @@ describe("Zero-Plaintext Secret Card", () => {
             };
           }
           return {};
-        },
+        }),
       },
     });
 

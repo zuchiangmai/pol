@@ -13,6 +13,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 async function setup() {
   await applyLanguages(["en"]);
@@ -39,7 +40,7 @@ async function setup() {
       invoke,
     },
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -76,7 +77,7 @@ async function setup() {
           };
         }
         return {};
-      },
+      }),
     },
   });
   const root = new Context();

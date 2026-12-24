@@ -28,6 +28,7 @@ import type {
 import type { SlideSource } from "./adopt.ts";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
+import type { LiveTurnSnapshot } from "./turn-store.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
@@ -535,6 +536,53 @@ export interface DemosTaskSummary {
   readonly updatedAt: number;
 }
 
+export interface DemosTurnEntry {
+  readonly entryId: number;
+  readonly kind: string;
+  readonly at: number;
+  readonly text?: string;
+  readonly mode?: string;
+  readonly callId?: string;
+  readonly tool?: string;
+  readonly isError?: boolean;
+  readonly requestId?: string;
+  readonly data?: string;
+}
+
+export interface DemosLiveToolSlot {
+  readonly callId: string;
+  readonly name: string;
+  readonly status: string;
+  readonly detail?: string;
+  readonly app?: string;
+  readonly participants?: readonly string[];
+}
+
+export interface DemosLiveState {
+  readonly phase: string;
+  readonly text?: string;
+  readonly tools?: readonly DemosLiveToolSlot[];
+  readonly retryAt?: number;
+  readonly compacting?: boolean;
+  readonly startedAt?: number;
+}
+
+export interface DemosQueuedInputItem {
+  readonly submissionId: number;
+  readonly mode: string;
+  readonly requestId?: string;
+  readonly text?: string;
+}
+
+export interface DemosRecapProvenance {
+  readonly triggerJson: string;
+  readonly cityEditorial?: boolean;
+  readonly manual?: boolean;
+  readonly eventPath?: string;
+  readonly eventTitle?: string;
+  readonly verified?: boolean;
+}
+
 export interface DemosTaskDetail {
   readonly accessError?: boolean;
   readonly profile?: string;
@@ -542,11 +590,14 @@ export interface DemosTaskDetail {
   readonly timing?: { readonly turn: string; readonly seq: number; readonly acceptedMs: number; readonly snapshotMs: number };
   readonly postDraftId?: string;
   readonly job: string;
+  readonly conversationId?: number;
+  readonly revision?: number;
   readonly bot: string;
   readonly owner: string;
   readonly scope: DemosScope;
   readonly role: AgentRoleId;
   readonly state: string;
+  readonly replyMode?: "chat" | "messages";
   readonly ask: string;
   readonly steps: number;
   readonly tokens: number;
@@ -555,8 +606,18 @@ export interface DemosTaskDetail {
   readonly stopReason?: string;
   readonly unread?: number;
   readonly error?: string;
+  readonly errorKind?: string;
+  readonly inChat?: boolean;
+  readonly hasBackgroundOrigin?: boolean;
+  readonly delegatedChildren?: readonly string[];
   readonly pending?: DemosPending;
   readonly question?: DemosQuestion;
+  readonly live?: DemosLiveState;
+  readonly queued?: readonly DemosQueuedInputItem[];
+  readonly recapProvenance?: DemosRecapProvenance;
+  readonly beforeEntryId?: number;
+  readonly hasMoreBefore?: boolean;
+  readonly entries?: readonly DemosTurnEntry[];
   readonly plan: readonly DemosPlanStep[];
   readonly checkpoints: readonly DemosCheckpoint[];
   readonly deliverables: readonly DemosDeliverable[];
@@ -1651,7 +1712,6 @@ export interface DemosSnapshot {
   readonly mainBot?: string;
   readonly botGroups?: Readonly<Record<string, string>>;
   readonly libraryTasks: readonly DemosTaskDetail[];
-  readonly pendingSends?: readonly DemosPendingSend[];
   readonly starredItems: readonly string[];
   readonly eventReminders?: EventReminderSettings;
   readonly tasks: readonly DemosTaskSummary[];
@@ -1660,30 +1720,44 @@ export interface DemosSnapshot {
   readonly error?: string;
 }
 
-export interface DemosPendingSend {
-  readonly clientNonce: string;
-  readonly cityDid: string;
-  readonly owner: string;
-  readonly botId: string;
-  readonly job?: string;
-  readonly afterSeq: number;
-  readonly text: string;
-  readonly attachments: readonly string[];
-  readonly localContext: boolean;
-  readonly createdAt: number;
-}
-
 export interface DemosLocalStore {
   read(key: string): string | null;
   write(key: string, value: string): void;
   remove(key: string): void;
 }
 
+export type CachedJobMeta = Omit<
+  DemosTaskDetail,
+  | "events"
+  | "entries"
+  | "live"
+  | "queued"
+  | "draftText"
+  | "timing"
+  | "accessError"
+  | "eventsTruncated"
+  | "summaryOnly"
+  | "beforeEntryId"
+  | "hasMoreBefore"
+  | "revision"
+> & { readonly cityDid: string };
+
+export interface TurnCachePort {
+  loadJobs(cityDid: string): Promise<readonly CachedJobMeta[]>;
+  loadLatestEntries(cityDid: string, job: string, conversationId: number | undefined, limit: number): Promise<readonly DemosTurnEntry[]>;
+  appendEntries(cityDid: string, job: string, conversationId: number | undefined, entries: readonly DemosTurnEntry[]): Promise<void>;
+  putJob(meta: CachedJobMeta): Promise<void>;
+  deleteJob(cityDid: string, job: string): Promise<void>;
+  clearAccount?(account?: string): Promise<void>;
+}
+
 export interface DemosModel extends Model {
   readonly cards?: import("./interaction-loop.ts").CardBridge;
   readonly watchAgent?: (job: string, emit: (event: import("./agent-events.ts").ClientEvent) => void) => () => void;
   readonly wake: () => void;
+  readonly loadEarlier?: (job: string) => Promise<boolean>;
   readonly registerLocalStore?: (store: DemosLocalStore) => () => void;
+  readonly registerTurnCache?: (cache: TurnCachePort) => () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
   readonly retrySubmission?: (
@@ -1694,6 +1768,7 @@ export interface DemosModel extends Model {
   readonly uploadAttachment?: (input: UploadAttachmentInput) => Promise<ActionOutcome<UploadAttachmentResult>>;
   readonly sources: {
     readonly state: Source<DemosSnapshot>;
+    readonly live: Source<ReadonlyMap<string, LiveTurnSnapshot>>;
     readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
   };

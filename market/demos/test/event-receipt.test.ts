@@ -3,6 +3,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { latestEventReceipt } from "../src/event-receipt.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const me = "did:zu:owner";
 const city = "did:zu:city";
@@ -60,7 +61,7 @@ async function setup() {
       },
     },
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "say")
@@ -85,7 +86,7 @@ async function setup() {
             events: [{ seq: 1, kind: "user", at: now, data: '{"text":"Create"}' }],
           };
         return {};
-      },
+      }),
     },
   });
   onTestFinished(() => device.dispose());

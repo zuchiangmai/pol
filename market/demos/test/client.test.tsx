@@ -21,6 +21,7 @@ import { type DemosDeliverable, type DemosModel, deliverableToCleanArticleText, 
 import { eventDraftRequest } from "../src/writing-skill.ts";
 import { seedContent } from "./legacy-bot.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -92,7 +93,7 @@ test("a pending app request can be completed in chat and a failed resume can be 
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "approve") {
@@ -125,7 +126,7 @@ test("a pending app request can be completed in chat and a failed resume can be 
           pending,
           question,
         };
-      },
+      }),
     },
   });
   seedCoordinatorRole(device);
@@ -340,7 +341,7 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
       },
     },
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "memory-list") return { memories: [] };
@@ -382,7 +383,7 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
           };
         }
         return {};
-      },
+      }),
     },
   });
   await residentDevice.settle();
@@ -569,51 +570,147 @@ test("coordinator opens one illustrated article without a fabricated second edit
   let chosenAngle = "";
   let restoredSeq = 0;
 
-  device.serve("agent", async (call, input) => {
-    if (
-      call === "start" ||
-      call === "list" ||
-      call === "bot-home" ||
-      call === "bots-status" ||
-      call === "memory-list" ||
-      call === "routine-list"
-    ) {
-      observedAgentOwners.push({ call, owner: input.owner });
-    }
-    if (call === "state") return { key: "ok", provider: "DeepSeek" };
-    if (call === "list") return { jobs: [] };
-    if (call === "start") {
-      capturedStartInput = input;
-      phase = "question";
-      return {
-        job: "dm_content_1",
-        bot: typeof input.bot === "string" ? input.bot : "content",
-        state: "queued",
-        owner: typeof input.owner === "string" ? input.owner : "did:zu:city",
-        role: typeof input.role === "string" ? input.role : "editor",
-      };
-    }
-    if (call === "get") {
-      if (phase === "question") {
+  device.serve(
+    "agent",
+    adaptAgentView(async (call, input) => {
+      if (
+        call === "start" ||
+        call === "list" ||
+        call === "bot-home" ||
+        call === "bots-status" ||
+        call === "memory-list" ||
+        call === "routine-list"
+      ) {
+        observedAgentOwners.push({ call, owner: input.owner });
+      }
+      if (call === "state") return { key: "ok", provider: "DeepSeek" };
+      if (call === "list") return { jobs: [] };
+      if (call === "start") {
+        capturedStartInput = input;
+        phase = "question";
+        return {
+          job: "dm_content_1",
+          bot: typeof input.bot === "string" ? input.bot : "content",
+          state: "queued",
+          owner: typeof input.owner === "string" ? input.owner : "did:zu:city",
+          role: typeof input.role === "string" ? input.role : "editor",
+        };
+      }
+      if (call === "get") {
+        if (phase === "question") {
+          return {
+            job: "dm_content_1",
+            bot: "content",
+            owner: "did:zu:ada",
+            role: "editor",
+            state: "waiting_approval",
+            steps: 2,
+            tokens: 340,
+            question: {
+              callId: "q_angle_1",
+              prompt: "Detected 12 slides across 2 chapters and a 28-minute talk recording. Which editorial angle should we take?",
+              options: ["Deep-Dive Civic Essay", "Concise Executive Recap"],
+            },
+            plan: [
+              { title: "Inspect PPTX deck & transcribe recording", status: "done" },
+              { title: "Align on editorial angle with coordinator", status: "in_progress" },
+            ],
+            checkpoints: [{ seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 }],
+            deliverables: [],
+            events: [
+              {
+                seq: 1,
+                kind: "user",
+                at: NOW,
+                data: JSON.stringify({
+                  text: "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
+                  attachments: ["talk.m4a", "slides.pptx"],
+                }),
+              },
+            ],
+          };
+        }
         return {
           job: "dm_content_1",
           bot: "content",
           owner: "did:zu:ada",
           role: "editor",
-          state: "waiting_approval",
-          steps: 2,
-          tokens: 340,
-          question: {
-            callId: "q_angle_1",
-            prompt: "Detected 12 slides across 2 chapters and a 28-minute talk recording. Which editorial angle should we take?",
-            options: ["Deep-Dive Civic Essay", "Concise Executive Recap"],
-          },
+          state: "done",
+          steps: 4,
+          tokens: 1280,
+          text: "Synthesized the illustrated talk article and follow-up hall booking below.",
           plan: [
             { title: "Inspect PPTX deck & transcribe recording", status: "done" },
-            { title: "Align on editorial angle with coordinator", status: "in_progress" },
+            { title: "Align on editorial angle with coordinator", status: "done" },
+            { title: "Synthesize illustrated article & clean manuscript", status: "done" },
           ],
-          checkpoints: [{ seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 }],
-          deliverables: [],
+          checkpoints: [
+            { seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 },
+            { seq: 2, label: "Article synthesized", createdAt: NOW + 30, bytes: 24_576 },
+          ],
+          deliverables: [
+            {
+              id: "deliv_talk_article",
+              kind: "post_article",
+              title: "Autonomous City Workflows in Zuzalu",
+              summary: `Angle: ${chosenAngle}`,
+              body: JSON.stringify({
+                title: "Autonomous City Workflows in Zuzalu",
+                lead: `Editorial angle: ${chosenAngle}`,
+                blocks: [
+                  { kind: "heading", level: 2, text: "Chapter 1: City-Identity Operations" },
+                  {
+                    kind: "image",
+                    cid: "bafkreislide01svgcid",
+                    mime: "image/svg+xml",
+                    caption: "Slide 1: City DID Routine Architecture",
+                    width: "wide",
+                  },
+                  {
+                    kind: "paragraph",
+                    text: "Coordinators delegate daily room checks and weekly notices to Pol under verifiable city identity.",
+                  },
+                  {
+                    kind: "quote",
+                    text: "Every public write is signed locally by an accountable coordinator device.",
+                    cite: "Keynote Speaker",
+                  },
+                  { kind: "heading", level: 2, text: "Chapter 2: From Talk Recording to Manuscript" },
+                  {
+                    kind: "image",
+                    cid: "bafkreislide02pngcid",
+                    mime: "image/png",
+                    caption: "Slide 6: Timestamped Deck Synthesis",
+                    width: "wide",
+                  },
+                  {
+                    kind: "paragraph",
+                    text: "Spoken filler disappears while authentic arguments align with their corresponding slide visuals.",
+                  },
+                ],
+              }),
+              createdAt: NOW + 30,
+              blobs: [],
+            },
+            {
+              id: "deliv_ui_act",
+              kind: "plugin_actions",
+              title: "Salon Q&A Venue Booking",
+              summary: "Confirm room and duration before signing on device.",
+              body: JSON.stringify({
+                actions: [
+                  {
+                    id: "act_book_1",
+                    app: "spaces",
+                    command: "book",
+                    label: "Book Salon Hall",
+                    args: { room: "Courtyard", hours: 2 },
+                  },
+                ],
+              }),
+              createdAt: NOW + 31,
+            },
+          ],
           events: [
             {
               seq: 1,
@@ -624,116 +721,23 @@ test("coordinator opens one illustrated article without a fabricated second edit
                 attachments: ["talk.m4a", "slides.pptx"],
               }),
             },
+            { seq: 2, kind: "done", at: NOW + 30, data: '{"text":"Done"}' },
           ],
         };
       }
-      return {
-        job: "dm_content_1",
-        bot: "content",
-        owner: "did:zu:ada",
-        role: "editor",
-        state: "done",
-        steps: 4,
-        tokens: 1280,
-        text: "Synthesized the illustrated talk article and follow-up hall booking below.",
-        plan: [
-          { title: "Inspect PPTX deck & transcribe recording", status: "done" },
-          { title: "Align on editorial angle with coordinator", status: "done" },
-          { title: "Synthesize illustrated article & clean manuscript", status: "done" },
-        ],
-        checkpoints: [
-          { seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 },
-          { seq: 2, label: "Article synthesized", createdAt: NOW + 30, bytes: 24_576 },
-        ],
-        deliverables: [
-          {
-            id: "deliv_talk_article",
-            kind: "post_article",
-            title: "Autonomous City Workflows in Zuzalu",
-            summary: `Angle: ${chosenAngle}`,
-            body: JSON.stringify({
-              title: "Autonomous City Workflows in Zuzalu",
-              lead: `Editorial angle: ${chosenAngle}`,
-              blocks: [
-                { kind: "heading", level: 2, text: "Chapter 1: City-Identity Operations" },
-                {
-                  kind: "image",
-                  cid: "bafkreislide01svgcid",
-                  mime: "image/svg+xml",
-                  caption: "Slide 1: City DID Routine Architecture",
-                  width: "wide",
-                },
-                {
-                  kind: "paragraph",
-                  text: "Coordinators delegate daily room checks and weekly notices to Pol under verifiable city identity.",
-                },
-                {
-                  kind: "quote",
-                  text: "Every public write is signed locally by an accountable coordinator device.",
-                  cite: "Keynote Speaker",
-                },
-                { kind: "heading", level: 2, text: "Chapter 2: From Talk Recording to Manuscript" },
-                {
-                  kind: "image",
-                  cid: "bafkreislide02pngcid",
-                  mime: "image/png",
-                  caption: "Slide 6: Timestamped Deck Synthesis",
-                  width: "wide",
-                },
-                {
-                  kind: "paragraph",
-                  text: "Spoken filler disappears while authentic arguments align with their corresponding slide visuals.",
-                },
-              ],
-            }),
-            createdAt: NOW + 30,
-            blobs: [],
-          },
-          {
-            id: "deliv_ui_act",
-            kind: "plugin_actions",
-            title: "Salon Q&A Venue Booking",
-            summary: "Confirm room and duration before signing on device.",
-            body: JSON.stringify({
-              actions: [
-                {
-                  id: "act_book_1",
-                  app: "spaces",
-                  command: "book",
-                  label: "Book Salon Hall",
-                  args: { room: "Courtyard", hours: 2 },
-                },
-              ],
-            }),
-            createdAt: NOW + 31,
-          },
-        ],
-        events: [
-          {
-            seq: 1,
-            kind: "user",
-            at: NOW,
-            data: JSON.stringify({
-              text: "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
-              attachments: ["talk.m4a", "slides.pptx"],
-            }),
-          },
-          { seq: 2, kind: "done", at: NOW + 30, data: '{"text":"Done"}' },
-        ],
-      };
-    }
-    if (call === "approve") {
-      const parsed = typeof input.input === "string" ? (JSON.parse(input.input) as { answer?: string }) : {};
-      chosenAngle = parsed.answer ?? "";
-      phase = "done";
-      return { job: "dm_content_1", state: "queued" };
-    }
-    if (call === "restore") {
-      restoredSeq = Number(input.seq);
-      return { job: "dm_content_1", state: "done", restoredSeq };
-    }
-    return {};
-  });
+      if (call === "approve") {
+        const parsed = typeof input.input === "string" ? (JSON.parse(input.input) as { answer?: string }) : {};
+        chosenAngle = parsed.answer ?? "";
+        phase = "done";
+        return { job: "dm_content_1", state: "queued" };
+      }
+      if (call === "restore") {
+        restoredSeq = Number(input.seq);
+        return { job: "dm_content_1", state: "done", restoredSeq };
+      }
+      return {};
+    }),
+  );
 
   await device.settle();
   const model = device.model<DemosModel>("demos");
@@ -1032,7 +1036,7 @@ test.each([
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1049,7 +1053,7 @@ test.each([
           events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Change the preference."}' }],
           ...(approvals.length ? { state: "done", text: "Done." } : { state: "waiting_approval", pending }),
         };
-      },
+      }),
     },
   });
   const { model, frame } = await openApprovalChat(device);
@@ -1097,7 +1101,7 @@ test("memory review displays the Shared indicator in English and Simplified Chin
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1110,7 +1114,7 @@ test("memory review displays the Shared indicator in English and Simplified Chin
           state: "waiting_approval",
           pending,
         };
-      },
+      }),
     },
   });
   try {
@@ -1151,7 +1155,7 @@ test.each([
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (method, args) => {
+      agent: adaptAgentView(async (method, args) => {
         if (method === "state") return { key: "ok" };
         if (method === "list") return { jobs: [] };
         if (method === "start") return { ...base, state: "queued" };
@@ -1177,7 +1181,7 @@ test.each([
             published ? event(7, "done", { verified: true, text: "Published." }) : event(7, "stopped", { reason }),
           ],
         };
-      },
+      }),
     },
   });
   const { model, frame } = await openApprovalChat(device, city);
@@ -1245,7 +1249,7 @@ test("publication review shows the destination and complete content and a partia
       },
     },
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1291,7 +1295,7 @@ test("publication review shows the destination and complete content and a partia
           };
         }
         return {};
-      },
+      }),
     },
   });
   const { model, frame } = await openApprovalChat(device);
@@ -1467,7 +1471,7 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
       },
     },
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1541,7 +1545,7 @@ test("cohesive Garden card previews imported HTML in read-only canvas, edits Bio
           };
         }
         return {};
-      },
+      }),
     },
   });
   const { model, frame } = await openApprovalChat(device);
@@ -1602,7 +1606,7 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start")
@@ -1620,7 +1624,7 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
             events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Help"}' }],
           };
         return {};
-      },
+      }),
     },
   });
   seedCoordinatorRole(device);
@@ -1699,7 +1703,7 @@ test.each(["button", "继续", "Resume"])(
       roles: ["coordinator"],
       now: at,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "say") {
@@ -1738,7 +1742,7 @@ test.each(["button", "继续", "Resume"])(
             ...(resumed ? { text: "Talk finished." } : daily ? { stopReason: reason } : { error: reason }),
             events: events.filter((ev) => ev.seq > Number(input.after)),
           };
-        },
+        }),
       },
     });
     seedCoordinatorRole(device);
@@ -1833,7 +1837,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
       },
     },
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") return { jobs: [] };
         if (call === "start") {
@@ -1942,7 +1946,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           return { job: String(input.job), state: "queued" };
         }
         return {};
-      },
+      }),
     },
   });
   seedCoordinatorRole(device);
@@ -2174,7 +2178,10 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   await applyLanguages(["zh-Hant-HK"]);
   await vi.waitFor(() => expect(connection()?.textContent).toBe("未連接"));
   await applyLanguages(["en"]);
-  device.serve("agent", async (call) => (call === "state" ? { configured: true } : { jobs: [] }));
+  device.serve(
+    "agent",
+    adaptAgentView(async (call) => (call === "state" ? { configured: true } : { jobs: [] })),
+  );
   await device.settle();
   expect(send()?.disabled).toBe(true);
   expect(box.querySelector(".dm-alert-banner")).toBeNull();
@@ -2191,7 +2198,10 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   expect(box.querySelector(".dm-alert-banner")).toBeNull();
   expect(draft()?.value).toBe("Keep this draft");
 
-  device.serve("agent", async (call) => (call === "state" ? { configured: false } : { jobs: [] }));
+  device.serve(
+    "agent",
+    adaptAgentView(async (call) => (call === "state" ? { configured: false } : { jobs: [] })),
+  );
   await vi.waitFor(() => expect(box.querySelector(".dm-alert-banner")).not.toBeNull());
   expect(send()?.disabled).toBe(true);
   expect(connection()).toBeNull();
@@ -2371,7 +2381,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
     now: NOW,
     commandBus: createPeerCommandBus(() => drawerPeer!),
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") {
@@ -2518,7 +2528,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
           };
         }
         return {};
-      },
+      }),
     },
   });
   drawerPeer = device.ctx;
@@ -2678,7 +2688,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -2850,7 +2860,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
           };
         }
         return {};
-      },
+      }),
     },
   });
   seedCoordinatorRole(device);
@@ -2929,51 +2939,54 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     });
     seedCoordinatorRole(device);
     await seedContentBot(device);
-    device.serve("agent", async (call) => {
-      if (call === "state") return { key: "ok", provider: "DeepSeek" };
-      if (call === "list") {
-        return {
-          jobs: [
-            {
-              job: "dm_pol_conv_99",
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "general",
-              state: "done",
-              ask: "Check venue schedule",
-              steps: 1,
-              tokens: 120,
-              createdAt: NOW - 1000,
-              updatedAt: NOW,
-            },
-          ],
-        };
-      }
-      if (call === "get") {
-        return {
-          job: "dm_pol_conv_99",
-          bot: "demos",
-          owner: "did:zu:ada",
-          role: "general",
-          state: "done",
-          ask: "Check venue schedule",
-          text: "All rooms clear today.",
-          steps: 1,
-          tokens: 120,
-          plan: [],
-          checkpoints: [],
-          deliverables: [],
-          events: [],
-          createdAt: NOW - 1000,
-          updatedAt: NOW,
-        };
-      }
-      if (call === "bots-status") return { statuses: [] };
-      if (call === "bot-home") return { job: "dm_pol_conv_99" };
-      if (call === "memory-list") return { items: [] };
-      if (call === "routine-list") return { items: [] };
-      return {};
-    });
+    device.serve(
+      "agent",
+      adaptAgentView(async (call) => {
+        if (call === "state") return { key: "ok", provider: "DeepSeek" };
+        if (call === "list") {
+          return {
+            jobs: [
+              {
+                job: "dm_pol_conv_99",
+                bot: "demos",
+                owner: "did:zu:ada",
+                role: "general",
+                state: "done",
+                ask: "Check venue schedule",
+                steps: 1,
+                tokens: 120,
+                createdAt: NOW - 1000,
+                updatedAt: NOW,
+              },
+            ],
+          };
+        }
+        if (call === "get") {
+          return {
+            job: "dm_pol_conv_99",
+            bot: "demos",
+            owner: "did:zu:ada",
+            role: "general",
+            state: "done",
+            ask: "Check venue schedule",
+            text: "All rooms clear today.",
+            steps: 1,
+            tokens: 120,
+            plan: [],
+            checkpoints: [],
+            deliverables: [],
+            events: [],
+            createdAt: NOW - 1000,
+            updatedAt: NOW,
+          };
+        }
+        if (call === "bots-status") return { statuses: [] };
+        if (call === "bot-home") return { job: "dm_pol_conv_99" };
+        if (call === "memory-list") return { items: [] };
+        if (call === "routine-list") return { items: [] };
+        return {};
+      }),
+    );
     await device.settle();
     const model = device.model<DemosModel>("demos");
     await model.commands.saveBot.run({
@@ -3104,141 +3117,149 @@ test("waiting status is a single noninteractive line that clears when work stops
   const waiting = "Waiting for a cloud computer. This task will start automatically.";
   const retrying = "All cloud computers are busy. This task will retry automatically.";
   let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "stopped" | "done" = "queued";
-  device.serve("agent", async (call) => {
-    if (call === "state") return { key: "ok", provider: "DeepSeek" };
-    if (call === "list") return { jobs: [] };
-    if (call === "start") {
-      return { job: "dm_shimmer_1", bot: "demos", owner: "did:zu:ada", role: "general", state: "queued" };
-    }
-    if (call === "stop") return { job: "dm_shimmer_1", state: "stopped" };
-    if (call === "get") {
-      if (phase === "queued" || phase === "retrying" || phase === "thinking") {
-        return {
-          job: "dm_shimmer_1",
-          bot: "demos",
-          owner: "did:zu:ada",
-          role: "general",
-          state: phase === "thinking" ? "running" : "queued",
-          ...(phase === "thinking" ? {} : { error: phase === "retrying" ? retrying : waiting }),
-          steps: 0,
-          tokens: 0,
-          plan: phase === "retrying" ? [{ title: "Previous step", status: "done" }] : [],
-          checkpoints: [],
-          deliverables: [],
-          events: [{ seq: 1, kind: "user", at: Date.now() - 10_000, data: '{"text":"Research the Zu protocol"}' }],
-        };
+  device.serve(
+    "agent",
+    adaptAgentView(async (call) => {
+      if (call === "state") return { key: "ok", provider: "DeepSeek" };
+      if (call === "list") return { jobs: [] };
+      if (call === "start") {
+        return { job: "dm_shimmer_1", bot: "demos", owner: "did:zu:ada", role: "general", state: "queued" };
       }
-      if (phase === "tool") {
+      if (call === "stop") return { job: "dm_shimmer_1", state: "stopped" };
+      if (call === "get") {
+        if (phase === "queued" || phase === "retrying" || phase === "thinking") {
+          return {
+            job: "dm_shimmer_1",
+            bot: "demos",
+            owner: "did:zu:ada",
+            role: "general",
+            state: phase === "thinking" ? "running" : "queued",
+            ...(phase === "thinking" ? {} : { error: phase === "retrying" ? retrying : waiting }),
+            steps: 0,
+            tokens: 0,
+            plan: phase === "retrying" ? [{ title: "Previous step", status: "done" }] : [],
+            checkpoints: [],
+            deliverables: [],
+            events: [{ seq: 1, kind: "user", at: Date.now() - 10_000, data: '{"text":"Research the Zu protocol"}' }],
+          };
+        }
+        if (phase === "tool") {
+          return {
+            job: "dm_shimmer_1",
+            bot: "demos",
+            owner: "did:zu:ada",
+            role: "general",
+            state: "running",
+            steps: 1,
+            tokens: 40,
+            plan: [],
+            checkpoints: [],
+            deliverables: [],
+            events: [
+              { seq: 1, kind: "user", at: Date.now() - 190_000, data: '{"text":"Transcribe this recording"}' },
+              {
+                seq: 2,
+                kind: "tool_call",
+                at: Date.now() - 189_000,
+                data: JSON.stringify({ callId: "c0", tool: "web_search" }),
+              },
+              {
+                seq: 3,
+                kind: "tool_result",
+                at: Date.now() - 188_000,
+                data: JSON.stringify({ callId: "c0", tool: "web_search", ok: false }),
+              },
+              {
+                seq: 4,
+                kind: "tool_call",
+                at: Date.now() - 5_000,
+                data: JSON.stringify({ callId: "c1", tool: "transcribe_audio" }),
+              },
+            ],
+          };
+        }
+        if (phase === "stopped") {
+          return {
+            job: "dm_shimmer_1",
+            bot: "demos",
+            owner: "did:zu:ada",
+            role: "general",
+            state: "stopped",
+            steps: 10,
+            tokens: 128,
+            stopReason: "Paused",
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Check connections"}' },
+              ...Array.from({ length: 10 }, (_, i) => {
+                const seq = 2 + i * 3;
+                const call = { callId: String(i), tool: "bash" };
+                return [
+                  { seq, kind: "assistant", at: NOW + seq, data: JSON.stringify({ text: `Checking item ${i}`, calls: 1 }) },
+                  {
+                    seq: seq + 1,
+                    kind: "tool_call",
+                    at: NOW + seq + 1,
+                    data: JSON.stringify({ ...call, input: { command: "pol events list" } }),
+                  },
+                  {
+                    seq: seq + 2,
+                    kind: "tool_result",
+                    at: NOW + seq + 2,
+                    data: JSON.stringify({ ...call, result: { output: "Evidence" } }),
+                  },
+                ];
+              }).flat(),
+            ],
+          };
+        }
+        if (phase === "plan") {
+          return {
+            job: "dm_shimmer_1",
+            bot: "demos",
+            owner: "did:zu:ada",
+            role: "general",
+            state: "running",
+            steps: 2,
+            tokens: 80,
+            plan: [{ title: "Researching motion design", status: "in_progress" }],
+            checkpoints: [],
+            deliverables: [],
+            events: [
+              { seq: 1, kind: "user", at: Date.now() - 125_000, data: '{"text":"Research motion design"}' },
+              {
+                seq: 2,
+                kind: "plan",
+                at: Date.now() - 120_000,
+                data: '{"steps":[{"title":"Researching motion design","status":"in_progress"}]}',
+              },
+            ],
+          };
+        }
         return {
           job: "dm_shimmer_1",
           bot: "demos",
           owner: "did:zu:ada",
           role: "general",
-          state: "running",
-          steps: 1,
-          tokens: 40,
-          plan: [],
-          checkpoints: [],
-          deliverables: [],
-          events: [
-            { seq: 1, kind: "user", at: Date.now() - 190_000, data: '{"text":"Transcribe this recording"}' },
-            {
-              seq: 2,
-              kind: "tool_call",
-              at: Date.now() - 189_000,
-              data: JSON.stringify({ callId: "c0", tool: "web_search" }),
-            },
-            {
-              seq: 3,
-              kind: "tool_result",
-              at: Date.now() - 188_000,
-              data: JSON.stringify({ callId: "c0", tool: "web_search", ok: false }),
-            },
-            {
-              seq: 4,
-              kind: "tool_call",
-              at: Date.now() - 5_000,
-              data: JSON.stringify({ callId: "c1", tool: "transcribe_audio" }),
-            },
-          ],
-        };
-      }
-      if (phase === "stopped") {
-        return {
-          job: "dm_shimmer_1",
-          bot: "demos",
-          owner: "did:zu:ada",
-          role: "general",
-          state: "stopped",
-          steps: 10,
-          tokens: 128,
-          stopReason: "Paused",
-          events: [
-            { seq: 1, kind: "user", at: NOW, data: '{"text":"Check connections"}' },
-            ...Array.from({ length: 10 }, (_, i) => {
-              const seq = 2 + i * 3;
-              const call = { callId: String(i), tool: "bash" };
-              return [
-                { seq, kind: "assistant", at: NOW + seq, data: JSON.stringify({ text: `Checking item ${i}`, calls: 1 }) },
-                {
-                  seq: seq + 1,
-                  kind: "tool_call",
-                  at: NOW + seq + 1,
-                  data: JSON.stringify({ ...call, input: { command: "pol events list" } }),
-                },
-                { seq: seq + 2, kind: "tool_result", at: NOW + seq + 2, data: JSON.stringify({ ...call, result: { output: "Evidence" } }) },
-              ];
-            }).flat(),
-          ],
-        };
-      }
-      if (phase === "plan") {
-        return {
-          job: "dm_shimmer_1",
-          bot: "demos",
-          owner: "did:zu:ada",
-          role: "general",
-          state: "running",
+          state: "done",
           steps: 2,
-          tokens: 80,
-          plan: [{ title: "Researching motion design", status: "in_progress" }],
+          tokens: 180,
+          text: "All clear.",
+          plan: [{ title: "Researching motion design", status: "done" }],
           checkpoints: [],
           deliverables: [],
           events: [
-            { seq: 1, kind: "user", at: Date.now() - 125_000, data: '{"text":"Research motion design"}' },
-            {
-              seq: 2,
-              kind: "plan",
-              at: Date.now() - 120_000,
-              data: '{"steps":[{"title":"Researching motion design","status":"in_progress"}]}',
-            },
+            { seq: 1, kind: "user", at: NOW - 20_000, data: '{"text":"Check connections"}' },
+            { seq: 2, kind: "assistant", at: NOW, data: '{"text":"All clear."}' },
           ],
         };
       }
-      return {
-        job: "dm_shimmer_1",
-        bot: "demos",
-        owner: "did:zu:ada",
-        role: "general",
-        state: "done",
-        steps: 2,
-        tokens: 180,
-        text: "All clear.",
-        plan: [{ title: "Researching motion design", status: "done" }],
-        checkpoints: [],
-        deliverables: [],
-        events: [
-          { seq: 1, kind: "user", at: NOW - 20_000, data: '{"text":"Check connections"}' },
-          { seq: 2, kind: "assistant", at: NOW, data: '{"text":"All clear."}' },
-        ],
-      };
-    }
-    if (call === "bots-status") return { statuses: [] };
-    if (call === "bot-home") return { job: null };
-    if (call === "memory-list") return { items: [] };
-    if (call === "routine-list") return { items: [] };
-    return {};
-  });
+      if (call === "bots-status") return { statuses: [] };
+      if (call === "bot-home") return { job: null };
+      if (call === "memory-list") return { items: [] };
+      if (call === "routine-list") return { items: [] };
+      return {};
+    }),
+  );
 
   await device.settle();
   const model = device.model<DemosModel>("demos");
@@ -3349,7 +3370,7 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, args) => {
+      agent: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "botsStatus") return { bots: [] };
         if (call === "memoryList") return { memories: [] };
@@ -3421,7 +3442,7 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
           };
         }
         return {};
-      },
+      }),
     },
   });
   await device.settle();
@@ -3482,7 +3503,7 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
 
   await vi.waitFor(() => expect(input.value).toBe(""));
   expect(box.textContent).toContain("Add lunch details");
-  expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(8);
+  expect(model.sources.state.getSnapshot().active?.entries?.at(-1)?.entryId).toBe(8);
   await vi.waitFor(() => expect(rejectSay).toBeDefined());
 
   rejectSay?.(new Error("Temporary network error"));
@@ -3510,7 +3531,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "routine-list") return { routines: [] };
@@ -3597,7 +3618,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
           return { job: "dm_wait_1", state: "done" };
         }
         return {};
-      },
+      }),
     },
   });
   await device.settle();
@@ -3743,7 +3764,7 @@ test("only an explicit private request opens the event draft skill, and every ac
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         calls.push(call);
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
@@ -3760,7 +3781,7 @@ test("only an explicit private request opens the event draft skill, and every ac
           return { skipped: true, state: "done", reason: "waiting" };
         }
         return {};
-      },
+      }),
     },
   });
   seedCoordinatorRole(device);
@@ -3841,7 +3862,7 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     residents: ["did:zu:writer"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "upload") {
@@ -3856,7 +3877,7 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
           throw new Error("Offline");
         }
         return {};
-      },
+      }),
     },
   });
   try {
@@ -3991,7 +4012,7 @@ test("HomeChatStage renders live background child Recap writing activity while p
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "get") {
@@ -4011,7 +4032,7 @@ test("HomeChatStage renders live background child Recap writing activity while p
           }
         }
         return {};
-      },
+      }),
     },
   });
   seedCoordinatorRole(device);

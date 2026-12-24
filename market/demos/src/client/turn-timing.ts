@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import type { DemosTaskDetail } from "../model.ts";
-import type { DemosHomeTurn } from "../turns.ts";
+import type { DemosAssistantTurn, DemosHomeTurn } from "../turns.ts";
 import type { DemosFace } from "./shared.ts";
 
 interface Pending {
@@ -71,8 +71,41 @@ export function useTurnTiming(
     });
     return () => cancelAnimationFrame(frame);
   }, [timing, outcome, streaming, phase]);
+  const reportLiveFrame = useCallback(
+    (node: HTMLDivElement | null, liveTurn: DemosAssistantTurn | undefined): (() => void) | undefined => {
+      const current = pending.current;
+      if (!current || !timing || timing.turn === current.previous || (current.turn && current.turn !== timing.turn)) return undefined;
+      const { turn, acceptedMs, snapshotMs } = timing;
+      if (!current.turn) {
+        current.turn = turn;
+        measure("snapshot", current.sent, { turn, acceptedMs, snapshotMs });
+      }
+      if (current.visible || !liveTurn || !liveTurn.text.trim() || !node) return undefined;
+      const received = performance.now();
+      let frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          if (pending.current !== current || !node.isConnected || document.visibilityState === "hidden" || !node.textContent?.trim())
+            return;
+          const bounds = node.getBoundingClientRect();
+          if (bounds.bottom < 0 || bounds.top >= window.innerHeight) return;
+          const detail = {
+            turn,
+            streaming: true,
+            phase: liveTurn.replyPhase,
+            snapshotMs,
+            renderMs: Math.round(performance.now() - received),
+          };
+          if (!current.visible) measure("frame", current.sent, detail);
+          current.visible = true;
+        });
+      });
+      return () => cancelAnimationFrame(frame);
+    },
+    [timing],
+  );
   return {
     reply,
+    reportLiveFrame,
     dispatch: (input: Parameters<typeof dispatch>[0]) => begin(() => dispatch(input)),
     steer: (input: Parameters<typeof steer>[0]) =>
       task?.state === "running" || task?.state === "queued" ? steer(input) : begin(() => steer(input)),

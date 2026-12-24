@@ -16,6 +16,7 @@ import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { backoffBaseMs, isRetryableError, jitterMs } from "../src/watch.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -91,7 +92,7 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -128,7 +129,7 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
           };
         }
         return {};
-      },
+      }),
     },
   });
   seedCoordinator(device);
@@ -154,7 +155,7 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
     await vi.waitFor(() => expect(box.textContent).toContain("Completed after fourteen transient failures."));
     expect(box.querySelector(".dm-thinking-row")).toBeNull();
-    expect(device.calls.findLast((c) => c.call === "get" && c.input.job === job)?.input.after).toBe(0);
+    expect(device.calls.findLast((c) => c.call === "view" && c.input.job === job)?.input.fromEntryId).toBeUndefined();
   } finally {
     device.dispose();
   }
@@ -205,7 +206,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home")
@@ -333,7 +334,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
           };
         }
         return {};
-      },
+      }),
     },
   });
   seedCoordinator(device);
@@ -366,12 +367,12 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     expect(box.querySelector(".dm-thinking-row")).toBeNull();
 
     const callsBeforeVisibility = device.calls.filter((c) => c.call === "list").length;
-    const getsBeforeVisibility = device.calls.filter((c) => c.call === "get" && c.input.job === watchedJob).length;
+    const getsBeforeVisibility = device.calls.filter((c) => c.call === "view" && c.input.job === watchedJob).length;
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBe(callsBeforeVisibility + 1));
     await new Promise<void>((r) => setTimeout(r, 15));
-    expect(device.calls.filter((c) => c.call === "get" && c.input.job === watchedJob).length).toBe(getsBeforeVisibility);
+    expect(device.calls.filter((c) => c.call === "view" && c.input.job === watchedJob).length).toBe(getsBeforeVisibility);
 
     const listsBeforeFocus = device.calls.filter((c) => c.call === "list").length;
     window.dispatchEvent(new Event("focus"));
@@ -387,13 +388,13 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     phase = "streaming";
     const startedIncremental = await model.commands.dispatch.run({ ask: "Incremental wake", bot: "demos" });
     expect(startedIncremental.ok).toBe(true);
-    await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(2));
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.entries?.at(-1)?.entryId).toBe(2));
     expect(incrementalGets).toBe(1);
     expect(idleReads).toBe(0);
     window.dispatchEvent(new Event("focus"));
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
-    const incrementalCalls = device.calls.filter((c) => c.call === "get" && c.input.job === incrementalJob);
-    expect(incrementalCalls.map((c) => c.input.after)).toEqual([0, 2]);
+    const incrementalCalls = device.calls.filter((c) => c.call === "view" && c.input.job === incrementalJob);
+    expect(incrementalCalls.map((c) => c.input.fromEntryId ?? 0)).toEqual([0, 2]);
 
     await activeRoot.fiber.dispose();
     root = undefined;
@@ -423,7 +424,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
     roles: ["coordinator"],
     now: sixteenMinutesAgo,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") {
@@ -494,7 +495,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
           };
         }
         return {};
-      },
+      }),
     },
   });
   seedCoordinator(device);

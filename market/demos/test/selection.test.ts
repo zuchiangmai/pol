@@ -5,6 +5,7 @@ import { expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:alex";
@@ -21,7 +22,7 @@ test("only coordinators can connect and they always start in their own roster", 
   const device = start(demosApp, {
     me: "",
     city: CITY,
-    services: { agent: async (call) => (call === "state" ? { key: "ok" } : { jobs: [] }) },
+    services: { agent: adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : { jobs: [] })) },
   });
   try {
     await device.settle();
@@ -78,32 +79,35 @@ test("personal bots, stars, and prefs reload across account switches without wri
     expect(
       (await model.commands.saveRoutine.run({ id: "daily", bot: "demos", name: "Daily", prompt: "Hello", schedule: "daily:08:00" })).ok,
     ).toBe(true);
-    device.serve("agent", async (call) =>
-      call === "state"
-        ? { key: "ok" }
-        : call === "get"
-          ? finished("fresh", "demos")
-          : call === "list"
-            ? { jobs: [{ ...finished("fresh", "demos"), ask: "fresh", createdAt: 500, updatedAt: 500 }] }
-            : call === "routine-list"
-              ? {
-                  routines: [
-                    {
-                      id: "daily",
-                      bot: "demos",
-                      owner: ME,
-                      role: "general",
-                      name: "Daily",
-                      prompt: "Hello",
-                      schedule: "daily:08:00",
-                      triggerKind: "schedule",
-                      enabled: true,
-                      createdAt: 1,
-                      updatedAt: 1,
-                    },
-                  ],
-                }
-              : { jobs: [] },
+    device.serve(
+      "agent",
+      adaptAgentView(async (call) =>
+        call === "state"
+          ? { key: "ok" }
+          : call === "get"
+            ? finished("fresh", "demos")
+            : call === "list"
+              ? { jobs: [{ ...finished("fresh", "demos"), ask: "fresh", createdAt: 500, updatedAt: 500 }] }
+              : call === "routine-list"
+                ? {
+                    routines: [
+                      {
+                        id: "daily",
+                        bot: "demos",
+                        owner: ME,
+                        role: "general",
+                        name: "Daily",
+                        prompt: "Hello",
+                        schedule: "daily:08:00",
+                        triggerKind: "schedule",
+                        enabled: true,
+                        createdAt: 1,
+                        updatedAt: 1,
+                      },
+                    ],
+                  }
+                : { jobs: [] },
+      ),
     );
     expect((await model.commands.open.run({ job: "fresh" })).ok).toBe(true);
     for (const type of ["demos/tasks", "demos/routines", "demos/deleted-tasks", "demos/memories"]) {
@@ -131,7 +135,7 @@ test("a registered service must answer before sending, even when its first reply
     city: CITY,
     roles: ["coordinator"],
     hangHost: true,
-    services: { agent: async (call) => (call === "state" ? slow.value : new Promise<ValueMap>(() => {})) },
+    services: { agent: adaptAgentView(async (call) => (call === "state" ? slow.value : new Promise<ValueMap>(() => {}))) },
   });
   try {
     await device.settle();
@@ -153,9 +157,15 @@ test("a late setup reply from a disconnected service cannot disable the current 
     await device.settle();
     const state = device.model<DemosModel>("demos").sources.state;
     const late = deferred();
-    device.serve("agent", async (call) => (call === "state" ? late.value : {}));
+    device.serve(
+      "agent",
+      adaptAgentView(async (call) => (call === "state" ? late.value : {})),
+    );
     device.serve("agent", undefined);
-    device.serve("agent", async (call) => (call === "state" ? { key: "ok" } : {}));
+    device.serve(
+      "agent",
+      adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : {})),
+    );
     expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(2);
     await Promise.resolve();
     late.send({ key: "missing" });
@@ -186,7 +196,7 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: async (method, args) => {
+      agent: adaptAgentView(async (method, args) => {
         if (method === "state") return { key: "ok" };
         if (method === "list") return { jobs };
         if (method === "bots-status") return { bots: [] };
@@ -194,7 +204,7 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
         if (method === "bot-home" && !args.markRead) return {};
         const result = await agent(method, args);
         return method === "bot-home" ? { owner: ME, bot: String(args.bot), ...result } : result;
-      },
+      }),
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
@@ -416,7 +426,10 @@ test("a failed send on a replaced service cannot open setup on a healthy connect
   try {
     const attempt = commands.dispatch.run({ bot: "demos", ask: "Keep this draft" });
     await vi.waitFor(() => expect(device.calls.some(({ call }) => call === "start")).toBe(true));
-    device.serve("agent", async (call) => (call === "state" ? { key: "ok" } : { jobs: [] }));
+    device.serve(
+      "agent",
+      adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : { jobs: [] })),
+    );
     await device.settle();
     delayed.send({});
     const result = await attempt;
@@ -628,7 +641,7 @@ test("stopping again replaces a previous interruption and immediately enables re
     await commands.configure.run({ bot: "demos" });
     await vi.waitFor(() => expect(state().active?.state).toBe("running"));
     expect((await commands.stop.run({ job: "source" })).ok).toBe(true);
-    await vi.waitFor(() => expect(state().active?.events.at(-1)).toMatchObject({ seq: 4, kind: "stopped" }));
+    await vi.waitFor(() => expect(state().active?.entries?.at(-1)).toMatchObject({ entryId: 4, kind: "status", mode: "stopped" }));
     expect(state().active?.stopReason).toBe("stopped by user");
   } finally {
     device.dispose();
@@ -668,7 +681,7 @@ test("grouping and choosing the main Bot sync only the private roster and never 
     me: ME,
     city: CITY,
     roles: ["coordinator"],
-    services: { agent: async (call) => (call === "state" ? { key: "ok" } : { jobs: [] }) },
+    services: { agent: adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : { jobs: [] })) },
   });
   try {
     await device.settle();

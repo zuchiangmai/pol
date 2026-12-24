@@ -1,6 +1,12 @@
 import { hashCommandInput } from "@pol/app-kit";
-import { type DemosBlobItem, type DemosDeliverable, type DemosTaskDetail, previewDeliverable } from "./model.ts";
-import { parseUserEventPayload } from "./turns.ts";
+import {
+  type DemosBlobItem,
+  type DemosDeliverable,
+  type DemosTaskDetail,
+  previewDeliverable,
+  stripStandingInstructionsPrefix,
+} from "./model.ts";
+import { cleanAttachmentName, parseEventJson } from "./turns.ts";
 
 export const MAX_LIBRARY_STARS = 512;
 export const LIBRARY_KEY_PREFIX = "library:";
@@ -56,17 +62,26 @@ export function libraryItems(tasks: readonly DemosTaskDetail[], bot: string): re
       }
       for (const blob of page.blobs) addFile(blob);
     }
-    for (const ev of task.events) {
-      if (ev.kind !== "user" && ev.kind !== "steer") continue;
-      const { attachments, text } = parseUserEventPayload(ev.data);
+    for (const entry of task.entries ?? []) {
+      if (entry.kind !== "user") continue;
+      const data = entry.data ? parseEventJson(entry.data) : undefined;
+      const rawText = entry.text ?? (typeof data?.text === "string" ? data.text : typeof data?.ask === "string" ? data.ask : "");
+      const text = stripStandingInstructionsPrefix(rawText);
+      const localContext = data?.localContext === true;
+      const attachments = Array.isArray(data?.attachments)
+        ? data.attachments
+            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map(cleanAttachmentName)
+            .filter((name) => !localContext || !name.startsWith("local-") || !name.endsWith(".json"))
+        : [];
       for (const [index, title] of attachments.entries()) {
         items.push({
           kind: "attachment",
-          id: JSON.stringify(["attachment", job, ev.seq, index]),
+          id: JSON.stringify(["attachment", job, entry.entryId, index]),
           title,
-          at: ev.at,
+          at: entry.at,
           job,
-          seq: ev.seq,
+          seq: entry.entryId,
           message: text,
         });
       }

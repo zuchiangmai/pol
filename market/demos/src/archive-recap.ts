@@ -24,6 +24,7 @@ import {
   resolveBotConnectedPlugins,
 } from "./model.ts";
 import { reviewWrite, writeConflict } from "./outbox-sync.ts";
+import { callAgentView } from "./remote.ts";
 
 export const archiveRecapArgs = withInteraction(
   s.object({
@@ -59,13 +60,19 @@ export type ArchiveRecapInput = Infer<typeof archiveRecapArgs>;
 export type ArchiveRecapResult = Infer<typeof archivedRecap>;
 
 export function draftAgentCredit(
-  task: { readonly owner?: string; readonly events: readonly { readonly kind: string; readonly data: string }[] },
+  task: {
+    readonly owner?: string;
+    readonly model?: string;
+    readonly entries?: readonly { readonly kind: string; readonly data?: string }[];
+    readonly events?: readonly { readonly kind: string; readonly data: string }[];
+  },
   draft: Pick<DemosDeliverable, "id" | "title" | "summary" | "body"> & { readonly kind: string },
   city: string,
 ): AgentContribution {
   const credit = { name: "Demos", roleName: "Drafting" };
-  for (const event of task.events) {
-    if (event.kind !== "deliverable") continue;
+  const rows = task.entries?.length ? task.entries : (task.events ?? []);
+  for (const event of rows) {
+    if (event.kind !== "deliverable" || !event.data) continue;
     const item = parseBodyJson(event.data);
     if (
       !item ||
@@ -83,6 +90,16 @@ export function draftAgentCredit(
       ...(model && model.length <= 512 ? { model } : {}),
       ...(owner && item.botOwner === owner && isCreatorDid(owner)
         ? { operator: { did: owner, type: owner === city ? "Organization" : "Person" } }
+        : {}),
+    };
+  }
+  const directModel = typeof task.model === "string" ? task.model.trim() : "";
+  if (directModel && directModel.length <= 512) {
+    return {
+      ...credit,
+      model: directModel,
+      ...(task.owner && isCreatorDid(task.owner)
+        ? { operator: { did: task.owner, type: task.owner === city ? "Organization" : "Person" } }
         : {}),
     };
   }
@@ -125,40 +142,49 @@ export async function archiveVerifiedRecap(opts: {
   if (!agent || !bus) {
     return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   }
-  const remote = await agent.call("get", { job: input.job, after: 0 }).catch(() => undefined);
-  if (!remote) return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to the city to add this Recap." } };
+  const fetched = await callAgentView(agent, { job: input.job, limit: 200 }).catch(() => undefined);
+  if (!fetched) return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to the city to add this Recap." } };
+  const remoteView = fetched.view;
+  const remoteMeta = remoteView.meta;
   if (
     !allowed() ||
     opts.task() !== task ||
-    remote.bot !== task.bot ||
-    remote.job !== task.job ||
-    remote.owner !== me ||
-    (remote.profile !== "writing" && remote.profile !== "assistant") ||
-    remote.state !== "done"
+    remoteMeta.bot !== task.bot ||
+    remoteView.job !== task.job ||
+    remoteMeta.owner !== me ||
+    (remoteMeta.profile !== "writing" && remoteMeta.profile !== "assistant") ||
+    remoteMeta.state !== "done"
   )
     return writeConflict();
-
-  const items = remote.deliverables ?? [];
+  const items = remoteView.deliverables ?? [];
   const draft = items.find((i) => i.id === input.deliverableId);
-  const trigger = remote.events.findLast((e) => e.kind === "routine");
-  const done = remote.events.findLast((e) => e.kind === "done");
+  const triggerEntry = remoteView.entries.findLast((e) => e.kind === "routine");
+  const doneEntry = remoteView.entries.findLast((e) => e.kind === "status" && e.mode === "done");
+  const triggerData = remoteView.recapProvenance?.triggerJson ?? triggerEntry?.data;
+  const taskTriggerData =
+    task.recapProvenance?.triggerJson ??
+    task.entries?.findLast((e) => e.kind === "routine")?.data ??
+    task.events.findLast((e) => e.kind === "routine")?.data;
   let source: RecapSource | undefined;
-  if (remote.profile === "writing") {
-    if (
-      !trigger ||
-      !done ||
-      done.seq <= trigger.seq ||
-      parseBodyJson(done.data)?.verified !== true ||
-      task.events.findLast((e) => e.kind === "routine")?.data !== trigger.data
-    )
-      return writeConflict();
-    source = recapSource(trigger.data);
+  if (remoteMeta.profile === "writing") {
+    const verified =
+      remoteView.recapProvenance !== undefined
+        ? remoteView.recapProvenance.verified
+        : Boolean(
+            triggerEntry &&
+              doneEntry &&
+              doneEntry.entryId > triggerEntry.entryId &&
+              doneEntry.data &&
+              parseBodyJson(doneEntry.data)?.verified === true,
+          );
+    if (!triggerData || !verified || taskTriggerData !== triggerData) return writeConflict();
+    source = recapSource(triggerData);
   } else {
-    if (!done || trigger || !draft || parseBodyJson(draft.body)?.workKind === "article") return writeConflict();
+    const hasDone = Boolean(doneEntry);
+    if (!hasDone || triggerData || !draft || parseBodyJson(draft.body)?.workKind === "article") return writeConflict();
     source = recapSource(draft.body);
   }
-
-  const candidateItems = remote.profile === "writing" ? items : draft && source ? [draft] : [];
+  const candidateItems = remoteMeta.profile === "writing" ? items : draft && source ? [draft] : [];
   const articles = source && recapArticles(candidateItems, source);
   const matched = articles?.find((a) => a.deliverableId === input.deliverableId);
   if (
@@ -183,6 +209,12 @@ export async function archiveVerifiedRecap(opts: {
   const preview = previewDeliverable(selected);
   if (preview?.kind !== "post_article") return writeConflict();
 
+  const creditSource = {
+    owner: remoteMeta.owner,
+    ...(remoteMeta.model ? { model: remoteMeta.model } : {}),
+    entries: remoteView.entries,
+    events: task.events,
+  };
   const result = await bus.invoke(
     "archive",
     "saveRecap",
@@ -195,7 +227,7 @@ export async function archiveVerifiedRecap(opts: {
       title: preview.title,
       lead: preview.lead,
       ...(metadata.speakers?.length ? { speakers: [...metadata.speakers] } : {}),
-      agent: [draftAgentCredit(remote, draft, city)],
+      agent: [draftAgentCredit(creditSource, draft, city)],
     },
     { confirmed: true },
   );

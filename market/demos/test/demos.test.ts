@@ -14,6 +14,7 @@ import {
 import { projectHomeTurns } from "../src/turns.ts";
 import { seedContent } from "./legacy-bot.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
+import { adaptAgentView, withEntries } from "./test-entries.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
 
@@ -95,10 +96,10 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       residents: ["did:zu:bob"],
       now: NOW,
       services: {
-        agent: async () => {
+        agent: adaptAgentView(async () => {
           visitorAgentCalled = true;
           return {};
-        },
+        }),
       },
     });
     await visitor.settle();
@@ -173,7 +174,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       now: NOW,
       commandBus: residentBus,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "memory-list") return { memories: [] };
@@ -215,7 +216,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
             };
           }
           return {};
-        },
+        }),
       },
     });
     await resident.settle();
@@ -314,7 +315,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       residents: ["did:zu:ada"],
       now: NOW,
       services: {
-        agent: async (method) => {
+        agent: adaptAgentView(async (method) => {
           if (method === "state") return { key: "ok", provider: "DeepSeek", model: "deepseek-chat" };
           if (method === "bots") return { bots: [] };
           if (method === "brain") return { memories: [], routines: [] };
@@ -337,7 +338,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinatorRole(device);
@@ -513,12 +514,12 @@ describe("dead-host offline cold read and local sign-off", () => {
       now: NOW,
       commandBus: createPeerCommandBus(() => deadHostPeer!),
       services: {
-        agent: async (call, args) => {
+        agent: adaptAgentView(async (call, args) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: seededDataRows.map((r) => r.value) };
           if (call === "get") return seededDataRows.find((r) => r.key === args.job)?.value ?? {};
           return {};
-        },
+        }),
       },
     });
     deadHostPeer = deadHost.ctx;
@@ -661,237 +662,240 @@ describe("Personal assistant execution, large binary attachments, and local sign
     const observedOwners: Array<{ readonly call: string; readonly owner: unknown }> = [];
     let seqCounter = 0;
 
-    coordDevice.serve("agent", async (call, input) => {
-      if (
-        call === "start" ||
-        call === "list" ||
-        call === "bot-home" ||
-        call === "bots-status" ||
-        call === "memory-list" ||
-        call === "routine-list"
-      ) {
-        observedOwners.push({ call, owner: input.owner });
-      }
-      if (call === "list") {
-        return {
-          jobs: [...jobs.values()].map((j) => ({
+    coordDevice.serve(
+      "agent",
+      adaptAgentView(async (call, input) => {
+        if (
+          call === "start" ||
+          call === "list" ||
+          call === "bot-home" ||
+          call === "bots-status" ||
+          call === "memory-list" ||
+          call === "routine-list"
+        ) {
+          observedOwners.push({ call, owner: input.owner });
+        }
+        if (call === "list") {
+          return {
+            jobs: [...jobs.values()].map((j) => ({
+              job: j.job,
+              bot: j.bot,
+              owner: j.owner,
+              role: j.role,
+              state: j.state,
+              ask: j.ask,
+              steps: 3,
+              tokens: 500,
+              deliverableCount: 1,
+              checkpointCount: 2,
+              createdAt: NOW,
+              updatedAt: NOW + 100,
+            })),
+          };
+        }
+
+        if (call === "start") {
+          seqCounter += 1;
+          const job = `dm_job_${seqCounter}`;
+          const owner = typeof input.owner === "string" ? input.owner : "";
+          const role = typeof input.role === "string" ? input.role : "general";
+          const bot = typeof input.bot === "string" ? input.bot : "demos";
+          const ask = typeof input.ask === "string" ? input.ask : "";
+          expect(role).toBe("general");
+          const state = ask.startsWith("Synthesize") ? "waiting_approval" : "done";
+          jobs.set(job, {
+            job,
+            bot,
+            owner,
+            role,
+            ask,
+            state,
+            attachments: Array.isArray(input.attachments) ? input.attachments : [],
+          });
+          return { job, bot, state: "queued", owner, role };
+        }
+
+        if (call === "get") {
+          const j = jobs.get(String(input.job));
+          if (!j) throw new Error("job not found");
+          if (j.state === "waiting_approval") {
+            return {
+              job: j.job,
+              bot: j.bot,
+              owner: j.owner,
+              role: j.role,
+              state: "waiting_approval",
+              steps: 1,
+              tokens: 150,
+              question: {
+                callId: "q_tone_1",
+                prompt: "Which tone fits this community article?",
+                options: ["Civic Narrative", "Technical Recap"],
+              },
+              plan: [
+                { title: "Inspect deck & transcribe recording", status: "done" },
+                { title: "Confirm editorial angle", status: "in_progress" },
+              ],
+              checkpoints: [{ seq: 1, label: "Parsed transcript", createdAt: NOW, bytes: 4096 }],
+              deliverables: [],
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) },
+                { seq: 2, kind: "question", at: NOW + 10, data: '{"callId":"q_tone_1"}' },
+              ],
+            };
+          }
+
+          const deliverableByRequest = () => {
+            if (j.ask.startsWith("Synthesize")) {
+              return {
+                id: `d_${j.job}`,
+                kind: "post_article",
+                title: "Community Townhall Article",
+                summary: `Tone: ${j.answered ?? "Default"}`,
+                body: JSON.stringify({
+                  title: "Community Townhall Article",
+                  lead: `Tone: ${j.answered ?? "Default"}${j.steered ? ` (${j.steered})` : ""}`,
+                  blocks: [
+                    { kind: "heading", level: 2, text: "Key Outcomes" },
+                    { kind: "paragraph", text: "Shared solar grid milestone reached." },
+                    { kind: "image", cid: "bafkreislidesvg99", mime: "image/svg+xml", caption: "Slide 1: Grid" },
+                    { kind: "image", cid: "bafkreichartcid002", caption: "Grid output chart" },
+                  ],
+                }),
+                createdAt: NOW + 50,
+                blobs: [{ path: "chart.png", cid: "bafkreichartcid002", mime: "image/png", size: 8192, alt: "Grid chart" }],
+              };
+            }
+            if (j.ask.startsWith("Curate")) {
+              return {
+                id: `d_${j.job}`,
+                kind: "archive_batch",
+                title: "Curated Seminar Batch",
+                summary: "Two archive items extracted.",
+                body: JSON.stringify({
+                  items: [
+                    {
+                      kind: "link",
+                      title: "Protocol Specification",
+                      url: "https://zuzalu.org/spec",
+                      desc: "Reference spec link",
+                      tags: ["protocol", "spec"],
+                    },
+                    {
+                      kind: "note",
+                      title: "Seminar Discussion Notes",
+                      text: "Key takeaways on local device signing.",
+                      tags: ["seminar"],
+                    },
+                  ],
+                }),
+                createdAt: NOW + 50,
+                blobs: [],
+              };
+            }
+            if (j.ask.startsWith("Draft")) {
+              return {
+                id: `d_${j.job}`,
+                kind: "bulletin_notice",
+                title: "Friday Assembly",
+                summary: "Weekly assembly notice.",
+                body: JSON.stringify({
+                  title: "Friday Assembly",
+                  text: "Open assembly begins at 17:00 in the main hall.",
+                  pinned: true,
+                }),
+                createdAt: NOW + 50,
+                blobs: [],
+              };
+            }
+            return {
+              id: `d_${j.job}`,
+              kind: "report",
+              title: "Attendance CSV Audit",
+              summary: "Deduplicated 48 check-ins.",
+              body: JSON.stringify({
+                title: "Attendance CSV Audit",
+                text: "Verified 48 unique resident check-ins across 3 sessions.",
+                tags: ["audit"],
+              }),
+              createdAt: NOW + 50,
+              blobs: [],
+            };
+          };
+
+          return {
             job: j.job,
             bot: j.bot,
             owner: j.owner,
             role: j.role,
             state: j.state,
-            ask: j.ask,
             steps: 3,
-            tokens: 500,
-            deliverableCount: 1,
-            checkpointCount: 2,
-            createdAt: NOW,
-            updatedAt: NOW + 100,
-          })),
-        };
-      }
-
-      if (call === "start") {
-        seqCounter += 1;
-        const job = `dm_job_${seqCounter}`;
-        const owner = typeof input.owner === "string" ? input.owner : "";
-        const role = typeof input.role === "string" ? input.role : "general";
-        const bot = typeof input.bot === "string" ? input.bot : "demos";
-        const ask = typeof input.ask === "string" ? input.ask : "";
-        expect(role).toBe("general");
-        const state = ask.startsWith("Synthesize") ? "waiting_approval" : "done";
-        jobs.set(job, {
-          job,
-          bot,
-          owner,
-          role,
-          ask,
-          state,
-          attachments: Array.isArray(input.attachments) ? input.attachments : [],
-        });
-        return { job, bot, state: "queued", owner, role };
-      }
-
-      if (call === "get") {
-        const j = jobs.get(String(input.job));
-        if (!j) throw new Error("job not found");
-        if (j.state === "waiting_approval") {
-          return {
-            job: j.job,
-            bot: j.bot,
-            owner: j.owner,
-            role: j.role,
-            state: "waiting_approval",
-            steps: 1,
-            tokens: 150,
-            question: {
-              callId: "q_tone_1",
-              prompt: "Which tone fits this community article?",
-              options: ["Civic Narrative", "Technical Recap"],
-            },
+            tokens: 420,
+            text: "Completed deliverable.",
             plan: [
-              { title: "Inspect deck & transcribe recording", status: "done" },
-              { title: "Confirm editorial angle", status: "in_progress" },
+              { title: "Read inputs", status: "done" },
+              { title: "Generate deliverable", status: "done" },
             ],
-            checkpoints: [{ seq: 1, label: "Parsed transcript", createdAt: NOW, bytes: 4096 }],
-            deliverables: [],
+            checkpoints: [
+              { seq: 1, label: "Initial parse", createdAt: NOW, bytes: 4096 },
+              { seq: 2, label: "Final deliverable", createdAt: NOW + 50, bytes: 12_288 },
+            ],
+            deliverables: [deliverableByRequest()],
             events: [
               { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) },
-              { seq: 2, kind: "question", at: NOW + 10, data: '{"callId":"q_tone_1"}' },
+              { seq: 3, kind: "done", at: NOW + 50, data: '{"text":"Completed deliverable."}' },
             ],
           };
         }
 
-        const deliverableByRequest = () => {
-          if (j.ask.startsWith("Synthesize")) {
-            return {
-              id: `d_${j.job}`,
-              kind: "post_article",
-              title: "Community Townhall Article",
-              summary: `Tone: ${j.answered ?? "Default"}`,
-              body: JSON.stringify({
-                title: "Community Townhall Article",
-                lead: `Tone: ${j.answered ?? "Default"}${j.steered ? ` (${j.steered})` : ""}`,
-                blocks: [
-                  { kind: "heading", level: 2, text: "Key Outcomes" },
-                  { kind: "paragraph", text: "Shared solar grid milestone reached." },
-                  { kind: "image", cid: "bafkreislidesvg99", mime: "image/svg+xml", caption: "Slide 1: Grid" },
-                  { kind: "image", cid: "bafkreichartcid002", caption: "Grid output chart" },
-                ],
-              }),
-              createdAt: NOW + 50,
-              blobs: [{ path: "chart.png", cid: "bafkreichartcid002", mime: "image/png", size: 8192, alt: "Grid chart" }],
-            };
-          }
-          if (j.ask.startsWith("Curate")) {
-            return {
-              id: `d_${j.job}`,
-              kind: "archive_batch",
-              title: "Curated Seminar Batch",
-              summary: "Two archive items extracted.",
-              body: JSON.stringify({
-                items: [
-                  {
-                    kind: "link",
-                    title: "Protocol Specification",
-                    url: "https://zuzalu.org/spec",
-                    desc: "Reference spec link",
-                    tags: ["protocol", "spec"],
-                  },
-                  {
-                    kind: "note",
-                    title: "Seminar Discussion Notes",
-                    text: "Key takeaways on local device signing.",
-                    tags: ["seminar"],
-                  },
-                ],
-              }),
-              createdAt: NOW + 50,
-              blobs: [],
-            };
-          }
-          if (j.ask.startsWith("Draft")) {
-            return {
-              id: `d_${j.job}`,
-              kind: "bulletin_notice",
-              title: "Friday Assembly",
-              summary: "Weekly assembly notice.",
-              body: JSON.stringify({
-                title: "Friday Assembly",
-                text: "Open assembly begins at 17:00 in the main hall.",
-                pinned: true,
-              }),
-              createdAt: NOW + 50,
-              blobs: [],
-            };
-          }
+        if (call === "approve") {
+          const j = jobs.get(String(input.job));
+          if (!j) throw new Error("job not found");
+          const parsed = typeof input.input === "string" ? (JSON.parse(input.input) as { answer?: string }) : {};
+          j.answered = parsed.answer ?? "";
+          j.state = "done";
+          return { job: j.job, state: "queued" };
+        }
+
+        if (call === "say") {
+          const j = jobs.get(String(input.job));
+          if (!j) throw new Error("job not found");
+          j.steered = String(input.text);
+          j.state = "done";
+          return { job: j.job, state: "queued" };
+        }
+
+        if (call === "checkpoints") {
+          const j = jobs.get(String(input.job));
+          if (!j) throw new Error("job not found");
           return {
-            id: `d_${j.job}`,
-            kind: "report",
-            title: "Attendance CSV Audit",
-            summary: "Deduplicated 48 check-ins.",
-            body: JSON.stringify({
-              title: "Attendance CSV Audit",
-              text: "Verified 48 unique resident check-ins across 3 sessions.",
-              tags: ["audit"],
-            }),
-            createdAt: NOW + 50,
-            blobs: [],
+            job: j.job,
+            checkpoints: [
+              { seq: 1, label: "Initial parse", createdAt: NOW, bytes: 4096 },
+              { seq: 2, label: "Final deliverable", createdAt: NOW + 50, bytes: 12_288 },
+            ],
           };
-        };
+        }
 
-        return {
-          job: j.job,
-          bot: j.bot,
-          owner: j.owner,
-          role: j.role,
-          state: j.state,
-          steps: 3,
-          tokens: 420,
-          text: "Completed deliverable.",
-          plan: [
-            { title: "Read inputs", status: "done" },
-            { title: "Generate deliverable", status: "done" },
-          ],
-          checkpoints: [
-            { seq: 1, label: "Initial parse", createdAt: NOW, bytes: 4096 },
-            { seq: 2, label: "Final deliverable", createdAt: NOW + 50, bytes: 12_288 },
-          ],
-          deliverables: [deliverableByRequest()],
-          events: [
-            { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) },
-            { seq: 3, kind: "done", at: NOW + 50, data: '{"text":"Completed deliverable."}' },
-          ],
-        };
-      }
+        if (call === "restore") {
+          const j = jobs.get(String(input.job));
+          if (!j) throw new Error("job not found");
+          j.restoredSeq = Number(input.seq);
+          if (typeof input.ask === "string" && input.ask) j.steered = input.ask;
+          j.state = "done";
+          return { job: j.job, state: "done", restoredSeq: j.restoredSeq };
+        }
 
-      if (call === "approve") {
-        const j = jobs.get(String(input.job));
-        if (!j) throw new Error("job not found");
-        const parsed = typeof input.input === "string" ? (JSON.parse(input.input) as { answer?: string }) : {};
-        j.answered = parsed.answer ?? "";
-        j.state = "done";
-        return { job: j.job, state: "queued" };
-      }
+        if (call === "stop") {
+          const j = jobs.get(String(input.job));
+          if (!j) throw new Error("job not found");
+          j.state = "stopped";
+          return { job: j.job, state: "stopped" };
+        }
 
-      if (call === "say") {
-        const j = jobs.get(String(input.job));
-        if (!j) throw new Error("job not found");
-        j.steered = String(input.text);
-        j.state = "done";
-        return { job: j.job, state: "queued" };
-      }
-
-      if (call === "checkpoints") {
-        const j = jobs.get(String(input.job));
-        if (!j) throw new Error("job not found");
-        return {
-          job: j.job,
-          checkpoints: [
-            { seq: 1, label: "Initial parse", createdAt: NOW, bytes: 4096 },
-            { seq: 2, label: "Final deliverable", createdAt: NOW + 50, bytes: 12_288 },
-          ],
-        };
-      }
-
-      if (call === "restore") {
-        const j = jobs.get(String(input.job));
-        if (!j) throw new Error("job not found");
-        j.restoredSeq = Number(input.seq);
-        if (typeof input.ask === "string" && input.ask) j.steered = input.ask;
-        j.state = "done";
-        return { job: j.job, state: "done", restoredSeq: j.restoredSeq };
-      }
-
-      if (call === "stop") {
-        const j = jobs.get(String(input.job));
-        if (!j) throw new Error("job not found");
-        j.state = "stopped";
-        return { job: j.job, state: "stopped" };
-      }
-
-      return {};
-    });
+        return {};
+      }),
+    );
 
     await coordDevice.settle();
     await settle();
@@ -1129,7 +1133,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
       now: NOW,
       commandBus: fakeCommandBus,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "list") return { jobs: [] };
           if (call === "start") {
             lastStartPayload = input;
@@ -1196,7 +1200,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
             };
           }
           return {};
-        },
+        }),
       },
     });
     seedCoordinatorRole(coord);
@@ -1359,7 +1363,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: async (call) => {
+        agent: adaptAgentView(async (call) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "start") {
@@ -1382,7 +1386,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
               updatedAt: NOW,
             };
           return {};
-        },
+        }),
       },
     });
     try {
@@ -1422,12 +1426,12 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: async (call) => {
+        agent: adaptAgentView(async (call) => {
           if (call === "state") return { key: "missing", provider: "DeepSeek" };
           if (call === "list") return { jobs: [] };
           if (call === "start") throw new Error("no DeepSeek key is configured for this city");
           return {};
-        },
+        }),
       },
     });
     toolPeer = device.ctx;
@@ -1504,157 +1508,160 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     let permanentRefusalMode = false;
 
     const serveAgent = (dev: ReturnType<typeof start>) => {
-      dev.serve("agent", async (call, input) => {
-        if (call === "state") return { key: "ok", provider: "DeepSeek" };
-        if (call === "list") {
-          return {
-            jobs: [
-              ...(job1Started
-                ? [
-                    {
-                      job: "job_backoff_1",
-                      bot: "content",
-                      owner: "did:zu:ada",
-                      role: "editor",
-                      state: "done",
-                      ask: "[Standing instructions: Synthesize talks.]\n\nWrite spring recap",
-                      steps: 2,
-                      tokens: 180,
-                      deliverableCount: 1,
-                      checkpointCount: 0,
-                      createdAt: NOW,
-                      updatedAt: NOW + 50,
-                    },
-                  ]
-                : []),
-              {
-                job: "job_deleted_1",
+      dev.serve(
+        "agent",
+        adaptAgentView(async (call, input) => {
+          if (call === "state") return { key: "ok", provider: "DeepSeek" };
+          if (call === "list") {
+            return {
+              jobs: [
+                ...(job1Started
+                  ? [
+                      {
+                        job: "job_backoff_1",
+                        bot: "content",
+                        owner: "did:zu:ada",
+                        role: "editor",
+                        state: "done",
+                        ask: "[Standing instructions: Synthesize talks.]\n\nWrite spring recap",
+                        steps: 2,
+                        tokens: 180,
+                        deliverableCount: 1,
+                        checkpointCount: 0,
+                        createdAt: NOW,
+                        updatedAt: NOW + 50,
+                      },
+                    ]
+                  : []),
+                {
+                  job: "job_deleted_1",
+                  bot: "demos",
+                  owner: "did:zu:ada",
+                  role: "general",
+                  state: "done",
+                  ask: "Old task to delete",
+                  steps: 1,
+                  tokens: 40,
+                  deliverableCount: 0,
+                  checkpointCount: 0,
+                  createdAt: NOW - 100,
+                  updatedAt: NOW - 50,
+                },
+                {
+                  job: "job_reload_finished",
+                  bot: "demos",
+                  owner: "did:zu:ada",
+                  role: "general",
+                  state: "done",
+                  ask: "[Standing instructions: Coordinate city.]\n\nFinished while tab closed",
+                  steps: 2,
+                  tokens: 120,
+                  deliverableCount: 1,
+                  checkpointCount: 0,
+                  createdAt: NOW - 20,
+                  updatedAt: NOW + 80,
+                },
+              ],
+            };
+          }
+          if (call === "start") {
+            const bot = typeof input.bot === "string" ? input.bot : "content";
+            if (bot === "content") {
+              job1Started = true;
+              return { job: "job_backoff_1", bot, owner: "did:zu:ada", role: "editor", state: "running" };
+            }
+            return { job: "job_other_bot", bot, owner: "did:zu:ada", role: "general", state: "running" };
+          }
+          if (call === "get") {
+            const jobId = String(input.job);
+            if (jobId === "job_backoff_1") {
+              if (permanentRefusalMode) {
+                throw Object.assign(new Error("permanent upstream refusal"), { word: "deny", status: 403 });
+              }
+              job1Gets += 1;
+              if (job1Gets <= 4) {
+                throw new Error(`transient gateway error ${job1Gets}`);
+              }
+              return {
+                job: "job_backoff_1",
+                bot: "content",
+                owner: "did:zu:ada",
+                role: "editor",
+                state: "done",
+                steps: 2,
+                tokens: 180,
+                text: "Recovered after backoff.",
+                deliverables: [
+                  {
+                    id: "deliv_rec_1",
+                    kind: "report",
+                    title: "Spring Recap",
+                    summary: "Recovered summary",
+                    body: JSON.stringify({ title: "Spring Recap", text: "Full recovered report." }),
+                    createdAt: NOW + 50,
+                  },
+                ],
+                events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Write spring recap"}' }],
+              };
+            }
+            if (jobId === "job_other_bot") {
+              return {
+                job: "job_other_bot",
                 bot: "demos",
                 owner: "did:zu:ada",
                 role: "general",
-                state: "done",
-                ask: "Old task to delete",
+                state: job2State,
                 steps: 1,
-                tokens: 40,
-                deliverableCount: 0,
-                checkpointCount: 0,
-                createdAt: NOW - 100,
-                updatedAt: NOW - 50,
-              },
-              {
+                tokens: 90,
+                ...(job2State === "done" ? { text: "Background bot completed while viewing Content." } : {}),
+                events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check room calendar"}' }],
+              };
+            }
+            if (jobId === "job_reload_finished") {
+              return {
                 job: "job_reload_finished",
                 bot: "demos",
                 owner: "did:zu:ada",
                 role: "general",
                 state: "done",
-                ask: "[Standing instructions: Coordinate city.]\n\nFinished while tab closed",
                 steps: 2,
                 tokens: 120,
-                deliverableCount: 1,
-                checkpointCount: 0,
-                createdAt: NOW - 20,
-                updatedAt: NOW + 80,
-              },
-            ],
-          };
-        }
-        if (call === "start") {
-          const bot = typeof input.bot === "string" ? input.bot : "content";
-          if (bot === "content") {
-            job1Started = true;
-            return { job: "job_backoff_1", bot, owner: "did:zu:ada", role: "editor", state: "running" };
-          }
-          return { job: "job_other_bot", bot, owner: "did:zu:ada", role: "general", state: "running" };
-        }
-        if (call === "get") {
-          const jobId = String(input.job);
-          if (jobId === "job_backoff_1") {
-            if (permanentRefusalMode) {
-              throw Object.assign(new Error("permanent upstream refusal"), { word: "deny", status: 403 });
-            }
-            job1Gets += 1;
-            if (job1Gets <= 4) {
-              throw new Error(`transient gateway error ${job1Gets}`);
+                text: "Hydrated on refresh.",
+                deliverables: [
+                  {
+                    id: "deliv_reload_1",
+                    kind: "report",
+                    title: "Hydrated Deliverable",
+                    summary: "Loaded automatically",
+                    body: JSON.stringify({ title: "Hydrated Deliverable", text: "Hydrated content" }),
+                    createdAt: NOW + 80,
+                  },
+                ],
+                events: [
+                  {
+                    seq: 1,
+                    kind: "user",
+                    at: NOW - 20,
+                    data: '{"ask":"[Standing instructions: Coordinate city.]\\n\\nFinished while tab closed"}',
+                  },
+                ],
+              };
             }
             return {
-              job: "job_backoff_1",
-              bot: "content",
-              owner: "did:zu:ada",
-              role: "editor",
-              state: "done",
-              steps: 2,
-              tokens: 180,
-              text: "Recovered after backoff.",
-              deliverables: [
-                {
-                  id: "deliv_rec_1",
-                  kind: "report",
-                  title: "Spring Recap",
-                  summary: "Recovered summary",
-                  body: JSON.stringify({ title: "Spring Recap", text: "Full recovered report." }),
-                  createdAt: NOW + 50,
-                },
-              ],
-              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Write spring recap"}' }],
-            };
-          }
-          if (jobId === "job_other_bot") {
-            return {
-              job: "job_other_bot",
+              job: jobId,
               bot: "demos",
               owner: "did:zu:ada",
               role: "general",
-              state: job2State,
+              state: "done",
               steps: 1,
-              tokens: 90,
-              ...(job2State === "done" ? { text: "Background bot completed while viewing Content." } : {}),
-              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check room calendar"}' }],
+              tokens: 40,
+              text: "Old task",
+              events: [],
             };
           }
-          if (jobId === "job_reload_finished") {
-            return {
-              job: "job_reload_finished",
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "general",
-              state: "done",
-              steps: 2,
-              tokens: 120,
-              text: "Hydrated on refresh.",
-              deliverables: [
-                {
-                  id: "deliv_reload_1",
-                  kind: "report",
-                  title: "Hydrated Deliverable",
-                  summary: "Loaded automatically",
-                  body: JSON.stringify({ title: "Hydrated Deliverable", text: "Hydrated content" }),
-                  createdAt: NOW + 80,
-                },
-              ],
-              events: [
-                {
-                  seq: 1,
-                  kind: "user",
-                  at: NOW - 20,
-                  data: '{"ask":"[Standing instructions: Coordinate city.]\\n\\nFinished while tab closed"}',
-                },
-              ],
-            };
-          }
-          return {
-            job: jobId,
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "done",
-            steps: 1,
-            tokens: 40,
-            text: "Old task",
-            events: [],
-          };
-        }
-        return {};
-      });
+          return {};
+        }),
+      );
     };
 
     const dev1 = start(makeApp(), {
@@ -1755,7 +1762,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok", provider: "DeepSeek" };
           if (call === "list") return { jobs: [] };
           if (call === "start") {
@@ -1847,7 +1854,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
             return { job: "job_tool_1", state: "done", restoredSeq: Number(input.seq) };
           }
           return {};
-        },
+        }),
       },
     });
     toolPeer = device.ctx;
@@ -2008,7 +2015,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       updatedAt: NOW + 65,
     };
 
-    const turns = projectHomeTurns(detail);
+    const turns = projectHomeTurns(withEntries(detail));
     expect(turns.map((t) => t.kind)).toEqual(["routine", "assistant", "checkpoint", "deliverable", "user", "user", "assistant"]);
 
     expect(turns[1]).toMatchObject({ citations: [{ title: "Civic Microgrid Report 2026" }] });
@@ -2056,7 +2063,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (
             call === "start" ||
             call === "list" ||
@@ -2180,7 +2187,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
             };
           }
           return {};
-        },
+        }),
       },
     });
     toolPeer = device.ctx;
@@ -2373,7 +2380,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       ],
     };
 
-    const turns = projectHomeTurns(detail);
+    const turns = projectHomeTurns(withEntries(detail));
     expect(turns.map((t) => t.kind)).toEqual(["user", "ask_card", "permission_card", "routine_card", "assistant"]);
     const askTurn = turns[1];
     expect(askTurn?.kind === "ask_card" && askTurn.answer).toBe("08:00 Daily");
@@ -2426,7 +2433,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       now: NOW,
       commandBus: fakeBus,
       services: {
-        agent: async (call, input) => {
+        agent: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "memory-list") return { memories: [] };
@@ -2462,7 +2469,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
             };
           }
           return {};
-        },
+        }),
       },
     });
     await device.settle();
@@ -2542,11 +2549,11 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       ],
     };
 
-    const runningTurns = projectHomeTurns(runningDetail);
+    const runningTurns = projectHomeTurns(withEntries(runningDetail));
     expect(runningTurns).toHaveLength(2);
     expect(runningTurns[1]).toMatchObject({ kind: "assistant", text: "Here is your summary.", streaming: true });
 
-    const stoppedTurns = projectHomeTurns({ ...runningDetail, state: "stopped" });
+    const stoppedTurns = projectHomeTurns(withEntries({ ...runningDetail, state: "stopped" }));
     expect(stoppedTurns.map((turn) => turn.kind)).toEqual(["user", "status"]);
     expect(stoppedTurns.some((turn) => turn.kind === "assistant")).toBe(false);
   });

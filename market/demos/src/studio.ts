@@ -11,7 +11,6 @@ import {
   formatOutboxScope,
   hashCommandInput,
   newRequestId,
-  normalizeStreamEvents,
   recapSource,
   type ServiceReadinessState,
 } from "@pol/app-kit";
@@ -80,6 +79,7 @@ import {
   applyEditedDeliverableText,
   archiveDeckCid,
   botPreviewText,
+  type CachedJobMeta,
   canScopeToolApproval,
   cloudSetupIssue,
   DEFAULT_PERSONAL_BOTS,
@@ -93,7 +93,6 @@ import {
   type DemosLocalStore,
   type DemosMemoryItem,
   type DemosModel,
-  type DemosPendingSend,
   type DemosPendingSubmission,
   type DemosReceipt,
   type DemosRoutineItem,
@@ -108,6 +107,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
   stripStandingInstructionsPrefix,
+  type TurnCachePort,
   type UploadAttachmentInput,
   type UploadAttachmentResult,
 } from "./model.ts";
@@ -120,13 +120,12 @@ import {
 } from "./outbox-sync.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
 import { recoveryFor } from "./recovery.ts";
-import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "./remote.ts";
+import { callAgentView, mergeListedJobSummary, mergeRemoteViewSnapshot, type RemoteAgentViewPayload } from "./remote.ts";
 import { createRosterSync, personalBotKey, preferredApps } from "./roster-sync.ts";
 import { searchMessages } from "./search.ts";
 import {
   currentHistory,
-  eventBatch,
-  eventCursor,
+  entryCursor,
   MAX_CACHED_TASKS_ITEMS,
   MAX_DELETED_TASKS_ITEMS,
   type MemoryCache,
@@ -136,6 +135,7 @@ import {
   raceClockPause,
   toSummary,
 } from "./storage.ts";
+import { createTurnStore, normalizeTurnEntry } from "./turn-store.ts";
 import { parseEventJson } from "./turns.ts";
 import { isRunning, taskSubscriptions } from "./watch.ts";
 import { createWork } from "./work.ts";
@@ -222,6 +222,14 @@ export function resolveTaskRoomId(task?: DemosTaskDetail, explicitRoomId?: strin
     const eventRoom = normalizePersistentRoomId(data?.roomId) ?? normalizePersistentRoomId(data?.workRoomId);
     if (eventRoom) return eventRoom;
   }
+  const entries = task.entries ?? [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!entry?.data) continue;
+    const data = parseEventJson(entry.data);
+    const entryRoom = normalizePersistentRoomId(data?.roomId) ?? normalizePersistentRoomId(data?.workRoomId);
+    if (entryRoom) return entryRoom;
+  }
   return undefined;
 }
 
@@ -301,7 +309,6 @@ interface LocalDemosState {
   readonly maxAttachmentBytes: number;
   readonly maxAttachments: number;
   readonly plugins: readonly AppCommandSummary[];
-  readonly pendingSends: readonly DemosPendingSend[];
   readonly approvalGrants: readonly ScopedApprovalGrant[];
   readonly personalAccess?: { readonly scope: string; readonly allowed: boolean };
   readonly error?: string;
@@ -390,7 +397,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
     maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
     plugins: [],
-    pendingSends: [],
     approvalGrants: [],
   });
 
@@ -462,6 +468,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     entry.delivery === "unknown" || (entry.delivery === "unsent" && (!entry.errorCode || entry.errorCode === "not_delivered"));
   const cardQueue = interactionQueue();
   let identity: string | undefined;
+  let lastAccountMe: string | undefined;
   let revisionId = 0;
   let disposed = false;
   let selectionRevision = 0;
@@ -471,6 +478,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let lastCompletedSyncAt = 0;
   let pendingWorkFailed = false;
   let localStore: DemosLocalStore | undefined;
+  let turnCache: TurnCachePort | undefined;
+  const turnStore = createTurnStore({ ...(ctx.clock.pause ? { pause: ctx.clock.pause } : {}) });
+  const inFlightAfterEntryId = new Map<string, number>();
   const fallbackDeletedStore = new Map<string, string>();
 
   const deletedStorageKey = (cityDid: string, me: string): string => `demos.deleted.${hashCommandInput({ cityDid, me })}`;
@@ -514,39 +524,35 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (pendingTurns.size > MAX_CACHED_TASKS_ITEMS) pendingTurns.delete(pendingTurns.keys().next().value ?? "");
   };
   const subscriptions = taskSubscriptions(ctx, {
-    onEcho: async (remote, events) => {
+    onEcho: async (remote, newEntries) => {
       const cityDid = ctx.city.source.getSnapshot().did;
-      const owner = remote.owner;
+      const owner = remote.meta.owner;
       if (!cityDid || !owner) return;
-      const exec = executionForJobState(remote.state);
-      const receipt = { job: remote.job, state: remote.state };
-      const botScope = remote.bot ? formatOutboxScope(cityDid, owner, `bot:${remote.bot}`) : undefined;
+      const exec = executionForJobState(remote.meta.state);
+      const receipt = { job: remote.job, state: remote.meta.state };
+      const botScope = remote.meta.bot ? formatOutboxScope(cityDid, owner, `bot:${remote.meta.bot}`) : undefined;
       const jobScope = formatOutboxScope(cityDid, owner, `job:${remote.job}`);
-      for (const ev of events) {
-        if (typeof ev.requestId !== "string" || ev.requestId === "") continue;
+      const seenReqIds = new Set<string>();
+      for (const entry of newEntries) {
+        if (typeof entry.requestId === "string" && entry.requestId !== "") seenReqIds.add(entry.requestId);
+      }
+      for (const item of remote.queued ?? []) {
+        if (typeof item.requestId === "string" && item.requestId !== "") seenReqIds.add(item.requestId);
+      }
+      for (const reqId of seenReqIds) {
+        inFlightAfterEntryId.delete(reqId);
         if (botScope) {
-          clearPendingTracking(botScope, ev.requestId);
-          await outbox.observeEcho(botScope, ev.requestId, exec, receipt);
+          clearPendingTracking(botScope, reqId);
+          await outbox.observeEcho(botScope, reqId, exec, receipt);
         }
-        clearPendingTracking(jobScope, ev.requestId);
-        await outbox.observeEcho(jobScope, ev.requestId, exec, receipt);
+        clearPendingTracking(jobScope, reqId);
+        await outbox.observeEcho(jobScope, reqId, exec, receipt);
       }
     },
   });
   let pluginsLoadedBus: DemosCtx["commandBus"];
   let pluginsLoadedRevision = -1;
   let pluginsInFlight: Promise<readonly AppCommandSummary[]> | undefined;
-  const cleanPendingAttachmentName = (raw: string): string => {
-    const trimmed = raw.trim();
-    const slash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-    return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
-  };
-  const isPendingSendSatisfied = (p: DemosPendingSend, task: DemosTaskDetail): boolean => {
-    if (!p.job || p.job !== task.job || p.owner !== task.owner) return false;
-    if (!isRunning(task)) return true;
-    if (p.afterSeq === 0 && task.events.length === 0 && stripStandingInstructionsPrefix(task.ask).trim() === p.text) return true;
-    return task.events.some((e) => (e.kind === "user" || e.kind === "steer") && e.seq > p.afterSeq);
-  };
   const childReports = new Map<string, string>();
   const jobGrants = new Map<string, { readonly plugins?: readonly string[] }>();
   const changedTask = (): ActionOutcome<never> => ({
@@ -658,20 +664,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     mergePluginSummaries(fetched);
   };
 
-  const removePendingSend = (clientNonce: string): void => {
-    const cur = localState.getSnapshot().pendingSends;
-    if (!cur.some((p) => p.clientNonce === clientNonce)) return;
-    updateLocal({ pendingSends: cur.filter((p) => p.clientNonce !== clientNonce) });
-  };
-
-  const bindPendingSendJob = (clientNonce: string, job: string, afterSeq: number): void => {
-    const cur = localState.getSnapshot().pendingSends;
-    if (!cur.some((p) => p.clientNonce === clientNonce)) return;
-    updateLocal({
-      pendingSends: cur.map((p) => (p.clientNonce === clientNonce ? { ...p, job, afterSeq } : p)),
-    });
-  };
-
   const listPlugins = async (): Promise<readonly AppCommandSummary[]> => {
     const revision = revisionId;
     if (!requireMember().ok) return [];
@@ -739,18 +731,24 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const statusKey = memoryScope(task.owner, task.bot);
     const status = cur.botStatuses.get(statusKey);
-    const updatedStatus =
-      status?.job === task.job
-        ? new Map(cur.botStatuses).set(statusKey, { ...status, state: task.state, updatedAt: task.updatedAt })
-        : undefined;
-    const prunedPending =
-      cur.pendingSends.length > 0 && cur.pendingSends.some((p) => isPendingSendSatisfied(p, task))
-        ? cur.pendingSends.filter((p) => !isPendingSendSatisfied(p, task))
-        : undefined;
+    const prevTask = cur.byJob.get(task.job);
+    const coarseStatusChanged =
+      status?.job === task.job &&
+      (status.state !== task.state ||
+        (task.unread !== undefined && status.unread !== task.unread) ||
+        prevTask?.ask !== task.ask ||
+        prevTask?.error !== task.error);
+    const updatedStatus = coarseStatusChanged
+      ? new Map(cur.botStatuses).set(statusKey, {
+          ...status,
+          state: task.state,
+          ...(task.unread !== undefined ? { unread: task.unread } : {}),
+          updatedAt: task.updatedAt,
+        })
+      : undefined;
     updateLocal({
       byJob: nextMap,
       ...(updatedStatus ? { botStatuses: updatedStatus } : {}),
-      ...(prunedPending ? { pendingSends: prunedPending } : {}),
     });
     void ensureDeliverablePluginsDescribed(task.deliverables);
   };
@@ -774,6 +772,99 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       updateLocal({ personalBots, roster, ...(removed ? { clearActiveBot: true, clearActiveJob: true } : {}) });
     },
   );
+
+  const hydrateFromTurnCache = async (cityDid: string, me: string, revision: number): Promise<void> => {
+    const cache = turnCache;
+    if (!cache || disposed || revision !== revisionId) return;
+    const cachedJobs = await cache.loadJobs(cityDid).catch(() => []);
+    if (disposed || revision !== revisionId || cachedJobs.length === 0) return;
+    const loaded: DemosTaskDetail[] = [];
+    for (const meta of cachedJobs) {
+      if (meta.owner !== me || meta.scope !== "self") continue;
+      if (localState.getSnapshot().deletedJobs.has(meta.job)) continue;
+      const existing = localState.getSnapshot().byJob.get(meta.job);
+      if (existing && !existing.summaryOnly && (existing.entries?.length ?? 0) > 0) continue;
+      const entries = await cache.loadLatestEntries(cityDid, meta.job, meta.conversationId, 50).catch(() => []);
+      if (disposed || revision !== revisionId) return;
+      const { cityDid: _city, ...rest } = meta;
+      const detail: DemosTaskDetail = {
+        ...rest,
+        revision: entries.at(-1)?.entryId ?? 0,
+        entries,
+        events: [],
+      };
+      const syntheticView: RemoteAgentViewPayload = {
+        job: detail.job,
+        ...(detail.conversationId !== undefined ? { conversationId: detail.conversationId } : {}),
+        revision: detail.revision ?? 0,
+        meta: {
+          state: detail.state,
+          owner: detail.owner,
+          role: detail.role,
+          bot: detail.bot,
+          steps: detail.steps,
+          tokens: detail.tokens,
+          createdAt: detail.createdAt,
+          updatedAt: detail.updatedAt,
+          ask: detail.ask,
+          ...(detail.text !== undefined ? { text: detail.text } : {}),
+          ...(detail.stopReason !== undefined ? { stopReason: detail.stopReason } : {}),
+          ...(detail.error !== undefined ? { error: detail.error } : {}),
+          ...(detail.errorKind !== undefined ? { errorKind: detail.errorKind } : {}),
+          ...(detail.unread !== undefined ? { unread: detail.unread } : {}),
+          ...(detail.profile !== undefined ? { profile: detail.profile } : {}),
+          ...(detail.roomId !== undefined ? { roomId: detail.roomId } : {}),
+          ...(detail.replyMode !== undefined ? { replyMode: detail.replyMode } : {}),
+          ...(detail.inChat !== undefined ? { inChat: detail.inChat } : {}),
+          ...(detail.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: detail.hasBackgroundOrigin } : {}),
+          ...(detail.delegatedChildren ? { delegatedChildren: detail.delegatedChildren } : {}),
+        },
+        entries,
+        hasMoreBefore: false,
+        ...(detail.plan.length ? { plan: detail.plan } : {}),
+        ...(detail.checkpoints.length ? { checkpoints: detail.checkpoints } : {}),
+        ...(detail.deliverables.length ? { deliverables: detail.deliverables } : {}),
+        ...(detail.recapProvenance
+          ? { recapProvenance: { ...detail.recapProvenance, verified: Boolean(detail.recapProvenance.verified) } }
+          : {}),
+      };
+      turnStore.applyView({
+        job: detail.job,
+        view: syntheticView,
+        candidate: detail,
+        replaceEntries: true,
+        immediateLive: true,
+      });
+      loaded.push(detail);
+    }
+    if (loaded.length === 0 || disposed || revision !== revisionId) return;
+    const cur = localState.getSnapshot();
+    const nextMap = new Map(cur.byJob);
+    let inserted = false;
+    for (const item of loaded) {
+      if (cur.deletedJobs.has(item.job)) continue;
+      const prev = nextMap.get(item.job);
+      if (prev && !prev.summaryOnly && (prev.entries?.length ?? 0) > 0) continue;
+      nextMap.set(item.job, item);
+      inserted = true;
+    }
+    if (!inserted) return;
+    const snap = state.getSnapshot();
+    const preferredBot = cur.activeBotId ?? snap.activeBot.id;
+    const nextActiveJob =
+      cur.activeJobId === undefined
+        ? [...nextMap.values()]
+            .filter((t) => t.bot === preferredBot && t.owner === me && inChat(t) !== false)
+            .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
+        : undefined;
+    updateLocal({
+      byJob: nextMap,
+      ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
+    });
+    for (const item of loaded) {
+      void ensureDeliverablePluginsDescribed(item.deliverables);
+    }
+  };
 
   const loadLocalState = async (cityDid: string, me: string, revision: number): Promise<void> => {
     const [localReceiptRows, connectorRows, deviceBotRows] = await Promise.all([
@@ -1001,19 +1092,27 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
     }
+    await hydrateFromTurnCache(cityDid, me, revision);
   };
 
   let hydratePromise: Promise<void> | undefined;
   const ensureReady = (): Promise<void> => {
     const auth = requireMember();
     const next = auth.ok ? personalBotScopeKey(auth.cityDid, auth.me) : undefined;
+    const nextMe = auth.ok ? auth.me : undefined;
     if (next !== identity) {
+      const prevAccountMe = lastAccountMe;
+      const accountChanged = prevAccountMe !== undefined && prevAccountMe !== nextMe;
       identity = next;
+      lastAccountMe = nextMe;
       rosterSync.reset();
       revisionId++;
       selectionRevision++;
       agentCheck++;
       subscriptions.cancelAll();
+      turnStore.clear();
+      inFlightAfterEntryId.clear();
+      if (accountChanged) void turnCache?.clearAccount?.(prevAccountMe).catch(() => undefined);
       pluginsLoadedRevision = -1;
       pluginsInFlight = undefined;
       pendingTurns.clear();
@@ -1091,11 +1190,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
       const tasks = chatDetails.map(toSummary);
       const selected = local.activeJobId !== undefined ? visibleDetails.find((t) => t.job === local.activeJobId) : undefined;
-      const currentChat = chatDetails.find((task) => task.bot === activeBot.id && !task.events.some((e) => e.kind === "routine"));
+      const hasRoutineEntry = (t: DemosTaskDetail) =>
+        Boolean(t.recapProvenance) || (t.entries?.some((e) => e.kind === "routine") ?? false) || t.events.some((e) => e.kind === "routine");
+      const currentChat = chatDetails.find((task) => task.bot === activeBot.id && !hasRoutineEntry(task));
       const active =
         selected && inChat(selected) === false
           ? (currentChat ?? chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true))
-          : selected?.events.some((e) => e.kind === "routine")
+          : selected && hasRoutineEntry(selected)
             ? (currentChat ?? selected)
             : selected;
 
@@ -1156,7 +1257,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const mergedReceipts = [...local.localReceipts.values()]
         .filter((receipt) => receipt.by === me && receipt.scope === "self")
         .sort((a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-      const pendingSends = local.pendingSends.filter((p) => p.cityDid === cityDid && p.owner === me && visibleBotIds.has(p.botId));
 
       let readiness: ServiceReadinessState = agentStatus.readiness;
       let connection: DemosSnapshot["connection"];
@@ -1188,18 +1288,45 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const legacyPolBotScope = cityDid !== "" && activeBot.id === "demos" ? formatOutboxScope(cityDid, me, "bot:pol") : "";
       const activeJobScope = cityDid !== "" && activeViewTask ? formatOutboxScope(cityDid, me, `job:${activeViewTask.job}`) : "";
       const pendingSubmissions: DemosPendingSubmission[] = allOutboxEntries
-        .filter(
-          (entry) =>
-            (entry.scope === activeBotScope ||
-              (legacyPolBotScope !== "" && entry.scope === legacyPolBotScope) ||
-              (activeJobScope !== "" && entry.scope === activeJobScope)) &&
-            (entry.delivery !== "accepted" || entry.execution === "running" || entry.execution === "failed"),
-        )
+        .filter((entry) => {
+          if (
+            entry.scope !== activeBotScope &&
+            (legacyPolBotScope === "" || entry.scope !== legacyPolBotScope) &&
+            (activeJobScope === "" || entry.scope !== activeJobScope)
+          )
+            return false;
+          if (entry.delivery === "rejected") return false;
+          if (entry.delivery === "accepted") {
+            if (entry.execution === "failed") return true;
+            if (entry.execution !== "running") return false;
+            if (entry.operation === "agent.start" || entry.operation === "agent.say") {
+              const targetJob =
+                typeof entry.receipt?.job === "string"
+                  ? entry.receipt.job
+                  : typeof entry.meta.job === "string"
+                    ? entry.meta.job
+                    : undefined;
+              if (targetJob) {
+                if (turnStore.hasCommittedRequestId(targetJob, entry.requestId)) return false;
+                if (turnStore.hasQueuedRequestId(targetJob, entry.requestId)) return false;
+                const committed = turnStore.getCommitted(targetJob);
+                const afterSeq =
+                  inFlightAfterEntryId.get(entry.requestId) ?? (typeof entry.meta.afterSeq === "number" ? entry.meta.afterSeq : 0);
+                if (committed && committed.hasCommittedUserAfter(afterSeq)) return false;
+                const targetTask = local.byJob.get(targetJob);
+                if (targetTask && !isRunning(targetTask)) return false;
+              }
+            }
+            return true;
+          }
+          return true;
+        })
         .map((entry) => {
           const metaJob =
             typeof entry.meta.job === "string" ? entry.meta.job : typeof entry.receipt?.job === "string" ? entry.receipt.job : undefined;
           const metaText = typeof entry.meta.text === "string" ? entry.meta.text : undefined;
-          const metaAfterSeq = typeof entry.meta.afterSeq === "number" ? entry.meta.afterSeq : undefined;
+          const metaAfterSeq =
+            inFlightAfterEntryId.get(entry.requestId) ?? (typeof entry.meta.afterSeq === "number" ? entry.meta.afterSeq : undefined);
           const metaAttachments = Array.isArray(entry.meta.attachmentNames)
             ? entry.meta.attachmentNames.filter((n): n is string => typeof n === "string" && n.length > 0)
             : undefined;
@@ -1262,7 +1389,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         libraryTasks: visibleBotIds.has(activeBot.id)
           ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
           : [],
-        ...(pendingSends.length > 0 ? { pendingSends } : {}),
         starredItems: visibleBotIds.has(activeBot.id) ? (local.stars.get(libraryKey(cityDid, me, activeBot.id)) ?? []) : [],
         ...(eventReminders ? { eventReminders } : {}),
         residents: view.loaded && view.residents.includes(me) ? view.residents : [],
@@ -1309,13 +1435,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const pluginFreeRoutine = (task: DemosTaskDetail): boolean =>
     !directChat(task) &&
     (task.profile === "writing" ||
-      task.events.some((event) => {
-        if (event.kind !== "routine") return false;
-        const data = parseEventJson(event.data);
+      Boolean(task.recapProvenance) ||
+      (task.entries ?? []).some((entry) => {
+        if (entry.kind !== "routine" || !entry.data) return false;
+        const data = parseEventJson(entry.data);
         return Boolean(
-          recapSource(event.data) ||
-            automaticArticle(event.data) ||
-            cityArticle(event.data) ||
+          recapSource(entry.data) ||
+            automaticArticle(entry.data) ||
+            cityArticle(entry.data) ||
             (isPlainRecord(data?.article) && isPlainRecord(data.waitingFor)),
         );
       }));
@@ -1374,14 +1501,55 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         void resumeConnectedTask(task);
         void autoClearGrantedPrompt(task);
       }
-      if (!task.postDraftId && task.state === "done" && task.events.some((e) => e.kind === "routine")) void receiveInPost(task);
+      if (
+        !task.postDraftId &&
+        task.state === "done" &&
+        (Boolean(task.recapProvenance) ||
+          (task.entries?.some((e) => e.kind === "routine") ?? false) ||
+          task.events.some((e) => e.kind === "routine"))
+      )
+        void receiveInPost(task);
     }
   };
 
-  const followParent = (child: DemosTaskDetail, remote: RemoteAgentGetPayload) => {
-    if (child.scope !== "self" || child.state === "running" || remote.holder !== undefined || remote.cap !== undefined) return;
-    const trigger = child.events.findLast((event) => event.kind === "routine");
-    const link = trigger && parseEventJson(trigger.data);
+  const toCachedJobMeta = (cityDid: string, task: DemosTaskDetail): CachedJobMeta => ({
+    cityDid,
+    job: task.job,
+    ...(task.conversationId !== undefined ? { conversationId: task.conversationId } : {}),
+    bot: task.bot,
+    owner: task.owner,
+    scope: task.scope,
+    role: task.role,
+    state: task.state,
+    ask: task.ask,
+    steps: task.steps,
+    tokens: task.tokens,
+    ...(task.text !== undefined ? { text: task.text } : {}),
+    ...(task.stopReason !== undefined ? { stopReason: task.stopReason } : {}),
+    ...(task.error !== undefined ? { error: task.error } : {}),
+    ...(task.errorKind !== undefined ? { errorKind: task.errorKind } : {}),
+    ...(task.unread !== undefined ? { unread: task.unread } : {}),
+    ...(task.profile !== undefined ? { profile: task.profile } : {}),
+    ...(task.roomId !== undefined ? { roomId: task.roomId } : {}),
+    ...(task.postDraftId !== undefined ? { postDraftId: task.postDraftId } : {}),
+    ...(task.replyMode !== undefined ? { replyMode: task.replyMode } : {}),
+    plan: task.plan,
+    checkpoints: task.checkpoints,
+    deliverables: task.deliverables,
+    ...(task.recapProvenance ? { recapProvenance: task.recapProvenance } : {}),
+    ...(task.delegatedChildren ? { delegatedChildren: task.delegatedChildren } : {}),
+    ...(task.inChat !== undefined ? { inChat: task.inChat } : {}),
+    ...(task.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: task.hasBackgroundOrigin } : {}),
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+  });
+
+  const followParent = (child: DemosTaskDetail, remoteView: RemoteAgentViewPayload) => {
+    if (child.scope !== "self" || child.state === "running" || remoteView.meta.holder !== undefined || remoteView.meta.cap !== undefined)
+      return;
+    const childEntries = child.entries ?? [];
+    const trigger = childEntries.findLast((entry) => entry.kind === "routine");
+    const link = trigger?.data ? parseEventJson(trigger.data) : undefined;
     if (!trigger || link?.manual !== true || link.followUp !== true || typeof link.parentJob !== "string") return;
     const current = localState.getSnapshot();
     const parent = current.byJob.get(link.parentJob);
@@ -1398,15 +1566,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return;
     const wait = child.state === "queued" && isPlainRecord(link.waitingFor) ? link.waitingFor.status : undefined;
     if (!wait && !["done", "stopped", "failed", "waiting_approval"].includes(child.state)) return;
-    const seq = wait ? trigger.seq : eventCursor(child.events);
+    const seq = wait ? trigger.entryId : entryCursor(child);
     const key = wait ? `wait:${wait}` : `${child.state}:${seq}`;
     if (childReports.get(child.job) === key) return;
     childReports.set(child.job, key);
     if (childReports.size > MAX_CACHED_TASKS_ITEMS) childReports.delete(childReports.keys().next().value ?? "");
+    const parentEntries = parent.entries ?? [];
     if (
-      parent.events.some((event) => {
-        if (event.kind !== "delegation") return false;
-        const ref = parseEventJson(event.data)?.delegation;
+      parentEntries.some((entry) => {
+        if (entry.kind !== "delegation" || !entry.data) return false;
+        const ref = parseEventJson(entry.data)?.delegation;
         return isPlainRecord(ref) && ref.job === child.job && typeof ref.seq === "number" && ref.seq >= seq;
       })
     )
@@ -1414,28 +1583,31 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     void followJob(parent.job, { parent });
   };
 
-  const applyRemoteSnapshot = async (jobId: string, remote: RemoteAgentGetPayload, appendEvents: boolean): Promise<DemosTaskDetail> => {
+  const applyRemoteView = async (jobId: string, remoteView: RemoteAgentViewPayload, replaceEntries: boolean): Promise<DemosTaskDetail> => {
     const view = ctx.city.source.getSnapshot();
-    if (!requireMember().ok || !remote.owner || remote.owner !== view.me || remote.job !== jobId)
+    const meta = remoteView.meta;
+    if (!requireMember().ok || !meta.owner || meta.owner !== view.me || remoteView.job !== jobId)
       throw Object.assign(new Error("This conversation is unavailable."), { word: "deny" });
     const existing = localState.getSnapshot().byJob.get(jobId);
     const timing = pendingTurns.get(jobId);
     if (timing) {
       if (timing.seq === undefined) {
         let awaitingPrompt = true;
-        for (const event of remote.events) {
-          const seq = Number(event.seq);
+        for (const entry of remoteView.entries) {
+          const seq = Number(entry.entryId);
           if (seq <= timing.after) continue;
-          if (event.kind === "done" || event.kind === "error" || event.kind === "stopped") awaitingPrompt = true;
-          if (awaitingPrompt && (event.kind === "user" || event.kind === "steer")) {
+          if (entry.kind === "status" && (entry.mode === "done" || entry.mode === "failed" || entry.mode === "stopped"))
+            awaitingPrompt = true;
+          if (awaitingPrompt && entry.kind === "user") {
             timing.seq = seq;
             awaitingPrompt = false;
           }
         }
       }
-      if (!isRunning(remote)) pendingTurns.delete(jobId);
+      if (!isRunning(meta)) pendingTurns.delete(jobId);
     }
-    const fresh = mergeRemoteTaskSnapshot({
+    const now = ctx.clock.now();
+    const candidate = mergeRemoteViewSnapshot({
       ...(timing?.seq
         ? {
             timing: {
@@ -1447,24 +1619,56 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           }
         : {}),
       jobId,
-      remote,
+      view: remoteView,
       existing,
       cityDid: view.did,
-      now: ctx.clock.now(),
-      appendEvents,
+      now,
+      replaceEntries,
     });
+
+    const applied = turnStore.applyView({
+      job: jobId,
+      view: remoteView,
+      candidate,
+      ...(existing ? { existing } : {}),
+      replaceEntries,
+      immediateLive: true,
+    });
+
+    const committed = turnStore.getCommitted(jobId);
+    if (!applied.committedChanged && !applied.coarseChanged && existing) {
+      return existing;
+    }
+
+    const beforeEntryId = committed?.beforeEntryId;
+    const withEntries: DemosTaskDetail = committed
+      ? {
+          ...candidate,
+          entries: committed.entries,
+          ...(committed.hasMoreBefore ? { hasMoreBefore: true } : {}),
+          ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
+        }
+      : candidate;
+
     const detail =
-      existing?.postDraftId && remote.profile === "writing" && verifiedArticle(fresh) && sameArticle(existing, fresh)
-        ? { ...fresh, postDraftId: existing.postDraftId }
-        : fresh;
+      existing?.postDraftId && meta.profile === "writing" && verifiedArticle(withEntries) && sameArticle(existing, withEntries)
+        ? { ...withEntries, postDraftId: existing.postDraftId }
+        : withEntries;
+
     const revision = revisionId;
     const children =
-      remote.holder === undefined && remote.cap === undefined && directChat(detail) ? delegatedJobs(detail) : childDrafts(detail);
-    const draftOnly = appendEvents && !remote.events.length && detail.draftText !== undefined && existing?.state === "running";
-    await upsertTask(detail, !draftOnly);
+      meta.holder === undefined && meta.cap === undefined && directChat(detail) ? delegatedJobs(detail) : childDrafts(detail);
+    await upsertTask(detail, true);
+    if (turnCache && applied.addedEntries.length > 0) {
+      const convId = remoteView.conversationId !== undefined ? Number(remoteView.conversationId) : undefined;
+      void turnCache.appendEntries(view.did, jobId, convId, applied.addedEntries).catch(() => undefined);
+    }
+    if (turnCache && applied.coarseChanged) {
+      void turnCache.putJob(toCachedJobMeta(view.did, detail)).catch(() => undefined);
+    }
     if (revision !== revisionId || disposed) return detail;
-    followParent(detail, remote);
-    if (remote.profile === "writing") void receiveInPost(detail);
+    followParent(detail, remoteView);
+    if (meta.profile === "writing") void receiveInPost(detail);
     if (detail.state === "waiting_approval") {
       void resumeConnectedTask(detail);
       void autoClearGrantedPrompt(detail);
@@ -1511,33 +1715,48 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     try {
       await subscriptions.follow(
         jobId,
-        () => eventCursor(localState.getSnapshot().byJob.get(jobId)?.events),
-        async (snap, after) => {
+        () => entryCursor(localState.getSnapshot().byJob.get(jobId)),
+        async (snap, after, replaceEntries) => {
           const cached = localState.getSnapshot().byJob.get(jobId);
+          const meta = snap.meta;
           if (
             parent &&
-            (!cached || cached.bot !== parent.bot || snap.bot !== parent.bot || snap.holder !== undefined || snap.cap !== undefined)
+            (!cached || cached.bot !== parent.bot || meta.bot !== parent.bot || meta.holder !== undefined || meta.cap !== undefined)
           )
             throw new Error("This conversation is unavailable.");
           if (
             cached?.state === "stopped" &&
             cached.stopReason === "stopped by user" &&
-            isRunning(snap) &&
-            !snap.events.some((event) => Number(event.seq) > after)
+            isRunning(meta) &&
+            !snap.entries.some((entry) => Number(entry.entryId) > after)
           )
             return;
-          if (cached && after > 0 && !isRunning(cached) && snap.state === cached.state && !snap.events.length) return;
-          const detail = await applyRemoteSnapshot(jobId, snap, after > 0);
+          if (
+            cached &&
+            after > 0 &&
+            !replaceEntries &&
+            !isRunning(cached) &&
+            meta.state === cached.state &&
+            !snap.entries.some((entry) => Number(entry.entryId) > after)
+          )
+            return;
+          const detail = await applyRemoteView(jobId, snap, replaceEntries);
           if (disposed || localState.getSnapshot().byJob.get(jobId) !== detail) return;
           if (!isRunning(detail)) {
             void syncBotsStatusRef();
             void syncBotBrainRef(detail.bot, false);
           } else if (
-            snap.events.some((event) => {
-              if (event.kind !== "tool_result") return false;
-              const parsed = parseEventJson(event.data);
-              const tool = parsed?.tool;
-              return parsed?.memorySynced === true || tool === "memory_save" || tool === "memory_remove" || tool === "skill_save";
+            snap.entries.some((entry) => {
+              if (entry.entryId <= after || entry.kind !== "tool_result") return false;
+              const parsed = entry.data ? parseEventJson(entry.data) : undefined;
+              const tool = entry.tool;
+              return (
+                parsed?.memorySynced === true ||
+                tool === "memory_save" ||
+                tool === "memory_remove" ||
+                tool === "skill_save" ||
+                tool === "pol_skill_save"
+              );
             })
           )
             void syncMemories(detail.bot);
@@ -1557,46 +1776,79 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const revision = revisionId;
     const check = agentCheck;
     const cached = localState.getSnapshot().byJob.get(job);
-    const live = agent.watch && subscriptions.has(job) && cached?.events;
-    let after = live && live.length === eventCursor(live) && !live.some((e) => e.kind === "routine") ? live.length : 0;
+    const live = Boolean(agent.watch && subscriptions.has(job) && cached);
+    const hasRoutine =
+      Boolean(cached?.recapProvenance) ||
+      (cached?.entries?.some((e) => e.kind === "routine") ?? false) ||
+      (cached?.events.some((e) => e.kind === "routine") ?? false);
+    const cachedCursor = cached ? entryCursor(cached) : 0;
+    const fromEntryId = live && cachedCursor > 0 && !hasRoutine ? cachedCursor : 0;
     let remoteFailed = false;
-    let remote = await agent.call("get", { job, after }).catch(() => {
+    const fetched = await callAgentView(agent, {
+      job,
+      ...(fromEntryId > 0 ? { fromEntryId } : {}),
+      limit: 50,
+    }).catch(() => {
       remoteFailed = true;
       return undefined;
     });
-    if (after > 0 && remote && remote.job === job && normalizeStreamEvents(remote.events, after).hasGap) {
-      const full = await agent.call("get", { job, after: 0 }).catch(() => {
-        remoteFailed = true;
-        return undefined;
-      });
-      if (!full) {
-        if (remoteFailed) pendingWorkFailed = true;
-        return localState.getSnapshot().byJob.get(job);
-      }
-      after = 0;
-      remote = full;
-    }
     if (remoteFailed) pendingWorkFailed = true;
     const local = localState.getSnapshot();
     if (disposed || revision !== revisionId || check !== agentCheck || local.deletedJobs.has(job)) return;
     const latest = local.byJob.get(job);
-    if (!current() || !remote || remote.job !== job || remote.owner !== ctx.city.source.getSnapshot().me) return latest;
-    const batch = normalizeStreamEvents(remote.events, after);
-    const events = batch.events;
-    const maxRemoteSeq = remote.events.reduce((max, ev) => Math.max(max, Number(ev.seq) || 0), 0);
-    const received = remote.events.length > 0 ? (events.length > 0 ? batch.nextCursor : maxRemoteSeq) : after;
-    const accepted = eventCursor(latest?.events);
-    if (after > 0 && remote.events.length > 0 && received < accepted) return latest;
-    if (latest !== cached || (agent.watch && subscriptions.has(job))) {
+    const remote = fetched?.view;
+    if (!current() || !remote || remote.job !== job || remote.meta.owner !== ctx.city.source.getSnapshot().me) return latest;
+    if (fetched?.gapped && agent.watch && subscriptions.has(job)) return latest;
+
+    const maxRemoteId = remote.entries.at(-1)?.entryId ?? 0;
+    const acceptedId = latest ? entryCursor(latest) : 0;
+    const convChanged =
+      remote.conversationId !== undefined && latest?.conversationId !== undefined && remote.conversationId !== latest.conversationId;
+    if (!convChanged && fromEntryId > 0 && remote.entries.length > 0 && maxRemoteId < acceptedId) return latest;
+    if (!convChanged && (latest !== cached || (agent.watch && subscriptions.has(job)))) {
       if (!latest || !needsWatch(latest)) return latest;
-      if (accepted < after || received < accepted || (received === accepted && needsWatch(remote))) return latest;
+      if (acceptedId < fromEntryId || maxRemoteId < acceptedId || (maxRemoteId === acceptedId && needsWatch(remote.meta))) return latest;
     }
-    if (!needsWatch(remote)) subscriptions.cancel(job);
-    const detail = await applyRemoteSnapshot(job, { ...remote, events }, after > 0);
+    if (!needsWatch(remote.meta)) subscriptions.cancel(job);
+    const detail = await applyRemoteView(job, remote, fromEntryId === 0 || convChanged);
     if (disposed || revision !== revisionId || check !== agentCheck) return;
     if (localState.getSnapshot().byJob.get(job) !== detail) return localState.getSnapshot().byJob.get(job);
     if (needsWatch(detail) && !subscriptions.has(job)) void followJob(job);
     return detail;
+  };
+
+  const loadEarlier = async (job: string): Promise<boolean> => {
+    const auth = requireMember();
+    const agent = ctx["svc.agent"];
+    if (!auth.ok || !agent || disposed) return false;
+    const existing = localState.getSnapshot().byJob.get(job);
+    if (!existing || existing.owner !== auth.me || existing.scope !== "self") return false;
+    const committed = turnStore.getCommitted(job);
+    const hasMore = committed ? committed.hasMoreBefore : Boolean(existing.hasMoreBefore);
+    const beforeEntryId = committed ? committed.beforeEntryId : existing.beforeEntryId;
+    if (!hasMore || beforeEntryId === undefined || beforeEntryId <= 1) return false;
+    const revision = revisionId;
+    const page = await agent.call("entries", { job, beforeEntryId, limit: 50 }).catch(() => undefined);
+    if (!page || disposed || revision !== revisionId || page.job !== job) return false;
+    const inserted = turnStore.prependEntries(job, page);
+    const latest = localState.getSnapshot().byJob.get(job);
+    if (!latest) return false;
+    const nextCommitted = turnStore.getCommitted(job);
+    const nextEntries = nextCommitted ? nextCommitted.entries : [...page.entries.map(normalizeTurnEntry), ...(latest.entries ?? [])];
+    const nextHasMore = nextCommitted ? nextCommitted.hasMoreBefore : Boolean(page.hasMoreBefore);
+    const rawNextBefore = nextCommitted ? nextCommitted.beforeEntryId : page.beforeEntryId;
+    const nextBefore = rawNextBefore !== undefined ? Number(rawNextBefore) : undefined;
+    const updated: DemosTaskDetail = {
+      ...latest,
+      entries: nextEntries,
+      ...(nextHasMore ? { hasMoreBefore: true } : { hasMoreBefore: false }),
+      ...(nextBefore !== undefined ? { beforeEntryId: nextBefore } : {}),
+    };
+    await upsertTask(updated, false);
+    if (turnCache && inserted.length > 0) {
+      void turnCache.appendEntries(auth.cityDid, job, latest.conversationId, inserted).catch(() => undefined);
+    }
+    return inserted.length > 0;
   };
 
   const openTask = async (job: string, activate: boolean, current: () => boolean = () => true): Promise<DemosTaskDetail | undefined> => {
@@ -1706,9 +1958,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               return (await lookupAgentJobMutationReceipt({
                 agent,
                 entry,
-                onSnapshot: async (jobId, remote, appendEvents) => {
+                onView: async (jobId, remoteView, replaceEntries) => {
                   if (disposed || check !== agentCheck) return;
-                  await applyRemoteSnapshot(jobId, remote, appendEvents);
+                  await applyRemoteView(jobId, remoteView, replaceEntries);
                 },
               })) as import("@pol/app-kit").OutboxReceiptLookupResult<Record<string, string | number>>;
             }
@@ -1764,7 +2016,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           currentDetail &&
           (Number(j.steps) > existing.steps ||
             Number(j.tokens) > existing.tokens ||
-            Number(j.updatedAt) > Math.max(existing.updatedAt, existing.events.at(-1)?.at ?? 0));
+            Number(j.updatedAt) > Math.max(existing.updatedAt, existing.entries?.at(-1)?.at ?? existing.events.at(-1)?.at ?? 0));
         if (advanced && !needsWatch(j)) {
           urgentHydrate.push(j.job);
           continue;
@@ -2352,9 +2604,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const calendar = eventSource(ctx);
 
-  const accepted = (task: DemosTaskDetail, state: string): DemosTaskDetail => {
-    const { pending, question, error, stopReason, draftText, timing, postDraftId, ...prior } = task;
-    return { ...prior, state, updatedAt: ctx.clock.now() };
+  const accepted = (task: DemosTaskDetail, nextState: string): DemosTaskDetail => {
+    const { pending, question, error, stopReason, draftText, live, timing, postDraftId, ...prior } = task;
+    turnStore.clearLive(task.job);
+    return { ...prior, state: nextState, updatedAt: ctx.clock.now() };
   };
 
   const blockedToken = (): ActionOutcome<never> => ({
@@ -2492,25 +2745,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
     const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
-    const clientNonce = `ps_${hexId(ctx.random.bytes(8))}`;
-    const pendingEntry: DemosPendingSend = {
-      clientNonce,
-      cityDid: auth.cityDid,
-      owner,
-      botId,
-      afterSeq: 0,
-      text: stripStandingInstructionsPrefix(options.ask).trim(),
-      attachments: (options.attachments ?? []).map((a) => cleanPendingAttachmentName(a.name)).filter(Boolean),
-      localContext: options.includeLocalPluginContext === true,
-      createdAt: ctx.clock.now(),
-    };
-    updateLocal({
-      pendingSends: [...localState.getSnapshot().pendingSends, pendingEntry],
-      ...(selected ? { activeBotId: botId, clearError: true } : {}),
-    });
+    if (selected) updateLocal({ activeBotId: botId, clearError: true });
     const botScope = formatOutboxScope(auth.cityDid, auth.me, `bot:${botId}`);
     let wireId: string | undefined;
-    let keepPendingSend = false;
 
     try {
       const continueBotFlag = options.continueBot ?? true;
@@ -2711,13 +2948,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
       const activate = () => selectionRevision === selection && state.getSnapshot().activeBot.id === botId;
       const existing = localState.getSnapshot().byJob.get(job);
-      const priorCursor = eventCursor(existing?.events);
-      bindPendingSendJob(clientNonce, job, priorCursor);
-      keepPendingSend = true;
+      const priorCursor = entryCursor(existing);
+      if (priorCursor > 0) inFlightAfterEntryId.set(resolvedWireId, priorCursor);
       rememberTurn(job, sentAt, priorCursor);
       if (started.state === "done") {
         await openTask(job, activate());
-        removePendingSend(clientNonce);
+        inFlightAfterEntryId.delete(resolvedWireId);
       } else {
         await upsertTask(
           existing
@@ -2760,8 +2996,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         updateLocal({ error: outcome.error.messageKey });
       }
       return outcome;
-    } finally {
-      if (!keepPendingSend && !disposed) removePendingSend(clientNonce);
     }
   };
 
@@ -2889,7 +3123,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         .find((e) => e.operation === "agent.approve" && e.delivery === "unknown" && e.payloadHash === expectedHash);
       const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
       reqId = resolvedId;
-      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : eventCursor(target.events);
+      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : entryCursor(target);
 
       const sendApprove = (id: string) =>
         agent.call("approve", {
@@ -2909,8 +3143,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onSnapshot: async (jobId, remote, append) => {
-                await applyRemoteSnapshot(jobId, remote, append);
+              onView: async (jobId, remoteView, replaceEntries) => {
+                await applyRemoteView(jobId, remoteView, replaceEntries);
               },
             }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<ApproveReply>>,
           resend: sendApprove,
@@ -2983,27 +3217,34 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
       if (submitted?.current() && resolveTargetTask(target.job) === target) {
-        const after = eventCursor(target.events);
-        const remote = await agent.call("get", { job: target.job, after }).catch(() => undefined);
+        const after = entryCursor(target);
+        const fetched = await callAgentView(agent, { job: target.job, ...(after > 0 ? { fromEntryId: after } : {}), limit: 50 }).catch(
+          () => undefined,
+        );
+        const remote = fetched?.view;
         if (
           remote?.job === target.job &&
-          remote.owner === auth.me &&
-          remote.bot === target.bot &&
+          remote.meta.owner === auth.me &&
+          remote.meta.bot === target.bot &&
           submitted.current() &&
           resolveTargetTask(target.job) === target
         ) {
-          const event = remote.events.find(
-            (item) => Number(item.seq) > after && (item.kind === "approval_res" || item.kind === "approval_req"),
+          const matchedEntry = remote.entries.find(
+            (item) => Number(item.entryId) > after && (item.kind === "approval" || item.kind === "question"),
           );
-          const receipt = event?.kind === "approval_res" ? parseEventJson(event.data) : undefined;
+          const receipt = matchedEntry?.kind === "approval" && matchedEntry.data ? parseEventJson(matchedEntry.data) : undefined;
+          const matchedCallId = matchedEntry?.callId ?? (typeof receipt?.callId === "string" ? receipt.callId : undefined);
+          const matchedTool = matchedEntry?.tool ?? (typeof receipt?.tool === "string" ? receipt.tool : undefined);
+          const isRes = receipt?.phase !== "req";
           if (
-            receipt?.callId === callId &&
-            receipt.tool === target.pending?.tool &&
-            receipt.approver === auth.me &&
-            receipt.allow === allow
+            isRes &&
+            matchedCallId === callId &&
+            matchedTool === target.pending?.tool &&
+            (receipt?.approver === undefined || receipt.approver === auth.me) &&
+            receipt?.allow === allow
           ) {
             submitted.remember();
-            const latest = await applyRemoteSnapshot(target.job, remote, true);
+            const latest = await applyRemoteView(target.job, remote, false);
             if (reqId) {
               await outbox.observeEcho(jobScope, reqId, executionForJobState(latest.state), {
                 job: target.job,
@@ -3078,15 +3319,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     let reqId: string | undefined;
     updateLocal({ busy: true, clearError: true });
     try {
-      const remote = await agent.call("get", { job: target.job, after: 0 });
-      if (remote.job !== target.job || remote.owner !== target.owner || remote.bot !== target.bot) return changedTask();
-      const fresh = mergeRemoteTaskSnapshot({
+      const fetched = await callAgentView(agent, { job: target.job, limit: 200 });
+      const remote = fetched.view;
+      if (remote.job !== target.job || remote.meta.owner !== target.owner || remote.meta.bot !== target.bot) return changedTask();
+      const fresh = mergeRemoteViewSnapshot({
         jobId: target.job,
-        remote,
+        view: remote,
         existing: target,
         cityDid: auth.cityDid,
         now: ctx.clock.now(),
-        appendEvents: false,
+        replaceEntries: true,
       });
       checked = fresh;
       if (!current()) return changedTask();
@@ -3125,8 +3367,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onSnapshot: async (jobId, snapRemote, append) => {
-                await applyRemoteSnapshot(jobId, snapRemote, append);
+              onView: async (jobId, snapRemote, replaceEntries) => {
+                await applyRemoteView(jobId, snapRemote, replaceEntries);
               },
             }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<ResumeSayReply>>,
           resend: sendResume,
@@ -3171,7 +3413,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           latest?.job === target.job &&
           latest.owner === target.owner &&
           latest.bot === target.bot &&
-          latest.events.some((e) => e.kind === "user" && e.seq > input.seq && parseEventJson(e.data)?.resumeSeq === input.seq)
+          (latest.entries ?? []).some(
+            (e) => e.kind === "user" && e.entryId > input.seq && Boolean(e.data && parseEventJson(e.data)?.resumeSeq === input.seq),
+          )
         ) {
           if (reqId) {
             await outbox.observeEcho(jobScope, reqId, executionForJobState(latest.state), {
@@ -3271,27 +3515,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const isMidRun = isRunning(target);
     const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
     let reqId: string | undefined;
-    const clientNonce = `ps_${hexId(ctx.random.bytes(8))}`;
-    const pendingEntry: DemosPendingSend = {
-      clientNonce,
-      cityDid: auth.cityDid,
-      owner: auth.me,
-      botId: target.bot,
-      job: target.job,
-      afterSeq: eventCursor(target.events),
-      text: stripStandingInstructionsPrefix(input.text).trim(),
-      attachments: [
-        ...(input.draftRef ? ["Selected-draft.md"] : []),
-        ...(input.attachments ?? []).map((a) => cleanPendingAttachmentName(a.name)).filter(Boolean),
-      ],
-      localContext: input.includeLocalPluginContext === true,
-      createdAt: ctx.clock.now(),
-    };
-    updateLocal({
-      pendingSends: [...localState.getSnapshot().pendingSends, pendingEntry],
-      clearError: true,
-    });
-    let keepPendingSend = false;
+    updateLocal({ clearError: true });
     let declinedState: string | undefined;
     try {
       if (input.selectedApps?.length) {
@@ -3311,18 +3535,25 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (allAttachments.length >= 20) {
           return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Remove a file to include this draft." } };
         }
-        const remote = await agent.call("get", { job: ref.job, after: 0 });
+        const fetched = await callAgentView(agent, { job: ref.job, limit: 200 });
+        const remote = fetched.view;
         if (
           disposed ||
           remote.job !== ref.job ||
-          remote.owner !== target.owner ||
-          remote.bot !== target.bot ||
+          remote.meta.owner !== target.owner ||
+          remote.meta.bot !== target.bot ||
           state.getSnapshot().me !== auth.me ||
           resolveTargetTask(target.job) !== target
         ) {
           return draftUnavailable;
         }
-        const fresh = mergeRemoteTaskSnapshot({ jobId: ref.job, remote, cityDid: auth.cityDid, now: ctx.clock.now(), appendEvents: false });
+        const fresh = mergeRemoteViewSnapshot({
+          jobId: ref.job,
+          view: remote,
+          cityDid: auth.cityDid,
+          now: ctx.clock.now(),
+          replaceEntries: true,
+        });
         const draft = selectedDraft(target, fresh, ref);
         if (!draft || !selected || draft.kind !== selected.kind || isGardenSite(selected) !== isGardenSite(draft)) {
           return draftUnavailable;
@@ -3340,8 +3571,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           }
           allAttachments.unshift(...files);
         } else {
-          const routineTrigger = fresh.events.findLast((e) => e.kind === "routine");
-          const routineRecap = routineTrigger ? recapSource(routineTrigger.data) : undefined;
+          const routineTriggerData =
+            fresh.recapProvenance?.triggerJson ??
+            fresh.entries?.findLast((e) => e.kind === "routine")?.data ??
+            fresh.events.findLast((e) => e.kind === "routine")?.data;
+          const routineRecap = routineTriggerData ? recapSource(routineTriggerData) : undefined;
           const text = deliverableToMarkdown(draft, {
             frontmatter: true,
             hasRoutineRecap: Boolean(routineRecap),
@@ -3364,7 +3598,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!access.direct || separateAccess(target)) {
         if (hasOpenTask(target.state) && separateAccess(target)) return changedGrants();
         if (!access.current()) return changedGrants();
-        removePendingSend(clientNonce);
         const next = await dispatch({
           bot: target.bot,
           ask: input.text,
@@ -3419,8 +3652,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       const interactionContext = feedback?.context ?? eventContext;
       const shortTexts = targetBot.replyMode === "messages" && localState.getSnapshot().supportsShortTexts;
+      const targetHasRoutine =
+        Boolean(target.recapProvenance) ||
+        (target.entries?.some((e) => e.kind === "routine") ?? false) ||
+        target.events.some((event) => event.kind === "routine");
       const sayWireBase = {
-        ...(shortTexts && !target.events.some((event) => event.kind === "routine") ? { replyMode: "messages" as const } : {}),
+        ...(shortTexts && !targetHasRoutine ? { replyMode: "messages" as const } : {}),
         ...peers.fields,
         ...(interactionContext ? { interactionContext } : {}),
         job: target.job,
@@ -3465,7 +3702,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               .find((e) => e.operation === "agent.say" && isRetryableOutboxDelivery(e) && e.payloadHash === expectedSayHash);
       const resolvedId = existingUnknown?.requestId ?? input.idempotencyKey ?? newRequestId(ctx.random);
       reqId = resolvedId;
-      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : eventCursor(target.events);
+      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : entryCursor(target);
 
       const sendSay = (id: string) =>
         agent.call("say", {
@@ -3484,8 +3721,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onSnapshot: async (jobId, remote, append) => {
-                await applyRemoteSnapshot(jobId, remote, append);
+              onView: async (jobId, remoteView, replaceEntries) => {
+                await applyRemoteView(jobId, remoteView, replaceEntries);
               },
             }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SayReply>>,
           resend: sendSay,
@@ -3534,12 +3771,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
       await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
       feedback?.ack();
-      const priorCursor = res.job === target.job ? eventCursor(target.events) : 0;
-      if (recoveredFromReceipt && !needsWatch(res)) {
-        removePendingSend(clientNonce);
-      } else {
-        bindPendingSendJob(clientNonce, res.job, priorCursor);
-        keepPendingSend = true;
+      const priorCursor = res.job === target.job ? entryCursor(target) : 0;
+      if (priorCursor > 0 && !(recoveredFromReceipt && !needsWatch(res))) {
+        inFlightAfterEntryId.set(resolvedId, priorCursor);
       }
       if (!isMidRun && !recoveredFromReceipt) rememberTurn(res.job, sentAt, priorCursor);
       declinedState = undefined;
@@ -3566,7 +3800,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed && !uncertain) updateLocal({ error: outcome.error.messageKey });
       return outcome;
     } finally {
-      if (!keepPendingSend && !disposed) removePendingSend(clientNonce);
       if (declinedState && !disposed && resolveTargetTask(target.job) === target) {
         await upsertTask(accepted(target, declinedState));
         void followJob(target.job);
@@ -3622,7 +3855,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         .find((e) => e.operation === "agent.restore" && e.delivery === "unknown" && e.payloadHash === expectedHash);
       const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
       reqId = resolvedId;
-      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : eventCursor(task.events);
+      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : entryCursor(task);
 
       const sendRestore = (id: string) =>
         agent.call("restore", {
@@ -3641,8 +3874,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onSnapshot: async (jobId, remote, append) => {
-                await applyRemoteSnapshot(jobId, remote, append);
+              onView: async (jobId, remoteView, replaceEntries) => {
+                await applyRemoteView(jobId, remoteView, replaceEntries);
               },
             }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<RestoreReply>>,
           resend: sendRestore,
@@ -3904,7 +4137,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     let reqId: string | undefined;
     try {
       await outbox.loadScope(jobScope);
-      const afterSeq = eventCursor(target.events);
+      const afterSeq = entryCursor(target);
       const stopPayload = { job: target.job, afterSeq };
       const expectedHash = hashCommandInput(stopPayload);
       const existingUnknown = outbox
@@ -3923,8 +4156,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onSnapshot: async (id, remote, append) => {
-                await applyRemoteSnapshot(id, remote, append);
+              onView: async (id, remoteView, replaceEntries) => {
+                await applyRemoteView(id, remoteView, replaceEntries);
               },
             }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<StopReply>>,
           resend: sendStop,
@@ -4001,6 +4234,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return { ok: true, data: { removed: false, job: jobId, dryRun: true } };
     }
     subscriptions.cancel(jobId);
+    turnStore.deleteJob(jobId);
+    void turnCache?.deleteJob(auth.cityDid, jobId).catch(() => undefined);
     const now = ctx.clock.now();
     const nextMap = new Map(cur.byJob);
     nextMap.delete(jobId);
@@ -4008,12 +4243,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const rawDeleted = new Map(cur.deletedJobs);
     rawDeleted.set(jobId, now);
     const nextDeleted = boundDeletedMap(rawDeleted.entries());
-    const nextPendingSends = cur.pendingSends.some((p) => p.job === jobId) ? cur.pendingSends.filter((p) => p.job !== jobId) : undefined;
 
     updateLocal({
       byJob: nextMap,
       deletedJobs: nextDeleted,
-      ...(nextPendingSends ? { pendingSends: nextPendingSends } : {}),
       ...(cur.activeJobId === jobId ? { clearActiveJob: true } : {}),
     });
     writeDeletedJobs(auth.cityDid, auth.me, nextDeleted);
@@ -4304,7 +4537,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             task &&
             (status.state === "waiting_approval" ||
               (status.state && status.state !== task.state) ||
-              status.updatedAt > Math.max(task.updatedAt, task.events.at(-1)?.at ?? 0))
+              status.updatedAt > Math.max(task.updatedAt, task.entries?.at(-1)?.at ?? task.events.at(-1)?.at ?? 0))
           ) {
             await openTask(remoteHomeJob, false, current);
           }
@@ -4321,7 +4554,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (cached) {
         if (needsWatch(cached)) {
           if (!subscriptions.has(cached.job)) void followJob(cached.job);
-        } else if (needsRemoteHydration(cached) || (!cached.events.length && !cached.deliverables.length && !cached.text)) {
+        } else if (
+          needsRemoteHydration(cached) ||
+          (!cached.entries?.length && !cached.events.length && !cached.deliverables.length && !cached.text)
+        ) {
           void openTask(cached.job, false, current);
         }
       }
@@ -4504,6 +4740,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       cardQueue.clear();
       rosterSync.reset();
       subscriptions.cancelAll();
+      turnStore.clear();
+      inFlightAfterEntryId.clear();
       pluginsLoadedRevision = -1;
       pluginsInFlight = undefined;
       pendingTurns.clear();
@@ -4742,7 +4980,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const activate = () => selectionRevision === selection && state.getSnapshot().activeBot.id === botId;
         const existing = localState.getSnapshot().byJob.get(job);
         const now = ctx.clock.now();
-        rememberTurn(job, sentAt, eventCursor(existing?.events));
+        rememberTurn(job, sentAt, entryCursor(existing));
         if (started.state === "done") {
           await openTask(job, activate());
         } else {
@@ -4795,8 +5033,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           lookupAgentJobMutationReceipt({
             agent,
             entry: e,
-            onSnapshot: async (id, remote, append) => {
-              await applyRemoteSnapshot(id, remote, append);
+            onView: async (id, remoteView, replaceEntries) => {
+              await applyRemoteView(id, remoteView, replaceEntries);
             },
           }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SayReply>>,
         resend: sendSay,
@@ -4815,7 +5053,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
       await outbox.updateExecution(entry.scope, entry.requestId, executionForJobState(res.state));
       const target = resolveTargetTask(res.job);
-      if (!retried.recovered) rememberTurn(res.job, sentAt, target ? eventCursor(target.events) : 0);
+      if (!retried.recovered) rememberTurn(res.job, sentAt, target ? entryCursor(target) : 0);
       if (retried.recovered) {
         if (needsWatch(res)) void followJob(res.job, { queued: res.state === "queued" });
       } else if (target && res.job !== target.job) {
@@ -4889,10 +5127,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   return {
-    sources: { state, searchStatus, calendar },
+    sources: { state, live: turnStore.liveSource, searchStatus, calendar },
     cards: cardDevice.cards,
-    watchAgent: (job, emit) => watchAgentEvents(state, job, emit, cardDevice.watch),
+    watchAgent: (job, emit) => watchAgentEvents(state, job, emit, cardDevice.watch, turnStore.liveSource),
     wake,
+    loadEarlier,
+    registerTurnCache(cache) {
+      turnCache = cache;
+      const auth = requireMember();
+      if (!disposed && auth.ok && localState.getSnapshot().hydrated && identity === personalBotScopeKey(auth.cityDid, auth.me)) {
+        void hydrateFromTurnCache(auth.cityDid, auth.me, revisionId);
+      }
+      return () => {
+        if (turnCache === cache) turnCache = undefined;
+      };
+    },
     registerLocalStore(store) {
       localStore = store;
       const auth = requireMember();

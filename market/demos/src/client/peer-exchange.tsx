@@ -38,8 +38,11 @@ export function PeerExchange({
           (task.state === "queued" || task.state === "running"),
       )
     : undefined;
-  const link = child?.events.find((e) => e.kind === "routine");
-  const info = link ? parseEventJson(link.data) : undefined;
+  const rawLink =
+    child?.recapProvenance?.triggerJson ??
+    child?.entries?.find((e) => e.kind === "routine")?.data ??
+    child?.events.find((e) => e.kind === "routine")?.data;
+  const info = rawLink ? parseEventJson(rawLink) : undefined;
   const running = child && info?.parentJob === parent && info?.manual === true && info?.peerWork ? child.job : undefined;
   return (
     <div className="dm-participants">

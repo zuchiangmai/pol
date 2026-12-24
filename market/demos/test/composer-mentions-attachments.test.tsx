@@ -40,6 +40,7 @@ import type { DemosFace } from "../src/client/shared.ts";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { DemosAttachment, DemosBot, DemosModel, DemosSnapshot } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 beforeAll(async () => {
   await applyLanguages(["en"]);
@@ -928,7 +929,7 @@ test("full Cordis client integration uploads binary attachments via agent/upload
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      agent: async (call, input): Promise<ValueMap> => {
+      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") {
           return { key: "ok", provider: "DeepSeek", maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES, maxAttachments: 20 };
         }
@@ -989,7 +990,7 @@ test("full Cordis client integration uploads binary attachments via agent/upload
           };
         }
         return {};
-      },
+      }),
     },
   });
 

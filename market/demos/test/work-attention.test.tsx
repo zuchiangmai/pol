@@ -14,6 +14,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const me = "did:zu:reviewer";
 const city = "did:zu:city";
@@ -69,7 +70,12 @@ function snapshot(status: string, room = true) {
 
 async function setup(read: FakeService, agent?: FakeService, route = "/demos") {
   await applyLanguages(["en"]);
-  const device = start(demos, { me, city, roles: ["coordinator"], services: { workflow: read, ...(agent ? { agent } : {}) } });
+  const device = start(demos, {
+    me,
+    city,
+    roles: ["coordinator"],
+    services: { workflow: read, ...(agent ? { agent: adaptAgentView(agent) } : {}) },
+  });
   await device.settle();
   const model = device.model<DemosModel>("demos");
   const root = new Context();

@@ -4,12 +4,14 @@ import { blobRef } from "@pol/zu";
 import { expect, test } from "vitest";
 import { adoptDeliverable } from "../src/adopt.ts";
 import { adoptNavButtonOf, recapPath } from "../src/client/shared.ts";
+import { createTurnCache } from "../src/client/turn-cache.ts";
 import * as demos from "../src/index.ts";
 import { type DemosDeliverable, type DemosTaskDetail, deliverableToMarkdown, previewDeliverable } from "../src/model.ts";
 import { recoveryFor } from "../src/recovery.ts";
-import { needsRemoteHydration, parseStoredTask, serializeTask } from "../src/storage.ts";
+import { needsRemoteHydration } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 import { createPeerCommandBus } from "./peer-bus.ts";
+import { eventsToEntries, withEntries } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -41,11 +43,13 @@ const task: DemosTaskDetail = {
   updatedAt: now,
 };
 
-test("a report keeps its last character on the canvas, in Markdown and after reopening", () => {
+test("a report keeps its last character on the canvas, in Markdown and after reopening", async () => {
+  const cache = createTurnCache(() => me);
   for (const text of ["x".repeat(19_998) + "!", "x".repeat(19_999) + "!", "x".repeat(20_000) + "!", "x".repeat(19_999) + "🙂"]) {
     const report = { ...notice, kind: "report" as const, body: JSON.stringify({ markdown: text }) };
-    const saved = serializeTask({ ...task, deliverables: [report] });
-    const restored = parseStoredTask(task.job, saved, city)?.deliverables[0];
+    const { events: _ev, entries: _en, ...meta } = task;
+    await cache.putJob({ ...meta, cityDid: city, deliverables: [report] });
+    const restored = (await cache.loadJobs(city))[0]?.deliverables[0];
     if (!restored) throw new Error("Missing report");
     const preview = previewDeliverable(restored);
     expect(preview.kind === "report" && preview.text === text).toBe(true);
@@ -77,9 +81,11 @@ function pairedTask() {
       },
     }),
   });
+  const updatedEvents = [trigger(1, "old"), trigger(2, "new")];
   const updated = {
     ...task,
-    events: [trigger(1, "old"), trigger(2, "new")],
+    events: updatedEvents,
+    entries: eventsToEntries(updatedEvents),
     deliverables: [
       {
         ...notice,
@@ -106,7 +112,8 @@ function pairedTask() {
 test("Open in Post follows refreshed sources without falling back to a withdrawn photograph", () => {
   const { updated, trigger } = pairedTask();
   expect(recapPath(updated)).toBe("/post/recap/job");
-  expect(recapPath({ ...updated, events: [...updated.events, trigger(3, "replacement")] })).toBeUndefined();
+  const refreshed = [...updated.events, trigger(3, "replacement")];
+  expect(recapPath({ ...updated, events: refreshed, entries: eventsToEntries(refreshed) })).toBeUndefined();
 });
 
 test("paired delivery keeps the drafts actionable without presenting a cached model reply as an Archive receipt", () => {
@@ -125,16 +132,16 @@ test("paired delivery keeps the drafts actionable without presenting a cached mo
     })),
     done,
   ];
-  const current = { ...updated, events, text };
+  const current = { ...updated, events, entries: eventsToEntries(events), text };
   const turns = projectHomeTurns(current);
   expect(turns.filter((turn) => turn.kind === "assistant").map((turn) => turn.text)).toEqual(["The recording is available."]);
   expect(turns.filter((turn) => turn.kind === "deliverable").map((turn) => turn.deliverable)).toEqual(updated.deliverables);
   expect(recapPath(current)).toBe("/post/recap/job");
   for (const snapshot of [
     { ...updated, text },
-    { ...updated, text, events: [...updated.events, done] },
-    { ...updated, text, events: [done] },
-    { ...updated, text, events: [] },
+    { ...updated, text, events: [...updated.events, done], entries: eventsToEntries([...updated.events, done]) },
+    { ...updated, text, events: [done], entries: eventsToEntries([done]) },
+    { ...updated, text, events: [], entries: [] },
     { ...updated, state: "running", deliverables: [], draftText: "It’s live for everyone." },
   ]) {
     expect(projectHomeTurns(snapshot).some((turn) => turn.kind === "assistant")).toBe(false);
@@ -146,7 +153,7 @@ test("ordinary article batches keep their verified answers", () => {
   const deliverables = updated.deliverables.map((item) => ({ ...item, body: JSON.stringify({ text: item.title }) }));
   const text = "The first draft covers the workshop. The second covers the panel.";
   const done = { seq: 6, kind: "done", at: now, data: JSON.stringify({ text, verified: true }) };
-  const turns = projectHomeTurns({ ...task, deliverables, events: [done], text });
+  const turns = projectHomeTurns(withEntries({ ...task, deliverables, events: [done], text }));
   expect(turns.filter((turn) => turn.kind === "assistant")).toMatchObject([{ text }]);
 });
 
@@ -316,12 +323,12 @@ test("only a verified completion closes the turn, and pending publication does n
       data: JSON.stringify({ tool: "publish_city_notice", result: { published: false, pending: true } }),
     },
   ];
-  const turns = projectHomeTurns({ ...task, events, state: "stopped", stopReason: "Check the destination." });
+  const turns = projectHomeTurns(withEntries({ ...task, events, state: "stopped", stopReason: "Check the destination." }));
   expect(turns.some((turn) => turn.kind === "assistant")).toBe(false);
   expect(turns.map((turn) => turn.kind)).toEqual(["user", "deliverable", "status"]);
   expect(turns.at(-1)).toMatchObject({ status: "stopped", message: "Check the destination." });
   const confirmed = { seq: 3, kind: "done", at: now, data: JSON.stringify({ text: "Published.", verified: true }) };
-  const delivered = projectHomeTurns({ ...task, events: [...events, confirmed] });
+  const delivered = projectHomeTurns(withEntries({ ...task, events: [...events, confirmed] }));
   expect(delivered.filter((turn) => turn.kind === "assistant")).toMatchObject([{ text: "Published." }]);
 });
 
@@ -345,13 +352,15 @@ function timedOut(draft: DemosDeliverable, deliveredLate = true): DemosTaskDetai
   const saved = { kind: "checkpoint", data: JSON.stringify(checkpoint) };
   const plan = { kind: "plan", data: "{}" };
   const events = deliveredLate ? [user, stopped, plan, delivery, saved, plan] : [user, delivery, saved, stopped];
+  const rawEvents = events.map((event, i) => ({ ...event, seq: i + 1, at: now + i }));
   return {
     ...task,
     deliverables: [draft],
     checkpoints: [checkpoint],
     state: "stopped",
     stopReason: "This turn reached its time limit. Send a new message with a smaller step.",
-    events: events.map((event, i) => ({ ...event, seq: i + 1, at: now + i })),
+    events: rawEvents,
+    entries: eventsToEntries(rawEvents),
   };
 }
 
@@ -426,18 +435,32 @@ test("a partial, superseded, unapproved or unverified timeout cannot resume or s
   try {
     const ready = timedOut(archive);
     const events = ready.events;
-    for (const invalid of [
+    for (const rawInvalid of [
       { ...ready, checkpoints: [] },
-      { ...ready, events: events.map((e) => (e.kind === "deliverable" ? { ...e, data: JSON.stringify({ ...archive, blobs: [] }) } : e)) },
+      {
+        ...ready,
+        entries: undefined,
+        events: events.map((e) => (e.kind === "deliverable" ? { ...e, data: JSON.stringify({ ...archive, blobs: [] }) } : e)),
+      },
       { ...ready, stopReason: "stopped by user" },
-      { ...ready, events: events.filter((e) => e.kind !== "checkpoint") },
-      { ...ready, events: events.map((e) => (e.kind === "stopped" ? { ...e, data: '{"reason":"stopped by user"}' } : e)) },
-      { ...ready, events: events.map((e) => (e.kind === "deliverable" ? { ...e, data: JSON.stringify({ ...archive, body: "{}" }) } : e)) },
+      { ...ready, entries: undefined, events: events.filter((e) => e.kind !== "checkpoint") },
+      {
+        ...ready,
+        entries: undefined,
+        events: events.map((e) => (e.kind === "stopped" ? { ...e, data: '{"reason":"stopped by user"}' } : e)),
+      },
+      {
+        ...ready,
+        entries: undefined,
+        events: events.map((e) => (e.kind === "deliverable" ? { ...e, data: JSON.stringify({ ...archive, body: "{}" }) } : e)),
+      },
       ...["user", "approval_req", "tool_call", "error", "checkpoint"].map((kind) => ({
         ...ready,
+        entries: undefined,
         events: [...events, { at: now + 9, kind, data: '{"restoredSeq":3}', seq: 10 }],
       })),
     ]) {
+      const invalid = withEntries(rawInvalid);
       expect(recoveryFor(invalid).kind).not.toBe("resume");
       expect((await adoptDeliverable({ ...input, task: invalid, deliverable: archive, target: "archive_item" })).ok).toBe(false);
     }

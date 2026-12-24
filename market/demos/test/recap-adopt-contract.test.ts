@@ -6,6 +6,7 @@ import { archiveVerifiedRecap } from "../src/archive-recap.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const CITY_DID = "did:zu:cccccccccccccccccccccccc";
 const COORD_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -48,11 +49,11 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "get" && remoteJob) return remoteJob;
         if (call === "list") return { jobs: [] };
         return {};
-      },
+      }),
     },
   });
   peer = device.ctx;
@@ -316,7 +317,7 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "get") {
           return {
             job: "job-byline",
@@ -342,7 +343,7 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
         }
         if (call === "list") return { jobs: [] };
         return {};
-      },
+      }),
     },
   });
   peer = device.ctx;
@@ -528,7 +529,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      agent: async (call, args) => {
+      agent: adaptAgentView(async (call, args) => {
         if (call === "get") {
           agentGetCalls++;
           if (args.job === "city-scope-assistant") {
@@ -578,7 +579,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
         }
         if (call === "list") return { jobs: [] };
         return {};
-      },
+      }),
     },
   });
   peer = coordDevice.ctx;
@@ -767,7 +768,7 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
       },
     }),
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "get") {
           if (input.job === "job-routine-recap") {
             return {
@@ -806,7 +807,7 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
         }
         if (call === "list") return { jobs: [] };
         return {};
-      },
+      }),
     },
   });
   peer = device.ctx;

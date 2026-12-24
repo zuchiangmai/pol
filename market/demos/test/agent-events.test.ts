@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { projectAgentEvents, resumeAgentInput } from "../src/agent-events.ts";
 import type { DemosTaskDetail } from "../src/model.ts";
+import { withEntries } from "./test-entries.ts";
 
 const base: DemosTaskDetail = {
   job: "job",
@@ -130,10 +131,10 @@ test("one live job streams a tool and a report without revealing raw arguments a
   const { watchAgentEvents } = await import("../src/agent-events.ts");
   const { reportActivity } = await import("@pol/app-kit");
   const activity = reportActivity("report", { kind: "chart", rows: [{ label: "Garden", value: 4 }] });
-  const task: DemosTaskDetail = {
+  const task: DemosTaskDetail = withEntries({
     ...base,
     events: [{ kind: "tool_call", seq: 1, at: 1, data: JSON.stringify({ callId: "c1", tool: "call", args: { private: "hidden-input" } }) }],
-  };
+  });
   let snapshot = { city: "city", me: task.owner, activeBot: { id: task.bot }, active: task };
   let listener: (() => void) | undefined;
   const events: unknown[] = [];
@@ -152,14 +153,15 @@ test("one live job streams a tool and a report without revealing raw arguments a
   );
   snapshot = {
     ...snapshot,
-    active: {
+    active: withEntries({
       ...task,
+      entries: undefined,
       draftText: "Rooms",
       events: [...task.events, { kind: "tool_result", seq: 2, at: 2, data: JSON.stringify({ callId: "c1", result: "hidden-output" }) }],
       deliverables: [
         { id: "report", kind: "report", title: "Rooms", summary: "Rooms", createdAt: 2, blobs: [], body: JSON.stringify({ activity }) },
       ],
-    },
+    }),
   };
   listener?.();
   listener?.();

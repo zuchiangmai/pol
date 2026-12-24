@@ -6,6 +6,7 @@ import { projectChat, selectedDraft } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
+import { adaptAgentView } from "./test-entries.ts";
 
 const me = "did:zu:reviewer";
 const city = "did:zu:city";
@@ -99,14 +100,14 @@ async function setup(plugins?: string[], initial = remote, who = me) {
     roles: ["coordinator"],
     now,
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "get") {
           if (!current) throw new Error("Offline");
           return current;
         }
         if (call === "list") return { jobs: [] };
         return {};
-      },
+      }),
     },
     commandBus: createPeerCommandBus(() => peer!, {
       onInvoke(app, command, args = {}, options) {
@@ -551,7 +552,7 @@ test("a conversation opens its writing job in the background and only a confirme
     roles: ["coordinator"],
     now,
     services: {
-      agent: async (call, args) => {
+      agent: adaptAgentView(async (call, args) => {
         if (call === "get")
           return args.job === "parent"
             ? parent
@@ -567,7 +568,7 @@ test("a conversation opens its writing job in the background and only a confirme
               };
         if (call === "list") return { jobs: [parent] };
         return {};
-      },
+      }),
     },
     commandBus: {
       async listApps() {
@@ -671,11 +672,11 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     roles: ["coordinator"],
     now,
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "get") return fgRemote;
         if (call === "list") return { jobs: [] };
         return {};
-      },
+      }),
     },
     commandBus: createPeerCommandBus(() => fgPeer!),
   });
@@ -1010,12 +1011,12 @@ test("an unsolicited city assignment imports once without taking over a host's f
     roles: ["coordinator"],
     now,
     services: {
-      agent: async (call) => {
+      agent: adaptAgentView(async (call) => {
         if (call === "get") return assignment;
         if (call === "list")
           return { jobs: [{ ...assignment, ask: "Prepare a Recap", deliverableCount: 1, createdAt: now - 5, updatedAt: now - 1 }] };
         return {};
-      },
+      }),
     },
     commandBus: {
       async listApps() {
@@ -1139,7 +1140,7 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
     roles: ["coordinator"],
     now,
     services: {
-      agent: async (call, input) => {
+      agent: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "get") {
@@ -1152,7 +1153,7 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
           return { job: String(input.job), state: "queued" };
         }
         return {};
-      },
+      }),
     },
   });
   device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who: me, kind: "coordinator", ok: true } });
