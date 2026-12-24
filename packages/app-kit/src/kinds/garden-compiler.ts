@@ -446,12 +446,12 @@ function articlesWordsIn(lang: string): ArticlesWords {
   return ARTICLES_WORDS_EN;
 }
 
-function formatLongDate(ms: number, lang: string): string {
+function longDateFormat(lang: string): Intl.DateTimeFormat {
   const options = { dateStyle: "long", calendar: "gregory", timeZone: "UTC" } as const;
   try {
-    return new Intl.DateTimeFormat(lang, options).format(ms);
+    return new Intl.DateTimeFormat(lang, options);
   } catch {
-    return new Intl.DateTimeFormat("en", options).format(ms);
+    return new Intl.DateTimeFormat("en", options);
   }
 }
 
@@ -2805,7 +2805,12 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     const editionLangs = [
       ...new Set(preparedWorks.flatMap(({ work }) => work.editions.map((ed) => ed.lang)).filter((lang) => BCP47_LANG.test(lang))),
     ].sort();
-    const urlIn = (lang: string): string => (lang === explicitSiteLang ? articlesUrl : `${articlesUrl}?article=${lang}`);
+    const editionIn = (work: (typeof preparedWorks)[number], lang: string) =>
+      matchEditionLang(work.editionsRendered, lang, (e) => e.ed.lang) ?? work.editionsRendered.find((e) => e.ed === work.defaultEd);
+    const defaultPageLang = editionLangs.find(
+      (lang) => lang === siteLang && preparedWorks.every((work) => editionIn(work, lang)?.ed === work.defaultEd),
+    );
+    const urlIn = (lang: string): string => (lang === defaultPageLang ? articlesUrl : `${articlesUrl}?article=${lang}`);
     const alternates =
       editionLangs.length > 1
         ? [
@@ -2818,11 +2823,13 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       const lang = wantLang ?? siteLang;
       const selfUrl = wantLang ? urlIn(wantLang) : articlesUrl;
       const [indexWord, articleWord, recapWord] = articlesWordsIn(lang);
-      const posts = preparedWorks.map(({ work, card, defaultEd, editionsRendered }) => {
-        const hit = wantLang ? matchEditionLang(editionsRendered, wantLang, (e) => e.ed.lang) : undefined;
+      const longDate = longDateFormat(lang);
+      const posts = preparedWorks.map((prepared) => {
+        const { work, card, defaultEd } = prepared;
+        const hit = wantLang ? editionIn(prepared, wantLang) : undefined;
         const localized = {
           ...card,
-          date: formatLongDate(card.publishedAt, lang),
+          date: longDate.format(card.publishedAt),
           typeLabel: card.isRecap ? recapWord : articleWord,
         };
         if (!hit || hit.ed === defaultEd) return localized;
@@ -2918,7 +2925,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     files.set("/articles/index.html", defaultPage.html);
     files.set("/articles.md", defaultPage.md);
     for (const lang of editionLangs) {
-      const page = lang === explicitSiteLang ? defaultPage : renderArticles(lang);
+      const page = lang === defaultPageLang ? defaultPage : renderArticles(lang);
       queryVariants.set(`/articles?article=${lang}`, page.html);
       queryVariants.set(`/articles.md?article=${lang}`, page.md);
     }
