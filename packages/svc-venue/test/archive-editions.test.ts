@@ -420,7 +420,13 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
   test("reads the language of an original that names none, and puts it back where a translation into that language covered it", async () => {
     const translateCalls: string[] = [];
     const h = await setupHarness({ translateCalls });
-    const publish = async (work: string, key: string, lang: string, title: string, agent: readonly { name: string; roleName: string }[] = []) => {
+    const publish = async (
+      work: string,
+      key: string,
+      lang: string,
+      title: string,
+      agent: readonly { name: string; roleName: string }[] = [],
+    ) => {
       const paragraphs = [{ t: 0, text: `${title}. The nervous system decides how the body holds tension.` }];
       const bytes = utf8(JSON.stringify({ lang, title, lead: title, sections: [{ slide: 1, t: 0, title, paragraphs }] }));
       const blob = h.makeBlob(bytes);
@@ -447,7 +453,9 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     const covered = slotOf("covered");
     const blobs = [
       await publish("covered", "covered-orig", "", "Pain, Posture & the Nervous System"),
-      await publish("covered", `${covered}:en`, "en", "Pain, Posture, and the Nervous System", [{ name: "Archive", roleName: "Translation" }]),
+      await publish("covered", `${covered}:en`, "en", "Pain, Posture, and the Nervous System", [
+        { name: "Archive", roleName: "Translation" },
+      ]),
       await publish("fresh", "fresh-orig", "", "The Heart of Aging"),
     ];
     for (const blob of blobs) await blob.upload();
