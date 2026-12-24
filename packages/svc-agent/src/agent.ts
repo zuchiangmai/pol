@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import {
+  AGENT_ATTACHMENT_CHUNK_BYTES,
   AGENT_ATTACHMENT_MAX_BYTES,
   AGENT_ATTACHMENT_MAX_COUNT,
   CITY_NOTE_LIMITS,
@@ -1219,6 +1220,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async state(input, ctx) {
         const attachmentLimits = {
           maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+          maxAttachmentChunkBytes: AGENT_ATTACHMENT_CHUNK_BYTES,
           maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
         };
         const direct = {
@@ -1256,6 +1258,10 @@ export function agentProvider(opts: AgentProviderOptions): {
           mime: input.mime,
           bytes: input.bytes,
           ...(input.clientNonce !== undefined ? { clientNonce: input.clientNonce } : {}),
+          ...(input.uploadId !== undefined ? { uploadId: input.uploadId } : {}),
+          ...(input.offset !== undefined ? { offset: Number(input.offset) } : {}),
+          ...(input.totalSize !== undefined ? { totalSize: Number(input.totalSize) } : {}),
+          ...(input.done !== undefined ? { done: input.done } : {}),
         });
       },
       async start(input, ctx) {
@@ -1512,6 +1518,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(head?.latestCkptSeq !== undefined ? { workspaceSeq: head.latestCkptSeq } : {}),
           ...(head?.latestCkptBytes !== undefined ? { workspaceBytes: head.latestCkptBytes } : {}),
           maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
+          maxAttachmentChunkBytes: AGENT_ATTACHMENT_CHUNK_BYTES,
           maxAttachments: AGENT_ATTACHMENT_MAX_COUNT,
           ...(updatedAt !== undefined ? { updatedAt } : {}),
         };

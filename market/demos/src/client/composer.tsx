@@ -1,5 +1,10 @@
 import { deliveryStatusCopy, hashCommandInput, serviceReadinessCopy } from "@pol/app-kit";
-import { agentAttachmentMaxCount } from "@pol/contract/svc/agent";
+import {
+  AGENT_ATTACHMENT_INLINE_MAX_BYTES,
+  agentAttachmentChunkBytes,
+  agentAttachmentMaxBytes,
+  agentAttachmentMaxCount,
+} from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
@@ -24,8 +29,8 @@ import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import {
   AttachmentThumbnail,
   FILE_INPUT_ACCEPT,
+  getStagedAttachmentBlob,
   prepareWireAttachments,
-  readStagedAttachmentBytes,
   releaseStagedAttachment,
   releaseStagedAttachments,
   stageBytesAttachment,
@@ -162,6 +167,7 @@ export function HomeComposer({
   const inFlightKeysRef = useRef(new Set<string>());
   const prevAttachmentKeysRef = useRef<readonly string[]>([]);
   const uploadedAttachmentsRef = useRef(new Map<string, { readonly uploadId: string; readonly mime: string }>());
+  const [uploadProgress, setUploadProgress] = useState<{ readonly name: string; readonly pct: number }>();
   const uploadScopeHash = hashCommandInput({ city: snap.city ?? "", me: snap.me, owner }).slice(0, 24);
   useEffect(() => {
     const currentKeys = ui.attachments.flatMap((att) => {
@@ -558,24 +564,78 @@ export function HomeComposer({
                 wireFiles.push({ name: item.name, mime: cached.mime, uploadId: cached.uploadId });
                 continue;
               }
-              const staged = await readStagedAttachmentBytes(item.localId);
+              const staged = getStagedAttachmentBlob(item.localId);
               if (!staged) {
                 uiActions.restoreDraft(owner, sentDraft);
                 toast(t("Attachment expired. Attach the file again."), true);
                 return;
               }
-              const uploaded = await uploadAttachment({
-                name: item.name,
-                mime: staged.mime,
-                bytes: staged.bytes,
-                clientNonce: `attachment:${cacheKey}`,
-              });
-              if (!uploaded.ok) {
-                uiActions.restoreDraft(owner, sentDraft);
-                toast(outcomeErrorMessage(uploaded, t("Couldn’t send message. Try again.")), true);
-                return;
+              const chunkBytes = agentAttachmentChunkBytes(snap);
+              const maxBytes = agentAttachmentMaxBytes(snap);
+              const supportsChunking = snap.maxAttachmentChunkBytes !== undefined || maxBytes > AGENT_ATTACHMENT_INLINE_MAX_BYTES;
+              const totalSize = staged.blob.size;
+              let entry: { readonly uploadId: string; readonly mime: string } | undefined;
+              if (!supportsChunking || totalSize <= chunkBytes) {
+                const bytes = new Uint8Array(await staged.blob.arrayBuffer());
+                const uploaded = await uploadAttachment({
+                  name: item.name,
+                  mime: staged.mime,
+                  bytes,
+                  clientNonce: `attachment:${cacheKey}`,
+                });
+                if (!uploaded.ok) {
+                  uiActions.restoreDraft(owner, sentDraft);
+                  toast(outcomeErrorMessage(uploaded, t("Couldn’t send message. Try again.")), true);
+                  return;
+                }
+                entry = { uploadId: uploaded.data.uploadId, mime: uploaded.data.mime };
+              } else {
+                setUploadProgress({ name: item.name, pct: 0 });
+                let uploadId: string | undefined;
+                let offset = 0;
+                let finalMime = staged.mime;
+                while (offset < totalSize) {
+                  const end = Math.min(totalSize, offset + chunkBytes);
+                  const done = end >= totalSize;
+                  const chunk = new Uint8Array(await staged.blob.slice(offset, end).arrayBuffer());
+                  let uploaded: Awaited<ReturnType<typeof uploadAttachment>> | undefined;
+                  for (let attempt = 0; attempt < 3; attempt++) {
+                    uploaded = await uploadAttachment({
+                      name: item.name,
+                      mime: staged.mime,
+                      bytes: chunk,
+                      offset,
+                      totalSize,
+                      done,
+                      ...(uploadId ? { uploadId } : {}),
+                      ...(offset === 0 ? { clientNonce: `attachment:${cacheKey}` } : {}),
+                    });
+                    if (uploaded.ok || !uploaded.error.retryable || attempt >= 2) break;
+                  }
+                  if (!uploaded?.ok) {
+                    setUploadProgress(undefined);
+                    uiActions.restoreDraft(owner, sentDraft);
+                    toast(
+                      uploaded
+                        ? outcomeErrorMessage(uploaded, t("Couldn’t send message. Try again."))
+                        : t("Couldn’t send message. Try again."),
+                      true,
+                    );
+                    return;
+                  }
+                  uploadId = uploaded.data.uploadId;
+                  finalMime = uploaded.data.mime;
+                  const nextOffset = uploaded.data.offset ?? end;
+                  offset = Math.max(end, nextOffset);
+                  setUploadProgress({
+                    name: item.name,
+                    pct: Math.min(100, Math.round((offset / totalSize) * 100)),
+                  });
+                  if (uploaded.data.complete === true) break;
+                }
+                setUploadProgress(undefined);
+                entry = { uploadId: uploadId ?? "", mime: finalMime };
               }
-              const entry = { uploadId: uploaded.data.uploadId, mime: uploaded.data.mime };
               uploadedAttachmentsRef.current.set(cacheKey, entry);
               wireFiles.push({ name: item.name, mime: entry.mime, uploadId: entry.uploadId });
               continue;
@@ -638,6 +698,7 @@ export function HomeComposer({
         if (garden) clearGarden();
       }
     } finally {
+      setUploadProgress(undefined);
       for (const key of inFlightKeys) {
         inFlightKeysRef.current.delete(key);
         if (releaseSentFiles) releaseStagedAttachment(key);
@@ -737,7 +798,11 @@ export function HomeComposer({
         </p>
       ) : null}
 
-      {ui.readingFiles ? (
+      {uploadProgress ? (
+        <span role="status" className="dm-work-sub">
+          {t("Uploading {name} ({pct}%)…", { name: uploadProgress.name, pct: String(uploadProgress.pct) })}
+        </span>
+      ) : ui.readingFiles ? (
         <span role="status" className="dm-work-sub">
           {t("Preparing files…")}
         </span>

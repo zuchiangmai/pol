@@ -824,7 +824,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(fileInput.getAttribute("accept")).toContain(".gslides");
   expect(fileInput.getAttribute("accept")).toContain(".m4a");
   const oversized = new File([], "lecture.pptx");
-  Object.defineProperty(oversized, "size", { value: 25_182_349 });
+  Object.defineProperty(oversized, "size", { value: 600 * 1024 * 1024 });
   Object.defineProperty(fileInput, "files", { configurable: true, value: [oversized] });
   fileInput.dispatchEvent(new Event("change", { bubbles: true }));
   await vi.waitFor(() => expect(box.textContent).toContain("Add it to the event in Archive"));
@@ -4148,9 +4148,9 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     ).toBe(true);
     await vi.waitFor(() => expect(alert()).toContain("20 files"));
     const big = new File(["data"], "large.bin");
-    Object.defineProperty(big, "size", { value: 9 * 1024 * 1024 });
-    expect(transfer("drop", [big, big, big, big])).toBe(true);
-    await vi.waitFor(() => expect(alert()).toContain("32 MB"));
+    Object.defineProperty(big, "size", { value: 400 * 1024 * 1024 });
+    expect(transfer("drop", [big, big, big])).toBe(true);
+    await vi.waitFor(() => expect(alert()).toContain("1024 MB"));
     expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(0);
     expect(transfer("paste", [image(1)])).toBe(true);
     expect(transfer("paste", [image(2)], true)).toBe(true);

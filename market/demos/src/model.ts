@@ -400,12 +400,18 @@ export interface UploadAttachmentInput {
   readonly mime: string;
   readonly bytes: Uint8Array;
   readonly clientNonce?: string;
+  readonly uploadId?: string;
+  readonly offset?: number;
+  readonly totalSize?: number;
+  readonly done?: boolean;
 }
 
 export interface UploadAttachmentResult {
   readonly uploadId: string;
   readonly size: number;
   readonly mime: string;
+  readonly offset?: number;
+  readonly complete?: boolean;
 }
 
 export interface DemosPlanStep {
@@ -1752,6 +1758,7 @@ export interface DemosSnapshot {
   readonly imChannels?: readonly DemosImChannel[];
   readonly managedTelegramBotUsername?: string;
   readonly maxAttachmentBytes?: number;
+  readonly maxAttachmentChunkBytes?: number;
   readonly maxAttachments?: number;
   readonly plugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];

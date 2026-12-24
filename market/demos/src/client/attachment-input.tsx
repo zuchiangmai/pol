@@ -105,6 +105,15 @@ export function stageBytesAttachment({
   return { name, mime: cleanMime, localId, size: bytes.byteLength };
 }
 
+export function getStagedAttachmentBlob(
+  localId: string | undefined,
+): { readonly blob: Blob; readonly mime: string; readonly size: number } | undefined {
+  if (!localId) return undefined;
+  const entry = stagedBlobs.get(localId);
+  if (!entry) return undefined;
+  return { blob: entry.blob, mime: entry.mime, size: entry.size };
+}
+
 export async function readStagedAttachmentBytes(
   localId: string | undefined,
 ): Promise<{ readonly bytes: Uint8Array; readonly mime: string } | undefined> {
@@ -410,6 +419,14 @@ export async function prepareImageFile(
   }
 }
 
+const MAX_IMAGE_RECOMPRESS_SOURCE_BYTES = 50 * 1024 * 1024;
+const MAX_KEYNOTE_DEEP_INSPECT_BYTES = 32 * 1024 * 1024;
+const LEGACY_TOTAL_BYTES = 32 * 1024 * 1024;
+
+function attachmentTotalLimit(maxBytes: number): number {
+  return maxBytes <= 16 * 1024 * 1024 ? LEGACY_TOTAL_BYTES : Math.max(AGENT_ATTACHMENT_MAX_TOTAL_BYTES, maxBytes);
+}
+
 export async function stageBrowserFileAttachment(
   file: File,
   options?: { readonly maxBytes?: number },
@@ -418,6 +435,7 @@ export async function stageBrowserFileAttachment(
   | { readonly ok: false; readonly fileName: string; readonly invalidPresentation?: true }
 > {
   const maxBytes = agentAttachmentMaxBytes(options?.maxBytes !== undefined ? { maxAttachmentBytes: options.maxBytes } : undefined);
+  const maxTotalBytes = attachmentTotalLimit(maxBytes);
   const name = file.name.trim().slice(0, 200) || "attachment";
   const format = presentationFile(file);
   const mime = (format ? presentationMime(format) : inferAttachmentMime(file.name, file.type)).slice(0, 120);
@@ -434,27 +452,53 @@ export async function stageBrowserFileAttachment(
       attachment: { name, mime, text: text.slice(0, MAX_TEXT_FILE_BYTES) },
     };
   }
-  if (!file.size || file.size > AGENT_ATTACHMENT_MAX_TOTAL_BYTES) {
+  if (!file.size || file.size > maxTotalBytes) {
     return { ok: false, fileName: file.name };
   }
   const lowerMime = mime.toLowerCase();
-  const maybeCompressibleImage = !format && (lowerMime === "image/png" || lowerMime === "image/jpeg" || lowerMime === "image/jpg");
+  const maybeCompressibleImage =
+    !format &&
+    file.size <= MAX_IMAGE_RECOMPRESS_SOURCE_BYTES &&
+    (lowerMime === "image/png" || lowerMime === "image/jpeg" || lowerMime === "image/jpg");
   if (!maybeCompressibleImage && file.size > maxBytes) {
     return { ok: false, fileName: file.name };
   }
-  const rawBytes = new Uint8Array(await file.arrayBuffer());
-  if ((format === "key" || format === "ppt") && presentationBinary(rawBytes) !== format) {
-    return { ok: false, fileName: file.name, invalidPresentation: true };
+  if (format === "ppt") {
+    const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+    if (presentationBinary(head) !== "ppt") {
+      return { ok: false, fileName: file.name, invalidPresentation: true };
+    }
+  } else if (format === "key") {
+    if (file.size <= MAX_KEYNOTE_DEEP_INSPECT_BYTES) {
+      const rawBytes = new Uint8Array(await file.arrayBuffer());
+      if (presentationBinary(rawBytes) !== "key") {
+        return { ok: false, fileName: file.name, invalidPresentation: true };
+      }
+    } else {
+      const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+      if (head[0] !== 0x50 || head[1] !== 0x4b) {
+        return { ok: false, fileName: file.name, invalidPresentation: true };
+      }
+    }
   }
-  const prepared = maybeCompressibleImage ? await prepareImageFile(file, rawBytes, mime, maxBytes) : { blob: file, bytes: rawBytes, mime };
-  if (!prepared.bytes.byteLength || prepared.bytes.byteLength > maxBytes) {
-    return { ok: false, fileName: file.name };
+  if (maybeCompressibleImage) {
+    const rawBytes = new Uint8Array(await file.arrayBuffer());
+    const prepared = await prepareImageFile(file, rawBytes, mime, maxBytes);
+    if (!prepared.bytes.byteLength || prepared.bytes.byteLength > maxBytes) {
+      return { ok: false, fileName: file.name };
+    }
+    const localId = createLocalAttachmentId();
+    registerStagedBlob(localId, prepared.blob, prepared.mime, prepared.bytes.byteLength);
+    return {
+      ok: true,
+      attachment: { name, mime: prepared.mime, localId, size: prepared.bytes.byteLength },
+    };
   }
   const localId = createLocalAttachmentId();
-  registerStagedBlob(localId, prepared.blob, prepared.mime, prepared.bytes.byteLength);
+  registerStagedBlob(localId, file, mime, file.size);
   return {
     ok: true,
-    attachment: { name, mime: prepared.mime, localId, size: prepared.bytes.byteLength },
+    attachment: { name, mime, localId, size: file.size },
   };
 }
 
@@ -599,7 +643,12 @@ export function useChatAttachments(snap: DemosSnapshot, ui: ChatUiState, uiActio
   const pending = useRef<File[]>([]);
   const owner = draftOwner(snap);
   const maxBytes = agentAttachmentMaxBytes(snap);
+  const maxTotalBytes = attachmentTotalLimit(maxBytes);
   const maxCount = agentAttachmentMaxCount(snap);
+  const totalLimitError = () =>
+    maxTotalBytes === LEGACY_TOTAL_BYTES
+      ? t("Keep attachments under 32 MB in total.")
+      : t("Keep attachments under {mb} MB in total.", { mb: String(Math.floor(maxTotalBytes / (1024 * 1024))) });
   const take = async (files: File[]) => {
     if (!files.length || snap.cityClosed) return;
     const batch = pending.current;
@@ -612,7 +661,7 @@ export function useChatAttachments(snap: DemosSnapshot, ui: ChatUiState, uiActio
       return;
     }
     const isCompressible = (file: File): boolean => {
-      if (presentationFile(file) || file.size > AGENT_ATTACHMENT_MAX_TOTAL_BYTES) return false;
+      if (presentationFile(file) || file.size > MAX_IMAGE_RECOMPRESS_SOURCE_BYTES) return false;
       const inferred = inferAttachmentMime(file.name, file.type).toLowerCase();
       return inferred === "image/png" || inferred === "image/jpeg" || inferred === "image/jpg";
     };
@@ -621,8 +670,8 @@ export function useChatAttachments(snap: DemosSnapshot, ui: ChatUiState, uiActio
       (n, file) => (file.size > maxBytes || isCompressible(file) ? n : n + file.size),
       0,
     );
-    if (existingBytes + fixedIncomingBytes > AGENT_ATTACHMENT_MAX_TOTAL_BYTES) {
-      uiActions.setFileError(owner, t("Keep attachments under 32 MB in total."));
+    if (existingBytes + fixedIncomingBytes > maxTotalBytes) {
+      uiActions.setFileError(owner, totalLimitError());
       return;
     }
     const running = batch.length > 0;
@@ -644,7 +693,7 @@ export function useChatAttachments(snap: DemosSnapshot, ui: ChatUiState, uiActio
           ? t("{name} is empty. Choose another file.", { name: file.name })
           : res?.invalidPresentation
             ? t("Couldn’t read {name}. Choose a presentation or paste its sharing link.", { name: file.name })
-            : presentationFile(file) && file.size > maxBytes && file.size <= 50 * 1024 * 1024
+            : presentationFile(file) && file.size > maxBytes
               ? t("{name} is too large for chat. Add it to the event in Archive, then paste the event link here.", { name: file.name })
               : t("Couldn’t attach {name}. Choose a smaller file.", { name: file.name });
         continue;
@@ -655,9 +704,9 @@ export function useChatAttachments(snap: DemosSnapshot, ui: ChatUiState, uiActio
         continue;
       }
       const itemBytes = attachmentBytes(res.attachment);
-      if (runningTotal + itemBytes > AGENT_ATTACHMENT_MAX_TOTAL_BYTES) {
+      if (runningTotal + itemBytes > maxTotalBytes) {
         releaseStagedAttachment(res.attachment);
-        error = t("Keep attachments under 32 MB in total.");
+        error = totalLimitError();
         continue;
       }
       runningTotal += itemBytes;

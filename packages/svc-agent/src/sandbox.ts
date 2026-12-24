@@ -1,5 +1,7 @@
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { closeSync, createReadStream, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { posix } from "node:path";
+import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import { awaitWithContext, BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -29,6 +31,7 @@ import {
   type SandboxTransferEndpoint,
   sanitizeTransferSubdir,
   sha256HexOf,
+  transferTimeout,
   verifyExportedArchiveCids,
   type WorkspaceCidFileEntry,
   type WorkspaceTransfer,
@@ -59,14 +62,44 @@ export interface SandboxExecResult {
   readonly sandboxId?: string;
 }
 
-type FilePull = (bytes: Uint8Array) => { readonly url: string; readonly token: string; release(): void };
+export type FilePullSource = Uint8Array | { readonly filePath: string; readonly size: number; readonly sha256?: string };
+
+type FilePull = (source: FilePullSource) => { readonly url: string; readonly token: string; release(): void };
 
 export interface SandboxStagedFile {
   readonly path: string;
   readonly bytes: Uint8Array;
+  readonly filePath?: string;
+  readonly size?: number;
+  readonly sha256?: string;
   readonly clearDirs?: readonly string[];
   readonly ensureDirs?: readonly string[];
   readonly reuseIfUnchanged?: boolean;
+}
+
+const STREAM_PULL_MIN_BYTES = 8 * 1024 * 1024;
+const SHA256_BUF_BYTES = 256 * 1024;
+
+function sha256FilePathSync(filePath: string): string {
+  const hash = createHash("sha256");
+  const fd = openSync(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(SHA256_BUF_BYTES);
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (n <= 0) break;
+      hash.update(n === buf.length ? buf : buf.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+function readStagedBytes(file: Pick<SandboxStagedFile, "bytes" | "filePath">): Uint8Array {
+  if (file.bytes.byteLength > 0 || !file.filePath) return file.bytes;
+  const buf = readFileSync(file.filePath);
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 }
 
 export interface SandboxOpenEnvOptions {
@@ -1606,23 +1639,32 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     entry: SessionEntry,
     cfg: ReturnType<typeof readVmConfig>,
     targetPath: string,
-    bytes: Uint8Array,
+    source: FilePullSource,
     expectedSha256: string,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const bridge = await launchBridge(entry, cfg, "PUT", targetPath, bytes.byteLength, expectedSha256, signal);
+    const byteLength = source instanceof Uint8Array ? source.byteLength : source.size;
+    const bridge = await launchBridge(entry, cfg, "PUT", targetPath, byteLength, expectedSha256, signal);
     if (!bridge) return false;
     let ok = false;
-    const limit = bridgeDeadline(signal, bridgeBudgetMs(bytes.byteLength));
+    const limit = bridgeDeadline(signal, bridgeBudgetMs(byteLength));
     try {
+      const bodyInit =
+        source instanceof Uint8Array
+          ? { body: source.slice() }
+          : ({
+              body: Readable.toWeb(createReadStream(source.filePath)) as unknown as BodyInit,
+              duplex: "half",
+            } as RequestInit);
       const res = await fetcher(bridge.url, {
         method: "PUT",
         headers: {
           "X-Exedev-Authorization": `Bearer ${bridge.vmToken}`,
           "X-Pol-Bridge-Token": bridge.secret,
           "Content-Type": "application/octet-stream",
+          "Content-Length": String(byteLength),
         },
-        body: bytes.slice(),
+        ...bodyInit,
         redirect: "error",
         signal: limit.signal,
       });
@@ -2001,10 +2043,16 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const cleared = (path: string) => clearPaths.some((dir) => path === dir || path.startsWith(`${dir}/`));
       const preparedFiles = files.map((file) => {
         const path = resolveSandboxFilePath(file.path);
+        const size =
+          file.size ?? (file.filePath && file.bytes.byteLength === 0 ? (statSync(file.filePath).size ?? 0) : file.bytes.byteLength);
+        const digest =
+          file.sha256 ?? (file.filePath && file.bytes.byteLength === 0 ? sha256FilePathSync(file.filePath) : sha256HexOf(file.bytes));
         return {
           ...path,
           bytes: file.bytes,
-          digest: sha256HexOf(file.bytes),
+          ...(file.filePath ? { filePath: file.filePath } : {}),
+          size,
+          digest,
           hostMeta: isHostMetaPath(path.relPath),
           reuseIfUnchanged: file.reuseIfUnchanged === true && !cleared(path.absPath),
         };
@@ -2076,8 +2124,39 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const ctx = withAbortSignal(guard.signal, BACKGROUND_CONTEXT);
           try {
             await transferBatch(staged, Math.min(4, staged.length || 1), async (item) => {
-              const wrote = await remote.writeFile(item.stage, item.bytes, ctx);
-              if (!wrote.ok) throw wrote.error;
+              const canStreamPull =
+                Boolean(openPull) &&
+                entry.egress === "all" &&
+                effectiveAllowNet !== false &&
+                Boolean(item.filePath) &&
+                item.size > STREAM_PULL_MIN_BYTES &&
+                /^(?:bots\/[^/]+\/)?inputs\//.test(item.relPath);
+              let pulled = false;
+              if (canStreamPull && openPull && item.filePath) {
+                const ticket = openPull({ filePath: item.filePath, size: item.size, sha256: item.digest });
+                try {
+                  const header = shellQuote(`Authorization: Bearer ${ticket.token}`);
+                  const source = shellQuote(`${ticket.url}/archive`);
+                  const maxSec = Math.max(90, Math.ceil(transferTimeout(item.size, timeoutMs) / 1000));
+                  const read = `curl -q -fsS --max-time ${maxSec} --max-filesize ${item.size} -H ${header} ${source}`;
+                  const res = await execRemoteSh(
+                    remote,
+                    `${stageGuards([item.absPath, item.stage])} && if ${read} > ${item.temp}; then echo ready; else rm -f ${item.temp}; fi`,
+                    guard.signal,
+                    Math.max(timeoutMs, maxSec * 1000),
+                  );
+                  guard.signal.throwIfAborted();
+                  if (res.ok && res.reply.exitCode === 0 && res.reply.stdout.trim() === "ready") {
+                    pulled = true;
+                  }
+                } finally {
+                  ticket.release();
+                }
+              }
+              if (!pulled) {
+                const wrote = await remote.writeFile(item.stage, readStagedBytes(item), ctx);
+                if (!wrote.ok) throw wrote.error;
+              }
               await sshSend(
                 `${stageGuards([item.absPath, item.stage])} && chmod 600 ${item.temp} && ${verifyBytes(item.stage, item.digest)} && test ! -d ${item.dest} && mv -f ${item.temp} ${item.dest}`,
               );
@@ -2120,23 +2199,23 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
             entry.egress === "all" &&
             effectiveAllowNet !== false &&
             /^(?:bots\/[^/]+\/)?inputs\//.test(item.relPath) &&
-            item.bytes.byteLength > rawChunkBytes
+            item.size > rawChunkBytes
               ? openPull
               : undefined;
-          const isLarge = item.bytes.byteLength > rawChunkBytes;
+          const isLarge = item.size > rawChunkBytes;
+          const isDiskLarge = Boolean(item.filePath && item.size > STREAM_PULL_MIN_BYTES);
+          const rawBytes = isDiskLarge ? undefined : readStagedBytes(item);
           const gz =
-            !pull && (isLarge || (shouldPack && item.bytes.byteLength > 128))
-              ? gzipSync(item.bytes, { level: isLarge ? 6 : 9 })
-              : undefined;
-          const gzipped =
-            gz !== undefined && (isLarge ? gz.byteLength < item.bytes.byteLength * 0.95 : gz.byteLength < item.bytes.byteLength);
-          const data = gzipped ? gz : item.bytes;
-          const inline = data.byteLength <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4 ? Buffer.from(data).toString("base64") : "";
+            !pull && rawBytes && (isLarge || (shouldPack && item.size > 128)) ? gzipSync(rawBytes, { level: isLarge ? 6 : 9 }) : undefined;
+          const gzipped = gz !== undefined && (isLarge ? gz.byteLength < item.size * 0.95 : gz.byteLength < item.size);
+          const data = gzipped ? gz : rawBytes;
+          const dataLen = data ? data.byteLength : item.size;
+          const inline = data && data.byteLength <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4 ? Buffer.from(data).toString("base64") : "";
           const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
           const temp = shellQuote(stage);
           const dest = shellQuote(item.absPath);
           const commit = `${verifyBytes(stage, item.digest)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
-          return { ...item, stage, temp, data, inline, gzipped, commit, pull };
+          return { ...item, stage, temp, data, dataLen, inline, gzipped, commit, pull };
         };
         type EncodedEntry = ReturnType<typeof encode>;
         const writeInline = (item: EncodedEntry) =>
@@ -2154,16 +2233,20 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const pdir = shellQuote(partDir);
           let assembling = false;
           try {
-            if (item.data.byteLength <= rawChunkBytes) {
+            if (item.data && item.data.byteLength <= rawChunkBytes) {
               await guardedSend(`${setup} && ${writeInline(item)}`);
               return;
             }
+            const pullSource: FilePullSource = item.filePath
+              ? { filePath: item.filePath, size: item.size, sha256: item.digest }
+              : readStagedBytes(item);
             if (item.pull) {
-              const ticket = item.pull(item.bytes);
+              const ticket = item.pull(pullSource);
               try {
                 const header = shellQuote(`Authorization: Bearer ${ticket.token}`);
                 const source = shellQuote(`${ticket.url}/archive`);
-                const read = `curl -q -fsS --max-time 90 --max-filesize ${item.bytes.byteLength} -H ${header} ${source}`;
+                const maxSec = Math.max(90, Math.ceil(transferTimeout(item.size, timeoutMs) / 1000));
+                const read = `curl -q -fsS --max-time ${maxSec} --max-filesize ${item.size} -H ${header} ${source}`;
                 const result = await guardedSend(`${setup} && if ${read} > ${temp}; then echo ready; else rm -f ${temp}; fi`);
                 guard.signal.throwIfAborted();
                 if (result.stdout.trim() === "ready") {
@@ -2174,18 +2257,19 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
                 ticket.release();
               }
             }
-            if (item.bytes.byteLength >= BRIDGE_MIN_BYTES && (entry.egress !== "all" || effectiveAllowNet === false || !openPull)) {
+            if (item.size >= BRIDGE_MIN_BYTES && (entry.egress !== "all" || effectiveAllowNet === false || !openPull)) {
               await guardedSend(`${setup} && : > ${temp}`);
-              const putOk = await bridgePut(entry, cfg, stage, item.bytes, item.digest, guard.signal);
+              const putOk = await bridgePut(entry, cfg, stage, pullSource, item.digest, guard.signal);
               if (putOk) {
                 await guardedSend(commit);
                 return;
               }
               await guardedSend(`rm -f ${temp}`, AbortSignal.timeout(CLEANUP_TIMEOUT_MS)).catch(() => undefined);
             }
+            const partPayload = item.data ?? readStagedBytes(item);
             const assemble = await uploadParts(
               partDir,
-              item.data,
+              partPayload,
               guardedSend,
               (script) => send(`${stageGuards([item.absPath])} && ${script}`),
               perFileLimit,
@@ -2220,7 +2304,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const large: EncodedEntry[] = [];
         for (const item of deduped.values()) {
           const encoded = encode(item);
-          if (encoded.data.byteLength <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4) small.push(encoded);
+          if (encoded.data && encoded.dataLen <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4) small.push(encoded);
           else large.push(encoded);
         }
 

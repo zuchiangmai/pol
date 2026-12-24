@@ -373,10 +373,10 @@ test("a scoped presentation transfers in one authenticated read and retries reus
     await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("missing listener");
-    const pull = (bytes: Uint8Array) =>
+    const pull = (source: Parameters<typeof gate.issueFilePull>[1]) =>
       gate.issueFilePull(
         { jobId: "job", asker: "owner", owner: "owner", gateUrl: "http://127.0.0.1:" + address.port + "/pol-agent-gate" },
-        bytes,
+        source,
       );
     const stage = () => sandbox.stageFiles?.("s-1", [file], 10000, undefined, undefined, pull);
     await stage();
