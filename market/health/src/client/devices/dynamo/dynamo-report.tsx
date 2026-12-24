@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { TopBar } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { ReportWait } from "../report-wait.tsx";
 import { compareOf, type DynamoMode, type DynamoSide, type DynamoTest, groupsOf } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
 import { Choice, sideText, withUnit } from "./dynamo-self.tsx";
@@ -199,7 +200,7 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
   return (
     <div className="h-page h-dyn h-dyn-report">
       <TopBar title={deviceTitle("dynamo")} sub={DEVICE_MODEL.dynamo} back="page" onBack={back} />
-      {tests === null ? <p className="h-note">{t("Loading…")}</p> : null}
+      {tests === null ? <ReportWait kind="dynamo" /> : null}
       {tests !== null && !g ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("No grip strength tests yet.")}</p>

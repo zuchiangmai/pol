@@ -8,6 +8,7 @@ import { metricName } from "../../names.ts";
 import { TopBar } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { ReportWait } from "../report-wait.tsx";
 import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf } from "./fd-model.ts";
 
 const t = domain("health");
@@ -77,7 +78,7 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
           ) : null
         }
       />
-      {sessions === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {sessions === null ? <ReportWait kind="fd" /> : null}
       {sessions && !list.length ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("No VALD ForceDecks tests yet")}</p>

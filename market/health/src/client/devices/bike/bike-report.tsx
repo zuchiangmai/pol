@@ -6,6 +6,7 @@ import { Flower } from "../../flower/flower.tsx";
 import { TopBar } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { ReportWait } from "../report-wait.tsx";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
 import { type Rider, RideVo2, rideVo2, vo2Readings, vo2Text } from "./bike-vo2.tsx";
 import { clockOf } from "./clock.ts";
@@ -133,7 +134,7 @@ export function BikeReport({
           ) : null
         }
       />
-      {rides === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {rides === null ? <ReportWait kind="bike" /> : null}
       {rides && !list.length ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("No rides yet")}</p>

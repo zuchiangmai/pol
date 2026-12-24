@@ -6,6 +6,7 @@ import type { BodyScan } from "../../db/handlers.ts";
 import { TopBar } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { ReportWait } from "../report-wait.tsx";
 import {
   adultAt,
   arcPoint,
@@ -746,7 +747,7 @@ export function SecaReport({
           ) : null
         }
       />
-      {scans === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {scans === null ? <ReportWait kind="seca" /> : null}
       {scans && !list.length ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("No body composition data yet")}</p>

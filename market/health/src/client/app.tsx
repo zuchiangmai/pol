@@ -14,10 +14,12 @@ import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { BikeRide } from "./devices/bike/bike-model.ts";
+import { deviceTitle } from "./devices/device-names.ts";
 import type { DynamoMode, DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
 import { type FdSession, sessionsOf } from "./devices/forcedecks/fd-model.ts";
 import { FdReport } from "./devices/forcedecks/fd-report.tsx";
+import { reportOf } from "./devices/report-wait.tsx";
 import { SecaReport } from "./devices/seca/seca.tsx";
 import { SelfService } from "./devices/self.tsx";
 import { SelfDevice, scanDevice } from "./devices/self-device.tsx";
@@ -285,12 +287,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const due = ready && stamped ? dueStamps(visitsOf({ scans, fd, rides, dynamo: dyn }), latestOf(stamped, played), Date.now()) : {};
 
   const shown = deps.receiving && ready ? progressOf(inbox) : null;
+  const held = ready || view === "opening";
+  const report = reportOf(sub);
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb =
     sub === "review" ||
     sub === "more" ||
-    sub === "seca" ||
+    report !== null ||
     sub === "whoop" ||
     onCloudPage ||
     sub === "share" ||
@@ -334,7 +338,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onClear={clearDamaged}
           {...(at
             ? { title: at === "chat" ? t("Health Assistant") : t("More") }
-            : { back: onWhoopPage ? leaveWhoop : onCloudPage ? leaveCloud : up })}
+            : { back: onWhoopPage ? leaveWhoop : onCloudPage ? leaveCloud : up, ...(report ? { title: deviceTitle(report) } : {}) })}
         />
       );
   } else if ((device || secaDevice) && !ready)
@@ -460,15 +464,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   )
     page = (
       <div className="h-page">
-        <TopBar title={t("PhysiMind")} back="page" onBack={up} />
+        <TopBar title={report ? deviceTitle(report) : t("PhysiMind")} back="page" onBack={up} />
         <ReadFailed onReload={refresh} />
       </div>
     );
-  else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
-  else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
+  else if (sub === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
+  else if (sub === "fd") page = <FdReport sessions={held ? fd : null} back={up} />;
   else if (sub === "bike")
-    page = <BikePage deps={deps} rides={ready ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
-  else if (sub === "dynamo") page = <DynamoReport tests={ready ? dyn : null} series={dynamoSeries} back={up} />;
+    page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
+  else if (sub === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;

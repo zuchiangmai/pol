@@ -1293,6 +1293,19 @@
   .h-dyn-bar[data-top] .h-dyn-bar-t > span { opacity: 1; }
   .h-dyn-bar > b { grid-area: v; min-inline-size: 4.5em; text-align: end; font-size: 20px; font-weight: 600; color: var(--h-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .h-dyn-bar > small { grid-area: s; font-size: 13px; color: var(--h-muted); font-variant-numeric: tabular-nums; }
+  .h-rw { position: relative; animation: h-fade .2s ease-out both; }
+  .h-rw > p { position: absolute; z-index: 1; inset-inline: 18px; inset-block-start: 172px; margin: 0; text-align: center; }
+  .h-rw-long { animation: h-fade .4s ease-out; }
+  .h-rw-b { display: grid; gap: 12px; }
+  .h-rw-b :is(i, path) { animation: h-rw 2.4s ease-in-out var(--at) infinite; }
+  .h-rw-b i { display: block; border-radius: 8px; background: color-mix(in srgb, var(--h-ink) 9%, transparent); }
+  .h-rw-line { inline-size: 100%; block-size: 120px; }
+  .h-rw-line path { fill: none; stroke: color-mix(in srgb, var(--h-accent) 38%, transparent); stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .h-rw-row { display: flex; justify-content: space-between; align-items: center; padding-block: 8px; }
+  .h-rw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px; }
+  .h-rw-grid span { display: grid; gap: 6px; }
+  @keyframes h-rw { 50% { opacity: .5; } }
+  @media (prefers-reduced-motion: reduce) { .h-rw-b :is(i, path) { animation: none; } }
   .h-chg { display: grid; gap: 12px; color: var(--h-ink); }
   .h-chg h2 { margin: 0; font-size: 15px; font-weight: 600; }
   .h-chg [data-side] { --side: var(--h-accent); }

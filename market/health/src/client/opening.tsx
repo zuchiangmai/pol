@@ -1,12 +1,15 @@
 import { domain } from "@pol/locale/words";
-import { Button } from "@pol/ui-kit/button";
+import { Button, ButtonLink } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
+import { ChevronLeft } from "lucide-react";
 import { Component, type ComponentType, lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { envOf, isFramed } from "./env.ts";
 import type { HealthProps } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import { sentToApp, staysOnWeb } from "./get-app.ts";
 import "./health.css";
+import { DEVICE_MODEL, deviceTitle } from "./devices/device-names.ts";
+import { type ReportKind, ReportWait, reportOf } from "./devices/report-wait.tsx";
 import { roomDeviceOf } from "./devices/self-flow.ts";
 import { writeClip } from "./lib/clip.ts";
 
@@ -16,7 +19,33 @@ const isStandaloneDisplay = (): boolean =>
   (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
   (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
 
-export function HealthOpeningFallback({ switcher }: { readonly switcher?: ReactNode }): ReactNode {
+function ReportOpening({ kind }: { readonly kind: ReportKind }): ReactNode {
+  return (
+    <div className="ui-root v02">
+      <div className="frame health">
+        <div className="h-body">
+          <div className="h-page">
+            <header className="h-top">
+              <ButtonLink variant="ghost" className="h-back" aria-label={t("Back")} href={location.pathname.replace(/\/[^/]*$/, "") || "/"}>
+                <ChevronLeft />
+              </ButtonLink>
+              <div className="h-top-t">
+                <h1>{deviceTitle(kind)}</h1>
+                <p>{DEVICE_MODEL[kind]}</p>
+              </div>
+              <div className="h-top-r" />
+            </header>
+            <ReportWait kind={kind} silent />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HealthOpeningFallback({ switcher, sub = "" }: { readonly switcher?: ReactNode; readonly sub?: string }): ReactNode {
+  const kind = reportOf(sub);
+  if (kind) return <ReportOpening kind={kind} />;
   const switched = Boolean(switcher);
   return (
     <div className="ui-root v02">
@@ -138,7 +167,7 @@ export function HealthSlotPage(p: HealthSlotPageProps): ReactNode {
     : undefined;
   return (
     <ChunkErrorBoundary onRetry={() => setAttempt((n) => n + 1)}>
-      <Suspense fallback={<HealthOpeningFallback switcher={switcher} />}>
+      <Suspense fallback={<HealthOpeningFallback switcher={switcher} sub={sub} />}>
         <LazyPage {...p} />
       </Suspense>
     </ChunkErrorBoundary>

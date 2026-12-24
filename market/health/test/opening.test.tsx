@@ -128,3 +128,26 @@ test("renders the browser gate synchronously without requesting the page chunk w
     act(() => root.unmount());
   }
 });
+
+test("a station report opens under its own name with its outline, from the shell on", async () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const never = () => new Promise<{ default: typeof StubLoadedPage }>(() => {});
+  try {
+    for (const [sub, title] of [
+      ["seca", "体脂与肌肉"],
+      ["dynamo", "握力"],
+      ["fd", "弹跳与爆发力"],
+      ["bike", "VO2 Max"],
+    ] as const) {
+      await act(async () => root.render(<HealthSlotPage key={sub} {...makeProps(sub)} loader={never} />));
+      expect(box.querySelector("h1")?.textContent).toBe(title);
+      expect(box.querySelector(".h-rw .h-card")).not.toBeNull();
+      expect(box.textContent).not.toContain("正在打开…");
+      expect(box.querySelector('[role="status"]')).toBeNull();
+    }
+  } finally {
+    act(() => root.unmount());
+  }
+});
