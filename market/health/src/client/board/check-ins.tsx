@@ -89,20 +89,10 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
   const today = localToday(now);
   const rows = STATIONS.map((s) => {
     const days = visits[s.kind].map((ms) => localToday(Math.min(ms, now)));
-    return { ...s, ...checkIn(days, s.period, today), month: days.some((d) => d.slice(0, 7) === today.slice(0, 7)) };
+    return { ...s, ...checkIn(days, s.period, today) };
   });
-  const n = rows.filter((r) => r.month).length;
   return (
-    <section className="h-ci" aria-labelledby="h-ci-t">
-      <header className="h-ci-h">
-        <h2 id="h-ci-t">{t("Body check-ins")}</h2>
-        <p>{t("This month {n, number} / {total, number}", { n, total: rows.length })}</p>
-        <span className="h-ci-bar" aria-hidden="true">
-          {rows.map((r, i) => (
-            <i key={r.kind} data-on={i < n ? "" : undefined} />
-          ))}
-        </span>
-      </header>
+    <div className="h-ci">
       <ul className="h-ci-l">
         {rows.map((r) => {
           const date = r.last ? fmt.dateTime(new Date(`${r.last}T12:00`), { month: "short", day: "numeric" }) : "";
@@ -145,6 +135,6 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
           );
         })}
       </ul>
-    </section>
+    </div>
   );
 }
