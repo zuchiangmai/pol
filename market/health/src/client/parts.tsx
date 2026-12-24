@@ -100,16 +100,18 @@ export function RowButton({
   label,
   value,
   tone,
+  open,
   onClick,
 }: {
   icon?: ReactNode;
   label: string;
   value?: ReactNode;
   tone?: "ok" | "warn" | undefined;
+  open?: boolean;
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="h-rowbtn" onClick={onClick}>
+    <button type="button" className="h-rowbtn" aria-expanded={open} onClick={onClick}>
       {icon ? (
         <span className="h-rowbtn-i" aria-hidden="true">
           {icon}

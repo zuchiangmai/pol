@@ -264,6 +264,21 @@ test("pol: 更多 shows Health's version, as its package.json says", async () =>
   expect(row?.textContent).toContain(pkg.version);
 });
 
+test("the More page keeps the health assessments folded until their button is pressed", async () => {
+  const { deps } = await openDeps();
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const fold = more.querySelector<HTMLButtonElement>(".h-rowbtn[aria-expanded]");
+  expect(fold?.getAttribute("aria-expanded")).toBe("false");
+  expect(more.querySelector(".h-tiles")).toBeNull();
+  act(() => fold?.click());
+  await settle(5);
+  expect(fold?.getAttribute("aria-expanded")).toBe("true");
+  expect(more.querySelectorAll(".h-tile")).toHaveLength(5);
+  act(() => fold?.click());
+  expect(more.querySelector(".h-tiles")).toBeNull();
+});
+
 test("导出备份 keeps 导出 enabled and, pressed with a short password, says why on the password field instead of exporting", async () => {
   const { deps } = await openDeps();
   const more = mount(<App deps={deps} sub="more" />);

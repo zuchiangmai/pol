@@ -3,7 +3,6 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import {
-  ArrowUpDown,
   BookOpen,
   ChartColumn,
   DatabaseBackup,
@@ -11,7 +10,6 @@ import {
   HeartPulse,
   History,
   Info,
-  Moon,
   QrCode,
   Scale,
   ShieldCheck,
@@ -19,7 +17,7 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AiRow } from "./ai/ai-row.tsx";
-import { useBoardOrder } from "./board/board.tsx";
+import { Assessments } from "./board/assessments.tsx";
 import { countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { scanDevice } from "./devices/self-device.tsx";
@@ -413,6 +411,7 @@ export function More({
   const withings = useMemo(() => withingsCloud(deps), [deps]);
   const polar = useMemo(() => polarCloud(deps), [deps]);
   const wahoo = useMemo(() => wahooCloud(deps), [deps]);
+  const [assess, setAssess] = useState(false);
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
   useEffect(() => {
@@ -438,8 +437,6 @@ export function More({
     };
   }, [deps]);
 
-  const [order, swap] = useBoardOrder(deps, stamp, dbReady);
-
   return (
     <div className="h-page h-more">
       <TopBar title={t("More")} />
@@ -451,6 +448,13 @@ export function More({
         </li>
       </ul>
 
+      <ul className="h-rows">
+        <li>
+          <RowButton icon={<HeartPulse />} label={t("Health Assessments")} open={assess} onClick={() => setAssess(!assess)} />
+        </li>
+      </ul>
+      {assess ? <Assessments deps={deps} stamp={stamp ?? 0} on={dbReady} /> : null}
+
       <h2 className="h-sect" id="h-more-ai">
         {t("Health Assistant")}
       </h2>
@@ -459,24 +463,6 @@ export function More({
           <AiRow deps={deps} dbReady={dbReady} />
         </li>
       </ul>
-
-      <h2 className="h-sect" id="h-more-cards">
-        {t("Dashboard Cards")}
-      </h2>
-      <ul className="h-rows" aria-labelledby="h-more-cards">
-        {order.map((k) => (
-          <li key={k}>
-            {k === "sleep" ? (
-              <RowButton icon={<Moon />} label={t("Sleep")} onClick={() => deps.shell.go("health/sleep")} />
-            ) : (
-              <RowButton icon={<HeartPulse />} label={t("Cardiovascular risk")} onClick={() => deps.shell.go("health/cvd")} />
-            )}
-          </li>
-        ))}
-      </ul>
-      <Button variant="ghost" className="h-swap" disabled={!dbReady} onClick={swap}>
-        <ArrowUpDown aria-hidden="true" /> {t("Swap Order")}
-      </Button>
 
       <h2 className="h-sect" id="h-more-src">
         {t("Data Sources")}

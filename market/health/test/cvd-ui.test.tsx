@@ -4,11 +4,14 @@ import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { RiskLine } from "../src/client/board/cvd-card.tsx";
+import { Assessments, sleepTile, Tiles } from "../src/client/board/assessments.tsx";
+import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
 import { riderOf, viewOf } from "../src/client/board/cvd-data.ts";
 import type { Enter } from "../src/client/board/cvd-inputs.tsx";
 import { CvdBoardCard, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
+import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
+import type { Deps } from "../src/client/deps.ts";
 import type { CvdRecord } from "../src/client/lib/health/db/cvd.ts";
 import type { Profile } from "../src/client/profile.ts";
 
@@ -70,6 +73,109 @@ async function draw(node: React.ReactNode) {
   });
   return host;
 }
+
+const SLEEP: SleepBoard = {
+  summary: {
+    duration: { asleep: 440, bed: 480, nap: null, n: 7, bedOnly: false },
+    goal: null,
+    deviation: null,
+    regularity: null,
+    jetlag: null,
+    trend: [{ day: "2026-12-12", asleep: 457, bed: 480, shifted: false, sourceId: 1, efficiency: 90 }],
+    score: {
+      day: "2026-12-12",
+      total: 84,
+      asleep: 457,
+      duration: { points: 50, max: 50 },
+      efficiency: { points: 24, max: 25, value: 92 },
+      bedtime: { points: 10, max: 25, shift: -84 },
+    },
+    recent: 7,
+  },
+  sources: [],
+};
+
+const noLpa = { tc: lab(6.3 * 38.67), hdl: lab(1.4 * 38.67), ldl: lab(4.2 * 38.6654) };
+const quiet = { add: null, lpa: null, bp: NOW, flag: null };
+
+function tileText(m: TileModel): string {
+  const host = document.createElement("div");
+  document.body.append(host);
+  act(() => {
+    createRoot(host).render(<Tiles tiles={[m]} go={vi.fn()} />);
+  });
+  return host.querySelector(".h-tile")?.textContent ?? "";
+}
+
+describe("health assessments", () => {
+  it("puts sleep and heart first and the coming ones after, without a button", async () => {
+    const go = vi.fn();
+    const heart = cvdTile(viewOf(record({ dismissed: quiet, labs: noLpa }), PROFILE, NOW));
+    const host = await draw(<Tiles tiles={[sleepTile(SLEEP), heart]} go={go} />);
+    const names = [...host.querySelectorAll(".h-tile-n")].map((n) => n.textContent);
+    expect(names).toEqual(["Sleep", "Cardiovascular", "Metabolic", "Cognition", "Cancer"]);
+    expect(host.querySelectorAll("[data-soon]")).toHaveLength(3);
+    expect(host.querySelector("[data-soon]")?.textContent).toContain("Coming soon");
+    for (const b of host.querySelectorAll("button")) b.click();
+    expect(go.mock.calls.flat()).toEqual(["health/sleep", "health/cvd"]);
+  });
+
+  it("shows the sleep level, a missing-nights count or a way to connect", () => {
+    expect(tileText(sleepTile(undefined))).toBe("SleepLoading…");
+    expect(tileText(sleepTile(SLEEP))).toBe("SleepGood7 hr 37 min");
+    const few = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 2 } };
+    expect(tileText(sleepTile(few))).toBe("SleepNeeds 3 more nights");
+    expect(tileText(sleepTile(null))).toBe("SleepNo recent nightsConnect a device");
+    const stale = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 6 } };
+    expect(tileText(sleepTile(stale))).toBe("SleepNo recent nightsConnect a device");
+    expect(tileText(sleepTile(undefined, true))).toBe("SleepCan’t read the data.");
+  });
+
+  it("reads both when opened, and says so when it can't", async () => {
+    const fail = async () => {
+      throw new Error("read");
+    };
+    const rpc = { sleepSummary: fail, cvdRecord: fail, fitRides: fail };
+    const deps = { db: { rpc }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
+    const waiting = await draw(<Assessments deps={deps} stamp={0} on={false} />);
+    expect([...waiting.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["SleepLoading…", "CardiovascularLoading…"]);
+    const lost = await draw(<Assessments deps={deps} stamp={0} on />);
+    expect([...lost.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "SleepCan’t read the data.",
+      "CardiovascularCan’t read the data.",
+    ]);
+  });
+
+  it("walks the cardiovascular tile through its states", () => {
+    const at = (r: CvdRecord, p: Profile = PROFILE) => cvdTile(viewOf(r, p, NOW));
+    expect(at(record({ panel: false, labs: {}, bp: null }))).toMatchObject({ to: "health/cvd", cta: "Start", dot: false });
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa })))).toBe("Cardiovascular8.1%High10-year estimate");
+    const nudged = at(record());
+    expect(nudged).toMatchObject({ dot: true, sub: "Lp(a) at the guideline line" });
+    expect(at(record({ answers: { ...record().answers, known: "yes" } }))).toMatchObject({
+      dot: true,
+      sub: "Known heart disease",
+      cta: "See a doctor",
+    });
+    expect(at(record({ panel: false }))).toMatchObject({ to: "health/cvd", dot: true, sub: "Lp(a) at the guideline line" });
+    const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
+    expect(seen.nudges).toEqual([]);
+    expect(seen.reminders).toEqual(["lpa", "bp"]);
+    expect(cvdTile(seen)).toMatchObject({ dot: false, sub: "10-year estimate" });
+    expect(tileText(at(record({ bp: null, labs: noLpa })))).toBe("Cardiovascular3 of 4 collectedAdd data");
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, known: "yes" } })))).toBe(
+      "CardiovascularHigher riskKnown heart diseaseSee a doctor",
+    );
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, smoking: null, ckd: null } })))).toBe(
+      "Cardiovascular2 more questionsContinue",
+    );
+    const old = { tc: lab(6.3 * 38.67, "mg/dL", 400), hdl: lab(1.4 * 38.67, "mg/dL", 400) };
+    expect(at(record({ dismissed: quiet, labs: old }))).toMatchObject({ dim: true, sub: "Over a year old", cta: "Update" });
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa }), { birth: "2000-01", gender: "Male" }))).toBe(
+      "CardiovascularDoesn't applyFor ages 40–89",
+    );
+  });
+});
 
 describe("dashboard card", () => {
   it("shows the estimate, its level on the guideline scale, the inputs and the reminder", async () => {
