@@ -250,7 +250,7 @@
 .ps-writing .ps-writing-head button{font-size:13px;white-space:nowrap}
 .ps-writing .ps-writing-head span{font-size:12px}
 }
-.ps-node-att.ps-node-audio{width:min(100%,360px);height:auto;min-height:96px;aspect-ratio:auto}
+.ps-seg-thumb.ps-node-audio{width:min(100%,360px);height:auto;min-height:76px;aspect-ratio:auto;padding:12px 42px 12px 12px;cursor:default}
 .ps-node-audio audio{width:100%}
 
 .ps-account-choice {display:flex;align-items:center;gap:10px;min-height:44px}

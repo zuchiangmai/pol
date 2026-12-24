@@ -2584,3 +2584,96 @@ test("Short Post editor uses centered serene layout with Preview, Materials, and
     act(() => mounted.root.unmount());
   }
 });
+
+test("Short Post media tiles use frameless overlay controls, support moving and dragging across posts, and place Media upload in each segment footer", async () => {
+  const t = appWords("post");
+  const { event: _ev, ...baseWithoutEvent } = BASE_DRAFT;
+  const imgA = { cid: "bafy-short-a", mime: "image/jpeg", alt: "Photo A", origin: "local" as const };
+  const imgB = { cid: "bafy-short-b", mime: "image/jpeg", alt: "Photo B", origin: "local" as const };
+  const threadDraft: PostDraft = {
+    ...baseWithoutEvent,
+    id: "short-media-ux",
+    format: "short",
+    segments: [
+      { id: "seg-1", text: "First post", media: [] },
+      { id: "seg-2", text: "Second post", media: [imgA, imgB] },
+    ],
+  };
+  const saved: PostDraft[] = [];
+  const mounted = await mountPostPage(
+    {
+      ...EMPTY_SNAP,
+      drafts: [threadDraft],
+    },
+    {
+      persistDrafts: true,
+      onSave: (d) => saved.push(d),
+    },
+  );
+  try {
+    await act(async () => mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${threadDraft.id}"]`)?.click());
+
+    expect(mounted.box.querySelector(".ps-seg-thumb-bar")).toBeNull();
+    expect(mounted.box.querySelector(".ps-att-bar")).toBeNull();
+    expect(mounted.box.querySelector(".ps-composer-head")).toBeNull();
+
+    const rows = [...mounted.box.querySelectorAll<HTMLElement>(".ps-seg-row")];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.querySelector<HTMLButtonElement>(`.ps-seg-foot button[aria-label="${t("Media")}"]`)).not.toBeNull();
+    expect(rows[1]?.querySelector<HTMLButtonElement>(`.ps-seg-foot button[aria-label="${t("Media")}"]`)).not.toBeNull();
+
+    const post2Thumbs = [...(rows[1]?.querySelectorAll<HTMLElement>(".ps-seg-thumb") ?? [])];
+    expect(post2Thumbs).toHaveLength(2);
+    expect(post2Thumbs[0]?.getAttribute("draggable")).toBe("true");
+    expect(post2Thumbs[0]?.querySelector("img")?.getAttribute("draggable")).toBe("false");
+
+    const moveUpBtn = post2Thumbs[0]?.querySelector<HTMLButtonElement>(`button[aria-label="${t("Move to previous post")}"]`);
+    expect(moveUpBtn).not.toBeNull();
+    await act(async () => moveUpBtn?.click());
+
+    await vi.waitFor(() => {
+      const latest = saved.at(-1);
+      expect(latest?.segments[0]?.media.map((m) => m.cid)).toEqual(["bafy-short-a"]);
+      expect(latest?.segments[1]?.media.map((m) => m.cid)).toEqual(["bafy-short-b"]);
+    });
+
+    const rowsAfterMove = [...mounted.box.querySelectorAll<HTMLElement>(".ps-seg-row")];
+    const post1Thumb = rowsAfterMove[0]?.querySelector<HTMLElement>(".ps-seg-thumb");
+    expect(post1Thumb).not.toBeNull();
+
+    await act(async () => {
+      post1Thumb?.dispatchEvent(new Event("dragstart", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      rowsAfterMove[1]?.dispatchEvent(new Event("dragover", { bubbles: true, cancelable: true }));
+    });
+    expect(rowsAfterMove[1]?.classList.contains("is-media-drop")).toBe(true);
+    await act(async () => {
+      rowsAfterMove[1]?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+    });
+
+    await vi.waitFor(() => {
+      const latest = saved.at(-1);
+      expect(latest?.segments[0]?.media.map((m) => m.cid)).toEqual([]);
+      expect(latest?.segments[1]?.media.map((m) => m.cid)).toEqual(["bafy-short-b", "bafy-short-a"]);
+    });
+
+    const rowsAfterDrop = [...mounted.box.querySelectorAll<HTMLElement>(".ps-seg-row")];
+    const firstThumbPost2 = rowsAfterDrop[1]?.querySelector<HTMLElement>(".ps-seg-thumb");
+    const cropBtn = firstThumbPost2?.querySelector<HTMLButtonElement>(`button[aria-label="${t("Crop")}"]`);
+    expect(cropBtn).not.toBeNull();
+    await act(async () => cropBtn?.click());
+    expect(document.body.querySelector(".ps-crop-stage")).not.toBeNull();
+    await act(async () => document.body.querySelector<HTMLButtonElement>(".ui-sheet-close")?.click());
+
+    const removeBtn = firstThumbPost2?.querySelector<HTMLButtonElement>(`button[aria-label="${t("Remove")}"]`);
+    expect(removeBtn).not.toBeNull();
+    await act(async () => removeBtn?.click());
+    await vi.waitFor(() => {
+      const latest = saved.at(-1);
+      expect(latest?.segments[1]?.media.map((m) => m.cid)).toEqual(["bafy-short-a"]);
+    });
+  } finally {
+    act(() => mounted.root.unmount());
+  }
+});

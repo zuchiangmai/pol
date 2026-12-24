@@ -17,6 +17,8 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Sheet } from "@pol/ui-kit/sheet";
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronLeft,
   Copy,
@@ -34,7 +36,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { articleToLongPostText, articleToThreadSegments, draftHasArticleContent } from "../article.ts";
 import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
 import {
@@ -408,6 +410,9 @@ const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
   farcaster: "Farcaster",
 };
 
+const SHORT_MEDIA_MIME = "application/x-pol-short-media";
+const SHORT_POST_MAX_MEDIA = 4;
+
 type CropTarget =
   | {
       readonly kind: "draft";
@@ -575,6 +580,11 @@ export function PostPage(props: PostPageProps): ReactNode {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
+  const uploadTargetSegIdxRef = useRef<number | null>(null);
+  const dragMediaRef = useRef<{ readonly segIdx: number; readonly mediaIdx: number } | null>(null);
+  const [draggingMedia, setDraggingMedia] = useState<{ readonly segIdx: number; readonly mediaIdx: number } | null>(null);
+  const [mediaDropSegIdx, setMediaDropSegIdx] = useState<number | null>(null);
+  const [mediaDropThumb, setMediaDropThumb] = useState<{ readonly segIdx: number; readonly mediaIdx: number } | null>(null);
   const [addingFile, setAddingFile] = useState(false);
   const articleEditorRef = useRef<ArticleEditorHandle | null>(null);
   const copiedTimerRef = useRef<number | undefined>(undefined);
@@ -1506,17 +1516,88 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
   };
 
+  const readDraggedShortMedia = (dt: DataTransfer | null | undefined): { readonly segIdx: number; readonly mediaIdx: number } | null => {
+    const raw = dt?.getData?.(SHORT_MEDIA_MIME);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { segIdx?: unknown; mediaIdx?: unknown };
+        if (typeof parsed.segIdx === "number" && typeof parsed.mediaIdx === "number") {
+          return { segIdx: parsed.segIdx, mediaIdx: parsed.mediaIdx };
+        }
+      } catch {
+        return dragMediaRef.current;
+      }
+    }
+    return dragMediaRef.current;
+  };
+
+  const isShortMediaDrag = (dt: DataTransfer | null | undefined): boolean => {
+    if (dragMediaRef.current) return true;
+    const types = dt?.types;
+    return Boolean(types && Array.from(types).includes(SHORT_MEDIA_MIME));
+  };
+
+  const clearMediaDrag = (): void => {
+    dragMediaRef.current = null;
+    setDraggingMedia(null);
+    setMediaDropSegIdx(null);
+    setMediaDropThumb(null);
+  };
+
+  const moveShortMedia = (fromSegIdx: number, mediaIdx: number, toSegIdx: number, insertAt?: number): void => {
+    if (!activeDraft) return;
+    const fromSeg = activeDraft.segments[fromSegIdx];
+    const toSeg = activeDraft.segments[toSegIdx];
+    const item = fromSeg?.media[mediaIdx];
+    if (!fromSeg || !toSeg || !item) return;
+    if (fromSegIdx === toSegIdx) {
+      if (insertAt === undefined || insertAt === mediaIdx) return;
+      const nextMedia = [...fromSeg.media];
+      const [moved] = nextMedia.splice(mediaIdx, 1);
+      if (!moved) return;
+      nextMedia.splice(Math.max(0, Math.min(insertAt, nextMedia.length)), 0, moved);
+      const nextSegs = activeDraft.segments.map((s, i) => (i === fromSegIdx ? { ...s, media: nextMedia } : s));
+      commitDraft({ ...activeDraft, segments: nextSegs });
+      return;
+    }
+    if (toSeg.media.length >= SHORT_POST_MAX_MEDIA) {
+      toast(t("A post can hold up to 4 media items."));
+      return;
+    }
+    const nextSegs = activeDraft.segments.map((s, i) => {
+      if (i === fromSegIdx) return { ...s, media: s.media.filter((_, k) => k !== mediaIdx) };
+      if (i === toSegIdx) return { ...s, media: [...s.media, item] };
+      return s;
+    });
+    setFocusedIdx(toSegIdx);
+    commitDraft({ ...activeDraft, segments: nextSegs });
+  };
+
   const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const files = e.target.files ? [...e.target.files] : [];
     e.target.value = "";
+    const targetSegIdx = uploadTargetSegIdxRef.current;
+    uploadTargetSegIdxRef.current = null;
+    if (!activeDraft || files.length === 0) return;
+    const uploadedList: MediaAttachment[] = [];
     for (const file of files) {
       try {
-        const uploaded = await attachFile(file);
-        insertMediaIntoDraft(uploaded);
+        uploadedList.push(await attachFile(file));
       } catch (err) {
         toast(err instanceof Error ? err.message : String(err));
       }
     }
+    if (uploadedList.length === 0) return;
+    if (activeDraft.format === "article") {
+      for (const uploaded of uploadedList) insertMediaIntoDraft(uploaded);
+      return;
+    }
+    const segs = [...activeDraft.segments];
+    const rawIdx = targetSegIdx ?? focusedIdx;
+    const idx = Math.min(Math.max(0, rawIdx), Math.max(0, segs.length - 1));
+    const cur = segs[idx] ?? { id: newKey(snap.now || Date.now(), "seg"), text: "", media: [] };
+    segs[idx] = { ...cur, media: [...cur.media, ...uploadedList].slice(0, 10) };
+    commitDraft({ ...activeDraft, segments: segs }, t("Attached media"));
   };
 
   const resolveKnownMediaUrl = (cid: string, mime: string): string | undefined => mediaUrlsRef.current.get(`${cid}|${mime}`);
@@ -2431,15 +2512,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                     ) : null}
 
                     <div className="ps-paper-card">
-                      <div className="ps-composer-head">
-                        <div className="ps-composer-tools">
-                          <button type="button" className="ps-ghost-btn" onClick={() => fileInputRef.current?.click()}>
-                            <ImagePlus size={14} aria-hidden="true" />
-                            <span>{t("Media")}</span>
-                          </button>
-                        </div>
-                      </div>
-
                       <div>
                         {activeDraft.segments.map((seg, sIdx) => {
                           const metrics = measureXPost(xSegmentTexts[sIdx] ?? seg.text);
@@ -2453,7 +2525,29 @@ export function PostPage(props: PostPageProps): ReactNode {
                           const leadFirstUrl = sIdx === 0 ? metrics.urls[0] : undefined;
                           const isLast = sIdx === activeDraft.segments.length - 1;
                           return (
-                            <div key={seg.id} className={`ps-thread-node${focusedIdx === sIdx ? " focused" : ""}${isLast ? " last" : ""}`}>
+                            <section
+                              key={seg.id}
+                              aria-label={`${t("Post")} ${sIdx + 1}`}
+                              className={`ps-thread-node ps-seg-row${focusedIdx === sIdx ? " focused" : ""}${isLast ? " last" : ""}${mediaDropSegIdx === sIdx ? " is-media-drop" : ""}`}
+                              onDragOver={(e) => {
+                                if (!isShortMediaDrag(e.dataTransfer)) return;
+                                e.preventDefault();
+                                if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+                                if (dragMediaRef.current?.segIdx !== sIdx) setMediaDropSegIdx(sIdx);
+                              }}
+                              onDragLeave={(e) => {
+                                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                  setMediaDropSegIdx((cur) => (cur === sIdx ? null : cur));
+                                }
+                              }}
+                              onDrop={(e) => {
+                                const src = readDraggedShortMedia(e.dataTransfer);
+                                if (!src) return;
+                                e.preventDefault();
+                                clearMediaDrag();
+                                if (src.segIdx !== sIdx) moveShortMedia(src.segIdx, src.mediaIdx, sIdx);
+                              }}
+                            >
                               <div className="ps-node-rail">
                                 <span className="ps-node-num">{sIdx + 1}</span>
                                 <span className="ps-node-stem" />
@@ -2508,13 +2602,17 @@ export function PostPage(props: PostPageProps): ReactNode {
                                 ) : null}
 
                                 {seg.media.length > 0 ? (
-                                  <div className="ps-node-media-grid">
+                                  <div className="ps-seg-media" data-count={Math.min(seg.media.length, 4)}>
                                     {keyedMedia(seg.media).map((entry) => (
                                       <DraftAttachmentThumb
                                         key={entry.key}
                                         attachment={entry.media}
                                         t={t}
                                         useFile={useFile}
+                                        dragging={draggingMedia?.segIdx === sIdx && draggingMedia.mediaIdx === entry.mediaIdx}
+                                        dropTarget={mediaDropThumb?.segIdx === sIdx && mediaDropThumb.mediaIdx === entry.mediaIdx}
+                                        canMoveUp={activeDraft.segments.length > 1 && sIdx > 0}
+                                        canMoveDown={activeDraft.segments.length > 1 && sIdx < activeDraft.segments.length - 1}
                                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                                         onCrop={() => openCropForDraftMedia(sIdx, entry.mediaIdx, entry.media, "all")}
                                         onRemove={() => {
@@ -2523,13 +2621,64 @@ export function PostPage(props: PostPageProps): ReactNode {
                                           );
                                           commitDraft({ ...activeDraft, segments: next }, t("Removed attachment"));
                                         }}
+                                        onMoveUp={() => moveShortMedia(sIdx, entry.mediaIdx, sIdx - 1)}
+                                        onMoveDown={() => moveShortMedia(sIdx, entry.mediaIdx, sIdx + 1)}
+                                        onDragStart={(e) => {
+                                          const payload = { segIdx: sIdx, mediaIdx: entry.mediaIdx };
+                                          dragMediaRef.current = payload;
+                                          setDraggingMedia(payload);
+                                          if (e.dataTransfer) {
+                                            e.dataTransfer.effectAllowed = "move";
+                                            e.dataTransfer.setData(SHORT_MEDIA_MIME, JSON.stringify(payload));
+                                          }
+                                        }}
+                                        onDragEnd={clearMediaDrag}
+                                        onDragOver={(e) => {
+                                          if (!isShortMediaDrag(e.dataTransfer)) return;
+                                          e.preventDefault();
+                                          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+                                          if (dragMediaRef.current?.segIdx === sIdx && dragMediaRef.current.mediaIdx !== entry.mediaIdx) {
+                                            e.stopPropagation();
+                                            setMediaDropSegIdx(null);
+                                            setMediaDropThumb({ segIdx: sIdx, mediaIdx: entry.mediaIdx });
+                                          }
+                                        }}
+                                        onDragLeave={(e) => {
+                                          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                            setMediaDropThumb((cur) =>
+                                              cur?.segIdx === sIdx && cur.mediaIdx === entry.mediaIdx ? null : cur,
+                                            );
+                                          }
+                                        }}
+                                        onDrop={(e) => {
+                                          const src = readDraggedShortMedia(e.dataTransfer);
+                                          if (!src) return;
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          clearMediaDrag();
+                                          if (src.segIdx === sIdx) moveShortMedia(src.segIdx, src.mediaIdx, sIdx, entry.mediaIdx);
+                                          else moveShortMedia(src.segIdx, src.mediaIdx, sIdx);
+                                        }}
                                       />
                                     ))}
                                   </div>
                                 ) : null}
 
-                                <div className="ps-node-footer">
-                                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                                <div className="ps-node-footer ps-seg-foot">
+                                  <div className="ps-seg-foot-left">
+                                    <button
+                                      type="button"
+                                      className="ps-seg-media-btn"
+                                      aria-label={t("Media")}
+                                      title={t("Media")}
+                                      onClick={() => {
+                                        setFocusedIdx(sIdx);
+                                        uploadTargetSegIdxRef.current = sIdx;
+                                        fileInputRef.current?.click();
+                                      }}
+                                    >
+                                      <ImagePlus size={15} aria-hidden="true" />
+                                    </button>
                                     <span className={`ps-char-meter${metrics.over ? " over" : ""}`}>
                                       {t("{weight}/280", { weight: metrics.weighted })}
                                     </span>
@@ -2599,7 +2748,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   </div>
                                 </div>
                               </div>
-                            </div>
+                            </section>
                           );
                         })}
 
@@ -3707,11 +3856,40 @@ function DraftAttachmentThumb(props: {
   readonly attachment: MediaAttachment;
   readonly t: (k: string, v?: Readonly<Record<string, string | number>>) => string;
   readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly dragging: boolean;
+  readonly dropTarget: boolean;
+  readonly canMoveUp: boolean;
+  readonly canMoveDown: boolean;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onCrop: () => void;
   readonly onRemove: () => void;
+  readonly onMoveUp: () => void;
+  readonly onMoveDown: () => void;
+  readonly onDragStart: (e: DragEvent<HTMLElement>) => void;
+  readonly onDragEnd: () => void;
+  readonly onDragOver: (e: DragEvent<HTMLElement>) => void;
+  readonly onDragLeave: (e: DragEvent<HTMLElement>) => void;
+  readonly onDrop: (e: DragEvent<HTMLElement>) => void;
 }): ReactNode {
-  const { attachment, t, useFile, onRememberUrl, onCrop, onRemove } = props;
+  const {
+    attachment,
+    t,
+    useFile,
+    dragging,
+    dropTarget,
+    canMoveUp,
+    canMoveDown,
+    onRememberUrl,
+    onCrop,
+    onRemove,
+    onMoveUp,
+    onMoveDown,
+    onDragStart,
+    onDragEnd,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+  } = props;
   const isVid = isVideoMime(attachment.mime);
   const audio = attachment.mime.startsWith("audio/");
   const src = sourceMediaOf(attachment);
@@ -3725,38 +3903,86 @@ function DraftAttachmentThumb(props: {
   }, [attachment.cid, attachment.mime, mediaUrl, onRememberUrl, origUrl, src.cid, src.mime]);
 
   const hasVariants = Boolean(attachment.variants && Object.keys(attachment.variants).length > 0);
+  const canCrop = !audio && !isVid;
+  const hasOverlayActions = canCrop || canMoveUp || canMoveDown;
 
   return (
-    <div className={audio ? "ps-node-att ps-node-audio" : "ps-node-att"}>
+    <figure
+      className={`ps-seg-thumb${audio ? " ps-node-audio" : ""}${dragging ? " is-dragging" : ""}${dropTarget ? " is-reorder-over" : ""}`}
+      draggable={!audio}
+      onDragStart={audio ? undefined : onDragStart}
+      onDragEnd={audio ? undefined : onDragEnd}
+      onDragOver={audio ? undefined : onDragOver}
+      onDragLeave={audio ? undefined : onDragLeave}
+      onDrop={audio ? undefined : onDrop}
+    >
       {audio ? (
         // biome-ignore lint/a11y/useMediaCaption: a local audio file has no separate caption track during editing
         <audio controls preload="metadata" src={mediaUrl} aria-label={attachment.alt || t("Audio")} />
       ) : isVid ? (
         posterUrl ? (
-          <img src={posterUrl} alt={attachment.alt ?? ""} />
+          <img src={posterUrl} alt={attachment.alt ?? ""} draggable={false} />
         ) : mediaUrl ? (
           <video src={mediaUrl} muted playsInline />
         ) : null
       ) : mediaUrl ? (
-        <img src={mediaUrl} alt={attachment.alt ?? ""} />
+        <img src={mediaUrl} alt={attachment.alt ?? ""} draggable={false} />
       ) : null}
-      {isVid && attachment.durationMs ? <span className="ps-time-pill">{formatVideoDuration(attachment.durationMs)}</span> : null}
-      <div className="ps-att-bar">
-        {audio ? (
-          <span>{t("Audio")}</span>
-        ) : !isVid ? (
-          <button type="button" className="ps-media-crop" onClick={onCrop}>
-            {t("Crop")}
-          </button>
-        ) : (
-          <span>{t("Video")}</span>
-        )}
-        {hasVariants ? <span className="ps-media-variants">{t("Custom")}</span> : null}
-        <button type="button" className="ps-mat-btn" aria-label={t("Remove")} onClick={onRemove}>
-          ×
-        </button>
-      </div>
-    </div>
+      {hasVariants ? <span className="ps-media-variants ps-seg-thumb-badge">{t("Custom")}</span> : null}
+      <button
+        type="button"
+        className="ps-seg-thumb-remove"
+        aria-label={t("Remove")}
+        title={t("Remove")}
+        draggable={false}
+        onClick={onRemove}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+      {hasOverlayActions ? (
+        <div className="ps-seg-thumb-overlay">
+          {canCrop ? (
+            <button
+              type="button"
+              className="ps-seg-thumb-btn ps-media-crop"
+              aria-label={t("Crop")}
+              title={t("Crop")}
+              draggable={false}
+              onClick={onCrop}
+            >
+              <Crop size={13} aria-hidden="true" />
+            </button>
+          ) : null}
+          {canMoveUp ? (
+            <button
+              type="button"
+              className="ps-seg-thumb-btn"
+              aria-label={t("Move to previous post")}
+              title={t("Move to previous post")}
+              draggable={false}
+              onClick={onMoveUp}
+            >
+              <ArrowUp size={13} aria-hidden="true" />
+            </button>
+          ) : null}
+          {canMoveDown ? (
+            <button
+              type="button"
+              className="ps-seg-thumb-btn"
+              aria-label={t("Move to next post")}
+              title={t("Move to next post")}
+              draggable={false}
+              onClick={onMoveDown}
+            >
+              <ArrowDown size={13} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {isVid && attachment.durationMs ? (
+        <span className="ps-time-pill ps-seg-thumb-time">{formatVideoDuration(attachment.durationMs)}</span>
+      ) : null}
+    </figure>
   );
 }
 

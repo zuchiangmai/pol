@@ -454,7 +454,7 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
       ),
     );
 
-    expect(box.querySelector(".ps-media-crop")?.textContent).toBe("裁切");
+    expect(box.querySelector(".ps-media-crop")?.getAttribute("aria-label")).toBe("裁切");
 
     await act(async () => box.querySelector<HTMLButtonElement>('.ps-ed-corner-dock button[aria-label="预览"]')!.click());
 
