@@ -1,23 +1,7 @@
 import type { BoardTask } from "@pol/contract/svc/workflow";
 import { useState } from "react";
 import { workflowReportBody } from "./presentation.ts";
-import {
-  active,
-  agentName,
-  at,
-  Badge,
-  Confirm,
-  Evidence,
-  money,
-  next,
-  owner,
-  type Panel,
-  sources,
-  status,
-  target,
-  titleOf,
-  waiting,
-} from "./shared.tsx";
+import { active, agentName, at, Badge, Confirm, Evidence, money, owner, type Panel, sources, status, target, titleOf } from "./shared.tsx";
 
 function historyOf(lines: readonly string[]) {
   const seen = new Map<string, number>();
@@ -27,6 +11,7 @@ function historyOf(lines: readonly string[]) {
     return { id: JSON.stringify([line, count]), line };
   });
 }
+
 export function TaskCard({ task, panel, open }: { task: BoardTask; panel: Panel; open: () => void }) {
   const { t, board } = panel;
   const service = board.services?.find((s) => s.id === task.ruleId);
@@ -39,7 +24,7 @@ export function TaskCard({ task, panel, open }: { task: BoardTask; panel: Panel;
       </small>
       <span className="cb-excerpt">{service ? t(task.summary) : workflowReportBody(task.summary) || task.stage}</span>
       <span className="cb-head">
-        <span>{agentName(board, task.agentId)}</span>
+        <span>{agentName(board, task.agentId, t)}</span>
         <strong>{money(task.spent)}</strong>
       </span>
       <small>
@@ -150,6 +135,7 @@ function Actions({ panel, task }: { task: BoardTask; panel: Panel }) {
     </fieldset>
   );
 }
+
 export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardTask; close: () => void }) {
   const { board, t, go } = panel;
   const service = board.services?.find((s) => s.id === task.ruleId);
@@ -167,7 +153,8 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
       <article className="cb-panel">
         <h2>{task.title}</h2>
         <div className="cb-meta">
-          {titleOf(board, task.ruleId, t)} · v{String(task.version)} · {task.stage} · {owner(board, task.owner, t)} · {at(task.updatedAt)}
+          {titleOf(board, task.ruleId, t)} · v{String(task.version)} · {task.stage} · {agentName(board, task.agentId, t)} ·{" "}
+          {owner(board, task.owner, t)} · {at(task.updatedAt)}
         </div>
         {task.summary ? <div className="cb-evidence">{service ? t(task.summary) : workflowReportBody(task.summary)}</div> : null}
         <div className="cb-row">
@@ -203,7 +190,7 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
           {room.messages.map((m) => (
             <div key={JSON.stringify([m.at, m.author, m.text])} className="cb-message" data-role={m.role}>
               <small>
-                {m.role === "agent" ? agentName(board, m.author) : owner(board, m.author, t)} · {m.role} · {at(m.at)}
+                {m.role === "agent" ? agentName(board, m.author, t) : owner(board, m.author, t)} · {m.role} · {at(m.at)}
               </small>
               <p>{m.text}</p>
             </div>
@@ -242,7 +229,7 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
         {task.charges.map((c) => (
           <div key={c.job} className="cb-line">
             <div>
-              <strong>{agentName(board, c.agentId)}</strong>
+              <strong>{agentName(board, c.agentId, t)}</strong>
               <small>
                 {c.job} · {String(c.tokens)} {t("tokens")}
               </small>
@@ -254,7 +241,8 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
     </div>
   );
 }
-export function Work({ panel, inbox, open, newRule }: { panel: Panel; inbox: boolean; open: (id: string) => void; newRule: () => void }) {
+
+export function TaskBoard({ panel, open }: { panel: Panel; open: (id: string) => void }) {
   const { board, t } = panel;
   const [rule, pickRule] = useState("");
   const [agent, pickAgent] = useState("");
@@ -274,71 +262,22 @@ export function Work({ panel, inbox, open, newRule }: { panel: Panel; inbox: boo
     { label: t("Decisions"), states: ["needs_attention", "waiting_review"] },
     { label: t("Completed"), states: ["completed", "terminated"] },
   ];
-  const card = (task: BoardTask) => <TaskCard task={task} key={task.id} panel={panel} open={() => open(task.id)} />;
-  const mine = board.tasks.filter((task) => waiting(task) && (task.owner === board.me || !task.owner));
-  const scheduled = board.rules
-    .filter((rule) => rule.liveStatus === "active" && Number(rule.nextAt) > 0)
-    .sort((a, b) => Number(a.nextAt) - Number(b.nextAt))[0];
-  if (inbox)
-    return (
-      <>
-        <div className="cb-head">
-          <h2>
-            {t("Decisions")} <small>{mine.length}</small>
-          </h2>
-          {!panel.readOnly ? (
-            <button type="button" className="cb-cta" onClick={newRule}>
-              {t("Manage Rules")}
-            </button>
-          ) : null}
-        </div>
-        {mine.length ? (
-          <div className="cb-cards">{mine.map(card)}</div>
-        ) : (
-          <div className="cb-empty">
-            <h3>{t("No pending decisions")}</h3>
-            {board.rules.length ? (
-              <p>
-                {board.rules.filter((r) => r.liveStatus === "active").length} {t("Active rules")}
-              </p>
-            ) : (
-              <p>{t("Set up a rule to check new public recordings.")}</p>
-            )}
-          </div>
-        )}
-        {scheduled ? (
-          <p>
-            {t("Next run")} · {scheduled.name} · {next(scheduled)}
-          </p>
-        ) : null}
-        <div className="cb-row">
-          <small>
-            {t("Asking an assistant")} · {board.tasks.filter((job) => job.status === "consulting").length}
-          </small>
-          <small>
-            {t("Waiting for materials")} · {board.materials.filter((m) => m.state === "missing").length}
-          </small>
-        </div>
-        {board.tasks.length ? <h3>{t("Recent work")}</h3> : null}
-        <div className="cb-cards">{board.tasks.slice(0, 6).map(card)}</div>
-      </>
-    );
   return (
     <>
       <div className="cb-filters">
-        <select aria-label={t("Rule")} value={rule} onChange={(e) => pickRule(e.target.value)}>
-          <option value="">{t("All rules")}</option>
-          {sources(board, t).map((r) => (
-            <option value={r.id} key={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
         <select aria-label={t("Agent")} value={agent} onChange={(e) => pickAgent(e.target.value)}>
           <option value="">{t("All agents")}</option>
           {board.agents.map((a) => (
             <option value={a.id} key={a.id}>
-              {a.name}
+              {agentName(board, a.id, t)}
+            </option>
+          ))}
+        </select>
+        <select aria-label={t("Workflow")} value={rule} onChange={(e) => pickRule(e.target.value)}>
+          <option value="">{t("All workflows")}</option>
+          {sources(board, t).map((r) => (
+            <option value={r.id} key={r.id}>
+              {r.name}
             </option>
           ))}
         </select>
@@ -363,7 +302,9 @@ export function Work({ panel, inbox, open, newRule }: { panel: Panel; inbox: boo
                 <h3>{label}</h3>
                 <small>{items.length}</small>
               </div>
-              {items.map(card)}
+              {items.map((task) => (
+                <TaskCard task={task} key={task.id} panel={panel} open={() => open(task.id)} />
+              ))}
             </section>
           );
         })}

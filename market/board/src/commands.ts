@@ -1,13 +1,77 @@
-import { type ActionOutcome, type CommandRunContext, defineCommands, type IdempotencyStore, refused, type Schema, s } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  type CommandRunContext,
+  defineCommands,
+  type IdempotencyStore,
+  paginateEventItems,
+  refused,
+  type Schema,
+  s,
+} from "@pol/app-kit";
+import { description as agentDescription, CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
 import { type BoardAction, type BoardSnapshot, description } from "@pol/contract/svc/workflow";
-import { retOf } from "@pol/zu";
+import { type FieldDescription, type Ret, retOf } from "@pol/zu";
 
 type Result = { board: BoardSnapshot };
+export type CitySkillListResult = Ret<typeof agentDescription, "skill-list">;
+export type CitySkill = CitySkillListResult["skills"][number];
+export type CityMemoryListResult = Ret<typeof agentDescription, "memory-list">;
+export type CityMemory = CityMemoryListResult["memories"][number];
+export type CityMemorySaveResult = Ret<typeof agentDescription, "memory-save">;
+export type CityMemoryDeleteResult = Ret<typeof agentDescription, "memory-delete">;
+export type CityPassListResult = Ret<typeof agentDescription, "pass-list">;
+export type CityPass = CityPassListResult["passes"][number];
+export type CityPassGrantResult = Ret<typeof agentDescription, "pass-grant">;
+export type CityPassRevokeResult = Ret<typeof agentDescription, "pass-revoke">;
+
+export interface CitySkillChangePayload {
+  readonly slug: string;
+  readonly revision: string;
+  readonly action: "save" | "restore" | "delete";
+  readonly name?: string | undefined;
+  readonly summary?: string | undefined;
+  readonly steps?: readonly string[] | undefined;
+}
+
+export interface CityMemorySavePayload {
+  readonly id?: string | undefined;
+  readonly expectedUpdatedAt?: number | undefined;
+  readonly topic?: string | undefined;
+  readonly text: string;
+}
+
+export interface CityMemoryDeletePayload {
+  readonly id: string;
+  readonly expectedUpdatedAt: number;
+}
+
+export interface CityPassGrantPayload {
+  readonly bot: string;
+  readonly can: readonly string[];
+}
+
+export interface CityPassRevokePayload {
+  readonly bot: string;
+}
+
+export interface BoardAgentOps {
+  listSkills(bot: string): Promise<ActionOutcome<CitySkillListResult>>;
+  changeSkill(bot: string, payload: CitySkillChangePayload): Promise<ActionOutcome<CitySkillListResult>>;
+  listMemories(bot: string): Promise<ActionOutcome<CityMemoryListResult>>;
+  saveMemory(bot: string, payload: CityMemorySavePayload): Promise<ActionOutcome<CityMemorySaveResult>>;
+  deleteMemory(bot: string, payload: CityMemoryDeletePayload): Promise<ActionOutcome<CityMemoryDeleteResult>>;
+  listPasses(cityId: string, bot?: string): Promise<ActionOutcome<CityPassListResult>>;
+  grantPass(payload: CityPassGrantPayload): Promise<ActionOutcome<CityPassGrantResult>>;
+  revokePass(payload: CityPassRevokePayload): Promise<ActionOutcome<CityPassRevokeResult>>;
+}
+
 export interface BoardOps {
   readonly idempotencyStore?: IdempotencyStore | undefined;
   readonly now?: (() => number) | undefined;
+  readonly agent?: BoardAgentOps | undefined;
   execute(action?: BoardAction, requestId?: string, cityId?: string): Promise<ActionOutcome<Result>>;
 }
+
 const target = {
   id: s.doc(s.text(200), "Agent, service, rule or task ID from the board"),
   revision: s.doc(s.int(), "Current revision of the selected agent, service, rule or task"),
@@ -37,9 +101,57 @@ const rule = s.doc(
   "Draft rule including agents, schedule, spending limits and review requirements",
 );
 const ret = { ...retOf(description, "snapshot"), type: "map" as const };
+const paged = (call: string) => {
+  const base = retOf(agentDescription, call);
+  const fields = base.fields as Readonly<Record<string, FieldDescription>> | undefined;
+  return {
+    ...base,
+    type: "map" as const,
+    fields: { ...fields, nextCursor: { type: "string" as const, doc: "Pass as cursor to read the next page" } },
+  };
+};
+const pageArgs = {
+  limit: s.optional(s.doc(s.int(), "Maximum number of entries to return")),
+  cursor: s.optional(s.doc(s.string(256), "Exact nextCursor from the previous page")),
+};
+interface PageArgs {
+  readonly limit?: number | undefined;
+  readonly cursor?: string | undefined;
+}
+type Paged<R> = R & { readonly nextCursor?: string };
+
+async function pageOf<K extends string, T, R extends { readonly [P in K]: readonly T[] }>(
+  pending: Promise<ActionOutcome<R>>,
+  field: K,
+  keyOf: (item: T) => string,
+  { limit, cursor }: PageArgs,
+): Promise<ActionOutcome<Paged<R>>> {
+  const res = await pending;
+  if (!res.ok) return res;
+  const page = paginateEventItems(res.data[field], limit, cursor, keyOf);
+  return {
+    ok: true,
+    data: { ...res.data, [field]: page.items, ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}) },
+  };
+}
+
+const skillListRet = { ...retOf(agentDescription, "skill-list"), type: "map" as const };
+const skillPageRet = paged("skill-list");
+const memoryPageRet = paged("memory-list");
+const passPageRet = paged("pass-list");
+const memorySaveRet = { ...retOf(agentDescription, "memory-save"), type: "map" as const };
+const memoryDeleteRet = { ...retOf(agentDescription, "memory-delete"), type: "map" as const };
+const passGrantRet = { ...retOf(agentDescription, "pass-grant"), type: "map" as const };
+const passRevokeRet = { ...retOf(agentDescription, "pass-revoke"), type: "map" as const };
+const unavailableAgent = () => Promise.resolve(refused("unavailable", "Agent service is unavailable."));
+
 type CommandArgsOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly args: Schema<infer A> } ? A : never;
 };
+type CommandRetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
 export function boardCommands(ops: BoardOps) {
   function write<A extends Omit<BoardAction, "action">>(action: string, doc: string, args: Schema<A>, confirm = false) {
     return {
@@ -89,6 +201,15 @@ export function boardCommands(ops: BoardOps) {
       "Create a public agent with a defined duty.",
       s.object({ name: s.doc(s.text(140), "Public agent name"), duty: s.doc(s.text(1500), "Work this agent is responsible for") }),
     ),
+    updateAgent: write(
+      "updateAgent",
+      "Update a public agent's name and duty.",
+      s.object({
+        ...target,
+        name: s.doc(s.text(140), "Public agent name"),
+        duty: s.doc(s.text(1500), "Work this agent is responsible for"),
+      }),
+    ),
     pauseAgent: write("pauseAgent", "Pause work assigned to an agent.", ref),
     resumeAgent: write("resumeAgent", "Resume work assigned to a paused agent.", ref, true),
     revokeAgent: write("revokeAgent", "Revoke an agent's authorization to run.", confirmed, true),
@@ -101,7 +222,7 @@ export function boardCommands(ops: BoardOps) {
           s.object({
             agentId: s.doc(s.text(200), "Active city agent ID"),
             budgetMicros: s.doc(s.int(), "Limit per task in millionths of a US dollar"),
-            monthlyMicros: s.doc(s.int(), "Monthly limit in millionths of a US dollar"),
+            monthlyMicros: s.doc(s.int(), "Monthly limit for this draft in millionths of a US dollar"),
           }),
           "Active city agent and per-task and monthly spending limits for this draft",
         ),
@@ -144,8 +265,162 @@ export function boardCommands(ops: BoardOps) {
     defer: write("defer", "Stop this task without changing the source.", ref),
     stop: write("stop", "Stop a running task.", ref, true),
     retry: write("retry", "Retry a reconciled task.", ref, true),
+    listSkills: {
+      doc: "List saved and learned skills of an active city agent.",
+      effect: "read" as const,
+      args: s.object({ bot: s.doc(s.text(64), "City agent ID"), ...pageArgs }),
+      ret: skillPageRet,
+      run: ({ bot, ...page }: { bot: string } & PageArgs): Promise<ActionOutcome<Paged<CitySkillListResult>>> =>
+        pageOf(ops.agent?.listSkills(bot) ?? unavailableAgent(), "skills", (skill: CitySkill) => skill.slug, page),
+    },
+    changeSkill: {
+      doc: "Save, restore or delete a skill on a city agent.",
+      effect: "write" as const,
+      confirm: true as const,
+      args: s.object({
+        bot: s.doc(s.text(64), "City agent ID"),
+        slug: s.doc(s.string(120), "Skill slug or empty for new"),
+        revision: s.doc(s.string(128), "Current skill revision or empty for new"),
+        action: s.doc(s.oneOf("save", "restore", "delete"), "Skill change action"),
+        name: s.optional(s.doc(s.text(80), "Skill name")),
+        summary: s.optional(s.doc(s.text(240), "When to use this skill")),
+        steps: s.optional(s.doc(s.array(s.text(512), 8), "Skill steps")),
+        confirmed: confirmation,
+      }),
+      ret: skillListRet,
+      run: (input: {
+        bot: string;
+        slug: string;
+        revision: string;
+        action: "save" | "restore" | "delete";
+        name?: string | undefined;
+        summary?: string | undefined;
+        steps?: readonly string[] | undefined;
+        confirmed: boolean;
+      }): Promise<ActionOutcome<CitySkillListResult>> => {
+        if (!input.confirmed)
+          return Promise.resolve(refused("needs_approval", "Review this change first.", "confirmed", "Confirm the change and try again."));
+        return (
+          ops.agent?.changeSkill(input.bot, {
+            slug: input.slug,
+            revision: input.revision,
+            action: input.action,
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.summary !== undefined ? { summary: input.summary } : {}),
+            ...(input.steps !== undefined ? { steps: input.steps } : {}),
+          }) ?? unavailableAgent()
+        );
+      },
+    },
+    listMemories: {
+      doc: "List reference notes for an active city agent.",
+      effect: "read" as const,
+      args: s.object({ bot: s.doc(s.text(64), "City agent ID"), ...pageArgs }),
+      ret: memoryPageRet,
+      run: ({ bot, ...page }: { bot: string } & PageArgs): Promise<ActionOutcome<Paged<CityMemoryListResult>>> =>
+        pageOf(ops.agent?.listMemories(bot) ?? unavailableAgent(), "memories", (memory: CityMemory) => memory.id, page),
+    },
+    saveMemory: {
+      doc: "Create or update a reference note for a city agent.",
+      effect: "write" as const,
+      args: s.object({
+        bot: s.doc(s.text(64), "City agent ID"),
+        id: s.optional(s.doc(s.text(128), "Existing reference note ID")),
+        expectedUpdatedAt: s.optional(s.doc(s.int(), "Last updated timestamp for optimistic lock")),
+        topic: s.optional(s.doc(s.text(CITY_NOTE_LIMITS.topic), "Reference note topic")),
+        text: s.doc(s.text(CITY_NOTE_LIMITS.text), "Reference note text"),
+      }),
+      ret: memorySaveRet,
+      run: (input: {
+        bot: string;
+        id?: string | undefined;
+        expectedUpdatedAt?: number | undefined;
+        topic?: string | undefined;
+        text: string;
+      }): Promise<ActionOutcome<CityMemorySaveResult>> =>
+        ops.agent?.saveMemory(input.bot, {
+          ...(input.id !== undefined ? { id: input.id } : {}),
+          ...(input.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
+          ...(input.topic !== undefined ? { topic: input.topic } : {}),
+          text: input.text,
+        }) ?? unavailableAgent(),
+    },
+    deleteMemory: {
+      doc: "Delete a reference note from a city agent.",
+      effect: "write" as const,
+      confirm: true as const,
+      args: s.object({
+        bot: s.doc(s.text(64), "City agent ID"),
+        id: s.doc(s.text(128), "Reference note ID"),
+        expectedUpdatedAt: s.doc(s.int(), "Last updated timestamp for optimistic lock"),
+        confirmed: confirmation,
+      }),
+      ret: memoryDeleteRet,
+      run: (input: {
+        bot: string;
+        id: string;
+        expectedUpdatedAt: number;
+        confirmed: boolean;
+      }): Promise<ActionOutcome<CityMemoryDeleteResult>> => {
+        if (!input.confirmed)
+          return Promise.resolve(refused("needs_approval", "Review this change first.", "confirmed", "Confirm the change and try again."));
+        return (
+          ops.agent?.deleteMemory(input.bot, {
+            id: input.id,
+            expectedUpdatedAt: input.expectedUpdatedAt,
+          }) ?? unavailableAgent()
+        );
+      },
+    },
+    listPasses: {
+      doc: "List city-signed capability passes for city agents.",
+      effect: "read" as const,
+      args: s.object({
+        cityId: s.doc(s.text(128), "DID of the current city"),
+        bot: s.optional(s.doc(s.text(64), "Optional city agent ID filter")),
+        ...pageArgs,
+      }),
+      ret: passPageRet,
+      run: ({
+        cityId,
+        bot,
+        ...page
+      }: { cityId: string; bot?: string | undefined } & PageArgs): Promise<ActionOutcome<Paged<CityPassListResult>>> =>
+        pageOf(ops.agent?.listPasses(cityId, bot) ?? unavailableAgent(), "passes", (pass: CityPass) => pass.key, page),
+    },
+    grantPass: {
+      doc: "Grant or update a city-signed capability pass for a city agent.",
+      effect: "write" as const,
+      confirm: true as const,
+      args: s.object({
+        bot: s.doc(s.text(64), "City agent ID"),
+        can: s.doc(s.array(s.text(128), 32), "Granted service call scopes"),
+        confirmed: confirmation,
+      }),
+      ret: passGrantRet,
+      run: (input: { bot: string; can: readonly string[]; confirmed: boolean }): Promise<ActionOutcome<CityPassGrantResult>> => {
+        if (!input.confirmed)
+          return Promise.resolve(refused("needs_approval", "Review this change first.", "confirmed", "Confirm the change and try again."));
+        return ops.agent?.grantPass({ bot: input.bot, can: input.can }) ?? unavailableAgent();
+      },
+    },
+    revokePass: {
+      doc: "Revoke a city agent's capability pass.",
+      effect: "write" as const,
+      confirm: true as const,
+      args: s.object({
+        bot: s.doc(s.text(64), "City agent ID"),
+        confirmed: confirmation,
+      }),
+      ret: passRevokeRet,
+      run: (input: { bot: string; confirmed: boolean }): Promise<ActionOutcome<CityPassRevokeResult>> => {
+        if (!input.confirmed)
+          return Promise.resolve(refused("needs_approval", "Review this change first.", "confirmed", "Confirm the change and try again."));
+        return ops.agent?.revokePass({ bot: input.bot }) ?? unavailableAgent();
+      },
+    },
   };
-  return defineCommands<CommandArgsOf<typeof defs>, Record<keyof typeof defs, Result>>(defs, {
+  return defineCommands<CommandArgsOf<typeof defs>, CommandRetOf<typeof defs>>(defs, {
     app: "board",
     ...(ops.idempotencyStore ? { idempotencyStore: ops.idempotencyStore } : {}),
     ...(ops.now ? { now: ops.now } : {}),

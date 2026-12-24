@@ -4,12 +4,12 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { BoardState } from "../model.ts";
-import { Agents, Costs } from "./agents.tsx";
-import { Editorial } from "./editorial.tsx";
-import { Rules } from "./rules.tsx";
-import { Services } from "./services.tsx";
+import { Agents } from "./agents.tsx";
+import { Costs } from "./costs.tsx";
+import { Decisions } from "./decisions.tsx";
 import { type Commands, type Panel, waiting } from "./shared.tsx";
-import { TaskDetails, Work } from "./tasks.tsx";
+import { TaskDetails } from "./tasks.tsx";
+import { Workflows, type WorkflowView } from "./workflows.tsx";
 import "./board.css";
 
 export interface Face {
@@ -20,11 +20,37 @@ export type BoardProps = MainProps<Face, "board"> & {
   readonly useStore?: SourceHook<{ tab: string }>;
   readonly actions?: { selectTab(tab: string): void };
 };
+
+type BoardTab = "agents" | "workflows" | "decisions" | "costs";
+
+function parseRoute(sub: string): { tab?: BoardTab; workflowView?: WorkflowView; task: string } {
+  const [pathAndQuery, hash = ""] = sub.split("#");
+  const params = new URLSearchParams((pathAndQuery ?? "").split("?")[1] ?? "");
+  const task = params.get("task") ?? "";
+  const raw = (params.get("tab") ?? hash).trim().toLowerCase();
+  if (!raw) return { task };
+  if (raw === "agents") return { tab: "agents", task };
+  if (raw === "costs") return { tab: "costs", task };
+  if (raw === "decisions" || raw === "inbox") return { tab: "decisions", task };
+  if (raw === "orchestration" || raw === "rules" || raw === "services") return { tab: "workflows", workflowView: "orchestration", task };
+  if (raw === "workflows" || raw === "work" || raw === "editorial" || raw === "tasks")
+    return { tab: "workflows", workflowView: "tasks", task };
+  return { task };
+}
+
+function normalizeTab(raw: string | undefined): BoardTab {
+  if (raw === "workflows" || raw === "work" || raw === "editorial" || raw === "rules" || raw === "services") return "workflows";
+  if (raw === "decisions" || raw === "inbox") return "decisions";
+  if (raw === "costs") return "costs";
+  return "agents";
+}
+
 const POLL_MS = 10000;
+
 export function BoardPage(props: BoardProps): ReactNode {
   const { useState: read, useCity, renderFactorySlot, go, t } = props;
   const state = read((s) => s);
-  const selected = props.useStore?.((state) => state.tab);
+  const selected = props.useStore?.((s) => s.tab);
   const readOnly = useCity((city) => city.closed !== undefined);
   const title = t("City Board");
   const fallback = <PageBar title={title} picture={null} back={{ label: t("Back to Home"), go: () => go("/") }} />;
@@ -66,16 +92,21 @@ export function Board({
 }): ReactNode {
   const { board } = state;
   const readiness = state.readiness ?? "ready";
-  const [localTab, setLocal] = useState("inbox");
-  const requested = selected ?? localTab;
-  const tab = requested === "services" && !board?.services?.length ? "inbox" : requested;
-  const changeTab = selectTab ?? setLocal;
-  const [id, open] = useState(() => new URLSearchParams(sub.split("?")[1] ?? "").get("task") ?? "");
+  const initialRoute = parseRoute(sub);
+  const [localTab, setLocal] = useState<BoardTab>(() => initialRoute.tab ?? "agents");
+  const [workflowView, setWorkflowView] = useState<WorkflowView>(() => initialRoute.workflowView ?? "tasks");
+  const tab = selected ? normalizeTab(selected) : localTab;
+  const changeTab = (nextTab: BoardTab) => {
+    if (selectTab) selectTab(nextTab);
+    else setLocal(nextTab);
+  };
+  const [id, open] = useState(() => initialRoute.task);
   const [busy, setBusy] = useState(false);
   const [notice, say] = useState("");
   const [readFailed, setReadFailed] = useState(false);
   const request = useRef(0);
   const running = useRef(false);
+
   const refresh = useCallback(async () => {
     if (running.current) return;
     running.current = true;
@@ -89,6 +120,7 @@ export function Board({
       if (reqId === request.current) running.current = false;
     }
   }, [commands, state.scope]);
+
   useEffect(() => {
     setReadFailed(false);
     if (readiness !== "ready") return;
@@ -100,6 +132,7 @@ export function Board({
       clearInterval(timer);
     };
   }, [readiness, refresh]);
+
   const run: Panel["run"] = async (call, after) => {
     setBusy(true);
     say("");
@@ -114,16 +147,15 @@ export function Board({
       setBusy(false);
     }
   };
-  const tasks = board?.tasks.filter((task) => waiting(task) && (task.owner === board.me || !task.owner)) ?? [];
-  const tabs = [
-    ["inbox", t("Decisions")],
-    ["work", t("Work")],
-    ["editorial", t("Editorial")],
-    ...(board?.services?.length ? [["services", t("Services")] as const] : []),
-    ["rules", t("Rules")],
+
+  const pendingDecisions = board?.tasks.filter((task) => waiting(task) && (task.owner === board.me || !task.owner)) ?? [];
+  const tabs: readonly (readonly [BoardTab, string])[] = [
     ["agents", t("Agents")],
+    ["workflows", t("Workflows")],
+    ["decisions", t("Decisions")],
     ["costs", t("Costs")],
-  ] as const;
+  ];
+
   const navigation = (
     <nav className="cb-nav">
       {tabs.map(([key, label]) => (
@@ -138,10 +170,10 @@ export function Board({
           }}
         >
           {label}
-          {key === "inbox" && tasks.length ? <b>{tasks.length}</b> : null}
+          {key === "decisions" && pendingDecisions.length ? <b>{pendingDecisions.length}</b> : null}
         </button>
       ))}
-      {board && (
+      {board ? (
         <button
           className="cb-sync"
           type="button"
@@ -154,9 +186,10 @@ export function Board({
         >
           ↻
         </button>
-      )}
+      ) : null}
     </nav>
   );
+
   if (!board) {
     const isConnecting = readiness === "discovering" || readiness === "authenticating";
     const isLoadingSnapshot = readiness === "ready" && !state.error && !readFailed;
@@ -192,8 +225,15 @@ export function Board({
       </div>
     );
   }
-  const active = board.tasks.find((task) => task.id === id);
+
+  const activeTask = board.tasks.find((task) => task.id === id);
   const panel: Panel = { board, t, go, commands, run, busy, readOnly };
+  const openWorkflows = (view: WorkflowView) => {
+    setWorkflowView(view);
+    open("");
+    changeTab("workflows");
+  };
+
   return (
     <div className="cb">
       {navigation}
@@ -205,20 +245,16 @@ export function Board({
           </button>
         </div>
       ) : null}
-      {active ? (
-        <TaskDetails task={active} panel={panel} close={() => open("")} />
-      ) : tab === "editorial" ? (
-        <Editorial panel={panel} open={open} />
-      ) : tab === "services" ? (
-        <Services panel={panel} open={open} />
-      ) : tab === "rules" ? (
-        <Rules panel={panel} />
-      ) : tab === "agents" ? (
-        <Agents panel={panel} openEditorial={() => changeTab("editorial")} />
+      {activeTask ? (
+        <TaskDetails task={activeTask} panel={panel} close={() => open("")} />
+      ) : tab === "workflows" ? (
+        <Workflows panel={panel} view={workflowView} setView={setWorkflowView} open={open} />
+      ) : tab === "decisions" ? (
+        <Decisions panel={panel} open={open} manageWorkflows={() => openWorkflows("orchestration")} />
       ) : tab === "costs" ? (
         <Costs panel={panel} open={open} />
       ) : (
-        <Work panel={panel} inbox={tab === "inbox"} open={open} newRule={() => changeTab("rules")} />
+        <Agents panel={panel} openTask={open} openWorkflows={openWorkflows} />
       )}
     </div>
   );

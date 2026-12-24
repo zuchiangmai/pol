@@ -283,6 +283,11 @@ export class CityBoard {
       this.ports.roster.add({ id: key, name: clean(input.name), duty: clean(input.duty, 1500) });
       return;
     }
+    if (action === "updateAgent") {
+      check(id !== assigningEditor.id);
+      this.ports.roster.update(id, Number(input.revision), { name: clean(input.name), duty: clean(input.duty, 1500) });
+      return;
+    }
     if (["pauseAgent", "resumeAgent", "revokeAgent"].includes(action)) {
       const status = action === "pauseAgent" ? "paused" : action === "resumeAgent" ? "active" : "revoked";
       this.ports.roster.setStatus(id, Number(input.revision), status, () => {

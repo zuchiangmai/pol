@@ -4,13 +4,14 @@ import { expect, test, vi } from "vitest";
 import { boardModel } from "../src/model.ts";
 import { board, city, me } from "./data.ts";
 
-function setup() {
+function setup(agentCall?: ReturnType<typeof vi.fn>) {
   const view = cell({ did: city, loaded: true, me, holders: { coordinator: [me] }, closed: undefined as number | undefined });
   const call = vi.fn(async (_method: string, _params: unknown) => ({ board }));
   const ctx = {
     city: { source: view, now: view.getSnapshot },
     random: { bytes: () => new Uint8Array(16) },
     "svc.workflow": { call },
+    ...(agentCall ? { "svc.agent": { call: agentCall } } : {}),
     effect: (fn: () => void) => fn(),
   };
   const model = boardModel(ctx as never);
@@ -120,4 +121,174 @@ test("outbox reconciles unknown actions on reconnect via workflow/receipt withou
   expect(receiptCalls).toBe(1);
   expect(actCalls).toBe(1);
   expect(model.sources.state.getSnapshot().board).toEqual(board);
+});
+
+test("updateAgent and city agent svc.agent commands enforce coordinator scope, confirmation and graceful unavailability", async () => {
+  const offlineSetup = setup();
+  expect((await offlineSetup.commands.listSkills.run({ bot: "materials" })).ok).toBe(false);
+  expect((await offlineSetup.commands.listMemories.run({ bot: "materials" })).ok).toBe(false);
+  expect((await offlineSetup.commands.listPasses.run({ cityId: city })).ok).toBe(false);
+
+  const agentCall = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    if (method === "skill-list" || method === "skill-change") {
+      return {
+        skills: [
+          {
+            slug: "verify",
+            revision: "rev-1",
+            name: "Verify",
+            summary: "Check slides",
+            steps: ["Compare quotes"],
+            learned: false,
+            canRestore: false,
+          },
+        ],
+      };
+    }
+    if (method === "memory-list") {
+      return {
+        memories: [
+          { id: "m1", bot: String(params.bot), topic: "Style", text: "Cite page numbers.", updatedAt: 10 },
+          { id: "m2", bot: String(params.bot), topic: "Tone", text: "Keep it short.", updatedAt: 11 },
+        ],
+      };
+    }
+    if (method === "memory-save") {
+      return { memory: { id: "m1", bot: String(params.bot), topic: "Style", text: String(params.text), updatedAt: 20 } };
+    }
+    if (method === "memory-delete") {
+      return { deleted: true };
+    }
+    if (method === "pass-list") {
+      return {
+        passes: [
+          {
+            bot: "materials",
+            key: "city-agent-materials",
+            who: "did:key:z6MkTest",
+            cap: "bafycap",
+            can: ["ai/*", "stt/*"],
+            active: true,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      };
+    }
+    if (method === "pass-grant") {
+      return {
+        pass: {
+          bot: String(params.bot),
+          key: `city-agent-${String(params.bot)}`,
+          who: "did:key:z6MkTest",
+          cap: "bafycap2",
+          can: params.can,
+          active: true,
+          createdAt: 1,
+          updatedAt: 3,
+        },
+      };
+    }
+    if (method === "pass-revoke") {
+      return { revoked: true };
+    }
+    return {};
+  });
+
+  const { commands, call, view } = setup(agentCall);
+  const updated = await commands.updateAgent.run(
+    { id: "materials", revision: 1, name: "Materials Curator", duty: "Check recordings and slides." },
+    { idempotencyKey: "upd-1" },
+  );
+  expect(updated.ok).toBe(true);
+  expect(call).toHaveBeenLastCalledWith("act", {
+    id: "materials",
+    revision: 1,
+    name: "Materials Curator",
+    duty: "Check recordings and slides.",
+    action: "updateAgent",
+    requestId: "upd-1",
+  });
+
+  expect((await commands.listSkills.run({ bot: "materials" })).ok).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("skill-list", { bot: "materials", cityBot: true });
+
+  expect(
+    (
+      await commands.changeSkill.run({
+        bot: "materials",
+        slug: "",
+        revision: "",
+        action: "save",
+        name: "Verify",
+        summary: "Check slides",
+        steps: ["Compare quotes"],
+        confirmed: false,
+      })
+    ).ok,
+  ).toBe(false);
+  expect(
+    (
+      await commands.changeSkill.run({
+        bot: "materials",
+        slug: "",
+        revision: "",
+        action: "save",
+        name: "Verify",
+        summary: "Check slides",
+        steps: ["Compare quotes"],
+        confirmed: true,
+      })
+    ).ok,
+  ).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("skill-change", {
+    bot: "materials",
+    cityBot: true,
+    slug: "",
+    revision: "",
+    action: "save",
+    name: "Verify",
+    summary: "Check slides",
+    steps: ["Compare quotes"],
+  });
+
+  expect((await commands.listMemories.run({ bot: "materials" })).ok).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("memory-list", { bot: "materials", cityBot: true, notesOnly: true });
+  const firstPage = await commands.listMemories.run({ bot: "materials", limit: 1 });
+  expect(firstPage.ok && firstPage.data.memories.map((m) => m.id)).toEqual(["m1"]);
+  const cursor = firstPage.ok ? (firstPage.data.nextCursor ?? "") : "";
+  expect(cursor).not.toBe("");
+  const lastPage = await commands.listMemories.run({ bot: "materials", limit: 1, cursor });
+  expect(lastPage.ok && lastPage.data.memories.map((m) => m.id)).toEqual(["m2"]);
+  expect(lastPage.ok && lastPage.data.nextCursor).toBeUndefined();
+
+  expect((await commands.saveMemory.run({ bot: "materials", topic: "Style", text: "Cite page numbers." })).ok).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("memory-save", {
+    bot: "materials",
+    cityBot: true,
+    topic: "Style",
+    text: "Cite page numbers.",
+  });
+
+  expect((await commands.deleteMemory.run({ bot: "materials", id: "m1", expectedUpdatedAt: 20, confirmed: true })).ok).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("memory-delete", {
+    bot: "materials",
+    cityBot: true,
+    id: "m1",
+    expectedUpdatedAt: 20,
+  });
+
+  expect((await commands.listPasses.run({ cityId: city, bot: "materials" })).ok).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("pass-list", { bot: "materials" });
+
+  expect((await commands.grantPass.run({ bot: "materials", can: ["ai/*", "stt/*"], confirmed: true })).ok).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("pass-grant", { bot: "materials", can: ["ai/*", "stt/*"] });
+
+  expect((await commands.revokePass.run({ bot: "materials", confirmed: true })).ok).toBe(true);
+  expect(agentCall).toHaveBeenLastCalledWith("pass-revoke", { bot: "materials" });
+
+  view.set({ ...view.getSnapshot(), closed: 100 });
+  expect((await commands.listSkills.run({ bot: "materials" })).ok).toBe(true);
+  expect((await commands.saveMemory.run({ bot: "materials", text: "Blocked" })).ok).toBe(false);
+  expect((await commands.grantPass.run({ bot: "materials", can: ["ai/*"], confirmed: true })).ok).toBe(false);
 });

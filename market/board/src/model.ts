@@ -23,9 +23,9 @@ import {
 import { actionErrorOf } from "@pol/contract/outcome";
 import type { BoardAction, BoardSnapshot } from "@pol/contract/svc/workflow";
 import type { ValueMap } from "@pol/zu";
-import { type BoardCommands, boardCommands } from "./commands.ts";
+import { type BoardAgentOps, type BoardCommands, boardCommands } from "./commands.ts";
 
-export type BoardContext = AppContext<"city" | "random", "svc.workflow" | "domain.services" | "data" | "clock">;
+export type BoardContext = AppContext<"city" | "random", "svc.workflow" | "svc.agent" | "domain.services" | "data" | "clock">;
 export interface BoardState {
   readonly scope: string;
   readonly board?: BoardSnapshot;
@@ -105,6 +105,11 @@ function putBounded<K, V>(map: Map<K, V>, key: K, value: V, maxItems: number): v
 
 export function boardModel(ctx: BoardContext): BoardModel {
   const workflowClient = createServiceClient(ctx, "svc.workflow", {
+    requiresAuth: true,
+    hasPermission: () => isCoordinator(ctx),
+    scopeOf: () => scopeOf(ctx),
+  });
+  const agentClient = createServiceClient(ctx, "svc.agent", {
     requiresAuth: true,
     hasPermission: () => isCoordinator(ctx),
     scopeOf: () => scopeOf(ctx),
@@ -227,9 +232,94 @@ export function boardModel(ctx: BoardContext): BoardModel {
     };
   }
 
+  async function callAgent<T>(write: boolean, runCall: () => Promise<T>, cityId?: string): Promise<ActionOutcome<T>> {
+    const scope = scopeOf(ctx);
+    if (!live || !scope || (cityId && cityId !== ctx.city.now().did)) {
+      return refused("forbidden", "Sign in as a coordinator.");
+    }
+    if (write && ctx.city.now().closed !== undefined) {
+      return refused("forbidden", "The city is closed.");
+    }
+    const status = agentClient.status();
+    if (!status.ready) {
+      if (status.readiness === "auth_expired" || status.readiness === "forbidden") {
+        return refused("forbidden", "Sign in as a coordinator.");
+      }
+      if (status.readiness === "not_found") {
+        return refused("not_found", status.message || "Agent service is unavailable.");
+      }
+      return refused(status.readiness === "offline" ? "offline" : "unavailable", "Agent service is unavailable.");
+    }
+    try {
+      const data = await runCall();
+      if (!live || scope !== scopeOf(ctx)) {
+        return refused("forbidden", "Your access changed.");
+      }
+      return { ok: true, data };
+    } catch (error) {
+      if (!live || isServiceScopeChangedError(error)) {
+        return refused("forbidden", "Your access changed.");
+      }
+      throw error;
+    }
+  }
+
+  const agentOps: BoardAgentOps = {
+    listSkills: (bot) => callAgent(false, () => agentClient.call("skill-list", { bot, cityBot: true })),
+    changeSkill: (bot, payload) =>
+      callAgent(true, () =>
+        agentClient.call("skill-change", {
+          bot,
+          cityBot: true,
+          slug: payload.slug,
+          revision: payload.revision,
+          action: payload.action,
+          ...(payload.name !== undefined ? { name: payload.name } : {}),
+          ...(payload.summary !== undefined ? { summary: payload.summary } : {}),
+          ...(payload.steps !== undefined ? { steps: [...payload.steps] } : {}),
+        }),
+      ),
+    listMemories: (bot) => callAgent(false, () => agentClient.call("memory-list", { bot, cityBot: true, notesOnly: true })),
+    saveMemory: (bot, payload) =>
+      callAgent(true, () =>
+        agentClient.call("memory-save", {
+          bot,
+          cityBot: true,
+          ...(payload.id !== undefined ? { id: payload.id } : {}),
+          ...(payload.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: payload.expectedUpdatedAt } : {}),
+          ...(payload.topic !== undefined ? { topic: payload.topic } : {}),
+          text: payload.text,
+        }),
+      ),
+    deleteMemory: (bot, payload) =>
+      callAgent(true, () =>
+        agentClient.call("memory-delete", {
+          bot,
+          cityBot: true,
+          id: payload.id,
+          expectedUpdatedAt: payload.expectedUpdatedAt,
+        }),
+      ),
+    listPasses: (cityId, bot) => callAgent(false, () => agentClient.call("pass-list", bot !== undefined ? { bot } : {}), cityId),
+    grantPass: (payload) =>
+      callAgent(true, () =>
+        agentClient.call("pass-grant", {
+          bot: payload.bot,
+          can: [...payload.can],
+        }),
+      ),
+    revokePass: (payload) =>
+      callAgent(true, () =>
+        agentClient.call("pass-revoke", {
+          bot: payload.bot,
+        }),
+      ),
+  };
+
   const commands = boardCommands({
     idempotencyStore,
     now: () => clockNow(ctx.clock),
+    agent: agentOps,
     async execute(action, requestId, cityId) {
       const scope = scopeOf(ctx);
       if (!live || !scope || (cityId && cityId !== ctx.city.now().did)) {
@@ -498,6 +588,7 @@ export function boardModel(ctx: BoardContext): BoardModel {
       live = false;
       off();
       workflowClient.dispose();
+      agentClient.dispose();
       disconnect();
     };
   }, "board.lifecycle");

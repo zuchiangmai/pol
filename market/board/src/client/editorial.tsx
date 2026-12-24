@@ -12,10 +12,13 @@ export function Editorial({ panel, open }: { panel: Panel; open: (id: string) =>
     tasks.push(task);
     work.set(event, tasks);
   }
+  if (board.editorial.length === 0) return null;
   return (
-    <>
-      <h2>{t("Editorial")}</h2>
-      {board.editorial.length === 0 ? <p className="cb-empty">{t("No events yet.")}</p> : null}
+    <section className="cb-pipeline">
+      <div className="cb-head">
+        <h3>{t("Event pipeline")}</h3>
+        <small>{board.editorial.length}</small>
+      </div>
       <div className="cb-cards">
         {board.editorial.map((item) => {
           const archive = item.href.startsWith("/archive/");
@@ -28,7 +31,7 @@ export function Editorial({ panel, open }: { panel: Panel; open: (id: string) =>
               </header>
               <dl>
                 <div className="cb-head">
-                  <dt>{t("Replay agent")}</dt>
+                  <dt>{t("Replay")}</dt>
                   <dd>
                     <Badge t={t} value={item.replay} />
                   </dd>
@@ -43,7 +46,7 @@ export function Editorial({ panel, open }: { panel: Panel; open: (id: string) =>
                   <div className="cb-head" key={task.id}>
                     <dt>
                       <button type="button" onClick={() => open(task.id)}>
-                        {[...taskContributors(task), task.agentId].map((id) => agentName(board, id)).join(" → ")}
+                        {[...taskContributors(task), task.agentId].map((id) => agentName(board, id, t)).join(" → ")}
                       </button>
                     </dt>
                     <dd>
@@ -76,6 +79,6 @@ export function Editorial({ panel, open }: { panel: Panel; open: (id: string) =>
           );
         })}
       </div>
-    </>
+    </section>
   );
 }

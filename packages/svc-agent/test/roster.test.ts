@@ -118,6 +118,38 @@ test("a failed status transition rolls back the roster and invalidates an observ
   expect(otherView.get("proof")).toEqual(before);
 });
 
+test("updating a city agent checks revision, rejects revoked or invalid patches, and increments revision", async () => {
+  const { provider, store } = await setup();
+  const saved = await provider.call("roster-save", { base: "", state }, ctx);
+  const managed = store.rosters.forCity(city);
+  managed.add({ id: "scribe", name: "Scribe", duty: "Take meeting notes." });
+  const updated = managed.update("scribe", 1, { name: "City Scribe", duty: "Publish structured public notes." });
+  expect(updated).toEqual({
+    id: "scribe",
+    name: "City Scribe",
+    duty: "Publish structured public notes.",
+    status: "active",
+    revision: 2,
+  });
+  expect(managed.get("scribe")).toEqual(updated);
+  expect(() => managed.update("scribe", 1, { name: "Stale", duty: "Stale duty." })).toThrow();
+  expect(() => managed.update("missing", 1, { name: "Missing", duty: "Duty." })).toThrow();
+  expect(() => managed.update("scribe", 2, { name: "", duty: "Duty." })).toThrow();
+  expect(() => managed.update("scribe", 2, { name: "City Scribe", duty: "" })).toThrow();
+  managed.setStatus("scribe", 2, "paused");
+  const pausedUpdate = managed.update("scribe", 3, { name: "Paused Scribe", duty: "Updated while paused." });
+  expect(pausedUpdate).toEqual({
+    id: "scribe",
+    name: "Paused Scribe",
+    duty: "Updated while paused.",
+    status: "paused",
+    revision: 4,
+  });
+  managed.setStatus("scribe", 4, "revoked");
+  expect(() => managed.update("scribe", 5, { name: "Revoked", duty: "Cannot edit." })).toThrow();
+  expect(await provider.call("roster-read", {}, ctx)).toEqual(saved);
+});
+
 test("skill changes check personal ownership, city eligibility and the current revision", async () => {
   const { provider, store, chat } = await setup();
   const personal = { bot: reader.id };

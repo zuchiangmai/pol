@@ -9,7 +9,7 @@ export function apply(ctx: Context): void {
   const model = ctx["model.board"];
   const commands = bindCommands(model.commands, "board");
   const store = defineStore({
-    init: () => ({ tab: "inbox" }),
+    init: () => ({ tab: "agents" }),
     actions: {
       selectTab(state, tab: string) {
         state.tab = tab;

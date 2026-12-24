@@ -1,7 +1,6 @@
 import type { BoardService } from "@pol/contract/svc/workflow";
 import { useState } from "react";
 import { ASSIGNING_EDITOR, Badge, Confirm, field, money, type Panel, serviceName, target } from "./shared.tsx";
-import { TaskCard } from "./tasks.tsx";
 
 type Assignment = { panel: Panel; service: BoardService };
 
@@ -175,25 +174,17 @@ function Settings({ panel, service }: Assignment) {
   );
 }
 
-export function Services({ panel, open }: { panel: Panel; open: (id: string) => void }) {
+export function Services({ panel }: { panel: Panel }) {
   const { board, t } = panel;
-  const tasks = board.tasks.filter((task) => board.services?.some((s) => s.id === task.ruleId));
+  if (!board.services?.length) return null;
   return (
-    <>
-      <h2>{t("Services")}</h2>
-      {board.services?.map((service) => (
-        <Settings panel={panel} service={service} key={`${service.id}-${service.revision}`} />
-      ))}
-      {tasks.length > 0 && (
-        <>
-          <h3>{t("Recent work")}</h3>
-          <div className="cb-cards">
-            {tasks.map((task) => (
-              <TaskCard key={task.id} panel={panel} task={task} open={() => open(task.id)} />
-            ))}
-          </div>
-        </>
-      )}
-    </>
+    <section className="cb-stack-wide">
+      <h3>{t("City services")}</h3>
+      <div className="cb-cards">
+        {board.services.map((service) => (
+          <Settings panel={panel} service={service} key={`${service.id}-${service.revision}`} />
+        ))}
+      </div>
+    </section>
   );
 }

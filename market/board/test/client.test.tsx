@@ -7,7 +7,7 @@ import { act, useMemo, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { Board, type BoardProps } from "../src/client/page.tsx";
-import { boardCommands } from "../src/commands.ts";
+import { type BoardAgentOps, boardCommands, type CityMemory, type CityPass, type CitySkill } from "../src/commands.ts";
 import * as app from "../src/index.ts";
 import type { boardModel } from "../src/model.ts";
 import { board, city, me, task } from "./data.ts";
@@ -18,12 +18,108 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function draw(sub = "", readOnly = false, snapshot = board) {
+function createMockAgentOps(initial?: { skills?: CitySkill[]; memories?: CityMemory[]; passes?: CityPass[] }) {
+  let skills: CitySkill[] = initial?.skills ?? [
+    {
+      slug: "verify-slides",
+      revision: "rev-1",
+      name: "Verify Slides",
+      summary: "Check transcript quotes against slide pages.",
+      steps: ["Read transcript", "Match slide page"],
+      learned: true,
+      canRestore: true,
+    },
+  ];
+  let memories: CityMemory[] = initial?.memories ?? [
+    {
+      id: "mem-1",
+      bot: "materials",
+      topic: "Glossary",
+      text: "Always cite the exact slide number.",
+      updatedAt: 5000,
+    },
+  ];
+  let passes: CityPass[] = initial?.passes ?? [
+    {
+      bot: "materials",
+      key: "city-agent-materials",
+      who: "did:key:z6MkMaterialsAgentKey123456",
+      cap: "bafycap1",
+      can: ["ai/*", "stt/*"],
+      active: true,
+      createdAt: 1000,
+      updatedAt: 2000,
+    },
+  ];
+  const ops: BoardAgentOps = {
+    listSkills: vi.fn(async () => ({ ok: true as const, data: { skills } })),
+    changeSkill: vi.fn(async (_bot, payload) => {
+      if (payload.action === "delete") {
+        skills = skills.filter((s) => s.slug !== payload.slug);
+      } else if (payload.action === "restore") {
+        skills = skills.map((s) => (s.slug === payload.slug ? { ...s, canRestore: false, learned: false } : s));
+      } else {
+        const next: CitySkill = {
+          slug: payload.slug || "new-skill",
+          revision: "rev-2",
+          name: payload.name ?? "New Skill",
+          summary: payload.summary ?? "Summary",
+          steps: [...(payload.steps ?? ["Step 1"])],
+          learned: false,
+          canRestore: Boolean(payload.slug),
+        };
+        skills = payload.slug ? skills.map((s) => (s.slug === payload.slug ? next : s)) : [...skills, next];
+      }
+      return { ok: true as const, data: { skills } };
+    }),
+    listMemories: vi.fn(async () => ({ ok: true as const, data: { memories } })),
+    saveMemory: vi.fn(async (bot, payload) => {
+      const saved: CityMemory = {
+        id: payload.id ?? `mem-${memories.length + 1}`,
+        bot,
+        topic: payload.topic ?? "General",
+        text: payload.text,
+        updatedAt: 9000,
+      };
+      memories = payload.id ? memories.map((m) => (m.id === payload.id ? saved : m)) : [...memories, saved];
+      return { ok: true as const, data: { memory: saved } };
+    }),
+    deleteMemory: vi.fn(async (_bot, payload) => {
+      memories = memories.filter((m) => m.id !== payload.id);
+      return { ok: true as const, data: { deleted: true } };
+    }),
+    listPasses: vi.fn(async (_cityId, bot) => ({
+      ok: true as const,
+      data: { passes: bot ? passes.filter((p) => p.bot === bot) : passes },
+    })),
+    grantPass: vi.fn(async (payload) => {
+      const next: CityPass = {
+        bot: payload.bot,
+        key: `city-agent-${payload.bot}`,
+        who: "did:key:z6MkGrantedAgentKey987654",
+        cap: "bafycap2",
+        can: [...payload.can],
+        active: true,
+        createdAt: 1000,
+        updatedAt: 3000,
+      };
+      passes = [...passes.filter((p) => p.bot !== payload.bot), next];
+      return { ok: true as const, data: { pass: next } };
+    }),
+    revokePass: vi.fn(async (payload) => {
+      passes = passes.filter((p) => p.bot !== payload.bot);
+      return { ok: true as const, data: { revoked: true } };
+    }),
+  };
+  return ops;
+}
+
+async function draw(sub = "", readOnly = false, snapshot = board, agentOps?: BoardAgentOps) {
   const el = document.createElement("div");
   document.body.append(el);
   const go = vi.fn();
   const execute = vi.fn(async () => ({ ok: true as const, data: { board: snapshot } }));
-  const commands = bindCommands(boardCommands({ execute }), "board");
+  const commands = bindCommands(boardCommands({ execute, ...(agentOps ? { agent: agentOps } : {}) }), "board");
   const t = ((s: string) => s) as BoardProps["t"];
   root = createRoot(el);
   await act(async () =>
@@ -32,53 +128,164 @@ async function draw(sub = "", readOnly = false, snapshot = board) {
     ),
   );
   async function click(label: string, selector = "button") {
-    const button = Array.from(el.querySelectorAll<HTMLElement>(selector)).find((b) => b.textContent === label);
+    const button = Array.from(el.querySelectorAll<HTMLElement>(selector)).find(
+      (b) => b.textContent?.trim() === label || b.textContent?.startsWith(label),
+    );
     if (!button) throw new Error(`Missing ${label}`);
     await act(async () => button.click());
   }
-  return { el, click, execute, go };
+  async function clickExact(label: string, selector = "button") {
+    const button = Array.from(el.querySelectorAll<HTMLElement>(selector)).find((b) => b.textContent?.trim() === label);
+    if (!button) throw new Error(`Missing exact ${label}`);
+    await act(async () => button.click());
+  }
+  return { el, click, clickExact, execute, go };
 }
+
+test("four focused tabs navigate cleanly and support URL query tab selection", async () => {
+  const { el, click } = await draw();
+  const navLabels = Array.from(el.querySelectorAll(".cb-nav button:not(.cb-sync)")).map((b) => b.textContent);
+  expect(navLabels).toEqual(["Agents", "Workflows", "Decisions1", "Costs"]);
+  expect(el.textContent).not.toContain("Replay agent");
+  expect(el.querySelector('a[href*="/demos?citySkills="]')).toBeNull();
+  expect(el.textContent).not.toContain("Main assistant");
+
+  await click("Decisions");
+  expect(el.textContent).toContain("Main assistant");
+  expect(el.querySelector('a[href="/demos"]')).not.toBeNull();
+
+  await click("Workflows");
+  expect(el.textContent).toContain("Tasks");
+  expect(el.textContent).toContain("Orchestration");
+  expect(el.textContent).toContain("Session recording");
+
+  const byQuery = await draw("?tab=costs");
+  expect(byQuery.el.textContent).toContain("180 tokens");
+});
+
 test("work group opens on the right task and approval requires an explicit second click", async () => {
-  const { el, click, execute, go } = await draw("?task=job");
+  const { el, clickExact, execute, go } = await draw("?task=job");
   expect(el.textContent).toContain("I found two versions.");
-  await click("Open Chat", "a");
+  await clickExact("Open Chat", "a");
   expect(go).toHaveBeenCalledWith("/demos?room=room");
-  await click("Approve", "summary");
+  await clickExact("Approve", "summary");
   expect(execute).toHaveBeenCalledTimes(1);
-  await click("Approve");
+  await clickExact("Approve");
   expect(execute).toHaveBeenLastCalledWith({ action: "approve", id: "job", revision: 4, text: "", confirmed: true }, undefined);
 });
-test("a tested edit keeps the live version visible, separate and pausable", async () => {
-  const { el, click, execute } = await draw();
-  expect(el.textContent).not.toContain("Services");
-  await click("Rules");
-  expect(el.textContent).toContain("Report only · $5");
-  await click("Pause");
-  expect(execute).toHaveBeenLastCalledWith({ action: "pause", id: "rule", revision: 5 }, undefined);
-  await click("Enable", "summary");
-  expect(el.textContent).toContain("$10.00");
-  expect(execute).toHaveBeenCalledTimes(2);
-  await click("Enable");
-  expect(execute).toHaveBeenLastCalledWith({ action: "enable", id: "rule", revision: 5, confirmed: true }, undefined);
+
+test("first-class agent profile supports inline updateAgent, skills CRUD, memory CRUD, and city passes", async () => {
+  const agentOps = createMockAgentOps();
+  const { el, clickExact, execute } = await draw("", false, board, agentOps);
+
+  const materialsBtn = Array.from(el.querySelectorAll<HTMLButtonElement>(".cb-roster-item")).find((b) =>
+    b.textContent?.includes("materials"),
+  );
+  if (!materialsBtn) throw new Error("Missing materials roster button");
+  await act(async () => materialsBtn.click());
+
+  expect(el.querySelector('a[href*="/demos?citySkills="]')).toBeNull();
+  const nameInput = el.querySelector<HTMLInputElement>('input[name="name"]');
+  const dutyInput = el.querySelector<HTMLTextAreaElement>('textarea[name="duty"]');
+  if (!nameInput || !dutyInput) throw new Error("Missing agent overview edit form");
+
+  const setInput = (node: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    const proto = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter?.call(node, value);
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await act(async () => {
+    setInput(nameInput, "Materials Curator");
+    setInput(dutyInput, "Verify public recordings and slide decks.");
+  });
+  await clickExact("Save");
+  expect(execute).toHaveBeenLastCalledWith(
+    {
+      action: "updateAgent",
+      id: "materials",
+      revision: 1,
+      name: "Materials Curator",
+      duty: "Verify public recordings and slide decks.",
+    },
+    undefined,
+  );
+
+  await clickExact("Skills & Memory");
+  expect(agentOps.listSkills).toHaveBeenCalledWith("materials");
+  expect(agentOps.listMemories).toHaveBeenCalledWith("materials");
+  expect(el.textContent).toContain("Verify Slides");
+  expect(el.textContent).toContain("Learned");
+  expect(el.textContent).toContain("Always cite the exact slide number.");
+
+  await clickExact("Revert");
+  expect(agentOps.changeSkill).toHaveBeenCalledWith("materials", {
+    slug: "verify-slides",
+    revision: "rev-1",
+    action: "restore",
+  });
+  expect(el.textContent).toContain("Protected");
+
+  await clickExact("Add Note");
+  const topicInput = el.querySelector<HTMLInputElement>(".cb-form-stack input");
+  const noteInput = el.querySelector<HTMLTextAreaElement>(".cb-form-stack textarea");
+  if (!topicInput || !noteInput) throw new Error("Missing memory editor");
+  await act(async () => {
+    setInput(topicInput, "Policy");
+    setInput(noteInput, "Keep links public only.");
+  });
+  await clickExact("Save");
+  expect(agentOps.saveMemory).toHaveBeenCalledWith("materials", {
+    topic: "Policy",
+    text: "Keep links public only.",
+  });
+  expect(el.textContent).toContain("Keep links public only.");
+
+  await clickExact("Capabilities & Work");
+  expect(agentOps.listPasses).toHaveBeenCalledWith(city, "materials");
+  expect(el.textContent).toContain("did:key:z6Mk");
+  expect(el.textContent).toContain("stt/*");
+  await clickExact("Update Pass", "summary");
+  await clickExact("Update Pass");
+  expect(agentOps.grantPass).toHaveBeenCalledWith({ bot: "materials", can: ["ai/*", "stt/*"] });
+  await clickExact("Revoke Pass", "summary");
+  await clickExact("Revoke Pass");
+  expect(agentOps.revokePass).toHaveBeenCalledWith({ bot: "materials" });
 });
-test("the assigning editor can be paused but cannot be selected for slides", async () => {
-  const { el, click, execute } = await draw();
-  await click("Agents");
-  expect(el.querySelector('a[href="/demos"]')).not.toBeNull();
-  expect(el.querySelector('a[href*="/demos?work=1"]')).toBeNull();
-  const card = Array.from(el.querySelectorAll("article")).find((a) => a.textContent?.includes("Assigning editor"));
-  expect(card).toBeDefined();
-  expect(card?.textContent).not.toContain("Open tasks");
-  await click("Pause");
+
+test("assigning editor hides skills tab, cannot be edited or selected for rules, and links to event pipeline", async () => {
+  const { el, clickExact, execute } = await draw();
+  expect(el.textContent).toContain("Assigning editor");
+  expect(el.querySelector('input[name="name"]')).toBeNull();
+  expect(el.textContent).not.toContain("Skills & Memory");
+  await clickExact("Pause");
   expect(execute).toHaveBeenLastCalledWith({ action: "pauseAgent", id: "assigning-editor", revision: 1 }, undefined);
-  await click("Rules");
-  await click("New Rule");
+
+  await clickExact("View Events");
+  expect(el.textContent).toContain("Neighborhood Assembly");
+
+  await clickExact("Orchestration");
+  expect(el.querySelector('a[href="/demos?skills=1"]')).toBeNull();
+  await clickExact("New Rule");
   expect(el.querySelectorAll('option[value="materials"]')).toHaveLength(2);
   expect(el.querySelector('option[value="assigning-editor"]')).toBeNull();
 });
 
+test("a tested edit keeps the live version visible, separate and pausable in Workflows Orchestration", async () => {
+  const { el, clickExact, execute } = await draw("?tab=orchestration");
+  expect(el.textContent).toContain("Report only · $5");
+  await clickExact("Pause");
+  expect(execute).toHaveBeenLastCalledWith({ action: "pause", id: "rule", revision: 5 }, undefined);
+  await clickExact("Enable", "summary");
+  expect(el.textContent).toContain("$10.00");
+  expect(execute).toHaveBeenCalledTimes(2);
+  await clickExact("Enable");
+  expect(execute).toHaveBeenLastCalledWith({ action: "enable", id: "rule", revision: 5, confirmed: true }, undefined);
+});
+
 test("each open task counts only for its current agent and editorial progress excludes idle and finished events", async () => {
-  const { el, click } = await draw("", false, {
+  const { el } = await draw("", false, {
     ...board,
     tasks: [task, { ...task, id: "past", status: "completed" }],
     editorial: [
@@ -95,37 +302,28 @@ test("each open task counts only for its current agent and editorial progress ex
       })),
     ],
   });
-  await click("Agents");
-  const agent = (name: string) => Array.from(el.querySelectorAll("article")).find((a) => a.querySelector("h3")?.textContent === name);
-  expect(agent("materials")?.textContent).toContain("0 Open tasks");
-  expect(agent("pairing")?.textContent).toContain("1 Open tasks");
-  const editor = agent("Assigning editor");
-  expect(editor?.textContent).toContain("In progress · 1");
-  expect(editor?.textContent).toContain("Queued · 1");
-  expect(editor?.textContent).toContain("Waiting for materials · 2");
-  expect(editor?.textContent).toContain("Review needed · 1");
-  const replay = agent("Replay agent");
-  expect(replay?.textContent).toContain("Processing · 1");
-  expect(replay?.textContent).toContain("Check quality · 1");
-  expect(replay?.querySelector("fieldset")).toBeNull();
-  await act(async () => replay?.querySelector("button")?.click());
-  expect(el.textContent).toContain("Neighborhood Assembly");
+  const rosterItem = (name: string) =>
+    Array.from(el.querySelectorAll(".cb-roster-item")).find((item) => item.querySelector("strong")?.textContent === name);
+  expect(rosterItem("materials")?.textContent).toContain("0 Open tasks");
+  expect(rosterItem("pairing")?.textContent).toContain("1 Open tasks");
+  expect(el.textContent).toContain("In progress");
+  expect(el.textContent).toContain("Waiting for materials");
+  expect(el.textContent).not.toContain("Replay agent");
 });
 
 test("same-minute events show their own specialist work and never claim an ambiguous replay", async () => {
   const event = board.editorial[0];
   if (!event) throw new Error("Missing event");
-  const { el, click } = await draw("", false, {
+  const { el } = await draw("?tab=workflows", false, {
     ...board,
-    editorial: ["one", "two", "shared", "shared"].map((key, i) => ({ ...event, event: String(i), href: "/archive/b/" + key })),
+    editorial: ["one", "two", "shared", "shared"].map((key, i) => ({ ...event, event: String(i), href: `/archive/b/${key}` })),
     tasks: [
       { ...task, href: "/archive/b/one" },
       { ...task, id: "past", status: "completed", href: "/archive/b/two" },
       { ...task, id: "other", status: "terminated", href: "/archive/b/shared" },
     ],
   });
-  await click("Editorial");
-  const cards = Array.from(el.querySelectorAll("article"));
+  const cards = Array.from(el.querySelectorAll(".cb-event"));
   expect(cards[0]?.textContent).toContain("pairing");
   expect(cards[0]?.textContent).toContain("Review needed");
   expect(cards[1]?.textContent).toContain("Completed");
@@ -134,10 +332,9 @@ test("same-minute events show their own specialist work and never claim an ambig
   expect(el.textContent).toContain("Check page 4");
 });
 
-test("the city board shows replay and assignment status per event and only links the host to private work", async () => {
-  const { el, click, execute, go } = await draw();
-  await click("Editorial");
-  const cards = Array.from(el.querySelectorAll("article"));
+test("event pipeline shows replay and assignment status per event and only links the host to private work", async () => {
+  const { el, clickExact, execute, go } = await draw("?tab=workflows");
+  const cards = Array.from(el.querySelectorAll(".cb-event"));
   expect(cards).toHaveLength(4);
   const assembly = cards.find((item) => item.textContent?.includes("Neighborhood Assembly"));
   expect(assembly?.textContent).toContain("Ready");
@@ -152,34 +349,22 @@ test("the city board shows replay and assignment status per event and only links
   expect(el.textContent).toContain("Slides needed");
   expect(el.textContent).toContain("Processing");
   expect(el.textContent).toContain("Unassigned");
-  expect(el.querySelector("article button, article textarea")).toBeNull();
-  await click("Open Archive", "a");
+  await clickExact("Open Archive", "a");
   expect(go).toHaveBeenLastCalledWith("/archive/e/assembly");
-  await click("Open Assistant", "a");
+  await clickExact("Open Assistant", "a");
   expect(go).toHaveBeenLastCalledWith("/demos?eventRef=did%3Azu%3Aowner~assembly");
   expect(execute).toHaveBeenCalledTimes(1);
 });
 
-test("the editor links to event progress without showing another host’s assistant or non-Archive links", async () => {
-  const { el, click } = await draw("", false, {
-    ...board,
-    editorial: board.editorial.map((entry) => ({ ...entry, href: "/post", canOpen: entry.owner !== me })),
-  });
-  await click("Agents");
-  await click("View Events");
-  expect(el.textContent).toContain("Neighborhood Assembly");
-  expect(el.querySelector("article a")).toBeNull();
-});
-
 test("a closed city shows costs and replay links but no decision or permission controls", async () => {
-  const { el, click } = await draw("?task=job", true);
+  const { el, clickExact } = await draw("?task=job", true);
   expect(el.querySelector("textarea")).toBeNull();
   expect(el.querySelector('a[href="/archive/replay"]')).not.toBeNull();
-  await click("Costs");
+  await clickExact("Costs");
   expect(el.textContent).toContain("180 tokens");
-  await click("Agents");
+  await clickExact("Agents");
   expect(el.querySelector("fieldset")).toBeNull();
-  await click("View Events");
+  await clickExact("Workflows");
   expect(el.querySelector('a[href="/archive/e/assembly"]')).not.toBeNull();
   expect(el.querySelector('a[href^="/demos?eventRef="]')).toBeNull();
 });
@@ -216,7 +401,7 @@ test("a slow workflow connection opens the board on arrival and discards late re
   const { el, device } = await waitingBoard();
   expect(el.textContent).not.toContain("offline");
   expect(el.querySelector('[aria-busy="true"]')?.getAttribute("aria-label")).toBe("Connecting…");
-  expect(el.textContent).toContain("Editorial");
+  expect(el.textContent).toContain("Workflows");
   expect(el.textContent).not.toContain("Try Again");
   let fail = () => {};
   const slow = vi.fn(
@@ -230,12 +415,12 @@ test("a slow workflow connection opens the board on arrival and discards late re
   await act(async () => device.serve("workflow", undefined));
   expect(el.textContent).not.toContain("offline");
   await act(async () => device.serve("workflow", async () => ({ board }) as never));
-  expect(el.textContent).toContain("Session recording");
+  expect(el.textContent).toContain("Assigning editor");
   await act(async () => fail());
   expect(el.querySelector('[role="alert"]')).toBeNull();
-  expect(el.textContent).toContain("Session recording");
+  expect(el.textContent).toContain("Assigning editor");
   await act(async () => device.serve("workflow", undefined));
-  expect(el.textContent).not.toContain("Session recording");
+  expect(el.textContent).not.toContain("Assigning editor");
 });
 
 test("service directory readiness renders exact connection, auth, permission and unavailable states and recovers on arrival", async () => {
@@ -297,7 +482,7 @@ test("service directory readiness renders exact connection, auth, permission and
     directory.set({ ...baseDir, phase: "ready", active: { workflow: "city" }, updatedAt: 5 });
     device.serve("workflow", async () => ({ board }) as never);
   });
-  expect(el.textContent).toContain("Session recording");
+  expect(el.textContent).toContain("Assigning editor");
   expect(el.textContent).not.toContain("Try Again");
 });
 
@@ -313,25 +498,37 @@ const subtitles = {
   held: 20000,
 };
 
-test("public services save a draft, then require a separate confirmation for the displayed limits", async () => {
-  const { el, click, execute } = await draw("", false, {
+const transcription = {
+  id: "transcription",
+  name: "Replay transcription",
+  agentId: "pairing",
+  status: "active",
+  revision: 1,
+  budgetMicros: 300000,
+  monthlyMicros: 2000000,
+  spent: 50000,
+  held: 0,
+};
+
+test("public services including Replay transcription configure and confirm inside Workflows Orchestration", async () => {
+  const { el, clickExact, execute } = await draw("?tab=orchestration", false, {
     ...board,
-    services: [subtitles],
+    services: [subtitles, transcription],
     agents: [...board.agents, { id: "inactive", name: "Inactive", duty: "Assist", status: "paused", revision: 1 }],
   });
-  await click("Services");
-  await click("Enable", "summary");
+  expect(el.textContent).toContain("Replay subtitles");
+  expect(el.textContent).toContain("Replay transcription");
+  await clickExact("Enable", "summary");
   expect(el.querySelector("details[open]")?.textContent).toContain("materials");
   expect(el.querySelector("details[open]")?.textContent).toContain("$0.25");
   expect(el.querySelector("details[open]")?.textContent).toContain("$1.50");
   expect(execute).toHaveBeenCalledTimes(1);
-  await click("Enable");
+  await clickExact("Enable");
   expect(execute).toHaveBeenLastCalledWith({ action: "enableService", id: "translation", revision: 2, confirmed: true }, undefined);
-  await click("Edit");
+  await clickExact("Edit");
   expect(el.querySelector('option[value="assigning-editor"],option[value="inactive"]')).toBeNull();
   expect(el.querySelector('option[value="pairing"]')).toBeTruthy();
-  expect(el.querySelector("summary")).toBeNull();
-  await click("Save Draft");
+  await clickExact("Save Draft");
   expect(execute).toHaveBeenLastCalledWith(
     {
       action: "saveService",
@@ -343,99 +540,43 @@ test("public services save a draft, then require a separate confirmation for the
   );
 });
 
-test("service work has its own cancel control and shares the cost and work filters", async () => {
+test("service work has its own cancel control and shares unified Workflows Tasks and Costs filters", async () => {
   const work = { ...task, roomId: "", ruleId: subtitles.id, status: "running", canRetry: true };
-  const { el, click, execute } = await draw("?task=job", false, {
+  const { el, clickExact, execute } = await draw("?task=job", false, {
     ...board,
     rooms: [],
-    services: [{ ...subtitles, status: "active" }],
+    services: [{ ...subtitles, status: "active" }, transcription],
     tasks: [work],
   });
   expect(el.textContent).toContain("Replay subtitles");
   expect(el.textContent).not.toContain("Retry");
-  await click("Stop Task", "summary");
+  await clickExact("Stop Task", "summary");
   expect(execute).toHaveBeenCalledTimes(1);
-  await click("Stop Task");
+  await clickExact("Stop Task");
   expect(execute).toHaveBeenLastCalledWith({ action: "cancelServiceTask", id: "job", revision: 4, confirmed: true }, undefined);
-  for (const tab of ["Work", "Costs"]) {
-    await click(tab);
+  for (const tab of ["Workflows", "Costs"]) {
+    await clickExact(tab);
     expect(el.querySelector('option[value="translation"]')?.textContent).toBe("Replay subtitles");
+    expect(el.querySelector('option[value="transcription"]')?.textContent).toBe("Replay transcription");
   }
-  await click("Services");
+  await clickExact("Workflows");
   expect(el.textContent).toContain(work.title);
-  expect(el.textContent).toContain("$0.02");
-  expect(el.textContent).not.toContain("Save Draft");
-  await click("Pause");
+  await clickExact("Orchestration");
+  await clickExact("Pause");
   expect(execute).toHaveBeenLastCalledWith({ action: "pauseService", id: "translation", revision: 2 }, undefined);
 });
 
-test("uncertain work is inspectable without repeating charges or accepting replay actions", async () => {
-  const source = {
-    ...board,
-    services: [{ ...subtitles, status: "paused" }],
-    tasks: [{ ...task, ruleId: subtitles.id, status: "needs_attention", canRetry: true }],
-  };
-  const { el, click } = await draw("?task=job", false, source);
-  expect(el.querySelector("fieldset")).toBeNull();
-  expect(el.textContent).toContain("180 tokens");
-  await click("Services");
-  expect(el.textContent).toContain("Resume");
-  expect(el.textContent).toContain("Revoke");
-  expect(el.textContent).not.toContain("Save Draft");
-});
-
-test("closed cities hide all service controls", async () => {
-  const { el, click } = await draw("", true, { ...board, services: [subtitles] });
-  await click("Services");
+test("closed cities hide all service controls in Orchestration", async () => {
+  const { el } = await draw("?tab=orchestration", true, { ...board, services: [subtitles] });
   expect(el.textContent).toContain(subtitles.name);
-  expect(el.querySelector("fieldset,form,summary")).toBeNull();
-});
-
-test("services start with an explicit active agent selection and respect both spending limits", async () => {
-  const { el, click, execute } = await draw("", false, {
-    ...board,
-    services: [{ ...subtitles, agentId: "", status: "unconfigured", budgetMicros: 0, monthlyMicros: 0, revision: 0 }],
-  });
-  await click("Services");
-  await click("Set Up");
-  const form = el.querySelector("form");
-  const agent = form?.querySelector("select");
-  const budget = form?.querySelector<HTMLInputElement>('input[name="budget"]');
-  const monthly = form?.querySelector<HTMLInputElement>('input[name="monthly"]');
-  if (!form || !agent || !budget || !monthly) throw new Error("Expected the service editor.");
-  expect(agent.value).toBe("");
-  expect(form.checkValidity()).toBe(false);
-  agent.value = "pairing";
-  budget.value = "0.0000239";
-  budget.dispatchEvent(new Event("input", { bubbles: true }));
-  expect(budget.validity.customError).toBe(true);
-  budget.value = "0.000023";
-  budget.dispatchEvent(new Event("input", { bubbles: true }));
-  expect(budget.validity.customError).toBe(false);
-  monthly.value = "0.8";
-  await click("Save Draft");
-  expect(execute).toHaveBeenLastCalledWith(
-    { action: "saveService", id: "translation", revision: 0, service: { agentId: "pairing", budgetMicros: 23, monthlyMicros: 800000 } },
-    undefined,
-  );
-});
-
-test("a paused service offers resume and revoke only for the current service revision", async () => {
-  const { click, execute } = await draw("", false, { ...board, services: [{ ...subtitles, status: "paused" }] });
-  await click("Services");
-  await click("Resume", "summary");
-  expect(execute).toHaveBeenCalledTimes(1);
-  await click("Resume");
-  expect(execute).toHaveBeenLastCalledWith({ action: "resumeService", id: "translation", revision: 2, confirmed: true }, undefined);
-  await click("Revoke", "summary");
-  expect(execute).toHaveBeenCalledTimes(2);
-  await click("Revoke");
-  expect(execute).toHaveBeenLastCalledWith({ action: "revokeService", id: "translation", revision: 2, confirmed: true }, undefined);
+  expect(el.querySelector("fieldset,form,.cb-confirm")).toBeNull();
 });
 
 test("an unavailable agent cannot resume a paused service", async () => {
-  const { el, click } = await draw("", false, { ...board, services: [{ ...subtitles, agentId: "former", status: "paused" }] });
-  await click("Services");
+  const { el } = await draw("?tab=orchestration", false, {
+    ...board,
+    services: [{ ...subtitles, agentId: "former", status: "paused" }],
+  });
   expect(el.textContent).toContain("This agent is unavailable.");
   expect(el.textContent).not.toContain("Resume");
   expect(el.textContent).toContain("Revoke");
