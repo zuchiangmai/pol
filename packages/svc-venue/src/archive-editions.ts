@@ -1307,17 +1307,6 @@ export function publicSlideState(
   return { slidesByEvent, pendingByEvent };
 }
 
-export function publicSlides(
-  storage: Storage,
-  cityDid: string,
-  officeDids: ReadonlySet<string>,
-  hidden: ReadonlySet<string>,
-  marksByKey: ReadonlyMap<string, readonly ActiveMark[]>,
-  connectedEvents: ReadonlyMap<string, string>,
-) {
-  return publicSlideState(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents).slidesByEvent;
-}
-
 export function replayDeckKey(ref: string, slideRef: string) {
   return `venue-slide-deck-${sha256Hex(`${ref}:${slideRef}`).slice(0, 24)}`;
 }
