@@ -297,7 +297,7 @@ test("while riding, the page keeps the screen on and shows the VO2 max building 
   await flush(5000);
   await settle(() => box.querySelector(".h-ride")?.getAttribute("data-scene") === "done");
   expect(box.querySelector(".h-ride-n")?.textContent).toMatch(/^\d+mL\/kg\/min$/);
-  expect(box.querySelector(".h-ride")?.textContent).toContain("For reference only");
+  expect(box.querySelector(".h-ride")?.textContent).not.toContain("For reference only");
   expect(box.querySelector(".h-ride")?.textContent).toContain("The ride report gives the final value.");
   expect(box.querySelector(".h-bike-goal")?.textContent).toBe("You held three steady minutes.");
   Reflect.deleteProperty(navigator, "wakeLock");

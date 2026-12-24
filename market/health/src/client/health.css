@@ -1389,7 +1389,6 @@
   .h-ride-n b { display: block; color: var(--h-ink); font-size: 44px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-ride-n span { color: var(--h-muted); font-size: 13px; }
   .h-ride-more { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .h-ride-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .h-vo2 .h-bike-figs { align-self: stretch; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
   .h-vo2-top { display: flex; align-items: center; gap: 16px; }
   .h-vo2-top .h-fl { flex: none; margin-inline: 0; }

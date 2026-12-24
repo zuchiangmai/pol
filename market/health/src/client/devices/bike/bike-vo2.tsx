@@ -97,7 +97,6 @@ export function RideVo2({
   return (
     <section className="h-card h-vo2" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>{t("VO2 max")}</h2>
-      <span className="h-tag">{t("For reference only")}</span>
       {r.ok ? (
         <>
           <div className="h-vo2-top">

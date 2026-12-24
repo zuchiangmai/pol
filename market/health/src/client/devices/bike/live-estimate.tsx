@@ -121,10 +121,7 @@ export function LiveEstimate({
       </Flower>
       {scene === "done" && r?.ok ? (
         <>
-          <p className="h-ride-tags">
-            <span className="h-tag">{t("For reference only")}</span>
-            {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
-          </p>
+          {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
           <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
         </>
       ) : null}
