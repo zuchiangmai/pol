@@ -23,6 +23,7 @@ import {
   type DemosTaskDetail,
   isLearnedMemory,
   isPlainRecord,
+  SHARED_MEMORY_BOT,
 } from "./model.ts";
 import {
   type CachedMemory,
@@ -100,25 +101,40 @@ export function createBrainOperations(deps: {
     return Promise.resolve();
   };
 
+  const resolveMemoryTarget = (
+    requestedBotId?: string,
+  ):
+    | { readonly ok: true; readonly bot: string; readonly owner: string }
+    | { readonly ok: false; readonly outcome: ActionOutcome<never> } => {
+    if (requestedBotId?.trim() === SHARED_MEMORY_BOT) {
+      const active = resolveScopeOwner();
+      if (!active.ok) return { ok: false, outcome: coordinatorForbiddenOutcome() };
+      return { ok: true, bot: SHARED_MEMORY_BOT, owner: active.owner };
+    }
+    const resolved = resolveBotAndOwner(requestedBotId);
+    if (!resolved.ok) return resolved;
+    return { ok: true, bot: resolved.bot.id, owner: resolved.owner };
+  };
+
   const syncMemories = async (bot: string): Promise<void> => {
     const agent = ctx["svc.agent"];
-    const resolved = resolveBotAndOwner(bot);
+    const resolved = resolveMemoryTarget(bot);
     if (!agent || isDisposed() || !resolved.ok) return;
-    const { owner } = resolved;
-    const scope = memoryScope(owner, bot);
+    const { owner, bot: targetBot } = resolved;
+    const scope = memoryScope(owner, targetBot);
     const session = deps.session();
     const read = Symbol();
     memoryReads.set(scope, read);
-    const response = await agent.call("memory-list", { bot, owner, notesOnly: true }).catch(() => undefined);
+    const response = await agent.call("memory-list", { bot: targetBot, owner, notesOnly: true }).catch(() => undefined);
     if (isDisposed() || session !== deps.session() || memoryReads.get(scope) !== read) return;
     memoryReads.delete(scope);
-    const current = resolveBotAndOwner(bot);
+    const current = resolveMemoryTarget(targetBot);
     if (!current.ok || current.owner !== owner || !Array.isArray(response?.memories)) return;
     const previous = getLocal().memories.get(scope);
     const next = new Map<string, CachedMemory>();
     for (const raw of response.memories) {
       const item = parseMemoryItem(raw);
-      if (!item || item.bot !== bot) return;
+      if (!item || item.bot !== targetBot) return;
       const saved = previous?.get(item.id);
       const unchanged =
         saved &&
@@ -175,6 +191,7 @@ export function createBrainOperations(deps: {
         agent.call("bot-home", { bot: botId, owner: resolved.owner, ...(markRead ? { markRead: true } : {}) }).catch(() => undefined),
         agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
         syncMemories(botId),
+        syncMemories(SHARED_MEMORY_BOT),
       ]);
       if (isDisposed() || session !== deps.session() || !current()) return undefined;
       let homeJobId: string | undefined;
@@ -236,10 +253,10 @@ export function createBrainOperations(deps: {
   };
 
   const saveMemory = async (input: SaveMemoryInput): Promise<ActionOutcome<{ readonly memory: DemosMemoryItem }>> => {
-    const resolved = resolveBotAndOwner(input.bot);
+    const resolved = resolveMemoryTarget(input.bot);
     if (!resolved.ok) return resolved.outcome;
     const session = deps.session();
-    const bot = resolved.bot.id;
+    const bot = resolved.bot;
     const scope = memoryScope(resolved.owner, bot);
     const learned = isLearnedMemory(input.id);
     const article = !learned && input.kind === "article";
@@ -327,13 +344,13 @@ export function createBrainOperations(deps: {
     readonly bot?: string;
     readonly dryRun?: boolean;
   }): Promise<ActionOutcome<{ readonly deleted: boolean; readonly id: string; readonly dryRun?: boolean }>> => {
-    const resolved = resolveBotAndOwner(input.bot);
+    const resolved = resolveMemoryTarget(input.bot);
     if (!resolved.ok) return resolved.outcome;
     if (input.dryRun === true) {
       return { ok: true, data: { deleted: false, id: input.id, dryRun: true } };
     }
     const agent = ctx["svc.agent"];
-    const scope = memoryScope(resolved.owner, resolved.bot.id);
+    const scope = memoryScope(resolved.owner, resolved.bot);
     const session = deps.session();
     const previousEntry = getLocal().memories.get(scope)?.get(input.id);
     if (!agent && previousEntry?.item.kind === "article") {
@@ -350,7 +367,7 @@ export function createBrainOperations(deps: {
     if (agent) {
       try {
         const res = await agent.call("memory-delete", {
-          bot: resolved.bot.id,
+          bot: resolved.bot,
           owner: resolved.owner,
           id: input.id,
         });

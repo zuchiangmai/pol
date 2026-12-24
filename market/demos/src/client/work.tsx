@@ -13,7 +13,7 @@ import { botTitleOf, type DemosProps, type DemosTranslator } from "./shared.ts";
 import { PrivateSkills, type SkillsFace } from "./work-skills.tsx";
 import "./work.css";
 
-type Panel = { kind: "catalog"; cityAgent?: string } | { kind: "skills" };
+type Panel = { kind: "catalog"; cityAgent?: string; keepManage?: boolean } | { kind: "skills" };
 type WorkFace = SkillsFace & Pick<DemosProps, "work" | "actions" | "home" | "configure">;
 type WorkApi = NonNullable<DemosProps["work"]>;
 type MailActionInput = Omit<Parameters<WorkApi["teamAction"]>[0], "cityId" | "owner" | "confirmed">;
@@ -30,7 +30,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
   const active = ready && snap.me && snap.city && snap.canManageCity && !snap.cityClosed;
   const open = (next: Panel) => {
     actions.setDrawerOpen(false);
-    actions.setShareMenuOpen(false);
+    if (!(next.kind === "catalog" && next.keepManage)) actions.setShareMenuOpen(false);
     actions.setAllAgentsOpen(false);
     setPanel(next);
   };
@@ -58,7 +58,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         t={t}
         snap={snap}
         {...(panel.cityAgent ? { cityAgent: panel.cityAgent } : {})}
-        close={panel.cityAgent ? close : () => open({ kind: "skills" })}
+        close={panel.cityAgent || panel.keepManage ? close : () => open({ kind: "skills" })}
       />
     ) : panel?.kind === "skills" ? (
       <PrivateSkills
@@ -72,8 +72,10 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
     ) : null;
   return {
     dialog,
+    panelOpen: Boolean(panel),
     showSkills: () => open({ kind: "skills" }),
     showBotSkills: () => open({ kind: "catalog" }),
+    showManageBotSkills: () => open({ kind: "catalog", keepManage: true }),
   };
 }
 

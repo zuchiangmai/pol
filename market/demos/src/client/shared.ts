@@ -78,6 +78,7 @@ export interface DemosFace
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: DemosWorkFace;
   readonly loadEarlier?: DemosModel["loadEarlier"];
+  readonly memories?: Commands["memories"];
   readonly retrySubmission?: (
     requestId: string,
   ) => Promise<import("@pol/app-kit").ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;

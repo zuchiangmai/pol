@@ -349,3 +349,55 @@ test.each(["profile", "project"])(
     }
   },
 );
+
+test("shared cross-Bot memories sync alongside Bot memories, support optimistic delete with rollback, and clear on account switch", async () => {
+  let failDelete = false;
+  let botItems = [memory("demos", "Keep replies under 3 bullets.", "rule_1")];
+  let sharedItems = [memory("shared", "Prefers concise English replies.", "shared_1")];
+  const deleteCalls: Array<Readonly<Record<string, unknown>>> = [];
+  const app = await setup(async (call, args) => {
+    if (call === "memory-list") {
+      if (args.owner !== me) return { memories: [] };
+      return { memories: args.bot === "shared" ? sharedItems : botItems };
+    }
+    if (call === "memory-delete") {
+      deleteCalls.push(args);
+      if (failDelete) throw new Error("Network failure");
+      if (args.bot === "shared") sharedItems = sharedItems.filter((item) => item.id !== String(args.id));
+      else botItems = botItems.filter((item) => item.id !== String(args.id));
+      return { deleted: true };
+    }
+    return agent(async () => ({}))(call, args);
+  });
+  try {
+    await vi.waitFor(() => {
+      expect(app.texts()).toEqual(["Keep replies under 3 bullets."]);
+      expect(app.state().sharedMemories?.map((m) => m.text)).toEqual(["Prefers concise English replies."]);
+    });
+    expect(await app.commands.memories.run({ bot: "shared" })).toMatchObject({
+      ok: true,
+      data: { total: 1, memories: [{ id: "shared_1", bot: "shared", text: "Prefers concise English replies." }] },
+    });
+
+    failDelete = true;
+    const failed = await app.commands.deleteMemory.run({ bot: "shared", id: "shared_1" });
+    expect(failed.ok).toBe(false);
+    expect(app.state().sharedMemories?.map((m) => m.id)).toEqual(["shared_1"]);
+
+    failDelete = false;
+    const removed = await app.commands.deleteMemory.run({ bot: "shared", id: "shared_1" });
+    expect(removed).toMatchObject({ ok: true, data: { deleted: true, id: "shared_1" } });
+    expect(app.state().sharedMemories).toEqual([]);
+    expect(deleteCalls.at(-1)).toMatchObject({ bot: "shared", owner: me, id: "shared_1" });
+
+    sharedItems = [memory("shared", "Lives in Chiang Mai.", "shared_2")];
+    await app.commands.memories.run({ bot: "shared" });
+    expect(app.state().sharedMemories?.map((m) => m.id)).toEqual(["shared_2"]);
+
+    app.device.as("did:zu:other", ["coordinator"]);
+    await app.device.settle();
+    expect(app.state().sharedMemories).toEqual([]);
+  } finally {
+    app.device.dispose();
+  }
+});

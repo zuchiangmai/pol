@@ -105,6 +105,7 @@ import {
   normalizePersistentRoomId,
   RETIRED_PRESET_BOT_IDS,
   resolveBotConnectedPlugins,
+  SHARED_MEMORY_BOT,
   SYSTEM_PLUGIN_APPS,
   stripStandingInstructionsPrefix,
   type TurnCachePort,
@@ -350,6 +351,7 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   managedBotIds: [],
   botStatuses: {},
   memories: [],
+  sharedMemories: [],
   routines: [],
   imChannels: [],
   maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES,
@@ -1242,6 +1244,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
       const visibleBotIds = new Set(bots.map((b) => b.id));
       memories.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      const cachedShared = local.memories.get(memoryScope(activeOwner, SHARED_MEMORY_BOT));
+      const sharedMemories = cachedShared
+        ? Array.from(cachedShared.values(), (entry) => entry.item).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
+        : [];
       const routines = [...local.routines.values()]
         .filter((r) => visibleBotIds.has(r.bot) && r.owner === activeOwner)
         .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
@@ -1372,6 +1378,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         managedBotIds,
         botStatuses: statusRecord,
         memories,
+        sharedMemories,
         routines,
         imChannels,
         ...(local.managedTelegramBotUsername ? { managedTelegramBotUsername: local.managedTelegramBotUsername } : {}),
@@ -1752,14 +1759,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               const tool = entry.tool;
               return (
                 parsed?.memorySynced === true ||
+                tool === "personal_memory" ||
+                tool === "pol_personal_memory" ||
                 tool === "memory_save" ||
                 tool === "memory_remove" ||
                 tool === "skill_save" ||
                 tool === "pol_skill_save"
               );
             })
-          )
+          ) {
             void syncMemories(detail.bot);
+            void syncMemories(SHARED_MEMORY_BOT);
+          }
         },
       );
     } catch (error) {
@@ -1895,6 +1906,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const detail = await openTask(jobId, true);
       if (!detail || !allowed(detail)) return;
       void syncMemories(detail.bot);
+      void syncMemories(SHARED_MEMORY_BOT);
       return detail;
     }
     if (!output || localState.getSnapshot().deletedJobs.has(jobId)) return;
@@ -3212,6 +3224,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             ]);
           }
         }
+        if (allow && target.pending?.tool === "personal_memory") {
+          void syncMemories(target.bot);
+          void syncMemories(SHARED_MEMORY_BOT);
+        }
         if (!input.skip || pendingInputs(target)) wakeActiveJob(target.job);
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
@@ -3250,6 +3266,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
                 job: target.job,
                 state: latest.state,
               });
+            }
+            if (allow && target.pending?.tool === "personal_memory") {
+              void syncMemories(target.bot);
+              void syncMemories(SHARED_MEMORY_BOT);
             }
             wakeActiveJob(target.job);
             return { ok: true, data: { job: target.job, callId, allow, state: latest.state } };

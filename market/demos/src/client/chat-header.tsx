@@ -1,9 +1,10 @@
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { projectChat } from "../chat.ts";
 import { agentToneOf, type DemosBot, type DemosSnapshot, type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
 import { canReceiveInPost } from "../recap-delivery.ts";
 import { BotAvatar, botFaceState } from "./bot-avatar.tsx";
+import { BotKnowledge } from "./bot-knowledge.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { moveFocus } from "./message-actions.tsx";
 import {
@@ -29,6 +30,11 @@ interface HeaderProps {
   readonly saving: boolean;
   readonly duplicate: (bot: DemosBot) => void;
   readonly adopt: DemosFace["adopt"];
+  readonly deleteMemory: DemosFace["deleteMemory"];
+  readonly memories?: DemosFace["memories"] | undefined;
+  readonly work?: DemosFace["work"] | undefined;
+  readonly botSkillsOpen?: boolean | undefined;
+  readonly onOpenBotSkills?: (() => void) | undefined;
   readonly go: DemosProps["go"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
@@ -85,13 +91,23 @@ export function BotManagement({
   saving,
   duplicate,
   adopt,
+  deleteMemory,
+  memories,
+  work,
+  botSkillsOpen,
+  onOpenBotSkills,
   go,
   toast,
   t,
 }: HeaderProps): ReactNode {
+  const [manageTab, setManageTab] = useState<"settings" | "knowledge">("settings");
   const back = useRef<HTMLButtonElement>(null);
   const connectors = useRef<HTMLButtonElement>(null);
   const hadDirectory = useRef(false);
+  const personal = snap.activeBot.scope === "self";
+  useEffect(() => {
+    if (!personal && manageTab !== "settings") setManageTab("settings");
+  }, [personal, manageTab]);
   useLayoutEffect(() => {
     if (hadDirectory.current && !ui.connectorsOpen) connectors.current?.focus({ preventScroll: true });
     hadDirectory.current = ui.connectorsOpen;
@@ -149,11 +165,76 @@ export function BotManagement({
     }
   };
 
+  const settingsContent = (
+    <>
+      <section className="dm-manage-connectors">
+        <div className="dm-manage-head">
+          <h2>{t("Bot Connectors")}</h2>
+          <button type="button" ref={connectors} aria-haspopup="dialog" onClick={() => uiActions.setConnectorsOpen(true)}>
+            {t("Connect Apps")}
+          </button>
+        </div>
+        <p className="dm-manage-connector-note">
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M9 3v5m6-5v5M5 8h14m-2 0v4a5 5 0 0 1-10 0V8m5 9v4" />
+          </svg>
+          {t("This Bot also uses your own connectors.")}
+        </p>
+      </section>
+      <details className="dm-manage-more">
+        <summary>
+          {t("More")}
+          <DrawerIcon icon="chevron" />
+        </summary>
+        <div className="dm-drawer-card">
+          {reminders && option(t("Event Reminders"), reminders)}
+          <button
+            className="dm-popover-item"
+            type="button"
+            aria-keyshortcuts="Meta+f Control+f"
+            onClick={() => {
+              close();
+              onFind();
+            }}
+          >
+            {t("Find in Chat")}
+            <kbd>{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘F" : "Ctrl+F"}</kbd>
+          </button>
+          {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
+          {draft ? (
+            <>
+              {draft.post
+                ? option(
+                    target?.postDraftId ? t("Open in Post") : t("Receive in Post"),
+                    () => draft.post && go(draft.post),
+                    !target || !canReceiveInPost(snap, target),
+                  )
+                : option(t("Save Draft"), onShareSaveDraft, snap.busy || snap.cityClosed)}
+              {option(t("Open Canvas"), () => uiActions.openCanvas({ job: draft.job, deliverableId: draft.deliverable.id }))}
+            </>
+          ) : null}
+
+          {option(t("Duplicate Bot"), () => duplicate(snap.activeBot), locked)}
+        </div>
+      </details>
+    </>
+  );
+
   return (
     <main
       className="dm-manage-view"
       aria-label={t("Bot Settings")}
-      inert={ui.connectorsOpen || !!ui.botEditor}
+      inert={ui.connectorsOpen || !!ui.botEditor || Boolean(botSkillsOpen)}
       data-tone={agentToneOf(snap.activeBot)}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -184,7 +265,7 @@ export function BotManagement({
           <BotAvatar bot={snap.activeBot} state={botFaceState(snap, snap.activeBot.id)} className="dm-manage-face" />
         </button>
         <h1 dir="auto">{activeBotTitle}</h1>
-        {snap.activeBot.scope === "self" && (
+        {personal && (
           <div className="dm-manage-visibility">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <rect x="5" y="10" width="14" height="11" rx="2" />
@@ -193,68 +274,51 @@ export function BotManagement({
             {t("Only You")}
           </div>
         )}
-        <div className="dm-manage-settings">
-          <section className="dm-manage-connectors">
-            <div className="dm-manage-head">
-              <h2>{t("Bot Connectors")}</h2>
-              <button type="button" ref={connectors} aria-haspopup="dialog" onClick={() => uiActions.setConnectorsOpen(true)}>
-                {t("Connect Apps")}
-              </button>
-            </div>
-            <p className="dm-manage-connector-note">
-              <svg
-                width="19"
-                height="19"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path d="M9 3v5m6-5v5M5 8h14m-2 0v4a5 5 0 0 1-10 0V8m5 9v4" />
-              </svg>
-              {t("This Bot also uses your own connectors.")}
-            </p>
-          </section>
-          <details className="dm-manage-more">
-            <summary>
-              {t("More")}
-              <DrawerIcon icon="chevron" />
-            </summary>
-            <div className="dm-drawer-card">
-              {reminders && option(t("Event Reminders"), reminders)}
-              <button
-                className="dm-popover-item"
-                type="button"
-                aria-keyshortcuts="Meta+f Control+f"
-                onClick={() => {
-                  close();
-                  onFind();
-                }}
-              >
-                {t("Find in Chat")}
-                <kbd>{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘F" : "Ctrl+F"}</kbd>
-              </button>
-              {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
-              {draft ? (
-                <>
-                  {draft.post
-                    ? option(
-                        target?.postDraftId ? t("Open in Post") : t("Receive in Post"),
-                        () => draft.post && go(draft.post),
-                        !target || !canReceiveInPost(snap, target),
-                      )
-                    : option(t("Save Draft"), onShareSaveDraft, snap.busy || snap.cityClosed)}
-                  {option(t("Open Canvas"), () => uiActions.openCanvas({ job: draft.job, deliverableId: draft.deliverable.id }))}
-                </>
-              ) : null}
-
-              {option(t("Duplicate Bot"), () => duplicate(snap.activeBot), locked)}
-            </div>
-          </details>
-        </div>
+        {personal ? (
+          <div className="dm-manage-tabs" role="tablist" aria-label={t("Bot Settings")}>
+            <button
+              type="button"
+              role="tab"
+              className="dm-manage-tab"
+              data-manage-tab="settings"
+              aria-selected={manageTab === "settings"}
+              onClick={() => setManageTab("settings")}
+            >
+              {t("Settings")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="dm-manage-tab"
+              data-manage-tab="knowledge"
+              aria-selected={manageTab === "knowledge"}
+              onClick={() => setManageTab("knowledge")}
+            >
+              {t("Knowledge")}
+            </button>
+          </div>
+        ) : null}
+        {personal && manageTab === "knowledge" ? (
+          <BotKnowledge
+            key={snap.activeBot.id}
+            snap={snap}
+            locked={locked}
+            work={work}
+            memories={memories}
+            deleteMemory={deleteMemory}
+            botSkillsOpen={botSkillsOpen}
+            onOpenBotSkills={onOpenBotSkills}
+            onEditProfile={() => uiActions.openEditBot(snap.activeBot, activeBotTitle)}
+            toast={toast}
+            t={t}
+          />
+        ) : personal ? (
+          <div className="dm-manage-settings" role="tabpanel" aria-label={t("Settings")}>
+            {settingsContent}
+          </div>
+        ) : (
+          <div className="dm-manage-settings">{settingsContent}</div>
+        )}
       </div>
     </main>
   );
