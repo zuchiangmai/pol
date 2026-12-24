@@ -19,6 +19,7 @@ import type { Context } from "cordis";
 import {
   CITY,
   cityIndexFor,
+  clearDirectoryReloadGuard,
   DEV,
   DIRECTORY,
   EXPLICIT_CITY_INDEX,
@@ -27,7 +28,7 @@ import {
   LOCAL_HOST,
   rememberDirectory,
   resolveDirectory,
-  shouldReloadForDirectory,
+  syncAskedDirectory,
   USED_LOCAL_DEFAULT,
   validDirectoryUrl,
 } from "./config.ts";
@@ -317,6 +318,7 @@ const bootCityPage = async (): Promise<App> => {
     } catch {}
   };
 
+  clearDirectoryReloadGuard(session, DIRECTORY);
   let activeDirectory: string | undefined = DIRECTORY;
   const keepAsked = (asked: Named, started: Named): void => {
     const askedDir = validDirectoryUrl((asked as PolCity).directory);
@@ -333,7 +335,7 @@ const bootCityPage = async (): Promise<App> => {
       );
     } catch {}
     rememberSite(asked.site);
-    const directoryChanged = shouldReloadForDirectory({
+    const directoryChanged = syncAskedDirectory({
       askedDirectory: askedDir,
       activeDirectory,
       hasExplicitEnvDirectory: HAS_EXPLICIT_ENV_DIRECTORY,
@@ -378,8 +380,9 @@ const bootCityPage = async (): Promise<App> => {
     const directory = resolvedDir.directory;
     const usedLocalDefault = USED_LOCAL_DEFAULT || resolvedDir.usedLocalDefault;
     activeDirectory = directory;
+    clearDirectoryReloadGuard(session, directory);
     if (!usedLocalDefault) rememberDirectory(storage, directory);
-    const cityIndex = cityIndexFor(directory, EXPLICIT_CITY_INDEX, usedLocalDefault);
+    const cityIndex = cityIndexFor(directory, EXPLICIT_CITY_INDEX, DEV || usedLocalDefault);
     rememberSite(running.site);
     const ownCity = running.did;
     const shown = await shownCity(location.pathname, ownCity, {

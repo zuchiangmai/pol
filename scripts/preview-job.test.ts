@@ -1,5 +1,17 @@
 import { expect, test } from "vitest";
-import { excludedFailedCommits, forward, type History, latestVerified, manual, runsToDiscard } from "./preview-job.ts";
+import {
+  type Artifact,
+  excludedFailedCommits,
+  executePreviewJob,
+  forward,
+  type History,
+  latestVerified,
+  manual,
+  type PreviewJobDeps,
+  type VerifiedRun,
+} from "./preview-job.ts";
+import type { Result } from "./preview-rollback.ts";
+import { findReleaseRunId } from "./prod-gate.ts";
 
 const base = "a".repeat(40);
 const older = "b".repeat(40);
@@ -73,97 +85,229 @@ test("manual dispatch reuses an old retained release or requests a build, and re
   expect(() => manual("HEAD", [], history)).toThrow(/full SHA/);
 });
 
-test("artifact cleanup preserves live preview releases for production promotion and discards skipped, failed, and superseded runs", () => {
-  const triggerOld = { id: 10, commit: older };
-  const pickedNew = { id: 11, commit: newer };
+function liveResult(commit: string, replaced: string | null): Result {
+  return {
+    at: "2026-12-23T00:00:00.000Z",
+    state: "live",
+    deployed: { name: commit, commit },
+    replaced: replaced === null ? null : { name: replaced, commit: replaced },
+    live: { name: commit, commit },
+    check: { ok: true, failed: null, problem: null },
+    rolledBack: false,
+    rollback: null,
+    noRollback: false,
+  };
+}
 
-  expect(
-    runsToDiscard({
-      outcome: "deployed",
-      trigger: pickedNew,
-      picked: pickedNew,
-      switchedState: "live",
-      installedOnDisk: true,
-    }),
-  ).toEqual([]);
+function rolledBackResult(deployedCommit: string, restoredCommit: string): Result {
+  return {
+    at: "2026-12-23T00:00:00.000Z",
+    state: "rolled-back",
+    deployed: { name: deployedCommit, commit: deployedCommit },
+    replaced: { name: restoredCommit, commit: restoredCommit },
+    live: { name: restoredCommit, commit: restoredCommit },
+    check: { ok: false, failed: "smoke", problem: "502 Bad Gateway" },
+    rolledBack: true,
+    rollback: {
+      to: { name: restoredCommit, commit: restoredCommit },
+      check: { ok: true, failed: null, problem: null },
+    },
+    noRollback: false,
+  };
+}
 
-  expect(
-    runsToDiscard({
-      outcome: "deployed",
-      trigger: triggerOld,
-      picked: pickedNew,
-      switchedState: "live",
-      installedOnDisk: true,
-    }),
-  ).toEqual([triggerOld]);
+function createPreviewHarness(initial: {
+  readonly live?: string | null;
+  readonly kept?: readonly string[];
+  readonly ciRuns: readonly VerifiedRun[];
+  readonly brokenCommits?: readonly string[];
+}) {
+  let live: string | null = initial.live ?? null;
+  const keptSet = new Set<string>(initial.kept ?? (live ? [live] : []));
+  let lastResult: Result | null = live ? liveResult(live, null) : null;
+  let pendingSwitch = false;
+  const failedSet = new Set<string>();
+  const broken = new Set<string>(initial.brokenCommits ?? []);
+  const artifactsByRun = new Map<number, Artifact>();
+  let nextArtifactId = 1000;
 
-  for (const state of ["rolled-back", "rolled-back-unhealthy", "no-way-back", "unchanged"] as const) {
-    expect(
-      runsToDiscard({
-        outcome: "deployed",
-        trigger: pickedNew,
-        picked: pickedNew,
-        switchedState: state,
-        installedOnDisk: true,
-      }),
-    ).toEqual([pickedNew]);
-    expect(
-      runsToDiscard({
-        outcome: "deployed",
-        trigger: triggerOld,
-        picked: pickedNew,
-        switchedState: state,
-        installedOnDisk: true,
-      }),
-    ).toEqual([pickedNew, triggerOld]);
+  for (const run of initial.ciRuns) {
+    nextArtifactId += 1;
+    artifactsByRun.set(run.id, {
+      id: nextArtifactId,
+      name: `pol-release-${run.commit}`,
+      expired: false,
+    });
   }
 
-  expect(
-    runsToDiscard({
-      outcome: "deployed",
-      trigger: pickedNew,
-      picked: pickedNew,
-      switchedState: null,
-      installedOnDisk: true,
-    }),
-  ).toEqual([pickedNew]);
+  const addRunArtifact = (runId: number, commit: string): Artifact => {
+    nextArtifactId += 1;
+    const artifact: Artifact = { id: nextArtifactId, name: `pol-release-${commit}`, expired: false };
+    artifactsByRun.set(runId, artifact);
+    return artifact;
+  };
 
-  expect(
-    runsToDiscard({
-      outcome: "deployed",
-      trigger: triggerOld,
-      picked: pickedNew,
-      switchedState: null,
-      installedOnDisk: false,
-    }),
-  ).toEqual([triggerOld]);
+  const summaries: string[][] = [];
 
-  expect(runsToDiscard({ outcome: "failed-before", trigger: pickedNew })).toEqual([pickedNew]);
+  const deps: PreviewJobDeps = {
+    history,
+    kept: () => [...keptSet],
+    liveRelease: () => live,
+    readResult: () => lastResult,
+    clearResult: () => {
+      lastResult = null;
+    },
+    hasPendingSwitch: () => pendingSwitch,
+    readFailedReleases: () => new Set(failedSet),
+    clearFailedRelease: (commit) => failedSet.delete(commit),
+    recentRuns: async () => initial.ciRuns,
+    artifactFor: async (run) => {
+      const found = artifactsByRun.get(run.id);
+      return found && found.name === `pol-release-${run.commit}` && !found.expired ? found : undefined;
+    },
+    forget: async (artifact) => {
+      if (!artifact) return;
+      for (const [runId, entry] of artifactsByRun.entries()) {
+        if (entry.id === artifact.id) artifactsByRun.delete(runId);
+      }
+    },
+    allowed: () => true,
+    switchRelease: (release) => {
+      const commit = history.resolve(release) ?? release;
+      if (broken.has(commit) && live !== null && live !== commit) {
+        lastResult = rolledBackResult(commit, live);
+        failedSet.add(commit);
+        return 1;
+      }
+      const prev = live;
+      live = commit;
+      lastResult = liveResult(commit, prev);
+      pendingSwitch = false;
+      failedSet.delete(commit);
+      return 0;
+    },
+    installRelease: async (commit) => {
+      keptSet.add(commit);
+      if (broken.has(commit) && live !== null && live !== commit) {
+        lastResult = rolledBackResult(commit, live);
+        failedSet.add(commit);
+        return { status: 1, installed: true };
+      }
+      const prev = live;
+      live = commit;
+      lastResult = liveResult(commit, prev);
+      pendingSwitch = false;
+      failedSet.delete(commit);
+      return { status: 0, installed: true };
+    },
+    backupAge: () => "1 h",
+    summarize: (lines) => {
+      summaries.push(lines);
+    },
+    env: {
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_REPOSITORY: "zuchiangmai/pol",
+      GITHUB_ACTOR: "operator",
+    },
+  };
 
-  expect(
-    runsToDiscard({
-      outcome: "skipped",
-      trigger: triggerOld,
-      picked: triggerOld,
-      liveCommit: newer,
-    }),
-  ).toEqual([triggerOld]);
+  const getProdGateJson = async <T>(path: string): Promise<T> => {
+    const url = new URL(path, "https://api.github.test");
+    if (url.pathname === "/actions/workflows/ci.yml/runs") {
+      const headSha = url.searchParams.get("head_sha");
+      return {
+        workflow_runs: initial.ciRuns
+          .filter((run) => run.commit === headSha)
+          .map((run) => ({
+            id: run.id,
+            head_sha: run.commit,
+            head_branch: "main",
+            event: "push",
+            status: "completed",
+            conclusion: "success",
+            path: ".github/workflows/ci.yml",
+          })),
+      } as T;
+    }
+    const runMatch = /^\/actions\/runs\/(\d+)\/artifacts$/.exec(url.pathname);
+    if (runMatch) {
+      const runId = Number(runMatch[1]);
+      const found = artifactsByRun.get(runId);
+      return { artifacts: found ? [found] : [] } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  };
 
-  expect(
-    runsToDiscard({
-      outcome: "skipped",
-      trigger: triggerOld,
-      picked: pickedNew,
-      liveCommit: newer,
-    }),
-  ).toEqual([triggerOld]);
+  return {
+    deps,
+    artifactsByRun,
+    addRunArtifact,
+    setPendingSwitch: (value: boolean) => {
+      pendingSwitch = value;
+    },
+    prodReleaseRunId: (commit: string) => findReleaseRunId(commit, getProdGateJson),
+    summaries,
+  };
+}
 
-  expect(
-    runsToDiscard({
-      outcome: "skipped",
-      trigger: pickedNew,
-      picked: pickedNew,
-      liveCommit: newer,
-    }),
-  ).toEqual([]);
+test("automatic preview deploy, skip, and recheck keep CI pol-release-<sha> artifacts promotable by prod-gate", async () => {
+  const ciRuns: VerifiedRun[] = [
+    { id: 102, commit: newer },
+    { id: 101, commit: older },
+  ];
+  const harness = createPreviewHarness({ live: base, ciRuns });
+
+  expect(await executePreviewJob("automatic", newer, 102, harness.deps)).toBe(0);
+  expect(harness.deps.liveRelease()).toBe(newer);
+  expect(await harness.prodReleaseRunId(newer)).toBe(102);
+
+  expect(await executePreviewJob("automatic", newer, 102, harness.deps)).toBe(0);
+  expect(await harness.prodReleaseRunId(newer)).toBe(102);
+
+  harness.setPendingSwitch(true);
+  expect(await executePreviewJob("automatic", newer, 102, harness.deps)).toBe(0);
+  expect(await harness.prodReleaseRunId(newer)).toBe(102);
+
+  expect(await executePreviewJob("automatic", older, 101, harness.deps)).toBe(0);
+  expect(await harness.prodReleaseRunId(newer)).toBe(102);
+  expect(await harness.prodReleaseRunId(older)).toBe(101);
+});
+
+test("when a newer automatic candidate fails smoke and rolls back, its failed artifact is discarded while the healthy trigger artifact stays available for fallback", async () => {
+  const ciRuns: VerifiedRun[] = [
+    { id: 102, commit: newer },
+    { id: 101, commit: older },
+  ];
+  const harness = createPreviewHarness({ live: base, ciRuns, brokenCommits: [newer] });
+
+  expect(await executePreviewJob("automatic", older, 101, harness.deps)).toBe(1);
+  expect(harness.deps.liveRelease()).toBe(base);
+  expect(await harness.prodReleaseRunId(newer)).toBeNull();
+  expect(await harness.prodReleaseRunId(older)).toBe(101);
+
+  expect(await executePreviewJob("automatic", newer, 102, harness.deps)).toBe(0);
+  expect(harness.deps.liveRelease()).toBe(older);
+  expect(await harness.prodReleaseRunId(older)).toBe(101);
+
+  const singleBroken = createPreviewHarness({
+    live: base,
+    ciRuns: [{ id: 202, commit: newer }],
+    brokenCommits: [newer],
+  });
+  expect(await executePreviewJob("automatic", newer, 202, singleBroken.deps)).toBe(1);
+  singleBroken.addRunArtifact(202, newer);
+  expect(await executePreviewJob("automatic", newer, 202, singleBroken.deps)).toBe(0);
+  expect(singleBroken.artifactsByRun.has(202)).toBe(false);
+});
+
+test("manual preview dispatch cleans up only its temporary workflow_dispatch artifact without deleting CI release artifacts", async () => {
+  const ciRuns: VerifiedRun[] = [{ id: 102, commit: newer }];
+  const harness = createPreviewHarness({ live: base, kept: [base], ciRuns });
+  harness.addRunArtifact(999, newer);
+
+  expect(harness.artifactsByRun.has(999)).toBe(true);
+  expect(await executePreviewJob("manual", newer, 999, harness.deps)).toBe(0);
+  expect(harness.deps.liveRelease()).toBe(newer);
+  expect(harness.artifactsByRun.has(999)).toBe(false);
+  expect(await harness.prodReleaseRunId(newer)).toBe(102);
 });
