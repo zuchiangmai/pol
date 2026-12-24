@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   classifyDocumentRole,
+  documentRoleNeedsPdfBytes,
   googleSlidesShortcut,
   pdfBoxAspectRatio,
   presentationFile,
@@ -169,4 +170,122 @@ test("pdfBoxAspectRatio and classifyDocumentRole separate landscape slide PDFs f
       height: croppedRatio ? 1 : undefined,
     }),
   ).toBe("file");
+});
+
+test("documentRoleNeedsPdfBytes only requests bytes for ambiguous dims-less PDFs", () => {
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Session Deck",
+      fileName: "deck-b.pdf",
+      mime: "application/pdf",
+      pages: 12,
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Event Booklet",
+      fileName: "booklet.pdf",
+      mime: "application/pdf",
+      pages: 9,
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Unknown Pages",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Partial Dims",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      width: 800,
+    }),
+  ).toBe(true);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Single Page Slides",
+      fileName: "slides.pdf",
+      mime: "application/pdf",
+      pages: 1,
+    }),
+  ).toBe(true);
+
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Exported Deck",
+      fileName: "exported.pptx.pdf",
+      mime: "application/pdf",
+      pages: 12,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Keynote Export",
+      fileName: "talk.key.pdf",
+      mime: "application/pdf",
+      pages: 12,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Talk Notes",
+      fileName: "summary.pdf",
+      mime: "application/pdf",
+      pages: 9,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Session Handout",
+      fileName: "doc.pdf",
+      mime: "application/pdf",
+      pages: 9,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "PowerPoint Deck",
+      fileName: "talk.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      pages: 12,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Bundle",
+      fileName: "assets.zip",
+      mime: "application/zip",
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Sized PDF",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      width: 960,
+      height: 540,
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "Explicit Override",
+      fileName: "talk.pdf",
+      mime: "application/pdf",
+      pages: 12,
+      explicitRole: "file",
+    }),
+  ).toBe(false);
+  expect(
+    documentRoleNeedsPdfBytes({
+      title: "One Page Poster",
+      fileName: "poster.pdf",
+      mime: "application/pdf",
+      pages: 1,
+    }),
+  ).toBe(false);
 });

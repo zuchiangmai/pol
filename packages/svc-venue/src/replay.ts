@@ -40,7 +40,7 @@ import {
   collectHiddenKeys,
   collectMarksByKey,
   isPublicOpen,
-  publicSlides,
+  publicSlideState,
   publicTakeSources,
   replayDeckBody,
   replayDeckKey,
@@ -63,6 +63,7 @@ type Slide = ActiveRecord<FileMaterial>;
 interface Candidate {
   source: Source;
   slides: Slide[];
+  pendingSlides: Slide[];
   patches: ActiveRecord<ArchiveTranslation>[];
   tracks: ActiveRecord<ArchiveTranslation>[];
   version: string;
@@ -118,7 +119,7 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
   const publicRows = publicTakeSources(storage, city, office, hidden, marks, connected).filter(
     (row) => authorized.has(row.take.by) && publicEvents.has(row.eventRef),
   );
-  const byEvent = publicSlides(storage, city, office, hidden, marks, connected);
+  const { slidesByEvent: byEvent, pendingByEvent } = publicSlideState(storage, city, office, hidden, marks, connected);
   const decks = groupBy(
     selectRecords(storage, city, DeckMaterials.type, (v): v is DeckMaterial => DeckMaterials.fits(v)),
     (d) => d.body.take ?? "",
@@ -139,6 +140,7 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
   for (const source of publicRows) {
     const { take, eventRef, itemCid } = source;
     const slides = (byEvent.get(eventRef) ?? []).filter((s) => authorized.has(s.by));
+    const pendingSlides = (pendingByEvent.get(eventRef) ?? []).filter((s) => authorized.has(s.by));
     const patches = (cityPatches.get(take.ref) ?? []).filter(
       (item) => take.by !== city || !take.key.startsWith("venue-take-") || item.at >= take.at,
     );
@@ -149,6 +151,7 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
         eventRef,
         publicEvents.get(eventRef),
         slides.map((s) => s.cid),
+        pendingSlides.map((s) => s.cid),
         patches.map((p) => p.cid),
         recordings.get(eventRef)?.map((r) => r.take.cid),
       ]),
@@ -179,6 +182,7 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
     result.set(take.ref, {
       source,
       slides,
+      pendingSlides,
       patches,
       tracks: tracks.get(take.ref) ?? [],
       version,
@@ -295,7 +299,7 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
     ? "locked"
     : attached
       ? "attached"
-      : !transcript.length || !candidates.length || !present
+      : !transcript.length || !candidates.length || !present || row.pendingSlides.length > 0
         ? "missing"
         : row.conflict || !matches.length
           ? "conflict"
@@ -461,6 +465,7 @@ export class VenueBoard implements ReplayWork {
         row.version !== version ||
         row.locked ||
         row.conflict ||
+        row.pendingSlides.length > 0 ||
         row.slides.length !== 1 ||
         city !== opts.getCityDid() ||
         !this.managed?.owns(id) ||

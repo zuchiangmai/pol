@@ -23,9 +23,17 @@ import {
 import { describe, expect, test, vi } from "vitest";
 import { fold, visible } from "../../../market/archive/src/fold.ts";
 import { resolveBlockId } from "../../../market/archive/src/routes.ts";
-import { selectRecords, sha256Hex } from "../src/archive-editions.ts";
+import {
+  collectEventConnections,
+  collectHiddenKeys,
+  collectMarksByKey,
+  publicSlideState,
+  selectRecords,
+  sha256Hex,
+} from "../src/archive-editions.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "../src/index.ts";
 import { boardFixture, setupHarness } from "./board-fixture.ts";
+import { publicReplayFixture } from "./public-replay.ts";
 
 describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repair, and single-Slides auto-attach", () => {
   test("toTraditionalChinese and manuscriptToTraditionalChinese convert Simplified Chinese deterministically with preserved bold marks", () => {
@@ -954,5 +962,240 @@ describe("city workflow replay handoff", () => {
       take: `${h.speaker.did}~tk-pdf-box`,
       event: evRef,
     });
+  });
+
+  test("0218: defers auto-attach and board readiness while a dims-less landscape PDF blob is pending, then records conflict on arrival", async () => {
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+    const evRef = `${h.coordinator.did}~ev-pending-landscape`;
+    const data = publicReplayFixture(evRef);
+    const [tr, deckAFile, audio] = data.blobs;
+    if (!tr || !deckAFile || !audio) throw new Error("Missing replay blobs");
+
+    const deckBPdf = utf8(
+      [
+        "%PDF-1.7",
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+        "2 0 obj << /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >> endobj",
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 720 405] /Contents 5 0 R >> endobj",
+        "4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 720 405] /Contents 6 0 R >> endobj",
+        "5 0 obj << /Length 44 >> stream",
+        "BT /F1 18 Tf 48 185 Td (Second deck opening slide) Tj ET",
+        "endstream endobj",
+        "6 0 obj << /Length 44 >> stream",
+        "BT /F1 18 Tf 48 185 Td (Second deck closing slide) Tj ET",
+        "endstream endobj",
+        "%%EOF",
+      ].join("\n"),
+    );
+    const deckBBlob = h.makeBlob(deckBPdf, "application/pdf");
+
+    await h.deliver(h.coordinator, Events.type, "ev-pending-landscape", data.event);
+    await h.deliver(h.speaker, Takes.type, "tk-pending-landscape", data.take);
+    await h.deliver(h.speaker, FileMaterials.type, "deck-a", data.slide);
+    await h.deliver(h.speaker, FileMaterials.type, "deck-b", {
+      kind: "file",
+      title: "Alternate Talk Deck",
+      event: evRef,
+      pages: 2,
+      file: {
+        cid: deckBBlob.cid.toString(),
+        type: "application/pdf",
+        size: deckBPdf.byteLength,
+        name: "deck-b.pdf",
+        blob: deckBBlob.ref,
+      },
+    });
+    expect(await h.root.records.putBlob(deckAFile.cid, new Blob([deckAFile.bytes.slice()]).stream(), deckAFile.bytes.length)).toBe(
+      "stored",
+    );
+    expect(await h.root.records.putBlob(audio.cid, new Blob([audio.bytes.slice()]).stream(), audio.bytes.length)).toBe("stored");
+    expect(await h.root.records.putBlob(tr.cid, new Blob([tr.bytes.slice()]).stream(), tr.bytes.length)).toBe("stored");
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+    expect(h.engine.store.getSlideConflict(evRef)).toBeUndefined();
+    const [pendingRow] = await h.root.venueBoard.scan(0);
+    expect(pendingRow?.state).toBe("missing");
+
+    await deckBBlob.upload();
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+    const conflict = h.engine.store.getSlideConflict(evRef);
+    expect(conflict?.takeRef).toBe(`${h.speaker.did}~tk-pending-landscape`);
+    expect(conflict?.slideRefs).toEqual([`${h.speaker.did}~deck-a`, `${h.speaker.did}~deck-b`]);
+    const [conflictRow] = await h.root.venueBoard.scan(0);
+    expect(conflictRow?.state).toBe("conflict");
+  });
+
+  test("0218: defers auto-attach while a dims-less portrait A4 PDF blob is pending, then attaches sole deck once portrait bytes arrive", async () => {
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+    const evRef = `${h.coordinator.did}~ev-pending-portrait`;
+    const data = publicReplayFixture(evRef);
+    const [tr, deckAFile, audio] = data.blobs;
+    if (!tr || !deckAFile || !audio) throw new Error("Missing replay blobs");
+
+    const portraitPdf = utf8(
+      "%PDF-1.7\n1 0 obj << /Type /Pages /Count 9 >> endobj\n2 0 obj << /Type /Page /MediaBox [0 0 595 842] >> endobj\n%%EOF\n",
+    );
+    const portraitBlob = h.makeBlob(portraitPdf, "application/pdf");
+
+    await h.deliver(h.coordinator, Events.type, "ev-pending-portrait", data.event);
+    await h.deliver(h.speaker, Takes.type, "tk-pending-portrait", data.take);
+    await h.deliver(h.speaker, FileMaterials.type, "deck-a", data.slide);
+    await h.deliver(h.speaker, FileMaterials.type, "portrait-booklet", {
+      kind: "file",
+      title: "Event Booklet",
+      event: evRef,
+      pages: 9,
+      file: {
+        cid: portraitBlob.cid.toString(),
+        type: "application/pdf",
+        size: portraitPdf.byteLength,
+        name: "booklet.pdf",
+        blob: portraitBlob.ref,
+      },
+    });
+    expect(await h.root.records.putBlob(deckAFile.cid, new Blob([deckAFile.bytes.slice()]).stream(), deckAFile.bytes.length)).toBe(
+      "stored",
+    );
+    expect(await h.root.records.putBlob(audio.cid, new Blob([audio.bytes.slice()]).stream(), audio.bytes.length)).toBe("stored");
+    expect(await h.root.records.putBlob(tr.cid, new Blob([tr.bytes.slice()]).stream(), tr.bytes.length)).toBe("stored");
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+    const [pendingRow] = await h.root.venueBoard.scan(0);
+    expect(pendingRow?.state).toBe("missing");
+
+    await portraitBlob.upload();
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    const decks = h.listCityRecords(DeckMaterials.type);
+    expect(decks).toHaveLength(1);
+    expect(decks[0]?.body).toMatchObject({
+      take: `${h.speaker.did}~tk-pending-portrait`,
+      event: evRef,
+      pages: 2,
+    });
+    expect(h.engine.store.getSlideConflict(evRef)).toBeUndefined();
+  });
+
+  test("0218: VenueBoard blocks attach while an ambiguous PDF blob is pending and ignores deterministic summary.pdf without waiting on bytes", async () => {
+    const { h, board, m, ref } = await boardFixture();
+    const portraitPdf = utf8(
+      "%PDF-1.7\n1 0 obj << /Type /Pages /Count 9 >> endobj\n2 0 obj << /Type /Page /MediaBox [0 0 595 842] >> endobj\n%%EOF\n",
+    );
+    const portraitBlob = h.makeBlob(portraitPdf, "application/pdf");
+    const summaryPdf = utf8("%PDF-1.7\n1 0 obj << /Type /Page /MediaBox [0 0 960 540] >> endobj\n%%EOF\n");
+    const summaryBlob = h.makeBlob(summaryPdf, "application/pdf");
+
+    await h.deliver(h.speaker, FileMaterials.type, "summary-file", {
+      kind: "file",
+      title: "Session Summary",
+      event: ref,
+      pages: 9,
+      file: {
+        cid: summaryBlob.cid.toString(),
+        type: "application/pdf",
+        size: summaryPdf.byteLength,
+        name: "summary.pdf",
+        blob: summaryBlob.ref,
+      },
+    });
+    const [stillReady] = await board.scan(0);
+    expect(stillReady?.state).toBe("ready");
+
+    await h.deliver(h.speaker, FileMaterials.type, "pending-booklet", {
+      kind: "file",
+      title: "Event Booklet",
+      event: ref,
+      pages: 9,
+      file: {
+        cid: portraitBlob.cid.toString(),
+        type: "application/pdf",
+        size: portraitPdf.byteLength,
+        name: "booklet.pdf",
+        blob: portraitBlob.ref,
+      },
+    });
+    const [deferred] = await board.scan(0);
+    expect(deferred?.state).toBe("missing");
+    expect(deferred?.version).not.toBe(m.version);
+    await expect(board.attach(m.id, m.version, () => true)).rejects.toThrow();
+    await expect(board.attach(m.id, deferred?.version ?? "", () => true)).rejects.toThrow();
+
+    await portraitBlob.upload();
+    await h.engine.settled();
+    const [resolved] = await board.scan(0);
+    expect(resolved?.state).toBe("ready");
+    await board.attach(m.id, resolved?.version ?? "", () => true);
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(1);
+  });
+
+  test("0218: classifies exported.pptx.pdf immediately as slides without waiting on PDF bytes and detects conflict with deck-a", async () => {
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+    const evRef = `${h.coordinator.did}~ev-pptx-pdf`;
+    const data = publicReplayFixture(evRef);
+    const [tr, deckAFile, audio] = data.blobs;
+    if (!tr || !deckAFile || !audio) throw new Error("Missing replay blobs");
+
+    const pptxPdfBytes = utf8("%PDF-1.7\n1 0 obj << /Type /Pages /Count 12 >> endobj\n%%EOF\n");
+    const pptxPdfBlob = h.makeBlob(pptxPdfBytes, "application/pdf");
+
+    await h.deliver(h.coordinator, Events.type, "ev-pptx-pdf", data.event);
+    await h.deliver(h.speaker, Takes.type, "tk-pptx-pdf", data.take);
+    await h.deliver(h.speaker, FileMaterials.type, "deck-a", data.slide);
+    await h.deliver(h.speaker, FileMaterials.type, "exported-pptx-pdf", {
+      kind: "file",
+      title: "Exported Presentation",
+      event: evRef,
+      pages: 12,
+      file: {
+        cid: pptxPdfBlob.cid.toString(),
+        type: "application/pdf",
+        size: pptxPdfBytes.byteLength,
+        name: "exported.pptx.pdf",
+        blob: pptxPdfBlob.ref,
+      },
+    });
+
+    const storage = h.root.records.storage;
+    const officeDids = new Set<string>([h.cityDid, h.coordinator.did]);
+    const hidden = collectHiddenKeys(storage, h.cityDid, officeDids);
+    const marks = collectMarksByKey(storage, h.cityDid);
+    const connected = collectEventConnections(storage, h.cityDid);
+    const slideState = publicSlideState(storage, h.cityDid, officeDids, hidden, marks, connected);
+    expect(slideState.pendingByEvent.get(evRef)).toBeUndefined();
+    expect(slideState.slidesByEvent.get(evRef)?.map((s) => s.ref)).toEqual([
+      `${h.speaker.did}~deck-a`,
+      `${h.speaker.did}~exported-pptx-pdf`,
+    ]);
+
+    expect(await h.root.records.putBlob(deckAFile.cid, new Blob([deckAFile.bytes.slice()]).stream(), deckAFile.bytes.length)).toBe(
+      "stored",
+    );
+    expect(await h.root.records.putBlob(audio.cid, new Blob([audio.bytes.slice()]).stream(), audio.bytes.length)).toBe("stored");
+    expect(await h.root.records.putBlob(tr.cid, new Blob([tr.bytes.slice()]).stream(), tr.bytes.length)).toBe("stored");
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+    const conflict = h.engine.store.getSlideConflict(evRef);
+    expect(conflict?.takeRef).toBe(`${h.speaker.did}~tk-pptx-pdf`);
+    expect(conflict?.slideRefs).toEqual([`${h.speaker.did}~deck-a`, `${h.speaker.did}~exported-pptx-pdf`]);
+    const [row] = await h.root.venueBoard.scan(0);
+    expect(row?.state).toBe("missing");
   });
 });

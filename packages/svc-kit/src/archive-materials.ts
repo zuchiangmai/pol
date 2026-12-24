@@ -14,6 +14,7 @@ import {
   DeckFlips,
   type DeckMaterial,
   type DocumentMaterialRole,
+  documentRoleNeedsPdfBytes,
   eventCredits,
   type FileMaterial,
   googleSlidesShortcut,
@@ -114,28 +115,43 @@ export interface ArchiveBlobReader {
   readonly hasBlob: (cid: string, expectedSize?: number) => boolean;
 }
 
-export function documentRole(
-  readBlob: (cid: string | undefined) => Uint8Array | undefined,
-  file: Pick<FileMaterial, "file" | "title" | "pages" | "cover" | "w" | "h">,
-  explicitRole?: DocumentMaterialRole,
-): DocumentMaterialRole {
-  let width = file.cover?.w ?? file.w;
-  let height = file.cover?.h ?? file.h;
-  if (!explicitRole && (!width || !height)) {
-    const bytes = readBlob(file.file.cid);
-    const ratio = bytes && pdfBoxAspectRatio(bytes);
-    width = ratio;
-    height = ratio ? 1 : undefined;
-  }
-  return classifyDocumentRole({
+type DocumentRoleFile = Pick<FileMaterial, "file" | "title" | "pages" | "cover" | "w" | "h">;
+
+function documentRoleInput(file: DocumentRoleFile, explicitRole?: DocumentMaterialRole) {
+  return {
     title: file.title,
     fileName: file.file.name,
     mime: file.file.type,
     pages: file.pages,
-    width,
-    height,
+    width: file.cover?.w ?? file.w,
+    height: file.cover?.h ?? file.h,
     explicitRole,
+  };
+}
+
+export function resolveDocumentRole(
+  readBlob: (cid: string | undefined) => Uint8Array | undefined,
+  file: DocumentRoleFile,
+  explicitRole?: DocumentMaterialRole,
+): DocumentMaterialRole | "pending" {
+  const input = documentRoleInput(file, explicitRole);
+  if (!documentRoleNeedsPdfBytes(input)) return classifyDocumentRole(input);
+  const bytes = readBlob(file.file.cid);
+  if (!bytes) return "pending";
+  const ratio = pdfBoxAspectRatio(bytes);
+  return classifyDocumentRole({
+    ...input,
+    ...(ratio ? { width: ratio, height: 1 } : {}),
   });
+}
+
+export function documentRole(
+  readBlob: (cid: string | undefined) => Uint8Array | undefined,
+  file: DocumentRoleFile,
+  explicitRole?: DocumentMaterialRole,
+): DocumentMaterialRole {
+  const resolved = resolveDocumentRole(readBlob, file, explicitRole);
+  return resolved === "pending" ? classifyDocumentRole(documentRoleInput(file, explicitRole)) : resolved;
 }
 
 type FileEntry = FileMaterial["file"];

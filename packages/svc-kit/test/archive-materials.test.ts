@@ -7,6 +7,7 @@ import {
   pendingMaterials,
   RecapWait,
   recapReferences,
+  resolveDocumentRole,
   uniqueSession,
 } from "../src/archive-materials.ts";
 
@@ -53,6 +54,86 @@ test("documentRole uses PDF MediaBox/CropBox aspect ratio when dimensions are mi
       },
       "slides",
     ),
+  ).toBe("slides");
+});
+
+test("documentRole and resolveDocumentRole only read blobs for ambiguous PDFs and preserve partial dims", () => {
+  const enc = new TextEncoder();
+  const calls: Array<string | undefined> = [];
+  const blobs = new Map<string, Uint8Array>([
+    ["cid-landscape", enc.encode("%PDF-1.7\n1 0 obj << /Type /Page /MediaBox [0 0 960 540] >> endobj\n%%EOF\n")],
+    ["cid-no-box", enc.encode("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n")],
+  ]);
+  const readBlob = (cid: string | undefined) => {
+    calls.push(cid);
+    return cid ? blobs.get(cid) : undefined;
+  };
+
+  expect(
+    documentRole(readBlob, {
+      title: "Slides",
+      pages: 15,
+      file: {
+        cid: "cid-pptx",
+        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        size: 100,
+        name: "talk.pptx",
+      },
+    }),
+  ).toBe("slides");
+  expect(
+    documentRole(readBlob, {
+      title: "Keynote",
+      pages: 15,
+      file: { cid: "cid-key", type: "application/vnd.apple.keynote", size: 100, name: "talk.key" },
+    }),
+  ).toBe("slides");
+  expect(
+    documentRole(readBlob, {
+      title: "Archive",
+      file: { cid: "cid-zip", type: "application/zip", size: 100, name: "bundle.zip" },
+    }),
+  ).toBe("file");
+  expect(
+    resolveDocumentRole(readBlob, {
+      title: "Exported Deck",
+      pages: 15,
+      file: { cid: "cid-pptx-pdf", type: "application/pdf", size: 100, name: "exported.pptx.pdf" },
+    }),
+  ).toBe("slides");
+  expect(
+    resolveDocumentRole(readBlob, {
+      title: "Event Notes",
+      pages: 9,
+      file: { cid: "cid-summary", type: "application/pdf", size: 100, name: "summary.pdf" },
+    }),
+  ).toBe("file");
+  expect(calls).toEqual([]);
+
+  expect(
+    resolveDocumentRole(readBlob, {
+      title: "Session Deck",
+      pages: 12,
+      file: { cid: "cid-missing", type: "application/pdf", size: 100, name: "deck-b.pdf" },
+    }),
+  ).toBe("pending");
+  expect(calls).toEqual(["cid-missing"]);
+
+  expect(
+    documentRole(readBlob, {
+      title: "Partial Width Only",
+      pages: 12,
+      w: 800,
+      file: { cid: "cid-no-box", type: "application/pdf", size: 100, name: "partial.pdf" },
+    }),
+  ).toBe("file");
+  expect(
+    documentRole(readBlob, {
+      title: "Partial Width Landscape",
+      pages: 12,
+      w: 800,
+      file: { cid: "cid-landscape", type: "application/pdf", size: 100, name: "partial.pdf" },
+    }),
   ).toBe("slides");
 });
 

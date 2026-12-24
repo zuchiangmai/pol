@@ -31,7 +31,6 @@ import {
   Materials,
   manuscriptInlineMarkdown,
   manuscriptTranslationFields,
-  presentationFile,
   RECAP_SUBTITLE_MAX,
   Reels,
   segsOfTokens,
@@ -48,7 +47,7 @@ import {
 } from "@pol/app-kit/kinds";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type { AiBudget } from "@pol/svc-kit";
-import { documentRole } from "@pol/svc-kit/archive-materials";
+import { resolveDocumentRole } from "@pol/svc-kit/archive-materials";
 import { type BlobRef, Cid, DRISL, decode, isHeldBack, resolvePath, toHex, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
 import {
@@ -1265,7 +1264,7 @@ function readStoredBlobSync(storage: Storage, rawCid: string | undefined): Uint8
   }
 }
 
-export function publicSlides(
+export function publicSlideState(
   storage: Storage,
   cityDid: string,
   officeDids: ReadonlySet<string>,
@@ -1276,7 +1275,15 @@ export function publicSlides(
   const docRoleOverrides = collectDocRoleOverrides(storage, cityDid, officeDids);
   const files = selectRecords(storage, cityDid, FileMaterials.type, (v): v is FileMaterial => FileMaterials.fits(v));
   const slidesByEvent = new Map<string, ActiveRecord<FileMaterial>[]>();
-  const readBlob = (cid: string | undefined) => readStoredBlobSync(storage, cid);
+  const pendingByEvent = new Map<string, ActiveRecord<FileMaterial>[]>();
+  const blobCache = new Map<string, Uint8Array | undefined>();
+  const readBlob = (cid: string | undefined): Uint8Array | undefined => {
+    if (!cid) return undefined;
+    if (blobCache.has(cid)) return blobCache.get(cid);
+    const bytes = readStoredBlobSync(storage, cid);
+    blobCache.set(cid, bytes);
+    return bytes;
+  };
 
   for (const f of files) {
     if (f.body.kind !== "file") continue;
@@ -1284,21 +1291,31 @@ export function publicSlides(
     const evRef = f.body.event?.trim() || connectedEvents.get(f.ref) || "";
     if (!evRef) continue;
     const explicitRole = resolveDocRoleOverride(f, docRoleOverrides, officeDids);
-    const hasDims = Boolean((f.body.cover?.w ?? f.body.w) && (f.body.cover?.h ?? f.body.h));
-    const isPdf =
-      presentationFile({
-        ...(f.body.file.name !== undefined ? { name: f.body.file.name } : {}),
-        type: f.body.file.type,
-      }) === "pdf";
-    if (!explicitRole && !hasDims && isPdf && !readBlob(f.body.file.cid)) continue;
-    const role = documentRole(readBlob, f.body, explicitRole);
+    const role = resolveDocumentRole(readBlob, f.body, explicitRole);
+    if (role === "pending") {
+      const pending = pendingByEvent.get(evRef);
+      if (pending) pending.push(f);
+      else pendingByEvent.set(evRef, [f]);
+      continue;
+    }
     if (role !== "slides") continue;
     const list = slidesByEvent.get(evRef);
     if (list) list.push(f);
     else slidesByEvent.set(evRef, [f]);
   }
 
-  return slidesByEvent;
+  return { slidesByEvent, pendingByEvent };
+}
+
+export function publicSlides(
+  storage: Storage,
+  cityDid: string,
+  officeDids: ReadonlySet<string>,
+  hidden: ReadonlySet<string>,
+  marksByKey: ReadonlyMap<string, readonly ActiveMark[]>,
+  connectedEvents: ReadonlyMap<string, string>,
+) {
+  return publicSlideState(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents).slidesByEvent;
 }
 
 export function replayDeckKey(ref: string, slideRef: string) {
@@ -1383,7 +1400,7 @@ async function reconcileEventSingleSlides(
     activeDeckTakes.add(d.body.take);
   }
 
-  const slidesByEvent = publicSlides(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents);
+  const { slidesByEvent, pendingByEvent } = publicSlideState(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents);
 
   for (const [eventRef, eventTakes] of takesByEvent) {
     const unattachedTakes = eventTakes.filter((t) => !activeDeckTakes.has(t.record.ref));
@@ -1395,10 +1412,7 @@ async function reconcileEventSingleSlides(
     if (!onlyTake || opts.managedReplay?.(onlyTake.record.ref)) continue;
 
     const candidates = slidesByEvent.get(eventRef) ?? [];
-    if (candidates.length === 0) {
-      store.clearSlideConflict(eventRef);
-      continue;
-    }
+    const pending = pendingByEvent.get(eventRef) ?? [];
     if (candidates.length > 1) {
       store.upsertSlideConflict(
         eventRef,
@@ -1406,6 +1420,11 @@ async function reconcileEventSingleSlides(
         candidates.map((c) => c.ref),
         opts.now(),
       );
+      continue;
+    }
+    if (pending.length > 0) continue;
+    if (candidates.length === 0) {
+      store.clearSlideConflict(eventRef);
       continue;
     }
 

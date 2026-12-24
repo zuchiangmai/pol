@@ -35,7 +35,7 @@ const DOC_FILE_LABEL_RE =
   /\b(?:transcript|subtitles?|captions?|minutes|recap|summary|handout|paper|worksheet|whitepaper)\b|逐字稿|字幕文稿|字幕|纪要|总结|回[顾顧]稿|整理稿|讲义|白皮书/iu;
 const SLIDE_LABEL_RE = /\.(?:pptx?|key)\.pdf$|\b(?:slides?|presentation|deck|pptx?|keynote)\b|课件|幻灯片/iu;
 
-export function classifyDocumentRole(input: {
+export interface DocumentRoleInput {
   readonly title?: string | undefined;
   readonly fileName?: string | undefined;
   readonly mime?: string | undefined;
@@ -43,7 +43,26 @@ export function classifyDocumentRole(input: {
   readonly width?: number | undefined;
   readonly height?: number | undefined;
   readonly explicitRole?: DocumentMaterialRole | undefined;
-}): DocumentMaterialRole {
+}
+
+export function documentRoleNeedsPdfBytes(input: DocumentRoleInput): boolean {
+  if (input.explicitRole === "slides" || input.explicitRole === "file") return false;
+  const format = presentationFile({
+    ...(input.fileName !== undefined ? { name: input.fileName } : {}),
+    ...(input.mime !== undefined ? { type: input.mime } : {}),
+  });
+  if (format !== "pdf") return false;
+  const fileName = input.fileName?.trim() ?? "";
+  if (/\.(?:pptx?|key)\.pdf$/iu.test(fileName)) return false;
+  const label = `${input.title ?? ""} ${fileName}`.trim();
+  if (DOC_FILE_LABEL_RE.test(label)) return false;
+  const w = input.width ?? 0;
+  const h = input.height ?? 0;
+  if (w > 0 && h > 0) return false;
+  return (input.pages ?? 2) > 1 || SLIDE_LABEL_RE.test(label);
+}
+
+export function classifyDocumentRole(input: DocumentRoleInput): DocumentMaterialRole {
   if (input.explicitRole === "slides" || input.explicitRole === "file") return input.explicitRole;
   const format = presentationFile({
     ...(input.fileName !== undefined ? { name: input.fileName } : {}),
