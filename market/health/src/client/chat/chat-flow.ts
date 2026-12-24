@@ -4,6 +4,7 @@ import type { ChatMessage, Turn } from "../lib/ai/call.ts";
 import type { Extracted } from "../lib/ai/extract.ts";
 import type { Step } from "../lib/ai/protocol.ts";
 import { type Cite, createToolbox, type Proposed, TOOLS, type ToolDb } from "../lib/ai/tools.ts";
+import { msg } from "../lib/ai/wait.ts";
 import { reportData } from "./chat-report.ts";
 
 export type Block =
@@ -303,7 +304,7 @@ export async function runTurn(
       blocks.push({
         type: "error",
         code: e instanceof AiError ? e.code : "crash",
-        detail: (e instanceof Error ? e.message : String(e)).slice(0, 2000),
+        detail: msg(e).slice(0, 2000),
       });
       return finish("failed");
     }
@@ -353,7 +354,10 @@ export async function runTurn(
     }
     const { text, next } = splitNext(turn.content.trim());
     if (!text) {
-      if (nudged) break;
+      if (nudged) {
+        blocks.push({ type: "error", code: "http", detail: "empty answer" });
+        return finish("failed");
+      }
       nudged = true;
       messages.push({ role: "user", content: "Please give your answer now." });
       continue;

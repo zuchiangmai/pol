@@ -6,13 +6,15 @@ import { useState } from "react";
 import type { MetricHit, ReviewItem } from "../db/handlers.ts";
 import type { Deps } from "../deps.ts";
 import type { OcrCandidates, OcrItem } from "../lib/health/db/ocr.ts";
+import { newMetricOf } from "../lib/health/db/ocr.ts";
+import { dimensionless } from "../lib/health/ocr/loinc.ts";
 import { unitLabel } from "../model.ts";
 import { metricName } from "../names.ts";
 import { Confirm, MetricPicker, UnitChoice } from "../parts.tsx";
+import { isNumeric } from "../review-form.ts";
 import {
   dayToMs,
   duplicateTargets,
-  freshFor,
   initOcr,
   lineReady,
   msToDay,
@@ -192,16 +194,13 @@ function OcrLine(p: {
   const { it, s } = p;
   const ready = lineReady(it, s);
   const target = s.fresh ? s.fresh.name : s.metric ? metricName(s.metric.code, s.metric.name) : null;
-  const status = s.skip ? t("Skipped") : ready && target ? target : t("To Do");
+  const chosen = s.fresh ? s.fresh.unit : s.metric && isNumeric(s.metric) ? s.unit : null;
+  const assumed = chosen && !it.unit.trim() && !dimensionless(chosen) ? unitLabel(chosen) : null;
+  const status = s.skip ? t("Skipped") : ready && target ? (assumed ? `${target} · ${assumed}` : target) : t("To Do");
   const unitsOf = s.metric?.units ?? [];
-  const needUnit =
-    !s.skip &&
-    !!s.metric &&
-    s.metric.agg !== "none" &&
-    s.metric.agg !== "interval" &&
-    (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null));
+  const needUnit = !s.skip && !!s.metric && isNumeric(s.metric) && (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null));
   const pick = (m: MetricHit) => {
-    const unit = unitFor(m, it.unit);
+    const unit = unitFor(m, it);
     p.set({ metric: m, unit, fresh: null, skip: false });
     if (unit !== null || m.units.length === 0 || m.agg === "none") p.close();
   };
@@ -241,7 +240,7 @@ function OcrLine(p: {
               it={it}
               known={p.known}
               pick={pick}
-              fresh={() => (p.set({ fresh: freshFor(it), metric: null, unit: null }), p.close())}
+              fresh={() => (p.set({ fresh: newMetricOf(it), metric: null, unit: null }), p.close())}
             />
           ) : null}
           {needUnit && s.metric ? (

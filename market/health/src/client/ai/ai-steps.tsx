@@ -1,4 +1,4 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Check, LoaderCircle, Minus, ShieldCheck, ShieldX, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StepRow } from "../chat/chat-run.ts";
@@ -66,7 +66,7 @@ function stageLabel(s: StepRow): string {
     case "custody":
       return t("Check the gateway key's custody and on-chain authorization");
     case "cached":
-      return t("Reuse the verification this device completed at {time}", { time: s.detail ? new Date(s.detail).toLocaleTimeString() : "" });
+      return t("Reuse the verification this device completed at {time}", { time: s.detail ? fmt.time(Date.parse(s.detail)) : "" });
     case "nodes":
       return t("Pin the model nodes that pass every check");
     case "seal":
@@ -166,7 +166,17 @@ function StepLog({ steps, stopped }: { steps: readonly StepRow[]; stopped: boole
   );
 }
 
-export function AiSteps({ steps, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
+function settled(steps: readonly StepRow[]): readonly StepRow[] {
+  if (steps.some((s) => s.status === "fail" && !s.byNode)) return steps;
+  return steps.map((s) =>
+    s.byNode && s.status === "fail"
+      ? { ...s, status: Object.values(s.byNode).includes("pass") ? ("pass" as const) : ("skip" as const) }
+      : s,
+  );
+}
+
+export function AiSteps({ steps: told, started, folded = false }: { steps: readonly StepRow[]; started: number; folded?: boolean }) {
+  const steps = settled(told);
   const running = steps.some((s) => s.status === "run");
   const failed = steps.some((s) => s.status === "fail");
   const now = useClock(running && !failed);

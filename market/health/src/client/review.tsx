@@ -4,20 +4,17 @@ import { CircleCheck, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import { Notice } from "./home.tsx";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { lineCode, metricName } from "./names.ts";
-import { isNumeric } from "./ocr/ocr-review-form.ts";
 import { OcrCard } from "./ocr/review-ocr.tsx";
-import { Confirm, MetricPicker, TopBar, UnitChoice, useLive, Waiting } from "./parts.tsx";
-import { duplicateLines, initLines, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
+import { Confirm, Failed, MetricPicker, TopBar, UnitChoice, useLive, Waiting } from "./parts.tsx";
+import { duplicateLines, initLines, isNumeric, isOcr, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 
 const t = domain("health");
 
 const isResult = (c: ReviewItem["candidates"]): c is ResultCandidates => c?.kind === "result";
-const isOcr = (c: ReviewItem["candidates"]): c is OcrCandidates => c?.kind === "ocr";
 
 function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known: Map<string, MetricHit>; done: () => void }) {
   const c = item.candidates as ResultCandidates;
@@ -60,7 +57,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
           const s = lines[i] as LineState;
           const unitsOf = s.metric?.units ?? [];
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: 行没有别的身份，顺序固定
+            // biome-ignore lint/suspicious/noArrayIndexKey: lines have no identity of their own and never reorder
             <li key={i} className="h-line" data-skip={s.skip || undefined}>
               <div className="h-line-h">
                 <div>
@@ -75,7 +72,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
                   {s.skip ? t("Restore") : t("Skip")}
                 </Button>
               </div>
-              {!s.skip && s.metric && known.get(l.code) !== s.metric ? (
+              {!s.skip && s.metric && known.get(l.code)?.code !== s.metric.code ? (
                 <Button variant="ghost" onClick={() => set(i, { metric: null, unit: null })}>
                   {t("Change", { $ctx: "import review row" })}
                 </Button>
@@ -116,7 +113,13 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
           {t("{names} match the same metric. Choose a different metric or skip one of them.", { names: fmt.list([...new Set(dup)]) })}
         </p>
       ) : null}
-      {!ready && !dup.length ? <p className="h-warn">{t("Choose a metric and unit for each item, or skip it.")}</p> : null}
+      {!ready && !dup.length ? (
+        <p className="h-warn">
+          {lines.every((s) => s.skip)
+            ? t("Every item is skipped. Restore one to save it, or discard this result.")
+            : t("Choose a metric and unit for each item, or skip it.")}
+        </p>
+      ) : null}
       <div className="h-actions">
         <Button variant="primary" disabled={!ready || busy} aria-busy={busy} onClick={() => void confirm()}>
           {busy ? <LoaderCircle className="h-turn" aria-hidden="true" /> : null}
@@ -186,11 +189,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
     <div className="h-page h-review">
       <TopBar title={t("To Confirm")} back="page" onBack={back} />
       {failed ? (
-        <Notice
-          title={t("Can’t read the data.")}
-          body={t("Try again. If it still doesn’t work, refresh the page.")}
-          action={<Button onClick={reload}>{t("Try Again")}</Button>}
-        />
+        <Failed title={t("Can’t read the data.")} retry={reload} />
       ) : items === null ? (
         <Waiting title={t("Opening…")} soon />
       ) : null}

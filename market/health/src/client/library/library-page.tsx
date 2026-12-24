@@ -195,7 +195,7 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
   const [view, setView] = useState<{ v: "list" } | { v: "pack"; id: string } | { v: "about" }>({ v: "list" });
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
-  const [linkBad, setLinkBad] = useState(false);
+  const [linkBad, setLinkBad] = useState<"bad" | "offline" | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [done, setDone] = useState<string | null>(null);
@@ -225,7 +225,7 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
     if (!waiting || !st?.catalog || first) return;
     setWaiting(null);
     if (st.catalog.packs.some((p) => p.id === waiting)) setView({ v: "pack", id: waiting });
-    else setLinkBad(true);
+    else setLinkBad("bad");
   }, [waiting, st, first]);
 
   const cat = st?.catalog ?? null;
@@ -249,7 +249,8 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
       await deps.library.sync(true);
       const next = await loadState(deps);
       const now = statusIn(fam, next).s;
-      if (!on) toast(t("Removed “{name}”", { name: fam.main.title }));
+      if (!on && next.packs.some((p) => members(fam).some((m) => m.id === p.id))) toast(t("Couldn’t finish. Try again."), true);
+      else if (!on) toast(t("Removed “{name}”", { name: fam.main.title }));
       else if (now !== "on") toast(t("Download failed"), true);
       else if (was === "off") setDone(fam.main.title);
       setSt(next);
@@ -259,7 +260,12 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
     }
     setBusy(false);
   };
-  const retry = () => void deps.library.sync(true).then(reload, () => {});
+  const retry = async () => {
+    setBusy(true);
+    await deps.library.sync(true).catch(() => null);
+    await reload();
+    setBusy(false);
+  };
 
   if (first && waiting)
     return (
@@ -301,7 +307,7 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
           setAuto={(on) =>
             void Promise.all(members(fam).map((p) => deps.db.rpc.libSetFlag({ pack: p.id, auto: on }))).then(reload, () => {})
           }
-          retry={retry}
+          retry={() => void retry()}
         />
       );
   }
@@ -316,7 +322,7 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
         st={statusFor(f)}
         open={() => setView({ v: "pack", id: f.main.id })}
         add={() => void change(f, true)}
-        retry={retry}
+        retry={() => void retry()}
         busy={busy}
       />
     ) : null;
@@ -371,7 +377,7 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
         </section>
       ) : null}
       <MineSection rpc={deps.db.rpc} db={db} toast={toast} packsOn={anyOn} />
-      <details className="h-lib-more" open={linkBad || undefined}>
+      <details className="h-lib-more" open={!!linkBad || undefined}>
         <summary>
           {t("Add a library by link")}
           <ChevronDown aria-hidden="true" />
@@ -383,9 +389,9 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
             const id = packLink(link, deps.devicePrefix);
             if (id && cat?.packs.some((p) => p.id === id)) {
               setLink("");
-              setLinkBad(false);
+              setLinkBad(null);
               setView({ v: "pack", id });
-            } else setLinkBad(true);
+            } else setLinkBad(id && !cat ? "offline" : "bad");
           }}
         >
           <label htmlFor="h-lib-link-in" className="h-sect">
@@ -397,11 +403,11 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
               value={link}
               inputMode="url"
               placeholder="https://zuchiangmai.com/health/lib#p=…"
-              aria-invalid={linkBad || undefined}
+              aria-invalid={!!linkBad || undefined}
               aria-describedby={linkBad ? "h-lib-link-err" : undefined}
               onChange={(e) => {
                 setLink(e.currentTarget.value);
-                setLinkBad(false);
+                setLinkBad(null);
               }}
             />
             <Button type="submit" variant="secondary" disabled={!link.trim()}>
@@ -411,7 +417,9 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
           </div>
           {linkBad ? (
             <p className="h-warn" id="h-lib-link-err" role="alert">
-              {t("This link isn't valid.")}
+              {linkBad === "offline"
+                ? t("The list of libraries hasn’t loaded. Check your connection and try again.")
+                : t("This link isn't valid.")}
             </p>
           ) : null}
         </form>

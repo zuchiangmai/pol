@@ -1,9 +1,13 @@
-import type { MetricHit } from "./db/handlers.ts";
+import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { ResultCandidates, ResultLine } from "./lib/health/db/ingest.ts";
+import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { checkRow, type ObsRow } from "./lib/health/db/write.ts";
 import { pickUnit } from "./lib/health/ocr/unit.ts";
-import { lineCode, metricTerm } from "./names.ts";
-import { isNumeric } from "./ocr/ocr-review-form.ts";
+import { lineCode, metricName, metricTerm } from "./names.ts";
+
+export const isNumeric = (m: MetricHit) => m.agg !== "none" && m.agg !== "interval";
+
+export const isOcr = (c: ReviewItem["candidates"] | undefined): c is OcrCandidates => c?.kind === "ocr";
 
 export interface LineState {
   metric: MetricHit | null;
@@ -45,7 +49,7 @@ export function duplicateLines(c: ResultCandidates, states: readonly LineState[]
     const s = states[i];
     if (!s || s.skip || !s.metric) return;
     const k = `${s.metric.code}@${typeof l.t === "number" ? l.t : c.at}`;
-    by.set(k, [...(by.get(k) ?? []), s.metric.name || l.code]);
+    by.set(k, [...(by.get(k) ?? []), metricName(s.metric.code, s.metric.name || l.code)]);
   });
   return [...by.values()].filter((names) => names.length > 1).flat();
 }

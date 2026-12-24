@@ -2,7 +2,7 @@ import { sha256, sha384 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import { getCollateralAndVerify } from "@phala/dcap-qvl";
 import { computeSessionId } from "aci-verifier";
-import { ethCall, Unreachable } from "./chain.ts";
+import { appContract, strip, Unreachable } from "./chain.ts";
 import { verifyGpu } from "./nras.ts";
 import { type Check, PHALA } from "./trust.ts";
 import { msg } from "./wait.ts";
@@ -32,7 +32,6 @@ interface NodeEvidence {
 
 const RTMR3_AT = 520;
 export const CHAIN_DOWN = "Ethereum RPC unreachable";
-const strip = (h: string) => h.replace(/^0x/i, "").toLowerCase();
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 const RUNTIME_EVENT = 0x08000001;
@@ -79,15 +78,10 @@ export async function allowedOnChain(appIds: readonly string[], compose: string,
   }
   const pinnedApp: Check = { id: "up-c0", status: "pass", detail: app };
   try {
-    const [allowed, ownerWord] = await Promise.all([
-      ethCall(PHALA.upstreamRpcs, app, "allowedComposeHashes(bytes32)", strip(compose), fetchImpl),
-      ethCall(PHALA.upstreamRpcs, app, "owner()", "", fetchImpl),
-    ]);
-    const owner = `0x${ownerWord.slice(26)}`;
-    if (allowed.length !== 66 || ownerWord.length !== 66) throw new Error(`no app contract at ${app}`);
+    const { allowed, owner } = await appContract(PHALA.upstreamRpcs, app, compose, fetchImpl);
     return [
       pinnedApp,
-      { id: "up-c1", status: BigInt(allowed) === 1n ? "pass" : "fail", detail: `compose-hash ${compose} at ${app}` },
+      { id: "up-c1", status: allowed ? "pass" : "fail", detail: `compose-hash ${compose} at ${app}` },
       { id: "up-c2", status: owner === PHALA.upstreamOwner ? "pass" : "fail", detail: owner },
     ];
   } catch (e) {

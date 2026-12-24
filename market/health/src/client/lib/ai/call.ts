@@ -144,8 +144,10 @@ async function checkReceipt(ch: Channel, envelope: ReceiptEnvelope, plain: strin
     const l = t.lines.find((x) => x.id === id);
     return { id, status: l?.status === "pass" ? "pass" : "fail", ...(l?.detail ? { detail: l.detail } : {}) };
   });
-  const events = Array.isArray(envelope.event_log) ? (envelope.event_log as { type?: unknown; session_id?: unknown }[]) : [];
-  const up = events.find((e) => e.type === "upstream.verified");
+  const events = Array.isArray(envelope.event_log)
+    ? (envelope.event_log as { type?: unknown; result?: unknown; session_id?: unknown }[])
+    : [];
+  const up = events.find((e) => e.type === "upstream.verified" && e.result === "verified");
   const sid = typeof up?.session_id === "string" ? up.session_id : "";
   checks.push({ id: "pin", status: ch.pinned.some((p) => p.id === sid) ? "pass" : "fail", detail: sid.slice(0, 16) || "no session" });
   return checks;

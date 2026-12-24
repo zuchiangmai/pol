@@ -500,8 +500,9 @@ export function createToolbox(
       unit: r.unit,
       source: r.source,
     });
+  const unitText = (r: ObsHit) => (r.unit === "{ratio}" || typeof r.value === "string" ? "" : ` ${r.unit}`);
   const obsText = (r: ObsHit) => {
-    const unit = r.unit === "{ratio}" || typeof r.value === "string" ? "" : ` ${r.unit}`;
+    const unit = unitText(r);
     return `[${obsCite(r)}] ${ymd(r.start_ms, r.tz_min)} ${data(`${r.cmp ?? ""}${fmt(r.value)}${unit}${r.flag ? ` ${r.flag}` : ""}`)}`;
   };
   async function history(codes: string[], from: number, to: number, perCode: number): Promise<ObsHit[]> {
@@ -669,18 +670,8 @@ export function createToolbox(
       }
       const rows = got.filter((r) => shown.has(r));
       const lines = rows.map((r) => {
-        const id = cite({
-          kind: "obs",
-          import: r.import,
-          code: r.code,
-          name: r.name,
-          at: r.start_ms,
-          tz_min: r.tz_min,
-          value: `${r.cmp ?? ""}${fmt(r.value)}`,
-          unit: r.unit,
-          source: r.source,
-        });
-        const unit = r.unit === "{ratio}" || typeof r.value === "string" ? "" : ` ${r.unit}`;
+        const id = obsCite(r);
+        const unit = unitText(r);
         const ref = r.ref ? ` | ref ${r.ref}${r.ref_unit ? ` (printed in ${r.ref_unit})` : ""}` : "";
         return `[${id}] ${ymd(r.start_ms, r.tz_min)} | ${r.name} | ${r.cmp ?? ""}${fmt(r.value)}${unit}${r.flag ? ` ${r.flag}` : ""}${r.corrected ? " (corrected)" : ""}${ref} | ${r.source}`;
       });

@@ -1,9 +1,10 @@
 import type { MetricHit } from "../db/handlers.ts";
-import { type NewMetric, newMetricOf, type OcrCandidates, type OcrItem } from "../lib/health/db/ocr.ts";
+import type { NewMetric, OcrCandidates, OcrItem } from "../lib/health/db/ocr.ts";
 import type { PrintedName } from "../lib/health/db/review.ts";
 import type { ObsRow } from "../lib/health/db/write.ts";
-import { dimensionless, unitless } from "../lib/health/ocr/loinc.ts";
-import { pickUnit } from "../lib/health/ocr/unit.ts";
+import { dimensionless } from "../lib/health/ocr/loinc.ts";
+import { pickUnit, unitless } from "../lib/health/ocr/unit.ts";
+import { isNumeric } from "../review-form.ts";
 
 export interface OcrLineState {
   metric: MetricHit | null;
@@ -12,11 +13,8 @@ export interface OcrLineState {
   fresh: NewMetric | null;
 }
 
-export const isNumeric = (m: MetricHit) => m.agg !== "none" && m.agg !== "interval";
-
-export function unitFor(m: MetricHit, printed: string): string | null {
-  return pickUnit(m.units, printed);
-}
+export const unitFor = (m: MetricHit, it: Pick<OcrItem, "v" | "unit">): string | null =>
+  typeof it.v === "number" && unitless(it.unit) && !dimensionless(m.unit ?? "") ? null : pickUnit(m.units, it.unit);
 
 const kindFits = (it: OcrItem, m: MetricHit): boolean =>
   isNumeric(m) ? typeof it.v === "number" : m.agg === "none" && typeof it.v === "string";
@@ -25,7 +23,7 @@ export function initOcr(c: OcrCandidates, known: ReadonlyMap<string, MetricHit>)
   return c.items.map((it) => {
     const hit = (it.code ? known.get(it.code) : undefined) ?? null;
     const metric = hit && kindFits(it, hit) ? hit : null;
-    return { metric, unit: metric ? unitFor(metric, it.unit) : null, skip: false, fresh: null };
+    return { metric, unit: metric ? unitFor(metric, it) : null, skip: false, fresh: null };
   });
 }
 
@@ -129,17 +127,14 @@ export function ocrNewMetrics(states: readonly OcrLineState[]): NewMetric[] {
   return [...by.values()];
 }
 
-export const freshFor = (it: OcrItem): NewMetric => newMetricOf(it);
-
 export function autoSave(c: OcrCandidates, known: ReadonlyMap<string, MetricHit>): { rows: ObsRow[]; keep: number[]; left: number } | null {
   if (c.dated === false || !c.items.length) return null;
   const states = initOcr(c, known);
   const twice = new Set(duplicateTargets(c, states));
-  const blank = (it: OcrItem, i: number) => typeof it.v === "number" && unitless(it.unit) && !dimensionless(states[i]?.metric?.unit ?? "");
   const keep = c.items.flatMap((it, i) => {
     const s = states[i] as OcrLineState;
     const shown = it.panel ? `${it.panel}/${it.name}` : it.name;
-    return it.unverified || it.guess || !s.metric || !lineReady(it, s) || twice.has(shown) || blank(it, i) ? [] : [i];
+    return it.unverified || it.guess || !s.metric || !lineReady(it, s) || twice.has(shown) ? [] : [i];
   });
   if (!keep.length) return null;
   const only = states.map((s, i) => (keep.includes(i) ? s : { ...s, skip: true }));

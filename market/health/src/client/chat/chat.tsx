@@ -45,6 +45,7 @@ import type { AiFailCode } from "../lib/ai/protocol.ts";
 import { type Inline, type LinkGate, linkGate, type Node, render } from "../lib/ai/render.ts";
 import { splitStable, tailView } from "../lib/ai/stream-md.ts";
 import type { Cite } from "../lib/ai/tools.ts";
+import { msg } from "../lib/ai/wait.ts";
 import type { ReportLines } from "../lib/health/db/ai-query.ts";
 import { type ChatSession, keptOnly } from "../lib/health/db/chat.ts";
 import type { OcrCandidates } from "../lib/health/db/ocr.ts";
@@ -58,6 +59,7 @@ import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
 import { failText, unnamedText } from "../ocr/ocr-import.tsx";
 import { autoSave } from "../ocr/ocr-review-form.ts";
 import { Confirm, copier, Failed, MetricName, TopBar, useLive, useSheetHost, Waiting } from "../parts.tsx";
+import { isOcr } from "../review-form.ts";
 import { heardOf } from "../room/room-flow.ts";
 import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
@@ -997,8 +999,6 @@ const askedText = (m: Msg): string => {
 
 const quiet = (m: Msg): boolean => m.blocks.length > 0 && m.blocks.every((b) => b.type === "report_done" || b.type === "records_done");
 
-const isOcr = (c: ReviewItem["candidates"] | undefined): c is OcrCandidates => c?.kind === "ocr";
-
 const offeredNext = new Set<string>();
 const NEAR = 24;
 
@@ -1006,7 +1006,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const route = sub.startsWith("chat/") ? sub.slice(5) : "";
   const listing = route === "list";
   const [done, setDone] = useState<string | null>(null);
-  const opening = !listing && done !== route;
+  const [lost, setLost] = useState(false);
+  const [reads, setReads] = useState(0);
+  const opening = !listing && !lost && done !== route;
   const [ready, setReady] = useState<boolean | null>(null);
   const [sid, setSid] = useState<string | null>(route && !listing && route !== "new" ? route : null);
   const [stored, setMsgs] = useState<Msg[]>([]);
@@ -1054,8 +1056,8 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return m?.role === "user" ? textOf(m) : "";
   };
   const said = live ? t("Answering…") : arrived ? t("The answer is ready.") : "";
-  const empty = !opening && !shown.length && !live;
-  const composing = !!ready && !(opening && !shown.length && !live);
+  const empty = !opening && !lost && !shown.length && !live;
+  const composing = !!ready && !lost && !(opening && !shown.length && !live);
   const hinting = empty && !touched && !draft;
   const hint = useHint(hinting);
   const scroller = useCallback((): Element | null => page.current?.closest(".h-shell") ?? document.scrollingElement, []);
@@ -1091,6 +1093,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   }, [deps, db]);
   useEffect(() => {
     latest.current = route;
+    void reads;
     if (!db || listing) return;
     const n = ++asked.current;
     const want = route === "new" ? null : route || deps.chatOpen.session;
@@ -1106,6 +1109,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       setDecidedHere(new Set());
       setFresh(null);
       setMsgs([]);
+      setLost(false);
       pin(true);
       if (!want) {
         loading.current = null;
@@ -1116,10 +1120,14 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       const settle = (rows: Msg[] | null) => {
         if (mine.current !== want) return;
         loading.current = null;
-        if (rows?.length) setMsgs(rows);
+        if (!rows) {
+          mine.current = null;
+          return setLost(true);
+        }
+        if (rows.length) setMsgs(rows);
         else {
           mine.current = null;
-          if (rows) setSid(null);
+          setSid(null);
           if (deps.chatOpen.session === want) deps.chatOpen.session = null;
         }
         setDone(latest.current);
@@ -1129,7 +1137,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         () => settle(null),
       );
     });
-  }, [deps, db, route, listing, pin]);
+  }, [deps, db, route, listing, pin, reads]);
   useEffect(() => {
     const mark = end.current;
     const shell = scroller();
@@ -1236,18 +1244,26 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     now: deps.now,
     lang: lang(),
   });
+  const answered = async (session: string, ctl: AbortController, turn: () => Promise<Block[]>) => {
+    const crashed = (e: unknown): Block[] => [
+      { type: "error", code: "crash", detail: msg(e).slice(0, 2000) },
+      { type: "end", reason: "failed" },
+    ];
+    await reply(session, await turn().catch(crashed), ctl);
+  };
   const ask = async (session: string, before: Msg[], q: string) => {
     const ctl = deps.chat.start(session);
     if (!ctl) return;
-    const blocks = await runTurn(
-      turnDeps(),
-      historyOf(before),
-      q,
-      (l) => deps.chat.live(ctl, l),
-      ctl.signal,
-      (s) => deps.chat.step(ctl, s),
+    await answered(session, ctl, () =>
+      runTurn(
+        turnDeps(),
+        historyOf(before),
+        q,
+        (l) => deps.chat.live(ctl, l),
+        ctl.signal,
+        (s) => deps.chat.step(ctl, s),
+      ),
     );
-    await reply(session, blocks, ctl);
   };
 
   const [libAsk, setLibAsk] = useState(false);
@@ -1304,8 +1320,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     setDraft(suggested);
   }, [suggested, nextOf, draft]);
   const question = msgs.findLast((m) => m.role === "user");
+  const unanswered = last?.role === "user" || !!(last && find(last.blocks, "error"));
   const retry =
-    sid && !run?.live && last?.role === "assistant" && find(last.blocks, "error") && question && !find(question.blocks, "file")
+    sid && !run?.live && unanswered && question && !find(question.blocks, "file")
       ? () => void ask(sid, msgs.slice(0, msgs.indexOf(question)), askedText(question))
       : undefined;
 
@@ -1322,6 +1339,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (!at) return;
     const ctl = deps.chat.start(at.session);
     if (!ctl) return;
+    await answered(at.session, ctl, () => explain(file, at.before, ctl));
+  };
+  const explain = async (file: File, asked: Msg[], ctl: AbortController): Promise<Block[]> => {
     const usable = !!(await deps.ai.usable().catch(() => null));
     const r = await readReport(
       {
@@ -1333,11 +1353,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         onStep: (s) => deps.chat.step(ctl, s),
       },
       file,
-      { again: true },
     );
     if (!r.ok) {
       const why = r.code === "empty" ? t("No test results were found in this file.") : failText(r.code, r.ai) || t("Stopped");
-      return reply(at.session, [{ type: "notice", text: why, failed: true }], ctl);
+      return [{ type: "notice", text: why, failed: true }];
     }
     const scan = r.input.pages.some((p) => "img" in p);
     const card: Block = { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
@@ -1347,7 +1366,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     deps.chat.again(ctl, [card, ...before]);
     const blocks = await runTurn(
       turnDeps(),
-      historyOf(at.before),
+      historyOf(asked),
       reportData(file.name, r.got, scan),
       (l) => deps.chat.live(ctl, { ...l, blocks: [card, ...before, ...l.blocks] }),
       ctl.signal,
@@ -1366,7 +1385,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             },
           ]
         : [];
-    await reply(at.session, [card, ...before, ...cut, ...blocks], ctl);
+    return [card, ...before, ...cut, ...blocks];
   };
   const takes = (e: DragEvent) => composing && e.dataTransfer.types.includes("Files");
   const over = (e: DragEvent) => {
@@ -1678,6 +1697,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           {db ? null : <small>{t("The more data, the longer it takes to open")}</small>}
         </div>
       ) : null}
+      {ready && lost ? <Failed title={t("Couldn’t load this conversation.")} retry={() => setReads((n) => n + 1)} /> : null}
       {ready && empty ? <Empty deps={deps} fill={fill} pick={pick} trust={trust} /> : null}
       <p className="visually-hidden" role="status">
         {said}
@@ -1719,6 +1739,12 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             />
           ),
         )}
+        {last?.role === "user" && retry ? (
+          <div className="h-notice">
+            <p className="h-notice-t">{t("This question wasn’t answered.")}</p>
+            <Button onClick={retry}>{t("Try Again")}</Button>
+          </div>
+        ) : null}
         {live ? (
           <AssistantMsg
             asked={askedAt(shown.length - 1)}
@@ -1794,7 +1820,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               type="button"
               className="h-tool h-tool-up"
               title={t("Upload a report or image, or take a photo")}
-              disabled={!!run?.live}
+              disabled={!!run?.live || opening}
               onClick={pick}
             >
               <ArrowUpFromLine aria-hidden="true" />

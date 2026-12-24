@@ -1,4 +1,4 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
@@ -126,7 +126,7 @@ function Checks({ list }: { list: Check[] }) {
   );
 }
 
-const when = (ms: number) => new Date(ms).toLocaleString();
+const when = (ms: number) => fmt.dateTime(ms);
 
 export function AiTrust({ deps, back }: { deps: Deps; back: () => void }) {
   const [info, setInfo] = useState<ChannelInfo | null>(deps.ai.client.last());

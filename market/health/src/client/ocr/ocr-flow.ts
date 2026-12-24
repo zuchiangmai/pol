@@ -4,6 +4,7 @@ import type { Deps } from "../deps.ts";
 import type { Extracted } from "../lib/ai/extract.ts";
 import type { CheckAsk, MapAsk } from "../lib/ai/map.ts";
 import type { AiFailCode, Step } from "../lib/ai/protocol.ts";
+import { msg } from "../lib/ai/wait.ts";
 import { indexOf, type Lexicon, matchRow, type Row } from "../lib/health/ocr/loinc.ts";
 import { REPORT_METRICS } from "../lib/health/ocr/metrics.ts";
 import { candidatesFor, choicesOf, type Resolver, resolverOf, settle } from "../lib/health/ocr/resolve.ts";
@@ -43,7 +44,7 @@ export const pageText = (lines: readonly OcrLine[]): string =>
     .map((r) => r.cells.map((c) => c.text).join(" "))
     .join("\n");
 
-const detailOf = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+const detailOf = (e: unknown): string => msg(e).slice(0, 300);
 
 type Recognized = { ok: true; input: Input; got: Extracted; seen?: true } | { ok: false; code: Failure; detail?: string; ai?: AiFailCode };
 
@@ -234,7 +235,7 @@ export async function saveReport(
   }
 }
 
-export async function readReport(d: FlowDeps, file: File, o: { again?: boolean } = {}): Promise<Recognized> {
+export async function readReport(d: FlowDeps, file: File): Promise<Recognized> {
   if (!d.ai) return { ok: false, code: "unconfigured" };
   const stop = () => d.cancelled?.() === true;
   let input: Input;
@@ -251,7 +252,6 @@ export async function readReport(d: FlowDeps, file: File, o: { again?: boolean }
     const f = saveFailure(e);
     return f.ok ? { ok: false, code: "save" } : f;
   }
-  if (seen && !o.again) return { ok: false, code: "dup" };
   if (stop()) return { ok: false, code: "cancelled" };
   const r = await recognize(d, d.ai, input);
   return r.ok && seen ? { ...r, seen: true } : r;
