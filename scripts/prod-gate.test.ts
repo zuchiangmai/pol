@@ -3,7 +3,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
-import { findReleaseRunId, formatOutputs, formatPlanSummary, type GateDeps, type GateInput, planProduction } from "./prod-gate.ts";
+import {
+  findReleaseRunId,
+  formatOutputs,
+  formatPlanSummary,
+  type GateDeps,
+  type GateInput,
+  mainPassed,
+  planProduction,
+} from "./prod-gate.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -157,6 +165,30 @@ test("formatPlanSummary and formatOutputs render approval table and workflow out
   expect(formatOutputs(rollback)).toContain("ci_run_id=");
 });
 
+test("mainPassed needs Verify, and the preview archive wherever a commit has one", async () => {
+  const passed = (checks: Readonly<Record<string, string | null>>): Promise<boolean> =>
+    mainPassed(PREVIEW, async <T>(path: string): Promise<T> => {
+      const url = new URL(path, "https://api.example");
+      expect(url.pathname).toBe(`/commits/${PREVIEW}/check-runs`);
+      const name = url.searchParams.get("check_name") ?? "";
+      return { check_runs: name in checks ? [{ name, conclusion: checks[name] }] : [] } as T;
+    });
+  expect(await passed({ Verify: "success", "Preview archive": "success" })).toBe(true);
+  expect(await passed({ Verify: "success" })).toBe(true);
+  for (const conclusion of ["failure", "cancelled", "skipped", null]) {
+    expect(await passed({ Verify: "success", "Preview archive": conclusion }), String(conclusion)).toBe(false);
+  }
+  expect(await passed({ Verify: "failure", "Preview archive": "success" })).toBe(false);
+  expect(await passed({ "Preview archive": "success" })).toBe(false);
+  await expect(
+    mainPassed(PREVIEW, async () => {
+      throw new Error("GitHub 502");
+    }),
+  ).rejects.toThrow("GitHub 502");
+  const ci = parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, { name: string }> };
+  expect(ci.jobs.preview?.name).toBe("Preview archive");
+});
+
 test("findReleaseRunId selects the successful main push CI run carrying a non-expired pol-release-<commit> artifact", async () => {
   const found = await findReleaseRunId(PREVIEW, async <T>(path: string): Promise<T> => {
     if (path.startsWith("/actions/workflows/ci.yml/runs")) {
@@ -244,9 +276,9 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
 
   const ciWorkflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
   const ciParsed = parse(ciWorkflow) as {
-    jobs?: { verify?: { steps?: { name?: string; with?: { name?: string; "retention-days"?: number } }[] } };
+    jobs?: { preview?: { steps?: { name?: string; with?: { name?: string; "retention-days"?: number } }[] } };
   };
-  const uploadReleaseStep = ciParsed.jobs?.verify?.steps?.find((s) => s.name === "Upload the release");
+  const uploadReleaseStep = ciParsed.jobs?.preview?.steps?.find((s) => s.name === "Upload the release");
   expect(uploadReleaseStep?.with?.["retention-days"]).toBe(7);
 
   const buildSh = readFileSync(join(ROOT, "deploy/polis.exe.xyz/build.sh"), "utf8");

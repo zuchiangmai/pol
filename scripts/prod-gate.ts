@@ -52,7 +52,24 @@ interface CiArtifact {
   readonly expired?: unknown;
 }
 
+interface CiCheck {
+  readonly conclusion?: string | null;
+  readonly name?: string;
+}
+
 const MAX_RELEASE_RUNS_TO_CHECK = 5;
+const ARCHIVE = "Preview archive";
+
+export async function mainPassed(commit: string, getJson: <T>(path: string) => Promise<T>): Promise<boolean> {
+  const conclusionsOf = async (name: string): Promise<readonly (string | null | undefined)[]> => {
+    const { check_runs = [] } = await getJson<{ check_runs?: readonly CiCheck[] }>(
+      `/commits/${commit}/check-runs?check_name=${encodeURIComponent(name)}&per_page=100`,
+    );
+    return check_runs.filter((run) => run.name === name).map((run) => run.conclusion);
+  };
+  const [verify, archive] = await Promise.all([conclusionsOf(CHECK), conclusionsOf(ARCHIVE)]);
+  return verify.includes("success") && archive.every((conclusion) => conclusion === "success");
+}
 
 export async function findReleaseRunId(commit: string, getJson: <T>(path: string) => Promise<T>): Promise<number | null> {
   if (!FULL_SHA.test(commit)) return null;
@@ -136,7 +153,7 @@ export async function planProduction(input: GateInput, deps: GateDeps): Promise<
   }
 
   if (!(await deps.verifyPassed(commit))) {
-    throw new Error(`Commit ${commit} has not passed CI ${CHECK}`);
+    throw new Error(`Commit ${commit} has not passed CI ${CHECK} with its release archive built`);
   }
 
   if (input.action === "deploy" && !input.skipPreviewCheck) {
@@ -215,6 +232,16 @@ function git(...args: string[]): { status: number | null; stdout: string } {
   return { status: result.status, stdout: result.stdout.trim() };
 }
 
+async function getGithubJson<T>(path: string): Promise<T> {
+  const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN } = process.env;
+  const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}${path}`, {
+    headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: "application/vnd.github+json" },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`GitHub GET ${path} returned ${res.status}`);
+  return (await res.json()) as T;
+}
+
 function liveDeps(): GateDeps {
   return {
     resolveRef(ref) {
@@ -239,16 +266,7 @@ function liveDeps(): GateDeps {
       if (!GITHUB_API_URL || !GITHUB_REPOSITORY || !GITHUB_TOKEN) {
         throw new Error("Missing GitHub Actions API configuration");
       }
-      const res = await fetch(
-        `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/commits/${commit}/check-runs?check_name=${CHECK}&per_page=100`,
-        {
-          headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: "application/vnd.github+json" },
-          signal: AbortSignal.timeout(30_000),
-        },
-      );
-      if (!res.ok) throw new Error(`GitHub check-runs API returned ${res.status}`);
-      const data = (await res.json()) as { check_runs?: readonly { name?: string; conclusion?: string | null }[] };
-      return (data.check_runs ?? []).some((run) => run.name === CHECK && run.conclusion === "success");
+      return mainPassed(commit, getGithubJson);
     },
     async siteVersion(origin) {
       try {
@@ -266,14 +284,7 @@ function liveDeps(): GateDeps {
     async releaseRunId(commit) {
       const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN } = process.env;
       if (!GITHUB_API_URL || !GITHUB_REPOSITORY || !GITHUB_TOKEN) return null;
-      return findReleaseRunId(commit, async <T>(path: string): Promise<T> => {
-        const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}${path}`, {
-          headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: "application/vnd.github+json" },
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!res.ok) throw new Error(`GitHub GET ${path} returned ${res.status}`);
-        return (await res.json()) as T;
-      });
+      return findReleaseRunId(commit, getGithubJson);
     },
   };
 }
