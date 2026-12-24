@@ -58,11 +58,11 @@ export function BackupAsk({
         due
           ? due.never
             ? t(
-                "You haven’t backed up yet, and you have {n, plural, one {# record} other {# records}} so far. Your data is lost if the browser’s cache is cleared, so back it up now.",
+                "You haven’t backed up yet, and data has been added {n, plural, one {# time} other {# times}} so far. Your data is lost if the browser’s cache is cleared, so back it up now.",
                 { n: due.added },
               )
             : t(
-                "It’s been {days, plural, one {# day} other {# days}} since your last backup, and {n, plural, one {# record was} other {# records were}} added since. Your data is stored only in this browser, so back it up now.",
+                "It’s been {days, plural, one {# day} other {# days}} since your last backup, and data has been added {n, plural, one {# time} other {# times}} since. Your data is stored only in this browser, so back it up now.",
                 { days: due.days, n: due.added },
               )
           : ""

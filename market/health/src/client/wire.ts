@@ -1,5 +1,4 @@
 import type { Cell } from "@pol/app-kit";
-import type { HealthModel } from "../model.ts";
 import type { ChatRun } from "./chat/chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import { createHandoff, type TakeState } from "./db/handoff.ts";
@@ -33,7 +32,6 @@ const clearOldDatabases = async (): Promise<void> => void (await clearOpfsHealth
 const WIPE_WAIT_MS = 20_000;
 
 export async function wire(o: {
-  readonly model?: HealthModel | undefined;
   readonly shell: Pick<HealthShell, "go" | "toast">;
   readonly sinks: Sinks;
   readonly store?: PageStore;

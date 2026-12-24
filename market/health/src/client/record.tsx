@@ -43,7 +43,8 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
     let live = true;
     deps.db.rpc.metricsByCode({ codes: [row.code] }).then(
       ([m]) => {
-        if (!live || !m) return;
+        if (!live) return;
+        if (!m) return setErr(t("Can’t read the data."));
         const start = startOf(row, m);
         setMetric(m);
         setValue(start.value);
@@ -59,6 +60,7 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
 
   const chk = checkManual({ metric, value, unit, when, now: deps.now() });
   const key = row ? { code: row.code, start_ms: row.start_ms } : null;
+  const sameTime = row !== null && when === localInput(row.start_ms);
   const wrong = !chk.ok && (tried || chk.why !== "value" || value.trim()) ? chk.why : null;
   const done = (text: string) => {
     deps.shell.toast(text);
@@ -71,7 +73,10 @@ export function EditRecord({ deps, row, close, changed }: { deps: Deps; row: Lat
     setBusy(true);
     setErr(undefined);
     try {
-      await deps.db.rpc.editManual({ key, entry: chk.entry });
+      await deps.db.rpc.editManual({
+        key,
+        entry: sameTime ? { ...chk.entry, at: { ms: row.start_ms, tz_min: row.tz_min } } : chk.entry,
+      });
       done(t("Saved"));
     } catch (e) {
       setErr(

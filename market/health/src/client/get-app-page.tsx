@@ -7,21 +7,8 @@ import { ANDROID_PAGE, IOS_URL } from "./get-app.ts";
 
 const t = domain("health");
 
-export function GetApp({
-  os,
-  web,
-  apk,
-  open,
-  stay,
-}: {
-  os: Os;
-  web: string | null;
-  apk: () => Promise<string | null>;
-  open: (url: string) => void;
-  stay: () => void;
-}) {
+export function GetApp({ os, apk, open }: { os: Os; apk: () => Promise<string | null>; open: (url: string) => void }) {
   const [finding, setFinding] = useState(false);
-  const [quiet, setQuiet] = useState(false);
   const android = async () => {
     if (finding) return;
     setFinding(true);
@@ -72,23 +59,6 @@ export function GetApp({
               {t(" at the top right of its home screen and scan the QR code on the device.")}
             </p>
             <div className="h-get-btns">{os === "android" ? [droid, ios] : [ios, droid]}</div>
-            {web ? (
-              <div className="h-get-stay">
-                <a
-                  className="h-get-web"
-                  href={web}
-                  onClick={() => {
-                    if (quiet) stay();
-                  }}
-                >
-                  {t("Continue on the web")}
-                </a>
-                <label className="h-get-quiet">
-                  <input type="checkbox" checked={quiet} onChange={(e) => setQuiet(e.currentTarget.checked)} />
-                  {t("Don't show this again")}
-                </label>
-              </div>
-            ) : null}
           </div>
           <figure className="h-get-shot" aria-hidden="true">
             <img src={home} alt="" />

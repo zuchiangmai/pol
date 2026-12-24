@@ -83,14 +83,11 @@ export function Duration({ ms }: { ms: number }) {
   const h = Math.floor(total / 60);
   const parts = (n: number, unit: "hour" | "minute") =>
     new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "short" }).formatToParts(n).map((p, i) =>
-      p.type === "unit" ? (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 同一个数的各段，顺序固定
-        <small key={i}>{p.value}</small>
-      ) : p.type === "literal" ? (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 同上
+      p.type === "unit" || p.type === "literal" ? (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one number, always in the same order
         <small key={i}>{p.value}</small>
       ) : (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 同上
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one number, always in the same order
         <span key={i}>{p.value}</span>
       ),
     );
@@ -112,7 +109,7 @@ function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
       return (
         <>
           {s.cmp ? `${s.cmp === "<=" ? "≤" : s.cmp === ">=" ? "≥" : s.cmp} ` : ""}
-          {fmt.number(s.value, digits(s.value, lab))}
+          {fmt.number(s.value, digits(s.value, lab || s.unit === "cm"))}
           {s.unit ? <small> {unitText(s.unit)}</small> : null}
         </>
       );
@@ -217,6 +214,7 @@ interface HomeProps {
   first: boolean;
   onDismissFirst(): void;
   onDismissFresh(): void;
+  onDismissDropped(): void;
   onRetry(): void;
   onClear?: (() => void) | undefined;
   trying?: boolean | undefined;
@@ -246,7 +244,7 @@ export const visitsOf = (p: Pick<HomeProps, "scans" | "dynamo" | "fd" | "rides">
 });
 
 function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNode; upload?(file: File): void }) {
-  const fileIn = useRef<HTMLInputElement>(null);
+  const { input, pick } = useUpload(upload);
   return (
     <>
       <section className="h-start" aria-labelledby="h-start-t">
@@ -256,22 +254,12 @@ function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNod
         </div>
         <ul className="h-rows">
           <li>
-            <input
-              ref={fileIn}
-              type="file"
-              accept="image/*,application/pdf"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) upload?.(file);
-              }}
-            />
+            {input}
             <RowButton
               icon={<ScanText />}
               label={t("Upload a lab report")}
               value={t("Recognizes every item automatically")}
-              onClick={() => fileIn.current?.click()}
+              onClick={pick}
             />
           </li>
           <li>
@@ -385,7 +373,16 @@ export function Home(p: HomeProps) {
         </Banner>
       ) : null}
       {view === "ready" && p.rows && p.dropped > 0 ? (
-        <Banner tone="warn">{t("Couldn’t verify {n, number} results, so they were discarded.", { n: p.dropped })}</Banner>
+        <Banner
+          tone="warn"
+          action={
+            <Button variant="ghost" onClick={p.onDismissDropped}>
+              {t("Close")}
+            </Button>
+          }
+        >
+          {t("Couldn’t verify {n, number} results, so they were discarded.", { n: p.dropped })}
+        </Banner>
       ) : null}
       {view === "ready" && p.rows && p.counts && p.counts.reviews > 0 ? (
         <Banner tone="warn" onClick={() => p.go("health/review")}>
@@ -494,22 +491,32 @@ function useMasonry() {
   return setBox;
 }
 
-function UploadLab({ upload }: { upload: (file: File) => void }) {
-  const fileIn = useRef<HTMLInputElement>(null);
-  return (
-    <>
+function useUpload(upload: ((file: File) => void) | undefined): { input: ReactNode; pick(): void } {
+  const box = useRef<HTMLInputElement>(null);
+  return {
+    pick: () => box.current?.click(),
+    input: (
       <input
-        ref={fileIn}
+        ref={box}
         type="file"
         accept="image/*,application/pdf"
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) upload(file);
+          if (file) upload?.(file);
         }}
       />
-      <button type="button" className="h-up" onClick={() => fileIn.current?.click()}>
+    ),
+  };
+}
+
+function UploadLab({ upload }: { upload: (file: File) => void }) {
+  const { input, pick } = useUpload(upload);
+  return (
+    <>
+      {input}
+      <button type="button" className="h-up" onClick={pick}>
         <ArrowUpFromLine aria-hidden="true" />
         <span className="h-up-w">{t("Upload a lab report")}</span>
         <span className="h-up-n">{t("Take a photo or upload a lab report")}</span>

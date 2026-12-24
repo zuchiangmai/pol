@@ -58,15 +58,23 @@ function stateText(p: PeerRow): string {
     case "cant_connect":
       return t("Can’t connect");
     case "ended":
-      return p.code === "paused" ? t("Paused") : p.code === "declined" ? t("Not synced") : t("Stopped ({code})", { code: p.code ?? "" });
+      return p.code === "paused"
+        ? t("Paused")
+        : p.code === "declined"
+          ? t("Not synced")
+          : t("Sync stopped. It will try again automatically.");
   }
 }
 
-function Peer({ deps, p }: { deps: Deps; p: PeerRow }) {
+function Peer({ deps, p, answered }: { deps: Deps; p: PeerRow; answered: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const answer = (allow: boolean) => {
     setBusy(true);
-    void deps.lan.answer(p.device, allow).finally(() => setBusy(false));
+    void deps.lan
+      .answer(p.device, allow)
+      .catch(() => {})
+      .then(answered)
+      .finally(() => setBusy(false));
   };
   const q = p.state === "asking" ? p.asking : undefined;
   return (
@@ -172,7 +180,7 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
         <ul className="h-rows" aria-label={t("Other Devices")}>
           {live.peers.map((p) => (
             <li key={p.device}>
-              <Peer deps={deps} p={p} />
+              <Peer deps={deps} p={p} answered={load} />
             </li>
           ))}
         </ul>

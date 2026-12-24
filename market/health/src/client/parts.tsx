@@ -128,6 +128,26 @@ export function RowButton({
   );
 }
 
+export function Waiting({ title, note, soon = false, children }: { title: string; note?: string; soon?: boolean; children?: ReactNode }) {
+  return (
+    <div className="h-notice h-wait" data-soon={soon ? "" : undefined} role="status">
+      <span className="h-spin" aria-hidden="true" />
+      <p className="h-notice-t">{title}</p>
+      {note ? <p className="h-note">{note}</p> : null}
+      {children}
+    </div>
+  );
+}
+
+export function Failed({ title, retry }: { title: string; retry?: () => void }) {
+  return (
+    <div className="h-notice" role="alert">
+      <p className="h-notice-t">{title}</p>
+      {retry ? <Button onClick={retry}>{t("Try Again")}</Button> : null}
+    </div>
+  );
+}
+
 type Tone = "ok" | "warn" | "info";
 export function Banner({
   tone = "info",
@@ -140,11 +160,7 @@ export function Banner({
   onClick?: () => void;
   action?: ReactNode;
 }) {
-  const body = (
-    <>
-      <span className="h-banner-t">{children}</span>
-    </>
-  );
+  const body = <span className="h-banner-t">{children}</span>;
   return (
     <div className="h-banner" data-tone={tone} role="status">
       {onClick ? (
@@ -260,6 +276,7 @@ export function SideNav({
 export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m: MetricHit) => void; label: string }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<MetricHit[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const ready = useLive().useDb((x) => x.state === "ready");
   useEffect(() => {
     if (!q.trim() || !ready) return setHits(null);
@@ -269,9 +286,14 @@ export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m
       .then(([found, local]) => {
         if (!live) return;
         const seen = new Set(local.map((m) => m.code));
+        setFailed(false);
         setHits([...local, ...found.filter((m) => !seen.has(m.code))]);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!live) return;
+        setHits(null);
+        setFailed(true);
+      });
     return () => {
       live = false;
     };
@@ -287,6 +309,11 @@ export function MetricPicker({ db, onPick, label }: { db: Deps["db"]; onPick: (m
           autoComplete="off"
         />
       </div>
+      {failed ? (
+        <p className="h-warn" role="alert">
+          {t("Can’t read the data.")}
+        </p>
+      ) : null}
       {hits && !hits.length ? <p className="h-note">{t("No metrics found")}</p> : null}
       {hits?.length ? (
         <ul className="h-hits">

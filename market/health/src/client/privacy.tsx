@@ -29,7 +29,7 @@ export function Privacy({ back }: { back: () => void }) {
       [
         t("PhysiMind takes your privacy seriously."),
         t(
-          "Reading lab reports needs Private AI turned on first: reports are sent encrypted to verified Phala trusted hardware for reading, and PhysiMind's servers can't see them.",
+          "Reading lab reports needs the Health Assistant set up first: reports are sent encrypted to verified Phala trusted hardware for reading, and PhysiMind's servers can't see them.",
         ),
         t("When you scan a code, the camera is used only to read it. No picture is kept."),
       ],

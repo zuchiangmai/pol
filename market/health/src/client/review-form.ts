@@ -3,6 +3,7 @@ import type { ResultCandidates, ResultLine } from "./lib/health/db/ingest.ts";
 import { checkRow, type ObsRow } from "./lib/health/db/write.ts";
 import { pickUnit } from "./lib/health/ocr/unit.ts";
 import { lineCode, metricTerm } from "./names.ts";
+import { isNumeric } from "./ocr/ocr-review-form.ts";
 
 export interface LineState {
   metric: MetricHit | null;
@@ -16,8 +17,6 @@ export function initLines(c: ResultCandidates, known: ReadonlyMap<string, Metric
     return { metric, unit: metric ? unitOf(metric, l.u) : null, skip: false };
   });
 }
-
-const isNumeric = (m: MetricHit) => m.agg !== "none" && m.agg !== "interval";
 
 export const unitOf = (m: MetricHit, printed: string | undefined): string | null => (isNumeric(m) ? pickUnit(m.units, printed) : null);
 

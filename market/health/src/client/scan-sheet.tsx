@@ -19,14 +19,16 @@ export function ScanSheet({ ask, close }: { ask: ScanAsk; close: () => void }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
-  const done = useRef(false);
+  const busy = useRef(false);
   const take = async (c: string): Promise<void> => {
-    if (done.current || !c.trim()) return;
-    const r = await ask.onCode(c.trim());
-    if (r === true) {
-      done.current = true;
-      close();
-    } else setErr(r || t("This code isn’t valid. Scan it again or try another code."));
+    if (busy.current || !c.trim()) return;
+    busy.current = true;
+    const r = await Promise.resolve()
+      .then(() => ask.onCode(c.trim()))
+      .catch(() => "");
+    if (r === true) return close();
+    busy.current = false;
+    setErr(r || t("This code isn’t valid. Scan it again or try another code."));
   };
   const takeRef = useRef(take);
   takeRef.current = take;

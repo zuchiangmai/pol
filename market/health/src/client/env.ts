@@ -80,3 +80,17 @@ export function escapeUrls(href: string): { page: string; android: string; ios: 
     copy: href,
   };
 }
+
+export const isStandalone = (): boolean =>
+  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
+
+export const envHere = (): Env =>
+  envOf(typeof navigator === "undefined" ? "" : navigator.userAgent, {
+    standalone: isStandalone(),
+    search: location.search,
+    framed: isFramed(),
+  });
+
+export const privacyControl = (): boolean =>
+  typeof navigator !== "undefined" && (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true;

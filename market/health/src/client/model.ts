@@ -136,20 +136,24 @@ export type Shown =
 
 const DURATION: Record<string, number> = { ms: 1, s: 1000, min: 60_000, h: 3_600_000 };
 
-export function shownOf(r: Pick<LatestRow, "agg" | "value" | "unit" | "start_ms" | "end_ms"> & { cmp?: string }): Shown {
+const metres = (v: number, code?: string): [number, string] =>
+  code === "loinc:8302-2" || code === "x:waist_circumference" ? [v * 100, "cm"] : v >= 1000 ? [v / 1000, "km"] : [v, "m"];
+
+export function shownOf(r: Pick<LatestRow, "agg" | "value" | "unit" | "start_ms" | "end_ms"> & { code?: string; cmp?: string }): Shown {
   if (r.agg === "interval") return r.end_ms === null ? { kind: "none" } : { kind: "duration", ms: r.end_ms - r.start_ms };
   if (r.value === null) return { kind: "none" };
   if (typeof r.value === "string") return { kind: "text", text: r.value };
   const per = Object.hasOwn(DURATION, r.unit) ? DURATION[r.unit] : 0;
   if (per && !r.cmp && Math.abs(r.value * per) >= 60_000) return { kind: "duration", ms: r.value * per };
-  return { kind: "num", value: r.value, unit: unitLabel(r.unit), ...(r.cmp ? { cmp: r.cmp } : {}) };
+  const [value, unit] = r.unit === "m" ? metres(r.value, r.code) : [r.value, unitLabel(r.unit)];
+  return { kind: "num", value, unit, ...(r.cmp ? { cmp: r.cmp } : {}) };
 }
 
 export const digits = (v: number, lab = false): Intl.NumberFormatOptions =>
   lab
     ? Math.abs(v) < 1 && v !== 0
       ? { maximumSignificantDigits: 3 }
-      : { maximumFractionDigits: 6 }
+      : { maximumFractionDigits: Math.abs(v) < 10 ? 3 : Math.abs(v) < 100 ? 2 : 1 }
     : Math.abs(v) >= 100
       ? { maximumFractionDigits: 0 }
       : Math.abs(v) >= 10

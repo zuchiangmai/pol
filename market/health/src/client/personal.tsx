@@ -6,7 +6,8 @@ import { ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { Ethnicity } from "./devices/seca/seca-self-flow.ts";
-import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
+import { parseNumber } from "./manual-form.ts";
+import { Failed, RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
 
 const t = domain("health");
@@ -33,6 +34,7 @@ interface Facts {
   p: Profile;
   height: number | null;
   weight: number | null;
+  failed: boolean;
 }
 
 function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
@@ -41,9 +43,11 @@ function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
     const p = await deps.profile.get();
     let height: number | null = null;
     let weight: number | null = null;
+    let failed = false;
     try {
       const st = await deps.db.open();
-      if (st.state === "ready") {
+      failed = st.state !== "ready";
+      if (!failed) {
         const rows = await deps.db.rpc.latest();
         const num = (code: string) => {
           const v = rows.find((r) => r.code === code)?.value;
@@ -54,8 +58,10 @@ function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
         const w = num(WEIGHT);
         weight = w === null ? null : Math.round(w * 10) / 10;
       }
-    } catch {}
-    setF({ p, height, weight });
+    } catch {
+      failed = true;
+    }
+    setF({ p, height, weight, failed });
   }, [deps]);
   useEffect(() => {
     void load();
@@ -93,6 +99,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   const [month, setMonth] = useState("");
   const [num, setNum] = useState("");
   const [err, setErr] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
   const thisYear = new Date(deps.now()).getFullYear();
   const host = useSheetHost();
 
@@ -112,12 +119,12 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
       await deps.profile.set(patch);
       await done();
     } catch {
-      setErr(t("Couldn’t save. Check what you entered."));
+      setErr(t("Couldn’t save. Try again, and reload the page if it keeps failing."));
     }
   };
-  const saveMeasure = async (metric: string, unit: string, min: number, max: number) => {
-    const v = Number(num);
-    if (!num.trim() || !Number.isFinite(v) || v < min || v > max) return setErr(t("Couldn’t save. Check what you entered."));
+  const saveMeasure = async (metric: string, unit: string, min: number, max: number, range: string) => {
+    const v = parseNumber(num);
+    if (v === null || v < min || v > max) return setErr(range);
     const now = deps.now();
     try {
       const r = await deps.db.rpc.enterManual({
@@ -127,11 +134,23 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
       changed();
       await done();
     } catch {
-      setErr(t("Couldn’t save. Check what you entered."));
+      setErr(t("Couldn’t save. Try again, and reload the page if it keeps failing."));
     }
   };
 
   const unset = <span className="h-unset">{t("Not set")}</span>;
+  const measured = f?.failed ? "–" : unset;
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    setErr(undefined);
+    if (open === "birth") {
+      if (future(year, month)) setErr(t("Choose a birth month no later than this month."));
+      else await saveProfile({ birth: `${year}-${month.padStart(2, "0")}` });
+    } else if (open === "height") await saveMeasure(HEIGHT, "cm", 50, 260, t("Enter a height from 50 to 260 cm."));
+    else await saveMeasure(WEIGHT, "kg", 2, 400, t("Enter a weight from 2 to 400 kg."));
+    setBusy(false);
+  };
   const future = (y: string, m: string) => {
     const d = new Date(deps.now());
     return Number(y) > d.getFullYear() || (Number(y) === d.getFullYear() && Number(m) > d.getMonth() + 1);
@@ -146,8 +165,12 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
             ? `${birthLabel(f.p.birth)} · ${t("{n, plural, one {# year} other {# years}} old", { n: ageOf(f.p.birth, deps.now()) })}`
             : unset,
         },
-        { k: "height", label: t("Height"), value: f.height !== null ? cm(f.height) : unset },
-        { k: "weight", label: t("Weight"), value: f.weight !== null ? `${fmt.number(f.weight, { maximumFractionDigits: 1 })} kg` : unset },
+        { k: "height", label: t("Height"), value: f.height !== null ? cm(f.height) : measured },
+        {
+          k: "weight",
+          label: t("Weight"),
+          value: f.weight !== null ? `${fmt.number(f.weight, { maximumFractionDigits: 1 })} kg` : measured,
+        },
       ]
     : [];
   const title = open === "sex" ? t("Sex") : open === "birth" ? t("Birth month") : open === "height" ? t("Height") : t("Weight");
@@ -155,7 +178,8 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   return (
     <div className="h-page">
       <TopBar title={t("Personal Details")} back="page" onBack={back} />
-      <h2 className="h-group-t" id="h-profile-basic">
+      {f ? null : <Waiting title={t("Loading…")} soon />}
+      <h2 className="h-group-t" id="h-profile-basic" hidden={!f}>
         {t("Basic Info")}
       </h2>
       <ul className="h-rows" aria-labelledby="h-profile-basic">
@@ -169,6 +193,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
           </li>
         ))}
       </ul>
+      {f?.failed ? <Failed title={t("Can’t read the data.")} retry={() => void reload()} /> : null}
       <p className="h-note">
         {t("Stored only on this device. Height and weight come from the latest measurement. Changing them here records a new measurement.")}
       </p>
@@ -182,19 +207,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
         {...(err === undefined ? {} : { error: err })}
         actions={
           open === "sex" ? null : (
-            <Button
-              variant="primary"
-              disabled={open === "birth" ? !(year && month) : !num.trim()}
-              onClick={() =>
-                void (open === "birth"
-                  ? future(year, month)
-                    ? setErr(t("Choose a birth month no later than this month."))
-                    : saveProfile({ birth: `${year}-${month.padStart(2, "0")}` })
-                  : open === "height"
-                    ? saveMeasure(HEIGHT, "cm", 50, 260)
-                    : saveMeasure(WEIGHT, "kg", 2, 400))
-              }
-            >
+            <Button variant="primary" disabled={busy || (open === "birth" ? !(year && month) : !num.trim())} onClick={() => void save()}>
               {t("Save")}
             </Button>
           )

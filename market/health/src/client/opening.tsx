@@ -3,10 +3,9 @@ import { Button, ButtonLink } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { ChevronLeft } from "lucide-react";
 import { Component, type ComponentType, lazy, type ReactNode, Suspense, useMemo, useState } from "react";
-import { envOf, isFramed } from "./env.ts";
+import { envHere, isStandalone } from "./env.ts";
 import type { HealthProps } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
-import { sentToApp, staysOnWeb } from "./get-app.ts";
 import "./health.css";
 import { DEVICE_MODEL, deviceTitle } from "./devices/device-names.ts";
 import { type ReportKind, ReportWait, reportOf } from "./devices/report-wait.tsx";
@@ -15,9 +14,14 @@ import { writeClip } from "./lib/clip.ts";
 
 const t = domain("health");
 
-const isStandaloneDisplay = (): boolean =>
-  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
-  (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);
+export const citySwitcher = (p: HealthProps): ReactNode =>
+  p.standalone || isStandalone()
+    ? undefined
+    : p.renderFactorySlot("city.switcher", {
+        title: p.t("PhysiMind"),
+        picture: { app: { icon: "p-health", color: "rose" } },
+        named: false,
+      });
 
 function ReportOpening({ kind }: { readonly kind: ReportKind }): ReactNode {
   return (
@@ -147,9 +151,9 @@ export function HealthSlotPage(p: HealthSlotPageProps): ReactNode {
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt recreates the lazy boundary after chunk errors
   const LazyPage = useMemo(() => lazy(() => loadWithSingleRetry(loader, retryDelayMs)), [attempt, loader, retryDelayMs]);
   const sub = p.sub ?? "";
-  if (sub !== "app" && !roomDeviceOf(sub) && !sentToApp(sub, location.search, navigator.userAgent, staysOnWeb())) {
-    const env = envOf(navigator.userAgent, { standalone: isStandaloneDisplay(), search: location.search, framed: isFramed() });
-    if (env.kind === "inapp" || env.kind === "framed") {
+  if (sub !== "app" && !roomDeviceOf(sub)) {
+    const env = envHere();
+    if (env.kind !== "ok") {
       return (
         <div className="ui-root v02">
           <InAppGate env={env} href={location.href} leave={(url) => location.assign(url)} copy={writeClip} />
@@ -157,17 +161,9 @@ export function HealthSlotPage(p: HealthSlotPageProps): ReactNode {
       );
     }
   }
-  const showSwitcher = !p.standalone && !isStandaloneDisplay();
-  const switcher = showSwitcher
-    ? p.renderFactorySlot("city.switcher", {
-        title: p.t("PhysiMind"),
-        picture: { app: { icon: "p-health", color: "rose" } },
-        named: false,
-      })
-    : undefined;
   return (
     <ChunkErrorBoundary onRetry={() => setAttempt((n) => n + 1)}>
-      <Suspense fallback={<HealthOpeningFallback switcher={switcher} sub={sub} />}>
+      <Suspense fallback={<HealthOpeningFallback switcher={citySwitcher(p)} sub={sub} />}>
         <LazyPage {...p} />
       </Suspense>
     </ChunkErrorBoundary>

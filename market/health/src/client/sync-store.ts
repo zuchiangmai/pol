@@ -22,7 +22,6 @@ interface Box {
 export interface SyncStore {
   deviceId(): Promise<string>;
   state(): Promise<SyncState>;
-  save(s: SyncState): Promise<void>;
   update<T>(fn: (s: SyncState) => T): Promise<T>;
   settings(): Promise<Settings>;
   stamp(): Promise<Stamp>;
@@ -39,6 +38,7 @@ export function createSyncStore(d: {
   nextAt(now: number): Promise<string>;
   now(): number;
   random?: (n: number) => Uint8Array;
+  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }): SyncStore {
   const random = d.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
   const open = async (s: Scratch, k: string): Promise<unknown> => {
@@ -53,7 +53,7 @@ export function createSyncStore(d: {
   const put = async (s: Scratch, k: string, v: unknown) => void (await s.set(k, v === undefined ? undefined : await d.box.seal(v)));
   let chain: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
-    const run = chain.then(fn);
+    const run = chain.then(() => (d.lock ? d.lock("health:sync-state", fn) : fn()));
     chain = run.catch(() => {});
     return run;
   };
@@ -89,7 +89,6 @@ export function createSyncStore(d: {
   return {
     deviceId,
     state: async () => readSyncState(await open(d.own, "sync")),
-    save: (s) => serial(() => put(d.own, "sync", s)),
     update: (fn) =>
       serial(async () => {
         const s = readSyncState(await open(d.own, "sync"));

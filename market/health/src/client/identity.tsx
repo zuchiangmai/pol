@@ -1,20 +1,20 @@
 import { domain } from "@pol/locale/words";
-import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
-import { Banner, QrBox, TopBar } from "./parts.tsx";
+import { Banner, Failed, QrBox, TopBar, Waiting } from "./parts.tsx";
 
 const t = domain("health");
 
 type State = { s: "working" } | { s: "ok"; svg: string } | { s: "fail"; code: string };
 
-export const failText = (code: string): string => {
+const failText = (code: string): string => {
   switch (code) {
     case "network":
       return t("Can’t reach the service desk. Check your network and try again.");
     case "denied":
+      return t("Couldn’t confirm this device’s identity. Reload the page and try again.");
     case "unconfigured":
-      return t("Sign in first.");
+      return t("This version can’t connect to the service desk.");
     case "clock":
       return t("This device’s clock is off. Correct it and try again.");
     case "slow":
@@ -29,9 +29,13 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
   const run = useCallback(async () => {
     if (!deps.canRegister) return setSt({ s: "fail", code: "unconfigured" });
     setSt({ s: "working" });
-    const r = await deps.keys.identityCode();
-    if (!r.ok) return setSt({ s: "fail", code: r.code });
-    setSt({ s: "ok", svg: await deps.qr(r.text) });
+    try {
+      const r = await deps.keys.identityCode();
+      if (!r.ok) return setSt({ s: "fail", code: r.code });
+      setSt({ s: "ok", svg: await deps.qr(r.text) });
+    } catch {
+      return setSt({ s: "fail", code: "server" });
+    }
     onShown();
   }, [deps, onShown]);
   useEffect(() => {
@@ -41,13 +45,8 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
   return (
     <div className="h-page h-id">
       <TopBar title={t("Identity code")} back="page" onBack={back} />
-      {st.s === "working" ? <p className="h-note">{t("Registering…")}</p> : null}
-      {st.s === "fail" ? (
-        <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
-          {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("Try Again")}</Button> : null}
-        </div>
-      ) : null}
+      {st.s === "working" ? <Waiting title={t("Registering…")} /> : null}
+      {st.s === "fail" ? <Failed title={failText(st.code)} {...(st.code === "unconfigured" ? {} : { retry: () => void run() })} /> : null}
       {st.s === "ok" ? (
         <>
           <QrBox svg={st.svg} label={t("Identity code")} />

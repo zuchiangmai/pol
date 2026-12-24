@@ -9,8 +9,9 @@ import type { ResultCandidates } from "./lib/health/db/ingest.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { lineCode, metricName } from "./names.ts";
+import { isNumeric } from "./ocr/ocr-review-form.ts";
 import { OcrCard } from "./ocr/review-ocr.tsx";
-import { Confirm, MetricPicker, TopBar, UnitChoice, useLive } from "./parts.tsx";
+import { Confirm, MetricPicker, TopBar, UnitChoice, useLive, Waiting } from "./parts.tsx";
 import { duplicateLines, initLines, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 
 const t = domain("health");
@@ -93,11 +94,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
                   <Button onClick={() => setOpen(i)}>{t("Choose Metric")}</Button>
                 )
               ) : null}
-              {!s.skip &&
-              s.metric &&
-              s.metric.agg !== "none" &&
-              s.metric.agg !== "interval" &&
-              (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null)) ? (
+              {!s.skip && s.metric && isNumeric(s.metric) && (unitsOf.length > 1 || (unitsOf.length === 1 && s.unit === null)) ? (
                 <UnitChoice units={unitsOf} value={s.unit} onChange={(u) => set(i, { unit: u })} label={t("Unit (required)")} />
               ) : null}
               {!s.skip && s.metric && unitsOf.length === 1 && s.unit === null && l.u ? (
@@ -116,7 +113,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
       </ul>
       {dup.length ? (
         <p className="h-warn">
-          {t("{names} match the same metric. Choose a different metric or skip one of them.", { names: [...new Set(dup)].join("、") })}
+          {t("{names} match the same metric. Choose a different metric or skip one of them.", { names: fmt.list([...new Set(dup)]) })}
         </p>
       ) : null}
       {!ready && !dup.length ? <p className="h-warn">{t("Choose a metric and unit for each item, or skip it.")}</p> : null}
@@ -195,7 +192,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
           action={<Button onClick={reload}>{t("Try Again")}</Button>}
         />
       ) : items === null ? (
-        <p className="h-note">{t("Opening…")}</p>
+        <Waiting title={t("Opening…")} soon />
       ) : null}
       {items?.length ? <p className="h-help">{t("Data appears on the dashboard after you confirm it.")}</p> : null}
       {items && !items.length ? (

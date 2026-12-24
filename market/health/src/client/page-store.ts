@@ -122,7 +122,17 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
       r.onupgradeneeded = () => {
         if (!r.result.objectStoreNames.contains("kv")) r.result.createObjectStore("kv");
       };
-      r.onsuccess = () => resolve(r.result);
+      r.onsuccess = () => {
+        const d = r.result;
+        d.onclose = () => {
+          dbP = null;
+        };
+        d.onversionchange = () => {
+          d.close();
+          dbP = null;
+        };
+        resolve(d);
+      };
       r.onerror = () => reject(r.error);
     }).catch((e) => {
       dbP = null;
@@ -130,15 +140,24 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
     });
     return dbP;
   };
-  const run = async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
-    const d = await db();
-    return new Promise<T>((resolve, reject) => {
+  const once = <T>(d: IDBDatabase, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
       const t = d.transaction("kv", mode);
       const r = fn(t.objectStore("kv"));
       t.oncomplete = () => resolve(r.result);
       t.onerror = () => reject(t.error);
       t.onabort = () => reject(t.error);
     });
+  const run = async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+    const mine = db();
+    const d = await mine;
+    try {
+      return await once(d, mode, fn);
+    } catch (e) {
+      if (!(e instanceof DOMException) || e.name !== "InvalidStateError") throw e;
+      if (dbP === mine) dbP = null;
+      return once(await db(), mode, fn);
+    }
   };
   return {
     get: (key) => run("readonly", (s) => s.get(key)),

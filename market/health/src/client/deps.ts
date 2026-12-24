@@ -14,12 +14,14 @@ import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./de
 import { createDynamoSelf, type DynamoLive, type DynamoSelf, openDynamoLive } from "./devices/dynamo/dynamo-flow.ts";
 import { createFdSelf, type FdSelf } from "./devices/forcedecks/fd-self-flow.ts";
 import { createSecaSelf, type SecaSelf } from "./devices/seca/seca-self-flow.ts";
+import { isStandalone, privacyControl } from "./env.ts";
 import { type BackupNotes, backupNotes } from "./export/backup-reminder.ts";
 import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
 import { sharedLimit } from "./lib/ai/shared-limit.ts";
 import { boxOf } from "./lib/box.ts";
 import { writeClip } from "./lib/clip.ts";
-import { createLink, type Link } from "./lib/health/cloud/link.ts";
+import { createLink, type Link, type Provider } from "./lib/health/cloud/link.ts";
+import type { LinkConnector } from "./lib/health/db/moved.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
 import type { HealthOs } from "./lib/health/os.ts";
 import { OURA } from "./lib/health/oura/provider.ts";
@@ -31,7 +33,7 @@ import { createSessionHost } from "./lib/health/sync/host.ts";
 import { createLan, type Lan } from "./lib/health/sync/lan.ts";
 import { webName } from "./lib/health/sync/names.ts";
 import { WAHOO } from "./lib/health/wahoo/provider.ts";
-import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
+import { WHOOP } from "./lib/health/whoop/provider.ts";
 import { WITHINGS } from "./lib/health/withings/provider.ts";
 import { backendNet, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
@@ -112,7 +114,7 @@ export interface Deps {
   devicePrefix: string;
   save(name: string, blob: Blob): void;
   ai: AiService;
-  whoop: Whoop;
+  whoop: Link;
   whoopRedirect: string;
   oura: Link;
   ouraRedirect: string;
@@ -151,6 +153,7 @@ function lanName(): string {
 }
 
 const DEVICE_SLOT = "device";
+const REGISTER_DUE = "due";
 
 export const dropOldModels = (
   store: Pick<CacheStorage, "delete"> | undefined = typeof caches === "undefined" ? undefined : caches,
@@ -171,7 +174,7 @@ export function createDeps(
   const box = boxOf(() => model.secret());
   const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
   const own = partitioned(scratch, `p:${DEVICE_SLOT}`);
-  const account = createAccount({ scratch: own, box });
+  const account = createAccount({ scratch: own, box, changed: () => lan.refresh() });
   const os: HealthShell = {
     me: () => ({ id: DEVICE_SLOT, name: "" }),
     detach: (type, body) => account.detach(type, body ?? {}),
@@ -181,6 +184,9 @@ export function createDeps(
     toast: (text, bad) => shell.toast(text, bad),
   };
   const keys = accountKeyStore({ scratch: own, detach: os.detach }, account, backend);
+  const registerDue = async () => {
+    if ((await own.get("registered")) === REGISTER_DUE) await keys.register();
+  };
   const links = createLinkLog({ scratch: own, box });
   const db = createDbClient({ os, tabs: browserTabs(), version: VERSION });
   const ingest = async (doc: Record<string, unknown>) =>
@@ -199,69 +205,31 @@ export function createDeps(
     uids,
     att: { key: v02Config()?.attKey ?? null, iss: backend.aud },
   });
-  const whoopRedirect = publicUrl("/health/whoop");
-  const whoop = createWhoop({
-    scratch,
-    box,
-    net: backend,
-    importRows: (userId, rows) => db.rpc.importWhoop({ userId, rows }),
-    redirect: whoopRedirect,
-    now: () => Date.now(),
-    tz: () => -new Date().getTimezoneOffset(),
-    lock,
-  });
-  const ouraRedirect = publicUrl("/health/oura");
-  const oura = createLink(OURA, {
-    scratch,
-    box,
-    net: backend,
-    importRows: (userId, rows) => db.rpc.importLink({ connector: "oura", userId, rows }),
-    redirect: ouraRedirect,
-    now: () => Date.now(),
-    tz: () => -new Date().getTimezoneOffset(),
-    lock,
-  });
-  const withingsRedirect = publicUrl("/health/withings");
-  const withings = createLink(WITHINGS, {
-    scratch,
-    box,
-    net: backend,
-    importRows: (userId, rows) => db.rpc.importLink({ connector: "withings", userId, rows }),
-    redirect: withingsRedirect,
-    now: () => Date.now(),
-    tz: () => -new Date().getTimezoneOffset(),
-    lock,
-  });
-  const polarRedirect = publicUrl("/health/polar");
-  const polar = createLink(POLAR, {
-    scratch,
-    box,
-    net: backend,
-    importRows: (userId, rows) => db.rpc.importLink({ connector: "polar", userId, rows }),
-    redirect: polarRedirect,
-    now: () => Date.now(),
-    tz: () => -new Date().getTimezoneOffset(),
-    lock,
-  });
-  const wahooRedirect = publicUrl("/health/wahoo");
-  const wahoo = createLink(WAHOO, {
-    scratch,
-    box,
-    net: { base: "", fetch: (input, init) => fetch(input, init) },
-    importRows: (userId, rows) => db.rpc.importLink({ connector: "wahoo", userId, rows }),
-    redirect: wahooRedirect,
-    now: () => Date.now(),
-    tz: () => -new Date().getTimezoneOffset(),
-    lock,
-  });
+  const cloud = (connector: LinkConnector, provider: Provider, net: Pick<Net, "fetch" | "base"> = backend) => {
+    const redirect = publicUrl(`/health/${connector}`);
+    const link = createLink(provider, {
+      scratch,
+      box,
+      net,
+      importRows: (userId, rows) => db.rpc.importLink({ connector, userId, rows }),
+      redirect,
+      now: () => Date.now(),
+      tz: () => -new Date().getTimezoneOffset(),
+      lock,
+    });
+    return { link, redirect };
+  };
+  const whoop = cloud("whoop", WHOOP);
+  const oura = cloud("oura", OURA);
+  const withings = cloud("withings", WITHINGS);
+  const polar = cloud("polar", POLAR);
+  const wahoo = cloud("wahoo", WAHOO, { base: "", fetch: (input, init) => fetch(input, init) });
   const profile = createProfile({
     scratch,
     box,
     changed: async () => {
       await seca.forget();
       await fd.forget();
-      await bike.forget();
-      await dynamo.forget();
       await room.forget();
     },
     stamp: () => sync.stamp(),
@@ -271,9 +239,10 @@ export function createDeps(
     own,
     box,
     profile,
-    whoop,
+    whoop: whoop.link,
     nextAt: async (now) => (await db.rpc.nextAt({ now })).at,
     now: () => Date.now(),
+    lock,
   });
   const lan = createLan({
     amk: () => account.amk(),
@@ -301,39 +270,19 @@ export function createDeps(
       };
     return wipeCh;
   };
-  const seca = createSecaSelf({
+  const station = {
     scratch: own,
     keys,
     net: backend,
     ingest,
     me: async () => (await account.get(false))?.id ?? "",
     now: () => Date.now(),
-  });
-  const fd = createFdSelf({
-    scratch: own,
-    keys,
-    net: backend,
-    ingest,
-    profile: () => profile.get(),
-    me: async () => (await account.get(false))?.id ?? "",
-    now: () => Date.now(),
-  });
-  const bike = createBikeSelf({
-    scratch: own,
-    keys,
-    net: backend,
-    ingest,
-    me: async () => (await account.get(false))?.id ?? "",
-    now: () => Date.now(),
-  });
-  const dynamo = createDynamoSelf({
-    scratch: own,
-    keys,
-    net: backend,
-    ingest,
-    me: async () => (await account.get(false))?.id ?? "",
-    now: () => Date.now(),
-  });
+    lock,
+  };
+  const seca = createSecaSelf(station);
+  const fd = createFdSelf({ ...station, profile: () => profile.get() });
+  const bike = createBikeSelf(station);
+  const dynamo = createDynamoSelf(station);
   const room = createRoomSelf({
     scratch: own,
     box,
@@ -348,17 +297,14 @@ export function createDeps(
   let held: File | null = null;
   let draft: Draft | null = null;
   const nav = typeof navigator === "undefined" ? undefined : navigator;
-  const standalone =
-    (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
-    (nav as { standalone?: boolean } | undefined)?.standalone === true;
   const count = createCounter({
     kept: own,
     net: backend,
     live: COUNT_LIVE && lasting && typeof location !== "undefined" && COUNT_HOSTS.includes(location.hostname),
     locks: nav?.locks,
     now: () => Date.now(),
-    gpc: (nav as { globalPrivacyControl?: boolean } | undefined)?.globalPrivacyControl === true,
-    platform: platformOf(nav?.userAgent ?? "", standalone, nav?.maxTouchPoints ?? 0),
+    gpc: privacyControl(),
+    platform: platformOf(nav?.userAgent ?? "", isStandalone(), nav?.maxTouchPoints ?? 0),
     version: VERSION,
     jitter: () => new Promise((r) => setTimeout(r, Math.random() * 60_000)),
   });
@@ -428,14 +374,21 @@ export function createDeps(
       },
     },
     async forgetAccount() {
-      for (const k of ["registered", "seca-idp", "seca-ticket"]) await own.set(k, undefined);
+      await own.set("registered", REGISTER_DUE);
+      await own.set("seca-ticket", undefined);
       await seca.forget();
       await fd.forget();
+      await bike.forget();
       await dynamo.forget();
       await room.forget();
+      void registerDue().catch(() => {});
     },
     inbox: {
-      pollOnce: () => lock("health:job:inbox", () => inbox.pollOnce()),
+      pollOnce: () =>
+        lock("health:job:inbox", async () => {
+          await registerDue();
+          return inbox.pollOnce();
+        }),
       state: () => inbox.state(),
       subscribe: (fn) => inbox.subscribe(fn),
     },
@@ -493,16 +446,16 @@ export function createDeps(
     devicePrefix: publicUrl("/health/d/"),
     chatOpen: { session: null },
     ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
-    whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
-    whoopRedirect,
-    oura,
-    ouraRedirect,
-    withings,
-    withingsRedirect,
-    polar,
-    polarRedirect,
-    wahoo,
-    wahooRedirect,
+    whoop: { ...whoop.link, disconnect: () => sync.stopWhoop() },
+    whoopRedirect: whoop.redirect,
+    oura: oura.link,
+    ouraRedirect: oura.redirect,
+    withings: withings.link,
+    withingsRedirect: withings.redirect,
+    polar: polar.link,
+    polarRedirect: polar.redirect,
+    wahoo: wahoo.link,
+    wahooRedirect: wahoo.redirect,
     profile,
     sync,
     lan,
@@ -569,7 +522,12 @@ export function createDeps(
     onWipe(fn) {
       wipeChannel();
       wipeHeard.add(fn);
-      return () => wipeHeard.delete(fn);
+      return () => {
+        wipeHeard.delete(fn);
+        if (wipeHeard.size) return;
+        wipeCh?.close();
+        wipeCh = undefined;
+      };
     },
     reload: () => location.reload(),
     keepOpen: () => {

@@ -1,11 +1,11 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { GROUPS, type GroupKey, groupOf, isSensitive } from "../export-groups.ts";
 import { metricName, resultText } from "../names.ts";
-import { Confirm, TopBar } from "../parts.tsx";
+import { Confirm, Failed, TopBar, Waiting } from "../parts.tsx";
 import { buildCsv, type CsvLabels, type ExportRow } from "./export-csv.ts";
 
 const t = domain("health");
@@ -103,6 +103,8 @@ const csvName = (now: number): string => {
 
 export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boolean; back: () => void }) {
   const [all, setAll] = useState<ExportRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   const [range, setRange] = useState<Range>(90);
   const [picked, setPicked] = useState<Set<GroupKey>>(() => new Set(GROUPS.filter((g) => !g.sensitive).map((g) => g.key)));
   const [basic, setBasic] = useState(false);
@@ -126,14 +128,16 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     if (!dbReady) return;
     let live = true;
     setAll(null);
+    setFailed(false);
+    void tries;
     deps.db.rpc
       .exportRows({ from: range === 0 ? 0 : deps.now() - range * DAY })
       .then((r) => live && setAll(r))
-      .catch(() => live && setAll([]));
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [deps, dbReady, range]);
+  }, [deps, dbReady, range, tries]);
 
   const inRange = useMemo(() => {
     const from = range === 0 ? 0 : deps.now() - range * DAY;
@@ -179,11 +183,10 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
     );
   };
 
-  const warn = [t("The file isn’t encrypted. Anyone who gets it can read the data.")];
-  if (sensitiveOn.length || basic)
-    warn.push(
-      t("Includes sensitive data: {names}", { names: [...sensitiveOn.map(groupLabel), ...(basic ? [t("Basic Info")] : [])].join("、") }),
-    );
+  const names = [...sensitiveOn.map(groupLabel), ...(basic ? [t("Basic Info")] : [])];
+  const warn = names.length
+    ? t("The file isn’t encrypted. Anyone who gets it can read the data. It includes sensitive data: {names}.", { names: fmt.list(names) })
+    : t("The file isn’t encrypted. Anyone who gets it can read the data.");
 
   return (
     <div className="h-page h-share">
@@ -201,7 +204,11 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
         </div>
       </fieldset>
 
-      {all === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {failed ? (
+        <Failed title={t("Can’t read the data.")} retry={() => setTries((n) => n + 1)} />
+      ) : all === null ? (
+        <Waiting title={t("Opening…")} soon />
+      ) : null}
       {all !== null && !inRange.length ? <p className="h-note">{t("No data in this period")}</p> : null}
 
       {inRange.length ? (
@@ -245,7 +252,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
               </Button>
             }
             title={t("Export an unencrypted file?")}
-            description={warn.join("；")}
+            description={warn}
             cancelLabel={t("Cancel")}
             actionLabel={t("Export")}
             onAction={doExport}
