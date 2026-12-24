@@ -28,7 +28,7 @@ export const failText = (code: Failure, ai?: AiFailCode): string => {
     case "empty":
       return t("No test items found. Retake the photo with the page flat and in focus.");
     case "unconfigured":
-      return t("Reading reports needs private AI set up first");
+      return t("Set up the Health Assistant first to read reports");
     case "save":
       return t("Couldn’t save. Try again, and reload the page if it keeps failing.");
     case "ai_failed":
@@ -39,4 +39,4 @@ export const failText = (code: Failure, ai?: AiFailCode): string => {
 };
 
 export const unnamedText = (ai: AiFailCode): string =>
-  t("AI couldn't match the results to indicators; confirm them on the review page: {why}", { why: failLabel(ai) });
+  t("AI couldn't match the results to metrics; confirm them on the review page: {why}", { why: failLabel(ai) });

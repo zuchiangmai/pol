@@ -11,7 +11,6 @@ import { groupRows } from "../lib/health/ocr/rows.ts";
 import type { OcrLine } from "../lib/health/ocr/types.ts";
 import { type Decoders, type Input, InputFail, readInput } from "./ocr-input.ts";
 
-export type Stage = "reading" | "verifying" | "sending" | "saving";
 export type Failure =
   | "cancelled"
   | "too_big"
@@ -48,13 +47,12 @@ const detailOf = (e: unknown): string => (e instanceof Error ? e.message : Strin
 
 type Recognized = { ok: true; input: Input; got: Extracted; seen?: true } | { ok: false; code: Failure; detail?: string; ai?: AiFailCode };
 
-async function recognize(d: FlowDeps, ai: Pick<AiService, "read">, input: Input, onStage: (s: Stage) => void): Promise<Recognized> {
-  onStage("verifying");
+async function recognize(d: FlowDeps, ai: Pick<AiService, "read">, input: Input): Promise<Recognized> {
   let got: Extracted;
   try {
     got = await ai.read(
       input.pages.map((p) => ("img" in p ? { img: p.img } : { text: pageText(p.lines) })),
-      { onSending: () => onStage("sending"), ...(d.signal ? { signal: d.signal } : {}), ...(d.onStep ? { onStep: d.onStep } : {}) },
+      { ...(d.signal ? { signal: d.signal } : {}), ...(d.onStep ? { onStep: d.onStep } : {}) },
     );
   } catch (e) {
     if (d.cancelled?.()) return { ok: false, code: "cancelled" };
@@ -171,7 +169,7 @@ async function namesFor(
   const r = resolverOf(indexOf(lex, REPORT_METRICS));
   const rows: Row[] = got.items.map(({ page: _page, unverified: _u, ...it }) => it);
   const learned = await d.db.rpc.aliasCodes({
-    items: rows.map(({ name, unit, panel }) => ({ name, unit, ...(panel ? { panel } : {}) })),
+    items: rows.map(({ name, unit, panel, specimen }) => ({ name, unit, ...(panel ? { panel } : {}), ...(specimen ? { specimen } : {}) })),
   });
   const { picks, failed } = await named(d.ai, r, rows, learned, d.signal);
   const items = got.items.map(({ analyte, page: _page, ...it }, i) => {
@@ -202,7 +200,7 @@ export async function renamePending(
     ...(pre ? { pre } : {}),
   }));
   for (const importId of ids) await d.db.rpc.renameReview({ importId, picks });
-  return { ids, ...(failed ? { failed } : {}) };
+  return { ids };
 }
 
 export async function saveReport(
@@ -217,7 +215,8 @@ export async function saveReport(
     if (await d.db.rpc.blobSeen({ sha: file.sha })) return { ok: false, code: "dup" };
     const { items, failed } = await namesFor(d, got);
     if (d.signal?.aborted) return { ok: false, code: "cancelled" };
-    const at = got.day ? new Date(got.day.y, got.day.m - 1, got.day.d, 12).getTime() : d.now();
+    const day = got.day && new Date(got.day.y, got.day.m - 1, got.day.d).getTime() <= d.now() ? got.day : null;
+    const at = day ? new Date(day.y, day.m - 1, day.d, 12).getTime() : d.now();
     const res = await d.db.longOp(() =>
       d.db.rpc.ingestOcr({
         sha: file.sha,
@@ -226,7 +225,7 @@ export async function saveReport(
         text: got.text.slice(0, 100_000),
         at,
         tz: -new Date(at).getTimezoneOffset(),
-        dated: !!got.day,
+        dated: !!day,
       }),
     );
     return { ok: true, importId: res.importId, items: items.length, matched: res.matched, ...(failed ? { unnamed: failed } : {}) };
@@ -235,11 +234,10 @@ export async function saveReport(
   }
 }
 
-export async function readReport(d: FlowDeps, file: File, onStage: (s: Stage) => void, o: { again?: boolean } = {}): Promise<Recognized> {
+export async function readReport(d: FlowDeps, file: File, o: { again?: boolean } = {}): Promise<Recognized> {
   if (!d.ai) return { ok: false, code: "unconfigured" };
   const stop = () => d.cancelled?.() === true;
   let input: Input;
-  onStage("reading");
   try {
     input = await readInput(file, d.decoders);
   } catch (e) {
@@ -255,14 +253,6 @@ export async function readReport(d: FlowDeps, file: File, onStage: (s: Stage) =>
   }
   if (seen && !o.again) return { ok: false, code: "dup" };
   if (stop()) return { ok: false, code: "cancelled" };
-  const r = await recognize(d, d.ai, input, onStage);
+  const r = await recognize(d, d.ai, input);
   return r.ok && seen ? { ...r, seen: true } : r;
-}
-
-export async function importReport(d: FlowDeps, file: File, onStage: (s: Stage) => void): Promise<Outcome> {
-  const r = await readReport(d, file, onStage);
-  if (!r.ok) return r;
-  onStage("saving");
-  const saved = await saveReport(d, { sha: r.input.sha, scan: r.input.pages.some((p) => "img" in p) }, r.got);
-  return d.cancelled?.() && !saved.ok ? { ok: false, code: "cancelled" } : saved;
 }

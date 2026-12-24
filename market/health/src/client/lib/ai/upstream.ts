@@ -5,6 +5,7 @@ import { computeSessionId } from "aci-verifier";
 import { ethCall, Unreachable } from "./chain.ts";
 import { verifyGpu } from "./nras.ts";
 import { type Check, PHALA } from "./trust.ts";
+import { msg } from "./wait.ts";
 import { chainHolds, parseCert, pemCerts } from "./x509.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -33,7 +34,6 @@ const RTMR3_AT = 520;
 export const CHAIN_DOWN = "Ethereum RPC unreachable";
 const strip = (h: string) => h.replace(/^0x/i, "").toLowerCase();
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const RUNTIME_EVENT = 0x08000001;
 const HEX = /^(?:[0-9a-f]{2})*$/;

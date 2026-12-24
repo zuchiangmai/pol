@@ -148,7 +148,10 @@ export const TOOLS: ToolSpec[] = [
             description: "Indicator names or keywords in English and the person's language, e.g. glucose, 血糖, HbA1c, weight",
           },
           from: { type: "string", description: "Start date YYYY-MM-DD (optional)" },
-          to: { type: "string", description: "End date YYYY-MM-DD, inclusive (optional)" },
+          to: {
+            type: "string",
+            description: "End date YYYY-MM-DD, inclusive; or a local time YYYY-MM-DDTHH:mm, which stops just before it (optional)",
+          },
           limit: { type: "integer", description: "Most rows of each indicator, newest first (default 40, max 200)" },
         },
         ["keywords"],
@@ -239,6 +242,7 @@ export const TOOLS: ToolSpec[] = [
   },
 ];
 
+const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const NOON_MS = 12 * HOUR_MS;
@@ -302,6 +306,11 @@ const dayMs = (s: unknown, end = false): number | null => {
   if (!realDay(y, m, d)) return null;
   const t = new Date(y, m - 1, d + (end ? 1 : 0)).getTime();
   return Number.isFinite(t) ? t : null;
+};
+const dayBefore = (day: string) => new Date(Date.parse(day) - DAY_MS).toISOString().slice(0, 10);
+const localMinute = (ms: number) => {
+  const tz = -new Date(ms).getTimezoneOffset();
+  return new Date(ms + tz * MINUTE_MS).toISOString().slice(0, 16);
 };
 const fmt = (v: unknown) => (typeof v === "number" ? String(Math.round(v * 1000) / 1000) : String(v ?? "").slice(0, 200));
 
@@ -619,7 +628,8 @@ export function createToolbox(
         };
       }
       const from = dayMs(a.from);
-      const to = dayMs(a.to, true);
+      const timed = typeof a.to === "string" && a.to.length > 10 ? whenOf(a.to, now()) : null;
+      const to = timed?.ms ?? dayMs(a.to, true);
       const limit = typeof a.limit === "number" ? Math.min(Math.max(1, Math.floor(a.limit)), 200) : 40;
       const got = await db.aiObservations({
         codes: metrics.map((m) => m.code),
@@ -630,7 +640,7 @@ export function createToolbox(
       const window =
         from === null && to === null
           ? "Window: all recorded data."
-          : `Window: ${from === null ? "the first record" : ymd(from)} to ${to === null ? "today" : ymd(to - 1)}, inclusive.`;
+          : `Window: ${from === null ? "the first record" : ymd(from)} to ${timed ? `just before ${a.to}` : `${to === null ? "today" : ymd(to - 1)}, inclusive`}.`;
       if (!got.length)
         return {
           text: `${window}\nIndicators found (${metrics.map((m) => m.name).join(", ")}) but no values in that window.\n${ABSENCE}`,
@@ -645,10 +655,17 @@ export function createToolbox(
         const keep = list.slice(0, limit);
         for (const r of keep) shown.add(r);
         const [newest, oldest, hidden] = [keep[0], keep.at(-1), list[limit]];
-        if (hidden && newest && oldest)
-          cut.push(
-            `${oldest.name}: only the latest ${limit} rows are shown, ${ymd(oldest.start_ms, oldest.tz_min)} to ${ymd(newest.start_ms, newest.tz_min)}. Earlier rows exist and are not shown; they are not missing. For them, call again with to=${ymd(hidden.start_ms, hidden.tz_min)}.`,
-          );
+        if (!hidden || !newest || !oldest) continue;
+        const last = ymd(oldest.start_ms, oldest.tz_min);
+        const day = ymd(hidden.start_ms, hidden.tz_min);
+        const next = localMinute(hidden.start_ms + MINUTE_MS);
+        const again =
+          day !== last
+            ? `to=${day}`
+            : `${next > localMinute(newest.start_ms) ? "a higher limit" : `to=${next}`}, or to=${dayBefore(day)} to skip the rest of ${day}`;
+        cut.push(
+          `${oldest.name}: only the latest ${limit} rows are shown, ${last} to ${ymd(newest.start_ms, newest.tz_min)}.${day === last ? ` ${day} is shown only in part.` : ""} Earlier rows exist and are not shown; they are not missing. For them, call again with ${again}.`,
+        );
       }
       const rows = got.filter((r) => shown.has(r));
       const lines = rows.map((r) => {

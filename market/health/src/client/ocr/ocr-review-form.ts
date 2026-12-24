@@ -1,5 +1,6 @@
 import type { MetricHit } from "../db/handlers.ts";
 import { type NewMetric, newMetricOf, type OcrCandidates, type OcrItem } from "../lib/health/db/ocr.ts";
+import type { PrintedName } from "../lib/health/db/review.ts";
 import type { ObsRow } from "../lib/health/db/write.ts";
 import { dimensionless, unitless } from "../lib/health/ocr/loinc.ts";
 import { pickUnit } from "../lib/health/ocr/unit.ts";
@@ -11,7 +12,7 @@ export interface OcrLineState {
   fresh: NewMetric | null;
 }
 
-const isNumeric = (m: MetricHit) => m.agg !== "none" && m.agg !== "interval";
+export const isNumeric = (m: MetricHit) => m.agg !== "none" && m.agg !== "interval";
 
 export function unitFor(m: MetricHit, printed: string): string | null {
   return pickUnit(m.units, printed);
@@ -104,14 +105,21 @@ export function ocrRows(c: OcrCandidates, states: readonly OcrLineState[], at: n
   return rows;
 }
 
-export function ocrAliases(
-  c: OcrCandidates,
-  states: readonly OcrLineState[],
-): { name: string; unit: string; panel?: string; code: string }[] {
+export function ocrAliases(c: OcrCandidates, states: readonly OcrLineState[]): (PrintedName & { code: string })[] {
   return c.items.flatMap((it, i) => {
     const s = states[i];
     const code = s && !s.skip ? (s.fresh?.code ?? s.metric?.code) : undefined;
-    return code ? [{ name: it.name, unit: it.unit, ...(it.panel ? { panel: it.panel } : {}), code }] : [];
+    return code
+      ? [
+          {
+            name: it.name,
+            unit: it.unit,
+            ...(it.panel ? { panel: it.panel } : {}),
+            ...(it.specimen ? { specimen: it.specimen } : {}),
+            code,
+          },
+        ]
+      : [];
   });
 }
 

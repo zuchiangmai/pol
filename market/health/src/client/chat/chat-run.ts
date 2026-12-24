@@ -44,7 +44,7 @@ export interface ChatRun {
 }
 
 export interface ChatRuns {
-  start(session: string, first?: Block[]): AbortController | null;
+  start(session: string): AbortController | null;
   live(ctl: AbortController, l: Live): void;
   step(ctl: AbortController, s: Step): void;
   again(ctl: AbortController, first: Block[]): void;
@@ -66,10 +66,10 @@ export function createChatRuns(cell: Pick<Cell<ChatRun | null>, "getSnapshot" | 
     running = null;
   };
   return {
-    start(session, first = []) {
+    start(session) {
       if (running || closed) return null;
       running = new AbortController();
-      cell.set({ session, live: { blocks: first, streaming: "", thinking: "" }, steps: [], started: now(), answer: null });
+      cell.set({ session, live: { blocks: [], streaming: "", thinking: "" }, steps: [], started: now(), answer: null });
       return running;
     },
     live: (ctl, l) => put(ctl, { live: l }),

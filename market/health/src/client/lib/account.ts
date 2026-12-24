@@ -20,47 +20,43 @@ export function createAccount(o: {
   box: Pick<BoxApi, "seal" | "open">;
   random?: (n: number) => Uint8Array;
   now?: () => number;
+  changed?: () => void;
 }): HealthAccount {
   const random = o.random ?? ((n) => crypto.getRandomValues(new Uint8Array(n)));
   const now = o.now ?? Date.now;
-  let held: Account | null = null;
-  let making: Promise<Account | null> | null = null;
+  let held: { sealed: string; amk: Uint8Array; account: Account } | null = null;
+  let making: Promise<Account> | null = null;
 
-  const read = async (): Promise<Uint8Array | null> => {
+  const read = async (): Promise<{ amk: Uint8Array; account: Account } | null> => {
     const sealed = await o.scratch.get(K_AMK);
     if (typeof sealed !== "string") return null;
+    if (held?.sealed === sealed) return held;
     const v = (await o.box.open(sealed)) as { amk?: unknown } | null;
     const amk = typeof v?.amk === "string" ? unb64u(v.amk) : null;
     if (amk?.length !== 32) throw new Error("amk");
-    return amk;
+    held = { sealed, amk, account: accountOf(amk) };
+    return held;
   };
-  const keep = async (amk: Uint8Array): Promise<void> => {
-    await o.scratch.set(K_AMK, await o.box.seal({ amk: b64u(amk) }));
-    held = accountOf(amk);
+  const keep = async (amk: Uint8Array): Promise<Account> => {
+    const sealed = await o.box.seal({ amk: b64u(amk) });
+    await o.scratch.set(K_AMK, sealed);
+    held = { sealed, amk, account: accountOf(amk) };
+    o.changed?.();
+    return held.account;
   };
-
   const get = async (make = false): Promise<Account | null> => {
-    if (held) return held;
-    making ??= (async () => {
-      const amk = await read();
-      if (amk) {
-        held = accountOf(amk);
-        return held;
-      }
-      if (!make) return null;
-      await keep(random(32));
-      return held;
-    })().finally(() => {
+    const cur = await read();
+    if (cur || !make) return cur?.account ?? null;
+    making ??= (async () => (await read())?.account ?? keep(random(32)))().finally(() => {
       making = null;
     });
-    const a = await making;
-    return a ?? (make ? get(true) : null);
+    return making;
   };
 
   return {
     get,
-    amk: read,
-    adopt: keep,
+    amk: async () => (await read())?.amk ?? null,
+    adopt: async (amk) => void (await keep(amk)),
     async detach(type, body) {
       const a = await get(true);
       if (!a) throw new Error("no account");

@@ -34,7 +34,7 @@ export interface AiService {
     req: CallRequest,
     o?: { onDelta?: (d: Delta) => void; onStep?: (s: Step) => void; signal?: AbortSignal },
   ): Promise<{ turn: Turn; receipt: Receipt }>;
-  read(pages: readonly ReadPage[], o?: { signal?: AbortSignal; onSending?: () => void; onStep?: (s: Step) => void }): Promise<Extracted>;
+  read(pages: readonly ReadPage[], o?: { signal?: AbortSignal; onStep?: (s: Step) => void }): Promise<Extracted>;
   map(asks: readonly MapAsk[], report: readonly string[], o?: { signal?: AbortSignal }): Promise<(string | null)[]>;
   check(asks: readonly CheckAsk[], o?: { signal?: AbortSignal }): Promise<boolean[]>;
   usage(): Promise<AiUsage>;
@@ -60,7 +60,10 @@ const MAP_TIMEOUT_MS = 90_000;
 const MAP_BATCH = 25;
 const CUT_OFF = "the answer was cut off at its length limit";
 
-const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
+const monthOf = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
 const detailOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const PROBE: CallRequest = {
@@ -151,9 +154,8 @@ export function createAiService(d: AiDeps): AiService {
     async saveKey(raw, onStep) {
       const k = raw.trim();
       onStep?.("channel");
-      let info: ChannelInfo;
       try {
-        info = await d.client.channel(true);
+        await d.client.channel(true);
       } catch (e) {
         return {
           ok: false,
@@ -215,7 +217,6 @@ export function createAiService(d: AiDeps): AiService {
           throw new AiError("http", `unreadable answer: ${detailOf(e)}`);
         }
       };
-      o.onSending?.();
       const cutOff = (e: unknown) => e instanceof AiError && e.message === `http: ${CUT_OFF}`;
       const halves = async (list: readonly ReadPage[], first: number): Promise<Extracted[]> => {
         const half = Math.ceil(list.length / 2);

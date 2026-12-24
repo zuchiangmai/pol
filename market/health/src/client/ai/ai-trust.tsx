@@ -89,7 +89,7 @@ export function failLabel(code: AiFailCode | "receipt"): string {
         "Requests went over this key's rate limit. Try again in a minute; if it keeps happening, raise the limit in the Phala console",
       );
     case "shared":
-      return t("The free quota is unavailable for now; try again later, or add your own Phala API key under Private AI");
+      return t("The free quota is unavailable for now; try again later, or add your own Phala API key in the Health Assistant settings");
     case "session":
       return t("The pinned model node expired, please retry");
     case "e2ee":

@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Check, LoaderCircle, Minus, ShieldCheck, ShieldX, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { addStep, type StepRow } from "../chat/chat-run.ts";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { StepRow } from "../chat/chat-run.ts";
 import type { Step } from "../lib/ai/protocol.ts";
 import { checkLabel } from "./ai-trust.tsx";
 
@@ -84,17 +84,6 @@ function stageLabel(s: StepRow): string {
 
 const worst = (list: readonly Step["status"][]): Step["status"] =>
   list.includes("fail") ? "fail" : list.includes("run") ? "run" : list.includes("skip") ? "skip" : "pass";
-
-export function useSteps(): { steps: StepRow[]; push: (s: Step) => void; reset: () => void; started: number } {
-  const [steps, setSteps] = useState<StepRow[]>([]);
-  const [started, setStarted] = useState(() => Date.now());
-  const push = useCallback((s: Step) => setSteps((list) => addStep(list, s)), []);
-  const reset = useCallback(() => {
-    setSteps([]);
-    setStarted(Date.now());
-  }, []);
-  return { steps, push, reset, started };
-}
 
 function Icon({ status }: { status: Step["status"] }) {
   if (status === "run") return <LoaderCircle aria-hidden="true" />;
@@ -193,7 +182,9 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
       <span className="h-seal-mark" data-s={failed ? "fail" : running ? "run" : "pass"}>
         {failed ? <ShieldX aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
       </span>
-      <span className="h-seal-t">{title}</span>
+      <span className="h-seal-t" aria-live={folded ? undefined : "polite"}>
+        {title}
+      </span>
       <span className="h-seal-time">{t("{secs} s", { secs })}</span>
     </>
   );
@@ -223,7 +214,7 @@ export function AiSteps({ steps, started, folded = false }: { steps: readonly St
       </details>
     );
   return (
-    <section className="h-seal" aria-label={t("Verification")} aria-live="polite" aria-busy={running}>
+    <section className="h-seal" aria-label={t("Verification")} aria-busy={running}>
       <p className="h-seal-h">{head}</p>
       <ol className="h-seal-bar">
         {GROUPS.map((g) => {

@@ -2,6 +2,9 @@ import { createE2eeFetch, E2EE_V2_1_X25519, type ReceiptEnvelope, receiptTranscr
 import type { Channel } from "./channel.ts";
 import type { Step } from "./protocol.ts";
 import { type Check, PHALA } from "./trust.ts";
+import { msg, within } from "./wait.ts";
+
+const RECEIPT_MS = 20_000;
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -65,8 +68,6 @@ export function refusal(status: number, hint: string): CallError {
   if (status === 412 || /session_not_accepted/.test(hint)) return new CallError("session", hint);
   return new CallError("http", `HTTP ${status}: ${hint}`);
 }
-
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function concat(parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -215,7 +216,7 @@ export async function complete(
     readSse(buf.split("\n"), turn, o.onDelta);
   } catch (e) {
     if (o.signal?.aborted) throw new CallError("cancelled", "cancelled");
-    throw new CallError("e2ee", msg(e));
+    throw new CallError(e instanceof TypeError ? "network" : "e2ee", msg(e));
   }
   turn.toolCalls = turn.toolCalls.filter(Boolean);
   step({ id: "stream", status: "pass", detail: `${wire.reduce((n, c) => n + c.length, 0)} B` });
@@ -223,8 +224,17 @@ export async function complete(
   let checks: Check[];
   try {
     if (!receiptId) throw new Error("no receipt id");
-    checks = await checkReceipt(ch, await fetchReceipt(fetchImpl, receiptId, key), plain, concat(wire));
+    const envelope = await within(
+      fetchReceipt(fetchImpl, receiptId, key),
+      RECEIPT_MS,
+      () => new CallError("network", `no receipt within ${RECEIPT_MS / 1000} s`),
+    ).catch((e: unknown) => {
+      throw e instanceof TypeError ? new CallError("network", msg(e)) : e;
+    });
+    checks = await checkReceipt(ch, envelope, plain, concat(wire));
   } catch (e) {
+    if (o.signal?.aborted) throw new CallError("cancelled", "cancelled");
+    if (e instanceof CallError) throw e;
     checks = [{ id: "receipt", status: "fail", detail: msg(e) }];
   }
   for (const c of checks) step(c);

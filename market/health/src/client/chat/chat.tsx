@@ -57,11 +57,11 @@ import { type MetricTerm, metricName } from "../names.ts";
 import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
 import { failText, unnamedText } from "../ocr/ocr-import.tsx";
 import { autoSave } from "../ocr/ocr-review-form.ts";
-import { Confirm, copier, MetricName, TopBar, useLive, useSheetHost } from "../parts.tsx";
+import { Confirm, copier, Failed, MetricName, TopBar, useLive, useSheetHost, Waiting } from "../parts.tsx";
 import { heardOf } from "../room/room-flow.ts";
 import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
-import { cardRows, reportPrompt } from "./chat-report.ts";
+import { cardRows, reportData } from "./chat-report.ts";
 import type { ReportTerms } from "./report-terms.ts";
 
 const t = domain("health");
@@ -83,7 +83,7 @@ const parse = (s: string): Block[] => {
 
 const toolName = (n: string) =>
   n === "query_health_indicators"
-    ? t("Look up indicators")
+    ? t("Look up metrics")
     : n === "search_reports"
       ? t("Search reports")
       : n === "read_report"
@@ -402,7 +402,13 @@ function Answer({
             );
           default: {
             const items = keyed(n.items).map(([key, it]) => <li key={key}>{il(it)}</li>);
-            return n.k === "ol" ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>;
+            return n.k === "ol" ? (
+              <ol key={k} start={n.start}>
+                {items}
+              </ol>
+            ) : (
+              <ul key={k}>{items}</ul>
+            );
           }
         }
       })}
@@ -442,7 +448,7 @@ function activity(blocks: readonly Block[]): string {
 
 function DoneSeal({ blocks }: { blocks: readonly Block[] }) {
   const verify = find(blocks, "verify");
-  if (verify?.status !== "ok") return null;
+  if (verify?.status !== "ok" || !verify.receipts.length) return null;
   const did = activity(blocks);
   return (
     <p className="h-seal-done">
@@ -575,7 +581,7 @@ function ReportCard({ block, names, copy }: { block: Of<"report">; names: Report
           <strong>{block.name}</strong>
           <small>
             {d ? fmt.date(new Date(d.y, d.m - 1, d.d).getTime(), "long") : t("No date found")}
-            {"，"}
+            {" · "}
             {t("{n} results", { n: count })}
           </small>
         </span>
@@ -795,6 +801,9 @@ function AssistantMsg({
           ) : null}
         </div>
       ) : null}
+      {end?.cut ? (
+        <p className="h-said">{t("This answer was too long and was cut off. Ask it to go on, or ask something narrower.")}</p>
+      ) : null}
       {end?.reason === "budget" ? <p className="h-said">{t("This turn reached its call limit; try a more specific question")}</p> : null}
       {end?.reason === "cancelled" ? <p className="h-said">{t("Stopped")}</p> : null}
       {tail}
@@ -878,15 +887,30 @@ function useHint(on: boolean): string {
   return text;
 }
 
-function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: string | null) => void }) {
-  const [list, setList] = useState<ChatSession[] | null>(null);
+function SessionList({
+  deps,
+  db,
+  go,
+  erased,
+}: {
+  deps: Deps;
+  db: boolean;
+  go: (sid: string | null) => void;
+  erased: (sessions: readonly string[]) => void;
+}) {
+  const [list, setList] = useState<ChatSession[] | "failed" | null>(null);
   const [drop, setDrop] = useState<ChatSession | null>(null);
   const [wipe, setWipe] = useState(0);
-  const load = useCallback(() => void deps.db.rpc.chatSessions().then(setList, () => setList([])), [deps]);
+  const load = useCallback(() => void deps.db.rpc.chatSessions().then(setList, () => setList("failed")), [deps]);
   useEffect(() => {
     if (db) load();
   }, [db, load]);
-  if (!list) return <p className="h-note">{t("Opening…")}</p>;
+  const undeleted = () => {
+    deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
+    load();
+  };
+  if (!list) return <Waiting soon title={t("Opening…")} />;
+  if (list === "failed") return <Failed title={t("Couldn’t open. Try again, and reload the page if it keeps failing.")} retry={load} />;
   return (
     <>
       {list.length ? (
@@ -936,12 +960,10 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
               deps.chat.stop();
               for (const s of now) deps.chat.drop(s.session_uid);
               await deps.db.rpc.chatEraseAll();
+              erased(now.map((s) => s.session_uid));
               load();
             })
-            .catch(() => {
-              deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
-              load();
-            });
+            .catch(undeleted);
         }}
       />
       <Confirm
@@ -957,7 +979,10 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
           setDrop(null);
           if (!s) return;
           deps.chat.drop(s.session_uid);
-          void deps.db.rpc.chatErase({ session: s.session_uid }).then(load);
+          void deps.db.rpc.chatErase({ session: s.session_uid }).then(() => {
+            erased([s.session_uid]);
+            load();
+          }, undeleted);
         }}
       />
     </>
@@ -1091,9 +1116,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       const settle = (rows: Msg[] | null) => {
         if (mine.current !== want) return;
         loading.current = null;
-        if (rows) setMsgs(rows);
+        if (rows?.length) setMsgs(rows);
         else {
           mine.current = null;
+          if (rows) setSid(null);
           if (deps.chatOpen.session === want) deps.chatOpen.session = null;
         }
         setDone(latest.current);
@@ -1143,20 +1169,44 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     }
   }, [live, arrived, sid]);
 
+  const erased = (sessions: readonly string[]) => {
+    const open = deps.chatOpen.session;
+    if (open && sessions.includes(open)) deps.chatOpen.session = null;
+    if (!sid || !sessions.includes(sid)) return;
+    mine.current = null;
+    loading.current = null;
+    setSid(null);
+    setMsgs([]);
+  };
+  const sending = useRef(false);
   const begin = async (user: Msg): Promise<{ session: string; before: Msg[] } | null> => {
-    const session = sid ?? uuidv7();
+    if (sending.current) return null;
+    sending.current = true;
     const from = latest.current;
-    try {
+    const add = async (session: string) => {
       await deps.db.rpc.chatAdd({ session_uid: session, uid: user.uid, role: "user", blocks: JSON.stringify(user.blocks) });
+      return session;
+    };
+    let session: string;
+    let before = msgs;
+    try {
+      session = await add(sid ?? uuidv7()).catch((e: unknown) => {
+        if (!sid || (e as { code?: unknown } | null)?.code !== "chat_erased") throw e;
+        before = [];
+        return add(uuidv7());
+      });
     } catch {
       deps.shell.toast(t("Couldn’t save. Try again, and reload the page if it keeps failing."), true);
       return null;
+    } finally {
+      sending.current = false;
     }
-    const before = msgs;
+    if (sid && session !== sid)
+      deps.shell.toast(t("This conversation was deleted on another device or tab, so your message started a new one."));
     if (!alive.current || latest.current !== from) return { session, before };
     pin(true);
     setMsgs([...before, user]);
-    if (!sid) {
+    if (session !== sid) {
       mine.current = session;
       deps.chatOpen.session = session;
       setSid(session);
@@ -1201,6 +1251,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   };
 
   const [libAsk, setLibAsk] = useState(false);
+  const [held, setHeld] = useState<string | null>(null);
   const send = async () => {
     const q = draft.trim();
     if (!q || run?.live || opening) return;
@@ -1282,7 +1333,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         onStep: (s) => deps.chat.step(ctl, s),
       },
       file,
-      () => {},
       { again: true },
     );
     if (!r.ok) {
@@ -1298,7 +1348,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     const blocks = await runTurn(
       turnDeps(),
       historyOf(at.before),
-      reportPrompt(file.name, r.got, scan),
+      reportData(file.name, r.got, scan),
       (l) => deps.chat.live(ctl, { ...l, blocks: [card, ...before, ...l.blocks] }),
       ctl.signal,
       (s) => deps.chat.step(ctl, s),
@@ -1342,9 +1392,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   useEffect(() => {
     if (route !== "new" || opening || !db || ready !== true) return;
     const file = deps.report.take();
-    if (!file) return;
-    if (run?.live) deps.shell.toast(t("Wait for this answer to finish, then upload the next one"), true);
-    else void attach(file);
+    const wait = !!run?.live || sending.current;
+    if (file && wait) deps.report.put(file);
+    else if (file) void attach(file);
+    setHeld(file && wait ? file.name : null);
   });
   const picked = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -1520,12 +1571,12 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
             listed={!!s.confirmed || !!s.earlier}
             text={
               s.confirmed && s.pending
-                ? t("Saved the {n} results that matched an indicator to your records; the other {m} are in review for you to confirm.", {
+                ? t("Saved the {n} results that matched a metric to your records; the other {m} are in review for you to confirm.", {
                     n: s.confirmed,
                     m: s.pending,
                   })
                 : s.confirmed
-                  ? t("Every result matched an indicator; saved {n} to your records.", { n: s.confirmed })
+                  ? t("Every result matched a metric; saved {n} to your records.", { n: s.confirmed })
                   : s.earlier
                     ? t("This report is already in your records from an earlier save.")
                     : t("Saved for review. Results join your records once you confirm each one.")
@@ -1541,7 +1592,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           <Decide
             key="rep-d"
             ask={t(
-              "Save this report's {n} results to your records? Results that match an indicator are saved right away; the rest go to review for you to confirm.",
+              "Save this report's {n} results to your records? Results that match a metric are saved right away; the rest go to review for you to confirm.",
               {
                 n: rep.got.items.length,
               },
@@ -1584,7 +1635,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return (
       <div className="h-page h-chat">
         <TopBar title={t("Past conversations")} back="page" onBack={() => deps.shell.go(sid ? `health/chat/${sid}` : "health/chat/new")} />
-        <SessionList deps={deps} db={db} go={(s) => deps.shell.go(s ? `health/chat/${s}` : "health/chat/new")} />
+        <SessionList deps={deps} db={db} go={(s) => deps.shell.go(s ? `health/chat/${s}` : "health/chat/new")} erased={erased} />
       </div>
     );
 
@@ -1709,6 +1760,22 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               <span>{t("Another conversation is still being answered; ask a new question when it's done")}</span>
               <button type="button" onClick={() => deps.shell.go(`health/chat/${elsewhere}`)}>
                 {t("Go there")}
+              </button>
+            </p>
+          ) : null}
+          {held && route === "new" ? (
+            <p className="h-att h-compose-att">
+              <FileText aria-hidden="true" />
+              <span>{t("“{name}” will be read when the current answer is finished", { name: held })}</span>
+              <button
+                type="button"
+                aria-label={t("Remove the waiting report")}
+                onClick={() => {
+                  deps.report.take();
+                  setHeld(null);
+                }}
+              >
+                <X aria-hidden="true" />
               </button>
             </p>
           ) : null}

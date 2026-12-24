@@ -8,7 +8,7 @@ export type Inline =
 export type Node =
   | { k: "p"; inl: Inline[] }
   | { k: "h"; inl: Inline[] }
-  | { k: "ul" | "ol"; items: Inline[][] }
+  | { k: "ul" | "ol"; items: Inline[][]; start?: number }
   | { k: "code"; text: string }
   | { k: "quote"; inl: Inline[] }
   | { k: "table"; head: Inline[][]; rows: Inline[][][] };
@@ -144,7 +144,8 @@ export function render(md: string, cites: ReadonlySet<string> = new Set(), gate:
         if (!n || /\d/.test(n[1] as string) !== (k === "ol")) break;
         items.push(inline(n[2] as string, cites, gate));
       }
-      out.push({ k, items });
+      const start = Number.parseInt(li[1] as string, 10);
+      out.push({ k, items, ...(k === "ol" && start !== 1 ? { start } : {}) });
       continue;
     }
     const q = /^\s*>\s?(.*)$/.exec(line);
